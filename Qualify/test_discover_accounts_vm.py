@@ -265,6 +265,22 @@ def test_a_card_is_the_accounts_most_viewed_reel() -> None:
     assert vm.new_account_card(_account(), [], now=now) is None
 
 
+def test_new_account_and_pending_cards_carry_no_badge() -> None:
+    """RF-09 (m-25119466): a new account's card and a reel under review share the reel
+    card, but no badge is measured for them — every badge key is present and empty, so
+    the overlay paints nothing and the cover is just «Ver el reel aquí»."""
+    from datetime import UTC, datetime
+
+    from . import reels_badges_vm
+
+    now = datetime(2026, 11, 27, 12, tzinfo=UTC)
+    reels = [_reel("a", 100), _reel("b", 9_000)]
+    shown = [vm.new_account_card(_account(), reels, now=now), *vm.followed_cards(reels, now=now)]
+    for card in shown:
+        assert card is not None
+        assert {k: card[k] for k in reels_badges_vm.NO_BADGES} == reels_badges_vm.NO_BADGES
+
+
 def test_listo_brings_the_first_12_without_kept_reels() -> None:
     accounts = [_account(handle=f"c{i:02d}") for i in range(15)]
     kept = {("tiktok", "c00"): [object()], ("tiktok", "c05"): [object()]}

@@ -518,7 +518,39 @@ cuentas del mismo `creators.rubro`; muestra mínima 30 reels de ≥ 3 cuentas; s
 (`DiscoverySeed.niches`) para que «tu rubro» sea cierto: solo se otorga en esos, y una
 marca sin rubro conocido no recibe ninguna. Cada insignia lleva su procedencia (reel,
 `rb-1`, `cm-1`, ventana, muestra, umbral).
-La pantalla (RF-13) llama `reel_badges.badges_for_reviewed(...)` junto a `reviewed_reels`.
+La pantalla llama `reel_badges.reel_badges(...)` sobre los reels que muestra (ver abajo).
+
+**RF-09, pantalla (2026-11-26, m-25119466):** las tarjetas de «Ideas para tus reels» y de
+«Más reels revisados» (también las páginas de «Ver más») muestran las insignias. Piezas propias
+para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm.py` (puro),
+`Qualify/reels_badges_provider.py` (la puerta: `reel_badges.reel_badges` + `brand_niche`) y
+`Qualify/reels_badges_view.py` (lo que va sobre la imagen); `reels_discovery.load_ideas` y
+`more_reviewed` las llaman, y `_reel_media` pinta `cover_badges` y `cover_marks`.
+- **Rótulo e insignia, unidos:** la pastilla «xN sobre su media» y «En ascenso» eran la misma
+  idea medida con dos medianas distintas, así que podían contradecirse. Ahora son una sola
+  pastilla, «En ascenso · x2,4», cuya cifra es `provenance.value` de la insignia (cm-1,
+  90 días). Un reel sin la insignia no muestra cifra: la mediana de la corrida (~30 días) ya no
+  se calcula (`idea_lifts` y `StoredIdeas.account_reels` se quitaron, una lectura menos). La
+  cifra en palabras va en el `title` y en «Detalles» («Vistas sobre su media: x2,4»), porque en
+  el teléfono no hay `title`. Cifra con coma decimal; desde 10, entera («x25»).
+- **Color y lectura:** las dos pastillas son oscuras con texto blanco; el color va en el ícono
+  (`trending-up` verde para «En ascenso», `award` en el color de acento para «Top 10 %»). El
+  blanco sobre `grass-9` daba ~3:1 y no llegaba a AA en 12 px. La portada es un botón con
+  `aria-label`, que tapa lo que lleva pintado; por eso su nombre accesible (`cover_label`)
+  dice también las insignias: «Ver el reel aquí. En ascenso: 2,4 veces su media. Top 10 % de
+  tu rubro.».
+- **«Top 10 % de tu rubro»:** va debajo de la primera. `brand_rubros` sale de
+  `brand_niche`: la clave del Brand Kit (`connect.sector`) o nada. Si la marca solo tiene
+  `rubro_text` o no tiene rubro, el conjunto queda vacío y no aparece ninguna «Top 10 %»;
+  nunca se compara contra «todos los rubros».
+- **Distribución sobre la imagen:** las insignias se apilan una por línea arriba a la izquierda,
+  sin cortes de línea (`nowrap`; la más ancha mide ~9 rem y la tarjeta nunca baja de 16 rem).
+  Una al lado de la otra no caben. La red («TikTok») pasa de arriba a la derecha a la línea de
+  abajo, a la izquierda de la duración, para que arriba no quede una fila partida con un
+  elemento suelto. Arriba va lo que hace destacar al reel; abajo, qué es.
+- Nunca falla: si no se pueden leer las insignias, la tarjeta sale sin insignias y sin cifra.
+  Sin migración, sin llamadas pagadas, sin escrituras. Solo se miden los reels que se muestran,
+  con una sola lectura por carga para las dos listas (una del Brand Kit y hasta tres consultas).
 
 Descartadas: RF-06 «Competencia del sector» (decisión 1), RF-08 «Buscar por producto»
 (decisión 2), RF-03 (fusionada en RF-01).

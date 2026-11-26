@@ -667,8 +667,18 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-dr-play { position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; border-radius: 999px; background: var(--black-a9); color: white; opacity: 0; transition: opacity var(--q-dur) var(--q-ease); }
 .q-dr-cover-button:hover .q-dr-play, .q-dr-cover-button:focus-visible .q-dr-play { opacity: 1; }
 @media (hover: none) { .q-dr-play { opacity: 0.85; } }
-.q-dr-lift { position: absolute; top: 0.45rem; left: 0.45rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--black-a9); color: white; }
-.q-dr-lift--ok { background: var(--grass-9); color: white; }
+/* RF-09 (m-25119466): the reel's badges, one per line in the picture's top-left corner
+   («En ascenso · x2,4», then «Top 10 % de tu rubro»); the network and the length share
+   the bottom line. Each badge is one line (`nowrap`): the widest, «Top 10 % de tu
+   rubro» with its icon, is ~11 rem and a card is never narrower than the grid's 16 rem.
+   White on the dark pill (white on grass-9 was ~3:1, under AA for 12 px); the colour
+   lives in the icon: green for «En ascenso», the accent for «Top 10 %». */
+.q-dr-badges { position: absolute; top: 0.45rem; left: 0.45rem; max-width: calc(100% - 0.9rem); display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.q-dr-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--black-a10); color: white; white-space: nowrap; }
+.q-dr-badge-icon--ok { color: var(--grass-9); flex-shrink: 0; }
+.q-dr-badge-icon--accent { color: var(--accent-9); flex-shrink: 0; }
+.q-dr-marks { position: absolute; left: 0.45rem; right: 0.45rem; bottom: 0.45rem; display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
+.q-dr-marks .q-cr-mark { position: static; padding: 0.1rem 0.45rem; }
 .q-dr-tag { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--accent-a3); color: var(--accent-11); }
 .q-dr-tag--muted { background: var(--gray-a3); color: var(--gray-11); }
 .q-dr-more { width: 100%; }

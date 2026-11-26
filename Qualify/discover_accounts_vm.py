@@ -418,12 +418,9 @@ def new_account_card(
     reel = best_reel(reels)
     if reel is None:
         return None
-    lifts = reels_ideas_vm.idea_lifts(reels)
-    card = reels_ideas_vm.idea_card(
-        Idea(rank=0, window_days=0, reel=reel, verdict=None),
-        now=now,
-        lift=lifts.get(f"{reel.network}:{reel.reel_id}"),
-    )
+    # RF-09: no badge on a new account's card (no rubro or 90-day measure of it is read
+    # here); `idea_card` leaves every badge key empty, so nothing is painted
+    card = reels_ideas_vm.idea_card(Idea(rank=0, window_days=0, reel=reel, verdict=None), now=now)
     card["rank"] = ""
     card["can_replicate"] = ""
     card["affinity"] = ""
@@ -449,14 +446,12 @@ def followed_cards(reels: Sequence[PublicReel], *, now: datetime) -> list[dict[s
     """The reels kept of the account under review, in the screen's card shape: most viewed
     first, no rank, no affinity and never «Hacer uno parecido» — no verdict of this
     business exists for them yet. Empty without reels."""
-    lifts = reels_ideas_vm.idea_lifts(reels)
     ordered = sorted(reels, key=lambda r: (-(r.views or 0), r.network, r.reel_id))
     out: list[dict[str, str]] = []
     for reel in ordered[:FOLLOWED_SHOWN]:
+        # RF-09: no badge while it is reviewed (`idea_card` leaves every badge key empty)
         card = reels_ideas_vm.idea_card(
-            Idea(rank=0, window_days=0, reel=reel, verdict=None),
-            now=now,
-            lift=lifts.get(f"{reel.network}:{reel.reel_id}"),
+            Idea(rank=0, window_days=0, reel=reel, verdict=None), now=now
         )
         card["rank"] = ""
         card["can_replicate"] = ""

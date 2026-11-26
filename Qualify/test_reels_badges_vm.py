@@ -1,0 +1,224 @@
+"""RF-09 UI (m-25119466): the badges «En ascenso» and «Top 10 % de tu rubro» on the reel
+cards, offline — the pure card fields (`reels_badges_vm`), the app's door
+(`reels_badges_provider`, over the backend's in-memory twin) and the card's overlay
+(`reels_badges_view`)."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from qualify_api.referentes import reel_badges as rb
+from qualify_api.referentes.reel_store import PublicReel
+from qualify_api.referentes.reviewed_reels import NO_NICHE, NicheOption
+
+from . import reels_badges_provider as provider
+from . import reels_badges_view as view
+from . import reels_badges_vm as vm
+
+NOW = datetime(2026, 11, 25, 12, tzinfo=UTC)
+TENANT = uuid4()
+BRAND = uuid4()
+
+
+def _reel(handle: str, reel_id: str, views: int, *, network: str = "instagram") -> PublicReel:
+    return PublicReel(
+        network=network,
+        reel_id=reel_id,
+        handle=handle,
+        taken_at=NOW - timedelta(days=10),
+        metrics_at=NOW,
+        parser_version=2,
+        views=views,
+        likes=1,
+    )
+
+
+def _card(reel: PublicReel, **extra: str) -> dict[str, str]:
+    key = f"{reel.network}:{reel.reel_id}"
+    return {"network": reel.network, "id": reel.reel_id, "key": key, **extra}
+
+
+def _world() -> tuple[list[PublicReel], dict[tuple[str, str], str]]:
+    """Three `food_drink` accounts, ten reels each (p90 of the rubro = 3 000), plus one
+    account whose fourth reel is x2,5 its median («En ascenso») and has no rubro."""
+    reels: list[PublicReel] = []
+    for a in range(3):
+        reels += [_reel(f"food{a}", f"food{a}-{i}", 1000 * (a + 1)) for i in range(10)]
+    rising = [_reel("cafe", f"cafe-{i}", v) for i, v in enumerate((100, 100, 100, 250))]
+    rubros = {("instagram", f"food{a}"): "food_drink" for a in range(3)}
+    return [*reels, *rising], rubros
+
+
+def _kit(sector: str = "", rubro_text: str = "") -> Any:
+    def load(tenant: UUID, brand: UUID) -> Mapping[str, Any]:
+        assert (tenant, brand) == (TENANT, BRAND)
+        return {"sector": sector, "rubro_text": rubro_text}
+
+    return load
+
+
+def _badged(cards: list[dict[str, str]], reels: list[PublicReel], **kwargs: Any) -> list[Any]:
+    everything, rubros = _world()
+    store = kwargs.pop("store", None) or rb.MemoryReelBadgeStore(everything, rubros)
+    return provider.with_reel_badges(
+        TENANT, BRAND, cards, reels, now=NOW, store=store, connect=kwargs.pop("connect", _kit())
+    )
+
+
+# --------------------------------------------------------------------------------------
+# the card fields
+# --------------------------------------------------------------------------------------
+
+
+def test_the_figure_reads_in_spanish() -> None:
+    assert vm.lift_figure(2.0) == "x2"
+    assert vm.lift_figure(2.44) == "x2,4"
+    assert vm.lift_figure(9.96) == "x10"
+    assert vm.lift_figure(25.4) == "x25"
+    assert vm.lift_words("x2,4") == "x2,4 sobre su media" and vm.lift_words("") == ""
+    assert vm.LIFT_DETAIL == "Vistas sobre su media"
+
+
+def test_top_rubro_only_in_the_brands_catalog_rubro() -> None:
+    assert vm.brand_rubros(NicheOption("food_drink", "Comida y bebida")) == {"food_drink"}
+    # the owner's own words, or nothing: no known rubro → never «Top 10 %»
+    assert vm.brand_rubros(NicheOption("", "Arepas")) == frozenset()
+    assert vm.brand_rubros(NO_NICHE) == frozenset()
+
+
+def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
+    """Rótulo and badge are one pill: the figure is `provenance.value`, so «x… sobre su
+    media» and «En ascenso» never disagree; a card without the badge shows no figure."""
+    everything, rubros = _world()
+    badges = rb.reel_badges(
+        TENANT, everything, store=rb.MemoryReelBadgeStore(everything, rubros), now=NOW
+    )
+    rising = badges[("instagram", "cafe-3")][0]
+    assert rising.key == rb.BADGE_RISING and rising.provenance.value == 2.5
+    stale = {"lift": "x9 sobre su media", "lift_tone": "ok"}
+    cafe = _card(_reel("cafe", "cafe-3", 250), **stale)
+    plain = _card(_reel("cafe", "cafe-0", 100), **stale)
+    shown = vm.with_reel_badges([cafe, plain], badges)
+    assert [c["key"] for c in shown] == [cafe["key"], plain["key"]]  # never reordered
+    assert (shown[0]["rising"], shown[0]["lift_figure"]) == ("En ascenso", "x2,5")
+    assert shown[0]["lift"] == "x2,5 sobre su media" and shown[0]["top_rubro"] == ""
+    assert (shown[1]["rising"], shown[1]["lift_figure"], shown[1]["lift"]) == ("", "", "")
+    assert shown[0]["lift_tone"] == shown[1]["lift_tone"] == ""
+    assert cafe["lift"] == "x9 sobre su media"  # the input is not changed in place
+    # the cover is a button: its accessible name says the badges, or nobody hears them
+    assert shown[0]["cover_label"] == "Ver el reel aquí. En ascenso: 2,5 veces su media."
+    assert shown[1]["cover_label"] == vm.COVER_LABEL == "Ver el reel aquí"
+    assert vm.NO_BADGES == {
+        "rising": "",
+        "lift_figure": "",
+        "lift": "",
+        "lift_tone": "",
+        "top_rubro": "",
+        "cover_label": "Ver el reel aquí",
+    }
+
+
+# --------------------------------------------------------------------------------------
+# the app's door
+# --------------------------------------------------------------------------------------
+
+
+def test_top_rubro_goes_to_the_brands_rubro_only() -> None:
+    everything, _ = _world()
+    top = next(r for r in everything if r.reel_id == "food2-0")
+    (card,) = _badged([_card(top)], everything, connect=_kit(sector="food_drink"))
+    assert card["top_rubro"] == "Top 10 % de tu rubro" and card["rising"] == ""
+    # another rubro, or only the owner's words: «tu rubro» would be false
+    for kit in (_kit(sector="real_estate"), _kit(rubro_text="Comida rápida"), _kit()):
+        (other,) = _badged([_card(top)], everything, connect=kit)
+        assert other["top_rubro"] == ""
+
+
+def test_an_account_without_a_known_rubro_never_shows_top_rubro() -> None:
+    """Criterion: «Una cuenta sin rubro conocido nunca muestra Top 10 % de tu rubro» —
+    `cafe` has no `creators.rubro`, even with a brand rubro and 250 views."""
+    everything, _ = _world()
+    cafe = next(r for r in everything if r.reel_id == "cafe-3")
+    (card,) = _badged([_card(cafe)], everything, connect=_kit(sector="food_drink"))
+    assert card["top_rubro"] == "" and card["rising"] == "En ascenso"
+    everything_otro, rubros = _world()
+    rubros[("instagram", "cafe")] = rb.RUBRO_OTHER
+    store = rb.MemoryReelBadgeStore(everything_otro, rubros)
+    (otro,) = _badged([_card(cafe)], everything_otro, store=store, connect=_kit("food_drink"))
+    assert otro["top_rubro"] == ""
+
+
+def test_only_the_shown_reels_are_measured() -> None:
+    everything, rubros = _world()
+    store = rb.MemoryReelBadgeStore(everything, rubros)
+    asked: list[list[tuple[str, str]]] = []
+    real = store.account_reels
+
+    def account_reels(tenant: UUID, accounts: Any, **kwargs: Any) -> list[PublicReel]:
+        asked.append(list(accounts))
+        return real(tenant, accounts, **kwargs)
+
+    store.account_reels = account_reels  # type: ignore[method-assign]
+    cafe = next(r for r in everything if r.reel_id == "cafe-3")
+    _badged([_card(cafe)], everything, store=store)
+    assert asked == [[("instagram", "cafe")]]
+    # no card, no read at all
+    assert provider.with_reel_badges(TENANT, BRAND, [], everything, now=NOW, store=store) == []
+    assert len(asked) == 1
+
+
+def test_an_unreadable_badge_leaves_the_cards_plain() -> None:
+    class Broken(rb.MemoryReelBadgeStore):
+        def account_reels(self, *_: Any, **__: Any) -> list[PublicReel]:
+            raise RuntimeError("database down")
+
+    everything, _ = _world()
+    cafe = next(r for r in everything if r.reel_id == "cafe-3")
+    (card,) = _badged([_card(cafe, lift="x9 sobre su media")], everything, store=Broken())
+    assert (card["rising"], card["lift"], card["top_rubro"]) == ("", "", "")
+
+
+def test_showing_badges_pays_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Criterion: badges only read what is stored — no network call, no vendor door."""
+
+    def paid(*_: Any, **__: Any) -> Any:
+        raise AssertionError("a badge reached the network")
+
+    monkeypatch.setattr(httpx.Client, "send", paid)
+    monkeypatch.setattr(httpx.AsyncClient, "send", paid)
+    everything, _ = _world()
+    cards = [_card(r) for r in everything]
+    shown = _badged(cards, everything, connect=_kit(sector="food_drink"))
+    assert sum(1 for c in shown if c["rising"]) == 1
+    assert sum(1 for c in shown if c["top_rubro"]) == 10
+    for module in (provider, vm, view):
+        source = inspect.getsource(module)
+        for door in ("scrapecreators", "reels_ai", "anthropic", "metered", "vendor_usage"):
+            assert door not in source, (module.__name__, door)
+
+
+# --------------------------------------------------------------------------------------
+# the overlay
+# --------------------------------------------------------------------------------------
+
+
+def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
+    import reflex as rx
+
+    reel = rx.Var.create({"rising": "", "lift_figure": "", "lift": "", "top_rubro": ""})
+    badges = str(view.cover_badges(reel).render())
+    assert "q-dr-badges" in badges and "q-dr-badge-icon--ok" in badges
+    assert "q-dr-badge-icon--accent" in badges
+    marks = str(view.cover_marks(reel).render())
+    assert "q-dr-marks" in marks and "q-cr-mark" in marks
+    css = Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css"
+    rules = css.read_text(encoding="utf-8")
+    assert ".q-dr-badge {" in rules and "white-space: nowrap" in rules
+    assert ".q-dr-lift" not in rules  # the old figure pill is gone
