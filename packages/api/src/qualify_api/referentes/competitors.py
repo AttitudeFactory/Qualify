@@ -207,12 +207,21 @@ def read_now(
     usage_store: usage.UsageStore | None = None,
     clock: Callable[[], float] = time.time,
 ) -> ReadNow:
-    """The owner pressed «Ver sus reels ahora» on a competitor: queue its read for today —
-    once — unless the business's cap is spent. Returns where it stands. Never pays: the
-    `reels-worker` runs the read (`competitor_now` runs go before the Monday ones)."""
+    """The owner pressed «Ver sus reels ahora» on a competitor — or (RF-07a, Deivid
+    2026-11-27) just followed an account from «Descubrir cuentas nuevas», as a competitor
+    or as inspiration: queue its read for today — once — unless the business's cap is
+    spent. Returns where it stands. Never pays: the `reels-worker` runs the read
+    (`competitor_now` runs go before the Monday ones)."""
     account = _account(network, handle)
     competitors = reels.competitor_accounts(tenant_id, brand_id, repository=repository)
-    if account not in {(a.network, a.handle) for a in competitors}:
+    repo = repository or reels.default_repository()
+    # every inspiring label counts, also past `reels.MAX_REFERENTES` (the one just followed)
+    followed = {(a.network, a.handle) for a in competitors} | {
+        (label.network, label.handle)
+        for label in repo.labels(tenant_id=tenant_id, brand_id=brand_id)
+        if label.label == "referente"
+    }
+    if account not in followed:
         return ReadNow(STATE_NOT_COMPETITOR, "")
     active = store or reel_runs.default_store()
     moment = clock()

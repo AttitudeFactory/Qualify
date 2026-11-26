@@ -114,6 +114,52 @@ def test_follow_is_idempotent_and_never_overwrites() -> None:
     assert len(repo.labels(tenant_id=tenant, brand_id=brand)) == 2
 
 
+def test_only_the_business_rubro_never_another() -> None:
+    """Deivid, 2026-11-27: the view always keeps to the business's rubro — the account
+    review's when there is one, else what the account says of itself or the search terms
+    that found it; nothing known means out."""
+    store, tenant, brand = _world()
+    store.add(_acc("reviewed_food", rubro="food_drink"))
+    store.add(_acc("reviewed_tech", rubro="technology"), text="receta de comida")
+    store.add(_acc("bio_food"), text="Las mejores hamburguesas y comida rápida 🍔")
+    store.add(_acc("term_food"), text="recetas")
+    store.add(_acc("nothing_known"))
+    store.add(_acc("bio_code"), text="aprende a programar")
+    food = DiscoverFilters(business_rubro="food_drink")
+    assert set(_handles(store, tenant, brand, filters=food)) == {
+        "reviewed_food",
+        "bio_food",
+        "term_food",
+    }
+    assert len(_handles(store, tenant, brand)) == 6  # no rule without a rubro
+    with pytest.raises(ValueError):
+        DiscoverFilters(business_rubro="otro")
+
+
+def test_the_rubro_regex_is_the_taxonomy_for_postgres() -> None:
+    from qualify_api.creators.discover_accounts import rubro_regex
+
+    rx = rubro_regex("fitness_health")
+    assert "\\y" in rx and "\\b" not in rx and "comida" not in rx
+    assert "comida" in rubro_regex("food_drink")
+    from qualify_api.creators.discover_accounts import _FOLD_SQL
+
+    lower, upper = _FOLD_SQL.split("'")[1], _FOLD_SQL.split("'")[3]
+    assert len(lower) == len(upper) and "Ú" in lower and "ú" in lower
+
+
+def test_locales_are_the_accounts_a_search_by_the_city_came_across() -> None:
+    store, tenant, brand = _world()
+    store.add(_acc("de_aqui"), cities=("San Cristóbal",))
+    store.add(_acc("de_otra"), cities=("Cúcuta",))
+    store.add(_acc("sin_ciudad"))
+    local = DiscoverFilters(city_slug="san cristóbal")
+    assert local.city_slug == "sancristobal"
+    page = store.page(tenant_id=tenant, brand_id=brand, filters=local)
+    assert [a.handle for a in page.accounts] == ["de_aqui"]
+    assert _handles(store, tenant, brand) == ["de_aqui", "de_otra", "sin_ciudad"]
+
+
 @pytest.mark.parametrize("label", ["detractor", "otro", ""])
 def test_follow_only_as_inspiration_or_competitor(label: str) -> None:
     store, tenant, brand = _world(_acc("uno"))
@@ -193,14 +239,25 @@ def test_bad_filters_refused(kwargs: dict) -> None:
         DiscoverFilters(**kwargs)
 
 
-def test_default_order_complete_then_interaction_then_views() -> None:
+def test_default_order_views_then_interaction_then_followers() -> None:
+    """Deivid, 2026-11-26 (option A): the most viewed first; a small account with high
+    interaction no longer leads the list."""
     store, tenant, brand = _world(
         _acc("blank", followers=9_000_000),
         _acc("big_low", median_views=1e6, engagement=0.01, followers=1_000_000),
         _acc("small_high", median_views=2_000.0, engagement=0.09, followers=4_000),
         _acc("views_only", median_views=5e6),
+        _acc("tie_engaged", median_views=2_000.0, engagement=0.2),
+        _acc("tie_a", median_views=2_000.0, engagement=0.09, followers=4_000),
     )
-    assert _handles(store, tenant, brand) == ["small_high", "big_low", "views_only", "blank"]
+    assert _handles(store, tenant, brand) == [
+        "views_only",
+        "big_low",
+        "tie_engaged",  # same views: more interaction first
+        "small_high",
+        "tie_a",  # an exact tie: network, handle — the same order on every page
+        "blank",
+    ]
 
 
 def test_pagination_is_total_and_stable() -> None:

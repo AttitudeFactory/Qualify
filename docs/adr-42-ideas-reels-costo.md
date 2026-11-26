@@ -1,7 +1,7 @@
 # ADR 42 — «Ideas para tus reels»: reels públicos compartidos, puerta medida y corrida semanal
 
 **Estado:** `[APROBADO — decisiones de Herwin Rey (fundador), 2026-10-24 y 2026-10-25]` · propuesto por principal-architect.
-**Enmienda:** [del 2026-11-04 — R7 y R8](#enmienda-del-2026-11-04--r7-y-r8) y [del 2026-11-25 — R4 y R8: competidores (RF-05)](#enmienda-del-2026-11-25--r4-y-r8-competidores-rf-05), al final del documento.
+**Enmienda:** [del 2026-11-04 — R7 y R8](#enmienda-del-2026-11-04--r7-y-r8), [del 2026-11-25 — R4 y R8: competidores (RF-05)](#enmienda-del-2026-11-25--r4-y-r8-competidores-rf-05) y [del 2026-11-27 — R11: ideas de la lectura de una cuenta (RF-07a)](#enmienda-del-2026-11-27--r11-ideas-de-la-lectura-de-una-cuenta-rf-07a), al final del documento.
 **Ticket:** m-24854769 · **Épica:** la crea el product-owner desde el [anexo](#anexo--rebanadas-para-la-épica).
 **Evidencia:** lectura del código de `main` del 2026-10-24 (§1.2, con líneas) y el análisis de experiencia de ux-designer del mismo día (abrir nunca busca, corrida semanal, cupo en tiempo).
 **Numeración:** el análisis hablaba de «ADR 40», pero el 40 (SonarQube y Langfuse) y el 41 (cola de generación) ya estaban firmados en `main`. Esta decisión es la **42**.
@@ -374,3 +374,22 @@ R15 puede ir en paralelo con todo lo demás. R16 y R17 no bloquean el lanzamient
    - En `brand_reel_runs`, `competitor_credits` y `competitor_cost_usd` son la parte de `credits` y `cost_usd` gastada en competidores (Claude incluido). En una corrida `competitor_now` son iguales al total. Un CHECK impide que la parte pase del total.
 5. **Costo esperado** (estimación [S]; confirmar con una semana de R17): 6 cuentas por semana, con hasta 4 páginas y 18 transcripciones, son ≤ 42 créditos (≈ USD 0,08) más ≈ 40 veredictos (≈ USD 0,04). Son **≈ USD 0,5 al mes por negocio** en el peor caso, y menos con cuentas que publican poco o que comparten otros negocios. Cada «Ver sus reels ahora» cuesta ≤ 6 créditos y 8 veredictos (≈ USD 0,01–0,02). Cabe en la opción B de la épica (≈ USD 0,6–0,8 al mes para toda la épica).
 6. **Límite conocido:** una marca con competidores pero sin referentes sigue sin corrida semanal (`ready_for_runs` pide referentes, como antes). Puede leer a sus competidores con «Ver sus reels ahora».
+
+## Enmienda del 2026-11-27 — R11: ideas de la lectura de una cuenta (RF-07a)
+
+Decisión de Deivid (2026-11-27), pedida por el coordinador de la épica de filtrado de reels:
+
+1. La lectura de una sola cuenta (`competitor_now`, «Ver sus reels ahora» de RF-05) acepta
+   también cuentas `referente`, y la dispara la pantalla al seguir una cuenta desde «Descubrir
+   cuentas nuevas» (como inspiración o como competidor). El gasto de un competidor sigue en sus
+   features (`competitor_*`); el de una inspiración, en las de los referentes.
+2. Los veredictos de esa lectura que encajan con el producto (el filtro estricto de siempre) se
+   guardan como **ideas** de esa corrida, para competidores y para inspiraciones, con «Hacer uno
+   parecido» cuando se puede (`can_replicate`). **R11 cambia solo en esto:** la corrida semanal
+   sigue dejando 6–8 ideas de referentes, y la pantalla suma, sin repetir, las ideas de las
+   lecturas de una cuenta terminadas en los últimos 7 días (`reel_runs.ACCOUNT_IDEAS_DAYS`), así
+   que la lista puede tener más de 8 ideas.
+3. Sin análisis de esas ideas en la corrida (≈ USD 0,0055 por reel): la lectura sigue costando
+   ≈ USD 0,01–0,02 por cuenta (hasta 8 veredictos y 2 transcripciones). La copia del video se
+   prepara al tocar «Hacer uno parecido», como ya hacía ese botón.
+4. Sin migración: el disparador sigue siendo `competitor_now`.

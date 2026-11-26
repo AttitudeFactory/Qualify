@@ -271,6 +271,24 @@ def test_a_search_books_its_feature_and_its_accounts_join_the_free_list() -> Non
     assert not world.labels.labels(tenant_id=tenant, brand_id=brand)
 
 
+def test_a_search_by_the_city_lands_in_locales() -> None:
+    """Deivid, 2026-11-27: what the search by the business's city finds is «Locales»
+    (`creator_sightings.city_slug`); a search without a city never is."""
+    world = World()
+    tenant, brand = world.business()
+    vendor = Vendor({("comida cúcuta", ""): _answer([f"local{i}" for i in range(3)])})
+    world.search(tenant, brand, vendor)
+    assert {s.city_slug for s in world.pool.repository.sightings.values()} == {"cucuta"}
+    local = world.discover.page(
+        tenant_id=tenant, brand_id=brand, filters=DiscoverFilters(city_slug="Cúcuta")
+    )
+    assert {a.handle for a in local.accounts} == {"local0", "local1", "local2"}
+
+    other, other_brand = world.business()
+    world.search(other, other_brand, Vendor(), city="")
+    assert "" in {s.city_slug for s in world.pool.repository.sightings.values()}
+
+
 def test_the_same_search_again_costs_nothing() -> None:
     world = World()
     tenant, brand = world.business()

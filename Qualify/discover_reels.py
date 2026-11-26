@@ -59,6 +59,7 @@ from qualify_api.referentes.manual_search import SearchNow
 from qualify_api.referentes.reel_reference import ReelReferenceUnavailable
 from qualify_api.referentes.reviewed_reels import KIND_COMPETENCIA, KIND_REFERENTE
 
+from . import discover_accounts_view as accounts_view
 from . import (
     reel_wait_vm,
     reels_competitors_vm,
@@ -105,6 +106,7 @@ from .ui import (
     loading_spinner,
     signal_pill,
     skeleton_card,
+    tone_badge,
 )
 from .ui import tokens as T
 from .ui.steps import go_to_step
@@ -379,7 +381,22 @@ class DiscoverReelsState(rx.State):
     def filters_texts(self) -> dict[str, str]:
         """The phone's «Filtros» button (`reels_filters_vm.filters_button`): `face` —
         «Filtros» or «Filtros · 2» — and `name`, «Filtros: 2 activos»."""
-        face, name = reels_filters_vm.filters_button(
+        choice = FilterChoice.of(
+            network=self.filter_network,
+            kind=self.filter_kind,
+            duration=self.filter_duration,
+            accounts=self.filter_accounts,
+            region=self.filter_region,
+        )
+        face, name = reels_filters_vm.filters_button(choice)
+        return {"face": face, "name": name}
+
+    @rx.var
+    def filters_count(self) -> str:
+        """RF-07a: how many filters narrow the list, beside the phone's «Filtros» icon
+        where its words do not fit ("" with none)."""
+        # the attributes read here, not through `_choice`: Reflex tracks what a var reads
+        count = reels_filters_vm.active_count(
             FilterChoice.of(
                 network=self.filter_network,
                 kind=self.filter_kind,
@@ -388,7 +405,7 @@ class DiscoverReelsState(rx.State):
                 region=self.filter_region,
             )
         )
-        return {"face": face, "name": name}
+        return str(count) if count else ""
 
     @rx.var
     def empty_kind(self) -> str:
@@ -504,6 +521,20 @@ class DiscoverReelsState(rx.State):
         return self._start_refilter()
 
     @rx.event
+    def show_followed(self, key: str, kind: str) -> Any:
+        """RF-07a (Deivid, 2026-11-27): the owner just followed `key` as `kind` from
+        «Descubrir cuentas nuevas»: its side and «Cuenta» = that account alone — the other
+        filters back to «Todos», so another channel or place never hides it. What is
+        stored, free (`refilter`)."""
+        if kind not in (KIND_REFERENTE, KIND_COMPETENCIA) or not key:
+            return None
+        self.sheet = ""
+        self._set_choice(
+            self._choice().but(kind=kind, accounts=(key,), network="", duration="", region="")
+        )
+        return self._start_refilter()
+
+    @rx.event
     def show_inspiring(self) -> Any:
         """«Ver cuentas que te inspiran» (competitors not read yet): back to the inspiring
         side."""
@@ -531,7 +562,9 @@ class DiscoverReelsState(rx.State):
         # and any read already in flight (a tick, a load) can no longer paint the old
         # filters over the new ones — `refilter` bumps it again, harmlessly (review)
         self._load_id += 1
-        return DiscoverReelsState.refilter
+        # RF-07a: a bar control used over «Descubrir cuentas nuevas» closes that view
+        # first, and the list comes back with the change applied
+        return [accounts_view.DiscoverAccountsState.hide, DiscoverReelsState.refilter]
 
     @rx.event(background=True)
     async def refilter(self) -> None:
@@ -983,7 +1016,7 @@ class DiscoverReelsState(rx.State):
                 return None
             self.searching = outcome.searching
         reload = [DiscoverReelsState.refilter] if outcome.reload else []
-        return [*reload, *_search_toast(outcome)]
+        return [accounts_view.DiscoverAccountsState.hide, *reload, *_search_toast(outcome)]
 
     @rx.event(background=True)
     async def refresh_search(self, _shown: str = "") -> Any:
@@ -1641,6 +1674,17 @@ WIDE_FROM_PX = 780
 #: the line must never wrap — the button keeps its icon, its accessible name and its `title`.
 SEARCH_WORDS_FROM_PX = 920
 _SEARCH_WORDS_CLASS = "q-reels-bar__search-words"
+#: RF-07a: «Descubrir cuentas nuevas»'s words on the wide bar show from
+#: `DISCOVER_WORDS_FROM_PX` of bar (`.q-reels-bar__discover-words`), after the search
+#: button's; below it, its icon only (the sum is in the CSS rule).
+DISCOVER_WORDS_FROM_PX = 1130
+#: RF-07a: the narrow row is [Filtros · N | side | telescope | search]. «Filtros» shows its
+#: words from `FILTERS_WORDS_FROM_PX` of bar (its icon and count only below); the side
+#: button is its words only on this row (8e51a998). The sums are in the CSS rule.
+FILTERS_WORDS_FROM_PX = 360
+_FILTERS_CLASS = "q-reels-bar__filters"
+_FILTERS_WORDS_CLASS = "q-reels-bar__filters-words"
+_FILTERS_COUNT_CLASS = "q-reels-bar__filters-count"
 #: An option row of the «Filtros» sheet, the desktop dropdowns and the competitors drawer:
 #: `.q-reels-option.rt-Button` (assets/qualify-creative.css) puts its mark and words on the
 #: left edge — Radix's `.rt-BaseButton` centres a button's content and beats an inline
@@ -1940,7 +1984,24 @@ def _filters_button() -> rx.Component:
     S = DiscoverReelsState
     return rx.button(
         rx.icon("sliders-horizontal", size=T.ICON_SM, flex_shrink="0", aria_hidden="true"),
-        rx.text(S.filters_texts["face"].to(str), as_="span", min_width="0", **_ELLIPSIS),
+        # RF-07a: its words go on a bar too narrow for them and the telescope
+        # (`.q-reels-bar__filters-words`); its name keeps them, and it stays `soft` filtering
+        rx.text(
+            S.filters_texts["face"].to(str),
+            as_="span",
+            min_width="0",
+            class_name=_FILTERS_WORDS_CLASS,
+            **_ELLIPSIS,
+        ),
+        # with the icon alone, how many filters narrow the list, small, beside it
+        rx.cond(
+            S.filters_count != "",
+            rx.box(
+                tone_badge(S.filters_count, "accent"),
+                class_name=_FILTERS_COUNT_CLASS,
+                aria_hidden="true",
+            ),
+        ),
         type="button",
         id=FILTERS_BUTTON_ID,
         variant=rx.cond(S.filters_on, "soft", "surface"),
@@ -1954,6 +2015,7 @@ def _filters_button() -> rx.Component:
         title=S.filters_texts["name"].to(str),
         aria_haspopup="dialog",
         aria_expanded=rx.cond(S.sheet != "", "true", "false"),
+        class_name=_FILTERS_CLASS,
         **_PHONE_SLOT,
     )
 
@@ -2111,9 +2173,9 @@ def _filter_bar() -> rx.Component:
     RF-13: only the system's pieces (Radix buttons, popovers, `drawer`) on a soft panel
     of the system (`T.CARD_BG`, the card radius; Deivid 2026-11-26 — never the dark box
     he took away). Every chip shows one word (`_chip_face`). On a wide bar, ONE line that
-    never wraps: the chips, the side button, the search button and the «Quitar filtros»
-    icon — with room kept for «Descubrir cuentas nuevas» beside the side button (another
-    branch). On a narrow bar, ONE line of equal buttons: «Filtros» and the side button;
+    never wraps: the chips, the side button, «Descubrir cuentas nuevas» (RF-07a: its icon
+    until `DISCOVER_WORDS_FROM_PX` of bar), the search button and the «Quitar filtros»
+    icon. On a narrow bar, ONE line of equal buttons: «Filtros» and the side button;
     no text broken, no sideways scroll (Deivid, 2026-11-26). Which row shows is a container
     query on the bar's own width (`BAR_CLASS`): below `WIDE_FROM_PX` of bar — phones,
     tablets, narrow panels — the buttons; from there, the chips. The «Tus competidores»
@@ -2125,6 +2187,8 @@ def _filter_bar() -> rx.Component:
         rx.flex(
             *(_only_with_places(axis, _dropdown(axis)) for axis in reels_filters_vm.AXES),
             _side_button(chip=False),
+            # RF-07a: «Descubrir cuentas nuevas», its icon until the bar has room for its words
+            accounts_view.bar_button(),
             _search_button(icon_only=False),
             _reset_button(),
             class_name=_WIDE_CLASS,
@@ -2140,6 +2204,9 @@ def _filter_bar() -> rx.Component:
         rx.flex(
             _filters_button(),
             _side_button(chip=True),
+            # RF-07a (Deivid, 2026-11-27): «Descubrir cuentas nuevas» always on the bar,
+            # its 44 px telescope between the side button and the search
+            accounts_view.bar_button(narrow=True),
             _search_button(icon_only=True),
             class_name=_NARROW_CLASS,
             wrap="nowrap",
@@ -2195,9 +2262,12 @@ def _empty_lists() -> rx.Component:
                 "users",
                 reels_filters_vm.NO_COMPETITORS_TITLE,
                 reels_filters_vm.NO_COMPETITORS_BODY,
-                # the same way in as «Cambiar competidores»: the panel open, back on this side
-                _button_link(
-                    reels_filters_vm.NO_COMPETITORS_ACTION, CHANGE_COMPETITORS_HREF, size="3"
+                # the same way in as «Cambiar competidores» (the panel open, back on this
+                # side) and, RF-07a, «Descubrir cuentas nuevas» beside it — side by side
+                # when they fit, else one per line, each the full width
+                accounts_view.actions_pair(
+                    _button_link(reels_filters_vm.NO_COMPETITORS_ACTION, CHANGE_COMPETITORS_HREF),
+                    accounts_view.entry_button(id=accounts_view.ENTRY_EMPTY_ID, full=True),
                 ),
             ),
         ),
@@ -2370,17 +2440,29 @@ def _ideas() -> rx.Component:
             width="100%",
         ),
         rx.cond(S.searching, _ticker(S.refresh_search)),
+        # RF-07a: the review of the account just followed from «Descubrir cuentas nuevas»
+        # — reading, too slow, a limit, none fits — and its clock (free reads)
+        accounts_view.followed_status(),
         # m-25142823: on the competitors' side, what is on screen and the way to change
         # who the competitors are — one line under the bar, never a chip of the bar
-        rx.cond(S.on_competitors, _change_competitors_line()),
-        rx.box(
-            lists,
-            # a filtered read in flight: the list dims and takes no clicks until it lands
-            opacity=rx.cond(S.filtering, "0.55", "1"),
-            pointer_events=rx.cond(S.filtering, "none", "auto"),
-            transition=f"opacity {T.DUR} {T.EASE}",
-            aria_busy=rx.cond(S.filtering, "true", "false"),
-            width="100%",
+        # RF-07a (Deivid, 2026-11-27): after «Descubrir cuentas nuevas» › «Listo», the reel
+        # cards of accounts not followed yet take the list's place, with the way back
+        rx.cond(
+            accounts_view.DiscoverAccountsState.showing,
+            accounts_view.new_accounts_view(),
+            rx.fragment(
+                rx.cond(S.on_competitors, _change_competitors_line()),
+                rx.box(
+                    lists,
+                    # a filtered read in flight: the list dims and takes no clicks until
+                    # it lands
+                    opacity=rx.cond(S.filtering, "0.55", "1"),
+                    pointer_events=rx.cond(S.filtering, "none", "auto"),
+                    transition=f"opacity {T.DUR} {T.EASE}",
+                    aria_busy=rx.cond(S.filtering, "true", "false"),
+                    width="100%",
+                ),
+            ),
         ),
         spacing="4",
         width="100%",
@@ -2418,6 +2500,7 @@ def _side_button(*, chip: bool) -> rx.Component:
         rx.icon("swords", size=T.ICON_SM, flex_shrink="0", aria_hidden="true"),
     )
     return rx.button(
+        # main's 8e51a998: on the narrow bar the side button is its words only
         *([] if chip else [icon]),
         rx.el.span(
             rx.el.span(S.side_texts["face"].to(str)),
@@ -2577,6 +2660,8 @@ def discover_view() -> rx.Component:
             _body(),
             # the one browser clock, while the screen waits (`DiscoverReelsState.waiting`)
             rx.cond(DiscoverReelsState.waiting & (DiscoverReelsState.load_error == ""), _ticker()),
+            # RF-07a / RF-07b: «Descubrir cuentas nuevas» (its entries: `entry_button`)
+            accounts_view.discover_accounts_drawers(),
             spacing="4",
             width="100%",
             flex="1",

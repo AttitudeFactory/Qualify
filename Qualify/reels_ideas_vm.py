@@ -556,8 +556,21 @@ def ideas_screen(stored: StoredIdeas, *, now: datetime) -> IdeasScreen:
     view = stored.view
     shown, latest = view.shown, view.latest
     reviewed = stored.reviewed
-    cards = idea_cards(stored, now=now) if shown is not None else []
-    more = more_cards(reviewed.more, now=now) if shown is not None and reviewed else []
+    # RF-07a: the ideas of a one-account read show even before any weekly run is `ok`
+    has_ideas = shown is not None or bool(view.ideas)
+    cards = idea_cards(stored, now=now) if has_ideas else []
+    more = more_cards(reviewed.more, now=now) if has_ideas and reviewed else []
+    if shown is None and (cards or any(_fits(i) for i in view.ideas)):
+        return IdeasScreen(
+            SCREEN_IDEAS,
+            title="",
+            body="",
+            cards=cards,
+            more_cards=more,
+            has_more=bool(reviewed and reviewed.has_more),
+            end_note=END_OF_LIST.format(d=next_monday(now, zone).day),
+            accounts=reels_filters_vm.accounts_by_key(reviewed.accounts) if reviewed else {},
+        )
     # RF-02: the run HAS ideas whatever the filters leave — the screen stays on them (with
     # the bar and an empty message) instead of saying the run found none
     if shown is not None and (cards or more or any(_fits(i) for i in view.ideas)):

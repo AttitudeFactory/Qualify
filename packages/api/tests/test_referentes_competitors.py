@@ -559,15 +559,58 @@ def test_read_now_with_the_monthly_cap_spent_names_the_renewal(
     assert answer.run is None
 
 
-def test_read_now_only_reads_the_brands_competitors(
+def test_read_now_only_reads_the_brands_followed_accounts(
     wire: Wire, ledger: usage.InMemoryUsageStore, world: World
 ) -> None:
+    """A detractor or an account the brand does not follow is never read (RF-07a: an
+    inspiring account is, see the next test)."""
     brand = _brand(world.repo, TENANT_A, rivals=2)
-    for handle in ("foodie", "feo", "desconocido"):
+    for handle in ("feo", "desconocido"):
         answer = world.read_now(TENANT_A, brand, handle)
         assert answer.state == competitors.STATE_NOT_COMPETITOR
     assert world.drain() == []
     assert wire.requests == []
+
+
+def test_an_inspiring_account_read_now_keeps_ideas_charged_as_referentes(
+    wire: Wire, ledger: usage.InMemoryUsageStore, world: World
+) -> None:
+    """RF-07a (Deivid, 2026-11-27): the account just followed as inspiration is read
+    alone, its fitting reels become ideas shown with «Hacer uno parecido», its spend is
+    the referentes' (never the competitors' features), and no analysis is run."""
+    brand = _brand(world.repo, TENANT_A, rivals=2)
+    first = world.read_now(TENANT_A, brand, "foodie")
+    assert first.state == competitors.STATE_READING
+    assert first.run is not None and first.run.trigger == TRIGGER_COMPETITOR_NOW
+    (outcome,) = world.drain()
+    assert outcome.status == STATUS_OK and outcome.ideas >= 1
+    assert outcome.competitors_read == 0 and outcome.accounts_read == 1
+    assert set(_features(ledger, TENANT_A)) <= {
+        sc.FEATURE_REELS_LIST,
+        sc.FEATURE_REELS_TRANSCRIPT,
+    }
+    record = world.store.get_run(TENANT_A, first.run.id)
+    assert record is not None and record.competitor_credits == 0
+    assert record.competitor_cost_usd == 0 and record.cost_usd > 0
+    # its ideas are on screen: the shown ideas of the view, out of «Más reels revisados»
+    library = MemoryReviewedReelsStore(world.store, world.repo)
+    seen = reviewed_reels(TENANT_A, brand, store=world.store, library=library, now=world.now)
+    assert {i.reel.handle for i in seen.ideas} == {"foodie"}
+    assert all(r.reel.handle != "foodie" for r in seen.more)
+    # the other business sees none of it
+    brand_b = _brand(world.repo, TENANT_B, rivals=0)
+    seen_b = reviewed_reels(TENANT_B, brand_b, store=world.store, library=library, now=world.now)
+    assert seen_b.ideas == [] and _features(ledger, TENANT_B) == []
+    # once a day: a second press is the same read
+    assert world.read_now(TENANT_A, brand, "foodie").state == competitors.STATE_DONE
+    assert world.drain() == []
+
+
+def test_a_one_account_read_never_runs_the_analysis(world: World) -> None:
+    import inspect
+
+    source = inspect.getsource(rr.run)
+    assert "ctx.trigger != TRIGGER_COMPETITOR_NOW" in source
 
 
 def test_the_owners_words() -> None:
@@ -614,7 +657,10 @@ def test_a_manual_read_shows_at_once_even_without_a_monday_run(
         now=world.now,
     )
     assert seen.view.shown is None  # no weekly run yet
-    assert [r.reel.handle for r in seen.more] == ["rival7"]
+    # RF-07a: its reels that fit the product are its read's ideas now (with «Hacer uno
+    # parecido»), never repeated in «Más reels revisados»
+    assert {i.reel.handle for i in seen.ideas} == {"rival7"}
+    assert all(r.reel.handle != "rival7" for r in seen.more)
 
 
 def test_two_businesses_never_see_nor_count_each_others_competitors(

@@ -18,6 +18,10 @@ competitor (`competencia`).
   the `NULLIF(current_setting('app.tenant_id', true), '')::uuid` policy) and filtered to the
   brand. Nothing returned says how many businesses saw or follow an account, nor which
   search terms found it.
+- **«Locales»** (`DiscoverFilters.city_slug`, Deivid 2026-11-27): an account some search by
+  that city came across — a `creator_sightings` row with its `city_slug` (written by the
+  Referentes search seeded with the business's city, and by RF-07b's paid search when its
+  query names the city). The slug never says which business searched.
 - **Never proposes what the brand already labeled** — `referente`, `competencia` and,
   above all, `detractor` (epic decision 3: detractors are out of the epic).
 - **Assisted, never autonomous.** `follow_account` is the only write, it needs the owner's
@@ -44,12 +48,12 @@ competitor (`competencia`).
 
 ## Default order (the screen offers no «Ordenar por», epic decision)
 
-1. accounts with both a views figure and an interaction figure first — a proposal the
-   owner can judge beats one with blanks;
-2. higher interaction — it does not grow with size, so a small local account whose
-   audience answers ranks above a large one whose audience does not, which is what a small
-   business can learn from;
-3. more views, then more followers (unknowns last);
+Deivid, 2026-11-26 (option A, after testing it live): interaction first put small,
+unrelated accounts on top (music, programming); the list now leads with reach.
+
+1. more views per video (the `median_views` figure; unknowns last);
+2. higher interaction (unknowns last);
+3. more followers (unknowns last);
 4. how often the pool's searches came across the account (`creator_sightings.times`) — a
    relevance signal; never shown;
 5. network, handle — a total order, so pages never repeat or skip an account.
@@ -72,6 +76,7 @@ from sqlalchemy.orm import Session
 from qualify_api.creators.metrics import MATURITY_DAYS, MIN_SAMPLE
 from qualify_api.creators.models import NETWORKS
 from qualify_api.referentes.ai import RUBRO_OTHER, RUBROS, normalize_country
+from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, _slug, detect_niches
 from qualify_api.referentes.repository import (
     AccountLabel,
     ReferentesRepository,
@@ -80,7 +85,7 @@ from qualify_api.referentes.repository import (
 from qualify_api.tenancy.models import Brand
 
 #: Version of this read (ranking + what each fact means). Bump when either changes.
-DISCOVER_VERSION = "discover-accounts-1"
+DISCOVER_VERSION = "discover-accounts-2"
 
 #: Under this many matches the page carries `few_results`, the signal RF-07b reads to
 #: decide whether a paid search is worth it. Nothing is paid here.
@@ -145,6 +150,14 @@ class DiscoverFilters:
     min_median_views: int | None = None
     #: A fraction: 0.03 = 3 % interaction.
     min_engagement: float | None = None
+    #: «Locales» (Deivid, 2026-11-27): accounts a search by this city came across
+    #: (`creator_sightings.city_slug`, the slug of `city_slug_of`). "" = no filter.
+    city_slug: str = ""
+    #: The business's own rubro (a `RUBROS` key other than `otro`), always applied by the
+    #: screen (Deivid, 2026-11-27): an account is in it when the account review gave it
+    #: that rubro, or — not reviewed yet — when its bio, category, hashtags or a search term
+    #: that found it name it (`in_business_rubro`). "" = no rubro rule.
+    business_rubro: str = ""
 
     def __post_init__(self) -> None:
         networks = tuple(dict.fromkeys(n.strip().lower() for n in self.networks))
@@ -172,6 +185,9 @@ class DiscoverFilters:
         object.__setattr__(self, "follower_bands", bands)
         object.__setattr__(self, "region_codes", regions)
         object.__setattr__(self, "rubros", rubros)
+        object.__setattr__(self, "city_slug", city_slug_of(self.city_slug))
+        if self.business_rubro and self.business_rubro not in NICHE_TAXONOMY:
+            raise ValueError(f"business_rubro must be one of {tuple(NICHE_TAXONOMY)}")
 
 
 @dataclass(frozen=True)
@@ -272,16 +288,47 @@ def matches(account: DiscoveredAccount, filters: DiscoverFilters) -> bool:
 
 def order_key(account: DiscoveredAccount, seen_times: int = 0) -> tuple[Any, ...]:
     """The default order (module docstring), as an ascending sort key."""
-    complete = account.median_views is not None and account.engagement is not None
     return (
-        not complete,
-        -(account.engagement if account.engagement is not None else -math.inf),
         -(account.median_views if account.median_views is not None else -math.inf),
+        -(account.engagement if account.engagement is not None else -math.inf),
         -(account.followers if account.followers is not None else -1),
         -seen_times,
         account.network,
         account.handle,
     )
+
+
+def city_slug_of(city: str) -> str:
+    """The slug a sighting keeps for a city (`creator_sightings.city_slug`): «San
+    Cristóbal» → «sancristobal» — the rule the searches write it with
+    (`discovery_seed._slug`)."""
+    return _slug(str(city or ""))
+
+
+#: Lower case and the Spanish accents folded, as `discovery_seed._fold` reads a text.
+_FOLD_SQL = (
+    "translate(lower({x}), 'áàäâãåéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÅÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ', "
+    "'aaaaaaeeeeiiiiooooouuuuncaaaaaaeeeeiiiiooooouuuunc')"
+)
+
+
+def rubro_regex(rubro: str) -> str:
+    """The rubro's keywords (`discovery_seed.NICHE_TAXONOMY`, the ones the Referentes search
+    matches bios with) as one Postgres regex, the word boundaries in Postgres' spelling."""
+    keywords = NICHE_TAXONOMY[rubro]["keywords"]
+    return "(" + "|".join(k.replace("\\b", "\\y") for k in keywords) + ")"
+
+
+def in_business_rubro(account_rubro: str, text: str, business_rubro: str) -> bool:
+    """The business's rubro rule (Deivid, 2026-11-27): no rule without a rubro; an account
+    the review gave a rubro is in only with that same rubro; one not reviewed yet is in
+    when what it says of itself or a search term that found it names the rubro (free:
+    `discovery_seed.detect_niches`). Nothing known → out (never another rubro's reels)."""
+    if not business_rubro:
+        return True
+    if account_rubro:
+        return account_rubro == business_rubro
+    return business_rubro in detect_niches(text)
 
 
 def _check_follow_label(label: str) -> str:
@@ -379,13 +426,30 @@ class MemoryDiscoverStore:
     labels_repo: ReferentesRepository
     pool: list[DiscoveredAccount] = field(default_factory=list)
     seen_times: dict[Key, int] = field(default_factory=dict)
+    #: The city slugs the pool's searches came across each account in.
+    cities: dict[Key, set[str]] = field(default_factory=dict)
+    #: What each account says of itself and how it was found (bio, category, hashtags and
+    #: the search terms), for the rubro rule of an account not reviewed yet.
+    texts: dict[Key, str] = field(default_factory=dict)
     private: set[Key] = field(default_factory=set)
     brands: dict[UUID, UUID] = field(default_factory=dict)  # brand → tenant
 
-    def add(self, account: DiscoveredAccount, *, seen_times: int = 0) -> None:
+    def add(
+        self,
+        account: DiscoveredAccount,
+        *,
+        seen_times: int = 0,
+        cities: Iterable[str] = (),
+        text: str = "",
+    ) -> None:
         account = replace(account, handle=normalize_handle(account.handle))
         self.pool = [a for a in self.pool if a.key != account.key] + [account]
         self.seen_times[account.key] = seen_times
+        if text:
+            self.texts[account.key] = f"{self.texts.get(account.key, '')} {text}".strip()
+        self.cities.setdefault(account.key, set()).update(
+            slug for slug in (city_slug_of(c) for c in cities) if slug
+        )
 
     def _check_brand(self, tenant_id: UUID, brand_id: UUID) -> None:
         if self.brands.get(brand_id) != tenant_id:
@@ -414,7 +478,11 @@ class MemoryDiscoverStore:
             (
                 a
                 for a in self.pool
-                if a.key not in labeled and a.key not in self.private and matches(a, filters)
+                if a.key not in labeled
+                and a.key not in self.private
+                and matches(a, filters)
+                and (not filters.city_slug or filters.city_slug in self.cities.get(a.key, ()))
+                and in_business_rubro(a.rubro, self.texts.get(a.key, ""), filters.business_rubro)
             ),
             key=lambda a: order_key(a, self.seen_times.get(a.key, 0)),
         )
@@ -519,8 +587,7 @@ SELECT network, handle, full_name, avatar_url, profile_url, followers, followers
        count(*) OVER () AS total
 FROM pool
 WHERE {derived_where}
-ORDER BY (median_views IS NOT NULL AND engagement IS NOT NULL) DESC,
-         engagement DESC NULLS LAST, median_views DESC NULLS LAST,
+ORDER BY median_views DESC NULLS LAST, engagement DESC NULLS LAST,
          followers DESC NULLS LAST, seen_times DESC,
          network COLLATE "C", handle COLLATE "C"
 LIMIT :limit OFFSET :offset
@@ -555,6 +622,24 @@ def _where(filters: DiscoverFilters) -> tuple[str, str, dict[str, Any]]:
     if filters.rubros:
         base.append("c.rubro = ANY(:f_rubros)")
         params["f_rubros"] = list(filters.rubros)
+    if filters.business_rubro:
+        rx = rubro_regex(filters.business_rubro)
+        folded = _FOLD_SQL.format(x="c.bio || ' ' || c.category || ' ' || c.hashtags::text")
+        term = _FOLD_SQL.format(x="rs.term")
+        base.append(
+            "(c.rubro = :f_rubro OR (c.rubro = '' AND ("
+            f"{folded} ~ :f_rubro_rx OR EXISTS (SELECT 1 FROM creator_sightings rs "
+            "WHERE rs.network = c.network AND rs.handle = c.handle "
+            f"AND {term} ~ :f_rubro_rx))))"
+        )
+        params["f_rubro"] = filters.business_rubro
+        params["f_rubro_rx"] = rx
+    if filters.city_slug:
+        base.append(
+            "EXISTS (SELECT 1 FROM creator_sightings cs WHERE cs.network = c.network "
+            "AND cs.handle = c.handle AND cs.city_slug = :f_city)"
+        )
+        params["f_city"] = filters.city_slug
     if filters.min_median_views is not None:
         derived.append("median_views >= :f_min_views")
         params["f_min_views"] = filters.min_median_views
@@ -713,6 +798,9 @@ __all__ = [
     "PostgresDiscoverStore",
     "SuggestedFilters",
     "band_of",
+    "city_slug_of",
+    "in_business_rubro",
+    "rubro_regex",
     "discover_page_in",
     "follow_account",
     "matches",

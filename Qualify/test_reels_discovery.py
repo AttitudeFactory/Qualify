@@ -1221,10 +1221,18 @@ async def test_a_business_never_sees_another_ones_reels_or_accounts(
     assert state.screen != rd.reels_ideas_vm.SCREEN_IDEAS
 
 
-def test_the_bar_has_every_filter_in_plain_spanish() -> None:
+def test_the_bar_has_every_filter_in_plain_spanish(monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
+    import reflex as rx
+
+    from . import discover_accounts_view
     from .discover_reels import discover_view
+
+    # the bar's words only: «Descubrir cuentas nuevas» (RF-07a) has its own «Región» filter
+    monkeypatch.setattr(
+        discover_accounts_view, "discover_accounts_drawers", lambda **_: rx.fragment()
+    )
 
     rendered = str(discover_view().render())
 
@@ -1660,10 +1668,11 @@ async def test_filtros_opens_from_the_right_on_a_wider_window(world: _World) -> 
     # however either closes, the focus goes back to «Filtros»
     assert "on_close_auto_focus=rx.call_script(SHEET_FOCUS_SCRIPT)" in sheet
     # rendered: the «Filtros» panel, once from the bottom and once from the right («Tus
-    # competidores» lives in «Negocios parecidos al tuyo» now, m-25142823)
+    # competidores» lives in «Negocios parecidos al tuyo» now, m-25142823) — and «Descubrir
+    # cuentas nuevas» (RF-07a), the same two sides
     rendered = str(discover_reels.discover_view().render())
-    assert rendered.count("q-drawer--bottom") == 1
-    assert rendered.count('"q-drawer"') == 1
+    assert rendered.count("q-drawer--bottom") == 2
+    assert rendered.count('"q-drawer"') == 2
 
     world.ok_run()
     state, proxy = _screen_state()
@@ -1855,6 +1864,64 @@ def test_the_side_button_is_one_width_and_says_where_it_goes() -> None:
     assert ".q-reels-side > .q-reels-side__ghost { visibility: hidden; }" in css
     search = inspect.getsource(discover_reels._search_button)
     assert search.count('rx.icon("radar"') == 1
+
+
+def test_descubrir_cuentas_nuevas_sits_beside_the_side_button() -> None:
+    """RF-07a (m-25119467): always on the bar, both sides, every width (Deivid,
+    2026-11-27) — on the wide row right after the side button, its icon until
+    `DISCOVER_WORDS_FROM_PX` of bar (after the search words); on the narrow row its 44 px
+    telescope: [Filtros · N | side | telescope | search]. Not in the «Filtros» panel."""
+    import inspect
+    import re
+
+    from . import discover_accounts_view, discover_reels
+
+    bar = inspect.getsource(discover_reels._filter_bar)
+    wide = bar[bar.index("class_name=_WIDE_CLASS") - 600 : bar.index("class_name=_WIDE_CLASS")]
+    assert wide.index("_side_button(chip=False)") < wide.index("accounts_view.bar_button()")
+    assert wide.index("accounts_view.bar_button()") < wide.index("_search_button(")
+    narrow = bar[bar.index("class_name=_WIDE_CLASS") : bar.index("class_name=_NARROW_CLASS")]
+    order = [
+        narrow.index("_filters_button()"),
+        narrow.index("_side_button(chip=True)"),
+        narrow.index("accounts_view.bar_button(narrow=True)"),
+        narrow.index("_search_button(icon_only=True)"),
+    ]
+    assert order == sorted(order)
+    assert "accounts_view" not in inspect.getsource(discover_reels._sheet)
+    css = (Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css").read_text(
+        encoding="utf-8"
+    )
+    words = re.search(
+        r"@container \(min-width: (\d+)px\) \{\n  \.q-reels-bar \.q-reels-bar__discover-words", css
+    )
+    assert words and int(words.group(1)) == discover_reels.DISCOVER_WORDS_FROM_PX == 1130
+    assert discover_reels.DISCOVER_WORDS_FROM_PX > discover_reels.SEARCH_WORDS_FROM_PX
+    assert ".q-reels-bar .q-reels-bar__discover-words { display: none; }" in css
+    button = inspect.getsource(discover_accounts_view.bar_button)
+    for needed in ("BAR_WORDS_CLASS", "min_height=_TARGET", "aria_label=", "title="):
+        assert needed in button
+    assert discover_accounts_view.ENTRY_ICON == "telescope"
+    # closing the drawer gives the focus back to what opened it
+    assert "__qDiscoverOpener" in discover_accounts_view._focus_script(("x",))
+    # the narrow row's cut (the sums in the CSS rule): «Filtros» words from 360 px of bar;
+    # the side button is its words only there (8e51a998), the telescope and the search
+    # are always whole
+    found = re.search(
+        r"@container \(min-width: (\d+)px\) \{\n(?:  [^\n]*\n)*?  \.q-reels-bar \."
+        r"q-reels-bar__filters-words \{ display: inline",
+        css,
+    )
+    assert found and int(found.group(1)) == discover_reels.FILTERS_WORDS_FROM_PX == 360
+    assert "q-reels-side__icon" not in css
+    narrow_button = inspect.getsource(discover_accounts_view.bar_button)
+    assert "rx.icon_button(" in narrow_button and "ENTRY_CHIP_ID" in narrow_button
+    app = [
+        p
+        for p in Path(__file__).resolve().parent.glob("*.py")
+        if not p.name.startswith("test_") and p.name != "discover_accounts_view.py"
+    ]
+    assert not any('"telescope"' in p.read_text(encoding="utf-8") for p in app)
 
 
 def test_the_search_words_wait_for_a_wider_bar() -> None:
