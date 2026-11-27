@@ -186,6 +186,13 @@ def test_the_ambiguous_words_of_a_bio_never_judge_a_caption() -> None:
     assert reels_name_rubro(["Apartamento en arriendo", "Inmueble en venta"], "real_estate")
     assert "musica" not in caption_keywords("entertainment")
     assert "comida" in caption_keywords("food_drink")
+    laughs = ["jajaja 😂", "no puede ser 😂"] * 3
+    assert not reels_name_rubro(laughs, "entertainment")
+    assert not reels_name_rubro(["a entrenar 💪"] * 4, "fitness_health")
+    # every rubro keeps words for captions (an empty regex would match every caption)
+    from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY
+
+    assert all(caption_keywords(r) for r in NICHE_TAXONOMY)
 
 
 def test_only_the_last_years_reels_judge_an_account() -> None:

@@ -375,6 +375,9 @@ CAPTION_AMBIGUOUS: frozenset[str] = frozenset(
         r"\bschool",
         r"\bstyle\b",
         r"salon",
+        # laughing and flexing go on reels of any rubro (re-review of 2026-11-27)
+        "😂",
+        "💪",
     }
 )
 
