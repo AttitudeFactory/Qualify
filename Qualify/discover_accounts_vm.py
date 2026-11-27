@@ -407,6 +407,33 @@ def new_account_card(
     return card
 
 
+#: RF-07a (Deivid, 2026-11-27): while the account just followed is being reviewed, the
+#: list shows its reels Qualify already keeps (free), its most viewed first, up to this
+#: many — each with this line in place of «Hacer uno parecido» (not reviewed yet).
+FOLLOWED_SHOWN = 12
+FOLLOWED_PENDING_NOTE = "Lo estamos revisando con tus productos."
+
+
+def followed_cards(reels: Sequence[PublicReel], *, now: datetime) -> list[dict[str, str]]:
+    """The reels kept of the account under review, in the screen's card shape: most viewed
+    first, no rank, no affinity and never «Hacer uno parecido» — no verdict of this
+    business exists for them yet. Empty without reels."""
+    lifts = reels_ideas_vm.idea_lifts(reels)
+    ordered = sorted(reels, key=lambda r: (-(r.views or 0), r.network, r.reel_id))
+    out: list[dict[str, str]] = []
+    for reel in ordered[:FOLLOWED_SHOWN]:
+        card = reels_ideas_vm.idea_card(
+            Idea(rank=0, window_days=0, reel=reel, verdict=None),
+            now=now,
+            lift=lifts.get(f"{reel.network}:{reel.reel_id}"),
+        )
+        card["rank"] = ""
+        card["can_replicate"] = ""
+        card["affinity"] = ""
+        out.append(card)
+    return out
+
+
 def to_bring(
     accounts: Sequence[DiscoveredAccount], kept: Mapping[tuple[str, str], object]
 ) -> list[DiscoveredAccount]:

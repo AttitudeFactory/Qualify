@@ -1491,15 +1491,29 @@ def _details_panel(reel: rx.Var[dict[str, str]]) -> rx.Component:
 
 
 def _reel_tile(reel: rx.Var[dict[str, str]], *, more: bool = False) -> rx.Component:
+    """One idea as the «C» card — see `_tile` (two parameters: `rx.foreach` takes it)."""
+    return _tile(reel, more=more)
+
+
+def _pending_tile(reel: rx.Var[dict[str, str]]) -> rx.Component:
+    """RF-07a: a kept reel of the account just followed, under review — the reviewed
+    reel's card, its grey line saying it is being checked with the products."""
+    from .discover_accounts_vm import FOLLOWED_PENDING_NOTE
+
+    return _tile(reel, more=True, note=FOLLOWED_PENDING_NOTE)
+
+
+def _tile(reel: rx.Var[dict[str, str]], *, more: bool = False, note: str = "") -> rx.Component:
     """One idea as the «C» card (§ request 2026-10-15): the picture with how it does
     against its own account, who and how many views, what it is (format and hook), the
     rest folded into «Detalles», what its analysis saw, and «Hacer uno parecido».
     `more` (RF-02/RF-13): a reviewed reel after the ideas — the same card without «Hacer uno
     parecido» (its video was not kept); in its place, a grey line that says why
-    (`MORE_ONLY_LOOK`, styled as `CANNOT_REPLICATE`)."""
+    (`MORE_ONLY_LOOK`, styled as `CANNOT_REPLICATE`) — or `note`, when given (RF-07a: a
+    reel of the account just followed, not reviewed yet)."""
     if more:
         foot: rx.Component = rx.text(
-            reels_filters_vm.MORE_ONLY_LOOK,
+            note or reels_filters_vm.MORE_ONLY_LOOK,
             size="2",
             color=T.TEXT_MUTED,
             class_name="q-dr-replicate-help",
@@ -2453,7 +2467,17 @@ def _ideas() -> rx.Component:
             rx.fragment(
                 rx.cond(S.on_competitors, _change_competitors_line()),
                 rx.box(
-                    lists,
+                    # RF-07a (Deivid, 2026-11-27): while the account just followed is
+                    # reviewed and «Cuenta» shows it, its kept reels — never the empty
+                    # «No hay reels con estos filtros» that contradicts the notice
+                    rx.cond(
+                        accounts_view.DiscoverAccountsState.followed_pending
+                        & S.filter_accounts.contains(
+                            accounts_view.DiscoverAccountsState.followed_key
+                        ),
+                        accounts_view.followed_reels_view(),
+                        lists,
+                    ),
                     # a filtered read in flight: the list dims and takes no clicks until
                     # it lands
                     opacity=rx.cond(S.filtering, "0.55", "1"),

@@ -126,6 +126,13 @@ class DiscoverAccountsState(rx.State):
     followed_text: str = ""
     followed_tone: str = "info"
     _followed_since: float = 0.0
+    #: Its reels already kept (free), shown while the review runs (Deivid, 2026-11-27).
+    followed_cards: list[dict[str, str]] = []
+
+    @rx.var
+    def followed_pending(self) -> bool:
+        """The review of the account just followed is still in line or running."""
+        return self.followed_state in (competitors_state.STATE_READING, "slow")
 
     # -- the filters ----------------------------------------------------------------------
 
@@ -252,6 +259,7 @@ class DiscoverAccountsState(rx.State):
         self._ctx_brand = ""
         self.place_options = vm.place_options(vm.SearchContext())
         self.followed_key = self.followed_state = self.followed_text = ""
+        self.followed_cards = []
 
     async def _context_for(
         self, tenant_id: UUID, brand_text: str
@@ -472,6 +480,18 @@ class DiscoverAccountsState(rx.State):
             self.followed_state = competitors_state.STATE_READING
             self.followed_text, self.followed_tone = vm.FOLLOWED_READING, "info"
             self._followed_since = time.time()
+            self.followed_cards = []
+        # its reels already kept show while it is reviewed (one Postgres read, free)
+        try:
+            kept = await asyncio.to_thread(provider.kept_reels, tenant_id, [pair])
+            shown = vm.followed_cards(kept.get(pair, []), now=datetime.now(UTC))
+        except Exception as exc:  # noqa: BLE001 — only the notice shows then
+            logger.warning("followed account reels unreadable: %s", type(exc).__name__)
+            shown = []
+        async with self:
+            if self.followed_key != key:
+                return None
+            self.followed_cards = shown
         try:
             answer = await asyncio.to_thread(provider.read_followed, tenant_id, brand_id, *pair)
         except Exception as exc:  # noqa: BLE001 — the notice says it, the log keeps why
@@ -489,6 +509,7 @@ class DiscoverAccountsState(rx.State):
         state = answer.state
         if state == competitors_state.STATE_NOT_COMPETITOR:
             self.followed_key = self.followed_state = self.followed_text = ""
+            self.followed_cards = []
             return None
         if state == competitors_state.STATE_READING:
             if time.time() - self._followed_since > vm.FOLLOWED_PATIENCE_SECONDS:
@@ -496,6 +517,8 @@ class DiscoverAccountsState(rx.State):
                 self.followed_text, self.followed_tone = vm.FOLLOWED_SLOW, "info"
             return None
         self.followed_state = state
+        # the review ended: the list read again takes the kept reels' place
+        self.followed_cards = []
         if state == competitors_state.STATE_DONE:
             reason = getattr(answer, "empty_reason", "")
             if answer.ideas:
@@ -968,7 +991,9 @@ def _notice_line() -> rx.Component:
     """What is on screen, and the way back — side by side when they fit, else the
     button under the sentence, the full width (never a lone chip of the bar)."""
     return rx.box(
-        rx.text(vm.VIEW_NOTICE, size="2", align_self="center"),
+        # centred in its column: under the full-width button on a phone, beside it on a
+        # wide screen — the two halves read as one balanced line (Deivid, 2026-11-27)
+        rx.text(vm.VIEW_NOTICE, size="2", align_self="center", text_align="center"),
         rx.button(
             rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
             vm.BACK_LABEL,
@@ -1111,6 +1136,24 @@ def followed_status() -> rx.Component:
     )
 
 
+def followed_reels_view() -> rx.Component:
+    """In place of the list while the account just followed is reviewed (Deivid,
+    2026-11-27): its reels Qualify already keeps, in the screen's card without «Hacer uno
+    parecido» — a grey line says it is being checked with the products. Nothing when none
+    is kept: the review's notice above is enough (never «No hay reels con estos filtros»)."""
+    from .discover_reels import _pending_tile  # the screen imports this module
+
+    return rx.cond(
+        S.followed_cards.length() > 0,
+        rx.box(
+            rx.foreach(S.followed_cards, _pending_tile),
+            class_name="q-dr-grid",
+            role="list",
+            aria_label="Reels de la cuenta que estamos revisando",
+        ),
+    )
+
+
 def new_accounts_view() -> rx.Component:
     """In place of the screen's list while `showing`: the line and the way back, the
     bringing's progress, the cards (painted as their reels arrive), the empty sentence,
@@ -1171,6 +1214,7 @@ __all__ = [
     "ENTRY_CHIP_ID",
     "DiscoverAccountsState",
     "actions_pair",
+    "followed_reels_view",
     "bar_button",
     "discover_accounts_drawers",
     "entry_button",

@@ -206,6 +206,19 @@ def _reel(reel_id: str, views: int, handle: str = "sabor_cucuta") -> Any:
     )
 
 
+def test_the_followed_accounts_kept_reels_most_viewed_first_never_to_make_again() -> None:
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 11, 27, 12, tzinfo=UTC)
+    reels = [_reel(f"r{i:02d}", 100 * (i + 1)) for i in range(15)]
+    cards = vm.followed_cards(reels, now=now)
+    assert len(cards) == vm.FOLLOWED_SHOWN == 12
+    assert [c["id"] for c in cards[:2]] == ["r14", "r13"]
+    assert all(c["can_replicate"] == "" and c["rank"] == "" for c in cards)
+    assert vm.followed_cards([], now=now) == []
+    assert vm.FOLLOWED_PENDING_NOTE == "Lo estamos revisando con tus productos."
+
+
 def test_a_card_is_the_accounts_most_viewed_reel() -> None:
     from datetime import UTC, datetime
 

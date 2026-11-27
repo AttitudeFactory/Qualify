@@ -1372,7 +1372,7 @@ def test_a_reviewed_reel_says_it_is_only_to_look_at() -> None:
     assert reels_filters_vm.MORE_ONLY_LOOK == (
         "Este es solo para inspirarte: no se puede hacer uno parecido."
     )
-    tile = inspect.getsource(discover_reels._reel_tile)
+    tile = inspect.getsource(discover_reels._tile)
     more = tile[tile.index("if more:") : tile.index("else:")]
     assert "MORE_ONLY_LOOK" in more and "q-dr-replicate-help" in more
     assert "T.TEXT_MUTED" in more and 'size="2"' in more

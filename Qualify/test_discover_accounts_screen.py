@@ -399,6 +399,44 @@ async def test_follow_from_a_card_goes_to_its_side_filtered(world: World) -> Non
     assert world.labels_of(TENANT_A) == {keys[1]: "competencia"}
 
 
+async def test_while_the_followed_account_is_reviewed_its_kept_reels_show(
+    world: World, monkeypatch: Any
+) -> None:
+    """Deivid, 2026-11-27: the account's side with «Cuenta» = it never shows «No hay reels
+    con estos filtros» under «Estamos revisando…»: its reels already kept show (free),
+    without «Hacer uno parecido»; when the review ends, the list read again replaces them."""
+    keys = world.accounts(2)
+    world.videos(keys[0], 3)
+    state, proxy = _drawer()
+    await _show(proxy)
+    paid, spent = list(world.vendor.reel_requests), list(world.spent(TENANT_A))
+    await S.follow.fn(proxy, keys[0], "competencia")
+    await S.review_followed.fn(proxy, keys[0])
+    assert state.followed_pending
+    cards = state.followed_cards
+    assert [c["id"] for c in cards] == ["cuenta00-2", "cuenta00-1", "cuenta00-0"]
+    assert all(c["can_replicate"] == "" and c["affinity"] == "" for c in cards)
+    # free: nothing read from the vendor, nothing booked, past what «Listo» brought
+    assert world.vendor.reel_requests == paid and world.spent(TENANT_A) == spent
+    monkeypatch.setattr(
+        provider, "followed_read_state", lambda *_: provider.FollowedRead("done", "", ideas=2)
+    )
+    await S.watch_followed.fn(proxy)
+    assert not state.followed_pending and state.followed_cards == []
+    # an account with no reel kept: only the notice, no card
+    monkeypatch.setattr(provider, "kept_reels", lambda *_, **__: {})
+    await S.review_followed.fn(proxy, keys[0])
+    assert state.followed_pending and state.followed_cards == []
+
+
+def test_the_review_shows_kept_reels_in_place_of_the_empty_list() -> None:
+    from .discover_reels import discover_view
+
+    rendered = str(discover_view().render())
+    assert vm.FOLLOWED_PENDING_NOTE in rendered
+    assert "Reels de la cuenta que estamos revisando" in rendered
+
+
 async def test_the_account_followed_as_inspiration_is_queued_for_review(world: World) -> None:
     """Deivid, 2026-11-27: following queues the RF-05 read of that one account — an
     inspiring one too — once a day; the screen only queues, the reels-worker pays."""
