@@ -777,14 +777,46 @@ async def test_only_the_business_rubro_shows(world: World) -> None:
 
 
 async def test_a_business_without_a_rubro_sees_no_account(world: World) -> None:
-    keys = world.accounts(2)
-    for key in keys:
-        world.videos(key, 1)
+    """Deivid, 2026-11-27 (round 11): a business with no rubro never sees the pool
+    unfiltered nor pays a read for it — not the free view, not «Listo»'s 12 reads, not
+    «Buscar más cuentas en TikTok», not the candidates; it gets the notice and the way
+    to «Tu rubro y tus etiquetas»."""
+    world.accounts(2)  # no reel kept: «Listo» would bring them if it went on
+    world.discover.add(
+        DiscoveredAccount(network="tiktok", handle="candidata", followers=1), terms="comida"
+    )
     world.sector = ""
     state, proxy = _drawer()
     await _show(proxy)
-    assert state.missing_rubro and state.cards == []
+    assert state.missing_rubro and state.cards == [] and state.total == 0
+    assert not state.bringing and state.bring_total == 0
     assert world.vendor.reel_requests == [] and world.spent(TENANT_A) == []
+    # the paid search is never offered nor run
+    assert state.search_mode != vm.SEARCH_OFFER
+    assert await S.search_more.fn(proxy) is None
+    assert world.vendor.requests == []
+    # and the backend refuses the unfiltered pool on its own
+    from qualify_api.creators.discover_accounts import DiscoverFilters
+
+    page = provider.page(TENANT_A, world.brands[TENANT_A], DiscoverFilters())
+    assert page.accounts == () and page.total == 0
+    for network in ("tiktok", "instagram"):
+        with pytest.raises(ValueError):
+            provider.search_more(
+                TENANT_A,
+                world.brands[TENANT_A],
+                USER_A,
+                vm.AccountsChoice(network=network),
+                vm.SearchContext(),
+            )
+
+
+def test_the_no_rubro_notice_leads_to_the_rubro_section() -> None:
+    from .discover_reels import discover_view
+
+    assert vm.NO_RUBRO_HREF == "/brand/kit?seccion=rubro&volver=%2Fcreate%3Fmodo%3Dideas"
+    rendered = str(discover_view().render())
+    assert vm.NO_RUBRO_ACTION in rendered and vm.NO_RUBRO_VIEW in rendered
 
 
 async def test_lugar_filters_the_view(world: World) -> None:

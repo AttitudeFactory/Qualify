@@ -227,7 +227,15 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   (`CAPTION_AMBIGUOUS`: «música», «artista», «casa», «venta de», «app», «hotel», «blogger»…);
   en la bio sí. La consulta calcula el motivo una vez por cuenta y solo lee `public_reels` de
   las que el perfil no decide: medida en `qualify_rf05_live` con `EXPLAIN ANALYZE`, 0,6 s (antes
-  1,6 s), casi todo en las expresiones regulares sobre perfiles y términos. Debajo del título aclara
+  1,6 s), casi todo en las expresiones regulares sobre perfiles y términos. **Vuelta 11**
+  (RUBRO-001, `docs/modelos-generativos/pruebas.md`): las palabras del filtro se ajustan con la
+  medición de 140 cuentas etiquetadas a mano (`FILTER_EXTRA` / `FILTER_DROP`, solo del filtro:
+  la búsqueda de «Negocios parecidos al tuyo» sigue con `NICHE_TAXONOMY` sin cambios), el nombre
+  y el handle cuentan como perfil y «ia» no se lee en los términos; precisión total 67 % → 76 %.
+  Un negocio sin rubro (`connect.sector` vacío) nunca ve el pool sin filtrar ni paga lecturas
+  por él: ni la vista, ni «Listo», ni «Buscar más cuentas en TikTok», ni las candidatas
+  (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve el
+  aviso con «Elegir mi rubro» (`/brand/kit?seccion=rubro&volver=…`). Debajo del título aclara
   que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
   reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
 - **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por

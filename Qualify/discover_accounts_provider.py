@@ -88,7 +88,13 @@ def load_connect(tenant_id: UUID, brand_id: UUID) -> Mapping[str, Any]:
 def page(
     tenant_id: UUID, brand_id: UUID, filters: DiscoverFilters, *, page_no: int = 0
 ) -> DiscoverPage:
-    """The free list, filtered — Postgres only."""
+    """The free list, filtered — Postgres only. Never the pool unfiltered: without the
+    business's rubro there is no list (Deivid, 2026-11-27: a business with no rubro never
+    sees, nor pays to bring, accounts of every rubro)."""
+    if not filters.business_rubro:
+        return DiscoverPage(
+            accounts=(), page=page_no, page_size=PAGE_SIZE, total=0, few_results=True
+        )
     return discover_store().page(
         tenant_id=tenant_id, brand_id=brand_id, filters=filters, page=page_no, page_size=PAGE_SIZE
     )
@@ -286,7 +292,7 @@ def search_more(
     no rubro to search for (the drawer never offers the button then)."""
     plan = search_plan(choice, context)
     network = "instagram" if choice.network == "instagram" else paid.NETWORK
-    if network == paid.NETWORK and not plan.rubro:
+    if not plan.rubro:
         raise ValueError("no rubro to search for")
     return paid.search_more_accounts(
         tenant_id=tenant_id,

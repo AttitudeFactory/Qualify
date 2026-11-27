@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import urlencode
 
 from qualify_api.creators import discover_paid as paid
 from qualify_api.creators.discover_accounts import (
@@ -43,7 +44,7 @@ from qualify_api.referentes.reel_store import Idea, PublicReel
 from qualify_api.referentes.reels import NETWORK_LABELS
 from qualify_api.tenancy.locale import COUNTRIES
 
-from . import reels_ideas_vm
+from . import catalog_vm, reels_ideas_vm
 from .reels_filters_vm import account_key, parse_account_key, place_name
 
 # --------------------------------------------------------------------------------------
@@ -113,10 +114,18 @@ RETRY = "Intentar de nuevo"
 DONE_LABEL = "Listo"
 RESET_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
-#: The business has no rubro yet: the view shows no account (never another rubro's).
+#: The business has no rubro yet: the view shows no account (never another rubro's) and
+#: reads nothing — only this, with the way to «Tu rubro y tus etiquetas» and back.
 NO_RUBRO_VIEW = (
     "Para mostrarte cuentas de tu rubro, primero elige el rubro de tu negocio en tu "
     "identidad de marca."
+)
+NO_RUBRO_ACTION = "Elegir mi rubro"
+NO_RUBRO_HREF = f"{catalog_vm.BRAND_KIT_PATH}?" + urlencode(
+    {
+        catalog_vm.BRAND_SECTION_PARAM: "rubro",
+        catalog_vm.RETURN_PARAM: catalog_vm.IDEAS_RETURN_PATH,
+    }
 )
 #: The review of the account just followed (RF-07a, Deivid 2026-11-27), over the list.
 FOLLOWED_READING = (
