@@ -22,6 +22,45 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="rubro-001"></a>
+
+## RUBRO-001 — Filtro de rubro sin IA de «Descubrir cuentas nuevas» (RF-07a, m-25119467) — 2026-11-27 · MEDIDO ANTES Y DESPUÉS DEL AJUSTE: PRECISIÓN TOTAL 67 % → 76 % (81 % → 89 % SIN DUDOSAS); COMIDA YA NO PIERDE; HUMOR SIGUE FLOJO; US$0
+
+- **Qué:** la regla gratuita que decide si una cuenta del pool es del rubro del negocio (`creators/discover_accounts.rubro_evidence`). Tiene cuatro motivos:
+  - rubro revisado;
+  - perfil (bio, categoría, hashtags y, desde la vuelta 11, nombre y handle);
+  - captions de sus reels del último año (al menos 2 reels y al menos el 30 %);
+  - un término de búsqueda: con él la cuenta solo queda como candidata.
+
+  Se comparó con un etiquetado manual de 140 cuentas en 5 rubros: comida (nibbles burger), tecnología, viajes, humor e inmobiliaria simulada. La regla se reprodujo en SQL de solo lectura sobre `qualify_rf05_live`. No hubo ninguna llamada pagada ni de IA.
+- **Datos:** [`medicion-rubro-descubrir-cuentas-20261127.md`](medicion-rubro-descubrir-cuentas-20261127.md) y su [`.csv`](medicion-rubro-descubrir-cuentas-20261127.csv).
+- **Antes del ajuste (commit `ce2ba19c`):**
+  - precisión de lo mostrado: comida 9/10, tecnología 9/10, viajes 5/10, humor 4/9, inmobiliaria 3/6;
+  - comida perdía cerca del 29 % de las cuentas del rubro, entre ellas competencia local como `sayonara._burger`;
+  - «ia» en «contenido sobre ia tachira» volvía candidatas a 482 cuentas locales en tecnología.
+- **Ajuste (aprobado por Deivid el 2026-11-27):**
+  - Palabras **solo del filtro**: se agregan en `FILTER_EXTRA` y se quitan en `FILTER_DROP`. `NICHE_TAXONOMY` y la búsqueda de «Negocios parecidos al tuyo» no cambian.
+    - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b`.
+    - Tecnología: + `\btech`, `coding`, `gadget`.
+    - Humor: + `comedy`, `meme`; sin `funny`.
+    - Viajes: − 🌎 y `lifestyle`.
+    - Inmobiliaria: − 🏡 y `property`.
+  - El nombre y el handle cuentan como parte del perfil.
+  - `\bia\b` no se lee en los términos de búsqueda (`TERM_AMBIGUOUS`).
+- **Después del ajuste (misma muestra):**
+  - precisión de lo mostrado: comida 19/21, tecnología 15/17, viajes 6/9, humor 7/15, inmobiliaria 3/4;
+  - total 50/66 (76 %), o 89 % sin contar las dudosas;
+  - cuentas del rubro que quedan fuera: en comida bajan de 9 a 0, en tecnología de 6 a 0;
+  - en tecnología, las 5 candidatas por «ia» dejan de serlo.
+- **Lo que no pasa:** en humor entran 3 colados nuevos, 2 por `meme` y 1 por `comedy`, y esas dos palabras recuperan solo 1 cuenta del rubro. Recomiendo quitarlas; es decisión de Deivid.
+- **Costo:** US$0. La consulta tarda unos 0,6 s en caliente (`EXPLAIN ANALYZE`).
+- **Pendiente:**
+  - Decidir si se quitan `meme` y `comedy`.
+  - Los textos en inglés sin las palabras de la lista siguen perdiéndose.
+  - Para las dudosas, la medición propone IA (`referentes-review-3`, unos USD 0,0014 por cuenta). No está construido.
+
+---
+
 <a id="avfoto-002"></a>
 
 ## AVFOTO-002 — Personaje ANIMADO dibujado por Seedream desde la foto de una persona real, como referencia de Seedance 2.5 (m-25129385, ADR 50 §12.12) — 2026-11-26 · Seedance 3 de 3 ACEPTADAS; falta el juicio de parecido de Deivid; US$1,69

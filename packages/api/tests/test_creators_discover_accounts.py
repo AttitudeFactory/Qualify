@@ -130,18 +130,18 @@ def test_only_the_business_rubro_never_another() -> None:
     store.add(_acc("reviewed_food", rubro="food_drink"))
     store.add(_acc("reviewed_tech", rubro="technology"), text="receta de comida")
     store.add(_acc("bio_food"), text="Las mejores hamburguesas y comida rápida 🍔")
-    store.add(_acc("term_food"), terms="recetas")
+    store.add(_acc("cuenta_termino"), terms="recetas")
     store.add(_acc("nothing_known"))
     store.add(_acc("bio_code"), text="aprende a programar")
     # measured 2026-11-27: empty bio, found by «restaurantes», its reels are travel
     store.add(
-        _acc("term_noise"),
+        _acc("cuenta_ruido"),
         terms="restaurantes",
         captions=["Que frío hace aquí", "Nicaragua no es lo que parece!", "Me voy 🥺"],
     )
     # empty bio, found by «comida rapida», its reels are food
     store.add(
-        _acc("reels_food"),
+        _acc("cuenta_reels"),
         terms="comidarapida",
         captions=["la mejor comida de petare", "receta de arepas", "viaje"],
     )
@@ -150,10 +150,64 @@ def test_only_the_business_rubro_never_another() -> None:
     assert {a.handle: a.rubro_evidence for a in page.accounts} == {
         "reviewed_food": RUBRO_BY_REVIEW,
         "bio_food": RUBRO_BY_PROFILE,
-        "reels_food": RUBRO_BY_REELS,
-        "term_food": RUBRO_BY_SEARCH,  # a candidate: judged once its reels are brought
+        "cuenta_reels": RUBRO_BY_REELS,
+        "cuenta_termino": RUBRO_BY_SEARCH,  # a candidate: judged once its reels are brought
     }
     assert len(_handles(store, tenant, brand)) == 8  # no rule without a rubro
+
+
+@pytest.mark.parametrize(
+    ("handle", "rubro", "facts"),
+    [
+        # RUBRO-001, lost before the round-11 words (the business's own competition too)
+        ("sayonara._burger", "food_drink", {}),
+        ("woodmanburgers", "food_drink", {"hashtags": '["smashburger", "fries", "meal"]'}),
+        ("4neeka", "food_drink", {"hashtags": '["burgertok", "burgerrecipe"]'}),
+        ("hamburguesas_mati", "food_drink", {}),
+        ("anniefoodie", "food_drink", {"hashtags": '["nycfood"]'}),
+        ("tatechtips", "technology", {"hashtags": '["techtips"]'}),
+        ("venezuelanmemes", "entertainment", {}),
+    ],
+)
+def test_the_measured_lost_accounts_are_in_now(handle: str, rubro: str, facts: dict) -> None:
+    """Their name, handle or hashtags name the rubro with the filter's words."""
+    from qualify_api.creators.discover_accounts import RUBRO_BY_PROFILE, rubro_evidence
+
+    profile = f"{facts.get('hashtags', '')} {handle}"
+    assert rubro_evidence("", profile, (), "", rubro) == RUBRO_BY_PROFILE
+
+
+@pytest.mark.parametrize(
+    ("handle", "rubro", "profile", "terms"),
+    [
+        # RUBRO-001, in by a word that named the rubro in passing
+        ("dailymail", "travel_lifestyle", "News, sport and celebrity 🌎", ""),
+        ("childfree.clerb", "travel_lifestyle", '["childfreelifestyle", "dinks"]', ""),
+        ("evtvmiami", "real_estate", '["propertymanagementflorida", "noticias"]', ""),
+        ("cookinginthemidwest", "real_estate", "Recipes from my kitchen 🏡", ""),
+        # a candidate only by «ia» in a local search term: never one now
+        ("luisortega.oficial", "technology", "", "contenido sobre ia tachira"),
+    ],
+)
+def test_the_measured_strays_are_out_now(handle: str, rubro: str, profile: str, terms: str) -> None:
+    from qualify_api.creators.discover_accounts import rubro_evidence
+
+    assert rubro_evidence("", f"{profile} {handle}", (), terms, rubro) == ""
+
+
+def test_the_referentes_search_keeps_its_own_taxonomy() -> None:
+    """The round-11 words are the filter's only: «Negocios parecidos al tuyo» reads
+    `discovery_seed.NICHE_TAXONOMY`, which did not change."""
+    from qualify_api.creators.discover_accounts import filter_keywords
+    from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, detect_niches
+
+    assert "lifestyle" in NICHE_TAXONOMY["travel_lifestyle"]["keywords"]
+    assert "burger" not in NICHE_TAXONOMY["food_drink"]["keywords"]
+    assert "travel_lifestyle" in detect_niches("childfreelifestyle")
+    assert "lifestyle" not in filter_keywords("travel_lifestyle")
+    assert "burger" in filter_keywords("food_drink") and "funny" not in filter_keywords(
+        "entertainment"
+    )
 
 
 def test_the_reels_name_the_rubro_in_two_and_thirty_percent_of_them() -> None:

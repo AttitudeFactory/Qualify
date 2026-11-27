@@ -77,7 +77,7 @@ from sqlalchemy.orm import Session
 from qualify_api.creators.metrics import MATURITY_DAYS, MIN_SAMPLE
 from qualify_api.creators.models import NETWORKS
 from qualify_api.referentes.ai import RUBRO_OTHER, RUBROS, normalize_country
-from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, _fold, _slug, detect_niches
+from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, _fold, _slug
 from qualify_api.referentes.repository import (
     AccountLabel,
     ReferentesRepository,
@@ -338,11 +338,61 @@ _FOLD_SQL = (
 )
 
 
-def rubro_regex(rubro: str) -> str:
-    """The rubro's keywords (`discovery_seed.NICHE_TAXONOMY`, the ones the Referentes search
-    matches bios with) as one Postgres regex, the word boundaries in Postgres' spelling."""
-    keywords = NICHE_TAXONOMY[rubro]["keywords"]
+#: RUBRO-001 (Deivid approved, 2026-11-27, round 11): the words this filter adds to and
+#: drops from the taxonomy's, measured on 140 accounts labeled by hand
+#: (`docs/modelos-generativos/medicion-rubro-descubrir-cuentas-20261127.md`). Kept here,
+#: not in `discovery_seed.NICHE_TAXONOMY`: the Referentes search («Negocios parecidos al
+#: tuyo») reads that one and was not measured with them.
+FILTER_EXTRA: dict[str, tuple[str, ...]] = {
+    # «#nycfood», «smashburgers», «hamburguesas_mati»: the food accounts it was losing
+    "food_drink": ("burger", "hamburgues", r"\bsmash", "recipe", "cooking", "food"),
+    "technology": (r"\btech", "coding", "gadget"),
+    # not «funny»: four accounts of other rubros came in with it
+    "entertainment": ("comedy", "meme"),
+}
+FILTER_DROP: dict[str, frozenset[str]] = {
+    # a globe on a news account, «childfreelifestyle»
+    "travel_lifestyle": frozenset({"\U0001f30e", "lifestyle"}),
+    # a house on a recipes account, «propertymanagementflorida»
+    "real_estate": frozenset({"\U0001f3e1", "property"}),
+    # `food` without its boundary covers it
+    "food_drink": frozenset({r"\bfood"}),
+}
+#: Never read in a search term: «contenido sobre ia tachira» made 482 local accounts
+#: technology candidates (RUBRO-001).
+TERM_AMBIGUOUS: frozenset[str] = frozenset({r"\bia\b"})
+
+
+def filter_keywords(rubro: str) -> list[str]:
+    """The words this filter reads a profile with: the taxonomy's, `FILTER_DROP` out,
+    `FILTER_EXTRA` in."""
+    drop = FILTER_DROP.get(rubro, frozenset())
+    words = [k for k in NICHE_TAXONOMY[rubro]["keywords"] if k not in drop]
+    return list(dict.fromkeys([*words, *FILTER_EXTRA.get(rubro, ())]))
+
+
+def term_keywords(rubro: str) -> list[str]:
+    """The words a search term is read with (`TERM_AMBIGUOUS` out)."""
+    return [k for k in filter_keywords(rubro) if k not in TERM_AMBIGUOUS]
+
+
+def _postgres_regex(keywords: Sequence[str]) -> str:
     return "(" + "|".join(k.replace("\\b", "\\y") for k in keywords) + ")"
+
+
+def _names(text: str, keywords: Sequence[str]) -> bool:
+    folded = _fold(text)
+    return any(re.search(k, folded) for k in keywords)
+
+
+def rubro_regex(rubro: str) -> str:
+    """`filter_keywords` as one Postgres regex, the word boundaries in Postgres' spelling."""
+    return _postgres_regex(filter_keywords(rubro))
+
+
+def term_regex(rubro: str) -> str:
+    """`term_keywords` as one Postgres regex."""
+    return _postgres_regex(term_keywords(rubro))
 
 
 #: The taxonomy's words a bio can carry but a caption cannot: in captions they name
@@ -383,14 +433,13 @@ CAPTION_AMBIGUOUS: frozenset[str] = frozenset(
 
 
 def caption_keywords(rubro: str) -> list[str]:
-    """The rubro's taxonomy words a caption is judged with (`CAPTION_AMBIGUOUS` left
-    out)."""
-    return [k for k in NICHE_TAXONOMY[rubro]["keywords"] if k not in CAPTION_AMBIGUOUS]
+    """The filter's words a caption is judged with (`CAPTION_AMBIGUOUS` left out)."""
+    return [k for k in filter_keywords(rubro) if k not in CAPTION_AMBIGUOUS]
 
 
 def caption_regex(rubro: str) -> str:
     """`caption_keywords` as one Postgres regex (word boundaries in Postgres' spelling)."""
-    return "(" + "|".join(k.replace("\\b", "\\y") for k in caption_keywords(rubro)) + ")"
+    return _postgres_regex(caption_keywords(rubro))
 
 
 def reels_name_rubro(captions: Sequence[str], business_rubro: str) -> bool:
@@ -399,8 +448,8 @@ def reels_name_rubro(captions: Sequence[str], business_rubro: str) -> bool:
     the taxonomy's own words, the ambiguous ones out (`caption_keywords`)."""
     if not captions or business_rubro not in NICHE_TAXONOMY:
         return False
-    patterns = [re.compile(k) for k in caption_keywords(business_rubro)]
-    hits = sum(1 for c in captions if any(p.search(_fold(c)) for p in patterns))
+    words = caption_keywords(business_rubro)
+    hits = sum(1 for c in captions if _names(c, words))
     return hits >= REELS_RUBRO_MIN and hits >= REELS_RUBRO_SHARE * len(captions)
 
 
@@ -413,19 +462,21 @@ def rubro_evidence(
 ) -> str:
     """The business's rubro rule (Deivid, 2026-11-27, round 10), as the `RUBRO_BY_*` that
     lets the account in, or "" (out). An account the review gave a rubro is in only with
-    that same rubro; one not reviewed yet when its profile (bio, category, hashtags) names
-    it, else when its kept reels' captions do; with no reel kept, a search term that
-    found it makes it a candidate only. Nothing known → out (never another rubro's
-    reels). Without a rubro rule every account is in (`RUBRO_BY_REVIEW`)."""
+    that same rubro; one not reviewed yet when its profile (bio, category, hashtags, its
+    name and handle) names it, else when its kept reels' captions do; with no reel kept,
+    a search term that found it makes it a candidate only. Nothing known → out (never
+    another rubro's reels). Without a rubro rule every account is in (`RUBRO_BY_REVIEW`)."""
     if not business_rubro:
         return RUBRO_BY_REVIEW
     if account_rubro:
         return RUBRO_BY_REVIEW if account_rubro == business_rubro else ""
-    if business_rubro in detect_niches(profile):
+    if business_rubro not in NICHE_TAXONOMY:
+        return ""
+    if _names(profile, filter_keywords(business_rubro)):
         return RUBRO_BY_PROFILE
     if captions:
         return RUBRO_BY_REELS if reels_name_rubro(captions, business_rubro) else ""
-    return RUBRO_BY_SEARCH if business_rubro in detect_niches(terms) else ""
+    return RUBRO_BY_SEARCH if _names(terms, term_keywords(business_rubro)) else ""
 
 
 def in_business_rubro(
@@ -602,7 +653,7 @@ class MemoryDiscoverStore:
                 return ""
             return rubro_evidence(
                 a.rubro,
-                self.texts.get(a.key, ""),
+                f"{self.texts.get(a.key, '')} {a.full_name} {a.handle}",
                 [c for at, c in self.captions.get(a.key, ()) if at is None or at >= since],
                 self.terms.get(a.key, ""),
                 filters.business_rubro,
@@ -769,6 +820,7 @@ def _where(filters: DiscoverFilters) -> tuple[str, str, dict[str, Any]]:
             f_rubro=filters.business_rubro,
             f_rubro_rx=rubro_regex(filters.business_rubro),
             f_caption_rx=caption_regex(filters.business_rubro),
+            f_term_rx=term_regex(filters.business_rubro),
             f_reels_min=REELS_RUBRO_MIN,
             f_reels_share=REELS_RUBRO_SHARE,
             by_review=RUBRO_BY_REVIEW,
@@ -791,7 +843,11 @@ def _where(filters: DiscoverFilters) -> tuple[str, str, dict[str, Any]]:
     return " AND ".join(base), " AND ".join(derived), params
 
 
-_PROFILE_SQL = _FOLD_SQL.format(x="c.bio || ' ' || c.category || ' ' || c.hashtags::text")
+#: What an account says of itself: bio, category, hashtags, and (RUBRO-001) its display
+#: name and handle — «anniefoodie», «hamburguesas_mati».
+_PROFILE_SQL = _FOLD_SQL.format(
+    x="concat_ws(' ', c.bio, c.category, c.hashtags::text, c.full_name, c.handle)"
+)
 #: `rubro_evidence` in SQL (round 10): the account's kept reels of the last
 #: `REELS_RUBRO_DAYS` — how many, and how many whose caption names the rubro — read only
 #: for an account the review and the profile left undecided (index
@@ -806,7 +862,7 @@ _REELS_JOIN = (
 #: The accounts a search term naming the rubro came across — one pass over the sightings.
 _TERM_HITS_SQL = (
     "term_hits AS MATERIALIZED (SELECT DISTINCT rs.network, rs.handle "
-    "FROM creator_sightings rs WHERE " + _FOLD_SQL.format(x="rs.term") + " ~ :f_rubro_rx),\n"
+    "FROM creator_sightings rs WHERE " + _FOLD_SQL.format(x="rs.term") + " ~ :f_term_rx),\n"
 )
 _TERM_HIT_SQL = (
     "EXISTS (SELECT 1 FROM term_hits th WHERE th.network = c.network AND th.handle = c.handle)"
@@ -996,6 +1052,12 @@ __all__ = [
     "CAPTION_AMBIGUOUS",
     "caption_keywords",
     "caption_regex",
+    "FILTER_DROP",
+    "FILTER_EXTRA",
+    "TERM_AMBIGUOUS",
+    "filter_keywords",
+    "term_keywords",
+    "term_regex",
     "in_business_rubro",
     "reels_name_rubro",
     "rubro_evidence",
