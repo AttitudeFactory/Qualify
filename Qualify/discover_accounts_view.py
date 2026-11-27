@@ -134,6 +134,22 @@ class DiscoverAccountsState(rx.State):
         """The review of the account just followed is still in line or running."""
         return self.followed_state in (competitors_state.STATE_READING, "slow")
 
+    @rx.var
+    def followed_ended(self) -> bool:
+        """The review ended with something to say (none fits, no reel, a limit, a
+        failure): the notice stays over the list, never under an empty state."""
+        return self.followed_state not in (
+            "",
+            competitors_state.STATE_READING,
+            "slow",
+        ) and bool(self.followed_text)
+
+    @rx.event
+    def forget_followed(self) -> None:
+        """The owner left the account's own list: its review's notice goes too."""
+        self.followed_key = self.followed_state = self.followed_text = ""
+        self.followed_cards = []
+
     # -- the filters ----------------------------------------------------------------------
 
     def _choice(self) -> vm.AccountsChoice:
@@ -491,7 +507,9 @@ class DiscoverAccountsState(rx.State):
         async with self:
             if self.followed_key != key:
                 return None
-            self.followed_cards = shown
+            # a review already ended (its list read again) keeps no kept reels
+            if self.followed_state in (competitors_state.STATE_READING, "slow"):
+                self.followed_cards = shown
         try:
             answer = await asyncio.to_thread(provider.read_followed, tenant_id, brand_id, *pair)
         except Exception as exc:  # noqa: BLE001 — the notice says it, the log keeps why
@@ -546,7 +564,7 @@ class DiscoverAccountsState(rx.State):
             tenant_id = tenant_uuid(self._tenant) if self._tenant else None
             if not key or tenant_id is None or not self._brand:
                 return None
-            if self.followed_state != competitors_state.STATE_READING:
+            if self.followed_state not in (competitors_state.STATE_READING, "slow"):
                 return None
             brand_id = UUID(self._brand)
         pair = vm.parse_key(key)
@@ -1133,6 +1151,16 @@ def followed_status() -> rx.Component:
                 aria_hidden="true",
             ),
         ),
+        # «tardando»: still looked at, once a minute, so the list comes back when it ends
+        rx.cond(
+            S.followed_state == "slow",
+            rx.moment(
+                interval=vm.FOLLOWED_SLOW_WATCH_MS,
+                on_change=S.watch_followed,
+                display="none",
+                aria_hidden="true",
+            ),
+        ),
     )
 
 
@@ -1149,7 +1177,7 @@ def followed_reels_view() -> rx.Component:
             rx.foreach(S.followed_cards, _pending_tile),
             class_name="q-dr-grid",
             role="list",
-            aria_label="Reels de la cuenta que estamos revisando",
+            aria_label=vm.FOLLOWED_LIST_LABEL,
         ),
     )
 

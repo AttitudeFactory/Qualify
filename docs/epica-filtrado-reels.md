@@ -271,7 +271,12 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   12 más vistos) en la tarjeta de siempre, sin «Hacer uno parecido» y con la línea «Lo estamos
   revisando con tus productos.»; sin reels guardados queda solo el aviso. Al terminar, la lista
   se vuelve a leer y las ideas aprobadas toman su lugar (vuelta 9, Deivid 2026-11-27). La frase
-  «Estás viendo reels de cuentas que aún no sigues.» va centrada, también junto al botón.
+  «Estás viendo reels de cuentas que aún no sigues.» va centrada, también junto al botón. Si la
+  revisión termina sin nada que mostrar («ninguno encaja», sin reels, un tope o una falla) y
+  «Cuenta» es esa cuenta, queda su aviso y, en lugar de «No hay reels con estos filtros», un
+  botón suave «Ver todas tus inspiraciones» / «Ver todos tus competidores» que quita «Cuenta».
+  Los reels guardados reemplazan la lista solo si «Cuenta» es exactamente esa cuenta, y en
+  «tardando» la pantalla sigue mirando la revisión una vez por minuto.
   Costo por cuenta: hasta 8 reels revisados con `claude-sonnet-5` (≈ USD 0,01–0,02) y hasta 2
   transcripciones de Instagram (2 créditos); la lectura se reusa si es fresca (72 h y cubre los
   días). Sobre la lista: «Estamos revisando sus reels con tus productos. La lista se actualiza

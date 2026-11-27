@@ -535,6 +535,16 @@ class DiscoverReelsState(rx.State):
         return self._start_refilter()
 
     @rx.event
+    def show_all_accounts(self) -> Any:
+        """«Ver todas tus inspiraciones» / «Ver todos tus competidores» under the notice
+        of a review that left nothing to show: «Cuenta» back to «Todas», on the same side,
+        and the review's notice goes. What is stored, free."""
+        self.sheet = ""
+        self._set_choice(self._choice().but(accounts=()))
+        events = self._start_refilter()
+        return [accounts_view.DiscoverAccountsState.forget_followed, *events]
+
+    @rx.event
     def show_inspiring(self) -> Any:
         """«Ver cuentas que te inspiran» (competitors not read yet): back to the inspiring
         side."""
@@ -1609,6 +1619,7 @@ def _tile(reel: rx.Var[dict[str, str]], *, more: bool = False, note: str = "") -
         padding="0.6rem",
         width="100%",
         class_name="q-dr-card",
+        role="listitem",
         # Keep each card tied to its reel when the list changes.
         key=reel["key"],
     )
@@ -2393,6 +2404,26 @@ def _change_competitors_line() -> rx.Component:
     )
 
 
+def _show_all_accounts() -> rx.Component:
+    """Under the notice of a review that left nothing (RF-07a, Deivid 2026-11-27): one
+    soft button, the full width, back to every account of the side on screen."""
+    S = DiscoverReelsState
+    return rx.button(
+        rx.icon("users", size=T.ICON_SM, aria_hidden="true"),
+        rx.cond(
+            S.on_competitors,
+            accounts_view.vm.SHOW_ALL_COMPETITORS,
+            accounts_view.vm.SHOW_ALL_INSPIRING,
+        ),
+        type="button",
+        variant="soft",
+        size="2",
+        width="100%",
+        min_height=_TARGET,
+        on_click=S.show_all_accounts,
+    )
+
+
 def _ideas() -> rx.Component:
     """The notice of a newer run that failed — «No pudimos traer ideas nuevas», in the info
     tone (founder, 2026-11-04): the ideas below are still true and there is nothing to
@@ -2429,6 +2460,10 @@ def _ideas() -> rx.Component:
             spacing="4",
             width="100%",
         ),
+    )
+    # «Cuenta» is exactly the account just followed (never hides other accounts' reels)
+    only_followed = (S.filter_accounts.length() == 1) & S.filter_accounts.contains(
+        accounts_view.DiscoverAccountsState.followed_key
     )
     return rx.vstack(
         rx.cond(
@@ -2471,12 +2506,17 @@ def _ideas() -> rx.Component:
                     # reviewed and «Cuenta» shows it, its kept reels — never the empty
                     # «No hay reels con estos filtros» that contradicts the notice
                     rx.cond(
-                        accounts_view.DiscoverAccountsState.followed_pending
-                        & S.filter_accounts.contains(
-                            accounts_view.DiscoverAccountsState.followed_key
-                        ),
+                        accounts_view.DiscoverAccountsState.followed_pending & only_followed,
                         accounts_view.followed_reels_view(),
-                        lists,
+                        # an ended review with nothing to show: its notice and the way
+                        # to every account of the side — never the empty state under it
+                        rx.cond(
+                            accounts_view.DiscoverAccountsState.followed_ended
+                            & only_followed
+                            & (S.empty_kind != ""),
+                            _show_all_accounts(),
+                            lists,
+                        ),
                     ),
                     # a filtered read in flight: the list dims and takes no clicks until
                     # it lands

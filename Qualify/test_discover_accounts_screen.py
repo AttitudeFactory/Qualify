@@ -430,11 +430,89 @@ async def test_while_the_followed_account_is_reviewed_its_kept_reels_show(
 
 
 def test_the_review_shows_kept_reels_in_place_of_the_empty_list() -> None:
+    import inspect
+
+    from . import discover_reels
     from .discover_reels import discover_view
 
     rendered = str(discover_view().render())
-    assert vm.FOLLOWED_PENDING_NOTE in rendered
-    assert "Reels de la cuenta que estamos revisando" in rendered
+    assert vm.FOLLOWED_PENDING_NOTE in rendered and vm.FOLLOWED_LIST_LABEL in rendered
+    assert vm.SHOW_ALL_INSPIRING in rendered and vm.SHOW_ALL_COMPETITORS in rendered
+    assert "listitem" in rendered  # every card of the grids is an item of its list
+    # only when «Cuenta» is exactly that account: other accounts' reels are never hidden
+    assert "filter_accounts.length() == 1" in inspect.getsource(discover_reels._ideas)
+
+
+async def test_a_slow_review_is_still_looked_at_and_the_list_comes_back(
+    world: World, monkeypatch: Any
+) -> None:
+    keys = world.accounts(1)
+    world.videos(keys[0], 2)
+    state, proxy = _drawer()
+    await _show(proxy)
+    await S.follow.fn(proxy, keys[0], "referente")
+    await S.review_followed.fn(proxy, keys[0])
+    state._followed_since -= vm.FOLLOWED_PATIENCE_SECONDS + 1
+    monkeypatch.setattr(
+        provider, "followed_read_state", lambda *_: provider.FollowedRead("reading", "…")
+    )
+    await S.watch_followed.fn(proxy)
+    assert state.followed_state == "slow" and state.followed_pending and state.followed_cards
+    monkeypatch.setattr(
+        provider, "followed_read_state", lambda *_: provider.FollowedRead("done", "", ideas=2)
+    )
+    done = await S.watch_followed.fn(proxy)  # «tardando» keeps looking, once a minute
+    assert "refilter" in str(done)
+    assert not state.followed_pending and state.followed_cards == []
+
+
+async def test_kept_reels_read_after_the_review_ended_are_not_kept(
+    world: World, monkeypatch: Any
+) -> None:
+    keys = world.accounts(1)
+    world.videos(keys[0], 2)
+    state, proxy = _drawer()
+    await _show(proxy)
+    await S.follow.fn(proxy, keys[0], "referente")
+
+    def ended_meanwhile(*_: Any, **__: Any) -> dict[Any, Any]:
+        state.followed_state = "done"  # the clock painted the end before this read came back
+        return {}
+
+    monkeypatch.setattr(provider, "kept_reels", ended_meanwhile)
+    await S.review_followed.fn(proxy, keys[0])
+    assert state.followed_cards == []
+
+
+async def test_none_fits_offers_every_account_of_the_side_not_an_empty_state(
+    world: World, monkeypatch: Any
+) -> None:
+    """Deivid, 2026-11-27: a review that ended with no idea leaves its notice and «Ver todas
+    tus inspiraciones» / «Ver todos tus competidores», which takes «Cuenta» off — never
+    «No hay reels con estos filtros» under «ninguno encaja»."""
+    from .discover_reels import DiscoverReelsState
+
+    keys = world.accounts(1)
+    world.videos(keys[0], 1)
+    state, proxy = _drawer()
+    await _show(proxy)
+    await S.follow.fn(proxy, keys[0], "competencia")
+    await S.review_followed.fn(proxy, keys[0])
+    monkeypatch.setattr(
+        provider,
+        "followed_read_state",
+        lambda *_: provider.FollowedRead("done", "", empty_reason=provider.NONE_FIT),
+    )
+    await S.watch_followed.fn(proxy)
+    assert state.followed_ended and state.followed_text == vm.FOLLOWED_NONE
+    reels = DiscoverReelsState()
+    reels._brand_id, reels._cards_tenant_id = str(uuid4()), str(TENANT_A)
+    reels.filter_kind, reels.filter_accounts = "competencia", [keys[0]]
+    events = DiscoverReelsState.show_all_accounts.fn(reels)
+    assert reels.filter_accounts == [] and reels.filter_kind == "competencia"
+    assert "forget_followed" in str(events) and "refilter" in str(events)
+    S.forget_followed.fn(state)
+    assert not state.followed_ended and state.followed_key == ""
 
 
 async def test_the_account_followed_as_inspiration_is_queued_for_review(world: World) -> None:

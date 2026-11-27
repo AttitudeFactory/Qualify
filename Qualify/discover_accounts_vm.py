@@ -412,6 +412,13 @@ def new_account_card(
 #: many — each with this line in place of «Hacer uno parecido» (not reviewed yet).
 FOLLOWED_SHOWN = 12
 FOLLOWED_PENDING_NOTE = "Lo estamos revisando con tus productos."
+FOLLOWED_LIST_LABEL = "Reels de la cuenta que estamos revisando"
+#: «Ninguno encaja» (and any other ended review with nothing to show) on the account's
+#: side: the way back to every account of that side, in place of the empty state.
+SHOW_ALL_INSPIRING = "Ver todas tus inspiraciones"
+SHOW_ALL_COMPETITORS = "Ver todos tus competidores"
+#: In «slow» the review is still looked at, less often (review of 2026-11-27).
+FOLLOWED_SLOW_WATCH_MS = 60_000
 
 
 def followed_cards(reels: Sequence[PublicReel], *, now: datetime) -> list[dict[str, str]]:
