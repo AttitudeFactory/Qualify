@@ -172,6 +172,32 @@ def test_the_reels_name_the_rubro_in_two_and_thirty_percent_of_them() -> None:
     assert reels_name_rubro([food] * 2 + [other] * 4, "food_drink")  # 33 %
     assert reels_name_rubro([food] * 10, "food_drink")
     assert not reels_name_rubro([food] * 10, "technology")
+
+
+def test_the_ambiguous_words_of_a_bio_never_judge_a_caption() -> None:
+    """Review of 2026-11-27: a song's credit, «hecho en casa» or an app name almost any
+    reel — they still count in a bio, never in a caption."""
+    from qualify_api.creators.discover_accounts import caption_keywords, reels_name_rubro
+
+    songs = ["Música: Bad Bunny 🎵", "Sonido original - artista"] * 3
+    homes = ["Pan hecho en casa", "Venta de ropa en la casa"] * 3
+    assert not reels_name_rubro(songs, "entertainment")
+    assert not reels_name_rubro(homes, "real_estate")
+    assert reels_name_rubro(["Apartamento en arriendo", "Inmueble en venta"], "real_estate")
+    assert "musica" not in caption_keywords("entertainment")
+    assert "comida" in caption_keywords("food_drink")
+
+
+def test_only_the_last_years_reels_judge_an_account() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    store, tenant, brand = _world()
+    now = datetime(2026, 11, 27, tzinfo=UTC)
+    old = now - timedelta(days=400)
+    store.add(_acc("vieja"), captions=[(old, "rica comida"), (old, "comida casera")])
+    food = DiscoverFilters(business_rubro="food_drink")
+    page = store.page(tenant_id=tenant, brand_id=brand, filters=food, now=now)
+    assert [a.handle for a in page.accounts] == []
     with pytest.raises(ValueError):
         DiscoverFilters(business_rubro="otro")
 

@@ -62,6 +62,7 @@ unrelated accounts on top (music, programming); the list now leads with reach.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -76,7 +77,7 @@ from sqlalchemy.orm import Session
 from qualify_api.creators.metrics import MATURITY_DAYS, MIN_SAMPLE
 from qualify_api.creators.models import NETWORKS
 from qualify_api.referentes.ai import RUBRO_OTHER, RUBROS, normalize_country
-from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, _slug, detect_niches
+from qualify_api.referentes.discovery_seed import NICHE_TAXONOMY, _fold, _slug, detect_niches
 from qualify_api.referentes.repository import (
     AccountLabel,
     ReferentesRepository,
@@ -344,13 +345,59 @@ def rubro_regex(rubro: str) -> str:
     return "(" + "|".join(k.replace("\\b", "\\y") for k in keywords) + ")"
 
 
+#: The taxonomy's words a bio can carry but a caption cannot: in captions they name
+#: almost any reel (a song's credit, «hecho en casa», «venta de ropa», an app, a hotel
+#: on a trip) — review of 2026-11-27, round 10. Left out of the captions' rule only.
+CAPTION_AMBIGUOUS: frozenset[str] = frozenset(
+    {
+        r"venta de",
+        r"\bcasa[s]?\b",
+        r"musica",
+        r"music",
+        r"artista",
+        r"artist",
+        r"blogger",
+        r"lifestyle",
+        r"estilo de vida",
+        r"hotel",
+        r"aventura",
+        r"\btour",
+        r"\bapp\b",
+        r"internet",
+        r"\bia\b",
+        r"health",
+        r"\bsport",
+        r"\bfit",
+        r"running",
+        r"academ",
+        r"colegio",
+        r"school",
+        r"\bschool",
+        r"\bstyle\b",
+        r"salon",
+    }
+)
+
+
+def caption_keywords(rubro: str) -> list[str]:
+    """The rubro's taxonomy words a caption is judged with (`CAPTION_AMBIGUOUS` left
+    out)."""
+    return [k for k in NICHE_TAXONOMY[rubro]["keywords"] if k not in CAPTION_AMBIGUOUS]
+
+
+def caption_regex(rubro: str) -> str:
+    """`caption_keywords` as one Postgres regex (word boundaries in Postgres' spelling)."""
+    return "(" + "|".join(k.replace("\\b", "\\y") for k in caption_keywords(rubro)) + ")"
+
+
 def reels_name_rubro(captions: Sequence[str], business_rubro: str) -> bool:
     """The captions (and their hashtags) of an account's reels name the rubro often
     enough: in `REELS_RUBRO_MIN` of them and at least `REELS_RUBRO_SHARE` of all. Free:
-    the taxonomy's own keywords (`discovery_seed.detect_niches`)."""
-    if not captions:
+    the taxonomy's own words, the ambiguous ones out (`caption_keywords`)."""
+    if not captions or business_rubro not in NICHE_TAXONOMY:
         return False
-    hits = sum(1 for caption in captions if business_rubro in detect_niches(caption))
+    patterns = [re.compile(k) for k in caption_keywords(business_rubro)]
+    hits = sum(1 for c in captions if any(p.search(_fold(c)) for p in patterns))
     return hits >= REELS_RUBRO_MIN and hits >= REELS_RUBRO_SHARE * len(captions)
 
 
@@ -492,8 +539,9 @@ class MemoryDiscoverStore:
     texts: dict[Key, str] = field(default_factory=dict)
     #: The search terms that found each account (`creator_sightings.term`).
     terms: dict[Key, str] = field(default_factory=dict)
-    #: The captions of each account's kept reels of the last `REELS_RUBRO_DAYS`.
-    captions: dict[Key, list[str]] = field(default_factory=dict)
+    #: The captions of each account's kept reels, with when each was posted (None =
+    #: unknown); `page` judges those of the last `REELS_RUBRO_DAYS`, as the SQL does.
+    captions: dict[Key, list[tuple[datetime | None, str]]] = field(default_factory=dict)
     private: set[Key] = field(default_factory=set)
     brands: dict[UUID, UUID] = field(default_factory=dict)  # brand → tenant
 
@@ -505,7 +553,7 @@ class MemoryDiscoverStore:
         cities: Iterable[str] = (),
         text: str = "",
         terms: str = "",
-        captions: Iterable[str] = (),
+        captions: Iterable[str | tuple[datetime | None, str]] = (),
     ) -> None:
         account = replace(account, handle=normalize_handle(account.handle))
         self.pool = [a for a in self.pool if a.key != account.key] + [account]
@@ -514,7 +562,9 @@ class MemoryDiscoverStore:
             self.texts[account.key] = f"{self.texts.get(account.key, '')} {text}".strip()
         if terms:
             self.terms[account.key] = f"{self.terms.get(account.key, '')} {terms}".strip()
-        self.captions.setdefault(account.key, []).extend(captions)
+        self.captions.setdefault(account.key, []).extend(
+            c if isinstance(c, tuple) else (None, c) for c in captions
+        )
         self.cities.setdefault(account.key, set()).update(
             slug for slug in (city_slug_of(c) for c in cities) if slug
         )
@@ -542,6 +592,7 @@ class MemoryDiscoverStore:
         page, page_size = _page_args(page, page_size)
         self._check_brand(tenant_id, brand_id)
         labeled = self._labeled(tenant_id, brand_id)
+        since = (now or datetime.now(UTC)) - timedelta(days=REELS_RUBRO_DAYS)
 
         def evidence(a: DiscoveredAccount) -> str:
             if not filters.business_rubro:
@@ -549,7 +600,7 @@ class MemoryDiscoverStore:
             return rubro_evidence(
                 a.rubro,
                 self.texts.get(a.key, ""),
-                self.captions.get(a.key, ()),
+                [c for at, c in self.captions.get(a.key, ()) if at is None or at >= since],
                 self.terms.get(a.key, ""),
                 filters.business_rubro,
             )
@@ -592,14 +643,20 @@ class MemoryDiscoverStore:
 #: already limits them to the session's tenant. The global tables are read only as
 #: aggregates per account — nothing per tenant comes out of them.
 _POOL_SQL = """
-WITH candidates AS (
-    SELECT c.*, {evidence} AS rubro_evidence
-    FROM creators c {reels_join}
+WITH {term_hits}base AS MATERIALIZED (
+    SELECT c.*, {profile_hit} AS profile_hit, {term_hit} AS term_hit
+    FROM creators c
     WHERE NOT c.is_private AND NOT c.missing AND {base_where}
       AND NOT EXISTS (
           SELECT 1 FROM brand_account_labels l
           WHERE l.brand_id = :brand_id AND l.network = c.network AND l.handle = c.handle
       )
+),
+candidates AS MATERIALIZED (
+    SELECT * FROM (
+        SELECT c.*, {evidence} AS rubro_evidence FROM base c {reels_join}
+    ) k
+    WHERE {evidence_filter}
 ),
 reel_stats AS (
     SELECT r.network, r.handle,
@@ -704,10 +761,11 @@ def _where(filters: DiscoverFilters) -> tuple[str, str, dict[str, Any]]:
         base.append("c.rubro = ANY(:f_rubros)")
         params["f_rubros"] = list(filters.rubros)
     if filters.business_rubro:
-        base.append(f"({_EVIDENCE_SQL}) <> ''")
+        # the rule itself is `rubro_evidence`, computed once per account in `candidates`
         params.update(
             f_rubro=filters.business_rubro,
             f_rubro_rx=rubro_regex(filters.business_rubro),
+            f_caption_rx=caption_regex(filters.business_rubro),
             f_reels_min=REELS_RUBRO_MIN,
             f_reels_share=REELS_RUBRO_SHARE,
             by_review=RUBRO_BY_REVIEW,
@@ -730,27 +788,35 @@ def _where(filters: DiscoverFilters) -> tuple[str, str, dict[str, Any]]:
     return " AND ".join(base), " AND ".join(derived), params
 
 
+_PROFILE_SQL = _FOLD_SQL.format(x="c.bio || ' ' || c.category || ' ' || c.hashtags::text")
 #: `rubro_evidence` in SQL (round 10): the account's kept reels of the last
-#: `REELS_RUBRO_DAYS` — how many, and how many whose caption names the rubro — joined once
-#: per candidate account (index `ix_public_reels_account`).
+#: `REELS_RUBRO_DAYS` — how many, and how many whose caption names the rubro — read only
+#: for an account the review and the profile left undecided (index
+#: `ix_public_reels_account`); the others never touch `public_reels`.
 _REELS_JOIN = (
     "LEFT JOIN LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE "
     + _FOLD_SQL.format(x="r.caption")
-    + " ~ :f_rubro_rx) AS hit FROM public_reels r WHERE r.network = c.network "
+    + " ~ :f_caption_rx) AS hit FROM public_reels r WHERE c.rubro = '' "
+    "AND NOT c.profile_hit AND r.network = c.network "
     "AND r.handle = c.handle AND r.taken_at >= :f_reels_since) rk ON TRUE"
 )
+#: The accounts a search term naming the rubro came across — one pass over the sightings.
+_TERM_HITS_SQL = (
+    "term_hits AS MATERIALIZED (SELECT DISTINCT rs.network, rs.handle "
+    "FROM creator_sightings rs WHERE " + _FOLD_SQL.format(x="rs.term") + " ~ :f_rubro_rx),\n"
+)
+_TERM_HIT_SQL = (
+    "EXISTS (SELECT 1 FROM term_hits th WHERE th.network = c.network AND th.handle = c.handle)"
+)
+#: Each regex runs once per account: `base` (materialized) keeps the profile's and the
+#: terms' answers, `candidates` (materialized) the verdict it is then filtered by.
 _EVIDENCE_SQL = (
     "CASE WHEN c.rubro = :f_rubro THEN :by_review "
     "WHEN c.rubro <> '' THEN '' "
-    "WHEN "
-    + _FOLD_SQL.format(x="c.bio || ' ' || c.category || ' ' || c.hashtags::text")
-    + " ~ :f_rubro_rx THEN :by_profile "
+    "WHEN c.profile_hit THEN :by_profile "
     "WHEN rk.n > 0 THEN CASE WHEN rk.hit >= :f_reels_min AND rk.hit >= :f_reels_share * rk.n "
     "THEN :by_reels ELSE '' END "
-    "WHEN EXISTS (SELECT 1 FROM creator_sightings rs WHERE rs.network = c.network "
-    "AND rs.handle = c.handle AND "
-    + _FOLD_SQL.format(x="rs.term")
-    + " ~ :f_rubro_rx) THEN :by_search "
+    "WHEN c.term_hit THEN :by_search "
     "ELSE '' END"
 )
 
@@ -763,6 +829,10 @@ def _pool_sql(base_where: str, filters: DiscoverFilters | None = None) -> str:
         seen_engagement=_SEEN_ENGAGEMENT,
         reels_join=_REELS_JOIN if ruled else "",
         evidence=_EVIDENCE_SQL if ruled else "''",
+        evidence_filter="k.rubro_evidence <> ''" if ruled else "TRUE",
+        term_hits=_TERM_HITS_SQL if ruled else "",
+        profile_hit=f"({_PROFILE_SQL} ~ :f_rubro_rx)" if ruled else "FALSE",
+        term_hit=_TERM_HIT_SQL if ruled else "FALSE",
     )
 
 
@@ -920,6 +990,9 @@ __all__ = [
     "RUBRO_BY_REELS",
     "RUBRO_BY_REVIEW",
     "RUBRO_BY_SEARCH",
+    "CAPTION_AMBIGUOUS",
+    "caption_keywords",
+    "caption_regex",
     "in_business_rubro",
     "reels_name_rubro",
     "rubro_evidence",

@@ -222,7 +222,12 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   crédito ya se gastó; la pantalla no se ensucia). Con la regla nueva, para nibbles: 548 por
   bio/categoría/hashtags, 1 por sus reels y 97 candidatas (antes 648). De las traídas ese día
   quedan fuera `carlosdelgadosc` (2 de 9, 22 %), `dunia_santos_urbina` (0 de 8) y
-  `on_todays_bake` (0 de 7: textos en inglés, las palabras son en español). Debajo del título aclara
+  `on_todays_bake` (0 de 7: textos en inglés, las palabras son en español). En los textos de
+  los reels no cuentan las palabras de la taxonomía que nombran casi cualquier reel
+  (`CAPTION_AMBIGUOUS`: «música», «artista», «casa», «venta de», «app», «hotel», «blogger»…);
+  en la bio sí. La consulta calcula el motivo una vez por cuenta y solo lee `public_reels` de
+  las que el perfil no decide: medida en `qualify_rf05_live` con `EXPLAIN ANALYZE`, 0,6 s (antes
+  1,6 s), casi todo en las expresiones regulares sobre perfiles y términos. Debajo del título aclara
   que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
   reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
 - **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por
