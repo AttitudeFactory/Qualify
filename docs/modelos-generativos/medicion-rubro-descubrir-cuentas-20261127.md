@@ -143,9 +143,9 @@ mismo día agregó tres exclusiones que no cambian ninguna cifra de esta muestra
 | Comida | 9 / 10 | 90 % · 100 % | 19 / 21 | 90 % · 100 % |
 | Tecnología | 9 / 10 | 90 % · 100 % | 15 / 17 | 88 % · 100 % |
 | Viajes | 5 / 10 | 50 % · 62 % | 6 / 9 | 67 % · 86 % |
-| Humor | 4 / 9 | 44 % · 67 % | 7 / 15 | 47 % · 58 % |
+| Humor | 4 / 9 | 44 % · 67 % | 6 / 11 | 55 % · 75 % |
 | Inmobiliaria UY (simulado) | 3 / 6 | 50 % · 60 % | 3 / 4 | 75 % · 100 % |
-| Total | 30 / 45 | 67 % · 81 % | 50 / 66 | 76 % · 89 % |
+| Total | 30 / 45 | 67 % · 81 % | 49 / 62 | 79 % · 94 % |
 
 ### Lo que queda fuera siendo del rubro (filas de la muestra fuera de la regla)
 
@@ -153,7 +153,7 @@ mismo día agregó tres exclusiones que no cambian ninguna cifra de esta muestra
 |---|---|---|
 | Comida | 9 | 0 |
 | Tecnología | 6 | 0 |
-| Humor | 2 | 1 |
+| Humor | 2 | 2 |
 | Viajes | 0 | 0 |
 | Inmobiliaria | 0 | 0 |
 
@@ -168,13 +168,11 @@ cooking, food), y en tecnología `tatechtips`, `luminair.io`, `ashenbot` y `andr
   - en inmobiliaria, `evtvmiami` («propertymanagementflorida») y `cookinginthemidwest` (🏡);
   - en tecnología, las 5 candidatas que entraban por «ia» en un término local (`luisortega.oficial`,
     `adrianroa15`, `destinosenvenezuela`, `jennof66`, `publico_es`): ya no son candidatas.
-- **Nuevos, todos en humor:**
-  - `gaminglife199` («gamingmemes»), por `meme`;
-  - `tech` en Instagram («building memes.ai»), por `meme`;
-  - `technodivine1` (hashtag «comedy» en una cuenta de juegos), por `comedy`.
-
-  Las mismas dos palabras traen 1 cuenta del rubro que se perdía (`venezuelanmemes`). En esta
-  muestra, `meme` y `comedy` hacen más daño que bien: **recomiendo quitarlas**, decisión de Deivid.
+- **Nuevos: ninguno.** Con `meme` y `comedy`, humor tenía 3 colados nuevos: `gaminglife199`
+  («gamingmemes»), `tech` en Instagram («building memes.ai») y `technodivine1` (un hashtag
+  «comedy» en una cuenta de juegos). A cambio recuperaban solo 1 cuenta del rubro
+  (`venezuelanmemes`). Por eso **se quitaron** (Deivid, 2026-11-27), y las cifras de esta sección
+  ya son sin ellas.
 
 ### Candidatas (sin traer sus reels)
 
@@ -183,7 +181,7 @@ cooking, food), y en tecnología `tatechtips`, `luminair.io`, `ashenbot` y `andr
 | Comida | 4 / 2 / 0 | 3 / 2 / 0 (`littlevenezuelarestaurant` pasa a mostrada) |
 | Tecnología | 0 / 1 / 5 | 0 / 1 / 0 |
 | Viajes | 1 / 3 / 2 | 0 / 1 / 2 (`soyviajeropodcast` pasa a mostrada) |
-| Humor | 3 / 3 / 0 | 1 / 3 / 0 (dos pasan a mostradas) |
+| Humor | 3 / 3 / 0 | 1 / 3 / 0 (dos pasan a mostradas, por el nombre o el handle) |
 
 ### En todo el pool (mismas marcas, sin las cuentas que ya siguen)
 
@@ -191,7 +189,7 @@ cooking, food), y en tecnología `tatechtips`, `luminair.io`, `ashenbot` y `andr
 |---|---|---|
 | Comida (nibbles) | 548 / 1 / 97 | 830 / 0 / 126 |
 | Tecnología | 811 / 1 / 485 | 932 / 1 / 199 |
-| Humor | 242 / 2 / 16 | 298 / 1 / 7 |
+| Humor | 242 / 2 / 16 | 263 / 0 / 10 |
 | Inmobiliaria | 5 / 0 / 0 | 7 / 0 / 0 |
 
 La consulta tarda **unos 0,6 s** (`EXPLAIN ANALYZE`, página de comida, en caliente), igual que antes

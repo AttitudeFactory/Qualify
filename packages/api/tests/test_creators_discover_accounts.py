@@ -166,7 +166,6 @@ def test_only_the_business_rubro_never_another() -> None:
         ("hamburguesas_mati", "food_drink", {}),
         ("anniefoodie", "food_drink", {"hashtags": '["nycfood"]'}),
         ("tatechtips", "technology", {"hashtags": '["techtips"]'}),
-        ("venezuelanmemes", "entertainment", {}),
     ],
 )
 def test_the_measured_lost_accounts_are_in_now(handle: str, rubro: str, facts: dict) -> None:
@@ -193,6 +192,10 @@ def test_the_measured_lost_accounts_are_in_now(handle: str, rubro: str, facts: d
         ("djtechno", "technology", "techno dj set", ""),
         ("makeup.pro", "technology", "makeup technique", ""),
         ("fitzgerald", "fitness_health", "", ""),
+        # measured: «meme» / «comedy» brought these into humor, so they are not words of it
+        ("gaminglife199", "entertainment", '["funnygaming", "gamingmemes"]', ""),
+        ("tech", "entertainment", "building memes.ai", ""),
+        ("technodivine1", "entertainment", '["drama", "comedy", "gameshow"]', ""),
     ],
 )
 def test_the_measured_strays_are_out_now(handle: str, rubro: str, profile: str, terms: str) -> None:
@@ -211,9 +214,8 @@ def test_the_referentes_search_keeps_its_own_taxonomy() -> None:
     assert "burger" not in NICHE_TAXONOMY["food_drink"]["keywords"]
     assert "travel_lifestyle" in detect_niches("childfreelifestyle")
     assert "lifestyle" not in filter_keywords("travel_lifestyle")
-    assert "burger" in filter_keywords("food_drink") and "funny" not in filter_keywords(
-        "entertainment"
-    )
+    assert "burger" in filter_keywords("food_drink")
+    assert not {"funny", "meme", "comedy"} & set(filter_keywords("entertainment"))
 
 
 def test_the_reels_name_the_rubro_in_two_and_thirty_percent_of_them() -> None:

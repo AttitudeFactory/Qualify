@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="rubro-001"></a>
 
-## RUBRO-001 — Filtro de rubro sin IA de «Descubrir cuentas nuevas» (RF-07a, m-25119467) — 2026-11-27 · MEDIDO ANTES Y DESPUÉS DEL AJUSTE: PRECISIÓN TOTAL 67 % → 76 % (81 % → 89 % SIN DUDOSAS); COMIDA YA NO PIERDE; HUMOR SIGUE FLOJO; US$0
+## RUBRO-001 — Filtro de rubro sin IA de «Descubrir cuentas nuevas» (RF-07a, m-25119467) — 2026-11-27 · MEDIDO ANTES Y DESPUÉS DEL AJUSTE: PRECISIÓN TOTAL 67 % → 79 % (81 % → 94 % SIN DUDOSAS); COMIDA YA NO PIERDE; HUMOR 44 % → 55 %; US$0
 
 - **Qué:** la regla gratuita que decide si una cuenta del pool es del rubro del negocio (`creators/discover_accounts.rubro_evidence`). Tiene cuatro motivos:
   - rubro revisado;
@@ -43,20 +43,19 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
     - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b` (pero no en «petfood», «dogfood», «catfood» ni «foodbank»).
     - Tecnología: + `\btech` (pero no en «techno» ni «technique»), `coding`, `gadget`.
     - Fitness: `\bfit` no cuenta en «fitzgerald», ahora que se lee el handle.
-    - Humor: + `comedy`, `meme`; sin `funny`.
+    - Humor: ninguna. `funny` metía 4 colados; `comedy` y `meme` se probaron y se quitaron (abajo).
     - Viajes: − 🌎 y `lifestyle`.
     - Inmobiliaria: − 🏡 y `property`.
   - El nombre y el handle cuentan como parte del perfil.
   - `\bia\b` no se lee en los términos de búsqueda (`TERM_AMBIGUOUS`).
 - **Después del ajuste (misma muestra):**
-  - precisión de lo mostrado: comida 19/21, tecnología 15/17, viajes 6/9, humor 7/15, inmobiliaria 3/4;
-  - total 50/66 (76 %), o 89 % sin contar las dudosas;
+  - precisión de lo mostrado: comida 19/21, tecnología 15/17, viajes 6/9, humor 6/11, inmobiliaria 3/4;
+  - total 49/62 (79 %), o 94 % sin contar las dudosas;
   - cuentas del rubro que quedan fuera: en comida bajan de 9 a 0, en tecnología de 6 a 0;
   - en tecnología, las 5 candidatas por «ia» dejan de serlo.
-- **Lo que no pasa:** en humor entran 3 colados nuevos, 2 por `meme` y 1 por `comedy`, y esas dos palabras recuperan solo 1 cuenta del rubro. Recomiendo quitarlas; es decisión de Deivid.
+- **`meme` y `comedy`, quitadas:** en humor metían 3 colados nuevos (2 por `meme` y 1 por `comedy`) y recuperaban solo 1 cuenta del rubro. Deivid las quitó el 2026-11-27; las cifras de arriba ya son sin ellas.
 - **Costo:** US$0. La consulta tarda unos 0,6 s en caliente (`EXPLAIN ANALYZE`).
 - **Pendiente:**
-  - Decidir si se quitan `meme` y `comedy`.
   - Los textos en inglés sin las palabras de la lista siguen perdiéndose.
   - Para las dudosas, la medición propone IA (`referentes-review-3`, unos USD 0,0014 por cuenta). No está construido.
 

@@ -231,7 +231,7 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   (RUBRO-001, `docs/modelos-generativos/pruebas.md`): las palabras del filtro se ajustan con la
   medición de 140 cuentas etiquetadas a mano (`FILTER_EXTRA` / `FILTER_DROP`, solo del filtro:
   la búsqueda de «Negocios parecidos al tuyo» sigue con `NICHE_TAXONOMY` sin cambios), el nombre
-  y el handle cuentan como perfil y «ia» no se lee en los términos; precisión total 67 % → 76 %.
+  y el handle cuentan como perfil y «ia» no se lee en los términos; precisión total 67 % → 79 % (sin `meme` ni `comedy` en humor).
   Un negocio sin rubro (`connect.sector` vacío) nunca ve el pool sin filtrar ni paga lecturas
   por él: ni la vista, ni «Listo», ni «Buscar más cuentas en TikTok», ni las candidatas
   (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve

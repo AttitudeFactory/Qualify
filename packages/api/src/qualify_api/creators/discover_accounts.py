@@ -358,8 +358,9 @@ FILTER_EXTRA: dict[str, tuple[str, ...]] = {
     "technology": (r"\btech(?!n)", "coding", "gadget"),
     # the handle is read now: never «fitzgerald»
     "fitness_health": (r"\bfit(?!z)",),
-    # not «funny»: four accounts of other rubros came in with it
-    "entertainment": ("comedy", "meme"),
+    # entertainment gains none: «funny» let in four accounts of other rubros, and «meme» /
+    # «comedy» three («gamingmemes», «memes.ai», a gaming «comedy» tag) for one regained
+    # (RUBRO-001 «Después del ajuste»; Deivid, 2026-11-27)
 }
 FILTER_DROP: dict[str, frozenset[str]] = {
     # a globe on a news account, «childfreelifestyle»
