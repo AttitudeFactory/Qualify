@@ -187,6 +187,12 @@ def test_the_measured_lost_accounts_are_in_now(handle: str, rubro: str, facts: d
         ("cookinginthemidwest", "real_estate", "Recipes from my kitchen 🏡", ""),
         # a candidate only by «ia» in a local search term: never one now
         ("luisortega.oficial", "technology", "", "contenido sobre ia tachira"),
+        # review of 2026-11-27: the round-11 words, never these
+        ("petfood.store", "food_drink", "Tienda de petfood y dogfood", ""),
+        ("foodbank_ny", "food_drink", "", ""),
+        ("djtechno", "technology", "techno dj set", ""),
+        ("makeup.pro", "technology", "makeup technique", ""),
+        ("fitzgerald", "fitness_health", "", ""),
     ],
 )
 def test_the_measured_strays_are_out_now(handle: str, rubro: str, profile: str, terms: str) -> None:

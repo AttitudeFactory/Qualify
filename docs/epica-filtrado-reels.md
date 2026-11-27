@@ -234,8 +234,11 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   y el handle cuentan como perfil y «ia» no se lee en los términos; precisión total 67 % → 76 %.
   Un negocio sin rubro (`connect.sector` vacío) nunca ve el pool sin filtrar ni paga lecturas
   por él: ni la vista, ni «Listo», ni «Buscar más cuentas en TikTok», ni las candidatas
-  (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve el
-  aviso con «Elegir mi rubro» (`/brand/kit?seccion=rubro&volver=…`). Debajo del título aclara
+  (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve
+  solo el aviso. Todavía no lleva botón: «Tu rubro y tus etiquetas» del Brand Kit no guarda la
+  categoría que lee el filtro (`connect.sector`; hoy solo se elige en el flujo de conexión), así
+  que el botón llevaría a un camino sin salida. Pendiente de la decisión de Deivid. Debajo del
+  título aclara
   que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
   reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
 - **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por

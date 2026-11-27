@@ -345,8 +345,19 @@ _FOLD_SQL = (
 #: tuyo») reads that one and was not measured with them.
 FILTER_EXTRA: dict[str, tuple[str, ...]] = {
     # «#nycfood», «smashburgers», «hamburguesas_mati»: the food accounts it was losing
-    "food_drink": ("burger", "hamburgues", r"\bsmash", "recipe", "cooking", "food"),
-    "technology": (r"\btech", "coding", "gadget"),
+    # review of 2026-11-27: never «petfood», «dogfood», «catfood» nor «foodbank»
+    "food_drink": (
+        "burger",
+        "hamburgues",
+        r"\bsmash",
+        "recipe",
+        "cooking",
+        r"(?<!pet)(?<!dog)(?<!cat)food(?!bank)",
+    ),
+    # never «techno» nor «technique»
+    "technology": (r"\btech(?!n)", "coding", "gadget"),
+    # the handle is read now: never «fitzgerald»
+    "fitness_health": (r"\bfit(?!z)",),
     # not «funny»: four accounts of other rubros came in with it
     "entertainment": ("comedy", "meme"),
 }
@@ -357,6 +368,7 @@ FILTER_DROP: dict[str, frozenset[str]] = {
     "real_estate": frozenset({"\U0001f3e1", "property"}),
     # `food` without its boundary covers it
     "food_drink": frozenset({r"\bfood"}),
+    "fitness_health": frozenset({r"\bfit"}),
 }
 #: Never read in a search term: «contenido sobre ia tachira» made 482 local accounts
 #: technology candidates (RUBRO-001).

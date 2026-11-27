@@ -40,8 +40,9 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   - «ia» en «contenido sobre ia tachira» volvía candidatas a 482 cuentas locales en tecnología.
 - **Ajuste (aprobado por Deivid el 2026-11-27):**
   - Palabras **solo del filtro**: se agregan en `FILTER_EXTRA` y se quitan en `FILTER_DROP`. `NICHE_TAXONOMY` y la búsqueda de «Negocios parecidos al tuyo» no cambian.
-    - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b`.
-    - Tecnología: + `\btech`, `coding`, `gadget`.
+    - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b` (pero no en «petfood», «dogfood», «catfood» ni «foodbank»).
+    - Tecnología: + `\btech` (pero no en «techno» ni «technique»), `coding`, `gadget`.
+    - Fitness: `\bfit` no cuenta en «fitzgerald», ahora que se lee el handle.
     - Humor: + `comedy`, `meme`; sin `funny`.
     - Viajes: − 🌎 y `lifestyle`.
     - Inmobiliaria: − 🏡 y `property`.

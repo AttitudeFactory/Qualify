@@ -115,7 +115,9 @@ DONE_LABEL = "Listo"
 RESET_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
 #: The business has no rubro yet: the view shows no account (never another rubro's) and
-#: reads nothing — only this, with the way to «Tu rubro y tus etiquetas» and back.
+#: reads nothing — only this. No button yet: the Brand Kit's «Tu rubro y tus etiquetas»
+#: does not save the category the filter reads (`connect.sector`), so it would be a dead
+#: end (review of 2026-11-27); `NO_RUBRO_HREF` waits for that decision.
 NO_RUBRO_VIEW = (
     "Para mostrarte cuentas de tu rubro, primero elige el rubro de tu negocio en tu "
     "identidad de marca."

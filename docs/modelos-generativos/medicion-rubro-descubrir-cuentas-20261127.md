@@ -130,7 +130,11 @@ La regla anterior es la columna `regla` del .csv.
 
 **Las palabras son solo del filtro.** `discovery_seed.NICHE_TAXONOMY` no cambió, así que la búsqueda
 de «Negocios parecidos al tuyo» lee lo mismo que antes. El ajuste vive en
-`discover_accounts.FILTER_EXTRA` / `FILTER_DROP` / `TERM_AMBIGUOUS`.
+`discover_accounts.FILTER_EXTRA` / `FILTER_DROP` / `TERM_AMBIGUOUS`. La revisión de código del
+mismo día agregó tres exclusiones que no cambian ninguna cifra de esta muestra:
+- `food` no cuenta en «petfood», «dogfood», «catfood» ni «foodbank»;
+- `\btech` no cuenta en «techno» ni «technique»;
+- `\bfit` no cuenta en «fitzgerald», ahora que se lee el handle.
 
 ### Precisión de lo mostrado (b + c)
 
@@ -186,7 +190,7 @@ cooking, food), y en tecnología `tatechtips`, `luminair.io`, `ashenbot` y `andr
 | Rubro | Antes: perfil / reels / candidatas | Después |
 |---|---|---|
 | Comida (nibbles) | 548 / 1 / 97 | 830 / 0 / 126 |
-| Tecnología | 811 / 1 / 485 | 933 / 1 / 199 |
+| Tecnología | 811 / 1 / 485 | 932 / 1 / 199 |
 | Humor | 242 / 2 / 16 | 298 / 1 / 7 |
 | Inmobiliaria | 5 / 0 / 0 | 7 / 0 / 0 |
 

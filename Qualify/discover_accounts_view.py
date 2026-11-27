@@ -1216,25 +1216,7 @@ def new_accounts_view() -> rx.Component:
         ),
         rx.cond(
             S.missing_rubro,
-            rx.vstack(
-                callout(vm.NO_RUBRO_VIEW, "info"),
-                rx.link(
-                    rx.button(
-                        rx.icon("tag", size=T.ICON_SM, aria_hidden="true"),
-                        vm.NO_RUBRO_ACTION,
-                        type="button",
-                        variant="soft",
-                        size="2",
-                        width="100%",
-                        min_height=_TARGET,
-                    ),
-                    href=vm.NO_RUBRO_HREF,
-                    display="block",
-                    width="100%",
-                ),
-                spacing="3",
-                width="100%",
-            ),
+            callout(vm.NO_RUBRO_VIEW, "info"),
             rx.cond(
                 S.loading,
                 rx.box(*(skeleton_card(lines=4) for _ in range(3)), class_name="q-dr-grid"),

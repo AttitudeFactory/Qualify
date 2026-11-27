@@ -811,12 +811,14 @@ async def test_a_business_without_a_rubro_sees_no_account(world: World) -> None:
             )
 
 
-def test_the_no_rubro_notice_leads_to_the_rubro_section() -> None:
+def test_the_no_rubro_notice_offers_no_dead_end() -> None:
+    """The Brand Kit's rubro section does not save `connect.sector` yet: no button that
+    would lead there and back to the same notice (review of 2026-11-27)."""
     from .discover_reels import discover_view
 
     assert vm.NO_RUBRO_HREF == "/brand/kit?seccion=rubro&volver=%2Fcreate%3Fmodo%3Dideas"
     rendered = str(discover_view().render())
-    assert vm.NO_RUBRO_ACTION in rendered and vm.NO_RUBRO_VIEW in rendered
+    assert vm.NO_RUBRO_VIEW in rendered and vm.NO_RUBRO_ACTION not in rendered
 
 
 async def test_lugar_filters_the_view(world: World) -> None:
