@@ -5,8 +5,8 @@ Pure — no database, no network — so every word and figure is tested offline
 
 What a card says about how a reel does:
 
-- «En ascenso» (`Badge.key == "rising"`) and its figure, «x2,4», in ONE pill over the
-  picture. The figure is the badge's own lift (`provenance.value`: views over the median
+- «En ascenso» (`Badge.key == "rising"`) and its figure, «x2,4 vistas», in ONE pill over
+  the picture. The figure is the badge's own lift (`provenance.value`: views over the median
   of the account's measurable reels of 90 days), never the run's ~30-day median the card
   used before RF-09 — two medians made «x2,4 sobre su media» and «En ascenso» disagree.
   So a card shows a figure only when the reel is «En ascenso» (lift ≥ 2,0), and the
@@ -18,8 +18,9 @@ What a card says about how a reel does:
   rubro»).
 
 The card keys written here (all strings, "" = nothing to paint): `rising`, `lift_figure`,
-`lift` (the full words, the pill's tooltip), `lift_tone` (always ""), `top_rubro` and
-`cover_label` (the cover button's accessible name, badges included).
+`lift_views` (the pill's figure, «x2,4 vistas»), `lift` (the full words, the pill's
+tooltip), `lift_tone` (always ""), `top_rubro` and `cover_label` (the cover button's
+accessible name, badges included).
 They are reset on every card, so a card never keeps a figure measured some other way.
 """
 
@@ -60,6 +61,11 @@ def lift_figure(value: float) -> str:
     return f"x{figure.removesuffix(',0')}"
 
 
+def lift_views(figure: str) -> str:
+    """«x2,4 vistas» — the figure as the pill says it (Deivid, 2026-11-27)."""
+    return f"{figure} vistas" if figure else ""
+
+
 def lift_words(figure: str) -> str:
     """«x2,4 sobre su media» — the figure in full words."""
     return f"{figure} sobre su media" if figure else ""
@@ -80,6 +86,7 @@ def badge_fields(badges: Sequence[Badge]) -> dict[str, str]:
     return {
         "rising": LABEL_RISING if rising is not None else "",
         "lift_figure": figure,
+        "lift_views": lift_views(figure),
         "lift": lift_words(figure),
         # `reels.reel_card`'s tone of the old figure: nothing paints it any more
         "lift_tone": "",
@@ -114,6 +121,7 @@ __all__ = [
     "badge_fields",
     "brand_rubros",
     "lift_figure",
+    "lift_views",
     "lift_words",
     "with_reel_badges",
 ]

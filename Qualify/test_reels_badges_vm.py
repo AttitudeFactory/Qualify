@@ -83,6 +83,7 @@ def test_the_figure_reads_in_spanish() -> None:
     assert vm.lift_figure(9.96) == "x10"
     assert vm.lift_figure(25.4) == "x25"
     assert vm.lift_words("x2,4") == "x2,4 sobre su media" and vm.lift_words("") == ""
+    assert vm.lift_views("x2,4") == "x2,4 vistas" and vm.lift_views("") == ""
     assert vm.LIFT_DETAIL == "Vistas sobre su media"
 
 
@@ -109,6 +110,7 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
     assert [c["key"] for c in shown] == [cafe["key"], plain["key"]]  # never reordered
     assert (shown[0]["rising"], shown[0]["lift_figure"]) == ("En ascenso", "x2,5")
     assert shown[0]["lift"] == "x2,5 sobre su media" and shown[0]["top_rubro"] == ""
+    assert (shown[0]["lift_views"], shown[1]["lift_views"]) == ("x2,5 vistas", "")
     assert (shown[1]["rising"], shown[1]["lift_figure"], shown[1]["lift"]) == ("", "", "")
     assert shown[0]["lift_tone"] == shown[1]["lift_tone"] == ""
     assert cafe["lift"] == "x9 sobre su media"  # the input is not changed in place
@@ -118,6 +120,7 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
     assert vm.NO_BADGES == {
         "rising": "",
         "lift_figure": "",
+        "lift_views": "",
         "lift": "",
         "lift_tone": "",
         "top_rubro": "",
@@ -212,13 +215,20 @@ def test_showing_badges_pays_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
     import reflex as rx
 
-    reel = rx.Var.create({"rising": "", "lift_figure": "", "lift": "", "top_rubro": ""})
+    reel = rx.Var.create({"rising": "", "lift_views": "", "lift": "", "top_rubro": ""})
     badges = str(view.cover_badges(reel).render())
-    assert "q-dr-badges" in badges and "q-dr-badge-icon--ok" in badges
-    assert "q-dr-badge-icon--accent" in badges
+    assert "q-dr-badges" in badges and "q-dr-badge-icon" in badges
+    # solid colour pills, always on the light scale (Radix's `light` class scopes it)
+    assert "q-dr-badge light q-dr-badge--ok" in badges
+    assert "q-dr-badge light q-dr-badge--gold" in badges
+    assert "lift_views" in badges and "lift_figure" not in badges
     marks = str(view.cover_marks(reel).render())
     assert "q-dr-marks" in marks and "q-cr-mark" in marks
     css = Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css"
     rules = css.read_text(encoding="utf-8")
     assert ".q-dr-badge {" in rules and "white-space: nowrap" in rules
+    # opaque fill + the family's step 12 for text and icon (AA over any photo)
+    assert ".q-dr-badge--ok { background: var(--grass-7); color: var(--grass-12); }" in rules
+    assert ".q-dr-badge--gold { background: var(--amber-9); color: var(--amber-12); }" in rules
+    assert "black-a10" not in rules.split(".q-dr-badge {", 1)[1].split("}", 1)[0]
     assert ".q-dr-lift" not in rules  # the old figure pill is gone

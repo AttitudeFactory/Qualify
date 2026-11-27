@@ -4,10 +4,10 @@ corner and the network and the length on the bottom line. Kept apart from
 card calls `cover_badges` and `cover_marks` inside `_reel_media`.
 
 Card keys read (`reels_badges_vm.badge_fields`, `reels.reel_card`): `rising`,
-`lift_figure`, `lift`, `top_rubro`, `network_label`, `seconds`.
+`lift_views`, `lift`, `top_rubro`, `network_label`, `seconds`.
 
 Layout (Deivid's rules: never a cut badge, never one element alone on a split line):
-the badges stack one per line in the top-left corner — side by side «En ascenso · x2,4»
+the badges stack one per line in the top-left corner — side by side «En ascenso · x2,4 vistas»
 and «Top 10 % de tu rubro» do not fit a 16 rem card — so the network mark that used to sit
 top-right moves to the bottom line, next to the length: the top holds only what makes the
 reel stand out, the bottom what it is.
@@ -17,30 +17,37 @@ from __future__ import annotations
 
 import reflex as rx
 
+#: The pills are solid colour (Deivid, 2026-11-27): an opaque light step of the family with
+#: its step 12 for text and icon, the same in both themes. Radix scopes its scales by the
+#: `light` class, so the pill always reads the light scale — over a photo, a dark theme's
+#: dark step would be just another dark pill.
+_PILL = "q-dr-badge light"
+
 
 def _rising(reel: rx.Var[dict[str, str]]) -> rx.Component:
-    """«En ascenso · x2,4» — the badge and its figure in one pill (the figure is the
-    badge's own lift, so the two never disagree). Its full words are its tooltip and the
-    «Detalles» row («Vistas sobre su media»)."""
+    """«En ascenso · x2,4 vistas» — the badge and its figure in one green pill (the figure
+    is the badge's own lift, so the two never disagree). Its full words are its tooltip
+    and the «Detalles» row («Vistas sobre su media»)."""
     return rx.box(
-        rx.icon("trending-up", size=12, class_name="q-dr-badge-icon--ok", aria_hidden="true"),
+        rx.icon("trending-up", size=12, class_name="q-dr-badge-icon", aria_hidden="true"),
         rx.text(
             reel["rising"],
             rx.el.span(" · ", aria_hidden="true"),
-            reel["lift_figure"],
+            reel["lift_views"],
             size="1",
             weight="bold",
         ),
-        class_name="q-dr-badge",
+        class_name=f"{_PILL} q-dr-badge--ok",
         title=reel["lift"],
     )
 
 
 def _top_rubro(reel: rx.Var[dict[str, str]]) -> rx.Component:
+    """«Top 10 % de tu rubro» — the gold pill, under the green one."""
     return rx.box(
-        rx.icon("award", size=12, class_name="q-dr-badge-icon--accent", aria_hidden="true"),
+        rx.icon("award", size=12, class_name="q-dr-badge-icon", aria_hidden="true"),
         rx.text(reel["top_rubro"], size="1", weight="bold"),
-        class_name="q-dr-badge",
+        class_name=f"{_PILL} q-dr-badge--gold",
     )
 
 

@@ -528,14 +528,20 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
 `more_reviewed` las llaman, y `_reel_media` pinta `cover_badges` y `cover_marks`.
 - **Rótulo e insignia, unidos:** la pastilla «xN sobre su media» y «En ascenso» eran la misma
   idea medida con dos medianas distintas, así que podían contradecirse. Ahora son una sola
-  pastilla, «En ascenso · x2,4», cuya cifra es `provenance.value` de la insignia (cm-1,
+  pastilla, «En ascenso · x2,4 vistas» (Deivid, 2026-11-27: la palabra «vistas» dice qué se
+  multiplica; clave `lift_views`), cuya cifra es `provenance.value` de la insignia (cm-1,
   90 días). Un reel sin la insignia no muestra cifra: la mediana de la corrida (~30 días) ya no
   se calcula (`idea_lifts` y `StoredIdeas.account_reels` se quitaron, una lectura menos). La
   cifra en palabras va en el `title` y en «Detalles» («Vistas sobre su media: x2,4»), porque en
   el teléfono no hay `title`. Cifra con coma decimal; desde 10, entera («x25»).
-- **Color y lectura:** las dos pastillas son oscuras con texto blanco; el color va en el ícono
-  (`trending-up` verde para «En ascenso», `award` en el color de acento para «Top 10 %»). El
-  blanco sobre `grass-9` daba ~3:1 y no llegaba a AA en 12 px. La portada es un botón con
+- **Color y lectura (Deivid, 2026-11-27):** pastillas de color sólido, con el texto y el ícono
+  en el paso 12 de la misma familia: «En ascenso» en verde (`grass-7` de fondo, `grass-12` de
+  texto, ~6,7:1) y «Top 10 %» en dorado (`amber-9` de fondo, `amber-12` de texto, ~7,2:1);
+  las dos pasan AA en 12 px. El fondo es opaco, así que la foto no cambia el contraste. La
+  vista les pone la clase `light` de Radix, que fija las escalas en sus valores claros: la
+  pastilla se ve igual en tema claro y oscuro (en oscuro, el paso 7 sería otra pastilla
+  oscura y el paso 12, texto claro). Antes eran pastillas oscuras con texto blanco y el
+  color solo en el ícono. La portada es un botón con
   `aria-label`, que tapa lo que lleva pintado; por eso su nombre accesible (`cover_label`)
   dice también las insignias: «Ver el reel aquí. En ascenso: 2,4 veces su media. Top 10 % de
   tu rubro.».
@@ -544,7 +550,8 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   `rubro_text` o no tiene rubro, el conjunto queda vacío y no aparece ninguna «Top 10 %»;
   nunca se compara contra «todos los rubros».
 - **Distribución sobre la imagen:** las insignias se apilan una por línea arriba a la izquierda,
-  sin cortes de línea (`nowrap`; la más ancha mide ~9 rem y la tarjeta nunca baja de 16 rem).
+  sin cortes de línea (`nowrap`; la más ancha, «En ascenso · x125 vistas», mide ~12 rem
+  con el ícono, y las insignias tienen 15,1 rem en una tarjeta que nunca baja de 16 rem).
   Una al lado de la otra no caben. La red («TikTok») pasa de arriba a la derecha a la línea de
   abajo, a la izquierda de la duración, para que arriba no quede una fila partida con un
   elemento suelto. Arriba va lo que hace destacar al reel; abajo, qué es.
