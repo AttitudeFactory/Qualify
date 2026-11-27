@@ -263,7 +263,9 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   (`ACCOUNT_IDEAS_DAYS`), sin repetir reels; así aparecen en la lista, fuera de «más reels
   revisados», con «Hacer uno parecido» cuando se puede (`can_replicate`: el enlace del video de
   menos de 20 h o la copia en R2). **No se corre el análisis** de esas ideas (cuesta ≈ USD 0,0055
-  por reel); la copia del video se prepara al tocar «Hacer uno parecido», como ya hace ese botón.
+  por reel); la lectura sí deja, como la corrida semanal, la portada y el video de cada idea en
+  R2 (`reel_worker.production_keep_hook`, sin modelo, borrado a los 30 días), así que «Hacer uno
+  parecido» no se apaga al día siguiente (vuelta 8, 2026-11-27).
   Costo por cuenta: hasta 8 reels revisados con `claude-sonnet-5` (≈ USD 0,01–0,02) y hasta 2
   transcripciones de Instagram (2 créditos); la lectura se reusa si es fresca (72 h y cubre los
   días). Sobre la lista: «Estamos revisando sus reels con tus productos. La lista se actualiza

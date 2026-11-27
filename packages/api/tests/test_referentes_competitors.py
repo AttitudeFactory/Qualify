@@ -195,6 +195,9 @@ class World:
     vendor: Vendor = field(default_factory=Vendor)
     claude: Claude = field(default_factory=Claude)
     now: datetime = MONDAY
+    #: step 7 of a run and what a one-account read does instead (RF-07a), when wired
+    analyze: Any = None
+    keep: Any = None
 
     def clock(self) -> float:
         return self.now.timestamp()
@@ -203,6 +206,8 @@ class World:
         return rr.run(
             tenant_id,
             run_id,
+            analyze=self.analyze,
+            keep=self.keep,
             store=self.store,
             repository=self.repo,
             brief=lambda tenant, brand: BRIEF,
@@ -606,11 +611,31 @@ def test_an_inspiring_account_read_now_keeps_ideas_charged_as_referentes(
     assert world.drain() == []
 
 
-def test_a_one_account_read_never_runs_the_analysis(world: World) -> None:
-    import inspect
+def test_a_one_account_read_keeps_its_ideas_videos_and_never_runs_the_analysis(
+    wire: Wire, ledger: usage.InMemoryUsageStore, world: World
+) -> None:
+    """RF-07a: the read hands its ideas to `keep` (covers and videos to R2, no model), never
+    to `analyze`; a weekly run is the other way round."""
+    calls: list[tuple[str, list[str], list[str]]] = []
 
-    source = inspect.getsource(rr.run)
-    assert "ctx.trigger != TRIGGER_COMPETITOR_NOW" in source
+    def step(name: str) -> Any:
+        def call(tenant: UUID, brand: UUID, run: UUID, sources: Any) -> Decimal:
+            calls.append((name, [s.post_id for s in sources], [s.video_url for s in sources]))
+            return Decimal("0")
+
+        return call
+
+    world.analyze, world.keep = step("analyze"), step("keep")
+    brand = _brand(world.repo, TENANT_A, rivals=2)
+    world.read_now(TENANT_A, brand, "foodie")
+    (outcome,) = world.drain()
+    assert outcome.ideas >= 1
+    ((name, ids, urls),) = calls
+    assert name == "keep" and len(ids) == outcome.ideas and all(urls)
+    assert {i.reel.reel_id for i in world.store.ideas(TENANT_A, brand, outcome.run_id)} == set(ids)
+    calls.clear()
+    world.weekly(TENANT_A, brand)
+    assert [c[0] for c in calls] == ["analyze"]
 
 
 def test_the_owners_words() -> None:

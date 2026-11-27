@@ -53,7 +53,9 @@ label — the gate books them under `competitor_reels_*` and the run counts them
 (`COMPETITOR_PAID_TRANSCRIPTS`) and verdicts are their own; a cap or a failed check on them
 never stops the referentes' ideas, which stay the referentes' only. A `competitor_now`
 run (the owner's «Ver sus reels ahora», `competitors.read_now`) reads its one account the
-same way (`_read_competitor_now`) and keeps no idea.
+same way (`_read_competitor_now`); since RF-07a (ADR 42 amendment of 2026-11-27) it keeps
+the reels that fit as ideas and, instead of step 7's analysis, only copies their covers and
+videos to R2 (`run(..., keep=...)`, no model call).
 
 RF-14 (m-25129383): the owner's «Buscar reels nuevos» (`manual_search.search_now`) is a
 `manual` run — at most one per brand and local day — that reads the same accounts as the
@@ -1153,10 +1155,15 @@ def run(
     review: ReviewFn = reels_ai.review_reels,
     config: ModelConfig | None = None,
     analyze: IdeaAnalyzer | None = None,
+    keep: IdeaAnalyzer | None = None,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RunOutcome:
     """Run one queued run (see the module docstring). The only door that pays.
+
+    `analyze` is step 7 of an `ok` run with ideas; `keep` is its part a one-account read
+    (`competitor_now`, RF-07a) gets instead: the ideas' covers and videos copied to R2,
+    with no model call, so «Hacer uno parecido» still works once the CDN link expires.
 
     `RunInterrupted` raised into it (the worker's SIGTERM) puts the run back in the queue
     and is re-raised."""
@@ -1230,13 +1237,12 @@ def run(
             run_id,
             status,
         )
-    elif (
-        status == STATUS_OK
-        and analyze is not None
-        and outcome.ideas
-        and ctx.trigger != TRIGGER_COMPETITOR_NOW
-    ):
-        _analyze(ctx, analyze, outcome)
+    elif status == STATUS_OK and outcome.ideas:
+        # RF-07a: a one-account read never runs the analysis; it only keeps its ideas'
+        # videos in R2 (`keep`), like step 7 does for a weekly run's
+        step = keep if ctx.trigger == TRIGGER_COMPETITOR_NOW else analyze
+        if step is not None:
+            _analyze(ctx, step, outcome)
     logger.info(
         "reels run %s: %s (accounts %d read, %d credits, %d transcripts paid, "
         "%d verdicts new / %d reused, %d ideas; competitors %d read, %d credits)",
@@ -1595,6 +1601,7 @@ def _read_competitor_now(
         logger.warning("account read %s: no longer this worker's, its ideas not saved", ctx.run_id)
         return STATUS_OK, b_hash
     outcome.ideas = len(ideas)
+    ctx.idea_reels = [r for _, r in ideas]
     return STATUS_OK, b_hash
 
 

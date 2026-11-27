@@ -390,6 +390,14 @@ Decisión de Deivid (2026-11-27), pedida por el coordinador de la épica de filt
    lecturas de una cuenta terminadas en los últimos 7 días (`reel_runs.ACCOUNT_IDEAS_DAYS`), así
    que la lista puede tener más de 8 ideas.
 3. Sin análisis de esas ideas en la corrida (≈ USD 0,0055 por reel): la lectura sigue costando
-   ≈ USD 0,01–0,02 por cuenta (hasta 8 veredictos y 2 transcripciones). La copia del video se
-   prepara al tocar «Hacer uno parecido», como ya hacía ese botón.
+   ≈ USD 0,01–0,02 por cuenta (hasta 8 veredictos y 2 transcripciones). En lugar del paso 7, la
+   lectura hace solo su parte de copia, sin modelo (`reel_worker.production_keep_hook`, vuelta 8
+   del 2026-11-27): la portada de cada idea a R2 (R12) y el video bajado del CDN mientras el
+   enlace sirve y guardado en R2 (`analyze_run_ideas` con el paso de descripción apagado), con su
+   borrado a los 30 días (VE-12). Así «Hacer uno parecido» sigue funcionando cuando el enlace
+   pasa de 20 h, igual que en las ideas de la corrida semanal. Costo: ningún crédito ni llamada a
+   un modelo; solo el almacenamiento en R2 (≈ 5 MB por video, ≤ 8 por cuenta, 30 días: menos de
+   USD 0,001 por cuenta). Con `QUALIFY_REEL_ANALYSIS_DESCRIBE=1` (punto 10), la cola compartida
+   describiría después esos videos con Haiku como a cualquier fila descargada (≈ USD 0,0055 por
+   reel, en la fila global y dentro del tope de la flota); apagado, no.
 4. Sin migración: el disparador sigue siendo `competitor_now`.
