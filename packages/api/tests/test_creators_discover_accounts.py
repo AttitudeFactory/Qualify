@@ -116,22 +116,62 @@ def test_follow_is_idempotent_and_never_overwrites() -> None:
 
 def test_only_the_business_rubro_never_another() -> None:
     """Deivid, 2026-11-27: the view always keeps to the business's rubro — the account
-    review's when there is one, else what the account says of itself or the search terms
-    that found it; nothing known means out."""
+    review's when there is one, else what the account says of itself, else what its kept
+    reels say; a search term alone only makes a candidate (round 10); nothing known means
+    out."""
+    from qualify_api.creators.discover_accounts import (
+        RUBRO_BY_PROFILE,
+        RUBRO_BY_REELS,
+        RUBRO_BY_REVIEW,
+        RUBRO_BY_SEARCH,
+    )
+
     store, tenant, brand = _world()
     store.add(_acc("reviewed_food", rubro="food_drink"))
     store.add(_acc("reviewed_tech", rubro="technology"), text="receta de comida")
     store.add(_acc("bio_food"), text="Las mejores hamburguesas y comida rápida 🍔")
-    store.add(_acc("term_food"), text="recetas")
+    store.add(_acc("term_food"), terms="recetas")
     store.add(_acc("nothing_known"))
     store.add(_acc("bio_code"), text="aprende a programar")
+    # measured 2026-11-27: empty bio, found by «restaurantes», its reels are travel
+    store.add(
+        _acc("term_noise"),
+        terms="restaurantes",
+        captions=["Que frío hace aquí", "Nicaragua no es lo que parece!", "Me voy 🥺"],
+    )
+    # empty bio, found by «comida rapida», its reels are food
+    store.add(
+        _acc("reels_food"),
+        terms="comidarapida",
+        captions=["la mejor comida de petare", "receta de arepas", "viaje"],
+    )
     food = DiscoverFilters(business_rubro="food_drink")
-    assert set(_handles(store, tenant, brand, filters=food)) == {
-        "reviewed_food",
-        "bio_food",
-        "term_food",
+    page = store.page(tenant_id=tenant, brand_id=brand, filters=food)
+    assert {a.handle: a.rubro_evidence for a in page.accounts} == {
+        "reviewed_food": RUBRO_BY_REVIEW,
+        "bio_food": RUBRO_BY_PROFILE,
+        "reels_food": RUBRO_BY_REELS,
+        "term_food": RUBRO_BY_SEARCH,  # a candidate: judged once its reels are brought
     }
-    assert len(_handles(store, tenant, brand)) == 6  # no rule without a rubro
+    assert len(_handles(store, tenant, brand)) == 8  # no rule without a rubro
+
+
+def test_the_reels_name_the_rubro_in_two_and_thirty_percent_of_them() -> None:
+    from qualify_api.creators.discover_accounts import (
+        REELS_RUBRO_MIN,
+        REELS_RUBRO_SHARE,
+        reels_name_rubro,
+    )
+
+    assert (REELS_RUBRO_MIN, REELS_RUBRO_SHARE) == (2, 0.3)
+    food, other = "rica comida 🍔", "Que buena vista no?"
+    assert not reels_name_rubro([], "food_drink")
+    assert not reels_name_rubro([food], "food_drink")  # one reel is never enough
+    # the local influencer of 2026-11-27: two sponsored meals in nine reels (22 %)
+    assert not reels_name_rubro([food] * 2 + [other] * 7, "food_drink")
+    assert reels_name_rubro([food] * 2 + [other] * 4, "food_drink")  # 33 %
+    assert reels_name_rubro([food] * 10, "food_drink")
+    assert not reels_name_rubro([food] * 10, "technology")
     with pytest.raises(ValueError):
         DiscoverFilters(business_rubro="otro")
 

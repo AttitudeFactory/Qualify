@@ -74,6 +74,9 @@ class Vendor:
         self.reel_requests: list[httpx.Request] = []
         self.reels = 3
         self.reels_status = 200
+        #: what each brought reel says (round 10: a candidate shows only if they name the
+        #: rubro)
+        self.caption = "arepa rellena #comida"
         self._lock = threading.Lock()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -88,7 +91,7 @@ class Vendor:
                 {
                     "aweme_id": f"{handle}-traido{i}",
                     "create_time": now - (i + 1) * 86_400,
-                    "desc": "arepa",
+                    "desc": self.caption,
                     "statistics": {"play_count": 900 * (i + 1), "digg_count": 9},
                     "video": {"duration": 12_000},
                 }
@@ -813,6 +816,32 @@ async def test_nothing_matching_says_the_tickets_sentence(world: World) -> None:
     await _show(proxy)
     assert state.cards == [] and state.total == 0
     assert state.search_mode == vm.SEARCH_OFFER  # 0 < 8: the paid search is offered
+
+
+async def test_a_candidate_shows_only_once_its_reels_name_the_rubro(world: World) -> None:
+    """Round 10 (Deivid, 2026-11-27): an account only a search term named is brought last
+    and shown only if its reels' captions name the business's rubro — the credit is
+    spent, but another rubro's reels never reach the screen."""
+    world.accounts(1)  # a reviewed food account, no reel kept
+    world.discover.add(
+        DiscoveredAccount(network="tiktok", handle="viajera", followers=90_000),
+        terms="restaurantes",
+    )
+    world.vendor.caption = "Nicaragua no es lo que parece!"
+    state, proxy = _drawer()
+    await _show(proxy)
+    brought = [r.url.params["handle"] for r in world.vendor.reel_requests]
+    assert brought == ["cuenta00", "viajera"]  # the sure one first, though «viajera» ranks
+    # the reviewed account shows whatever its captions say; the candidate, judged by its
+    # travel captions, does not
+    assert [c["handle"] for c in state.cards] == ["@cuenta00"]
+    world.vendor.caption = "arepa rellena #comida"
+    world.discover.add(
+        DiscoveredAccount(network="tiktok", handle="comelona", followers=80_000),
+        terms="comida",
+    )
+    await _show(proxy)
+    assert "@comelona" in [c["handle"] for c in state.cards]
 
 
 async def test_the_paid_search_brings_accounts_that_join_the_view(world: World) -> None:

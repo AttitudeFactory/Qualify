@@ -531,12 +531,13 @@ class MemoryPaidSearchPool:
             # like `creator_sightings.times + 1` on a repeat: only a sighting counts
             times = self.discover.seen_times.get(account.key, 0) + (account.key in sighted)
             mine = [s for s in sightings if (s.network, s.handle) == account.key]
-            # the search terms count for the rubro rule, as `creator_sightings` does in SQL
+            # the search terms make it a candidate of the rubro, as `creator_sightings`
+            # does in SQL (round 10: never enough to show it)
             self.discover.add(
                 account,
                 seen_times=times,
                 cities={s.city_slug for s in mine},
-                text=" ".join(s.term for s in mine),
+                terms=" ".join(s.term for s in mine),
             )
 
 

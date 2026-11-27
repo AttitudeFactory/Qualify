@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from qualify_api.creators import discover_paid as paid
@@ -29,10 +29,13 @@ from qualify_api.creators.discover_accounts import (
     FOLLOW_AS_INSPIRATION,
     FOLLOW_LABELS,
     FOLLOWER_BANDS,
+    REELS_RUBRO_DAYS,
+    RUBRO_BY_SEARCH,
     TITLE,
     VIEWS_SIGHTINGS,
     DiscoveredAccount,
     DiscoverFilters,
+    reels_name_rubro,
 )
 from qualify_api.referentes import competitors
 from qualify_api.referentes.discovery_seed import NICHE_LABELS, country_name
@@ -444,8 +447,28 @@ def followed_cards(reels: Sequence[PublicReel], *, now: datetime) -> list[dict[s
 def to_bring(
     accounts: Sequence[DiscoveredAccount], kept: Mapping[tuple[str, str], object]
 ) -> list[DiscoveredAccount]:
-    """The first `BRING_LIMIT` accounts, in the view's order, with no reel kept."""
-    return [a for a in accounts if a.key not in kept][:BRING_LIMIT]
+    """The first `BRING_LIMIT` accounts with no reel kept: first the ones the rubro rule
+    already lets in (review, profile), then the candidates only a search term named — they
+    may not show once their reels are judged, so the credits go to the sure ones first
+    (round 10). The view's order within each."""
+    missing = [a for a in accounts if a.key not in kept]
+    sure = [a for a in missing if a.rubro_evidence != RUBRO_BY_SEARCH]
+    unsure = [a for a in missing if a.rubro_evidence == RUBRO_BY_SEARCH]
+    return [*sure, *unsure][:BRING_LIMIT]
+
+
+def shown_after_bring(
+    account: DiscoveredAccount, reels: Sequence[PublicReel], rubro: str, *, now: datetime
+) -> bool:
+    """An account just brought shows only if the rubro rule lets it in: a candidate only a
+    search term named is judged now by its reels' captions (`reels_name_rubro`, the last
+    `REELS_RUBRO_DAYS`) — the credit is spent, but the screen never shows another
+    rubro's reels (Deivid, 2026-11-27, round 10)."""
+    if account.rubro_evidence != RUBRO_BY_SEARCH:
+        return True
+    since = now - timedelta(days=REELS_RUBRO_DAYS)
+    captions = [r.caption for r in reels if r.taken_at is None or r.taken_at >= since]
+    return reels_name_rubro(captions, rubro)
 
 
 def bringing_title(done: int, total: int) -> str:

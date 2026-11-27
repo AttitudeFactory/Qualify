@@ -219,6 +219,37 @@ def test_the_followed_accounts_kept_reels_most_viewed_first_never_to_make_again(
     assert vm.FOLLOWED_PENDING_NOTE == "Lo estamos revisando con tus productos."
 
 
+def test_the_sure_accounts_are_brought_before_the_candidates() -> None:
+    from dataclasses import replace
+
+    sure = [replace(_account(), handle=f"seguro{i}", rubro_evidence="profile") for i in range(3)]
+    unsure = [replace(_account(), handle=f"quizas{i}", rubro_evidence="search") for i in range(3)]
+    order = [unsure[0], sure[0], unsure[1], sure[1], sure[2], unsure[2]]
+    assert [a.handle for a in vm.to_bring(order, {})] == [
+        "seguro0",
+        "seguro1",
+        "seguro2",
+        "quizas0",
+        "quizas1",
+        "quizas2",
+    ]
+
+
+def test_a_brought_candidate_is_judged_by_its_reels() -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 11, 27, 12, tzinfo=UTC)
+    candidate = replace(_account(), rubro_evidence="search")
+    food = [replace(_reel(f"f{i}", 100), caption="rica comida") for i in range(2)]
+    travel = [replace(_reel(f"t{i}", 100), caption="me voy de viaje") for i in range(3)]
+    assert vm.shown_after_bring(candidate, food + travel, "food_drink", now=now)  # 40 %
+    assert not vm.shown_after_bring(candidate, travel, "food_drink", now=now)
+    # an account the profile already names is never judged again
+    sure = replace(_account(), rubro_evidence="profile")
+    assert vm.shown_after_bring(sure, travel, "food_drink", now=now)
+
+
 def test_a_card_is_the_accounts_most_viewed_reel() -> None:
     from datetime import UTC, datetime
 

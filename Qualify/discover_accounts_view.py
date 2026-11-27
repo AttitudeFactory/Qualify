@@ -378,10 +378,12 @@ class DiscoverAccountsState(rx.State):
             self._keep_context(brand_id, context)
             self._search_cap = search_cap
             self._order = [vm.account_key(*a.key) for a in shown.accounts]
+            # a candidate whose kept reels do not name the rubro never shows (round 10)
             self.cards = [
                 card
                 for a in shown.accounts
-                if (card := vm.new_account_card(a, kept.get(a.key, []), now=now)) is not None
+                if vm.shown_after_bring(a, kept.get(a.key, []), context.rubro, now=now)
+                and (card := vm.new_account_card(a, kept.get(a.key, []), now=now)) is not None
             ]
             self.total = shown.total
             self.loading = False
@@ -414,6 +416,10 @@ class DiscoverAccountsState(rx.State):
                 if cap:
                     self.cap_text = cap
                     break
+                # round 10: a candidate only a search term named shows only if its reels
+                # name the rubro — judged now that they are here
+                if not vm.shown_after_bring(account, outcome.reels, context.rubro, now=now):
+                    continue
                 card = vm.new_account_card(account, outcome.reels, now=now)
                 if card is not None and card["account_key"] in self._order:
                     order = {k: i for i, k in enumerate(self._order)}

@@ -208,7 +208,21 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   no se muestra ninguna cuenta: «Para mostrarte cuentas de tu rubro, primero elige el rubro de
   tu negocio en tu identidad de marca.». En `qualify_rf05_live` (nibbles burger, comida y
   bebida): 0 de 3.453 cuentas tienen rubro revisado, y con esta regla quedan 650 de las 3.425
-  que no sigue (por bio/categoría/hashtags, 549; por términos de búsqueda, 402). Debajo del título aclara
+  que no sigue (por bio/categoría/hashtags, 549; por términos de búsqueda, 402).
+  **Vuelta 10 (Deivid, 2026-11-27): un término de búsqueda solo ya no basta**, porque las
+  búsquedas traen ruido (una viajera hallada por «restaurantes», 0 de 8 reels de comida; un
+  influenciador local con 2 comidas patrocinadas en 9 reels). Una cuenta sin rubro revisado
+  entra si su bio, categoría o hashtags nombran el rubro, o si lo nombran los textos de sus
+  reels guardados del último año en **al menos 2 reels y al menos el 30 %**
+  (`REELS_RUBRO_MIN`, `REELS_RUBRO_SHARE`): medido ese día, las halladas solo por término
+  sacaron 0/8, 0/7 y 2/9 (22 %) frente a 10/10 de un creador de comida, y las de comida con
+  bio en español, entre 50 y 100 %. La que solo nombra un término y no tiene reels guardados
+  queda como **candidata** (`RUBRO_BY_SEARCH`): «Listo» trae primero las seguras y después
+  las candidatas, y una candidata traída solo aparece si sus textos pasan la misma regla (el
+  crédito ya se gastó; la pantalla no se ensucia). Con la regla nueva, para nibbles: 548 por
+  bio/categoría/hashtags, 1 por sus reels y 97 candidatas (antes 648). De las traídas ese día
+  quedan fuera `carlosdelgadosc` (2 de 9, 22 %), `dunia_santos_urbina` (0 de 8) y
+  `on_todays_bake` (0 de 7: textos en inglés, las palabras son en español). Debajo del título aclara
   que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
   reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
 - **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por
