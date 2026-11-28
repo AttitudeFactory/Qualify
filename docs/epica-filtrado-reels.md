@@ -235,10 +235,18 @@ ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lis
   Un negocio sin rubro (`connect.sector` vacío) nunca ve el pool sin filtrar ni paga lecturas
   por él: ni la vista, ni «Listo», ni «Buscar más cuentas en TikTok», ni las candidatas
   (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve
-  solo el aviso. Todavía no lleva botón: «Tu rubro y tus etiquetas» del Brand Kit no guarda la
-  categoría que lee el filtro (`connect.sector`; hoy solo se elige en el flujo de conexión), así
-  que el botón llevaría a un camino sin salida. Pendiente de la decisión de Deivid. Debajo del
-  título aclara
+  el aviso («Para mostrarte cuentas de tu rubro, primero elige la categoría de tu negocio en tu
+  identidad de marca.») con «Elegir mi categoría». **Vuelta 12** (Deivid, 2026-11-27): «Tu
+  rubro y tus etiquetas» del Brand Kit (`/brand/kit?seccion=rubro`) tiene ahora el mismo
+  selector «Categoría» del flujo de conexión (`SECTOR_OPTIONS`, `_select_field`); muestra la
+  guardada y «Guardar» la escribe en `connect.sector` junto al rubro y las etiquetas
+  (`brand_finish.save_rubro`, solo esas llaves, por `tenant_session`). No dispara nada más: ni
+  búsqueda, ni Claude, ni la siembra de «Negocios parecidos al tuyo» (el selector del flujo de
+  conexión sí pide etiquetas a Claude para un influenciador en su paso de rubro; el Brand Kit
+  usa su propio borrador y nunca ese evento). El botón del aviso lleva ahí con «‹ Ideas de
+  videos» para volver; «Ir a «Tu rubro y tus etiquetas»» abre la sección y pone el foco en el
+  selector si no hay categoría; al volver, «Listo» relee la categoría y la vista ya filtra.
+  Debajo del título aclara
   que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
   reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
 - **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por

@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import reflex as rx
 from qualify_api.hashtags.weekly import readable_tag
 
 from . import brand_finish
@@ -172,6 +173,7 @@ class _Editor:
         self.open_section = vm.RUBRO_SECTION
         self._before: dict = {}
         self.rubro_draft = source.rubro_draft
+        self.sector_draft = source.sector_draft
         self.tags_draft = source.tags_draft
         self.tag_input = ""
         self.adding_tag = False
@@ -250,6 +252,101 @@ def test_guardar_writes_only_the_rubro_and_its_tags(monkeypatch: pytest.MonkeyPa
     assert brand_finish._connect_document(connect)["hashtags"] == call["values"]["hashtags"]
     assert editor.open_section == "" and editor.tags_draft == []
     assert len(events) == 1  # the toast
+
+
+def test_the_category_is_shown_chosen_and_cancelled_in_the_drafts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deivid, 2026-11-27: «Categoría» in the section — the saved one shows; a change
+    stays in the draft; «Cancelar» drops it; never the wizard's `set_sector`."""
+    _no_paid_calls(monkeypatch)
+    monkeypatch.setattr(
+        wiz.BrandConnectState, "set_sector", lambda *_a, **_k: pytest.fail("wizard's set_sector")
+    )
+    states = _states()
+    states[wiz.BrandConnectState].sector = "food_drink"
+    editor = _bind(states, monkeypatch)
+    asyncio.run(BrandEditState.open.fn(editor, vm.RUBRO_SECTION))
+    assert editor.sector_draft == "food_drink"
+    BrandEditState.set_sector_draft.fn(editor, "technology")
+    assert editor.sector_draft == "technology"
+    BrandEditState.set_sector_draft.fn(editor, "no_es_un_rubro")  # never an unknown key
+    assert editor.sector_draft == "technology"
+    asyncio.run(BrandEditState.cancel.fn(editor))
+    assert editor.sector_draft == "" and states[wiz.BrandConnectState].sector == "food_drink"
+
+
+def test_guardar_writes_the_chosen_category_with_the_rubro(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The category goes to `connect.sector`, the key the connect flow writes, in the same
+    keys-only write (no search, no Claude); with it, an empty rubro text saves too."""
+    _no_paid_calls(monkeypatch)
+    states = _states()
+    connect = states[wiz.BrandConnectState]
+    editor = _Editor(states)
+    editor.rubro_draft = ""
+    editor.sector_draft = "real_estate"
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        return TENANT, BRAND, USER
+
+    written: list[dict[str, Any]] = []
+
+    class Store:
+        def update_document_keys(self, **kwargs: Any) -> None:
+            written.append(kwargs)
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "BrandKitStore", Store)
+    assert len(_save(editor)) == 1  # the toast
+    (call,) = written
+    assert call["document"] == "connect"
+    assert set(call["values"]) == {"rubro_text", "hashtags", "sector"}
+    assert call["values"]["sector"] == "real_estate"
+    assert connect.sector == "real_estate"
+    assert brand_finish._connect_document(connect)["sector"] == "real_estate"
+
+
+def test_an_unknown_category_is_never_written() -> None:
+    written: list[dict[str, Any]] = []
+
+    class Store:
+        def update_document_keys(self, **kwargs: Any) -> None:
+            written.append(kwargs)
+
+    brand_finish.save_rubro(TENANT, BRAND, USER, "panadería", [], sector="x", store=Store())
+    assert "sector" not in written[0]["values"]
+
+
+def test_the_category_select_is_the_connect_flows_own() -> None:
+    from .brand_kit_editor import SECTOR_LABEL, SECTOR_TRIGGER_ID, _rubro_editor
+
+    def shown(text: str) -> str:  # as a rendered tree's repr spells it
+        return _esc(text).replace("\\", "\\\\")
+
+    rendered = str(rx.fragment(*_rubro_editor()).render())
+    assert shown(SECTOR_LABEL) in rendered and SECTOR_TRIGGER_ID in rendered
+    for _key, label in wiz.SECTOR_OPTIONS:
+        assert shown(label) in rendered
+    assert wiz.SECTOR_OPTIONS == tuple(wiz.creator_discovery.NICHE_LABELS.items())
+    # the wizard reads the same options
+    assert shown(wiz.SECTOR_PLACEHOLDER) in str(wiz._rubro_fields().render())
+
+
+def test_sent_to_choose_the_category_the_select_takes_the_focus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from .brand_kit_editor import SECTOR_TRIGGER_ID
+
+    editor = _bind(_states(), monkeypatch)
+
+    async def run() -> list[Any]:
+        return [e async for e in BrandEditState.open_and_show.fn(editor, vm.RUBRO_SECTION)]
+
+    events = asyncio.run(run())
+    assert editor.open_section == vm.RUBRO_SECTION
+    assert any(SECTOR_TRIGGER_ID in str(e) for e in events)
 
 
 def test_the_wizard_writes_the_same_pill_shape() -> None:

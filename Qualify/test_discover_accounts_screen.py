@@ -811,14 +811,53 @@ async def test_a_business_without_a_rubro_sees_no_account(world: World) -> None:
             )
 
 
-def test_the_no_rubro_notice_offers_no_dead_end() -> None:
-    """The Brand Kit's rubro section does not save `connect.sector` yet: no button that
-    would lead there and back to the same notice (review of 2026-11-27)."""
+def test_the_no_rubro_notice_leads_to_the_category() -> None:
+    """Deivid, 2026-11-27: «Elegir mi categoría» opens «Tu rubro y tus etiquetas» in the
+    Brand Kit — which saves `connect.sector` now — with the way back to the ideas."""
+    from .brand_kit_editor import SECTION_KEYS
+    from .brand_rubro_vm import RUBRO_SECTION
     from .discover_reels import discover_view
 
     assert vm.NO_RUBRO_HREF == "/brand/kit?seccion=rubro&volver=%2Fcreate%3Fmodo%3Dideas"
+    assert RUBRO_SECTION == "rubro" and RUBRO_SECTION in SECTION_KEYS
+    import json
+
     rendered = str(discover_view().render())
-    assert vm.NO_RUBRO_VIEW in rendered and vm.NO_RUBRO_ACTION not in rendered
+    for text in (vm.NO_RUBRO_VIEW, vm.NO_RUBRO_ACTION):
+        assert json.dumps(text)[1:-1].replace("\\", "\\\\") in rendered
+    assert "/brand/kit?seccion=rubro" in rendered
+
+
+async def test_a_category_chosen_in_the_brand_kit_filters_on_the_way_back(
+    world: World, monkeypatch: Any
+) -> None:
+    """End to end (Deivid, 2026-11-27): no rubro → the notice, no account, no read; the
+    owner picks «Comida y bebida» in «Tu rubro y tus etiquetas» (`save_rubro`, the write
+    the section makes) → back on the ideas, «Listo» reads it and shows the rubro's
+    accounts. The cached context of the first «Listo» does not hide it."""
+    from . import brand_finish
+
+    keys = world.accounts(2)
+    for key in keys:
+        world.videos(key, 1)
+    world.sector = ""
+    state, proxy = _drawer()
+    await _show(proxy)
+    assert state.missing_rubro and state.cards == []
+    assert world.vendor.reel_requests == [] and world.spent(TENANT_A) == []
+
+    class Store:
+        def update_document_keys(self, **kwargs: Any) -> None:
+            assert kwargs["document"] == "connect"
+            world.sector = kwargs["values"].get("sector", world.sector)
+
+    brand_finish.save_rubro(
+        TENANT_A, world.brands[TENANT_A], USER_A, "", [], sector="food_drink", store=Store()
+    )
+    await _show(proxy)
+    assert not state.missing_rubro
+    assert sorted(_shown(state)) == sorted(keys)
+    assert world.vendor.reel_requests == [] and world.spent(TENANT_A) == []
 
 
 async def test_lugar_filters_the_view(world: World) -> None:

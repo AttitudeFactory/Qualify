@@ -278,16 +278,17 @@ class DiscoverAccountsState(rx.State):
         self.followed_cards = []
 
     async def _context_for(
-        self, tenant_id: UUID, brand_text: str
+        self, tenant_id: UUID, brand_text: str, *, fresh: bool = False
     ) -> tuple[UUID, vm.SearchContext, bool]:
         """Outside the lock: the brand, and the business's place and rubro (read once per
-        brand). The bool says whether the context was read now."""
+        brand; `fresh` reads them again — «Listo» does, so a category just chosen in the
+        Brand Kit filters at once). The bool says whether the context was read now."""
         brand_id = (
             UUID(brand_text) if brand_text else await asyncio.to_thread(default_brand_id, tenant_id)
         )
         if brand_id is None:
             raise LookupError("the business has no brand yet")
-        if self._ctx_brand == str(brand_id):
+        if not fresh and self._ctx_brand == str(brand_id):
             return brand_id, self._context(), False
         context = await asyncio.to_thread(provider.search_context, tenant_id, brand_id)
         return brand_id, context, True
@@ -345,7 +346,7 @@ class DiscoverAccountsState(rx.State):
             user_id = tenant_uuid(auth._session_user_id) if auth._session_user_id else None
         now = datetime.now(UTC)
         try:
-            brand_id, context, _ = await self._context_for(tenant_id, brand_text)
+            brand_id, context, _ = await self._context_for(tenant_id, brand_text, fresh=True)
             if context.rubro not in vm.RUBRO_KEYS:
                 async with self:
                     if await _still_mine(self, load_id, tenant_id):
@@ -1216,7 +1217,25 @@ def new_accounts_view() -> rx.Component:
         ),
         rx.cond(
             S.missing_rubro,
-            callout(vm.NO_RUBRO_VIEW, "info"),
+            rx.vstack(
+                callout(vm.NO_RUBRO_VIEW, "info"),
+                rx.link(
+                    rx.button(
+                        rx.icon("tag", size=T.ICON_SM, aria_hidden="true"),
+                        vm.NO_RUBRO_ACTION,
+                        type="button",
+                        variant="soft",
+                        size="2",
+                        width="100%",
+                        min_height=_TARGET,
+                    ),
+                    href=vm.NO_RUBRO_HREF,
+                    display="block",
+                    width="100%",
+                ),
+                spacing="3",
+                width="100%",
+            ),
             rx.cond(
                 S.loading,
                 rx.box(*(skeleton_card(lines=4) for _ in range(3)), class_name="q-dr-grid"),

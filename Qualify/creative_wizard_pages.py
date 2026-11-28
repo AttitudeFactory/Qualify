@@ -6702,20 +6702,38 @@ def _connect_step_account_kind() -> rx.Component:
     )
 
 
+#: The business's category (`connect.sector`): the same options in the connect flow and in
+#: the Brand Kit's «Tu rubro y tus etiquetas» (Deivid, 2026-11-27).
+SECTOR_OPTIONS: tuple[tuple[str, str], ...] = tuple(creator_discovery.NICHE_LABELS.items())
+SECTOR_PLACEHOLDER = "Elige una categoría"
+
+
 def _select_field(
     label: rx.Var[str] | str,
     value: rx.Var[str],
     handler: rx.event.EventHandler,
     options: tuple[tuple[str, str], ...],
     placeholder: str,
+    *,
+    trigger_id: str | None = None,
 ) -> rx.Component:
     """A labelled Radix select whose stored value is the option KEY, not its label —
     same `select.root` + `select.item(value=...)` shape `creative_pages` uses for the
-    content type. Sized like `_labeled_input` so the rubro step reads as one form."""
+    content type. Sized like `_labeled_input` so the rubro step reads as one form.
+    `trigger_id` names the trigger: its label points to it and another screen can focus
+    it (the Brand Kit's category, reached from «Descubrir cuentas nuevas»)."""
+    title = (
+        rx.el.label(rx.text(label, as_="span", size="2", weight="medium"), html_for=trigger_id)
+        if trigger_id
+        else rx.text(label, size="2", weight="medium")
+    )
+    trigger_props: dict[str, Any] = {"id": trigger_id} if trigger_id else {}
     return rx.vstack(
-        rx.text(label, size="2", weight="medium"),
+        title,
         rx.select.root(
-            rx.select.trigger(placeholder=placeholder, width="100%", radius=_CONTROL_RADIUS),
+            rx.select.trigger(
+                placeholder=placeholder, width="100%", radius=_CONTROL_RADIUS, **trigger_props
+            ),
             rx.select.content(
                 *(rx.select.item(option_label, value=key) for key, option_label in options),
             ),
@@ -6785,8 +6803,8 @@ def _rubro_fields() -> rx.Component:
             rx.cond(BrandConnectState.is_influencer, "Categoría", "Categoría (opcional)"),
             BrandConnectState.sector,
             BrandConnectState.set_sector,
-            tuple(creator_discovery.NICHE_LABELS.items()),
-            "Elige una categoría",
+            SECTOR_OPTIONS,
+            SECTOR_PLACEHOLDER,
         ),
         _rubro_hashtags_block(),
         _select_field(

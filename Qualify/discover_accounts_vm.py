@@ -115,14 +115,13 @@ DONE_LABEL = "Listo"
 RESET_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
 #: The business has no rubro yet: the view shows no account (never another rubro's) and
-#: reads nothing — only this. No button yet: the Brand Kit's «Tu rubro y tus etiquetas»
-#: does not save the category the filter reads (`connect.sector`), so it would be a dead
-#: end (review of 2026-11-27); `NO_RUBRO_HREF` waits for that decision.
+#: reads nothing — only this, with the way to the category in the Brand Kit's «Tu rubro
+#: y tus etiquetas» (Deivid, 2026-11-27: it saves `connect.sector` there now) and back.
 NO_RUBRO_VIEW = (
-    "Para mostrarte cuentas de tu rubro, primero elige el rubro de tu negocio en tu "
+    "Para mostrarte cuentas de tu rubro, primero elige la categoría de tu negocio en tu "
     "identidad de marca."
 )
-NO_RUBRO_ACTION = "Elegir mi rubro"
+NO_RUBRO_ACTION = "Elegir mi categoría"
 NO_RUBRO_HREF = f"{catalog_vm.BRAND_KIT_PATH}?" + urlencode(
     {
         catalog_vm.BRAND_SECTION_PARAM: "rubro",
