@@ -308,6 +308,31 @@ def test_guardar_writes_the_chosen_category_with_the_rubro(
     assert brand_finish._connect_document(connect)["sector"] == "real_estate"
 
 
+def test_an_untouched_category_is_never_written_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of 2026-11-27: saving the rubro with «Categoría» untouched writes no category
+    — another tab's newer one is never overwritten with this session's copy."""
+    _no_paid_calls(monkeypatch)
+    states = _states()
+    states[wiz.BrandConnectState].sector = "food_drink"
+    editor = _Editor(states)
+    editor.rubro_draft = "hamburguesería"
+    editor.sector_draft = editor._sector_opened = "food_drink"
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        return TENANT, BRAND, USER
+
+    written: list[dict[str, Any]] = []
+
+    class Store:
+        def update_document_keys(self, **kwargs: Any) -> None:
+            written.append(kwargs)
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "BrandKitStore", Store)
+    _save(editor)
+    assert set(written[0]["values"]) == {"rubro_text", "hashtags"}
+
+
 def test_an_unknown_category_is_never_written() -> None:
     written: list[dict[str, Any]] = []
 

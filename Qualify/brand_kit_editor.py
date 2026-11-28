@@ -202,6 +202,9 @@ class BrandEditState(rx.State):
     #: 2026-11-27): «Descubrir cuentas nuevas» filters by it. Its own draft, never
     #: `BrandConnectState.set_sector` — that one asks Claude for etiquetas in the wizard.
     sector_draft: str = ""
+    #: The category when the section opened: «Guardar» writes it only if the owner changed
+    #: it, so another tab's newer one is never overwritten with this session's old copy.
+    _sector_opened: str = ""
     #: The etiqueta being typed: the input shows only after its «+» (like the wizard).
     tag_input: str = ""
     adding_tag: bool = False
@@ -320,6 +323,7 @@ class BrandEditState(rx.State):
             connect = await self.get_state(BrandConnectState)
             self.rubro_draft = connect.rubro_text
             self.sector_draft = connect.sector if connect.sector in NICHE_LABELS else ""
+            self._sector_opened = self.sector_draft
             self.tags_draft = rubro_vm.stored_pills(connect.rubro_hashtags)
             self.invalid_tags = rubro_vm.invalid_tags(self.tags_draft)
             self.can_search_again = rubro_vm.can_search_again(
@@ -345,6 +349,7 @@ class BrandEditState(rx.State):
     def _clear_rubro_drafts(self) -> None:
         self.rubro_draft = ""
         self.sector_draft = ""
+        self._sector_opened = ""
         self.tags_draft = []
         self.tag_input = ""
         self.adding_tag = False
@@ -541,8 +546,14 @@ class BrandEditState(rx.State):
                 return
             connect = await self.get_state(BrandConnectState)
             rubro = rubro_vm.clean_rubro(self.rubro_draft)
-            sector = self.sector_draft if self.sector_draft in NICHE_LABELS else connect.sector
-            if not rubro and not sector:
+            # written only when the owner changed it here (review of 2026-11-27)
+            sector = (
+                self.sector_draft
+                if self.sector_draft in NICHE_LABELS
+                and self.sector_draft != getattr(self, "_sector_opened", "")
+                else ""
+            )
+            if not rubro and not (sector or connect.sector):
                 self.rubro_error = rubro_vm.RUBRO_MISSING
                 return
             if rubro_vm.invalid_tags(self.tags_draft):

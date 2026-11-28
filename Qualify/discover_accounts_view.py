@@ -314,7 +314,8 @@ class DiscoverAccountsState(rx.State):
             return
         tenant_id, brand_text = target
         try:
-            brand_id, context, _ = await self._context_for(tenant_id, brand_text)
+            # read again: a city or country changed in this session shows in «Lugar»
+            brand_id, context, _ = await self._context_for(tenant_id, brand_text, fresh=True)
         except Exception as exc:  # noqa: BLE001 — «Lugar» keeps «Todas»; «Listo» says it
             logger.warning("business place unreadable: %s: %s", type(exc).__name__, exc)
             return
