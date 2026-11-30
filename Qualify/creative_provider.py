@@ -914,6 +914,150 @@ def brand_pieces(tenant_id: UUID, brand_id: UUID) -> tuple[dict[str, str], ...]:
     return tuple(rows)
 
 
+def piece_sound_limits(model: str | None = None) -> dict[str, str]:
+    """m-25143472: the reference-audio limits of `model` (the active video model by
+    default), as the screen shows them before the owner picks: `{"min_s": "2",
+    "max_s": "15", "total_s": "15"}` on Seedance 2.0 («30» on 2.5)."""
+    from qualify_api.creative.piece_sound_keys import sound_seconds_label
+    from qualify_api.creative.piece_sounds import sound_limits
+
+    return {name: sound_seconds_label(value) for name, value in sound_limits(model).items()}
+
+
+def piece_sounds(
+    tenant_id: UUID, brand_id: UUID, model: str | None = None
+) -> tuple[dict[str, str], ...]:
+    """m-25143472: «De tus publicaciones» in «Audio» — the videos of the brand's pieces,
+    the most recent first, each with its sound. BLOCKING: it may measure up to
+    `MEASURE_PER_CALL` videos not measured yet (it reads them from R2) — call it through
+    `load_piece_sounds`, never on the event loop. Every value is text:
+
+    - `piece` (the piece's id), `key` (the video's key: what `piece_sound_reference`
+      takes), `label` and `view` (its poster), as `brand_pieces`;
+    - `measured` «1» once its sound was measured, «» while not yet (ask again later);
+    - `has_audio` «1» / «0» («» while not measured); `duration_s` its sound's seconds
+      («12.4», «» while not measured);
+    - `used_s` the seconds the AI would use on `model` («15»), `max_s` the model's
+      limit per audio, `trimmed` «1» when the sound is longer than it, and `notice`
+      «La IA usa solo los primeros 15 segundos de este sonido.» then (else «»);
+    - `problem` the words when it cannot be used («Este video no tiene sonido.», the
+      2-second minimum), else «»."""
+    from qualify_api.creative.piece_sound_keys import sound_seconds_label, used_seconds
+    from qualify_api.creative.piece_sounds import (
+        piece_sound_files,
+        refusal_text,
+        sound_limits,
+        trimmed_notice,
+    )
+
+    limits = sound_limits(model)
+    rows: list[dict[str, str]] = []
+    for item in piece_sound_files(tenant_id, brand_id):
+        piece = item.file
+        try:
+            view = issue_view_path(tenant_id, piece.poster_key, "image") if piece.poster_key else ""
+        except Exception as exc:  # noqa: BLE001 — a thumbnail is not worth failing the list
+            logger.warning("piece sound view not issued: %s", type(exc).__name__)
+            view = ""
+        measured = item.has_audio is not None
+        seconds = item.duration_s or 0.0
+        usable = bool(item.has_audio) and seconds >= limits["min_s"]
+        used = used_seconds(seconds, limits["max_s"]) if usable else 0.0
+        trimmed = usable and seconds > limits["max_s"] + 0.05
+        if not measured or usable:
+            problem = ""
+        elif not item.has_audio:
+            problem = refusal_text("no_sound", model)
+        else:
+            problem = refusal_text("too_short", model)
+        rows.append(
+            {
+                "piece": str(piece.draft_id),
+                "key": piece.object_key,
+                "label": _piece_label(piece.title, piece.media_type, piece.created_at),
+                "view": view,
+                "measured": "1" if measured else "",
+                "has_audio": "" if not measured else ("1" if item.has_audio else "0"),
+                "duration_s": f"{seconds:.1f}" if measured else "",
+                "used_s": sound_seconds_label(used) if usable else "",
+                "max_s": sound_seconds_label(limits["max_s"]),
+                "trimmed": "1" if trimmed else "",
+                "notice": trimmed_notice(used) if trimmed else "",
+                "problem": problem,
+            }
+        )
+    return tuple(rows)
+
+
+def piece_sound_reference(
+    tenant_id: UUID,
+    brand_id: UUID,
+    video_key: str,
+    *,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+    row: int = 0,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """m-25143472: the sound of the piece video `video_key` as a reference audio. BLOCKING
+    (it may download, cut and store): call it through `make_piece_sound_reference`.
+
+    `{"reference": {...ClipReference as JSON: kind "audio", key, start_s, end_s, row,
+    origin "piece", source_id <piece id>}, "used_seconds": 15.0, "source_seconds": 42.3,
+    "trimmed": True, "notice": "La IA usa solo los primeros 15 segundos de este sonido.",
+    "error": ""}` — or, when it cannot be used, `{"error": "<the owner's words>"}` and
+    nothing else."""
+    from qualify_api.creative.piece_sounds import PieceSoundRefused
+    from qualify_api.creative.piece_sounds import piece_sound_reference as make
+
+    try:
+        result = make(
+            tenant_id, brand_id, video_key, model=model, start_s=start_s, end_s=end_s, row=row
+        )
+    except PieceSoundRefused as refused:
+        return {"error": refused.text}
+    return {**result.as_dict(), "error": ""}
+
+
+async def load_piece_sounds(
+    tenant_id: UUID, brand_id: UUID, model: str | None = None
+) -> tuple[dict[str, str], ...]:
+    """`piece_sounds` off the event loop (a worker thread, as the Galería reads)."""
+    import asyncio
+
+    return await asyncio.to_thread(piece_sounds, tenant_id, brand_id, model)
+
+
+async def make_piece_sound_reference(
+    tenant_id: UUID,
+    brand_id: UUID,
+    video_key: str,
+    *,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+    row: int = 0,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """`piece_sound_reference` off the event loop, holding the process's one heavy-media
+    slot (`heavy_media`): cutting a sound decodes and encodes, like a catalog clip."""
+    from functools import partial
+
+    from .heavy_media import heavy_media_slot, run_heavy_in_thread
+
+    job = partial(
+        piece_sound_reference,
+        tenant_id,
+        brand_id,
+        video_key,
+        start_s=start_s,
+        end_s=end_s,
+        row=row,
+        model=model,
+    )
+    async with heavy_media_slot():
+        return await run_heavy_in_thread(job)
+
+
 def template_blocker(
     tenant_id: UUID,
     brand_id: UUID,

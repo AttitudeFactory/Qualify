@@ -55,6 +55,12 @@ class PieceFile:
     #: The piece's title — its chosen copy's hook (§ request 2026-10-14: a picker shows
     #: a piece by its title, not by the prompt it was made from); "" when it has none.
     title: str = ""
+    #: m-25143472: the row's id (`image_assets.id`), for the writes that cache what was
+    #: measured of it.
+    asset_id: UUID | None = None
+    #: m-25143472: a video's sound as measured once (`params["sound"]`,
+    #: `creative.piece_sounds`), None before it was.
+    sound: dict[str, Any] | None = None
 
 
 class PieceFiles(Protocol):
@@ -68,6 +74,7 @@ class PieceFiles(Protocol):
 def _piece(asset: ImageAsset, draft: ContentDraft, topic: str | None) -> PieceFile:
     params = asset.params or {}
     poster = params.get("thumbnail_key")
+    sound = params.get("sound")
     return PieceFile(
         draft_id=draft.id,
         object_key=str(asset.object_key),
@@ -79,6 +86,8 @@ def _piece(asset: ImageAsset, draft: ContentDraft, topic: str | None) -> PieceFi
         poster_key=str(poster) if poster else None,
         topic=topic or "",
         created_at=asset.created_at,
+        asset_id=asset.id,
+        sound=dict(sound) if isinstance(sound, dict) else None,
     )
 
 
