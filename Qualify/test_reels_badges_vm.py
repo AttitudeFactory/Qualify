@@ -230,7 +230,7 @@ def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
     assert "q-dr-badge light q-dr-badge--gold" in badges
     assert "lift_views" in badges and "lift_figure" not in badges
     # the figure is its own span (large text hides it) and the gold pill says what it means
-    assert "q-dr-badge-figure" in badges and "title:\"Entre el 10 % con m" in badges
+    assert "q-dr-badge-figure" in badges and 'title:"Entre el 10 % con m' in badges
     marks = str(view.cover_marks(reel).render())
     assert "q-dr-marks" in marks and "q-cr-mark" in marks
     css = Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css"

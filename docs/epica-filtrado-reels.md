@@ -508,10 +508,10 @@ estado tras la ronda de diseño de Deivid del 2026-11-27.
 **RF-09, backend (2026-11-25, `referentes/reel_badges.py`, fórmula `rb-1`):** sin migración
 ni llamadas pagadas; se recalcula al leer, desde `public_reels` y `creators` (globales).
 «En ascenso»: `lift` de `creators/metrics.py` (cm-1) ≥ 2,0 (el mismo `LIFT_HIGHLIGHT` de
-«x2 sobre su media»), con la mediana de ≥ 3 reels medibles de la cuenta en 90 días. Ojo:
-la cifra «xN sobre su media» de hoy usa otra mediana (reels de la corrida, ~30 días, sin
-madurez), así que puede no coincidir con la insignia; para que coincidan, la pantalla
-muestra `provenance.value`.
+«x2 sobre su media»), con la mediana de ≥ 3 reels medibles de la cuenta en 90 días. Antes
+de RF-09 (pantalla) la cifra «xN sobre su media» usaba otra mediana (reels de la corrida,
+~30 días, sin madurez) y podía no coincidir con la insignia; desde RF-09 la tarjeta muestra
+solo `provenance.value` y `reels.account_lifts` ya no existe.
 «Top 10 % de tu rubro»: vistas ≥ percentil 90 de los reels medibles de 90 días de las
 cuentas del mismo `creators.rubro`; muestra mínima 30 reels de ≥ 3 cuentas; sin rubro (o
 `otro`) nunca hay insignia; la pantalla debe pasar los rubros de la marca
@@ -538,7 +538,10 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   va también en «Detalles»). Cifra con coma decimal; desde 10, entera («x25»). Con letra
   grande, si la pastilla verde no cabe en la tarjeta, se oculta la cifra y queda solo «En
   ascenso» (solo CSS: la portada es un contenedor y la consulta se mide en `em` de la letra
-  de las pastillas); la cifra sigue en «Detalles».
+  de las pastillas); la cifra sigue en «Detalles». Salta cuando la letra crece más que la
+  tarjeta (el escalado de texto del teléfono, como el de Chrome en Android); el tamaño de
+  letra del navegador agranda la tarjeta y no la pastilla, y el zoom agranda las dos por
+  igual, así que en esos casos tampoco se corta.
 - **Color y lectura (Deivid, 2026-11-27):** pastillas de color sólido, con el texto y el ícono
   en el paso 12 de la misma familia: «En ascenso» en verde (`grass-7` de fondo, `grass-12` de
   texto, ~6,7:1) y «Top 10 %» en dorado (`amber-9` de fondo, `amber-12` de texto, ~7,2:1);
