@@ -22,6 +22,116 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="recorte-002"></a>
+
+## RECORTE-002 — Recorte del producto con herramientas que ya pagamos: Seedream redibuja + recorte por color, o Claude dibuja el contorno y Remotion enmascara (m-25042530, historia m-25042543) — 2026-11-30 · TOPE US$2
+
+- **Por qué:** el fundador descartó el 2026-11-30 todo modelo propio en el servidor y todo cambio de
+  tamaño del servidor: «¿por qué vamos a implementar un modelo en nuestro server si tenemos un montón
+  de modelos y herramientas?». Aprobó esta prueba con un tope de US$2 en total.
+- **Fotos:** las mismas de RECORTE-001, solo en disco local:
+  - 3 de teléfono del negocio 1;
+  - 3 de estudio de Polette;
+  - 3 GoPro de Bianki.
+- **Código:** `packages/api/evals/sistema_visual/recorte002.py`.
+  - Tiene un medidor de gasto: antes de cada llamada aparta el peor caso de la tabla de precios
+    `v9` y niega la llamada si pudiera pasar el tope.
+  - El libro de gasto queda en `recorte-002/spend.json`.
+  - La plantilla `brand_still` acepta ahora `product.outline`.
+- **Llave de BytePlus:** la de la app. En el `.env` local no hay `QUALIFY_BYTEPLUS_ARK_EVAL_API_KEY`;
+  el guardia lo avisó.
+
+### Gasto (precios de lista de `pricing_data/v9.json`; no se leyó factura)
+
+| Ruta | Modelo | Llamadas | US$ |
+|---|---|---|---|
+| 1 | Seedream 5.0 pro (`dola-seedream-5-0-pro-260628`), 1K | 9 | 0,405 |
+| 1 | Seedream 5.0 lite (`seedream-5-0-lite-260128`), 2K | 9 | 0,315 |
+| 2 | Claude Sonnet 5.5 (`claude-sonnet-5-5`), esfuerzo `low` | 11 (1 respuesta no pasó la validación) | 0,156 |
+| **Total** | | **29** | **0,876 de 2,00** |
+
+- No se llamó a nada más. No se usó `layer_decomposition` (ver abajo).
+
+### Ruta 1: Seedream redibuja el producto real sobre verde plano + `kawaii.cut_out`
+
+- **Prompt:** `recorte-foto-v1`. Pide el producto de la foto exactamente igual (cantidad, forma,
+  colores, etiqueta y su texto, mismo punto de vista), solo, sobre verde puro `#00FF00`, sin sombra
+  ni texto.
+- **Por qué verde:** no aparece en ninguno de los productos (botellas naranjas, moradas y amarillas,
+  helado, papel a cuadros rojos).
+- **Recorte:** el mismo `cut_out` de las figuritas, sin cambios.
+- **Tiempo:** 26–33 s por foto con pro y 28–46 s con lite. El recorte por color no falló en ninguna
+  (cobertura 0,13–0,76).
+
+| Foto | Seedream 5.0 pro | Seedream 5.0 lite |
+|---|---|---|
+| Botellas, teléfono (3) | **Fiel:** 6 de 6 botellas, colores y proporciones; la etiqueta y el teléfono impreso se leen igual que en la foto. Si la foto corta una botella en el borde, la deja cortada | Mismo número de botellas, pero **deforma el texto de las etiquetas chicas** (letras del nombre del negocio cambiadas, teléfonos ilegibles). Para fotos con etiqueta, no sirve |
+| Estudio Polette (3) | Fiel: logo, mascota y «@polette.sc» intactos. **Quita la mano** del cono y del vaso y completa la parte que tapaba | Igual de fiel en el cono |
+| GoPro Bianki (3) | Shawarma de cerca: fiel, con el mismo desenfoque. Dos shawarmas: **inventa un tercero** cortado en el borde y conserva las bandejas negras. Trompo: **conserva toda la máquina** | Parecido: conserva bandejas y máquina |
+
+**Lo que se rompe:**
+
+1. **Halo verde fino en los bordes.** La corrección de color del borde de `chroma_key` está escrita
+   para magenta (`min(R,B) − G`) y con verde no actúa. Hay dos salidas: pedir magenta como las
+   figuritas (las etiquetas moradas quedan adentro del producto, lejos del borde) o hacer la
+   corrección según el color de fondo. Las dos son cambios chicos y no se probaron.
+2. **«Producto» no siempre es solo el producto.** El modelo deja bandejas y la máquina del trompo, y
+   puede agregar un producto que la foto mostraba cortado.
+3. **Cada recorte es una imagen nueva.** Siempre hay que mirarla antes de publicar: la aprobación de
+   la pieza ya lo exige.
+
+### Ruta 2: Claude dibuja el contorno y Remotion enmascara los píxeles reales
+
+- **Modelo:** el mismo del lector de menús (`claude-sonnet-5-5`), esfuerzo `low`, salida estructurada
+  (polígonos con `x` e `y` entre 0 y 1). Prompt `recorte-contorno-v1`, foto a 1568 px como máximo.
+- **Dos formas de pedirlo,** probadas sobre la misma foto de 6 botellas:
+  - un polígono para todo el grupo: grueso, corta el fondo de las botellas naranjas y se lleva pared
+    y mesón entre ellas;
+  - **un polígono por objeto: mejor,** y es la que se usó en las otras 8 fotos.
+  - En el primer intento por objeto, la respuesta no pasó la validación (US$0,008 perdidos); el
+    segundo salió bien.
+- **Tiempo y costo:** 3,6–11,3 s y US$0,010–0,025 por foto. Son 1.800–3.000 tokens de entrada y
+  300–1.900 de salida.
+- **En `brand_still`:** `OutlinedPhoto` usa los polígonos como máscara SVG, con un desvanecido de
+  0,25 % y la caja del producto sacada de los polígonos.
+
+| Foto | Resultado |
+|---|---|
+| Botellas (3) | A tamaño de volante se lee como un recorte, pero **corta los costados de las botellas** y deja trozos de pared y mesón entre ellas. Bordes ondulados |
+| Cono Polette | Corta parte del papel del cono y deja fondo en la punta |
+| Trompo | Bien: carne y tomate, sin la máquina (mejor que la ruta 1) |
+| Shawarma de cerca | **Falla:** el polígono abarca la cocina del fondo y deja fuera la parte de arriba del papel |
+
+- **Veredicto:** la ruta conserva los píxeles reales y cuesta centavos, pero el borde es de baja
+  precisión. Sirve como respaldo para fotos simples, no como camino principal.
+
+### BytePlus: ¿hay un recorte propio?
+
+- No hay un servicio de quitar fondo, separar figura y fondo o segmentar en ModelArk. Lo más cercano
+  es `layer_decomposition` de Seedream 5.0 pro (Image generation API,
+  docs.byteplus.com/en/docs/ModelArk/1541523, leída 2026-11-30).
+  - Separa una imagen en una base y hasta 16 capas PNG con transparencia y su caja.
+  - Cuesta US$0,0225 por capa a 1K, base incluida: unos US$0,045 por foto con una capa
+    (`pricing_data/v9.json`).
+  - Ya se probó en STICKERS-KAWAII-001. Dejó un borde parecido al recorte por color y costó más.
+  - **Pendiente:** no se probó sobre fotos de teléfono.
+- **Segmentación de personas:** existe en los kits de efectos de BytePlus, pero corre en el
+  dispositivo y no es un servicio de ModelArk.
+- La página de precios (actualizada el 2026-11-30) no lista ningún modelo de recorte.
+
+### Hojas antes/después (solo en disco local)
+
+- `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-seedream.jpg`
+- `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-contorno.jpg`
+
+Cada una tiene, por propuesta, tres filas: la foto en el disco, el techo de calidad (BiRefNet,
+RECORTE-001) y la ruta.
+
+- **Ruta 1 (pro):** queda a la par del techo, con un borde verde fino que solo se ve de cerca.
+- **Ruta 2:** se ve recortada, pero con bordes mordidos y restos de fondo.
+
+---
+
 <a id="recorte-001"></a>
 
 ## RECORTE-001 — Quitar el fondo de la foto del producto con modelos abiertos en CPU: BiRefNet lite contra IS-Net y U²-Net (m-25042530, historia m-25042543) — 2026-11-26/27 · LOCAL, SIN GASTO

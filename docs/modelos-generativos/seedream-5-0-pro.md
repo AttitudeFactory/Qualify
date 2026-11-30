@@ -186,3 +186,20 @@ una sola foto de Bianki como referencia, a 1K, por el identificador del modelo. 
 - Autorización de gasto del fundador para cada paso.
 - Las 8 fotos de productos propios (3 bastan para la muestra).
 - `--check-readiness` sin pendientes para la matriz elegida.
+
+## RECORTE-002 — Aislar el producto real sobre fondo plano para recortarlo (2026-11-30)
+
+- **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia como URL de datos JPEG (el
+  mismo camino que las figuritas) y el prompt `recorte-foto-v1`, que pide el producto exactamente
+  igual sobre verde `#00FF00`. El recorte es `kawaii.cut_out`.
+- **Entrada:** 9 fotos reales (teléfono, estudio, GoPro).
+- **Resultado:** 9 de 9 recortes, en 26–33 s.
+  - Es fiel en cantidad, colores, proporciones y **texto de la etiqueta**, incluido el teléfono
+    impreso.
+  - Quita las manos y completa lo que tapaban.
+  - Fallos: conserva la máquina del trompo y las bandejas, e inventó un tercer shawarma cortado en
+    el borde.
+  - Deja un halo verde fino porque la corrección de borde de `chroma_key` es solo para magenta.
+- **Costo:** US$0,045 por foto (US$0,405 en total).
+- **Datos:** el fundador confirmó el 2026-11-12 que este modelo no se queda con los datos.
+- **Detalle:** [pruebas.md § RECORTE-002](pruebas.md#recorte-002).

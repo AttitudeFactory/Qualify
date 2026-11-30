@@ -595,7 +595,35 @@ const SimpleIcon: React.FC<{ctx: Ctx; name: string}> = ({ctx, name}) => {
 };
 
 // ------------------------------------------------------------------ blocks
-type Photo = {photo?: string; cutout?: boolean};
+// RECORTE-002 (spike m-25042530): `outline` = polygons in the photo's normalised coordinates
+// (from a multimodal model). The REAL photo is masked by them (SVG mask, small feather) and
+// cropped to their bounding box, so it behaves like a cut-out. `photo_size` = [w, h] in px.
+type Photo = {photo?: string; cutout?: boolean; outline?: Array<Array<[number, number]>>; photo_size?: [number, number]; feather?: number};
+
+const OutlinedPhoto: React.FC<{src: string; prod: Photo; shadow: string; mirror?: string}> = ({src, prod, shadow, mirror}) => {
+  const polys = prod.outline ?? [];
+  const xs = polys.flat().map((p) => p[0]);
+  const ys = polys.flat().map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const [bw, bh] = [Math.max(x1 - x0, 1e-3), Math.max(y1 - y0, 1e-3)];
+  const [pw, ph] = prod.photo_size ?? [1, 1];
+  const feather = prod.feather ?? 0.0025;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none">` +
+    `<filter id="f" x="-0.05" y="-0.05" width="1.1" height="1.1"><feGaussianBlur stdDeviation="${feather}"/></filter>` +
+    `<g filter="url(#f)" fill="white">${polys.map((poly) => `<polygon points="${poly.map(([x, y]) => `${x},${y}`).join(' ')}"/>`).join('')}</g></svg>`;
+  const mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+  return (
+    <div style={{position: 'absolute', left: 0, top: 0, width: '100%', aspectRatio: `${bw * pw} / ${bh * ph}`, transform: mirror, filter: shadow}}>
+      <div style={{position: 'absolute', inset: 0, overflow: 'hidden'}}>
+        <Img
+          src={src}
+          style={{position: 'absolute', left: `${(-x0 / bw) * 100}%`, top: `${(-y0 / bh) * 100}%`, width: `${100 / bw}%`, height: `${100 / bh}%`, maskImage: mask, WebkitMaskImage: mask, maskSize: '100% 100%', WebkitMaskSize: '100% 100%', maskRepeat: 'no-repeat', WebkitMaskRepeat: 'no-repeat'}}
+        />
+      </div>
+    </div>
+  );
+};
 
 const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const raw = get(ctx.content, block.slot ?? 'product');
@@ -606,6 +634,9 @@ const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: numb
   if (!prod.cutout && (v === 'cutout_glow' || v === 'cutout_sun')) v = 'disc';
   const src = asset(prod.photo);
   const mirror = block.mirror ? 'scaleX(-1)' : undefined;
+  if (prod.cutout && prod.outline?.length && (v === 'cutout_glow' || v === 'cutout_sun')) {
+    return <OutlinedPhoto src={src} prod={prod} mirror={mirror} shadow={`drop-shadow(0 40px 40px ${alpha(deep(ctx), 0.63)})`} />;
+  }
   if (prod.cutout && (v === 'cutout_glow' || v === 'cutout_sun')) {
     // Exactly gen.py's `.prod`: width of the box, natural height, soft drop shadow.
     return <Img src={src} style={{position: 'absolute', left: 0, top: 0, width: '100%', height: 'auto', transform: mirror, filter: `drop-shadow(0 40px 40px ${alpha(deep(ctx), 0.63)})`}} />;

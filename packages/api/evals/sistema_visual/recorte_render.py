@@ -81,7 +81,20 @@ def main() -> None:
     ap.add_argument("--sisvis", required=True, type=Path)
     ap.add_argument("--public", required=True, type=Path)
     ap.add_argument("--brand-dir", required=True)
-    ap.add_argument("--cutout", action="append", required=True, help="recipe=path.png")
+    ap.add_argument("--cutout", action="append", help="recipe=path.png (RGBA cut-out)")
+    ap.add_argument(
+        "--outline", action="append", help="recipe=photo.jpg:outline.json (RECORTE-002)"
+    )
+    ap.add_argument("--feather", type=float, default=0.0025)
+    ap.add_argument("--title", default="RECORTE-001 · negocio 1 · antes y después")
+    ap.add_argument(
+        "--subtitle",
+        default="Misma propuesta, mismos datos; solo cambia la foto: recorte local (birefnet-general-lite, CPU) sobre el disco de la marca",
+    )
+    ap.add_argument(
+        "--note",
+        default="recorte birefnet-general-lite sobre un disco plano de la marca; caja del producto desde el bbox del alfa",
+    )
     ap.add_argument("--proposal", action="append", required=True, help="fable/p2")
     ap.add_argument("--grow", type=float, default=1.3)
     ap.add_argument("--out", required=True, type=Path)
@@ -89,17 +102,31 @@ def main() -> None:
     out = a.out.resolve()
     pub = out / "_public"
     shutil.copytree(a.public, pub, dirs_exist_ok=True)
-    cutouts = {}
-    for spec in a.cutout:
+    cutouts: dict[str, tuple[str, tuple[float, float], dict]] = {}
+    for spec in a.cutout or []:
         recipe, path = spec.split("=", 1)
         rel = f"{a.brand_dir}/recorte-{recipe}.png"
-        cutouts[recipe] = (rel, crop_to_alpha(Path(path), pub / rel))
+        cutouts[recipe] = (rel, crop_to_alpha(Path(path), pub / rel), {})
+    for spec in a.outline or []:
+        # RECORTE-002: the REAL photo + the model's polygons; brand_still masks it
+        recipe, rest = spec.split("=", 1)
+        photo, outline_json = rest.split(":", 1)
+        rel = f"{a.brand_dir}/foto-{recipe}{Path(photo).suffix}"
+        (pub / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(photo, pub / rel)
+        o = json.loads(Path(outline_json).read_text())
+        pw, ph = o["photo_size"]
+        pts = [q for poly in o["polygons"] for q in poly]
+        bw = max(q[0] for q in pts) - min(q[0] for q in pts)
+        bh = max(q[1] for q in pts) - min(q[1] for q in pts)
+        extra = {"outline": o["polygons"], "photo_size": [pw, ph], "feather": a.feather}
+        cutouts[recipe] = (rel, (bw * pw, bh * ph), extra)
     jobs, rows = [], []
     for prop in a.proposal:
         system = json.loads((a.sisvis / f"{prop}.system.json").read_text())
         tag = prop.replace("/", "-")
         before, after = [], []
-        for recipe, (rel, size) in cutouts.items():
+        for recipe, (rel, size, extra) in cutouts.items():
             r = system["recipes"][recipe]
             fmt = r["format"]
             W, H = PORT_WH[fmt]
@@ -129,7 +156,7 @@ def main() -> None:
             )
             prod["z"] = max(prod.get("z", 2), 2) + 1
             content = json.loads((a.sisvis / f"{prop}.{recipe}.content.json").read_text())
-            content["product"].update({"photo": rel, "cutout": True, "box": box})
+            content["product"].update({"photo": rel, "cutout": True, "box": box, **extra})
             sys_path = out / f"{tag}.{recipe}.system.json"
             con_path = out / f"{tag}.{recipe}.content.json"
             sys_path.write_text(json.dumps(sys2, ensure_ascii=False, indent=1))
@@ -157,14 +184,14 @@ def main() -> None:
         rows.append(
             {
                 "label": f"{system['name']} · después",
-                "note": "recorte birefnet-general-lite sobre un disco plano de la marca; caja del producto desde el bbox del alfa",
+                "note": a.note,
                 "cells": after,
             }
         )
     (out / "jobs.json").write_text(json.dumps({"publicDir": str(pub), "jobs": jobs}, indent=1))
     props = {
-        "title": "RECORTE-001 · negocio 1 · antes y después",
-        "subtitle": "Misma propuesta, mismos datos; solo cambia la foto: recorte local (birefnet-general-lite, CPU) sobre el disco de la marca",
+        "title": a.title,
+        "subtitle": a.subtitle,
         "cell": {"w": 400, "h": 500},
         "columns": ["Producto estrella (4:5)", "Segundo producto (4:5)"],
         "rows": rows,

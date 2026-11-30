@@ -386,6 +386,10 @@ construcción, no el límite de 1536 MB en marcha.
 
 ### 7.6 Recorte del producto: medición RECORTE-001 y opciones para la historia m-25042543
 
+> **Decisión del fundador (2026-11-30):** no habrá modelo propio en el servidor ni servidor más
+> grande para el recorte. La recomendación B de abajo queda **rechazada**. La medición que la
+> reemplaza está en §7.7 y en [RECORTE-002](modelos-generativos/pruebas.md#recorte-002).
+
 **Qué se midió:** se probaron 3 modelos abiertos en CPU (`birefnet-general-lite`, `isnet-general-use`
 y `u2net`) sobre 10 fotos reales:
 
@@ -444,4 +448,21 @@ pieza como hoy. C solo si D cambia demasiado los productos.
 **Cambio propuesto en el código** (no hecho; lo hace creative-engineer): `SEGMENTATION_MODEL` →
 `"isnet-general-use"` y corregir el docstring de `LocalBiRefNetSegmenter`. El «~2s per photo» no es
 cierto en CPU.
+
+### 7.7 RECORTE-002 (2026-11-30): recorte con herramientas que ya pagamos
+
+Gastamos **US$0,876 de un tope de US$2**, en las mismas 9 fotos reales. El detalle está en
+[RECORTE-002](modelos-generativos/pruebas.md#recorte-002).
+
+| Ruta | Calidad | Costo y tiempo por foto | Lo que se rompe |
+|---|---|---|---|
+| **1. Seedream 5.0 pro redibuja el producto sobre verde + `kawaii.cut_out`** | A la par del techo (BiRefNet) en botellas y estudio. La etiqueta y su texto se conservan | US$0,045 · ~30 s | Halo verde fino (la corrección de borde es solo para magenta). Deja bandejas y máquinas. Una vez inventó un producto cortado |
+| 1b. Seedream 5.0 lite | Igual en forma | US$0,035 · ~35 s | **Deforma el texto de las etiquetas.** Descartado |
+| 2. Claude Sonnet 5.5 dibuja polígonos y Remotion enmascara la foto real | Grueso: corta los costados y deja fondo; falla en primeros planos | US$0,010–0,025 · 4–11 s | Borde de baja precisión |
+
+- Hojas antes/después, solo en disco local:
+  - `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-seedream.jpg`
+  - `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-contorno.jpg`
+- **Opciones para el fundador:** `docs/decision-recorte-de-producto.md`, en la rama
+  `docs/m-25042543-opciones-recorte-producto`.
 

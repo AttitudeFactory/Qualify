@@ -138,3 +138,18 @@ Detalle: [`pruebas.md` § MEJORAR-TEXTO-002](pruebas.md#mejorar-texto-002).
 **Primera pieza real en producción (CAPA-004, 2026-11-17):** Bianki, una «Imagen» 4:5 con `capa-v4`: la llamada tardó ~9 s y el render 3,0 s; la pieza salió bien, con dos caídas del compositor (foto achicada en `band`, palabra de acento sin contraste). Su costo no quedó en el registro de la pieza (error m-25042157, arreglado en su rama: cada llamada que consumió tokens queda como una línea de la pieza, también una que falló después de pagar, cuyos tokens se guardan con el error del paso y los anota la pasada que termina). Por lectura del código, el registro de consumo de Claude (`_book_consumption`) anota la llamada; la fila en producción no se revisó. Una sola imagen: no es una medición.
 
 Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.md#capa-003), [§ CAPA-002](pruebas.md#capa-002) y [§ CAPA-001](pruebas.md#capa-001).
+
+## RECORTE-002 — Contorno del producto en una foto, como polígonos (2026-11-30)
+
+- **Ajustes:** `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 6.000, salida estructurada
+  (`output_config.format`, polígonos con `x` e `y` entre 0 y 1). Prompt `recorte-contorno-v1`, foto
+  JPEG a 1568 px como máximo.
+- **Forma de pedirlo:** un polígono por objeto salió mejor que uno para todo el grupo. Una de las 11
+  respuestas no pasó la validación.
+- **Resultado en 9 fotos:**
+  - por foto: 3,6–11,3 s y US$0,010–0,025 (1.800–3.000 tokens de entrada y 300–1.900 de salida);
+  - US$0,156 en total;
+  - el borde es grueso: corta los costados de las botellas y deja restos de fondo;
+  - bien en el trompo; falla en un primer plano desenfocado (incluye la cocina del fondo).
+- **Uso:** como máscara SVG en `brand_still` (`product.outline`), conservando los píxeles reales.
+- **Detalle:** [pruebas.md § RECORTE-002](pruebas.md#recorte-002).

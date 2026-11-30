@@ -103,3 +103,15 @@ anuncio o volante (`ad_scene_prompt`), primer cuadro de video (`first_frame_prom
 (`_clip_prompt_v2`), réplica de reel (`_reel_edit_lines_v2`) y galería. Los compiladores 0–2 no
 cambian. La sombra de texto (`compose._scrim`) ya solo oscurece la franja que lleva palabras:
 arriba con titular, abajo con botón o precio; la diapositiva de cierre conserva ambas.
+
+## RECORTE-002 — Aislar el producto real sobre fondo plano (2026-11-30)
+
+- **Ajustes:** `seedream-5-0-lite-260128` a **2K**, porque su mínimo es de 3,69 MP. Mismo prompt
+  (`recorte-foto-v1`) y mismo recorte que la ficha de 5.0 pro.
+- **Resultado:** 9 de 9 recortes, en 28–46 s.
+  - Respeta la cantidad de objetos y los colores.
+  - **Deforma el texto de las etiquetas chicas:** letras del nombre del negocio cambiadas y teléfonos ilegibles en la foto de 6
+    botellas.
+  - **No sirve para productos con etiqueta.**
+- **Costo:** US$0,035 por foto (US$0,315 en total).
+- **Detalle:** [pruebas.md § RECORTE-002](pruebas.md#recorte-002).
