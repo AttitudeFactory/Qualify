@@ -138,6 +138,7 @@ PERKS_EMPTY = "Todavía no has escrito nada"
 #: the id «Descubrir cuentas nuevas» puts the focus on when it sends the owner here.
 SECTOR_LABEL = "Categoría"
 SECTOR_HELP = "Con esto te mostramos cuentas de negocios como el tuyo."
+SECTOR_HELP_ID = "brand-rubro-sector-help"
 SECTOR_TRIGGER_ID = "brand-rubro-sector"
 
 #: «Tu rubro y tus etiquetas» (m-25029206): what the etiquetas are for — true for every
@@ -933,9 +934,10 @@ def _rubro_editor() -> tuple[rx.Component, ...]:
                 SECTOR_OPTIONS,
                 SECTOR_PLACEHOLDER,
                 trigger_id=SECTOR_TRIGGER_ID,
+                described_by=SECTOR_HELP_ID,
             ),
-            # what the category is for (ux-designer, 2026-11-30)
-            rx.text(SECTOR_HELP, size="2", color=T.TEXT_MUTED),
+            # what the category is for (ux-designer, 2026-11-30), read with the select
+            rx.text(SECTOR_HELP, size="2", color=T.TEXT_MUTED, id=SECTOR_HELP_ID),
             spacing="2",
             width="100%",
             align_items="stretch",

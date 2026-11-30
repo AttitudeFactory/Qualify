@@ -364,6 +364,9 @@ def test_the_category_select_is_the_connect_flows_own() -> None:
 
     assert SECTOR_HELP == "Con esto te mostramos cuentas de negocios como el tuyo."
     assert shown(SECTOR_HELP) in rendered
+    from .brand_kit_editor import SECTOR_HELP_ID
+
+    assert rendered.count(SECTOR_HELP_ID) >= 2  # the line's id and the select's describedby
     # the wizard reads the same options
     assert shown(wiz.SECTOR_PLACEHOLDER) in str(wiz._rubro_fields().render())
 

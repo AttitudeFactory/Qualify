@@ -6717,18 +6717,22 @@ def _select_field(
     placeholder: str,
     *,
     trigger_id: str | None = None,
+    described_by: str | None = None,
 ) -> rx.Component:
     """A labelled Radix select whose stored value is the option KEY, not its label —
     same `select.root` + `select.item(value=...)` shape `creative_pages` uses for the
     content type. Sized like `_labeled_input` so the rubro step reads as one form.
     `trigger_id` names the trigger: its label points to it and another screen can focus
-    it (the Brand Kit's category, reached from «Descubrir cuentas nuevas»)."""
+    it (the Brand Kit's category, reached from «Descubrir cuentas nuevas»);
+    `described_by` is the id of the help line a screen reader reads with it."""
     title = (
         rx.el.label(rx.text(label, as_="span", size="2", weight="medium"), html_for=trigger_id)
         if trigger_id
         else rx.text(label, size="2", weight="medium")
     )
     trigger_props: dict[str, Any] = {"id": trigger_id} if trigger_id else {}
+    if described_by:
+        trigger_props["aria_describedby"] = described_by
     return rx.vstack(
         title,
         rx.select.root(
