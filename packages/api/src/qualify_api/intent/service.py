@@ -13,8 +13,9 @@ DMs that reply to a story are classified in the same pass, with the same contrac
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from qualify_api.claude_tools import Attribution
@@ -45,6 +46,7 @@ class IntentService:
         version: AnalysisVersion,
         classifier: IntentClassifier,
         include_story_replies: bool = False,
+        ad_messages_since: Callable[[], datetime | None] | None = None,
     ) -> None:
         if version.model_id != classifier.model_id:
             raise ValueError(
@@ -55,6 +57,7 @@ class IntentService:
         self._version = version
         self._classifier = classifier
         self._include_story_replies = include_story_replies
+        self._ad_messages_since = ad_messages_since
 
     def analyze_pending_intents(
         self,
@@ -73,6 +76,7 @@ class IntentService:
             connection_id=connection_id,
             version=self._version,
             include_story_replies=self._include_story_replies,
+            ad_messages_since=self._ad_messages_since() if self._ad_messages_since else None,
             limit=limit if message_ids is None else None,
         )
         if message_ids is not None:

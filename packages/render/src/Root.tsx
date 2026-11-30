@@ -20,6 +20,16 @@ import stickerManifestV1 from '../templates/sticker/manifest.v1.json';
 import {CELL, SHEET, StickerPreview, StickerSheet, type StickerProps} from './templates/sticker/Sticker';
 import {FIXTURE_PHOTO, FixturePhoto} from './templates/layer_still/FixturePhoto';
 import {LayerStill, PORTS as LAYER_PORTS, layerStillMetadata, type LayerStillProps} from './templates/layer_still/LayerStill';
+import {
+  OVERLAY as VIDEO_TEXT_OVERLAY,
+  PORTS_V2 as VIDEO_TEXT_PORTS_V2,
+  VIDEO_TEXT_V2,
+  VideoText,
+  videoTextMetadata,
+  videoTextMetadataV2,
+  type VideoTextPort,
+  type VideoTextProps,
+} from './templates/video_text/VideoText';
 import seasonalVideoManifest from '../templates/seasonal_video/manifest.json';
 import {
   FPS as SEASONAL_VIDEO_FPS,
@@ -123,6 +133,33 @@ const layerStillCompositions = (): React.ReactNode[] =>
     />
   ));
 
+// EF-05 (m-25026573): `video_text` v1 — the owner's text over a video, a transparent PNG drawn
+// by layer_still's engine and components (VideoText.tsx); PyAV lays it over the frames.
+const videoTextDefaults: VideoTextProps = {
+  meta: {templateId: 'video_text', version: 1, port: 'overlay'},
+  brand: {name: 'Panadería La Espiga', palette: ['#B5532A', '#FFFFFF', '#FFF4E6'], fonts: {heading: 'Poppins', body: 'Inter'}, logo: null},
+  texts: {text: 'Pan recién horneado todos los días', place: 'bottom', layout_id: 'scrim', layout_version: 3},
+};
+
+// ED-13 (m-25029108): `video_text` v2 — the same text block on four backgrounds, the brand's
+// own font file, and the `backdrop`/`letters` ports «Letra por letra» lays apart. v1 stays.
+const videoTextV2Compositions = (): React.ReactNode[] =>
+  (Object.entries(VIDEO_TEXT_PORTS_V2) as [VideoTextPort, PortSpec][]).map(([port, spec]) => (
+    <Still
+      key={spec.composition}
+      id={spec.composition}
+      component={VIDEO_TEXT_V2[port]}
+      width={spec.width}
+      height={spec.height}
+      defaultProps={{
+        ...videoTextDefaults,
+        meta: {templateId: 'video_text', version: 2, port},
+        texts: {...videoTextDefaults.texts, layout_id: 'brand_fill'},
+      }}
+      calculateMetadata={videoTextMetadataV2}
+    />
+  ));
+
 type PromoManifest = typeof promoManifest | typeof promoManifestV1;
 type PortSpec = {kind: string; width: number; height: number; composition: string};
 
@@ -196,6 +233,15 @@ export const RemotionRoot: React.FC = () => {
         calculateMetadata={seasonalVideoMetadata}
       />
       {layerStillCompositions()}
+      <Still
+        id={VIDEO_TEXT_OVERLAY.composition}
+        component={VideoText}
+        width={VIDEO_TEXT_OVERLAY.width}
+        height={VIDEO_TEXT_OVERLAY.height}
+        defaultProps={videoTextDefaults}
+        calculateMetadata={videoTextMetadata}
+      />
+      {videoTextV2Compositions()}
       <Still
         id="layer-still-fixture-photo"
         component={FixturePhoto}

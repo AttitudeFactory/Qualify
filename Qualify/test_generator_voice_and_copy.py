@@ -1396,14 +1396,16 @@ def test_with_the_clip_editor_on_a_clips_step_1_is_arma_tu_video(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """m-25026621: with `QUALIFY_CLIP_EDITOR` on, the Clip's first step is the editor;
-    the other steps keep their names."""
+    ED-06 (m-25026636, D-E4): its context lives there, so «Qué decir» goes — 3 steps."""
     from . import clip_editor_vm
 
     monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
     state = _clip_state_with_product()
     state.choose_category("clip")
     labels = [step["label"] for step in state.gen_view_steps]
-    assert labels == ["Arma tu video", "Qué decir", "Cómo la quieres", "Revisa y crea"]
+    assert labels == ["Arma tu video", "Cómo la quieres", "Revisa y crea"]
+    assert state.gen_step_count == "Paso 1 de 3"
+    assert state.gen_step_views == ["reference", "topic", "rules"]
 
 
 def test_a_clip_follows_the_ads_flow_and_starts_on_the_catalog_photo() -> None:
@@ -1588,7 +1590,7 @@ def test_the_gallery_slide_editor_sits_under_the_slides_and_picks_catalog_photos
     script = (Path(__file__).parent.parent / "assets" / "slide-drag.js").read_text("utf-8")
     assert '"dragstart"' in script and '"drop"' in script and "q-shifting" in script
     css = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text("utf-8")
-    assert ".q-cr-slide--drag.q-shifting" in css and "q-cr-slide-land" in css
+    assert ".q-cr-slide--drag.q-shifting" in css and "animation: q-pop 0.36s" in css
 
 
 def test_a_gallery_slide_keeps_its_identity_through_moves_and_kind_changes() -> None:
@@ -2455,6 +2457,20 @@ def test_the_tag_suggestions_agree_with_etiquetas() -> None:
     assert "Sugeridas para tu texto" in rendered
     assert "Sugeridos" not in rendered
     assert "de nicho" not in rendered and "La IA" not in rendered
+    # m-25032581 (UX review): the group heading speaks like the explanation above it
+    assert "De nicho" not in rendered and "De tu tipo de negocio" in rendered
+    assert "Locales y de marca" not in rendered and "De tu zona y tu marca" in rendered
+
+
+def test_each_ai_idea_opens_its_reason_by_touch_and_keyboard() -> None:
+    """m-25032581 (UX review): the reason is not only a `title` (never shown on a phone):
+    a real button next to each chip, with an accessible name, opens it in a popover."""
+    from .creative_pages import _ai_hashtags
+
+    rendered = str(_ai_hashtags())
+    assert 'className:"q-rv-chip-why",type:"button"' in rendered
+    assert "Por qu\\u00e9 te sugerimos #" in rendered  # the compiled JS escapes «é»
+    assert "RadixThemesPopover.Trigger" in rendered
 
 
 async def test_the_parts_card_writing_the_story_forgets_the_cards(

@@ -49,6 +49,17 @@
   --q-dur-fast: 140ms;
   --q-dur: 240ms;
   --q-dur-slow: 380ms;
+
+  /* Role «hecho con IA» (m-25026602, docs/design-system.md §5.10.1): what the AI makes
+     on the timeline wears Radix's iris scale, already loaded for the «Publica» zone wash
+     (§3.1). A role, not a new colour: these six tokens are the only steps it uses, and it
+     never goes alone — always the ✦ icon and a word with it. */
+  --q-ai-fill: var(--iris-a4);       /* the AI block's background */
+  --q-ai-edge: var(--iris-a7);       /* its border */
+  --q-ai-ring: var(--iris-a9);       /* the ring of its mode badge and of the preview's mark */
+  --q-ai-edge-plan: var(--iris-a8);  /* its dashed border while it is not created yet */
+  --q-ai-ink: var(--iris-12);        /* text on the iris fill (≥ 4.5:1 on iris-a4) */
+  --q-ai-icon: var(--iris-11);       /* the «i» of the mode's reason, in the panel */
 }
 
 @media (max-width: 900px) {
@@ -925,6 +936,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-step-exit svg { flex-shrink: 0; }
 .q-step-exit:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 @media (hover: hover) { .q-step-exit:hover { color: var(--accent-12); } }
+/* m-25078650: «Paso N de M» and the light/dark toggle close the exit's row and never
+   shrink; a long destination ends in «…» instead of pushing them off a 375 px screen. */
+.q-step-exit > span { overflow: hidden; text-overflow: ellipsis; }
+.q-step-head-end { flex-shrink: 0; margin-left: auto; }
 /* Focused by script on a step change (for the screen reader), never a control: no ring. */
 .radix-themes .q-step-title:is(:focus, :focus-visible) { outline: none; }
 .q-step-bar {
@@ -1005,18 +1020,18 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding: 0 var(--q-page-x) var(--q-gap);
 }
 
-/* Entrance: the step's blocks slide 8 px in from the side the owner moves to
-   (transform only, like `q-settle`: a frozen animation never hides content). */
-@keyframes q-step-in-next {
-  from { transform: translateX(8px); }
-  to   { transform: none; }
+/* Entrance: the step's blocks slide in from the side the owner moves to — the
+   landing's sc-from-right / sc-from-left (`q-enter`, transform only like `q-settle`:
+   a frozen animation never hides content). */
+.q-step-body > * {
+  --q-from-x: 18px;
+  --q-from-y: 0px;
+  animation: q-enter var(--q-dur-slow) var(--q-ease) both;
 }
-@keyframes q-step-in-back {
-  from { transform: translateX(-8px); }
-  to   { transform: none; }
-}
-.q-step-body > * { animation: q-step-in-next var(--q-dur-slow) var(--q-ease) both; }
-.q-step-body[data-dir="back"] > * { animation-name: q-step-in-back; }
+.q-step-body[data-dir="back"] > * { --q-from-x: -18px; }
+/* the 18 px slide never shows a horizontal scrollbar (360 px phones); `clip`, not
+   `hidden`: no scroll container, so the sticky foot keeps working */
+.q-step-body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .q-step-body > * { animation: none; }
   .q-step-bar-fill { transition: none; }
@@ -1097,38 +1112,92 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* ── Motion vocabulary, from the landing (m-24840374) ─────────────────────────
+   The app moves like qualify.la: the same two curves and three durations (above) and
+   the same entrances, ported from the landing's `src/styles/scenes.css` (`sc-*`) and
+   its reveal cascade (`global.css`, `.q-reveal--stagger`). Each keyframe only says
+   where an element comes FROM; the element's own rule picks duration, curve and how
+   far, through the non-inherited properties below (so a nested block never picks up
+   its parent's distance). Pairing table: docs/design-system.md §3.3.1.
+
+     q-enter  sc-in / sc-from-left / sc-from-right / .q-reveal: from a translate and a
+              scale, TRANSFORM ONLY — a frozen entrance leaves a block a little off,
+              never invisible (the app's rule, kept: content never depends on it)
+     q-fade   sc-fade: from an opacity (--q-from-opacity, 0 by default)
+     q-pop    sc-pop: from a scale on the independent `scale` property, so it composes
+              with any `transform` the element (or a library like Sonner) already uses
+     q-pulse  sc-pulse: up to 1.12 — run it an even number of times, `alternate`, so it
+              ends at rest; the exception is a loader (or a «grabando» dot), which
+              loops `infinite` for as long as the work lasts
+     q-ping   a ring going out and fading (the landing loader's ping), box-shadow only
+     q-trace  LiquidLoading «trace»: a stroke draws, holds, drains (`ui.loading_spinner`) */
+@property --q-from-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --q-from-y { syntax: "<length>"; inherits: false; initial-value: 18px; }
+@property --q-from-scale { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --q-from-opacity { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --q-pop-from { syntax: "<number>"; inherits: false; initial-value: 0.3; }
+@keyframes q-enter {
+  from { transform: translate(var(--q-from-x), var(--q-from-y)) scale(var(--q-from-scale)); }
+}
+@keyframes q-fade {
+  from { opacity: var(--q-from-opacity); }
+}
+@keyframes q-pop {
+  from { scale: var(--q-pop-from); }
+}
+@keyframes q-pulse {
+  to { scale: 1.12; }
+}
+@keyframes q-ping {
+  from { box-shadow: 0 0 0 0 var(--q-ping-color, var(--accent-a7)); }
+  70%, to { box-shadow: 0 0 0 7px transparent; }
+}
+@keyframes q-trace {
+  0% { stroke-dashoffset: 1; }
+  40%, 72% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1; }
+}
+
 /* ── Entrance ─────────────────────────────────────────────────────────────────
-   One orchestrated moment per screen: blocks settle in from below, staggered by
-   depth. Applied by `page_body`, never by hand. */
-
-/* Deliberately animates transform only, never opacity: an entrance must not be the
-   only path to visible content. If the animation is frozen, throttled or unsupported,
-   the worst case is a block sitting 8 px low — not a blank page. */
-@keyframes q-settle {
-  from { transform: translateY(8px); }
-  to   { transform: none; }
-}
+   One orchestrated moment per screen: the landing's reveal cascade — each block rises
+   18 px, 70 ms after the one before; from the 6th on they share its delay, so the
+   whole cascade ends within ~0.75 s. Applied by `page_body`, never by hand. */
 .q-settle > * {
-  animation: q-settle var(--q-dur-slow) var(--q-ease) both;
+  animation: q-enter var(--q-dur-slow) var(--q-ease) both;
 }
-.q-settle > *:nth-child(1) { animation-delay: 0ms; }
-.q-settle > *:nth-child(2) { animation-delay: 40ms; }
-.q-settle > *:nth-child(3) { animation-delay: 80ms; }
-.q-settle > *:nth-child(4) { animation-delay: 120ms; }
-.q-settle > *:nth-child(n + 5) { animation-delay: 160ms; }
+.q-settle > *:nth-child(2) { animation-delay: 70ms; }
+.q-settle > *:nth-child(3) { animation-delay: 140ms; }
+.q-settle > *:nth-child(4) { animation-delay: 210ms; }
+.q-settle > *:nth-child(5) { animation-delay: 280ms; }
+.q-settle > *:nth-child(n + 6) { animation-delay: 350ms; }
 
-/* ── Reduced motion (global) ─────────────────────────────────────────────────
-   Motion here is decorative, never informational, so it can be turned off whole. */
+/* An empty state's icon pops in like the result badge at the end of a landing scene:
+   scale only, never from invisible (the q-settle rule). */
+.q-empty > * > svg:first-child {
+  animation: q-pop var(--q-dur-slow) var(--q-spring) 120ms both;
+}
+
+/* ── Reduced motion (global, as the landing: global.css, KIT:869-879) ─────────
+   Motion here is decorative, never informational, so it is turned off whole:
+   animations cut to 0.01 ms (above 0 so `animationend` still fires — Radix waits for
+   it), no delays, transitions at 0.01 ms (not the landing's 0 s: above 0 so
+   `transitionend` still fires — vaul and Sonner wait for it). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+  /* A delay used as a TIMER is not motion and needs an exemption here, like this one:
+     the «tarda más de lo normal» hint waits 12 s. */
+  .q-slow-hint { animation-delay: 12s !important; }
   .q-lift:hover { transform: none; }
+  /* buttons and choice cards: after their skin («Buttons, reduced motion» below) */
 }
 
 /* ── Shared primitives (founder, 2026-10-09) ─────────────────────────────────
@@ -1281,6 +1350,24 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   color: var(--accent-contrast);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 10px var(--accent-a5);
 }
+/* `ui.choice_card_number` — a chosen card's place in an order, over its photo. Solid
+   accent-12 on accent-1 (≈12:1 light, ≈14:1 dark; m-25114606) with an accent-1 halo
+   so the disc stands out on a photo of either lightness. */
+.q-choice-card-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  background: var(--accent-12);
+  color: var(--accent-1);
+  font-size: var(--font-size-1);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--accent-1), 0 2px 6px var(--black-a5);
+}
 
 /* `ui.media_thumb` — a picture in the control frame, or the frame holding an icon.
    `--round` is the avatar (the kit's `.lq-avatar`). */
@@ -1410,11 +1497,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-clip[data-clip-state="playing"] .q-clip__video { visibility: visible; }
 .q-clip[data-clip-state="loading"] .q-clip__play {
   opacity: 0.7;
-  animation: q-clip-wait 1.1s var(--q-ease) infinite;
-}
-@keyframes q-clip-wait {
-  0%, 100% { box-shadow: 0 0 0 0 var(--black-a6); }
-  50% { box-shadow: 0 0 0 0.4rem var(--black-a3); }
+  --q-ping-color: var(--black-a6);
+  animation: q-ping 1.1s var(--q-ease) infinite;
 }
 /* the first second of a playing clip: the pause mark shows (a phone has no hover) */
 .q-clip[data-clip-hint] .q-clip__pause-mark { opacity: 1; }
@@ -1479,37 +1563,65 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   to { transform: translateX(100%); }
 }
 
-/* Spinner: the kit's ring — a quiet track in the gray scale and the accent on top —
-   instead of Radix's dashed `rx.spinner`. Only `size` varies (`ui.loading_spinner`
-   sets `--q-spinner-track` and the box's own width/height); the colour adapts to
-   light/dark on its own. */
-@keyframes q-spin {
-  to { transform: rotate(360deg); }
-}
+/* Spinner: the landing's LiquidLoading «trace» (m-24840374) instead of the kit's ring —
+   the Qualify mark drawn twice, faint (`--q-loader-faint`) and in the accent
+   (`--q-loader-ink`); the liquid runs along the accent strokes, the Q part by part,
+   then the waves, holds, and drains out at the far end. Every path has pathLength 1
+   (`ui.loading_spinner`). Reduced motion: still, fully drawn. */
 .q-spinner {
-  border-radius: 9999px;
-  border: var(--q-spinner-track, 3px) solid var(--gray-a4);
-  border-top-color: var(--accent-9);
-  animation: q-spin 0.85s linear infinite;
+  --q-loader-faint: var(--accent-a5);
+  --q-loader-ink: var(--accent-11);
+  display: block;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.q-spinner .q-loader-faint { stroke: var(--q-loader-faint); }
+.q-spinner .q-loader-faint circle { fill: var(--q-loader-faint); }
+.q-spinner .q-loader-ink { stroke: var(--q-loader-ink); }
+.q-spinner .q-loader-ink path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: q-trace 2.8s var(--q-ease) infinite;
+}
+.q-spinner .q-loader-ink circle {
+  fill: var(--q-loader-ink);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: q-pulse 0.7s var(--q-spring) infinite alternate;
+}
+.q-spinner .q-loader-ink .q-loader-q path:nth-child(2) { animation-delay: 0.12s; }
+.q-spinner .q-loader-ink .q-loader-q path:nth-child(3) { animation-delay: 0.24s; }
+.q-spinner .q-loader-ink .q-loader-q path:nth-child(4) { animation-delay: 0.32s; }
+.q-spinner .q-loader-ink .q-loader-waves path:nth-child(1) { animation-delay: 0.44s; }
+.q-spinner .q-loader-ink .q-loader-waves path:nth-child(2) { animation-delay: 0.56s; }
+.q-spinner .q-loader-ink .q-loader-waves path:nth-child(3) { animation-delay: 0.68s; }
+/* `sm` (inside a busy button, next to a sentence): a shorter round with no hold, so it
+   reads as «working» at a glance; `md`/`lg` keep the landing's 2.8 s with its hold. */
+@keyframes q-trace-run {
+  0% { stroke-dashoffset: 1; }
+  50% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1; }
+}
+.q-spinner--sm .q-loader-ink path { animation-name: q-trace-run; animation-duration: 1.6s; }
 @media (prefers-reduced-motion: reduce) {
   .radix-themes .rt-Skeleton::after { animation: none; }
+  .q-spinner .q-loader-ink path,
+  .q-spinner .q-loader-ink circle { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
 }
 
 /* ── Toast focus cue ──────────────────────────────────────────────────────────
    Bug reported 2026-08-25: Sonner's own default entrance (a quiet slide+fade) was
    easy to miss in the bottom-right corner — the position stays (revised same day),
-   but the appearance itself needs to be evident. A springy overshoot pop, layered on
-   TOP of Sonner's own animation, not replacing it: this deliberately animates the
+   but the appearance itself needs to be evident. A springy overshoot pop (`q-pop`),
+   layered on TOP of Sonner's own animation, not replacing it: it animates the
    independent `scale` property, never `transform` — Sonner itself animates
    `transform` for slide-in and for stacking multiple toasts, so animating that
    property here would fight it. `scale` composes with `transform` for free. */
-@keyframes q-toast-pop {
-  from { scale: 0.82; }
-  to   { scale: 1; }
-}
 [data-sonner-toast] {
-  animation: q-toast-pop var(--q-dur) var(--q-spring) both;
+  --q-pop-from: 0.82;
+  animation: q-pop var(--q-dur) var(--q-spring) both;
 }
 
 
@@ -1535,28 +1647,22 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-progress-creep {
   animation: q-progress-creep var(--q-creep, 30s) cubic-bezier(0.1, 0.6, 0.3, 1) forwards;
 }
-@keyframes q-progress-sweep {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
-}
+/* the skeleton's sweep (`q-shimmer`), lighter, over the bar */
 .q-progress-track::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.28), transparent);
-  animation: q-progress-sweep 1.6s ease-in-out infinite;
+  transform: translateX(-100%);
+  animation: q-shimmer 1.6s ease-in-out infinite;
 }
-/* § 2026-10-02: a short fade-in when the view switches to the panel, and again for
-   each stage comment over the bar as the stage changes. */
-@keyframes q-progress-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: none; }
-}
-.q-progress-panel {
-  animation: q-progress-in var(--q-dur-slow) var(--q-ease) both;
-}
+/* § 2026-10-02: the panel fades in when the view switches to it, and again each stage
+   comment over the bar as the stage changes — the landing's reveal (rise + fade). */
+.q-progress-panel,
 .q-progress-comment {
-  animation: q-progress-in var(--q-dur-slow) var(--q-ease) both;
+  animation:
+    q-enter var(--q-dur-slow) var(--q-ease) both,
+    q-fade var(--q-dur-slow) var(--q-ease) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .q-progress-track::after { animation: none; }
@@ -1601,6 +1707,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* m-24842987 (N12): the panel's «Cerrar» is a thumb-sized target (≥ 44 px). */
 .q-drawer-head .rt-IconButton { min-width: 44px; min-height: 44px; }
+/* m-25078650 (N12): the light/dark toggle of every page head, too (`theme_toggle`). */
+/* margin 0: Radix's ghost negative margins would pull the 44 px target off the edge */
+.rt-IconButton.q-theme-toggle { min-width: 44px; min-height: 44px; margin: 0; }
 .q-drawer-body {
   padding: 1rem 1.5rem 1.25rem;
   container-type: inline-size;
@@ -1627,6 +1736,39 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rt-DialogContent.q-drawer { animation: none; }
+}
+/* The phone's sheet (`drawer(side="bottom")`, RF-02 m-25119460): the same dialog rising
+   from the bottom edge, full width, as tall as its content (85 % at most), rounded on
+   top. Declared after the right-edge rules so it wins on the same specificity. */
+.rt-DialogContent.q-drawer.q-drawer--bottom {
+  top: auto !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: auto !important;
+  max-height: 85dvh !important;
+  border-radius: var(--q-radius-card, 16px) var(--q-radius-card, 16px) 0 0 !important;
+  animation: q-sheet-in var(--q-dur) var(--q-ease);
+}
+.q-drawer--bottom .q-drawer-foot { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+/* RF-02b (Deivid, live at 375 px, 2026-11-27): the primitive's column (the only child of
+   the content: head, body, foot) must be bounded by the panel, or `.q-drawer-body` grows
+   to its content and never scrolls — the sheet's `height: auto` gives its `height: 100%`
+   nothing to resolve against (the right-edge drawer worked only because it is `100dvh`).
+   As a flex item that may shrink (`min-height: 0`), the column takes the panel's height
+   (85dvh at most here, 100dvh on the right); the body (`flex: 1`, `min-height: 0`, set by
+   the primitive) then scrolls, and the head and the foot stay in view. */
+.rt-DialogContent.q-drawer > .rt-Flex {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+.q-drawer-head, .q-drawer-foot { flex-shrink: 0; }
+@keyframes q-sheet-in {
+  from { translate: 0 100%; }
+  to { translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-DialogContent.q-drawer.q-drawer--bottom { animation: none; }
 }
 
 /* ── Stepper (ui.stepper, QUA-118) ──────────────────────────────────────────── */
@@ -1865,8 +2007,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: var(--q-temp-cold);
   box-shadow: var(--q-temp-cold-glow);
 }
-.q-temp--hot svg { animation: q-flicker 2.4s ease-in-out infinite; }
-@keyframes q-flicker { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15) rotate(-4deg); } }
+/* the flame beats a few times and rests (landing sc-pulse; stops within 5 s, WCAG 2.2.2) */
+.q-temp--hot svg { animation: q-pulse 0.6s ease-in-out 6 alternate; }
 
 /* ══ Liquid Glass: token bridge ═══════════════════════════════════════════════
    The kit's tokens (reference/liquid-glass/LiquidOS-Studio-v3.0/assets/css/
@@ -1995,6 +2137,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   transform: none;
   box-shadow: none;
 }
+/* Buttons, reduced motion (as the landing's LinkButton): nothing rises under the
+   pointer or sinks when pressed. Same specificity as the skin above, later, so it wins. */
+@media (prefers-reduced-motion: reduce) {
+  .radix-themes :is(.rt-Button, .rt-IconButton):is(:hover, :active),
+  .radix-themes .q-choice-card:is(:hover, :active) { transform: none; }
+}
 
 /* `.lq-field` / `.lq-select` / `.lq-textarea` → TextField / TextArea / Select trigger:
    a sunken glass well, the accent ring on focus. */
@@ -2081,6 +2229,48 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .radix-themes .q-source-seg .rt-SegmentedControlItem[data-state="off"] .q-source-seg__text {
   display: none;
+}
+
+/* `.q-seg-fill` (ED-10 m-25026648): a segmented control of a few named options inside a
+   narrow panel — «Arriba · En el medio · Abajo» of the video's text in the side panel
+   (Deivid 2026-11-17: «el selector de la posicion esta bugeado se corta mal»). Radix
+   gives the track `min-width: max-content` and a fixed height (32 px at size 2), so in
+   the drawer it ran past the panel's edge and the 44 px options stuck out of it. Here,
+   at every width, the track takes its row and no more, its columns stay equal (Radix's
+   sliding indicator is `100% / n` wide), it grows with its options, and a long name
+   wraps between words inside its own option instead of being cut. */
+.radix-themes .rt-SegmentedControlRoot.q-seg-fill {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+  height: auto;
+  min-height: 44px;
+}
+.radix-themes .q-seg-fill .rt-SegmentedControlItem { min-width: 0; min-height: 44px; }
+.radix-themes .q-seg-fill .rt-SegmentedControlItemLabel {
+  position: relative;
+  min-width: 0;
+  padding: 0.3rem var(--space-2);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: normal;
+  hyphens: manual;
+}
+.radix-themes .q-seg-fill .rt-SegmentedControlItemLabelActive { min-width: 0; }
+.radix-themes .q-seg-fill .rt-SegmentedControlItemLabelInactive {
+  left: 0;
+  right: 0;
+  padding-left: inherit;
+  padding-right: inherit;
+}
+
+/* `.q-tl-seg`: the editor's «Velocidad». A speed that cannot be used (its result outside
+   a reel's 3–60 s, or a video under 6 s) is `aria-disabled`: faded, still focusable so
+   its reason (`aria-describedby`) is read and a tap says it under the control. */
+.radix-themes .q-tl-seg .rt-SegmentedControlItem[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* `.lq-avatar` / `.lq-avatar-stack` → Avatar (m-24985141, §9.3-1: brought in by the lote
@@ -2231,6 +2421,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: var(--q-dialog-fill);
   box-shadow: inset 1px 0 0 var(--q-glass-edge), var(--lq-shadow-overlay);
 }
+.radix-themes .rt-BaseDialogContent.q-drawer.q-drawer--bottom {
+  box-shadow: inset 0 1px 0 var(--q-glass-edge), var(--lq-shadow-overlay);
+}
 .q-drawer-foot { background: transparent; }
 
 /* `.lq-toast` → Sonner: the same sheet, 16px, sliding in from the edge. */
@@ -2364,17 +2557,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 
 /* PASOS-11: content arrives in place, over the existing material. Keep a readable
    first frame even when an animation is frozen; no opacity-zero entrance. */
-@keyframes q-content-in {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
-}
 .q-content-ready > *,
 .q-content-ready .q-card {
-  animation: q-content-in var(--q-dur) var(--q-ease) both;
+  --q-from-opacity: 0.55;
+  animation: q-fade var(--q-dur) var(--q-ease) both;
 }
 .q-settle.q-content-ready > * {
-  animation: q-settle var(--q-dur-slow) var(--q-ease) both,
-             q-content-in var(--q-dur) var(--q-ease) both;
+  animation: q-enter var(--q-dur-slow) var(--q-ease) both,
+             q-fade var(--q-dur) var(--q-ease) both;
 }
 /* The solid skin's gradient must not make a disabled primary look available.
    This selector also wins over the solid hover skin, including [data-disabled]. */
@@ -2407,8 +2597,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   cursor: progress;
 }
 .q-step-primary[aria-busy="true"] .q-spinner {
-  border-color: rgba(255, 255, 255, 0.35);
-  border-top-color: var(--accent-contrast);
+  --q-loader-faint: rgba(255, 255, 255, 0.35);
+  --q-loader-ink: var(--accent-contrast);
 }
 @media (prefers-reduced-motion: reduce) {
   .q-content-ready > *,
@@ -2501,7 +2691,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   width: max-content;
   /* `backwards`, not `both`: once risen the pill lets go of `transform`, so the
      pressed scale below shows */
-  animation: q-orbit-rise var(--q-dur) var(--q-spring) backwards;
+  --q-from-y: 12px;
+  animation:
+    q-enter var(--q-dur) var(--q-spring) backwards,
+    q-fade var(--q-dur) var(--q-spring) backwards;
   animation-delay: calc(var(--q-orbit-i, 0) * 30ms);
 }
 .radix-themes .rt-BaseMenuItem.q-orbit-pill[data-highlighted] {
@@ -2521,19 +2714,27 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   color: var(--accent-11);
   flex-shrink: 0;
 }
-@keyframes q-orbit-rise {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes q-orbit-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
   .rt-IconButton.q-orbit-trigger, .q-orbit-glyph { transition: none; }
   .rt-IconButton.q-orbit-trigger:active { transform: none; }
-  .radix-themes .rt-BaseMenuItem.q-orbit-pill { animation: q-orbit-fade var(--q-dur-fast) linear backwards; animation-delay: 0ms; }
+  .radix-themes .rt-BaseMenuItem.q-orbit-pill { animation: q-fade var(--q-dur-fast) linear backwards; animation-delay: 0ms; }
   .radix-themes .rt-BaseMenuItem.q-orbit-pill:active { transform: none; }
+}
+/* `orbit_menu(direction="right")` («Arma tu video», Deivid 2026-11-16): a ROW of pills
+   to the right of the «+», centred on it, each sliding in from the button (the nearest
+   first). On a narrow screen the row wraps inside the room Radix measures to the right
+   instead of running off it. Reduced motion: the fade above, no slide. */
+.rt-BaseMenuContent.rt-DropdownMenuContent.q-orbit-menu--right {
+  max-width: var(--radix-dropdown-menu-content-available-width);
+}
+.q-orbit-menu--right .rt-BaseMenuViewport {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.radix-themes .q-orbit-menu--right .rt-BaseMenuItem.q-orbit-pill {
+  --q-from-x: -12px;
+  --q-from-y: 0px;
 }
 
 /* m-24976895 «Stickers y videos de tu marca»: a sticker moves once in view; with reduced
@@ -2561,4 +2762,122 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-fold[open] > summary .q-fold-chevron { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .q-fold-chevron { transition: none; }
+}
+
+/* ── Not found (m-24840374) ───────────────────────────────────────────────────
+   The landing's 404 (`404.astro` + `NotFoundLiquid.astro`, «puddle» only): glass digits
+   with liquid inside — the text's own background clipped to the glyphs, a hard stop at
+   --q-nf-line tilted by --q-nf-tilt — and the Q mark rocking in a puddle spilled from
+   them. Everything scales with the scene (container units). Motion plays once and ends
+   at rest by 4.8 s (WCAG 2.2.2); the global reduced-motion rule leaves the resting frame
+   (the ripples rest at opacity 0). The page enters with `.q-settle`. Page:
+   `not_found_page.py`. */
+@property --q-nf-line { syntax: "<percentage>"; inherits: false; initial-value: 56%; }
+@property --q-nf-tilt { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.q-not-found-stage {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.q-not-found {
+  display: grid;
+  /* One column as wide as the section: an auto track grows to the scene's 460 px and the
+     page scrolls sideways on phones (the landing's QLA-38). */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+  justify-items: center;
+  width: min(100% - 32px, 720px);
+  padding-block: 48px 72px;
+  text-align: center;
+}
+.q-nf-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Fixed: a cqw gap would be measured against the scene's parent, not the scene. */
+  gap: 8px;
+  width: min(460px, 100%);
+  container-type: inline-size;
+}
+/* Small phones: the button shows without scrolling at 360 × 560. */
+@media (max-width: 640px) {
+  .q-not-found { padding-block: 24px 32px; }
+  .q-nf-scene { width: min(300px, 100%); }
+}
+.q-nf-digits {
+  font-family: var(--default-font-family);
+  font-size: 40cqw;
+  font-weight: 600;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: transparent;
+  -webkit-text-stroke: 0.45cqw var(--accent-a9);
+  background: linear-gradient(
+    calc(180deg + var(--q-nf-tilt)),
+    transparent var(--q-nf-line),
+    var(--accent-a8) var(--q-nf-line)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 1.2cqw 3cqw var(--accent-a5));
+  /* 2 × 2.4 s and 3 × 1.6 s: both end at 4.8 s, back at rest. */
+  animation: q-nf-level 2.4s ease-in-out 2, q-nf-tilt 1.6s ease-in-out 3;
+}
+@keyframes q-nf-level {
+  0%, 100% { --q-nf-line: 56%; }
+  25% { --q-nf-line: 52%; }
+  75% { --q-nf-line: 60%; }
+}
+@keyframes q-nf-tilt {
+  0%, 100% { --q-nf-tilt: 0deg; }
+  25% { --q-nf-tilt: -6deg; }
+  75% { --q-nf-tilt: 6deg; }
+}
+.q-nf-logo {
+  position: relative;
+  width: 46cqw;
+  height: 16cqw;
+}
+.q-nf-puddle,
+.q-nf-ripple {
+  position: absolute;
+  bottom: 1cqw;
+  left: 50%;
+  height: 5cqw;
+  border-radius: 50%;
+  translate: -50% 0;
+}
+.q-nf-puddle {
+  width: 44cqw;
+  background: radial-gradient(ellipse at 50% 40%, var(--accent-a6), var(--accent-a3) 60%, transparent 72%);
+}
+.q-nf-ripple {
+  width: 14cqw;
+  border: 0.3cqw solid var(--accent-a8);
+  opacity: 0;
+  animation: q-nf-ripple 2.4s ease-out 2;
+}
+/* The second ripple starts 1.3 s into its cycle and ends earlier. */
+.q-nf-ripple--late { animation-delay: -1.3s; }
+/* The mark (`ui.qualify_mark`) stands on the puddle, rocking about its foot. */
+.q-nf-logo > svg {
+  position: absolute;
+  bottom: 2.4cqw;
+  left: 50%;
+  width: 12cqw;
+  height: 12cqw;
+  margin-left: -6cqw;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  animation: q-nf-rock 1.6s ease-in-out 3;
+}
+@keyframes q-nf-ripple {
+  0% { opacity: 0.8; transform: scale(0.6); }
+  100% { opacity: 0; transform: scale(2.6); }
+}
+@keyframes q-nf-rock {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-8deg); }
+  75% { transform: rotate(8deg); }
 }

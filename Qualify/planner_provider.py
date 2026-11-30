@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime, time
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
@@ -29,6 +30,7 @@ from qualify_api.planner.composition import (
 from qualify_api.planner.embedded import calendar_worker
 from qualify_api.planner.gallery import gallery_state
 from qualify_api.planner.heartbeat import production_heartbeat_store, worker_covers
+from qualify_api.planner.monthly_post import occasions_of
 from qualify_api.planner.post_reader import PostSummary, UnpublishableReason
 from qualify_api.planner.publishable import (
     REASON_TEXT,
@@ -97,12 +99,14 @@ from .planner_vm import (
     instagram_link,
     is_pending,
     month_label,
+    occasion_label_text,
     output_label,
     post_kind,
     status_label,
     time_label_12h,
     week_label,
 )
+from .promotion_unpublished_provider import story_ad_offers
 from .r2_media import is_r2_key, issue_view_path
 
 logger = logging.getLogger(__name__)
@@ -277,6 +281,7 @@ def _post_option(
     final_rendering: bool = False,
     video: VideoDraftVM | None = None,
     recreate_note: str = "",
+    occasion_label: str = "",
 ) -> PostOptionVM:
     """`occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
     so each chip can say when and where that output goes out. `video_url` is the
@@ -338,6 +343,7 @@ def _post_option(
         expires_at=video.expires_at if video is not None else 0.0,
         approved_at=post.approved_at or "",  # m-24986801: «Aprobados» newest first
         reuse_type=post.reuse_type,  # m-25019220: a view-only upload
+        occasion_label=occasion_label,
     )
     if (
         video is not None
@@ -363,6 +369,36 @@ def _post_option(
 #: What the publishability gate says of a post whose video is still a preview (its final
 #: being made, failed or never ordered) — `publishable.R.MEDIA_DRAFT_PENDING`.
 _DRAFT_PENDING_TEXT = REASON_TEXT[UnpublishableReason.MEDIA_DRAFT_PENDING]
+
+
+def _with_story_ads(tenant_id: UUID, options: list[PostOptionVM]) -> list[PostOptionVM]:
+    """HIS-1 (m-25130281): mark the approved historias the story-only ad can be made from
+    (the same rule as Tu semana's «Agregar un botón con enlace»), so a card never links
+    to an empty wizard. One batched read; a failed read hides every such link."""
+    wanted = [UUID(o.post_id) for o in options if o.is_story and o.is_approved]
+    try:
+        offers = story_ad_offers(tenant_id, wanted) if wanted else (set(), set())
+        ready, waiting = ({str(i) for i in ids} for ids in offers)
+    except Exception as exc:  # noqa: BLE001 — no link is better than a dead end
+        logger.warning("story ad readiness read failed: %s", type(exc).__name__)
+        ready, waiting = set(), set()
+    # N3 (m-25142902): and the ones that already have a story ad, said on the card.
+    try:
+        having = {str(i) for i in story_ads(tenant_id, wanted)} if wanted else set()
+    except Exception as exc:  # noqa: BLE001 — only a note; the wizard warns again
+        logger.warning("story ad lookup failed: %s", type(exc).__name__)
+        having = set()
+    return [
+        replace(
+            o,
+            story_ad_ready=o.post_id in ready,
+            story_cover_pending=o.post_id in waiting,
+            story_ad_exists=o.post_id in having,
+        )
+        if o.post_id in ready | waiting | having
+        else o
+        for o in options
+    ]
 
 
 def _draft_pending(post: PostSummary) -> bool:
@@ -448,6 +484,7 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
         if p.video_object_key and (url := _video_url(tenant_id, p.video_object_key))
     }
     states = {p.post_id: _video_state(tenant_id, p) for p in posts}
+    occasions = _occasion_labels(tenant_id, [p.post_id for p in posts])
     options = [
         _post_option(
             p,
@@ -463,10 +500,37 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
                 if video is not None and video.expired
                 else ""
             ),
+            occasion_label=occasions.get(p.post_id, ""),
         )
         for p in posts
     ]
+    options = _with_story_ads(tenant_id, options)
     return GalleryData(posts=options, categories=category_options(options))
+
+
+def story_share_url_of(tenant_id: UUID, post: PostSummary) -> str:
+    """The file «Abrir en Instagram» hands over for this POST, by the gallery card's own
+    view-model (`_post_option` → `planner_vm.story_share_source`), so the piece's page
+    and its card can never disagree; "" when it is not offered. Mints the same
+    short-lived `/r2media/` paths as the gallery (reads only). Blocking."""
+    option = _post_option(
+        post,
+        thumbnails={str(post.post_id): _thumbnail_url(tenant_id, post.thumbnail_url)},
+        video_url=_video_url(tenant_id, post.video_object_key),
+    )
+    return option.story_share_url
+
+
+def _occasion_labels(tenant_id: UUID, post_ids: list[UUID]) -> dict[UUID, str]:
+    """m-25120706: «Te la preparamos para el Día de la Madre (9 de mayo)» for each
+    «Publicación del mes» among the posts — one RLS-scoped read. A failed read costs
+    only the labels."""
+    try:
+        found = occasions_of(tenant_id, post_ids)
+    except Exception:  # noqa: BLE001 — a label is not worth failing the gallery
+        logger.warning("planner occasions not read", exc_info=True)
+        return {}
+    return {pid: occasion_label_text(o.name, o.day) for pid, o in found.items()}
 
 
 _WEEKDAY_SHORT = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
@@ -662,18 +726,21 @@ def load_week(
         days=grid.days,
         rows=grid.rows,
         # The panel's cards show the same first frame the gallery and the drawer do.
-        unscheduled=[
-            _post_option(
-                p,
-                occupied.get(p.post_id),
-                zone=zone,
-                connections=index,
-                thumbnails=thumbnails,
-                video_url=option_videos.get(str(p.post_id), ""),
-                video=video_states.get(str(p.post_id)),
-            )
-            for p in unscheduled
-        ],
+        unscheduled=_with_story_ads(
+            tenant_id,
+            [
+                _post_option(
+                    p,
+                    occupied.get(p.post_id),
+                    zone=zone,
+                    connections=index,
+                    thumbnails=thumbnails,
+                    video_url=option_videos.get(str(p.post_id), ""),
+                    video=video_states.get(str(p.post_id)),
+                )
+                for p in unscheduled
+            ],
+        ),
         schedulable=[
             _post_option(
                 p,

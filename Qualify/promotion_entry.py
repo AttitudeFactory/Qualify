@@ -4,6 +4,15 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .promotion_vm import (
+    STORY_COVER_PENDING,
+    STORY_CREATE_ANOTHER,
+    STORY_FORMAT,
+    STORY_HAS_AD,
+    STORY_PROMOTE,
+)
+from .ui import tokens as T
+
 
 def promotion_event_query(query: rx.Var[str], event_id: rx.Var[str]) -> rx.Var[str]:
     """Keep a published calendar source bound while preserving the week return address."""
@@ -25,4 +34,45 @@ def promotion_link(
             min_height="44px",
         ),
         href="/drafts/" + piece_id + "/promote" + query,
+    )
+
+
+def card_promotion_link(post: rx.Var) -> rx.Component:
+    """The gallery card's and «Sin programar»'s promote link (HIS-1, m-25130281): a
+    historia opens the story-only ad (`?formato=historia`) only when it has a source
+    (`story_ad_ready`, never an empty wizard); any other POST, once it went out, the
+    wizard as before."""
+    return rx.cond(
+        post.is_story,
+        rx.fragment(
+            # N3 (m-25142902): the card says the historia already has a story ad.
+            rx.cond(
+                post.story_ad_exists,
+                rx.text(STORY_HAS_AD, size="2", color=T.TEXT_MUTED),
+            ),
+            story_promotion_offer(
+                post.post_id, post.story_ad_ready, post.story_cover_pending, post.story_ad_exists
+            ),
+        ),
+        rx.cond(post.used_count > 0, promotion_link(post.post_id)),
+    )
+
+
+def story_promotion_offer(
+    piece_id: rx.Var[str],
+    ready: rx.Var[bool],
+    cover_pending: rx.Var[bool],
+    exists: rx.Var[bool] | bool = False,
+) -> rx.Component:
+    """A historia's «Promocionar como anuncio» (cards and its own page, m-25188222): the
+    link when the story-only ad has a source; while N1's cover of its video is being made,
+    a line saying so instead of nothing; else nothing."""
+    return rx.cond(
+        ready,
+        promotion_link(
+            piece_id,
+            query="?formato=" + STORY_FORMAT,
+            label=rx.cond(exists, STORY_CREATE_ANOTHER, STORY_PROMOTE),
+        ),
+        rx.cond(cover_pending, rx.text(STORY_COVER_PENDING, size="2", color=T.TEXT_MUTED)),
     )

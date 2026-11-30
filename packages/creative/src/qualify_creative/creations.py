@@ -75,6 +75,20 @@ REQUEST_PRESENTER = "presenter"
 #: The parent of a video by parts (ADR 44): it uses nothing of its own — each part, a
 #: child clip, pays its preview and its video in its own row.
 REQUEST_SHOT_VIDEO = "shot_video"
+#: EF-06 (D3): «Tu video, con efectos» — a `local` Clip (or part) made from the owner's
+#: own video, with no vendor: no creation, no vista previa, no video second. Its charge
+#: row (weight 0) still records that it was made.
+REQUEST_LOCAL_VIDEO = "local_video"
+#: m-25112920: an avatar block of a Clip (OmniHuman 1.5) uses nothing when it is made —
+#: its seconds are counted from the month's video when the Clip is APPROVED (Deivid,
+#: 2026-11-24), like a Seedance clip's; the block's creation is refused beforehand when
+#: the month cannot pay them (`qualify_api.creative.clip_avatar`).
+REQUEST_CLIP_AVATAR_BLOCK = "clip_avatar_block"
+#: m-25128784 (ADR 50 §12.4): a character's scene of a Clip. At creation it uses ONE
+#: vista previa (its 480p draft, D7 — given back when the vendor delivers nothing) and no
+#: creation; its REQUESTED seconds (5-10) are what approving the Clip takes from the
+#: month's video, once, on the scene's own charge row.
+REQUEST_CHARACTER_SCENE = "character_scene"
 
 #: How fast a presenter reads the operator's own script — the same estimate the media
 #: producer uses before the voice exists (`media._CHARS_PER_SECOND`).
@@ -399,9 +413,13 @@ def weight_for_request(
     reference_video_seconds: float | None = None,
     audio: bool = False,
     redo: bool = False,
+    local: bool = False,
     weights: CreationWeights | None = None,
 ) -> CreationPrice:
     """The creations one request uses, from what the form (or the brief) says.
+
+    - EF-06 (D3): a `local` clip («Tu video, con efectos», `local=True`) uses nothing —
+      no creation, no vista previa, no video second;
 
     - an image: 1 (its other version too); as a carousel, by how many images it makes;
     - a script for a real person, a template (still or video): 1;
@@ -415,6 +433,8 @@ def weight_for_request(
       5, 10, 15 and 30 s only).
     """
     table = weights or load_weights()
+    if local and kind == ContentKind.CLIP.value:
+        return CreationPrice(REQUEST_LOCAL_VIDEO, 0, videos=0, video_seconds=0)
     if kind == ContentKind.SHOT_VIDEO.value:
         # the parent's copy uses no creations and it makes no video: its parts do
         return CreationPrice(REQUEST_SHOT_VIDEO, 0, videos=0)
@@ -463,12 +483,25 @@ def _generated_video_price(table: CreationWeights, seconds: int) -> CreationPric
     )
 
 
+def character_scene_price(seconds: int) -> CreationPrice:
+    """A character's scene (ADR 50 §12.4): no creation, 1 vista previa at creation, and
+    its requested `seconds` of the month's video when its Clip is approved."""
+    return CreationPrice(REQUEST_CHARACTER_SCENE, 0, videos=1, video_seconds=int(seconds))
+
+
 def weight_for(
     brief: ContentBrief, *, redo: bool = False, weights: CreationWeights | None = None
 ) -> CreationPrice:
-    """`weight_for_request` read off a stored brief — what the service charges."""
+    """`weight_for_request` read off a stored brief — what the service charges. An
+    avatar block of a Clip (`media.clip_avatar_block`) uses nothing here: its seconds
+    are charged with the Clip's approval (m-25112920)."""
     media = brief.media
+    if media.clip_avatar_block:
+        return CreationPrice(REQUEST_CLIP_AVATAR_BLOCK, 0, videos=0, video_seconds=0)
     kind = brief.kind
+    if kind is ContentKind.CHARACTER_SCENE:
+        # m-25128784: one vista previa now; its requested seconds at the Clip's approval
+        return character_scene_price(media.character_scenes[0].duration)
     carousel_images = (
         max(len(media.product_keys), 1)
         if kind is ContentKind.STATIC_FLYER and media.carousel
@@ -493,6 +526,7 @@ def weight_for(
         reference_videos=len(media.clip_video_keys) if clip else 0,
         audio=media.clip_audio if clip else False,
         redo=redo,
+        local=clip and media.clip_reference_mode == "local",
         weights=weights,
     )
 
@@ -501,9 +535,12 @@ __all__ = [
     "CHARS_PER_SECOND",
     "CREATIONS_WEIGHTS_VERSION",
     "REQUEST_CAROUSEL",
+    "REQUEST_CHARACTER_SCENE",
+    "REQUEST_CLIP_AVATAR_BLOCK",
     "REQUEST_GENERATED_VIDEO",
     "REQUEST_IMAGE",
     "REQUEST_IMAGE_REDO",
+    "REQUEST_LOCAL_VIDEO",
     "REQUEST_PRESENTER",
     "REQUEST_SCRIPT",
     "REQUEST_SHOT_VIDEO",
@@ -513,6 +550,7 @@ __all__ = [
     "CreationWeights",
     "VideoQuota",
     "VideoRates",
+    "character_scene_price",
     "is_presenter_request",
     "load_weights",
     "own_script_seconds",

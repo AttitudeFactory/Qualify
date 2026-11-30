@@ -170,7 +170,7 @@ borde más lejano del sujeto → `band` con la foto entera reducida (el fondo de
 `CoverPhoto`). Si falla 3: quitar `call_phrase`, luego `subtitle`; el título nunca se quita. Cada
 caída queda escrita en la capa (`fallbacks: [...]`) para que la segunda mirada (m-25017287) y la
 medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe en 1:1 cae así a
-`band` y conserva su precio (2026-11-15, §12). La cadena nunca quita el precio por falta de alto; un precio más ancho que su caja (el ancho del título) sí se quita y queda en `dropped_slots`. Si eso debería rechazar la pieza es una decisión pendiente del fundador.
+`band` y conserva su precio (2026-11-15, §12). La cadena nunca quita el precio por falta de alto. **Precio más ancho que su caja (el ancho del título) — decisión del fundador del 2026-11-16 (§4, §12):** la capa se rechaza para que Claude reescriba el texto, y una pieza con precio nunca se publica sin él. **Construido (m-25040499, `engine_revision` 4):** el diseño cuyo precio no cabe ni en sus tamaños mínimos falla con `price_does_not_fit` y la cadena sigue; si ningún diseño de la cadena lo puede dibujar, la capa se rechaza con `refusal {slot: 'price'}`, Claude reescribe el texto una vez y, si aún no cabe, la pieza falla con un motivo para el dueño. El precio ya nunca va a `dropped_slots`.
 
 ### 1.8 Reglas de redacción para el prompt de la capa
 
@@ -607,6 +607,29 @@ preferencia. «—» = esa combinación no existe.
   varios productos; nunca suelto sobre la foto.
 - **Una vez por producto y por imagen.** En un carrusel, el precio de un producto va en su diapositiva
   de desarrollo, no se repite en la portada ni en el cierre.
+- **Cómo se aplica** (m-25040499, construido): una imagen suelta lleva el precio en esa imagen; un
+  carrusel lo lleva en **una sola** diapositiva de desarrollo (2 … N-1), nunca en la portada ni en
+  el cierre. `[H]` Un carrusel sin desarrollo (portada y cierre) lo lleva en la portada: es una
+  lectura de la exclusión de arriba (la portada «con varios productos»; la pieza tiene un solo
+  producto con precio), no una decisión del fundador — pendiente de su confirmación. Un segundo
+  precio del mismo producto en la pieza es un error que Claude corrige; la validación de la capa y
+  el compositor usan la misma regla (`piece_price_problems`).
+- **El precio es el del catálogo hoy:** la pieza muestra precio si su encargo lo traía
+  (`price_line`), pero la cifra es la etiqueta **actual** del producto del encargo en el catálogo.
+  `[H]` Imprimir la etiqueta nueva cuando cambió desde el encargo (el texto de la publicación
+  puede seguir diciendo la vieja) es una propuesta pendiente del fundador; queda registrado con las
+  dos cifras (`price_status: changed` en los `params` de la imagen compuesta). Si el producto ya no
+  está, no tiene precio hoy o no se puede saber cuál es, la pieza sale sin precio (registrado);
+  nunca se imprime la cifra vieja del encargo.
+- **Si el precio no cabe, no se quita** `[F]` (decisión del fundador del 2026-11-16, §12): un precio
+  más ancho que su caja hace rechazar la capa, y Claude reescribe el texto para que quepa. Una pieza
+  con precio nunca se publica sin él. **Construido** (m-25040499, `engine_revision` 4,
+  §1.7): rechazo con `slot: 'price'`, una reescritura y, si no basta, la pieza falla
+  (`price_does_not_fit`). También falla si la imagen que debía llevar el precio no tiene capa
+  (queda con la composición anterior, que no dibuja precios) y si toda la etapa de la capa falla
+  (Claude no responde, el tope de US$0,25, un paso que quedó a medias): una pieza con precio falla
+  y se devuelve la creación antes que salir sin él; una pieza sin precio sigue como antes. Nunca
+  se dibuja el precio con otro compositor.
 
 ### Logo
 
@@ -807,7 +830,9 @@ HOY                         NUEVO · Datos del negocio   SI FALTA LA DIRECCIÓN
 **Segunda mirada (m-25017287):** su lista: ¿algo tapa el producto?, ¿se lee todo?, ¿hay letras
 inventadas?, ¿el logo sale dos veces?, ¿el título dice algo o es una etiqueta?, ¿el diseño corresponde
 a la foto?, ¿hubo `fallbacks`? Si corrige, solo puede cambiar diseño, `anchor`, `container_color`,
-`accent_word` o acortar textos; no puede inventar datos.
+`accent_word` o acortar textos; no puede inventar datos. **Nunca reescribe ni acorta un texto que el
+dueño editó; sobre esos textos solo avisa** `[F]` (decisión del fundador del 2026-11-16, ADR 49 §2.3
+y §8.1).
 
 ## 10. Hipótesis y cómo validarlas
 
@@ -859,3 +884,8 @@ Siguen siendo hipótesis, a validar con composiciones reales (m-25017292) y con 
 **2026-11-15 — límites bajados** (fundador: «Sí, bájalos»). Las composiciones reales de la hoja de contacto de m-25017285 rechazaron textos que estaban dentro del límite, así que se bajan tres títulos: `brand_fill` en 4:5 de 60 a 45 caracteres; `info_card` en 1:1 de 24 a 18 (sigue en 1 línea); y `plate` con una tipografía de títulos manuscrita, 24 caracteres en 2 líneas en todos los formatos. La versión del catálogo pasa a `layout_version` 2. Siguen siendo hipótesis hasta medirlos con marcas reales.
 
 **2026-11-15 — la franja 1:1 sube del 42 al 43 % del alto** (fundador: «Sí, súbelo a 43 %»). Un `plate` en 1:1 con tipografía de títulos manuscrita que no cabe cae a `band`, y ahí un título en Pacifico a su tamaño mínimo (84 px, 2 líneas) más el precio necesitaban 346,7 px de los 341,6 que dejaba el 42 %: con el 43 % (352,4 px) caben sin quitar el precio. La versión del catálogo pasa a `layout_version` 3 y el compositor a `engine_revision` 3. Medido en un solo caso (la imagen 36 de la vista previa); sigue siendo una hipótesis.
+
+**2026-11-16 — decisiones del fundador que tocan el catálogo** (detalle en ADR 49 §8.1):
+
+- **Precio que no cabe:** un precio más ancho que su caja hace rechazar la capa para que Claude reescriba el texto; una pieza con precio nunca se publica sin él. Reemplaza la «decisión pendiente» de §1.7. **Construido** (m-25040499, `engine_revision` 4; detalle en §1.7).
+- **Segunda mirada y textos del dueño:** nunca reescribe un texto que el dueño editó; solo avisa (§9).

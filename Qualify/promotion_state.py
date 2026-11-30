@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import reflex as rx
 from qualify_api.ads.audience import AudienceUnavailable
+from qualify_api.ads.budget_suggestion import BudgetSuggestion, BudgetSuggestionUnavailable
 from qualify_api.ads.messaging_greeting import (
     CHANGED_WHILE_EDITING,
     WELCOME_EMPTY,
     WELCOME_TOO_LONG,
     GreetingUnavailable,
 )
-from qualify_api.ads.unpublished import UnpublishedUnavailable
+from qualify_api.ads.unpublished import StoryAdExists, UnpublishedUnavailable
 from qualify_api.ads.wizard import WizardUnavailable, goal_reason
 from qualify_api.tenancy.acting import acting_login
 
@@ -33,20 +34,30 @@ from .ad_custom_audiences_vm import (
 )
 from .ad_enhancements_vm import AVAILABILITY_NOTICE, BrandEnhancementsVM, permission_summary
 from .auth_state import AuthState
+from .investment_profile_vm import PROFILE_ROUTE
+from .nav_url import with_query
 from .planner_vm import back_to_week_href
 from .promotion_audience_provider import (
     audience_scope,
     find_interests,
     find_places,
+    keep_market_estimate,
+    read_business_location,
     read_reach,
     read_saved_audience,
     store_audience,
+    store_business_location,
     suggest_interests,
 )
 from .promotion_audience_vm import (
+    BUSINESS_LOCATION_SAVE_FAILED,
+    BUSINESS_LOCATION_SAVED,
+    BUSINESS_LOCATION_UPDATED,
     COUNTRY_UNKNOWN,
     DEFAULT_POINT_DISTANCE,
     GENDER_LABELS,
+    LOCATE_BUTTON_ID,
+    NEAR_LOCATION_MISSING,
     NEAR_PLACE_LABEL,
     PLACEMENT_LABELS,
     AudienceInterestVM,
@@ -58,6 +69,18 @@ from .promotion_audience_vm import (
     point_distance_hint,
     point_distance_label,
 )
+from .promotion_budget_provider import keep_budget_suggestion, read_budget_suggestion
+from .promotion_budget_vm import (
+    UNAVAILABLE,
+    BudgetHintVM,
+    budget_hint,
+    daily_line,
+    field_amount,
+    over_cap_line,
+    suggested_end,
+    typed_minor,
+)
+from .promotion_market_vm import MarketVM, market_estimate, market_view, promotion_days
 from .promotion_provider import (
     confirm_review,
     latest_greeting,
@@ -67,8 +90,15 @@ from .promotion_provider import (
     recheck_enhancement_permissions,
     recheck_messaging_destinations,
     store_greeting,
+    story_block_text,
+    story_block_view,
 )
-from .promotion_unpublished_provider import confirm_unpublished, prepare_unpublished
+from .promotion_unpublished_provider import (
+    confirm_unpublished,
+    existing_story_ad,
+    prepare_unpublished,
+    promotion_href,
+)
 from .promotion_vm import (
     CHAT_BUTTON_LABELS,
     CONFIRM_FAILED,
@@ -86,17 +116,22 @@ from .promotion_vm import (
     UNPUBLISHED_SOURCE_TITLE,
     WEBSITE_CTA_LABELS,
     AdMediaVM,
+    CarouselProductVM,
     PromotionCheckVM,
     PromotionDraftVM,
     PromotionResultVM,
     PromotionReviewVM,
     PromotionSourceVM,
-    cop_label,
-    cop_minor,
+    budget_field_copy,
+    budget_minor,
+    budget_money,
+    carousel_choices,
+    carousel_count_label,
     first_problem,
     greeting_buttons_label,
     greeting_from_saved,
     greeting_problem,
+    local_datetime,
     preselect_channel,
     promotion_checks,
     promotion_result,
@@ -109,12 +144,13 @@ from .promotion_vm import (
     step_keys,
     step_problem,
     step_title,
+    toggle_carousel_product,
     video_outcome,
     zone_label,
 )
 from .tenant import tenant_uuid
 from .ui import go_to_step, settle_step
-from .ui.steps_vm import guard_step, parse_step_param, step_direction
+from .ui.steps_vm import guard_step, parse_step_param, step_direction, step_url
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +199,16 @@ class PromotionState(rx.State):
     # m-25026350: opened as «Agregar un botón con enlace» (`?formato=historia`).
     story_entry: bool = False
     story_cta_open: bool = False
+    # HIS-2 (m-25130282): why this historia cannot be a story ad, and where to fix it.
+    story_block: str = ""
+    story_block_action: str = ""
+    story_block_href: str = ""
+    # N3 (m-25142902): this piece already has a story ad (another tab, a reload, another
+    # phone): the newest one's recipe and where to see it, until the owner chooses.
+    story_existing: str = ""
+    story_existing_href: str = "/promotions"
+    # Story ads the owner chose to repeat, and this session's own request keys: never warned.
+    _story_seen: list[str] = []
     back_href: str = "/drafts"
     back_label: str = "Por aprobar"
     _loaded_context: tuple[str, str, str] = ("", "", "")
@@ -180,9 +226,26 @@ class PromotionState(rx.State):
     audience_error: str = ""
     audience_working: str = ""
     reach_loading: bool = False
+    # m-25091389: the budget step's «Sugerencia» ("", "loading", "ready", "failed").
+    budget_hint_status: str = ""
+    budget_hint_message: str = ""
+    budget_hint_compact: bool = False  # an amount was typed when the suggestion arrived
+    _budget_suggestion: BudgetSuggestion | None = None
+    _budget_source: str = ""
+    _budget_minimum: tuple[str, int] = ("", 0)  # (source id, Meta's daily minimum): read once
+    _budget_operation: str = ""
     # «Cerca de mi negocio»: waiting for the browser's location, and why it failed.
     locating: bool = False
     location_error: str = ""
+    # m-25038694: where the form's point came from — "saved" (the business location),
+    # "captured" (a fresh reading, saved as the business location right away) or "".
+    point_origin: str = ""
+    point_loading: bool = False
+    point_saving: bool = False
+    point_save_notice: str = ""
+    point_save_error: str = ""
+    _point_operation: str = ""
+    _point_save_message: str = ""
     _audience_revision: str = ""
     _audience_search: str = ""
     _audience_version: int = 0
@@ -639,31 +702,173 @@ class PromotionState(rx.State):
         )
         self.place_query = ""
         self.place_results = []
-        self.location_error = ""
-        self.locating = False
+        PromotionState._reset_point(self)
         self.error = ""
         self._invalidate_audience()
-        return None if area == "near" else PromotionState.refresh_reach()
+        return (
+            PromotionState.use_saved_business_location()
+            if area == "near"
+            else PromotionState.refresh_reach()
+        )
 
     def _business_country(self) -> str:
         source = next((row for row in self.sources if row.id == self.form.source_id), None)
         country = source.default_country if source is not None else ""
         return country if country in COUNTRY_LABELS else ""
 
+    def _reset_point(self) -> None:
+        """Forget the location work in flight: late answers for the old choice are ignored."""
+        self.locating = False
+        self.location_error = ""
+        self.point_origin = ""
+        self.point_loading = False
+        self.point_saving = False
+        self.point_save_notice = ""
+        self.point_save_error = ""
+        self._point_operation = str(uuid4())
+
+    def _place_point(self, latitude: str, longitude: str) -> bool:
+        """Put the business point in the form; False without the business country."""
+        country = self._business_country()
+        if not country:
+            self.location_error = COUNTRY_UNKNOWN
+            return False
+        self.form = replace(
+            self.form,
+            point_latitude=latitude,
+            point_longitude=longitude,
+            location_kind="country",
+            location_key=country,
+            city_name=COUNTRY_LABELS[country],
+            location_country=country,
+            location_region="",
+        )
+        self.location_error = ""
+        self.error = ""  # «Toca … usar mi ubicación» from an earlier «Siguiente» is done
+        self._invalidate_audience()
+        return True
+
+    @rx.event(background=True)
+    async def use_saved_business_location(self) -> None:
+        """«Cerca de mi negocio» starts from the saved business location, when there is one.
+
+        With a restored point already on screen it only tells whether it is that location."""
+        async with self:
+            context = await self._session()
+            if (
+                context != self._loaded_context
+                or not all(tenant_uuid(value) for value in context)
+                or not self.form.near
+                or self.form.housing
+                or self.point_origin
+            ):
+                return
+            operation = self._point_operation
+            restored = (self.form.point_latitude, self.form.point_longitude)
+            self.point_loading = not restored[0]
+        saved, settled, placed = None, False, False
+        try:
+            try:
+                with acting_login(UUID(context[1])):
+                    saved = await asyncio.to_thread(read_business_location, UUID(context[0]))
+            except Exception as exc:
+                logger.warning("business location read failed: %s", type(exc).__name__)
+            async with self:
+                settled = True
+                if operation != self._point_operation:
+                    return  # a newer choice owns its own flag
+                # Cleared in the same update that places the point: no button flash.
+                self.point_loading = False
+                current = (self.form.point_latitude, self.form.point_longitude)
+                if (
+                    context != await self._session()
+                    or saved is None
+                    or not self.form.near
+                    or self.form.housing
+                    or self.busy
+                ):
+                    return
+                if current[0]:
+                    if current == restored == saved and not self.point_origin:
+                        self.point_origin = "saved"
+                    return
+                placed = PromotionState._place_point(self, *saved)
+                if placed:
+                    self.point_origin = "saved"
+        finally:
+            if not settled:  # cancelled before the update above: never leave it stuck
+                async with self:
+                    if operation == self._point_operation:
+                        self.point_loading = False
+        if placed:
+            await PromotionState.refresh_reach.fn(self)
+
+    @rx.event(background=True)
+    async def remember_business_location(self) -> None:
+        """A fresh reading at the business («Estoy en el negocio…») becomes its location.
+
+        Never blocks the ad: a failure only says it was not kept for next time."""
+        async with self:
+            context = await self._session()
+            if (
+                self.point_saving
+                or self.point_origin != "captured"
+                or not self.form.near
+                or context != self._loaded_context
+                or not all(tenant_uuid(value) for value in context)
+            ):
+                return
+            point = (self.form.point_latitude, self.form.point_longitude)
+            operation = self._point_operation
+            self.point_saving = True
+            self.point_save_notice = ""
+            self.point_save_error = ""
+        problem = ""
+        try:
+            with acting_login(UUID(context[1])):
+                await asyncio.to_thread(
+                    store_business_location, UUID(context[0]), UUID(context[2]), *point
+                )
+        except Exception as exc:
+            logger.warning("business location save failed: %s", type(exc).__name__)
+            problem = (
+                str(exc) if isinstance(exc, AudienceUnavailable) else BUSINESS_LOCATION_SAVE_FAILED
+            )
+        async with self:
+            if context != await self._session() or operation != self._point_operation:
+                return
+            self.point_saving = False
+            if (self.form.point_latitude, self.form.point_longitude) != point:
+                return
+            if problem:
+                self.point_save_error = problem
+            else:
+                self.point_save_notice = self._point_save_message
+
     @rx.event
     def locate(self) -> rx.event.EventSpec | None:
-        if self.busy or not self.form.near or self.form.housing:
+        if (
+            self.busy
+            or self.point_saving
+            or self.point_loading
+            or not self.form.near
+            or self.form.housing
+        ):
             return None
         if not self._business_country():
             self.location_error = COUNTRY_UNKNOWN
             return None
         self.location_error = ""
+        if self.error == NEAR_LOCATION_MISSING:
+            self.error = ""  # a failed reading must not send it back to the top banner
         self.locating = True
         return rx.call_script(LOCATE_SCRIPT, callback=PromotionState.point_captured)
 
     @rx.event
-    def point_captured(self, result: dict) -> rx.event.EventSpec | None:
-        """The browser's answer; ignored when the owner already left «Cerca de mi negocio»."""
+    def point_captured(self, result: dict) -> list[rx.event.EventSpec] | None:
+        """The browser's answer; ignored when the owner already left «Cerca de mi negocio».
+
+        A good reading is saved as the business location right away (m-25038694)."""
         waiting, self.locating = self.locating, False
         if not waiting or self.busy or not self.form.near:
             return None
@@ -672,28 +877,37 @@ class PromotionState(rx.State):
         if problem or point is None:
             self.location_error = problem
             return None
-        country = self._business_country()
-        if not country:
-            self.location_error = COUNTRY_UNKNOWN
+        updating = self.point_origin == "saved"
+        if not PromotionState._place_point(self, *point):
             return None
-        self.form = replace(
-            self.form,
-            point_latitude=point[0],
-            point_longitude=point[1],
-            location_kind="country",
-            location_key=country,
-            city_name=COUNTRY_LABELS[country],
-            location_country=country,
-            location_region="",
+        self.point_origin = "captured"
+        self.point_save_notice = ""
+        self.point_save_error = ""
+        self._point_save_message = (
+            BUSINESS_LOCATION_UPDATED if updating else BUSINESS_LOCATION_SAVED
         )
-        self.error = ""  # «Toca … usar mi ubicación» from an earlier «Siguiente» is done
-        self._invalidate_audience()
-        return PromotionState.refresh_reach()
+        return [PromotionState.refresh_reach(), PromotionState.remember_business_location()]
+
+    @rx.var
+    def error_by_locate(self) -> bool:
+        """«Siguiente» before the location: the error shows under «usar mi ubicación», so the
+        top banner stays quiet and it is not said twice."""
+        return (
+            self.error == NEAR_LOCATION_MISSING
+            and step_key_at(self.form, self.step) == "audience"
+            and self.form.near
+            and self.form.point_latitude == ""
+            and self.location_error == ""
+        )
 
     @rx.var
     def radius_out_of_range(self) -> bool:
-        """A typed or saved city distance outside 17-80 km (empty = the whole city)."""
-        return radius_problem(self.form.radius_km) != ""
+        """A typed or saved city distance outside 17-80 km (empty = the whole city). One digit
+        from 1 to 9 is not wrong yet: the owner may be typing «20». «Siguiente» still checks."""
+        value = self.form.radius_km
+        if len(value) == 1 and value in "123456789":
+            return False
+        return radius_problem(value) != ""
 
     @rx.var
     def audience_interests_label(self) -> str:
@@ -761,8 +975,11 @@ class PromotionState(rx.State):
         return PromotionState.refresh_reach()
 
     @rx.event
-    def choose_place(self, key: str) -> rx.event.EventSpec | None:
-        place = next((row for row in self.place_results if row.key == key), None)
+    def choose_place(self, key: str, kind: str) -> rx.event.EventSpec | None:
+        # A city and a region may share a key: match both.
+        place = next(
+            (row for row in self.place_results if row.key == key and row.kind == kind), None
+        )
         if self.busy or place is None:
             return None
         self.form = replace(
@@ -882,23 +1099,26 @@ class PromotionState(rx.State):
                     self.audience_working = ""
 
     @rx.event(background=True)
-    async def refresh_reach(self) -> None:
+    async def refresh_reach(self) -> rx.event.EventSpec | None:
         async with self:
             context = await self._session()
             revision = self._audience_revision
             if self.busy or not self.form.location_key or step_problem(self.form, 3):
                 return
             form = self.form
+            source = next((row for row in self.sources if row.id == form.source_id), None)
+            brand = source.brand_id if source else ""
             self.reach_loading = True
             self._reach_operation = operation = str(uuid4())
         try:
             scope = self._audience_scope(context)
             with acting_login(UUID(context[1])):
-                estimate = await asyncio.to_thread(read_reach, scope, form)
+                estimate = await asyncio.to_thread(read_reach, scope, form, brand)
         except Exception as exc:
             logger.warning("audience estimate failed: %s", type(exc).__name__)
             estimate = AudienceReachVM(
-                label="No pudimos consultar la estimación. Vuelve a intentarlo."
+                label="No pudimos consultar la estimación. Vuelve a intentarlo.",
+                status="failed",
             )
         async with self:
             if (
@@ -908,6 +1128,10 @@ class PromotionState(rx.State):
             ):
                 self.audience_reach = estimate
                 self.reach_loading = False
+                # m-25091389: a suggestion already shown follows the market class.
+                if getattr(self, "_budget_minimum", ("", 0))[0] == self.form.source_id:
+                    return PromotionState.load_budget_suggestion()
+        return None
 
     @rx.event(background=True)
     async def restore_audience(self) -> None:
@@ -958,6 +1182,7 @@ class PromotionState(rx.State):
                         )
                     elif result:
                         changes, self._audience_version = result
+                        PromotionState._reset_point(self)  # nothing of an older point sticks
                         self.form = replace(self.form, **changes)
                         self.place_query = self.form.city_name
                         self._invalidate_audience()
@@ -982,8 +1207,11 @@ class PromotionState(rx.State):
                 and context == await self._session()
                 and revision == self._audience_revision
             )
+            near = refresh and self.form.near
         if refresh:
             await PromotionState.refresh_reach.fn(self)
+        if near:
+            await PromotionState.use_saved_business_location.fn(self)
 
     @rx.var
     def title(self) -> str:
@@ -1100,14 +1328,140 @@ class PromotionState(rx.State):
         return self.selected_source.health.blocks_preparation
 
     @rx.var
+    def budget_copy(self) -> list[str]:
+        return budget_field_copy(self.form.currency)
+
+    @rx.var
     def budget_label(self) -> str:
-        return cop_label(self.form.budget)
+        return budget_money(self.form.budget, self.form.currency)
+
+    @rx.var
+    def market(self) -> MarketVM:
+        """m-25091388: people the budget may reach, from the audience step's range."""
+        return market_view(self.audience_reach, self.form, self.timezone_name)
+
+    @rx.var
+    def market_shown(self) -> bool:
+        """Only flows with an audience step: an unpublished piece's country has no estimate."""
+        return "audience" in step_keys(self.form)
+
+    @rx.event
+    def widen_audience(self) -> rx.event.EventSpec | None:
+        """«Ampliar mi público»: back to the audience step; the amount stays in the form."""
+        keys = step_keys(self.form)
+        if self.busy or "audience" not in keys:
+            return None
+        self.error = ""
+        self.confirm_charge = False
+        self.reviewed = False
+        self.step = keys.index("audience") + 1
+        self.direction = "back"
+        return go_to_step(
+            f"/drafts/{self._piece_id}/promote", self.step, back=True, **self._return_params
+        )
+
+    @rx.var
+    def budget_hint(self) -> BudgetHintVM:
+        """m-25091389: the «Sugerencia» card above the amount."""
+        return budget_hint(
+            self._budget_suggestion,
+            self.budget_hint_status,
+            self.budget_hint_message,
+            self.form,
+            self.timezone_name,
+            self.budget_hint_compact,
+        )
+
+    @rx.var
+    def budget_daily_line(self) -> str:
+        return daily_line(self.form, self.timezone_name, self.form.currency)
+
+    @rx.var
+    def budget_over_cap(self) -> str:
+        return over_cap_line(self._budget_suggestion, self.form, self.timezone_name)
+
+    def _profile_href(self, **params: str) -> str:
+        """The investment profile, coming back to this step with the draft intact."""
+        back = step_url(f"/drafts/{self._piece_id}/promote", self.step, **self._return_params)
+        return with_query(PROFILE_ROUTE, **params, volver=back)
+
+    @rx.var
+    def budget_profile_href(self) -> str:
+        return self._profile_href()
+
+    @rx.var
+    def budget_cap_href(self) -> str:
+        return self._profile_href(paso="5")  # the profile's «Tope al mes»
+
+    @rx.event(background=True)
+    async def load_budget_suggestion(self) -> None:
+        """On entering the budget step and when its dates change. Meta's minimum is read
+        once per source; a failure only replaces the card by a line (the owner types)."""
+        async with self:
+            context = await self._session()
+            source = self.form.source_id
+            if not self.market_shown or not tenant_uuid(source):  # a read: never blocked
+                return
+            form, zone = self.form, self.timezone_name
+            market = market_estimate(self.audience_reach, form, zone)
+            minimum = self._budget_minimum[1] if self._budget_minimum[0] == source else None
+            self.budget_hint_status, self.budget_hint_message = "loading", ""
+            self.budget_hint_compact = typed_minor(self.form) is not None
+            self._budget_suggestion = None
+            self._budget_operation = operation = str(uuid4())
+        try:
+            start = local_datetime(form.start_local, zone)
+            end = local_datetime(form.end_local, zone)
+        except ValueError:
+            start = end = None  # the table's 7 days
+        found, message = None, UNAVAILABLE
+        try:
+            with acting_login(UUID(context[1])):
+                found = await asyncio.to_thread(
+                    read_budget_suggestion,
+                    UUID(context[0]),
+                    UUID(source),
+                    market,
+                    start,
+                    end,
+                    minimum,
+                )
+        except BudgetSuggestionUnavailable as exc:
+            message = str(exc)
+        except Exception as exc:
+            logger.warning("budget suggestion failed: %s", type(exc).__name__)
+        async with self:
+            if context != await self._session() or operation != self._budget_operation:
+                return
+            if found is None:
+                self.budget_hint_status, self.budget_hint_message = "failed", message
+                return
+            self._budget_suggestion, self._budget_source = found, source
+            self._budget_minimum = (source, found.meta_daily_minimum_minor)
+            self.budget_hint_status = "ready"
+
+    @rx.event
+    def use_budget_suggestion(self) -> rx.event.EventSpec | None:
+        """«Usar este monto»: the field gets the suggested amount; the end date moves only
+        when the button said so («… y 7 días»)."""
+        found = self._budget_suggestion
+        if self.busy or found is None or found.piece_total_minor is None:
+            return None
+        form = replace(self.form, budget=field_amount(found))
+        if promotion_days(form, self.timezone_name) != found.days:
+            end = suggested_end(form, self.timezone_name, found.days)
+            form = replace(form, end_local=end or form.end_local)
+        if form != self.form:
+            self.form = form
+            self.error = ""
+            self._invalidate_review()
+        return rx.call_script("document.getElementById('promotion-budget')?.focus()")
 
     @rx.var
     def budget_valid(self) -> bool:
         """The «Total: $25.000 COP» line shows only for an amount that parses."""
         try:
-            cop_minor(self.form.budget)
+            budget_minor(self.form.budget, self.form.currency)
         except ValueError:
             return False
         return True
@@ -1179,6 +1533,11 @@ class PromotionState(rx.State):
             if name in {"radius_km", "age_min", "age_max"}:
                 self._invalidate_audience()
                 return PromotionState.refresh_reach()
+            # Only with Meta's minimum already read for this source: a date edit never
+            # makes another Meta call.
+            cached = getattr(self, "_budget_minimum", ("", 0))[0]
+            if name in {"start_local", "end_local"} and cached == self.form.source_id:
+                return PromotionState.load_budget_suggestion()
         return None
 
     @rx.event
@@ -1215,8 +1574,7 @@ class PromotionState(rx.State):
                 ],
             )
             self.interest_results = []
-            self.locating = False
-            self.location_error = ""
+            PromotionState._reset_point(self)
             if getattr(self, "custom_kind", "engagement") == "lookalike":
                 self.custom_kind = "engagement"
                 self.custom_seed = ""
@@ -1485,6 +1843,7 @@ class PromotionState(rx.State):
                 source.greeting,
             ),
             source_id=source.id,
+            currency=source.currency,
             link_url=source.default_link_url,
             cta_type=source.default_cta_type,
             lead_form_id=source.lead_forms[0].id if source.lead_forms else "",
@@ -1500,8 +1859,7 @@ class PromotionState(rx.State):
         self.interest_query = ""
         self.place_results = []
         self.interest_results = []
-        self.locating = False
-        self.location_error = ""
+        PromotionState._reset_point(self)
         self._invalidate_audience()
         self._invalidate_review()
         return (
@@ -1531,6 +1889,33 @@ class PromotionState(rx.State):
             stay = slot.endswith("_cover_id") and self.reviewed
             self._invalidate_review()
             self.reviewed = stay
+
+    @rx.var
+    def carousel_products(self) -> list[CarouselProductVM]:
+        return carousel_choices(self.selected_source.products, self.form.product_ids)
+
+    @rx.var
+    def carousel_count(self) -> str:
+        return carousel_count_label(len(self.form.product_ids))
+
+    @rx.var
+    def carousel_names(self) -> str:
+        """The review's «Productos»: the chosen cards, in order."""
+        names = {row.id: row.name for row in self.selected_source.products}
+        return " · ".join(
+            f"{n}. {names.get(row, '')}" for n, row in enumerate(self.form.product_ids, 1)
+        )
+
+    @rx.event
+    def toggle_product(self, product_id: str) -> None:
+        """A tap on a Catálogo product: in as the next card, or out (m-25113484)."""
+        if self.busy or not any(row.id == product_id for row in self.selected_source.products):
+            return
+        chosen = toggle_carousel_product(self.form.product_ids, product_id)
+        if chosen != self.form.product_ids:
+            self.error = ""
+            self.form = replace(self.form, product_ids=chosen)
+            self._invalidate_review()
 
     @rx.event
     def choose_country(self, code: str) -> None:
@@ -1596,6 +1981,12 @@ class PromotionState(rx.State):
         problem = step_problem(self.form, self.step, self.timezone_name)
         if problem:
             self.error = problem
+            if problem == NEAR_LOCATION_MISSING:  # its message sits by the button, off-screen
+                return rx.call_script(
+                    "(b => { b?.scrollIntoView({block: 'center'}); "
+                    "b?.focus({preventScroll: true}); })"
+                    f"(document.getElementById('{LOCATE_BUTTON_ID}'))"
+                )
             return None
         self.error = ""
         last = step_count(self.form)
@@ -1689,11 +2080,13 @@ class PromotionState(rx.State):
             self.place_results = []
             self.interest_results = []
             self.audience_working = ""
-            self.locating = False
-            self.location_error = ""
+            PromotionState._reset_point(self)
             self._audience_version = 0
             self._invalidate_audience()
             self._invalidate_review()
+            self.budget_hint_status, self.budget_hint_message = "", ""
+            self._budget_suggestion, self._budget_source = None, ""
+            self._budget_minimum, self._budget_operation = ("", 0), ""
             self._loaded_context = context
             self._piece_id = str(piece)
             self.loading = True
@@ -1709,6 +2102,9 @@ class PromotionState(rx.State):
             week = back_to_week_href(params)
             self.story_entry = story
             self.story_cta_open = False
+            self.story_block = self.story_block_action = self.story_block_href = ""
+            self.story_existing, self.story_existing_href = "", "/promotions"
+            self._story_seen = []
             self.back_href = week or f"/drafts/{piece}"
             self.back_label = (
                 "Tu semana" if week else "Revisar pieza" if story else "Revisar publicación"
@@ -1716,8 +2112,22 @@ class PromotionState(rx.State):
             event_id = tenant_uuid(str(params.get("evento", "")))
         try:
             with acting_login(UUID(context[1])):
-                rows, zone = await asyncio.to_thread(
-                    load_sources, UUID(context[0]), piece, event_id, True, story=story
+                block = ("", "", "")
+                if story:
+                    block = await asyncio.to_thread(story_block_view, UUID(context[0]), piece)
+                rows, zone = (
+                    ([], "")
+                    if block[0]
+                    else await asyncio.to_thread(
+                        load_sources, UUID(context[0]), piece, event_id, True, story=story
+                    )
+                )
+                if story and not rows and not block[0]:
+                    block = story_block_text("missing")  # e.g. it changed between reads
+                existing = (
+                    await asyncio.to_thread(existing_story_ad, UUID(context[0]), piece)
+                    if rows and story
+                    else ("", "")
                 )
         except Exception as exc:
             logger.warning("promotion sources read failed: %s", type(exc).__name__)
@@ -1729,6 +2139,9 @@ class PromotionState(rx.State):
                 if context != await self._session() or operation != self._operation:
                     return
                 self.sources = rows
+                self.story_block, self.story_block_action, self.story_block_href = block
+                if existing[0]:
+                    self.story_existing, self.story_existing_href = existing
                 if rows and rows[0].media_kind and self.back_label != "Tu semana":
                     self.back_label = "Revisar pieza"  # never published: one name, «pieza»
                 self.covers_open = False
@@ -1764,6 +2177,15 @@ class PromotionState(rx.State):
     async def create_preview(self) -> None:
         await self._remote(confirm=False)
 
+    @rx.event
+    def create_another_story_ad(self) -> None:
+        """N3: the owner read that the piece has a story ad and still wants another one."""
+        if self.busy or not self.story_existing:
+            return
+        self._story_seen = [*self._story_seen, self.story_existing]
+        self.story_existing = ""
+        self.error = ""
+
     @rx.event(background=True)
     async def confirm(self) -> None:
         await self._remote(confirm=True)
@@ -1780,6 +2202,8 @@ class PromotionState(rx.State):
                 or getattr(self, "result", PromotionResultVM()).status
                 or self.preparation_blocked
                 or (getattr(self, "needs_help", False) and not confirm)
+                # N3: the owner first chooses between the story ad they have and another.
+                or (getattr(self, "story_existing", "") and not confirm)
             ):
                 return
             if context != self._loaded_context or not all(tenant_uuid(v) for v in context):
@@ -1800,13 +2224,26 @@ class PromotionState(rx.State):
             self.error = ""
             self._operation = operation = str(uuid4())
             form, zone, review = self.form, self.timezone_name, self.review
+            reach = getattr(self, "audience_reach", AudienceReachVM())
+            suggestion = getattr(self, "_budget_suggestion", None)
+            if getattr(self, "_budget_source", "") != form.source_id:
+                suggestion = None
             source = next((row for row in self.sources if row.id == form.source_id), None)
             piece, request_key = self._piece_id, self._request_key
+            seen: tuple[str, ...] = ()
+            if form.story:  # its own attempt, even a failed one, is never a «duplicate»
+                known = getattr(self, "_story_seen", [])
+                self._story_seen = known if request_key in known else [*known, request_key]
+                seen = tuple(self._story_seen)
         try:
             with acting_login(UUID(context[1])):
                 if confirm and form.media_kind:
                     outcome = await asyncio.to_thread(
-                        confirm_unpublished, UUID(context[0]), UUID(context[2]), review
+                        confirm_unpublished,
+                        UUID(context[0]),
+                        UUID(context[2]),
+                        review,
+                        form.media_kind == "carousel",
                     )
                 elif confirm:
                     outcome = await asyncio.to_thread(
@@ -1824,6 +2261,7 @@ class PromotionState(rx.State):
                         source,
                         zone,
                         request_key,
+                        **({"seen": seen} if seen else {}),
                     )
                 else:
                     prepared = await asyncio.to_thread(
@@ -1836,6 +2274,21 @@ class PromotionState(rx.State):
                         request_key,
                         source.connection_id if source else "",
                     )
+                    await asyncio.to_thread(
+                        keep_market_estimate,
+                        UUID(context[0]),
+                        UUID(prepared.promotion_id),
+                        reach,
+                        form,
+                        zone,
+                    )
+                    if suggestion is not None:
+                        await asyncio.to_thread(
+                            keep_budget_suggestion,
+                            UUID(context[0]),
+                            UUID(prepared.promotion_id),
+                            suggestion,
+                        )
         except Exception as exc:
             logger.warning("promotion command failed: %s", type(exc).__name__)
             async with self:
@@ -1868,6 +2321,10 @@ class PromotionState(rx.State):
                     self.needs_help = outcome_kind == "help"
                     if self.video_waiting:
                         self.error = ""
+                    if isinstance(exc, StoryAdExists):  # N3: the warning says it, not an error
+                        self.error = ""
+                        self.story_existing = str(exc.recipe_id)
+                        self.story_existing_href = promotion_href(exc.promotion_id)
         else:
             async with self:
                 if (
