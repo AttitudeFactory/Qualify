@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -17,10 +18,14 @@ from qualify_api.ads.results_service import (
 )
 
 from .ad_results_vm import (
+    ADVICE_LABELS,
+    ADVICE_TONES,
     ALERTS_ALREADY_ON,
     ALERTS_ON,
     EDIT_ACTION_LABELS,
     EDIT_UNKNOWN,
+    NOT_ENOUGH,
+    AdAdviceVM,
     AdDayVM,
     AdDetailVM,
     AdEditOutcomeVM,
@@ -40,6 +45,8 @@ from .ad_results_vm import (
     status_tone,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def summary_vm(row: PromotionResultSummary) -> AdResultVM:
     current_budget = getattr(row, "current_budget_minor", None)
@@ -47,10 +54,12 @@ def summary_vm(row: PromotionResultSummary) -> AdResultVM:
     current_budget_valid = type(current_budget) is int and current_budget > 0
     current_end_valid = isinstance(current_end, datetime) and current_end.utcoffset() is not None
     operation_pending = getattr(row, "operation_pending", False) is True
+    story = getattr(row, "story", False) is True
     fresh = not row.stale and not row.refresh_failed and not operation_pending
     return AdResultVM(
         id=str(row.id),
-        title=row.caption or "Anuncio de tu publicación",
+        title=row.caption or ("Anuncio de tu historia" if story else "Anuncio de tu publicación"),
+        story=story,
         account=row.account_name or "Cuenta por comprobar",
         status=row.status,
         status_label=("Último estado: " if row.stale or row.refresh_failed else "")
@@ -85,6 +94,85 @@ def summary_vm(row: PromotionResultSummary) -> AdResultVM:
     )
 
 
+def advice_vm(result: PromotionResults) -> AdAdviceVM:
+    """The stored traffic light of these results; hidden when absent or stale (the backend
+    only returns one with QUALIFY_ADS_TRAFFIC_LIGHT on)."""
+    from qualify_api.ads.traffic_light import message, meta_notices, suggested_budget
+
+    advice, row = getattr(result, "advice", None), result.promotion
+    if advice is None or result.insights_stale or result.insights_refresh_failed:
+        return AdAdviceVM()
+    current = row.current_budget_minor
+    amount = (
+        suggested_budget(advice, current, row.currency)
+        if type(current) is int and row.can_manage
+        else None
+    )
+    return AdAdviceVM(
+        shown=True,
+        tone=ADVICE_TONES[advice.light],
+        label=ADVICE_LABELS[advice.action],
+        message=message(advice, row.currency),
+        meta=list(meta_notices(advice)),
+        can_raise=amount is not None,
+        raise_label=f"Subir a {money_label(Decimal(amount) / 100, row.currency)}"
+        if amount is not None
+        else "",
+        raise_input=budget_input(amount, row.currency) if amount is not None else "",
+        new_piece=advice.action == "fatigue" or "CREATIVE_FATIGUE" in advice.meta,
+        profile_link=advice.reason == "no_profile",
+    )
+
+
+def interested_vm(result: PromotionResults) -> dict[str, str]:
+    """Cost per interested client (m-25091391), shown with or without the traffic light.
+    Counts the same 28 stored days as the spend, unlike the all-time conversations above."""
+    cost = getattr(result, "interested_cost", None)
+    if cost is None or cost.spend_minor is None:
+        return {
+            "interested_people": NOT_ENOUGH,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Lo calculamos cuando tengamos los resultados de Meta de este "
+            "anuncio.",
+        }
+    people, wrote = number_label(cost.interested), number_label(cost.conversations)
+    if not cost.intent_on:  # QUALIFY_ADS_DM_INTENT off: nobody reads the messages yet
+        return {
+            "interested_people": NOT_ENOUGH,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Todavía no revisamos los mensajes de tus anuncios para saber "
+            "quién quiere comprar.",
+        }
+    if not cost.enough:
+        if cost.conversations < cost.min_conversations:
+            note = (
+                f"Lo calculamos cuando al menos {cost.min_conversations} personas te escriban "
+                f"por este anuncio en los últimos 28 días. Van {wrote}."
+            )
+        else:
+            note = "Estamos revisando los últimos mensajes. Vuelve a mirar en unos minutos."
+        return {"interested_people": people, "interested_cost": NOT_ENOUGH, "interested_note": note}
+    amount = cost.cost_minor
+    if amount is None:
+        return {
+            "interested_people": people,
+            "interested_cost": "Todavía no hay",
+            "interested_note": (
+                f"En los últimos 28 días te escribieron {wrote} personas por este anuncio, pero "
+                "nadie preguntó todavía por precios ni cómo comprar."
+            ),
+        }
+    return {
+        "interested_people": people,
+        "interested_cost": money_label(Decimal(amount) / 100, result.promotion.currency),
+        "interested_note": (
+            f"En los últimos 28 días te escribieron {wrote} personas por este anuncio y "
+            f"{people} preguntaron por precios, productos o cómo comprar. Es lo que invertiste "
+            "en esos días dividido entre ellas."
+        ),
+    }
+
+
 def detail_vm(result: PromotionResults) -> AdDetailVM:
     zone = result.promotion.timezone_name
     return AdDetailVM(
@@ -110,20 +198,24 @@ def detail_vm(result: PromotionResults) -> AdDetailVM:
         insights_stale=result.insights_stale,
         insights_refresh_failed=result.insights_refresh_failed,
         observed_conversations=number_label(result.observed_conversations),
+        advice=advice_vm(result),
+        **interested_vm(result),
     )
 
 
-def read_floor(tenant_id: UUID, promotion_id: UUID) -> tuple[str, str]:
-    """(label, floor in whole pesos) for lowering a budget; read-only."""
+def read_floor(tenant_id: UUID, promotion_id: UUID, currency: str) -> tuple[str, str]:
+    """(label, floor in whole units of `currency`) for lowering a budget; read-only."""
     from qualify_api.ads.results_service import read_budget_floor
 
     floor = asyncio.run(read_budget_floor(tenant_id=tenant_id, promotion_id=promotion_id))
     if any(
-        type(value) is not int or value < 0 or value % 100
+        # USD/UYU minimums and spend may carry cents; the input is rounded up to a whole unit.
+        type(value) is not int or value < 0
         for value in (floor.floor_minor, floor.spent_minor)
     ):
         raise ResultsUnavailable("Vuelve a consultar el mínimo con Meta.")
-    return floor_label(floor.floor_minor, floor.spent_minor), str(floor.floor_minor // 100)
+    whole = -(-floor.floor_minor // 100)  # a cents floor shows and checks as the next unit
+    return floor_label(whole * 100, floor.spent_minor, currency), str(whole)
 
 
 def alert_accounts(tenant_id: UUID) -> list[AlertAccountVM]:
@@ -151,7 +243,23 @@ def activate_alerts(tenant_id: UUID, ad_account_id: UUID) -> str:
 
 
 def load_ads(tenant_id: UUID) -> list[AdResultVM]:
-    return [summary_vm(row) for row in list_promotion_results(tenant_id=tenant_id)]
+    return [
+        replace(summary_vm(row), story_image=story_image(tenant_id, row.story_image_key))
+        if getattr(row, "story", False) is True
+        else summary_vm(row)
+        for row in list_promotion_results(tenant_id=tenant_id)
+    ]
+
+
+def story_image(tenant_id: UUID, key: str) -> str:
+    """N3: a story ad's 9:16 picture in «Anuncios»; "" (no picture) rather than a failure."""
+    from .r2_media import issue_view_path  # noqa: PLC0415
+
+    try:
+        return issue_view_path(tenant_id, key, "image") if key else ""
+    except Exception as exc:  # noqa: BLE001 — a thumbnail is not worth failing the list
+        logger.warning("story ad image not issued: %s", type(exc).__name__)
+        return ""
 
 
 def load_ad(tenant_id: UUID, promotion_id: UUID) -> AdDetailVM:
@@ -191,13 +299,22 @@ def prepare_edit(
     action: str,
     timezone_name: str,
     *,
+    currency: str,
     budget_minor: int | None = None,
     end_time: datetime | None = None,
+    advised: bool = False,
 ) -> PreparedAdEdit:
+    """`advised`: the traffic light's raise (m-25091390), prepared from the stored advice so
+    its provenance travels with the owner's confirmation; it must match `budget_minor`."""
     from qualify_api.ads.results_service import prepare_promotion_edit
+    from qualify_api.ads.traffic_light import prepare_advised_raise
 
     result = asyncio.run(
-        prepare_promotion_edit(
+        prepare_advised_raise(
+            tenant_id=tenant_id, promotion_id=promotion_id, request_key=request_key
+        )
+        if advised and action == "budget"
+        else prepare_promotion_edit(
             tenant_id=tenant_id,
             promotion_id=promotion_id,
             request_key=request_key,
@@ -206,6 +323,9 @@ def prepare_edit(
             end_time=end_time,
         )
     )
+    if advised and result.new_budget_minor != budget_minor:
+        # The advice moved since the screen showed it: never confirm another amount.
+        raise ResultsUnavailable("Vuelve a comprobar este cambio antes de confirmarlo.")
     now = datetime.now(UTC)
     if (
         action not in EDIT_ACTION_LABELS
@@ -237,11 +357,13 @@ def prepare_edit(
         AdEditReviewVM(
             action=action,
             title=EDIT_ACTION_LABELS[action],
-            summary=budget_down_summary(result.current_budget_minor, result.new_budget_minor)
+            summary=budget_down_summary(
+                result.current_budget_minor, result.new_budget_minor, currency
+            )
             if action == "budget_down"
             else result.summary,
-            current_budget=money_label(Decimal(result.current_budget_minor) / 100, "COP"),
-            new_budget=money_label(Decimal(result.new_budget_minor) / 100, "COP"),
+            current_budget=money_label(Decimal(result.current_budget_minor) / 100, currency),
+            new_budget=money_label(Decimal(result.new_budget_minor) / 100, currency),
             current_end=date_label(result.current_end_time, timezone_name),
             new_end=date_label(result.new_end_time, timezone_name),
             expires_label=date_label(result.expires_at, timezone_name),

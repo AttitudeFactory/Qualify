@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from qualify_api.ads.client import MarketingAPI, Resource, _validate
 from qualify_api.ads.errors import MarketingError
+from qualify_api.ads.money import META_CURRENCY_OFFSETS
 
 STEPS: tuple[Resource, ...] = ("campaigns", "adsets", "adcreatives", "ads")
 ID_COLUMNS = dict(
@@ -55,6 +56,8 @@ class PromotionRequest:
     lead_form_snapshot: dict[str, Any] = field(default_factory=dict)
     # The owner's chat greeting (m-24828980); only a messaging promotion carries one.
     greeting_snapshot: dict[str, Any] = field(default_factory=dict)
+    # Extra approved HTTPS destinations: a catalog carousel's per-card links (m-25113484).
+    card_links: tuple[str, ...] = ()
 
     def snapshot(self) -> dict[str, Any]:
         from qualify_api.ads.enhancements import validate_request_policy
@@ -96,8 +99,7 @@ class PromotionRequest:
             raise ValueError("invalid budget or currency")
         if self.meta_currency_offset is not None and (
             type(self.meta_currency_offset) is not int
-            or self.meta_currency_offset != 1
-            or self.currency != "COP"
+            or self.meta_currency_offset != META_CURRENCY_OFFSETS.get(self.currency)
             or self.budget_minor * self.meta_currency_offset % 100
         ):
             raise ValueError("unrepresentable verified Meta currency amount")
@@ -119,6 +121,10 @@ class PromotionRequest:
             )
         ):
             raise ValueError("objective, CTA and HTTPS destination are required")
+        if any(
+            not isinstance(link, str) or not link.startswith("https://") for link in self.card_links
+        ):
+            raise ValueError("card links must be HTTPS destinations")
         if not (self.content_draft_id or self.publish_attempt_id or self.source_media_id):
             raise ValueError("promotion provenance is required")
         reserved = {
@@ -150,7 +156,12 @@ class PromotionRequest:
                     ):
                         raise ValueError("creative CTA differs from approved metadata")
                     # A chat CTA carries Meta's fixed chat link; MessagingTarget checked it.
-                    if key == "link" and child != self.link_url and not self.messaging_snapshot:
+                    if (
+                        key == "link"
+                        and child != self.link_url
+                        and child not in self.card_links
+                        and not self.messaging_snapshot
+                    ):
                         raise ValueError("creative link differs from approved metadata")
                     if key == "page_welcome_message":
                         continue  # A JSON string by contract (SDK type), checked exactly above.
@@ -176,6 +187,8 @@ class PromotionRequest:
             snapshot.pop("greeting_snapshot", None)
         if self.meta_currency_offset is None:
             snapshot.pop("meta_currency_offset", None)
+        if not self.card_links:
+            snapshot.pop("card_links", None)
         return snapshot
 
 
@@ -278,6 +291,8 @@ def step_payload(promotion: Promotion, resource: Resource) -> dict[str, Any]:
             "status": "PAUSED",
             "objective": request["objective"],
             "special_ad_categories": request["special_ad_categories"],
+            # Required since v24.0 when the budget lives on the ad set (m-25091386).
+            "is_adset_budget_sharing_enabled": False,
         }
     if resource == "adsets":
         return {

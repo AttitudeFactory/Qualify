@@ -39,6 +39,11 @@ from . import editor_preview_contract as contract
 
 _PHOTO = "photo"
 _VIDEO = "video"
+#: ED-07 (m-25026638): a «parte con IA» on the timeline (`ui.timeline_vm.AI_KIND`), timed
+#: like a video at ×1 from 0 to its seconds; its name and its mark (design 01).
+_AI = "ai"
+_AI_NAME = "Parte con IA {n}"
+_AI_MARK = "{name} · se crea al tocar «Crear»"
 _DECIMALS = 3
 
 
@@ -66,6 +71,15 @@ class PreviewBlock:
     speed: float = 1.0
     rotate: int = 0
     dur: float = 0.0
+    #: m-25114465: how it comes in over the block before it — "" a cut, "fade" or
+    #: "wipe" (the server's `DRAWN_TRANSITIONS`) for `join_s` seconds, a wipe towards
+    #: `join_dir`. The preview only approximates it (`edit-sequence-core.js` `joinFrame`).
+    join: str = ""
+    join_s: float = 0.0
+    join_dir: str = ""
+    #: ED-07 (m-25026638): a «parte con IA» not made yet shows its poster with this mark
+    #: («Parte con IA 1 · se crea al tocar «Crear»», `.q-ai-mark`); "" on every other block.
+    mark: str = ""
 
     @property
     def seconds(self) -> float:
@@ -78,7 +92,11 @@ class PreviewOverlay:
     `start <= t < end`. A text has `text`/`place`; an effect its `effect_id`, its
     loop (`url` "" = not drawn: the file does not exist yet) and its `opacity` — ED-04
     (m-25026627): the library's default intensity, which with the «screen» blend is
-    what the final video's compose does (humo 0,6, brasas 0,5, vapor 0,5)."""
+    what the final video's compose does (humo 0,6, brasas 0,5, vapor 0,5).
+
+    ED-13 (m-25029108): a text also carries how it is drawn and moves — its `layout`
+    (`contract.VIDEO_TEXT_LAYOUTS`), `fade` (s), `motion_in` / `motion_out` — so the
+    preview's script animates it on the same clock (`edit-sequence-core.js` `textFrame`)."""
 
     kind: str  # "text" | "effect"
     start: float
@@ -90,6 +108,16 @@ class PreviewOverlay:
     url: str = ""
     blend: str = "screen"
     opacity: float = 1.0
+    layout: str = contract.TEXT_LAYOUT_ID
+    fade: float = contract.VIDEO_TEXT_FADE_DEFAULT_S
+    motion_in: str = contract.VIDEO_TEXT_MOTION_IN_DEFAULT
+    motion_out: str = contract.VIDEO_TEXT_MOTION_OUT_DEFAULT
+    #: ED-13: the colour picked for «Franja» / «Recuadro de tu color» ("" = the default).
+    box_color: str = ""
+    #: ED-13 round 3: «Sin fondo»'s letters' colour ("" = white).
+    text_color: str = ""
+    #: ED-13 round 4: the letters' size («Mediana» = what the preview always drew).
+    size: str = contract.VIDEO_TEXT_SIZE_DEFAULT
 
 
 @dataclass(frozen=True)
@@ -129,7 +157,7 @@ class PreviewSequence:
         return {
             "total": _r(self.total),
             "slower": self.slower,
-            "blocks": [asdict(b) for b in self.blocks],
+            "blocks": [_block_dict(b) for b in self.blocks],
             "texts": [asdict(o) for o in self.texts],
             "effects": [asdict(o) for o in self.effects],
         }
@@ -137,6 +165,16 @@ class PreviewSequence:
     def to_json(self) -> str:
         """What the preview's `data-edit-seq` attribute carries."""
         return json.dumps(self.to_dict(), ensure_ascii=False, separators=(",", ":"))
+
+
+def _block_dict(block: PreviewBlock) -> dict[str, Any]:
+    """A block as the script reads it. ED-07 review: `mark` only on a «parte con IA» not
+    made yet — a sequence with none (every one with `QUALIFY_CLIP_AI_PARTS` off) is the
+    same JSON as before."""
+    data = asdict(block)
+    if not data["mark"]:
+        del data["mark"]
+    return data
 
 
 # -- building ---------------------------------------------------------------------------
@@ -151,10 +189,19 @@ def _url(key: str, sources: Mapping[str, Any]) -> str:
 
 
 def _lay_out(raw: Sequence[dict[str, Any]]) -> tuple[PreviewBlock, ...]:
-    """Place raw blocks end to end from 0:00 (the track never has gaps)."""
+    """Place raw blocks end to end from 0:00 (the track never has gaps). m-25114465: a
+    block's `tail_s` (the next block's transition) comes off its end, so the next block
+    starts where the video that comes out starts it."""
     blocks: list[PreviewBlock] = []
     at = 0.0
     for item in raw:
+        joined: dict[str, Any] = {}
+        if item.get("join") and float(item.get("join_s") or 0) > 0:
+            joined = {
+                "join": str(item["join"]),
+                "join_s": _r(float(item["join_s"])),
+                "join_dir": str(item.get("join_dir") or ""),
+            }
         if item["kind"] == _PHOTO:
             dur = float(item["dur"])
             dur = min(max(dur, contract.PHOTO_SECONDS_MIN), contract.PHOTO_SECONDS_MAX)
@@ -169,6 +216,8 @@ def _lay_out(raw: Sequence[dict[str, Any]]) -> tuple[PreviewBlock, ...]:
                 "speed": speed,
                 "rotate": int(item.get("rotate") or 0),
             }
+        length = max(length - max(float(item.get("tail_s") or 0.0), 0.0), 0.0)
+        extra.update(joined)
         blocks.append(
             PreviewBlock(
                 key=str(item["key"]),
@@ -178,6 +227,7 @@ def _lay_out(raw: Sequence[dict[str, Any]]) -> tuple[PreviewBlock, ...]:
                 url=str(item.get("url") or ""),
                 poster=str(item.get("poster") or ""),
                 label=str(item.get("label") or ""),
+                mark=str(item.get("mark") or ""),
                 **extra,
             )
         )
@@ -256,6 +306,13 @@ def from_recipe(
             end=_r(total if layer.end_s is None else min(float(layer.end_s), total)),
             text=layer.text.strip(),
             place=layer.place,
+            layout=layer.layout_id or contract.TEXT_LAYOUT_ID,
+            fade=float(layer.fade_s),
+            motion_in=layer.motion_in,
+            motion_out=layer.motion_out,
+            box_color=layer.box_color or "",
+            text_color=layer.text_color or "",
+            size=layer.text_size,
         )
         for layer in recipe.text_layers
         if layer.text.strip()
@@ -292,15 +349,29 @@ def from_timeline(
     `effect_id` too (ED-04: several blocks of one effect); its row's `opacity` is the
     layer's (1 when absent)."""
     raw: list[dict[str, Any]] = []
+    ai = 0
     for n, item in enumerate(media, start=1):
         key = str(item.get("key") or item["id"])
         noun = "Foto" if item["kind"] == _PHOTO else "Video"
+        label, mark = f"{noun} {n}", ""
+        if item["kind"] == _AI:
+            # ED-07: a «parte con IA» is not made yet: its poster (or its name on the
+            # card) and the mark that says when it is made — never a playable address
+            ai += 1
+            label = _AI_NAME.format(n=ai)
+            mark = _AI_MARK.format(name=label)
         row: dict[str, Any] = {
             "key": key,
             "kind": item["kind"],
-            "url": _url(key, sources),
+            "url": "" if item["kind"] == _AI else _url(key, sources),
             "poster": str(item.get("thumb") or ""),
-            "label": f"{noun} {n}",
+            "label": label,
+            "mark": mark,
+            # m-25114465: its transition in, and the one into the next block
+            "tail_s": item.get("tail_s", 0.0),
+            "join": item.get("join_drawn", ""),
+            "join_s": item.get("join_s", 0.0),
+            "join_dir": item.get("join_dir", ""),
         }
         if item["kind"] == _PHOTO:
             row.update(dur=item["dur"], rotate=item.get("rotate", 0))
@@ -327,6 +398,15 @@ def from_timeline(
                     end=end,
                     text=str(item["label"]),
                     place=str(item.get("place") or "bottom"),
+                    layout=str(item.get("layout") or contract.TEXT_LAYOUT_ID),
+                    fade=float(item.get("fade") or contract.VIDEO_TEXT_FADE_DEFAULT_S),
+                    motion_in=str(item.get("motion_in") or contract.VIDEO_TEXT_MOTION_IN_DEFAULT),
+                    motion_out=str(
+                        item.get("motion_out") or contract.VIDEO_TEXT_MOTION_OUT_DEFAULT
+                    ),
+                    box_color=str(item.get("box_color") or ""),
+                    text_color=str(item.get("text_color") or ""),
+                    size=str(item.get("size") or contract.VIDEO_TEXT_SIZE_DEFAULT),
                 )
             )
         else:

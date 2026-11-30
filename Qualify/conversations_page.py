@@ -32,7 +32,7 @@ What the page says that the service decides elsewhere:
   person edits or discards — nothing is sent without pressing «Enviar»;
 - **«Plantillas»** (m-24789472) opens the account's saved messages: picking one fills the
   box with its text for this person (`{nombre}`, `{marca}`), a line says what is still to
-  complete («[precio]»), and it leaves only through «Enviar». «Administrar plantillas»
+  complete («[precio]»), and it leaves only through «Enviar». «Editar mensajes guardados»
   opens a drawer to create, edit, delete (confirmed in place) and reorder them;
 - **«Respuestas rápidas»** (m-24789472) adds up to 13 short options under the message
   being written, sent with it once approved; a template **with buttons** shows them
@@ -77,6 +77,8 @@ from .chat_thread_vm import (
     REOPEN_LABEL,
     SETTINGS_LABEL,
 )
+from .conversations_pick_state import InstagramPickState as IGP
+from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
     BUTTON_KINDS,
@@ -673,11 +675,6 @@ def _voice_tool() -> rx.Component:
     )
 
 
-def _no_plus_row(key: str) -> rx.event.EventSpec:
-    """Instagram's «+» has no rows today (`reply_box_vm.plus_rows`): never called."""
-    raise ValueError(f"Instagram has no «+» row {key!r}")
-
-
 def _heart_button() -> rx.Component:
     return reply_icon_tool(
         "heart",
@@ -932,7 +929,7 @@ def _templates_picker() -> rx.Component:
                 _templates_menu_list(),
                 rx.button(
                     rx.icon("library", size=T.ICON_SM),
-                    "Administrar plantillas",
+                    "Editar mensajes guardados",
                     on_click=S.open_templates_manager,
                     variant="soft",
                     size="1",
@@ -1290,7 +1287,7 @@ def _templates_list() -> rx.Component:
 
 
 def templates_manager() -> rx.Component:
-    """«Administrar plantillas»: the account's library in a drawer. The form's «Guardar»
+    """«Editar mensajes guardados»: the account's library in a drawer. The form's «Guardar»
     is the drawer's one solid button."""
     return drawer(
         rx.vstack(
@@ -1595,7 +1592,9 @@ def _live_composer() -> rx.Component:
             _quick_replies_panel(),
         ),
         tools=tuple(tools),
-        plus=plus_menu(box, _no_plus_row, disabled=~S.can_compose | S.busy),
+        # m-25143229: «Formas de pago» and «Cómo llegar» (the rows `SEND_DOORS` opens);
+        # each opens the panel at its first step and never sends.
+        plus=plus_menu(box, IGP.open_pick, disabled=~S.can_compose | S.busy | IGP.pick_locked),
         field=reply_field(
             S.draft_text,
             S.set_draft_text,
@@ -1648,10 +1647,10 @@ def _conversation_pane() -> rx.Component:
     )
 
 
-#: U5 (UX review of m-25029798; new text, awaiting the founder): the pane beside the
-#: single list holds a chat of either channel.
+#: U5 (UX review of m-25029798; founder-approved 2026-11-27, m-25131413): the pane beside
+#: the single list holds a chat of either channel.
 EMPTY_PANE_TEXT = (
-    "Elige un chat de la lista para leerlo y responder, sea de Instagram o de WhatsApp."
+    "Elige un chat para leerlo y responder. Aquí están juntos los de Instagram y WhatsApp."
 )
 
 
@@ -1726,6 +1725,7 @@ def messages_tab() -> rx.Component:
             ),
         ),
         rx.cond(WA.has_open_thread, whatsapp_chat_layers()),
+        rx.cond(S.has_open_thread, instagram_pick_drawer()),
         templates_manager(),
         spacing="4",
         width="100%",

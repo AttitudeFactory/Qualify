@@ -25,7 +25,11 @@ from .whatsapp_contacts_vm import source_label
 from .whatsapp_menu_vm import NEXT_STEP_QR
 from .whatsapp_metrics_vm import _PRICING_CATEGORY
 from .whatsapp_templates_vm import CATEGORIES
-from .whatsapp_vm import PROMOTIONS_SUBTITLE, WHATSAPP_SUBTITLE
+from .whatsapp_vm import (
+    PROFILE_SUBTITLE,
+    PROMOTIONS_SUBTITLE,
+    QR_SUBTITLE,
+)
 
 _SCREEN_FILES = sorted(Path(__file__).parent.glob("whatsapp_*.py"))
 
@@ -73,10 +77,10 @@ def test_chat_badges_say_who_answers_and_until_when() -> None:
     assert mode_pill(True) == ("Respondes tú", "info")
     now = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
     label, tone = window_pill(True, datetime(2026, 10, 14, 17, 0, tzinfo=UTC), now, UTC)
-    # m-25027371: the bubbles' 24 h clock, one way of saying the time in the thread
-    assert (label, tone) == ("Puedes escribirle hasta las 17:00", "ok")
+    # m-25131413: the bubbles' 12 h clock, one way of saying the time in the thread
+    assert (label, tone) == ("Puedes escribirle hasta las 5:00\u00a0p.\u00a0m.", "ok")
     label, _tone = window_pill(True, datetime(2026, 10, 15, 1, 30, tzinfo=UTC), now, UTC)
-    assert label == "Puedes escribirle hasta mañana a las 01:30"
+    assert label == "Puedes escribirle hasta mañana a las 1:30\u00a0a.\u00a0m."
 
 
 def test_follow_up_strings_are_exact() -> None:
@@ -113,12 +117,16 @@ def test_screens_use_the_proposed_labels() -> None:
     assert '"Cuánto tardas en responder (la mitad de las veces)"' in metrics
     # m-25017862: the promotions left this screen, so its line no longer promises them.
     # «tu menú de bienvenida»: the founder's name (2026-11-14); the tab keeps its own.
-    # m-25029799: the screen keeps «Tu número»; its chats are attended in «Por responder».
-    assert WHATSAPP_SUBTITLE == (
-        "Revisa que tu WhatsApp funcione y deja listos tu perfil, tus formas de pago y tus "
-        "códigos QR."
-    )
-    assert "WHATSAPP_SUBTITLE" in inspect.getsource(whatsapp_page.whatsapp_header)
+    # m-25027373: `/whatsapp` draws nothing (its subtitle is gone with its header);
+    # each of «Tu número»'s old panels has a page, with its own line.
+    assert not hasattr(whatsapp_page, "whatsapp_header")
+    for subtitle, page in (
+        ("PROFILE_SUBTITLE", whatsapp_page.whatsapp_profile_index),
+        ("QR_SUBTITLE", whatsapp_page.whatsapp_qr_index),
+    ):
+        assert subtitle in inspect.getsource(page), subtitle
+    for line in (PROFILE_SUBTITLE, QR_SUBTITLE):
+        assert "Tu número" not in line and "Qualify" not in line
     assert PROMOTIONS_SUBTITLE == (
         "Envía promociones a los clientes que aceptaron recibirlas y mira cuántos las leyeron."
     )

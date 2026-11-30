@@ -153,3 +153,103 @@ Detalle en la [bitácora, NIVELES-006](pruebas.md#niveles-006).
 - **Rúbrica v4:** para most_aware, el horario y el lugar cuentan como parte de «cómo comprar». La v3 los marcaba como falla, en contra del ejemplo del fundador.
 - **Fuentes:** el juez ahora recibe lo de «Debe mencionar» y los ejemplos del kit como datos dados. Sin ellos marcó «al amanecer» como inventado en 6 de 7 clips de viajes.
 - Las salidas guardadas se volvieron a juzgar con la misma vara (US$0,049 por 81 copias, en dos tandas).
+
+## Uso LUGAR-001 — lugar del texto y del logo según lo que muestra el video (m-25026599, EF-20) — 2026-11-23 · MEDIDO
+
+Decisión de Deivid (2026-11-23, vía «creacion de tickets»): IA con visión, igual que el análisis de reels, con Claude Haiku 5.5.
+
+- **Modelo:** `claude-haiku-5-5`, esfuerzo `low`, pensamiento adaptativo por defecto (sus tokens cuentan dentro de `max_tokens` = 2048).
+- **Precio:** US$0,10 por millón de tokens de entrada y US$0,50 de salida (prompts de hasta 100K tokens). Fuente: el skill `claude-api` (tabla en caché del 2026-11-03) y `qualify_creative/pricing_data/v10.json`, que ya tenía la entrada; no hace falta una versión nueva de la tabla.
+- **Módulo:** `packages/api/src/qualify_api/creative/placement_ai.py`, prompt `placement-prompt-1`. Envía de 1 a 3 cuadros del video preparado (720×1280 como máximo) y devuelve la franja (`top`, `middle`, `bottom`) para el texto y para el logo, con un motivo y las franjas que ocupa el sujeto. Ante cualquier falla vuelve al lugar de hoy: texto abajo, logo arriba.
+- **Tope por llamada:** US$0,001943 con 3 cuadros (cada imagen contada a 1.600 tokens, prefijo como escritura de caché, 2.048 de salida); fijado en `MAX_REQUEST_USD` = US$0,0021.
+- **Costo esperado por pieza** (estimado, sin medir): unos 5.900 tokens de entrada (3 cuadros de ~1.229 tokens más ~2.200 de prompt) = US$0,0006, y de 300 a 800 de salida = US$0,00015–0,0004. Total: **US$0,0007–0,001 por pieza** con 3 cuadros; unos US$0,0005 con 1 cuadro.
+- **Guardas:** el tope por llamada; hasta 2 llamadas por pieza; 1.500 llamadas al día para todos los negocios (`QUALIFY_VIDEO_PLACEMENT_FLEET_DAILY`), o sea, como mucho US$3,15 al día.
+- **Prueba en seco (2026-11-23):** `just eval-lugar` con el material del repo (2 fotos de muestra y 2 videos de efectos) y con un archivo de casos de prueba fuera del repo. Se armaron todas las solicitudes con el módulo real, se cotizaron y no se envió nada: 0 llamadas a Anthropic, US$0 gastado.
+- **Material (2026-11-23):** 10 videos de comida tomados de la base de desarrollo, solo lectura. No hay videos que el dueño haya subido de su propio producto, así que se usaron:
+  - 4 videos que Qualify generó para una hamburguesería cliente: una hamburguesa smash, unas manos armando una hamburguesa, una mascota con una hamburguesa y un video de presentador con la foto del plato;
+  - 5 reels de otras cuentas, que el dueño subió como referencia: sándwich de pollo, hamburguesa con papas, pollo frito, papas con queso y un local con bocados;
+  - 1 video de banco de imágenes: una hamburguesa.
+- **Cuadros:** 3 por video, al 20, 50 y 80 % de su duración (`sample_placement_frames`). Son 30 en total.
+- **Etiquetado:** lo hizo un agente (creative-engineer), mirando cada cuadro y marcando las franjas que ocupa el sujeto. Una franja cuenta cuando el sujeto ocupa una parte visible de ella, no cuando solo toca el borde. Deivid aprobó la muestra de 8 cuadros el 2026-11-23: «está perfecto, las posiciones y la detección de los sujetos».
+- **Criterio, cambiado por decisión de Deivid del 2026-11-23:**
+  - En 13 de los 30 cuadros el sujeto ocupa las tres franjas.
+  - Como el texto mantiene su franja durante todo el video, el máximo posible es 17 de 30.
+  - El criterio principal pasa a ser: **el texto no tapa el sujeto en ≥ 90 % de los cuadros con alguna franja libre** (17 cuadros).
+  - Se informan también los 30 cuadros, el máximo posible y la línea base de hoy: texto abajo, 10 de 30 (10 de 17 con franja libre); logo arriba, 13 de 30.
+- **Método:** `just eval-lugar --cases <archivo fuera del repo> --i-have-spend-authorization --max-usd 2`, con 2 variantes (`3f`, los 3 cuadros; `1f`, solo el del medio), 3 repeticiones cada una. Son 60 llamadas, cotizadas al tope en US$0,107.
+- **Resultados (corrida pagada del 2026-11-23, autorizada por Deivid en la sesión):** 60 llamadas, 0 fallas, **US$0,0396 gastados** (cotizado US$0,107), 441 s en total (unos 7 s por llamada).
+
+  | Variante | Texto sin tapar, cuadros con franja libre (meta ≥ 90 %) | Texto sin tapar, los 30 cuadros | Logo sin tapar | Costo por llamada |
+  |---|---|---|---|---|
+  | Hoy (texto abajo, logo arriba) | 10/17 (58,8 %), no cumple | 10/30 (33,3 %) | 13/30 (43,3 %) | US$0 |
+  | `3f` (3 cuadros) | **48/51 (94,1 %), cumple** | 48/90 (53,3 %) | 42/90 (46,7 %) | US$0,00081 |
+  | `1f` (cuadro del medio) | **47/51 (92,2 %), cumple** | 47/90 (52,2 %) | 44/90 (48,9 %) | US$0,00051 |
+
+  - Las 3 repeticiones dieron 16, 16 y 16 aciertos (`3f`) y 15, 16 y 16 (`1f`) sobre 17, así que el resultado es estable.
+  - El máximo posible sobre los 30 cuadros es 17 (56,7 %); las dos variantes quedan a menos de un cuadro de ese techo.
+  - El logo mejora poco sobre hoy (de 43 % a 47–49 %): el modelo suele mandar el logo a la franja contraria al texto aunque el sujeto también esté ahí.
+- **Veredicto: apto para encenderse como aviso del texto**, con la variante `3f`. Empata con `1f` dentro del ruido (1 cuadro de 51), mira el video entero, que es lo que dura el texto, y cuesta menos de US$0,001 por pieza. La recomendación del logo se muestra solo como sugerencia secundaria, porque apenas supera el lugar de hoy.
+- **Uso en la fase 2, decidido por Deivid el 2026-11-23:** «no quiero que bloquee si se pone el texto, sino que haya una advertencia de que puede tapar el producto y que muestre la mejor posición».
+  - El servidor **nunca mueve** el texto ni el logo por su cuenta.
+  - Devuelve las franjas del producto, la posición recomendada para el texto y para el logo, si la posición elegida por el dueño tapa el producto, y el motivo en español.
+  - La pantalla muestra el aviso con «Usar esta posición».
+- **Fase 2 construida (2026-11-24, sin llamadas reales, todo con dobles):** `packages/api/src/qualify_api/creative/placement_advice.py`.
+  - Se calcula una vez por video que el dueño sube al generador, sobre su copia liviana de 480p (ED-09), justo después de que el `media-worker` la termina. Va detrás de `QUALIFY_VIDEO_PLACEMENT_AI` (apagado). Si falla, no hay aviso y la pieza sigue igual.
+  - El aviso queda en el `result` del trabajo `upload_preview` de ese video (`placement_advice`), sin migración. La pantalla lo lee con `placement_advice_for(tenant_id, claves)` y decide sola si la franja elegida tapa el producto (`covers_product`).
+  - Guardas en Postgres: cada llamada se reserva en `creative_usage_events` (unidad `video_placement_token`) antes de hacerse, al tope de US$0,0021, bajo un candado de aviso. Hasta 2 llamadas por video y 1.500 al día para toda la flota (el conteo de la flota es un solo número leído por `admin_session` en el `media-worker`).
+  - Después de la llamada, la reserva se ajusta a lo cobrado solo si hubo uso medido. Si la llamada falló en la red (`request_error`) o no midió nada, la reserva queda en el tope: se cuenta de más, nunca de menos.
+  - La paga la plataforma (`paid_by=platform`): no toca `budget_spent_usd` de la marca. El costo queda solo en `creative_usage_events` (`Numeric(12,6)`) y, como toda llamada a Claude, en el `consumption_ledger`. Ningún reporte suma las dos tablas.
+  - El cliente de Anthropic del `media-worker` espera como mucho 60 s y reintenta una vez, para no frenar la cola de un solo trabajo a la vez.
+  - El `media-worker` lee el mismo archivo de entorno que la app (`QUALIFY_ANTHROPIC_API_KEY`); sin la llave no hay aviso (`no_key`). Para encenderlo basta con `QUALIFY_VIDEO_PLACEMENT_AI=on` y reiniciar el `media-worker`. Tope de la flota: `QUALIFY_VIDEO_PLACEMENT_FLEET_DAILY` (1500).
+  - **Memoria medida (2026-11-24):** `deploy/measure/upload-preview-memory.sh run k5_hevc10_112.mp4 advice` en Docker con el tope del `media-worker` (768 MiB, 1 CPU), con el aviso encendido y un cliente de Anthropic falso, sin red. La copia de 480p llegó a 410 MiB de memoria anónima. El aviso, después, llegó a 102 MiB (138 MiB de RSS del proceso) y tardó 12,5 s, casi todo en leer los 3 cuadros de un video de 112 s. Sin eventos de falta de memoria (`oom` 0).
+    - Medido otra vez con el SDK `anthropic` importado (lo que carga el cliente de producción): la copia llegó a 409 MiB y el aviso a 135 MiB de memoria anónima (172 MiB de RSS), en 17,1 s. Sigue lejos del tope de 768 MiB; sin `oom`.
+  - **Pendiente:** el conteo de la flota filtra `creative_usage_events` por `unit` y `occurred_at` sin un índice propio. Con el volumen de hoy no pesa; si crece, hace falta un índice parcial `(occurred_at) WHERE unit = 'video_placement_token'`, que sería una migración.
+
+## Uso LINEA-001 — «Sugerir con IA» lo que dice el personaje en su escena (m-25129386, épica m-25129420) — 2026-11-27
+
+- **Qué hace:** propone UNA frase que el personaje guardado del negocio le dice a la cámara en una escena de 5 a 10 s, sobre un producto del Catálogo. El dueño la ve, la puede editar y solo entonces entra en la escena (`line_suggested` + `line_prompt_version`). Gratis para el dueño: no usa creaciones ni vistas previas.
+- **Modelo:** `claude-haiku-5-5`, esfuerzo `low` (pensamiento adaptativo; sus tokens cuentan dentro de `max_tokens` = 2048), herramienta estricta `propose_line`. Una sola llamada, nunca se reintenta (cliente con `max_retries=0`).
+- **Precio:** US$0,10 por millón de tokens de entrada y US$0,50 de salida (`claude_tools.PRICES`, tabla `v7`; verificado contra el código el 2026-11-27).
+- **Módulo:** `packages/api/src/qualify_api/creative/character_line_ai.py`, prompt `personaje-linea-v2` (antes `personaje-linea-v1`), función del registro de consumo `sugerir-linea-personaje`.
+- **Largo:** el prompt pide `max_chars − 5` (32, 77 y 107 caracteres a 5, 8 y 10 s); la respuesta se valida contra el límite de la escena (37, 82 y 112). Una frase larga, vacía, rechazada, con cifras o con un hecho inventado falla (`line_suggestion_failed`) y cuenta para el día, porque se pagó.
+- **Topes:** 10 sugerencias por escena y 30 por negocio al día del negocio (`tenants.timezone`); medidor de US$0,01 por llamada y el tope mensual en dólares de la marca.
+- **Estimado offline (2026-11-27, gratis):** `packages/api/evals/linea_personaje/run_once.py --count-tokens` (contador de tokens de Anthropic, sin costo) sobre un negocio ficticio escrito para la medición («Heladería La Nube», el personaje «Mango», la «Copa de mango»):
+  - **1.340 tokens de entrada** con el prompt y la herramienta reales, igual a 5, 8 y 10 s (solo cambian dos números).
+  - Entrada: **US$0,00013** (US$0,000134) por sugerencia.
+  - Peor caso, con los 2.048 tokens de salida: **US$0,00116** por sugerencia, por debajo del medidor de US$0,01.
+  - Esperado, con 100 a 400 tokens de salida (pensamiento corto y una frase): **US$0,00018–0,00033** por sugerencia.
+  - Un negocio que usa su tope entero, 30 al día durante 30 días, gastaría a lo sumo US$1,04 al mes (peor caso) y unos US$0,16–0,30 con el esperado.
+- **Llamada real única (autorizada por Deivid, 2026-11-27; la corrió el coordinador):** `run_once.py --env-file .env --live-once`, a las 21:48:04 UTC. Escena de 8 s, `claude-haiku-5-5@low`, prompt `personaje-linea-v1`, negocio ficticio.
+  - **Tokens:** 406 de entrada, 117 de salida, 934 de escritura de caché y 0 de lectura de caché.
+  - **Costo:** US$0,000215850, registrado como 0,000216.
+  - **Resultado:** `line_suggestion_failed` (`character_line_too_long`). La frase superó los 82 caracteres de una escena de 8 s. **Muestra real: 1 de 1 demasiado larga, así que `personaje-linea-v1` no cumple la regla del largo.**
+  - **Gasto total:** a lo sumo US$0,0014. Un intento anterior no imprimió nada y no se sabe si se cobró; se cuenta su peor caso.
+- **Corrección, `personaje-linea-v2` (2026-11-27, sin llamadas pagadas):**
+  - El largo se pide en caracteres y en palabras (unos 6 caracteres por palabra).
+  - El pedido trae una frase de ejemplo del largo correcto.
+  - Se piden DOS frases en la misma llamada (`line` y otra más corta, `shorter_line`) y se guarda la primera que cabe. Es una sola llamada: cuenta una vez y nunca se reintenta.
+  - `maxLength` no sirve: las herramientas estrictas no lo admiten (skill `claude-api`, «JSON Schema Limitations»), así que el largo lo sigue validando el servidor.
+  - `personaje-linea-v1` sigue en `KNOWN_LINE_PROMPT_VERSIONS` como procedencia válida.
+  - **v2 medida en vivo el 2026-11-30:** 3 de 3 frases dentro del largo. Ver «LINEA-002».
+
+## Uso LINEA-002 — `personaje-linea-v2` medido en vivo: 3 de 3 dentro del largo (m-25129386, épica m-25129420) — 2026-11-30
+
+Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
+
+- **Qué se midió:** el prompt `personaje-linea-v2` en vivo, con una muestra chica pagada. Es la muestra que pedía LINEA-001 antes de encender `QUALIFY_CLIP_CHARACTER_SCENE`.
+- **Quién y cómo:** Deivid dio su OK por escrito en la sesión coordinadora; el coordinador corrió tres veces `packages/api/evals/linea_personaje/run_once.py --live-once` el 2026-11-30.
+- **Ajustes:** escena de 8 s (tope de 82 caracteres), `claude-haiku-5-5@low`, prompt `personaje-linea-v2`, el negocio ficticio del script («Heladería La Nube», el personaje «Mango», la «Copa de mango»). Nada de clientes.
+
+| Corrida | Resultado | Frase | Largo | Entrada | Salida | Costo (US$) |
+|---|---|---|---|---|---|---|
+| 1 | `ok` | «Mira mi copa de mango, con trozos de fruta fresca y crema.» | 58 | 474 | 861 | 0,000610150 |
+| 2 | `ok` | La misma frase | 58 | 474 | 940 | 0,000527980 |
+| 3 | `ok` | «Prueba mi copa de mango, con trozos de fruta fresca y crema.» | 60 | 474 | 816 | 0,000465980 |
+
+- **Resultado: 3 de 3 dentro del tope de 82 caracteres**, frente a 1 de 1 demasiado larga con `personaje-linea-v1` (LINEA-001, 2026-11-27). Las frases dejan margen (58 y 60 caracteres). La muestra es chica: un solo negocio ficticio y una sola duración; no dice nada de 5 ni de 10 s.
+- **Gasto total:** US$0,00160411 sumando las tres (el coordinador informó US$0,00160413; la diferencia es de redondeo).
+- **Caché (deducido del costo; el resumen no lo trae):** sobre entrada y salida, la corrida 1 cuesta US$0,00013225 más y las corridas 2 y 3, US$0,00001058 más. Cuadra con unos 1.058 tokens de caché: escritos en la 1 y leídos en la 2 y la 3. Es el mismo patrón de LINEA-001 (934 tokens escritos).
+- **La salida real es mucho mayor que el estimado:** 816 a 940 tokens de salida (872 en promedio, con el pensamiento incluido) frente a los 100 a 400 que suponía el estimado offline.
+  - **Costo real por sugerencia:** unos US$0,0005–0,0006 (promedio US$0,000535), frente a los US$0,00018–0,00033 estimados. Sigue muy por debajo del medidor de US$0,01 por llamada.
+  - **Peor caso mensual por negocio, con el promedio medido:** 30 sugerencias al día × 30 días = 900 × US$0,000535 ≈ **US$0,48 al mes** (antes se estimaban US$0,16–0,30). Con la corrida más cara (escritura de caché en cada llamada): ≈ US$0,55 al mes. El techo teórico, con los 2.048 tokens de salida en cada llamada, queda en unos US$0,97–1,08 al mes.
+- **Pendiente:** encender `QUALIFY_CLIP_CHARACTER_SCENE` es una decisión aparte; esta medición solo quita la condición «v2 sin medir».

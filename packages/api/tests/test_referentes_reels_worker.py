@@ -561,6 +561,7 @@ def test_the_real_run_hands_its_ideas_to_the_covers_then_ve04a_analyze_run_ideas
     run_id = uuid4()
     rw.production_run(TENANT_A, run_id)
     assert seen["analyze"] is rw.production_ideas_hook
+    assert seen["keep"] is rw.production_keep_hook
     assert (seen["tenant_id"], seen["run_id"]) == (TENANT_A, run_id)
 
     order: list[tuple[str, Any]] = []

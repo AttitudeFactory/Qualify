@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -87,6 +88,7 @@ from qualify_creative.schemas import (
 from qualify_shared import observability
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from qualify_api.claude_tools import cost_breakdown
@@ -109,9 +111,11 @@ from qualify_api.creative.draft_mode import (
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_NOT_ORDERED_TEXT,
+    FINAL_USAGE_DUE,
     draft_expired,
     draft_state,
     final_retryable,
+    raw_final_task_id,
 )
 from qualify_api.creative.fsm import (
     APPROVED,
@@ -124,6 +128,7 @@ from qualify_api.creative.fsm import (
     InvalidTransition,
     apply_transition,
 )
+from qualify_api.creative.heartbeat import beating
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     KEPT_FROM_REVISION,
@@ -159,6 +164,7 @@ from qualify_api.creative.vendor_tasks import (
 from qualify_api.creative.versions import visible_version
 from qualify_api.creative.video_pipeline.local import effects_version_for, is_local_recipe
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused, refuse_unbuilt_recipe
+from qualify_api.creative.video_pipeline.recompose import composes_over_seedance
 from qualify_api.plans.packs import legacy_seconds_per_video
 
 logger = logging.getLogger(__name__)
@@ -167,6 +173,18 @@ logger = logging.getLogger(__name__)
 #: terminal para auditarlos"). Its own logger, so it can be filtered or routed; the
 #: same facts are stored durably in `creative_usage_events`.
 cost_logger = logging.getLogger("qualify_api.creative.costs")
+
+#: m-25103284: how often a queued final restarts its `rendering_at` while it is made
+#: (well under `draft_mode.FINAL_STALE_SECONDS`, 20 min). Tests shorten it.
+FINAL_HEARTBEAT_EVERY_S = 60.0
+
+
+def _beating(beat: Callable[[], None], every_s: float) -> AbstractContextManager[None]:
+    """Call `beat` every `every_s` seconds on a daemon thread while the block runs; it
+    stops (and is waited for) when the block ends, so no beat lands after it. Shared with
+    the local assembly since m-25119832 (`heartbeat.beating`)."""
+    return beating(beat, every_s, name="creative-final-beat")
+
 
 #: Stamped on every draft this service creates; provenance, per the hard architectural
 #: rule that every model-written artifact carries the pipeline that wrote it.
@@ -481,6 +499,18 @@ class VariantWrite:
 
 
 @dataclass(frozen=True)
+class NewDraftInputs:
+    """What `ContentService.new_draft_inputs` hands back: the stamped brief, the voice
+    profile and pipeline versions the draft is born with, and its price (None without a
+    monthly quota)."""
+
+    brief: ContentBrief
+    voice_version: int
+    pipeline_version: str
+    price: Any
+
+
+@dataclass(frozen=True)
 class UsageWrite:
     """One ``creative_usage_events`` row: cost provenance for one vendor call."""
 
@@ -496,6 +526,9 @@ class UsageWrite:
     pricing_table_version: str
     #: Pieces or seconds for a per-piece / per-second vendor (0 for token-priced calls).
     pieces: int = 0
+    #: m-25112161: the vendor's id of the task this row paid for (Seedance, OmniHuman).
+    #: Set → the row is written once per `(tenant, task)` and a repeat adds no spend.
+    vendor_task_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -807,7 +840,20 @@ class ContentRepository(Protocol):
         spent_usd: Decimal,
         claim: str | None = None,
         draft_changes: Mapping[str, object] | None = None,
-    ) -> None: ...
+        held_usage: tuple[UsageWrite, ...] = (),
+        final_task_id: str | None = None,
+        raw_usage: tuple[UsageWrite, ...] = (),
+    ) -> None:
+        """m-25111780: `raw_usage` is what THIS pass paid for the raw 1080p
+        `final_task_id` (apart from `usage`, always recorded; `spent_usd` covers both),
+        `held_usage` what an earlier pass paid for it. `held_usage` is recorded only
+        while the stored draft block still marks the task due (`FINAL_USAGE_DUE` ==
+        `final_task_id`); `raw_usage` is dropped when the block names that task in its
+        `raw_final` with no mark (another pass recorded it). The mark is cleared in the
+        same transaction that records that task's spend. m-25112161: a row naming a
+        vendor task adds a row and spend only the first time for its `(tenant, task)`;
+        a `held_usage` row of another task than `final_task_id` is recorded on that key."""
+        ...
 
 
 # ---------------------------------------------------------------------------
@@ -855,8 +901,10 @@ def _with_server_effects_version(brief: ContentBrief) -> ContentBrief:
 def refuse_local_without_queue(brief: ContentBrief) -> None:
     """EF-06: a `local` video is made only in the creative worker — with the dispatcher
     `inline` (Reflex request threads) it is refused before any row, charge or decode,
-    like a video by parts (VE-08, `parts.PartsUnavailable`): `local_unavailable`."""
-    if not is_local_recipe(brief):
+    like a video by parts (VE-08, `parts.PartsUnavailable`): `local_unavailable`. EF-14:
+    so is a Clip made by Seedance with texts or layers to compose — the compose decodes
+    and encodes, which never runs in a Reflex thread."""
+    if not (is_local_recipe(brief) or composes_over_seedance(brief)):
         return
     try:
         on = queue_enabled()
@@ -871,8 +919,25 @@ def check_part_link(
 ) -> None:
     """VE-08 (criterion 6): a child's brief names its part (`media.part`) exactly when the
     draft has a parent, and the part's index is the draft's `part_index` — a part never
-    exists loose, and a loose piece never carries a part."""
+    exists loose, and a loose piece never carries a part.
+
+    m-25112920: an avatar block of a Clip (`media.clip_avatar_block`, an avatar kind) is
+    the other child: always under its Clip, in a slot (`part_index`), never with a part —
+    and a block is never created loose."""
     part = brief.media.part
+    if brief.kind is ContentKind.CHARACTER_SCENE:
+        # m-25128784 (ADR 50 §12.2): a character's scene lives under its Clip, in a slot
+        if part is not None:
+            raise ValueError("a character scene of a Clip is a scene, never a part")
+        if parent_draft_id is None or part_index is None:
+            raise ValueError("a character scene of a Clip lives under its Clip, in a slot")
+        return
+    if brief.media.clip_avatar_block:
+        if part is not None or not brief.kind.is_video:
+            raise ValueError("an avatar block of a Clip is an avatar, never a part")
+        if parent_draft_id is None or part_index is None:
+            raise ValueError("an avatar block of a Clip lives under its Clip, in a slot")
+        return
     if (part is None) != (parent_draft_id is None) or (parent_draft_id is None) != (
         part_index is None
     ):
@@ -1390,8 +1455,8 @@ class PostgresContentRepository:
             ) or (new_status == DRAFTING):
                 # Record paid work, but neither a pending checkpoint nor a stale worker
                 # is a completed version of the current publication.
-                _add_usage(session, tenant_id, brand_id, draft_id, usage)
-                _add_spend(session, brand_id, spent_usd)
+                skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
+                _add_spend(session, brand_id, spent_usd - skipped)
                 return
             initial_partial = (
                 draft.status == DRAFTING and draft.revision == 1 and draft.active_version_id is None
@@ -1427,6 +1492,9 @@ class PostgresContentRepository:
                         if requires_ai_disclosure is not None
                         else draft.requires_ai_disclosure
                     ),
+                    # gross on purpose: what THIS version cost, all of it — a vendor task
+                    # recorded already (m-25112161) is not added to the budget again, but
+                    # it is still part of what made this version
                     spent_usd=spent_usd,
                     failure_reason=failure_reason,
                     failure_detail=failure_detail,
@@ -1438,8 +1506,8 @@ class PostgresContentRepository:
                 session.flush()
             else:
                 # A completed generation is immutable: retries cannot overwrite its history.
-                _add_usage(session, tenant_id, brand_id, draft_id, usage)
-                _add_spend(session, brand_id, spent_usd)
+                skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
+                _add_spend(session, brand_id, spent_usd - skipped)
                 return
             for write in variants:
                 session.add(
@@ -1454,7 +1522,7 @@ class PostgresContentRepository:
                         model_revision=write.model_revision,
                     )
                 )
-            _add_usage(session, tenant_id, brand_id, draft_id, usage)
+            skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
             if template_run is not None:
                 # The render job as Python saw it (0038) — written before the assets that
                 # reference it, and also when the run failed: the attempt is the evidence.
@@ -1555,7 +1623,7 @@ class PostgresContentRepository:
                                 partial.version_id = version.id
             if template_run is not None:
                 version.template_run_id = template_run.id
-            _add_spend(session, brand_id, spent_usd)
+            _add_spend(session, brand_id, spent_usd - skipped)
             if draft is not None and succeeded and (media or variants):
                 draft.preview_key = preview_of(media)
             if draft is not None and succeeded and requires_ai_disclosure is not None:
@@ -1916,33 +1984,105 @@ class PostgresContentRepository:
         spent_usd: Decimal,
         claim: str | None = None,
         draft_changes: Mapping[str, object] | None = None,
+        held_usage: tuple[UsageWrite, ...] = (),
+        final_task_id: str | None = None,
+        raw_usage: tuple[UsageWrite, ...] = (),
     ) -> None:
         """One transaction: the final's spend (also when it failed — the money went
         either way) and either the final in place of its draft, in the SAME row every
         reader already reads, or the draft marked failed with why. With `claim`, the
         row is written only while that claim still holds it (a final ordered again
         meanwhile belongs to its new run); the spend is recorded either way. A failure
-        keeps `draft_changes` in the draft block (the paid raw final a retry reuses)."""
+        keeps `draft_changes` in the draft block (the paid raw final a retry reuses).
+
+        m-25111780: the raw 1080p `final_task_id` is recorded exactly once whichever
+        pass gets here, decided on the row read locked: `held_usage` (paid by an earlier
+        pass whose settle was rolled back) only while the row still marks the task due;
+        `raw_usage` (paid by this pass) unless the row names that task in its
+        `raw_final` with no mark — another pass recorded it (this run lost its claim and
+        settles last). The mark goes in the same write that records the spend.
+        `spent_usd` includes `raw_usage`; `usage` is everything else this pass paid.
+
+        m-25112161: every row naming a vendor task is written once per `(tenant, task)`
+        (0179); a repeat adds neither a row nor spend. A `held_usage` row of a task other
+        than `final_task_id` (an earlier raw file, due and then unreadable) is recorded on
+        that key alone — also when `final_task_id` is None (the raw file was lost and
+        the 1080p paid in its place never came back, so nothing names a new task): then
+        every held row naming a task is such a row. When the stored mark names a task
+        recorded that way, the mark goes with this write too (the block is never left
+        marking a spend that is in the table)."""
         with tenant_session(tenant_id) as session:
-            _add_usage(session, tenant_id, brand_id, draft_id, usage)
-            _add_spend(session, brand_id, spent_usd)
-            row = session.get(orm.ImageAsset, asset_id, with_for_update=claim is not None)
+            row = session.get(
+                orm.ImageAsset,
+                asset_id,
+                with_for_update=claim is not None or bool(held_usage or raw_usage),
+            )
+            stored = dict((row.params or {}).get("draft") or {}) if row is not None else {}
+            ours = row is not None and (claim is None or _final_held_by(stored, claim))
+            stored_raw = stored.get("raw_final")
+            due = final_task_id is not None and stored.get(FINAL_USAGE_DUE) == final_task_id
+            recorded_before = (
+                final_task_id is not None
+                and not due
+                and isinstance(stored_raw, Mapping)
+                and raw_final_task_id(stored_raw) == final_task_id
+            )
+            paid = () if recorded_before else tuple(raw_usage)
+            # m-25112161: a held row of ANOTHER task — a raw 1080p kept, still due, then
+            # unreadable, so this pass paid `final_task_id` in its place — has no mark
+            # left to gate it (the block names one task): it is recorded on its task id
+            # alone, whichever pass gets here, and a repeat adds nothing (0179)
+            lost = tuple(
+                h
+                for h in held_usage
+                if h.vendor_task_id is not None and h.vendor_task_id != final_task_id
+            )
+            # a run that lost its claim leaves a held spend to the run that owns it now
+            held = (
+                tuple(h for h in held_usage if not any(h is other for other in lost))
+                if ours and due
+                else ()
+            )
+            dropped = sum((u.cost_usd for u in raw_usage), Decimal(0)) if recorded_before else 0
+            if recorded_before and raw_usage:
+                logger.info("final of asset %s: task %s recorded already", asset_id, final_task_id)
+            skipped = _add_usage(
+                session, tenant_id, brand_id, draft_id, (*usage, *paid, *held, *lost)
+            )
+            _add_spend(
+                session,
+                brand_id,
+                spent_usd
+                - dropped
+                - skipped
+                + sum((h.cost_usd for h in (*held, *lost)), Decimal(0)),
+            )
+            # the mark as it stands once this commits: gone when this write recorded the
+            # spend it named — its own task's (`paid`/`held`) or, m-25112161, a lost
+            # task's (written now or found on the key: recorded either way) — else as
+            # stored (never revived from a stale in-memory block)
+            mark = stored.get(FINAL_USAGE_DUE)
+            recorded_mark = (due and bool(paid or held)) or (
+                mark is not None and any(h.vendor_task_id == mark for h in lost)
+            )
+            due_after = None if recorded_mark else mark
             if row is None:
                 return
-            if claim is not None and not _final_held_by(
-                dict((row.params or {}).get("draft") or {}), claim
-            ):
+            if not ours:
                 logger.warning("final of asset %s settled after it was ordered again", asset_id)
+                if due_after != stored.get(FINAL_USAGE_DUE):
+                    # the new run would find the raw file still marked due: recorded here
+                    row.params = _with_usage_due(dict(row.params or {}), due_after)
                 return
             if media is None:
                 params = dict(row.params or {})
                 params["draft"] = {
-                    **dict(params.get("draft") or {}),
+                    **stored,
                     **dict(draft_changes or {}),
                     "status": DRAFT_FAILED,
                     "error": error,
                 }
-                row.params = params
+                row.params = _with_usage_due(params, due_after)
                 return
             row.media_url = media.media_url
             row.object_key = media.object_key
@@ -1951,15 +2091,31 @@ class PostgresContentRepository:
             row.height = media.height
             row.model_id = media.model_id
             row.provider = media.provider
-            row.params = dict(media.params)
+            row.params = _with_usage_due(dict(media.params), due_after)
             row.content_type = media.content_type
             row.updated_at = datetime.now(UTC)
             session.flush()
             draft = session.get(orm.ContentDraft, draft_id)
+            kept_status = (media.params.get("draft") or {}).get("status")
+            clip_parent = None
             if (
                 draft is not None
                 and draft.parent_draft_id is not None
-                and (media.params.get("draft") or {}).get("status") == "part_final"
+                and kept_status in ("part_final", "final_ready", "final")
+            ):
+                from qualify_api.creative.clip_final import clip_parent_of, open_clip_final
+
+                clip_parent = clip_parent_of(session, draft_id)
+                if clip_parent is not None:
+                    # m-25129408: an AI child's 1080p is kept — its approved Clip is
+                    # assembled again once EVERY child's is (same transaction as the
+                    # child's own write); never a video by parts' join
+                    open_clip_final(session, clip_parent)
+            if (
+                draft is not None
+                and draft.parent_draft_id is not None
+                and clip_parent is None
+                and kept_status == "part_final"
             ):
                 from qualify_api.creative.parts import mark_parent_dirty, open_parent_join_final
 
@@ -2062,36 +2218,63 @@ def _drop_purged_generation(
                 brief_id=draft.brief_id,
             )
         )
-    _add_usage(session, draft.tenant_id, brand_id, draft.id, usage)
-    _add_spend(session, brand_id, spent_usd)
+    skipped = _add_usage(session, draft.tenant_id, brand_id, draft.id, usage)
+    _add_spend(session, brand_id, spent_usd - skipped)
     logger.info("generation of purged piece %s dropped", draft.id)
 
 
 def _add_usage(
     session: Any, tenant_id: UUID, brand_id: UUID, draft_id: UUID, usage: Sequence[UsageWrite]
-) -> None:
+) -> Decimal:
+    """The usage rows, and what of their cost was NOT written: a row naming a vendor task
+    already recorded for this tenant (m-25112161, the partial key of 0179) adds nothing,
+    so the caller takes the returned amount off the spend it adds to the budget."""
+    skipped = Decimal(0)
     for event in usage:
-        session.add(
-            orm.CreativeUsageEvent(
-                tenant_id=tenant_id,
-                brand_id=brand_id,
-                draft_id=draft_id,
-                provider=event.provider,
-                model_id=event.model_id,
-                unit=event.unit,
-                input_tokens=event.input_tokens,
-                output_tokens=event.output_tokens,
-                cache_read_tokens=event.cache_read_tokens,
-                cache_creation_tokens=event.cache_creation_tokens,
-                # Applied DDL (0009): `pieces` NOT NULL (0 for token-priced
-                # calls) and `occurred_at` NOT NULL with no server default.
-                pieces=event.pieces,
-                cost_usd=event.cost_usd,
-                paid_by=event.paid_by,
-                pricing_table_version=event.pricing_table_version,
-                occurred_at=datetime.now(UTC),
+        values = {
+            "tenant_id": tenant_id,
+            "brand_id": brand_id,
+            "draft_id": draft_id,
+            "provider": event.provider,
+            "model_id": event.model_id,
+            "unit": event.unit,
+            "input_tokens": event.input_tokens,
+            "output_tokens": event.output_tokens,
+            "cache_read_tokens": event.cache_read_tokens,
+            "cache_creation_tokens": event.cache_creation_tokens,
+            # Applied DDL (0009): `pieces` NOT NULL (0 for token-priced
+            # calls) and `occurred_at` NOT NULL with no server default.
+            "pieces": event.pieces,
+            "cost_usd": event.cost_usd,
+            "paid_by": event.paid_by,
+            "pricing_table_version": event.pricing_table_version,
+            "occurred_at": datetime.now(UTC),
+        }
+        if event.vendor_task_id is None:
+            session.add(orm.CreativeUsageEvent(**values))
+            continue
+        if session.scalar(_usage_once(values, event.vendor_task_id)) is None:
+            logger.info(
+                "usage of vendor task %s recorded already: %s USD not added again",
+                event.vendor_task_id,
+                event.cost_usd,
             )
+            skipped += event.cost_usd
+    return skipped
+
+
+def _usage_once(values: Mapping[str, Any], vendor_task_id: str) -> Any:
+    """`INSERT … ON CONFLICT (tenant_id, vendor_task_id) WHERE vendor_task_id IS NOT NULL
+    DO NOTHING RETURNING id` — the id when written, no row when the task was recorded."""
+    return (
+        pg_insert(orm.CreativeUsageEvent)
+        .values(**values, vendor_task_id=vendor_task_id)
+        .on_conflict_do_nothing(
+            index_elements=["tenant_id", "vendor_task_id"],
+            index_where=text("vendor_task_id IS NOT NULL"),
         )
+        .returning(orm.CreativeUsageEvent.id)
+    )
 
 
 def _add_spend(session: Any, brand_id: UUID, spent_usd: Decimal) -> None:
@@ -2127,6 +2310,18 @@ def _final_claimable(block: Mapping[str, Any], attempt: str | None) -> bool:
 
 def _final_held_by(block: Mapping[str, Any], claim: str) -> bool:
     return block.get("status") == DRAFT_RENDERING and block.get("claim") == claim
+
+
+def _with_usage_due(params: dict[str, Any], due: object) -> dict[str, Any]:
+    """`params` whose draft block carries `due` as its `FINAL_USAGE_DUE` (m-25111780),
+    the key dropped when None; params without a draft block are returned as they are."""
+    block = params.get("draft")
+    if not isinstance(block, Mapping):
+        return params
+    block = {key: value for key, value in block.items() if key != FINAL_USAGE_DUE}
+    if due is not None:
+        block[FINAL_USAGE_DUE] = due
+    return {**params, "draft": block}
 
 
 def preview_of(media: tuple[MediaWrite, ...]) -> str | None:
@@ -2267,8 +2462,38 @@ class ContentService:
         creations: CreationsLedger | None = None,
         progress: Callable[[UUID, UUID], None] | None = None,
         vendor_tasks: VendorTaskStore | None = None,
+        clip_avatar_sources: Callable[[UUID, Sequence[str]], Mapping[str, Any]] | None = None,
+        clip_avatar_store: Any = None,
+        clip_avatar_clock: Callable[[], datetime] | None = None,
+        clip_failure_outbox: Any = None,
+        clip_ai_parts_store: Any = None,
+        character_scene_store: Any = None,
+        clip_final_store: Any = None,
     ) -> None:
         self._media = media
+        #: m-25129408: where an approved Clip's final with its AI children's 1080p goes
+        #: (`clip_final.ClipFinalStore`; `PostgresClipFinalStore` on Postgres when None).
+        self._clip_final_store = clip_final_store
+        #: m-25128784 PR 2: the character scenes a Clip waits for
+        #: (`character_scene.SceneRowsStore`; `PostgresCharacterSceneStore` on Postgres
+        #: when None).
+        self._character_scene_store = character_scene_store
+        #: m-25129406: the AI parts a Clip waits for (`clip_ai_parts.AiPartsStore`;
+        #: `PostgresAiPartsStore` on Postgres when None).
+        self._clip_ai_parts_store = clip_ai_parts_store
+        #: m-25120319: where the email of a failed avatar is staged, in the same write as
+        #: its `failed_at` (`clip_avatar_mail.AvatarFailureOutbox`; Postgres when None on a
+        #: Postgres repository; none at all on an in-memory one unless injected).
+        self._clip_failure_outbox = clip_failure_outbox
+        #: m-25119867 PR 2: the clock the owner's 72 h are measured with (tests inject it).
+        self._clip_avatar_clock = clip_avatar_clock or (lambda: datetime.now(UTC))
+        #: m-25119867: the avatar blocks a Clip waits for (`clip_avatar.ClipAvatarStore`;
+        #: `PostgresClipAvatarStore` on Postgres when None).
+        self._clip_avatar_store = clip_avatar_store
+        #: m-25112920: which stretches of a Clip's recipe are its avatar blocks' videos
+        #: (`clip_avatar.db_generated_sources` on Postgres when None) — what approving the
+        #: Clip charges of the month's video seconds.
+        self._clip_avatar_sources = clip_avatar_sources
         #: The vendor tasks a generation created, kept by id (m-24852154): None = a
         #: task that outlives the wait cannot be resumed (tests, scripts).
         self._vendor_tasks = vendor_tasks
@@ -2334,6 +2559,103 @@ class ContentService:
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         return brief, voice.version, version
 
+    def new_draft_inputs(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        recipe_brief: ContentBrief | None = None,
+    ) -> NewDraftInputs:
+        """Everything `create_draft` checks and stamps before a top-level draft's row
+        exists — readiness, route policy, the parts' text cap, the recipe, the queue, the
+        local daily cap, the server-owned versions, the producer's stamp and the month's
+        price — refused with nothing written. m-25119867: `recipe_brief` is the recipe
+        the owner sees when it differs from the stored one (a Clip whose avatar blocks are
+        still to be made: their stretches at their estimated length); it is the one
+        `refuse_unbuilt_recipe` checks."""
+        kit = self._brand.kit(tenant_id=tenant_id, brand_id=brand_id)
+        voice = self._voice.active(tenant_id=tenant_id, brand_id=brand_id)
+        missing = tuple(
+            name
+            for name, present in (
+                ("brand_kit", kit is not None),
+                ("voice_profile", voice is not None),
+            )
+            if not present
+        )
+        if missing or kit is None or voice is None:
+            raise BrandNotReady(missing=missing)
+        blocked = check_route_allowed(route=brief.image_route, policy=kit.image_policy)
+        if blocked is not None:
+            raise RouteBlockedByPolicy(blocked.detail)
+        if brief.kind.is_parts_parent:
+            from qualify_api.creative.parts import check_parent_text_cap
+
+            # Deivid, 2026-11-09 (m-24921081): a video by parts' FIRST text is a Claude
+            # call the platform pays too — the same daily cap per business as «Pedir otra
+            # versión», before any row exists (a retry with the same key returned above)
+            check_parent_text_cap(self._repo, tenant_id=tenant_id)
+        # EF-02: the recipe (effects, video text, stretches of own video, `local`) is
+        # checked against the effects library before any row, charge or vendor call —
+        # what the engine does not draw yet fails closed (`RecipeRefused`, codes in
+        # `problems`; a `local` Clip lasting under 3 s or over 60 s says its
+        # `duration_s`). EF-06: a `local` Clip is made only in the creative worker.
+        refuse_unbuilt_recipe(recipe_brief or brief, tenant_id=tenant_id)
+        refuse_local_without_queue(brief)
+        if is_local_recipe(brief):
+            # EF-15 (m-25026575): a business builds at most `local_daily_cap()` local
+            # pieces a day — before any row, charge or job, like `check_parent_text_cap`
+            # (D3: a local piece uses no video seconds and no vista previa, so nothing
+            # else limits the CPU it takes)
+            check_local_daily_cap(self._repo, tenant_id=tenant_id)
+        # Caller cannot select an internal compiler version through MediaInputs.
+        brief = brief.model_copy(
+            update={
+                "media": brief.media.model_copy(
+                    update={
+                        "brand_application_version": 0,
+                        # m-25119867: server-owned provenance, never the caller's
+                        "derived_from_brief_id": None,
+                        "prompt_compiler_version": 0,
+                        "script_word_budget": None,
+                        "script_rewrites": 0,
+                        # EF-02: server-owned, like the prompt compiler's (EF-06: 1
+                        # for a `local` recipe with stretches)
+                        "effects_pipeline_version": effects_version_for(brief),
+                        # m-24820842: the Brand Kit wording option belongs to reel replicas only
+                        "replication_brand_text": brief.media.replication_brand_text
+                        and brief.kind is ContentKind.CLIP
+                        and brief.media.clip_reference_mode == "edit",
+                        # founder, 2026-11-03: the copy as subtitles belongs to clips only
+                        "clip_subtitles": brief.media.clip_subtitles
+                        and brief.kind is ContentKind.CLIP,
+                    }
+                )
+            }
+        )
+        execution_version = getattr(
+            self._media, "new_generation_pipeline_version", PIPELINE_VERSION
+        )
+        prepare_new = getattr(self._media, "prepare_new_brief", None)
+        if callable(prepare_new):
+            brief = prepare_new(brief, kit)
+        # CREAR-5: priced and checked against the month BEFORE any row exists — without
+        # enough creations, or (v2) videos, nothing is created (`CreationNotOffered` /
+        # `NotEnoughCreations`)
+        price = weight_for(brief) if self._creations is not None else None
+        if price is not None and self._creations is not None:
+            balance = self._creations.balance(tenant_id=tenant_id, brand_id=brand_id)
+            short = balance.shortfall(price)
+            if short is not None:
+                raise short
+        return NewDraftInputs(
+            brief=brief,
+            voice_version=voice.version,
+            pipeline_version=execution_version,
+            price=price,
+        )
+
     # -- create -------------------------------------------------------------
 
     @transactional_dispatch
@@ -2369,80 +2691,30 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
-        kit = self._brand.kit(tenant_id=tenant_id, brand_id=brand_id)
-        voice = self._voice.active(tenant_id=tenant_id, brand_id=brand_id)
-        missing = tuple(
-            name
-            for name, present in (
-                ("brand_kit", kit is not None),
-                ("voice_profile", voice is not None),
-            )
-            if not present
-        )
-        if missing or kit is None or voice is None:
-            raise BrandNotReady(missing=missing)
-        blocked = check_route_allowed(route=brief.image_route, policy=kit.image_policy)
-        if blocked is not None:
-            raise RouteBlockedByPolicy(blocked.detail)
-        if brief.kind.is_parts_parent:
-            from qualify_api.creative.parts import check_parent_text_cap
-
-            # Deivid, 2026-11-09 (m-24921081): a video by parts' FIRST text is a Claude
-            # call the platform pays too — the same daily cap per business as «Pedir otra
-            # versión», before any row exists (a retry with the same key returned above)
-            check_parent_text_cap(self._repo, tenant_id=tenant_id)
-        # EF-02: the recipe (effects, video text, stretches of own video, `local`) is
-        # checked against the effects library before any row, charge or vendor call —
-        # what the engine does not draw yet fails closed (`RecipeRefused`, codes in
-        # `problems`; a `local` Clip lasting under 3 s or over 60 s says its
-        # `duration_s`). EF-06: a `local` Clip is made only in the creative worker.
-        refuse_unbuilt_recipe(brief, tenant_id=tenant_id)
-        refuse_local_without_queue(brief)
-        if is_local_recipe(brief):
-            # EF-15 (m-25026575): a business builds at most `local_daily_cap()` local
-            # pieces a day — before any row, charge or job, like `check_parent_text_cap`
-            # (D3: a local piece uses no video seconds and no vista previa, so nothing
-            # else limits the CPU it takes)
-            check_local_daily_cap(self._repo, tenant_id=tenant_id)
         received_middle = len(brief.media.clip_image_keys)
-        # Caller cannot select an internal compiler version through MediaInputs.
-        brief = brief.model_copy(
-            update={
-                "media": brief.media.model_copy(
-                    update={
-                        "brand_application_version": 0,
-                        "prompt_compiler_version": 0,
-                        "script_word_budget": None,
-                        "script_rewrites": 0,
-                        # EF-02: server-owned, like the prompt compiler's (EF-06: 1
-                        # for a `local` recipe with stretches)
-                        "effects_pipeline_version": effects_version_for(brief),
-                        # m-24820842: the Brand Kit wording option belongs to reel replicas only
-                        "replication_brand_text": brief.media.replication_brand_text
-                        and brief.kind is ContentKind.CLIP
-                        and brief.media.clip_reference_mode == "edit",
-                        # founder, 2026-11-03: the copy as subtitles belongs to clips only
-                        "clip_subtitles": brief.media.clip_subtitles
-                        and brief.kind is ContentKind.CLIP,
-                    }
-                )
-            }
-        )
-        execution_version = getattr(
-            self._media, "new_generation_pipeline_version", PIPELINE_VERSION
-        )
-        prepare_new = getattr(self._media, "prepare_new_brief", None)
-        if callable(prepare_new):
-            brief = prepare_new(brief, kit)
-        # CREAR-5: priced and checked against the month BEFORE any row exists — without
-        # enough creations, or (v2) videos, nothing is created (`CreationNotOffered` /
-        # `NotEnoughCreations`)
-        price = weight_for(brief) if self._creations is not None else None
-        if price is not None and self._creations is not None:
-            balance = self._creations.balance(tenant_id=tenant_id, brand_id=brand_id)
-            short = balance.shortfall(price)
-            if short is not None:
-                raise short
+        if brief.media.character_scenes:
+            # m-25128784: a Clip with a «Personajes» track is created with its scenes by
+            # `character_scene.CharacterSceneService.create_clip_with_scenes` (switch,
+            # daily cap, vistas previas, seconds) — never as a plain draft
+            raise ValueError("a Clip with character scenes is created by its own service")
+        if brief.media.clip_avatar_plan:
+            # m-25119867: server-owned — only `clip_avatar.create_clip_with_blocks` plans; a
+            # brief sent with one (by hand, or «Crearla otra vez» of such a Clip) is refused
+            # with a stable code (PR 2)
+            from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+                RECREATE_FROM_EDITOR_CODE,
+                RECREATE_FROM_EDITOR_TEXT,
+                ClipAvatarRefused,
+            )
+
+            raise ClipAvatarRefused(
+                RECREATE_FROM_EDITOR_CODE,
+                RECREATE_FROM_EDITOR_TEXT,
+                raw="a Clip's avatar blocks are planned by their own service",
+            )
+        inputs = self.new_draft_inputs(tenant_id=tenant_id, brand_id=brand_id, brief=brief)
+        brief, price = inputs.brief, inputs.price
+        voice_version, execution_version = inputs.voice_version, inputs.pipeline_version
 
         # the key only reaches repositories that know it (every other caller sends none)
         keyed: dict[str, UUID] = {"request_key": request_key} if request_key else {}
@@ -2451,7 +2723,7 @@ class ContentService:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 brief=brief,
-                voice_profile_version=voice.version,
+                voice_profile_version=voice_version,
                 pipeline_version=execution_version,
                 **keyed,
             )
@@ -2515,6 +2787,8 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return None
+        from qualify_api.creative.brand_references import BrandReferenceError  # noqa: PLC0415
+
         try:
             prepare_new = getattr(self._media, "prepare_new_brief", None)
             if callable(prepare_new):
@@ -2523,6 +2797,10 @@ class ContentService:
                     brief = prepare_new(brief, kit)
             return weight_for(brief)
         except CreationNotOffered:
+            return None
+        except BrandReferenceError:
+            # EF-13: a remake the producer would refuse before the copy (an effect
+            # that no longer fits or was not measured on the model) has no price
             return None
 
     def regeneration_price(self, *, tenant_id: UUID, draft_id: UUID) -> CreationPrice | None:
@@ -2537,6 +2815,8 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return None
+        from qualify_api.creative.brand_references import BrandReferenceError  # noqa: PLC0415
+
         try:
             prepare_new = getattr(self._media, "prepare_new_brief", None)
             if callable(prepare_new):
@@ -2545,6 +2825,10 @@ class ContentService:
                     brief = prepare_new(brief, kit)
             return weight_for(brief, redo=True)
         except CreationNotOffered:
+            return None
+        except BrandReferenceError:
+            # EF-13: a remake the producer would refuse before the copy (an effect
+            # that no longer fits or was not measured on the model) has no price
             return None
 
     def draft_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None:
@@ -2838,8 +3122,53 @@ class ContentService:
                     revision=revision,
                     reason=after.failure_reason or "kept_previous_version",
                 )
+            if after.status == FAILED and after.parent_draft_id is None:
+                self._give_back_broken_scenes(tenant_id, after)
+                self._give_back_ai_parts_of_failed_clip(tenant_id, after)
         except Exception:
             logger.exception("draft %s: creations refund failed", draft_id)
+
+    def _give_back_ai_parts_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """m-25142725 (review of fa5caf93): a Clip with AI parts that failed for any
+        reason — its assembly broke, not only a part (`ai_part_failed`, which gives them
+        back in its own write) — gives back the vistas previas of ALL its parts: the
+        owner got no video (decided 2026-11-26). Idempotent (the ledger gives back only a
+        row still charged); nothing for a Clip without AI parts."""
+        from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
+
+        store = self._clip_ai_parts_store
+        if store is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                return
+            store = PostgresAiPartsStore()
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip.id)
+        if rows:
+            self._give_back_parts(
+                tenant_id,
+                [(row.id, row.revision) for row in rows],
+                clip.failure_reason or "clip_failed",
+            )
+
+    def _give_back_broken_scenes(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """m-25128784 PR 2: a Clip with character scenes that failed for a reason of ours
+        (`SCENE_BROKEN_TEXT`: its scenes could not be laid) gives back the vistas previas
+        of ALL its scenes, as `ScenesBroken` does — the owner got no video. Idempotent (the
+        ledger gives back only a row still charged); nothing for any other failure."""
+        from qualify_api.creative.character_scene import (  # noqa: PLC0415
+            SCENE_BROKEN,
+            SCENE_BROKEN_TEXT,
+            PostgresCharacterSceneStore,
+        )
+
+        if clip.failure_detail != SCENE_BROKEN_TEXT:
+            return
+        store = self._character_scene_store
+        if store is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                return
+            store = PostgresCharacterSceneStore()
+        rows = store.scene_rows(tenant_id=tenant_id, clip_id=clip.id)
+        self._give_back_parts(tenant_id, [(row.id, row.revision) for row in rows], SCENE_BROKEN)
 
     def _brand_context(self, tenant_id: UUID, brand_id: UUID) -> BrandContext | None:
         """The business context for the prompt; never a reason to fail generation."""
@@ -2851,10 +3180,544 @@ class ContentService:
             logger.warning("brand context unreadable for %s: %s", brand_id, type(exc).__name__)
             return None
 
+    def _clip_plan_ready(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[DraftRecord, ContentBrief] | None:
+        """m-25119867: a Clip with avatar blocks still in its plan. Every block made →
+        the Clip gets ONE new brief with their videos as stretches (texts and effects
+        moved to their real lengths) and is made from it. Otherwise it waits: its sign of
+        life is stamped and `ClipBlocksWait` (a `LocalVideoWait`) leaves the worker's run
+        not done, nothing read past the blocks, written or paid; a block that would pass
+        the 60 s is marked refused (`clip_too_long`) on a new brief first, and a failure
+        seen for the first time is stamped (`failed_at`). PR 2 (ADR 50 §11 P2): once the
+        owner's 72 h after the latest failure ran out, the Clip fails
+        (`avatar_block_failed`) and None is returned — the run settles it and gives its
+        creations back. Every write is fenced by the run's lease and the Clip's revision."""
+        from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+            AVATAR_BLOCK_FAILED,
+            AVATAR_BLOCK_FAILED_TEXT,
+            ClipBlocksWait,
+            PlanExpired,
+            PlanReady,
+            PlanRefused,
+            PostgresClipAvatarStore,
+            plan_gate,
+        )
+
+        store = self._clip_avatar_store
+        if store is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                raise RuntimeError("a Clip waiting for avatar blocks needs the blocks' store")
+            store = PostgresClipAvatarStore()
+        verdict = plan_gate(
+            tenant_id=tenant_id,
+            clip_id=draft.id,
+            brief=brief,
+            store=store,
+            now=self._clip_avatar_clock(),
+        )
+        if isinstance(verdict, PlanExpired):
+            self._fail_waiting_clip(
+                tenant_id, draft, reason=AVATAR_BLOCK_FAILED, detail=AVATAR_BLOCK_FAILED_TEXT
+            )
+            logger.info("clip %s: its owner chose nothing for a failed avatar; failed", draft.id)
+            return None
+        if isinstance(verdict, PlanReady):
+            fresh, made_from = self._replace_clip_brief(tenant_id, draft, verdict.brief)
+            # rule 6: the brief the owner sent stays (estimated times); this log says
+            # how many texts and effects moved to the blocks' real lengths, or were cut
+            logger.info(
+                "clip %s: its avatar blocks are made; assembled now (%d moved, %d dropped)",
+                draft.id,
+                verdict.moved,
+                verdict.dropped,
+            )
+            return fresh, made_from
+        if isinstance(verdict, PlanRefused):
+            # a made block the Clip cannot take (over 60 s), or a failure seen for the
+            # first time: kept on the plan, so the screen shows it and the owner's 72 h
+            # run from it; the Clip waits for the owner. m-25120319: failures seen for
+            # the first time, or a block refused as too long, stage ONE email in that
+            # same write (one per Clip and pass: per `failed_at`)
+            failures: tuple[Any, ...] = ()
+            if verdict.code in ("failure_seen", "clip_too_long"):
+                from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
+                    mailable_failures,
+                )
+
+                failures = mailable_failures(verdict.seen)
+            self._replace_clip_brief(tenant_id, draft, verdict.brief, failures=failures)
+        beat = self._heartbeat(tenant_id, draft.id)
+        if beat is not None:
+            beat()
+        raise ClipBlocksWait(f"clip {draft.id} waits for its avatar blocks ({verdict.reason})")
+
+    def _clip_ai_parts_ready(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[DraftRecord, ContentBrief] | None:
+        """m-25129406 (ADR 50 §13): a Clip with «parte con IA» blocks. Every part made →
+        the Clip gets ONE new brief with their videos as stretches (×1, the interval the
+        join keeps; texts and effects moved to the real lengths) and is made from it, once.
+        Otherwise it waits: its sign of life is stamped and `ClipBlocksWait` leaves the
+        worker's run not done — nothing written or paid. m-25129407: a part that failed
+        keeps it waiting for the owner's choice (§11's 72 h); a broken part, or the owner's
+        time run out, makes it fail (`verdict.reason`) and None is returned: the vistas
+        previas of ALL its parts come back in the same write, the Clip's creations with the
+        run's own refund. A MADE Clip assembled again (`plays_ai_parts`) waits for a part
+        made again and plays each part's active version (`clip_ai_parts.refresh_gate`).
+        The wait and the assembly after it write no charge row: they never count in the
+        day's local cap (§13.5)."""
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            AiPartsFailed,
+            AiPartsReady,
+            PostgresAiPartsStore,
+            ai_parts_gate,
+            has_ai_part_blocks,
+        )
+        from qualify_api.creative.clip_avatar import ClipBlocksWait  # noqa: PLC0415
+
+        store = self._clip_ai_parts_store
+        if store is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                if not has_ai_part_blocks(brief):
+                    return draft, brief  # a made Clip without a parts' store: as it is
+                raise RuntimeError("a Clip waiting for its AI parts needs the parts' store")
+            store = PostgresAiPartsStore()
+        verdict = ai_parts_gate(
+            tenant_id=tenant_id,
+            clip_id=draft.id,
+            brief=brief,
+            store=store,
+            now=self._clip_avatar_clock(),
+        )
+        if isinstance(verdict, AiPartsFailed):
+            try:
+                self._fail_waiting_clip(
+                    tenant_id,
+                    draft,
+                    reason=verdict.reason,
+                    detail=verdict.detail,
+                    give_back=[(part.id, part.revision) for part in verdict.parts],
+                    stop_children=True,
+                )
+            except CheckpointError:
+                raise
+            except Exception as exc:
+                # the failure and every give-back are ONE write: rolled back together,
+                # the run is tried again — never a Clip failed some other way with its
+                # parts' vistas previas kept (review of m-25129406)
+                raise CheckpointError("the Clip's failure and its give-backs") from exc
+            logger.info(
+                "clip %s: an AI part failed; failed, %d vista(s) previa(s) given back",
+                draft.id,
+                len(verdict.parts),
+            )
+            return None
+        if isinstance(verdict, AiPartsReady):
+            if not verdict.changed:
+                return draft, brief  # m-25129407: every part at its active version
+            fresh, made_from = self._replace_clip_brief(tenant_id, draft, verdict.brief)
+            logger.info(
+                "clip %s: its %d AI part(s) are made; assembled now (%d moved, %d dropped)",
+                draft.id,
+                verdict.parts,
+                verdict.moved,
+                verdict.dropped,
+            )
+            return fresh, made_from
+        if verdict.reason == "part_failed" and verdict.failed:
+            self._stage_ai_part_mail(tenant_id, draft, verdict.failed)
+        beat = self._heartbeat(tenant_id, draft.id)
+        if beat is not None:
+            beat()
+        raise ClipBlocksWait(f"clip {draft.id} waits for its AI parts ({verdict.reason})")
+
+    def _stage_ai_part_mail(
+        self, tenant_id: UUID, draft: DraftRecord, failed: Sequence[Any]
+    ) -> None:
+        """m-25142979: the Clip waits for its owner because AI parts failed — ONE email for
+        the parts no email was staged for yet (by (part, revision)), in a write fenced as
+        `_replace_clip_brief` is (the run's lease, the Clip still `drafting` at the same
+        revision and brief); the sender in the worker's mail chore sends it after this
+        commits. Never a reason to stop the Clip's wait: anything that goes wrong is
+        logged (ids and the error's type) and the next pass tries again — nothing was
+        staged, so nothing is lost and nothing is sent twice."""
+        from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
+            PostgresAvatarFailureOutbox,
+            ai_parts_mail_on,
+            mailable_ai_part_failures,
+        )
+
+        if not ai_parts_mail_on():
+            return
+        outbox = self._clip_failure_outbox
+        repo = self._repo
+        postgres = isinstance(repo, PostgresContentRepository)
+        if outbox is None:
+            if not postgres:
+                return
+            outbox = PostgresAvatarFailureOutbox()
+        moment = self._clip_avatar_clock()
+        try:
+            if postgres:
+                from qualify_shared.db.session import tenant_unit_of_work  # noqa: PLC0415
+
+                from qualify_api.creative.pipeline import PipelineStore  # noqa: PLC0415
+
+                run = current_preparation()
+                with tenant_unit_of_work(tenant_id) as session:
+                    if run is not None:
+                        PipelineStore().fence(session, run)
+                    row = session.execute(
+                        text("""
+                        SELECT d.status, d.revision, d.brief_id, b.created_by
+                        FROM content_drafts d JOIN content_briefs b ON b.id = d.brief_id
+                        WHERE d.id = :d FOR UPDATE OF d
+                    """),
+                        {"d": draft.id},
+                    ).first()
+                    if (
+                        row is None
+                        or str(row.status) != DRAFTING
+                        or int(row.revision) != draft.revision
+                        or row.brief_id != draft.brief_id
+                    ):
+                        return  # the Clip moved: the next pass reads it again
+                    mailed = outbox.mailed_ai_parts(session, tenant_id=tenant_id, clip_id=draft.id)
+                    failures = mailable_ai_part_failures(failed, mailed, moment)
+                    if failures:
+                        outbox.stage(
+                            session,
+                            tenant_id=tenant_id,
+                            clip_id=draft.id,
+                            user_id=row.created_by,
+                            failures=failures,
+                        )
+            else:
+                mailed = outbox.mailed_ai_parts(None, tenant_id=tenant_id, clip_id=draft.id)
+                failures = mailable_ai_part_failures(failed, mailed, moment)
+                if failures:
+                    outbox.stage(
+                        None,
+                        tenant_id=tenant_id,
+                        clip_id=draft.id,
+                        user_id=UUID(int=0),
+                        failures=failures,
+                    )
+        except CheckpointError:
+            raise  # the run lost its lease: never write past it
+        except Exception as exc:
+            logger.warning(
+                "clip %s: AI part failure email not staged error_type=%s",
+                draft.id,
+                type(exc).__name__,
+            )
+
+    def _fail_waiting_clip(
+        self,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        *,
+        reason: str,
+        detail: str,
+        give_back: Sequence[tuple[UUID, int]] = (),
+        stop_children: bool = False,
+    ) -> None:
+        """A waiting Clip fails (`generate_fail`) with the owner's words, in a transaction
+        fenced as `_replace_clip_brief` is (still `drafting`, same revision). Its
+        creations come back with the run's own refund (`_refund_if_not_delivered`); its
+        blocks were never charged, and a failed Clip's blocks owe nothing (P6).
+        m-25129406: `give_back` — (draft, revision) of the Clip's AI parts, whose vistas
+        previas come back in the SAME transaction (idempotent: a row already given back is
+        skipped); `stop_children` — its children still being made fail with it and their
+        jobs not sent yet are cancelled, in that same transaction."""
+        repo = self._repo
+        new_status = apply_transition(DRAFTING, DraftTrigger.GENERATE_FAIL, failure_reason=reason)
+        if isinstance(repo, PostgresContentRepository):
+            from qualify_shared.db.session import tenant_unit_of_work  # noqa: PLC0415
+
+            from qualify_api.creative.pipeline import PipelineStore  # noqa: PLC0415
+
+            run = current_preparation()
+            with tenant_unit_of_work(tenant_id) as session:
+                if run is not None:
+                    PipelineStore().fence(session, run)
+                row = session.execute(
+                    text("""
+                    SELECT status, revision, brief_id FROM content_drafts
+                    WHERE id = :d FOR UPDATE
+                """),
+                    {"d": draft.id},
+                ).first()
+                # «Intentar de nuevo» changes the Clip's brief, not its revision: a retry
+                # between this pass's read and its write keeps the Clip waiting
+                if (
+                    row is None
+                    or str(row.status) != DRAFTING
+                    or int(row.revision) != draft.revision
+                    or row.brief_id != draft.brief_id
+                ):
+                    raise CheckpointError("the Clip moved while it was failed")
+                session.execute(
+                    text("""
+                    UPDATE content_drafts SET status = :s, failure_reason = :r,
+                        failure_detail = :t, updated_at = now()
+                    WHERE id = :d
+                """),
+                    {"s": new_status, "r": reason, "t": detail, "d": draft.id},
+                )
+                if stop_children:
+                    # m-25129406: no Clip will use its parts any more — the ones still
+                    # being made stop (a «Sigue a la anterior» waiting for a failed part
+                    # would otherwise wait for good), and their jobs not sent to the vendor
+                    # yet are cancelled; one already sent finishes on its own, unpaid by
+                    # the owner (its vista previa is given back below)
+                    session.execute(
+                        text("""
+                        UPDATE creative_jobs j SET status = 'cancelled', finished_at = now()
+                        FROM content_drafts c
+                        WHERE c.parent_draft_id = :d AND c.status = 'drafting'
+                          AND j.draft_id = c.id AND j.status = 'queued'
+                          AND j.vendor_task_id IS NULL
+                    """),
+                        {"d": draft.id},
+                    )
+                    session.execute(
+                        text("""
+                        UPDATE content_drafts SET status = :s, failure_reason = :r,
+                            failure_detail = :t, updated_at = now()
+                        WHERE parent_draft_id = :d AND status = 'drafting'
+                    """),
+                        {"s": new_status, "r": reason, "t": detail, "d": draft.id},
+                    )
+                self._give_back_parts(tenant_id, give_back, reason)
+            return
+        now = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
+        if (
+            now is None
+            or now.status != DRAFTING
+            or now.revision != draft.revision
+            or now.brief_id != draft.brief_id
+        ):
+            raise CheckpointError("the Clip moved while it was failed")
+        repo.update_status(
+            tenant_id=tenant_id, draft_id=draft.id, new_status=new_status, failure_reason=reason
+        )
+        drafts = getattr(repo, "drafts", None)
+        if isinstance(drafts, dict) and draft.id in drafts:
+            from dataclasses import replace as _replace  # noqa: PLC0415
+
+            drafts[draft.id] = _replace(drafts[draft.id], failure_detail=detail)
+            if stop_children:
+                for child_id, child in list(drafts.items()):
+                    if child.parent_draft_id == draft.id and child.status == DRAFTING:
+                        drafts[child_id] = _replace(
+                            child, status=new_status, failure_reason=reason, failure_detail=detail
+                        )
+        self._give_back_parts(tenant_id, give_back, reason)
+
+    def _give_back_parts(
+        self, tenant_id: UUID, parts: Sequence[tuple[UUID, int]], reason: str
+    ) -> None:
+        """m-25129406: the vistas previas of a failed Clip's AI parts, back to the month
+        (made, failed or never started alike: the owner got no video). Idempotent — the
+        ledger gives back only a row still charged."""
+        if self._creations is None:
+            return
+        for part_id, revision in parts:
+            self._creations.refund(
+                tenant_id=tenant_id, draft_id=part_id, revision=revision, reason=reason
+            )
+
+    def _replace_clip_brief(
+        self,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        brief: ContentBrief,
+        *,
+        failures: Sequence[Any] = (),
+    ) -> tuple[DraftRecord, ContentBrief]:
+        """The Clip's new brief, in a transaction fenced by the worker's lease and the
+        Clip's row (still `drafting`, same revision) — never a second writer. The brief
+        the owner sent stays as the record of what he asked for, and the new one points
+        to it (`media.derived_from_brief_id`, provenance). The Clip as it reads now, and
+        the brief as written. m-25120319: `failures` (avatars whose `failed_at` this
+        brief stamps) stage their emails in the SAME transaction — the stamp and the
+        email commit together, or neither does."""
+        outbox = self._clip_failure_outbox
+        if failures and outbox is None and isinstance(self._repo, PostgresContentRepository):
+            from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
+                PostgresAvatarFailureOutbox,
+            )
+
+            outbox = PostgresAvatarFailureOutbox()
+        origin = brief.media.derived_from_brief_id or draft.brief_id
+        brief = brief.model_copy(
+            update={"media": brief.media.model_copy(update={"derived_from_brief_id": origin})}
+        )
+        repo = self._repo
+        if isinstance(repo, PostgresContentRepository):
+            from qualify_shared.db.session import tenant_unit_of_work  # noqa: PLC0415
+
+            from qualify_api.creative.pipeline import PipelineStore  # noqa: PLC0415
+
+            run = current_preparation()
+            with tenant_unit_of_work(tenant_id) as session:
+                if run is not None:
+                    PipelineStore().fence(session, run)
+                row = session.execute(
+                    text("""
+                    SELECT d.status, d.revision, d.brief_id, b.created_by
+                    FROM content_drafts d JOIN content_briefs b ON b.id = d.brief_id
+                    WHERE d.id = :d FOR UPDATE OF d
+                """),
+                    {"d": draft.id},
+                ).first()
+                # PR 2: «Intentar de nuevo» may have changed the plan meanwhile — never
+                # written over with a brief read before it
+                if (
+                    row is None
+                    or str(row.status) != DRAFTING
+                    or int(row.revision) != draft.revision
+                    or row.brief_id != draft.brief_id
+                ):
+                    raise CheckpointError("the Clip moved while its avatar blocks were placed")
+                repo.replace_brief(
+                    tenant_id=tenant_id, draft_id=draft.id, user_id=row.created_by, brief=brief
+                )
+                if failures and outbox is not None:
+                    outbox.stage(
+                        session,
+                        tenant_id=tenant_id,
+                        clip_id=draft.id,
+                        user_id=row.created_by,
+                        failures=failures,
+                    )
+        else:
+            repo.replace_brief(  # type: ignore[attr-defined]
+                tenant_id=tenant_id, draft_id=draft.id, user_id=UUID(int=0), brief=brief
+            )
+            if failures and outbox is not None:
+                outbox.stage(
+                    None,
+                    tenant_id=tenant_id,
+                    clip_id=draft.id,
+                    user_id=UUID(int=0),
+                    failures=failures,
+                )
+        fresh = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
+        if fresh is None:
+            raise UnknownDraft(str(draft.id))
+        return fresh, brief
+
+    def _clip_scenes_ready(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[DraftRecord, ContentBrief] | None:
+        """m-25128784 PR 2 (ADR 50 §12): a Clip with a «Personajes» track
+        (`character_scene.scenes_gate`). Every scene made → the Clip is made from the
+        SAME brief, once: the local assembly lays each scene over its window. Otherwise
+        it waits (`ClipBlocksWait`, its sign of life stamped, nothing read past the scenes,
+        written or paid) — a scene seen failed for the first time is stamped on a new
+        brief with its failure email in the same fenced write (m-25120319). The owner's
+        72 h out, or a scene that is ours to blame (never created, made without its video),
+        fail the Clip (None): its creations come back with the run's refund, and the
+        vistas previas of the scenes the vendor never delivered (all of them when ours) in
+        the same write as the failure."""
+        from qualify_api.creative.character_scene import (  # noqa: PLC0415
+            SCENE_BROKEN,
+            SCENE_BROKEN_TEXT,
+            SCENE_FAILED,
+            SCENE_FAILED_TEXT,
+            PostgresCharacterSceneStore,
+            ScenesBroken,
+            ScenesExpired,
+            ScenesReady,
+            ScenesSeen,
+            scenes_gate,
+        )
+        from qualify_api.creative.clip_avatar import ClipBlocksWait  # noqa: PLC0415
+
+        store = self._character_scene_store
+        if store is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                raise RuntimeError("a Clip waiting for its character scenes needs their store")
+            store = PostgresCharacterSceneStore()
+        verdict = scenes_gate(
+            tenant_id=tenant_id,
+            clip_id=draft.id,
+            brief=brief,
+            store=store,
+            now=self._clip_avatar_clock(),
+        )
+        if isinstance(verdict, ScenesReady):
+            logger.info(
+                "clip %s: its %d scene(s) are made; assembled now", draft.id, len(verdict.scenes)
+            )
+            return draft, brief
+        if isinstance(verdict, ScenesExpired | ScenesBroken):
+            reason, detail = (
+                (SCENE_FAILED, SCENE_FAILED_TEXT)
+                if isinstance(verdict, ScenesExpired)
+                else (SCENE_BROKEN, SCENE_BROKEN_TEXT)
+            )
+            try:
+                self._fail_waiting_clip(
+                    tenant_id,
+                    draft,
+                    reason=reason,
+                    detail=detail,
+                    give_back=list(verdict.give_back),
+                    stop_children=True,
+                )
+            except CheckpointError:
+                raise
+            except Exception as exc:
+                # the failure and its give-backs are ONE write: rolled back together
+                raise CheckpointError("the Clip's failure and its give-backs") from exc
+            logger.info("clip %s: failed waiting for its character scenes (%s)", draft.id, reason)
+            return None
+        if isinstance(verdict, ScenesSeen):
+            self._replace_clip_brief(tenant_id, draft, verdict.brief, failures=verdict.failures)
+            logger.info("clip %s: a character scene failed; waits for its owner", draft.id)
+        beat = self._heartbeat(tenant_id, draft.id)
+        if beat is not None:
+            beat()
+        raise ClipBlocksWait(f"clip {draft.id} waits for its character scenes")
+
     def _generate(self, *, tenant_id: UUID, draft: DraftRecord) -> None:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft.id} has no readable brief")
+        if brief.media.clip_avatar_plan:
+            # m-25119867: a Clip waits for the avatar blocks chosen at its first «Crear»
+            # (`ClipBlocksWait`, before any read or paid call), then is made ONCE from a
+            # brief with their videos as stretches
+            ready = self._clip_plan_ready(tenant_id, draft, brief)
+            if ready is None:
+                return  # the owner's time ran out: failed, its creations given back
+            draft, brief = ready
+        if brief.kind is ContentKind.CLIP and brief.media.character_scenes:
+            # m-25128784 (ADR 50 §12): a Clip with a «Personajes» track waits for its
+            # scenes (`ClipBlocksWait`, before any read or paid call of its own), then is
+            # made ONCE from the same brief with each scene laid over its window
+            ready = self._clip_scenes_ready(tenant_id, draft, brief)
+            if ready is None:
+                return  # failed waiting: its creations and undelivered vistas given back
+            draft, brief = ready
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            has_ai_part_blocks,
+            plays_ai_parts,
+        )
+
+        # m-25129407: a made Clip assembled again plays its parts' active versions
+        if has_ai_part_blocks(brief) or plays_ai_parts(brief, tenant_id):
+            # m-25129406 (ADR 50 §13): a Clip waits for its AI parts (`ClipBlocksWait`,
+            # before any read or paid call of its own), then is made ONCE from a brief with
+            # their videos as stretches
+            ready = self._clip_ai_parts_ready(tenant_id, draft, brief)
+            if ready is None:
+                return  # a part failed: the Clip failed, every vista previa given back
+            draft, brief = ready
         # One Langfuse trace per generation (docs/plan-observabilidad-langfuse.md §4): the
         # draft is the session, so its regenerations sit together; every vendor call the
         # router makes inside is nested here (`observed.TracedProvider`). A no-op unless
@@ -3016,7 +3879,7 @@ class ContentService:
         elif draft.parent_draft_id is not None:
             # VE-08: a part of a video by parts asks Claude nothing — it carries one of
             # its parent's texts (cost 0), which its approval with the parent selects
-            stage = self._inherited_copy(tenant_id, draft)
+            stage = self._inherited_copy(tenant_id, draft, brief)
         else:
             # m-24820842: a Seedance 2.x talking video sizes its generated script before it
             # is written (the words its prompt leaves under the 1,000-word ceiling)
@@ -3134,8 +3997,13 @@ class ContentService:
             return None
         return attempt
 
+    def _is_clip(self, tenant_id: UUID, parent: DraftRecord) -> bool:
+        """Whether a child's parent is a Clip (ADR 50 §13), not a video by parts."""
+        parent_brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=parent.brief_id)
+        return parent_brief is not None and parent_brief.kind is ContentKind.CLIP
+
     def _inherited_copy(
-        self, tenant_id: UUID, draft: DraftRecord
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief | None = None
     ) -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool]:
         """A part's text: ONE variant of its parent, copied as it reads now (the edit
         merged over it), with the provenance of the call that wrote it. No vendor call,
@@ -3148,6 +4016,65 @@ class ContentService:
             (v for v in variants if parent is not None and v.id == parent.selected_variant_id),
             None,
         ) or next((v for v in variants if (v.fidelity or {}).get("passed")), None)
+        if chosen is None and brief is not None and brief.kind is ContentKind.CHARACTER_SCENE:
+            # m-25128784: a character's scene is made before its Clip has a text and is
+            # never published alone — an empty text, no vendor call, cost 0; what the
+            # character says is the owner's approved line
+            line = brief.media.character_scenes[0].line if brief.media.character_scenes else ""
+            empty = VariantWrite(
+                ordinal=0,
+                copy={"hook": "", "caption": "", "script": line},
+                fidelity={
+                    "passed": True,
+                    "hard_failures": [],
+                    "inherited_from": None,
+                    "character_scene_without_text": True,
+                },
+                model_id="none",
+                model_revision=None,
+            )
+            return [empty], [], Decimal(0), True
+        if chosen is None and brief is not None and brief.media.clip_avatar_block:
+            # m-25119867 (P3, Deivid 2026-11-25): an avatar block chosen at its Clip's
+            # first «Crear» is made before the Clip has a text. A block is never published
+            # alone — the Clip carries the text — so it takes an empty one: no vendor
+            # call, cost 0; its script is the owner's own words.
+            empty = VariantWrite(
+                ordinal=0,
+                copy={"hook": "", "caption": "", "script": brief.media.own_script or ""},
+                fidelity={
+                    "passed": True,
+                    "hard_failures": [],
+                    "inherited_from": None,
+                    "clip_avatar_block_without_text": True,
+                },
+                model_id="none",
+                model_revision=None,
+            )
+            return [empty], [], Decimal(0), True
+        if (
+            chosen is None
+            and brief is not None
+            and brief.media.part is not None
+            and parent is not None
+            and self._is_clip(tenant_id, parent)
+        ):
+            # m-25129406 (ADR 50 §13): a «parte con IA» of a Clip is made before its Clip
+            # has a text, and is never published alone — the Clip carries the text. It
+            # takes an empty one: no vendor call, cost 0.
+            empty = VariantWrite(
+                ordinal=0,
+                copy={"hook": "", "caption": "", "script": ""},
+                fidelity={
+                    "passed": True,
+                    "hard_failures": [],
+                    "inherited_from": None,
+                    "clip_ai_part_without_text": True,
+                },
+                model_id="none",
+                model_revision=None,
+            )
+            return [empty], [], Decimal(0), True
         if chosen is None:
             # `create_parts` refuses a parent without its text: a broken invariant
             raise ValueError(f"part {draft.id}: its video by parts has no text to carry")
@@ -3557,6 +4484,7 @@ class ContentService:
                 # EF-06: a local video names its own table (v10, `local_video` 0.00)
                 pricing_table_version=item.pricing_table_version or self._pricing.version,
                 pieces=0 if item.unit == "token" else item.quantity,
+                vendor_task_id=item.vendor_task_id,
             )
             for item in items
         ]
@@ -3976,6 +4904,13 @@ class ContentService:
             from qualify_api.creative.part_final import ApproveWholeVideo
 
             raise ApproveWholeVideo()
+        # m-25129408 (ADR 50 §13.4 with §12.4): a Clip with AI children (parts and/or
+        # character scenes) is approved on ONE path — their seconds, their finals and the
+        # Clip assembled again with them
+        if self._clip_ai_children(tenant_id, record):
+            return self._approve_clip_children(
+                tenant_id=tenant_id, clip_id=draft_id, variant_id=variant_id, user_id=user_id
+            )
         variant = self._repo.get_variant(tenant_id=tenant_id, variant_id=variant_id)
         if variant is None or variant.draft_id != draft_id:
             raise UnknownVariant(str(variant_id))
@@ -3997,6 +4932,8 @@ class ContentService:
         # the piece's videos are counted — all or nothing; without enough videos left
         # (`NotEnoughCreations`) nothing is written and the piece waits as it was
         charge_id = self._charge_videos(tenant_id, record)
+        # m-25112920: the seconds of the Clip's avatar blocks, each once, on its own row
+        blocks = self._charge_clip_blocks(tenant_id, record, charge_id)
         try:
             self._repo.set_approved(
                 tenant_id=tenant_id,
@@ -4014,6 +4951,11 @@ class ContentService:
                     draft_id=draft_id,
                     revision=record.revision,
                 )
+            for block in blocks:
+                if self._creations is not None:
+                    self._creations.uncharge_videos(
+                        tenant_id=tenant_id, draft_id=block.draft_id, revision=block.revision
+                    )
             raise
         # the operator's verdict, on the generation's Langfuse trace (plan §8)
         review.score_approval(
@@ -4316,6 +5258,581 @@ class ContentService:
             return 0, 0
         return price.videos, price.video_seconds
 
+    # -- a Clip with AI children, approved on ONE path (m-25129408, ADR 50 §13.4) -------
+
+    def _clip_ai_children(self, tenant_id: UUID, record: DraftRecord) -> tuple[Any, ...]:
+        """The AI children of a top-level Clip — its «parte con IA» children and its
+        character scenes (`clip_final.ClipChild`), by slot; () for anything else, for a
+        Clip without them, and without the children its owner removed. An avatar block is
+        not one (its seconds go with `_charge_clip_blocks`). Fails closed: a Clip that
+        may have AI children on a repository that cannot list them raises."""
+        if record.parent_draft_id is not None:
+            return ()
+        kind_of = getattr(self._repo, "brief_kind", None)
+        brief: ContentBrief | None = None
+        if callable(kind_of):
+            kind = kind_of(tenant_id=tenant_id, brief_id=record.brief_id)
+        else:
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+            kind = None if brief is None else brief.kind.value
+        if kind != ContentKind.CLIP.value:
+            return ()
+        from qualify_api.creative.clip_final import ClipChild, child_kind  # noqa: PLC0415
+
+        parts_of = getattr(self._repo, "parts_of", None)
+        if not callable(parts_of):
+            from qualify_api.creative.clip_ai_parts import has_ai_part_blocks  # noqa: PLC0415
+
+            brief = brief or self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+            store = self._clip_ai_parts_store
+            if brief is not None and (
+                brief.media.character_scenes
+                or has_ai_part_blocks(brief)
+                or (store is not None and store.parts_of(tenant_id=tenant_id, clip_id=record.id))
+            ):
+                # never approved (nor charged) without reading the children it plays
+                raise RuntimeError("a Clip with AI children needs a repository that lists them")
+            return ()
+        found: list[Any] = []
+        for child in parts_of(tenant_id=tenant_id, parent_id=record.id):
+            child_brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=child.brief_id)
+            what = child_kind(child_brief)
+            if what is not None and child_brief is not None:
+                found.append(ClipChild(child, what, child_brief))
+        return tuple(found)
+
+    def _clip_video(self, tenant_id: UUID, record: DraftRecord) -> ImageRecord | None:
+        """The Clip's assembled video (its active version's)."""
+        videos = [
+            m
+            for m in self._repo.media_for(tenant_id=tenant_id, draft_id=record.id)
+            if m.media_type == "video"
+        ]
+        return min(videos, key=lambda m: m.position) if videos else None
+
+    def _videos_only(self, tenant_id: UUID, draft_id: UUID) -> tuple[ImageRecord, ...]:
+        media = self._repo.media_for(tenant_id=tenant_id, draft_id=draft_id)
+        return tuple(
+            sorted((m for m in media if m.media_type == "video"), key=lambda m: m.position)
+        )
+
+    def _final_store(self) -> Any:
+        store = self._clip_final_store
+        if store is None and isinstance(self._repo, PostgresContentRepository):
+            from qualify_api.creative.clip_final import PostgresClipFinalStore  # noqa: PLC0415
+
+            store = PostgresClipFinalStore()
+        return store
+
+    def _open_clip_final(self, tenant_id: UUID, clip_id: UUID) -> None:
+        store = self._final_store()
+        if store is not None:
+            store.open(tenant_id=tenant_id, clip_id=clip_id)
+
+    def _clip_plays_children(
+        self, tenant_id: UUID, brief: ContentBrief, video: ImageRecord, children: Sequence[Any]
+    ) -> bool:
+        """Whether the Clip the owner saw plays each child as it is now: an AI part's file
+        (its preview, or its kept 1080p) is a stretch of the Clip's recipe; a scene's video
+        row is the one the assembly laid (`params.local.character_scenes`). A child that
+        is not in the video is never charged with it."""
+        from qualify_api.creative.clip_final import child_final_key  # noqa: PLC0415
+
+        keys = {s.key for s in brief.media.segments if s.kind == "video"}
+        local = (video.params or {}).get("local")
+        laid = (
+            {
+                str(entry.get("draft_id")): str(entry.get("asset_id"))
+                for entry in local.get("character_scenes") or ()
+                if isinstance(entry, Mapping)
+            }
+            if isinstance(local, Mapping)
+            else {}
+        )
+        for child in children:
+            # a child made without a vendor draft (no `params.draft`) plays its own file
+            assets = self._repo.draft_videos_for(
+                tenant_id=tenant_id, draft_id=child.id
+            ) or self._videos_only(tenant_id, child.id)
+            if not assets:
+                return False
+            asset = assets[0]
+            if child.kind == "ai_part":
+                files = {asset.object_key, child_final_key(asset.params, asset.object_key)}
+                if not keys & {f for f in files if f}:
+                    return False
+            elif laid.get(str(child.id)) != str(asset.id):
+                return False
+        return True
+
+    def _approve_clip_children(
+        self, *, tenant_id: UUID, clip_id: UUID, variant_id: UUID, user_id: UUID
+    ) -> DraftDetail:
+        """HITL #2 for a Clip with AI children (§13.4): approved once, its children's
+        seconds charged, their 1080p finals ordered and the Clip assembled again with
+        them (`clip_final`). Under the Clip's row lock on Postgres, so a double tap waits
+        and then finds it approved — nothing charged or ordered twice."""
+        if isinstance(self._repo, PostgresContentRepository):
+            with tenant_unit_of_work(tenant_id) as session:
+                session.execute(
+                    text("SELECT id FROM content_drafts WHERE id = :c FOR UPDATE"), {"c": clip_id}
+                )
+                scored = self._approve_clip_children_locked(tenant_id, clip_id, variant_id, user_id)
+        else:
+            scored = self._approve_clip_children_locked(tenant_id, clip_id, variant_id, user_id)
+        if scored is not None:
+            # the operator's verdict, on the generation's trace — after the lock is let go
+            variant, revision = scored
+            review.score_approval(
+                draft_id=clip_id,
+                revision=revision,
+                ordinal=variant.ordinal,
+                copy=variant.copy,
+                edited_copy=variant.edited_copy,
+            )
+        return self._require_detail(tenant_id=tenant_id, draft_id=clip_id)
+
+    def _approve_clip_children_locked(
+        self, tenant_id: UUID, clip_id: UUID, variant_id: UUID, user_id: UUID
+    ) -> tuple[VariantRecord, int] | None:
+        """Refused with NOTHING written nor charged: the variant is not the Clip's, the
+        copy fails the approval guard, the Clip is not waiting for approval
+        (`InvalidTransition`), a child is not made (`clip_children_not_ready`) or is not
+        the one the Clip plays (`clip_children_changed`), a child's draft expired
+        (`DraftExpired`), or the month cannot pay EVERY child's requested seconds
+        (`NotEnoughCreations`, all or nothing). Otherwise, in one transaction: the
+        seconds of every child not charged yet on its own row at its generation's revision
+        (`charged_videos_many`, with the Clip's own videos and avatar blocks), the Clip and
+        its children approved through the state machine, the Clip's video marked
+        `clip_final_pending`, each child's final ordered (the queue's outbox commits with
+        it) and the Clip's `clip_final` run opened. Idempotent: the same approval again
+        charges, writes and orders nothing (None). The variant and revision approved, for
+        the verdict on its trace."""
+        from qualify_api.creative.clip_avatar import ClipAvatarRefused  # noqa: PLC0415
+        from qualify_api.creative.clip_final import (  # noqa: PLC0415
+            CHILDREN_CHANGED,
+            CHILDREN_CHANGED_TEXT,
+            CHILDREN_NOT_READY,
+            CHILDREN_NOT_READY_TEXT,
+            CLIP_FINAL_PENDING,
+            FINISH_CLIP_FINAL,
+            expired_children,
+        )
+        from qualify_api.creative.creations import VideoCharge  # noqa: PLC0415
+
+        # read again under the lock: a double tap finds what the first one wrote
+        record = self._require_draft(tenant_id=tenant_id, draft_id=clip_id)
+        variant = self._repo.get_variant(tenant_id=tenant_id, variant_id=variant_id)
+        if variant is None or variant.draft_id != clip_id:
+            raise UnknownVariant(str(variant_id))
+        children = self._clip_ai_children(tenant_id, record)
+        video = self._clip_video(tenant_id, record)
+        if record.status == APPROVED and record.selected_variant_id == variant_id:
+            # a double tap, another tab: what the first approval did stands
+            logger.info("clip %s is approved already: nothing charged or ordered", clip_id)
+            return None
+        if self._approval_guard is not None:
+            self._approval_guard.check(
+                tenant_id=tenant_id, draft_id=clip_id, copy=variant.edited_copy or variant.copy
+            )
+        new_status = apply_transition(
+            record.status, DraftTrigger.APPROVE, selected_variant_id=variant_id
+        )
+        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+        if video is None or brief is None:
+            raise ClipAvatarRefused(
+                CHILDREN_NOT_READY, CHILDREN_NOT_READY_TEXT, raw="the Clip has no video"
+            )
+        for child in children:
+            if child.record.status not in (GENERATED, APPROVED):
+                raise ClipAvatarRefused(
+                    CHILDREN_NOT_READY,
+                    CHILDREN_NOT_READY_TEXT,
+                    raw=f"child {child.id} is {child.record.status}",
+                )
+        if not self._clip_plays_children(tenant_id, brief, video, children):
+            raise ClipAvatarRefused(CHILDREN_CHANGED, CHILDREN_CHANGED_TEXT)
+        waiting = {child.id: self._waiting_drafts(tenant_id, child.id) for child in children}
+        if expired_children(waiting):
+            raise DraftExpired()
+        # §13.4.2 (D6/D29): every child's REQUESTED seconds not charged yet, on its own
+        # row at the revision of the generation the Clip plays, with the Clip's own videos
+        # and avatar blocks — ONE call, all or nothing, before any write
+        revisions = {
+            child.id: self._generation_revision(tenant_id, child.record) for child in children
+        }
+        charges: list[VideoCharge] = []
+        own_videos, own_seconds = self._videos_of(tenant_id, record)
+        if own_videos:
+            charges.append(VideoCharge(record.id, record.revision, own_videos, own_seconds))
+        for child in children:
+            videos, seconds = self._videos_of(tenant_id, child.record)
+            if videos:
+                charges.append(VideoCharge(child.id, revisions[child.id], videos, seconds))
+        charges.extend(self._clip_avatar_charges(tenant_id, record))
+        charged: list[VideoCharge] = []
+        if charges and self._creations is not None:
+            charged = list(
+                self._creations.charged_videos_many(
+                    tenant_id=tenant_id, brand_id=record.brand_id, charges=charges
+                )
+            )
+        try:
+            moment = datetime.now(UTC)
+            self._repo.set_approved(
+                tenant_id=tenant_id,
+                draft_id=clip_id,
+                new_status=new_status,
+                variant_id=variant_id,
+                user_id=user_id,
+                approved_at=moment,
+            )
+            for child in children:
+                if child.record.status == APPROVED:
+                    continue  # approved with another version of the Clip
+                inherited = self._repo.variants_for(tenant_id=tenant_id, draft_id=child.id)
+                if not inherited:
+                    raise ClipAvatarRefused(
+                        CHILDREN_NOT_READY, CHILDREN_NOT_READY_TEXT, raw=f"{child.id}: no text"
+                    )
+                chosen = min(inherited, key=lambda v: v.ordinal)
+                self._repo.set_approved(
+                    tenant_id=tenant_id,
+                    draft_id=child.id,
+                    new_status=apply_transition(
+                        child.record.status, DraftTrigger.APPROVE, selected_variant_id=chosen.id
+                    ),
+                    variant_id=chosen.id,
+                    user_id=user_id,
+                    approved_at=moment,
+                )
+            # a child made without a vendor draft is final already: with none to finish,
+            # the Clip the owner approved IS its final (as a plain local Clip)
+            needs_final = any(
+                self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+                for child in children
+            )
+            mark = getattr(self._repo, "set_video_draft", None)
+            if needs_final and not callable(mark):
+                raise RuntimeError("the Clip's final cannot be marked on this repository")
+            # out of the calendar until its final is in place and confirmed
+            # (`draft_mode.draft_pending`); never a draft a Seedance final is ordered for
+            if needs_final and callable(mark):
+                mark(
+                    tenant_id=tenant_id,
+                    asset_id=video.id,
+                    changes={
+                        "finish": FINISH_CLIP_FINAL,
+                        "status": CLIP_FINAL_PENDING,
+                        "approved_revision": record.revision,
+                        "approved_at": moment.isoformat(),
+                        "approved_by": str(user_id),
+                        "preview_object_key": video.object_key,
+                        "children": [str(child.id) for child in children],
+                        "error": None,
+                    },
+                )
+            now = time.time()
+            try:
+                for child in children:
+                    assets = waiting[child.id]
+                    if not assets:
+                        continue  # its final is kept already (or on its way)
+                    if child.record.status != APPROVED:
+                        self._order_finals(
+                            tenant_id,
+                            child.id,
+                            assets,
+                            manual=False,
+                            schedule_for=clip_id,
+                            charge_revision=revisions[child.id],
+                        )
+                    elif any(
+                        final_retryable(draft_state(a.params), now, approved=True) for a in assets
+                    ):
+                        # approved earlier and its final failed (its seconds given back,
+                        # D9): ordered again the way «Intentar de nuevo» does, never charged
+                        self.retry_final(
+                            tenant_id=tenant_id,
+                            draft_id=child.id,
+                            charge_revision=revisions[child.id],
+                        )
+            except Exception:
+                if isinstance(self.dispatcher, QueueDispatcher):
+                    raise
+                logger.exception("clip %s approved; its children's finals not ordered", clip_id)
+            # waits until every child's final is kept; a no-op pass until then
+            if needs_final:
+                self._open_clip_final(tenant_id, clip_id)
+        except Exception:
+            if not isinstance(self._repo, PostgresContentRepository) and self._creations:
+                # Postgres rolls the charge back with the unit of work
+                for item in charged:
+                    self._creations.uncharge_videos(
+                        tenant_id=tenant_id, draft_id=item.draft_id, revision=item.revision
+                    )
+            raise
+        logger.info(
+            "clip %s approved by user %s: %d AI child(ren), %d charge(s) taken",
+            clip_id,
+            user_id,
+            len(children),
+            len(charged),
+        )
+        return variant, record.revision
+
+    def _retry_clip_final(
+        self, *, tenant_id: UUID, record: DraftRecord, children: Sequence[Any]
+    ) -> DraftDetail:
+        """«Intentar de nuevo» on an approved Clip with AI children: every child whose final
+        failed (or never left) is ordered again — free: its seconds were given back (D9)
+        and are never charged again — and an assembly with the finals that failed goes
+        back to pending with its run opened (it starts from the kept finals: nothing is
+        paid to the vendor again). A child whose vendor draft expired can no longer get a
+        final: it is marked so and its seconds given back (once: the refund is per video),
+        never ordered — the others are, so one expired child never blocks them
+        (`clip_final_view` then says `expired`, with no retry)."""
+        from qualify_api.creative.clip_final import (  # noqa: PLC0415
+            CLIP_FINAL_PENDING,
+            child_final_state,
+            failed_block,
+        )
+        from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT  # noqa: PLC0415
+
+        if record.status != APPROVED:
+            raise InvalidTransition(f"draft {record.id} is {record.status}, not approved")
+        now = time.time()
+        for child in children:
+            if child.record.status != APPROVED:
+                continue
+            assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            states = [(a, child_final_state(a.params, now)) for a in assets]
+            expired = [
+                a
+                for a, state in states
+                # newly expired: not marked (nor given back) yet
+                if state == "expired"
+                and (draft_state(a.params) or {}).get("error") != DRAFT_EXPIRED_TEXT
+                and final_retryable(draft_state(a.params), now, approved=True)
+            ]
+            for asset in expired:
+                self._repo.set_video_draft(
+                    tenant_id=tenant_id,
+                    asset_id=asset.id,
+                    changes={"status": DRAFT_FAILED, "error": DRAFT_EXPIRED_TEXT},
+                )
+            if expired:
+                self._refund_final_part(
+                    tenant_id, child.id, "draft_expired", tuple(a.id for a in expired)
+                )
+            if any(state == "failed" for _, state in states):
+                self.retry_final(
+                    tenant_id=tenant_id,
+                    draft_id=child.id,
+                    charge_revision=self._generation_revision(tenant_id, child.record),
+                )
+        video = self._clip_video(tenant_id, record)
+        if video is not None and failed_block(draft_state(video.params)):
+            self._repo.set_video_draft(
+                tenant_id=tenant_id,
+                asset_id=video.id,
+                changes={"status": CLIP_FINAL_PENDING, "error": None},
+            )
+        self._open_clip_final(tenant_id, record.id)
+        return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+
+    def run_clip_final(self, *, tenant_id: UUID, clip_id: UUID) -> bool:
+        """The `clip_final` phase (the creative worker, m-25129408): once EVERY AI child's
+        1080p is kept, the approved Clip is assembled again from the same recipe with
+        them (`clip_final.final_brief`; the scenes laid from their rows, which read their
+        finals) and its video row takes the result in place, with each child's final in
+        its provenance. Nothing to do (False) while a child's final is on its way or
+        failed (the owner's «Intentar de nuevo»), or when the Clip moved on. An assembly
+        that fails marks the Clip's block failed and the preview stays. US$0: no vendor."""
+        from qualify_api.creative.clip_final import (  # noqa: PLC0415
+            CLIP_FINAL_FAILED_TEXT,
+            CLIP_FINAL_PENDING,
+            FINISH_CLIP_FINAL,
+            ChildFinal,
+            child_final_key,
+            child_final_state,
+            final_brief,
+            final_write,
+            preview_key_of,
+        )
+
+        record = self._repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+        if record is None or record.status != APPROVED or record.parent_draft_id is not None:
+            return False
+        video = self._clip_video(tenant_id, record)
+        block = dict(draft_state(video.params) or {}) if video is not None else {}
+        if (
+            video is None
+            or block.get("finish") != FINISH_CLIP_FINAL
+            or block.get("status") != CLIP_FINAL_PENDING
+            or block.get("approved_revision") != record.revision
+        ):
+            return False
+        children = self._clip_ai_children(tenant_id, record)
+        finals: list[ChildFinal] = []
+        now = time.time()
+        for child in children:
+            drafted = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            # a child made without a vendor draft: its file is final already
+            assets = drafted or self._videos_only(tenant_id, child.id)
+            if not assets:
+                logger.error("clip %s: child %s has no video to finish", clip_id, child.id)
+                return False
+            for asset in assets:
+                state = child_final_state(asset.params, now) if drafted else "kept"
+                key = child_final_key(asset.params, asset.object_key)
+                preview = preview_key_of(asset)
+                if state != "kept" or key is None or preview is None:
+                    logger.info("clip %s: child %s final is %s; waits", clip_id, child.id, state)
+                    return False
+                raw = (draft_state(asset.params) or {}).get("raw_final")
+                seconds = raw.get("duration_seconds") if isinstance(raw, Mapping) else None
+                finals.append(
+                    ChildFinal(
+                        kind=child.kind,
+                        draft_id=child.id,
+                        slot=child.record.part_index,
+                        revision=self._generation_revision(tenant_id, child.record),
+                        asset_id=asset.id,
+                        preview_key=preview,
+                        final_key=key,
+                        seconds=(
+                            float(seconds)
+                            if child.kind == "ai_part"
+                            and isinstance(seconds, int | float)
+                            and not isinstance(seconds, bool)
+                            and seconds > 0
+                            else None
+                        ),
+                        params=asset.params or {},
+                    )
+                )
+        assemble = getattr(self._media, "assemble_clip_final", None)
+        store = self._final_store()
+        if not callable(assemble) or store is None:
+            logger.error("clip %s: no assembly or store for its final here", clip_id)
+            return False
+        _draft, brief, kit = self._final_context(tenant_id, clip_id)
+        swaps = {final.preview_key: final for final in finals if final.kind == "ai_part"}
+        outcome, digest = assemble(
+            tenant_id=tenant_id,
+            draft_id=clip_id,
+            brief=final_brief(brief, swaps),
+            kit=kit,
+            revision=record.revision,
+            heartbeat=self._heartbeat(tenant_id, clip_id),
+            aliases={final.final_key: final.preview_key for final in swaps.values()},
+        )
+        if outcome.failure is not None or not outcome.media:
+            logger.warning(
+                "clip %s: final assembly failed (%s); its preview stays", clip_id, outcome.failure
+            )
+            store.fail(
+                tenant_id=tenant_id,
+                clip_id=clip_id,
+                asset_id=video.id,
+                error=CLIP_FINAL_FAILED_TEXT,
+            )
+            return False
+        write = final_write(
+            outcome.media[0],
+            block=block,
+            preview=video,
+            revision=record.revision,
+            digest=digest,
+            finals=finals,
+        )
+        saved = bool(
+            store.save(
+                tenant_id=tenant_id,
+                clip_id=clip_id,
+                asset_id=video.id,
+                revision=record.revision,
+                write=write,
+            )
+        )
+        if saved:
+            logger.info("clip %s: final with %d child final(s) saved", clip_id, len(finals))
+        return saved
+
+    def clip_final_view(self, *, tenant_id: UUID, clip_id: UUID) -> Any:
+        """`clip_final.ClipFinalView` of an approved Clip with AI children (what the screen
+        shows: waiting, failed with «Intentar de nuevo», or ready to review) — None for any
+        other piece. Reads only."""
+        from qualify_api.creative.clip_final import final_view  # noqa: PLC0415
+
+        record = self._repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+        if record is None or record.status != APPROVED:
+            return None
+        video = self._clip_video(tenant_id, record)
+        if video is None:
+            return None
+        children = {
+            child.id: tuple(
+                a.params
+                for a in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            )
+            for child in self._clip_ai_children(tenant_id, record)
+            if child.record.status == APPROVED
+        }
+        return final_view(draft_state(video.params), children)
+
+    def _clip_avatar_charges(self, tenant_id: UUID, record: DraftRecord) -> tuple[Any, ...]:
+        """m-25112920: the `VideoCharge` of each avatar block of this Clip its recipe
+        plays and no approval charged yet — on the BLOCK's own charge row, so approving
+        another version of the Clip never charges it twice. Empty without blocks, for
+        anything but a top-level Clip, or without a quota; no lookup at all unless a
+        stretch can be a block. (D3 still holds for the owner's own stretches.)"""
+        if self._creations is None or record.parent_draft_id is not None:
+            return ()
+        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+        if brief is None or brief.kind is not ContentKind.CLIP:
+            return ()
+        from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+            clip_block_charges,
+            db_generated_sources,
+        )
+
+        resolver = self._clip_avatar_sources
+        if resolver is None:
+            if not isinstance(self._repo, PostgresContentRepository):
+                return ()
+            resolver = db_generated_sources
+        return clip_block_charges(
+            tenant_id=tenant_id,
+            clip_id=record.id,
+            brief=brief,
+            sources=lambda keys: resolver(tenant_id, keys),
+        )
+
+    def _charge_clip_blocks(
+        self, tenant_id: UUID, record: DraftRecord, clip_charge: UUID | None
+    ) -> tuple[Any, ...]:
+        """Charge the Clip's uncharged avatar blocks with its approval, all or nothing;
+        when the month cannot pay them, what the Clip's own approval charged is undone
+        too (`NotEnoughCreations`, nothing written). Only the blocks THIS call charged
+        (`charged_videos_many`) — what a failed approval undoes; a block another approval
+        charged meanwhile is never undone here."""
+        charges = self._clip_avatar_charges(tenant_id, record)
+        if not charges or self._creations is None:
+            return ()
+        try:
+            charged = self._creations.charged_videos_many(
+                tenant_id=tenant_id, brand_id=record.brand_id, charges=charges
+            )
+        except Exception:
+            if clip_charge is not None:
+                self._creations.uncharge_videos(
+                    tenant_id=tenant_id, draft_id=record.id, revision=record.revision
+                )
+            raise
+        return tuple(charged)
+
     def _charge_videos(self, tenant_id: UUID, record: DraftRecord) -> UUID | None:
         """The charge row this approval wrote its videos on, or None (no video, no
         quota, or already charged by an earlier approval of the same generation)."""
@@ -4351,6 +5868,15 @@ class ContentService:
         elif record.status != GENERATED:
             return None
         videos, seconds = self._videos_of(tenant_id, record)
+        # m-25112920: the Clip's avatar blocks no approval charged yet, as `approve`
+        blocks = self._clip_avatar_charges(tenant_id, record)
+        videos += sum(block.videos for block in blocks)
+        seconds += sum(block.seconds for block in blocks)
+        # m-25129408: and its AI children's requested seconds not charged yet, as `approve`
+        for child in self._clip_ai_children(tenant_id, record):
+            child_videos, child_seconds = self._videos_of(tenant_id, child.record)
+            videos += child_videos
+            seconds += child_seconds
         if not videos:
             return None
         balance = self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
@@ -4412,6 +5938,21 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft_id} has no readable brief")
+        if (
+            brief.media.clip_avatar_plan
+            or brief.media.character_scenes
+            or brief.media.derived_from_brief_id is not None
+        ):
+            # m-25119867 (R6): a Clip with avatar blocks — waiting for them, or made from
+            # them (their videos belong to THIS Clip) — is made again from the editor,
+            # never copied: refused before anything is written or charged
+            from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+                RECREATE_FROM_EDITOR_CODE,
+                RECREATE_FROM_EDITOR_TEXT,
+                ClipAvatarRefused,
+            )
+
+            raise ClipAvatarRefused(RECREATE_FROM_EDITOR_CODE, RECREATE_FROM_EDITOR_TEXT)
         return self.create_draft(
             tenant_id=tenant_id, brand_id=record.brand_id, brief=brief, user_id=user_id
         )
@@ -4434,10 +5975,14 @@ class ContentService:
         *,
         manual: bool = True,
         schedule_for: UUID | None = None,
+        charge_revision: int | None = None,
     ) -> None:
         """`schedule_for` (VE-10b): the piece whose publications set the night lane — a
         part's finals follow its video by parts' calendar, not their own (a part is
-        never on the calendar)."""
+        never on the calendar). `charge_revision` (m-25129408): the revision whose charge
+        row paid these finals when it is not the draft's current one (a Clip's child is
+        charged at the revision of the generation the Clip plays), so a failed final gives
+        its seconds back there."""
         if not assets:
             return
         from qualify_api.creative.final_review import configured_night_hours, schedule_final
@@ -4482,7 +6027,13 @@ class ContentService:
                     "final_batch_not_before": policy.not_before.isoformat(),
                     "attempt": uuid4().hex,
                     "claim": None,
-                    "charge_revision": None if ordered_by is None else ordered_by.revision,
+                    "charge_revision": (
+                        charge_revision
+                        if charge_revision is not None
+                        else None
+                        if ordered_by is None
+                        else ordered_by.revision
+                    ),
                 },
             )
         if self.dispatcher is None:
@@ -4530,7 +6081,9 @@ class ContentService:
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
     @transactional_dispatch
-    def retry_final(self, *, tenant_id: UUID, draft_id: UUID) -> DraftDetail:
+    def retry_final(
+        self, *, tenant_id: UUID, draft_id: UUID, charge_revision: int | None = None
+    ) -> DraftDetail:
         """Order again the finals that failed (or were left half-made by a dead process:
         `rendering` past `FINAL_STALE_SECONDS` since their own work started, or never
         ordered because ordering failed after the approval was saved) of an
@@ -4548,6 +6101,10 @@ class ContentService:
         ):
             # VE-10b: its parts' finals and its local final join, never a vendor final
             return self._retry_parts_final(tenant_id=tenant_id, record=record)
+        children = self._clip_ai_children(tenant_id, record)
+        if children:
+            # m-25129408: a Clip's AI children's finals and its assembly with them
+            return self._retry_clip_final(tenant_id=tenant_id, record=record, children=children)
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {draft_id} is {record.status}, not approved")
         now = time.time()
@@ -4598,9 +6155,9 @@ class ContentService:
                 )
                 if outcome == "initial":
                     initial.append(asset)
-            self._order_finals(tenant_id, draft_id, tuple(initial))
+            self._order_finals(tenant_id, draft_id, tuple(initial), charge_revision=charge_revision)
         else:
-            self._order_finals(tenant_id, draft_id, live)
+            self._order_finals(tenant_id, draft_id, live, charge_revision=charge_revision)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
     def run_finalize(self, *, tenant_id: UUID, draft_id: UUID) -> None:
@@ -4692,18 +6249,50 @@ class ContentService:
             self._repo.budget_state(tenant_id=tenant_id, brand_id=draft.brand_id)
             or _UNLIMITED_BUDGET
         )
-        outcome = self._media.finalize(
-            tenant_id=tenant_id,
-            draft_id=draft_id,
-            brief=brief,
-            kit=kit,
-            asset=asset,
-            budget=BudgetContext(remaining_usd=budget.remaining_usd, hard_stop=budget.hard_stop),
-            revision=draft.revision,
-            on_raw_kept=self._raw_final_recorder(tenant_id, asset.id),
-        )
+        # m-25103284: a part's final composed again takes minutes; its `rendering_at` is
+        # stamped while it runs, so the screen never reads it as stuck
+        # (`FINAL_STALE_SECONDS`). The beat stops before the final is settled.
+        with _beating(self._rendering_stamp(tenant_id, asset.id), FINAL_HEARTBEAT_EVERY_S):
+            outcome = self._media.finalize(
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                brief=brief,
+                kit=kit,
+                asset=asset,
+                budget=BudgetContext(
+                    remaining_usd=budget.remaining_usd, hard_stop=budget.hard_stop
+                ),
+                revision=draft.revision,
+                on_raw_kept=self._raw_final_recorder(tenant_id, asset.id),
+            )
         if not outcome.pending:
             self._settle_final(tenant_id, draft_id, draft.brand_id, asset.id, None, outcome)
+
+    def queued_final_composes(self, *, tenant_id: UUID, draft_id: UUID, asset_id: UUID) -> bool:
+        """m-25103284: whether this queued final is a part's raw 1080p composed again with
+        its preview's recipe (`recompose.part_final_composes`) — the creative worker runs
+        it off its main loop, its lease kept. False when the asset is gone."""
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            part_final_composes,
+        )
+
+        assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
+        asset = next((a for a in assets if a.id == asset_id), None)
+        return asset is not None and part_final_composes(asset.params)
+
+    def _rendering_stamp(self, tenant_id: UUID, asset_id: UUID) -> Callable[[], None]:
+        """A beat that restarts the final's `rendering_at` (as `_final_binding.keep_fresh`);
+        a write that fails is logged, never a reason to stop the final."""
+
+        def stamp() -> None:
+            try:
+                self._repo.set_video_draft(
+                    tenant_id=tenant_id, asset_id=asset_id, changes={"rendering_at": time.time()}
+                )
+            except Exception:  # noqa: BLE001 — a sign of life, never the final
+                logger.warning("final of asset %s: rendering_at not renewed", asset_id)
+
+        return stamp
 
     def _final_binding(
         self, tenant_id: UUID, draft: DraftRecord, asset_id: UUID
@@ -4734,12 +6323,21 @@ class ContentService:
         final whose last write never lands — the process died, the database was down —
         is finished by the next try from the saved file instead of being paid again.
         Never raises: when this write fails, the outcome still carries the raw file
-        (`FinalOutcome.draft_changes`) to the final write."""
+        (`FinalOutcome.draft_changes`) to the final write. m-25111780: it also marks the
+        raw file's spend as not recorded yet (`FINAL_USAGE_DUE`, its task id) — the
+        settle that records it clears the mark in the same transaction, and a later pass
+        that finishes the final from this file records it while the mark stands."""
 
         def record(raw: Mapping[str, Any]) -> None:
+            task = raw_final_task_id(raw)
             try:
                 self._repo.set_video_draft(
-                    tenant_id=tenant_id, asset_id=asset_id, changes={"raw_final": dict(raw)}
+                    tenant_id=tenant_id,
+                    asset_id=asset_id,
+                    changes={
+                        "raw_final": dict(raw),
+                        **({FINAL_USAGE_DUE: task} if task is not None else {}),
+                    },
                 )
             except Exception:
                 logger.exception("final of asset %s: raw final not recorded yet", asset_id)
@@ -4778,14 +6376,36 @@ class ContentService:
         """The final (or its failure) and its spend in one write — and when that write
         fails, the spend again with the video marked failed: money spent is never lost
         silently."""
-        usage = tuple(self._media_usage(outcome.usage))
-        for item in usage:
+        # m-25111780: what paid this pass's raw 1080p goes apart (`raw_usage`): the
+        # repository drops it when another pass already recorded that task
+        raw_paid = tuple(outcome.raw_usage)
+        usage = tuple(
+            self._media_usage([u for u in outcome.usage if not any(u is paid for paid in raw_paid)])
+        )
+        raw_usage = tuple(self._media_usage(raw_paid))
+        for item in (*usage, *raw_usage):
             cost_logger.info(
                 "draft %s final: %s %s %s USD",
                 draft_id,
                 item.provider,
                 item.model_id,
                 item.cost_usd,
+            )
+        # m-25111780: a raw 1080p an earlier pass paid for, its settle rolled back (lease
+        # lost): its spend goes with this settle, once — the repository records it only
+        # while the row still marks that task due
+        held = tuple(self._media_usage(outcome.held_usage))
+        raw = (outcome.draft_changes or {}).get("raw_final")
+        final_task_id = raw_final_task_id(raw) if isinstance(raw, Mapping) else None
+        for item in held:
+            cost_logger.info(
+                "draft %s final: %s %s %s USD paid by an earlier pass (task %s), recorded "
+                "now if still due",
+                draft_id,
+                item.provider,
+                item.model_id,
+                item.cost_usd,
+                final_task_id,
             )
         first_error = None if outcome.media is not None else outcome.detail
         writes: tuple[tuple[MediaWrite | None, str | None], ...] = (
@@ -4805,6 +6425,9 @@ class ContentService:
                     spent_usd=outcome.spent_usd,
                     claim=claim,
                     draft_changes=outcome.draft_changes,
+                    held_usage=held,
+                    final_task_id=final_task_id,
+                    raw_usage=raw_usage,
                 )
                 if media is None:
                     # the vendor failed it, or it could not be saved: no final for the
@@ -4813,6 +6436,18 @@ class ContentService:
                         tenant_id, draft_id, error or "final_failed", (asset_id,)
                     )
                 return
+            except CheckpointError:
+                # m-25103284: the run's lease is gone (`fence`) — another pass owns the
+                # final now. Nothing is failed or refunded here: the run stays undone and
+                # the next pass finishes it from what is kept (the raw 1080p, a composed
+                # final already under its key: `_held_final`), never paying it again.
+                cost_logger.error(
+                    "draft %s final: lease lost before it was saved; %s USD spent, the "
+                    "next pass records the final from the kept file",
+                    draft_id,
+                    outcome.spent_usd,
+                )
+                raise
             except Exception:
                 logger.exception("final of draft %s: could not save it", draft_id)
         cost_logger.error(
@@ -4978,6 +6613,17 @@ class ContentService:
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written
             self._refuse_own_media(tenant_id=tenant_id, draft_id=draft_id, brief_id=record.brief_id)
+            if record.parent_draft_id is not None:
+                stored = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+                if stored is not None and stored.kind is ContentKind.CHARACTER_SCENE:
+                    # m-25128784: a scene is made again with «Intentar de nuevo» of its
+                    # Clip (the daily cap counts it), never regenerated on its own here
+                    raise ValueError("a character scene of a Clip is not made again on its own")
+                if stored is not None and stored.media.clip_avatar_block:
+                    # m-25112920: a Clip's avatar block is paid OmniHuman with no charge of
+                    # its own — never made again here, past the quota check of
+                    # `clip_avatar.create_block` (a new block is asked for instead)
+                    raise ValueError("an avatar block of a Clip is not made again on its own")
         if regenerate and record.status == REJECTED:
             # Already rejected: "Rechazar y regenerar" only needs the regenerate edge.
             # Applying REJECT again is not a legal edge (rejected → rejected) and used to

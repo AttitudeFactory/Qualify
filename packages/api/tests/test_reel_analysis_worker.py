@@ -631,6 +631,42 @@ def test_r4_run_accepts_analyze_run_ideas_as_its_idea_analyzer(world) -> None:
     assert row.post_id == "R4" and row.source_key is not None
 
 
+def test_a_one_account_read_keeps_its_ideas_videos_in_r2_without_a_model_call(
+    world, monkeypatch
+) -> None:
+    """RF-07a: «Ver sus reels ahora» leaves its ideas' videos in R2 like a weekly run, so
+    «Hacer uno parecido» works after the CDN link expires — and never calls the model,
+    even on a worker whose describe step is on."""
+    from qualify_api.referentes import reel_covers
+    from qualify_api.referentes import reel_worker as rw
+
+    worker, store, bucket, cdn, _ = world
+    describe = FakeDescribe()
+    monkeypatch.setattr(w, "default_worker", lambda **_: replace(worker, describe=describe))
+    covers: list[tuple[UUID, UUID, int]] = []
+    monkeypatch.setattr(
+        reel_covers,
+        "copy_idea_covers",
+        lambda tenant, run, sources: covers.append((tenant, run, len(sources))),
+    )
+    ideas = [
+        reel_runs.IdeaSource("instagram", "K1", "https://www.instagram.com/reel/K1/", IG_URL),
+        reel_runs.IdeaSource("instagram", "K2", "https://www.instagram.com/reel/K2/", IG_URL),
+    ]
+    assert rw.production_keep_hook(TENANT, BRAND, RUN, ideas) == Decimal("0")
+    assert covers == [(TENANT, RUN, 2)]
+    rows = {r.post_id: r for r in store.rows()}
+    assert set(rows) == {"K1", "K2"}
+    for row in rows.values():
+        assert row.source_key == reel_source_key("instagram", row.post_id, row.id)
+        assert row.source_key in bucket.objects and row.status == STATUS_QUEUED
+        assert row.source_purge_after is not None  # gone with every source after 30 days
+    assert describe.calls_made == 0 and len(cdn.calls) == 2
+    # a second read of the same account downloads nothing again
+    assert rw.production_keep_hook(TENANT, BRAND, RUN, ideas) == Decimal("0")
+    assert len(cdn.calls) == 2 and describe.calls_made == 0
+
+
 def test_one_broken_idea_never_stops_the_others(world, monkeypatch) -> None:
     worker, store, *_ = world
     original = store.ensure

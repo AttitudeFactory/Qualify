@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from qualify_api.ads.money import budget_field, money_display
 from qualify_api.ads.wizard import WEBSITE_CTAS
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 
@@ -40,12 +41,19 @@ VIDEO_STEPS = ("source", "feed_video", "vertical_video", "text", "country", "bud
 # m-25026350: a story with a link button is ONLY an ad (no organic story): one 9:16 file,
 # shown only in Instagram stories. A single source or a single file is not a step.
 STORY_STEPS = ("source", "story_media", "story_link", "story_audience", "budget")
+# m-25113484: an Instagram feed carousel of 2 to 10 Catálogo products; the piece lends
+# only its text, link and button.
+CAROUSEL_STEPS = ("source", "products", "text", "country", "budget")
+CAROUSEL_MIN, CAROUSEL_MAX = 2, 10
+CAROUSEL_COUNT = "Elige de 2 a 10 productos de tu Catálogo."
+CAROUSEL_FULL = "10 de 10: ya está lleno. Toca uno elegido para quitarlo."
 STEP_TITLE_BY_KEY = dict(zip(PUBLISHED_STEPS, STEP_TITLES, strict=True)) | {
     "images": "Elige las dos imágenes del anuncio",
     "feed_video": "Video para el perfil",
     "vertical_video": "Video vertical de pantalla completa",
     "text": "¿Qué dirá tu anuncio?",
     "country": "¿En qué país quieres mostrarlo?",
+    "products": "¿Qué productos van en el carrusel?",
     "story_media": "¿Qué imagen o video lleva tu historia?",
     "story_link": "¿A dónde lleva el botón?",
     "story_audience": "¿Quién la ve?",
@@ -73,10 +81,84 @@ STORY_PREVIEW_BUTTON = "Ver cómo queda (sin cobrar)"
 STORY_AUTO_CHANGES_LABEL = "Ajustes por su cuenta"
 STORY_AUTO_CHANGES = "No: el anuncio sale tal como lo apruebas"
 STORY_BACK_TO_PIECE = "Volver a la pieza"
-STORY_EMPTY = (
-    "Esta pieza no tiene una imagen o un video vertical (9:16) listo para anunciar en "
-    "historias. Vuelve a la pieza y revisa que esté aprobada y sin publicar."
+#: HIS-2 (m-25130282): why this historia cannot be a story ad, one text per cause the
+#: backend names (`qualify_api.ads.story_readiness.StoryBlock`) with its next step, and
+#: the link to where that step happens (None: the piece, «Volver a la pieza»).
+STORY_TUS_REDES = ("Ir a Tus redes", "/connections")
+STORY_POR_APROBAR = ("Ir a Por aprobar", "/drafts")
+STORY_TU_MARCA = ("Ir a Tu marca", "/brand/kit#permisos-de-meta")
+STORY_COP_ONLY = (
+    "Por ahora, este anuncio solo funciona con cuentas publicitarias en pesos colombianos. "
+    "Elige una cuenta en pesos colombianos en Tus redes."
 )
+STORY_BLOCKS: dict[str, tuple[str, tuple[str, str] | None]] = {
+    "missing": (
+        "No encontramos esta historia. Búscala de nuevo en Por aprobar.",
+        STORY_POR_APROBAR,  # the piece itself is gone: no «Volver a la pieza»
+    ),
+    "not_approved": (
+        "Esta historia todavía no está aprobada. Apruébala y vuelve a tocar «Promocionar "
+        "como anuncio».",
+        None,
+    ),
+    "edited": (
+        "Cambiaste esta historia después de aprobarla. Apruébala otra vez para anunciarla.",
+        None,
+    ),
+    "files_deleted": (
+        "Ya no tenemos los archivos de esta historia porque es antigua. Créala de nuevo para "
+        "anunciarla.",
+        None,
+    ),
+    "no_vertical": (
+        "Esta historia no tiene una foto o un video vertical, de pantalla completa. Créala de "
+        "nuevo en formato de historia para anunciarla.",
+        None,
+    ),
+    "video_without_cover": (
+        "Este video no trae una foto de portada vertical, y por ahora no podemos anunciarlo "
+        "sin ella. Mientras tanto, anuncia una historia con foto.",
+        None,
+    ),
+    # N1's automatic cover (m-25188222): still being made, or the video gave no frame.
+    "cover_pending": (
+        "Estamos preparando la portada de este video para el anuncio. Vuelve en unos minutos "
+        "y toca otra vez «Promocionar como anuncio».",
+        None,
+    ),
+    "cover_failed": (
+        "No pudimos sacar una portada de este video, y sin ella no podemos anunciarlo. Crea "
+        "otra historia con un video distinto, o anuncia una historia con foto.",
+        None,
+    ),
+    "button": (
+        "El botón de esta historia es para chatear o llamar, o su enlace no funciona. Un "
+        "anuncio en historias solo puede llevar a tu página web. Cambia el botón en la pieza "
+        "y vuelve.",
+        None,
+    ),
+    "enhancements": (
+        "Tu marca permite que Meta cambie tus anuncios, y este anuncio debe salir tal como lo "
+        "apruebas. Apaga esos cambios en Tu marca, en «Qué puede cambiar Meta en tus "
+        "anuncios».",
+        STORY_TU_MARCA,
+    ),
+    "no_ad_account": (
+        "Esta marca todavía no tiene una cuenta publicitaria elegida. Elígela en Tus redes y "
+        "vuelve.",
+        STORY_TUS_REDES,
+    ),
+    "reconnect": (
+        "Tu cuenta publicitaria se desconectó. Conéctala de nuevo en Tus redes y vuelve.",
+        STORY_TUS_REDES,
+    ),
+    "ad_permission": (
+        "Falta tu permiso para anunciar, o ya venció. Autoriza los anuncios de nuevo en Tus "
+        "redes y vuelve.",
+        STORY_TUS_REDES,
+    ),
+    "currency": (STORY_COP_ONLY, STORY_TUS_REDES),
+}
 #: `/drafts/<id>/promote?formato=historia` — the wizard opened as a story with a button.
 STORY_FORMAT = "historia"
 #: Tu semana's historia (m-25026350): the option, and its one-line notice BEFORE the wizard.
@@ -90,8 +172,29 @@ STORY_AD_ONLY = (
     "Si haces el anuncio, esta historia ya no sale en tu perfil. No se cobra nada hasta que "
     "apruebes el presupuesto."
 )
-STORY_AD_CONTINUE = "Hacer anuncio pagado"
+#: HIS-1 (m-25130281): a historia's card opens the story-only ad, and the wizard says so.
+#: Founder 2026-11-27: one name for this action everywhere (card and Tu semana).
+STORY_PROMOTE = "Promocionar como anuncio"
+#: The card's and the piece page's line while N1's cover is being made (m-25188222), in
+#: place of the link that is not offered yet.
+STORY_COVER_PENDING = (
+    "Estamos preparando la portada de este video. Vuelve en unos minutos para promocionarlo "
+    "como anuncio."
+)
+STORY_AD_CONTINUE = STORY_PROMOTE
+STORY_PAID_NOTE = (
+    "Esto crea un anuncio pagado que se muestra entre las historias de otras cuentas. "
+    "Tu historia no cambia."
+)
 STORY_AD_DECLINE = "Dejar la historia sin botón"
+#: N3 (m-25142902): the piece already has a story ad (another tab, a reload, another phone).
+STORY_AD_LABEL = "Anuncio en historias"
+STORY_HAS_AD = "Esta historia ya tiene un anuncio"
+STORY_SEE_EXISTING = "Ver el anuncio que ya tienes"
+STORY_CREATE_ANOTHER = "Crear otro anuncio"
+STORY_SEE_PIECE = "Ver la historia"
+STORY_SEE_ALL = "Ver tus anuncios"  # the existing one has no campaign yet: the whole list
+STORY_CHOOSE_FIRST = "Primero elige arriba: ver el anuncio que ya tienes o crear otro."
 #: The 9:16 safe zones Instagram covers with the account name (top) and the button (bottom).
 STORY_SAFE_TOP = "Aquí va tu nombre"
 STORY_SAFE_BOTTOM = "Aquí va el botón"
@@ -222,6 +325,17 @@ class AdMediaVM:
 
 
 @dataclass(frozen=True)
+class CarouselProductVM:
+    """A Catálogo product that can be a carousel card; `order` is its card (0 = out)."""
+
+    id: str
+    name: str = ""
+    price_label: str = ""
+    photo_key: str = ""  # upload-store key, resolved by the page like the Catálogo does
+    order: int = 0
+
+
+@dataclass(frozen=True)
 class PromotionSourceVM:
     id: str
     account_label: str
@@ -257,11 +371,14 @@ class PromotionSourceVM:
     default_headline: str = ""
     default_country: str = ""
     story: bool = False  # m-25026350: one 9:16 file, an ad only in Instagram stories
+    # m-25113484 (media_kind "carousel"): the brand's products that can be cards.
+    products: list[CarouselProductVM] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PromotionDraftVM:
     source_id: str = ""
+    currency: str = ""  # the chosen source's ad account currency (m-25091394)
     goal: str = "visit"  # "visit" (link), "lead" (Meta form) or "chat" (m-24828980)
     channel: str = ""  # "whatsapp" | "instagram_direct" for the chat goal
     welcome_text: str = ""
@@ -311,6 +428,7 @@ class PromotionDraftVM:
     story: bool = False
     # The piece offers a single source (one ad account, one kind): not a step (story only).
     single_source: bool = False
+    product_ids: list[str] = field(default_factory=list)  # carousel cards, in order
 
 
 @dataclass(frozen=True)
@@ -411,20 +529,35 @@ def promotion_result(raw: object, expected_id: str) -> PromotionResultVM:
     )
 
 
-def cop_minor(value: str) -> int:
-    """Whole pesos, never a float or an ambiguous thousands separator."""
+def budget_minor(value: str, currency: str) -> int:
+    """Whole units of the account's currency (`budget_field`), in hundredths; never a float
+    or an ambiguous thousands separator. COP, USD and UYU all take whole units."""
+    unit = budget_field(currency) or budget_field("COP")
     value = value.strip()
     if not value.isascii() or not value.isdigit() or not 0 < int(value) < 10**10:
-        raise ValueError("Escribe el presupuesto en pesos, sin puntos ni comas. Ejemplo: 25000.")
-    return int(value) * 100
+        raise ValueError(
+            f"Escribe el presupuesto en {unit.unit_name}, sin puntos ni comas. "
+            f"Ejemplo: {unit.example_minor // 100}."
+        )
+    return int(value) * unit.step_minor
 
 
-def cop_label(value: str) -> str:
+def budget_field_copy(currency: str) -> list[str]:
+    """[label, placeholder, hint] of the budget input in the account's currency."""
+    unit = budget_field(currency) or budget_field("COP")
+    return [
+        f"Presupuesto total en {unit.unit_name}",
+        f"Ejemplo: {unit.example_minor // 100}",
+        f"En {unit.unit_name} enteros, para todo el período, no por día.",
+    ]
+
+
+def budget_money(value: str, currency: str) -> str:
+    """«$25.000 COP», «$10 USD», «$400 UYU» (`money_display`), or «Presupuesto por definir»."""
     try:
-        minor = cop_minor(value)
+        return money_display(budget_minor(value, currency), currency)
     except ValueError:
         return "Presupuesto por definir"
-    return "$" + f"{minor // 100:,}".replace(",", ".") + " COP"
 
 
 def readable_date(value: str) -> str:
@@ -456,6 +589,8 @@ def step_keys(draft: PromotionDraftVM) -> tuple[str, ...]:
         skip = {"source"} if draft.single_source else set()
         skip |= {"story_media"} if draft.single_vertical else set()
         return tuple(key for key in STORY_STEPS if key not in skip)
+    if draft.media_kind == "carousel":
+        return CAROUSEL_STEPS
     if draft.media_kind == "videos":
         skip = {"feed_video"} if draft.single_feed else set()
         skip |= {"vertical_video"} if draft.single_vertical else set()
@@ -516,6 +651,9 @@ UNPUBLISHED_PROBLEMS = {
     "story_audience": lambda d: (
         "" if d.country in COUNTRY_LABELS else "Elige el país donde quieres mostrar tu historia."
     ),
+    "products": lambda d: (
+        "" if CAROUSEL_MIN <= len(d.product_ids) <= CAROUSEL_MAX else CAROUSEL_COUNT
+    ),
 }
 
 
@@ -543,7 +681,8 @@ def text_problem(draft: PromotionDraftVM) -> str:
         return "Escribe el texto del anuncio."
     if len(draft.message) > 2200:
         return "El texto del anuncio admite hasta 2.200 caracteres."
-    if not draft.headline.strip():
+    # A carousel sends no title: each card carries its product's name and price.
+    if not draft.headline.strip() and draft.media_kind != "carousel":
         return "Escribe el título del anuncio."
     if len(draft.headline) > 100:
         return "El título del anuncio admite hasta 100 caracteres."
@@ -618,7 +757,7 @@ def step_problem(draft: PromotionDraftVM, step: int, timezone_name: str = "") ->
         return ""
     if key == "budget":
         try:
-            cop_minor(draft.budget)
+            budget_minor(draft.budget, draft.currency)
             start = local_datetime(draft.start_local, timezone_name)
             end = local_datetime(draft.end_local, timezone_name)
             if end <= start:
@@ -680,7 +819,9 @@ def first_problem(draft: PromotionDraftVM, timezone_name: str) -> str:
             return UNPUBLISHED_PROBLEMS["story_media"](draft)
         if draft.media_kind == "videos" and not draft.vertical_cover_id:
             return "Elige la portada del video."
-    elif draft.media_kind and not (draft.feed_asset_id and draft.vertical_asset_id):
+    elif draft.media_kind not in {"", "carousel"} and not (
+        draft.feed_asset_id and draft.vertical_asset_id
+    ):
         return "Elige los dos archivos de la pieza para el anuncio."
     elif draft.media_kind == "videos" and not (draft.feed_cover_id and draft.vertical_cover_id):
         return UNPUBLISHED_PROBLEMS["covers"](draft)
@@ -723,3 +864,31 @@ def step_counter(
     if not kind:
         return step, total
     return (total + 1 if reviewed else step), total + 1
+
+
+def toggle_carousel_product(chosen: list[str], product_id: str) -> list[str]:
+    """A tap on a product: chosen → out (the next cards move up); not chosen → the last
+    card, unless there are already ten (the counter says so, next to the cards)."""
+    if product_id in chosen:
+        return [row for row in chosen if row != product_id]
+    if len(chosen) >= CAROUSEL_MAX:
+        return list(chosen)
+    return [*chosen, product_id]
+
+
+def carousel_choices(
+    products: list[CarouselProductVM], chosen: list[str]
+) -> list[CarouselProductVM]:
+    position = {product_id: n for n, product_id in enumerate(chosen, 1)}
+    return [replace(row, order=position.get(row.id, 0)) for row in products]
+
+
+def carousel_count_label(count: int) -> str:
+    """The limit said before the first tap, then how many and how many are left."""
+    if count <= 0:
+        return CAROUSEL_COUNT
+    if count < CAROUSEL_MIN:
+        return "1 elegido · elige al menos 1 más"
+    if count >= CAROUSEL_MAX:
+        return CAROUSEL_FULL
+    return f"{count} de {CAROUSEL_MAX} elegidos"

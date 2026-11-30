@@ -36,6 +36,7 @@ from qualify_api.ads.live_wizard import (
     spend_cap_exceeded,
     spend_cap_room,
 )
+from qualify_api.ads.money import META_CURRENCY_OFFSETS, from_meta, money_display, to_meta
 from qualify_api.ads.promotion_repository import PostgresPromotionRepository
 from qualify_api.ads.promotions import Promotion, fingerprint
 from qualify_api.ads.results import ResultsUnavailable
@@ -53,6 +54,32 @@ from qualify_api.tenancy.acting import current_acting_login
 
 RESOURCES = ("ads", "adsets", "campaigns")
 UNKNOWN = "No pudimos confirmar el cambio. Actualiza el estado antes de intentar otro cambio."
+# Meta: «You can only change your ad set budget 4 times per hour» (error 613, subcode
+# 1487632; Marketing API rate limiting, discovery §4). One promotion = one ad set.
+HOURLY_BUDGET_EDITS = 4
+TOO_MANY_EDITS = (
+    "Ya cambiaste el presupuesto varias veces en la última hora y Meta no deja más por ahora. "
+    "Inténtalo de nuevo en una hora."
+)
+
+
+def _budget_edits_last_hour(scope: ResultScope) -> int:
+    """Budget edits claimed for this promotion in the last hour, whatever their outcome (an
+    uncertain one may have reached Meta)."""
+    with tenant_session(scope.tenant_id, independent=True) as session:
+        return session.scalar(
+            text(
+                "SELECT count(*) FROM ad_promotion_operations WHERE promotion_id=:id "
+                "AND action='budget' AND created_at > now() - interval '1 hour'"
+            ),
+            {"id": scope.promotion_id},
+        )
+
+
+def _hourly_guard(scope: ResultScope, action: str) -> None:
+    """Refuses before any Meta call, in prepare and again in confirm."""
+    if action == "budget" and _budget_edits_last_hour(scope) >= HOURLY_BUDGET_EDITS:
+        raise ResultsUnavailable(TOO_MANY_EDITS)
 
 
 def _actor(scope: ResultScope) -> UUID:
@@ -83,8 +110,9 @@ def _context(scope: ResultScope) -> tuple[Promotion, str, LiveWizardGateway, Any
         not consent
         or original is None
         or original.status != "active"
-        or original.request.get("currency") != "COP"
-        or original.request.get("meta_currency_offset") != 1
+        or original.request.get("currency") not in META_CURRENCY_OFFSETS
+        or original.request.get("meta_currency_offset")
+        != META_CURRENCY_OFFSETS[original.request["currency"]]
         or original.request.get("budget_kind") != "lifetime"
         or original.request.get("publish_attempt_id") is None
         or set(original.ids) != {"campaigns", "adsets", "adcreatives", "ads"}
@@ -177,9 +205,9 @@ def _intent(
         ):
             raise ResultsUnavailable("Escribe un monto sin centavos y distinto del actual.")
         request["budget_minor"] = budget_minor
-        payload = {"lifetime_budget": budget_minor // 100}
-        amount = f"{budget_minor // 100:,}".replace(",", ".")
-        summary = f"Cambiar el presupuesto total a {amount} COP."
+        payload = {"lifetime_budget": to_meta(budget_minor, request["currency"])}
+        amount = money_display(budget_minor, request["currency"])
+        summary = f"Cambiar el presupuesto total a {amount}."
     elif action == "end_time" and budget_minor is None and isinstance(end_time, datetime):
         if end_time.utcoffset() is None or end_time <= max(
             datetime.now(UTC), datetime.fromisoformat(request["start_time"])
@@ -211,10 +239,24 @@ def _values(promotion: Promotion) -> dict[str, Any]:
 
 
 def _whole(value: Any) -> int | None:
-    """A Meta amount in its own unit (whole pesos for COP, offset 1): int or digit string."""
+    """A Meta amount in its own unit (whole pesos for COP, cents for USD/UYU)."""
     if isinstance(value, int) and not isinstance(value, bool):
         return value if value >= 0 else None
     return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,18}", value) else None
+
+
+def meta_daily_minimum(rows: list[dict[str, Any]], currency: str) -> int | None:
+    """The largest `min_daily_budget*` of the one `currency` row of `act_/minimum_budgets`,
+    in Meta's unit (whole pesos for COP); None when absent, repeated or malformed."""
+    rows = [row for row in rows if row.get("currency") == currency]
+    daily = (
+        [_whole(v) for k, v in rows[0].items() if k.startswith("min_daily_budget")]
+        if len(rows) == 1
+        else []
+    )
+    if not daily or any(value is None or value <= 0 for value in daily):
+        return None
+    return max(daily)  # type: ignore[type-var]
 
 
 def _decrease(action: str, before: Promotion, after: Promotion) -> bool:
@@ -234,7 +276,8 @@ async def _spend_cap_guard(
     compared with what the cap still allows (`spend_cap - amount_spent`, which already
     counts this ad's spend). No cap blocks nothing; a failed read refuses the raise.
     """
-    raise_meta = (new_minor - promotion.request["budget_minor"]) // 100
+    currency = promotion.request["currency"]
+    raise_meta = to_meta(new_minor - promotion.request["budget_minor"], currency)
     # A failed read (MarketingError) refuses the raise: results_service maps it to its retry
     # message. Money safety: a raise is never sent without reading the cap first.
     async with gateway.client(source) as client:
@@ -246,7 +289,9 @@ async def _spend_cap_guard(
     if adset.get("id") != promotion.ids["adsets"] or unspent is None:
         unspent = 0  # Unknown unspent budget: the raise alone still has to fit.
     if unspent + raise_meta > room:
-        raise ResultsUnavailable(spend_cap_exceeded(room, 1, "COP"))
+        raise ResultsUnavailable(
+            spend_cap_exceeded(room, META_CURRENCY_OFFSETS[currency], currency)
+        )
 
 
 FLOOR_UNAVAILABLE = "No pudimos comprobar lo gastado y el mínimo de Meta. Inténtalo de nuevo."
@@ -257,9 +302,9 @@ async def _decrease_floor(
 ) -> dict[str, int]:
     floor = await _budget_floor(gateway, source, promotion)
     if new_minor < floor["floor"]:
-        amount = f"{floor['floor'] // 100:,}".replace(",", ".")
+        amount = money_display(floor["floor"], promotion.request["currency"])
         raise ResultsUnavailable(
-            f"Puedes bajarlo hasta ${amount}. Por debajo, Meta no deja que tu anuncio siga "
+            f"Puedes bajarlo hasta {amount}. Por debajo, Meta no deja que tu anuncio siga "
             "saliendo los días que faltan."
         )
     return floor
@@ -272,11 +317,13 @@ async def _budget_floor(
 
     floor = max(spent + daily_min x remaining_days, daily_min x schedule_days), where
     `spent` = the ad set's `lifetime_budget - budget_remaining` and `daily_min` the
-    largest `min_daily_budget*` of `act_<id>/minimum_budgets` for COP. Meta's own
+    largest `min_daily_budget*` of `act_<id>/minimum_budgets` for the promotion's currency
+    (all in Meta's unit, converted back to hundredths at the end). Meta's own
     `validate_only` on the exact amount stays the final word; this only refuses earlier.
     """
     request = promotion.request
-    current = request["budget_minor"] // 100
+    currency = request["currency"]
+    current = to_meta(request["budget_minor"], currency)
     async with gateway.client(source) as client:
         adset = await client.read_object(
             promotion.ids["adsets"], fields="id,lifetime_budget,budget_remaining"
@@ -286,22 +333,15 @@ async def _budget_floor(
         _whole(adset.get("lifetime_budget")),
         _whole(adset.get("budget_remaining")),
     )
-    rows = [row for row in minimums.data if row.get("currency") == "COP"]
-    daily = (
-        [_whole(v) for k, v in rows[0].items() if k.startswith("min_daily_budget")]
-        if len(rows) == 1
-        else []
-    )
+    minimum = meta_daily_minimum(minimums.data, currency)
     if (
         adset.get("id") != promotion.ids["adsets"]
         or lifetime != current
         or remaining is None
         or remaining > lifetime
-        or not daily
-        or any(value is None or value <= 0 for value in daily)
+        or minimum is None
     ):
         raise ResultsUnavailable(FLOOR_UNAVAILABLE)
-    minimum = max(daily)
     start = datetime.fromisoformat(request["start_time"])
     end = datetime.fromisoformat(request["end_time"])
     day = timedelta(days=1)
@@ -310,8 +350,18 @@ async def _budget_floor(
     schedule_days = max(1, -(-(end - start) // day))
     remaining_days = max(0, -(-(end - max(datetime.now(UTC), start)) // day))
     spent = lifetime - remaining
-    floor = max(spent + minimum * remaining_days, minimum * schedule_days) * 100
-    return {"spent_minor": spent * 100, "daily_minimum_minor": minimum * 100, "floor": floor}
+    floor = max(
+        spent + minimum * remaining_days,
+        minimum * schedule_days,
+        # Meta: a lower budget «must be at least 10% greater than the current amount spent
+        # already» (ad set reference, Updating; discovery §4). Rounded up.
+        -(-spent * 11 // 10),
+    )
+    return {
+        "spent_minor": from_meta(spent, currency),
+        "daily_minimum_minor": from_meta(minimum, currency),
+        "floor": from_meta(floor, currency),
+    }
 
 
 @dataclass(frozen=True)
@@ -340,11 +390,15 @@ async def prepare_promotion_edit(
     action: str,
     budget_minor: int | None = None,
     end_time: datetime | None = None,
+    advice: dict[str, Any] | None = None,
 ) -> PreparedPromotionEdit:
+    """`advice`: the traffic light a raise came from (m-25091390), kept in the sealed review
+    and so in the operation's approval evidence; it changes nothing else."""
     if not isinstance(request_key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", request_key):
         raise ResultsUnavailable("Vuelve a revisar el cambio.")
     scope = _scope(tenant_id, promotion_id)
     promotion, ledger, gateway, source = _context(scope)
+    _hourly_guard(scope, action)
     changed, payload, summary = _intent(promotion, action, budget_minor, end_time)
     now = datetime.now(UTC)
     expires = now + TTL
@@ -395,6 +449,8 @@ async def prepare_promotion_edit(
             "effective": fingerprint(promotion.request),
             "pipeline": EDIT_PIPELINE,
             "floor": floor,
+            "offset": META_CURRENCY_OFFSETS[promotion.request["currency"]],
+            "advice": advice,
         },
         now,
     )
@@ -422,7 +478,11 @@ async def confirm_promotion_edit(
         raise ResultsUnavailable("Confirma el cambio después de revisar sus detalles.")
     body = unseal(approval_token, datetime.now(UTC))
     if not consistent_intent(
-        body.get("action"), body.get("payload"), body.get("before"), body.get("after")
+        body.get("action"),
+        body.get("payload"),
+        body.get("before"),
+        body.get("after"),
+        body.get("offset", 1),
     ):
         raise ResultsUnavailable(REPREPARE)
     scope = _scope(tenant_id, promotion_id)
@@ -483,6 +543,7 @@ async def confirm_promotion_edit(
         raise ResultsUnavailable(REPREPARE)
     changed = replace(promotion, request=deepcopy(promotion.request) | body["after"])
     active = tuple(body["baseline"])
+    _hourly_guard(scope, body["action"])
     await gateway.remote_guard(promotion, active_resources=active)
     if _decrease(body["action"], promotion, changed):
         # Spending went on while the owner read the review: floor it again before the claim.
@@ -593,7 +654,11 @@ async def reconcile_promotion_edit(scope: ResultScope, *, system: bool = False) 
         or body.get("pipeline") != EDIT_PIPELINE
         or body.get("confirmed") is not True
         or not consistent_intent(
-            own["action"], own["payload"], body.get("before"), body.get("after")
+            own["action"],
+            own["payload"],
+            body.get("before"),
+            body.get("after"),
+            body.get("offset", 1),
         )
     ):
         return False

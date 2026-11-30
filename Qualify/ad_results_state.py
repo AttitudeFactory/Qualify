@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import reflex as rx
+from qualify_api.ads.money import budget_field
 from qualify_api.ads.results import ResultsUnavailable
 from qualify_api.tenancy.acting import acting_login
 
@@ -39,6 +40,7 @@ from .ad_results_vm import (
     AdResultVM,
     AlertAccountVM,
     EditInputError,
+    budget_unit,
     edit_budget,
     edit_budget_down,
     edit_end,
@@ -81,6 +83,13 @@ class AdResultsState(rx.State):
     _edit_request: str = ""
     _edit_token: str = ""
     _edit_expires: str = ""
+    # The open budget edit is the traffic light's raise, untouched (m-25091390).
+    _advised: bool = False
+
+    @rx.var
+    def edit_unit(self) -> str:
+        """«pesos colombianos», «dólares», «pesos uruguayos»: the edit field's unit."""
+        return budget_unit(self.detail.promotion.currency)
 
     @rx.var
     def can_confirm_edit(self) -> bool:
@@ -138,7 +147,7 @@ class AdResultsState(rx.State):
             and not row.stale
             and not row.refresh_failed
             and row.id == self._selected_id
-            and row.currency == "COP"
+            and budget_field(row.currency) is not None
             and (row.can_resume if action == "resume" else row.can_manage)
         )
 
@@ -238,10 +247,13 @@ class AdResultsState(rx.State):
             ):
                 return
             promotion, request = UUID(self._selected_id), self._edit_request
+            currency = self.detail.promotion.currency
             self.floor_loading = True
         try:
             with acting_login(UUID(context[1])):
-                label, floor = await asyncio.to_thread(read_floor, UUID(context[0]), promotion)
+                label, floor = await asyncio.to_thread(
+                    read_floor, UUID(context[0]), promotion, currency
+                )
         except Exception as exc:
             logger.warning("ad budget floor read failed: %s", type(exc).__name__)
             label, floor = FLOOR_FAILED, ""
@@ -464,11 +476,15 @@ class AdResultsState(rx.State):
     def open_edit(self, action: str) -> rx.event.EventSpec | None:
         if not self._edit_allowed(action):
             return None
+        return self._open_edit(action)
+
+    def _open_edit(self, action: str) -> rx.event.EventSpec | None:
         self.pause_open = False
         self._pause_request = ""
         self.edit_action = action
         self.edit_budget_total = self.detail.promotion.current_budget_input
         self.edit_end_local = self.detail.promotion.current_end_input
+        self._advised = False
         self._clear_edit_review()
         self._edit_request = str(uuid4())
         self.edit_open = True
@@ -477,6 +493,17 @@ class AdResultsState(rx.State):
         self.edit_warning = ""
         self.floor_label, self._floor_input = "", ""
         return AdResultsState.load_floor if action == "budget_down" else None
+
+    @rx.event
+    def open_advised_raise(self) -> None:
+        """«Subir a $X»: the ordinary budget edit with the advised amount filled in; the
+        owner still checks and confirms it."""
+        advice = self.detail.advice
+        if not advice.can_raise or not advice.raise_input or not self._edit_allowed("budget"):
+            return
+        self._open_edit("budget")
+        self.edit_budget_total = advice.raise_input
+        self._advised = True
 
     @rx.event
     def dismiss_edit(self, opened: bool = False) -> None:
@@ -491,6 +518,7 @@ class AdResultsState(rx.State):
         if self.change_pending:
             return
         self.edit_budget_total = value
+        self._advised = self._advised and value == self.detail.advice.raise_input
         self._clear_edit_review()
         self._operation = str(uuid4())
         self.busy = False
@@ -526,10 +554,13 @@ class AdResultsState(rx.State):
             row = self.detail.promotion
             try:
                 budget = (
-                    edit_budget(self.edit_budget_total, row.current_budget_input)
+                    edit_budget(self.edit_budget_total, row.current_budget_input, row.currency)
                     if self.edit_action == "budget"
                     else edit_budget_down(
-                        self.edit_budget_total, row.current_budget_input, self._floor_input
+                        self.edit_budget_total,
+                        row.current_budget_input,
+                        self._floor_input,
+                        row.currency,
                     )
                     if self.edit_action == "budget_down"
                     else None
@@ -550,6 +581,11 @@ class AdResultsState(rx.State):
             self.notice = ""
             promotion = UUID(self._selected_id)
             request, action = self._edit_request, self.edit_action
+            advised = (
+                self._advised
+                and action == "budget"
+                and self.edit_budget_total == self.detail.advice.raise_input
+            )
         try:
             with acting_login(UUID(context[1])):
                 prepared = await asyncio.to_thread(
@@ -559,8 +595,10 @@ class AdResultsState(rx.State):
                     request,
                     action,
                     row.timezone_name,
+                    currency=row.currency,
                     budget_minor=budget,
                     end_time=end,
+                    advised=advised,
                 )
         except Exception as exc:
             logger.warning("ad edit preparation failed: %s", type(exc).__name__)

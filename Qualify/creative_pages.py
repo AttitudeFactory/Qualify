@@ -15,8 +15,10 @@ from __future__ import annotations
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
 
+from . import contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
+from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import GENERATION_STAGES, CreativeState
 from .creative_vm import (
@@ -64,13 +66,17 @@ from .post_card import (
     readiness_note,
     viewable_src,
 )
-from .promotion_entry import promotion_link
+from .promotion_entry import card_promotion_link, promotion_link
 from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
 from .seasonal_ui import fold_summary
-from .stories_page import story_share_button_id, story_share_from_url
-from .stories_vm import STORY_SHARE_BUSY, STORY_SHARE_HELP, STORY_SHARE_LABEL
-from .story_mark_ui import story_mark_control
+from .stories_page import story_share_block, story_share_button_id
+from .story_mark_ui import (
+    story_ad_offered,
+    story_mark_control,
+    story_page_ad_offer,
+    story_page_phone_actions,
+)
 from .ui import (
     app_shell,
     callout,
@@ -1007,31 +1013,10 @@ def _story_share(post) -> rx.Component:
     the historia's own page, as before."""
     return rx.cond(
         (post.story_share_url != "") & GalleryState.story_share_here,
-        rx.vstack(
-            rx.button(
-                rx.icon("share-2", size=15),
-                # the script swaps these two while the file downloads (`data-busy`)
-                rx.text(STORY_SHARE_LABEL, as_="span", class_name="q-share-idle"),
-                rx.text(STORY_SHARE_BUSY, as_="span", class_name="q-share-busy"),
-                id=story_share_button_id(post.post_id),
-                variant="soft",
-                size="2",
-                width="100%",
-                min_height="44px",
-                style={
-                    "& .q-share-busy": {"display": "none"},
-                    "&[data-busy] .q-share-idle": {"display": "none"},
-                    "&[data-busy] .q-share-busy": {"display": "inline"},
-                },
-                on_click=story_share_from_url(
-                    post.story_share_url,
-                    story_share_button_id(post.post_id),
-                    GalleryState.handle_story_share,
-                ),
-            ),
-            rx.text(STORY_SHARE_HELP, size="1", color=T.TEXT_MUTED),
-            spacing="1",
-            width="100%",
+        story_share_block(
+            post.story_share_url,
+            story_share_button_id(post.post_id),
+            GalleryState.handle_story_share,
         ),
     )
 
@@ -1101,10 +1086,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 **T.tone_scheme("error"),
             ),
         ),
-        rx.cond(
-            (post.used_count > 0) & (post.kind != "story"),
-            promotion_link(post.post_id),
-        ),
+        card_promotion_link(post),
         class_name="q-gcard-actions",
     )
     return rx.box(
@@ -1136,6 +1118,14 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
         ),
         rx.box(
             rx.text(post.title, class_name="q-gcard-title", style=_CLAMP_2),
+            # m-25120706: why a «Publicación del mes» is here — «Te la preparamos para …»
+            rx.cond(
+                post.occasion_label != "",
+                rx.box(
+                    tone_badge(post.occasion_label, "info", icon="calendar-heart"),
+                    class_name="q-gcard-occasion",
+                ),
+            ),
             # founder 2026-11-16: a historia says so, glyph and word (never colour alone)
             rx.cond(post.is_story, destination_badge("story", STORY_BADGE)),
             rx.cond(
@@ -2747,6 +2737,9 @@ def _review_panel() -> rx.Component:
         rx.box(
             rx.box(
                 _media_column(),
+                # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
+                # to finish it from «Descargar» (iPhone), right under its picture
+                story_page_phone_actions(draft.draft_id),
                 # m-25019220: a view-only upload is Instagram's copy — said by its picture
                 rx.cond(
                     draft.view_only_note != "",
@@ -3002,6 +2995,25 @@ def _approved_schedule_next() -> rx.Component:
             width="100%",
         ),
         id="approved-next",
+    )
+
+
+def _contact_sheet() -> rx.Component:
+    """«Revisa tu video antes de aprobarlo» (EF-18, m-25026598): only while the piece
+    still waits for a decision and shows a video; nothing at all without a sheet."""
+    draft = CreativeState.draft
+    deciding = draft.can_reject | draft.can_regenerate | draft.can_approve
+    return rx.cond(
+        deciding & ~CreativeState.show_approved_next & (CreativeState.review_video_key != ""),
+        contact_sheet_panel(
+            draft.draft_id,
+            CreativeState.review_video_key,
+            heading="h2",
+            framed=True,
+            # «Editar texto» edits the publication's copy, not the words on the video:
+            # the way is «Pedir otra versión», while the draft offers it
+            fix=rx.cond(draft.can_regenerate, contact_sheet_vm.FIX_CLIP, ""),
+        ),
     )
 
 
@@ -3510,6 +3522,8 @@ def _parts_parent_made() -> rx.Component:
         # one status line and the parts that wait for a decision (the generator keeps
         # the panel above the card: `content_generator._parts_video_result`)
         final_video_card(draft.draft_id, layout=COLUMNS),
+        # founder 2026-11-26: the same phone actions as a single piece, under the video
+        story_page_phone_actions(draft.draft_id),
         part_progress_panel(draft.draft_id),
         _parts_post_text(),
         # m-24921083 (Deivid, 2026-11-13): the reel it is inspired by, above «Campaña»
@@ -3523,7 +3537,7 @@ def _parts_parent_made() -> rx.Component:
             | (draft.status == "published"),
         ),
         # m-25040496: the owner marks a piece he uses as an Instagram historia
-        story_mark_control(draft.draft_id),
+        story_mark_control(draft.draft_id, draft.status),
         spacing="4",
         width="100%",
     )
@@ -3636,7 +3650,8 @@ def _single_piece_detail() -> rx.Component:
         ),
         _history_line(),
         rx.cond(
-            PromotionState.entry_available,
+            # m-25188222: one ad button — a historia's own offer takes its place
+            PromotionState.entry_available & ~story_ad_offered(CreativeState.draft.draft_id),
             promotion_link(
                 CreativeState.draft.draft_id,
                 label=rx.cond(
@@ -3644,6 +3659,8 @@ def _single_piece_detail() -> rx.Component:
                 ),
             ),
         ),
+        # m-25188222: a historia's «Promocionar como anuncio», as on its card
+        story_page_ad_offer(CreativeState.draft.draft_id),
         rx.foreach(
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
@@ -3667,6 +3684,9 @@ def _single_piece_detail() -> rx.Component:
                         callout(CreativeState.draft.failure_detail, "warn"),
                     ),
                     _review_panel(),
+                    # EF-18 (m-25026598): the video's frames with its texts and
+                    # effects, right before «Aprobar»; informative, never blocking
+                    _contact_sheet(),
                     _decision_bar(),
                     # m-24945889: the business's offer for its
                     # WhatsApp chats («Tu oferta»)
@@ -3677,7 +3697,7 @@ def _single_piece_detail() -> rx.Component:
                         | (CreativeState.draft.status == "published"),
                     ),
                     # m-25040496: «Es una historia», in any approval state
-                    story_mark_control(CreativeState.draft.draft_id),
+                    story_mark_control(CreativeState.draft.draft_id, CreativeState.draft.status),
                     # m-24921091: an approved video can also go to the
                     # owner's TikTok (never published from here).
                     tiktok_draft_card(),

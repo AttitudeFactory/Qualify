@@ -40,7 +40,7 @@ from urllib.parse import urlencode
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
 from .chat_row_vm import letter_initials
-from .chat_thread_vm import mark_days, window_line
+from .chat_thread_vm import clock_12h, mark_days, window_line
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
 from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
@@ -253,7 +253,8 @@ def _local(value: datetime, zone: tzinfo) -> datetime:
 
 
 def format_clock(value: datetime, zone: tzinfo) -> str:
-    return _local(value, zone).strftime("%H:%M")
+    """«5:47 p. m.» in the business's zone (`chat_thread_vm.clock_12h`)."""
+    return clock_12h(_local(value, zone))
 
 
 def format_day(value: datetime, zone: tzinfo, now: datetime) -> str:
@@ -286,7 +287,7 @@ def relative_time(value: datetime | None, now: datetime, zone: tzinfo) -> str:
 
 
 def message_time(value: datetime | None, now: datetime, zone: tzinfo) -> str:
-    """A bubble's time: `14:32` today, `ayer 14:32`, else `12 oct 14:32`."""
+    """A bubble's time: `2:32 p. m.` today, `ayer 2:32 p. m.`, else `12 oct 2:32 p. m.`."""
     if value is None:
         return ""
     days = (_local(now, zone).date() - _local(value, zone).date()).days
@@ -308,7 +309,7 @@ def window_pill(
     is_open: bool, closes_at: datetime | None, now: datetime, zone: tzinfo
 ) -> tuple[str, str]:
     """(label, tone) of the 24 h window: `ok` open (the header's «Puedes escribirle hasta
-    las 17:47»), `warn` closing within the hour (the founder's «Quedan 42 min para
+    las 5:47 p. m.»), `warn` closing within the hour (the founder's «Quedan 42 min para
     responder», m-25027371: the row, the header and the send panel say the same),
     `neutral` closed («Solo con mensaje aprobado»). Worded by what the owner can do,
     never «ventana»."""
@@ -1501,8 +1502,8 @@ MENU_SETUP_ROUTE = "/chats/ajustes/whatsapp"
 MENU_RESUMES_NOTE = "Al enviarlo, este cliente vuelve a usar tu menú."
 
 PRODUCTS_ROUTE = "/catalog"
-#: WhatsApp → Tu número → Formas de pago (m-24955648).
-PAYMENTS_ROUTE = "/whatsapp?tab=numero&sub=pagos"
+#: «Ajustes de chats › Formas de pago» (m-24955648; its own page since m-25027373, BU-A10).
+PAYMENTS_ROUTE = "/chats/ajustes/formas-de-pago"
 
 
 def payments_href(return_to: str = "", account: str = "") -> str:
@@ -1515,15 +1516,17 @@ def payments_href(return_to: str = "", account: str = "") -> str:
 
 
 def number_settings_href(route: str, return_to: str = "", account: str = "") -> str:
-    """A «Tu número» panel `route` for the number `account` (a canonical UUID, else
-    left out) with the way back `return_to` (`?volver=`)."""
+    """The page of one of the number's settings, `route` (Perfil, Formas de pago:
+    m-25027373), for the number `account` (a canonical UUID, else left out) with the way
+    back `return_to` (`?volver=`)."""
     from urllib.parse import urlencode  # noqa: PLC0415
 
     from .nav_url import uuid_param  # noqa: PLC0415
 
     params = {"cuenta": uuid_param({"cuenta": account}, "cuenta"), "volver": return_to}
     kept = {k: v for k, v in params.items() if v}
-    return f"{route}&{urlencode(kept)}" if kept else route
+    joint = "&" if "?" in route else "?"
+    return f"{route}{joint}{urlencode(kept)}" if kept else route
 
 
 NEW_PRODUCT_ROUTE = "/catalog?nuevo=1"
@@ -1918,7 +1921,7 @@ SEASONAL_CREATE_ACTION = "Crear para esta temporada"
 #: Tu marca › «Stickers y videos de tu marca», with «Crear para esta temporada» open
 #: (`SeasonalState.open_from_query`). m-25017173: WhatsApp › Chats no longer has a
 #: stickers sub-tab; the library lives in Tu marca. `?volver=` gives the owner Tu marca's
-#: way back («Volver a tus chats»), read there through `catalog_vm.safe_return_path`.
+#: way back («Volver a Por responder»), read there through `catalog_vm.safe_return_path`.
 SEASONAL_CREATE_HREF = (
     f"{SEASONAL_LIBRARY_CREATE_HREF}&{urlencode({RETURN_PARAM: CHATS_RETURN_PATH})}"
 )
@@ -2066,7 +2069,7 @@ DIRECTIONS_HELP = (
 )
 DIRECTIONS_EMPTY = (
     "Aún no tienes la dirección de tu local",
-    "Escríbela una vez en Tu número › Perfil y la mandas con un toque.",
+    "Escríbela una vez en Ajustes de chats › Perfil y la mandas con un toque.",
 )
 DIRECTIONS_COMPLETE = "Completar mi dirección"
 DIRECTIONS_NO_POINT = "Si pones tu local en el mapa, le llega el mapa con la ruta."
@@ -2074,10 +2077,11 @@ DIRECTIONS_PUT_ON_MAP = "Ponerlo en el mapa"
 DIRECTIONS_FAILED = "No pudimos traer la dirección de tu local. Vuelve a intentarlo en un momento."
 #: `AttachmentRefused("no_location")` at send time (the address was removed meanwhile).
 DIRECTIONS_NO_LOCATION = (
-    "Falta la dirección de tu local. Escríbela en Tu número › Perfil y vuelve a intentarlo."
+    "Falta la dirección de tu local. Escríbela en Ajustes de chats › Perfil y vuelve a intentarlo."
 )
-#: WhatsApp → Tu número → Perfil (where the address and the map point live).
-PROFILE_ROUTE = "/whatsapp?tab=numero&sub=perfil"
+#: «Ajustes de chats › Perfil» (where the address and the map point live; its own page
+#: since m-25027373, BU-A10).
+PROFILE_ROUTE = "/chats/ajustes/whatsapp/perfil"
 
 
 def offer_marked_label(marked_at: datetime | None, now: datetime, zone: tzinfo) -> str:
