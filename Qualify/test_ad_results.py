@@ -688,7 +688,9 @@ def test_cost_per_interested_client_shows_without_the_traffic_light() -> None:
     vm = provider.detail_vm(_with_interest())
     assert not vm.advice.shown  # the light is off: the cost still shows
     assert (vm.interested_people, vm.interested_cost) == ("4", "$100.000 COP")
-    assert vm.interested_note.startswith("De 12 personas que te escribieron por este anuncio, 4")
+    assert vm.interested_note.startswith(
+        "En los últimos 28 días te escribieron 12 personas por este anuncio y 4"
+    )
 
 
 def test_cost_per_interested_client_says_not_enough_data_below_the_minimum() -> None:
@@ -698,9 +700,10 @@ def test_cost_per_interested_client_says_not_enough_data_below_the_minimum() -> 
     pending = provider.detail_vm(_with_interest(pending=2))
     assert pending.interested_cost == "Sin datos suficientes"
     nobody = provider.detail_vm(_with_interest(interested=0))
-    assert nobody.interested_cost == "Nadie ha preguntado por comprar todavía"
+    assert nobody.interested_cost == "Todavía no hay"
+    assert "nadie preguntó todavía" in nobody.interested_note
     missing = provider.detail_vm(_with_advice(None))
     assert (missing.interested_people, missing.interested_cost) == (
-        "Sin datos",
+        "Sin datos suficientes",
         "Sin datos suficientes",
     )
