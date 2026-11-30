@@ -223,6 +223,7 @@ from qualify_api.creative.part_extend import (
     PreviousLookup,
     extend_available,
     extend_output,
+    own_tail_seconds,
 )
 from qualify_api.creative.pipeline import current_preparation, frozen_brand_references
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
@@ -6895,7 +6896,15 @@ class MediaProducer:
                 PART_FAILED_TEXT,
                 raw=f"own video unreadable: {type(exc).__name__}",
             ) from exc
-        start = max(own.start_s, own.end_s - EXTEND_OWN_SOURCE_MAX_S)
+        try:
+            # m-25129406: whole seconds rounded DOWN — a 4.71 s phone video sends its last
+            # 4 s; rounded up it asked for 5 s the file does not have and the part failed
+            tail_s = own_tail_seconds(own.end_s - own.start_s)
+        except ValueError as exc:
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw=f"own video short: {exc}"
+            ) from exc
+        start = max(0.0, own.end_s - tail_s)
         with tempfile.TemporaryDirectory(prefix="qualify-extend-own-") as folder:
             source = Path(folder) / "own.mp4"
             source.write_bytes(data)
@@ -6909,6 +6918,7 @@ class MediaProducer:
                     toward="previous",
                     min_seconds=int(EXTEND_SOURCE_MIN_S),
                     max_seconds=int(EXTEND_OWN_SOURCE_MAX_S),
+                    rounding="down",
                 )
             except VideoSourceError as exc:
                 raise _MediaFailed(

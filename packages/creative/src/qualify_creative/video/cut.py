@@ -80,18 +80,24 @@ def plan_window(
     toward: Literal["next", "previous"] = "next",
     min_seconds: int = MIN_WINDOW_SECONDS,
     max_seconds: int = MAX_WINDOW_SECONDS,
+    rounding: Literal["up", "down"] = "up",
 ) -> tuple[float, float]:
     """The `[start, end)` actually cut for the shot `[start_s, end_s)`: its length rounded
-    UP to whole seconds, at least `min_seconds`; grown toward `toward` and slid back inside
-    `[0, source_seconds]` when it would cross an end. Raises `WindowUnavailable`."""
+    to whole seconds — UP (a shot of a reel: the part covers all of it) or DOWN (m-25129406:
+    the tail of the owner's own video, which must never ask for more than the file has) —
+    at least `min_seconds`; grown toward `toward` and slid back inside `[0, source_seconds]`
+    when it would cross an end. Raises `WindowUnavailable`."""
     if end_s <= start_s or start_s < 0:
         raise WindowUnavailable("bad_interval", f"not an interval: {start_s}..{end_s}")
     if end_s > source_seconds + 1e-3:
         raise WindowUnavailable(
             "out_of_source", f"{start_s}..{end_s} ends past the source ({source_seconds} s)"
         )
-    # 4.0001 s of shot must not become 5 s for a float error: a millisecond of slack
-    seconds = max(min_seconds, math.ceil(end_s - start_s - 1e-3))
+    # 4.0001 s of shot must not become 5 s (nor 3.9999 s become 3) for a float error: a
+    # millisecond of slack
+    length = end_s - start_s
+    whole = math.ceil(length - 1e-3) if rounding == "up" else math.floor(length + 1e-3)
+    seconds = max(min_seconds, whole)
     if seconds > max_seconds:
         raise WindowUnavailable(
             "too_long", f"the shot lasts {end_s - start_s:.2f} s, a part at most {max_seconds}"
@@ -125,9 +131,11 @@ def cut_window(
     min_seconds: int = MIN_WINDOW_SECONDS,
     max_seconds: int = MAX_WINDOW_SECONDS,
     fps_range: tuple[int, int] | None = EDIT_FPS_RANGE,
+    rounding: Literal["up", "down"] = "up",
 ) -> CutWindow:
     """Cut the shot `[start_s, end_s)` of `source` (seconds from its first frame, as
-    `detect_shots` gives them) into `out` as a whole-seconds window (`plan_window`), at
+    `detect_shots` gives them) into `out` as a whole-seconds window (`plan_window`, its
+    `rounding`), at
     the source's own size made even (turned upright), no audio, at the source's own frame
     rate when it is inside `fps_range` — else at the nearest end of it (`window_rate`);
     `fps_range=None` always keeps the source's own."""
@@ -141,6 +149,7 @@ def cut_window(
         toward=toward,
         min_seconds=min_seconds,
         max_seconds=max_seconds,
+        rounding=rounding,
     )
     seconds = round(window_end - window_start)
     rate = window_rate(timeline.rate, fps_range)

@@ -202,8 +202,23 @@ def test_a_reference_whole_under_a_moved_part_follows_it() -> None:
     by = {i["uid"]: (i["start"], i["end"]) for i in items}
     assert by[under["uid"]] == (1.0, 4.0)
     assert by[across["uid"]] == (6.0, 8.0) and by[alone["uid"]] == (0.0, 1.5)
-    assert (went, stayed) == (["ai:p1"], 1)
-    assert vm.follow([under], before, before, _TOTAL)[1:] == ([], 0)
+    assert (went, stayed) == (["ai:p1"], [across["uid"]])
+    assert vm.follow([under], before, before, _TOTAL)[1:] == ([], [])
+    # UX review: only one stayed, under two parts — it is named
+    numbers = vm.numbers_of(items, _TOTAL)
+    assert vm.parts_under(across, before) == ["ai:p1", "ai:p2"]
+    assert vm.stayed_line([across], numbers, [2, 1]) == (
+        "La foto de referencia 3 no se movió: estaba debajo de las partes con IA 1 y 2. "
+        "Revisa si la quieres en una sola."
+    )
+    video = {**across, "kind": "video"}
+    assert vm.stayed_line([video], {across["uid"]: 1}, [1, 2]) == (
+        "El video de referencia 1 no se movió: estaba debajo de las partes con IA 1 y 2. "
+        "Revisa si lo quieres en una sola."
+    )
+    # several, or under one part only: the words of before
+    assert vm.stayed_line([across, alone], numbers, [1, 2]) == vm.STAYED_LINE
+    assert vm.stayed_line([across], numbers, [1]) == vm.STAYED_LINE
     assert vm.follow_line([1]) == "Las referencias de la parte con IA 1 se movieron con ella."
     assert vm.follow_line([1, 2]) == "Las referencias se movieron con su parte con IA."
     # a shorter part keeps its reference inside it
@@ -366,7 +381,7 @@ def test_two_stacked_references_follow_their_part() -> None:
     after = {"ai:p1": (5.0, 10.0), "ai:p2": (0.0, 5.0)}
     moved, went, stayed = vm.follow(items, before, after, _TOTAL)
     assert [(i["start"], i["end"], i["row"]) for i in moved] == [(5.0, 10.0, 0), (5.0, 10.0, 1)]
-    assert (went, stayed) == (["ai:p1", "ai:p1"], 0)
+    assert (went, stayed) == (["ai:p1", "ai:p1"], [])
 
 
 def test_two_stacked_references_go_with_their_part() -> None:
@@ -374,3 +389,238 @@ def test_two_stacked_references_go_with_their_part() -> None:
     spans = {"ai:p1": (2.0, 7.0), "ai:p2": (7.0, 12.0)}
     assert vm.whole_under(items, spans, "ai:p1") == [items[0]["uid"], items[1]["uid"]]
     assert vm.whole_under(items, spans, "ai:p2") == []
+
+
+# -- m-25142725: references drawn over each other on one row ---------------------------
+
+_NO_PLAN: dict[str, Any] = {"parts": [], "used_by": {}, "ignored": {}, "unused": [], "caps": {}}
+
+
+def _clashes(items: list[dict[str, Any]], total: float) -> list[tuple[str, str]]:
+    """Two blocks of one kind over each other on one row, as the timeline draws them."""
+    drawn = vm.rows(items, _NO_PLAN, total)
+    out = []
+    for n, a in enumerate(drawn):
+        for b in drawn[n + 1 :]:
+            if (a["kind"], a["lane"]) != (b["kind"], b["lane"]):
+                continue
+            a0, a1 = float(a["start"]), float(a["start"]) + float(a["length"])
+            b0, b1 = float(b["start"]), float(b["start"]) + float(b["length"])
+            if a0 < b1 - 1e-6 and b0 < a1 - 1e-6:
+                out.append((a["id"], b["id"]))
+    return out
+
+
+def _stored_clashes(items: list[dict[str, Any]], total: float) -> list[tuple[str, str]]:
+    """The same, on the rows the state STORES (`rows` must never have to fix them)."""
+    fitted = vm.resolved(items, total)
+    out = []
+    for n, a in enumerate(fitted):
+        for b in fitted[n + 1 :]:
+            if a["kind"] != b["kind"] or int(a["row"]) != int(b["row"]):
+                continue
+            if a["start"] < b["end"] - 1e-6 and b["start"] < a["end"] - 1e-6:
+                out.append((str(a["uid"]), str(b["uid"])))
+    return out
+
+
+def test_an_owners_photo_never_lands_on_the_products_row() -> None:
+    # the product's block is stored at 0…0 and follows the whole video: it takes its row
+    items = vm.product_item([], "prod-1", "Arepa", [_k("p1.jpg"), _k("p2.jpg")])
+    new = vm.new_item(items, "photo", [_k("mia.jpg")], 2.0, 7.0)
+    assert new["row"] == 1
+    items = vm.compact([*items, new])
+    assert _clashes(items, _TOTAL) == [] and _stored_clashes(items, _TOTAL) == []
+
+
+def test_one_laid_against_a_move_no_sync_saw_is_taken_apart() -> None:
+    # as `_clip_refs_store` with a pending move: the old one follows its part onto the new
+    # one's seconds, both on row 0 — the system moved the old one, so IT gives way; the
+    # one the owner just put keeps its row
+    old = [vm.new_item([], "photo", [_k("a.jpg")], 5.0, 10.0)]
+    new = vm.new_item(old, "photo", [_k("n.jpg")], 10.0, 15.0)
+    moved, _went, _stayed = vm.follow(
+        old, {"B": [5.0, 10.0]}, {"N": [5.0, 10.0], "B": [10.0, 15.0]}, 15.0
+    )
+    items = vm.restack([*moved, new], 15.0, {old[0]["uid"]})
+    assert [(i["uid"], i["start"], i["row"]) for i in items] == [
+        (old[0]["uid"], 10.0, 1),
+        (new["uid"], 10.0, 0),
+    ]
+    assert _clashes(items, 15.0) == []
+    # without movers: the one that starts later goes (a tie: the items' order)
+    plain = vm.restack([*moved, new], 15.0)
+    assert [i["row"] for i in plain] == [0, 1]
+
+
+def _on_row(name: str, a: float, b: float, row: int, uid: str) -> dict[str, Any]:
+    return {**vm.new_item([], "photo", [_k(name)], a, b), "uid": uid, "row": row}
+
+
+def test_a_refused_row_sends_it_back_to_its_own_row() -> None:
+    # code review: A on row 0 (5-8), B on row 1 (0-3), X on row 2 (1-2); ↑ asks row 1,
+    # taken by B — X stays on row 2 (it never slips into row 0, free in its seconds)
+    items = [
+        _on_row("a.jpg", 5.0, 8.0, 0, "A"),
+        _on_row("b.jpg", 0.0, 3.0, 1, "B"),
+        _on_row("x.jpg", 1.0, 2.0, 2, "X"),
+    ]
+    assert vm.row_refusal(items, "X", 1.0, _TOTAL, row=1) == ("taken", "", True)
+    out = vm.shift(items, "X", 1.0, _TOTAL, row=1)
+    assert {i["uid"]: i["row"] for i in out} == {"A": 0, "B": 1, "X": 2}
+    # its own row taken too in the new seconds: it goes to the first free one
+    crowded = [*items, _on_row("c.jpg", 5.0, 7.0, 2, "C")]
+    assert vm.row_refusal(crowded, "X", 5.0, _TOTAL, row=0) == ("taken", "", False)
+    rows = {i["uid"]: i["row"] for i in vm.shift(crowded, "X", 5.0, _TOTAL, row=0)}
+    assert rows["X"] == 1  # B's row is free at 5-6
+    # a row it can take is never refused
+    assert vm.row_refusal(items, "X", 1.0, _TOTAL, row=0) == ("", "", True)
+    assert {i["uid"]: i["row"] for i in vm.shift(items, "X", 1.0, _TOTAL, row=0)}["X"] == 0
+
+
+def test_row_refused_line_names_the_product_and_where_it_went() -> None:
+    photo = vm.new_item([], "photo", [_k("a.jpg")], 2.0, 7.0)
+    video = vm.new_item([], "video", [_k("a.mp4")], 2.0, 7.0)
+    numbers = {photo["uid"]: 2}
+    assert vm.row_refused_line(photo, numbers, "Combo") == (
+        "Esa fila es para las fotos de Combo: tu foto se quedó en su fila."
+    )
+    assert vm.row_refused_line(video, numbers, "Combo", kept=False) == (
+        "Esa fila es para las fotos de Combo: tu video pasó a otra fila libre."
+    )
+    assert vm.row_refused_line(photo, numbers, kept=False) == (
+        "Esa fila ya está ocupada en esos segundos: la foto de referencia 2 pasó a otra fila libre."
+    )
+
+
+def test_stayed_line_names_the_only_one_under_two_parts() -> None:
+    one = vm.new_item([], "photo", [_k("a.jpg")], 5.0, 9.0)
+    assert vm.stayed_line([one], {one["uid"]: 1}, [1, 2]) == (
+        "La foto de referencia 1 no se movió: estaba debajo de las partes con IA 1 y 2. "
+        "Revisa si la quieres en una sola."
+    )
+
+
+def test_follow_lets_what_a_shorter_video_cut_give_way() -> None:
+    # Z (6-8) is cut onto 4-5 by a 5 s video, where Y (4-5) sat untouched on its row:
+    # Z gives way although it comes first
+    z = _on_row("z.jpg", 6.0, 8.0, 0, "Z")
+    y = _on_row("y.jpg", 4.0, 5.0, 0, "Y")
+    assert vm.cut([z, y], 5.0) == {"Z"}
+    out, _went, _stayed = vm.follow([z, y], {"p": (0.0, 1.0)}, {"p": (0.0, 2.0)}, 5.0)
+    assert {i["uid"]: i["row"] for i in out} == {"Z": 1, "Y": 0}
+    assert [i["row"] for i in vm.restack([z, y], 5.0)] == [0, 1]  # without it: Z first
+
+
+def test_what_the_system_moved_gives_way_and_what_nobody_touched_stays() -> None:
+    # code review: X (2-4) under p1 (2-5) and Y (6-8), both on row 0; p1 moves to 5-8 —
+    # X follows onto Y's seconds: X goes down, Y (nobody touched it) stays
+    x = vm.new_item([], "photo", [_k("x.jpg")], 2.0, 4.0)
+    y = vm.new_item([x], "photo", [_k("y.jpg")], 6.0, 8.0)
+    assert (x["row"], y["row"]) == (0, 0)
+    out, went, stayed = vm.follow([x, y], {"ai:p1": (2.0, 5.0)}, {"ai:p1": (5.0, 8.0)}, 12.0)
+    rows = {i["uid"]: (i["start"], i["end"], i["row"]) for i in out}
+    assert rows[x["uid"]] == (5.0, 7.0, 1) and rows[y["uid"]] == (6.0, 8.0, 0)
+    assert (went, stayed) == (["ai:p1"], [])
+    # a shorter video: what it cut gives way, what it left alone stays
+    a = vm.new_item([], "photo", [_k("a.jpg")], 3.0, 5.0)  # untouched by a 5 s video
+    b = vm.new_item([a], "photo", [_k("b.jpg")], 6.0, 8.0)  # cut to 4,5-5
+    assert vm.cut([a, b], 5.0) == {b["uid"]}
+    assert [i["row"] for i in vm.restack([b, a], 5.0, vm.cut([a, b], 5.0))] == [1, 0]
+
+
+def test_a_shorter_video_never_cuts_two_onto_one_row() -> None:
+    items: list[dict[str, Any]] = []
+    for name, a, b in (("a.jpg", 3.0, 4.6), ("b.jpg", 6.0, 8.0)):
+        items.append(vm.new_item(items, "photo", [_k(name)], a, b))
+    assert [i["row"] for i in items] == [0, 0]
+    # a part trimmed: the video is 5 s now — both cut into 4,5…5
+    assert _clashes(items, 5.0) == []  # the drawing is honest even before the state
+    assert vm.cut(items, 5.0) == {items[1]["uid"]}  # only the second was cut in
+    stacked = vm.restack(items, 5.0)
+    assert [i["row"] for i in stacked] == [0, 1]
+    # only the rows change, never the stored seconds
+    assert [(i["start"], i["end"]) for i in stacked] == [(3.0, 4.6), (6.0, 8.0)]
+
+
+def test_restack_is_stable_and_leaves_what_does_not_clash_alone() -> None:
+    items = vm.product_item([], "prod-1", "Arepa", [_k("p1.jpg")])
+    items = [*items, vm.new_item(items, "photo", [_k("a.jpg")], 2.0, 7.0)]
+    items = [*items, vm.new_item(items, "photo", [_k("b.jpg")], 7.0, 12.0)]
+    items = [*items, vm.new_item(items, "video", [_k("c.mp4")], 2.0, 7.0)]
+    assert vm.restack(items, _TOTAL) == vm.compact(items)
+    assert vm.restack(vm.restack(items, _TOTAL), _TOTAL) == vm.restack(items, _TOTAL)
+    # a clash on row 1: only the later one goes, to the first row free for it
+    clash = [*items, {**vm.new_item(items, "photo", [_k("d.jpg")], 4.0, 6.0), "row": 1}]
+    rows = {str(i["uid"]): i["row"] for i in vm.restack(clash, _TOTAL)}
+    assert [rows[str(i["uid"])] for i in clash] == [0, 1, 1, 0, 2]
+
+
+@pytest.mark.parametrize("total", [_TOTAL, 9.0, 4.0])
+def test_no_two_of_a_kind_ever_overlap_on_a_row(total: float) -> None:
+    edges = [2.0, 7.0, 12.0]
+    items = vm.product_item([], "prod-1", "Arepa", [_k("p1.jpg")])
+    for name, a, b in (("a.jpg", 2.0, 7.0), ("b.jpg", 3.0, 6.0), ("c.jpg", 6.0, 11.0)):
+        items = vm.restack([*items, vm.new_item(items, "photo", [_k(name)], a, b)], total)
+        assert _stored_clashes(items, total) == [] and _clashes(items, total) == []
+    items = vm.restack([*items, vm.new_item(items, "video", [_k("v.mp4")], 2.0, 7.0)], total)
+    items = vm.product_item(items, "prod-2", "Combo", [_k("p2.jpg")])
+    assert _stored_clashes(items, total) == []
+    uids = [str(i["uid"]) for i in items if not i.get("whole")]
+    for uid in uids:
+        items = vm.set_time(items, uid, 1.0, 9.0, total, edges=edges)
+        assert _stored_clashes(items, total) == [], ("set_time", uid)
+        items = vm.shift(items, uid, 0.0, total, edges=edges, row=0)
+        assert _stored_clashes(items, total) == [], ("shift", uid)
+    items, _went, _stayed = vm.follow(items, {"ai:p1": (2.0, 7.0)}, {"ai:p1": (5.0, 10.0)}, total)
+    assert _stored_clashes(items, total) == []
+    shorter = vm.restack(items, total - 3.0)  # the video got shorter
+    assert _stored_clashes(shorter, total - 3.0) == [] and _clashes(items, total - 3.0) == []
+
+
+# -- m-25142725: the references that slide with their AI part while it is dragged --------
+
+
+@pytest.mark.parametrize(
+    "spans",
+    [
+        {"ai:p1": (2.0, 7.0), "ai:p2": (7.0, 12.0)},
+        # a join: p2 laid 0,4 s over p1's end
+        {"ai:p1": (2.0, 7.0), "ai:p2": (6.6, 11.6)},
+    ],
+)
+def test_follow_owner_is_the_rule_of_follow_and_whole_under(
+    spans: dict[str, tuple[float, float]],
+) -> None:
+    items = vm.product_item([], "prod-1", "Arepa", [_k("p1.jpg")])
+    for name, a, b in (
+        ("in1.jpg", 2.0, 7.0),  # whole under p1
+        ("join.jpg", 3.0, 6.8),  # into the join: still p1's
+        ("across.jpg", 5.0, 9.0),  # under both: stays
+        ("in2.jpg", 8.0, 11.5),  # whole under p2
+        ("none.jpg", 0.0, 1.5),  # under none
+    ):
+        items = [*items, vm.new_item(items, "photo", [_k(name)], a, b)]
+    owner = vm.follow_owner(items, spans)
+    uid = {str(i["keys"][0]).rpartition("/")[2]: str(i["uid"]) for i in items}
+    assert owner == {uid["in1.jpg"]: "ai:p1", uid["join.jpg"]: "ai:p1", uid["in2.jpg"]: "ai:p2"}
+    for pid in spans:
+        assert vm.whole_under(items, spans, pid) == [u for u, p in owner.items() if p == pid]
+    # `follow` moves exactly the ones `follow_owner` names under the part that moved
+    moved_spans = {**spans, "ai:p1": (spans["ai:p1"][0] + 1.0, spans["ai:p1"][1] + 1.0)}
+    out, went, stayed = vm.follow(items, spans, moved_spans, 20.0)
+    before = {str(i["uid"]): i["start"] for i in items}
+    shifted = {str(i["uid"]) for i in out if abs(i["start"] - before[str(i["uid"])]) > 1e-6}
+    assert shifted == {u for u, p in owner.items() if p == "ai:p1"}
+    assert went == ["ai:p1", "ai:p1"] and stayed == [uid["across.jpg"]]
+
+
+def test_each_row_and_column_says_the_ai_part_it_slides_with() -> None:
+    items = vm.product_item([], "prod-1", "Arepa", [_k("p1.jpg")])
+    items = [*items, vm.new_item(items, "photo", [_k("a.jpg")], 2.0, 7.0)]
+    items = [*items, vm.new_item(items, "photo", [_k("b.jpg")], 5.0, 9.0)]
+    spans = vm.ai_spans(_MEDIA)
+    drawn = vm.rows(items, _NO_PLAN, _TOTAL, spans=spans)
+    assert [r["follow"] for r in drawn] == ["", "ai:p1", ""]
+    assert [r["follow"] for r in vm.rows(items, _NO_PLAN, _TOTAL)] == ["", "", ""]
+    assert [c["id"] for c in vm.columns(spans, _NO_PLAN)] == ["ai:p1", "ai:p2"]
