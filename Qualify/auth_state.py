@@ -302,6 +302,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .creative_wizard_pages import BrandConnectState, BrandWizardState
     from .creators_access import CreatorsAccessState
     from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
+    from .discover_accounts_view import DiscoverAccountsState
     from .discover_reels import DiscoverReelsState
     from .final_review_state import FinalReviewState
     from .final_video_card_state import FinalVideoState
@@ -394,6 +395,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ContactSheetState,
         # «Descubrir reels» (2026-10-15): the brand's referentes' reels
         DiscoverReelsState,
+        # RF-07a / RF-07b: the suggested accounts and filters of «Descubrir cuentas nuevas»
+        DiscoverAccountsState,
         # The Brand Kit wizard's OWN draft fields (request 2026-09-08) — step, chosen
         # plan, staged logo, the connect flow's read profile. None of this lives in
         # `CreativeState`, so it was never covered by the reset above: without these

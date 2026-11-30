@@ -705,9 +705,9 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
      side button 140 (its longer face, both states) + search 44 + reset 44 = 228
      6 gaps x 12                                                      =  72
                                                                       = 714 px
-   + room kept for «Descubrir cuentas nuevas» (another branch puts it beside the side button;
-   counted as one more 44 px icon + a gap = 56) = 770 px → 780 px. If that button comes with
-   words, this sum is redone. Not covered: every filter on its longest value at once
+   + «Descubrir cuentas nuevas» beside the side button (RF-07a, m-25119467: its icon only on
+   this row, one more 44 px icon + a gap = 56) = 770 px → 780 px. Its words come later, from
+   1130 px of bar (the rule below RF-14's). Not covered: every filter on its longest value at once
    (Instagram ~110 + «3 cuentas» ~106 + «30–60 s» ~95 + «San Cristóbal» 140 → ~754 px, ~810
    with the room kept), nor a very long city or account handle — between 780 px and that,
    the longest chip ends in «…» (its whole name stays in `title` and the accessible name;
@@ -733,6 +733,42 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-reels-bar .q-reels-bar__search-words { display: none; }
 @container (min-width: 920px) {
   .q-reels-bar .q-reels-bar__search-words { display: inline; }
+}
+/* RF-07a (m-25119467): «Descubrir cuentas nuevas» sits right after the side button. Below
+   1130 px of bar it is its icon only (44 px, `telescope`, its words in `aria-label` and
+   `title`), so the line never wraps and no chip is cut. Its words come AFTER the search
+   button's (920 px): 903 px of the row with the search words (sum above) + its words (an
+   estimate at the bar's ~7.4 px a letter: «Descubrir cuentas nuevas» ~178 + 14 icon + 8 gap
+   + 20 padding + 2 border ≈ 222 px, so ~178 px more than the 44 px icon) = ~1081 px + ~2 %
+   → 1103 px; raised to 1130 px so the worst case named above (every filter on its longest
+   value, ~+40 px: ~1121 px) still holds every chip whole. Between 780 and 1130 px the
+   four chips keep the widths summed above. */
+/* RF-07a (Deivid, 2026-11-27): «Descubrir cuentas nuevas» is always on the bar — on the
+   narrow row too, as its 44 px telescope: [Filtros · N | side | telescope | search]. The
+   sum of the narrow row (estimates at the bar's ~7.4 px a letter, size 2: 10 px padding a
+   side, 16 px icon, 8 px gap, 2 px border):
+     telescope 44 + search 44 + 3 gaps x 8                              = 112
+     «Filtros · 2» ~127 (its words: 11 letters ~81 + icon 16 + gap 8 + padding 20 +
+     border 2)  ·  its icon, + its count «2» = 60, or 44 with none
+     side button 118 («Inspiraciones», its longer face; words only on this row since
+     8e51a998, m-25142823)
+   - every word: 112 + 127 + 118 = 357 + ~3 % → «Filtros» shows its words from 368 px;
+   - below 368: «Filtros» is its icon, with the number of filters on beside it in a small
+     `tone_badge` (`soft` while filtering; «Filtros: 2 activos» stays its name):
+     112 + 60 + 118 = 290 px. At 375 px of screen (~343 px of bar) that is the row, whole.
+     Under ~290 px of bar the side word would end in «…» (a screen under ~340 px; the
+     telescope and the search always show whole). */
+.q-reels-bar .q-reels-bar__filters { flex: 0 0 auto; min-width: 44px; padding-left: 0; padding-right: 0; justify-content: center; }
+.q-reels-bar .q-reels-bar__filters-words { display: none; }
+.q-reels-bar .q-reels-bar__filters-count { display: inline-flex; }
+@container (min-width: 368px) {
+  .q-reels-bar .q-reels-bar__filters { flex: 1 1 0; padding-left: 0.625rem; padding-right: 0.625rem; }
+  .q-reels-bar .q-reels-bar__filters-words { display: inline; }
+  .q-reels-bar .q-reels-bar__filters-count { display: none; }
+}
+.q-reels-bar .q-reels-bar__discover-words { display: none; }
+@container (min-width: 1130px) {
+  .q-reels-bar .q-reels-bar__discover-words { display: inline; }
 }
 /* RF-02b (Deivid, 2026-11-27): the side button («Competidores» ⇄ «Inspiraciones») keeps the
    width of its longer face in both states, so the bar never jumps: both words share one
