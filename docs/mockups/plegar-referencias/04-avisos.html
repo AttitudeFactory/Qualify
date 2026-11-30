@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4 · Avisos sin desplegar — plegar referencias</title>
+<link rel="stylesheet" href="../referencias/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="plegar.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-plegar.html">1 · Desplegado y plegado</a> · <a href="02-muchas.html">2 · Muchas referencias</a> · <a href="03-varias-partes.html">3 · Varias partes con IA</a> · <b>4 · Avisos</b> · <a href="05-arrastrar.html">5 · Arrastrar</a> · <a href="06-accesibilidad.html">6 · Accesibilidad y memoria</a></nav>
+  <h1 class="mk-title">4 · Avisos con todo plegado: se ven sin desplegar</h1>
+  <p class="mk-sub">Un aviso <b>nunca despliega solo</b> (el dueño plegó a propósito, y las filas que saltan mueven todo lo de abajo bajo su dedo). En cambio, el aviso se ve en tres lugares que ya existen y en uno nuevo:</p>
+  <ol class="mk-sub" style="padding-left:20px">
+    <li><b>En la fila plegada (nuevo):</b> borde ámbar y, en vez del total, «⚠ Sobra 1 foto», «⚠ 1 video no se usa» o «⚠ 2 avisos». Ícono, palabra y borde: nunca solo color. La burbuja de lo que no se usa va primero, punteada en ámbar, para que no quede escondida en el «+N».</li>
+    <li><b>En la parte con IA (firmado):</b> con el tope pasado, su cápsula dice «⚠ 10 fotos · máx. 9» y su borde es ámbar; y la columna de esa parte, detrás de la fila plegada, se pinta ámbar.</li>
+    <li><b>En la tarjeta bajo la línea y en el pie (firmado):</b> el motivo entero y «Siguiente» apagado con su motivo.</li>
+    <li><b>En la línea viva</b>, en el momento en que pasa («Ahora el video de referencia 1 no se usa: la parte con IA 2 es «Igual al original».»).</li>
+  </ol>
+  <p class="mk-sub">«Ver las fotos de esta parte» (la tarjeta del tope) <b>sí despliega</b>: es el dueño quien lo pide, y lleva a la parte con el problema.</p>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · Tope pasado en la parte con IA 1</h2>
+    <template id="s4a">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Inicio</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar" aria-hidden="true"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body"><div class="ed mk-live">
+        <script type="application/json" data-tl>
+        {"total":17,"t":4,"chosen":"","collapsed":true,"fold":true,"overPart":"ai1","over":{"photo":"ai1"},
+         "foldWarn":"Sobra 1 foto","foldWarnLong":"Sobra 1 foto en la parte con IA 1",
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5,"warn":"10 fotos · máx. 9"},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 8 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":8},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp2","name":"Foto de referencia 2","start":3,"len":4,"row":2,"pic":"pic-a"}],"video":[],"audio":[]},
+         "texts":[],"effects":[],"status":""}
+        </script>
+        <div class="callout" data-tone="warn" role="alert"><span data-i="alert"></span>
+          <div class="stack" style="gap:8px"><span><b>La parte con IA 1 tiene 10 fotos de referencia y la IA usa hasta 9.</b> Quita una o muévela a otra parte para seguir.</span>
+          <div class="row"><button class="btn soft sm" type="button" style="min-height:44px">Ver las fotos de esta parte</button></div></div></div>
+      </div></div>
+      <footer class="step-foot"><p class="step-foot__why">Sobra 1 foto de referencia en la parte con IA 1.</p><div class="step-foot__row"><button class="btn solid off" aria-disabled="true" type="button">Siguiente</button></div><button class="btn ghost sm step-foot__later" type="button">Seguir después</button></footer>
+    </template>
+    <div class="mk-row" data-pair="s4a"
+      data-note-phone="En el celular la fila dice lo corto («⚠ Sobra 1 foto»): la parte con el problema ya está marcada justo encima, y la tarjeta y el pie dicen el resto. «Ver las fotos de esta parte» despliega, elige la parte con IA 1 y abre su panel con la lista para quitar (pantalla 4 B firmada)."
+      data-note-desk="En escritorio cabe entero: «10 fotos · ⚠ Sobra 1 foto en la parte con IA 1». La columna ámbar detrás de la fila marca la parte aunque esté plegado."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>B · Una referencia que no se usa</h2>
+    <template id="s4b">
+      <div class="step-body"><div class="ed mk-live">
+        <script type="application/json" data-tl>
+        {"total":17,"t":12,"chosen":"","collapsed":true,"fold":true,
+         "foldWarn":"1 video no se usa","foldWarnLong":"El video de referencia 1 no se usa: la parte con IA 2 es «Igual al original»",
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"same","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 2 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":2},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b","word":"No se usa","tone":"warn","ignored":true,"off":[[11,4]]}],"audio":[]},
+         "texts":[],"effects":[],"status":"Ahora el video de referencia 1 no se usa: la parte con IA 2 es «Igual al original»."}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s4b"
+      data-note-phone="La burbuja del video va primera, con borde punteado ámbar. «⚠ 1 video no se usa» reemplaza al total. No frena «Siguiente» (decidido el 2026-11-27: se ignora y se avisa). Toca la fila para ver la marca «No se usa aquí» en su lugar."
+      data-note-desk="Lo mismo pasa con una referencia que no está debajo de ninguna parte con IA: «⚠ 1 foto no se usa» y, entero, «La foto de referencia 3 no está debajo de ninguna parte con IA»."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>C · Dos avisos a la vez</h2>
+    <template id="s4c">
+      <div class="step-body"><div class="ed mk-live">
+        <script type="application/json" data-tl>
+        {"total":17,"t":4,"chosen":"","collapsed":true,"fold":true,"overPart":"ai1","over":{"photo":"ai1"},
+         "foldWarn":"2 avisos","foldWarnLong":"2 avisos: sobra 1 foto en la parte con IA 1 y 1 video no se usa",
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5,"warn":"10 fotos · máx. 9"},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"same","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 8 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":8},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp2","name":"Foto de referencia 2","start":3,"len":4,"row":2,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b","word":"No se usa","tone":"warn","ignored":true,"off":[[11,4]]}],"audio":[]},
+         "texts":[],"effects":[],"status":""}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s4c"
+      data-note-phone="Con más de un aviso, la fila los cuenta («⚠ 2 avisos») y el nombre del botón los dice todos. Cada uno sigue en su lugar: la parte 1 en ámbar arriba, la tarjeta del tope abajo."
+      data-note-desk="Al desplegar, cada aviso está en su fila (la columna ámbar, «No se usa aquí»). No hay lista aparte de avisos: un solo lugar por cosa."></div>
+  </section>
+  </div>
+</div>
+</body>
+</html>

@@ -1659,6 +1659,344 @@ def added_line(kind: str, n: int) -> str:
     return ADDED_LINE.format(art=art, noun=NOUNS[kind][0], n=n)
 
 
+# ---------------------------------------------------------------------------------------
+# the folded group «Para la IA» (signed by Deivid 2026-11-30,
+# docs/mockups/plegar-referencias/notas.md)
+# ---------------------------------------------------------------------------------------
+
+#: The toggle's id (it never remounts: the focus is asked back by it) and the rows' box.
+TOGGLE_ID: Final = timeline_vm.REF_TOGGLE_ID
+LANES_ID: Final = timeline_vm.REF_LANES_ID
+#: The folded row's small label over its total (§3).
+FOLD_KEY: Final = timeline_vm.REF_FOLD_KEY
+#: Bubbles: the product selector's cap — up to 4, or 3 and «+N» (§2.3); while dragging, a
+#: part's own small stack — up to 3, or 2 and «+N» (mockup 05).
+BUBBLES_MAX: Final = 4
+TRAVEL_MAX: Final = 3
+#: The live line once folded (§3); unfolding says nothing.
+FOLD_LINE: Final = "Lo que ve la IA quedó en una fila. La IA lo sigue usando igual."
+#: The toggle's accessible names (§3), built here so a phone and a desktop read the same.
+TOGGLE_OPEN_NAME: Final = "Para la IA, no sale en tu video. Ver menos"
+TOGGLE_FOLDED_NAME: Final = "Para la IA: {summary}. {warn}Ver más"
+TOGGLE_ONE_WARN: Final = "Aviso: {warn}. "
+TOGGLE_WARNS: Final = "{warn}. "
+#: The warnings in the folded row (§3): short on a phone, whole from 52rem up.
+OVER_SHORT: Final = ("Sobra {n} {noun}", "Sobran {n} {noun}")
+OVER_LONG: Final = "{short} en la parte con IA {part}"
+OFF_SHORT: Final = ("{n} {noun} no se usa", "{n} {noun} no se usan")
+UNUSED_LONG: Final = "{what} no está debajo de ninguna parte con IA"
+IGNORED_LONG: Final = "{what} no se usa: la parte con IA {part} es «{mode}»"
+IGNORED_SHORT: Final = "{what} no se usa"
+WARNS_SHORT: Final = "{n} avisos"
+WARNS_LONG: Final = "{n} avisos: {list}"
+#: The balloon over an AI part dragged with the group folded (§3); `{hora}` is filled by
+#: `assets/timeline-drag.js` with where the part lands.
+TRAVEL_BALLOON: Final = "{hora} · sus referencias van con ella"
+#: A drop with the group folded that left references in their seconds (§3).
+STAYED_FOLDED_ONE: Final = (
+    "Una referencia no se movió porque estaba debajo de varias partes con IA. Toca «Para "
+    "la IA» para revisarla."
+)
+STAYED_FOLDED_MANY: Final = (
+    "{n} referencias no se movieron porque estaban debajo de varias partes con IA. Toca "
+    "«Para la IA» para revisarlas."
+)
+#: A part's way changed and one of its videos or audios is no longer used (§3).
+MODE_IGNORED_LINE: Final = "Ahora {what}."
+#: The cap card's way to the part (signed mockup 04): it unfolds the group and chooses
+#: the part. Its videos' and audios' words follow the photos' (not in the mockups).
+SEE_PART: Final[Mapping[str, str]] = {
+    "photo": "Ver las fotos de esta parte",
+    "video": "Ver los videos de esta parte",
+    "audio": "Ver los audios de esta parte",
+}
+#: …and its accessible name, which names the part (UX review: never two alike).
+SEE_PART_NAME: Final[Mapping[str, str]] = {
+    "photo": "Ver las fotos de la parte con IA {n}",
+    "video": "Ver los videos de la parte con IA {n}",
+    "audio": "Ver los audios de la parte con IA {n}",
+}
+
+
+def focus_script(element_id: str) -> str:
+    """The focus back on `element_id` once the frame is drawn (the toggle never remounts,
+    this is the «por si acaso» of mockup 06)."""
+    target = json.dumps(element_id)
+    return (
+        "window.requestAnimationFrame(function () {"
+        f" var el = document.getElementById({target});"
+        " if (el && document.activeElement !== el) el.focus({preventScroll: true}); });"
+    )
+
+
+#: The folded row's «Agregar» («Sin referencias todavía · Agregar», `ui.timeline`).
+FOLD_ADD_SELECTOR: Final = ".q-tl__ref-fold-add"
+
+
+def last_removed_focus_script(following: str | None) -> str:
+    """The last reference removed (mockup 06): the focus on «Agregar» of the row «Sin
+    referencias todavía» once it is drawn; if it never shows (the group went away), the
+    focus goes where it went before — `window.__qTimeline.focusAfter(following)`, or
+    nowhere when `following` is None (that path moved no focus)."""
+    selector = json.dumps(FOLD_ADD_SELECTOR)
+    fallback = (
+        f" window.__qTimeline && window.__qTimeline.focusAfter({json.dumps(following)});"
+        if following is not None
+        else ""
+    )
+    return (
+        "(function go(left) {"
+        f" var el = document.querySelector({selector});"
+        " if (el && !el.disabled) { el.focus({preventScroll: true}); return; }"
+        " if (left > 0) { window.requestAnimationFrame(function () { go(left - 1); }); return; }"
+        f"{fallback}"
+        " })(60);"
+    )
+
+
+def _mode_names() -> Mapping[str, str]:
+    from . import ai_block_vm  # noqa: PLC0415 — the badge's words, one place
+
+    return ai_block_vm.MODE_SHORT
+
+
+def _and(words: Sequence[str]) -> str:
+    """«a», «a y b», «a, b y c»."""
+    if len(words) <= 1:
+        return "".join(words)
+    return f"{', '.join(words[:-1])} y {words[-1]}"
+
+
+def _count_words(counts: Mapping[str, int]) -> str:
+    """«9 fotos, 2 videos y 1 audio» (kinds in the tracks' order, none with 0)."""
+    return _and(
+        [
+            f"{counts[k]} {NOUNS[k][0] if counts[k] == 1 else NOUNS[k][1]}"
+            for k in KINDS
+            if counts.get(k)
+        ]
+    )
+
+
+def _units(
+    items: Sequence[Mapping[str, Any]],
+    used: Set[str] | Sequence[str],
+    thumbs: Mapping[str, str],
+) -> list[dict[str, str]]:
+    """Every reference the AI looks at, one by one — a product's block counts each photo
+    (as the cap does) — as bubbles: what is not used first, then photos, videos and audios
+    (the tracks' order), each kind by where it starts (§2.3)."""
+    kind_at = {k: n for n, k in enumerate(KINDS)}
+    ordered = sorted(
+        items,
+        key=lambda i: (
+            str(i["uid"]) in used,
+            kind_at.get(str(i.get("kind")), 9),
+            _f(i.get("start")),
+            int(i.get("row") or 0),
+        ),
+    )
+    out: list[dict[str, str]] = []
+    for item in ordered:
+        kind = str(item["kind"])
+        off = "" if str(item["uid"]) in used else "1"
+        for key in item.get("keys") or ():
+            out.append(
+                {
+                    "key": str(key),
+                    "kind": kind,
+                    "off": off,
+                    "thumb": "" if kind == "audio" else str(thumbs.get(str(key), "")),
+                }
+            )
+    return out
+
+
+def _capped(units: Sequence[Mapping[str, str]], most: int) -> tuple[list[dict[str, str]], str]:
+    """Up to `most` bubbles, or `most - 1` and the count of the rest («+N»'s N; "" = none)."""
+    if len(units) <= most:
+        return [dict(u) for u in units], ""
+    shown_u = [dict(u) for u in units[: most - 1]]
+    return shown_u, str(len(units) - len(shown_u))
+
+
+def _warnings(
+    live: Sequence[Mapping[str, Any]], the_plan: Mapping[str, Any]
+) -> list[tuple[str, str, str]]:
+    """Each warning of the folded row as (short, whole, in a list): a part over its cap —
+    «Sobra 1 foto» / «Sobra 1 foto en la parte con IA 1» —, and per kind what the AI does
+    not use — «1 video no se usa» / «El video de referencia 1 no se usa: la parte con IA 2
+    es «Igual al original»»."""
+    out: list[tuple[str, str, str]] = []
+    for part in the_plan.get("parts") or ():
+        for kind in KINDS:
+            cap = (part.get("over") or {}).get(kind)
+            if not cap:
+                continue
+            extra = max(int((part.get("counts") or {}).get(kind, 0)) - int(cap), 1)
+            short = OVER_SHORT[extra != 1].format(
+                n=extra, noun=NOUNS[kind][0] if extra == 1 else NOUNS[kind][1]
+            )
+            whole = OVER_LONG.format(short=short, part=part["n"])
+            out.append((short, whole, lower_label(whole)))
+    used = set((the_plan.get("used_by") or {}).keys())
+    ignored = the_plan.get("ignored") or {}
+    modes = {int(p["n"]): str(p.get("mode") or "") for p in the_plan.get("parts") or ()}
+    numbers = _numbers(live)
+    for kind in KINDS:
+        off = [i for i in live if i.get("kind") == kind and str(i["uid"]) not in used]
+        count = sum(len(i.get("keys") or ()) for i in off)
+        if not count:
+            continue
+        short = OFF_SHORT[count != 1].format(
+            n=count, noun=NOUNS[kind][0] if count == 1 else NOUNS[kind][1]
+        )
+        whole = short
+        if count == 1 and off[0].get("origin") != "product":
+            item = off[0]
+            what, _plural = subject(item, numbers)
+            what = what[:1].upper() + what[1:]
+            parts = list(ignored.get(str(item["uid"]), ()))
+            if parts:
+                mode = _mode_names().get(modes.get(int(parts[0]), ""), "")
+                whole = IGNORED_LONG.format(what=what, part=parts[0], mode=mode) if mode else short
+            else:
+                whole = UNUSED_LONG.format(what=what)
+        out.append((short, whole, short))
+    return out
+
+
+def fold_view(
+    items: Sequence[Mapping[str, Any]],
+    the_plan: Mapping[str, Any],
+    total: float,
+    *,
+    thumbs: Mapping[str, str] | None = None,
+    spans: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """What the folded row «Para la IA» draws (§2, §5): ``bubbles`` (each ``key``,
+    ``kind``, ``off``, ``thumb``) and ``more`` («+N»'s N, "" = none), ``summary`` («4 fotos
+    y 1 video»), ``warn_short`` / ``warn_long`` ("" = none), the toggle's names
+    (``name_folded``, ``name_open``), and per AI part with references whole under it
+    (the ones that follow it while it is dragged) ``travel`` (``id``, ``start``,
+    ``length``, ``more``, ``balloon``) with its own bubbles in ``travel_bubbles``."""
+    thumbs = thumbs or {}
+    live = shown(restack(items, total), total)
+    used = set((the_plan.get("used_by") or {}).keys())
+    units = _units(live, used, thumbs)
+    bubbles, more = _capped(units, BUBBLES_MAX)
+    counts = {k: sum(1 for u in units if u["kind"] == k) for k in KINDS}
+    summary = _count_words(counts)
+    warns = _warnings(live, the_plan)
+    if not warns:
+        warn_short = warn_long = name_warn = ""
+    elif len(warns) == 1:
+        warn_short, warn_long = warns[0][0], warns[0][1]
+        name_warn = TOGGLE_ONE_WARN.format(warn=lower_label(warn_long))
+    else:
+        warn_short = WARNS_SHORT.format(n=len(warns))
+        warn_long = WARNS_LONG.format(n=len(warns), list=_and([w[2] for w in warns]))
+        name_warn = TOGGLE_WARNS.format(warn=warn_long)
+    owners = follow_owner(live, {str(s["id"]): (s["start"], s["end"]) for s in spans})
+    travel: list[dict[str, str]] = []
+    travel_bubbles: list[list[dict[str, str]]] = []
+    for span in spans:
+        mine = [i for i in live if owners.get(str(i["uid"])) == str(span["id"])]
+        if not mine:
+            continue
+        small, rest = _capped(_units(mine, used, thumbs), TRAVEL_MAX)
+        travel.append(
+            {
+                "id": str(span["id"]),
+                "start": timeline_vm.exact(float(span["start"])),
+                "length": timeline_vm.exact(max(float(span["end"]) - float(span["start"]), 0.0)),
+                "more": rest,
+                "balloon": TRAVEL_BALLOON,
+            }
+        )
+        travel_bubbles.append(small)
+    return {
+        "bubbles": bubbles,
+        "more": more,
+        "summary": summary,
+        "warn_short": warn_short,
+        "warn_long": warn_long,
+        "name_folded": TOGGLE_FOLDED_NAME.format(summary=summary, warn=name_warn),
+        "name_open": TOGGLE_OPEN_NAME,
+        "travel": travel,
+        "travel_bubbles": travel_bubbles,
+    }
+
+
+def stayed_folded_line(count: int) -> str:
+    """The drop's words for the references that stayed, with the group folded (§3)."""
+    if count <= 1:
+        return STAYED_FOLDED_ONE
+    return STAYED_FOLDED_MANY.format(n=count)
+
+
+def mode_ignored_line(
+    items: Sequence[Mapping[str, Any]],
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    total: float,
+    *,
+    short: bool = False,
+) -> str:
+    """A part's way changed: the one video or audio of it that is no longer used, said
+    (§3, «Ahora el video de referencia 1 no se usa: la parte con IA 2 es «Igual al
+    original».»); "" when none or several (each shows on its block). `short`: after the
+    mode's own line («Cambiaste cómo se hace la parte con IA 2: «Igual al original».»),
+    without saying the way again — «Ahora el video de referencia 1 no se usa.» (UX review)."""
+    was = before.get("ignored") or {}
+    now = after.get("ignored") or {}
+    used = set((after.get("used_by") or {}).keys())
+    fresh = [
+        uid for uid, parts in now.items() if uid not in used and set(parts) - set(was.get(uid, ()))
+    ]
+    if len(fresh) != 1:
+        return ""
+    live = shown(items, total)
+    item = next((i for i in live if str(i["uid"]) == fresh[0]), None)
+    if item is None or item.get("origin") == "product":
+        return ""
+    numbers = _numbers(live)
+    what, _plural = subject(item, numbers)
+    part = list(now[fresh[0]])[0]
+    modes = {int(p["n"]): str(p.get("mode") or "") for p in after.get("parts") or ()}
+    mode = _mode_names().get(modes.get(int(part), ""), "")
+    if not mode:
+        return ""
+    if short:
+        return MODE_IGNORED_LINE.format(what=IGNORED_SHORT.format(what=what))
+    return MODE_IGNORED_LINE.format(what=IGNORED_LONG.format(what=what, part=part, mode=mode))
+
+
+def over_cards(
+    the_plan: Mapping[str, Any], spans: Sequence[Mapping[str, Any]]
+) -> list[dict[str, str]]:
+    """`over_lines` with the way to each part: ``text``, ``part`` (its block id), ``n``
+    (its number), ``see`` («Ver las fotos de esta parte») and ``see_name`` — the button's
+    own name, so two cards never have two buttons named alike («Ver las fotos de la parte
+    con IA 1», UX review)."""
+    ids = {int(s["entry"]): str(s["id"]) for s in spans}
+    out = []
+    for part in the_plan.get("parts") or ():
+        for kind in KINDS:
+            cap = (part.get("over") or {}).get(kind)
+            if cap:
+                out.append(
+                    {
+                        "text": cap_card(kind, int(part["n"]), int(part["counts"][kind]), int(cap)),
+                        "part": ids.get(int(part["entry"]), ""),
+                        "n": str(part["n"]),
+                        "see": SEE_PART[kind],
+                        "see_name": SEE_PART_NAME[kind].format(n=part["n"]),
+                    }
+                )
+    return out
+
+
 __all__ = [
     "ACCEPT",
     "ADD_KEY",

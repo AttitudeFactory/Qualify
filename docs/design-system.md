@@ -636,7 +636,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - Campos, text areas y el trigger del select tienen el look `lq-field`: un **pozo de vidrio hundido** (`--q-field-fill`, radio 12 px, hairline interior) que se aclara al foco con el anillo del acento (`accent-a8` + halo `accent-a3` de 4 px). El switch encendido es un degradado del acento con el pulgar flotando (`lq-switch`); el segmented control, una pista hundida con una pestaña de vidrio (`lq-segmented`, radio 15/11 px) — sustituye a cualquier `q-flow-switch` casero.
 - **Menú de fuentes del generador (`.q-source-seg`, m-24985141):** el mismo `lq-segmented` con ícono lucide y nombre («Tus productos · Tu Galería · Subir · Publicaciones · Inspiración»). Regla de ancho: nunca scroll lateral ni texto cortado. La pista toma el ancho de su fila y cada opción el de su contenido (nunca `min-width: max-content`); la opción elegida muestra ícono y nombre y las demás solo el ícono, con su nombre en `aria-label` y `title`. Así caben las cinco en un celular de 375 px y en el drawer de 512 px. Como el indicador deslizante de Radix supone columnas iguales, se oculta y la opción elegida lleva la misma pestaña de vidrio. 44 px de alto; flechas, `aria-checked` y foco de Radix.
 - **Fotos por categoría en el generador (m-24985141):** Producto · Fondo · Estilo, la lista única del Clip, el Avatar y la Imagen, y el Carrusel diapositiva por diapositiva — ver [ux-fotos-por-categoria.md](ux-fotos-por-categoria.md).
-- **Avatar y fila de avatares (`.q-avatar-stack` sobre `rx.avatar`, m-24985141):** el `lq-avatar`/`lq-avatar-stack` del kit traído al skin (regla §9.1-8): 38 px, redondo, borde claro de 2 px, degradado del acento detrás de una foto que falta, iniciales en negrita de 0.8rem; en la fila cada uno se monta un tercio del diámetro (13 px) sobre el anterior, más que los 10 px del kit, que casi no se notaban; el borde de 2 px separa una burbuja de la otra. Uso: la fila «Producto» del panel del generador. Las burbujas muestran todas las referencias elegidas (fotos del producto, inspiración, videos con su póster o «▶», audios con «♪», lo subido, la Galería y las publicaciones) y solo caen a las fotos del producto elegido si no hay ninguna: hasta 4, o 3 y una «+N» que se lee «y N referencias más»; el grupo se lee «N referencias elegidas». Modo angosto (`.q-cr-product-chip` es un contenedor; ≤ 300 px, la columna izquierda de escritorio, unos 214 px): 2 burbujas de 24 px y su «+N», que cuenta todo lo oculto; el nombre en una línea con «…» y el nombre completo en `title`; el botón solo con su ícono, de 44×44, con `aria-label` y `title`. La fila nunca baja de línea ni se monta: el nombre se encoge (`flex: 1 1 0`, `min-width: 0`) y las burbujas y el botón no.
+- **Avatar y fila de avatares (`.q-avatar-stack` sobre `rx.avatar`, m-24985141):** el `lq-avatar`/`lq-avatar-stack` del kit traído al skin (regla §9.1-8): 38 px, redondo, borde claro de 2 px, degradado del acento detrás de una foto que falta, iniciales en negrita de 0.8rem; en la fila cada uno se monta un tercio del diámetro (13 px) sobre el anterior, más que los 10 px del kit, que casi no se notaban; el borde de 2 px separa una burbuja de la otra. Uso: la fila «Producto» del panel del generador. Las burbujas muestran todas las referencias elegidas (fotos del producto, inspiración, videos con su póster o «▶», audios con «♪», lo subido, la Galería y las publicaciones) y solo caen a las fotos del producto elegido si no hay ninguna: hasta 4, o 3 y una «+N» que se lee «y N referencias más»; el grupo se lee «N referencias elegidas». Modo angosto (`.q-cr-product-chip` es un contenedor; ≤ 300 px, la columna izquierda de escritorio, unos 214 px): 2 burbujas de 24 px y su «+N», que cuenta todo lo oculto; el nombre en una línea con «…» y el nombre completo en `title`; el botón solo con su ícono, de 44×44, con `aria-label` y `title`. La fila nunca baja de línea ni se monta: el nombre se encoge (`flex: 1 1 0`, `min-width: 0`) y las burbujas y el botón no. **Segundo uso (m-25142725, plegar, Deivid 2026-11-30):** la fila plegada «Para la IA» de la línea de tiempo (§5.10.1) usa la misma pila con la misma regla (hasta 4, o 3 y «+N»; las fotos del producto cuentan una por una); lo que la IA no usa va primero con borde punteado `--amber-9` (`data-off`), y mientras se arrastra una parte con IA plegada, una pila chica de 26 px (`.q-tl__ref-stack--sm`, hasta 3, o 2 y «+N»).
 - Etiqueta visible encima (`rx.text size=2 weight=medium`), ayuda debajo en `size=1 TEXT_MUTED`. Placeholder = ejemplo, no etiqueta (excepción documentada: `/login` y `/registro`, donde interferir con el autocompletado del navegador está prohibido por el fallo firmado §6.1 — allí el placeholder es la etiqueta y así se queda).
 - `name`, `type` y `required` nativos: el navegador valida y autocompleta.
 - Error de envío en `callout("error")` **encima del formulario**, no como toast.
@@ -1139,8 +1139,9 @@ pistas propias, debajo de las partes. Cada referencia aplica a las partes con IA
 **encima** (si se solapan más de 0,05 s, contrato). No es un componente nuevo: son filas de
 `.q-tl__lane` con bloques `.q-tl__block` que se mueven y se acortan como un texto o un efecto.
 
-**Orden** (decisión 1): «Fotos y videos» → línea fina «✦ Para la IA · no sale en tu video»
-(20 px, borde `--q-ai-edge`) → «Fotos de referencia» → «Videos de referencia» → «Audios de
+**Orden** (decisión 1): «Fotos y videos» → cabecera «✦ Para la IA · no sale en tu video»
+(44 px, borde `--q-ai-edge`; la línea fina de 20 px queda solo cuando todavía no hay ninguna
+referencia) → «Fotos de referencia» → «Videos de referencia» → «Audios de
 referencia» → «Textos» → «Efectos». Esto amplía las «tres pistas» de §5.10: las de referencias
 existen solo mientras el video tiene partes con IA; sin ninguna, el grupo no se dibuja (las
 referencias se guardan).
@@ -1200,6 +1201,45 @@ usa en la parte con IA 1.»; el del producto, «Combo Vecino, 2 fotos de tu prod
 0:30. …»; uno que se pasa del tope suma «Esta parte tiene más fotos de las que usa la IA.») y
 su ayuda (←/→ la mueve medio segundo, ↑/↓ cambia de fila), leída una vez desde un `span` oculto.
 Las columnas y la línea fina son `aria-hidden`.
+
+**Plegar el grupo** (m-25142725, firmado por Deivid el 2026-11-30; mockups y notas en
+`docs/mockups/plegar-referencias/`). Con al menos una referencia, la línea fina pasa a ser
+**un solo `<button type="button">` de 44 px** (`.q-tl__ref-toggle`, id `q-tl-refs-toggle`), con
+`aria-expanded` y `aria-controls="q-tl-refs"`; toda la fila es el objetivo táctil, y Enter o
+Espacio pliegan y despliegan. Es el **mismo elemento** en los dos estados: el `rx.cond` cambia
+solo su contenido (si envolviera el botón, Reflex lo volvería a montar y el foco caería al
+`body`); después de plegar o desplegar se pide el foco por su id.
+
+- **Desplegado (cabecera):** «✦ Para la IA · no sale en tu video» y, a la derecha, «Ver menos»
+  con su flecha, dibujado como botón suave (32 px) pero parte del mismo botón. Debajo, las filas
+  dentro de `#q-tl-refs` (`role="group"`, nombre «Referencias para la IA (no salen en tu
+  video)»). Siempre empieza desplegado, también en el celular.
+- **Plegado (una sola fila de 44 px):** la anatomía de la fila del producto (§5.6): burbujas
+  `.q-avatar-stack` a la izquierda, «Para la IA» chico arriba del total («4 fotos y 1 video»;
+  las fotos del producto cuentan una por una) y «Ver más» a la derecha. Hasta 4 burbujas, o 3 y
+  «+N»; lo que la IA no usa va primero, con borde punteado `--amber-9`. Una sola fila para todo el
+  video, sin importar cuántas partes con IA haya; las columnas `.q-tl__ref-col` siguen detrás,
+  tenues. `#q-tl-refs` lleva `hidden`: ni el Tab ni el lector entran a lo que no se ve. En el
+  celular «Ver más» queda solo con la flecha (la palabra sigue para el lector).
+- **Avisos sin desplegar:** borde ámbar y, en lugar del total, la palabra corta («⚠ Sobra 1
+  foto», «⚠ 1 video no se usa», «⚠ 2 avisos»); en escritorio, entera («Sobra 1 foto en la parte
+  con IA 1»). Ningún aviso despliega solo.
+- **Nombre del botón** (armado en el servidor, igual en celular y escritorio): «Para la IA, no
+  sale en tu video. Ver menos» / «Para la IA: 4 fotos y 1 video. Ver más» / «Para la IA: 10
+  fotos. Aviso: sobra 1 foto en la parte con IA 1. Ver más». Las burbujas son `aria-hidden`.
+- **Qué lo despliega sin el botón:** solo agregar una referencia (queda elegida, con su panel) y
+  «Ver las fotos de esta parte» en la tarjeta del tope. Al plegar se cierra el panel de la
+  referencia elegida y la línea viva dice «Lo que ve la IA quedó en una fila. La IA lo sigue
+  usando igual.».
+- **Memoria:** mientras se edita ese video (estado de la sesión, por una clave del video, nunca
+  por su posición). Un video nuevo, o uno retomado con «Seguir después», empieza desplegado. No
+  se guarda en el borrador, en el navegador ni en la cuenta.
+- **Arrastrar plegado** (`timeline-drag.js`): debajo de la parte con IA levantada viaja un
+  recuadro punteado con **sus** burbujas (`.q-tl__ref-travel`, uno oculto por parte, con
+  `data-tl-follow`), y su globo dice «0:07 · sus referencias van con ella». La fila plegada se
+  atenúa y nunca se despliega sola. Si al soltar algo se quedó: «Una referencia no se movió porque
+  estaba debajo de varias partes con IA. Toca «Para la IA» para revisarla.».
+- Sin animación de alto (nada que respetar con «reducir movimiento»); ningún token nuevo.
 
 ---
 

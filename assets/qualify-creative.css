@@ -1647,6 +1647,148 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__ref-fold-add:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
 .q-tl__names-refs { display: flex; flex-direction: column; gap: 4px; }
 .q-tl__name--ref-sep { height: 20px !important; }
+/* m-25142725 «plegar» (Deivid 2026-11-30, docs/mockups/plegar-referencias/, design-system
+   §5.10.1): with at least one reference the thin line is ONE <button> of 44 px, the whole
+   row its target — unfolded, the group's header «✦ Para la IA · no sale en tu video» with
+   «Ver menos»; folded, the group's only row: the product row's bubbles (`.q-avatar-stack`,
+   §5.6), «Para la IA» over the total, «Ver más». Its edge is the AI's (`--q-ai-edge`),
+   amber with a warning; the parts' columns stay behind the folded row. No new token. */
+.q-tl__ref-lanes { display: flex; flex-direction: column; gap: 4px; }
+.q-tl__ref-lanes[hidden] { display: none; }
+.q-tl__refs[data-has-refs="1"] .q-tl__ref-cols { inset: 48px 0 0 0; }
+.q-tl__refs[data-folded="1"] .q-tl__ref-cols { inset: 0; }
+.q-tl__refs[data-folded="1"] .q-tl__ref-col { opacity: 0.6; }
+.q-tl__refs[data-folded="1"] .q-tl__ref-cap { display: none; }
+.q-tl__ref-toggle {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--q-ai-edge);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.q-tl__ref-toggle:hover { background: var(--iris-a3); }
+.q-tl__ref-toggle:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
+.q-tl__ref-toggle[data-folded="1"] {
+  border: 1px solid var(--q-ai-edge);
+  border-radius: var(--q-radius-control);
+  background: var(--gray-a2);
+}
+.q-tl__ref-toggle[data-folded="1"]:hover { background: var(--iris-a3); }
+.q-tl__ref-toggle[data-warn="1"] { border-color: var(--amber-a8); }
+/* its content stays in view while a phone's tracks slide (as `.q-tl__ref-fold-in`) */
+.q-tl__ref-toggle-in {
+  position: sticky;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  width: calc(100cqw - 16px);
+  max-width: 100%;
+  padding: 0 6px 0 4px;
+  box-sizing: border-box;
+}
+.q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-in {
+  background: var(--color-panel-solid);
+  border-radius: var(--q-radius-control);
+}
+.q-tl__ref-toggle-sep {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--q-ai-ink, var(--iris-11));
+}
+.q-tl__ref-toggle-word,
+.q-tl__ref-toggle-value,
+.q-tl__ref-toggle-warn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* «Ver más» / «Ver menos»: drawn as a soft button, part of the one button */
+.q-tl__ref-toggle-more {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--q-radius-control);
+  background: var(--q-control-fill);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
+  color: var(--gray-12);
+  font-size: var(--font-size-1);
+  font-weight: 600;
+}
+.q-tl__ref-toggle-txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; line-height: 1.2; }
+.q-tl__ref-toggle-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--q-ai-ink, var(--iris-11));
+}
+.q-tl__ref-toggle-value { font-size: var(--font-size-1); font-weight: 600; color: var(--gray-12); }
+.q-tl__ref-toggle-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--amber-11);
+}
+.q-tl__ref-toggle-warn-long { display: none; }
+/* phone: «Ver más» keeps only its chevron and, with a warning, the warning takes the
+   total's line — the words stay for a screen reader (the button's name says them all) */
+.q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-more { width: 32px; padding: 0; justify-content: center; }
+.q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-more-word,
+.q-tl__ref-toggle[data-warn="1"] .q-tl__ref-toggle-value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* the bubbles: what the AI does not use, dashed in amber (it also goes first) */
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-off="1"] { border-style: dashed; border-color: var(--amber-9); opacity: 0.7; }
+.radix-themes .q-tl__ref-stack--sm .rt-AvatarRoot { width: 26px; height: 26px; border-width: 1.5px; font-size: 0.62rem; }
+.radix-themes .q-tl__ref-stack--sm .rt-AvatarRoot + .rt-AvatarRoot { margin-left: -9px; }
+/* mockup 05: an AI part's own references ride under it while it is dragged with the group
+   folded — hidden until `assets/timeline-drag.js` lifts that part */
+.q-tl__ref-travels { position: absolute; inset: 0 0 auto 0; height: 44px; pointer-events: none; }
+.q-tl__ref-travel {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  z-index: 3;
+  left: calc(var(--b-start) * var(--tl-px));
+  width: calc(var(--b-len) * var(--tl-px));
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent-a7);
+  border-radius: var(--q-radius-control);
+  background: var(--accent-a3);
+}
+.q-tl__ref-travel--on { display: flex; }
+[data-tl-dragging] .q-tl__refs[data-folded="1"] .q-tl__ref-toggle-in { opacity: 0.45; }
+.q-tl__name--ref-toggle { color: var(--q-ai-ink, var(--iris-11)) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .q-tl__ref-toggle,
+  .q-tl__ref-travel { transition: none; }
+}
 .q-ref-box { display: flex; flex-direction: column; gap: 0.5rem; width: 100%; }
 .q-ref-off { text-decoration: line-through; color: var(--gray-11); }
 .q-ref-thumb { display: grid; place-items: center; flex: none; border-radius: var(--q-radius-control); background: var(--gray-a3); color: var(--gray-11); }
@@ -1679,6 +1821,19 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-tl__tick { left: calc(var(--b-start) / var(--tl-total) * 100%); }
   .q-tl__item { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
   .q-tl__ref-col { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
+  /* m-25142725 (plegar): the toggle's content fills the row; «Ver más» says its word and
+     the warning is whole, after the total («10 fotos · ⚠ Sobra 1 foto en la parte…») */
+  .q-tl__ref-toggle-in { position: static; width: 100%; }
+  .q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-in { background: transparent; }
+  .q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-more { width: auto; padding: 0 10px; }
+  .q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-more-word,
+  .q-tl__ref-toggle[data-warn="1"] .q-tl__ref-toggle-value { position: static; width: auto; height: auto; clip: auto; }
+  .q-tl__ref-toggle-warn-short { display: none; }
+  .q-tl__ref-toggle-warn-long { display: inline; }
+  .q-tl__ref-toggle-warn::before { content: "·"; margin-right: 6px; color: var(--gray-11); }
+  .q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-txt { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  .q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-key { flex-basis: 100%; }
+  .q-tl__ref-travel { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
   .q-tl__scrub { pointer-events: auto; }
   .q-tl__head--fixed { display: none; }
   .q-tl__head--move { display: block; }

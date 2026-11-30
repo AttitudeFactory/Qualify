@@ -138,6 +138,31 @@
       d.followers.forEach(function (el) {
         if (el.getAttribute("data-tl-follow") !== d.id) el.classList.add("q-tl__item--shifting");
       });
+      // m-25142725 «plegar» (mockup 05): with the reference group folded, the held AI
+      // part's own references ride under it (the server's hidden box, one of the
+      // followers) and its balloon says where it lands; the group never unfolds here
+      d.travel = null;
+      d.followers.forEach(function (el) {
+        if (
+          !d.travel &&
+          el.getAttribute("data-tl-follow") === d.id &&
+          el.classList.contains("q-tl__ref-travel") &&
+          el.closest('.q-tl__refs[data-folded="1"]')
+        ) {
+          d.travel = el;
+        }
+      });
+      if (d.travel) {
+        d.travel.classList.add("q-tl__ref-travel--on");
+        d.balloon = d.travel.getAttribute("data-tl-balloon") || "";
+        d.secondPx = core().scaleOf({
+          phone: d.phone,
+          px: parseFloat(getComputedStyle(d.root).getPropertyValue("--tl-px")),
+          total: parseFloat(getComputedStyle(d.root).getPropertyValue("--tl-total")) || 0,
+          width: d.lane.getBoundingClientRect().width,
+        });
+        paintBalloon(d, 0);
+      }
     } else {
       var total = parseFloat(getComputedStyle(d.root).getPropertyValue("--tl-total")) || 0;
       d.start = parseFloat(d.block.getAttribute("data-tl-start")) || 0;
@@ -211,6 +236,7 @@
         d.items.forEach(function (it, i) {
           if (it !== d.item) it.style.transform = shifts[i] ? "translateX(" + shifts[i] + "px)" : "";
         });
+        if (d.travel) paintBalloon(d, shifts[d.from] || 0);
       }
       paintFollowers(d, d.shifts, dx);
     } else {
@@ -267,6 +293,22 @@
       var px = by[el.getAttribute("data-tl-follow")];
       el.style.transform = px ? "translateX(" + px + "px)" : "";
     });
+  }
+
+  // m-25142725 «plegar»: «0:07 · sus referencias van con ella» over the held AI part —
+  // where it lands (its slot's start), in the block's time bubble (`data-tl-time`, which
+  // every clean-up already takes away).
+  function paintBalloon(d, shift) {
+    var text = core().travelBalloon({ template: d.balloon, left: d.left0 + shift, px: d.secondPx });
+    if (text) d.item.setAttribute("data-tl-time", text);
+  }
+
+  // the travelling box hides again with the drag (Escape, a drop, the screen's answer)
+  function hideTravel(d) {
+    // a drag that began since and holds the same box keeps it
+    if (d.travel && !(drag && drag !== d && drag.travel === d.travel)) {
+      d.travel.classList.remove("q-tl__ref-travel--on");
+    }
   }
 
   // X alone for everything; an effect on another row also moves in Y.
@@ -328,6 +370,7 @@
   }
 
   function clearTransforms(d) {
+    hideTravel(d);
     strays(d).forEach(function (it) {
       it.classList.remove(
         "q-tl__item--lifted",
@@ -348,6 +391,7 @@
   }
 
   function putBack(d) {
+    hideTravel(d);
     var all = strays(d);
     all.forEach(function (it) {
       it.classList.add("q-tl__item--return");

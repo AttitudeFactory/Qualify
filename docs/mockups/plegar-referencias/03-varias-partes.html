@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3 · Varias partes con IA — plegar referencias</title>
+<link rel="stylesheet" href="../referencias/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="plegar.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-plegar.html">1 · Desplegado y plegado</a> · <a href="02-muchas.html">2 · Muchas referencias</a> · <b>3 · Varias partes con IA</b> · <a href="04-avisos.html">4 · Avisos</a> · <a href="05-arrastrar.html">5 · Arrastrar</a> · <a href="06-accesibilidad.html">6 · Accesibilidad y memoria</a></nav>
+  <h1 class="mk-title">3 · Con varias partes con IA: ¿una fila para todo o una por parte?</h1>
+  <p class="mk-sub">Tres partes con IA. Las 3 fotos de Combo Vecino están en todo el video; además, una foto bajo la parte 1, un video bajo la parte 2 y una foto bajo la parte 3. Cada parte recibe 4 referencias (las 3 del producto y la suya). <b>Firmado por Deivid (2026-11-30): una sola fila para todo el video (A).</b> B queda abajo como descartada, para que se vea por qué. La tercera, <b>una fila por parte</b> apilada (3 partes = 3 filas, 132 px), también quedó descartada: con dos o tres partes ya ocupa casi lo mismo que desplegado, y plegar es para ganar lugar.</p>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · Una sola fila para todo <small>— <span class="mk-pick">Firmado por Deivid (2026-11-30)</span></small></h2>
+    <template id="s3a">
+      <div class="step-body"><div class="ed mk-live">
+        <script type="application/json" data-tl>
+        {"total":24,"t":4,"chosen":"","collapsed":true,"fold":true,
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":3,"pic":"pic-c"},{"id":"ai3","kind":"ai","name":"Parte con IA 3","mode":"new","start":18,"len":6}],
+         "joins":[{"at":2,"kind":"corte","label":"Unión: Corte"},{"at":7,"kind":"corte","label":"Unión: Corte"},{"at":11,"kind":"corte","label":"Unión: Corte"},{"at":15,"kind":"corte","label":"Unión: Corte"},{"at":18,"kind":"corte","label":"Unión: Corte"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 3 fotos","start":0,"len":24,"row":0,"pic":"pic-c","prod":true,"count":3},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp2","name":"Foto de referencia 2","start":18,"len":6,"row":1,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],"status":""}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s3a"
+      data-note-phone="44 px, sea cual sea el número de partes. Las columnas iris siguen detrás de la fila: se ve dónde hay partes con IA, pero no qué mira cada una. Eso lo dice el panel de cada parte («Lo que la IA mira aquí»), que ya existe, y la fila desplegada."
+      data-note-desk="El total va en palabras («5 fotos y 1 video»), sin repartir por parte: la pregunta que responde la fila plegada es «¿le estoy mostrando algo a la IA?», no «¿qué ve cada parte?». Para eso se despliega."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>B · Burbujas en la columna de cada parte <small>— <span class="mk-drop">descartada por Deivid (2026-11-30)</span></small></h2>
+    <template id="s3b">
+      <div class="step-body"><div class="ed">
+        <script type="application/json" data-tl>
+        {"total":24,"t":4,"chosen":"","collapsed":true,"perPart":true,"fold":true,
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":3,"pic":"pic-c"},{"id":"ai3","kind":"ai","name":"Parte con IA 3","mode":"new","start":18,"len":6}],
+         "joins":[{"at":2,"kind":"corte","label":"Unión: Corte"},{"at":7,"kind":"corte","label":"Unión: Corte"},{"at":11,"kind":"corte","label":"Unión: Corte"},{"at":15,"kind":"corte","label":"Unión: Corte"},{"at":18,"kind":"corte","label":"Unión: Corte"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 3 fotos","start":0,"len":24,"row":0,"pic":"pic-c","prod":true,"count":3},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp2","name":"Foto de referencia 2","start":18,"len":6,"row":1,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],"status":""}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s3b"
+      data-note-phone="Necesita dos filas (88 px): la cabecera con el botón y otra con las burbujas de cada parte, porque en el celular el botón pegado a la izquierda taparía las burbujas de la parte que pasa por ahí. Las fotos del producto se repiten en cada parte (las mismas burbujas tres veces) y al deslizar solo se ve una parte a la vez."
+      data-note-desk="En escritorio se lee mejor que en el celular, pero las burbujas repetidas del producto confunden: parece que hay 12 referencias cuando hay 6. Y una parte de 2 s no tiene lugar para sus burbujas."></div>
+  </section>
+  </div>
+
+  <div class="mk-card" style="margin-top:24px">
+    <h2>Por qué A (Firmado por Deivid (2026-11-30))</h2>
+    <ul>
+      <li><b>Plegar es para ganar lugar en el celular:</b> A mide 44 px con 1 o con 5 partes; B, 88 px; una fila por parte, 44 px por parte.</li>
+      <li><b>Es el selector de producto, tal cual:</b> una fila, burbujas encimadas, una palabra arriba y el total abajo. El dueño ya lo conoce del paso de crear.</li>
+      <li><b>No repite:</b> las fotos del producto están en todas las partes; en B salen una vez por parte y el dueño cuenta de más.</li>
+      <li><b>No se pierde nada:</b> lo de cada parte está en su panel («Lo que la IA mira aquí») y en la fila desplegada; los avisos de una parte se ven en la propia parte (pantalla 4).</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
