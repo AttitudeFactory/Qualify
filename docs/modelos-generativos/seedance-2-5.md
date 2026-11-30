@@ -651,9 +651,9 @@ nota.
   nibles». Confirmó en la misma sesión el uso de la **llave de la app**
   (`QUALIFY_BYTEPLUS_ARK_API_KEY`, huella `sha256:3c54154d`) porque no hay llave de evaluación;
   no se usó `QUALIFY_BYTEPLUS_ARK_EVAL_API_KEY`. Corrió de día (la tarea salió a las 15:57,
-  hora de Bogotá), fuera del [horario de evaluaciones con video](pruebas.md#byteplus-llave-y-horario); un
-  visto bueno aparte para el horario diurno no consta por escrito, más allá del consentimiento
-  citado.
+  hora de Bogotá), fuera del [horario de evaluaciones con video](pruebas.md#byteplus-llave-y-horario). El horario de día lo
+  aprobó Deivid el 2026-11-27 en la sesión coordinadora: a «¿Apruebas la medición… tope
+  US$3,10?» respondió «OK US$3,10, ahora», de día en lugar de la noche.
 - **Material.** El clip del producto de nibbles (4,71 s, 464×882, se ve hecho con IA, sin
   personas). `preparar` cortó la cola de **4,00 s** (segundos enteros hacia abajo; antes de
   #893 el redondeo de la ventana impedía la corrida). La cola viajó como URL pública temporal
