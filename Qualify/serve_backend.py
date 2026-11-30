@@ -97,10 +97,32 @@ def install() -> Callable[[], None]:
 
 
 def _json_mode_requested(args: Sequence[str]) -> bool:
-    """`reflex run` in JSON-log mode re-executes `python -m reflex …`, a fresh process
-    the swap does not reach."""
-    flag = os.environ.get("REFLEX_LOG_JSON", "").strip().lower()
-    return "--json" in args or flag in {"1", "true", "yes", "on"}
+    """`reflex run` in JSON-log mode re-executes itself as `python -m reflex …`, a fresh
+    process the swap does not reach. Parsed by Reflex's own `REFLEX_LOG_JSON` setting;
+    a value Reflex cannot parse counts as requested (refuse rather than guess)."""
+    if "--json" in args:
+        return True
+    if not os.environ.get("REFLEX_LOG_JSON", "").strip():
+        return False
+    from reflex_base.environment import environment
+
+    try:
+        return bool(environment.REFLEX_LOG_JSON.get())
+    except Exception:  # noqa: BLE001 — unparseable: refuse to start
+        return True
+
+
+def _launcher_logger() -> logging.Logger:
+    """The launcher's own stderr handler. The root logger is left untouched: Granian's
+    workers inherit it, and `Qualify/Qualify.py`'s `basicConfig` (with timestamps) only
+    applies while the root logger has no handler."""
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+    return logger
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -108,8 +130,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = list(sys.argv[1:] if argv is None else argv)
     if _json_mode_requested(args):
         raise SystemExit(
-            "serve_backend: JSON log mode re-runs `python -m reflex`, which would wipe the "
-            "saved states; unset REFLEX_LOG_JSON / drop --json (m-25142806)"
+            "serve_backend: JSON log mode makes `reflex run` re-execute itself as "
+            "`python -m reflex`, a process this launcher does not patch, so it would start "
+            "by deleting the saved states; unset REFLEX_LOG_JSON / drop --json (m-25142806)"
         )
     try:
         install()
@@ -118,8 +141,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             f"serve_backend: refusing to start, it cannot keep the saved states: {exc}. "
             "Check reflex.reflex._run in the installed Reflex (m-25142806)"
         ) from exc
-    if not logging.getLogger().handlers:
-        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    _launcher_logger()
 
     from reflex.reflex import cli
 

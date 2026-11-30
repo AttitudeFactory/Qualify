@@ -9,6 +9,7 @@ point where the server would start, over a states directory seeded beforehand.""
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 import pathlib
 import socket
@@ -128,13 +129,37 @@ def test_a_changed_reflex_makes_the_launcher_refuse_instead_of_wiping(
         serve_backend.check_reflex_shape()
 
 
-def test_json_log_mode_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`--json` re-executes `python -m reflex`, out of the swap's reach."""
+@pytest.mark.parametrize("value", ["true", "1", "yes", "y", "Y", "TRUE", "maybe"])
+def test_json_log_mode_is_refused(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """`--json` re-executes `python -m reflex`, out of the swap's reach. Every value
+    Reflex reads as true (and one it cannot read) is refused."""
     with pytest.raises(SystemExit, match="JSON"):
         serve_backend.main(["--env", "prod", "--backend-only", "--json"])
-    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    monkeypatch.setenv("REFLEX_LOG_JSON", value)
     with pytest.raises(SystemExit, match="JSON"):
         serve_backend.main(["--env", "prod", "--backend-only"])
+
+
+@pytest.mark.parametrize("value", ["", "false", "0", "no"])
+def test_json_log_mode_off_is_not_refused(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("REFLEX_LOG_JSON", value)
+    assert serve_backend._json_mode_requested(["--env", "prod"]) is False
+
+
+def test_the_launcher_leaves_the_root_logger_to_the_app(
+    states_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root handler added before Granian starts its worker would make the app's
+    `logging.basicConfig` (Qualify/Qualify.py, with timestamps) a no-op."""
+    root = logging.getLogger()
+    # as in the container: no handler yet (pytest's own are set aside for the test)
+    monkeypatch.setattr(root, "handlers", [])
+
+    with pytest.raises(_ServerWouldStart):
+        serve_backend.main(_prod_args())
+
+    assert root.handlers == []
+    assert logging.getLogger("qualify.serve_backend").propagate is False
 
 
 def test_compose_and_ci_smoke_start_the_backend_through_the_launcher() -> None:
