@@ -1,6 +1,6 @@
-"""m-25142725 «plegar» (mockup 05): an AI part dragged with the reference group folded —
-its own references ride under it in a small box (the server's hidden `.q-tl__ref-travel`,
-one of the drag's followers) and its balloon says «0:07 · sus referencias van con ella»,
+"""m-25142725 «plegar» (mockup 05, Deivid 2026-11-30): an AI part dragged with the reference
+group folded — its short row, as long as the part (`.q-tl__ref-fold-row`, one of the drag's
+followers), rides with it and its balloon says «0:07 · sus referencias van con ella»,
 where it lands — run by `node` on `assets/timeline-drag-core.js` (`travelBalloon`).
 Skipped where `node` is not installed."""
 
@@ -57,15 +57,15 @@ def test_no_template_no_balloon_and_never_before_zero() -> None:
     assert got == ["", "", "0:00", "0:00"]
 
 
-def test_the_balloon_and_the_travelling_box_follow_the_held_part_and_go_with_it() -> None:
+def test_the_held_parts_short_row_follows_it_with_its_balloon() -> None:
     script = (_ASSETS / "timeline-drag.js").read_text(encoding="utf-8")
-    # only the held part's box, only with the group folded (it never unfolds by itself)
-    assert "el.closest('.q-tl__refs[data-folded=\"1\"]')" in script
-    assert 'el.classList.contains("q-tl__ref-travel")' in script
-    assert 'd.travel.classList.add("q-tl__ref-travel--on")' in script
+    # folded (Deivid 2026-11-30): the held part's short row, as long as the part, is one
+    # of the followers (`data-tl-follow`) — no hidden box any more; never unfolds here
+    assert 'el.classList.contains("q-tl__ref-fold-row")' in script
+    assert "q-tl__ref-travel" not in script and "hideTravel" not in script
     assert "core().travelBalloon(" in script
     # the balloon is the block's time bubble: every clean-up already takes it away
     assert 'd.item.setAttribute("data-tl-time", text)' in script
-    # and the box hides with the drag: Escape, a drop off the tracks, the screen's answer
-    assert script.count("hideTravel(d);") >= 2
+    # the followers go back with the blocks (Escape, a drop off the tracks, the answer)
     assert ".q-tl__refs [data-tl-follow]" in script
+    assert "concat(d.followers || [])" in script

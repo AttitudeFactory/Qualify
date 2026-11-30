@@ -75,6 +75,31 @@ svg.i.xs { width: 12px; height: 12px; vertical-align: -2px; }
   .q-rf__travel, .q-rf__col { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
 }
 
+/* ── NUEVO (Deivid tras la prueba en vivo, 2026-11-30): una fila corta por parte ─── */
+/* Folded: ONE 44 px lane with a short row under each AI part, as long as the part (the
+   blocks' --b-start/--b-len: px on a phone, % from 52rem), each its own button that
+   unfolds everything. A row narrower than 10rem shows one bubble and «+N». A row over the
+   references under no AI part is dashed amber (reflex-ui-engineer's call). */
+.q-rf__lane { position: relative; height: 44px; }
+.q-rf--part { position: absolute; top: 0; bottom: 0; height: auto; left: calc(var(--b-start) * var(--tl-px)); width: calc(var(--b-len) * var(--tl-px));
+  min-width: 44px; box-sizing: border-box; container: q-rf-part / inline-size; }
+.q-rf--part .q-rf__in { position: static; width: 100%; gap: 6px; padding: 0 4px; background: transparent; }
+.q-rf--part .q-rf__more { width: 32px; padding: 0; justify-content: center; }
+.q-rf--part .q-rf__more-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.q-rf--off { border: 1px dashed var(--amber-9); }
+.q-rf--lifted { z-index: 4; border: 2px solid var(--accent-9); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.q-rf--part .q-tl__balloon { bottom: calc(100% + 4px); }
+.q-av--narrow { display: none; }
+@container q-rf-part (max-width: 10rem) {
+  .q-rf--part .q-rf__in { justify-content: center; }
+  .q-rf--part .q-rf__txt, .q-rf--part .q-rf__more { display: none; }
+  .q-rf--part .q-av:not(:first-child):not(.q-av--narrow) { display: none; }
+  .q-rf--part .q-av--narrow { display: grid; }
+}
+@container q-tl (min-width: 52rem) {
+  .q-rf--part { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
+}
+
 /* ── página del mockup (no es diseño) ─────────────────────────────────────────── */
 .mk-live-hint { font-size: 12px; color: var(--accent-11); margin: 0 0 6px; }
 .sr-table { width: 100%; border-collapse: collapse; font-size: 13px; }

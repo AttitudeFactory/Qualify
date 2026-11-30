@@ -8235,10 +8235,12 @@ class CreativeState(rx.State):
             self._clip_refs_folded_for == self._clip_video_key
         )
 
-    def _clip_refs_fold_view(self) -> dict[str, Any]:
+    def _clip_refs_fold_view(
+        self,
+    ) -> tuple[list[dict[str, str]], list[list[dict[str, str]]]]:
         if not self._clip_refs_live():
-            return {}
-        return clip_refs_vm.fold_view(
+            return [], []
+        return clip_refs_vm.fold_rows(
             self.clip_refs,
             self._clip_refs_plan(),
             self._clip_refs_total(),
@@ -8253,57 +8255,41 @@ class CreativeState(rx.State):
 
     @rx.var
     def clip_refs_collapsed(self) -> bool:
-        """The group «Para la IA» is ONE row (session state, per video — question 3)."""
+        """The group «Para la IA» is folded (session state, per video — question 3)."""
         return self._clip_refs_folded() and bool(self._clip_ref_rows())
 
     @rx.var
-    def clip_ref_fold(self) -> dict[str, str]:
-        """The folded row's words and the toggle's name in both states (`fold_view`)."""
-        view = self._clip_refs_fold_view()
-        # every key always there ("" = none): the toggle never reads a missing one
-        return {
-            k: str(view.get(k) or "")
-            for k in ("more", "summary", "warn_short", "warn_long", "name_folded", "name_open")
-        }
+    def clip_ref_fold_rows(self) -> list[dict[str, str]]:
+        """Folded (Deivid after the live test, 2026-11-30): one short row under each AI
+        part, as long as the part, and one over the references under no part
+        (`clip_refs_vm.fold_rows`)."""
+        return self._clip_refs_fold_view()[0]
 
     @rx.var
-    def clip_ref_bubbles(self) -> list[dict[str, str]]:
-        """The folded row's bubbles (up to 4, or 3 and «+N»)."""
-        return list(self._clip_refs_fold_view().get("bubbles") or [])
-
-    @rx.var
-    def clip_ref_travel(self) -> list[dict[str, str]]:
-        """Per AI part with references whole under it: the box that rides under it while
-        it is dragged with the group folded (`assets/timeline-drag.js`)."""
-        if not self._clip_refs_folded():
-            return []
-        return list(self._clip_refs_fold_view().get("travel") or [])
-
-    @rx.var
-    def clip_ref_travel_bubbles(self) -> list[list[dict[str, str]]]:
-        if not self._clip_refs_folded():
-            return []
-        return list(self._clip_refs_fold_view().get("travel_bubbles") or [])
+    def clip_ref_fold_bubbles(self) -> list[list[dict[str, str]]]:
+        """Each short row's bubbles, in the rows' order."""
+        return self._clip_refs_fold_view()[1]
 
     @rx.event
     def toggle_clip_refs(self) -> list[Any]:
         """«Ver menos» / «Ver más»: folds or unfolds the group. Folding closes the chosen
-        reference's panel (nothing stays chosen, question 5) and says so on the live line;
-        either way the focus stays on the toggle (asked back by its id)."""
+        reference's panel (nothing stays chosen, question 5) and says so on the live line,
+        and the focus goes to the short row of the part at the playhead (else the first);
+        unfolding puts it on the header — each asked by its fixed id."""
         if not self._clip_refs_live() or not self._clip_ref_rows():
             return []
-        focus = rx.call_script(clip_refs_vm.focus_script(clip_refs_vm.TOGGLE_ID))
         if self._clip_refs_folded():
             self._clip_refs_unfold()
             if self.clip_edit_notice == clip_refs_vm.FOLD_LINE:
                 self.clip_edit_notice = ""  # unfolding says nothing (§3)
-            return [focus]
+            return [rx.call_script(clip_refs_vm.focus_script(clip_refs_vm.TOGGLE_ID))]
         events: list[Any] = []
         if clip_refs_vm.is_ref(self.clip_edit_block):
             events += self._clip_choose("")
         self._clip_refs_folded_for = self._clip_video_id()
         self.clip_edit_notice = clip_refs_vm.FOLD_LINE
-        events.append(focus)
+        target = clip_refs_vm.fold_focus_id(self._clip_refs_fold_view()[0], self.clip_edit_playhead)
+        events.append(rx.call_script(clip_refs_vm.focus_script(target)))
         return events
 
     @rx.event

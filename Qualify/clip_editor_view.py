@@ -1849,13 +1849,12 @@ def _tracks() -> rx.Component:
             "folded": S.clip_ref_folded,
             "columns": S.clip_ref_columns,
             "on_add": S.open_clip_refs_folded,
-            # m-25142725 (plegar, Deivid 2026-11-30): the toggle «Ver menos» / «Ver más»
+            # m-25142725 (plegar, Deivid 2026-11-30): the header «Ver menos» unfolded; one
+            # short row per AI part, as long as the part, folded
             "has_refs": S.clip_ref_has_refs,
             "collapsed": S.clip_refs_collapsed,
-            "fold": S.clip_ref_fold,
-            "bubbles": S.clip_ref_bubbles,
-            "travel": S.clip_ref_travel,
-            "travel_bubbles": S.clip_ref_travel_bubbles,
+            "fold_rows": S.clip_ref_fold_rows,
+            "fold_bubbles": S.clip_ref_fold_bubbles,
             "on_toggle": S.toggle_clip_refs,
         },
     )

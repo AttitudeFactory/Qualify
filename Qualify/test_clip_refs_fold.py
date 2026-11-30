@@ -1,8 +1,9 @@
 """m-25142725 «plegar las pistas de referencias» (signed by Deivid 2026-11-30,
-`docs/mockups/plegar-referencias/`): the group «Para la IA» folded into ONE row — the view
-model's words and bubbles, the session state per video, the toggle's event and the
-component's button. `CreativeState` standalone, handlers through `.fn`. Offline: nothing
-is created, read from a vendor or paid."""
+`docs/mockups/plegar-referencias/`; changed after his live test the same day): unfolded,
+the 44 px header «Ver menos»; folded, ONE short row under each AI part, as long as the
+part — the view model's rows, words and bubbles, the session state per video, the toggle's
+event and focus, and the component. `CreativeState` standalone, handlers through `.fn`.
+Offline: nothing is created, read from a vendor or paid."""
 
 from __future__ import annotations
 
@@ -25,6 +26,11 @@ from .ui.expandable_text import LESS_LABEL, MORE_LABEL
 
 _REF2 = f"uploads/{_TENANT}/ref/salsa.png"
 _REF_VIDEO = f"uploads/{_TENANT}/ref/baile.mp4"
+_CSS = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text(
+    encoding="utf-8"
+)
+_SPAN1 = {"id": "ai:p1", "entry": 1, "n": 1, "start": 2.0, "end": 7.0}
+_SPAN2 = {"id": "ai:p2", "entry": 3, "n": 2, "start": 11.0, "end": 13.0}
 
 
 @pytest.fixture
@@ -40,6 +46,35 @@ def _photos(n: int, start: float = 2.0, end: float = 7.0) -> list[dict[str, Any]
     return items
 
 
+def _plan(
+    parts: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+    *,
+    ignored: dict[str, list[int]] | None = None,
+    over: dict[int, dict[str, int]] | None = None,
+) -> dict[str, Any]:
+    """A plan where each part (its span) uses the given items."""
+    out: dict[str, Any] = {"parts": [], "used_by": {}, "ignored": ignored or {}, "caps": {}}
+    for span, items in parts:
+        n = int(span["n"])
+        uses = {k: [str(i["uid"]) for i in items if i["kind"] == k] for k in vm.KINDS}
+        counts = {
+            k: sum(len(i.get("keys") or ()) for i in items if i["kind"] == k) for k in vm.KINDS
+        }
+        out["parts"].append(
+            {
+                "entry": span["entry"],
+                "n": n,
+                "mode": "reference",
+                "uses": uses,
+                "counts": counts,
+                "over": (over or {}).get(n, {}),
+            }
+        )
+        for item in items:
+            out["used_by"].setdefault(str(item["uid"]), []).append(n)
+    return out
+
+
 def _fold(state: CreativeState) -> list[Any]:
     return CreativeState.toggle_clip_refs.fn(state)
 
@@ -50,48 +85,92 @@ def _fold(state: CreativeState) -> list[Any]:
 def test_the_toggle_says_ver_mas_and_ver_menos_of_expandable_text() -> None:
     assert vm.TOGGLE_OPEN_NAME.endswith(LESS_LABEL)
     assert vm.TOGGLE_FOLDED_NAME.endswith(MORE_LABEL)
+    assert vm.TOGGLE_OFF_NAME.endswith(MORE_LABEL)
     assert tl.MORE_LABEL == MORE_LABEL
     assert tl.LESS_LABEL == LESS_LABEL
     assert vm.TOGGLE_ID == "q-tl-refs-toggle" and vm.LANES_ID == "q-tl-refs"
 
 
-def test_the_total_in_words_counts_each_photo_of_a_product() -> None:
-    plan = {"parts": [], "used_by": {}, "ignored": {}, "unused": [], "caps": {}}
+# -- the short rows: one per AI part, as long as the part ----------------------------------
+
+
+def test_each_row_starts_and_ends_under_its_part() -> None:
     items = _photos(2)
-    items.append(vm.new_item(items, "video", [_REF_VIDEO], 2.0, 7.0))
-    product = vm.product_item(
-        items, "p1", "Combo", [f"uploads/{_TENANT}/c/{i}.jpg" for i in range(7)]
+    late = vm.new_item(items, "video", [_REF_VIDEO], 11.0, 13.0)
+    plan = _plan([(_SPAN1, items), (_SPAN2, [late])])
+    rows, bubbles = vm.fold_rows([*items, late], plan, 17.0, spans=[_SPAN1, _SPAN2])
+    one, two = rows
+    assert (one["start"], one["length"], one["part"], one["n"]) == ("2", "5", "ai:p1", "1")
+    assert (two["start"], two["length"], two["part"], two["n"]) == ("11", "2", "ai:p2", "2")
+    assert (one["id"], two["id"]) == ("q-tl-refs-part-1", "q-tl-refs-part-2")
+    assert one["summary"] == "2 fotos" and two["summary"] == "1 video"
+    assert one["name"] == "Para la IA en la parte con IA 1: 2 fotos. Ver más"
+    assert two["name"] == "Para la IA en la parte con IA 2: 1 video. Ver más"
+    assert [len(b) for b in bubbles] == [2, 1]
+    assert one["balloon"] == vm.TRAVEL_BALLOON and one["off"] == ""
+
+
+def test_a_part_without_references_has_no_row() -> None:
+    items = _photos(1)
+    rows, _ = vm.fold_rows(items, _plan([(_SPAN1, items), (_SPAN2, [])]), 17.0,
+                           spans=[_SPAN1, _SPAN2])  # fmt: skip
+    assert [r["n"] for r in rows] == ["1"]
+
+
+def test_the_products_block_counts_in_each_part_it_is_under() -> None:
+    product = vm.product_item([], "p1", "Combo", [f"uploads/{_TENANT}/c/{i}.jpg" for i in range(3)])
+    plan = _plan([(_SPAN1, product), (_SPAN2, product)])
+    rows, bubbles = vm.fold_rows(product, plan, 17.0, spans=[_SPAN1, _SPAN2])
+    assert [r["summary"] for r in rows] == ["3 fotos", "3 fotos"]
+    assert [len(b) for b in bubbles] == [3, 3]
+
+
+def test_five_or_more_bubbles_are_three_and_plus_n_and_a_narrow_row_one_and_plus_n() -> None:
+    four = _photos(4)
+    rows, bubbles = vm.fold_rows(four, _plan([(_SPAN1, four)]), 17.0, spans=[_SPAN1])
+    assert len(bubbles[0]) == 4 and rows[0]["more"] == "" and rows[0]["more_narrow"] == "3"
+    twelve = _photos(12)
+    rows, bubbles = vm.fold_rows(twelve, _plan([(_SPAN1, twelve)]), 17.0, spans=[_SPAN1])
+    assert len(bubbles[0]) == 3 and rows[0]["more"] == "9" and rows[0]["more_narrow"] == "11"
+    assert set(bubbles[0][0]) >= {"key", "kind", "off"}
+    # the narrow row's whole total is in its name
+    assert rows[0]["name"] == "Para la IA en la parte con IA 1: 12 fotos. Ver más"
+    one = _photos(1)
+    rows, _ = vm.fold_rows(one, _plan([(_SPAN1, one)]), 17.0, spans=[_SPAN1])
+    assert rows[0]["more_narrow"] == ""
+
+
+def test_references_under_no_part_get_a_row_of_their_own_over_their_seconds() -> None:
+    items = _photos(1)
+    loose = vm.new_item(items, "photo", [f"uploads/{_TENANT}/ref/off.png"], 7.5, 10.0)
+    loose2 = vm.new_item([*items, loose], "audio", [f"uploads/{_TENANT}/ref/a.mp3"], 9.0, 10.5)
+    far = vm.new_item([*items, loose, loose2], "photo", [_REF2], 14.0, 16.0)
+    plan = _plan([(_SPAN1, items)])
+    rows, bubbles = vm.fold_rows([*items, loose, loose2, far], plan, 17.0, spans=[_SPAN1])
+    part, run, alone = rows
+    assert part["n"] == "1" and part["off"] == ""
+    assert (run["start"], run["length"], run["off"], run["part"]) == ("7.5", "3", "1", "")
+    assert run["id"] == "q-tl-refs-off-1" and alone["id"] == "q-tl-refs-off-2"
+    assert run["summary"] == "1 foto y 1 audio"
+    assert run["warn_short"] == "2 avisos"
+    assert run["name"].startswith("Para la IA, debajo de ninguna parte con IA: 1 foto y 1 audio.")
+    assert all(b["off"] == "1" for b in bubbles[1])
+    assert alone["warn_long"] == "La foto de referencia 3 no está debajo de ninguna parte con IA"
+    assert alone["balloon"] == ""  # it slides with nothing
+
+
+def test_a_video_a_part_does_not_use_goes_first_and_is_named() -> None:
+    photos = _photos(1, 11.0, 13.0)
+    video = vm.new_item(photos, "video", [_REF_VIDEO], 11.0, 13.0)
+    plan = _plan([(_SPAN2, photos)], ignored={str(video["uid"]): [2]})
+    plan["parts"][0]["mode"] = "edit"
+    rows, bubbles = vm.fold_rows([*photos, video], plan, 17.0, spans=[_SPAN2])
+    (row,) = rows
+    assert bubbles[0][0]["kind"] == "video" and bubbles[0][0]["off"] == "1"
+    assert row["warn_short"] == "1 video no se usa"
+    assert row["warn_long"] == (
+        "El video de referencia 1 no se usa: la parte con IA 2 es «Igual al original»"
     )
-    view = vm.fold_view(product, plan, 9.0)
-    assert view["summary"] == "9 fotos y 1 video"
-    one = vm.fold_view(_photos(1), plan, 9.0)
-    assert one["summary"] == "1 foto"
-    audio = vm.new_item([], "audio", [f"uploads/{_TENANT}/ref/a.mp3"], 0.0, 2.0)
-    mixed = vm.fold_view([*_photos(2), audio], plan, 9.0)
-    assert mixed["summary"] == "2 fotos y 1 audio"
-
-
-def test_five_or_more_bubbles_are_three_and_plus_n() -> None:
-    plan = {"parts": [], "used_by": {}, "ignored": {}, "unused": [], "caps": {}}
-    four = vm.fold_view(_photos(4), plan, 9.0)
-    assert len(four["bubbles"]) == 4 and four["more"] == ""
-    five = vm.fold_view(_photos(5), plan, 9.0)
-    assert len(five["bubbles"]) == 3 and five["more"] == "2"
-    twelve = vm.fold_view(_photos(12), plan, 9.0)
-    assert len(twelve["bubbles"]) == 3 and twelve["more"] == "9"
-    assert set(twelve["bubbles"][0]) >= {"key", "kind", "off"}
-
-
-def test_what_is_not_used_goes_first_and_is_marked() -> None:
-    items = _photos(2)
-    off = vm.new_item(items, "photo", [f"uploads/{_TENANT}/ref/off.png"], 7.0, 9.0)
-    used = {str(items[0]["uid"]): [1], str(items[1]["uid"]): [1]}
-    plan = {"parts": [], "used_by": used, "ignored": {}, "unused": [off["uid"]], "caps": {}}
-    view = vm.fold_view([*items, off], plan, 9.0)
-    assert view["bubbles"][0]["key"].endswith("off.png") and view["bubbles"][0]["off"] == "1"
-    assert all(b["off"] == "" for b in view["bubbles"][1:])
-    assert view["warn_short"] == "1 foto no se usa"
-    assert view["warn_long"] == "La foto de referencia 3 no está debajo de ninguna parte con IA"
 
 
 def test_a_video_a_part_stops_using_is_said_with_the_parts_way() -> None:
@@ -107,11 +186,6 @@ def test_a_video_a_part_stops_using_is_said_with_the_parts_way() -> None:
     # UX review: after the mode's own line, the way is not said twice
     short = vm.mode_ignored_line([video], before, after, 17.0, short=True)
     assert short == "Ahora el video de referencia 1 no se usa."
-    folded = vm.fold_view([video], after, 17.0)
-    assert folded["warn_short"] == "1 video no se usa"
-    assert folded["warn_long"] == (
-        "El video de referencia 1 no se usa: la parte con IA 2 es «Igual al original»"
-    )
 
 
 @pytest.mark.usefixtures("ai_on")
@@ -160,23 +234,66 @@ def test_each_cap_card_button_names_its_part() -> None:
     assert 'aria_label=card["see_name"]' in body[: body.index("\ndef ")]
 
 
+def test_the_focus_on_fold_goes_to_the_row_at_the_playhead_else_the_first() -> None:
+    items = _photos(1)
+    late = vm.new_item(items, "video", [_REF_VIDEO], 11.0, 13.0)
+    rows, _ = vm.fold_rows(
+        [*items, late], _plan([(_SPAN1, items), (_SPAN2, [late])]), 17.0, spans=[_SPAN1, _SPAN2]
+    )
+    assert vm.fold_focus_id(rows, 12.0) == "q-tl-refs-part-2"
+    assert vm.fold_focus_id(rows, 3.0) == "q-tl-refs-part-1"
+    assert vm.fold_focus_id(rows, 9.0) == "q-tl-refs-part-1"  # under none: the first
+    assert vm.fold_focus_id([], 0.0) == vm.TOGGLE_ID
+
+
+# -- the state: fold, unfold, remembered per video ------------------------------------------
+
+
 @pytest.mark.usefixtures("ai_on")
-def test_removing_the_last_reference_focuses_agregar_of_the_empty_row() -> None:
+def test_the_toggle_folds_says_it_and_moves_the_focus_both_ways() -> None:
+    state, _part = _with_part()
+    assert not state.clip_ref_has_refs  # no reference: no toggle (§2.5)
+    assert _fold(state) == []
+    _add_ref(state)
+    _add_ref(state, _REF2)
+    state.clip_edit_block = ""
+    state.clip_edit_playhead = 3.0  # over «Parte con IA 1»
+    assert state.clip_ref_has_refs and not state.clip_refs_collapsed
+    events = _fold(state)
+    assert state.clip_refs_collapsed
+    assert state.clip_edit_notice == vm.FOLD_LINE
+    (row,) = state.clip_ref_fold_rows
+    assert row["summary"] == "2 fotos"
+    assert row["name"] == "Para la IA en la parte con IA 1: 2 fotos. Ver más"
+    assert any(vm.focus_script(row["id"]) in str(e) for e in events)  # its short row
+    events = _fold(state)
+    assert not state.clip_refs_collapsed
+    assert state.clip_edit_notice == ""  # unfolding says nothing
+    assert any(vm.focus_script(vm.TOGGLE_ID) in str(e) for e in events)  # the header
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_folding_closes_the_chosen_references_panel() -> None:
     state, _part = _with_part()
     block = _add_ref(state)
-    state.clip_edit_block = block
-    events = CreativeState.clip_block_action.fn(state, clip_editor_vm.REMOVE)
-    assert state.clip_refs == [] and state.clip_ref_folded == vm.FOLDED_NONE
-    said = " ".join(str(e) for e in events or [])
-    assert vm.FOLD_ADD_SELECTOR in said and "focusAfter" in said  # else as today
-    # with one left, the focus goes as before
+    assert state.clip_edit_block == block and state.clip_ref_chosen
+    state.clip_edit_playhead = 0.0  # under no part: the first row
+    events = _fold(state)
+    assert state.clip_edit_block == "" and state.clip_ref_chosen == {}
+    assert state.clip_refs_collapsed
+    assert any(vm.focus_script("q-tl-refs-part-1") in str(e) for e in events)
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_adding_a_reference_unfolds_with_the_new_one_chosen() -> None:
+    state, _part = _with_part()
     _add_ref(state)
-    second = _add_ref(state, _REF2)
-    state.clip_edit_block = second
-    events = CreativeState.clip_block_action.fn(state, clip_editor_vm.REMOVE)
-    assert vm.FOLD_ADD_SELECTOR not in " ".join(str(e) for e in events or [])
-    # the path that moved no focus before keeps moving none when «Agregar» never shows
-    assert "focusAfter" not in vm.last_removed_focus_script(None)
+    _fold(state)
+    assert state.clip_refs_collapsed
+    block = _add_ref(state, _REF2)
+    assert not state.clip_refs_collapsed
+    assert state.clip_edit_block == block and vm.is_ref(block)
+    assert state.clip_ref_chosen  # its panel
 
 
 @pytest.mark.usefixtures("ai_on")
@@ -195,78 +312,19 @@ def test_use_also_as_reference_unfolds_with_the_new_one_chosen() -> None:
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_an_empty_fold_reads_no_warning() -> None:
-    state = _state()  # no AI part, no reference: the fold still has every key, empty
-    assert state.clip_ref_fold == dict.fromkeys(
-        ("more", "summary", "warn_short", "warn_long", "name_folded", "name_open"), ""
-    )
-    css = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text(
-        encoding="utf-8"
-    )
-    assert '.q-tl__ref-toggle-warn::before { content: "·"; margin-right: 6px;' in css
-
-
-# -- the state: fold, unfold, remembered per video ------------------------------------------
-
-
-@pytest.mark.usefixtures("ai_on")
-def test_the_toggle_folds_says_it_and_names_itself_in_both_states() -> None:
-    state, _part = _with_part()
-    assert not state.clip_ref_has_refs  # no reference: no toggle (§2.5)
-    assert _fold(state) == []
-    _add_ref(state)
-    _add_ref(state, _REF2)
-    state.clip_edit_block = ""
-    assert state.clip_ref_has_refs and not state.clip_refs_collapsed
-    assert state.clip_ref_fold["name_open"] == "Para la IA, no sale en tu video. Ver menos"
-    events = _fold(state)
-    assert state.clip_refs_collapsed
-    assert state.clip_edit_notice == vm.FOLD_LINE
-    assert state.clip_ref_fold["summary"] == "2 fotos"
-    assert state.clip_ref_fold["name_folded"] == "Para la IA: 2 fotos. Ver más"
-    assert any(vm.TOGGLE_ID in str(e) for e in events)  # the focus asked back by its id
-    events = _fold(state)
-    assert not state.clip_refs_collapsed
-    assert state.clip_edit_notice == ""  # unfolding says nothing
-    assert any(vm.TOGGLE_ID in str(e) for e in events)
-
-
-@pytest.mark.usefixtures("ai_on")
-def test_folding_closes_the_chosen_references_panel_and_keeps_the_focus() -> None:
-    state, _part = _with_part()
-    block = _add_ref(state)
-    assert state.clip_edit_block == block and state.clip_ref_chosen
-    events = _fold(state)
-    assert state.clip_edit_block == "" and state.clip_ref_chosen == {}
-    assert state.clip_refs_collapsed
-    assert any(vm.focus_script(vm.TOGGLE_ID) in str(e) for e in events)
-
-
-@pytest.mark.usefixtures("ai_on")
-def test_adding_a_reference_unfolds_with_the_new_one_chosen() -> None:
-    state, _part = _with_part()
-    _add_ref(state)
-    _fold(state)
-    assert state.clip_refs_collapsed
-    block = _add_ref(state, _REF2)
-    assert not state.clip_refs_collapsed
-    assert state.clip_edit_block == block and vm.is_ref(block)
-    assert state.clip_ref_chosen  # its panel
-
-
-@pytest.mark.usefixtures("ai_on")
-def test_a_warning_never_unfolds_and_shows_in_the_folded_row() -> None:
+def test_a_warning_never_unfolds_and_shows_in_its_parts_row() -> None:
     state, _part = _with_part()
     _add_ref(state)
     _fold(state)
     cap = contract_ai.reference_caps()["photo"]
     state._clip_refs_store(_photos(cap + 1))
     assert state.clip_refs_collapsed  # over the cap, still folded
-    fold = state.clip_ref_fold
-    assert fold["warn_short"] == "Sobra 1 foto"
-    assert fold["warn_long"] == "Sobra 1 foto en la parte con IA 1"
-    assert fold["name_folded"] == (
-        f"Para la IA: {cap + 1} fotos. Aviso: sobra 1 foto en la parte con IA 1. Ver más"
+    (row,) = state.clip_ref_fold_rows
+    assert row["warn_short"] == "Sobra 1 foto"
+    assert row["warn_long"] == "Sobra 1 foto en la parte con IA 1"
+    assert row["name"] == (
+        f"Para la IA en la parte con IA 1: {cap + 1} fotos. Aviso: sobra 1 foto en la parte "
+        "con IA 1. Ver más"
     )
     # the cap card's «Ver las fotos de esta parte» unfolds and chooses the part
     (card,) = state.clip_ref_card_rows
@@ -276,19 +334,17 @@ def test_a_warning_never_unfolds_and_shows_in_the_folded_row() -> None:
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_two_warnings_are_counted_and_all_named() -> None:
+def test_a_reference_under_no_part_keeps_its_own_row_when_folded() -> None:
     state, _part = _with_part()  # part 2-7 of a 9 s video
-    cap = contract_ai.reference_caps()["photo"]
-    items = _photos(cap + 1)
+    _add_ref(state)
+    items = [*state.clip_refs]
     items.append(vm.new_item(items, "video", [_REF_VIDEO], 7.0, 9.0))  # under no part
     state._clip_refs_store(items)
     _fold(state)
-    fold = state.clip_ref_fold
-    assert fold["warn_short"] == "2 avisos"
-    assert fold["warn_long"] == "2 avisos: sobra 1 foto en la parte con IA 1 y 1 video no se usa"
-    assert fold["name_folded"] == (
-        f"Para la IA: {cap + 1} fotos y 1 video. {fold['warn_long']}. Ver más"
-    )
+    part_row, off_row = state.clip_ref_fold_rows
+    assert part_row["n"] == "1" and off_row["off"] == "1"
+    assert (off_row["start"], off_row["length"]) == ("7", "2")
+    assert off_row["warn_short"] == "1 video no se usa"
 
 
 @pytest.mark.usefixtures("ai_on")
@@ -332,6 +388,7 @@ def test_once_empty_the_next_first_reference_starts_unfolded() -> None:
     _fold(state)
     state._clip_refs_store([])  # the last one removed: the thin line again
     assert not state.clip_ref_has_refs and not state.clip_refs_collapsed
+    assert state.clip_ref_fold_rows == [] and state.clip_ref_fold_bubbles == []
     state._clip_refs_store(_photos(1))  # e.g. a product's photos, chosen later
     assert not state.clip_refs_collapsed
 
@@ -345,17 +402,22 @@ def test_a_fold_of_another_video_never_folds_this_one() -> None:
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_the_parts_own_references_ride_with_it_only_while_folded() -> None:
-    state, part = _with_part()  # part 2-7
+def test_removing_the_last_reference_focuses_agregar_of_the_empty_row() -> None:
+    state, _part = _with_part()
+    block = _add_ref(state)
+    state.clip_edit_block = block
+    events = CreativeState.clip_block_action.fn(state, clip_editor_vm.REMOVE)
+    assert state.clip_refs == [] and state.clip_ref_folded == vm.FOLDED_NONE
+    said = " ".join(str(e) for e in events or [])
+    assert vm.FOLD_ADD_SELECTOR in said and "focusAfter" in said  # else as today
+    # with one left, the focus goes as before
     _add_ref(state)
-    state.clip_edit_block = ""
-    assert state.clip_ref_travel == []
-    _fold(state)
-    (travel,) = state.clip_ref_travel
-    assert travel["id"] == part and travel["balloon"] == vm.TRAVEL_BALLOON
-    assert (travel["start"], travel["length"]) == ("2", "5")
-    (bubbles,) = state.clip_ref_travel_bubbles
-    assert [b["kind"] for b in bubbles] == ["photo"]
+    second = _add_ref(state, _REF2)
+    state.clip_edit_block = second
+    events = CreativeState.clip_block_action.fn(state, clip_editor_vm.REMOVE)
+    assert vm.FOLD_ADD_SELECTOR not in " ".join(str(e) for e in events or [])
+    # the path that moved no focus before keeps moving none when «Agregar» never shows
+    assert "focusAfter" not in vm.last_removed_focus_script(None)
 
 
 @pytest.mark.usefixtures("ai_on")
@@ -373,6 +435,8 @@ def test_a_reference_left_by_a_moved_part_says_where_to_tap_when_folded() -> Non
     # one reference under both parts: it stays when a part moves
     state._clip_refs_store([vm.new_item([], "photo", [_REF2], float(a["start"]), float(b["end"]))])
     _fold(state)
+    # under both: in each part's row (it applies to both)
+    assert [r["n"] for r in state.clip_ref_fold_rows] == ["1", "2"]
     state.clip_edit_notice = ""
     # as if the first part had been 1 s later before this change: the parts moved
     now = dict(state._clip_ref_spans)
@@ -388,20 +452,28 @@ def test_a_reference_left_by_a_moved_part_says_where_to_tap_when_folded() -> Non
 # -- the component ----------------------------------------------------------------------------
 
 
+_ROW = {
+    "id": "q-tl-refs-part-1",
+    "part": "ai:p1",
+    "n": "1",
+    "start": "2",
+    "length": "5",
+    "more": "",
+    "more_narrow": "1",
+    "summary": "2 fotos",
+    "warn_short": "",
+    "warn_long": "",
+    "name": "Para la IA en la parte con IA 1: 2 fotos. Ver más",
+    "off": "",
+    "balloon": vm.TRAVEL_BALLOON,
+}
+
+
 class _FoldState(rx.State):
     collapsed: bool = False
     has_refs: bool = True
-    fold: dict[str, str] = {
-        "more": "",
-        "summary": "1 foto",
-        "warn_short": "",
-        "warn_long": "",
-        "name_folded": "Para la IA: 1 foto. Ver más",
-        "name_open": vm.TOGGLE_OPEN_NAME,
-    }
-    bubbles: list[dict[str, str]] = []
-    travel: list[dict[str, str]] = []
-    travel_bubbles: list[list[dict[str, str]]] = []
+    fold_rows: list[dict[str, str]] = [_ROW]
+    fold_bubbles: list[list[dict[str, str]]] = [[]]
     lanes: list[list[dict[str, str]]] = []
     names: list[dict[str, str]] = []
     folded: str = ""
@@ -432,33 +504,40 @@ def _refs() -> dict[str, Any]:
         "on_add": S.add,
         "has_refs": S.has_refs,
         "collapsed": S.collapsed,
-        "fold": S.fold,
-        "bubbles": S.bubbles,
-        "travel": S.travel,
-        "travel_bubbles": S.travel_bubbles,
+        "fold_rows": S.fold_rows,
+        "fold_bubbles": S.fold_bubbles,
         "on_toggle": S.toggle,
     }
 
 
-def test_the_toggle_is_one_fixed_button_with_aria_expanded_and_controls() -> None:
-    refs = _refs()
-    button = tl._ref_toggle(refs, "")
+def _has(rendered: str, word: str) -> bool:
+    escaped = json.dumps(word)[1:-1]
+    return any(f in rendered for f in (word, escaped, escaped.replace("\\", "\\\\")))
+
+
+def test_the_header_is_a_button_with_aria_expanded_and_controls() -> None:
+    button = tl._ref_toggle(_refs())
     assert button.tag == "button"
     rendered = str(button.render())
     assert f'id:"{vm.TOGGLE_ID}"' in rendered
     assert f'"aria-controls":"{vm.LANES_ID}"' in rendered
-    assert '"aria-expanded"' in rendered and '"false"' in rendered and '"true"' in rendered
-    assert 'type:"button"' in rendered
-    # both names are the server's, chosen by the state
-    assert "name_folded" in rendered and "name_open" in rendered
-    # the bubbles are pictures; the word «Ver más» / «Ver menos» is in the same button
-    for word in (MORE_LABEL, LESS_LABEL):
-        escaped = json.dumps(word)[1:-1]
-        assert any(f in rendered for f in (word, escaped, escaped.replace("\\", "\\\\")))
-    # the rx.cond is INSIDE the button: its children change, never the button
-    assert len(button.children) == 1
-    assert "cond_state" in str(button.children[0].render())
-    assert not rendered.startswith("{'cond_state'")  # the button is never a branch
+    assert '"aria-expanded":"true"' in rendered and 'type:"button"' in rendered
+    assert _has(rendered, LESS_LABEL) and _has(rendered, vm.TOGGLE_OPEN_NAME)
+
+
+def test_each_short_row_is_a_button_that_unfolds_and_follows_its_part() -> None:
+    row = tl._ref_fold_row(
+        _FoldState.fold_rows[0], _FoldState.fold_bubbles[0], _FoldState.toggle, ""
+    )
+    assert row.tag == "button"
+    rendered = str(row.render())
+    assert '"aria-expanded":"false"' in rendered
+    assert f'"aria-controls":"{vm.LANES_ID}"' in rendered
+    assert '"data-tl-follow"' in rendered and '"data-tl-balloon"' in rendered
+    # as long as its part: the blocks' variables
+    assert "--b-start" in rendered and "--b-len" in rendered
+    assert _has(rendered, MORE_LABEL)
+    assert "q-avatar-more--narrow" in rendered and "q-avatar-more--wide" in rendered
 
 
 def test_the_rows_live_in_a_named_group_hidden_while_folded() -> None:
@@ -477,7 +556,7 @@ def test_the_rows_live_in_a_named_group_hidden_while_folded() -> None:
     assert 'role:"group"' in rendered
     assert timeline_vm.REF_GROUP_LABEL in rendered
     assert "hidden:" in rendered and "collapsed" in rendered
-    assert "q-tl__ref-travel" in rendered and "data-tl-balloon" in rendered
+    assert "q-tl__ref-fold-lane" in rendered and "q-tl__ref-travel" not in rendered
 
 
 def test_without_the_new_keys_the_group_is_drawn_as_before() -> None:
@@ -496,17 +575,26 @@ def test_without_the_new_keys_the_group_is_drawn_as_before() -> None:
     assert vm.TOGGLE_ID not in rendered and "q-tl__ref-sep" in rendered
 
 
-def test_the_css_draws_44px_rows_hides_ver_mas_on_a_phone_and_respects_reduced_motion() -> None:
-    from pathlib import Path
-
-    css = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text(
-        encoding="utf-8"
-    )
-    block = css[css.index(".q-tl__ref-toggle {") :]
+def test_the_css_sizes_each_row_as_its_part_and_shrinks_a_narrow_one() -> None:
+    block = _CSS[_CSS.index(".q-tl__ref-toggle {") :]
     assert "height: 44px" in block[: block.index("}")]
-    assert '.q-tl__ref-toggle[data-folded="1"] .q-tl__ref-toggle-more-word' in css
-    assert '.q-tl__refs[data-folded="1"] .q-tl__ref-cols { inset: 0; }' in css
-    assert "var(--q-ai-edge)" in block and "var(--amber-9)" in css
-    reduced = css[css.index(".q-tl__name--ref-toggle") :]
+    row = _CSS[_CSS.index(".q-tl__ref-fold-row {") :]
+    row = row[: row.index("}")]
+    assert "left: calc(var(--b-start) * var(--tl-px));" in row
+    assert "width: calc(var(--b-len) * var(--tl-px));" in row
+    assert "container: q-tl-fold / inline-size;" in row
+    # desktop: in % of the video, as the blocks
+    assert (
+        ".q-tl__ref-fold-row { left: calc(var(--b-start) / var(--tl-total) * 100%); "
+        "width: calc(var(--b-len) / var(--tl-total) * 100%); }"
+    ) in _CSS
+    narrow = _CSS[_CSS.index(f"@container q-tl-fold (max-width: {vm.NARROW_REM}rem)") :]
+    narrow = narrow[: narrow.index("\n}")]
+    assert ".q-tl__ref-stack > .q-avatar-thumb:nth-child(n + 2)" in narrow
+    assert ".q-tl__ref-stack .q-avatar-more--narrow { display: inline-flex; }" in narrow
+    assert '.q-tl__ref-fold-row[data-off="1"] { border: 1px dashed var(--amber-9); }' in _CSS
+    assert '.q-tl__ref-toggle-warn::before { content: "·"; margin-right: 6px;' in _CSS
+    assert "q-tl__ref-travel" not in _CSS
+    reduced = _CSS[_CSS.index(".q-tl__name--ref-toggle") :]
     reduced = reduced[reduced.index("@media (prefers-reduced-motion: reduce)") :]
-    assert ".q-tl__ref-travel" in reduced[: reduced.index("}\n}") + 3]
+    assert ".q-tl__ref-fold-row" in reduced[: reduced.index("}\n}") + 3]

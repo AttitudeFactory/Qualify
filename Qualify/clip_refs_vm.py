@@ -1669,15 +1669,25 @@ TOGGLE_ID: Final = timeline_vm.REF_TOGGLE_ID
 LANES_ID: Final = timeline_vm.REF_LANES_ID
 #: The folded row's small label over its total (§3).
 FOLD_KEY: Final = timeline_vm.REF_FOLD_KEY
-#: Bubbles: the product selector's cap — up to 4, or 3 and «+N» (§2.3); while dragging, a
-#: part's own small stack — up to 3, or 2 and «+N» (mockup 05).
+#: Bubbles: the product selector's cap — up to 4, or 3 and «+N» (§2.3). A row narrower
+#: than `NARROW_REM` (a 2 s part, or one that does not fit on a phone) shows ONE bubble and
+#: «+N» of the rest (`more_narrow`): the CSS container query `q-tl-fold` decides it.
 BUBBLES_MAX: Final = 4
-TRAVEL_MAX: Final = 3
+NARROW_REM: Final = 10
 #: The live line once folded (§3); unfolding says nothing.
 FOLD_LINE: Final = "Lo que ve la IA quedó en una fila. La IA lo sigue usando igual."
 #: The toggle's accessible names (§3), built here so a phone and a desktop read the same.
-TOGGLE_OPEN_NAME: Final = "Para la IA, no sale en tu video. Ver menos"
-TOGGLE_FOLDED_NAME: Final = "Para la IA: {summary}. {warn}Ver más"
+#: Deivid after the live test (2026-11-30): folded, ONE short row under each AI part, as
+#: long as the part — each its own button, named with its part.
+TOGGLE_OPEN_NAME: Final = timeline_vm.REF_TOGGLE_OPEN_NAME
+TOGGLE_FOLDED_NAME: Final = "Para la IA en la parte con IA {n}: {summary}. {warn}Ver más"
+#: Decided here (not specified): the references under no AI part keep a short row of their
+#: own, over their seconds, dashed in amber — so they are never lost while folded.
+TOGGLE_OFF_NAME: Final = "Para la IA, debajo de ninguna parte con IA: {summary}. {warn}Ver más"
+#: Each short row's fixed id: its part's number, or its place among the rows under no part
+#: (no user data). Folding asks the focus on the row of the part at the playhead.
+ROW_ID: Final = "q-tl-refs-part-{n}"
+OFF_ROW_ID: Final = "q-tl-refs-off-{n}"
 TOGGLE_ONE_WARN: Final = "Aviso: {warn}. "
 TOGGLE_WARNS: Final = "{warn}. "
 #: The warnings in the folded row (§3): short on a phone, whole from 52rem up.
@@ -1719,13 +1729,17 @@ SEE_PART_NAME: Final[Mapping[str, str]] = {
 
 
 def focus_script(element_id: str) -> str:
-    """The focus back on `element_id` once the frame is drawn (the toggle never remounts,
-    this is the «por si acaso» of mockup 06)."""
+    """The focus on `element_id` as soon as it is drawn (folding swaps the header for the
+    short rows and back: the button the owner pressed is gone, so the focus is asked on
+    the new one by its fixed id), trying each frame for up to ~1 s."""
     target = json.dumps(element_id)
     return (
-        "window.requestAnimationFrame(function () {"
+        "(function go(left) {"
         f" var el = document.getElementById({target});"
-        " if (el && document.activeElement !== el) el.focus({preventScroll: true}); });"
+        " if (el) { if (document.activeElement !== el) el.focus({preventScroll: true});"
+        " return; }"
+        " if (left > 0) window.requestAnimationFrame(function () { go(left - 1); });"
+        " })(60);"
     )
 
 
@@ -1820,74 +1834,72 @@ def _capped(units: Sequence[Mapping[str, str]], most: int) -> tuple[list[dict[st
     return shown_u, str(len(units) - len(shown_u))
 
 
-def _warnings(
-    live: Sequence[Mapping[str, Any]], the_plan: Mapping[str, Any]
+def _count_of(units: Sequence[Mapping[str, str]], off: bool, kind: str) -> int:
+    return sum(1 for u in units if u["kind"] == kind and (u["off"] == "1") == off)
+
+
+def _row_warnings(
+    units: Sequence[Mapping[str, str]],
+    off_items: Sequence[Mapping[str, Any]],
+    part: Mapping[str, Any] | None,
+    numbers: Mapping[str, int],
 ) -> list[tuple[str, str, str]]:
-    """Each warning of the folded row as (short, whole, in a list): a part over its cap —
+    """Each warning of one short row as (short, whole, in a list): its part over a cap —
     «Sobra 1 foto» / «Sobra 1 foto en la parte con IA 1» —, and per kind what the AI does
-    not use — «1 video no se usa» / «El video de referencia 1 no se usa: la parte con IA 2
-    es «Igual al original»»."""
+    not use there — «1 video no se usa» / «El video de referencia 1 no se usa: la parte
+    con IA 2 es «Igual al original»» (a row under no part: «… no está debajo de ninguna
+    parte con IA»)."""
     out: list[tuple[str, str, str]] = []
-    for part in the_plan.get("parts") or ():
-        for kind in KINDS:
-            cap = (part.get("over") or {}).get(kind)
-            if not cap:
-                continue
-            extra = max(int((part.get("counts") or {}).get(kind, 0)) - int(cap), 1)
-            short = OVER_SHORT[extra != 1].format(
-                n=extra, noun=NOUNS[kind][0] if extra == 1 else NOUNS[kind][1]
-            )
-            whole = OVER_LONG.format(short=short, part=part["n"])
-            out.append((short, whole, lower_label(whole)))
-    used = set((the_plan.get("used_by") or {}).keys())
-    ignored = the_plan.get("ignored") or {}
-    modes = {int(p["n"]): str(p.get("mode") or "") for p in the_plan.get("parts") or ()}
-    numbers = _numbers(live)
     for kind in KINDS:
-        off = [i for i in live if i.get("kind") == kind and str(i["uid"]) not in used]
-        count = sum(len(i.get("keys") or ()) for i in off)
+        cap = ((part or {}).get("over") or {}).get(kind)
+        if not cap:
+            continue
+        extra = max(int(((part or {}).get("counts") or {}).get(kind, 0)) - int(cap), 1)
+        short = OVER_SHORT[extra != 1].format(
+            n=extra, noun=NOUNS[kind][0] if extra == 1 else NOUNS[kind][1]
+        )
+        whole = OVER_LONG.format(short=short, part=(part or {})["n"])
+        out.append((short, whole, lower_label(whole)))
+    mode = _mode_names().get(str((part or {}).get("mode") or ""), "") if part else ""
+    for kind in KINDS:
+        count = _count_of(units, True, kind)
         if not count:
             continue
         short = OFF_SHORT[count != 1].format(
             n=count, noun=NOUNS[kind][0] if count == 1 else NOUNS[kind][1]
         )
         whole = short
-        if count == 1 and off[0].get("origin") != "product":
-            item = off[0]
-            what, _plural = subject(item, numbers)
+        mine = [i for i in off_items if i.get("kind") == kind]
+        if count == 1 and len(mine) == 1 and mine[0].get("origin") != "product":
+            what, _plural = subject(mine[0], numbers)
             what = what[:1].upper() + what[1:]
-            parts = list(ignored.get(str(item["uid"]), ()))
-            if parts:
-                mode = _mode_names().get(modes.get(int(parts[0]), ""), "")
-                whole = IGNORED_LONG.format(what=what, part=parts[0], mode=mode) if mode else short
-            else:
+            if part is None:
                 whole = UNUSED_LONG.format(what=what)
+            elif mode:
+                whole = IGNORED_LONG.format(what=what, part=part["n"], mode=mode)
         out.append((short, whole, short))
     return out
 
 
-def fold_view(
-    items: Sequence[Mapping[str, Any]],
-    the_plan: Mapping[str, Any],
-    total: float,
+def _fold_row(
+    mine: Sequence[Mapping[str, Any]],
+    used: Set[str],
+    thumbs: Mapping[str, str],
+    numbers: Mapping[str, int],
     *,
-    thumbs: Mapping[str, str] | None = None,
-    spans: Sequence[Mapping[str, Any]] = (),
-) -> dict[str, Any]:
-    """What the folded row «Para la IA» draws (§2, §5): ``bubbles`` (each ``key``,
-    ``kind``, ``off``, ``thumb``) and ``more`` («+N»'s N, "" = none), ``summary`` («4 fotos
-    y 1 video»), ``warn_short`` / ``warn_long`` ("" = none), the toggle's names
-    (``name_folded``, ``name_open``), and per AI part with references whole under it
-    (the ones that follow it while it is dragged) ``travel`` (``id``, ``start``,
-    ``length``, ``more``, ``balloon``) with its own bubbles in ``travel_bubbles``."""
-    thumbs = thumbs or {}
-    live = shown(restack(items, total), total)
-    used = set((the_plan.get("used_by") or {}).keys())
-    units = _units(live, used, thumbs)
+    part: Mapping[str, Any] | None,
+    span: Mapping[str, Any] | None,
+    start: float,
+    end: float,
+    off_n: int = 0,
+) -> tuple[dict[str, str], list[dict[str, str]]]:
+    """One short row: its words, names and place, and its bubbles."""
+    units = _units(mine, used, thumbs)
     bubbles, more = _capped(units, BUBBLES_MAX)
     counts = {k: sum(1 for u in units if u["kind"] == k) for k in KINDS}
     summary = _count_words(counts)
-    warns = _warnings(live, the_plan)
+    off_items = [i for i in mine if str(i["uid"]) not in used]
+    warns = _row_warnings(units, off_items, part, numbers)
     if not warns:
         warn_short = warn_long = name_warn = ""
     elif len(warns) == 1:
@@ -1897,35 +1909,115 @@ def fold_view(
         warn_short = WARNS_SHORT.format(n=len(warns))
         warn_long = WARNS_LONG.format(n=len(warns), list=_and([w[2] for w in warns]))
         name_warn = TOGGLE_WARNS.format(warn=warn_long)
-    owners = follow_owner(live, {str(s["id"]): (s["start"], s["end"]) for s in spans})
-    travel: list[dict[str, str]] = []
-    travel_bubbles: list[list[dict[str, str]]] = []
-    for span in spans:
-        mine = [i for i in live if owners.get(str(i["uid"])) == str(span["id"])]
-        if not mine:
-            continue
-        small, rest = _capped(_units(mine, used, thumbs), TRAVEL_MAX)
-        travel.append(
-            {
-                "id": str(span["id"]),
-                "start": timeline_vm.exact(float(span["start"])),
-                "length": timeline_vm.exact(max(float(span["end"]) - float(span["start"]), 0.0)),
-                "more": rest,
-                "balloon": TRAVEL_BALLOON,
-            }
-        )
-        travel_bubbles.append(small)
-    return {
-        "bubbles": bubbles,
+    if span is not None:
+        n = str(span["n"])
+        row_id = ROW_ID.format(n=n)
+        name = TOGGLE_FOLDED_NAME.format(n=n, summary=summary, warn=name_warn)
+    else:
+        n = ""
+        row_id = OFF_ROW_ID.format(n=off_n)
+        name = TOGGLE_OFF_NAME.format(summary=summary, warn=name_warn)
+    row = {
+        "id": row_id,
+        # the AI part it slides with while that part is dragged ("" = none)
+        "part": str(span["id"]) if span is not None else "",
+        "n": n,
+        "start": timeline_vm.exact(start),
+        "length": timeline_vm.exact(max(end - start, 0.0)),
         "more": more,
+        # a narrow row: one bubble and «+N» of all the rest
+        "more_narrow": str(len(units) - 1) if len(units) > 1 else "",
         "summary": summary,
         "warn_short": warn_short,
         "warn_long": warn_long,
-        "name_folded": TOGGLE_FOLDED_NAME.format(summary=summary, warn=name_warn),
-        "name_open": TOGGLE_OPEN_NAME,
-        "travel": travel,
-        "travel_bubbles": travel_bubbles,
+        "name": name,
+        "off": "" if span is not None else "1",
+        "balloon": TRAVEL_BALLOON if span is not None else "",
     }
+    return row, bubbles
+
+
+def fold_rows(
+    items: Sequence[Mapping[str, Any]],
+    the_plan: Mapping[str, Any],
+    total: float,
+    *,
+    thumbs: Mapping[str, str] | None = None,
+    spans: Sequence[Mapping[str, Any]] = (),
+) -> tuple[list[dict[str, str]], list[list[dict[str, str]]]]:
+    """The folded group (Deivid after the live test, 2026-11-30): ONE short row under
+    each AI part that takes something, as long as the part (``start``/``length``, the
+    blocks' `--b-start`/`--b-len`) — what applies to it (the product's block counted in
+    each part it is under, photo by photo), what it does not use first and dashed —, and
+    (decided here) a row of its own over the seconds of the references under no AI part,
+    amber and dashed. Returns the rows (``id``, ``part``, ``n``, ``start``, ``length``,
+    ``more``, ``more_narrow``, ``summary``, ``warn_short``, ``warn_long``, ``name``,
+    ``off``, ``balloon``) and, in the same order, each row's bubbles."""
+    thumbs = thumbs or {}
+    live = shown(restack(items, total), total)
+    numbers = _numbers(live)
+    by_entry = {int(p["entry"]): p for p in the_plan.get("parts") or ()}
+    ignored = the_plan.get("ignored") or {}
+    seen = set((the_plan.get("used_by") or {}).keys()) | set(ignored.keys())
+    rows: list[dict[str, str]] = []
+    bubbles: list[list[dict[str, str]]] = []
+    for span in spans:
+        part = by_entry.get(int(span["entry"]))
+        n = int(span["n"])
+        uses = {
+            str(uid) for kind in KINDS for uid in ((part or {}).get("uses") or {}).get(kind, ())
+        }
+        off_here = {str(uid) for uid, ns in ignored.items() if n in ns and uid not in uses}
+        mine = [i for i in live if str(i["uid"]) in uses | off_here]
+        if not mine:
+            continue
+        row, bub = _fold_row(
+            mine,
+            uses,
+            thumbs,
+            numbers,
+            part=part or {"n": n},
+            span=span,
+            start=float(span["start"]),
+            end=float(span["end"]),
+        )
+        rows.append(row)
+        bubbles.append(bub)
+    # the references under no AI part: one row per run of them that overlap in time
+    loose = sorted(
+        (i for i in live if str(i["uid"]) not in seen), key=lambda i: (_f(i["start"]), i["uid"])
+    )
+    runs: list[list[Mapping[str, Any]]] = []
+    for item in loose:
+        if runs and _f(item["start"]) < max(_f(i["end"]) for i in runs[-1]) - 1e-6:
+            runs[-1].append(item)
+        else:
+            runs.append([item])
+    for k, run in enumerate(runs, start=1):
+        row, bub = _fold_row(
+            run,
+            set(),
+            thumbs,
+            numbers,
+            part=None,
+            span=None,
+            start=min(_f(i["start"]) for i in run),
+            end=max(_f(i["end"]) for i in run),
+            off_n=k,
+        )
+        rows.append(row)
+        bubbles.append(bub)
+    return rows, bubbles
+
+
+def fold_focus_id(rows: Sequence[Mapping[str, str]], playhead: float) -> str:
+    """Folding: the focus on the short row of the part at the playhead, else the first."""
+    t = float(playhead)
+    for row in rows:
+        a = float(row["start"])
+        if row.get("part") and a - 1e-6 <= t < a + float(row["length"]) - 1e-6:
+            return row["id"]
+    return rows[0]["id"] if rows else TOGGLE_ID
 
 
 def stayed_folded_line(count: int) -> str:

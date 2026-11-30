@@ -138,22 +138,20 @@
       d.followers.forEach(function (el) {
         if (el.getAttribute("data-tl-follow") !== d.id) el.classList.add("q-tl__item--shifting");
       });
-      // m-25142725 «plegar» (mockup 05): with the reference group folded, the held AI
-      // part's own references ride under it (the server's hidden box, one of the
-      // followers) and its balloon says where it lands; the group never unfolds here
+      // m-25142725 «plegar» (Deivid 2026-11-30): with the reference group folded, the
+      // held AI part's short row (as long as the part, one of the followers) rides with
+      // it and its balloon says where it lands; the group never unfolds here
       d.travel = null;
       d.followers.forEach(function (el) {
         if (
           !d.travel &&
           el.getAttribute("data-tl-follow") === d.id &&
-          el.classList.contains("q-tl__ref-travel") &&
-          el.closest('.q-tl__refs[data-folded="1"]')
+          el.classList.contains("q-tl__ref-fold-row")
         ) {
           d.travel = el;
         }
       });
       if (d.travel) {
-        d.travel.classList.add("q-tl__ref-travel--on");
         d.balloon = d.travel.getAttribute("data-tl-balloon") || "";
         d.secondPx = core().scaleOf({
           phone: d.phone,
@@ -303,14 +301,6 @@
     if (text) d.item.setAttribute("data-tl-time", text);
   }
 
-  // the travelling box hides again with the drag (Escape, a drop, the screen's answer)
-  function hideTravel(d) {
-    // a drag that began since and holds the same box keeps it
-    if (d.travel && !(drag && drag !== d && drag.travel === d.travel)) {
-      d.travel.classList.remove("q-tl__ref-travel--on");
-    }
-  }
-
   // X alone for everything; an effect on another row also moves in Y.
   function moveOf(dx, dy) {
     return dy ? "translate(" + dx + "px, " + dy + "px)" : "translateX(" + dx + "px)";
@@ -370,7 +360,6 @@
   }
 
   function clearTransforms(d) {
-    hideTravel(d);
     strays(d).forEach(function (it) {
       it.classList.remove(
         "q-tl__item--lifted",
@@ -391,7 +380,6 @@
   }
 
   function putBack(d) {
-    hideTravel(d);
     var all = strays(d);
     all.forEach(function (it) {
       it.classList.add("q-tl__item--return");

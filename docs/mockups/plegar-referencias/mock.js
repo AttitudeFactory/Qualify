@@ -227,25 +227,53 @@
         '<div class="q-tl__lane q-rf__parts" aria-hidden="true">' + zones + cols + "</div>" +
         '<div id="' + id + '" class="q-rf__lanes" hidden></div>';
     }
-    // folded (recommended): ONE row with the product row's pattern
-    var travel = "";
-    if (spec.drag) {
-      var part = ais.filter(function (a) { return a.id === spec.drag.id; })[0];
-      var mine = refUnits(refs, function (r) { return part && !r.prod && !r.multi && overlaps(r, part); });
-      travel = '<span class="q-rf__travel" style="--b-start:' + num(spec.drag.to) + ";--b-len:" + num(part ? part.len : 1) + '">' + bubbles(mine, 3, "q-avatar-stack--sm") + "</span>";
-    }
-    // NUEVO: the warning, short on a phone («Sobra 1 foto»), whole from 52rem up
-    var warnLong = spec.foldWarnLong || warn;
-    var warnHtml = warn ? '<span class="q-rf__warn">' + icon("alert", "xs") + '<span class="q-rf__warn-short">' + warn + '</span><span class="q-rf__warn-long">' + warnLong + "</span></span>" : "";
-    // a bubble the AI does not use goes first, so the drawing shows it before «+N»
-    units = units.filter(function (u) { return u.off; }).concat(units.filter(function (u) { return !u.off; }));
-    return '<button type="button" class="q-rf q-rf--folded' + (warn ? " q-rf--warn" : "") + (spec.drag ? " q-rf--drag" : "") + '" aria-expanded="false" aria-controls="' + id + '"' + focus + ">" +
-      zones + travel +
-      '<span class="q-rf__in">' + bubbles(units, 4, "q-rf__stack") +
+    // folded — Deivid after the live test (2026-11-30), replacing the signed single row: ONE
+    // short row under each AI part, as long as the part, with its own bubbles, total and
+    // warning; and (reflex-ui-engineer's call) one over the references under no part
+    var rowsHtml = ais.map(function (a, i) {
+      var mine = refUnits(refs, function (r) { return overlaps(r, a); });
+      if (!mine.length) return "";
+      var lifted = spec.drag && spec.drag.id === a.id;
+      var ignored = mine.filter(function (u) { return u.off; }).length;
+      var w = spec.overPart === a.id ? ["Sobra 1 foto", "Sobra 1 foto en la parte con IA " + (i + 1)]
+        : (ignored ? [ignored + (ignored === 1 ? " video no se usa" : " videos no se usan"), ""] : null);
+      return shortRow({
+        start: lifted ? num(spec.drag.to) : num(a.start), len: num(a.len), units: mine, warn: w,
+        name: "Para la IA en la parte con IA " + (i + 1), cls: lifted ? " q-rf--lifted" : "",
+        balloon: lifted ? spec.drag.balloon : "", focus: spec.focus && i === 0 ? focus : "", id: id
+      });
+    }).join("");
+    var loose = [];
+    REF_TYPES.forEach(function (t) {
+      (refs[t[0]] || []).forEach(function (r) {
+        if (!r.prod && !ais.some(function (a) { return overlaps(r, a); })) loose.push(r);
+      });
+    });
+    loose.forEach(function (r) {
+      var type = (refs.photo || []).indexOf(r) >= 0 ? "photo" : ((refs.video || []).indexOf(r) >= 0 ? "video" : "audio");
+      rowsHtml += shortRow({
+        start: num(r.start), len: num(r.len), id: id, cls: " q-rf--off",
+        units: [{ type: type, pic: r.pic || "pic-c", off: true }],
+        warn: ["1 " + NOUN[type][0] + " no se usa", ""], name: "Para la IA, debajo de ninguna parte con IA"
+      });
+    });
+    return '<div class="q-rf__lane' + (spec.drag ? " q-rf__lane--drag" : "") + '">' + zones + rowsHtml + "</div>" +
+      '<div id="' + id + '" class="q-rf__lanes" hidden></div>';
+  }
+  // one short row: a button as long as its part (`--b-start`/`--b-len`), its own bubbles
+  function shortRow(o) {
+    var units = o.units.filter(function (u) { return u.off; }).concat(o.units.filter(function (u) { return !u.off; }));
+    var sum = summary(units);
+    var warnHtml = o.warn ? '<span class="q-rf__warn">' + icon("alert", "xs") + '<span class="q-rf__warn-short">' + o.warn[0] +
+      '</span><span class="q-rf__warn-long">' + (o.warn[1] || o.warn[0]) + "</span></span>" : "";
+    var narrow = units.length > 1 ? '<span class="q-av q-av--more q-av--narrow">+' + (units.length - 1) + "</span>" : "";
+    return '<button type="button" class="q-rf q-rf--folded q-rf--part' + (o.warn ? " q-rf--warn" : "") + o.cls + '" style="--b-start:' + o.start + ";--b-len:" + o.len +
+      '" aria-expanded="false" aria-controls="' + o.id + '" aria-label="' + o.name + ": " + sum + (o.warn ? ". Aviso: " + (o.warn[1] || o.warn[0]).toLowerCase() : "") + '. Ver más"' + (o.focus || "") + ">" +
+      (o.balloon ? '<span class="q-tl__balloon">' + o.balloon + "</span>" : "") +
+      '<span class="q-rf__in">' + bubbles(units, 4, "q-rf__stack").replace(/<\/span>$/, narrow + "</span>") +
       '<span class="q-rf__txt"><span class="q-rf__k">' + icon("sparkles", "xs") + "Para la IA</span>" +
       '<span class="q-rf__v">' + sum + "</span>" + warnHtml + "</span>" +
-      '<span class="q-rf__more"><span class="q-rf__more-word">Ver más</span>' + icon("chevdown", "sm") + "</span></span></button>" +
-      '<div id="' + id + '" class="q-rf__lanes" hidden></div>';
+      '<span class="q-rf__more"><span class="q-rf__more-word">Ver más</span>' + icon("chevdown", "sm") + "</span></span></button>";
   }
   /* ── fin de lo NUEVO ─────────────────────────────────────────────────────── */
 

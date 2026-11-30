@@ -37,11 +37,17 @@ En las pantallas 1, 2, 3 A, 4 y 6 el botón pliega y despliega de verdad (ratón
    del producto cuentan una por una (como en el tope de la IA). Orden: lo que no se usa primero,
    después fotos, videos y audios (el orden de las pistas), y dentro de cada tipo por dónde
    empiezan.
-4. **Una sola fila para todo, sin importar cuántas partes con IA haya** (pantalla 3; firmada, pregunta 1). 44 px
-   siempre; las columnas iris siguen detrás, tenues, para que se vea dónde hay partes con IA. Qué
-   mira cada parte lo dicen su panel («Lo que la IA mira aquí») y la fila desplegada. Descarté
-   burbujas por columna (necesita 88 px, repite las fotos del producto en cada parte y una parte
-   de 2 s no tiene lugar) y una fila por parte (44 px por parte: casi lo mismo que desplegado).
+4. **Una fila corta por parte, del largo de la parte** (Decisión de Deivid tras la prueba en vivo (2026-11-30); reemplaza la A firmada). Plegado, una pista de 44 px
+   con, debajo de cada parte con IA que tiene algo, una fila que empieza y termina donde la parte
+   (las variables `--b-start`/`--b-len` de los bloques), con sus propias burbujas, su total, su
+   aviso y su nombre («Para la IA en la parte con IA 2: 3 fotos y 1 video. Ver más»); cada una es
+   un botón que despliega todo. El bloque «De tu producto» cuenta en cada parte a la que aplica.
+   Una fila de menos de 10 rem (una parte de 2 s mide 88 px en el celular) muestra una burbuja y
+   «+N»; el total entero va en su nombre. Lo que no está debajo de ninguna parte va en una fila
+   corta propia sobre sus segundos, punteada en ámbar (decisión de reflex-ui-engineer, no
+   especificada). Al plegar, el foco va a la fila de la parte con el cabezal (o la primera); al
+   desplegar, a la cabecera. La A firmada antes (una sola fila para todo el video) queda
+   reemplazada; las columnas iris siguen detrás, tenues.
 5. **El botón existe solo si hay al menos una referencia.** Sin ninguna, queda lo de hoy: la
    línea fina y «Sin referencias todavía · Agregar». Desplegado, la fila «Sin videos ni audios
    de referencia · Agregar» sigue como hoy; plegado, se va con las demás.
@@ -114,7 +120,7 @@ Las 7 preguntas, respondidas. Lo descartado queda en las pantallas marcado como 
 
 | # | Pregunta | Elegida | Descartadas |
 |---|---|---|---|
-| 1 | Varias partes con IA: ¿una fila o por parte? | **A** · una sola fila para todo el video, 44 px | B (burbujas en la columna de cada parte, 88 px); C (una fila por parte) |
+| 1 | Varias partes con IA: ¿una fila o por parte? | **Una fila corta por parte, del largo de la parte** (Decisión de Deivid tras la prueba en vivo (2026-11-30); reemplaza la A firmada) | A (una sola fila para todo el video, 44 px: la firmada antes); B (burbujas en la columna de cada parte, 88 px); C (una fila por parte, apiladas) |
 | 2 | ¿Dónde va el botón desplegado? | **A** · la línea fina pasa a cabecera de 44 px y es el botón, con «Ver menos» | B (botón chico sobre la línea de 20 px); C (junto al reloj) |
 | 3 | ¿Se recuerda plegado? | **B** · mientras edita ese video (sesión, por video); un video nuevo o retomado empieza desplegado | A (no se recuerda); C (con el borrador); D (para todos sus videos) |
 | 4 | ¿Agregar con todo plegado despliega? | **A** · sí, y la nueva queda elegida con su panel | B (no despliega; burbuja nueva primero) |

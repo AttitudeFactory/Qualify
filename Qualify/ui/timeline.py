@@ -521,106 +521,114 @@ def _ref_bubble(bubble: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
     )
 
 
-def _ref_stack(
-    bubbles: Any, more: Any, thumb_base: rx.Var[str] | str, *, small: bool = False
-) -> rx.Component:
-    """Up to 4 bubbles, or 3 and «+N» (`.q-avatar-more`) — the server already cut them."""
-    return rx.el.span(
-        rx.foreach(bubbles, lambda b: _ref_bubble(b, thumb_base)),
-        rx.cond(
-            more != "",
+def _ref_stack(bubbles: Any, row: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
+    """Up to 4 bubbles, or 3 and «+N» (`.q-avatar-more--wide`) — the server already cut
+    them; a narrow row (`q-tl-fold` container under `NARROW_REM`) shows only the first
+    and «+N» of all the rest (`.q-avatar-more--narrow`, ``row["more_narrow"]``)."""
+
+    def more(count: Any, cls: str) -> rx.Component:
+        return rx.cond(
+            count != "",
             rx.avatar(
-                fallback="+" + more,
+                fallback="+" + count,
                 size="2",
                 radius="full",
                 aria_hidden="true",
-                class_name="q-avatar-more",
+                class_name=f"q-avatar-more {cls}",
             ),
-        ),
-        class_name="q-avatar-stack q-tl__ref-stack" + (" q-tl__ref-stack--sm" if small else ""),
+        )
+
+    return rx.el.span(
+        rx.foreach(bubbles, lambda b: _ref_bubble(b, thumb_base)),
+        more(row["more"], "q-avatar-more--wide"),
+        more(row["more_narrow"], "q-avatar-more--narrow"),
+        class_name="q-avatar-stack q-tl__ref-stack",
         aria_hidden="true",
     )
 
 
-def _ref_toggle(refs: Mapping[str, Any], thumb_base: rx.Var[str] | str) -> rx.Component:
-    """m-25142725 (plegar, Deivid 2026-11-30, question 2 = A): ONE `<button>`, 44 px, the
-    whole row its target — unfolded, the group's header «✦ Para la IA · no sale en tu
-    video» with «Ver menos»; folded, the group's only row: the bubbles, «Para la IA» over
-    the total (or the warning) and «Ver más». Only its CONTENT changes (`rx.cond` inside):
-    the button itself never remounts, so the focus never falls to the `body`. Its name is
-    the server's (`clip_refs_vm.fold_view`): a phone and a desktop read the same."""
-    collapsed = refs["collapsed"]
-    fold = refs["fold"]
-    # the state always fills every key ("" = none: `clip_ref_fold`), so no warning is ever
-    # read from a missing key (`undefined != ""` would be true)
-    warn = fold["warn_short"].to(str) != ""
-    chevron_down = rx.icon("chevron-down", size=T.ICON_SM, aria_hidden="true")
-    chevron_up = rx.icon("chevron-up", size=T.ICON_SM, aria_hidden="true")
-    open_face = rx.el.span(
-        rx.el.span(
-            rx.el.span(vm.REF_SEPARATOR, class_name="q-tl__ref-toggle-word"),
-            class_name="q-tl__ref-toggle-sep",
-        ),
-        rx.el.span(
-            rx.el.span(LESS_LABEL, class_name="q-tl__ref-toggle-more-word"),
-            chevron_up,
-            class_name="q-tl__ref-toggle-more",
-        ),
-        class_name="q-tl__ref-toggle-in",
-    )
-    folded_face = rx.el.span(
-        _ref_stack(refs["bubbles"], fold["more"], thumb_base),
+def _ref_toggle(refs: Mapping[str, Any]) -> rx.Component:
+    """m-25142725 (plegar, question 2 = A): unfolded, the group's header — ONE `<button>`
+    of 44 px, the whole row its target: «✦ Para la IA · no sale en tu video» with «Ver
+    menos» (`aria-expanded="true"`, `aria-controls="q-tl-refs"`, fixed id: unfolding asks
+    the focus back on it)."""
+    return rx.el.button(
         rx.el.span(
             rx.el.span(
-                rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
-                vm.REF_FOLD_KEY,
-                class_name="q-tl__ref-toggle-key",
+                rx.el.span(vm.REF_SEPARATOR, class_name="q-tl__ref-toggle-word"),
+                class_name="q-tl__ref-toggle-sep",
             ),
-            rx.el.span(fold["summary"], class_name="q-tl__ref-toggle-value"),
-            rx.cond(
-                warn,
-                rx.el.span(
-                    rx.icon("triangle-alert", size=12, aria_hidden="true"),
-                    rx.el.span(fold["warn_short"], class_name="q-tl__ref-toggle-warn-short"),
-                    rx.el.span(fold["warn_long"], class_name="q-tl__ref-toggle-warn-long"),
-                    class_name="q-tl__ref-toggle-warn",
-                ),
+            rx.el.span(
+                rx.el.span(LESS_LABEL, class_name="q-tl__ref-toggle-more-word"),
+                rx.icon("chevron-up", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-tl__ref-toggle-more",
             ),
-            class_name="q-tl__ref-toggle-txt",
+            class_name="q-tl__ref-toggle-in",
         ),
-        rx.el.span(
-            rx.el.span(MORE_LABEL, class_name="q-tl__ref-toggle-more-word"),
-            chevron_down,
-            class_name="q-tl__ref-toggle-more",
-        ),
-        class_name="q-tl__ref-toggle-in",
-    )
-    return rx.el.button(
-        rx.cond(collapsed, folded_face, open_face),
         type="button",
         id=vm.REF_TOGGLE_ID,
         class_name="q-tl__ref-toggle",
         on_click=refs["on_toggle"],
-        aria_label=rx.cond(collapsed, fold["name_folded"], fold["name_open"]),
-        custom_attrs={
-            "aria-expanded": rx.cond(collapsed, "false", "true"),
-            "aria-controls": vm.REF_LANES_ID,
-            "data-folded": rx.cond(collapsed, "1", ""),
-            "data-warn": rx.cond(collapsed & warn, "1", ""),
-        },
+        aria_label=vm.REF_TOGGLE_OPEN_NAME,
+        custom_attrs={"aria-expanded": "true", "aria-controls": vm.REF_LANES_ID},
     )
 
 
-def _ref_travel(part: Any, bubbles: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
-    """m-25142725 (plegar, mockup 05): an AI part's own references as a small stack, under
-    it — hidden until that part is dragged with the group folded; it slides with the part
-    (`data-tl-follow`, the drag's followers) and the part's balloon says «0:07 · sus
-    referencias van con ella» (`data-tl-balloon`, `assets/timeline-drag.js`)."""
-    return rx.el.span(
-        _ref_stack(bubbles, part["more"], thumb_base, small=True),
-        class_name="q-tl__ref-travel",
-        style={"--b-start": part["start"], "--b-len": part["length"]},
-        custom_attrs={"data-tl-follow": part["id"], "data-tl-balloon": part["balloon"]},
+def _ref_fold_row(
+    row: Any, bubbles: Any, on_toggle: Any, thumb_base: rx.Var[str] | str
+) -> rx.Component:
+    """Folded (Deivid after the live test, 2026-11-30): ONE short row under an AI part, as
+    long as the part (`--b-start`/`--b-len`, as the blocks: px on a phone, % on a desktop),
+    a button that unfolds the whole group (`aria-expanded="false"`, `aria-controls`):
+    its bubbles, «Para la IA» over the total (or the warning) and «Ver más». Its name is
+    the server's («Para la IA en la parte con IA 2: 3 fotos y 1 video. Ver más»), so a
+    narrow row that shows one bubble and «+N» still says it all. It slides with its part
+    while that part is dragged (`data-tl-follow`, `data-tl-balloon`). A row over the
+    references under no AI part (``off``) is dashed amber."""
+    warn = row["warn_short"].to(str) != ""
+    return rx.el.button(
+        rx.el.span(
+            _ref_stack(bubbles, row, thumb_base),
+            rx.el.span(
+                rx.el.span(
+                    rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
+                    vm.REF_FOLD_KEY,
+                    class_name="q-tl__ref-toggle-key",
+                ),
+                rx.el.span(row["summary"], class_name="q-tl__ref-toggle-value"),
+                rx.cond(
+                    warn,
+                    rx.el.span(
+                        rx.icon("triangle-alert", size=12, aria_hidden="true"),
+                        rx.el.span(row["warn_short"], class_name="q-tl__ref-toggle-warn-short"),
+                        rx.el.span(row["warn_long"], class_name="q-tl__ref-toggle-warn-long"),
+                        class_name="q-tl__ref-toggle-warn",
+                    ),
+                ),
+                class_name="q-tl__ref-toggle-txt",
+            ),
+            rx.el.span(
+                rx.el.span(MORE_LABEL, class_name="q-tl__ref-toggle-more-word"),
+                rx.icon("chevron-down", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-tl__ref-toggle-more",
+            ),
+            class_name="q-tl__ref-toggle-in",
+        ),
+        type="button",
+        id=row["id"],
+        class_name="q-tl__ref-toggle q-tl__ref-fold-row",
+        on_click=on_toggle,
+        aria_label=row["name"],
+        style={"--b-start": row["start"], "--b-len": row["length"]},
+        custom_attrs={
+            "aria-expanded": "false",
+            "aria-controls": vm.REF_LANES_ID,
+            "data-folded": "1",
+            "data-warn": rx.cond(warn, "1", ""),
+            "data-off": row["off"],
+            "data-tl-follow": row["part"],
+            "data-tl-balloon": row["balloon"],
+        },
     )
 
 
@@ -640,11 +648,12 @@ def _ref_group(
     Outside the AI parts' columns the tracks are striped: nothing there is used.
 
     Plegar (Deivid 2026-11-30, `docs/mockups/plegar-referencias/`): with at least one
-    reference (``refs["has_refs"]``) the thin line is the 44 px toggle (`_ref_toggle`)
-    and the rows live in `#q-tl-refs` (`role="group"`, `hidden` while folded: neither Tab
-    nor a screen reader enters what is not shown); the columns stay behind the folded
-    row. Without any reference it stays the thin line and «Sin referencias todavía ·
-    Agregar» — nothing to fold."""
+    reference (``refs["has_refs"]``) the thin line is the 44 px header «Ver menos»
+    (`_ref_toggle`) and the rows live in `#q-tl-refs` (`role="group"`, `hidden` while
+    folded: neither Tab nor a screen reader enters what is not shown). Folded, one lane of
+    44 px holds a short row under each AI part, as long as the part (`_ref_fold_row`),
+    over the columns. Without any reference it stays the thin line and «Sin referencias
+    todavía · Agregar» — nothing to fold."""
     fold = rx.cond(
         folded != "",
         rx.el.div(
@@ -692,20 +701,22 @@ def _ref_group(
     has_refs = refs["has_refs"]
     collapsed = refs["collapsed"]
     thumb_base = block_props.get("thumb_base", "")
-    travel = refs["travel"]
-    return rx.el.div(
-        rx.cond(has_refs, _ref_toggle(refs, thumb_base), sep),
-        cols,
-        # m-25142725 (plegar, mockup 05): each AI part's own references, riding under it
-        # while it is dragged with the group folded ([] unfolded)
-        rx.el.div(
-            rx.foreach(
-                travel,
-                lambda part, i: _ref_travel(part, refs["travel_bubbles"][i], thumb_base),
+    fold_lane = rx.el.div(
+        rx.foreach(
+            refs["fold_rows"],
+            lambda row, i: _ref_fold_row(
+                row,
+                refs["fold_bubbles"][i],
+                refs["on_toggle"],
+                thumb_base,
             ),
-            class_name="q-tl__ref-travels",
-            aria_hidden="true",
         ),
+        class_name="q-tl__ref-fold-lane",
+    )
+    return rx.el.div(
+        # unfolded: the header; folded: the short rows (focus asked on the new one by id)
+        rx.cond(has_refs, rx.cond(collapsed, fold_lane, _ref_toggle(refs)), sep),
+        cols,
         rx.el.div(
             rows,
             fold,
