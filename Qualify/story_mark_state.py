@@ -50,6 +50,10 @@ class StoryMarkState(rx.State):
     share_url: str = ""
     #: An approved historia by the card's rule (a template package too): the iPhone line.
     story_ready: bool = False
+    #: m-25188222: «Promocionar como anuncio» here, or the line while its cover is made.
+    story_ad_ready: bool = False
+    story_cover_pending: bool = False
+    story_ad_exists: bool = False
     event_href: str = ""
     busy: bool = False
     error: str = ""
@@ -77,6 +81,9 @@ class StoryMarkState(rx.State):
         self.undo_category = mark.undo_category
         self.share_url = mark.share_url
         self.story_ready = mark.story_ready
+        self.story_ad_ready = mark.story_ad_ready
+        self.story_cover_pending = mark.story_cover_pending
+        self.story_ad_exists = mark.story_ad_exists
         self.event_href = mark.event_href
         self.loaded = True
 
@@ -90,6 +97,7 @@ class StoryMarkState(rx.State):
             self.shown = False
             self.share_url = ""
             self.story_ready = False
+            self.story_ad_ready = self.story_cover_pending = self.story_ad_exists = False
             self.event_href = ""
             self.error = ""
             tenant_id = await self._tenant()

@@ -25,7 +25,7 @@ from qualify_api.connections.ad_accounts import (
     _connection,
     _permission_reason,
 )
-from qualify_api.creative.story_covers import PIECE_FILES
+from qualify_api.creative.story_covers import COVER_STATES, PIECE_FILES, cover_wait
 
 
 class StoryBlock(StrEnum):
@@ -35,6 +35,8 @@ class StoryBlock(StrEnum):
     FILES_DELETED = "files_deleted"  # retention purge (ADR 39), its objects deleted or pending
     NO_VERTICAL = "no_vertical"  # no 9:16 JPG/PNG image nor 9:16 MP4 video
     VIDEO_WITHOUT_COVER = "video_without_cover"  # a 9:16 video with no 9:16 image as cover
+    COVER_PENDING = "cover_pending"  # approved recently: the worker is still making its cover
+    COVER_FAILED = "cover_failed"  # the worker could not take a frame of the video
     BUTTON = "button"  # the saved button is a chat/call one, or the saved link is invalid
     ENHANCEMENTS = "enhancements"  # the brand lets Meta change its ads
     NO_AD_ACCOUNT = "no_ad_account"  # no ad account selected for the brand
@@ -44,10 +46,11 @@ class StoryBlock(StrEnum):
 
 
 VERTICAL = (9, 16)
+_COVER_BLOCKS = {"failed": StoryBlock.COVER_FAILED, "pending": StoryBlock.COVER_PENDING}
 _IMAGE_TYPES, _VIDEO_TYPES = {"image/jpeg", "image/png"}, {"video/mp4"}
 
 _PIECE = text("""SELECT d.brand_id,d.status,d.revision,d.approved_revision,d.media_purged_at,
-  pv.id AS version_id,COALESCE(v.edited_copy,v.copy) AS ad_copy
+  d.approved_at,pv.id AS version_id,COALESCE(v.edited_copy,v.copy) AS ad_copy
 FROM content_drafts d LEFT JOIN piece_versions pv ON pv.id=d.active_version_id
   AND pv.tenant_id=d.tenant_id AND pv.draft_id=d.id AND pv.status='active'
 LEFT JOIN copy_variants v ON v.id=d.selected_variant_id AND v.tenant_id=d.tenant_id
@@ -123,6 +126,10 @@ def story_block(tenant_id: UUID, draft_id: UUID) -> StoryBlock | None:
             _ASSETS, {"draft": draft_id, "version": piece["version_id"]}
         ).mappings()
         if block := files_block(assets):
+            if block is StoryBlock.VIDEO_WITHOUT_COVER:  # N1's cover: failed, or on its way?
+                rows = session.execute(COVER_STATES, {"drafts": [draft_id]}).mappings()
+                states = [r["state"] for r in rows if r["version_id"] == piece["version_id"]]
+                block = _COVER_BLOCKS.get(cover_wait(states, piece["approved_at"]), block)
             return block
         if _saved_ad_destination(piece["ad_copy"])[2]:
             return StoryBlock.BUTTON

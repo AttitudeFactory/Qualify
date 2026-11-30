@@ -12,6 +12,7 @@ from qualify_api.ads.money import budget_field, money_display
 from .ad_health_vm import checked_label
 
 UNAVAILABLE = "Sin datos"
+NOT_ENOUGH = "Sin datos suficientes"
 LOAD_FAILED = "No pudimos consultar tus anuncios. Vuelve a intentarlo."
 REFRESH_FAILED = "No pudimos actualizar con Meta. Conservamos la última consulta disponible."
 NO_SESSION = "Vuelve a iniciar sesión para consultar tus anuncios."
@@ -187,6 +188,10 @@ class AdDetailVM:
     insights_refresh_failed: bool = False
     observed_conversations: str = "Sin datos"
     advice: AdAdviceVM = field(default_factory=AdAdviceVM)
+    # m-25091391: cost per interested client, from Qualify's own conversations.
+    interested_people: str = "Sin datos"
+    interested_cost: str = NOT_ENOUGH
+    interested_note: str = ""
 
 
 def number_label(value: int | Decimal | None, *, decimals: int = 0) -> str:

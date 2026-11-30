@@ -12,6 +12,7 @@ from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 
+from qualify_api.ads.interested_cost import ad_messages_since
 from qualify_api.claude_tools import MissingAPIKey, api_key_from_env
 from qualify_api.connections.models import SocialConnection
 from qualify_api.intent.classifier import CLAUDE_INTENT_MODEL, ClaudeIntentClassifier
@@ -67,6 +68,8 @@ def production_intent_service() -> IntentService:
         classifier=ClaudeIntentClassifier(api_key=api_key),
         # m-24789646: story replies are classified only while their context is on.
         include_story_replies=Capabilities.from_env().enabled(Capability.STORY_REPLY_CONTEXT),
+        # m-25091391: ad DMs/WhatsApp only with QUALIFY_ADS_DM_INTENT, and only recent ones.
+        ad_messages_since=ad_messages_since,
     )
 
 

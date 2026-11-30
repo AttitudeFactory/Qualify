@@ -414,6 +414,9 @@ def _block(
             # ED-14: it starts / ends the track — that handle sits inside the block
             "data-tl-at-start": row["at_start"],
             "data-tl-at-end": row["at_end"],
+            # m-25142725: a reference whole under one AI part slides with it while that
+            # part is dragged (`assets/timeline-drag.js`; "" = it stays)
+            **({"data-tl-follow": row["follow"]} if ref else {}),
         },
     )
 
@@ -476,7 +479,12 @@ def _ref_column(column: Any) -> rx.Component:
         ),
         class_name="q-tl__ref-col",
         style={"--b-start": column["start"], "--b-len": column["length"]},
-        custom_attrs={"data-tone": column["tone"], "data-mode": column["mode"]},
+        custom_attrs={
+            "data-tone": column["tone"],
+            "data-mode": column["mode"],
+            # m-25142725: it slides with its AI part while that part is dragged
+            "data-tl-follow": column["id"],
+        },
     )
 
 

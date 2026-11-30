@@ -117,14 +117,15 @@ def _reels(
     likes: int = 10,
     age_days: int = 10,
     counts_hidden: bool = False,
+    caption: str = "",
 ) -> None:
     with tenant_session(tenant) as session:
         for v in views:
             session.execute(
                 text(
                     "INSERT INTO public_reels (network, reel_id, handle, taken_at, views, likes, "
-                    "comments, counts_hidden, metrics_at, parser_version) VALUES ('instagram', "
-                    ":r, :h, :t, :v, :l, 0, :hidden, :t, 1)"
+                    "comments, counts_hidden, metrics_at, parser_version, caption) VALUES "
+                    "('instagram', :r, :h, :t, :v, :l, 0, :hidden, :t, 1, :caption)"
                 ),
                 {
                     "r": uuid4().hex,
@@ -133,18 +134,25 @@ def _reels(
                     "v": v,
                     "l": likes,
                     "hidden": counts_hidden,
+                    "caption": caption,
                 },
             )
 
 
-def _sighting(tenant: UUID, handle: str, times: int) -> None:
+def _sighting(tenant: UUID, handle: str, times: int, city_slug: str = "", term: str = "") -> None:
     with tenant_session(tenant) as session:
         session.execute(
             text(
-                "INSERT INTO creator_sightings (network, handle, kind, term, times, seen_at) "
-                "VALUES ('instagram', :h, 'keyword', :t, :times, now())"
+                "INSERT INTO creator_sightings "
+                "(network, handle, kind, term, times, city_slug, seen_at) "
+                "VALUES ('instagram', :h, 'keyword', :t, :times, :city, now())"
             ),
-            {"h": handle, "t": f"t-{uuid4().hex[:6]}", "times": times},
+            {
+                "h": handle,
+                "t": term or f"t-{uuid4().hex[:6]}",
+                "times": times,
+                "city": city_slug,
+            },
         )
 
 
@@ -183,35 +191,40 @@ def test_facts_sources_and_default_order(business, region) -> None:  # noqa: ANN
     _sighting(tenant, blank, 3)
 
     page = _page(tenant, brand, region)
-    assert _mine(page, *mine) == [reels, sightings, hidden_likes, blank, young]
+    assert _mine(page, *mine) == [sightings, reels, hidden_likes, blank, young]
     by_handle = {a.handle: a for a in page.accounts}
-    first, second, third, fourth = (by_handle[h] for h in (reels, sightings, blank, young))
+    reels_acc, sightings_acc, blank_acc, young_acc = (
+        by_handle[h] for h in (reels, sightings, blank, young)
+    )
     assert (by_handle[hidden_likes].median_views, by_handle[hidden_likes].engagement) == (
         10.0,
         None,
     )
     assert by_handle[hidden_likes].engagement_source == ""
-    assert (first.median_views, first.views_source, first.views_sample) == (
+    assert (reels_acc.median_views, reels_acc.views_source, reels_acc.views_sample) == (
         250.0,
         VIEWS_PUBLIC_REELS,
         4,
     )
-    assert first.engagement_source == VIEWS_PUBLIC_REELS and first.followers_source == "profile"
-    assert first.engagement == pytest.approx((10 / 200 + 10 / 300) / 2)
-    assert (second.median_views, second.views_source, second.engagement) == (
+    assert (
+        reels_acc.engagement_source == VIEWS_PUBLIC_REELS
+        and reels_acc.followers_source == "profile"
+    )
+    assert reels_acc.engagement == pytest.approx((10 / 200 + 10 / 300) / 2)
+    assert (sightings_acc.median_views, sightings_acc.views_source, sightings_acc.engagement) == (
         1_000.0,
         VIEWS_SIGHTINGS,
         pytest.approx(0.01),
     )
-    assert second.followers_source == "search"
-    assert third.median_views is None and third.views_source == ""
-    assert fourth.median_views is None and fourth.followers_source == ""
-    assert (first.region_code, first.region_source) == (region, "profile")
+    assert sightings_acc.followers_source == "search"
+    assert blank_acc.median_views is None and blank_acc.views_source == ""
+    assert young_acc.median_views is None and young_acc.followers_source == ""
+    assert (reels_acc.region_code, reels_acc.region_source) == (region, "profile")
     assert page.total >= len(mine)
 
     assert _mine(_page(tenant, brand, region, min_median_views=500), *mine) == [sightings]
     assert _mine(_page(tenant, brand, region, follower_bands=("mas_1m",)), *mine) == [blank]
-    assert _mine(_page(tenant, brand, region, min_engagement=0.0), *mine) == [reels, sightings]
+    assert _mine(_page(tenant, brand, region, min_engagement=0.0), *mine) == [sightings, reels]
 
 
 def test_labeled_and_private_accounts_are_left_out(business, region) -> None:  # noqa: ANN001
@@ -295,6 +308,48 @@ def test_two_businesses_never_see_each_others_labels(region) -> None:  # noqa: A
             text("SELECT count(*) FROM brand_account_labels WHERE handle = :h"), {"h": shared}
         )
     assert rows == 0
+
+
+def test_locales_read_the_city_of_the_sightings(business, region) -> None:  # noqa: ANN001
+    """Deivid, 2026-11-27: «Locales» = an account a search by the business's city came
+    across (`creator_sightings.city_slug`)."""
+    tenant, brand = business
+    here, there, nowhere = (_handle(t) for t in ("aqui", "alla", "nada"))
+    city = f"ciudad{uuid4().hex[:6]}"
+    for handle in (here, there, nowhere):
+        _creator(tenant, handle, region)
+    _sighting(tenant, here, 1, city_slug=city)
+    _sighting(tenant, there, 1, city_slug=f"otra{city}")
+    _sighting(tenant, nowhere, 1)
+    assert _mine(_page(tenant, brand, region, city_slug=city), here, there, nowhere) == [here]
+
+
+def test_a_search_term_alone_never_shows_an_account(business, region) -> None:  # noqa: ANN001
+    """Round 10 (2026-11-27), the SQL twin of the offline rule: the profile names the
+    rubro → in; empty profile, a term found it and its reels name the rubro in 2 and 30 %
+    → in; the same term with reels about something else → out; a term and no reel kept →
+    a candidate the screen judges once it brings them."""
+    tenant, brand = business
+    bio, reels_in, noise, candidate, nothing = (
+        _handle(t) for t in ("bio", "reels", "noise", "cand", "none")
+    )
+    _creator(tenant, bio, region, bio="La mejor comida rápida de la ciudad")
+    for handle in (reels_in, noise, candidate, nothing):
+        _creator(tenant, handle, region)
+    for handle in (reels_in, noise, candidate):
+        _sighting(tenant, handle, 1, term="restaurantes")
+    _reels(tenant, reels_in, [100, 200], caption="La mejor comida rápida 🍔")
+    _reels(tenant, reels_in, [300], caption="Que buena vista")
+    _reels(tenant, noise, [100, 200, 300], caption="Nicaragua no es lo que parece")
+    _reels(tenant, noise, [400], caption="rica comida")  # one of four: 25 %, out
+    page = _page(tenant, brand, region, business_rubro="food_drink")
+    found = {a.handle: a.rubro_evidence for a in page.accounts}
+    assert {h: found[h] for h in (bio, reels_in, candidate) if h in found} == {
+        bio: "profile",
+        reels_in: "reels",
+        candidate: "search",
+    }
+    assert noise not in found and nothing not in found
 
 
 def test_past_the_last_page_still_counts(business, region) -> None:  # noqa: ANN001

@@ -22,6 +22,57 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="extpropio-001"></a>
+
+## EXTPROPIO-001 — Seedance 2.5 `extend` («Sigue a la anterior») después de un video PROPIO del dueño (m-25129406) — 2026-11-30 · UN SOLO CASO (`producto`), aceptado; faltan los juicios; US$0,55
+
+- **Qué:** una tarea `extend` de `dreamina-seedance-2-5-260628` (5 s, borrador 480p, `ratio: adaptive`, sin audio, prompt `extender-propio-v1`, tabla `v10`) sobre la cola de 4,00 s del clip del producto de nibbles (4,71 s, sin personas, se ve hecho con IA). Banco `packages/api/evals/extender_video_propio/` (`just eval-extender-propio`). De los tres casos del banco solo se corrió `producto`: nibbles no tiene videos propios con una persona ni del local, así que `rostro` y `lugar` no se corrieron. Corrida `20261130-165454`, solo en `%TEMP%/m-25129406/corridas/`; ningún video ni cuadro del cliente entra al repositorio.
+- **Permiso y llave:** consentimiento escrito de Deivid en la sesión coordinadora para medir con videos de nibbles. Se usó la **llave de la app** (`QUALIFY_BYTEPLUS_ARK_API_KEY`, huella `sha256:3c54154d`), no la de evaluación, que no existe; Deivid lo confirmó en la sesión. Corrió de día (15:57, hora de Bogotá). El horario de día lo aprobó Deivid el 2026-11-27 en la sesión coordinadora: a «¿Apruebas la medición… tope US$3,10?» respondió «OK US$3,10, ahora», de día en lugar de la noche. La cola viajó como URL pública temporal por `creative-refs` + `media_server` + un túnel rápido, ya apagado. La corrida fue posible solo después de #893 (redondeo de la ventana de la cola).
+- **Resultado:** BytePlus **aceptó** el video propio y devolvió solo el tramo nuevo (5,000 s). Tarea `cgt-20261201045801-4ichx`.
+- **Costo real:** cotizado US$0,553395, **cobrado US$0,552480** (86.325 tokens a 6,40/M).
+- **Primera mirada del coordinador (no es el juicio):** a simple vista continúa el clip sin salto; la cámara se acerca a la hamburguesa; el producto se ve igual; no aparecen letras ni logos nuevos; al final, muy de cerca, la textura se ve más suave. Detalle en [`seedance-2-5.md`](seedance-2-5.md) («Prueba EXTPROPIO-001»).
+- **Conclusión:** **un solo caso, dice poco.** No mide el riesgo principal (que BytePlus rechace una cara real que no salió de sus videos) ni el local. No cambia la decisión de encender «Sigue a la anterior» después de un video propio.
+- **Pendiente:** los juicios de Deivid y Herwin (`juicio-deivid.csv`, `juicio-herwin.csv` de la corrida, en `%TEMP%`); los casos `rostro` y `lugar` con videos de un negocio que los tenga.
+
+<a id="rubro-001"></a>
+
+## RUBRO-001 — Filtro de rubro sin IA de «Descubrir cuentas nuevas» (RF-07a, m-25119467) — 2026-11-27 · MEDIDO ANTES Y DESPUÉS DEL AJUSTE: PRECISIÓN TOTAL 67 % → 79 % (81 % → 94 % SIN DUDOSAS); COMIDA YA NO PIERDE; HUMOR 44 % → 55 %; US$0
+
+- **Qué:** la regla gratuita que decide si una cuenta del pool es del rubro del negocio (`creators/discover_accounts.rubro_evidence`). Tiene cuatro motivos:
+  - rubro revisado;
+  - perfil (bio, categoría, hashtags y, desde la vuelta 11, nombre y handle);
+  - captions de sus reels del último año (al menos 2 reels y al menos el 30 %);
+  - un término de búsqueda: con él la cuenta solo queda como candidata.
+
+  Se comparó con un etiquetado manual de 140 cuentas en 5 rubros: comida (nibbles burger), tecnología, viajes, humor e inmobiliaria simulada. La regla se reprodujo en SQL de solo lectura sobre `qualify_rf05_live`. No hubo ninguna llamada pagada ni de IA.
+- **Datos:** [`medicion-rubro-descubrir-cuentas-20261127.md`](medicion-rubro-descubrir-cuentas-20261127.md) y su [`.csv`](medicion-rubro-descubrir-cuentas-20261127.csv).
+- **Antes del ajuste (commit `ce2ba19c`):**
+  - precisión de lo mostrado: comida 9/10, tecnología 9/10, viajes 5/10, humor 4/9, inmobiliaria 3/6;
+  - comida perdía cerca del 29 % de las cuentas del rubro, entre ellas competencia local como `sayonara._burger`;
+  - «ia» en «contenido sobre ia tachira» volvía candidatas a 482 cuentas locales en tecnología.
+- **Ajuste (aprobado por Deivid el 2026-11-27):**
+  - Palabras **solo del filtro**: se agregan en `FILTER_EXTRA` y se quitan en `FILTER_DROP`. `NICHE_TAXONOMY` y la búsqueda de «Negocios parecidos al tuyo» no cambian.
+    - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b` (pero no en «petfood», «dogfood», «catfood» ni «foodbank»).
+    - Tecnología: + `\btech` (pero no en «techno» ni «technique»), `coding`, `gadget`.
+    - Fitness: `\bfit` no cuenta en «fitzgerald», ahora que se lee el handle.
+    - Humor: ninguna. `funny` metía 4 colados; `comedy` y `meme` se probaron y se quitaron (abajo).
+    - Viajes: − 🌎 y `lifestyle`.
+    - Inmobiliaria: − 🏡 y `property`.
+  - El nombre y el handle cuentan como parte del perfil.
+  - `\bia\b` no se lee en los términos de búsqueda (`TERM_AMBIGUOUS`).
+- **Después del ajuste (misma muestra):**
+  - precisión de lo mostrado: comida 19/21, tecnología 15/17, viajes 6/9, humor 6/11, inmobiliaria 3/4;
+  - total 49/62 (79 %), o 94 % sin contar las dudosas;
+  - cuentas del rubro que quedan fuera: en comida bajan de 9 a 0, en tecnología de 6 a 0;
+  - en tecnología, las 5 candidatas por «ia» dejan de serlo.
+- **`meme` y `comedy`, quitadas:** en humor metían 3 colados nuevos (2 por `meme` y 1 por `comedy`) y recuperaban solo 1 cuenta del rubro. Deivid las quitó el 2026-11-27; las cifras de arriba ya son sin ellas.
+- **Costo:** US$0. La consulta tarda unos 0,6 s en caliente (`EXPLAIN ANALYZE`).
+- **Pendiente:**
+  - Los textos en inglés sin las palabras de la lista siguen perdiéndose.
+  - Para las dudosas, la medición propone IA (`referentes-review-3`, unos USD 0,0014 por cuenta). No está construido.
+
+---
+
 <a id="avfoto-002"></a>
 
 ## AVFOTO-002 — Personaje ANIMADO dibujado por Seedream desde la foto de una persona real, como referencia de Seedance 2.5 (m-25129385, ADR 50 §12.12) — 2026-11-26 · Seedance 3 de 3 ACEPTADAS; falta el juicio de parecido de Deivid; US$1,69
@@ -2982,6 +3033,27 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
 - **Carrusel:** una diapositiva solo con estilo, sin foto de producto, usa el campo nuevo `CarouselSlide.guide_alone` (por defecto `False`). No cambia el prompt, el compilador ni la base.
 - **Medición:** la corrida pagada fue anterior a estos dos cambios. Estas rutas no se midieron con generación real.
 
+## LINEA-002 — `personaje-linea-v2` medido en vivo: 3 de 3 dentro del largo (m-25129386, épica m-25129420) — 2026-11-30
+
+- **Qué se midió:** el prompt `personaje-linea-v2` en vivo, con una muestra chica pagada. Es la muestra que pedía LINEA-001 antes de encender `QUALIFY_CLIP_CHARACTER_SCENE`.
+- **Quién y cómo:** Deivid dio su OK por escrito en la sesión coordinadora; el coordinador corrió tres veces `packages/api/evals/linea_personaje/run_once.py --live-once` el 2026-11-30.
+- **Ajustes:** escena de 8 s (tope de 82 caracteres), `claude-haiku-5-5@low`, prompt `personaje-linea-v2`, el negocio ficticio del script («Heladería La Nube», el personaje «Mango», la «Copa de mango»). Nada de clientes.
+
+| Corrida | Resultado | Frase | Largo | Entrada | Salida | Costo (US$) |
+|---|---|---|---|---|---|---|
+| 1 | `ok` | «Mira mi copa de mango, con trozos de fruta fresca y crema.» | 58 | 474 | 861 | 0,000610150 |
+| 2 | `ok` | La misma frase | 58 | 474 | 940 | 0,000527980 |
+| 3 | `ok` | «Prueba mi copa de mango, con trozos de fruta fresca y crema.» | 60 | 474 | 816 | 0,000465980 |
+
+- **Resultado: 3 de 3 dentro del tope de 82 caracteres**, frente a 1 de 1 demasiado larga con `personaje-linea-v1` (LINEA-001, 2026-11-27). Las frases dejan margen (58 y 60 caracteres). La muestra es chica: un solo negocio ficticio y una sola duración; no dice nada de 5 ni de 10 s.
+- **Gasto total:** US$0,00160411 sumando las tres (el coordinador informó US$0,00160413; la diferencia es de redondeo).
+- **Caché (deducido del costo; el resumen no lo trae):** sobre entrada y salida, la corrida 1 cuesta US$0,00013225 más y las corridas 2 y 3, US$0,00001058 más. Cuadra con unos 1.058 tokens de caché: escritos en la 1 y leídos en la 2 y la 3. Es el mismo patrón de LINEA-001 (934 tokens escritos).
+- **La salida real es mucho mayor que el estimado:** 816 a 940 tokens de salida (872 en promedio, con el pensamiento incluido) frente a los 100 a 400 que suponía el estimado offline.
+  - **Costo real por sugerencia:** unos US$0,0005–0,0006 (promedio US$0,000535), frente a los US$0,00018–0,00033 estimados. Sigue muy por debajo del medidor de US$0,01 por llamada.
+  - **Peor caso mensual por negocio, con el promedio medido:** 30 sugerencias al día × 30 días = 900 × US$0,000535 ≈ **US$0,48 al mes** (antes se estimaban US$0,16–0,30). Con la corrida más cara (escritura de caché en cada llamada): ≈ US$0,55 al mes. El techo teórico, con los 2.048 tokens de salida en cada llamada, queda en unos US$0,97–1,08 al mes.
+- **Pendiente:** encender `QUALIFY_CLIP_CHARACTER_SCENE` es una decisión aparte; esta medición solo quita la condición «v2 sin medir».
+- Detalle y uso: [claude-haiku-5-5.md](claude-haiku-5-5.md), «Uso LINEA-002».
+
 ## LINEA-001 — Costo de «Sugerir con IA» lo que dice el personaje (m-25129386, épica m-25129420) — 2026-11-27
 
 - **Modelo y prompt:** `claude-haiku-5-5`, esfuerzo `low`, prompt `personaje-linea-v1`, herramienta estricta `propose_line`, `max_tokens` 2048, medidor de US$0,01 por llamada.
@@ -3001,5 +3073,5 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
   - Se piden DOS frases en la misma llamada (`line` y otra más corta, `shorter_line`) y se guarda la primera que cabe. Es una sola llamada: cuenta una vez y nunca se reintenta.
   - `maxLength` no sirve: las herramientas estrictas no lo admiten (skill `claude-api`, «JSON Schema Limitations»), así que el largo lo sigue validando el servidor.
   - `personaje-linea-v1` sigue en `KNOWN_LINE_PROMPT_VERSIONS` como procedencia válida.
-  - **v2 NO se ha medido en vivo.** Antes de encender `QUALIFY_CLIP_CHARACTER_SCENE` hace falta una muestra chica pagada, y esa muestra necesita el OK de Deivid.
+  - **v2 medida en vivo el 2026-11-30:** 3 de 3 frases dentro del largo. Ver «LINEA-002».
 - Detalle y uso: [claude-haiku-5-5.md](claude-haiku-5-5.md), «Uso LINEA-001».

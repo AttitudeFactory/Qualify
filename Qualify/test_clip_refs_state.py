@@ -235,6 +235,92 @@ def test_the_products_photos_go_as_one_block_along_the_whole_video() -> None:
     assert not any(i.get("origin") == "product" for i in state.clip_refs)
 
 
+@pytest.mark.usefixtures("ai_on")
+def test_a_product_an_ai_part_and_an_uploaded_reference_take_two_rows() -> None:
+    # m-25142725: the product's block runs the whole video, so a photo the owner adds
+    # under the AI part goes on a row under it — never drawn over it
+    state, _part = _with_part()
+    photo = f"uploads/{_TENANT}/catalog/a.jpg"
+    state.catalog_items = [
+        {
+            "id": _PRODUCT,
+            "name": "Combo Vecino",
+            "photo_key": photo,
+            "photo_keys": photo,
+            "video_keys": "",
+        }
+    ]
+    state.choose_product(_PRODUCT)
+    block = _add_ref(state)
+    rows = {str(i["uid"]): i["row"] for i in state.clip_refs}
+    (product,) = [i for i in state.clip_refs if i.get("origin") == "product"]
+    assert rows[str(product["uid"])] == 0 and rows[vm.uid_of(block)] == 1
+    assert [n["name"] for n in state.clip_ref_lane_names] == [
+        "Fotos de referencia 1",
+        "Fotos de referencia 2",
+    ]
+    lanes = [(r["id"], r["lane"]) for r in _ref_rows(state)]
+    assert sorted(lane for _id, lane in lanes) == ["0", "1"]
+    # the owner's photo slides with its part while it is dragged; the product's never
+    by_id = {r["id"]: r for r in _ref_rows(state)}
+    assert by_id[block]["follow"] == state._clip_ai_spans()[0]["id"]
+    assert by_id[vm.ref_id(str(product["uid"]))]["follow"] == ""
+    (column,) = state.clip_ref_columns
+    assert column["id"] == state._clip_ai_spans()[0]["id"]
+    # UX review: ↑ asks for the product's row — refused, and the live line says why
+    state._clip_ref_key(block, "", "ArrowUp")
+    assert {str(i["uid"]): i["row"] for i in state.clip_refs}[vm.uid_of(block)] == 1
+    assert state.clip_edit_notice == (
+        "Esa fila es para las fotos de Combo Vecino: tu foto se quedó en su fila."
+    )
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_up_on_a_row_taken_in_those_seconds_says_it_stayed() -> None:
+    state, _part = _with_part()
+    _add_ref(state)
+    second = _add_ref(state, f"uploads/{_TENANT}/ref/b.png")
+    assert [i["row"] for i in state.clip_refs] == [0, 1]
+    state._clip_ref_key(second, "", "ArrowUp")
+    assert [i["row"] for i in state.clip_refs] == [0, 1]
+    assert state.clip_edit_notice == (
+        "Esa fila ya está ocupada en esos segundos: la foto de referencia 2 se quedó en su fila."
+    )
+    # dropped on row 0 at new seconds: both lines, the row's first, then where it is used
+    CreativeState.drop_clip_block.fn(state, second, "time@0", 2.5)
+    assert [i["row"] for i in state.clip_refs] == [0, 1]
+    assert state.clip_edit_notice.startswith(
+        "Esa fila ya está ocupada en esos segundos: la foto de referencia 2 se quedó en su "
+        "fila. Ahora la foto de referencia 2 se usa en"
+    )
+    # a row it can take: no such words (it goes up, the empty row goes)
+    CreativeState.drop_clip_block.fn(state, second, "end", 4.0)
+    CreativeState.drop_clip_block.fn(state, second, "time@0", 7.0)
+    assert [i["row"] for i in state.clip_refs] == [0, 0]
+    assert "Esa fila" not in state.clip_edit_notice
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_a_shorter_video_takes_two_references_apart_without_saying_it() -> None:
+    # code review: photo 0-2, part 2-7, photo 7-9; two references side by side at the end
+    state, _part = _with_part()
+    first = vm.new_item([], "photo", [f"uploads/{_TENANT}/ref/a.png"], 7.5, 8.5)
+    last = vm.new_item([first], "photo", [f"uploads/{_TENANT}/ref/b.png"], 8.5, 9.0)
+    state.clip_refs = [first, last]
+    state._clip_ref_spans = state._clip_ai_span_map()
+    assert [i["row"] for i in state.clip_refs] == [0, 0]
+    # the last photo goes: the video ends at 7 s and both are cut onto 6,5-7
+    state.clip_images = [i for i in state.clip_images if i["key"] != _TWO]
+    state.clip_sequence = [k for k in state.clip_sequence if k != _TWO]
+    assert state._clip_refs_total() == 7.0
+    state.clip_edit_notice = "Quitaste la foto 2."
+    state._clip_refs_sync()
+    assert [i["row"] for i in state.clip_refs] == [0, 1]
+    assert [(i["start"], i["end"]) for i in state.clip_refs] == [(7.5, 8.5), (8.5, 9.0)]
+    assert state.clip_edit_notice == "Quitaste la foto 2."
+    assert len({r["lane"] for r in _ref_rows(state)}) == 2
+
+
 # -- which part takes what, the cap and «Siguiente» -----------------------------------------
 
 
