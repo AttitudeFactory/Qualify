@@ -586,6 +586,55 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   Sin migración, sin llamadas pagadas, sin escrituras. Solo se miden los reels que se muestran,
   con una sola lectura por carga para las dos listas (una del Brand Kit y hasta tres consultas).
 
+**RF-10 «Comparar cuentas» (2026-11-30, m-25119468, rama `feat/m-25119468-comparar-cuentas`
+sobre RF-07a; diseño de Deivid del 2026-11-30).** Sin migración y sin llamadas pagadas.
+
+- **Entrada, sin botón nuevo en la barra.** En el filtro «Cuenta» (popover en escritorio,
+  sección de la hoja «Filtros» en el teléfono), debajo de la lista: «Elige entre 2 y 3
+  cuentas para compararlas.» y «Comparar cuentas». Con 0–1 o 4+ marcadas el botón queda en
+  `q-button-off` con `aria-disabled` y la línea dice por qué («Marcaste 1. Elige 1 más…»,
+  «Marcaste 4. Quita 1…»). Atajo: con 2–3 en «Cuenta», sobre la lista, el panel suave
+  «Estás viendo N cuentas.» con el mismo botón.
+- **Vista.** Reemplaza la lista, como la de cuentas nuevas de RF-07a: panel suave con el
+  título, «Con sus últimos reels guardados. Marcamos el mejor de cada fila; tú decides qué
+  pesa más para tu negocio.» y «Volver a los reels». Cualquier control de la barra la
+  cierra (`_start_refilter`, «Buscar reels nuevos», «Listo» de «Descubrir cuentas nuevas»).
+  Dirección propia `?comparar=red:handle,…` (más `modo=ideas` y, en competidores,
+  `lado=competidores`): abrir agrega un paso al historial, así el «atrás» del teléfono
+  vuelve a la lista; la ✕ (solo con 3, «Quitar a @x de la comparación») reescribe el mismo
+  paso. Al recargar, `load` lee `?comparar=` y la vuelve a abrir.
+- **Datos (`creators/account_compare.py`).** Cada cuenta con SUS últimos 12 reels medibles
+  de `public_reels` (cm-1: vistas > 0, sin conteos ocultos, ≥ 3 días al leerse), no con el
+  N más chico de las otras; bajo el nombre «con N reels» si son menos de 12, «Pocos reels
+  guardados: N» si son menos de 3. Las cifras de cm-1 salen de `metrics.compare()` llamada
+  con una cuenta a la vez (no se usa `service.compare_creators`, que exige lecturas
+  pagadas, ni hay botón «Actualizar»). Seguidores de `creators.followers`.
+- **Cifras, en orden:** vistas por video (mediana), reels que encajan con tus productos
+  («4 de 12», el veredicto más nuevo de la marca por reel en `brand_reel_verdicts`, por
+  `tenant_session`; con menos de 3 revisados, «Sin dato»), reels en ascenso (≥ 2× su
+  mediana), llega a gente que no la sigue (mediana ÷ seguidores), interacción (mediana de
+  (reacciones + comentarios) ÷ vistas), qué tan seguido publica (reels dentro de
+  `reel_accounts.covered_days` hasta su última lectura completa, por semana), duración que
+  mejor le funciona (los 4 tramos del filtro, con ≥ 3 reels), seguidores, su mejor reel (la
+  portada se reproduce en su lugar, con «N vistas») y «Top 10 % de tu rubro» (insignia de
+  RF-09 sobre sus reels; oculta mientras todas estén en «Sin dato»). «🏆 Mejor» —palabra y
+  cifra en negrita— solo en las cinco primeras; «Sin dato» nunca cuenta como 0; sin
+  puntaje total. Al pie, «Datos de: @a hoy · @b hace N días».
+- **Teléfono y escritorio.** Contenedor `.q-compare` con *container query*: por debajo de
+  640 px de ancho de la vista, una tarjeta por cifra con las cuentas en filas (el @ se corta
+  en «.» o «_», cifra y «Mejor» en una sola unidad); desde 640 px, la tabla `rx.table`
+  surface de m-24946132.
+- **Cierre de cada cuenta.** Competidor: «Revisarla cada lunes» (el mismo `toggle_weekly` de
+  «Tus competidores»); con 6 ya marcadas, la línea del límite y «Cambiar competidores»;
+  marcada, «Se revisa cada lunes» (pulsarla la desmarca). Inspiración: «Ver sus reels»
+  («Cuenta» = esa cuenta, gratis).
+- **Datos de prueba (`qualify_rf05_live`, nibbles burger, 2026-11-30):** los 8 competidores
+  no tienen ningún reel en `public_reels` → «Pocos reels guardados: 0» y todo en «Sin dato»
+  salvo seguidores. Ninguna cuenta de `creators` tiene rubro → «Top 10 % de tu rubro»
+  siempre oculta. En inspiraciones, «encajan con tus productos» queda en «Sin dato» para
+  joeburgerchallenge, samys.sc, thezachchoi y upbeateats (menos de 3 reels revisados), y
+  «duración» para smash_hiro; 365sanguchez no tiene reels guardados.
+
 Descartadas: RF-06 «Competencia del sector» (decisión 1), RF-08 «Buscar por producto»
 (decisión 2), RF-03 (fusionada en RF-01).
 

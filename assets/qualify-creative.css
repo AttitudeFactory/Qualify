@@ -2479,3 +2479,18 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-tl__block[data-tl-block="ai"] .q-tl__pic::after { display: none; }
   .q-tl__state-dot { background: CanvasText; }
 }
+/* RF-10 (m-25119468) «Comparar cuentas»: one card per figure while the view is narrow (a
+   phone: the 2-3 accounts in rows, never a sideways scroll), the system's surface table
+   from 640 px of the VIEW's own width (a size container, like the filter bar). */
+.q-compare { container-type: inline-size; width: 100%; }
+.q-compare .q-compare__table { display: none; }
+.q-compare .q-compare__cards { display: flex; }
+@container (min-width: 640px) {
+  .q-compare .q-compare__table { display: block; }
+  .q-compare .q-compare__cards { display: none; }
+}
+/* An account's row inside a figure's card: its handle (breaking after «.» or «_») and the
+   figure with «Mejor» as one unit on the right — never a word alone on a line. */
+.q-compare__line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; width: 100%; }
+.q-compare__unit { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.q-compare__reel { width: 7rem; max-width: 100%; }
