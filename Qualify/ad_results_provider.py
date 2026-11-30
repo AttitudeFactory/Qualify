@@ -24,6 +24,7 @@ from .ad_results_vm import (
     ALERTS_ON,
     EDIT_ACTION_LABELS,
     EDIT_UNKNOWN,
+    NOT_ENOUGH,
     AdAdviceVM,
     AdDayVM,
     AdDetailVM,
@@ -123,6 +124,55 @@ def advice_vm(result: PromotionResults) -> AdAdviceVM:
     )
 
 
+def interested_vm(result: PromotionResults) -> dict[str, str]:
+    """Cost per interested client (m-25091391), shown with or without the traffic light.
+    Counts the same 28 stored days as the spend, unlike the all-time conversations above."""
+    cost = getattr(result, "interested_cost", None)
+    if cost is None or cost.spend_minor is None:
+        return {
+            "interested_people": NOT_ENOUGH,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Lo calculamos cuando tengamos los resultados de Meta de este "
+            "anuncio.",
+        }
+    people, wrote = number_label(cost.interested), number_label(cost.conversations)
+    if not cost.intent_on:  # QUALIFY_ADS_DM_INTENT off: nobody reads the messages yet
+        return {
+            "interested_people": NOT_ENOUGH,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Todavía no revisamos los mensajes de tus anuncios para saber "
+            "quién quiere comprar.",
+        }
+    if not cost.enough:
+        if cost.conversations < cost.min_conversations:
+            note = (
+                f"Lo calculamos cuando al menos {cost.min_conversations} personas te escriban "
+                f"por este anuncio en los últimos 28 días. Van {wrote}."
+            )
+        else:
+            note = "Estamos revisando los últimos mensajes. Vuelve a mirar en unos minutos."
+        return {"interested_people": people, "interested_cost": NOT_ENOUGH, "interested_note": note}
+    amount = cost.cost_minor
+    if amount is None:
+        return {
+            "interested_people": people,
+            "interested_cost": "Todavía no hay",
+            "interested_note": (
+                f"En los últimos 28 días te escribieron {wrote} personas por este anuncio, pero "
+                "nadie preguntó todavía por precios ni cómo comprar."
+            ),
+        }
+    return {
+        "interested_people": people,
+        "interested_cost": money_label(Decimal(amount) / 100, result.promotion.currency),
+        "interested_note": (
+            f"En los últimos 28 días te escribieron {wrote} personas por este anuncio y "
+            f"{people} preguntaron por precios, productos o cómo comprar. Es lo que invertiste "
+            "en esos días dividido entre ellas."
+        ),
+    }
+
+
 def detail_vm(result: PromotionResults) -> AdDetailVM:
     zone = result.promotion.timezone_name
     return AdDetailVM(
@@ -149,6 +199,7 @@ def detail_vm(result: PromotionResults) -> AdDetailVM:
         insights_refresh_failed=result.insights_refresh_failed,
         observed_conversations=number_label(result.observed_conversations),
         advice=advice_vm(result),
+        **interested_vm(result),
     )
 
 

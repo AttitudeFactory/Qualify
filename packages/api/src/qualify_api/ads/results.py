@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 if TYPE_CHECKING:
+    from qualify_api.ads.interested_cost import InterestedCost
     from qualify_api.ads.traffic_light import Advice
 
 PIPELINE_VERSION = "ad-results-v1"
@@ -98,6 +99,9 @@ class PromotionResults:
     observed_conversations: int | None = None
     # m-25091390: the traffic light of the same read, only with QUALIFY_ADS_TRAFFIC_LIGHT.
     advice: Advice | None = None
+    # m-25091391: cost per interested client from our own conversations, with or without
+    # the traffic light.
+    interested_cost: InterestedCost | None = None
 
 
 def nonnegative(value: Any, *, integer: bool = False) -> Decimal | int | None:

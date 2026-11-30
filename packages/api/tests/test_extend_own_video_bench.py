@@ -32,9 +32,40 @@ def test_a_shorter_tail_costs_less() -> None:
     assert bench.case_quote(case, pricing, 5.0) < bench.case_quote(case, pricing, 10.0)
 
 
-def test_the_tail_is_whole_seconds_and_at_most_ten() -> None:
-    assert bench.tail_seconds(3.2) == 4.0
-    assert bench.tail_seconds(25.0) == EXTEND_OWN_SOURCE_MAX_S
+def test_the_tail_is_whole_seconds_rounded_down_and_at_most_ten() -> None:
+    # m-25129406: rounded down, as the producer cuts it — never more than the file has
+    assert bench.tail_seconds(3.2) == 3.0
+    assert bench.tail_seconds(4.71) == 4.0
+    assert bench.tail_seconds(2.0) == 2.0
+    assert bench.tail_seconds(5.0) == 5.0
+    assert bench.tail_seconds(12.3) == bench.tail_seconds(25.0) == EXTEND_OWN_SOURCE_MAX_S
+    with pytest.raises(ValueError):
+        bench.tail_seconds(1.9)
+
+
+@pytest.mark.parametrize("seconds", [2.0, 3.2, 4.71, 4.9999, 5.0, 9.5, 10.0, 12.3])
+def test_the_quote_uses_the_seconds_the_cut_takes(seconds: float) -> None:
+    """The bench quotes `tail_seconds`; the producer cuts `plan_window(rounding="down")`
+    from `own_tail_seconds` — the same whole seconds, so the same price."""
+    from qualify_creative.video.cut import plan_window
+
+    from qualify_api.creative.part_extend import EXTEND_SOURCE_MIN_S, own_tail_seconds
+
+    start, end = plan_window(
+        max(0.0, seconds - own_tail_seconds(seconds)),
+        seconds,
+        seconds,
+        toward="previous",
+        min_seconds=int(EXTEND_SOURCE_MIN_S),
+        max_seconds=int(EXTEND_OWN_SOURCE_MAX_S),
+        rounding="down",
+    )
+    assert round(end - start) == bench.tail_seconds(seconds)
+    pricing = JsonPricingTable(bench.PRICING_VERSION)
+    case = bench.CASES[1]
+    assert bench.case_quote(case, pricing, float(round(end - start))) == bench.case_quote(
+        case, pricing, bench.tail_seconds(seconds)
+    )
 
 
 def test_the_request_is_an_extend_as_the_producer_sends_it() -> None:

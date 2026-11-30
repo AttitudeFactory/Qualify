@@ -53,7 +53,9 @@ label — the gate books them under `competitor_reels_*` and the run counts them
 (`COMPETITOR_PAID_TRANSCRIPTS`) and verdicts are their own; a cap or a failed check on them
 never stops the referentes' ideas, which stay the referentes' only. A `competitor_now`
 run (the owner's «Ver sus reels ahora», `competitors.read_now`) reads its one account the
-same way (`_read_competitor_now`) and keeps no idea.
+same way (`_read_competitor_now`); since RF-07a (ADR 42 amendment of 2026-11-27) it keeps
+the reels that fit as ideas and, instead of step 7's analysis, only copies their covers and
+videos to R2 (`run(..., keep=...)`, no model call).
 
 RF-14 (m-25129383): the owner's «Buscar reels nuevos» (`manual_search.search_now`) is a
 `manual` run — at most one per brand and local day — that reads the same accounts as the
@@ -347,6 +349,7 @@ def view(
     latest = active.latest_run(tenant_id, brand_id)
     now = now or _utc(time.time())
     ideas = active.ideas(tenant_id, brand_id, shown.id) if shown is not None else []
+    ideas = [*ideas, *_account_ideas(active, tenant_id, brand_id, ideas, now)]
     return RunView(
         latest=latest,
         shown=shown,
@@ -354,6 +357,39 @@ def view(
         next_retry_at=next_retry_at(latest, now),
         waiting_since=waiting_since(latest),
     )
+
+
+#: RF-07a (Deivid, 2026-11-27): how long the ideas of a one-account read («Ver sus reels
+#: ahora», and the account just followed from «Descubrir cuentas nuevas») stay on screen
+#: after the shown run's — a week, the weekly run's own rhythm.
+ACCOUNT_IDEAS_DAYS = 7
+
+
+def _account_ideas(
+    store: ReelRunStore,
+    tenant_id: UUID,
+    brand_id: UUID,
+    shown: Sequence[Idea],
+    now: datetime,
+) -> list[Idea]:
+    """The ideas of the brand's `ok` one-account reads of the last `ACCOUNT_IDEAS_DAYS`,
+    newest read first, after the shown run's (whose reels they never repeat), ranked on
+    from there. Reads only."""
+    seen = {(i.reel.network, i.reel.reel_id) for i in shown}
+    out: list[Idea] = []
+    reads = store.competitor_runs(
+        tenant_id, brand_id, finished_after=now - timedelta(days=ACCOUNT_IDEAS_DAYS)
+    )
+    for record in reads:  # newest first
+        if record.status != STATUS_OK:
+            continue
+        for idea in store.ideas(tenant_id, brand_id, record.id):
+            key = (idea.reel.network, idea.reel.reel_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(replace(idea, rank=len(shown) + len(out) + 1))
+    return out
 
 
 def can_replicate(idea: Idea, now: datetime) -> bool:
@@ -1119,10 +1155,15 @@ def run(
     review: ReviewFn = reels_ai.review_reels,
     config: ModelConfig | None = None,
     analyze: IdeaAnalyzer | None = None,
+    keep: IdeaAnalyzer | None = None,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RunOutcome:
     """Run one queued run (see the module docstring). The only door that pays.
+
+    `analyze` is step 7 of an `ok` run with ideas; `keep` is its part a one-account read
+    (`competitor_now`, RF-07a) gets instead: the ideas' covers and videos copied to R2,
+    with no model call, so «Hacer uno parecido» still works once the CDN link expires.
 
     `RunInterrupted` raised into it (the worker's SIGTERM) puts the run back in the queue
     and is re-raised."""
@@ -1196,8 +1237,12 @@ def run(
             run_id,
             status,
         )
-    elif status == STATUS_OK and analyze is not None and outcome.ideas:
-        _analyze(ctx, analyze, outcome)
+    elif status == STATUS_OK and outcome.ideas:
+        # RF-07a: a one-account read never runs the analysis; it only keeps its ideas'
+        # videos in R2 (`keep`), like step 7 does for a weekly run's
+        step = keep if ctx.trigger == TRIGGER_COMPETITOR_NOW else analyze
+        if step is not None:
+            _analyze(ctx, step, outcome)
     logger.info(
         "reels run %s: %s (accounts %d read, %d credits, %d transcripts paid, "
         "%d verdicts new / %d reused, %d ideas; competitors %d read, %d credits)",
@@ -1356,7 +1401,8 @@ def _run_claimed(
         outcome.cost_usd += rival_cost
         outcome.competitor_cost_usd += rival_cost
 
-    # 6. the ideas — of the referentes only (R11 unchanged by RF-05)
+    # 6. the ideas of the weekly / manual run — of the referentes only (R11; one-account
+    # reads keep their own ideas since the ADR 42 amendment of 2026-11-27)
     ideas = _ideas(ctx, ranked, verdicts)
     if not ctx.store.save_ideas(
         ctx.tenant_id,
@@ -1460,12 +1506,16 @@ def _read_competitor_now(
     review: ReviewFn,
     config: ModelConfig,
 ) -> tuple[str, str | None]:
-    """RF-05 «Ver sus reels ahora»: steps 3-5 for the ONE competitor the run names —
-    its reels (page 1 / the 30-day walk only when not fresh: an account read in the last
+    """RF-05 «Ver sus reels ahora»: steps 3-6 for the ONE account the run names — a
+    competitor, or (RF-07a, Deivid 2026-11-27) an account that inspires the brand: its
+    reels (page 1 / the 30-day walk only when not fresh: an account read in the last
     24 h / 72 h, by this business or another, costs nothing), up to
     `READ_NOW_PAID_TRANSCRIPTS` Instagram transcripts, Claude's verdict of its
-    `READ_NOW_REVIEWED` most viewed (stored ones reused). No idea is kept: the verdicts
-    feed «Más reels revisados». Every credit and dollar is the competitors'."""
+    `READ_NOW_REVIEWED` most viewed (stored ones reused). The verdicts that fit the
+    product become the read's ideas (`_ideas`, the strict product filter) — shown with
+    «Hacer uno parecido» for `ACCOUNT_IDEAS_DAYS` (`view`); no analysis is run for them
+    (its cost stays on the owner's press). A competitor's credits and dollars are the
+    competitors'; an inspiring account's, the referentes'."""
     if ctx.account is None:
         raise RuntimeError(f"competitor read {ctx.run_id} names no account")
     network, handle = ctx.account
@@ -1474,17 +1524,36 @@ def _read_competitor_now(
         for a in reels.competitor_accounts(ctx.tenant_id, ctx.brand_id, repository=repository)
     }
     rival = rivals.get((network, handle))
-    if rival is None:
-        logger.info("competitor read %s: the account is no longer a competitor", ctx.run_id)
-        return STATUS_OK, b_hash
-    ref = reels.Referente(network=network, handle=handle, kind=rival.kind, note=rival.note)
+    competitor = rival is not None
+    if rival is not None:
+        ref = reels.Referente(network=network, handle=handle, kind=rival.kind, note=rival.note)
+    else:
+        inspiring = {
+            (r.network, _handle(r.handle)): r
+            for r in reels.brand_referentes(ctx.tenant_id, ctx.brand_id, repository=repository)
+        }
+        repo = repository or reels.default_repository()
+        labelled = any(
+            (label.network, label.handle) == (network, handle) and label.label == "referente"
+            for label in repo.labels(tenant_id=ctx.tenant_id, brand_id=ctx.brand_id)
+        )
+        if not labelled:
+            logger.info("account read %s: the account is no longer followed", ctx.run_id)
+            return STATUS_OK, b_hash
+        # past `reels.MAX_REFERENTES` (the account just followed) it is read all the same
+        ref = inspiring.get((network, handle)) or reels.Referente(
+            network=network, handle=handle, kind="", note=""
+        )
     ctx.store.progress(
         ctx.tenant_id, ctx.run_id, accounts_total=1, accounts_done=0, started_at=ctx.claimed_at
     )
     try:
-        with _counting_client(ctx, READ_TIMEOUT_SECONDS, competitor=True) as client:
+        with _counting_client(ctx, READ_TIMEOUT_SECONDS, competitor=competitor) as client:
             if _refresh_account(ctx, ref, fetch, client):
-                outcome.competitors_read = 1
+                if competitor:
+                    outcome.competitors_read = 1
+                else:
+                    outcome.accounts_read = 1
             else:
                 outcome.accounts_failed.append(f"@{handle}")
     except _Blocked:
@@ -1497,10 +1566,10 @@ def _read_competitor_now(
     if not ranked:
         return STATUS_OK, b_hash
     outcome.transcripts_paid = _transcribe(
-        ctx, ranked, transcribe_fetch, cap=READ_NOW_PAID_TRANSCRIPTS, competitor=True
+        ctx, ranked, transcribe_fetch, cap=READ_NOW_PAID_TRANSCRIPTS, competitor=competitor
     )
     try:
-        _, cost = _check(
+        verdicts, cost = _check(
             ctx,
             brand,
             b_hash,
@@ -1513,11 +1582,26 @@ def _read_competitor_now(
     except _CheckFailed as exc:
         outcome.check = CHECK_UNAVAILABLE
         outcome.cost_usd += exc.cost
-        outcome.competitor_cost_usd += exc.cost
+        if competitor:
+            outcome.competitor_cost_usd += exc.cost
         logger.warning("competitor read %s: check unavailable: %s", ctx.run_id, exc.cause)
         return STATUS_CHECK_FAILED, b_hash
     outcome.cost_usd += cost
-    outcome.competitor_cost_usd += cost
+    if competitor:
+        outcome.competitor_cost_usd += cost
+    # RF-07a: what fits the product becomes this read's ideas, as a weekly run's do
+    ideas = _ideas(ctx, ranked, verdicts)
+    if ideas and not ctx.store.save_ideas(
+        ctx.tenant_id,
+        ctx.brand_id,
+        ctx.run_id,
+        [i for i, _ in ideas],
+        started_at=ctx.claimed_at,
+    ):
+        logger.warning("account read %s: no longer this worker's, its ideas not saved", ctx.run_id)
+        return STATUS_OK, b_hash
+    outcome.ideas = len(ideas)
+    ctx.idea_reels = [r for _, r in ideas]
     return STATUS_OK, b_hash
 
 
@@ -1557,6 +1641,7 @@ __all__ = [
     "FULL_WALK_TTL",
     "CHECK_RETRY_AFTER",
     "CHECK_RETRY_WITHIN",
+    "ACCOUNT_IDEAS_DAYS",
     "IDEAS_PER_RUN",
     "MAX_ATTEMPTS",
     "OPENED_EVERY",

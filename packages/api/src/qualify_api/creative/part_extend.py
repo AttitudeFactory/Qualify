@@ -64,6 +64,22 @@ EXTEND_SOURCE_MAX_S = 30.0
 #: last seconds, at most these (the input video is billed too: fewer tokens, same idea).
 EXTEND_OWN_SOURCE_MAX_S = 10.0
 
+
+def own_tail_seconds(stretch_seconds: float) -> int:
+    """m-25129406: the whole seconds of the owner's own stretch an «extend» part sends —
+    its length rounded DOWN (a 4.71 s phone video gives 4 s, never 5 s the file does not
+    have), at most `EXTEND_OWN_SOURCE_MAX_S`. What `cut_window(..., rounding="down")`
+    cuts and what the quote is made with: one rule for both. A stretch under
+    `EXTEND_SOURCE_MIN_S` is a `ValueError` (the Clip refuses it first as
+    `extend_own_video_short`). Pure."""
+    import math  # noqa: PLC0415
+
+    if not stretch_seconds >= EXTEND_SOURCE_MIN_S:
+        raise ValueError(f"own stretch of {stretch_seconds} s under {EXTEND_SOURCE_MIN_S:g} s")
+    # a millisecond of slack: 4.9999 s read from a container is 5 s, not 4
+    return min(math.floor(stretch_seconds + 1e-3), int(EXTEND_OWN_SOURCE_MAX_S))
+
+
 #: The child's own record of what it continued, next to its copied source video
 #: (written once per revision before the vendor request is captured).
 EXTEND_MANIFEST = "extend-source.json"
@@ -359,6 +375,7 @@ __all__ = [
     "extend_is_stale",
     "extend_offset",
     "extend_output",
+    "own_tail_seconds",
     "pick_previous",
     "release_next_extend",
     "source_key",

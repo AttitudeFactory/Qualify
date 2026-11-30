@@ -405,6 +405,24 @@ def single_options(axis: str) -> list[dict[str, str]]:
     ]
 
 
+#: Words a place name keeps in lower case after its first word («Puerto de la Cruz»).
+_PLACE_PARTICLES = frozenset({"de", "del", "la", "las", "los", "el", "y"})
+
+
+def place_name(text: str) -> str:
+    """A city as the owner's identity keeps it (`connect.city`), written for the screen:
+    as typed when it already has capitals («San Cristóbal»); all in lower or upper case
+    («tachira», «CUCUTA»), each word with its capital — «Tachira», «Cucuta» (a missing
+    accent is not guessed). Particles stay lower after the first word."""
+    words = " ".join(str(text or "").split())
+    if not words or (words != words.lower() and words != words.upper()):
+        return words
+    out = []
+    for i, word in enumerate(words.lower().split(" ")):
+        out.append(word if i and word in _PLACE_PARTICLES else word[:1].upper() + word[1:])
+    return " ".join(out)
+
+
 def region_options(country: str = "", city: str = "") -> list[dict[str, str]]:
     """«País»'s options (Deivid, 2026-11-27): «Todas»; «Tu país» with the business's
     country under it (`country`, its name: «Colombia»), only when it has one; «Locales»
@@ -417,7 +435,7 @@ def region_options(country: str = "", city: str = "") -> list[dict[str, str]]:
         rows[-1]["detail"] = country
     if city:
         rows.append({"value": REGION_LOCAL, "label": _REGION_NAMES[REGION_LOCAL]})
-        rows[-1]["detail"] = city
+        rows[-1]["detail"] = place_name(city)
     return rows
 
 
@@ -684,6 +702,7 @@ __all__ = [
     "REGION_COUNTRY",
     "REGION_LABEL",
     "REGION_LOCAL",
+    "place_name",
     "REGION_OPTIONS",
     "RESET_LABEL",
     "RESET_SHORT",

@@ -9,6 +9,7 @@ import inspect
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -369,3 +370,25 @@ def test_the_worker_sweep_never_stops_the_loop(monkeypatch) -> None:  # noqa: AN
 
     monkeypatch.setattr(package, "sweep_pending_comment_analysis", broken)
     asyncio.run(webhook_worker._comment_analysis_sweep())  # no exception
+
+
+@pytest.mark.parametrize(("flag", "platforms"), [("", 1), ("1", 2)])
+def test_the_sweep_reaches_whatsapp_only_with_the_ads_dm_intent_flag(monkeypatch, flag, platforms):
+    """m-25091391: QUALIFY_ADS_DM_INTENT adds WhatsApp connections to the sweep."""
+    seen = []
+
+    class _Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def scalars(self, statement):
+            seen.append(statement.compile(compile_kwargs={"literal_binds": True}).string)
+            return SimpleNamespace(all=lambda: [])
+
+    monkeypatch.setenv("QUALIFY_ADS_DM_INTENT", flag)
+    monkeypatch.setattr(composition, "tenant_session", lambda tenant: _Session())
+    assert composition._instagram_connections(uuid4()) == []
+    assert ("'whatsapp'" in seen[0]) is (platforms == 2)

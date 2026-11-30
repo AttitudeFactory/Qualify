@@ -71,7 +71,12 @@ from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
 from .seasonal_ui import fold_summary
 from .stories_page import story_share_block, story_share_button_id
-from .story_mark_ui import story_mark_control, story_page_phone_actions
+from .story_mark_ui import (
+    story_ad_offered,
+    story_mark_control,
+    story_page_ad_offer,
+    story_page_phone_actions,
+)
 from .ui import (
     app_shell,
     callout,
@@ -3645,7 +3650,8 @@ def _single_piece_detail() -> rx.Component:
         ),
         _history_line(),
         rx.cond(
-            PromotionState.entry_available,
+            # m-25188222: one ad button — a historia's own offer takes its place
+            PromotionState.entry_available & ~story_ad_offered(CreativeState.draft.draft_id),
             promotion_link(
                 CreativeState.draft.draft_id,
                 label=rx.cond(
@@ -3653,6 +3659,8 @@ def _single_piece_detail() -> rx.Component:
                 ),
             ),
         ),
+        # m-25188222: a historia's «Promocionar como anuncio», as on its card
+        story_page_ad_offer(CreativeState.draft.draft_id),
         rx.foreach(
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
