@@ -651,7 +651,9 @@ nota.
   nibles». Confirmó en la misma sesión el uso de la **llave de la app**
   (`QUALIFY_BYTEPLUS_ARK_API_KEY`, huella `sha256:3c54154d`) porque no hay llave de evaluación;
   no se usó `QUALIFY_BYTEPLUS_ARK_EVAL_API_KEY`. Corrió de día (la tarea salió a las 15:57,
-  hora de Bogotá), fuera del [horario de evaluaciones con video](pruebas.md#byteplus-llave-y-horario).
+  hora de Bogotá), fuera del [horario de evaluaciones con video](pruebas.md#byteplus-llave-y-horario); un
+  visto bueno aparte para el horario diurno no consta por escrito, más allá del consentimiento
+  citado.
 - **Material.** El clip del producto de nibbles (4,71 s, 464×882, se ve hecho con IA, sin
   personas). `preparar` cortó la cola de **4,00 s** (segundos enteros hacia abajo; antes de
   #893 el redondeo de la ventana impedía la corrida). La cola viajó como URL pública temporal
@@ -671,7 +673,8 @@ cuadran con la fórmula de SD25-001 y EXT-001: (4 s de entrada + 5 s de salida) 
 tokens/s, a la tarifa «con video de entrada» (6,40/M).
 
 **Aceptación.** BytePlus **aceptó** el video propio como `reference_video` y devolvió solo el
-tramo nuevo (5,000 s), igual que en EXT-001. Como el clip no tiene personas, **esta corrida no
+tramo nuevo (5,000 s), igual que en EXT-001. El `ratio` que devolvió la tarea no quedó
+  registrado en `resultados.json` (EXT-001 anotó `240:427`). Como el clip no tiene personas, **esta corrida no
 dice nada** del riesgo principal del ticket: que BytePlus rechace una cara real que no salió de
 sus propios videos.
 
