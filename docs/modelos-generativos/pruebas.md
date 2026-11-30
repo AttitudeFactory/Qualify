@@ -34,6 +34,43 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Conclusión:** **un solo caso, dice poco.** No mide el riesgo principal (que BytePlus rechace una cara real que no salió de sus videos) ni el local. No cambia la decisión de encender «Sigue a la anterior» después de un video propio.
 - **Pendiente:** los juicios de Deivid y Herwin (`juicio-deivid.csv`, `juicio-herwin.csv` de la corrida, en `%TEMP%`); los casos `rostro` y `lugar` con videos de un negocio que los tenga.
 
+<a id="rubro-001"></a>
+
+## RUBRO-001 — Filtro de rubro sin IA de «Descubrir cuentas nuevas» (RF-07a, m-25119467) — 2026-11-27 · MEDIDO ANTES Y DESPUÉS DEL AJUSTE: PRECISIÓN TOTAL 67 % → 79 % (81 % → 94 % SIN DUDOSAS); COMIDA YA NO PIERDE; HUMOR 44 % → 55 %; US$0
+
+- **Qué:** la regla gratuita que decide si una cuenta del pool es del rubro del negocio (`creators/discover_accounts.rubro_evidence`). Tiene cuatro motivos:
+  - rubro revisado;
+  - perfil (bio, categoría, hashtags y, desde la vuelta 11, nombre y handle);
+  - captions de sus reels del último año (al menos 2 reels y al menos el 30 %);
+  - un término de búsqueda: con él la cuenta solo queda como candidata.
+
+  Se comparó con un etiquetado manual de 140 cuentas en 5 rubros: comida (nibbles burger), tecnología, viajes, humor e inmobiliaria simulada. La regla se reprodujo en SQL de solo lectura sobre `qualify_rf05_live`. No hubo ninguna llamada pagada ni de IA.
+- **Datos:** [`medicion-rubro-descubrir-cuentas-20261127.md`](medicion-rubro-descubrir-cuentas-20261127.md) y su [`.csv`](medicion-rubro-descubrir-cuentas-20261127.csv).
+- **Antes del ajuste (commit `ce2ba19c`):**
+  - precisión de lo mostrado: comida 9/10, tecnología 9/10, viajes 5/10, humor 4/9, inmobiliaria 3/6;
+  - comida perdía cerca del 29 % de las cuentas del rubro, entre ellas competencia local como `sayonara._burger`;
+  - «ia» en «contenido sobre ia tachira» volvía candidatas a 482 cuentas locales en tecnología.
+- **Ajuste (aprobado por Deivid el 2026-11-27):**
+  - Palabras **solo del filtro**: se agregan en `FILTER_EXTRA` y se quitan en `FILTER_DROP`. `NICHE_TAXONOMY` y la búsqueda de «Negocios parecidos al tuyo» no cambian.
+    - Comida: + `burger`, `hamburgues`, `\bsmash`, `recipe`, `cooking` y `food` sin `\b` (pero no en «petfood», «dogfood», «catfood» ni «foodbank»).
+    - Tecnología: + `\btech` (pero no en «techno» ni «technique»), `coding`, `gadget`.
+    - Fitness: `\bfit` no cuenta en «fitzgerald», ahora que se lee el handle.
+    - Humor: ninguna. `funny` metía 4 colados; `comedy` y `meme` se probaron y se quitaron (abajo).
+    - Viajes: − 🌎 y `lifestyle`.
+    - Inmobiliaria: − 🏡 y `property`.
+  - El nombre y el handle cuentan como parte del perfil.
+  - `\bia\b` no se lee en los términos de búsqueda (`TERM_AMBIGUOUS`).
+- **Después del ajuste (misma muestra):**
+  - precisión de lo mostrado: comida 19/21, tecnología 15/17, viajes 6/9, humor 6/11, inmobiliaria 3/4;
+  - total 49/62 (79 %), o 94 % sin contar las dudosas;
+  - cuentas del rubro que quedan fuera: en comida bajan de 9 a 0, en tecnología de 6 a 0;
+  - en tecnología, las 5 candidatas por «ia» dejan de serlo.
+- **`meme` y `comedy`, quitadas:** en humor metían 3 colados nuevos (2 por `meme` y 1 por `comedy`) y recuperaban solo 1 cuenta del rubro. Deivid las quitó el 2026-11-27; las cifras de arriba ya son sin ellas.
+- **Costo:** US$0. La consulta tarda unos 0,6 s en caliente (`EXPLAIN ANALYZE`).
+- **Pendiente:**
+  - Los textos en inglés sin las palabras de la lista siguen perdiéndose.
+  - Para las dudosas, la medición propone IA (`referentes-review-3`, unos USD 0,0014 por cuenta). No está construido.
+
 ---
 
 <a id="avfoto-002"></a>
