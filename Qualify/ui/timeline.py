@@ -619,7 +619,8 @@ def _ref_fold_row(
         class_name="q-tl__ref-toggle q-tl__ref-fold-row",
         on_click=on_toggle,
         aria_label=row["name"],
-        style={"--b-start": row["start"], "--b-len": row["length"]},
+        # its room (seconds to the next row or the end): never drawn over the next row
+        style={"--b-start": row["start"], "--b-len": row["length"], "--b-room": row["room"]},
         custom_attrs={
             "aria-expanded": "false",
             "aria-controls": vm.REF_LANES_ID,

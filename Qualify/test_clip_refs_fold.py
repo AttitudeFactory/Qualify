@@ -110,6 +110,25 @@ def test_each_row_starts_and_ends_under_its_part() -> None:
     assert one["balloon"] == vm.TRAVEL_BALLOON and one["off"] == ""
 
 
+def test_each_rows_room_reaches_the_next_row_on_a_long_video() -> None:
+    # code review: two short parts one after the other on a 60 s video (3 s each: ~30 px
+    # on a desktop) — the first row's room ends right where the second starts
+    first = {"id": "ai:a", "entry": 1, "n": 1, "start": 10.0, "end": 13.0}
+    second = {"id": "ai:b", "entry": 2, "n": 2, "start": 13.0, "end": 16.5}
+    a = _photos(1, 10.0, 13.0)
+    b = [vm.new_item(a, "photo", [_REF2], 13.0, 16.5)]
+    # and references under no part right after the second
+    loose = vm.new_item([*a, *b], "video", [_REF_VIDEO], 16.5, 18.0)
+    plan = _plan([(first, a), (second, b)])
+    rows, _ = vm.fold_rows([*a, *b, loose], plan, 60.0, spans=[first, second])
+    one, two, off = rows
+    assert (one["start"], one["room"]) == ("10", "3")  # 10 + 3 = where the second starts
+    assert (two["start"], two["room"]) == ("13", "3.5")  # up to the row under no part
+    assert off["off"] == "1" and (off["start"], off["room"]) == ("16.5", "43.5")  # the end
+    assert float(one["start"]) + float(one["room"]) == float(two["start"])
+    assert float(two["start"]) + float(two["room"]) == float(off["start"])
+
+
 def test_a_part_without_references_has_no_row() -> None:
     items = _photos(1)
     rows, _ = vm.fold_rows(items, _plan([(_SPAN1, items), (_SPAN2, [])]), 17.0,
@@ -466,6 +485,7 @@ _ROW = {
     "name": "Para la IA en la parte con IA 1: 2 fotos. Ver más",
     "off": "",
     "balloon": vm.TRAVEL_BALLOON,
+    "room": "9",
 }
 
 
@@ -535,7 +555,7 @@ def test_each_short_row_is_a_button_that_unfolds_and_follows_its_part() -> None:
     assert f'"aria-controls":"{vm.LANES_ID}"' in rendered
     assert '"data-tl-follow"' in rendered and '"data-tl-balloon"' in rendered
     # as long as its part: the blocks' variables
-    assert "--b-start" in rendered and "--b-len" in rendered
+    assert "--b-start" in rendered and "--b-len" in rendered and "--b-room" in rendered
     assert _has(rendered, MORE_LABEL)
     assert "q-avatar-more--narrow" in rendered and "q-avatar-more--wide" in rendered
 
@@ -581,13 +601,21 @@ def test_the_css_sizes_each_row_as_its_part_and_shrinks_a_narrow_one() -> None:
     row = _CSS[_CSS.index(".q-tl__ref-fold-row {") :]
     row = row[: row.index("}")]
     assert "left: calc(var(--b-start) * var(--tl-px));" in row
-    assert "width: calc(var(--b-len) * var(--tl-px));" in row
-    assert "container: q-tl-fold / inline-size;" in row
-    # desktop: in % of the video, as the blocks
+    # code review: at least 44 px, never past its room (`--b-room`)
     assert (
-        ".q-tl__ref-fold-row { left: calc(var(--b-start) / var(--tl-total) * 100%); "
-        "width: calc(var(--b-len) / var(--tl-total) * 100%); }"
+        "width: min(max(calc(var(--b-len) * var(--tl-px)), 44px), "
+        "calc(var(--b-room) * var(--tl-px)));"
+    ) in row
+    assert "min-width" not in row
+    assert "container: q-tl-fold / inline-size;" in row
+    # desktop: in % of the video, as the blocks, with the same room
+    assert "left: calc(var(--b-start) / var(--tl-total) * 100%);" in _CSS
+    assert (
+        "width: min(max(calc(var(--b-len) / var(--tl-total) * 100%), 44px), "
+        "calc(var(--b-room) / var(--tl-total) * 100%));"
     ) in _CSS
+    squeezed = _CSS[_CSS.index("@container q-tl-fold (max-width: 43.98px)") :]
+    assert ".q-tl__ref-stack .q-avatar-more--narrow { display: none; }" in squeezed[:300]
     narrow = _CSS[_CSS.index(f"@container q-tl-fold (max-width: {vm.NARROW_REM}rem)") :]
     narrow = narrow[: narrow.index("\n}")]
     assert ".q-tl__ref-stack > .q-avatar-thumb:nth-child(n + 2)" in narrow

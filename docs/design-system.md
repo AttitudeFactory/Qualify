@@ -1229,6 +1229,10 @@ al menos una referencia; sin ninguna queda la línea fina y «Sin referencias to
   (`clip_refs_vm.NARROW_REM`: una parte de 2 s mide 88 px en el celular) muestra **una burbuja y
   «+N»** del resto (`.q-avatar-more--narrow`), sin palabras; desde 24 rem, «Ver más» con su
   palabra y el aviso entero tras «·». El total completo va siempre en el nombre del botón.
+  Ninguna fila se pasa sobre la siguiente: su ancho es `min(max(largo de la parte, 44 px),
+  hueco)`, con el hueco (`--b-room`, en segundos) hasta la próxima fila o el final del video.
+  Si el hueco queda por debajo de 44 px (una parte corta en un video largo), la fila se queda
+  en ese ancho con una sola burbuja y sin «+N»; su área táctil puede quedar por debajo de 44 px.
 - **Lo que no está debajo de ninguna parte** (decisión de reflex-ui-engineer, no especificada):
   plegado, va en una fila corta propia sobre sus segundos (`q-tl-refs-off-{k}`, las que se
   enciman juntas), con borde punteado `--amber-9`, para que no se pierda.

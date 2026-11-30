@@ -1952,7 +1952,8 @@ def fold_rows(
     (decided here) a row of its own over the seconds of the references under no AI part,
     amber and dashed. Returns the rows (``id``, ``part``, ``n``, ``start``, ``length``,
     ``more``, ``more_narrow``, ``summary``, ``warn_short``, ``warn_long``, ``name``,
-    ``off``, ``balloon``) and, in the same order, each row's bubbles."""
+    ``off``, ``balloon``, ``room`` — the seconds up to the next row or the video's end)
+    and, in the same order, each row's bubbles."""
     thumbs = thumbs or {}
     live = shown(restack(items, total), total)
     numbers = _numbers(live)
@@ -2007,6 +2008,16 @@ def fold_rows(
         )
         rows.append(row)
         bubbles.append(bub)
+    # code review: each row's room — the seconds up to the next row (a part's or one under
+    # no part) or to the video's end, `--b-room`. The CSS draws a row
+    # `min(max(its length, 44px), its room)`, so a short part on a long video (30 px on a
+    # desktop) never covers the row after it
+    starts = sorted(float(r["start"]) for r in rows)
+    for row in rows:
+        a = float(row["start"])
+        after = [s for s in starts if s > a + 1e-6]
+        end = min(after) if after else max(float(total), a + float(row["length"]))
+        row["room"] = timeline_vm.exact(max(end - a, 0.0))
     return rows, bubbles
 
 
