@@ -683,6 +683,14 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-dr-badge--ok { background: var(--grass-7); color: var(--grass-12); }
 .q-dr-badge--gold { background: var(--amber-9); color: var(--amber-12); }
 .q-dr-badge-icon { color: currentColor; flex-shrink: 0; }
+/* Large text (UX review, 2026-11-30): the green pill is never cut. The cover is a size
+   container whose font is the pills' (`--font-size-1`), so `em` in the query follows the
+   text the browser actually paints: when the widest pill («En ascenso · x1250 vistas»,
+   ~16,2 em with its icon and padding, plus the corner's 1,2 em) no longer fits, the
+   figure hides and the pill says only «En ascenso» — the figure stays in «Detalles».
+   At the normal size a 16 rem card is ~21 em wide, so the figure always shows. */
+.q-dr-cover { container: q-dr-cover / inline-size; font-size: var(--font-size-1); }
+@container q-dr-cover (max-width: 17.5em) { .q-dr-badge-figure { display: none; } }
 .q-dr-marks { position: absolute; left: 0.45rem; right: 0.45rem; bottom: 0.45rem; display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
 .q-dr-marks .q-cr-mark { position: static; padding: 0.1rem 0.45rem; }
 .q-dr-tag { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--accent-a3); color: var(--accent-11); }

@@ -1299,7 +1299,7 @@ class _ReelCover(rx.el.Img):
     on_error: rx.EventHandler[rx.event.no_args_event_spec]
 
 
-def _detail(label: str, value: rx.Var[str]) -> rx.Component:
+def _detail(label: str, value: rx.Var[str] | str) -> rx.Component:
     return rx.fragment(
         rx.text(label, size="1", color=T.TEXT_MUTED),
         rx.text(value, size="1", weight="medium"),
@@ -1431,6 +1431,10 @@ def _details_panel(reel: rx.Var[dict[str, str]]) -> rx.Component:
         rx.cond(
             reel["lift_figure"] != "",
             _detail(reels_badges_vm.LIFT_DETAIL, reel["lift_figure"]),
+        ),
+        rx.cond(
+            reel["top_rubro"] != "",
+            _detail(reels_badges_vm.TOP_DETAIL, reels_badges_vm.TOP_WORDS),
         ),
         _detail("Me gusta", reel["likes"]),
         _detail("Comentarios", reel["comments"]),

@@ -532,8 +532,13 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   multiplica; clave `lift_views`), cuya cifra es `provenance.value` de la insignia (cm-1,
   90 días). Un reel sin la insignia no muestra cifra: la mediana de la corrida (~30 días) ya no
   se calcula (`idea_lifts` y `StoredIdeas.account_reels` se quitaron, una lectura menos). La
-  cifra en palabras va en el `title` y en «Detalles» («Vistas sobre su media: x2,4»), porque en
-  el teléfono no hay `title`. Cifra con coma decimal; desde 10, entera («x25»).
+  cifra se dice de una sola forma, sin «media» (revisión de UX, 2026-11-30): en «Detalles»,
+  «Vistas frente a lo normal de la cuenta: x2,4»; en el `title` y en el lector de pantalla,
+  «2,4 veces las vistas que suele tener esta cuenta» (en el teléfono no hay `title`, por eso
+  va también en «Detalles»). Cifra con coma decimal; desde 10, entera («x25»). Con letra
+  grande, si la pastilla verde no cabe en la tarjeta, se oculta la cifra y queda solo «En
+  ascenso» (solo CSS: la portada es un contenedor y la consulta se mide en `em` de la letra
+  de las pastillas); la cifra sigue en «Detalles».
 - **Color y lectura (Deivid, 2026-11-27):** pastillas de color sólido, con el texto y el ícono
   en el paso 12 de la misma familia: «En ascenso» en verde (`grass-7` de fondo, `grass-12` de
   texto, ~6,7:1) y «Top 10 %» en dorado (`amber-9` de fondo, `amber-12` de texto, ~7,2:1);
@@ -543,9 +548,12 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   oscura y el paso 12, texto claro). Antes eran pastillas oscuras con texto blanco y el
   color solo en el ícono. La portada es un botón con
   `aria-label`, que tapa lo que lleva pintado; por eso su nombre accesible (`cover_label`)
-  dice también las insignias: «Ver el reel aquí. En ascenso: 2,4 veces su media. Top 10 % de
-  tu rubro.».
-- **«Top 10 % de tu rubro»:** va debajo de la primera. `brand_rubros` sale de
+  dice también las insignias: «Ver el reel aquí. En ascenso: 2,4 veces las vistas que suele
+  tener esta cuenta. Top 10 % de tu rubro.».
+- **«Top 10 % de tu rubro»:** va debajo de la primera y se explica (revisión de UX,
+  2026-11-30): en «Detalles», la fila «Frente a tu rubro: Entre el 10 % con más vistas de los
+  últimos 90 días», solo si el reel tiene la insignia, con las cifras tomadas de
+  `TOP_PERCENTILE` y `TOP_WINDOW_DAYS`; el mismo texto es el `title` de la pastilla. `brand_rubros` sale de
   `brand_niche`: la clave del Brand Kit (`connect.sector`) o nada. Si la marca solo tiene
   `rubro_text` o no tiene rubro, el conjunto queda vacío y no aparece ninguna «Top 10 %»;
   nunca se compara contra «todos los rubros».

@@ -2003,7 +2003,9 @@ async def test_the_badges_reach_the_ideas_the_reviewed_reels_and_the_next_page(
     rising = {c["key"]: c["lift_figure"] for c in state.more_reels if c["rising"]}
     assert rising == {"instagram:F0": "x5"}
     (f0,) = [c for c in state.more_reels if c["key"] == "instagram:F0"]
-    assert f0["cover_label"] == "Ver el reel aquí. En ascenso: 5 veces su media."
+    assert f0["cover_label"] == (
+        "Ver el reel aquí. En ascenso: 5 veces las vistas que suele tener esta cuenta."
+    )
     # the ideas get theirs too, next to their analysis pill; the figure only with the badge
     assert state.reels and all("analysis" in card for card in state.reels)
     assert any(card["lift_figure"] for card in state.reels)  # an idea of `ok_run` rises

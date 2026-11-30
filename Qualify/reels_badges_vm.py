@@ -8,14 +8,18 @@ What a card says about how a reel does:
 - «En ascenso» (`Badge.key == "rising"`) and its figure, «x2,4 vistas», in ONE pill over
   the picture. The figure is the badge's own lift (`provenance.value`: views over the median
   of the account's measurable reels of 90 days), never the run's ~30-day median the card
-  used before RF-09 — two medians made «x2,4 sobre su media» and «En ascenso» disagree.
+  used before RF-09 — two medians made the old «x2,4 sobre su media» and «En ascenso» disagree.
   So a card shows a figure only when the reel is «En ascenso» (lift ≥ 2,0), and the
-  pill and the figure can never contradict each other. «Detalles» says the figure in
-  full: «Vistas sobre su media: x2,4».
+  pill and the figure can never contradict each other. ONE way to say it, never «media»
+  (UX review, 2026-11-30): «Detalles» reads «Vistas frente a lo normal de la cuenta: x2,4»;
+  the pill's `title` and the screen reader, «2,4 veces las vistas que suele tener esta
+  cuenta».
 - «Top 10 % de tu rubro» (`"top_rubro"`): its own pill, under the first one. Only for an
   account of the brand's rubro (`brand_rubros`): a brand whose Brand Kit has no rubro of
   the catalog gets none (the backend's rule: an empty collection means «no known
-  rubro»).
+  rubro»). It explains itself (UX review, 2026-11-30): «Detalles» gets the row «Frente a
+  tu rubro: Entre el 10 % con más vistas de los últimos 90 días» — the same words are the
+  pill's `title` — with its numbers from `TOP_PERCENTILE` and `TOP_WINDOW_DAYS`.
 
 The card keys written here (all strings, "" = nothing to paint): `rising`, `lift_figure`,
 `lift_views` (the pill's figure, «x2,4 vistas»), `lift` (the full words, the pill's
@@ -33,12 +37,20 @@ from qualify_api.referentes.reel_badges import (
     BADGE_TOP_RUBRO,
     LABEL_RISING,
     LABEL_TOP_RUBRO,
+    TOP_PERCENTILE,
+    TOP_WINDOW_DAYS,
     Badge,
 )
 from qualify_api.referentes.reviewed_reels import NicheOption
 
 #: «Detalles»: the label of the figure row (the value is `lift_figure`).
-LIFT_DETAIL = "Vistas sobre su media"
+LIFT_DETAIL = "Vistas frente a lo normal de la cuenta"
+#: «Detalles»: the label of the «Top 10 %» row, and its value (also the pill's `title`).
+TOP_DETAIL = "Frente a tu rubro"
+TOP_WORDS = (
+    f"Entre el {round((1 - TOP_PERCENTILE) * 100)} % con más vistas "
+    f"de los últimos {TOP_WINDOW_DAYS} días"
+)
 #: The cover button's accessible name (it plays the reel in its place).
 COVER_LABEL = "Ver el reel aquí"
 
@@ -67,8 +79,10 @@ def lift_views(figure: str) -> str:
 
 
 def lift_words(figure: str) -> str:
-    """«x2,4 sobre su media» — the figure in full words."""
-    return f"{figure} sobre su media" if figure else ""
+    """«2,4 veces las vistas que suele tener esta cuenta» — the figure in full words (the
+    pill's `title` and, after «En ascenso:», what a screen reader hears)."""
+    times = figure.removeprefix("x")
+    return f"{times} veces las vistas que suele tener esta cuenta" if times else ""
 
 
 def badge_fields(badges: Sequence[Badge]) -> dict[str, str]:
@@ -79,8 +93,7 @@ def badge_fields(badges: Sequence[Badge]) -> dict[str, str]:
     figure = lift_figure(rising.provenance.value) if rising is not None else ""
     spoken = [COVER_LABEL + "."]
     if rising is not None:
-        times = figure.removeprefix("x")
-        spoken.append(f"{LABEL_RISING}: {times} veces su media.")
+        spoken.append(f"{LABEL_RISING}: {lift_words(figure)}.")
     if top is not None:
         spoken.append(f"{LABEL_TOP_RUBRO}.")
     return {
@@ -103,8 +116,8 @@ def with_reel_badges(
     cards: Sequence[dict[str, str]], badges: Mapping[Key, Sequence[Badge]]
 ) -> list[dict[str, str]]:
     """The cards with their badges, by `(network, id)`. A card the badges do not name
-    gets none — and loses any figure it carried, so the only «sobre su media» a card
-    shows is the badge's. Never drops or reorders a card (no sorting by badge: the
+    gets none — and loses any figure it carried, so the only figure a card shows is the
+    badge's. Never drops or reorders a card (no sorting by badge: the
     epic's decision)."""
     return [
         {**card, **badge_fields(badges.get((card.get("network", ""), card.get("id", "")), ()))}
@@ -116,6 +129,8 @@ __all__ = [
     "COVER_LABEL",
     "LIFT_DETAIL",
     "NO_BADGES",
+    "TOP_DETAIL",
+    "TOP_WORDS",
     "badge_fields",
     "brand_rubros",
     "lift_figure",

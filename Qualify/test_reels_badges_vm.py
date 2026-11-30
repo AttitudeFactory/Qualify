@@ -82,9 +82,14 @@ def test_the_figure_reads_in_spanish() -> None:
     assert vm.lift_figure(2.44) == "x2,4"
     assert vm.lift_figure(9.96) == "x10"
     assert vm.lift_figure(25.4) == "x25"
-    assert vm.lift_words("x2,4") == "x2,4 sobre su media" and vm.lift_words("") == ""
+    words = "2,4 veces las vistas que suele tener esta cuenta"
+    assert vm.lift_words("x2,4") == words and vm.lift_words("") == ""
     assert vm.lift_views("x2,4") == "x2,4 vistas" and vm.lift_views("") == ""
-    assert vm.LIFT_DETAIL == "Vistas sobre su media"
+    assert vm.LIFT_DETAIL == "Vistas frente a lo normal de la cuenta"
+    # «Top 10 %» explains itself; its numbers are the backend's, never retyped
+    assert vm.TOP_DETAIL == "Frente a tu rubro"
+    assert vm.TOP_WORDS == "Entre el 10 % con más vistas de los últimos 90 días"
+    assert (rb.TOP_PERCENTILE, rb.TOP_WINDOW_DAYS) == (0.90, 90)
 
 
 def test_top_rubro_only_in_the_brands_catalog_rubro() -> None:
@@ -109,13 +114,16 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
     shown = vm.with_reel_badges([cafe, plain], badges)
     assert [c["key"] for c in shown] == [cafe["key"], plain["key"]]  # never reordered
     assert (shown[0]["rising"], shown[0]["lift_figure"]) == ("En ascenso", "x2,5")
-    assert shown[0]["lift"] == "x2,5 sobre su media" and shown[0]["top_rubro"] == ""
+    assert shown[0]["lift"] == "2,5 veces las vistas que suele tener esta cuenta"
+    assert shown[0]["top_rubro"] == ""
     assert (shown[0]["lift_views"], shown[1]["lift_views"]) == ("x2,5 vistas", "")
     assert (shown[1]["rising"], shown[1]["lift_figure"], shown[1]["lift"]) == ("", "", "")
     assert all("lift_tone" not in card for card in shown)  # the old figure's tone is gone
     assert cafe["lift"] == "x9 sobre su media"  # the input is not changed in place
     # the cover is a button: its accessible name says the badges, or nobody hears them
-    assert shown[0]["cover_label"] == "Ver el reel aquí. En ascenso: 2,5 veces su media."
+    assert shown[0]["cover_label"] == (
+        "Ver el reel aquí. En ascenso: 2,5 veces las vistas que suele tener esta cuenta."
+    )
     assert shown[1]["cover_label"] == vm.COVER_LABEL == "Ver el reel aquí"
     assert vm.NO_BADGES == {
         "rising": "",
@@ -221,6 +229,8 @@ def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
     assert "q-dr-badge light q-dr-badge--ok" in badges
     assert "q-dr-badge light q-dr-badge--gold" in badges
     assert "lift_views" in badges and "lift_figure" not in badges
+    # the figure is its own span (large text hides it) and the gold pill says what it means
+    assert "q-dr-badge-figure" in badges and "title:\"Entre el 10 % con m" in badges
     marks = str(view.cover_marks(reel).render())
     assert "q-dr-marks" in marks and "q-cr-mark" in marks
     css = Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css"
@@ -231,3 +241,14 @@ def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
     assert ".q-dr-badge--gold { background: var(--amber-9); color: var(--amber-12); }" in rules
     assert "black-a10" not in rules.split(".q-dr-badge {", 1)[1].split("}", 1)[0]
     assert ".q-dr-lift" not in rules  # the old figure pill is gone
+    # large text: the green pill drops its figure rather than being cut
+    assert ".q-dr-cover { container: q-dr-cover / inline-size;" in rules
+    assert (
+        "@container q-dr-cover (max-width: 17.5em) { .q-dr-badge-figure { display: none; } }"
+        in rules
+    )
+    # «Detalles» explains «Top 10 %» only when the reel earned it
+    from . import discover_reels
+
+    details = inspect.getsource(discover_reels._details_panel)
+    assert 'reel["top_rubro"] != ""' in details and "reels_badges_vm.TOP_WORDS" in details
