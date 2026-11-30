@@ -1,0 +1,190 @@
+set,idx,rubro,negocio,estrato,regla,red,cuenta,seguidores,reels_que_nombran_rubro,reels_ultimo_anio,pasa_c,etiqueta,razon
+muestra,0,food_drink,nibbles burger,profile,profile,tiktok,tiopapelon,14829,0,0,,del_rubro,"Hashtags de comida venezolana (hallaca, pan de jamón): cuenta de comida."
+muestra,1,food_drink,nibbles burger,profile,profile,tiktok,lea.pham,8034,0,0,,del_rubro,Hashtags recipe/burger/smashburger: recetas de hamburguesa en inglés.
+muestra,2,food_drink,nibbles burger,profile,profile,tiktok,surfnturf302,1482,0,0,,dudosa,Vida de mesero en restaurante (servertok): humor de oficio más que comida.
+muestra,3,food_drink,nibbles burger,profile,profile,tiktok,nicholsonbaba,54506,0,0,,del_rubro,"Recetas rápidas y desayunos (quickrecipes, foodie)."
+muestra,4,food_drink,nibbles burger,profile,profile,tiktok,eatwithaana,17609,0,0,,del_rubro,Reseñas de food trucks y smash burgers.
+muestra,5,food_drink,nibbles burger,profile,profile,tiktok,keith_lee125,17294590,5,7,,del_rubro,Crítico de comida; 5 de 7 reels son pruebas de restaurantes.
+muestra,6,food_drink,nibbles burger,profile,profile,tiktok,ale_recetas_de_comida,524958,0,0,,del_rubro,"Recetas de comida, 525 mil seguidores."
+muestra,7,food_drink,nibbles burger,profile,profile,tiktok,flavorsbyalessandra,476200,0,0,,del_rubro,"Bio «Come cook with me», food media."
+muestra,8,food_drink,nibbles burger,profile,profile,tiktok,elcanelo_pollosasados,288801,0,0,,del_rubro,Pollos asados y hamburguesas (negocio de comida).
+muestra,9,food_drink,nibbles burger,reels,reels,tiktok,devourpower,4475378,18,39,,del_rubro,Reels de restaurantes y platos (18 de 39 nombran comida).
+muestra,10,food_drink,nibbles burger,search,search,tiktok,littlevenezuelarestaurant,,0,0,,del_rubro,"Sin datos salvo el nombre, que es un restaurante venezolano."
+muestra,11,food_drink,nibbles burger,search,search,tiktok,nycdatenights,26981,0,0,,dudosa,"Citas en Nueva York; sin bio ni reels, puede ser de restaurantes o no."
+muestra,12,food_drink,nibbles burger,search,search,tiktok,jacksondlp1,24284,0,0,,del_rubro,Hashtags almuerzos y dónde comer en Caracas.
+muestra,13,food_drink,nibbles burger,search,search,tiktok,gisellecooks_,251401,0,0,,del_rubro,"Repostería (cookies, baking, dessert)."
+muestra,14,food_drink,nibbles burger,search,search,tiktok,chuysmacros,497117,0,0,,dudosa,Recetas con macros (fitness + comida); sin bio ni reels.
+muestra,15,food_drink,nibbles burger,search,search,tiktok,sazonfannymar,6411,0,0,,del_rubro,Sopas y sazón venezolana.
+muestra,16,food_drink,nibbles burger,out_targeted,out,tiktok,antonioaraujo2502,235,0,0,,del_rubro,"Hamburguesería venezolana (hashtags hamburguesa, bestburger)."
+muestra,17,food_drink,nibbles burger,out_targeted,out,tiktok,sayonara._burger,1911,0,0,,del_rubro,"Hamburguesería de San Cristóbal, Táchira: competidor directo."
+muestra,18,food_drink,nibbles burger,out_targeted,out,tiktok,cooking_with_fire,2300000,0,0,,del_rubro,"Cocina a la parrilla, «Recipes» en la bio (inglés), 2,3 M."
+muestra,19,food_drink,nibbles burger,out_targeted,out,tiktok,woodmanburgers,989208,0,0,,del_rubro,"Hamburguesería (smashburger, fries, meal)."
+muestra,20,food_drink,nibbles burger,out_random,out,tiktok,iamasiva,137115,0,0,,no_es,Herramientas de IA.
+muestra,21,food_drink,nibbles burger,out_random,out,tiktok,raynerbestard,29,0,0,,no_es,Desarrollo de videojuegos.
+muestra,22,food_drink,nibbles burger,out_random,out,tiktok,setupspawn,5206868,0,0,,no_es,Programación.
+muestra,23,food_drink,nibbles burger,out_random,out,tiktok,amandagou_usa,158,0,0,,no_es,Creación de contenido con IA (portugués).
+muestra,24,food_drink,nibbles burger,out_reels,out,tiktok,dannygaming603,182970,0,7,,no_es,Streamer de videojuegos.
+muestra,25,food_drink,nibbles burger,out_reels,out,tiktok,maxcomedian,4600123,0,9,,no_es,Comediante.
+muestra,26,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,brujeriatech,1833183,0,0,,del_rubro,"Programación y tecnología (1,8 M)."
+muestra,27,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,buildwithmb,449,0,0,,del_rubro,Diseño y desarrollo web.
+muestra,28,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,digitaldev_84,2420,0,0,,del_rubro,Enseña a programar.
+muestra,29,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,4geeksacademyes,26283,0,0,,del_rubro,Academia de programación.
+muestra,30,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,carmen.crea.con.i,1377,0,0,,del_rubro,Crea contenido con IA (herramientas de IA).
+muestra,31,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,iamglib,60515,0,0,,del_rubro,Ingeniero de software.
+muestra,32,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,iaconelizabeth,147,0,0,,del_rubro,Avatares e influencers con IA.
+muestra,33,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,algorithmicsccs,612,0,0,,del_rubro,Programación para niños.
+muestra,34,technology,"Mi marca (tecnologia, b3dbc01d)",profile,profile,tiktok,theaisurfer,278653,0,0,,del_rubro,Herramientas de IA para negocios.
+muestra,35,technology,"Mi marca (tecnologia, b3dbc01d)",reels,reels,tiktok,becend_dev,2296,7,9,,dudosa,"Programación, pero todo en ruso: poco útil como inspiración en CO/VE/UY."
+muestra,36,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,luisortega.oficial,7420,0,0,,no_es,Turismo y comida de Táchira; entró por «contenido sobre ia tachira».
+muestra,37,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,adrianroa15,47360,0,0,,no_es,Creador local de Táchira (hamburguesas); entró por un término con «ia».
+muestra,38,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,destinosenvenezuela,15527,0,0,,no_es,Pueblos de Venezuela (turismo).
+muestra,39,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,jennof66,2932,0,0,,no_es,Cuenta personal de San Cristóbal; solo el término con «ia».
+muestra,40,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,thesocialcreativesclub,265400,0,0,,dudosa,"Tutoriales de edición en CapCut: apps, no tecnología en sí."
+muestra,41,technology,"Mi marca (tecnologia, b3dbc01d)",search,search,tiktok,publico_es,169600,0,0,,no_es,Periódico español.
+muestra,42,technology,"Mi marca (tecnologia, b3dbc01d)",out_targeted,out,tiktok,sarahsiriphone93,5771,0,0,,no_es,Videojuegos de terror.
+muestra,43,technology,"Mi marca (tecnologia, b3dbc01d)",out_targeted,out,tiktok,jampacksam,65400,0,0,,del_rubro,Noticias de gaming y tecnología (bio en inglés «tech news»).
+muestra,44,technology,"Mi marca (tecnologia, b3dbc01d)",out_targeted,out,tiktok,conectados.ai,53389,0,0,,dudosa,"Nombre «conectados.ai» y término inteligencia artificial, sin bio ni reels."
+muestra,45,technology,"Mi marca (tecnologia, b3dbc01d)",out_targeted,out,tiktok,jaydanwithana,,0,0,,del_rubro,"Tecnología barata (budgettech, techtok)."
+muestra,46,technology,"Mi marca (tecnologia, b3dbc01d)",out_random,out,tiktok,eva.loores,3814,0,0,,no_es,Viajes.
+muestra,47,technology,"Mi marca (tecnologia, b3dbc01d)",out_random,out,tiktok,rennvs11,41651,0,0,,no_es,Meseras de restaurante.
+muestra,48,technology,"Mi marca (tecnologia, b3dbc01d)",out_random,out,tiktok,natestechtavern,3461,0,0,,no_es,Videojuegos.
+muestra,49,technology,"Mi marca (tecnologia, b3dbc01d)",out_random,out,tiktok,papasmashh,1306,0,0,,no_es,Hamburguesería.
+muestra,50,technology,"Mi marca (tecnologia, b3dbc01d)",out_reels,out,instagram,chubbies_burger,139707,0,16,,no_es,Hamburguesería en CDMX.
+muestra,51,technology,"Mi marca (tecnologia, b3dbc01d)",out_reels,out,tiktok,elvergacionpapi,761144,0,9,,no_es,Reseñas de comida en Zulia.
+muestra,52,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,locationswithlois,11900,0,0,,del_rubro,Creadora de viajes y hoteles (inglés).
+muestra,53,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,instagram,dailymail,4936012,0,0,,no_es,Periódico Daily Mail; entró por el emoji 🌎 de la bio.
+muestra,54,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,lisadescubre,26198,0,0,,del_rubro,Viajes y vuelos.
+muestra,55,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,rauvlogging,18958,0,0,,del_rubro,Vlogs de viaje por Madrid y España.
+muestra,56,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,wilphotography_vzla,1266,0,0,,dudosa,Fotografía y entrevistas en Maracaibo; «aventuras» en el nombre.
+muestra,57,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,viajes.gales,141,0,0,,del_rubro,Viajes (cuenta pequeña).
+muestra,58,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,instagram,chubbies_burger,139707,1,16,,no_es,Hamburguesería; entró por el hashtag «viajar» de un reel en el aeropuerto.
+muestra,59,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,tachira.turismo,17201,0,0,,del_rubro,Turismo de Táchira: referente local directo.
+muestra,60,travel_lifestyle,"Mi marca (viajes, 431d7d90)",profile,profile,tiktok,childfree.clerb,755,0,0,,no_es,Estilo de vida sin hijos; entró por «lifestyle».
+muestra,61,travel_lifestyle,"Mi marca (viajes, 431d7d90)",reels,reels,tiktok,peetfoodie,208842,6,16,,dudosa,Reseñas de comida con algún viaje (Los Roques); 6 de 16 reels nombran viajes.
+muestra,62,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,klaudia_kobiela,284658,0,0,,dudosa,"Sin bio, hashtags ni reels; solo el término «lifestyle»."
+muestra,63,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,itsrivee,130934,0,0,,dudosa,"Sin bio, hashtags ni reels; solo el término «viajes»."
+muestra,64,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,olamideposh__,41890,0,0,,dudosa,Fotógrafo; solo el término «lifestyle».
+muestra,65,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,la_titi_53,4285,0,0,,no_es,Música viral; solo el término «viajero».
+muestra,66,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,notidominicana,764516,0,0,,no_es,Noticias de República Dominicana.
+muestra,67,travel_lifestyle,"Mi marca (viajes, 431d7d90)",search,search,tiktok,soyviajeropodcast,1320,0,0,,del_rubro,Pódcast de viajes.
+muestra,68,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_targeted,out,instagram,mundoappleandroid,1324,0,0,,no_es,Venta y reparación de celulares.
+muestra,69,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_targeted,out,tiktok,reinas.de.los.4.m,2576,0,0,,no_es,Concurso de belleza.
+muestra,70,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_targeted,out,instagram,its_gamma,74,0,0,,no_es,Videojuegos.
+muestra,71,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_targeted,out,instagram,yoghe_adrian,46705,0,0,,no_es,Periodista de noticias.
+muestra,72,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_random,out,tiktok,samuelvillegas369,109,0,0,,no_es,Sin contenido.
+muestra,73,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_random,out,tiktok,elprompttok,49861,0,0,,no_es,Programación.
+muestra,74,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_random,out,tiktok,maecgaminghn,3977,0,0,,no_es,Videojuegos.
+muestra,75,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_random,out,tiktok,burgeniero,71486,0,0,,no_es,Hamburguesas.
+muestra,76,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_reels,out,tiktok,binemugha,9201,0,7,,no_es,Ingeniero de software.
+muestra,77,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_reels,out,tiktok,kreaconk111,8589,0,10,,no_es,Influencers con IA y motivación.
+muestra,78,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,plazamexico.lakel,330,0,0,,dudosa,Restaurante mexicano con humor de meseros (restauranthumor).
+muestra,79,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,ng.sports07,41351,0,0,,no_es,Tienda de zapatos en Ocaña; un hashtag «humor» suelto.
+muestra,80,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,lairalys,319807,0,0,,dudosa,Comida venezolana en Lima con humor.
+muestra,81,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,b1anca90,1411,0,0,,del_rubro,"Comedia (comedyshow, risas)."
+muestra,82,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,emersrhw7mu,3,0,0,,del_rubro,"Humor (funny, comedy), aunque 3 seguidores."
+muestra,83,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,datos_offkpop,121329,0,0,,dudosa,"Datos de k-pop: música, poco de humor."
+muestra,84,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,instagram,miguelsanchez7,9868,0,0,,no_es,Modelo de moda y fitness; entró por «artística» en un hashtag.
+muestra,85,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,instagram,livenation,1178917,0,0,,del_rubro,"Conciertos (entretenimiento), en inglés."
+muestra,86,entertainment,"Mi marca (humor, 4ef15d6d)",profile,profile,tiktok,lirycsdetodo12,2563,0,0,,del_rubro,Letras de canciones (música).
+muestra,87,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,instagram,zhamirazambranomusic,4083715,0,0,,del_rubro,Cantante (música); candidata por su propio nombre.
+muestra,88,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,tiktok,comedianteererivaldonery,3586,0,0,,del_rubro,Comediante.
+muestra,89,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,tiktok,gerberin17,198801,0,0,,del_rubro,Cine mexicano y famosos.
+muestra,90,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,tiktok,henrycandle45,18412,0,0,,dudosa,Sin datos; solo el término «humor».
+muestra,91,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,tiktok,aniah6714,2610,0,0,,dudosa,Sin datos; solo el término «música».
+muestra,92,entertainment,"Mi marca (humor, 4ef15d6d)",search,search,tiktok,marikita53,5091,0,0,,dudosa,Sin datos; solo el término «comediante».
+muestra,93,entertainment,"Mi marca (humor, 4ef15d6d)",out_targeted,out,tiktok,hamburgerfactorycr,18405,0,0,,no_es,Hamburguesería en Costa Rica.
+muestra,94,entertainment,"Mi marca (humor, 4ef15d6d)",out_targeted,out,tiktok,venezuelanmemes,29697,0,0,,del_rubro,"Memes venezolanos: humor, justo el rubro."
+muestra,95,entertainment,"Mi marca (humor, 4ef15d6d)",out_targeted,out,instagram,tech,377322,0,0,,no_es,Noticias de tecnología.
+muestra,96,entertainment,"Mi marca (humor, 4ef15d6d)",out_targeted,out,tiktok,historia_de_una_cancion,,0,0,,dudosa,Historia de canciones y opinión.
+muestra,97,entertainment,"Mi marca (humor, 4ef15d6d)",out_random,out,tiktok,gm429003,2566,0,0,,no_es,Videojuegos.
+muestra,98,entertainment,"Mi marca (humor, 4ef15d6d)",out_random,out,tiktok,zalabsdigitall,61,0,0,,no_es,Herramientas de IA.
+muestra,99,entertainment,"Mi marca (humor, 4ef15d6d)",out_random,out,tiktok,klaudia_kobiela,284658,0,0,,dudosa,Sin datos; solo el término «lifestyle».
+muestra,100,entertainment,"Mi marca (humor, 4ef15d6d)",out_random,out,tiktok,ffeer.chaa,209,0,0,,no_es,"Cuenta personal (perros, viajes)."
+muestra,101,entertainment,"Mi marca (humor, 4ef15d6d)",out_reels,out,tiktok,samys.sc,5825,0,8,,no_es,Hamburguesería de Táchira.
+muestra,102,entertainment,"Mi marca (humor, 4ef15d6d)",out_reels,out,tiktok,beatrizcontreras31,2789374,0,7,,no_es,Recetas mexicanas.
+muestra,103,real_estate,Inmobiliaria UY (simulado),profile,profile,tiktok,nahum.el.constructor,253234,0,0,,del_rubro,Construcción y desarrollo inmobiliario.
+muestra,104,real_estate,Inmobiliaria UY (simulado),profile,profile,tiktok,majov186,321,0,0,,del_rubro,Agente inmobiliaria en San Cristóbal.
+muestra,105,real_estate,Inmobiliaria UY (simulado),profile,profile,instagram,evtvmiami,2650249,0,0,,no_es,Canal de noticias; entró por el hashtag «propertymanagementflorida».
+muestra,106,real_estate,Inmobiliaria UY (simulado),profile,profile,instagram,cookinginthemidwest,2231927,0,0,,no_es,Recetas de cocina; entró por el emoji 🏡 de la bio.
+muestra,107,real_estate,Inmobiliaria UY (simulado),profile,profile,tiktok,remaxnobel,1869,0,0,,del_rubro,RE/MAX San Cristóbal (inmobiliaria).
+muestra,108,real_estate,Inmobiliaria UY (simulado),reels,reels,tiktok,georchauuu,31215,13,43,,dudosa,Página de chismes y clasificados de Capacho; algunos reels venden casas o fincas.
+muestra,109,real_estate,Inmobiliaria UY (simulado),out_targeted,out,tiktok,fimami10,67,0,0,,no_es,Desarrollo web.
+muestra,110,real_estate,Inmobiliaria UY (simulado),out_random,out,tiktok,weekendroy321,9734,0,0,,no_es,Hamburguesas.
+muestra,111,real_estate,Inmobiliaria UY (simulado),out_random,out,tiktok,woodmanburgers,989208,0,0,,no_es,Hamburguesería.
+muestra,112,real_estate,Inmobiliaria UY (simulado),out_random,out,tiktok,winekulture_htx,1631,0,0,,no_es,"Tecnología, vino y viajes."
+muestra,113,real_estate,Inmobiliaria UY (simulado),out_random,out,tiktok,somesoba,69778,0,0,,no_es,Videojuegos.
+muestra,114,real_estate,Inmobiliaria UY (simulado),out_reels,out,tiktok,jefersonmesa,3010,0,7,,no_es,Programador.
+muestra,115,real_estate,Inmobiliaria UY (simulado),out_reels,out,tiktok,upbeateats,5118,0,10,,no_es,Recetas de sándwiches.
+muestra,116,food_drink,nibbles burger,out_probe,out,tiktok,4neeka,187164,0,0,,del_rubro,Recetas de hamburguesas (burgertok) — fuera: la taxonomía no tiene «burger».
+muestra,117,food_drink,nibbles burger,out_probe,out,tiktok,hamburguesas_mati,,0,0,,del_rubro,Hamburguesería por su nombre; sin otros datos.
+muestra,118,food_drink,nibbles burger,out_probe,out,tiktok,janece._,28478,0,0,,del_rubro,Cocina de smash burgers (inglés).
+muestra,119,food_drink,nibbles burger,out_probe,out,tiktok,dacasmashburger,12820,0,0,,del_rubro,Hamburguesería en Barranquilla.
+muestra,120,food_drink,nibbles burger,out_probe,out,tiktok,smashers,12,0,0,,dudosa,"12 seguidores, sin datos salvo el nombre «smashers»."
+muestra,121,food_drink,nibbles burger,out_probe,out,tiktok,anniefoodie,1027,0,0,,del_rubro,«foodie» en el nombre y #nycfood; el perfil no lo dice con las palabras de la regla.
+muestra,122,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,luminair.io,7649,0,0,,del_rubro,Programación con IA (aicoding).
+muestra,123,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,tatechtips,3569751,0,0,,del_rubro,"Trucos de tecnología, 3,6 M (techtips)."
+muestra,124,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,bestofflinegamez1,266239,0,0,,no_es,Juegos para Android.
+muestra,125,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,ashenbot,12628,0,0,,del_rubro,"IA y programación (ai, coding, claude)."
+muestra,126,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,andresvidoza,264905,0,0,,del_rubro,"Tecnología Apple (techtok, macbook)."
+muestra,127,technology,"Mi marca (tecnologia, b3dbc01d)",out_probe,out,tiktok,knightenator,107000,0,0,,dudosa,"Streaming, gaming y unboxing de tecnología."
+muestra,128,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,cooking_recipescr,2112981,0,0,,no_es,Recetas.
+muestra,129,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,5xrvox,11338,0,0,,no_es,Programación.
+muestra,130,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,tripleten.tech,190429,0,0,,no_es,Programación.
+muestra,131,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,bun_run,893,0,0,,no_es,Hamburguesas.
+muestra,132,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,carlos16perez,522,0,0,,no_es,Hamburguesas.
+muestra,133,travel_lifestyle,"Mi marca (viajes, 431d7d90)",out_probe,out,tiktok,digitalworldbn,9717,0,0,,no_es,Redes sociales.
+muestra,134,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,gaminglife199,56,0,0,,no_es,Videojuegos.
+muestra,135,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,princeonpluto,703163,0,0,,del_rubro,"Humor (funny), 703 mil seguidores."
+muestra,136,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,laxmipokharel64,19432,0,0,,dudosa,"Momentos graciosos, en nepalí."
+muestra,137,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,tabbyst4r,1171,0,0,,no_es,Clips de videojuegos.
+muestra,138,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,this.is.quanta,60978,0,0,,no_es,Divulgación científica en francés.
+muestra,139,entertainment,"Mi marca (humor, 4ef15d6d)",out_probe,out,tiktok,technodivine1,382483,0,0,,no_es,Drama de streamers.
+reels,0,technology,,cuentas_con_reels,,tiktok,carterpcs,,0,9,no,del_rubro,"Tecnología (iPhone, PC); captions con «#Tech» en inglés"
+reels,1,food_drink,,cuentas_con_reels,,tiktok,carlosdelgadosc,,2,9,no,dudosa,"Creador local de San Cristóbal, mezcla; 2 de 9 reels de comida"
+reels,2,food_drink,,cuentas_con_reels,,tiktok,dannibecos,,1,8,no,dudosa,Creador local que a veces prueba comida (1 de 8)
+reels,3,technology,,cuentas_con_reels,,tiktok,jefersonmesa,,4,7,si,del_rubro,Programador
+reels,4,technology,,cuentas_con_reels,,tiktok,ailee.developer,,2,8,no,del_rubro,"Programadora (inglés, #programmer)"
+reels,5,food_drink,,cuentas_con_reels,,tiktok,thegoldenbalance,,1,11,no,del_rubro,Recetas en inglés
+reels,6,food_drink,,cuentas_con_reels,,tiktok,foodporn,,12,39,si,del_rubro,Comida
+reels,7,food_drink,,cuentas_con_reels,,tiktok,on_todays_bake,,0,7,no,del_rubro,Recetas en inglés
+reels,8,food_drink,,cuentas_con_reels,,tiktok,elvergacionpapi,,8,9,si,del_rubro,Reseñas de restaurantes VE
+reels,9,food_drink,,cuentas_con_reels,,tiktok,samuelgarciasoy,,5,8,si,del_rubro,Lugares para comer en Caracas
+reels,10,food_drink,,cuentas_con_reels,,tiktok,cocinandoconlorena3,,6,6,si,del_rubro,Comida venezolana
+reels,11,technology,,cuentas_con_reels,,tiktok,the__tech_guy,,10,10,si,del_rubro,Aprende Java
+reels,12,food_drink,,cuentas_con_reels,,tiktok,dlameats,,9,9,si,del_rubro,Reseñas de comida
+reels,13,technology,,cuentas_con_reels,,tiktok,itzyoboimarvs,,7,7,si,dudosa,Letras de canciones con hashtags de programación
+reels,14,technology,,cuentas_con_reels,,tiktok,juliag65701,,7,7,si,del_rubro,Programación y sistemas
+reels,15,technology,,cuentas_con_reels,,tiktok,videosia280,,0,2,no,del_rubro,Contenido con IA (herramientas)
+reels,16,food_drink,,cuentas_con_reels,,tiktok,upbeateats,,5,10,si,del_rubro,Sándwiches (inglés)
+reels,17,food_drink,,cuentas_con_reels,,tiktok,beatrizcontreras31,,7,7,si,del_rubro,Recetas mexicanas
+reels,18,food_drink,,cuentas_con_reels,,tiktok,thezachchoi,,2,10,no,del_rubro,Recetas (inglés)
+reels,19,technology,,cuentas_con_reels,,tiktok,datascienceluis.ai,,1,7,no,del_rubro,Ciencia de datos / doctorado
+reels,20,technology,,cuentas_con_reels,,tiktok,diegodinezr,,10,10,si,del_rubro,Ingeniero de software
+reels,21,technology,,cuentas_con_reels,,tiktok,pabloo.ppz,,1,10,no,del_rubro,Informática
+reels,22,technology,,cuentas_con_reels,,tiktok,becend_dev,,7,9,si,dudosa,Programación en ruso
+reels,23,food_drink,,cuentas_con_reels,,tiktok,diliaavila95,,7,7,si,del_rubro,Recetas
+reels,24,food_drink,,cuentas_con_reels,,tiktok,thesauceboss__,,7,7,si,del_rubro,Reseñas de restaurantes
+reels,25,food_drink,,cuentas_con_reels,,instagram,smash_hiro,,1,5,no,del_rubro,Hamburguesería (España)
+reels,26,food_drink,,cuentas_con_reels,,tiktok,devourpower,,18,39,si,del_rubro,Comida
+reels,27,food_drink,,cuentas_con_reels,,tiktok,hotdogsyhamburguesas,,0,10,no,del_rubro,Perros calientes y hamburguesas (México)
+reels,28,food_drink,,cuentas_con_reels,,tiktok,shelby.eating,,8,10,si,del_rubro,Mukbang
+reels,29,food_drink,,cuentas_con_reels,,tiktok,keith_lee125,,5,7,si,del_rubro,Crítico de comida
+reels,30,food_drink,,cuentas_con_reels,,tiktok,soyelarturito,,7,7,si,del_rubro,Reseñas de comida por el mundo
+reels,31,travel_lifestyle,,cuentas_con_reels,,tiktok,soyelarturito,,1,7,no,dudosa,Reseñas de comida por el mundo
+reels,32,travel_lifestyle,,cuentas_con_reels,,tiktok,dunia_santos_urbina,,0,8,no,del_rubro,Viajes por países
+reels,33,food_drink,,cuentas_con_reels,,tiktok,lareceta_casera,,7,7,si,del_rubro,Recetas
+reels,34,food_drink,,cuentas_con_reels,,tiktok,kelvynpadillaa,,7,25,no,del_rubro,Retos y lugares de comida en VE (7 de 25 reels)
+reels,35,entertainment,,cuentas_con_reels,,tiktok,soyjaviero,,0,3,no,del_rubro,Comedia
+reels,36,entertainment,,cuentas_con_reels,,tiktok,maxcomedian,,1,9,no,del_rubro,Comediante
+reels,37,technology,,cuentas_con_reels,,tiktok,binemugha,,5,7,si,del_rubro,Ingeniero de software
+reels,38,real_estate,,cuentas_con_reels,,tiktok,georchauuu,,13,43,si,dudosa,Chismes y clasificados de Capacho
+reels,39,food_drink,,cuentas_con_reels,,tiktok,samys.sc,,2,8,no,del_rubro,Hamburguesería de Táchira
+reels,40,food_drink,,cuentas_con_reels,,tiktok,monza.sc,,6,6,si,dudosa,"Cuenta de San Cristóbal con #comidarapida, contenido personal"
+reels,41,food_drink,,cuentas_con_reels,,instagram,chubbies_burger,,12,16,si,del_rubro,Hamburguesería
+reels,42,food_drink,,cuentas_con_reels,,tiktok,peetfoodie,,13,16,si,del_rubro,Reseñas de comida con viajes
+reels,43,travel_lifestyle,,cuentas_con_reels,,tiktok,peetfoodie,,5,16,si,dudosa,Reseñas de comida con viajes
+reels,44,food_drink,,cuentas_con_reels,,tiktok,meatlicious_,,1,10,no,del_rubro,Recetas de pasta (inglés)
+reels,45,food_drink,,cuentas_con_reels,,tiktok,joeburgerchallenge,,1,7,no,del_rubro,Comida de viaje
+reels,46,travel_lifestyle,,cuentas_con_reels,,tiktok,joeburgerchallenge,,0,7,no,dudosa,Comida de viaje
+reels,47,food_drink,,cuentas_con_reels,,tiktok,robegrill,,5,13,si,del_rubro,Recetas y comida
+reels,48,food_drink,,cuentas_con_reels,,tiktok,tommywinkler,,5,7,si,del_rubro,Recetas y comida

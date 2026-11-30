@@ -576,3 +576,36 @@ def test_the_bar_can_go_under_the_tracks() -> None:
     stack = str(tl.timeline_layout(rx.text("t"), rx.text("a"), bar_below=True).render())
     assert "q-tl-stack--bar-below" in stack
     assert ".q-tl-stack--bar-below .q-tl-stack__actions { order: 2; }" in _CSS
+
+
+class _RefState(rx.State):
+    """m-25142725: a reference whole under «Parte con IA 1», and that part's column."""
+
+    refs: list[dict[str, str]] = []
+    columns: list[dict[str, str]] = []
+    selected: str = ""
+
+    @rx.event
+    def pick(self, block_id: str) -> None:
+        self.selected = block_id
+
+
+def test_a_reference_and_its_column_say_the_ai_part_they_slide_with() -> None:
+    from Qualify import clip_refs_vm as refs
+
+    spans = [{"id": "ai:p1", "n": 1, "entry": 0, "start": 2.0, "end": 7.0}]
+    plan = {"parts": [], "used_by": {}, "ignored": {}, "unused": [], "caps": {}}
+    item = refs.new_item([], "photo", ["uploads/t/a.jpg"], 2.0, 7.0)
+    (row,) = refs.rows([item], plan, 12.0, spans=spans)
+    (column,) = refs.columns(spans, plan)
+    assert row["follow"] == "ai:p1" and column["id"] == "ai:p1"
+    names = {"index": "0", "kind": "refphoto", "name": "n", "empty": "e", "cls": "c"}
+    lane = str(
+        tl._ref_lane(
+            _RefState.refs, names, selected=_RefState.selected, on_select=_RefState.pick
+        ).render()
+    )
+    assert "data-tl-follow" in lane
+    media = tl._lane(vm.TRACK_MEDIA, _State.media, selected=_State.selected, on_select=_State.pick)
+    assert "data-tl-follow" not in str(media.render())  # only a reference follows
+    assert "data-tl-follow" in str(rx.foreach(_RefState.columns, tl._ref_column).render())

@@ -157,15 +157,181 @@ veces: cuentas leídas hace menos de 24 h, transcripciones y veredictos guardado
   Una búsqueda `manual` que termina mal no pone «No pudimos traer ideas nuevas» sobre las
   ideas guardadas.
 - **Barra:** en la versión ancha, el botón va después de «Competidores» y antes de «Quitar
-  filtros», para que no cambie de lugar cuando aparece ese botón. El ícono es `search`;
+  filtros», para que no cambie de lugar cuando aparece ese botón. El ícono es `radar`
+  (Deivid, 2026-11-26, en RF-02b; antes era la lupa `search`);
   mientras busca, el texto y el nombre accesible dicen «Buscando…», y el aviso «Estamos
   buscando…» es un `callout` informativo dentro de la única región `role="status"`. Desde
   1000 px de barra lleva texto; entre 760 y 1000 px solo el ícono, para que la fila no se
-  parta (medido en vivo: a ~780 px los chips quedan entre 92 y 117 px y «Buscar» no cabe). En la versión angosta
-  es un tercer botón de solo ícono de 44 px, en la misma fila que «Filtros» y «Competidores»,
-  con su nombre en `aria-label` y `title`.
+  parta (medido en vivo: a ~780 px los chips quedan entre 92 y 117 px y «Buscar» no cabe).
+  Con RF-02b la fila ancha empieza en 850 px y el texto del botón sigue desde 1000 px. En la
+  versión angosta es un tercer botón de solo ícono de 44 px, en la misma fila que «Filtros» y
+  «Competidores», con su nombre en `aria-label` y `title`.
 - Sin migración y sin llamadas pagadas en las pruebas (fakes detrás de la compuerta real).
   Costo: ≈ USD 0,10–0,15 por búsqueda, aprobado por Deivid para producción.
+
+**RF-07a y RF-07b, pantalla (m-25119467 y m-25119482; flujo de Deivid del 2026-11-27):
+«Descubrir cuentas nuevas».** Código: `Qualify/discover_accounts_view.py` (estado y vista),
+`discover_accounts_vm.py` (textos, filtros, tarjetas, cuándo se ofrece la búsqueda) y
+`discover_accounts_provider.py` (las puertas al backend). `discover_reels.py` solo lleva los
+ganchos: las entradas, el `drawer` montado una vez y la vista en lugar de la lista.
+
+- **Entrada** (sobre la barra de RF-02b): en la fila ancha, justo después del botón de lado
+  («Competidores» / «Inspiraciones») y antes de «Buscar reels nuevos» (`bar_button`), con el
+  ícono `telescope` (no se usa en otra parte de la app y no se confunde con el `radar` de la
+  búsqueda ni con el `rotate-ccw` de «Quitar filtros»). Solo el ícono, de 44 px, hasta **1130 px
+  de barra**; desde ahí, también las palabras. Cortes: **780 px** fila ancha (ya contaba este
+  ícono), **920 px** palabras de «Buscar reels nuevos», **1130 px** palabras de «Descubrir
+  cuentas nuevas» (suma en `assets/qualify-creative.css`: 903 + ~178 ≈ 1081 + ~2 %, subido a 1130
+  por el peor caso, ~1121). En la barra angosta (Deivid, 2026-11-27: siempre visible, en los dos
+  lados y en todos los anchos) va como botón de ícono de 44 px: [Filtros · N | Competidores |
+  telescopio | búsqueda]; ya no está en el panel «Filtros». Cortes de esa fila (suma en el CSS):
+  «Filtros» muestra sus palabras desde **380 px** de barra (debajo, solo su ícono y, con filtros
+  activos, un número pequeño al lado; `soft` si filtra, con «Filtros: N activos» como nombre);
+  el botón de lado muestra su ícono desde **320 px** (debajo, solo su palabra). Con ~290 px de
+  barra todavía cabe todo entero; más angosto, la
+  palabra del botón de lado terminaría en «…» (el telescopio y la búsqueda siempre enteros).
+  También queda en el aviso «Aún no elegiste a tus competidores». Al cerrarse, el foco vuelve al botón que lo abrió.
+- **Panel: solo filtros.** Un `drawer` del sistema (desde la derecha en escritorio, desde abajo
+  en el teléfono, el corte de 640 px del propio `drawer`) con Canal, Seguidores, **Lugar**
+  («Todas»; «Tu país (Colombia)», de `tenants.country`; y «Locales (Cúcuta)», las cuentas que
+  alguna búsqueda por la ciudad del negocio encontró: `connect.city` contra
+  `creator_sightings.city_slug`, sin migración; sin ciudad no se ofrece; la ciudad se escribe
+  como la guardó el dueño y, si vino toda en minúsculas o mayúsculas, con mayúscula inicial en
+  cada palabra: «Locales (Tachira)», sin adivinar tildes; lo mismo en el «País» de RF-02b), Vistas por video e
+  Interacción, con las mismas filas `q-reels-option` de la hoja «Filtros». **Sin filtro de
+  rubro para elegir, pero la vista siempre se queda en el rubro del negocio** (Deivid,
+  2026-11-27; antes la lista gratis no filtraba por rubro y salían cuentas de otros temas):
+  entra una cuenta a la que la revisión de cuentas le dio ese rubro (`creators.rubro`) o, si
+  todavía no tiene rubro, una cuya bio, categoría, hashtags o algún término de búsqueda que la
+  encontró nombran el rubro (las palabras de `discovery_seed.NICHE_TAXONOMY`, gratis, sin IA).
+  Una cuenta con otro rubro, o sin rubro y sin esas palabras, queda fuera. Sin rubro del negocio
+  no se muestra ninguna cuenta: «Para mostrarte cuentas de tu rubro, primero elige el rubro de
+  tu negocio en tu identidad de marca.». En `qualify_rf05_live` (nibbles burger, comida y
+  bebida): 0 de 3.453 cuentas tienen rubro revisado, y con esta regla quedan 650 de las 3.425
+  que no sigue (por bio/categoría/hashtags, 549; por términos de búsqueda, 402).
+  **Vuelta 10 (Deivid, 2026-11-27): un término de búsqueda solo ya no basta**, porque las
+  búsquedas traen ruido (una viajera hallada por «restaurantes», 0 de 8 reels de comida; un
+  influenciador local con 2 comidas patrocinadas en 9 reels). Una cuenta sin rubro revisado
+  entra si su bio, categoría o hashtags nombran el rubro, o si lo nombran los textos de sus
+  reels guardados del último año en **al menos 2 reels y al menos el 30 %**
+  (`REELS_RUBRO_MIN`, `REELS_RUBRO_SHARE`): medido ese día, las halladas solo por término
+  sacaron 0/8, 0/7 y 2/9 (22 %) frente a 10/10 de un creador de comida, y las de comida con
+  bio en español, entre 50 y 100 %. La que solo nombra un término y no tiene reels guardados
+  queda como **candidata** (`RUBRO_BY_SEARCH`): «Listo» trae primero las seguras y después
+  las candidatas, y una candidata traída solo aparece si sus textos pasan la misma regla (el
+  crédito ya se gastó; la pantalla no se ensucia). Con la regla nueva, para nibbles: 548 por
+  bio/categoría/hashtags, 1 por sus reels y 97 candidatas (antes 648). De las traídas ese día
+  quedan fuera `carlosdelgadosc` (2 de 9, 22 %), `dunia_santos_urbina` (0 de 8) y
+  `on_todays_bake` (0 de 7: textos en inglés, las palabras son en español). En los textos de
+  los reels no cuentan las palabras de la taxonomía que nombran casi cualquier reel
+  (`CAPTION_AMBIGUOUS`: «música», «artista», «casa», «venta de», «app», «hotel», «blogger»…);
+  en la bio sí. La consulta calcula el motivo una vez por cuenta y solo lee `public_reels` de
+  las que el perfil no decide: medida en `qualify_rf05_live` con `EXPLAIN ANALYZE`, 0,6 s (antes
+  1,6 s), casi todo en las expresiones regulares sobre perfiles y términos. **Vuelta 11**
+  (RUBRO-001, `docs/modelos-generativos/pruebas.md`): las palabras del filtro se ajustan con la
+  medición de 140 cuentas etiquetadas a mano (`FILTER_EXTRA` / `FILTER_DROP`, solo del filtro:
+  la búsqueda de «Negocios parecidos al tuyo» sigue con `NICHE_TAXONOMY` sin cambios), el nombre
+  y el handle cuentan como perfil y «ia» no se lee en los términos; precisión total 67 % → 79 % (sin `meme` ni `comedy` en humor).
+  Un negocio sin rubro (`connect.sector` vacío) nunca ve el pool sin filtrar ni paga lecturas
+  por él: ni la vista, ni «Listo», ni «Buscar más cuentas en TikTok», ni las candidatas
+  (`provider.page` devuelve la lista vacía sin rubro y `provider.search_more` se niega); ve
+  el aviso («Para mostrarte cuentas de tu rubro, primero elige la categoría de tu negocio en tu
+  identidad de marca.») con «Elegir mi categoría». **Vuelta 12** (Deivid, 2026-11-27): «Tu
+  rubro y tus etiquetas» del Brand Kit (`/brand/kit?seccion=rubro`) tiene ahora el mismo
+  selector «Categoría» del flujo de conexión (`SECTOR_OPTIONS`, `_select_field`); muestra la
+  guardada y «Guardar» la escribe en `connect.sector` junto al rubro y las etiquetas
+  (`brand_finish.save_rubro`, solo esas llaves, por `tenant_session`). No dispara nada más: ni
+  búsqueda, ni Claude, ni la siembra de «Negocios parecidos al tuyo» (el selector del flujo de
+  conexión sí pide etiquetas a Claude para un influenciador en su paso de rubro; el Brand Kit
+  usa su propio borrador y nunca ese evento). El botón del aviso lleva ahí con «‹ Ideas de
+  videos» para volver; «Ir a «Tu rubro y tus etiquetas»» abre la sección y pone el foco en el
+  selector si no hay categoría; al volver, «Listo» relee la categoría y la vista ya filtra.
+  Debajo del título aclara
+  que seguir una cuenta solo la guarda en Qualify. En el pie, una línea: «Para mostrarte sus
+  reels usamos hasta 12 lecturas de tu mes.», «Quitar filtros» (si hay alguno) y «Listo».
+- **Vista en la pantalla principal.** «Listo» cambia la lista de «Ideas para tus reels» por
+  tarjetas de reels de cuentas que el negocio no sigue (`creators.discover_accounts`, ordenadas
+  por vistas por video): **una tarjeta por cuenta, con su reel más visto**, hecha con el mismo
+  bloque de las tarjetas de reels (`_reel_media`: portada que se reproduce en su lugar), el
+  @usuario, vistas, antigüedad, lo que se sabe de la cuenta («12 mil seguidores · Colombia ·
+  Comida y bebida» y «4,5 mil vistas por video · 3,2 % de interacción»; con millones lleva
+  «de»), y **«Seguir como inspiración» / «Seguir como competidor»** (lado a lado si caben, si no
+  uno por línea a todo el ancho; sin «Detractor»). Al seguir, la cuenta queda con su etiqueta
+  (`follow_account`, con el id del dueño), la vista se cierra y la pantalla va al lado de esa
+  cuenta (inspiraciones o competidores) con el filtro «Cuenta» puesto en ella sola
+  (`DiscoverReelsState.show_followed`, gratis). Sus reels aparecen ahí cuando pasen por la
+  revisión de producto (pendiente de decisión: ver la nota de la sexta vuelta). Arriba, un panel suave con «Estás viendo reels de cuentas que
+  aún no sigues.» y **«Volver a tus inspiraciones»** (lado a lado si caben; si no, el botón
+  debajo a todo el ancho): vuelve a la lista del lado de inspiraciones. La barra queda igual.
+  Sin resultados: «Todavía no encontramos cuentas nuevas con estos filtros.» con «Cambiar
+  filtros». Ni «Tu producto» ni «Hacer uno parecido» en estas tarjetas: no hay revisión de
+  producto de este negocio para ellas.
+- **Reels: lo guardado gratis, y hasta 12 cuentas pagadas una sola vez.** Lo que ya está en
+  `public_reels` sale gratis. Para las primeras **12 cuentas** sin reels guardados, en el orden de
+  la vista, «Listo» trae su última página (`qualify_api.creators.account_reels`: una página de
+  `/v3/tiktok/profile/videos` o `/v1/instagram/user/reels`, **1 crédito** según el catálogo de la
+  CLI oficial v1.0.87, sin llamadas reales), una cuenta tras otra, pintando cada tarjeta al llegar
+  y con el avance en un `progress_panel` («Trayendo reels de cuentas nuevas: 3 de 12»). Se paga
+  **una sola vez por cuenta, para todos los negocios**: si ya tiene reels guardados o ya se leyó
+  (`reel_accounts.page1_at`), no se paga; dos toques, dos pestañas o dos negocios a la vez pagan
+  una vez (candado por cuenta en el proceso y `try_lock_account` en Postgres, con el estado
+  releído bajo los dos). Cada crédito lo reserva la puerta medida dentro del tope del negocio
+  (150/600) como `reels_list`; la página queda en `vendor_payloads` y cada reel la cita. Si se
+  llega al tope, queda lo que se trajo y sale el texto del día o del mes de RF-05; una cuenta cuya
+  lectura falla no aparece; volver a inspiraciones corta la traída en la cuenta siguiente.
+- **Reuso en inspiraciones y competidores** (Deivid, 2026-11-27). La lectura queda en
+  `reel_accounts` como un recorrido de los días que cubre su página (`covered_days`: hasta el
+  último reel de la página, el mismo corte de las corridas —un fijado viejo al frente no cuenta—,
+  o 365 si la página es toda la cuenta; se guardan todos los reels de la página, sin recortar). Así, si el dueño sigue la cuenta, la corrida semanal y «Ver sus reels ahora» la
+  reusan con su propia regla de frescura (`reel_runs._refresh_need`: recorrido de menos de 72 h
+  que cubra sus días) en vez de pagar la página 1 otra vez; pasada esa regla, la leen como
+  siempre. Antes de este cambio, una cuenta traída aquí quedaba solo con `page1_at` y la corrida
+  la recorría entera de nuevo. Sus reels entran a la revisión de producto normal de la corrida;
+  no hay revisiones nuevas.
+- **Al seguir, la revisión de esa cuenta** (séptima vuelta, Deivid 2026-11-27). Después de
+  llevar al dueño a su lado con «Cuenta» = esa cuenta, se encola la lectura de una sola cuenta
+  de RF-05 («Ver sus reels ahora», `competitors.read_now`), que ahora acepta también cuentas que
+  inspiran: una vez al día, dentro del tope del negocio; la paga el reels-worker. En
+  `reel_runs._read_competitor_now`: la cuenta puede ser `competencia` o `referente` (también
+  más allá de las 12 de `MAX_REFERENTES`); el gasto va a los competidores solo si la cuenta lo
+  es (features `competitor_*`, `competitor_credits`, `competitor_cost_usd`), si no, a los
+  referentes; y los veredictos que encajan con el producto se guardan como **ideas** de esa
+  corrida (el filtro estricto de siempre, `_ideas`). `reel_runs.view` suma a las ideas de la
+  corrida que se muestra las de las lecturas de una cuenta terminadas en los últimos 7 días
+  (`ACCOUNT_IDEAS_DAYS`), sin repetir reels; así aparecen en la lista, fuera de «más reels
+  revisados», con «Hacer uno parecido» cuando se puede (`can_replicate`: el enlace del video de
+  menos de 20 h o la copia en R2). **No se corre el análisis** de esas ideas (cuesta ≈ USD 0,0055
+  por reel); la lectura sí deja, como la corrida semanal, la portada y el video de cada idea en
+  R2 (`reel_worker.production_keep_hook`, sin modelo, borrado a los 30 días), así que «Hacer uno
+  parecido» no se apaga al día siguiente (vuelta 8, 2026-11-27). Mientras esa revisión está en
+  curso, el lado de la cuenta con «Cuenta» = ella ya no muestra «No hay reels con estos
+  filtros»: muestra los reels que Qualify ya guarda de esa cuenta (`public_reels`, gratis, los
+  12 más vistos) en la tarjeta de siempre, sin «Hacer uno parecido» y con la línea «Lo estamos
+  revisando con tus productos.»; sin reels guardados queda solo el aviso. Al terminar, la lista
+  se vuelve a leer y las ideas aprobadas toman su lugar (vuelta 9, Deivid 2026-11-27). La frase
+  «Estás viendo reels de cuentas que aún no sigues.» va centrada, también junto al botón. Si la
+  revisión termina sin nada que mostrar («ninguno encaja», sin reels, un tope o una falla) y
+  «Cuenta» es esa cuenta, queda su aviso y, en lugar de «No hay reels con estos filtros», un
+  botón suave «Ver todas tus inspiraciones» / «Ver todos tus competidores» que quita «Cuenta».
+  Los reels guardados reemplazan la lista solo si «Cuenta» es exactamente esa cuenta, y en
+  «tardando» la pantalla sigue mirando la revisión una vez por minuto.
+  Costo por cuenta: hasta 8 reels revisados con `claude-sonnet-5` (≈ USD 0,01–0,02) y hasta 2
+  transcripciones de Instagram (2 créditos); la lectura se reusa si es fresca (72 h y cubre los
+  días). Sobre la lista: «Estamos revisando sus reels con tus productos. La lista se actualiza
+  sola en unos minutos.», con un reloj que mira cada 12 s (gratis); al terminar, la lista se
+  relee; si ningún reel encaja: «Revisamos sus reels y ninguno encaja con tus productos por
+  ahora.»; tope: el texto del día o del mes de RF-05; más de 15 min: «La revisión de sus reels
+  está tardando más de lo normal. Vuelve en un rato para verlos.». Sin migración.
+- **La barra sobre la vista** (decisión por defecto del coordinador): usar un filtro, el botón de
+  lado o la búsqueda mientras se ven las cuentas nuevas cierra primero esa vista y la lista
+  vuelve con el cambio. En el teléfono, «Filtros» como ícono lleva al lado un número pequeño
+  (`tone_badge`) con los filtros activos; por eso el ícono del botón de lado se ve desde 320 px de
+  barra (antes 300).
+- **Sin pagar:** abrir el panel, filtrar, mostrar lo guardado, seguir y volver solo leen
+  Postgres. Lo único que paga es traer los reels de cuentas nunca leídas y «Buscar más cuentas en
+  TikTok».
+- En la base de prueba `qualify_rf05_live` (2026-11-27), 10 de 3.453 cuentas tienen reels
+  guardados (213 en total), y cada una ya la sigue un negocio.
 
 **RF-02b backend (2026-11-25, m-25119463):** `referentes/reviewed_reels.py` une `creators`
 (`region_code`, `rubro`, de RF-04) con `LEFT JOIN` en Postgres y en el gemelo en memoria.
@@ -177,6 +343,137 @@ Colombia, Venezuela, Uruguay) + «Todas»; `brand_niche(tenant, brand)` lee el r
 un filtro activo quedan fuera (un dato desconocido nunca coincide). Igual para las ideas. El nicho
 **no** se aplica por defecto: la cobertura de rubro es ~0 % hasta que las cuentas vuelvan a pasar
 por la revisión, y filtrar por defecto vaciaría la lista. Sin migración, sin llamadas pagadas.
+
+**RF-02b pantalla (2026-11-26/27, m-25119463, rama `feat/m-25119463-region-nicho-ui`):**
+estado tras la ronda de diseño de Deivid del 2026-11-27.
+- **Dos lados, nunca mezclados.** Sale el chip «Tipo» (Todos / Inspiradores /
+  Competidores). La pantalla abre siempre con los reels de las cuentas que inspiran. El
+  botón de la barra que decía «Competidores» ahora cambia de lado: muestra solo los reels de
+  los competidores y pasa a decir «Inspiraciones» para volver. No existe «Todos». El texto
+  dice adónde va; el nombre accesible dice la acción completa («Ver reels de tus
+  competidores» / «Volver a los reels de tus inspiraciones»). En el lado de los
+  competidores queda `soft`. No lleva `aria-pressed`, porque su texto cambia. Mide lo mismo
+  en los dos estados (las dos palabras en una sola celda de grilla, `.q-reels-side`), así
+  que la barra no salta. En el teléfono sigue en la fila [Filtros · N | Competidores |
+  búsqueda]. «Cuenta» ofrece solo las cuentas del lado que se ve; al cambiar de lado, las
+  cuentas elegidas del otro lado se quitan. El lado no es un filtro: no cuenta en «Filtros
+  · N» y «Restablecer filtros» lo conserva. Al salir y volver, la pantalla abre otra vez en
+  las inspiraciones.
+- **«Tus competidores» ya no se abre desde la barra.** Se mudó a «Negocios parecidos al
+  tuyo» con el ticket **m-25142823** (Deivid, 2026-11-27), que se fusiona en el mismo PR
+  (ver abajo). El estado vacío del lado de los competidores lleva a esa sección
+  («Elegir competidores», `?seccion=referentes`, que la abre y la trae a la vista).
+
+**m-25142823 — «Tus competidores» en «Negocios parecidos al tuyo» (2026-11-27):**
+- **Dónde:** en la página del Brand Kit (`/brand/kit`, `?seccion=referentes`), arriba de
+  la sección «Negocios parecidos al tuyo», antes del tablero (Deivid, 2026-11-27). Es una
+  línea con «Tus competidores», «Marca hasta 6 para que cada lunes te traigamos sus reels
+  nuevos.», cuántos están marcados («3 de 6 marcados») y el botón «Elegir competidores».
+  **Siempre está a la vista.** Si no hay competidores dice «Aún no tienes competidores.
+  Márcalos abajo con «Compite contigo» o elígelos aquí.». El asistente no la monta: allí el
+  tablero es el paso de marcar cuentas.
+- **El panel** (`drawer`; desde abajo en el teléfono, 640 px o menos, y desde la derecha en
+  una ventana más ancha) permite:
+  - ver la lista;
+  - marcar hasta 6 para el lunes;
+  - usar «Ver sus reels ahora»: la misma lectura pagada que firmó Deivid, con los mismos
+    topes y sin llamadas nuevas;
+  - **quitar** un competidor («Quitar»): la cuenta vuelve a «sin clasificar» en el tablero
+    (`BrandConnectState.unmark_account`);
+  - **agregar** («Agregar competidores»): las demás cuentas del tablero, cada una con
+    «Agregar» (nombre accesible «Agregar a @cuenta a tus competidores»;
+    `BrandConnectState.move_account`).
+
+  Las dos últimas usan los eventos del propio tablero, así que la etiqueta se guarda igual
+  que al tocar una tarjeta (`sync_sort`: `set_label` / `clear_label`). Al guardar se releen
+  las filas del panel.
+- **Desde «Ideas para tus reels»:** en el lado de competidores hay una línea sobre la lista,
+  «Estás viendo los reels de tus competidores.», con el botón «Cambiar competidores». Lleva a
+  `/brand/kit?seccion=referentes&volver=/create?modo=ideas&lado=competidores&abrir=competidores`,
+  (`volver` va codificado), con la sección a la vista y el panel ya abierto. «‹ Ideas de
+  videos» vuelve a los reels en
+  el lado de competidores (`?lado=competidores`, que se aplica una sola vez por visita).
+  Va en una línea propia con texto, no en la barra: así ningún chip queda solo y el enlace
+  aparece solo cuando tiene sentido.
+- **Por qué un botón que abre el panel, y no el panel integrado:** reusa el panel tal cual
+  (la misma pieza, el mismo estado y las mismas pruebas), no alarga una sección que ya es
+  larga, y en el teléfono se ve igual que antes. El cambio en `brand_kit_editor.py` es de
+  una línea más el import.
+- **Cómo:** las vistas del panel salieron de `discover_reels.py` a un módulo propio,
+  `Qualify/competitors_panel.py`: `competitors_section`, `competitors_opener`, el `drawer`
+  y las filas. La lógica sigue en `DiscoverReelsState` (`toggle_weekly`, `read_competitor`,
+  `refresh_competitors`), así que la pantalla de reels y la sección comparten un solo
+  estado. Lo nuevo es `load_competitors`: lee las filas del negocio en sesión al montar la
+  sección y de nuevo al abrir el panel, solo con Postgres y sin pagar. La sección monta su
+  propio reloj mientras una lectura manual está en curso. La pantalla de reels conserva el
+  suyo, para que una lectura empezada en la sección muestre sus reels al terminar.
+- **Scroll en teléfono y tablet (prueba en vivo de Deivid, 2026-11-27).** La hoja desde
+  abajo (`drawer(side="bottom")`) no hacía scroll: con la hoja «Filtros» abierta a 375 px,
+  su columna (cabeza, cuerpo y pie) crecía con el contenido (1479 px dentro de un panel de
+  690 px). Así, `.q-drawer-body` nunca hacía scroll y el pie quedaba fuera de la pantalla.
+  - **Causa:** el `height: 100%` de la columna no tiene contra qué medirse cuando la hoja
+    tiene `height: auto`. El cajón de la derecha funcionaba solo porque mide `100dvh`.
+  - **Arreglo** en la regla compartida (`assets/qualify.css`):
+    `.rt-DialogContent.q-drawer > .rt-Flex { flex: 1 1 auto; min-height: 0; }` y la cabeza
+    y el pie con `flex-shrink: 0`. Vale para todos los `drawer`: la hoja «Filtros», «Tus
+    competidores» y cualquier otro que use la primitiva (por ejemplo «Descubrir cuentas
+    nuevas», si la usa).
+  - Lo protege un test que fija la regla y la estructura de la primitiva.
+- **«País»** (el ticket decía «Región») tiene tres opciones. Cada una aparece solo si el
+  negocio tiene ese dato. Sin país ni ciudad, no hay chip ni grupo «País».
+  - «Todos»: sin filtro de lugar (ux-designer, 2026-11-27: concuerda con «País»).
+  - «Tu país»: el país del negocio, `tenants.country` (`reels_discovery.business_country`,
+    una lectura por clave primaria con `tenant_session`). Muestra el nombre del país debajo y
+    en el chip.
+  - «Locales»: la ciudad del Brand Kit, `connect.city` (`reels_discovery.business_city`,
+    con `tenant_session`; la misma que usan la búsqueda de cuentas y el brief). Muestra la
+    ciudad debajo y en el chip.
+  - **Qué cuenta como local** (backend mínimo, sin migración): una cuenta es local si la
+    tabla global `creator_sightings` la vio bajo un término de búsqueda que nombra la
+    ciudad, con acentos y «ñ» doblados (`reviewed_reels.ReelFilters.city`,
+    `term_names_city`, `local_accounts`):
+    - en una búsqueda de varias palabras, la ciudad tiene que aparecer como palabras
+      completas («comida cúcuta», «restaurantes san cristóbal táchira»);
+    - en un hashtag o un usuario de una sola palabra, tiene que ser la palabra entera, o su
+      comienzo o su final con al menos 4 letras más («#cucutafood», «comidacucuta»);
+    - para una ciudad corta (5 letras o menos: Cali, Coro, Melo, Salto) solo cuenta la
+      palabra entera o su final, con al menos 5 letras más («#comidacali»). Así
+      «#caliente», «#coronavirus», «#caramelo» y «#saltodealtura» no cuentan.
+    Una ciudad metida dentro de otra palabra no cuenta: «calidad» no es Cali, «asalto» no es
+    Salto, «corona» no es Coro (lo encontró la revisión independiente). Caso aceptado: «agua
+    de colonia» cuenta para Colonia, porque es la palabra entera. El SQL y Python dan lo
+    mismo en los 14 casos de prueba y en los 4867 avistamientos de la base local. **No se usa
+    `creator_sightings.city_slug` solo:** guarda la ciudad del negocio que hizo la búsqueda,
+    así que una cuenta nacional encontrada desde Cúcuta también la llevaría. Base local del
+    2026-11-27: 3877 avistamientos con `city_slug`, y solo 579 nombran la ciudad en el
+    término (432 de 2948 en «tachira», 147 de 929 en «sancristobal»).
+  - Es un `EXISTS` por fila sobre `ix_sightings_account`: gratis y sin migración.
+- **Ajustes del ux-designer (2026-11-27):**
+  - Sin competidores marcados, el lado de competidores muestra la frase sin el botón
+    «Cambiar competidores». El único camino es «Elegir competidores» del aviso vacío: lleva
+    al mismo sitio (`CHANGE_COMPETITORS_HREF`) y dice «Elígelos en «Tus competidores»,
+    dentro de tu marca. Cuando revisemos sus reels, los verás aquí.».
+  - En la barra angosta, el botón de lado va sin ícono. A 375 px cada botón tiene ~133 px y
+    «Inspiraciones» con ícono ocupa ~140 px, así que sin ícono no se corta.
+  - Los dos enlaces con aspecto de botón son un solo elemento tocable (`as_child` sobre
+    `rx.link`), no un botón dentro de un enlace. Siguen siendo navegación de la app, sin
+    recargar la página, para que la pantalla de reels se desmonte y `leave` corra.
+  - En el panel, el botón para sumar una cuenta dice «Agregar» (nombre accesible «Agregar
+    a @cuenta a tus competidores»).
+- **Sin «Tu rubro: …».** El rubro del negocio es siempre el mismo y no aportaba (Deivid,
+  2026-11-27). Se quitaron `niche_line` y el mapeo «Fitness y salud» → «Ejercicio y salud»,
+  que ya no se mostraba en ninguna parte. El catálogo, la base y el prompt no se tocaron.
+- **Lo que no cambió:** el ícono `radar` de «Buscar reels nuevos». «Quitar filtros» sigue
+  como ícono de 44 px al final de la fila ancha. «Filtros» sigue abriendo desde abajo en el
+  teléfono y desde la derecha en una ventana más ancha.
+- **Cortes de la barra** (cuenta completa en `assets/qualify-creative.css`). Sin el chip
+  «Tipo», el peor caso con un filtro activo es: 88 + 88 + 98 + ~140 («San Cristóbal» en
+  «País») + ~140 (botón de lado) + 44 + 44 + 6 × 12 ≈ 714 px. Se suman 56 px de lugar para
+  «Descubrir cuentas nuevas» como ícono: 770 → **780 px**. Las palabras de «Buscar reels
+  nuevos» aparecen desde **920 px**. Los anchos de «Inspiraciones» y de la ciudad son
+  estimaciones; falta medirlos en vivo. Si «Descubrir cuentas nuevas» llega con palabras,
+  hay que rehacer la cuenta.
+- Sin migración, sin llamadas pagadas.
 
 **RF-09, backend (2026-11-25, `referentes/reel_badges.py`, fórmula `rb-1`):** sin migración
 ni llamadas pagadas; se recalcula al leer, desde `public_reels` y `creators` (globales).
@@ -223,6 +520,23 @@ semanal de ideas de los lunes. Es una puerta de dos vías: sacar la feature del 
 es un cambio de código, sin migración. Cada búsqueda cuesta 1 crédito (≈ USD 0,0019), 2 como
 máximo, y repetirla en la misma semana cuesta 0 porque la respuesta queda en
 `vendor_payloads`. Código: `qualify_api.creators.discover_paid`.
+
+**Pantalla (2026-11-26; desde el 2026-11-27, debajo de las tarjetas de cuentas nuevas).** Solo con menos de 8 cuentas: «Encontramos
+pocas cuentas. ¿Quieres que busquemos más en TikTok?» y el botón «Buscar más cuentas en TikTok»,
+a todo el ancho (sin ninguna cuenta, la pregunta es «¿Quieres que busquemos en TikTok?»). No aparece, y en su lugar va la frase, cuando el filtro Canal es Instagram («Por
+ahora la búsqueda de cuentas nuevas solo funciona en TikTok.»), cuando el presupuesto propio ya se
+gastó («Hoy ya se alcanzó el límite de búsquedas de tu negocio. Inténtalo mañana.» o el mensual;
+se lee gratis al abrir) o cuando no hay rubro para buscar («Para buscar en TikTok, primero elige el
+rubro de tu negocio en tu identidad de marca.»). La búsqueda usa siempre el rubro, la ciudad y
+el país del negocio (Deivid, 2026-11-27); lo que trae queda dentro de «Locales». Se paga solo al pulsar el botón, con el id del dueño. Mientras busca, el botón dice
+«Buscando…» (`aria-busy`); no se puede pulsar mientras se leen o se traen las cuentas.
+Después se dice el resultado en la región `role="status"` de la vista: «Sumamos N cuentas
+nuevas de TikTok a la lista.», que ninguna coincide con los filtros, que no se encontró nada o
+«No pudimos buscar cuentas nuevas en este momento. Inténtalo más tarde.». Si sumó cuentas, la
+vista se relee y trae sus reels como al tocar «Listo» (hasta 12 cuentas, una sola vez cada una);
+la oferta lo avisa: «Si encontramos cuentas, también traemos sus reels: hasta 12 lecturas más de
+tu mes.». Si el dueño sigue una cuenta mientras se traen, su lectura ya no se paga.
+Las cuentas encontradas solo entran a la vista: seguirlas sigue siendo el clic del dueño. Pruebas sin red: `httpx.MockTransport` detrás de la puerta medida real.
 
 ## Restricciones y cuidados
 

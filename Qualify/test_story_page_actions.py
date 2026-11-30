@@ -125,7 +125,12 @@ def _event(n: int, status: str, when: datetime = WHEN) -> SimpleNamespace:
 def db(monkeypatch: pytest.MonkeyPatch, media: None) -> dict[str, Any]:
     """The provider over a real `PostSummary` and the real `story_share_url_of`; only
     the reads (post, events, zone) and the write are stubbed."""
-    box: dict[str, Any] = {"post": _summary(), "events": [], "zones": []}
+    box: dict[str, Any] = {"post": _summary(), "events": [], "zones": [], "offers": []}
+    offers: tuple[set[UUID], set[UUID]] = ({DRAFT}, set())
+
+    def story_ad_offers(_t: UUID, ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
+        box["offers"].append(ids)
+        return box.get("offer", offers)
 
     class Reader:
         def get(self, *, tenant_id: UUID, post_id: UUID) -> Any:
@@ -145,6 +150,8 @@ def db(monkeypatch: pytest.MonkeyPatch, media: None) -> dict[str, Any]:
     monkeypatch.setattr(provider, "_service", Service)
     monkeypatch.setattr(provider, "_events", lambda _t, _d: box["events"])
     monkeypatch.setattr(provider, "_zone", zone)
+    monkeypatch.setattr(provider, "_story_ad_offers", story_ad_offers)
+    monkeypatch.setattr(provider, "_story_ads", lambda _t, ids: box.get("ads", {}))
     return box
 
 
@@ -181,6 +188,63 @@ def test_what_the_page_offers_per_piece(db: dict, kw: dict, ready: bool, share: 
     db["post"] = _summary(**kw)
     mark = provider.story_mark_info(TENANT, DRAFT)
     assert (mark.story_ready, mark.share_url) == (ready, share)
+
+
+def test_the_page_offers_the_story_ad_by_the_cards_rule(db: dict) -> None:
+    """m-25188222: the cards' batched read, for this piece only, and only for an approved
+    historia; marking and unmarking follow it."""
+    mark = provider.story_mark_info(TENANT, DRAFT)
+    assert mark.story_ad_ready and not mark.story_cover_pending
+    assert db["offers"] == [[DRAFT]]
+    db["offer"] = (set(), {DRAFT})
+    mark = provider.story_mark_info(TENANT, DRAFT)
+    assert mark.story_cover_pending and not mark.story_ad_ready
+    mark = provider.set_story(TENANT, DRAFT, story=False)
+    assert not mark.story_ad_ready and not mark.story_cover_pending
+    db["offers"].clear()
+    db["post"] = _summary(approval=ApprovalStatus.PENDING)
+    assert not provider.story_mark_info(TENANT, DRAFT).story_ad_ready
+    assert db["offers"] == []  # no read for a piece that is not an approved historia
+
+
+def test_the_page_says_the_historia_already_has_an_ad_as_the_card_does(db: dict) -> None:
+    assert not provider.story_mark_info(TENANT, DRAFT).story_ad_exists
+    db["ads"] = {DRAFT: (uuid4(), None)}
+    assert provider.story_mark_info(TENANT, DRAFT).story_ad_exists
+
+
+def test_the_piece_page_shows_one_ad_button() -> None:
+    """The general «Promocionar» steps aside while the historia's own offer shows."""
+    from .creative_state import CreativeState
+    from .promotion_vm import STORY_CREATE_ANOTHER
+
+    tree = _render(creative_pages._single_piece_detail())
+    general = tree.index("Anunciar sin publicar")
+    assert "entry_available" in tree[:general][-3000:]
+    assert "story_cover_pending" in tree[:general][-3000:]  # ~(ready | pending)
+    offer = _render(story_mark_ui.story_page_ad_offer(CreativeState.draft.draft_id))
+    assert STORY_CREATE_ANOTHER in offer and "story_ad_exists" in offer
+
+
+def test_a_failed_offer_read_only_hides_the_link(db: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_t: UUID, _ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(provider, "_story_ad_offers", boom)
+    mark = provider.story_mark_info(TENANT, DRAFT)
+    assert mark.story_ready and not mark.story_ad_ready and not mark.story_cover_pending
+
+
+def test_the_piece_page_shows_the_story_link_and_the_pending_line() -> None:
+    from .creative_state import CreativeState
+    from .promotion_vm import STORY_COVER_PENDING, STORY_PROMOTE
+
+    tree = _render(creative_pages._single_piece_detail())
+    story = tree.index('"/promote")+"?formato=historia"')
+    assert "story_ad_ready" in tree[:story][-600:] and STORY_PROMOTE in tree[story:]
+    assert "story_cover_pending" in tree[: tree.index(STORY_COVER_PENDING[:40])][-300:]
+    offer = _render(story_mark_ui.story_page_ad_offer(CreativeState.draft.draft_id))
+    assert "loaded" in offer and "draft_id" in offer  # only for the piece on screen
 
 
 def test_a_purged_historia_says_why_its_switch_is_off(db: dict) -> None:
@@ -423,24 +487,48 @@ def test_only_a_historia_the_story_ad_can_use_gets_the_link(
     pending = replace(_card("story", used=0), is_approved=False)
     asked: list[list[str]] = []
 
-    def story_ads_ready(tenant_id: UUID, ids: list[UUID]) -> set[UUID]:
+    def story_ad_offers(tenant_id: UUID, ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
         asked.append([str(i) for i in ids])
-        return {UUID(ready.post_id)}
+        return {UUID(ready.post_id)}, set()
 
-    monkeypatch.setattr(planner, "story_ads_ready", story_ads_ready)
+    monkeypatch.setattr(planner, "story_ad_offers", story_ad_offers)
     marked = planner._with_story_ads(uuid4(), [ready, unready, plain, pending])
     assert [o.story_ad_ready for o in marked] == [True, False, False, False]
     assert asked == [[ready.post_id, unready.post_id]]
     assert marked[1] is unready and marked[2] is plain and marked[3] is pending
 
 
+def test_a_historia_waiting_for_its_cover_says_so_on_the_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25188222: from the same batched read, never a second one."""
+    waiting, ready = _card("story", used=0), _card("story", used=0)
+    monkeypatch.setattr(
+        planner,
+        "story_ad_offers",
+        lambda tenant_id, ids: ({UUID(ready.post_id)}, {UUID(waiting.post_id)}),
+    )
+    marked = planner._with_story_ads(uuid4(), [waiting, ready])
+    assert marked[0].story_cover_pending and not marked[0].story_ad_ready
+    assert marked[1].story_ad_ready and not marked[1].story_cover_pending
+
+
+def test_the_pending_line_takes_the_links_place_on_both_cards() -> None:
+    from .promotion_vm import STORY_COVER_PENDING
+
+    for tree in _cards():
+        line = tree.index(STORY_COVER_PENDING[:40])
+        assert "story_cover_pending" in tree[:line][-300:]
+        assert "story_ad_ready" in tree[:line]  # the link's cond: the line is its else
+
+
 def test_a_failed_readiness_read_hides_every_story_link(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(tenant_id: UUID, ids: list[UUID]) -> set[UUID]:
+    def broken(tenant_id: UUID, ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(planner, "story_ads_ready", broken)
+    monkeypatch.setattr(planner, "story_ad_offers", broken)
     marked = planner._with_story_ads(uuid4(), [_card("story", used=0)])
-    assert not marked[0].story_ad_ready
+    assert not marked[0].story_ad_ready and not marked[0].story_cover_pending
 
 
 def test_the_batched_read_is_the_wizards_own_rule() -> None:

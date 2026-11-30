@@ -178,9 +178,20 @@ Debajo del Clip, el dueño pone fotos, videos y audios en pistas, en segundos de
 ```
 
 - `kind`: `photo`, `video` o `audio`. `start_s` ≥ 0 y `end_s` > `start_s`, en segundos del video final. `row` es solo de la pantalla (y desempata el orden).
-- `origin`: `owner` (lo eligió el dueño, sin `product_id`) o `product` (una foto de un producto del Catálogo que puso la pantalla, con su `product_id`). El servidor no inyecta nada: solo revisa que la clave sea del negocio.
+- `origin` (m-25143472): de dónde viene. `source_id` es texto libre (1 a 500 caracteres), tal como lo tiene la pantalla, y no se escribe cuando no hay, así que un brief guardado antes se lee y se escribe igual. El servidor no inyecta nada: solo revisa que la clave sea del negocio.
+
+  | Origen | `product_id` | `source_id` | Tipos |
+  |---|---|---|---|
+  | `owner` (lo eligió el dueño; todas las de antes) | no | no | foto, video, audio |
+  | `product` (foto de un producto del Catálogo) | sí | no | foto |
+  | `piece` (de una pieza del negocio) | no | sí: el id de la pieza | foto, video |
+  | `gallery` (de la Galería) | no | opcional: el id del archivo | foto, video |
+  | `stock` (de Inspiración) | no | sí: `pixabay:<id>`, solo los dígitos o el `asset_id` de `stock_assets` | foto, video |
+  | `pinterest` (importada de un Pin) | no | sí: el `pin_id` | foto |
+
+  Una clave de stock (`t/<negocio>/stock/…`) solo puede ir con `origin` `stock`, y `stock` solo con una clave de stock: una copia marcada `owner` no se puede leer. Una referencia `pinterest` necesita su Pin en `source_pins` (`image_key` igual a su `key`). Los roles no cambian: `product` da `product` y los demás orígenes `unroled_image_role`.
 - Una referencia es un elemento suelto, con sus propios segundos: nada la ata a una parte. **Cuando el dueño mueve una parte con IA, la pantalla mueve con ella las referencias que quedan enteras debajo** (Deivid, 2026-11-27); el contrato no lo impide ni lo hace.
-- La misma clave puede estar en `segments` (como bloque propio) y en `clip_references`: no hay regla de duplicados. Copiar de un lado al otro copia la cadena, nunca el archivo.
+- La misma clave puede estar en `segments` (como bloque propio) y en `clip_references`, salvo un archivo de stock o la imagen de un Pin: esos solo guían a la IA y nunca entran al video (Deivid, 2026-11-14; `reference_not_for_video`). Copiar de un lado al otro copia la cadena, nunca el archivo.
 
 **Qué recibe cada parte** (`ai_parts.references_for_parts(brief, model=None)`, pura; la pantalla la puede llamar antes de «Crear»):
 
@@ -214,6 +225,7 @@ Debajo del Clip, el dueño pone fotos, videos y audios en pistas, en segundos de
 |  `reference_type` | Una foto que no es JPG/PNG, un video que no es MP4/MOV o un audio que no es MP3/WAV | `clip_references[i].key` | Sí | No podemos usar ese archivo como referencia. Usa una foto JPG o PNG, un video MP4 o MOV, o un audio MP3 o WAV.  |
 |  `reference_out_of_clip` | Una referencia que termina después del final del Clip (`clip_seconds`, ya sin lo que se comen las uniones; con 0,05 s de margen) | `clip_references[i]` | Sí | Esta referencia queda fuera del video. Muévela o acórtala para seguir.  |
 |  `references_and_old_fields` | Pistas en un brief sin `references_version` 1, o un brief v1 que todavía trae `clip_image_keys`, `clip_video_keys` o `clip_audio_keys` del Clip, o `ai_parts[n].clip_*_keys` (salvo `clip_video_keys` en «Igual al original», que es la ventana del reel) | `references_version`, `clip_*_keys` o `ai_parts[n].clip_*_keys` | Sí | Vuelve a abrir el editor para seguir.  |
+|  `reference_not_for_video` (m-25143472) | Un archivo de stock (por su clave) o la imagen de un Pin (por `source_pins`) que es también un bloque propio (`photo`/`video`) de `segments`, esté o no en las pistas. Lo decide la clave, no el `origin`. Solo al revisar una receta antes de crear o volver a generar (`validate_brief_recipe`), nunca al leer un brief guardado; una parte en modo «Nueva» (`reference`) solo sigue sus tramos, así que no se rechaza | `clip_references[i].key` y `segments[j].key` (la misma clave puede dar los dos) | Sí | Esta imagen es solo para guiar a la IA y no puede ir dentro del video. Quítala del video o usa una foto o un video tuyo.  |
 |  `malformed_key` / `foreign_key` (de siempre) | Una clave que no es ruta del negocio, o que es de otro | `clip_references[i].key` | Sí | Los textos de siempre. `media._key_problems` también las revisa antes de leer.  |
 |  `ai_part_outside_clip` (de siempre) | Pistas en algo que no es un Clip normal `local` | `clip_references` | Sí | El de siempre.  |
 |  `switched_off` (de siempre) | Pistas con `QUALIFY_CLIP_AI_PARTS` apagado | `clip_references` | Sí | El de siempre.  |
@@ -308,7 +320,7 @@ ClipAiPartsService(content).create_clip_with_ai_parts(
 - Apagado, nada cambia: `extend_after_own_media` como en el PR 1.
 - Encendido, una parte «Sigue a la anterior» justo después de un **video** propio vale si ese video va a ×1 y dura al menos 2 s; si no, `extend_own_video_speed` («Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo.») o `extend_own_video_short` («Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva».»). Después de una **foto**, sigue `extend_after_own_media`, con el texto «"Sigue a la anterior" no puede continuar una foto. Pon una parte con IA o un video tuyo justo antes, o elige «Nueva».» (`ai_part_text` lo elige con el interruptor encendido).
 - El hijo guarda ese tramo en `media.part.extend_own`. El productor corta **los últimos segundos** de ese video (hasta 10 s, segundos enteros, derecho y sin audio, con `cut_window`), los guarda en la carpeta del hijo y Seedance los continúa (`extend`). La procedencia queda en `extend-source.json` y en `params.part.extend` con `source_kind="own_video"`.
-- **No se enciende** hasta la medición pagada que Deivid apruebe: BytePlus puede rechazar una cara real que no salió de sus propios videos. Medición preparada, sin correr: `just eval-extender-propio` (`packages/api/evals/extender_video_propio/`). Tres videos del negocio (con una persona, solo el producto, solo el local), una tarea `extend` de 5 s a 480p (borrador de Seedance 2.5) cada uno. Cotización con la guarda de precios y la tabla `v10`: US$0,92 por tarea con 10 s de entrada, **US$2,77 en total** (reserva con 10 % de margen: US$3,04; tope propuesto: US$3,10).
+- **No se enciende** hasta la medición pagada que Deivid apruebe: BytePlus puede rechazar una cara real que no salió de sus propios videos. Medida el 2026-11-30 como [EXTPROPIO-001](modelos-generativos/pruebas.md#extpropio-001): un solo caso (`producto`, sin personas), aceptado por US$0,55; faltan los juicios de Deivid y Herwin, y los casos con una persona y del local no se corrieron. Banco: `just eval-extender-propio` (`packages/api/evals/extender_video_propio/`). Tres videos del negocio (con una persona, solo el producto, solo el local), una tarea `extend` de 5 s a 480p (borrador de Seedance 2.5) cada uno. Cotización con la guarda de precios y la tabla `v10`: US$0,92 por tarea con 10 s de entrada, **US$2,77 en total** (reserva con 10 % de margen: US$3,04; tope propuesto: US$3,10).
 
 ### PR 3 (m-25129407) · después de crear `[CONSTRUIDO]`
 
@@ -403,6 +415,34 @@ Código: `qualify_api.creative.plan_blocks`. Funciones puras: no escriben, no pa
 
 - Al agregar, los textos y efectos que ya tenía la pista terminan donde empieza la primera parte nueva: si esa parte entra con una unión, la unión es suya, y «hasta el final» era el final de antes. Una parte agregada no puede ser «Sigue a la anterior» (`extend_order`; `propose_parts` nunca la propone). Queda la procedencia de la última idea pedida (`parts_provenance` guarda una); el costo de cada llamada sigue en su propio registro.
 - Los 60 s y el resto de las reglas del §3 los dice `ClipBlocks.problems`, con sus códigos de siempre.
+
+### «Ver qué quedó fuera» (m-25143223, PR A: servidor) `[CONSTRUIDO]`
+
+Código: `qualify_api.creative.left_out`. Funciones puras: no escriben, no pagan, no llaman a ningún proveedor y no procesan video. No hay migración: todo sale del análisis guardado. El interruptor `QUALIFY_CLIP_AI_PARTS` sigue apagado. La pantalla (PR B) es del carril B.
+
+Qué puede quedar fuera de «Hacer uno parecido»: lo que pasa del tope de 6 partes (`plan[:PARTS_MAX]`), las colas de un corte de más de 10 s y lo que el análisis no cubrió. `plan_from_analysis` no cambió: ahora arma cada grupo de cortes con `parts._parts_for_group` (`proposed_groups` da todos los grupos antes del tope), y una prueba lo compara con la versión anterior.
+
+| Función | Para qué |
+|---|---|
+| `left_out_spans(analysis, used, *, products=(), extend_on=None) -> LeftOut` | Los tramos del reel que el Clip **de ahora** no usa, en el orden del reel, y los totales del aviso. |
+| `span_entry(analysis, left_out_id, *, products=(), extend_on=None, used=None) -> VideoPartPlan` | La parte de ese tramo, con la misma regla del plan. |
+| `check_after_swap(blocks, *, other_ai_children=0, tenant_id=None)` | Lo mismo que `ClipBlocks.problems()`. Se llama después de poner la parte. |
+
+- **`used`** es lo que el Clip usa hoy: sus `ClipBlocks` (solo cuentan las entradas a las que apunta un bloque), sus entradas `VideoPartPlan` o los índices de corte que usan sus partes (uno por parte: un corte largo usado por su cabeza y una cola va dos veces). No sirve el plan de la primera vez, porque el dueño pudo quitar o cambiar partes. Solo cuentan las entradas de **ese** análisis.
+- **`LeftOut`**: `spans`, `reel_seconds` (lo que dura el reel), `used_seconds` (lo que duran en el Clip las partes que salen de ese reel: sus bloques con `ClipBlocks`, si no sus `seconds`), `ai_parts` (cuántas partes con IA tiene el Clip) y los topes que explican por qué algo quedó fuera: `max_seconds` (60) y `max_parts` (`PARTS_MAX`, 6). Con índices sueltos, `used_seconds` y `ai_parts` se cuentan con las partes del plan. En pantalla, los segundos van enteros («del segundo 12 al 18»).
+- **`LeftOutSpan`**: `id`, `start_s`, `end_s` (segundos del reel), `seconds` (lo que duraría la parte), `description`, `reason`, `mode_hint` (`edit`, `reference` o `extend`; None si no se analizó), `thumbnail_key` y `shot_indexes`. También tiene `swappable`.
+  - `id` estable mientras el reel original siga guardado: `cut:<corte>` para una parte (si junta varios cortes, el índice del primero), `cut:<corte>.<k>` para la cola k de un corte de más de 10 s, y `uncovered:start` / `uncovered:end` para lo que no se analizó. Cuando se purga el original (`source_available` en falso), ningún corte puede ser «Igual al original», los cortes se agrupan distinto y los ids pueden cambiar: la pantalla vuelve a pedir la lista y no guarda ids viejos.
+  - Las colas no llevan número propio (un `VideoPartPlan` dice el corte, no qué pedazo es), así que **se cuentan**: un Clip con n colas de un corte usa sus n primeras colas. Es exacto para «Sigue a la anterior» (cada una sigue a la parte de antes) y para las colas nuevas (son la misma parte, hecha de nuevo con la misma descripción).
+  - `reason`: `parts_cap` (una parte del plan que no está en el Clip, porque pasó el tope o porque el dueño la quitó), `split_tail` (una cola; como «Sigue a la anterior» solo entra justo después del pedazo anterior) o `not_analyzed` (se muestra, pero no se puede cambiar). Los textos de la pantalla están en `LEFT_OUT_REASON_TEXTS` (aprobados por Deivid, m-25143223): «No cupo en tu video, o lo quitaste.», «Es la continuación del tramo anterior: solo puede ir justo después de él.» y «No revisamos este tramo del reel, así que no se puede usar.». `mode_hint` se muestra con las etiquetas que el dueño ya conoce («Igual al original», «Sigue a la anterior»…). Vocabulario: **tramo** es del reel y **parte** es del video del dueño («Usar este tramo en la parte 3»).
+  - `thumbnail_key`: la clave en R2 de un cuadro que el análisis ya guardó dentro de los segundos del tramo (el del medio; si ninguno cae ahí, el de `representative_frame` de sus cortes). Si no hay, o si se purgaron, es None. La pantalla firma la miniatura con `part_thumbnail_path(analysis, span.shot_indexes)`.
+- **`span_entry`** arma la parte con `_parts_for_group`: «Igual al original» (`edit`) con su ventana del reel (`analysis_id` + `shot_indexes`), o nueva, con sus `seconds`, descripción, avisos y `mode_reason`. Cumple el contrato v1: sin referencias propias, `clip_video_keys` solo como la ventana del reel en `edit` (`REEL_WINDOW_ENTRY_FIELD`) y sin receta propia. **La pantalla la pone en el lugar de la parte que reemplaza** (la entrada de `ai_parts` y el `end_s` de su bloque); el servidor no rehace el plan ni los bloques. Para `used` se pasa el Clip **sin** la parte que sale.
+- **Después de poner la parte**, la pantalla llama `check_after_swap(blocks)` (o `blocks.problems()`). Ahí salen los 60 s (`local_length_out_of_range`), los 8 bloques, los 6 hijos de IA y «Sigue a la anterior» fuera de lugar, con sus textos de siempre.
+
+| `SpanRefused.reason` | Cuándo | Texto para el dueño (`SPAN_TEXTS`) |
+|---|---|---|
+| `span_unknown` | El id no existe en ese análisis o es un tramo sin analizar | Ese tramo del reel ya no está disponible. Elige otro. |
+| `span_in_clip` | Con `used`: el Clip ya usa ese tramo | Ese tramo ya está en tu video. Elige otro. |
+| `extend_order` | Con `used`: una cola «Sigue a la anterior» (`mode` `extend`) cuyo pedazo anterior no está en el Clip. Una cola hecha nueva (interruptor apagado) entra sola. | Ese tramo continúa otro que no está en tu video. Pon primero el tramo anterior. |
 
 ## 5. Lo que este PR no hace
 

@@ -125,8 +125,8 @@ def test_a_video_without_a_frame_is_recorded_and_not_retried(gate) -> None:
     (cover,) = _covers(mine.tenant_id)
     assert cover["state"] == "failed" and cover["object_key"] is None
     assert pending(mine.tenant_id) == []
-    with acting_login(login):  # a real failure keeps its own text
-        assert story_block(mine.tenant_id, mine.draft_id) == StoryBlock.VIDEO_WITHOUT_COVER
+    with acting_login(login):  # m-25188222: a failed cover names its own cause
+        assert story_block(mine.tenant_id, mine.draft_id) == StoryBlock.COVER_FAILED
 
 
 def test_a_failed_r2_write_leaves_nothing_and_the_next_pass_retries(gate, monkeypatch) -> None:

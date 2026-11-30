@@ -204,3 +204,52 @@ Decisión de Deivid (2026-11-23, vía «creacion de tickets»): IA con visión, 
   - **Memoria medida (2026-11-24):** `deploy/measure/upload-preview-memory.sh run k5_hevc10_112.mp4 advice` en Docker con el tope del `media-worker` (768 MiB, 1 CPU), con el aviso encendido y un cliente de Anthropic falso, sin red. La copia de 480p llegó a 410 MiB de memoria anónima. El aviso, después, llegó a 102 MiB (138 MiB de RSS del proceso) y tardó 12,5 s, casi todo en leer los 3 cuadros de un video de 112 s. Sin eventos de falta de memoria (`oom` 0).
     - Medido otra vez con el SDK `anthropic` importado (lo que carga el cliente de producción): la copia llegó a 409 MiB y el aviso a 135 MiB de memoria anónima (172 MiB de RSS), en 17,1 s. Sigue lejos del tope de 768 MiB; sin `oom`.
   - **Pendiente:** el conteo de la flota filtra `creative_usage_events` por `unit` y `occurred_at` sin un índice propio. Con el volumen de hoy no pesa; si crece, hace falta un índice parcial `(occurred_at) WHERE unit = 'video_placement_token'`, que sería una migración.
+
+## Uso LINEA-001 — «Sugerir con IA» lo que dice el personaje en su escena (m-25129386, épica m-25129420) — 2026-11-27
+
+- **Qué hace:** propone UNA frase que el personaje guardado del negocio le dice a la cámara en una escena de 5 a 10 s, sobre un producto del Catálogo. El dueño la ve, la puede editar y solo entonces entra en la escena (`line_suggested` + `line_prompt_version`). Gratis para el dueño: no usa creaciones ni vistas previas.
+- **Modelo:** `claude-haiku-5-5`, esfuerzo `low` (pensamiento adaptativo; sus tokens cuentan dentro de `max_tokens` = 2048), herramienta estricta `propose_line`. Una sola llamada, nunca se reintenta (cliente con `max_retries=0`).
+- **Precio:** US$0,10 por millón de tokens de entrada y US$0,50 de salida (`claude_tools.PRICES`, tabla `v7`; verificado contra el código el 2026-11-27).
+- **Módulo:** `packages/api/src/qualify_api/creative/character_line_ai.py`, prompt `personaje-linea-v2` (antes `personaje-linea-v1`), función del registro de consumo `sugerir-linea-personaje`.
+- **Largo:** el prompt pide `max_chars − 5` (32, 77 y 107 caracteres a 5, 8 y 10 s); la respuesta se valida contra el límite de la escena (37, 82 y 112). Una frase larga, vacía, rechazada, con cifras o con un hecho inventado falla (`line_suggestion_failed`) y cuenta para el día, porque se pagó.
+- **Topes:** 10 sugerencias por escena y 30 por negocio al día del negocio (`tenants.timezone`); medidor de US$0,01 por llamada y el tope mensual en dólares de la marca.
+- **Estimado offline (2026-11-27, gratis):** `packages/api/evals/linea_personaje/run_once.py --count-tokens` (contador de tokens de Anthropic, sin costo) sobre un negocio ficticio escrito para la medición («Heladería La Nube», el personaje «Mango», la «Copa de mango»):
+  - **1.340 tokens de entrada** con el prompt y la herramienta reales, igual a 5, 8 y 10 s (solo cambian dos números).
+  - Entrada: **US$0,00013** (US$0,000134) por sugerencia.
+  - Peor caso, con los 2.048 tokens de salida: **US$0,00116** por sugerencia, por debajo del medidor de US$0,01.
+  - Esperado, con 100 a 400 tokens de salida (pensamiento corto y una frase): **US$0,00018–0,00033** por sugerencia.
+  - Un negocio que usa su tope entero, 30 al día durante 30 días, gastaría a lo sumo US$1,04 al mes (peor caso) y unos US$0,16–0,30 con el esperado.
+- **Llamada real única (autorizada por Deivid, 2026-11-27; la corrió el coordinador):** `run_once.py --env-file .env --live-once`, a las 21:48:04 UTC. Escena de 8 s, `claude-haiku-5-5@low`, prompt `personaje-linea-v1`, negocio ficticio.
+  - **Tokens:** 406 de entrada, 117 de salida, 934 de escritura de caché y 0 de lectura de caché.
+  - **Costo:** US$0,000215850, registrado como 0,000216.
+  - **Resultado:** `line_suggestion_failed` (`character_line_too_long`). La frase superó los 82 caracteres de una escena de 8 s. **Muestra real: 1 de 1 demasiado larga, así que `personaje-linea-v1` no cumple la regla del largo.**
+  - **Gasto total:** a lo sumo US$0,0014. Un intento anterior no imprimió nada y no se sabe si se cobró; se cuenta su peor caso.
+- **Corrección, `personaje-linea-v2` (2026-11-27, sin llamadas pagadas):**
+  - El largo se pide en caracteres y en palabras (unos 6 caracteres por palabra).
+  - El pedido trae una frase de ejemplo del largo correcto.
+  - Se piden DOS frases en la misma llamada (`line` y otra más corta, `shorter_line`) y se guarda la primera que cabe. Es una sola llamada: cuenta una vez y nunca se reintenta.
+  - `maxLength` no sirve: las herramientas estrictas no lo admiten (skill `claude-api`, «JSON Schema Limitations»), así que el largo lo sigue validando el servidor.
+  - `personaje-linea-v1` sigue en `KNOWN_LINE_PROMPT_VERSIONS` como procedencia válida.
+  - **v2 medida en vivo el 2026-11-30:** 3 de 3 frases dentro del largo. Ver «LINEA-002».
+
+## Uso LINEA-002 — `personaje-linea-v2` medido en vivo: 3 de 3 dentro del largo (m-25129386, épica m-25129420) — 2026-11-30
+
+Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
+
+- **Qué se midió:** el prompt `personaje-linea-v2` en vivo, con una muestra chica pagada. Es la muestra que pedía LINEA-001 antes de encender `QUALIFY_CLIP_CHARACTER_SCENE`.
+- **Quién y cómo:** Deivid dio su OK por escrito en la sesión coordinadora; el coordinador corrió tres veces `packages/api/evals/linea_personaje/run_once.py --live-once` el 2026-11-30.
+- **Ajustes:** escena de 8 s (tope de 82 caracteres), `claude-haiku-5-5@low`, prompt `personaje-linea-v2`, el negocio ficticio del script («Heladería La Nube», el personaje «Mango», la «Copa de mango»). Nada de clientes.
+
+| Corrida | Resultado | Frase | Largo | Entrada | Salida | Costo (US$) |
+|---|---|---|---|---|---|---|
+| 1 | `ok` | «Mira mi copa de mango, con trozos de fruta fresca y crema.» | 58 | 474 | 861 | 0,000610150 |
+| 2 | `ok` | La misma frase | 58 | 474 | 940 | 0,000527980 |
+| 3 | `ok` | «Prueba mi copa de mango, con trozos de fruta fresca y crema.» | 60 | 474 | 816 | 0,000465980 |
+
+- **Resultado: 3 de 3 dentro del tope de 82 caracteres**, frente a 1 de 1 demasiado larga con `personaje-linea-v1` (LINEA-001, 2026-11-27). Las frases dejan margen (58 y 60 caracteres). La muestra es chica: un solo negocio ficticio y una sola duración; no dice nada de 5 ni de 10 s.
+- **Gasto total:** US$0,00160411 sumando las tres (el coordinador informó US$0,00160413; la diferencia es de redondeo).
+- **Caché (deducido del costo; el resumen no lo trae):** sobre entrada y salida, la corrida 1 cuesta US$0,00013225 más y las corridas 2 y 3, US$0,00001058 más. Cuadra con unos 1.058 tokens de caché: escritos en la 1 y leídos en la 2 y la 3. Es el mismo patrón de LINEA-001 (934 tokens escritos).
+- **La salida real es mucho mayor que el estimado:** 816 a 940 tokens de salida (872 en promedio, con el pensamiento incluido) frente a los 100 a 400 que suponía el estimado offline.
+  - **Costo real por sugerencia:** unos US$0,0005–0,0006 (promedio US$0,000535), frente a los US$0,00018–0,00033 estimados. Sigue muy por debajo del medidor de US$0,01 por llamada.
+  - **Peor caso mensual por negocio, con el promedio medido:** 30 sugerencias al día × 30 días = 900 × US$0,000535 ≈ **US$0,48 al mes** (antes se estimaban US$0,16–0,30). Con la corrida más cara (escritura de caché en cada llamada): ≈ US$0,55 al mes. El techo teórico, con los 2.048 tokens de salida en cada llamada, queda en unos US$0,97–1,08 al mes.
+- **Pendiente:** encender `QUALIFY_CLIP_CHARACTER_SCENE` es una decisión aparte; esta medición solo quita la condición «v2 sin medir».

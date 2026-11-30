@@ -532,9 +532,42 @@
     return MOVE_KINDS.indexOf(kind) >= 0 ? "move" : "time";
   }
 
+  /* What a held block that slides in time may also do up or down: an effect changes
+     row of «Efectos» (ED-04) and — m-25142725 — a reference changes row of ITS OWN
+     track («Fotos / Videos / Audios de referencia»: `.q-tl__lane--refphoto`…), never
+     another kind's. Only an effect opens a new row by being dropped under the last one;
+     references stack in rows on their own (the screen puts one that overlaps another on
+     the first free row). `rowKind(kind)` → {lanes: the rows' class, newLane}, or null. */
+  var REF_KINDS = ["refphoto", "refvideo", "refaudio"];
+  function rowKind(kind) {
+    if (kind === "effect") return { lanes: ".q-tl__lane--effect", newLane: true };
+    if (REF_KINDS.indexOf(kind) >= 0) return { lanes: ".q-tl__lane--" + kind, newLane: false };
+    return null;
+  }
+
+  /* m-25142725: while a block of «Fotos y videos» is dragged, what slides with each block
+     under it — a reference whole under an AI part, that part's column across the
+     reference tracks (`data-tl-follow` = the part's block id). `ids`: each block's id in
+     the row's order; `shifts`: `layoutShifts`' px for the others; `from`: the held one's
+     place; `dx`: how far the held one is drawn (on release, its settling shift).
+     → {id: px} for every block that moves (0 is left out: nothing to draw). */
+  function followShifts(opts) {
+    var ids = opts.ids || [];
+    var shifts = opts.shifts || [];
+    var out = {};
+    for (var i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      var px = i === opts.from ? num(opts.dx) : num(shifts[i]);
+      if (px) out[ids[i]] = px;
+    }
+    return out;
+  }
+
   var api = {
     STEP: STEP,
+    followShifts: followShifts,
     dragMode: dragMode,
+    rowKind: rowKind,
     LONG_PRESS_MS: LONG_PRESS_MS,
     MOUSE_LIFT_PX: MOUSE_LIFT_PX,
     MOVE_CANCEL_PX: MOVE_CANCEL_PX,

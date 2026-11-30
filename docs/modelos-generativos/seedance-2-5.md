@@ -637,3 +637,66 @@ escrito, el envío de la foto a BytePlus y la casilla de consentimiento sigue ig
 **Pendiente:** Deivid califica el parecido (1 a 3) del dibujo y del video en
 `%TEMP%/avatar-foto-real/corridas/20261126-162258/juicio-deivid.csv`, más labios y voz en la
 nota.
+
+## Prueba EXTPROPIO-001 — «Sigue a la anterior» después de un video PROPIO del dueño — 2026-11-30 (m-25129406) · un solo caso, aceptado; faltan los juicios
+
+- **Qué mide.** Si Seedance 2.5 acepta y continúa con `extend` un video que **no** salió de
+  Seedance: el que sube el dueño. Banco `packages/api/evals/extender_video_propio/`
+  (`just eval-extender-propio`), método y cotización en
+  `qualify_api.evals.extend_own_video_bench`. El banco pedía tres casos (`rostro`, `producto`,
+  `lugar`); **se corrió solo `producto`**: el negocio elegido (nibbles) no tiene videos propios
+  con una persona ni del local.
+- **Permiso.** Deivid, por escrito en la sesión coordinadora: «tienes mi consentimiento escrito
+  para hacer la medicion del promp y la medicion de los videos hazlo con videos del tenant de
+  nibles». Confirmó en la misma sesión el uso de la **llave de la app**
+  (`QUALIFY_BYTEPLUS_ARK_API_KEY`, huella `sha256:3c54154d`) porque no hay llave de evaluación;
+  no se usó `QUALIFY_BYTEPLUS_ARK_EVAL_API_KEY`. Corrió de día (la tarea salió a las 15:57,
+  hora de Bogotá), fuera del [horario de evaluaciones con video](pruebas.md#byteplus-llave-y-horario). El horario de día lo
+  aprobó Deivid el 2026-11-27 en la sesión coordinadora: a «¿Apruebas la medición… tope
+  US$3,10?» respondió «OK US$3,10, ahora», de día en lugar de la noche.
+- **Material.** El clip del producto de nibbles (4,71 s, 464×882, se ve hecho con IA, sin
+  personas). `preparar` cortó la cola de **4,00 s** (segundos enteros hacia abajo; antes de
+  #893 el redondeo de la ventana impedía la corrida). La cola viajó como URL pública temporal
+  por el camino de la casa (`creative-refs` + `media_server` + un túnel rápido), ya apagado.
+  Corrida `20261130-165454`, solo en `%TEMP%/m-25129406/corridas/`; ningún video ni cuadro
+  del cliente entra al repositorio.
+- **Modelo y ajustes:** `dreamina-seedance-2-5-260628`, endpoint personalizado (no los
+  preajustes que ceden datos), `omni_reference_task_type: extend`, `ratio: adaptive`, 5 s,
+  borrador 480p, sin audio, prompt `extender-propio-v1`, tabla de precios `v10`.
+
+| Caso | Entrada | Cotizado (US$) | Tokens cobrados | Cobrado (US$) | Salida | Tarea |
+|---|---|---|---|---|---|---|
+| `producto` | 4,00 s | 0,553395 | 86.325 | **0,552480** | 5,000 s, 464×882, 24 cps, sin audio | `cgt-20261201045801-4ichx` |
+
+La reserva previa fue de US$0,6088 (cotización + 10 %) y se ajustó a lo cobrado. Los tokens
+cuadran con la fórmula de SD25-001 y EXT-001: (4 s de entrada + 5 s de salida) × ~9.590
+tokens/s, a la tarifa «con video de entrada» (6,40/M).
+
+**Aceptación.** BytePlus **aceptó** el video propio como `reference_video` y devolvió solo el
+tramo nuevo (5,000 s), igual que en EXT-001. El `ratio` que devolvió la tarea no quedó
+  registrado en `resultados.json` (EXT-001 anotó `240:427`). Como el clip no tiene personas, **esta corrida no
+dice nada** del riesgo principal del ticket: que BytePlus rechace una cara real que no salió de
+sus propios videos.
+
+**Primera mirada del coordinador (no es el juicio).** Cuadros a los 0,0 / 1,5 / 3,0 / 4,9 s
+de la salida, el último cuadro de la cola y un recorte de la caja a 0,8 s, vistos a simple
+vista, sin medir diferencias por píxel:
+
+- **Continúa el clip:** el cuadro 0 de la salida se ve igual al último de la cola; no se ve
+  salto. Después la cámara se acerca despacio a la hamburguesa hasta llenar el cuadro.
+- **Producto:** se ve el mismo (pan brillante con ajonjolí, dos carnes, queso amarillo,
+  cebolla morada); no se ve nada agregado ni quitado.
+- **Letras y logos:** el logo de la caja roja se mantiene mientras se ve; el acercamiento lo
+  saca del cuadro. No aparecen letras ni logos nuevos.
+- **Defectos:** en los últimos cuadros, con la hamburguesa muy de cerca, la textura se ve más
+  suave, algo plástica (480p ampliado). Nada más a simple vista.
+
+**Conclusión.** **Un solo caso, y dice poco:** un video propio sin personas, que además parece
+hecho con IA, pasó `extend` en borrador por US$0,55 y continuó sin salto visible. No mide el
+caso con rostro ni el del local, que son los que deciden si se enciende «Sigue a la anterior»
+después de un video propio. Esta corrida no cambia esa decisión.
+
+**Pendiente:** los juicios de Deivid y Herwin en `juicio-deivid.csv` y `juicio-herwin.csv` de
+la corrida (`%TEMP%/m-25129406/corridas/20261130-165454/`: misma escena, misma luz, sin saltos,
+sin letras, creíble, nota); los casos `rostro` y `lugar`, con videos propios de un negocio que
+los tenga y el permiso escrito de quien aparezca.

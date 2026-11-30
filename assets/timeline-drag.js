@@ -124,6 +124,20 @@
       d.items.forEach(function (it) {
         if (it !== d.item) it.classList.add("q-tl__item--shifting");
       });
+      // m-25142725: what slides with each block — a reference whole under an AI part and
+      // that part's column (`data-tl-follow` = its block id); the held one's go with the
+      // pointer at once, the others' glide as their blocks do
+      d.ids = d.items.map(blockId);
+      d.shifts = [];
+      d.followers = Array.prototype.slice
+        .call(d.root.querySelectorAll(".q-tl__refs [data-tl-follow]"))
+        .filter(function (el) {
+          var owner = el.getAttribute("data-tl-follow");
+          return !!owner && d.ids.indexOf(owner) >= 0;
+        });
+      d.followers.forEach(function (el) {
+        if (el.getAttribute("data-tl-follow") !== d.id) el.classList.add("q-tl__item--shifting");
+      });
     } else {
       var total = parseFloat(getComputedStyle(d.root).getPropertyValue("--tl-total")) || 0;
       d.start = parseFloat(d.block.getAttribute("data-tl-start")) || 0;
@@ -140,17 +154,18 @@
       d.item.setAttribute("data-tl-time", core().clock(d.start));
       // ED-04: an effect may go up or down to another row of «Efectos» (never out of
       // them); a text, a photo or a video only ever moves in X
-      if (d.block.getAttribute("data-tl-block") === "effect") {
-        d.lanes = Array.prototype.slice.call(
-          d.root.querySelectorAll(".q-tl__lane--effect")
-        );
+      // m-25142725: a reference likewise, among the rows of its own kind
+      var rows = core().rowKind(d.block.getAttribute("data-tl-block"));
+      if (rows) {
+        d.lanes = Array.prototype.slice.call(d.root.querySelectorAll(rows.lanes));
         d.laneFrom = d.laneTo = d.lanes.indexOf(d.lane);
         if (d.laneFrom < 0) d.lanes = null;
         // Deivid 2026-11-20: no «+ Pista» — one more row shows under the last one while
         // an effect is held; dropped there it opens a new row (not for the only effect
         // of the last row: that would be its own row again)
         var last = d.lanes ? d.lanes.length - 1 : -1;
-        d.newLane = !!d.lanes && !(d.laneFrom === last && itemsOf(d.lane).length < 2);
+        d.newLane =
+          rows.newLane && !!d.lanes && !(d.laneFrom === last && itemsOf(d.lane).length < 2);
         if (d.newLane) d.root.setAttribute("data-tl-new-lane", "");
       }
       // the block stays inside the video (unknown length: no bound to keep)
@@ -192,10 +207,12 @@
       if (to !== d.to) {
         d.to = to;
         var shifts = core().layoutShifts(d.widths, d.from, d.to);
+        d.shifts = shifts;
         d.items.forEach(function (it, i) {
           if (it !== d.item) it.style.transform = shifts[i] ? "translateX(" + shifts[i] + "px)" : "";
         });
       }
+      paintFollowers(d, d.shifts, dx);
     } else {
       var start = core().shiftedStart({
         start: d.start,
@@ -235,6 +252,23 @@
     return core().laneShift({ tops: tops, from: d.laneFrom, to: d.laneTo });
   }
 
+  // m-25142725: a block of «Fotos y videos» moved (its id in the row's order).
+  function blockId(it) {
+    var block = it.querySelector("[data-tl-block]");
+    return block ? block.getAttribute("data-tl-id") || "" : "";
+  }
+
+  // m-25142725: the references and columns under each block slide as far as it does —
+  // the held one's by `dx`, the others' by their `shifts` (`core.followShifts`).
+  function paintFollowers(d, shifts, dx) {
+    if (!d.followers || !d.followers.length) return;
+    var by = core().followShifts({ ids: d.ids, shifts: shifts, from: d.from, dx: dx });
+    d.followers.forEach(function (el) {
+      var px = by[el.getAttribute("data-tl-follow")];
+      el.style.transform = px ? "translateX(" + px + "px)" : "";
+    });
+  }
+
   // X alone for everything; an effect on another row also moves in Y.
   function moveOf(dx, dy) {
     return dy ? "translate(" + dx + "px, " + dy + "px)" : "translateX(" + dx + "px)";
@@ -270,9 +304,15 @@
     // a drag that began since (`drag`, not this one) keeps its own blocks and its row
     var active = drag && drag !== d ? drag : null;
     function held(it) {
-      return !!active && (it === active.item || (active.items || []).indexOf(it) >= 0);
+      return (
+        !!active &&
+        (it === active.item ||
+          (active.items || []).indexOf(it) >= 0 ||
+          (active.followers || []).indexOf(it) >= 0)
+      );
     }
-    var all = (d.items || [d.item]).filter(function (it) {
+    // m-25142725: the references and columns that slid with the blocks go back with them
+    var all = (d.items || [d.item]).concat(d.followers || []).filter(function (it) {
       return !held(it);
     });
     Array.prototype.forEach.call(
@@ -352,7 +392,11 @@
     });
     // ED-04: an effect may land on another row, or be refused (the live line says
     // why): every row of «Efectos» and the live line are the screen's answer too
+    // m-25142725: and the reference tracks, whose blocks and columns slid with the parts —
+    // the first change of either clears both in the same frame
+    var refs = d.followers && d.followers.length ? d.root.querySelector(".q-tl__refs") : null;
     var watched = [d.lane].concat(d.lanes || []);
+    if (refs) watched.push(refs);
     watched.forEach(function (lane) {
       observer.observe(lane, {
         subtree: true,
@@ -511,6 +555,11 @@
     if (d.mode === "move") {
       var shifts = core().layoutShifts(d.widths, d.from, d.to);
       d.item.style.transform = "translateX(" + shifts[d.from] + "px)";
+      // m-25142725: the held one's references settle into its slot with it
+      (d.followers || []).forEach(function (el) {
+        if (el.getAttribute("data-tl-follow") === d.id) el.classList.add("q-tl__item--settle");
+      });
+      paintFollowers(d, shifts, shifts[d.from]);
     } else {
       d.item.style.transform = moveOf((d.newStart - d.start) * d.px, d.dy || 0);
     }
