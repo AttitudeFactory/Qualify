@@ -940,8 +940,14 @@ def piece_sounds(
     - `used_s` the seconds the AI would use on `model` («15»), `max_s` the model's
       limit per audio, `trimmed` «1» when the sound is longer than it, and `notice`
       «La IA usa solo los primeros 15 segundos de este sonido.» then (else «»);
-    - `problem` the words when it cannot be used («Este video no tiene sonido.», the
-      2-second minimum), else «»."""
+    - `problem` the words when it cannot be used («Este video no tiene sonido. Elige
+      otro.», the 2-second minimum), else «» — a row shows its short state («Sin
+      sonido»), the sentence is for when the owner picks it anyway;
+    - `duration_label` «0:12» and `used_label` «10,6» already in Spanish (the numbers
+      above keep a dot for the screen's arithmetic).
+
+    A row not measured yet can still be picked (`piece_sound_reference` measures it);
+    the screen asks again while any row says `measured` «»."""
     from qualify_api.creative.piece_sound_keys import sound_seconds_label, used_seconds
     from qualify_api.creative.piece_sounds import (
         piece_sound_files,
@@ -984,9 +990,31 @@ def piece_sounds(
                 "trimmed": "1" if trimmed else "",
                 "notice": trimmed_notice(used) if trimmed else "",
                 "problem": problem,
+                "duration_label": _clock(seconds) if measured else "",
+                "used_label": sound_seconds_label(used).replace(".", ",") if usable else "",
             }
         )
     return tuple(rows)
+
+
+def _clock(seconds: float) -> str:
+    """`72.4` → «1:12» (whole seconds, as a player shows a length)."""
+    whole = int(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def piece_sound_seconds_left(
+    audio_keys: Sequence[str],
+    model: str | None = None,
+    measured: Mapping[str, float] | None = None,
+) -> float:
+    """m-25143472: the seconds of reference audio still free under one AI part whose
+    audios are `audio_keys` (a piece's sound counts by its key; an owner's audio by
+    `measured`, else 0) — pass it as `max_seconds` to `make_piece_sound_reference`, and
+    show «Caben {s} segundos de audio más…» before the owner picks. Pure, no I/O."""
+    from qualify_api.creative.piece_sounds import audio_seconds_left
+
+    return audio_seconds_left(audio_keys, model, measured=measured)
 
 
 def piece_sound_reference(
@@ -998,9 +1026,12 @@ def piece_sound_reference(
     end_s: float | None = None,
     row: int = 0,
     model: str | None = None,
+    max_seconds: float | None = None,
 ) -> dict[str, Any]:
     """m-25143472: the sound of the piece video `video_key` as a reference audio. BLOCKING
     (it may download, cut and store): call it through `make_piece_sound_reference`.
+    `max_seconds`: what is still free under the part (`piece_sound_seconds_left`); the
+    cut is at most that («Ya no caben más audios en esta parte con IA.» under 2 s).
 
     `{"reference": {...ClipReference as JSON: kind "audio", key, start_s, end_s, row,
     origin "piece", source_id <piece id>}, "used_seconds": 15.0, "source_seconds": 42.3,
@@ -1012,7 +1043,14 @@ def piece_sound_reference(
 
     try:
         result = make(
-            tenant_id, brand_id, video_key, model=model, start_s=start_s, end_s=end_s, row=row
+            tenant_id,
+            brand_id,
+            video_key,
+            model=model,
+            start_s=start_s,
+            end_s=end_s,
+            row=row,
+            max_seconds=max_seconds,
         )
     except PieceSoundRefused as refused:
         return {"error": refused.text}
@@ -1037,6 +1075,7 @@ async def make_piece_sound_reference(
     end_s: float | None = None,
     row: int = 0,
     model: str | None = None,
+    max_seconds: float | None = None,
 ) -> dict[str, Any]:
     """`piece_sound_reference` off the event loop, holding the process's one heavy-media
     slot (`heavy_media`): cutting a sound decodes and encodes, like a catalog clip."""
@@ -1053,6 +1092,7 @@ async def make_piece_sound_reference(
         end_s=end_s,
         row=row,
         model=model,
+        max_seconds=max_seconds,
     )
     async with heavy_media_slot():
         return await run_heavy_in_thread(job)

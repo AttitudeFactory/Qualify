@@ -33,7 +33,7 @@ import json
 import logging
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -62,15 +62,17 @@ _UPLOAD_WAIT_S = 0.5
 _TRIM_SLACK_S = 0.05
 
 #: Why a sound cannot be used (`PieceSoundRefused.code`).
-REFUSAL_CODES = ("unavailable", "no_sound", "too_short", "failed")
+REFUSAL_CODES = ("unavailable", "no_sound", "too_short", "failed", "no_room")
 #: What the owner reads for each (`qualify-copy-es`); `too_short` names the model's minimum.
 PIECE_SOUND_TEXTS: dict[str, str] = {
-    "no_sound": "Este video no tiene sonido.",
+    "no_sound": "Este video no tiene sonido. Elige otro.",
     "unavailable": "Este video ya no está disponible. Elige otro.",
     "too_short": (
-        "El sonido de este video dura menos de {min} segundos. La IA necesita al menos {min}."
+        "El sonido de este video dura menos de {min} segundos y la IA necesita al menos "
+        "{min} segundos. Elige otro video."
     ),
     "failed": "No pudimos sacar el sonido de este video. Prueba de nuevo.",
+    "no_room": "Ya no caben más audios en esta parte con IA.",
 }
 #: The notice when the sound is longer than the model takes (`PieceSoundResult.notice`).
 TRIMMED_NOTICE = "La IA usa solo los primeros {seconds} segundos de este sonido."
@@ -91,6 +93,24 @@ def sound_limits(model: str | None = None) -> dict[str, float]:
 
     low, each, total = reference_audio_seconds(model)
     return {"min_s": low, "max_s": each, "total_s": total}
+
+
+def audio_seconds_left(
+    keys: Sequence[str], model: str | None = None, *, measured: Mapping[str, float] | None = None
+) -> float:
+    """m-25143472: the seconds of reference audio still free under one AI part that
+    already takes the audios `keys` (each counted once): the model's total less what
+    they last — a piece's sound by its key, any other by `measured` (unknown: 0). Never
+    below 0. What `piece_sound_reference(max_seconds=…)` takes."""
+    from qualify_api.creative.piece_sound_keys import piece_sound_seconds  # noqa: PLC0415
+
+    taken = 0.0
+    for key in dict.fromkeys(keys):
+        seconds = (measured or {}).get(key)
+        if seconds is None:
+            seconds = piece_sound_seconds(key)
+        taken += float(seconds or 0.0)
+    return max(0.0, round(sound_limits(model)["total_s"] - taken, 1))
 
 
 def refusal_text(code: str, model: str | None = None) -> str:
@@ -174,11 +194,15 @@ class SoundRecords(Protocol):
     ) -> bool: ...
 
 
-#: First writer wins: a video already measured keeps its measure.
+#: First writer wins: a video already measured (by this recipe's version) keeps its
+#: measure; one measured by another version is measured again and replaced once.
 _RECORD_MEASURE = """
 UPDATE image_assets
    SET params = COALESCE(params, '{}'::jsonb) || jsonb_build_object('sound', CAST(:sound AS jsonb))
- WHERE id = :id AND (params IS NULL OR params->'sound' IS NULL)
+ WHERE id = :id
+   AND (params IS NULL
+        OR params->'sound' IS NULL
+        OR params #>> '{sound,version}' IS DISTINCT FROM CAST(:version AS text))
 """
 #: One entry per cut length, written once: a second cut of the same length keeps the first.
 _RECORD_FILE = """
@@ -202,7 +226,12 @@ class DbSoundRecords:
 
         with tenant_session(tenant_id) as session:
             done = session.execute(
-                text(_RECORD_MEASURE), {"id": asset_id, "sound": json.dumps(dict(sound))}
+                text(_RECORD_MEASURE),
+                {
+                    "id": asset_id,
+                    "sound": json.dumps(dict(sound)),
+                    "version": str(sound.get("version") or ""),
+                },
             )
             return bool(done.rowcount)
 
@@ -251,15 +280,21 @@ def _download(gate: Objects, tenant_id: UUID, key: str, folder: Path) -> tuple[P
     return path, digest.hexdigest()
 
 
+class _ReadFailed(Exception):
+    """The video could not be read or measured now (R2 down, a file PyAV cannot open):
+    nothing is cached, a later call tries again."""
+
+
 def _measure_file(path: Path, sha: str) -> dict[str, Any]:
-    """What is cached in `params["sound"]` for a video read to `path`."""
+    """What is cached in `params["sound"]` for a video read to `path`. A file PyAV cannot
+    open raises `_ReadFailed` — never cached as «no sound»."""
     from qualify_creative.video.sound import probe_sound  # noqa: PLC0415
 
     try:
         has_audio, seconds = probe_sound(path)
-    except Exception as exc:  # noqa: BLE001 — a file PyAV cannot open has no usable sound
+    except Exception as exc:
         logger.info("piece_sound.unreadable error_type=%s", type(exc).__name__)
-        has_audio, seconds = False, 0.0
+        raise _ReadFailed from exc
     return {
         "version": PIECE_SOUND_VERSION,
         "has_audio": has_audio,
@@ -288,7 +323,9 @@ def piece_sound_files(
 ) -> list[PieceSound]:
     """The brand's piece videos (newest first, as `DbPieceFiles.files`), each with its
     sound. Up to `measure` videos not measured yet are read from R2 and measured now —
-    the rest stay `None` until a later call. Blocking: never on the screen's event loop."""
+    the rest stay `None` until a later call. A video that cannot be read now (gone from
+    R2 without its piece being purged, R2 down) stays `None` and still spends one of
+    the `measure`. Blocking: never on the screen's event loop."""
     files = files or DbPieceFiles()
     rows = [
         f
@@ -303,10 +340,13 @@ def piece_sound_files(
             budget -= 1
             gate = gate or _default_gate()
             records = records or DbSoundRecords()
-            with tempfile.TemporaryDirectory(prefix="piece-sound-") as tmp:
-                measured = _measure_now(
-                    tenant_id, file, gate=gate, records=records, folder=Path(tmp)
-                )
+            try:
+                with tempfile.TemporaryDirectory(prefix="piece-sound-") as tmp:
+                    measured = _measure_now(
+                        tenant_id, file, gate=gate, records=records, folder=Path(tmp)
+                    )
+            except _ReadFailed:
+                measured = None  # tried again on a later call
             sound = measured[0] if measured is not None else None
         out.append(
             PieceSound(
@@ -327,8 +367,9 @@ def _measure_now(
     folder: Path,
 ) -> tuple[dict[str, Any], Path] | None:
     """Read one video into `folder`, measure it and cache the measure: the measure and
-    the downloaded file, or None when it could not be read (tried again on a later
-    call)."""
+    the downloaded file; None when the video is gone from R2; `_ReadFailed` when it
+    could not be read now (tried again on a later call). A failed cache write is logged:
+    the measure is still used, and written by a later call."""
     from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
 
     try:
@@ -336,12 +377,16 @@ def _measure_now(
     except ObjectNotFound:
         logger.info("piece_sound.source_missing")
         return None
-    except Exception as exc:  # noqa: BLE001 — R2 down: the next call measures it
+    except Exception as exc:  # R2 down: the next call measures it
         logger.warning("piece_sound.measure_failed error_type=%s", type(exc).__name__)
-        return None
+        raise _ReadFailed from exc
     sound = _measure_file(path, sha)
-    if file.asset_id is not None and not records.record_measure(tenant_id, file.asset_id, sound):
-        logger.info("piece_sound.measure_already_recorded")
+    if file.asset_id is not None:
+        try:
+            if not records.record_measure(tenant_id, file.asset_id, sound):
+                logger.info("piece_sound.measure_already_recorded")
+        except Exception as exc:  # noqa: BLE001 — the cache only; the measure stands
+            logger.warning("piece_sound.measure_not_recorded error_type=%s", type(exc).__name__)
     return sound, path
 
 
@@ -377,20 +422,26 @@ def piece_sound_reference(
     start_s: float = 0.0,
     end_s: float | None = None,
     row: int = 0,
+    max_seconds: float | None = None,
     files: Any | None = None,
     gate: Objects | None = None,
     records: SoundRecords | None = None,
 ) -> PieceSoundResult:
     """The sound of the brand's piece video `video_key` as a reference audio for `model`
     (the active video model by default), placed at `[start_s, end_s)` of the Clip on
-    track line `row` (`end_s` None: as long as the seconds used). Raises
-    `PieceSoundRefused` with the owner's words. Blocking (it may download and encode):
-    never on the screen's event loop."""
+    track line `row` (`end_s` None: as long as the seconds used). `max_seconds`: what
+    is still free under the AI part (the model's total less its other audios,
+    `audio_seconds_left`) — the cut is at most that, and under the model's minimum it is
+    refused (`no_room`). Raises `PieceSoundRefused` with the owner's words. Blocking (it
+    may download and encode): never on the screen's event loop."""
     files = files or DbPieceFiles()
     file = files.file(tenant_id=tenant_id, brand_id=brand_id, object_key=video_key)
     if file is None or not _is_piece_video(tenant_id, file):
         raise PieceSoundRefused("unavailable", refusal_text("unavailable", model))
     limits = sound_limits(model)
+    cap = limits["max_s"] if max_seconds is None else min(limits["max_s"], max_seconds)
+    if cap < limits["min_s"]:
+        raise PieceSoundRefused("no_room", refusal_text("no_room", model))
     records = records or DbSoundRecords()
     sound = _sound_of(file)
     if sound is not None:
@@ -400,15 +451,22 @@ def piece_sound_reference(
         folder = Path(tmp)
         source: Path | None = None
         if sound is None:
-            measured = _measure_now(tenant_id, file, gate=gate, records=records, folder=folder)
-            if measured is None:
+            try:
+                measured = _measure_now(tenant_id, file, gate=gate, records=records, folder=folder)
+            except _ReadFailed as exc:
+                raise PieceSoundRefused("failed", refusal_text("failed", model)) from exc
+            if measured is None:  # gone from R2
                 raise PieceSoundRefused("unavailable", refusal_text("unavailable", model))
             sound, source = measured
             _usable(sound, limits, model)
         duration = float(sound["duration_s"])
-        used = used_seconds(duration, limits["max_s"])
+        used = used_seconds(duration, cap)
         label = sound_seconds_label(used)
-        key = _existing_key(gate, tenant_id, sound, label)
+        try:
+            key = _existing_key(gate, tenant_id, sound, label)
+        except Exception as exc:
+            logger.warning("piece_sound.head_failed error_type=%s", type(exc).__name__)
+            raise PieceSoundRefused("failed", refusal_text("failed", model)) from exc
         if key is None:
             key = _cut(
                 gate,
@@ -419,6 +477,7 @@ def piece_sound_reference(
                 folder=folder,
                 source=source,
                 model=model,
+                min_seconds=limits["min_s"],
             )
         entry = {
             "key": key,
@@ -430,7 +489,10 @@ def piece_sound_reference(
             "version": PIECE_SOUND_VERSION,
         }
         if file.asset_id is not None:
-            records.record_file(tenant_id, file.asset_id, label, entry)
+            try:
+                records.record_file(tenant_id, file.asset_id, label, entry)
+            except Exception as exc:  # noqa: BLE001 — the file is stored; the key says it
+                logger.warning("piece_sound.file_not_recorded error_type=%s", type(exc).__name__)
     reference = ClipReference(
         kind="audio",
         key=key,
@@ -444,7 +506,7 @@ def piece_sound_reference(
         reference=reference,
         used_seconds=used,
         source_seconds=duration,
-        trimmed=duration > limits["max_s"] + _TRIM_SLACK_S,
+        trimmed=duration > cap + _TRIM_SLACK_S,
     )
 
 
@@ -478,22 +540,25 @@ def _cut(
     folder: Path,
     source: Path | None,
     model: str | None,
+    min_seconds: float,
 ) -> str:
     """Cut `used` seconds of `file`'s sound and store it once; its key."""
     from qualify_creative.video.sound import extract_audio, mp3_encoder  # noqa: PLC0415
 
     suffix = ".mp3" if mp3_encoder() is not None else ".wav"
     key = piece_sound_key(tenant_id, file.draft_id, str(sound["sha16"]), used, suffix)
-    if gate.has_object(tenant_id, key):
-        return key  # stored before, by this call's twin: never overwritten
     try:
+        if gate.has_object(tenant_id, key):
+            return key  # stored before, by this call's twin: never overwritten
         if source is None:
             source, sha = _download(gate, tenant_id, file.object_key, folder)
             if sha[:16] != sound["sha16"]:
                 # the bytes changed under the same key (never expected on `t/`)
                 logger.warning("piece_sound.sha_mismatch")
                 raise PieceSoundRefused("unavailable", refusal_text("unavailable", model))
-        cut, content_type = extract_audio(source, folder, "sound", seconds=used)
+        cut, content_type = extract_audio(
+            source, folder, "sound", seconds=used, min_seconds=min_seconds
+        )
         _upload(gate, tenant_id, key, Path(cut), content_type)
     except PieceSoundRefused:
         raise
@@ -513,6 +578,7 @@ __all__ = [
     "PieceSound",
     "PieceSoundRefused",
     "PieceSoundResult",
+    "audio_seconds_left",
     "piece_sound_files",
     "piece_sound_reference",
     "refusal_text",

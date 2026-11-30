@@ -24,6 +24,7 @@ PyAV and numpy are imported lazily, like the rest of this package.
 
 from __future__ import annotations
 
+import math
 import os
 import secrets
 import wave
@@ -290,17 +291,17 @@ def extract_wav(
 
 
 def _write_mp3(
-    path: str | os.PathLike[str], out: str | os.PathLike[str], *, seconds: float, encoder: str
+    path: str | os.PathLike[str], out: str | os.PathLike[str], *, samples: int, encoder: str
 ) -> None:
-    """The first `seconds` of `path`'s sound as an MP3 (48 kHz stereo, `MP3_BITRATE`), less
-    `MP3_SAFETY_SAMPLES`. Written beside `out` and renamed into place."""
+    """The first `samples` of `path`'s sound as an MP3 (48 kHz stereo, `MP3_BITRATE`).
+    Written beside `out` and renamed into place."""
     import av  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
 
     out_path = os.fspath(out)
     folder, name = os.path.split(out_path)
     partial = os.path.join(folder, f".{name}.{secrets.token_hex(6)}.part")
-    samples = max(1, round(seconds * SAMPLE_RATE) - MP3_SAFETY_SAMPLES)
+    samples = max(1, samples)
     try:
         with av.open(partial, "w", format="mp3") as sink:
             stream = sink.add_stream(encoder, rate=SAMPLE_RATE)
@@ -340,16 +341,27 @@ def _write_mp3(
 
 
 def extract_audio(
-    path: str | os.PathLike[str], folder: str | os.PathLike[str], stem: str, *, seconds: float
+    path: str | os.PathLike[str],
+    folder: str | os.PathLike[str],
+    stem: str,
+    *,
+    seconds: float,
+    min_seconds: float = 0.0,
 ) -> tuple[str, str]:
     """m-25143472: the first `seconds` of `path`'s sound, cut for the AI as a reference
     audio: MP3 when this PyAV carries an encoder (`mp3_encoder`, ~0.5 MB for 30 s), else
     a WAV (~5.8 MB for 30 s). Returns `(file, content_type)`; the file is
-    `{folder}/{stem}.mp3` or `.wav`. Local, free: nothing leaves the machine."""
+    `{folder}/{stem}.mp3` or `.wav`. Local, free: nothing leaves the machine.
+
+    An MP3 ends `MP3_SAFETY_SAMPLES` early — unless that would leave it under
+    `min_seconds` (the model's minimum per audio): a sound of 2.0 s stays 2.0 s."""
     encoder = mp3_encoder()
     if encoder is not None:
         out = os.path.join(os.fspath(folder), f"{stem}.mp3")
-        _write_mp3(path, out, seconds=seconds, encoder=encoder)
+        wanted = round(seconds * SAMPLE_RATE)
+        floor = math.ceil(min_seconds * SAMPLE_RATE)
+        samples = wanted - MP3_SAFETY_SAMPLES if wanted - MP3_SAFETY_SAMPLES >= floor else wanted
+        _write_mp3(path, out, samples=samples, encoder=encoder)
         return out, "audio/mpeg"
     out = os.path.join(os.fspath(folder), f"{stem}.wav")
     extract_wav(path, out, seconds=seconds)

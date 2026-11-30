@@ -168,6 +168,24 @@ def test_a_measure_is_written_once_and_never_replaced() -> None:
     assert _sound(TENANT, asset_id)["files"] == {"3": entry, "15": {"key": "k15"}}
 
 
+def test_a_measure_of_an_older_recipe_is_replaced_once() -> None:
+    brand = _brand(TENANT)
+    _, asset_id = _video_piece(TENANT, brand)
+    records = ps.DbSoundRecords()
+    old = {
+        "version": "piece-sound-v0",
+        "has_audio": False,
+        "duration_s": 0.0,
+        "sha16": "2" * 16,
+        "files": {},
+    }
+    new = {**old, "version": ps.PIECE_SOUND_VERSION, "has_audio": True, "duration_s": 3.0}
+    assert records.record_measure(TENANT, asset_id, old) is True
+    assert records.record_measure(TENANT, asset_id, new) is True
+    assert records.record_measure(TENANT, asset_id, {**new, "duration_s": 9.0}) is False
+    assert _sound(TENANT, asset_id) == new
+
+
 def test_another_business_cannot_write_the_measure() -> None:
     brand = _brand(TENANT)
     _brand(OTHER)

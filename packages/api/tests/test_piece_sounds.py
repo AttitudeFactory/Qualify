@@ -248,6 +248,19 @@ def test_extract_audio_cuts_mp3_never_longer_than_asked(
     assert not list(tmp_path.glob(".*.part"))  # nothing half-written is left
 
 
+def test_a_cut_at_the_minimum_never_falls_under_it(
+    tmp_path: Path, videos: dict[str, bytes]
+) -> None:
+    """The MP3's 50 ms of safety is not taken when it would leave the file under the
+    model's 2-second minimum."""
+    from qualify_creative.video.sound import extract_audio, probe_sound
+
+    source = tmp_path / "s.mp4"
+    source.write_bytes(videos["sound"])
+    out, _ = extract_audio(source, tmp_path, "min", seconds=2.0, min_seconds=2.0)
+    assert probe_sound(out)[1] >= 2.0
+
+
 def test_extract_wav_holds_exactly_the_seconds(tmp_path: Path, videos: dict[str, bytes]) -> None:
     from qualify_creative.video.sound import SAMPLE_RATE, extract_wav
 
@@ -395,6 +408,55 @@ def test_r2_down_keeps_nothing_and_says_try_again(
     assert not [k for k in world["store"].objects if "/sound-" in k]
 
 
+def test_a_passing_read_failure_says_try_again_not_unavailable(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*_a: Any, **_k: Any) -> Any:
+        raise ConnectionError("R2 down (test)")
+
+    monkeypatch.setattr(world["gate"], "open_object", down)
+    with pytest.raises(ps.PieceSoundRefused) as refused:
+        _make(world, "sound")
+    assert refused.value.code == "failed" and world["records"].measures == 0
+    # the list skips it for now and measures it on a later call
+    listed = ps.piece_sound_files(
+        TENANT, BRAND, files=world["files"], gate=world["gate"], records=world["records"]
+    )
+    assert all(item.has_audio is None for item in listed)
+
+
+def test_a_video_gone_from_r2_is_unavailable(world: dict[str, Any]) -> None:
+    del world["store"].objects[world["rows"]["sound"].object_key]
+    with pytest.raises(ps.PieceSoundRefused) as refused:
+        _make(world, "sound")
+    assert refused.value.code == "unavailable"
+
+
+def test_an_unreadable_video_is_never_cached_as_silent(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world["store"].objects[world["rows"]["sound"].object_key] = b"not a video"
+    with pytest.raises(ps.PieceSoundRefused) as refused:
+        _make(world, "sound")
+    assert refused.value.code == "failed"
+    assert world["records"].sounds == {}
+
+
+def test_the_cut_fits_the_seconds_left_under_the_part(world: dict[str, Any]) -> None:
+    made = _make(world, "long", max_seconds=5.0)
+    assert (made.used_seconds, made.trimmed) == (5.0, True)
+    assert made.notice == "La IA usa solo los primeros 5 segundos de este sonido."
+    assert piece_sound_seconds(made.reference.key) == 5.0
+    world["gate"].calls.clear()
+    with pytest.raises(ps.PieceSoundRefused) as refused:
+        _make(world, "long", max_seconds=1.5)
+    assert (refused.value.code, refused.value.text) == (
+        "no_room",
+        "Ya no caben más audios en esta parte con IA.",
+    )
+    assert world["gate"].calls == []
+
+
 @pytest.mark.parametrize("key", ["foreign", "purged"])
 def test_a_foreign_or_purged_video_is_refused_without_reading_anything(
     world: dict[str, Any], key: str
@@ -430,11 +492,12 @@ def test_a_photo_of_a_piece_is_not_a_sound(world: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("name", "code", "text"),
     [
-        ("silent", "no_sound", "Este video no tiene sonido."),
+        ("silent", "no_sound", "Este video no tiene sonido. Elige otro."),
         (
             "short",
             "too_short",
-            "El sonido de este video dura menos de 2 segundos. La IA necesita al menos 2.",
+            "El sonido de este video dura menos de 2 segundos y la IA necesita al menos "
+            "2 segundos. Elige otro video.",
         ),
     ],
 )
@@ -568,14 +631,14 @@ def test_an_owners_audio_is_judged_only_when_its_seconds_are_given(media_of: Any
 
 def test_the_audio_seconds_texts_name_the_models_numbers() -> None:
     assert ai_parts.reference_text("reference_audio_too_short", model=V20) == (
-        "Este audio dura menos de 2 segundos. La IA necesita al menos 2."
+        "Este audio dura menos de 2 segundos y la IA necesita al menos 2 segundos. "
+        "Usa uno más largo para seguir."
     )
     assert ai_parts.reference_text("reference_audio_too_long", model=V25) == (
-        "Este audio dura más de 30 segundos. Usa uno más corto para seguir."
+        "Este audio dura más de 30 segundos. Quítalo y vuelve a elegirlo para seguir."
     )
     assert ai_parts.reference_text("reference_audios_too_long", model=V20) == (
-        "Los audios de esta parte con IA suman más de 15 segundos. "
-        "Quita o acorta alguno para seguir."
+        "Los audios de esta parte con IA suman más de 15 segundos. Quita alguno para seguir."
     )
 
 
@@ -626,10 +689,27 @@ def test_the_screen_rows_carry_what_the_ui_shows(
         "trimmed": "1",
         "notice": "La IA usa solo los primeros 15 segundos de este sonido.",
         "problem": "",
+        "duration_label": "0:42",
+        "used_label": "15",
     }
-    assert (rows[1]["has_audio"], rows[1]["problem"]) == ("0", "Este video no tiene sonido.")
+    assert (rows[1]["has_audio"], rows[1]["problem"]) == (
+        "0",
+        "Este video no tiene sonido. Elige otro.",
+    )
     assert (rows[2]["measured"], rows[2]["has_audio"], rows[2]["problem"]) == ("", "", "")
+    assert rows[2]["duration_label"] == "" and rows[2]["used_label"] == ""
     assert cp.piece_sound_limits(V25) == {"min_s": "2", "max_s": "30", "total_s": "30"}
+
+
+def test_the_screen_knows_the_seconds_still_free_under_a_part() -> None:
+    from Qualify import creative_provider as cp
+
+    ten = _sound_ref(10).key
+    own = f"uploads/{TENANT}/voz.mp3"
+    assert cp.piece_sound_seconds_left([], V20) == 15.0
+    assert cp.piece_sound_seconds_left([ten, ten], V20) == 5.0  # one audio counted once
+    assert cp.piece_sound_seconds_left([ten, own], V20, {own: 7.0}) == 0.0
+    assert cp.piece_sound_seconds_left([ten], V25) == 20.0
 
 
 def test_the_screen_gets_the_owners_words_on_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

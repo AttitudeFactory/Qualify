@@ -491,14 +491,16 @@ _TOO_MANY_TEXTS: dict[str, str] = {
 #: and `{total}` with the model's.
 _AUDIO_SECONDS_TEXTS: dict[str, str] = {
     "reference_audio_too_short": (
-        "Este audio dura menos de {min} segundos. La IA necesita al menos {min}."
+        "Este audio dura menos de {min} segundos y la IA necesita al menos {min} segundos. "
+        "Usa uno más largo para seguir."
     ),
+    # a piece's sound cut for another model: choosing it again cuts it to this one's
     "reference_audio_too_long": (
-        "Este audio dura más de {max} segundos. Usa uno más corto para seguir."
+        "Este audio dura más de {max} segundos. Quítalo y vuelve a elegirlo para seguir."
     ),
+    # counts each audio's whole file, not its block: shortening the block does not help
     "reference_audios_too_long": (
-        "Los audios de esta parte con IA suman más de {total} segundos. "
-        "Quita o acorta alguno para seguir."
+        "Los audios de esta parte con IA suman más de {total} segundos. Quita alguno para seguir."
     ),
 }
 #: What the owner reads for each notice. `reference_over_scene`'s words are decided
