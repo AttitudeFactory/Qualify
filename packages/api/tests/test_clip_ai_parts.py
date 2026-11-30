@@ -511,7 +511,11 @@ def test_extend_after_the_owners_video_continues_it_with_its_switch_on(
 
 @pytest.mark.parametrize(
     ("own", "code"),
-    [(_own(1.5), "extend_own_video_short"), (_own(4.0, speed=2), "extend_own_video_speed")],
+    [
+        (_own(1.5), "extend_own_video_short"),
+        (_own(1.9), "extend_own_video_short"),  # m-25129406: the cut's own 2 s minimum
+        (_own(4.0, speed=2), "extend_own_video_speed"),
+    ],
 )
 def test_extend_after_a_short_or_sped_up_own_video_is_refused(
     own: SourceSegment, code: str, monkeypatch: pytest.MonkeyPatch
