@@ -198,7 +198,12 @@ def cmd_preparar(args: argparse.Namespace) -> int:
         with open_video(entry["file"]) as (container, stream):
             end = probe(container, stream).end_s or 0.0
         # m-25129406: the producer's own rule — whole seconds rounded down, at most 10
-        start = max(0.0, end - own_tail_seconds(end))
+        try:
+            tail_s = own_tail_seconds(end)
+        except ValueError:
+            print(f"- {case_id}: el video dura {end:.2f} s, menos de 2 s; queda fuera")
+            continue
+        start = max(0.0, end - tail_s)
         out = run / f"cola-{case_id}.mp4"
         cut = cut_window(
             entry["file"],
