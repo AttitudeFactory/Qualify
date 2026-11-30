@@ -768,7 +768,8 @@ def test_interest_counts_only_this_promotions_attributed_messages_and_business(m
         fresh_since=a["now"] - timedelta(hours=2),
     )
     counts = promotion_interest_counts(tenant_id=a["tenant"], promotion_id=promotion_a.id, **window)
-    assert (counts["conversations"], counts["interested"], counts["pending"]) == (3, 1, 1)
+    assert (counts["conversations"], counts["interested"], counts["pending"]) == (2, 1, 1)
+    assert counts["attributed_conversations"] == 3 and counts["unlabeled"] == 1
     assert counts["messages"] == 3 and counts["interested_messages"] == 1
     assert counts["attribution_versions"] == ["ad-messaging-v1"]
     assert counts["intent_version"]["detector_version"] == CURRENT_INTENT_VERSION.detector_version
@@ -785,14 +786,15 @@ def test_interest_counts_only_this_promotions_attributed_messages_and_business(m
         until=a["now"] + timedelta(days=2),
         fresh_since=a["now"],
     )
-    assert late["conversations"] == 0
-    # A message waiting longer than the intent window is no longer pending.
+    assert late["attributed_conversations"] == 0
+    # A message that missed its intent window is no longer pending, and still not counted
+    # as a conversation without interest: it stays out, as unlabeled provenance.
     stale = promotion_interest_counts(
         tenant_id=a["tenant"],
         promotion_id=promotion_a.id,
         **(window | {"fresh_since": datetime.now(UTC) + timedelta(minutes=1)}),
     )
-    assert (stale["conversations"], stale["pending"]) == (3, 0)
+    assert (stale["conversations"], stale["pending"], stale["unlabeled"]) == (2, 0, 1)
     # The intent pass now reaches the attributed, still unclassified DM (and not a.loose).
     repo, since = PostgresIntentRepository(), a["now"] - timedelta(hours=2)
     pending = repo.list_pending_for_intent(

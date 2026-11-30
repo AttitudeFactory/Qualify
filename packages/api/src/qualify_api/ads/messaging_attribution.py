@@ -238,7 +238,9 @@ def promotion_interest_counts(
     when attributed) and how many carry commercial intent under the current intent version
     (m-25091391). Only the attributed message itself is judged, never the rest of its
     conversation; `pending` = attributed messages with text, attributed after `fresh_since`,
-    that the intent pass has not labeled yet (older ones count as not interested)."""
+    that the intent pass has not labeled yet. `conversations` counts only threads with a
+    labeled attributed message: one the pass never labeled (window missed, sweep down, no
+    key, no answer) is `unclassified`, never a conversation without interest."""
     from qualify_api.intent.composition import CURRENT_INTENT_VERSION as v
 
     query = text(
@@ -253,7 +255,10 @@ def promotion_interest_counts(
         + """ AND a.promotion_id=:promotion
           AND COALESCE(m.posted_at,a.attributed_at)>=:since
           AND COALESCE(m.posted_at,a.attributed_at)<:until)
-        SELECT count(*) AS messages,count(DISTINCT thread_id) AS conversations,
+        SELECT count(*) AS messages,
+          count(DISTINCT thread_id) AS attributed_conversations,
+          count(DISTINCT thread_id) FILTER (WHERE commercial IS NOT NULL) AS conversations,
+          count(*) FILTER (WHERE commercial IS NULL) AS unlabeled,
           count(*) FILTER (WHERE commercial) AS interested_messages,
           count(DISTINCT thread_id) FILTER (WHERE commercial) AS interested,
           count(*) FILTER (WHERE commercial IS NULL AND btrim(COALESCE(text,''))<>''
@@ -282,7 +287,15 @@ def promotion_interest_counts(
     return {
         **{
             k: int(row[k])
-            for k in ("messages", "conversations", "interested_messages", "interested", "pending")
+            for k in (
+                "messages",
+                "attributed_conversations",
+                "conversations",
+                "interested_messages",
+                "interested",
+                "pending",
+                "unlabeled",
+            )
         },
         "attribution_versions": sorted(row["attribution_versions"]),
         "intent_version": {

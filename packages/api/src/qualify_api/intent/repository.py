@@ -155,7 +155,7 @@ class MemoryIntentRepository:
             and not deleted
             and (
                 ad(message_id)
-                or (message_id not in self._ad_attributed and include_story_replies)
+                or include_story_replies
                 or (message_id not in self._ad_attributed and message_id not in self._story_replies)
             )
             and _key(message_id, version) not in self._signals

@@ -7,6 +7,8 @@ docs/diseno-referencias-rubro.md «Costo por conversación»):
   attributed to this promotion's ad (`ad_message_attributions`, the referral of the webhook
   event, verified against the promotion's own connections and business). Not Meta's
   `onsite_conversion.messaging_conversation_started_7d`, which is unverified live.
+  Only threads with an attributed message the intent pass labeled count: an unlabeled
+  one (`unclassified`, kept as provenance) never counts as «not interested».
 - **interested clients** = those threads where an attributed message carries commercial
   intent under the current intent version (`comment_intent_results`). Only the attributed
   message is judged, never the rest of the conversation.
@@ -17,6 +19,8 @@ docs/diseno-referencias-rubro.md «Costo por conversación»):
   `min_conversations` conversations (versioned in `data/costo-interesado-v1.json`) and no
   attributed message still waiting for its intent pass (younger than `intent_max_age_hours`);
   otherwise «sin datos suficientes».
+- The period runs from the first to the last stored day; a day Meta returned no row for
+  (no delivery) still counts its conversations — accepted, those people came from the ad.
 - Conversations are dated by the message's own time (`posted_at`), else by when it was
   attributed.
 
@@ -83,6 +87,8 @@ class InterestedCost:
     messages: int = 0
     interested_messages: int = 0
     pending: int = 0
+    attributed_conversations: int = 0
+    unclassified: int = 0
     spend_minor: int | None = None
     intent_on: bool = True
     min_conversations: int = 0
@@ -161,6 +167,8 @@ def promotion_interested_cost(
         messages=counts["messages"],
         interested_messages=counts["interested_messages"],
         pending=counts["pending"],
+        attributed_conversations=counts["attributed_conversations"],
+        unclassified=counts["unlabeled"] - counts["pending"],
         spend_minor=spend_minor(daily),
         intent_on=dm_intent_on(),
         min_conversations=min_conversations(),
