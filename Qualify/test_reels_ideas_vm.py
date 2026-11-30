@@ -559,7 +559,7 @@ def test_the_card_carries_no_figure_of_its_own() -> None:
     run = _run(NOW - timedelta(hours=3))
     stored = _stored(shown=run, ideas=[_idea(1, _reel("A", views=4_400))])
     (card,) = vm.ideas_screen(stored, now=NOW).cards
-    assert (card["lift"], card["lift_tone"]) == ("", "")
+    assert card["lift"] == "" and "lift_tone" not in card
     assert not hasattr(vm, "idea_lifts")
 
 

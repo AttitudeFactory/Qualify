@@ -284,20 +284,7 @@ def test_labels_read_like_the_cards() -> None:
     assert rd.engagement_label({"views": 1000, "likes": 45, "comments": 5}) == "5%"
 
 
-def test_the_lift_is_against_the_accounts_median() -> None:
-    reels = [_reel("foodie", f"F{n}", 1, v, "x") for n, v in enumerate([100, 100, 120, 400])]
-    reels.append(_reel("tiny", "T1", 1, 999, "x"))  # one reel: no typical to compare to
-    lifts = rd.account_lifts(reels)
-    assert round(lifts["instagram:F3"], 2) == round(400 / 110, 2)  # median of 100,100,120,400
-    assert "instagram:T1" not in lifts
-    assert rd.lift_label(3.64) == ("x3.6 sobre su media", "ok")
-    assert rd.lift_label(1.5) == ("x1.5 sobre su media", "neutral")
-    assert rd.lift_label(2.0) == ("x2 sobre su media", "ok")
-    assert rd.lift_label(0.8) == ("", "")
-    assert rd.lift_label(None) == ("", "")
-
-
-def test_the_card_carries_the_video_the_lift_and_the_tags() -> None:
+def test_the_card_carries_the_video_and_the_tags() -> None:
     reel = {**_reel("foodie", "A", 1, 10, "x"), "video": "https://scontent.cdninstagram.com/a.mp4"}
     review = ReelReview(
         id="instagram:A",
@@ -307,9 +294,10 @@ def test_the_card_carries_the_video_the_lift_and_the_tags() -> None:
         hook="otro",
         affinity="producto",
     )
-    card = rd.reel_card(reel, 1, NOW, lift=2.5, review=review)
+    card = rd.reel_card(reel, 1, NOW, review=review)
     assert card["video"].endswith("/a.mp4")
-    assert (card["lift"], card["lift_tone"]) == ("x2.5 sobre su media", "ok")
+    # RF-09: the card computes no figure of its own; the screen fills its badge's
+    assert card["lift"] == "" and "lift_tone" not in card
     assert (card["format"], card["hook"], card["reason"]) == ("receta", "", "Receta.")
     assert card["affinity"] == "producto"  # the card's «Tu producto» tag
 

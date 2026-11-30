@@ -19,7 +19,7 @@ What a card says about how a reel does:
 
 The card keys written here (all strings, "" = nothing to paint): `rising`, `lift_figure`,
 `lift_views` (the pill's figure, «x2,4 vistas»), `lift` (the full words, the pill's
-tooltip), `lift_tone` (always ""), `top_rubro` and `cover_label` (the cover button's
+tooltip), `top_rubro` and `cover_label` (the cover button's
 accessible name, badges included).
 They are reset on every card, so a card never keeps a figure measured some other way.
 """
@@ -88,8 +88,6 @@ def badge_fields(badges: Sequence[Badge]) -> dict[str, str]:
         "lift_figure": figure,
         "lift_views": lift_views(figure),
         "lift": lift_words(figure),
-        # `reels.reel_card`'s tone of the old figure: nothing paints it any more
-        "lift_tone": "",
         "top_rubro": LABEL_TOP_RUBRO if top is not None else "",
         # the cover is a button whose `aria-label` replaces what is painted on it: the
         # badges are said here, or a screen reader never hears them

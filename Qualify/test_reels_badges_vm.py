@@ -103,7 +103,7 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
     )
     rising = badges[("instagram", "cafe-3")][0]
     assert rising.key == rb.BADGE_RISING and rising.provenance.value == 2.5
-    stale = {"lift": "x9 sobre su media", "lift_tone": "ok"}
+    stale = {"lift": "x9 sobre su media"}
     cafe = _card(_reel("cafe", "cafe-3", 250), **stale)
     plain = _card(_reel("cafe", "cafe-0", 100), **stale)
     shown = vm.with_reel_badges([cafe, plain], badges)
@@ -112,7 +112,7 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
     assert shown[0]["lift"] == "x2,5 sobre su media" and shown[0]["top_rubro"] == ""
     assert (shown[0]["lift_views"], shown[1]["lift_views"]) == ("x2,5 vistas", "")
     assert (shown[1]["rising"], shown[1]["lift_figure"], shown[1]["lift"]) == ("", "", "")
-    assert shown[0]["lift_tone"] == shown[1]["lift_tone"] == ""
+    assert all("lift_tone" not in card for card in shown)  # the old figure's tone is gone
     assert cafe["lift"] == "x9 sobre su media"  # the input is not changed in place
     # the cover is a button: its accessible name says the badges, or nobody hears them
     assert shown[0]["cover_label"] == "Ver el reel aquí. En ascenso: 2,5 veces su media."
@@ -122,7 +122,6 @@ def test_the_figure_is_the_badges_own_and_a_stale_one_is_dropped() -> None:
         "lift_figure": "",
         "lift_views": "",
         "lift": "",
-        "lift_tone": "",
         "top_rubro": "",
         "cover_label": "Ver el reel aquí",
     }
