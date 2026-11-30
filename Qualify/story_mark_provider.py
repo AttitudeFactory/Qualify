@@ -50,7 +50,7 @@ def _story_ad_offers(tenant_id: UUID, draft_ids: list[UUID]) -> tuple[set[UUID],
     return story_ad_offers(tenant_id, draft_ids)
 
 
-def _story_ads(tenant_id: UUID, draft_ids: list[UUID]) -> dict:
+def _story_ads(tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, tuple[UUID, UUID | None]]:
     from qualify_api.ads.unpublished_repository import story_ads  # noqa: PLC0415
 
     return story_ads(tenant_id, draft_ids)
