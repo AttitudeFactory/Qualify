@@ -17,10 +17,10 @@ Both store what the review infers about each PUBLIC account's rubro (RF-04,
 m-25119461) on the shared `creators` row with its provenance
 (`qualify_api.creators.region_rubro.record_inferences`), through the reviewing business's
 own door, and fill the region of those accounts from free sources. The review's `pais`
-is stored only where no free source answers, and only when its written evidence is in
-the account's own texts (RF-12, m-25119986, prompt `referentes-review-4`,
-REFERENTES-PAIS-001). No extra call: it is part of the same verdict. A failed write is
-logged and never fails the review.
+is stored only when its written evidence is in the account's own texts, above the
+search's country (`sightings`) and below what the network states (Deivid, 2026-11-30;
+RF-12, m-25119986, prompt `referentes-review-4`, REFERENTES-PAIS-001). No extra call:
+it is part of the same verdict. A failed write is logged and never fails the review.
 
 Kept OUT of `creator_discovery.py`: that module's code is fingerprinted as the
 algorithm, and how a model is called is not part of it — the algorithm only knows that
@@ -134,7 +134,7 @@ def inferences(
 ) -> list[region_rubro.ReviewInference]:
     """What the review said about each candidate's rubro and country, ready to store. The
     country is the one `review_ai.verify_country` kept (prompt `referentes-review-4`,
-    RF-12): `region_rubro` stores it only where no free source answers. Accounts outside
+    RF-12): `region_rubro` ranks it against the free sources. Accounts outside
     the pool's networks, and answers with neither, are left out. `sent` is what the
     model read (by default `to_review(candidate)`): its digest is the provenance, and an
     account the model read with an operator's NOTE is

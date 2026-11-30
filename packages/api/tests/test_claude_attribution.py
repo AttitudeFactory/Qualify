@@ -375,6 +375,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/evals/mejorar_texto/run_experiment.py": "eval",
     "packages/api/evals/reels_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_eval.py": "eval",
+    "packages/api/evals/referentes_ai/run_pais_eval.py": "eval",
     "packages/api/evals/replies_ai/run_experiment.py": "eval",
     "Qualify/referentes_review.py": "a review asked with no business session",
     "Qualify/creative_state.py": "caption hashtags asked with no business session",

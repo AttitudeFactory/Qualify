@@ -127,14 +127,17 @@ def test_within_a_source_the_heaviest_country_wins_and_ties_go_to_the_latest() -
     assert (tie[("tiktok", "a")].code, tie[("tiktok", "a")].source_ref) == ("VE", "p2")
 
 
-def test_the_ai_country_ranks_below_every_free_source() -> None:
-    # RF-12 (m-25119986): the review's verified country is back, LAST (REFERENTES-PAIS-001)
+def test_the_ai_country_ranks_above_the_searchs_country_only() -> None:
+    # RF-12 (m-25119986), Deivid 2026-11-30: the verified AI country goes above `sightings`
+    # (0.43 / 0.49 in REFERENTES-PAIS-001) and below what the network states about the account
     assert rr.FREE_SOURCES == ("profile", "tiktok_region", "reel_location", "sightings")
-    assert rr.REGION_SOURCES == (*rr.FREE_SOURCES, "ai")
+    assert rr.REGION_SOURCES == ("profile", "tiktok_region", "reel_location", "ai", "sightings")
     assert rr.ReviewInference("tiktok", "a", "", "m", "v").country == ""
     ai = rr.RegionClaim("tiktok", "a", "VE", "ai", "review-input:1", version="v4", model="m")
     sightings = rr.RegionClaim("tiktok", "a", "CO", "sightings")
-    assert rr.best_claims([ai, sightings])[("tiktok", "a")].source == "sightings"
+    video = rr.RegionClaim("tiktok", "a", "MX", "tiktok_region")
+    assert rr.best_claims([ai, sightings])[("tiktok", "a")].source == "ai"
+    assert rr.best_claims([ai, sightings, video])[("tiktok", "a")].source == "tiktok_region"
 
 
 def test_claims_refuse_what_they_cannot_vouch_for() -> None:

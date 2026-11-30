@@ -7,8 +7,8 @@ Pins:
 - the backfill reads only what the pool already stores, ranks the free sources (the
   account's own data over a search's country), and a second run writes nothing;
 - the review's rubro: the same answer twice is a no-op, a new prompt version rewrites;
-  the region comes from free sources first; the review's verified country (0194, RF-12
-  m-25119986) lands only where none answered, with its model, and never flaps;
+  the review's verified country (0194, RF-12 m-25119986) ranks above `sightings` and
+  below the network's own facts (Deivid, 2026-11-30), with its model, and never flaps;
 - tenant isolation: a business's coverage counts its own labels and nobody else's, read
   through `tenant_session`.
 """
@@ -364,56 +364,67 @@ def _ai(
     )
 
 
-def test_the_ai_country_lands_only_where_no_free_source_answers(world) -> None:  # noqa: ANN001
+def test_the_ai_country_beats_the_searchs_country_and_yields_to_the_network(world) -> None:  # noqa: ANN001
+    # Deivid, 2026-11-30: `ai` ranks above `sightings`, below profile / tiktok_region / reel
     tenant, _ = world
-    free, empty = _handle("aifree"), _handle("aiempty")
+    seen, own, empty = _handle("aiseen"), _handle("aiown"), _handle("aiempty")
     with tenant_session(tenant) as session:
-        _creator(session, "tiktok", free)
+        _creator(session, "tiktok", seen)
+        _creator(session, "tiktok", own, country="UY")  # the network's own country: profile
         _creator(session, "tiktok", empty)
-        _sighting(session, "tiktok", free, "CO")
+        _sighting(session, "tiktok", seen, "CO")
 
-    assert rr.record_inferences(tenant, [_ai(free, "VE"), _ai(empty, "VE")]) == 2
+    rows = [_ai(seen, "VE"), _ai(own, "VE"), _ai(empty, "VE")]
+    assert rr.record_inferences(tenant, rows) == 3
     with tenant_session(tenant) as session:
-        got_free, got_empty = _row(session, "tiktok", free), _row(session, "tiktok", empty)
-    # the free source wins; the AI fills the account no free source covers, with provenance
-    assert (got_free["region_code"], got_free["region_source"], got_free["region_model"]) == (
-        "CO",
-        "sightings",
+        got = {h: _row(session, "tiktok", h) for h in (seen, own, empty)}
+    # the AI replaces the search's country, with its provenance
+    assert (got[seen]["region_code"], got[seen]["region_source"]) == ("VE", "ai")
+    assert (got[seen]["region_model"], got[seen]["region_version"]) == ("claude-sonnet-5", "v4")
+    assert got[seen]["region_source_ref"] == "review-input:a"
+    # the network's own country stays
+    assert (got[own]["region_code"], got[own]["region_source"], got[own]["region_model"]) == (
+        "UY",
+        "profile",
         "",
     )
-    assert (got_empty["region_code"], got_empty["region_source"]) == ("VE", "ai")
-    assert (got_empty["region_model"], got_empty["region_version"]) == ("claude-sonnet-5", "v4")
-    assert got_empty["region_source_ref"] == "review-input:a"
-    assert got_empty["region_inferred_at"] is not None
+    # with no free source, the AI fills it
+    assert (got[empty]["region_code"], got[empty]["region_source"]) == ("VE", "ai")
+    assert got[empty]["region_inferred_at"] is not None
 
-    # the same answer again writes nothing; another country for the SAME texts under the
+    # the same answers again write nothing; another country for the SAME texts under the
     # same prompt version does not flap the stored one
-    assert rr.record_inferences(tenant, [_ai(empty, "VE")]) == 0
+    assert rr.record_inferences(tenant, rows) == 0
     with tenant_session(tenant) as session:
-        assert (
-            rr.apply_region(
-                session,
-                rr.RegionClaim(
-                    "tiktok", empty, "CO", "ai", "review-input:a", "v4", "claude-sonnet-5"
-                ),
-            )
-            is False
+        flap = rr.RegionClaim(
+            "tiktok", empty, "CO", "ai", "review-input:a", "v4", "claude-sonnet-5"
         )
-    # a free source found later replaces the AI's country
+        assert rr.apply_region(session, flap) is False
+
+    # a `sightings` found later never replaces the AI's country (backfill nor review)
     with tenant_session(tenant) as session:
         _sighting(session, "tiktok", empty, "MX")
-        assert rr.backfill(session, keys=[("tiktok", empty)]).updated == 1
+        assert rr.backfill(session, keys=[("tiktok", empty), ("tiktok", seen)]).updated == 0
+    assert rr.record_inferences(tenant, [_ai(empty, "VE")]) == 0
+    with tenant_session(tenant) as session:
+        kept = _row(session, "tiktok", empty)
+    assert (kept["region_code"], kept["region_source"]) == ("VE", "ai")
+
+    # a source above the AI does: the TikTok region of its videos
+    with tenant_session(tenant) as session:
+        assert rr.apply_region(session, rr.RegionClaim("tiktok", empty, "MX", "tiktok_region"))
         replaced = _row(session, "tiktok", empty)
     assert (replaced["region_code"], replaced["region_source"], replaced["region_model"]) == (
         "MX",
-        "sightings",
+        "tiktok_region",
         "",
     )
-    # and the AI never takes it back, not even under a new prompt version
+    # and the AI never takes it back, not even under a new prompt version (which does
+    # rewrite the rubro: that is the row the call reports)
     rr.record_inferences(tenant, [_ai(empty, "VE", version="v5")])
     with tenant_session(tenant) as session:
-        kept = _row(session, "tiktok", empty)
-    assert (kept["region_code"], kept["region_source"]) == ("MX", "sightings")
+        final = _row(session, "tiktok", empty)
+    assert (final["region_code"], final["region_source"]) == ("MX", "tiktok_region")
 
 
 def test_the_ai_country_follows_new_texts_or_a_new_prompt(world) -> None:  # noqa: ANN001

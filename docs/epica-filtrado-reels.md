@@ -109,12 +109,23 @@ rubro en test 0,941 / 0,906 (v2: 0,894 / 0,847), sin regresión, USD 0,4287. Exc
   - **rubro:** 0,88;
   - **encaja y trampas:** sin regresión.
 
-  Por eso el país verificado vuelve a guardarse, como fuente `ai`, **la última**, con modelo,
-  versión y `review-input`.
+  Por eso el país verificado vuelve a guardarse, como fuente `ai`, con modelo, versión y
+  `review-input`.
 - **Hallazgo:** la fuente gratis `sightings` acierta 0,43–0,49 en ese set. Dice VE de casi todo,
-  porque las búsquedas se corrieron desde Venezuela. Con `ai` debajo de ella, la IA casi nunca
-  escribe. El agente recomienda subir `ai` por encima de `sightings`; lo decide Deivid.
-- **Pendiente:** el muestreo humano de 12 casos dudosos (§7 de ese documento).
+  porque las búsquedas se corrieron desde Venezuela.
+- **Decisión de Deivid (2026-11-30): `ai` va por encima de `sightings`.** Esto cambia el orden de
+  RF-04. El orden queda así: `profile` > `tiktok_region` > `reel_location` > **`ai`** >
+  `sightings`.
+  - Las tres primeras son datos que la red da sobre la propia cuenta.
+  - Un `sightings` ya no pisa un país de la IA; las tres de arriba sí.
+  - Efecto en el set nuevo, medido sin costo: cambian 21 cuentas, las 21 quedan bien, y la columna
+    final pasa de 0,631 a 0,786 en las cuentas con oro conocido.
+  - `tiktok_region` acierta 0,78 contra un oro que mide «qué escribe la cuenta», no «dónde está».
+    Subir `ai` también por encima de ella queda como decisión abierta.
+- **Muestreo humano hecho (Deivid, 2026-11-30, regla «vive o trabaja»):** con su oro, la precisión
+  del país en test da 52/52. Choque abierto con el prompt: el prompt acepta la bandera como
+  evidencia, pero la bandera indica origen y no residencia (§7 de ese documento). Cambiar eso
+  pide otra evaluación pagada.
 
 **RF-05 construido (2026-11-25, m-25119465, migración 0183).** Backend completo, sin
 llamadas pagadas durante el desarrollo (pruebas sin red con fakes y `-m db` en una base

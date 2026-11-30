@@ -51,10 +51,16 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   nuevo. Dice VE de casi todo, porque todas las búsquedas se corrieron desde Venezuela.
 - **Costo real:** US$0,3348 por 222 cuentas (US$0,0015 por cuenta), con el OK de Deivid y un tope de
   US$0,60. En producción no hay llamada nueva: el costo marginal es ≈ US$0,00015 por cuenta.
-- **Decisión:** como pasa, el país verificado se guarda como la fuente `ai`, la **última** (debajo de
-  las fuentes gratis), con modelo, versión y `review-input` (migración 0194).
-  - **Recomendación del agente:** ponerla por encima de `sightings`. Lo decide Deivid.
-  - **Pendiente:** el muestreo humano de 12 casos dudosos.
+- **Decisión:** como pasa, el país verificado se guarda como la fuente `ai`, con modelo, versión
+  y `review-input` (migración 0194).
+  - **Orden (Deivid, 2026-11-30):** `profile` > `tiktok_region` > `reel_location` > **`ai`** >
+    `sightings`.
+  - **Efecto, medido sin costo sobre el set nuevo:** cambian de país 21 cuentas y las 21 quedan
+    bien. La columna final sube de 53/84 (0,631) a 66/84 (0,786) en las cuentas con oro conocido.
+  - **Muestreo humano (Deivid, 2026-11-30, regla «vive o trabaja»):** revisó los 12 casos
+    dudosos. Al volver a puntuar sin costo, la precisión del país en test da **52/52 = 1,000**
+    en los dos sets. Hay un choque con el prompt: una bandera indica origen, no residencia
+    (detalle en el §7 del documento).
 - **Detalle:** [`referentes-pais-001.md`](referentes-pais-001.md).
 
 ---
@@ -386,6 +392,11 @@ Por instrucción de Deivid, no se ajustó el prompt después de medir. Decide é
 - El `pais` que devuelve `revisar_cuentas` no se guarda en ninguna parte: `ReviewInference` ya no tiene ese campo. Ni siquiera se guarda «sin mostrarlo», como decía la propuesta de arriba.
 - **El prompt queda igual, `referentes-review-2`, con `pais` dentro.** El rubro se midió con ese prompt; quitar `pais` daría un prompt sin medir. Cuesta unos 5 tokens de salida por cuenta, y `run_eval.py` lo sigue leyendo.
 - El rubro de la IA se guarda tal cual.
+
+> **Actualización (RF-12, 2026-11-30):** el país por IA volvió con `referentes-review-4` y su
+> evidencia verificada en código ([REFERENTES-PAIS-001](#referentes-pais-001)). La migración 0194
+> vuelve a aceptar `ai` y repone `region_model`. Orden de las fuentes, por decisión de Deivid
+> (2026-11-30): `profile` > `tiktok_region` > `reel_location` > `ai` > `sightings`.
 
 **Pendiente: ticket nuevo para el país por IA**, prompt `referentes-review-3`, con los puntos 1 a 3 de abajo y medido con el mismo set.
 

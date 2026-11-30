@@ -29,8 +29,9 @@ answer as one `revisar_cuentas` tool call. Per account:
   words are not in the account's own texts (the handle does not count: a handle
   abbreviation is not evidence), or when the evidence is only flags of another country.
   REFERENTES-PAIS-001 (`docs/modelos-generativos/referentes-pais-001.md`) measured the
-  verified country at 1.00 / 0.97 precision on test, so the caller stores it as the LAST
-  region source (`ai`, below every free one, `creators.region_rubro`).
+  verified country at 1.00 / 0.97 precision on test, so the caller stores it as a region
+  source (`ai`, above the search's country `sightings`, Deivid 2026-11-30;
+  `creators.region_rubro`).
 
 A judgement about one brand's accounts, returned to the caller and never written back
 anywhere as a rule: nothing accumulates per rubro, and the prompt carries principles,
@@ -163,7 +164,7 @@ class AccountReview:
     rubro: str = ""
     #: ISO 3166-1 alpha-2, or "" when the account's texts do not make it clear — only
     #: after `verify_country` found its evidence in the account's own texts. Stored as the
-    #: last region source (`ai`), below every free one (RF-12).
+    #: region source `ai`, ranked in `creators.region_rubro.REGION_SOURCES` (RF-12).
     country: str = ""
     #: The words that prove `country`, as the model quoted them ("" with no country).
     country_evidence: str = ""

@@ -6,7 +6,7 @@ GLOBAL `creators` row (0182: public data of the network, no tenant — see that 
 docstring), each value with its provenance: source, source ref, version, time (and the
 model, for the rubro).
 
-## Region — free sources first, the AI last, best first
+## Region — best source first; the AI above the search's country
 
 Deivid, 2026-11-25: the country comes from free sources. The account review's `pais` of
 prompt version 3 was measured (REFERENTES-RUBRO-001, `docs/modelos-generativos/pruebas.md`)
@@ -14,8 +14,16 @@ at 0.815 / 0.827 against the 0.95 bar — the model wrote the brand's country, t
 language's or what it already knew. RF-12 (m-25119986, prompt `referentes-review-4`) asks
 for the words that prove it and drops the country when they are not in the account's own
 texts (`referentes.ai.verify_country`); REFERENTES-PAIS-001 measured that at the bar, so
-the AI is back as the LAST source (5. `ai`, 0194), only for accounts no free source
-covers, with its model, prompt version and the digest of what it read.
+the AI is back as a source (`ai`, 0194), with its model, prompt version and the digest of
+what it read.
+
+**Order (Deivid, 2026-11-30): `ai` goes ABOVE `sightings`, below the other free
+sources.** REFERENTES-PAIS-001 measured `sightings` at 0.43 / 0.49 and the verified AI
+country at 1.00 / 0.97; with the AI last, almost every account already had a `sightings`
+and the AI never wrote. The three free sources kept above it are facts the NETWORK states
+about the account itself (its own country, TikTok's region on its videos, the place its
+reels were tagged at), not a guess about the account; `sightings` is the country the
+SEARCH ran in. Below, the full order:
 
 1. `profile` — the network's own country already on the row (`creators.country_code`:
    TikTok's `region` on a feed author, an Instagram business address).
@@ -30,12 +38,13 @@ covers, with its model, prompt version and the digest of what it read.
    (`items[].media.location.address_json.country_code` of `/v1/instagram/user/reels`,
    the shape `creator_discovery._ig_location_country` reads). [UNVERIFIED LIVE]: no
    reel list is cached on the local base.
-4. `sightings` — the country of the searches that surfaced the account
+4. `ai` — the review's verified `pais` (`record_inferences_in`); never from the backfill.
+5. `sightings` — the country of the searches that surfaced the account
    (`creator_sightings.country_code`): the search's country, not the account's, so an
    approximation (RF-00: 58 of 59 labeled accounts have one). REFERENTES-PAIS-001
    measured it at 0.43 / 0.49 precision on real accounts (it calls US burger chains
-   Venezuelan: the country the search ran in).
-5. `ai` — the review's verified `pais` (`record_inferences_in`); never from the backfill.
+   Venezuelan: the country the search ran in). Last: it fills what nothing else covers,
+   and never replaces an AI country.
 
 Within one source the most frequent country wins (ties: the latest evidence). Nothing
 here calls a vendor or a model: `backfill` only reads what is already stored.
@@ -90,9 +99,9 @@ logger = logging.getLogger(__name__)
 
 NETWORKS = ("tiktok", "instagram")
 
-#: Region sources, best first (the order `apply_region` ranks by): the free ones, then
-#: the AI review's verified country (RF-12, m-25119986) — below every free source, as
-#: the ticket asks.
+#: Region sources, best first (the order `apply_region` ranks by). The AI review's
+#: verified country (RF-12, m-25119986) goes above the search's country and below what the
+#: network states about the account (Deivid, 2026-11-30; module docstring).
 SOURCE_PROFILE = "profile"
 SOURCE_TIKTOK_REGION = "tiktok_region"
 SOURCE_REEL_LOCATION = "reel_location"
@@ -104,10 +113,16 @@ FREE_SOURCES: tuple[str, ...] = (
     SOURCE_REEL_LOCATION,
     SOURCE_SIGHTINGS,
 )
-REGION_SOURCES: tuple[str, ...] = (*FREE_SOURCES, SOURCE_AI)
+REGION_SOURCES: tuple[str, ...] = (
+    SOURCE_PROFILE,
+    SOURCE_TIKTOK_REGION,
+    SOURCE_REEL_LOCATION,
+    SOURCE_AI,
+    SOURCE_SIGHTINGS,
+)
 
 #: The pipeline version of a free value (`creators.region_version`). Bump when what a
-#: free source reads, or the order, changes.
+#: free source reads, or the order of the free sources among themselves, changes.
 FREE_PIPELINE_VERSION = "region-free-1"
 
 #: Cached answers that may carry a country: path → source.
@@ -124,7 +139,8 @@ Key = tuple[str, str]
 
 @dataclass(frozen=True)
 class RegionClaim:
-    """One account's country according to one free source, with its provenance."""
+    """One account's country according to one source (free, or the AI review), with its
+    provenance."""
 
     network: str
     handle: str
@@ -536,7 +552,7 @@ def coverage(session: Session) -> Coverage:
 class ReviewInference:
     """What one review answered about one account that is kept: its rubro and, since
     RF-12 (prompt `referentes-review-4`), its country — only the one `verify_country`
-    kept (its evidence is in the account's own texts), stored below every free source."""
+    kept (its evidence is in the account's own texts), ranked by `REGION_SOURCES`."""
 
     network: str
     handle: str
@@ -555,10 +571,11 @@ def record_inferences_in(
     session: Session, inferences: Sequence[ReviewInference], *, now: datetime | None = None
 ) -> int:
     """Store the review's rubro, fill the region of the same accounts from the free
-    sources the pool already has (no payload scan: the backfill does that), and — only
-    where none answered — the review's verified country (`ai`, ranked last: it never
-    replaces a free one, and a free one found later replaces it). Returns rows written.
-    Accounts outside the pool (other networks, never seen) are skipped."""
+    sources the pool already has (no payload scan: the backfill does that), and the
+    review's verified country (`ai`). Both claims go to `apply_region`, which keeps the
+    better-ranked one (`REGION_SOURCES`): the AI replaces `sightings`, never `profile`,
+    `tiktok_region` or `reel_location`; a later `sightings` never replaces it. Returns rows
+    written. Accounts outside the pool (other networks, never seen) are skipped."""
     moment = _now(now)
     keep = [i for i in inferences if i.network in NETWORKS and normalize_handle(i.handle)]
     if not keep:
@@ -571,7 +588,7 @@ def record_inferences_in(
         changed = False
         if key in free:
             changed |= apply_region(session, free[key], now=moment)
-        elif normalize_country(item.country) and item.model and item.version:
+        if normalize_country(item.country) and item.model and item.version:
             ai_claim = RegionClaim(
                 item.network,
                 item.handle,

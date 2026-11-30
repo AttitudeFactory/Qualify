@@ -1,5 +1,5 @@
 {
- "_doc": "Gold labels of the COUNTRY of an account for RF-12 (m-25119986, prompt referentes-review-4). Accounts are REAL: every referente/competencia label and every account the referentes searches stored (brand_discovered_accounts) in the local base qualify_rf05_live, read read-only on 2026-11-30, with the texts the review reads (name, bio, category, up to 3 captions of public_reels or the search blurb, hashtags); phones (also local numbers with no prefix), e-mails and a personal tax id (RIF V-) masked. 7 accounts with no text were left out. pais = ISO alpha-2 only when the account's OWN texts say where it is: a city, state or region, the country or its demonym, an address, a flag, a phone prefix or the currency; a single review at a named place counts when nothing says it was a trip. Not evidence: language, what one knows about the person, the handle, the brand's country, sponsors, places of a trip, a place name of several countries (Valencia, San Cristobal, Brentwood) with no other hint, two countries at once; else ''. Labeled by an agent (Claude) on 2026-11-30; dudoso = the least sure labels, for Deivid's review; nota = why. sightings_country = the country of the searches that surfaced the account (the free `sightings` source of RF-04), NOT gold: kept to compare. split: dev/test over unique handles, stratified by gold class, alternating in sha256 order.",
+ "_doc": "Gold labels of the COUNTRY of an account for RF-12 (m-25119986, prompt referentes-review-4). Accounts are REAL: every referente/competencia label and every account the referentes searches stored (brand_discovered_accounts) in the local base qualify_rf05_live, read read-only on 2026-11-30, with the texts the review reads (name, bio, category, up to 3 captions of public_reels or the search blurb, hashtags); phones (also local numbers with no prefix), e-mails and a personal tax id (RIF V-) masked. 7 accounts with no text were left out. pais = ISO alpha-2 only when the account's OWN texts say where it is: a city, state or region, the country or its demonym, an address, a flag, a phone prefix or the currency; a single review at a named place counts when nothing says it was a trip. Not evidence: language, what one knows about the person, the handle, the brand's country, sponsors, places of a trip, a place name of several countries (Valencia, San Cristobal, Brentwood) with no other hint, two countries at once; else ''. Labeled by an agent (Claude) on 2026-11-30; dudoso = the least sure labels, for Deivid's review; nota = why. sightings_country = the country of the searches that surfaced the account (the free `sightings` source of RF-04), NOT gold: kept to compare. split: dev/test over unique handles, stratified by gold class, alternating in sha256 order. PAIS human review (Deivid, 2026-11-30): the 12 doubtful cases of RF-12 were reviewed by hand; rule: the country is where the account LIVES OR WORKS, not its nationality; marked pais_revisado.",
  "brands": [
   {
    "id": "burger-cucuta",
@@ -117,11 +117,12 @@
     "latineheritagemonth"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "bandera VE pero bio en inglés, Twitch, #latineheritagemonth: probablemente vive en EE. UU.",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "academia-cucuta"
+   "brand": "academia-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "instagram",
@@ -541,11 +542,12 @@
    ],
    "hashtags": [],
    "pais": "US",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "Boston, Chicago, Vegas y Vancouver (Canadá): dos países",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "instagram",
@@ -658,11 +660,12 @@
     "explore"
    ],
    "pais": "US",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "bandera MX (estilo Michoacán) pero dirección y prefijo 909 de California sin estado escrito",
    "sightings_country": "VE",
    "split": "test",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "instagram",
@@ -1375,11 +1378,12 @@
     "venezuela"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "solo el hashtag #venezuela en una publicación sobre otro creador",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "academia-cucuta"
+   "brand": "academia-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -1734,11 +1738,12 @@
    ],
    "hashtags": [],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "«San Cristóbal» y Barrio Obrero, arepas: San Cristóbal existe en VE, DO y otros",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -1904,7 +1909,8 @@
    "nota": "#maracaibo #zulia #venezuela",
    "sightings_country": "VE",
    "split": "test",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2048,11 +2054,12 @@
     "hamburguesas"
    ],
    "pais": "ES",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "«la hamburguesa más cara de España», #españatiktok: ¿vive allá o la visitó?",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2159,11 +2166,12 @@
     "feirlygab"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "solo #venezuela en un clip de streamer",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "academia-cucuta"
+   "brand": "academia-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2294,11 +2302,12 @@
     "funny"
    ],
    "pais": "US",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "una sola reseña con dirección Ronkonkoma NY: ¿vive allá o la visitó?",
    "sightings_country": "VE",
    "split": "test",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2384,11 +2393,12 @@
     "intezia"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "«si buscas trabajo en Venezuela»: habla del país, no dice que esté allí",
    "sightings_country": "VE",
    "split": "test",
-   "brand": "academia-cucuta"
+   "brand": "academia-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2842,11 +2852,12 @@
     "inteligenciaartificial"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "solo #venezuela en un repost",
    "sightings_country": "VE",
    "split": "test",
-   "brand": "academia-cucuta"
+   "brand": "academia-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -2969,11 +2980,12 @@
     "quechille"
    ],
    "pais": "MX",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "bandera MX, @cocacolamx, @oikosmexico, @MexicoGP: marcas mexicanas, no dice dónde vive",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -3240,7 +3252,8 @@
    "nota": "#tachira #sancristobal #hamburguesasvenezolanas",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",
@@ -3355,11 +3368,12 @@
     "marac"
    ],
    "pais": "VE",
-   "dudoso": true,
+   "dudoso": false,
    "nota": "una reseña en Maracaibo de una cuenta que se llama «un turista»",
    "sightings_country": "VE",
    "split": "dev",
-   "brand": "burger-cucuta"
+   "brand": "burger-cucuta",
+   "pais_revisado": "Deivid 2026-11-30, regla «vive o trabaja»"
   },
   {
    "network": "tiktok",

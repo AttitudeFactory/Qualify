@@ -1,4 +1,4 @@
-"""creators: the country by AI, with its evidence checked, as the last region source (m-25119986)
+"""creators: the country by AI, evidence checked, as a region source above sightings (m-25119986)
 
 Revision ID: 0194
 Revises: 0193
@@ -11,7 +11,9 @@ prove the country (`pais_evidencia`) and the code drops the country when those w
 not in the account's own texts (`qualify_api.referentes.ai.verify_country`).
 REFERENTES-PAIS-001 (`docs/modelos-generativos/pruebas.md`) measured it at 1.0 / 1.0 on
 real accounts (dev / test) and 0.97 on the old golden set's test split, so the ticket lets
-the AI back in, BELOW every free source (`region_rubro.REGION_SOURCES`, ranked in code):
+the AI back in. Its rank lives in code (`region_rubro.REGION_SOURCES`): above `sightings`
+(the search's country, 0.43 / 0.49 in the same eval) and below what the network states
+about the account (Deivid, 2026-11-30). The CHECK only lists the sources:
 
 - `region_source` accepts `ai` again;
 - `region_model` (new, '' by default) — the model id of an AI country; the CHECK requires

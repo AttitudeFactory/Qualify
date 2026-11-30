@@ -3,7 +3,7 @@
 **Fecha:** 2026-11-30 · **Modelo:** `claude-sonnet-5`, esfuerzo `low` (el de producción, sin cambio) ·
 **Prompt:** `referentes-review-4` · **Gasto real:** USD 0,3348 (tope aprobado por Deivid en la sesión:
 USD 0,60) · **Resultado:** precisión del país en test **1,00** en el set nuevo y **0,97** en el set
-viejo (umbral 0,95: **pasa**); rubro 0,88 (pasa ≥ 0,85); `encaja` y trampas sin regresión; `tipo`
+viejo; con el oro revisado por Deivid el 2026-11-30, **1,00 en los dos** (52/52; umbral 0,95: **pasa**); rubro 0,88 (pasa ≥ 0,85); `encaja` y trampas sin regresión; `tipo`
 0,92 frente a 0,95–0,97 de v3.
 
 ## 1. Por qué
@@ -90,13 +90,23 @@ La línea base v3 se reconstruyó **sin costo** volviendo a puntuar las corridas
 
 | Cuentas | Con país | **Precisión** | Cobertura | CO | VE | UY | otro | «no se sabe» |
 |---|---|---|---|---|---|---|---|---|
-| 85 | 32 | **0,969** (31/32) | 0,69 | 2/2 (rec. 1,0) | 29/30 (rec. 0,71) | — | 0/0 (rec. 0) | prec. 0,74 · rec. 0,98 |
+| 85 | 32 | **1,000** (32/32) | 0,65 | 2/2 (rec. 1,0) | 30/30 (rec. 0,67) | — | 0/0 (rec. 0) | prec. 0,68 · rec. 1,0 |
 
 - Las celdas CO, VE y otro dicen aciertos / países dados de esa clase, con su recall entre
   paréntesis.
-- **Todo test junto: 51/52 = 0,981.** Las dos particiones de los dos sets juntas: 87/88 = 0,989.
-- El único «error» es `tiktok:diegolesrecomienda`: la IA dio VE con «Urb. La Coromoto», donde el oro
-  viejo dice «no se sabe» y está marcado como dudoso.
+- **El oro ya incluye la revisión de Deivid de los 12 casos dudosos (2026-11-30, §7).** Volver a
+  puntuar con ese oro no costó nada: se usaron las respuestas guardadas.
+  - En el set nuevo no cambió ninguna etiqueta: Deivid coincidió con las del agente en las 14
+    cuentas.
+  - En el set viejo cambiaron 4: `diegolesrecomienda` pasó de «no se sabe» a VE,
+    `carlosdelgadosc` de «no se sabe» a VE, `iambiggroove` de «no se sabe» a US y
+    `theavengersburger` de CO a VE.
+- **Todo test junto: 52/52 = 1,000.** Las dos particiones de los dos sets juntas dan 88/88. La
+  primera puntuación, con el oro del agente, daba 51/52.
+- Con el oro del agente, el único «error» era `tiktok:diegolesrecomienda`: la IA dio VE con
+  «Urb. La Coromoto». Deivid confirmó VE.
+- Con el oro nuevo, la línea base v3 en el set viejo (test) da 0,873 y 0,887
+  (`results/rescore-20261130-192101.json`).
 - **UY no tiene ni un caso** en los datos locales, así que su precisión no está medida. CO tiene 3
   casos en total.
 - **Lo que salvó el código (`verify_country`):**
@@ -150,28 +160,100 @@ IA**.
 ## 6. Decisión y lo que queda
 
 - **Pasa el umbral (≥ 0,95 en test).** Por eso el código guarda el país verificado como la fuente
-  **`ai`, la última**, debajo de todas las gratis, como pide el ticket:
+  `ai`:
   - migración 0194: `region_source` vuelve a aceptar `ai` y `region_model` es obligatorio para él;
   - procedencia: modelo en `region_model`, versión del prompt en `region_version` y
     `review-input:<sha256>` en `region_source_ref`.
+- **Orden de las fuentes (Deivid, 2026-11-30): `ai` va por encima de `sightings`.** El primer
+  commit la dejaba última, como pedía el ticket, y así casi nunca escribía. El orden final
+  (`region_rubro.REGION_SOURCES`) es:
+  1. `profile`: el país que la red guarda en el perfil de la cuenta;
+  2. `tiktok_region`: la región que TikTok pone en cada video de la cuenta;
+  3. `reel_location`: el lugar donde la cuenta etiquetó sus reels;
+  4. **`ai`**: el país que la cuenta escribe, verificado en código;
+  5. `sightings`: el país desde donde se hizo la búsqueda.
 
-  Una fuente gratis encontrada después lo reemplaza. Dos revisiones de los mismos textos con la
-  misma versión no lo cambian.
+  Las tres de arriba son datos que la red da sobre la propia cuenta; `sightings` es solo el país
+  de la búsqueda. Con este orden, un `sightings` que llegue después ya no pisa un país de la IA,
+  pero cualquiera de las tres de arriba sí. Dos revisiones de los mismos textos con la misma
+  versión no lo cambian (pruebas `-m db` en `test_creators_region_rubro_db.py`).
 - **Pendiente de Deivid (criterio 1 del ticket):** revisar a mano los casos dudosos del
   [§7](#7-casos-dudosos-para-deivid). Si cambian el oro, se vuelve a puntuar **sin costo**: las
   respuestas están guardadas en `results/`.
-- **Recomendación:** poner `ai` **por encima de `sightings`** (no por debajo). Hoy, con `ai` última,
-  la IA casi nunca escribe nada: casi toda cuenta del pool tiene un `sightings`, y ese país acierta
-  menos de la mitad de las veces. El cambio es una línea (`REGION_SOURCES`), pero cambia el contrato
-  de RF-04, así que lo decide Deivid.
+- **Efecto del orden nuevo, medido sin costo** sobre las 137 cuentas del set nuevo. Las fuentes
+  gratis se leyeron de `qualify_rf05_live` en solo lectura y los países de la IA son los guardados
+  en `results/`:
+
+  | Orden | País en la columna final, cuentas con oro conocido (84) | De dónde sale |
+  |---|---|---|
+  | `ai` última (primer commit) | **53/84 = 0,631** | `tiktok_region` 77, `sightings` 59, `profile` 1 |
+  | **`ai` sobre `sightings` (final)** | **66/84 = 0,786** | `tiktok_region` 77, `sightings` 38, **`ai` 21**, `profile` 1 |
+
+  - **Cambian de país 21 cuentas, y las 21 quedan bien** (antes estaban bien 8). Por ejemplo,
+    hamburgueserías de Charlotte, Tijuana, CDMX o Barcelona y creadores de Lima, que `sightings`
+    daba como VE.
+  - **Precisión por fuente** en la columna final (oro conocido):
+    - `ai`: 21/21;
+    - `profile`: 1/1;
+    - `tiktok_region`: 40/51 = 0,78;
+    - `sightings`: 4/11 = 0,36.
+  - **Ojo con `tiktok_region`:** contra este oro acierta menos que la IA. Con `ai` también por
+    encima de ella daría 71/84 = 0,845. Pero el oro mide lo que la cuenta **escribe**, no dónde
+    está. En los desacuerdos (`uneweb`, `marjorihaddad` y `actualizacionesdeivi` dan ES en TikTok;
+    `adrianroa15` da US), TikTok bien puede tener razón sobre dónde vive la persona. Por eso se
+    mantuvo arriba. Subir `ai` sobre `tiktok_region` sería otra decisión de Deivid, idealmente
+    con un oro de «dónde está» y no de «qué dice».
 - **Límites de la medición:**
   - una sola corrida por partición;
   - n chico fuera de VE (UY = 0, CO = 3);
-  - el oro es de un agente y está sin muestreo humano.
+  - el oro es de un agente; Deivid revisó a mano solo los 12 casos dudosos (§7).
 
-  El intervalo de Wilson al 95 % de 51/52 va de 0,90 a 1,00.
+  El intervalo de Wilson al 95 % de 52/52 va de 0,93 a 1,00.
 
-## 7. Casos dudosos para Deivid
+## 7. Casos dudosos, revisados por Deivid (2026-11-30)
+
+**Deivid revisó a mano el oro de estos casos el 2026-11-30, con la regla «el país es donde vive
+o trabaja la cuenta, no su nacionalidad».** Sus etiquetas reemplazan a las del agente en los dos
+sets (`pais_cases.json` y `cases.json`), y cada cuenta quedó marcada con `pais_revisado`.
+
+| # | Cuenta | Etiqueta de Deivid | Nota de Deivid |
+|---|---|---|---|
+| 1 | `diegolesrecomienda` | **VE** | «Urb. La Coromoto» viene de las reseñas de locales |
+| 2 | `theavengersburger` | **VE** | La misma que dio la IA |
+| 3 | `asdruboi` | **VE** | Es venezolano, aunque publique en inglés |
+| 4 | `jean.iovino` | **VE** | — |
+| 5 | `gordonramsayburger` | **US** | — |
+| 6 | `hamburguesas_mati` | **US** | Son mexicanos, pero trabajan en EE. UU. |
+| 7 | `iambiggroove` | **US** | Es nigeriano y hace reseñas en EE. UU. |
+| 8 | `carlosdelgadosc` | **VE** | Táchira |
+| 9 | `unturistax` | **VE** | Maracaibo |
+| 10 | `miguelfarro79`, `actualizacionesdeivi`, `feirlygab` | **VE** | — |
+| 11 | `robegrill` | **MX** | — |
+| 12 | `eliasdosunmu` | **ES** | — |
+
+**Dónde choca la regla «vive o trabaja» con `referentes-review-4`.** El prompt no se cambió:
+cambiarlo pediría otra evaluación pagada.
+
+- **La bandera indica origen, no residencia.** El prompt acepta una bandera como evidencia, y
+  `verify_country` también.
+  - En `hamburguesas_mati` (🇲🇽, trabaja en EE. UU.), la IA dijo MX. Solo se salvó porque no
+    citó la bandera como evidencia; si la hubiera citado, el código habría aceptado un país
+    equivocado.
+  - Lo mismo puede pasar con `hamburguesas.uruapan` y `hamburguesas_delicias1` (🇲🇽 con
+    dirección en EE. UU.). En esta corrida la IA acertó: dejó vacía la primera y dio US a la
+    segunda, con «Tolleson, AZ».
+- **`asdruboi` (VE «por ser venezolano»)** es nacionalidad, no residencia: según la regla, no
+  debería ser VE. La única evidencia es la bandera, que justamente es la ambigüedad del punto
+  anterior. Conviene que Deivid confirme esta etiqueta.
+- **Reseñadores que viajan** (`iambiggroove`, US) y **sedes en dos países**
+  (`gordonramsayburger`, US): las reglas 2 y 3 del prompt piden dejarlos vacíos. Eso cuesta
+  cobertura, no precisión: en la corrida la IA dejó vacío a `iambiggroove`.
+- **Grupo 10:** la nota de Deivid habla de una inmobiliaria que menciona Monagas, pero en los
+  datos estas tres cuentas son un streamer (`feirlygab`), una cuenta de noticias de creadores
+  (`actualizacionesdeivi`) y una cuenta de reposts sobre IA (`miguelfarro79`). Ninguna menciona
+  Monagas. Las etiquetas VE quedaron igual; vale la pena confirmar la nota con Deivid.
+
+### Por qué eran dudosos (lista original del agente)
 
 | # | Cuenta | Red | IA (evidencia) | Etiqueta del agente | Por qué es dudoso |
 |---|---|---|---|---|---|

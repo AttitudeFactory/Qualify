@@ -252,8 +252,8 @@ def test_the_reviewer_hands_the_rubro_and_the_verified_country_to_the_pool() -> 
     assert len(fake.calls) == 1  # the same call as the verdict, nothing extra
     tenant, rows = stored[0]
     assert tenant == TENANT
-    # the rubro and the country `verify_country` kept go to the pool (which stores the
-    # country only where no free source answers); an answer with a country and no rubro
+    # the rubro and the country `verify_country` kept go to the pool (which ranks the
+    # country by `REGION_SOURCES`, above `sightings`); an answer with a country and no rubro
     # still teaches the country
     assert [(r.network, r.handle, r.rubro, r.country) for r in rows] == [
         ("instagram", "bianki", "food_drink", "VE"),
