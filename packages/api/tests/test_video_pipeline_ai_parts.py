@@ -534,7 +534,9 @@ def test_the_codes_are_appended_in_order() -> None:
     at = RECIPE_REFUSALS.index(CODES[0])
     assert RECIPE_REFUSALS[at : at + len(CODES)] == CODES
     assert RECIPE_REFUSALS[at - 1] == "transitions_longer_than_block"
-    assert RECIPE_REFUSALS[-len(PRODUCER_CODES) :] == PRODUCER_CODES
+    # m-25188613: appended after m-25143472's code (others may follow)
+    after = RECIPE_REFUSALS.index("reference_not_for_video") + 1
+    assert RECIPE_REFUSALS[after : after + len(PRODUCER_CODES)] == PRODUCER_CODES
 
 
 def test_every_code_has_its_spanish_words() -> None:
