@@ -1,18 +1,37 @@
-# Decisión: ¿dónde quitamos el fondo de la foto del producto?
+# Decisión: ¿cómo quitamos el fondo de la foto del producto?
 
-> **Estado: [PROPUESTO]**, esperando la firma del fundador. Lo pidió Herwin el 2026-11-27.
-> Historia m-25042543 («tabla de opciones del recorte»), que bloquea a m-25042551 («producto
-> recortado sobre el disco»), épica m-25042540. Nada se construye ni se contrata antes de su elección.
-> Lo preparó principal-architect el 2026-11-27, con el procedimiento `qualify-business-decisions`.
+> **Estado: [PROPUESTO], reescrita el 2026-11-30** tras la decisión del fundador de abajo. Espera
+> su firma.
+> - Historia m-25042543 («tabla de opciones del recorte»), que bloquea a m-25042551 («producto
+>   recortado sobre el disco»), épica m-25042540.
+> - Nada se construye antes de su elección.
+> - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
+>   reescribió el 2026-11-30 con la medición RECORTE-002.
 
-**Qué buscamos esta vez:** calidad. Queremos que la pieza se parezca a los volantes de referencia de
-Bianki sin cambiar el producto real y sin sacar fotos del cliente de nuestra casa. El costo es
-secundario porque el volumen es mínimo (ver abajo).
+## Decisión del fundador (2026-11-30): nada de modelo propio ni de servidor más grande
+
+> «¿Por qué vamos a implementar un modelo en nuestro server si tenemos un montón de modelos y
+> herramientas?»
+
+- **Quedan rechazadas** las opciones A (IS-Net en el servidor actual) y B (servidor más grande +
+  IS-Net) de la versión del 2026-11-27.
+- Con ellas sale todo modelo que corra en nuestro servidor (BiRefNet, IS-Net, U²-Net) y todo cambio
+  de tamaño del servidor para el recorte.
+- Lo que se midió sobre esos modelos queda en §8 y en RECORTE-001, como historia.
+- **Lo que manda ahora:** usar los modelos y herramientas que Qualify ya paga y ya tiene conectados.
+  Esta página compara solo esos.
+
+**Qué buscamos esta vez:** calidad sin cambiar el producto real, con lo que ya está conectado.
 
 **Para el dueño del negocio:** su producto aparece recortado y grande sobre el color de su marca,
 como en un volante hecho por un diseñador. Hoy la foto aparece entera, con su fondo, dentro de un
-círculo. La hoja antes/después está solo en el disco local:
-`/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte/render/antes-despues.jpg`.
+círculo.
+
+**Hojas antes/después** (solo en disco local). Cada una muestra la foto en el disco, el techo de
+calidad (BiRefNet) y la ruta:
+
+- `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-seedream.jpg`
+- `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-002/antes-despues-contorno.jpg`
 
 Etiquetas de evidencia: **[V]** medido o leído (código, producción, página oficial con fecha) ·
 **[S]** fuente de terceros · **[H]** hipótesis o estimación nuestra. Una cifra calculada hereda la
@@ -46,7 +65,7 @@ etiqueta más débil de sus datos.
 > **Diferencia con los documentos.** La memoria del repositorio y el encargo llaman a este servidor
 > «CAX21 de 4 GB». Según la lista de Hetzner, 2 vCPU y 4 GB es un **CAX11**. Un **CAX21 tiene
 > 4 vCPU y 8 GB**. El nombre se comprueba en la consola de Hetzner (solo el fundador tiene acceso).
-> La opción B de abajo usa la lista de precios, no el nombre.
+> Ya no afecta a la decisión: agrandar el servidor quedó descartado el 2026-11-30.
 
 **El recorte, según lo que ya se midió.** El detalle está en RECORTE-001 de la rama
 `spike/m-25042530-sistema-visual-marca`, en §7.6 del spike y en la ficha
@@ -59,129 +78,111 @@ etiqueta más débil de sus datos.
 | `u2net` | Pierde una tapa y un segundo producto | 0,96 GB | Igual que IS-Net |
 | Recorte por color (`chroma_key`) | **Solo sirve con fondo plano.** En foto de teléfono borra partes de las botellas | <200 MB | Nuestro |
 
+**La medición nueva (RECORTE-002, 2026-11-30)** [V, 9 fotos reales, US$0,876 de un tope de US$2].
+El detalle está en `docs/modelos-generativos/pruebas.md` § RECORTE-002, en la rama del spike.
+
+| Ruta | Calidad | Costo y tiempo por foto | Lo que se rompe |
+|---|---|---|---|
+| Seedream 5.0 pro redibuja el producto sobre verde plano + `kawaii.cut_out` (el camino de las figuritas) | A la par del techo en botellas y estudio. **Conserva la etiqueta y su texto**, incluido el teléfono impreso. Quita las manos | US$0,045 · 26–33 s | Halo verde fino: la corrección de borde de `chroma_key` es solo para magenta. Deja bandejas y la máquina del trompo. Una vez **inventó un producto** cortado en el borde |
+| Seedream 5.0 lite, igual | Misma forma y colores | US$0,035 · 28–46 s | **Deforma el texto de las etiquetas chicas** |
+| Claude Sonnet 5.5 (esfuerzo bajo) dibuja polígonos y Remotion enmascara la foto real | Píxeles reales, pero el borde es grueso: corta los costados de las botellas y deja restos de fondo | US$0,010–0,025 · 4–11 s | Falla en un primer plano desenfocado. 1 de 11 respuestas no pasó la validación |
+| BytePlus: recorte propio | **No existe** en ModelArk. Lo más cercano es `layer_decomposition` de Seedream 5.0 pro (capa PNG con transparencia, ~US$0,045 por foto con una capa) [V, docs.byteplus.com/en/docs/ModelArk/1541523, 2026-11-30] | — | En las figuritas no mejoró al recorte por color (STICKERS-KAWAII-001). No se probó con fotos de teléfono |
+
+
 ## 2. Lo que no sabemos
 
 | Hueco | Cómo se cierra, al menor costo | Quién |
 |---|---|---|
-| Pico real y tiempo en **el servidor real** (no se midió ahí) | Un proceso de una foto, con tope de 1.200 MB, a la hora más cargada, mirando `free` y la swap | platform-engineer, con el sí del fundador (es producción) |
-| **Licencia de los pesos de IS-Net** | Leer `DIS5K-Dataset-Terms-of-Use.pdf`, enlazado desde `github.com/xuebinqin/DIS`. El repositorio llama a sus pesos «academic version» [V, 2026-11-27]. Si los términos dicen «solo investigación» o no son claros, pedir permiso escrito al autor. Sin permiso, el camino libre es BiRefNet (MIT), que pide un servidor más grande | principal-architect lee; el fundador decide si basta |
-| Calidad con fotos de varios negocios | Conjunto de oro de ~30 fotos reales con reglas escritas antes. Pasa con ≥ 80 % | data-scientist-fde |
-| Si Hetzner deja agrandar hoy un servidor Arm | La página marca los planes Arm como «currently unavailable» [V, 2026-11-27]. Hay que verlo en la consola | El fundador |
-| Calidad de las API pagadas y de Seedream con estas fotos | No se probó. Sería una llamada paga o enviar fotos del cliente | Solo si se eligen C o D |
+| Si el halo verde desaparece | Repetir con fondo magenta (el de las figuritas; las etiquetas moradas quedan adentro del producto) o hacer la corrección de borde según el color de fondo. ~US$0,40 por 9 fotos | data-scientist-fde + creative-engineer |
+| Con qué frecuencia Seedream inventa o agrega algo | Conjunto de oro de ~30 fotos reales de varios negocios, con reglas escritas antes: cuántos objetos hay, si el texto de la etiqueta coincide, qué partes faltan. ~US$1,35 | data-scientist-fde |
+| Si `layer_decomposition` recorta mejor que el color plano en fotos de teléfono | 9 fotos, ~US$0,40 | data-scientist-fde |
+| Si el dueño acepta que su foto se «redibuje» | Mostrarle a 2 o 3 dueños el antes y el después con su propia foto | ux-designer |
 
-## 3. Opciones
+## 3. Opciones (solo herramientas que ya pagamos y ya están conectadas)
 
-El costo variable sale de ~10 recortes al mes hoy [V] y ~250 con 100 negocios [H]. El tipo de
-cambio es €1 = US$1,15 [H]. Los precios de Hetzner van sin IVA.
+Volumen [V, 2026-11-27]: ~10 fotos de producto al mes hoy y ~250 con 100 negocios [H]. El recorte se
+hace una vez por foto, no una vez por pieza.
 
-| Opción | Qué es | Para el dueño | Costo hoy (13 negocios) · con 100 negocios | Memoria y operación | ¿Salen datos? | Calidad en fotos de teléfono | Riesgo de licencia | ¿Se puede deshacer? |
-|---|---|---|---|---|---|---|---|---|
-| **0. Dejar como está** | La foto va dentro del disco de la marca, como en SISVIS-002 | Lo ve al instante, pero queda lejos de la referencia | US$0 · US$0 | Nada | No | No hay recorte | Ninguno | Sí |
-| **A. IS-Net en el servidor actual** | Un trabajo de una sola foto, con sesión liviana y tope propio de ~1.200 MB, uno a la vez en todo el servidor, de noche o en cola | Recorte a la mañana siguiente [H]. Mientras tanto ve el disco | US$0 · US$0. CPU: 250 × ~5 s ≈ 21 min al mes [V×H] | **Ajustado:** el pico de 1,08 GB [V, contenedor] contra 1,2 GB disponibles [V] deja ~140 MB y empuja a otros servicios a la swap. Es un proceso nuevo en la caja | No | Casi la mejor [V, 10 fotos] | Pesos sin licencia propia (§2) | Sí: el modelo se cambia y la máscara se recalcula |
-| **B. Agrandar el servidor + IS-Net al subir la foto** | Pasar de 2 vCPU/4 GB a **CAX21 (4 vCPU/8 GB)**. El mismo trabajo de A, pero en el momento en que el dueño sube la foto | Recorte en **~35–40 s la primera vez y ~3–5 s después** [V, contenedor con 2 CPU; con 4 CPU, [H] algo menos] | **+€4,50 al mes** (€6,49 → €10,99 [V, hetzner.com/cloud/cost-optimized, 2026-11-27]) ≈ **US$5,2** [H, cambio]. Son US$0,40 por negocio hoy y US$0,05 con 100 | Holgura para el recorte y alivio para toda la caja: los topes suman 7 GB sobre 3,8 GB, ya hay swap en uso, y Reflex y render comparten. Hace falta apagar el servidor unos minutos, y Pedidos se apaga con él [H] | No | Casi la mejor [V] | Igual que A | Sí, si se cambian solo CPU y RAM sin agrandar el disco (Hetzner solo deja volver atrás en ese caso [S, documentación de Hetzner, no releída hoy]) |
-| **C. API pagada** | Photoroom (US$0,02 por imagen, plan Basic de US$20 al mes por 1.000 imágenes [V, photoroom.com/api/pricing, 2026-11-27]). remove.bg sale **~US$0,20 por imagen** en pago por uso [S, comparativas]; su página no da el precio de la API y anuncia que **pasa a Leonardo.Ai desde el 2026-12-01** [V, remove.bg/api] | Recorte en 1–3 s [H] | **US$20 al mes** como mínimo práctico del plan · US$20 (250 fotos caben). Son US$1,5 por negocio hoy y US$0,20 con 100 | Nada en el servidor | **Sí.** Photoroom procesa en EE. UU., no ofrece residencia en la UE y **los planes sin contrato entrenan con las imágenes salvo que uno lo apague** (su página de seguridad se contradice en esto). El contrato de tratamiento de datos (DPA) es solo para Enterprise [V, photoroom.com/platform/security] | Buena según el proveedor; **no se probó** [S] | Ninguno: es un servicio comercial | **No del todo:** el código se quita, pero las fotos ya enviadas no vuelven |
-| **D. Seedream redibuja el producto sobre fondo plano + recorte por color** | Como las figuritas: una llamada por foto | Recorte en ~10–30 s [H] | **US$0,045 por foto** (`pricing_data/v10.json`, `dola-seedream-5-0-pro-260628`) [V]. US$0,45 al mes hoy y ~US$11 con 100 negocios | Casi nada (numpy, <200 MB) [V] | Va a BytePlus, que con Seedream 5.0 pro **no** se queda con los datos (fundador, 2026-11-12) | **Puede cambiar el producto real:** la etiqueta, el teléfono impreso o cuántas botellas hay. Va contra la regla del fundador de conservar el producto real. No se probó | Ninguno | Sí en el código. Una pieza publicada con un producto inventado no se deshace |
-| **E. Recortar en el teléfono del dueño** | Un modelo que corre en el navegador al subir la foto | — | — | — | No | — | **Descartada.** La librería que más se usa, `@imgly/background-removal`, es **AGPL-3.0** y pide licencia paga para uso comercial cerrado [V, github.com/imgly/background-removal-js, 2026-11-27]. RMBG-1.4/2.0 es no comercial. BiRefNet (MIT) pesa más de 200 MB, mucho para bajar en un teléfono económico con datos de Venezuela [H], y no es un rubro donde Reflex nos dé ventaja | — |
+| Opción | Qué es | Para el dueño | Costo al mes: hoy · con 100 negocios | Servidor | ¿Salen datos? | Calidad en fotos de teléfono [V, RECORTE-002] | ¿Se puede deshacer? |
+|---|---|---|---|---|---|---|---|
+| **1. Seedream 5.0 pro + recorte por color** | Al subir o elegir la foto, Seedream la redibuja aislada sobre un fondo plano y `cut_out` la recorta. Se guarda como versión «recorte» de la foto, junto a la original. El dueño la ve y la aprueba antes de usarla | Recorte en ~30 s; se ve como un volante de diseñador | **~US$0,45 · ~US$11**. US$0,045 por foto (`pricing_data`, `per_sticker_character`, la misma unidad) | Nada nuevo: el worker y el adaptador de las figuritas | Va a BytePlus, que con 5.0 pro **no** se queda con los datos (fundador, 2026-11-12) | A la par del techo; conserva etiqueta y texto. **Riesgo:** puede agregar o dejar cosas (bandejas, un producto de más) | Sí en el código. Cada recorte es una imagen nueva, aprobada por el dueño: si no le gusta, vuelve a la foto en el disco |
+| **2. Claude dibuja el contorno + Remotion enmascara** | Una llamada a Sonnet 5.5 da polígonos; `brand_still` enmascara la foto real (`product.outline`, ya en la rama del spike) | Recorte en ~5–10 s, con la foto real | ~US$0,20 · ~US$5 | Nada nuevo | Va a Anthropic, que ya recibe fotos (lector de menús) | **Borde grueso:** corta costados y deja fondo. Falla en primeros planos | Sí |
+| 3. Mezcla: 1 primero, 2 como respaldo | Si el dueño rechaza el recorte de Seedream (producto cambiado), se ofrece el contorno sobre la foto real | Siempre hay una salida con la foto real | ~US$0,50 · ~US$13 | Nada nuevo | Igual que 1 y 2 | La de 1, con la red de 2 | Sí |
+| 0. Dejar como está | La foto dentro del disco de la marca | Al instante, pero lejos de la referencia | US$0 | Nada | No | Sin recorte | Sí |
+| ~~A, B. Modelo abierto en nuestro servidor, actual o agrandado~~ | — | — | — | — | — | — | **Rechazadas por el fundador el 2026-11-30** |
+| ~~C. API pagada nueva (Photoroom, remove.bg)~~ | — | — | US$20 al mes | — | Sí, a un proveedor nuevo | No probada | **Fuera:** no es una herramienta que ya pagamos; pide proveedor nuevo y ADR |
+| ~~E. Recorte en el navegador~~ | — | — | — | — | — | — | Descartada el 2026-11-27 (licencia AGPL / peso) |
 
-**Variante que no se agrega:** BiRefNet alojado por un tercero (fal.ai, Replicate). Tiene la mejor
-calidad y licencia MIT, pero las fotos igual salen y la página no dio un precio claro [V, 2026-11-27].
-Si se eligiera C, se compara ahí.
-
-**Calculadora** (`unit_economics.py`, `--tenants 13`, con copias del archivo de parámetros del
-2026-10-24): el costo fijo mensual era de US$8,00 [H, VPS sin factura leída].
-
-| Caso | Fijo al mes | Fijo por negocio | Margen operativo típico (Básico / Plus / Pro) |
-|---|---|---|---|
-| Base | 8,00 | 0,62 | 74 % / 73 % / 71 % |
-| + B | 13,20 | 1,02 | 73 % / 72 % / 71 % |
-| + C | 28,00 | 2,15 | 72 % / 72 % / 71 % |
-
-Ninguna opción mueve el precio ni el margen del plan. A y D cuestan menos de US$0,15 por negocio.
-La decisión es de calidad, de datos y de riesgo operativo, no de plata.
+Ninguna opción mueve el precio ni el margen del plan: 1 cuesta lo mismo que una figurita y se cobra
+igual, en creaciones.
 
 ## 4. Tipo de puerta
 
 | Opción | Puerta | Por qué |
 |---|---|---|
-| 0, A, B | De dos vías | El modelo se cambia y la máscara se recalcula. El servidor vuelve al tamaño anterior si no se agranda el disco |
-| C | **De una vía** | Las fotos del cliente ya enviadas a un tercero no se recuperan. Antes pide un ADR y el DPA |
-| D | De dos vías en el código, **de una vía en cada pieza publicada** | Una pieza publicada con un producto alterado no se deshace |
+| 0, 2 | De dos vías | No cambia el producto. El código se quita |
+| 1, 3 | De dos vías en el código; **cuidado en cada recorte** | Un recorte con un producto cambiado no debe publicarse. Lo frena la aprobación del dueño (la del recorte y la de la pieza), y la foto original se guarda siempre |
 
 ### Si sale mal (pre-mortem)
 
-1. **A tumba la caja.** Un recorte coincide con un render y con Reflex bajo carga: alguien muere por
-   falta de memoria, o la swap pone lento a Pedidos.
-   - Señal temprana: la swap pasa de 1 GB, o aparece un OOM en `dmesg`.
-   - Qué hacemos: pausar el trabajo (la pieza vuelve al disco) o pasar a B.
-2. **La licencia de IS-Net resulta ser solo para investigación.**
-   - Señal: los términos de DIS5K lo dicen.
-   - Qué hacemos: pedir permiso al autor. Si no lo da, la salida libre es BiRefNet MIT, que no corrió
-     con 6 GB; pediría un CAX31 (16 GB, €21,49 [V]) y medirlo antes. Por eso el código guarda el
-     modelo y el md5 de los pesos en cada máscara: se recalcula.
-3. **El recorte falla en fotos que no vimos** (comida con vapor, varios productos).
-   - Señal: el conjunto de oro baja de 80 %.
-   - Qué hacemos: la regla de rechazo devuelve la foto al disco. Nunca se publica un recorte roto,
-     porque la pieza sigue teniendo aprobación doble.
-4. **C: un cliente pregunta dónde están sus fotos**, o Photoroom cambia sus condiciones.
-   - Por eso C queda como último recurso.
-
-**Revisión de sesgos.** La opción local es la que medimos, y eso la favorece. C y D no se probaron
-para no pagar ni enviar fotos. Si el fundador quiere compararlas de verdad, alcanza con 10 fotos
-nuestras (no de clientes) en Photoroom: US$0, porque las 10 primeras llamadas son gratis [V].
+1. **Seedream cambia el producto y nadie lo nota.** Una botella de más, una etiqueta con otra letra.
+   - Señal: un dueño lo reclama, o el conjunto de oro muestra más de 1 de cada 10 con cambios.
+   - Qué hacemos: se muestra el recorte al lado de la foto original para aprobarlo, se ofrece el
+     respaldo 2, y se cuenta cuántos rechazan.
+2. **El halo verde se ve en un volante impreso.**
+   - Qué hacemos: pasar a fondo magenta, como las figuritas, o corregir el borde según el color.
+     Antes de construir.
+3. **BytePlus cambia el precio o los términos de datos de 5.0 pro.**
+   - Qué hacemos: lo vigila la tabla de precios versionada. La ruta 2 no depende de BytePlus.
 
 ## 5. Recomendación
 
-**B: agrandar el servidor a CAX21 y recortar con IS-Net (sesión liviana) al subir la foto, una a la
-vez, con tope propio de ~1.500 MB.**
+**Opción 3: Seedream 5.0 pro + recorte por color como camino principal, y el contorno de Claude
+como respaldo cuando el dueño rechace el recorte.**
 
-- Es la única opción que acerca la pieza a la referencia **sin inventar el producto y sin sacar
-  fotos de casa**.
-- Los €4,50 al mes también alivian una caja que hoy ya promete 7 GB sobre 3,8 GB.
-- A logra lo mismo sin gasto, pero con ~140 MB de margen a la hora más tranquila, en un servidor que
-  compartimos con otro producto. Es mucho riesgo para ~10 fotos al mes.
+- Es lo único medido que llega a la vara de calidad (a la par de BiRefNet) con lo que ya pagamos.
+- Usa el mismo adaptador, la misma unidad de precio y el mismo worker que las figuritas, que ya
+  están en producción.
+- El respaldo garantiza una salida con la foto real cuando Seedream cambia algo.
 
 **Tiene que ser cierto que:**
 
-1. La medición en el servidor real dé un pico ≤ 1,2 GB y menos de ~20 s por foto.
-2. La licencia de los pesos quede cerrada (§2).
-3. El conjunto de oro pase con ≥ 80 %.
-4. Exista la regla de rechazo que vuelve al disco.
-5. Hetzner deje agrandar el servidor sin cambiar de máquina.
-6. El fundador acepte el proceso nuevo en el servidor.
+1. el fondo magenta o la corrección de borde quiten el halo, medido en las 9 fotos;
+2. en un conjunto de oro de ~30 fotos, Seedream no cambie el producto en más de 1 de cada 10
+   (cantidad de objetos, texto de la etiqueta);
+3. la pantalla muestre el recorte junto a la foto original y el dueño lo apruebe, o elija el
+   respaldo o el disco;
+4. se guarde la procedencia de cada recorte: modelo, versión del prompt, foto de origen y versión
+   del proceso.
 
-**La reabrimos si:**
+**La reabrimos si:** más de 1 de cada 10 recortes se rechaza por producto cambiado durante el primer
+mes, o BytePlus publica un recorte propio. Revisión: **2026-12-31**.
 
-- la swap pasa de 1 GB o hay un OOM en el primer mes;
-- el conjunto de oro baja de 80 %;
-- pasamos de 1.000 recortes al mes;
-- o BiRefNet llega a correr con menos de 2 GB.
-
-Revisión: **2026-12-31**.
-
-**Validación más barata:** medir una foto en el servidor actual, con tope de 1.200 MB, hoy, antes de
-agrandar nada. Si cabe con holgura, A queda como piloto mientras se decide B.
+**Validación más barata:** repetir la ruta 1 con fondo magenta en las mismas 9 fotos (~US$0,40).
 
 ## 6. Necesito que decidas
 
 **¿Cómo hacemos el recorte del producto?**
 
-1. **B (recomendada):** agrandamos el servidor a CAX21 (+€4,50 al mes) y recortamos con IS-Net cuando
-   el dueño sube la foto, después de medir en el servidor y leer la licencia.
-2. **A:** IS-Net en el servidor de hoy, de noche y una foto a la vez, sin gasto. Es un piloto con
-   riesgo de memoria y el recorte llega al día siguiente.
-3. **Dejar como está:** la foto dentro del disco hasta que haya más negocios con fotos. Lo reabrimos
-   en la fecha de revisión.
+1. **Opción 3 (recomendada):** Seedream 5.0 pro + recorte por color, con el contorno de Claude como
+   respaldo. Antes se mide el fondo magenta y se arma el conjunto de oro (~US$1,75).
+2. **Opción 1 sola:** Seedream 5.0 pro + recorte por color, sin respaldo; si el dueño rechaza, vuelve
+   al disco.
+3. **Dejar como está** hasta la fecha de revisión.
 
 ## 7. Qué pasa después de la firma
 
 - Esta página pasa a **[FIRMADO]**, con la sección «Decisión del fundador (AAAA-MM-DD)» al inicio.
-- Fila en el ADR log (`docs/arquitectura.md` §6): un proceso nuevo en el servidor y, si fuera B, el
-  tamaño nuevo.
-- Historias por product-owner. El cambio de `SEGMENTATION_MODEL` y del docstring de
-  `LocalBiRefNetSegmenter` lo hace creative-engineer. platform-engineer hace el tope y el cambio de
-  tamaño del servidor (`qualify-prod-ops`: cambiar el tamaño pide el sí del fundador).
+- product-owner escribe las historias.
+- creative-engineer implementa:
+  - el recorte como versión de la foto del catálogo, con procedencia;
+  - la corrección de borde según el color de fondo;
+  - el uso de `product.outline` en producción.
+- data-scientist-fde mide el fondo magenta y el conjunto de oro.
+- `LocalBiRefNetSegmenter` queda sin conectar. Se puede borrar en una limpieza, porque el fundador
+  descartó el modelo propio.
 
-## 8. Anexo a RECORTE-001 (2026-11-27, platform-engineer)
+## 8. Historia: anexo a RECORTE-001 (2026-11-27, platform-engineer; opción descartada el 2026-11-30)
 
 `docs/modelos-generativos/pruebas.md` en `main` **no tiene** la entrada RECORTE-001: vive solo en la
 rama `spike/m-25042530-sistema-visual-marca`. Por eso este anexo va aquí. Cuando esa rama llegue a
