@@ -58,6 +58,7 @@ from sqlalchemy import text
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.fsm import DRAFTING
+from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.parts import (
     ExtendOutOfOrder,
     ExtendTooShort,
@@ -90,6 +91,19 @@ logger = logging.getLogger(__name__)
 FIRST_PART: tuple[int, ...] = (1,)
 
 
+def refusal_duration(exc: BaseException | None) -> float | None:
+    """EF-06 (option A) and m-25042483: how long a `local` part refused for its length lasts
+    (`local_length_out_of_range`), or how much source its longest stretch takes
+    (`segment_source_too_long`), from `RecipeProblem.duration_s` — only when that IS the
+    code kept (`refusal_of`); None otherwise. Pure."""
+    if not isinstance(exc, RecipeRefused):
+        return None
+    kept = refusal_of(exc)
+    if kept is None or kept[0] not in ("local_length_out_of_range", "segment_source_too_long"):
+        return None
+    return next((p.duration_s for p in exc.problems if p.code == kept[0]), None)
+
+
 def refusal_of(exc: BaseException) -> tuple[PartsRefusal, int | None, int] | None:
     """The stored code of a refusal of `create_parts`, the part it is about and the
     vistas previas short — or None when `exc` is not a refusal (a bug, a database
@@ -101,6 +115,8 @@ def refusal_of(exc: BaseException) -> tuple[PartsRefusal, int | None, int] | Non
     cannot be made yet, not that one of them is wrong."""
     if isinstance(exc, PartsLocalUnavailable):
         return "local_unavailable", None, 0
+    if isinstance(exc, LocalDailyCapReached):  # EF-15: before any other ValueError
+        return "local_daily_cap_reached", None, 0
     if isinstance(exc, RecipeRefused):
         # EF-02: what the engine cannot make yet says so; anything else is a bad recipe
         codes = {p.code for p in exc.problems}
@@ -109,9 +125,19 @@ def refusal_of(exc: BaseException) -> tuple[PartsRefusal, int | None, int] | Non
             if "local_unavailable" in codes
             else "recipe_unavailable"
             if "recipe_unavailable" in codes
+            # EF-06 (option A): the length keeps its own code, said with `duration_s`
+            else "local_length_out_of_range"
+            if "local_length_out_of_range" in codes
+            # m-25042483: a stretch over 60 s of its video, said with `duration_s` too
+            else "segment_source_too_long"
+            if "segment_source_too_long" in codes
+            # EF-16: a part shorter than its transitions, said with the part's number
+            else "transitions_longer_than_part"
+            if "transitions_longer_than_part" in codes
             else "effects_invalid"
         )
-        return code, next((p.part for p in exc.problems if p.part), None), 0
+        about = [p for p in exc.problems if p.code == code] or list(exc.problems)
+        return code, next((p.part for p in about if p.part), None), 0
     if isinstance(exc, PartsExtendUnavailable):
         return "extend_unavailable", None, 0
     if isinstance(exc, PartsSourceInvalid):
@@ -425,6 +451,7 @@ class PartsRequests:
                 "refused": None if refused is None else refused[0],
                 "part": None if refused is None else refused[1],
                 "missing": 0 if refused is None else refused[2],
+                "duration_s": refusal_duration(error),
                 "attempted_parts": attempted,
                 "attempted_at": None,
                 "attempt": attempt,

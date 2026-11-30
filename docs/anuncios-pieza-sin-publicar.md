@@ -19,14 +19,43 @@ La integración debe proporcionar negocio, pieza, cuenta seleccionada y los iden
 de las dos imágenes existentes. Nunca admite una URL, clave de R2 ni identificador de
 imagen publicitaria suministrados por el cliente. Requiere la sesión real y el usuario
 interno que aprueba. La selección tiene que pertenecer a la versión activa y aprobada
-de esa misma pieza y marca. Rechaza mezclas de imagen y video, carruseles, piezas
-purgadas y partes de video.
+de esa misma pieza y marca. Rechaza mezclas de imagen y video, carruseles hechos con
+una pieza, piezas purgadas y partes de video. El carrusel de productos del Catálogo es otra
+entrada (ver «Carrusel de productos del Catálogo»).
 
 La solicitud `ImageAdForm` lleva mensaje, título, enlace HTTPS, presupuesto total interno,
 fechas y país. En esta primera entrega admite COP, visitas al sitio web, «Más información»,
 Instagram y un país explícito. No selecciona un país por defecto. Los límites locales de
 Qualify son 8 MiB por imagen, 2.200 caracteres de mensaje y 100 de título. No son una
 afirmación sobre los límites de Meta. Meta debe aceptar la validación exacta de la solicitud.
+
+## Qué cuenta como «publicada» (m-25130283)
+
+Una pieza está publicada cuando Qualify tiene, para esa pieza, un evento del calendario con un
+intento en `publish_attempts` en estado `published` hecho por una conexión de Instagram. No
+se exige el id de Meta (`published_media_id`): cuando Meta confirma la publicación pero falla
+la lectura del id, el intento queda publicado sin id (QUA-111) y la publicación ya está en
+Instagram. Vale para cualquier formato, historias incluidas. Una
+pieza publicada solo en Facebook sigue disponible. La columna
+`content_drafts.published_media_id` no se usa: ningún código la escribe, y por eso antes se
+ofrecía «Anunciar sin publicar» en piezas que ya estaban en Instagram.
+
+La condición vive en un solo lugar, `NOT_PUBLISHED_BY_QUALIFY` en
+`qualify_api.ads.unpublished_repository`, y la usan la lectura que propone la pieza
+(`Qualify/promotion_unpublished_provider.py`) y la que la valida otra vez antes de preparar y
+de confirmar (`load_image_source`, `guard_source`). Si la pieza se publica entre la
+preparación y la confirmación, la confirmación se niega. La lectura va por `tenant_session`
+y compara el negocio en cada unión: el intento de otro negocio nunca cuenta (prueba con base
+de datos y dos negocios).
+
+La condición solo se aplica a la pareja 4:5 + 9:16. El anuncio de historia con botón de
+enlace (`feed_asset_id=None`, «formato historia») siempre crea un creativo 9:16 nuevo
+(decisión D1 de la épica), así que una pieza ya publicada por Qualify se sigue ofreciendo ahí.
+
+**Límite conocido:** una historia que el dueño sube a mano con «Abrir en Instagram» no deja
+ningún rastro en Qualify (no hay intento ni id de Meta). Por eso esa pieza se sigue tratando
+como no publicada y se le ofrece «Anunciar sin publicar». Registrar esas historias queda
+fuera de esta entrega.
 
 ## Preparación y confirmación
 
@@ -177,6 +206,87 @@ previas, revisión y consentimiento de gasto en `confirm`) es el mismo camino de
   en vivo m-24828971 y ajustar la comparación solo a lo que Meta añada de verdad. En esa misma
   prueba se decide si una historia ya publicada puede promocionarse por su id.
 
+### Un solo anuncio de historia por pieza, salvo que el dueño elija otro (N3, m-25142902)
+
+- **Qué es «ya tiene un anuncio en historias»:** cualquier fila de `ad_unpublished_sources` de
+  la pieza con `source->>'pipeline'` `ad-story-image-v1` / `ad-story-video-v1` que **dejó algo
+  en Meta** (un paso de campaña enviado o creado en `ad_promotion_steps`, `in_flight` o
+  `completed`) o que se aprobó hace menos de 10 minutos (todavía preparándose: así dos teléfonos
+  a la vez se siguen encontrando). Un intento fallido que no creó nada en Meta deja de contar
+  pasados esos minutos: no avisa ni sale en la tarjeta (decisión del 2026-11-27). Sin migración:
+  se reutiliza la aprobación guardada.
+- **Del lado del servidor y sin carreras:** `UnpublishedRepository.approve` toma
+  `pg_advisory_xact_lock('ad-story:<pieza>')` en la misma transacción que guarda la aprobación,
+  antes de cualquier llamada a Meta. Si hay otra aprobación de historia de la pieza (otra clave
+  de pedido: recargar, otra pestaña u otro teléfono) más nueva que la que el dueño ya vio,
+  responde `StoryAdExists` (motivo `story_ad_exists`) y no crea nada. Repetir la misma clave
+  (video en proceso) nunca es un duplicado. Dos teléfonos a la vez: pasa uno solo (test `-m db`).
+- **La elección del dueño:** el asistente avisa al abrirse y cuando el servidor lo rechaza:
+  «Ver el anuncio que ya tienes» (`/promotions/<id>`, o «Anuncios» si aún no tiene campaña) o
+  «Crear otro anuncio», que suma la aprobación avisada a `seen_story_ads`. Las claves de pedido
+  de la propia sesión también van ahí: su intento, aunque haya fallado (video en proceso, Meta
+  lo rechazó), nunca es un «duplicado», y cambiar el presupuesto y volver a preparar no avisa.
+  Si la aprobación avisada aún no tiene campaña, el botón dice «Ver tus anuncios».
+- **En «Anuncios»:** el anuncio de historia lleva la etiqueta «Anuncio en historias», la imagen
+  9:16 (o la portada del video) mientras la pieza conserve sus archivos, y «Ver la historia».
+  La tarjeta de la historia dice «Ya tiene un anuncio en historias».
+
+## Carrusel de productos del Catálogo (m-25113484)
+
+Un anuncio en carrusel de Instagram cuyas tarjetas son productos del Catálogo del negocio,
+creado **en pausa** con la misma aprobación, cargas con intención previa, `validate_only`,
+lectura de vuelta, vista previa y confirmación que el anuncio desde una pieza.
+
+**Entrada para la pantalla.** `CarouselAdService(gate, store=None)` en
+`qualify_api/ads/unpublished_service.py` (`store` lee las fotos del Catálogo; si falta usa el
+mismo almacén del Catálogo, R2 más el volumen local para claves antiguas).
+
+- `await prepare(*, tenant_id, ad_account_id, products, form, actor, request_key,
+  confirm_preparation) -> UnpublishedPreview`. `products` es una tupla de
+  `(id del producto, enlace de la tarjeta)` en el orden de las tarjetas; un enlace vacío usa
+  `form.link_url`. `form` es el mismo `ImageAdForm`: el mensaje, el enlace «ver más», el botón,
+  el presupuesto, las fechas y el país; el `headline` no se envía a Meta (cada tarjeta lleva el
+  suyo), pero el formulario lo sigue exigiendo. La vista previa del feed de Instagram llega
+  en `feed_html`; `vertical_html` queda vacío.
+- `await confirm(*, tenant_id, recipe_id, review_id, actor, confirm_charge) -> str`, heredado
+  sin cambios: `"active"` o `"unknown"`.
+- Errores: `UnpublishedUnavailable` (texto en español para la persona dueña, `reason` igual
+  que en las imágenes). Entre 2 y 10 productos, si no: «Elige entre 2 y 10 productos de tu
+  Catálogo para el carrusel.».
+
+**Reglas.** Cada producto se lee con `CatalogService.get_product` bajo la sesión del negocio
+(RLS); tiene que estar activo, ser de la marca de la cuenta publicitaria, tener foto JPG o
+PNG con medidas y nombre y precio. La tarjeta lleva la foto principal del producto, el título
+«Nombre · $precio» (el precio con `price_label` del Catálogo), el precio en `description` y su
+propio enlace HTTPS. El cliente solo envía ids de producto y enlaces: nunca claves, URLs de
+imagen ni `image_hash`. Una clave de foto que no sea del negocio se rechaza antes de leerla.
+Si el producto cambia (nombre, precio, foto) entre preparar y confirmar, no se activa.
+
+**Carga a Meta y procedencia.** Cada foto se sube con la misma intención previa de
+`ad_unpublished_uploads` (`asset_id` = id de la foto en `product_media`), así que repetir la
+preparación no vuelve a subir. La aprobación queda en `ad_unpublished_sources` sin pieza
+(`draft_id` nulo, solo con `pipeline_version = ad-catalog-carousel-v1`, migración 0181) y con
+los productos, fotos y enlaces en `source`. La promoción guarda como procedencia
+`source_media_id = catalog-carousel:<id de la aprobación>` y los enlaces de las tarjetas en
+`card_links`: la regla de que todo `link` de la creatividad sea uno aprobado se mantiene.
+
+**Carga útil (SDK 26.0.0, `adobjects/`).** `object_story_spec.link_data` con `link`, `message`,
+`call_to_action`, `child_attachments` (cada una: `link`, `image_hash`, `name`, `description`,
+`call_to_action`), `multi_share_optimized: false` (Meta no reordena las tarjetas que la persona
+aprobó) y `multi_share_end_card: false`. Campos comprobados en
+[AdCreativeLinkData](https://github.com/facebook/facebook-python-business-sdk/blob/26.0.0/facebook_business/adobjects/adcreativelinkdata.py)
+y
+[AdCreativeLinkDataChildAttachment](https://github.com/facebook/facebook-python-business-sdk/blob/26.0.0/facebook_business/adobjects/adcreativelinkdatachildattachment.py)
+el 24 de noviembre de 2026. Ubicación: solo el feed de Instagram (`instagram_positions:
+["stream"]`); vista previa `INSTAGRAM_STANDARD`.
+
+**Sin verificar en vivo** (hace falta una cuenta real, prueba m-24828971):
+- que `validate_only` acepte fotos del Catálogo que no sean cuadradas (no se recortan; Meta
+  muestra el carrusel en 1:1);
+- qué texto de la tarjeta muestra Instagram: por eso el precio va también en el título;
+- que la lectura de vuelta de `object_story_spec` con `child_attachments` coincida exacta (si
+  Meta añade campos, se niega a activar: falla cerrada).
+
 ## Pendiente del ticket completo
 
 - Integración en una pantalla de anuncios con selección de imágenes o videos y su portada,
@@ -187,6 +297,6 @@ previas, revisión y consentimiento de gasto en `confirm`) es el mismo camino de
 
 Este backend no añade un botón a la pieza ni completa por sí solo m-24828982. No requiere
 un token nuevo ni activa procesos periódicos al desplegarse. Las migraciones 0150 y 0161
-añaden los registros de fuente y carga con RLS forzado, procedencia e invariantes
+(y 0181 para el carrusel) añaden los registros de fuente y carga con RLS forzado, procedencia e invariantes
 reversibles. El lector
 periódico de resultados conserva su configuración y preparación operativa existentes.

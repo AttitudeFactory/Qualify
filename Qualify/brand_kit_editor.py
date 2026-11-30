@@ -27,6 +27,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import reflex as rx
+from qualify_api.referentes.discovery_seed import NICHE_LABELS
 from qualify_creative.ad_destination import validate_ad_destination_url
 
 from . import brand_documents
@@ -40,11 +41,14 @@ from .catalog_vm import (
     return_label_for,
     return_path_from_query,
 )
+from .competitors_panel import competitors_section
 from .creative_state import CreativeState
 from .creative_vm import KitFormVM
 from .creative_wizard_pages import (  # the wizard's own controls, shared on purpose
     _KIT_LISTS,
     _PERKS_LIST,
+    SECTOR_OPTIONS,
+    SECTOR_PLACEHOLDER,
     BrandConnectState,
     BrandWizardState,
     _brand_extras,
@@ -55,6 +59,7 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
     _logo_versions,
     _manual_section,
     _palette_editor,
+    _select_field,
     _sorted_panel,
     _tone_sliders,
     _typography_editor,
@@ -129,6 +134,13 @@ PERKS_SECTION = "ofrece"
 #: Its closed summary while the owner has written none.
 PERKS_EMPTY = "Todavía no has escrito nada"
 
+#: «Tu rubro y tus etiquetas»: the category select (Deivid, 2026-11-27) — its label, and
+#: the id «Descubrir cuentas nuevas» puts the focus on when it sends the owner here.
+SECTOR_LABEL = "Categoría"
+SECTOR_HELP = "Con esto te mostramos cuentas de negocios como el tuyo."
+SECTOR_HELP_ID = "brand-rubro-sector-help"
+SECTOR_TRIGGER_ID = "brand-rubro-sector"
+
 #: «Tu rubro y tus etiquetas» (m-25029206): what the etiquetas are for — true for every
 #: business today (the weekly trend read is a pilot, so it is not promised here).
 RUBRO_HELP = (
@@ -188,6 +200,13 @@ class BrandEditState(rx.State):
     #: «Cancelar» only drops them — the saved ones stay in `BrandConnectState`.
     rubro_draft: str = ""
     tags_draft: list[dict[str, str]] = []
+    #: The category (`connect.sector`, a `NICHE_LABELS` key) in the same drafts (Deivid,
+    #: 2026-11-27): «Descubrir cuentas nuevas» filters by it. Its own draft, never
+    #: `BrandConnectState.set_sector` — that one asks Claude for etiquetas in the wizard.
+    sector_draft: str = ""
+    #: The category when the section opened: «Guardar» writes it only if the owner changed
+    #: it, so another tab's newer one is never overwritten with this session's old copy.
+    _sector_opened: str = ""
     #: The etiqueta being typed: the input shows only after its «+» (like the wizard).
     tag_input: str = ""
     adding_tag: bool = False
@@ -272,6 +291,13 @@ class BrandEditState(rx.State):
         await self._open(key)
         if self.open_section == key:
             yield rx.scroll_to(f"seccion-{key}")
+            # sent here to choose the category («Descubrir cuentas nuevas»): its select
+            # takes the focus, once the section has opened
+            if key == rubro_vm.RUBRO_SECTION and not self.sector_draft:
+                yield rx.call_script(
+                    f"setTimeout(() => document.getElementById('{SECTOR_TRIGGER_ID}')"
+                    "?.focus({preventScroll: true}), 350)"
+                )
 
     @rx.event
     async def open_voice(self) -> AsyncIterator[rx.event.EventSpec | None]:
@@ -298,6 +324,8 @@ class BrandEditState(rx.State):
         if key == rubro_vm.RUBRO_SECTION:
             connect = await self.get_state(BrandConnectState)
             self.rubro_draft = connect.rubro_text
+            self.sector_draft = connect.sector if connect.sector in NICHE_LABELS else ""
+            self._sector_opened = self.sector_draft
             self.tags_draft = rubro_vm.stored_pills(connect.rubro_hashtags)
             self.invalid_tags = rubro_vm.invalid_tags(self.tags_draft)
             self.can_search_again = rubro_vm.can_search_again(
@@ -322,6 +350,8 @@ class BrandEditState(rx.State):
 
     def _clear_rubro_drafts(self) -> None:
         self.rubro_draft = ""
+        self.sector_draft = ""
+        self._sector_opened = ""
         self.tags_draft = []
         self.tag_input = ""
         self.adding_tag = False
@@ -369,6 +399,14 @@ class BrandEditState(rx.State):
     def set_rubro_draft(self, value: str) -> None:
         self.rubro_draft = value
         self.rubro_error = ""
+
+    @rx.event
+    def set_sector_draft(self, value: str) -> None:
+        """«Categoría» in the open section: only the draft — «Guardar» writes it, no search
+        and no AI call (never `BrandConnectState.set_sector`)."""
+        if value in NICHE_LABELS:
+            self.sector_draft = value
+            self.rubro_error = ""
 
     @rx.event
     def open_tag_input(self) -> None:
@@ -510,7 +548,14 @@ class BrandEditState(rx.State):
                 return
             connect = await self.get_state(BrandConnectState)
             rubro = rubro_vm.clean_rubro(self.rubro_draft)
-            if not rubro and not connect.sector:
+            # written only when the owner changed it here (review of 2026-11-27)
+            sector = (
+                self.sector_draft
+                if self.sector_draft in NICHE_LABELS
+                and self.sector_draft != getattr(self, "_sector_opened", "")
+                else ""
+            )
+            if not rubro and not (sector or connect.sector):
                 self.rubro_error = rubro_vm.RUBRO_MISSING
                 return
             if rubro_vm.invalid_tags(self.tags_draft):
@@ -527,7 +572,7 @@ class BrandEditState(rx.State):
             if ids is None:
                 failed = RUBRO_NO_SESSION
             else:
-                await asyncio.to_thread(save_rubro, *ids, rubro, pills)
+                await asyncio.to_thread(save_rubro, *ids, rubro, pills, sector=sector)
                 failed = ""
         except Exception as exc:  # the database: the drafts stay, to try again
             logger.warning("rubro not saved: %s", type(exc).__name__)
@@ -541,6 +586,10 @@ class BrandEditState(rx.State):
             connect = await self.get_state(BrandConnectState)
             connect.rubro_text = rubro
             connect.rubro_hashtags = pills
+            # the session's category follows the stored one — assigned, never through
+            # `set_sector` (no etiquetas asked for)
+            if sector in NICHE_LABELS:
+                connect.sector = sector
             # the etiquetas of this rubro are the owner's: walking the wizard later does
             # not ask Claude for others just because the text is new to the session
             connect.hashtags_rubro = rubro
@@ -873,8 +922,26 @@ def _rubro_editor() -> tuple[rx.Component, ...]:
     """Open: the rubro in the owner's words and the etiquetas — the wizard's pills with
     their ✕ and «Agregar etiqueta», which opens the input (Enter or leaving it adds;
     Escape cancels). An old etiqueta that no longer passes is marked, with what to do.
-    Nothing here is suggested: the owner types every etiqueta."""
+    Nothing here is suggested: the owner types every etiqueta. First the category — the
+    connect flow's own select (`_select_field`, `SECTOR_OPTIONS`) — which «Descubrir
+    cuentas nuevas» filters by (Deivid, 2026-11-27)."""
     return (
+        rx.vstack(
+            _select_field(
+                SECTOR_LABEL,
+                BrandEditState.sector_draft,
+                BrandEditState.set_sector_draft,
+                SECTOR_OPTIONS,
+                SECTOR_PLACEHOLDER,
+                trigger_id=SECTOR_TRIGGER_ID,
+                described_by=SECTOR_HELP_ID,
+            ),
+            # what the category is for (ux-designer, 2026-11-30), read with the select
+            rx.text(SECTOR_HELP, size="2", color=T.TEXT_MUTED, id=SECTOR_HELP_ID),
+            spacing="2",
+            width="100%",
+            align_items="stretch",
+        ),
         rx.vstack(
             rx.el.label(
                 rx.text(
@@ -1389,7 +1456,8 @@ def _referentes_section() -> rx.Component:
                 align="center",
                 width="100%",
             ),
-            rx.cond(is_open, _referentes_body()),
+            # m-25142823: «Tus competidores» (RF-05's panel) on top, before the board (Deivid)
+            rx.cond(is_open, rx.fragment(competitors_section(), _referentes_body())),
             # UX re-check 2: sent here from the reels ideas, the way back is also at the foot
             # of the section the owner just used (the one at the top is out of sight)
             rx.cond(is_open & _to_ideas(), rx.box(_return_link(), padding_top="0.25rem")),

@@ -69,6 +69,7 @@ import itertools
 import json
 import logging
 import math
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -79,6 +80,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID, uuid4
 
 from qualify_creative.adapters.byteplus_ark import (
+    ADAPTIVE,
     DEFAULT_SEEDANCE_MODEL,
     DEFAULT_SEEDREAM_MODEL,
     DRAFT_RESOLUTION,
@@ -107,6 +109,7 @@ from qualify_creative.compose import (
     subtitle_layer,
     text_layer,
 )
+from qualify_creative.effects import measured_on_model
 from qualify_creative.enums import (
     AdImageMode,
     AvatarSource,
@@ -150,7 +153,7 @@ from qualify_creative.render import (
 )
 from qualify_creative.render.adapter import MODEL_ID as REMOTION_MODEL
 from qualify_creative.render.adapter import RemotionTemplateAdapter
-from qualify_creative.render.client import RenderServiceError
+from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.render.manifest import TemplateManifest
 from qualify_creative.render.props import ProductFacts, PropsProblem, RenderProps, fit_text
 from qualify_creative.render.recipes import Engine
@@ -168,6 +171,7 @@ from qualify_creative.scene_plan import (
     without_product,
 )
 from qualify_creative.schemas import (
+    CLIP_MAX_IMAGES,
     HOOK_MAX,
     MAX_PRODUCT_IMAGES,
     SCRIPT_MAX,
@@ -178,13 +182,15 @@ from qualify_creative.schemas import (
     MediaInputs,
     PartRef,
     ScriptShot,
+    SourceSegment,
 )
 from qualify_creative.subtitles import chunk_script, clip_cues, timed_cues
 from qualify_creative.text_colors import text_colors
-from qualify_creative.video import SubtitleLayer, VideoFitter
+from qualify_creative.video import FittedVideo, SubtitleLayer, VideoFitter
+from qualify_creative.video._source import frame_rotation
 from qualify_creative.video.fit import DETAIL_X264
 from qualify_creative.video.speech import voice_spans
-from qualify_creative.video.upright import upright_image
+from qualify_creative.video.upright import upright_image, upright_size
 from qualify_shared.objects.keys import (
     is_object_store_key,
     reel_windows_root,
@@ -204,13 +210,20 @@ from qualify_api.creative.brand_references import (
     resolve_brand_references,
     snapshot_brand_references,
 )
+from qualify_api.creative.contact_sheet import (
+    CONTACT_SHEET_PARAMS_KEY,
+    keep_contact_sheet,
+    shown_contact_sheet,
+)
 from qualify_api.creative.part_extend import (
     EXTEND_MANIFEST,
+    EXTEND_OWN_SOURCE_MAX_S,
     EXTEND_SOURCE_MAX_S,
     EXTEND_SOURCE_MIN_S,
     PreviousLookup,
     extend_available,
     extend_output,
+    own_tail_seconds,
 )
 from qualify_api.creative.pipeline import current_preparation, frozen_brand_references
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
@@ -221,9 +234,11 @@ from . import trace
 from .draft_mode import (
     DRAFT_EXPIRED_TEXT,
     DRAFT_READY,
+    FINAL_USAGE_DUE,
     draft_expired,
     draft_state,
     kept_raw_final,
+    raw_final_task_id,
 )
 from .gallery_media import (
     GALLERY_ASSEMBLY_VERSION,
@@ -239,6 +254,8 @@ if TYPE_CHECKING:
     from .part_join import PartJoinStore
 
 logger = logging.getLogger(__name__)
+#: The cost log the service writes too (`service.cost_logger`).
+_COST_LOGGER = logging.getLogger("qualify_api.creative.costs")
 
 REMOTION = "remotion"
 #: ByteDance's talking presenter (§ 2026-10-16): two more router links, two more keys.
@@ -460,6 +477,31 @@ class MediaUsage:
     input_tokens: int = 0
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    #: The pricing table this cost was read from, when it is not the service's own
+    #: (EF-06: a local video is priced by `video_pipeline.local.LOCAL_PRICING_VERSION`).
+    #: None = the service's table.
+    pricing_table_version: str | None = None
+    #: m-25112161: the vendor's id of the task this call paid for (Seedance's `cgt-…`,
+    #: OmniHuman's `task_id`), so its usage event is written once per task. None for a
+    #: call without one (Claude, Seedream, Seed Speech, Remotion, the local video).
+    vendor_task_id: str | None = None
+
+
+def vendor_task_of(payload: object) -> str | None:
+    """The vendor task id a Seedance or OmniHuman result carries in its payload."""
+    task = payload.get("task_id") if isinstance(payload, Mapping) else None
+    return str(task) if task else None
+
+
+#: The task id in an `OmniHumanTimeout`'s text as the router keeps it (`Hop.reason` is
+#: "<Exception>: <message>", and every timeout message says "OmniHuman task <id> …").
+_TIMED_OUT_TASK = re.compile(r"OmniHumanTimeout\b.*?\btask (\S+)")
+
+
+def timed_out_task(raw: str | None) -> str | None:
+    """The OmniHuman task an `OmniHumanTimeout` named (m-25112161), or None."""
+    found = _TIMED_OUT_TASK.search(raw or "")
+    return found.group(1) if found else None
 
 
 @dataclass(frozen=True)
@@ -554,10 +596,62 @@ class FinalOutcome:
     #: m-24852154: the final's task outlived this run's wait — still `rendering`, its
     #: task recorded; a retry resumes it instead of ordering (and paying) another.
     pending: bool = False
+    #: m-25111780: the spend of a raw 1080p an EARLIER pass paid for and kept, whose
+    #: settle never landed (its lease was lost: the block still names its task in
+    #: `FINAL_USAGE_DUE`). Not part of `spent_usd`: the settle records it only while the
+    #: stored block still says it is due, in the same transaction that clears the mark.
+    held_usage: tuple[MediaUsage, ...] = ()
+    #: m-25111780: the rows of `usage` that paid THIS pass's raw 1080p (its
+    #: `draft_changes["raw_final"]` task). The settle drops them when another pass already
+    #: recorded that task's spend (a run that lost its claim, settling last).
+    raw_usage: tuple[MediaUsage, ...] = ()
 
     @property
     def spent_usd(self) -> Decimal:
         return sum((u.cost_usd for u in self.usage), Decimal(0))
+
+
+def _held_raw_usage(
+    block: Mapping[str, Any], raw: Mapping[str, Any], held: list[MediaUsage] | None
+) -> None:
+    """m-25111780: the usage row of a raw 1080p an earlier pass paid for, appended to
+    `held` when the draft block still marks its spend as not recorded
+    (`FINAL_USAGE_DUE` == its task id) — from what the raw record kept: provider, model,
+    seconds, tokens and cost. Nothing when the mark is absent (recorded already, or a
+    block from before the mark existed: never a guess that could count it twice) or the
+    record lacks its cost or model."""
+    task = raw_final_task_id(raw)
+    if held is None or task is None or block.get(FINAL_USAGE_DUE) != task:
+        return
+    try:
+        cost: Decimal | None = Decimal(str(raw.get("cost_usd")))
+    except ArithmeticError:
+        cost = None
+    model_id = raw.get("model_id")
+    if cost is None or not cost.is_finite() or not isinstance(model_id, str) or not model_id:
+        logger.warning("raw final %s: its spend cannot be rebuilt from the kept record", task)
+        return
+    seconds = raw.get("billed_seconds")
+    if seconds is None:  # a raw record kept before it said what was billed
+        seconds = raw.get("duration_seconds")
+    tokens = raw.get("tokens")
+    version = raw.get("pricing_table_version")
+    held.append(
+        MediaUsage(
+            provider=str(raw.get("provider") or "seedance"),
+            model_id=model_id,
+            unit="second",
+            quantity=(
+                math.ceil(seconds)
+                if isinstance(seconds, int | float) and not isinstance(seconds, bool)
+                else 0
+            ),
+            cost_usd=cost,
+            output_tokens=tokens if isinstance(tokens, int) and not isinstance(tokens, bool) else 0,
+            pricing_table_version=version if isinstance(version, str) and version else None,
+            vendor_task_id=task,
+        )
+    )
 
 
 def _attempt_tag(block: Mapping[str, Any]) -> str:
@@ -673,7 +767,7 @@ def _same_segments(found: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
 _TENANT_ROOTS = ("t", "gallery", "reel-windows", "uploads", "generated")
 _FOREIGN_FILE = "Uno de los archivos de la pieza no es de tu marca."
 _BAD_KEY = "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
-#: EF-02: a Clip made only from the owner's video with effects (`local`) — not built yet.
+#: EF-02: a `local` Clip the server did not stamp for EF-06 (stored before it): not made.
 LOCAL_CLIP_UNAVAILABLE = (
     "Todavía no podemos armar un video solo con tu grabación y sus efectos. "
     "Elige otra forma de hacerlo."
@@ -719,6 +813,15 @@ def _object_held(store: Any, tenant_id: UUID, key: str) -> bool:
         return False
 
 
+def _final_origin(asset: Any, raw: Mapping[str, Any]) -> dict[str, Any]:
+    """EF-14 provenance: which final a composed 1080p was made over."""
+    return {
+        "from_task_id": raw.get("task_id"),
+        "from_raw_final_key": raw.get("key"),
+        "from_draft_object_key": asset.object_key,
+    }
+
+
 def owned_by(tenant_id: UUID, key: str) -> bool:
     """Whether `key` is one of this tenant's files — the check a read must pass before
     it happens (PR #100 review): a key in a brief can come from the browser, and a key
@@ -758,23 +861,62 @@ def _key_problems(
         *media.clip_audio_keys,
         *(
             key
-            for plan in (*media.parts, *media.parts_removed)
+            # m-25129406: a Clip's «parte con IA» entries carry the same guide and photos
+            for plan in (*media.parts, *media.parts_removed, *media.ai_parts)
             for key in (*(plan.clip_image_keys or ()), *plan.clip_video_keys, *plan.clip_audio_keys)
         ),
         # EF-02: the stretches of the owner's own video a Clip, a child's part or a
-        # parent's plan entry (kept or removed) is made from
-        *(segment.key for segment in media.segments),
+        # parent's plan entry (kept or removed) is made from — an AI block names its
+        # entry (`ai_part:<n>`), never a file
+        *(segment.key for segment in media.segments if segment.ai_part_at is None),
         *(segment.key for segment in (media.part.segments if media.part else ())),
+        # m-25129406: the owner's video an «extend» part of a Clip continues
+        *((media.part.extend_own.key,) if media.part and media.part.extend_own else ()),
         *(
             segment.key
             for plan in (*media.parts, *media.parts_removed)
             for segment in plan.segments
         ),
+        # m-25128784: a character scene's product photo and place
+        *(
+            key
+            for scene in media.character_scenes
+            for key in (scene.product.photo_key, scene.background.key)
+        ),
+        # m-25142725: every item of a Clip's reference tracks
+        *(reference.key for reference in media.clip_references),
+        # m-25142725 (PR B): the items an AI part took from them, kept on its `part`
+        *(reference.key for reference in (media.part.references if media.part else ())),
     ]
     present = [key for key in keys if key]
     malformed = [key for key in present if parse_tenant_key(key) is None]
     foreign = [key for key in present if key not in malformed and not owned_by(tenant_id, key)]
     return malformed, foreign
+
+
+def _own_video_mode_refusal(brief: ContentBrief) -> tuple[str, str] | None:
+    """D4 (EF-11): `(failure, detail)` when a Clip (or a part) made from stretches of the
+    owner's own video asks for `edit` or `extend` — never sent to Seedance; None
+    otherwise. Pure; a part's refusal reads as the part's own failure."""
+    from qualify_api.creative.video_pipeline.prepared_frame import (  # noqa: PLC0415
+        PreparedFrameFailed,
+        own_segments,
+        refuse_stretch_mode,
+    )
+
+    if brief.kind is not ContentKind.CLIP:
+        return None
+    part = brief.media.part
+    try:
+        refuse_stretch_mode(
+            part.mode if part is not None else brief.media.clip_reference_mode,
+            own_segments(brief),
+        )
+    except PreparedFrameFailed as exc:
+        if part is not None:
+            return FailureReason.PART_FAILED.value, PART_FAILED_TEXT
+        return exc.failure, exc.detail
+    return None
 
 
 #: How many times a generated file is put in R2 before the piece fails, and the wait
@@ -961,7 +1103,9 @@ class R2ReadingMediaStore:
             logger.info("generated media already kept in R2 (%s): reused", key)
             return KEPT
         if held == "other":
-            logger.warning("R2 key %s already holds another file: never overwritten", key)
+            # what the caller does with it is the caller's (`_Saver._keep` keeps the new
+            # file under a key of its own and says so; a `keep()` caller fails)
+            logger.info("R2 key %s already holds another file: never overwritten", key)
             return OCCUPIED
         for attempt in range(1, _KEEP_ATTEMPTS + 1):
             try:
@@ -1327,15 +1471,31 @@ def reference_trim_seconds(media: MediaInputs, model: str | None) -> float | Non
 
 
 def _video_dimensions(data: bytes) -> tuple[int, int] | None:
-    """The actual canvas: an edit preserves its source, including nonstandard ratios."""
+    """The actual canvas: an edit preserves its source, including nonstandard ratios.
+    Upright (EF-01): the size a player shows, so a phone video stored 1920×1080 with a
+    quarter-turn display matrix is 1080×1920 (`upright_size`, with the first decoded
+    frame's `frame_rotation`); a turn that is not a right angle, or no decodable frame,
+    keeps the stored size."""
     try:
         import av  # noqa: PLC0415
 
         with av.open(io.BytesIO(data)) as container:
             video = container.streams.video[0]
-            return video.codec_context.width, video.codec_context.height
+            width, height = video.codec_context.width, video.codec_context.height
+            return upright_size(width, height, _first_frame_rotation(container, video))
     except Exception:  # noqa: BLE001 — preserve paid media even if metadata is unreadable
         return None
+
+
+def _first_frame_rotation(container: Any, stream: Any) -> int:
+    """The display rotation of `stream`'s first decoded frame (0/90/180/270); 0 when none
+    decodes or its turn is not a right angle — the caller then keeps the stored size."""
+    try:
+        for frame in container.decode(stream):
+            return frame_rotation(frame)
+    except Exception:  # noqa: BLE001 — the stored size is still a usable answer
+        return 0
+    return 0
 
 
 def _media_seconds(data: bytes) -> float | None:
@@ -1532,10 +1692,13 @@ class _Saver:
                 # draft 9968b10c (2026-11-03): another file of this revision already holds
                 # the name and the bucket never lets it be overwritten — the new file gets
                 # a key of its own, named by its content (the same bytes, the same key)
+                taken = key
                 key = generated_object_key(
                     self._tenant_id, self._draft_id, self._revision, _content_named(name, data)
                 )
                 outcome = outcome_of(self._tenant_id, key, data, content_type)
+                if outcome == KEPT:
+                    logger.info("%s is taken by another file: this one kept as %s", taken, key)
             kept = outcome == KEPT
         else:
             kept = bool(keep(self._tenant_id, key, data, content_type))
@@ -1570,6 +1733,38 @@ class _Saver:
         if key is None and getattr(self._store, "keep", None) is not None:
             key = self.optional(otherwise, data, content_type)
         return key
+
+
+class _FinalSaver(_Saver):
+    """m-25129408: a `_Saver` whose names start with `final-` (an approved Clip assembled
+    again with its children's finals never takes its preview's key) and that records the
+    sha256 of each file it keeps (`digests`, by key: the final's review hash)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.digests: dict[str, str] = {}
+
+    def __call__(self, name: str, data: bytes, content_type: str) -> str:
+        key = super().__call__(f"final-{name}", data, content_type)
+        self.digests[key] = hashlib.sha256(data).hexdigest()
+        return key
+
+    def key_for(self, name: str) -> str:
+        return super().key_for(f"final-{name}")
+
+
+def _with_keys(brief: ContentBrief, aliases: Mapping[str, str]) -> ContentBrief:
+    """`brief` with each video stretch whose file is a key of `aliases` playing its value
+    instead (m-25129408: a child's final read as its preview, for provenance only)."""
+    if not aliases:
+        return brief
+    segments = tuple(
+        s.model_copy(update={"key": aliases[s.key]})
+        if s.kind == "video" and s.key in aliases
+        else s
+        for s in brief.media.segments
+    )
+    return brief.model_copy(update={"media": brief.media.model_copy(update={"segments": segments})})
 
 
 class VoiceResolver(Protocol):
@@ -1940,16 +2135,27 @@ PART_PROMPT_VERSION_V5 = 3
 PART_REFERENCE_MEDIA_PROMPT_VERSION_V5 = 4
 #: 5 (VE-13): a «Sigue a la anterior» part (`part_extend_prompt`), any compiler.
 PART_EXTEND_PROMPT_VERSION = 5
+#: 6 (EF-11): a `reference` part made from the owner's own stretches that ALSO carries
+#: references (photos, videos or audio): its prepared opening frame is «Image 1» and the
+#: photos follow from «Image 2» (`part_reference_prompt(opening_frame=True)`), any
+#: compiler. Not measured yet (`qualify-measure`): no paid run was made for it.
+PART_PREPARED_FRAME_PROMPT_VERSION = 6
 
 
-def part_prompt_version(brief: ContentBrief, part: PartRef | None = None) -> int:
+def part_prompt_version(
+    brief: ContentBrief, part: PartRef | None = None, *, opening_frame: bool = False
+) -> int:
     """The part prompt version `brief`'s part (`part`, else `brief.media.part`) is
     compiled with: the compiler (0-4 or 5 on) and whether a `reference` part carries
-    its own reference videos or audio (UI-4); an `extend` part has its own (VE-13). The
-    one place that decides it."""
+    its own reference videos or audio (UI-4); an `extend` part has its own (VE-13); EF-11:
+    `opening_frame` — the prompt named the prepared frame «Image 1» (only with
+    `QUALIFY_PARTS_PREPARED_FRAME_REFS` on) — is version 6. The one place that decides it."""
     part = part if part is not None else brief.media.part
     if part is not None and part.mode == "extend":
         return PART_EXTEND_PROMPT_VERSION
+    if opening_frame and part is not None and part.mode == "reference":
+        # EF-11: the prepared opening frame named «Image 1», the photos from 2
+        return PART_PREPARED_FRAME_PROMPT_VERSION
     with_media = (
         part is not None
         and part.mode == "reference"
@@ -2334,8 +2540,35 @@ class MediaProducer:
         #: continues (`part_extend.DbPreviousParts`). None = such a part fails before
         #: any spend.
         previous_parts: PreviousParts | None = None,
+        #: EF-06 + EF-05: the render service's client (the SAME `RemotionRenderClient`
+        #: the template adapter uses, `composition.py`) that draws a `local` video's
+        #: texts — our own service, cost 0. None = a local video with a text fails as
+        #: the service being down (nothing charged), never made without its texts.
+        render_client: RemotionRenderClient | None = None,
+        #: EF-14: what draws and lays the texts and layers over a Seedance clip (its
+        #: preview and its final). None = `recompose.ClipComposer` over `render_client`.
+        clip_composer: Any = None,
+        #: m-25112920: the provenance of a `local` recipe's files of the generator —
+        #: AI imagery or not, avatar block or not (`clip_avatar.db_generated_sources`,
+        #: given (tenant, keys)). None = no lookup: a recipe with such a file fails
+        #: closed (never made without knowing its «hecho con IA»).
+        clip_avatar_sources: Callable[[UUID, Sequence[str]], Mapping[str, Any]] | None = None,
+        #: m-25128784: the saved characters (m-25129385's `character_reference`), byte for
+        #: byte. None = a character scene fails before any spend («no disponible»).
+        character_references: Any = None,
+        #: m-25128784 PR 2: a Clip's made scenes as its assembly lays them
+        #: (`character_scene.clip_scene_sources` over the scenes' store): given (tenant,
+        #: clip, brief), the scenes or None when they are not all made. None = no lookup:
+        #: a Clip with scenes fails closed (never assembled without them).
+        character_scene_videos: Callable[[UUID, UUID, ContentBrief], Sequence[Any] | None]
+        | None = None,
     ) -> None:
         self._store = store
+        self._clip_avatar_sources = clip_avatar_sources
+        self._character_references = character_references
+        self._character_scene_videos = character_scene_videos
+        self._render_client = render_client
+        self._clip_composer = clip_composer
         self._part_windows = part_windows
         self._part_joins = part_joins
         self._previous_parts = previous_parts
@@ -2614,6 +2847,15 @@ class MediaProducer:
             return MediaOutcome(
                 failure=FailureReason.ROUTE_BLOCKED_BY_POLICY.value, detail=_FOREIGN_FILE
             )
+        own_mode = _own_video_mode_refusal(brief)
+        if own_mode is not None:
+            # D4 (EF-11): before any read, cut, spend or vendor call — an own video never
+            # goes to `edit` (nor `extend`)
+            logger.warning(
+                "creative media for draft %s refused: own video, not reference", draft_id
+            )
+            failure, detail = own_mode
+            return MediaOutcome(failure=failure, detail=detail)
         misplaced_stock = stock_problems(brief)
         if misplaced_stock:
             # before any read, spend or vendor call — stock only where a piece may use it
@@ -2625,10 +2867,22 @@ class MediaProducer:
             # ADR 44: the parent of a video by parts makes no video of its own — its parts
             # (child clips) do, and the join is local. Nothing read, selected nor paid.
             return MediaOutcome()
+        if brief.kind is ContentKind.CHARACTER_SCENE:
+            # m-25128784 (ADR 50 §12): one Seedance 2.5 omni task, no Brand Kit resource
+            # selection nor logo — its Clip carries the brand's texts
+            return self._character_scene(
+                tenant_id, draft_id, brief, kit, budget, revision, heartbeat
+            )
         if brief.kind is ContentKind.CLIP and brief.media.clip_reference_mode == "local":
-            # EF-02: «Tu video, con efectos» is not produced until EF-05/EF-06 — refused
-            # before any read, spend or vendor call, never made as a Seedance clip. The
-            # service's gate (`video_pipeline.refuse_unbuilt_recipe`) refuses it first.
+            if brief.media.effects_pipeline_version >= 1:
+                # EF-06: «Tu video, con efectos» — the owner's own stretches made here, at
+                # cost 0, before any Brand Kit read, resource selection or vendor call;
+                # only in the creative worker (nothing is decoded inside Reflex). The kit
+                # already given only lends its typeface and palette to the texts (EF-05)
+                return self._local_clip(tenant_id, draft_id, brief, kit, revision, heartbeat)
+            # EF-02: a `local` brief the server never stamped (stored before EF-06, or
+            # without stretches) is refused before any read, spend or vendor call, never
+            # made as a Seedance clip
             logger.warning("creative media for draft %s refused: local clip not built", draft_id)
             return MediaOutcome(
                 failure=FailureReason.INVALID_PARAMETERS.value, detail=LOCAL_CLIP_UNAVAILABLE
@@ -2914,6 +3168,9 @@ class MediaProducer:
                 failure=FailureReason.INVALID_PARAMETERS.value, detail=DRAFT_EXPIRED_TEXT
             )
         kept: dict[str, Any] = {}
+        # m-25111780: a raw 1080p paid by an earlier pass whose spend is still due
+        held: list[MediaUsage] = []
+        paid_raw: list[MediaUsage] = []
         token = _TASK_RUN.set(_TaskRun(vendor_tasks) if vendor_tasks is not None else None)
         try:
             media = self._final_video(
@@ -2928,14 +3185,24 @@ class MediaProducer:
                 revision,
                 kept,
                 on_raw_kept,
+                held,
+                paid_raw,
             )
         except (_MediaPending, GenerationDeferred) as exc:
             logger.warning("final of draft %s waits for its vendor: %s", draft_id, exc)
-            return FinalOutcome(usage=tuple(usage), pending=True, draft_changes=kept or None)
+            return FinalOutcome(
+                usage=tuple(usage),
+                pending=True,
+                draft_changes=kept or None,
+                held_usage=tuple(held),
+                raw_usage=tuple(paid_raw),
+            )
         except _MediaFailed as exc:
             logger.warning("final of draft %s failed: %s", draft_id, exc.raw or exc.detail)
             return FinalOutcome(
                 usage=tuple(usage),
+                held_usage=tuple(held),
+                raw_usage=tuple(paid_raw),
                 failure=exc.failure,
                 detail=exc.detail,
                 draft_changes=(
@@ -2950,6 +3217,8 @@ class MediaProducer:
             logger.warning("final of draft %s failed: %s", draft_id, exc)
             return FinalOutcome(
                 usage=tuple(usage),
+                held_usage=tuple(held),
+                raw_usage=tuple(paid_raw),
                 failure=FailureReason.PROVIDER_ERROR.value,
                 detail=ark_failure_text(f"{type(exc).__name__}: {exc}"),
                 draft_changes=kept or None,
@@ -2958,7 +3227,13 @@ class MediaProducer:
             _TASK_RUN.reset(token)
         # the raw file rides along on success too: when writing the final in place fails,
         # the failure the service writes instead still keeps it for the retry
-        return FinalOutcome(media=media, usage=tuple(usage), draft_changes=kept or None)
+        return FinalOutcome(
+            media=media,
+            usage=tuple(usage),
+            draft_changes=kept or None,
+            held_usage=tuple(held),
+            raw_usage=tuple(paid_raw),
+        )
 
     def _final_video(
         self,
@@ -2973,6 +3248,8 @@ class MediaProducer:
         revision: int,
         kept: dict[str, Any],
         on_raw_kept: RawFinalKept | None,
+        held: list[MediaUsage] | None = None,
+        paid_raw: list[MediaUsage] | None = None,
     ) -> MediaWrite:
         """The final's file, fitted. Everything the fitter lays is read BEFORE the 1080p
         is paid for, and the raw 1080p is saved as soon as it is downloaded, recorded in
@@ -3035,19 +3312,41 @@ class MediaProducer:
         video: bytes | None = None
         if part and raw is not None and _object_held(self._store, tenant_id, str(raw["key"])):
             # a retry after the part's last write never landed: the kept 1080p IS the
-            # part's final — never read whole into memory, never paid again
+            # part's final — never read whole into memory, never paid again (m-25103284:
+            # read only when its texts must be composed over it and are not kept yet)
             kept["raw_final"] = raw
-            return self._part_final(asset, block, raw, revision)
+            _held_raw_usage(block, raw, held)  # m-25111780: its spend, if still due
+            return self._part_final(tenant_id, draft_id, asset, block, raw, revision, save, None)
         if raw is not None:
             try:
                 video = self._store.read(str(raw["key"]))
             except Exception as exc:  # noqa: BLE001 — gone from the store: paid again
                 logger.warning("final of %s: raw final unreadable: %s", draft_id, exc)
+                lost = raw_final_task_id(raw)
+                if lost is not None and block.get(FINAL_USAGE_DUE) == lost:
+                    # m-25111780: its spend was still due, and the 1080p paid next takes
+                    # over the mark (one task per block). m-25112161: it goes with this
+                    # pass's settle anyway, on its own task id (written once per task)
+                    _COST_LOGGER.warning(
+                        "draft %s final: raw final %s unreadable while its %s USD were "
+                        "still due; recorded with this pass on its task id",
+                        draft_id,
+                        lost,
+                        raw.get("cost_usd"),
+                    )
+                    _held_raw_usage(block, raw, held)
                 raw = None
+            else:
+                # m-25111780: paid by an earlier pass — its spend, if still due
+                _held_raw_usage(block, raw, held)
         if raw is None or video is None:
+            before = len(usage)
             raw, video = self._paid_final(
                 tenant_id, draft_id, brief, block, model, ratio, budget, usage, save, stem
             )
+            if paid_raw is not None:
+                # m-25111780: the rows that pay THIS raw file (`FinalOutcome.raw_usage`)
+                paid_raw.extend(usage[before:])
             if raw.get("key") and on_raw_kept is not None:
                 try:
                     on_raw_kept(raw)
@@ -3063,7 +3362,7 @@ class MediaProducer:
                 from qualify_api.creative.part_final import PART_FINAL_NOT_KEPT_TEXT  # noqa: PLC0415
 
                 raise _MediaFailed(FailureReason.PROVIDER_ERROR.value, PART_FINAL_NOT_KEPT_TEXT)
-            return self._part_final(asset, block, raw, revision)
+            return self._part_final(tenant_id, draft_id, asset, block, raw, revision, save, video)
         resolution = str(raw.get("resolution") or seedance_family(model).draft_final_resolution)
 
         # 2.5's 1080p is 10-bit H.265, which browsers and Instagram may not play: the
@@ -3083,47 +3382,76 @@ class MediaProducer:
             keep_audio = True
             if logo is not None:
                 overlay = text_layer(size=size, palette=kit.palette_rgb, logo=logo)
-        try:
-            fitted = fitter.fit(
-                # the piece the operator approved and paid 1080p for keeps its detail
-                # through the H.265 → H.264 re-encode (the subtitled video's settings)
-                video,
-                size=size,
-                overlay=overlay,
-                keep_audio=keep_audio,
-                x264=DETAIL_X264,
+        # EF-14: one key per order; a retry whose composed final is already kept takes
+        # it as it is, BEFORE any fit, subtitle or compose (`_held_final`)
+        tag = _attempt_tag(block)
+        held = (
+            self._held_final(tenant_id, asset, save.key_for(f"{stem}-final-{tag}.mp4"), raw)
+            if finish == FINISH_CLIP
+            else None
+        )
+        if held is None and finish == FINISH_CLIP:
+            # EF-14: the pass that HAS the 1080p (not the ones that only order it), when
+            # its composed final is not kept yet (`_held_final` first: a kept one needs no
+            # gate), waits for a part join before it fits, subtitles or composes
+            from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+                stored_recipe,
+                wait_if_heavy_video_busy,
             )
-        except Exception as exc:  # noqa: BLE001 — the final is paid for: never lose it
-            if required_signature or finish != FINISH_CLIP or overlay is None:
-                raise
-            # like the draft: a logo that cannot be laid leaves the clip without it
-            logger.warning("final of %s: logo not laid: %s", draft_id, type(exc).__name__)
-            overlay = None
-            fitted = fitter.fit(
-                video, size=size, overlay=None, keep_audio=keep_audio, x264=DETAIL_X264
-            )
-        cues = (asset.params or {}).get("subtitles") if finish == FINISH_CLIP else None
-        if cues:
-            # founder, 2026-11-03: the subtitles the approved draft showed, laid again at the
-            # final's size. A failure fails the final: the raw 1080p is kept, so the retry
-            # costs nothing — a final without the words the owner approved is not finished
+
+            if stored_recipe(asset.params) is not None:
+                wait_if_heavy_video_busy()
+        compose: dict[str, Any] | None = None
+        if held is not None:
+            # the fitted poster would have no texts: the preview's composed one stays
+            data, compose = held
+            size = _video_dimensions(data) or size
+            fitted = FittedVideo(data=data, width=size[0], height=size[1], duration_sec=0.0)
+        else:
             try:
-                fitted = fitter.subtitle(
-                    fitted.data,
-                    layers=_clip_subtitle_layers(
-                        cues, self._text_style(tenant_id, brief.brand_id, kit, [])
-                    ),
+                fitted = fitter.fit(
+                    # the piece the operator approved and paid 1080p for keeps its detail
+                    # through the H.265 → H.264 re-encode (the subtitled video's settings)
+                    video,
+                    size=size,
+                    overlay=overlay,
+                    keep_audio=keep_audio,
+                    x264=DETAIL_X264,
                 )
-            except Exception as exc:  # noqa: BLE001 — a file PyAV cannot read
-                raise _MediaFailed(
-                    FailureReason.PROVIDER_ERROR.value,
-                    "No pudimos poner los subtítulos en el video final. Inténtalo de nuevo.",
-                    raw=f"{type(exc).__name__}: {exc}",
-                ) from exc
+            except Exception as exc:  # noqa: BLE001 — the final is paid for: never lose it
+                if required_signature or finish != FINISH_CLIP or overlay is None:
+                    raise
+                # like the draft: a logo that cannot be laid leaves the clip without it
+                logger.warning("final of %s: logo not laid: %s", draft_id, type(exc).__name__)
+                overlay = None
+                fitted = fitter.fit(
+                    video, size=size, overlay=None, keep_audio=keep_audio, x264=DETAIL_X264
+                )
+            cues = (asset.params or {}).get("subtitles") if finish == FINISH_CLIP else None
+            if cues:
+                # founder, 2026-11-03: the subtitles the approved draft showed, laid again at the
+                # final's size. A failure fails the final: the raw 1080p is kept, so the retry
+                # costs nothing — a final without the words the owner approved is not finished
+                try:
+                    fitted = fitter.subtitle(
+                        fitted.data,
+                        layers=_clip_subtitle_layers(
+                            cues, self._text_style(tenant_id, brief.brand_id, kit, [])
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001 — a file PyAV cannot read
+                    raise _MediaFailed(
+                        FailureReason.PROVIDER_ERROR.value,
+                        "No pudimos poner los subtítulos en el video final. Inténtalo de nuevo.",
+                        raw=f"{type(exc).__name__}: {exc}",
+                    ) from exc
 
         # one key per order: a try whose final was saved but never put in place left
-        # its file under its own key, and this one never collides with it
-        tag = _attempt_tag(block)
+        # its file under its own key, and this one never collides with it.
+        # EF-14: the preview's texts and layers composed again over the final, with the
+        # recipe frozen with the preview (a normal Clip only: a part is joined instead)
+        if held is None and finish == FINISH_CLIP:
+            fitted, compose = self._recompose_final(tenant_id, draft_id, asset, fitted, raw)
         key = save(f"{stem}-final-{tag}.mp4", fitted.data, MP4)
         poster = (
             save.optional(f"{stem}-final-{tag}-poster.jpg", to_meta_jpeg(fitted.poster), JPEG)
@@ -3160,6 +3488,8 @@ class MediaProducer:
         )
         if finish == FINISH_CLIP:
             params["logo"] = overlay is not None
+        if compose is not None:
+            params["compose"] = compose
         return MediaWrite(
             position=asset.position,
             media_type="video",
@@ -3175,13 +3505,108 @@ class MediaProducer:
             params=params,
         )
 
-    @staticmethod
     def _part_final(
-        asset: Any, block: Mapping[str, Any], raw: Mapping[str, Any], revision: int
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        asset: Any,
+        block: Mapping[str, Any],
+        raw: Mapping[str, Any],
+        revision: int,
+        save: _Saver,
+        video: bytes | None,
     ) -> MediaWrite:
+        """VE-10b: a part's final is its paid raw 1080p, kept as it came. m-25103284: a
+        part whose preview froze a recipe (`params["compose"]`) gets that recipe composed
+        again over its raw 1080p (`_composed_part_final`), kept under its own key per
+        order; the final join reads that file (`part_final.raw_key`)."""
         from qualify_api.creative.part_final import part_final_media  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.recompose import stored_recipe  # noqa: PLC0415
 
-        return part_final_media(asset, block, raw, revision)
+        if stored_recipe(asset.params) is None:
+            return part_final_media(asset, block, raw, revision)
+        composed, compose = self._composed_part_final(
+            tenant_id, draft_id, asset, block, raw, save, video
+        )
+        return part_final_media(asset, block, raw, revision, composed=composed, compose=compose)
+
+    def _composed_part_final(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        asset: Any,
+        block: Mapping[str, Any],
+        raw: Mapping[str, Any],
+        save: _Saver,
+        video: bytes | None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """m-25103284: the part's raw 1080p with the preview's frozen recipe composed again
+        (`_recompose_final`: the preview's own text PNGs, checked by sha256; inside the
+        heavy-video gate), kept under `{stem}-final-{attempt}.mp4` — `(composed_final,
+        compose block)`. Idempotent: a composed file already kept under this order's key
+        is taken as it is (`_held_final`), before any read, gate or encode; the raw 1080p
+        is never paid again (it is the `raw_final` the caller already holds). Cut to 9:16
+        first only when the vendor's size is off it (`recompose.nine_sixteen_size`). A
+        compose that fails fails the part's final with its raw 1080p kept: the retry
+        costs the vendor nothing."""
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            FINAL_COMPOSE_FAILED_TEXT,
+            nine_sixteen_size,
+            wait_if_heavy_video_busy,
+        )
+
+        stem = Path(str(asset.object_key or "video.mp4")).stem
+        name = f"{stem}-final-{_attempt_tag(block)}.mp4"
+        held = self._held_final(tenant_id, asset, save.key_for(name), raw)
+        if held is not None:
+            data, compose = held
+            compose["final"] = {**dict(compose.get("final") or {}), "part": True}
+            key = save.key_for(name)
+        else:
+            # the pass that composes waits for a part join before reading the raw 1080p
+            wait_if_heavy_video_busy()
+            if video is None:
+                if not owned_by(tenant_id, str(raw["key"])):
+                    raise _MediaFailed(
+                        FailureReason.PROVIDER_ERROR.value,
+                        FINAL_COMPOSE_FAILED_TEXT,
+                        raw="the raw final is not this business's file",
+                    )
+                video = self._store.read(str(raw["key"]))
+            size = _video_dimensions(video)
+            try:
+                cut = nine_sixteen_size(*size) if size is not None else None
+            except ValueError as exc:
+                raise _MediaFailed(
+                    FailureReason.PROVIDER_ERROR.value, FINAL_COMPOSE_FAILED_TEXT, raw=str(exc)
+                ) from exc
+            prepare: Callable[[bytes], bytes] | None = None
+            if cut is not None:
+                fitter = self._require_fitter()
+
+                def prepare(data: bytes) -> bytes:
+                    # the cut and the compose in ONE heavy-video gate (`_recompose_final`)
+                    return fitter.fit(
+                        data, size=cut, keep_audio=True, max_seconds=3600.0, x264=DETAIL_X264
+                    ).data
+
+                size = cut
+            width, height = size or (0, 0)
+            source = FittedVideo(data=video, width=width, height=height, duration_sec=0.0)
+            composed, made = self._recompose_final(
+                tenant_id, draft_id, asset, source, raw, prepare=prepare
+            )
+            data = composed.data
+            key = save(name, data, MP4)
+            compose = dict(made or {})
+            compose["final"] = {**dict(compose.get("final") or {}), "part": True}
+        final = compose.get("final") if isinstance(compose.get("final"), Mapping) else {}
+        return {
+            "key": key,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "recipe_sha256": final.get("recipe_sha256"),
+            "from_raw_final_key": raw.get("key"),
+        }, compose
 
     def _paid_final(
         self,
@@ -3259,6 +3684,10 @@ class MediaProducer:
             "model_id": result.model_id,
             "provider": result.provider,
             "model_revision": result.model_revision,
+            # m-25111780: the seconds billed and the table its cost was read from, so a
+            # spend recorded by a later pass is the same row this one would write
+            "billed_seconds": math.ceil(result.usage.media_seconds),
+            "pricing_table_version": self._pricing.version,
         }
         return raw, video
 
@@ -3285,6 +3714,7 @@ class MediaProducer:
                 quantity=math.ceil(result.usage.media_seconds),
                 cost_usd=cost,
                 output_tokens=tokens,
+                vendor_task_id=vendor_task_of(payload),
             )
         )
         return cost
@@ -3300,6 +3730,150 @@ class MediaProducer:
             return to_reference_jpeg(image)
         width, _, height = SCENE_SIZES[ratio].partition("x")
         return to_reference_jpeg(image, aspect=(int(width), int(height)))
+
+    def _prepared_frame_model(self, in_part: bool) -> str:
+        """EF-11: the model a task opening on a PREPARED frame runs on — the adapter's own
+        when it takes `ratio: adaptive` (2.x), else the reference model when that one
+        does. Neither (Seedance 1.0 only): refused before any spend, never sent with a
+        named ratio."""
+        for model in (self._seedance_model, self._seedance_reference_model):
+            if not model:
+                continue
+            try:
+                if seedance_family(model).adaptive:
+                    return model
+            except ValueError:  # an unknown family is not guessed
+                continue
+        logger.error("a prepared opening frame needs a Seedance 2.x model; none is configured")
+        raise _MediaFailed(
+            FailureReason.PART_FAILED.value if in_part else FailureReason.INVALID_PARAMETERS.value,
+            PART_FAILED_TEXT
+            if in_part
+            else "Para empezar desde tu video necesitamos un modelo de video que no está "
+            "disponible. Elige otra forma de crearlo.",
+            raw="no Seedance model with an adaptive ratio",
+        )
+
+    def _clip_image_limit(self) -> int:
+        """How many reference images a Clip sent with references may carry: the brief's
+        `CLIP_MAX_IMAGES`, or the reference model's own limit when it is lower."""
+        limit = CLIP_MAX_IMAGES
+        if self._seedance_reference_model:
+            try:
+                limit = min(
+                    limit, seedance_family(self._seedance_reference_model).max_references[0]
+                )
+            except ValueError:
+                pass  # an unknown family: the brief's own limit
+        return limit
+
+    def _clip_brand_room(self, brief: ContentBrief, brand_images: int) -> None:
+        """m-25078714: a Clip's Brand Kit images (logo in the scene, brand elements) travel
+        as reference images too, after the frames and the owner's photos
+        (`source_images` in `_produce_clip`). The frames — the PREPARED opening frame of
+        own stretches included (EF-11), which the brief's own rule cannot see — the photos
+        and the brand images together must fit the model's limit; over it the piece is
+        refused here, before the copy is paid, naming what to remove. The owner chose
+        every one of them in this same step («Recursos de tu marca»), so none is dropped
+        behind their back. Without brand images nothing changes (`_prepared_frame_room`
+        and the brief's rule keep their own refusals). A reference model that is missing
+        or takes no references is not counted here: `video_limit` refuses that first,
+        with its own words."""
+        if brand_images <= 0:
+            return
+        model = self._seedance_reference_model
+        try:
+            if not model or not seedance_family(model).references:
+                return
+        except ValueError:
+            return  # an unknown family: `video_limit` says it
+        frames = _clip_frame_images(brief)
+        photos = len(brief.media.clip_image_keys)
+        limit = self._clip_image_limit()
+        total = frames + photos + brand_images
+        if total <= limit:
+            return
+        raise BrandReferenceError(
+            _clip_over_limit_text(
+                limit=limit,
+                prepared=_uses_prepared_frame(brief),
+                frames=frames,
+                photos=photos,
+                brand_images=brand_images,
+            )
+        )
+
+    def _prepared_frame_room(self, brief: ContentBrief) -> None:
+        """EF-11: with references the prepared frame travels as one more reference image
+        (ModelArk takes no `first_frame` beside them): it and the closing frame count
+        against `CLIP_MAX_IMAGES` (and the reference model's own limit) like the opening
+        frame the brief's own rule counts. Over it: refused before the copy is paid."""
+        media = brief.media
+        if not media.clip_has_references:
+            return  # a frame task: the frame is not a reference image
+        limit = self._clip_image_limit()
+        frames = _clip_frame_images(brief)
+        if len(media.clip_image_keys) + frames <= limit:
+            return
+        room = max(limit - frames, 0)
+        raise _MediaFailed(
+            FailureReason.INVALID_PARAMETERS.value,
+            "Con tu video no caben fotos de referencia. Quítalas y vuelve a crear el video."
+            if room == 0
+            else (
+                "Con tu video cabe 1 foto de referencia."
+                if room == 1
+                else f"Con tu video caben hasta {room} fotos de referencia."
+            )
+            + " Quita las que sobren y vuelve a crear el video.",
+            raw=f"{len(media.clip_image_keys)} images + {frames} frames over {limit}",
+        )
+
+    def _prepared_opening_frame(
+        self, tenant_id: UUID, draft_id: UUID, brief: ContentBrief, save: _Saver
+    ) -> Any:
+        """EF-11: the prepared opening frame of a Clip (or part) made from own stretches
+        (`video_pipeline.prepared_frame.PreparedFrame`), None without stretches. In order,
+        before any cut or spend: D4 (never `edit`/`extend` of own video), a model that
+        takes `ratio: adaptive`, then the frame (sticky per revision). Raises `_MediaFailed`
+        — and `LocalSourceNormalizing` (a `CheckpointError`) while a lighter copy of a
+        source over 4K or 8 bits is being made."""
+        from qualify_api.creative.video_pipeline.prepared_frame import (  # noqa: PLC0415
+            PreparedFrameFailed,
+            own_segments,
+            prepared_first_frame,
+            refuse_waiting_stretches,
+            uses_prepared_frame,
+        )
+
+        stretches = own_segments(brief)
+        if brief.kind is not ContentKind.CLIP or not stretches:
+            return None
+        own_mode = _own_video_mode_refusal(brief)
+        if own_mode is not None:
+            raise _MediaFailed(*own_mode, raw="own video not as reference (D4)")
+        try:
+            # a part with references while `QUALIFY_PARTS_PREPARED_FRAME_REFS` is off:
+            # refused as before EF-11, never made without the owner's video
+            refuse_waiting_stretches(brief)
+        except PreparedFrameFailed as exc:
+            raise _MediaFailed(exc.failure, exc.detail, raw=exc.raw) from exc
+        if not uses_prepared_frame(brief):
+            return None  # `local`: made here, never sent to Seedance
+        part = brief.media.part
+        self._prepared_frame_model(part is not None)
+        self._prepared_frame_room(brief)
+        try:
+            return prepared_first_frame(
+                tenant_id=tenant_id,
+                segments=stretches,
+                store=self._store,
+                save=save,
+                draft_id=draft_id,
+                brand_id=brief.brand_id,
+            )
+        except PreparedFrameFailed as exc:
+            raise _MediaFailed(exc.failure, exc.detail, raw=exc.raw) from exc
 
     # -- inputs ------------------------------------------------------------------------
 
@@ -3331,7 +3905,94 @@ class MediaProducer:
         return "creative-v2-brand9" if self._reference_compiler_version >= 9 else "creative-v1"
 
     def prepare_new_brief(self, brief: ContentBrief, kit: BrandKit) -> ContentBrief:
-        """Stamp only a new creation; existing frozen briefs keep their paid contract."""
+        """Stamp only a new creation; existing frozen briefs keep their paid contract.
+        EF-13: a Seedance effect is checked here too, before the copy is paid
+        (`_preflight_seedance_effect`)."""
+        current = self._stamp_new_brief(brief, kit)
+        self._preflight_seedance_effect(current, kit)
+        return current
+
+    def _ai_effect_models(self, brief: ContentBrief) -> set[str]:
+        """EF-13: every Seedance model `_clip` may ask this piece of — the reference model
+        when it has references (a normal Clip may get them later from the brand
+        resources), else the prepared frame's model (own stretches) or the adapter's."""
+        from qualify_api.creative.video_pipeline.prepared_frame import (  # noqa: PLC0415
+            uses_prepared_frame,
+        )
+
+        media = brief.media
+        in_part = media.part is not None
+        reference = self._seedance_reference_model or ""
+        if media.clip_has_references:
+            return {reference}
+        try:
+            plain = (
+                self._prepared_frame_model(in_part)
+                if uses_prepared_frame(brief)
+                else self._seedance_model
+            )
+        except _MediaFailed:
+            plain = ""
+        # a normal Clip may become a reference task once its brand resources are chosen
+        return {plain} if in_part or not reference else {plain, reference}
+
+    def _preflight_seedance_effect(self, brief: ContentBrief, kit: BrandKit) -> None:
+        """EF-13, before the copy is paid: a Seedance effect the piece will ask must have
+        been measured on EVERY model it may be asked of (D5), and its line must fit, whole,
+        beside the owner's words with the longest copy the prompt can carry, on each of
+        them. Either failure is `BrandReferenceError` (its detail Spanish), nothing spent."""
+        from qualify_api.creative.video_pipeline.seedance_effect import (  # noqa: PLC0415
+            seedance_effect_of,
+        )
+
+        effect = seedance_effect_of(brief)
+        if effect is None:
+            return
+        models = self._ai_effect_models(brief)
+        if not all(measured_on_model(effect.entry, model) for model in models):
+            raise BrandReferenceError(ai_effect_model_text(spent=False))
+        from qualify_api.creative.video_pipeline.prepared_frame import (  # noqa: PLC0415
+            uses_prepared_frame,
+        )
+
+        media = brief.media
+        references = media.clip_has_references
+        try:
+            for model in sorted(models):
+                if media.part is not None:
+                    # as `_clip` compiles it: the photos only with references, and the
+                    # prepared frame named «Image 1» when it travels among them
+                    _part_prompt(
+                        brief=brief,
+                        kit=kit,
+                        images=len(media.clip_image_keys) if references else 0,
+                        model=model,
+                        opening_frame=references and uses_prepared_frame(brief),
+                    )
+                    continue
+                copies = _WORST_CASE_CLIP_COPIES if media.prompt_compiler_version >= 1 else (None,)
+                for worst_copy in copies:
+                    clip_prompt(
+                        brief=brief,
+                        kit=kit,
+                        first_frame=bool(media.clip_first_frame_key),
+                        last_frame=bool(media.clip_last_frame_key),
+                        images=len(media.clip_image_keys),
+                        videos=len(media.clip_video_keys),
+                        audios=len(media.clip_audio_keys),
+                        copy=worst_copy,
+                        image_roles=media.clip_image_roles,
+                        model=model,
+                    )
+        except _EffectDoesNotFit as exc:
+            raise BrandReferenceError(
+                ai_effect_does_not_fit_text(part=media.part is not None, spent=False)
+            ) from exc
+        except _PromptOverBudget as exc:
+            raise BrandReferenceError(exc.detail) from exc
+
+    def _stamp_new_brief(self, brief: ContentBrief, kit: BrandKit) -> ContentBrief:
+        """`prepare_new_brief`'s stamping (before EF-13 the whole method)."""
         if self._reference_compiler_version < 9:
             return brief
         roles = brief.media.product_image_roles or tuple(
@@ -3381,6 +4042,15 @@ class MediaProducer:
             except _MediaFailed as exc:
                 raise BrandReferenceError(exc.detail) from exc
             return
+        if brief.kind is ContentKind.CLIP:
+            # EF-11: own stretches — D4, the 2.x model and the prepared opening frame
+            # (kept under this revision, read back by the clip) before the copy is paid
+            try:
+                self._prepared_opening_frame(
+                    tenant_id, draft_id, brief, _Saver(self._store, tenant_id, draft_id, revision)
+                )
+            except _MediaFailed as exc:
+                raise BrandReferenceError(exc.detail) from exc
         if brief.kind is not ContentKind.CLIP or not brief.media.clip_video_keys:
             return
         if any(not owned_by(tenant_id, key) for key in brief.media.clip_video_keys):
@@ -4199,6 +4869,9 @@ class MediaProducer:
                 frames = int(bool(media.clip_first_frame_key)) + int(
                     bool(media.clip_last_frame_key)
                 )
+                # m-25078714: the brand images counted with the frames (the prepared one
+                # of own stretches too) and the photos, before the copy is paid
+                self._clip_brand_room(brief, n)
                 if media.brand_application_version < 2 or media.clip_has_references or refs:
                     video_limit(
                         self._seedance_reference_model,
@@ -4826,6 +5499,551 @@ class MediaProducer:
 
     # -- clip (§ request 2026-10-14) -------------------------------------------------------
 
+    def _composer(self, *, decoding: bool = True) -> Any:
+        """EF-14: the texts-and-layers composer (`recompose.ClipComposer`). A compose
+        decodes and encodes video, which never runs outside the creative worker
+        (`process.is_worker_process`, as VE-04d's cuts): there it fails closed with
+        `ClipComposeFailed` — the preview keeps its clip with a warning, the final
+        fails with its raw 1080p kept (a free retry). Drawing texts only (`decoding`
+        False) is a call to our render service and runs anywhere."""
+        from qualify_api.creative.process import is_worker_process  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            COMPOSE_NOT_ADDED_TEXT,
+            ClipComposeFailed,
+            ClipComposer,
+        )
+
+        if decoding and not is_worker_process():
+            raise ClipComposeFailed(
+                COMPOSE_NOT_ADDED_TEXT,
+                failure=FailureReason.RENDER_ERROR.value,
+                code="not_worker_process",
+                raw="a compose outside the creative worker",
+            )
+        if self._clip_composer is not None:
+            return self._clip_composer
+        return ClipComposer(self._render_client)
+
+    def _character_scene(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        brief: ContentBrief,
+        kit: BrandKit,
+        budget: BudgetContext,
+        revision: int,
+        heartbeat: Callable[[], None] | None,
+    ) -> MediaOutcome:
+        """m-25128784: a character's scene as a 480p draft (`character_scene.produce_scene`).
+        Never raises for a vendor or file problem: the outcome carries the failure and the
+        usage of whatever was paid."""
+        from qualify_api.creative.character_scene import produce_scene  # noqa: PLC0415
+
+        usage: list[MediaUsage] = []
+        save = _Saver(self._store, tenant_id, draft_id, revision, heartbeat)
+        try:
+            media = produce_scene(
+                self,
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                brief=brief,
+                kit=kit,
+                budget=budget,
+                usage=usage,
+                save=save,
+            )
+        except (_MediaPending, GenerationDeferred) as exc:
+            logger.warning("character scene %s waits for its vendor: %s", draft_id, exc)
+            return MediaOutcome(usage=tuple(usage), pending=True)
+        except _MediaFailed as exc:
+            logger.warning("character scene %s failed: %s", draft_id, exc.raw or exc.detail)
+            return MediaOutcome(usage=tuple(usage), failure=exc.failure, detail=exc.detail)
+        except CheckpointError:
+            raise
+        except Exception as exc:  # a vendor error, a missing upload, a bad image file
+            logger.warning("character scene %s failed: %s", draft_id, exc)
+            return MediaOutcome(
+                usage=tuple(usage),
+                failure=FailureReason.PROVIDER_ERROR.value,
+                detail=ark_failure_text(f"{type(exc).__name__}: {exc}"),
+            )
+        return MediaOutcome(media=tuple(media), usage=tuple(usage))
+
+    def _seedance_task_recorded(self) -> bool:
+        """Whether this generation already has its Seedance task recorded (m-24852154:
+        `vendor_tasks` resumes it, nothing is paid again) — the clip is on its way."""
+        run = _TASK_RUN.get()
+        if run is None:
+            return False
+        try:
+            return bool(run.tasks.resume_id(run.peek_slot(SEEDANCE)))
+        except Exception:  # noqa: BLE001 — cannot tell: as if not recorded
+            return False
+
+    def _seedance_compose(
+        self, brief: ContentBrief, kit: BrandKit, tenant_id: UUID, save: _Saver
+    ) -> Any | None:
+        """EF-14: `(recipe, drawn texts)` for a normal Clip made by Seedance that carries
+        texts or layers, or None. The texts are drawn ONCE, before anything is paid: a
+        text that does not fit (the owner's to change) fails the piece with nothing
+        spent (`_MediaFailed`, his own message).
+
+        In the queue (a worker preparation) the drawn PNGs are kept in R2 beside the
+        piece and recorded in a pipeline step (`COMPOSE_TEXTS_STEP`, key + sha256 of each)
+        BEFORE Seedance is ordered — a step that cannot be kept stops the pass before
+        any payment. Every later pass (the one that brings the paid clip included) takes
+        them from there and never asks the render service again, so no render failure
+        can reach a paid clip through here. If they are gone (R2 lost them), the clip may
+        be paid: `(recipe, None)`, and `_compose_clip` tries once more after the clip and
+        DEGRADES with `text_layers_not_added` — never fails the piece.
+
+        Before that step exists nothing is paid yet: a render service that did not
+        answer (`ClipComposeFailed.transient`: transport, 502/503/504, a timeout) makes
+        the queued piece wait (`recompose.wait_for_render_or_give_up`: a `LocalVideoWait`
+        with `retry_after_s`), for at most `COMPOSE_OUTAGE_WINDOW` from its first
+        failure; past it, with no queue, or for any other failure (a 4xx, no client, our
+        own bug) the piece fails at once (`_MediaFailed`, the normal refund). Outside the
+        queue, with the Seedance task already recorded (an inline resumed run), a failed
+        drawing goes on — `(recipe, None)` — and `_compose_clip` degrades."""
+        from qualify_api.creative.pipeline import PipelineStore  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            COMPOSE_TEXTS_STEP,
+            ClipComposeFailed,
+            compose_recipe_of,
+            stored_text_images,
+            text_images_params,
+            wait_for_render_or_give_up,
+        )
+
+        # ED-13: the texts in the Brand Kit's own font file when it holds a usable one,
+        # by the same rules as a local Clip (`_video_text_brand`)
+        recipe = compose_recipe_of(brief, self._video_text_brand(tenant_id, brief, kit))
+        if recipe is None:
+            return None
+        run = current_preparation()
+        store = PipelineStore() if run is not None else None
+        if run is not None and store is not None and recipe.text_layers:
+            kept = store.load_step(run, COMPOSE_TEXTS_STEP)
+            if kept is not None:
+                drawn = stored_text_images(
+                    kept["request"] or {},
+                    recipe,
+                    lambda key: self._store.read(key) if owned_by(tenant_id, key) else None,
+                )
+                if drawn is None:
+                    logger.warning("clip texts kept before the order are gone: drawn after it")
+                return recipe, drawn
+        try:
+            drawn = self._composer(decoding=False).draw(recipe)
+        except ClipComposeFailed as exc:
+            if run is None and self._seedance_task_recorded():
+                logger.warning("clip texts not drawn before a resumed Seedance task: %s", exc.code)
+                return recipe, None
+            # nothing is paid yet: only an outage of the render service is waited for, in
+            # the queue, for at most `COMPOSE_OUTAGE_WINDOW` (it raises the wait); past it,
+            # with no queue, or for anything else the piece fails at once (normal refund)
+            if exc.transient:
+                wait_for_render_or_give_up(exc.code)
+                raise _MediaFailed(
+                    FailureReason.DEPENDENCY_FAILED.value, exc.owner_message, raw=exc.raw
+                ) from exc
+            raise _MediaFailed(exc.failure, exc.owner_message, raw=exc.raw) from exc
+        if run is not None and store is not None and recipe.text_layers:
+            texts = text_images_params(
+                drawn, lambda index, png: save.optional(f"compose-text-{index}.png", png, PNG)
+            )
+            if texts is None:
+                # before the order: nothing paid, the next pass draws them again
+                raise CheckpointError("compose texts not kept before the order")
+            store.save_step(run, COMPOSE_TEXTS_STEP, {"texts": texts}, None)
+        return recipe, drawn
+
+    def _compose_clip(
+        self,
+        draft_id: UUID,
+        fitter: VideoFitter,
+        video: bytes,
+        size: tuple[int, int],
+        composing: Any,
+        thumbnail: bytes | None,
+        warnings: list[MediaWarning] | None,
+        save: _Saver,
+    ) -> tuple[bytes, bytes | None, int, int, dict[str, Any] | None]:
+        """EF-14: the drawn texts and the layers laid over the paid clip, cut to 9:16
+        first when Seedance's size is off it (`recompose.nine_sixteen_size`), inside the
+        creative worker's heavy-video gate (`heavy_video.assembling`: with a part join in
+        flight it raises `LocalAssemblyWait` and the queue replays the generation through
+        its checkpoints — the clip is never paid twice). The text PNGs are kept beside the
+        piece (`compose.texts`: key + sha256) so its final lays exactly these. The clip
+        is paid for: a compose that fails keeps it as it is, with a warning, and records
+        no recipe — its final is then made without texts either, as the owner saw it."""
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            COMPOSE_NOT_ADDED,
+            COMPOSE_NOT_ADDED_TEXT,
+            font_params,
+            heavy_gate,
+            nine_sixteen_size,
+            text_images_params,
+        )
+
+        recipe, drawn = composing
+        try:
+            composer = self._composer()
+            if drawn is None:
+                drawn = composer.draw(recipe)
+            cut = nine_sixteen_size(*size)
+            with heavy_gate():
+                source = (
+                    fitter.fit(
+                        video, size=cut, keep_audio=True, max_seconds=3600.0, x264=DETAIL_X264
+                    ).data
+                    if cut is not None
+                    else video
+                )
+                made = composer.compose(
+                    source,
+                    recipe,
+                    drawn=drawn,
+                    stage="preview",
+                    # EF-18: the composed preview's contact sheet, inside the gate
+                    contact_sheet=lambda path: keep_contact_sheet(
+                        path,
+                        lambda name, data: save.optional(name, data, JPEG),
+                        source={"stage": "preview", "revision": save.revision},
+                    ),
+                )
+        except CheckpointError:
+            raise  # the heavy-video gate is taken: the queue retries, nothing lost
+        except Exception as exc:  # noqa: BLE001 — the clip is paid for: never lose it
+            logger.warning("clip %s: texts and layers not laid: %s", draft_id, exc)
+            if warnings is not None:
+                warnings.append(MediaWarning(COMPOSE_NOT_ADDED, COMPOSE_NOT_ADDED_TEXT))
+            return video, thumbnail, size[0], size[1], None
+        params: dict[str, Any] = {"recipe": recipe.to_params(), "preview": dict(made.params)}
+        if cut is not None:
+            params["preview"]["cut_from"] = list(size)
+        texts = text_images_params(
+            drawn or (), lambda index, png: save.optional(f"compose-text-{index}.png", png, PNG)
+        )
+        if texts is not None:
+            params["texts"] = texts
+        if made.contact_sheet is not None:
+            # EF-18: lifted to the asset's `params["contact_sheet"]` by `_clip`, with the
+            # key the composed file is kept under
+            params[CONTACT_SHEET_PARAMS_KEY] = dict(made.contact_sheet)
+        font = font_params(recipe)
+        if font is not None:  # ED-13: a text the final draws again uses the same file
+            params["font"] = font
+        return made.data, made.poster or thumbnail, made.width, made.height, params
+
+    def _held_final(
+        self, tenant_id: UUID, asset: Any, key: str, raw: Mapping[str, Any]
+    ) -> tuple[bytes, dict[str, Any]] | None:
+        """EF-14: this order's composed final already kept under `key` (an earlier try
+        whose last write never landed), with its provenance — checked BEFORE the fit,
+        the subtitles and the compose, so a retry re-encodes nothing. None when there is
+        no recipe to compose, or no such file."""
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            COMPOSE_PARAMS_KEY,
+            stored_recipe,
+        )
+
+        recipe = stored_recipe(asset.params)
+        if recipe is None or not _object_held(self._store, tenant_id, key):
+            return None
+        data = self._store.read(key)
+        block = dict((asset.params or {}).get(COMPOSE_PARAMS_KEY) or {})
+        final = {
+            "stage": "final",
+            "reused": True,
+            "recipe_sha256": recipe.digest(),
+            "output_sha256": hashlib.sha256(data).hexdigest(),
+            **_final_origin(asset, raw),
+        }
+        return data, {**block, "final": final}
+
+    def _recompose_final(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        asset: Any,
+        fitted: FittedVideo,
+        raw: Mapping[str, Any],
+        *,
+        prepare: Callable[[bytes], bytes] | None = None,
+    ) -> tuple[FittedVideo, dict[str, Any] | None]:
+        """EF-14: the preview's frozen recipe (`params["compose"]`, never the brief as it
+        reads today) composed again over the fitted 1080p final, with the preview's own
+        text PNGs (`compose.texts`, kept in R2 and checked by sha256) — exactly the texts
+        approved, without asking the render service again; drawn again only when they
+        are missing (a piece from before they were kept). Inside the heavy-video gate:
+        with a part join in flight `LocalAssemblyWait` — the final waits for a later
+        pass, its raw 1080p kept, never paid again. A failure fails the final; the raw
+        1080p stays kept, so the retry costs nothing more. `prepare` (m-25103284: a
+        part's cut to 9:16) runs on the video inside the SAME gate, before the compose,
+        so a join never slips in between."""
+        from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+            COMPOSE_PARAMS_KEY,
+            FINAL_COMPOSE_FAILED_TEXT,
+            heavy_gate,
+            stored_font,
+            stored_recipe,
+            stored_text_images,
+        )
+
+        recipe = stored_recipe(asset.params)
+        if recipe is None:
+            return fitted, None
+        block = dict((asset.params or {}).get(COMPOSE_PARAMS_KEY) or {})
+
+        def read(key: str) -> bytes | None:
+            return self._store.read(key) if owned_by(tenant_id, key) else None
+
+        drawn = stored_text_images(block, recipe, read)
+        # ED-13: the preview's font file, so a text drawn again here is in the same face
+        recipe = stored_font(block, recipe, read)
+        try:
+            composer = self._composer()
+            with heavy_gate():
+                source = prepare(fitted.data) if prepare is not None else fitted.data
+                made = composer.compose(source, recipe, drawn=drawn, stage="final")
+        except CheckpointError:
+            raise  # the heavy-video gate is taken: a later pass, nothing paid again
+        except Exception as exc:  # noqa: BLE001 — the raw final is kept: a free retry
+            raise _MediaFailed(
+                FailureReason.PROVIDER_ERROR.value,
+                FINAL_COMPOSE_FAILED_TEXT,
+                raw=getattr(exc, "raw", "") or f"{type(exc).__name__}: {exc}",
+            ) from exc
+        logger.info("final of %s composed again with its preview's recipe", draft_id)
+        composed = replace(
+            fitted,
+            data=made.data,
+            width=made.width,
+            height=made.height,
+            poster=made.poster or fitted.poster,
+        )
+        final = {
+            **dict(made.params),
+            "texts_reused": drawn is not None and bool(recipe.text_layers),
+            **_final_origin(asset, raw),
+        }
+        return composed, {**block, "final": final}
+
+    def _local_clip(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        brief: ContentBrief,
+        kit: BrandKit,
+        revision: int,
+        heartbeat: Callable[[], None] | None,
+    ) -> MediaOutcome:
+        """EF-06: a `local` Clip (or part) made by `video_pipeline.local` — no vendor, no
+        slot, cost 0. Allowed only inside the creative worker's preparation, or where
+        the queue dispatcher is on (never an `inline` request thread of Reflex). Its
+        texts (EF-05) are drawn by our render service in `kit`'s typeface and palette."""
+        from qualify_api.creative.queue_dispatch import queue_enabled  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.local import produce_local  # noqa: PLC0415
+
+        run = current_preparation()
+        try:
+            allowed = run is not None or queue_enabled()
+        except ValueError:  # a malformed switch: fail closed
+            allowed = False
+        blocks = self._generated_sources(tenant_id, brief)
+        if blocks is None:
+            # m-25112920: a file of the generator in the recipe and no way to look it
+            # up — never made without knowing its «hecho con IA» (fails closed, nothing
+            # read or charged)
+            from qualify_api.creative.video_pipeline.local import (  # noqa: PLC0415
+                LOCAL_SOURCE_FAILED_TEXT,
+            )
+
+            logger.warning("draft %s: generator files cannot be looked up here", draft_id)
+            return MediaOutcome(
+                failure=FailureReason.INVALID_PARAMETERS.value, detail=LOCAL_SOURCE_FAILED_TEXT
+            )
+        scenes = self._clip_scenes(tenant_id, draft_id, brief)
+        if scenes is None:
+            # m-25128784: a Clip with a «Personajes» track is never assembled without its
+            # scenes (no lookup wired, or not all made) — fails closed, nothing read
+            from qualify_api.creative.character_scene import SCENE_BROKEN_TEXT  # noqa: PLC0415
+
+            logger.warning("draft %s: its character scenes cannot be laid here", draft_id)
+            return MediaOutcome(
+                failure=FailureReason.INVALID_PARAMETERS.value, detail=SCENE_BROKEN_TEXT
+            )
+        save = _Saver(self._store, tenant_id, draft_id, revision, heartbeat)
+        return produce_local(
+            tenant_id=tenant_id,
+            draft_id=draft_id,
+            brief=brief,
+            store=self._store,
+            save=save,
+            beat=heartbeat,
+            allowed=allowed,
+            # the worker's preparation: its lease is kept alive while the video is made
+            run=run,
+            # ED-13: the texts in the Brand Kit's own font file when it holds a usable one
+            brand=self._video_text_brand(tenant_id, brief, kit),
+            render_client=self._render_client,
+            generated_sources=blocks,
+            scenes=scenes,
+        )
+
+    def assemble_clip_final(
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        brief: ContentBrief,
+        kit: BrandKit,
+        revision: int,
+        heartbeat: Callable[[], None] | None,
+        aliases: Mapping[str, str],
+    ) -> tuple[MediaOutcome, str | None]:
+        """m-25129408 (ADR 50 §13.4): an approved Clip assembled again with its AI
+        children's 1080p finals (`clip_final.final_brief`) by the same local assembly as
+        its preview — no vendor, cost 0, only in the creative worker. Its files are kept
+        under `final-*` names of the Clip's revision, so the preview's file is never
+        overwritten (the owner keeps it if this fails). `aliases`: each final's file → the
+        preview file of the same child, so «hecho con IA» and each part's provenance are
+        read from the child's own asset row. Returns the outcome and the video's sha256."""
+        from qualify_api.creative.queue_dispatch import queue_enabled  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.local import produce_local  # noqa: PLC0415
+
+        run = current_preparation()
+        try:
+            allowed = run is not None or queue_enabled()
+        except ValueError:  # a malformed switch: fail closed
+            allowed = False
+        found = self._generated_sources(tenant_id, _with_keys(brief, aliases))
+        if found is None:
+            from qualify_api.creative.video_pipeline.local import (  # noqa: PLC0415
+                LOCAL_SOURCE_FAILED_TEXT,
+            )
+
+            return (
+                MediaOutcome(
+                    failure=FailureReason.INVALID_PARAMETERS.value,
+                    detail=LOCAL_SOURCE_FAILED_TEXT,
+                ),
+                None,
+            )
+        by_preview = dict(found)
+        blocks = {
+            **by_preview,
+            **{
+                final: by_preview[preview]
+                for final, preview in aliases.items()
+                if preview in by_preview
+            },
+        }
+        scenes = self._clip_scenes(tenant_id, draft_id, brief)
+        if scenes is None:
+            from qualify_api.creative.character_scene import SCENE_BROKEN_TEXT  # noqa: PLC0415
+
+            return (
+                MediaOutcome(
+                    failure=FailureReason.INVALID_PARAMETERS.value, detail=SCENE_BROKEN_TEXT
+                ),
+                None,
+            )
+        save = _FinalSaver(self._store, tenant_id, draft_id, revision, heartbeat)
+        outcome = produce_local(
+            tenant_id=tenant_id,
+            draft_id=draft_id,
+            brief=brief,
+            store=self._store,
+            save=save,
+            beat=heartbeat,
+            allowed=allowed,
+            run=run,
+            brand=self._video_text_brand(tenant_id, brief, kit),
+            render_client=self._render_client,
+            generated_sources=blocks,
+            scenes=scenes,
+        )
+        key = outcome.media[0].object_key if outcome.media else None
+        return outcome, save.digests.get(key) if key else None
+
+    def _clip_scenes(
+        self, tenant_id: UUID, draft_id: UUID, brief: ContentBrief
+    ) -> tuple[Any, ...] | None:
+        """m-25128784 PR 2: the Clip's made scenes to lay (`character_scene.SceneSource`),
+        () for a Clip without a «Personajes» track (nothing looked up), None when it has
+        one and they cannot be read here or are not all made."""
+        if not brief.media.character_scenes:
+            return ()
+        lookup = self._character_scene_videos
+        if lookup is None:
+            return None
+        # a database error goes up as it is: the run is tried again, never made without
+        found = lookup(tenant_id, draft_id, brief)
+        return tuple(found) if found is not None else None
+
+    def _generated_sources(self, tenant_id: UUID, brief: ContentBrief) -> Mapping[str, Any] | None:
+        """m-25112920: the recipe's stretches (videos and photos) that are files of the
+        generator, with their provenance — which are AI imagery, which are avatar blocks
+        ({} for none: only the owner's own files, nothing looked up). None: there is such
+        a file and no lookup wired, or the lookup failed — never made without knowing
+        its «hecho con IA» (the outcome says so; nothing raises)."""
+        from qualify_api.creative.clip_avatar import is_generated_file  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.recipe import recipe_of  # noqa: PLC0415
+
+        keys = list(
+            dict.fromkeys(
+                segment.key
+                for part in recipe_of(brief)
+                for segment in part.segments
+                if is_generated_file(tenant_id, segment.key)
+            )
+        )
+        if not keys:
+            return {}
+        if self._clip_avatar_sources is None:
+            return None
+        try:
+            return self._clip_avatar_sources(tenant_id, keys)
+        except Exception:  # noqa: BLE001 — the database down: fail closed, never raise
+            logger.warning("generator files of a local recipe not looked up", exc_info=True)
+            return None
+
+    def _video_text_brand(self, tenant_id: UUID, brief: ContentBrief, kit: BrandKit) -> Any:
+        """ED-13 (m-25029108): `kit` with the font file its video texts are drawn in
+        (`render.video_text.BrandText`) — only the kit's own file, checked to be a font
+        FreeType draws; anything else (no file, unreadable, not a font) leaves the family to
+        the render service, as before, never failing the piece. A rejected file is recorded
+        with the texts (`font_file_rejected`)."""
+        from qualify_creative.render.video_text import BrandText, TextFont  # noqa: PLC0415
+
+        from qualify_api.creative.video_pipeline.recipe import recipe_of  # noqa: PLC0415
+
+        try:  # only a video with texts reads the font
+            texts = any(part.text_layers for part in recipe_of(brief))
+        except Exception:  # noqa: BLE001 — the local step reports a bad recipe itself
+            texts = False
+        if self._brand_fonts is None or not texts:
+            return kit
+        brand_id = brief.brand_id
+        try:
+            key = self._brand_fonts(tenant_id=tenant_id, brand_id=brand_id)
+        except Exception as exc:  # the kit's assets unreadable: the family draws
+            logger.warning("brand font unreadable for %s: %s", brand_id, type(exc).__name__)
+            return kit
+        if not key:
+            return kit
+        try:
+            data = self._store.read(key)
+        except Exception as exc:  # R2 down, a missing object
+            logger.warning("brand font %s unreadable: %s", key, type(exc).__name__)
+            return BrandText(kit, None, font_rejected=True)
+        if not font_usable(data):
+            logger.warning("brand font %s is not a font FreeType can draw", key)
+            return BrandText(kit, None, font_rejected=True)
+        return BrandText(kit, TextFont.of(data, key=key))
+
     def _clip(
         self,
         tenant_id: UUID,
@@ -4853,6 +6071,21 @@ class MediaProducer:
         no logo, no brand resource, no subtitles and never remade without its
         references; its own prompts (`part_reference_prompt`, `part_edit_prompt`)."""
         part = brief.media.part
+        # EF-11 (m-25026585): with stretches of the owner's own video or photos the clip
+        # opens on the FIRST frame of the first one, PREPARED (upright, 9:16, as «Preparar»
+        # makes it) — never the file as uploaded. D4, the 2.x model and the frame itself
+        # are settled first, before any cut or spend (the service made the frame before
+        # the copy was paid: read back here, the same bytes)
+        prepared = self._prepared_opening_frame(tenant_id, draft_id, brief, save)
+        # EF-13 (m-25026589): a measured Seedance template the owner chose — «an object in
+        # a zone of the frame» — is one more line of this same prompt (the gate let it
+        # through only with `QUALIFY_SEEDANCE_EFFECTS` on); read off the brief as stored
+        from qualify_api.creative.video_pipeline.seedance_effect import (  # noqa: PLC0415
+            SEEDANCE_EFFECT_PARAMS_KEY,
+            seedance_effect_of,
+        )
+
+        ai_effect = seedance_effect_of(brief)
         window: PartWindow | None = None
         extend_source: dict[str, Any] | None = None
         if part is not None:
@@ -4894,7 +6127,12 @@ class MediaProducer:
                     "referencia.",
                     raw=f"reference {reference_seconds} s for {media.duration_seconds} s",
                 )
-        first = self._clip_frame(media.clip_first_frame_key, last=False)
+        first = (
+            prepared.jpeg
+            if prepared is not None
+            else self._clip_frame(media.clip_first_frame_key, last=False)
+        )
+        first_key = prepared.key if prepared is not None else media.clip_first_frame_key
         last = self._clip_frame(media.clip_last_frame_key, last=True)
         images = [self._store.read(key) for key in media.clip_image_keys]
         # the logo the operator chose (§ request 2026-10-20) goes over every frame, laid
@@ -4911,7 +6149,16 @@ class MediaProducer:
         subtitled = (
             part is None and media.clip_subtitles and bool(copy.hook.strip() or copy.cta.strip())
         )
-        fitter = self._require_fitter() if logo is not None or subtitled else None
+        # EF-14 (m-25026592): the owner's texts and layers over the clip — drawn by our
+        # render service HERE, before anything is paid (a text that does not fit costs
+        # nothing), laid after the logo and the subtitles, frozen for the final.
+        # m-25103284: a `reference` part's too, laid BEFORE its logo (below)
+        composing = self._seedance_compose(brief, kit, tenant_id, save)
+        fitter = (
+            self._require_fitter()
+            if logo is not None or subtitled or composing is not None
+            else None
+        )
 
         transport_manifest: list[dict[str, Any]] = []
         # m-24820842: the prompt's budget provenance (compiler, length, budget, cuts)
@@ -4944,7 +6191,18 @@ class MediaProducer:
                 transport_manifest.clear()
                 descriptors = [
                     *(
-                        ({"role": "opening_frame", "key": media.clip_first_frame_key},)
+                        (
+                            {
+                                "role": "opening_frame",
+                                "key": first_key,
+                                # EF-11: the prepared frame of an own stretch
+                                **(
+                                    {"source_key": prepared.manifest["segment"]["key"]}
+                                    if prepared is not None
+                                    else {}
+                                ),
+                            },
+                        )
                         if first is not None
                         else ()
                     ),
@@ -5021,6 +6279,23 @@ class MediaProducer:
                     # VE-13: ModelArk continues the source; it keeps its canvas
                     # (`adaptive`) and is asked for the part's own seconds
                     params.update(omni_reference_task_type="extend", ratio="adaptive")
+            elif prepared is not None:
+                # EF-11: the prepared frame is already upright and 9:16 — sent as it is
+                # (a `data:` URL, never a public link to the owner's file) with `ratio:
+                # adaptive`, never a named one (a frame task with «9:16» is refused, §3.4
+                # of the epic's source), so only on a model that takes it
+                model = self._prepared_frame_model(part is not None)
+                params["model"] = model
+                params["ratio"] = ADAPTIVE
+                # the bytes whose sha256 the manifest records (`sent_sha256`)
+                params["first_frame"] = _jpeg_url(prepared.sent)
+                if last is not None:
+                    # cropped to the piece's ratio whatever the family: the video follows
+                    # the opening frame's 9:16
+                    width, _, height = SCENE_SIZES[ratio].partition("x")
+                    params["last_frame"] = _jpeg_url(
+                        to_reference_jpeg(last, aspect=(int(width), int(height)))
+                    )
             else:
                 # 2.5 keeps the opening frame's own aspect (`ratio: adaptive`): an
                 # operator's frame is cropped to the piece's ratio, so the clip is too
@@ -5032,6 +6307,18 @@ class MediaProducer:
             params["resolution"] = resolution
             if draft:
                 params["draft"] = True
+            asked_on = str(params.get("model") or self._seedance_model)
+            if ai_effect is not None and not measured_on_model(ai_effect.entry, asked_on):
+                # EF-13 (D5): a bench result holds on its own model only — refused before
+                # the call (`prepare_new_brief` refused it before the copy already)
+                raise _MediaFailed(
+                    FailureReason.PART_FAILED.value
+                    if part is not None
+                    else FailureReason.INVALID_PARAMETERS.value,
+                    # inside the production: the copy was paid and is given back
+                    ai_effect_model_text(spent=True),
+                    raw=f"effect {ai_effect.entry.id} not measured on {asked_on}",
+                )
             reports: list[dict[str, Any]] = []
             collecting = _PROMPT_REPORTS.set(reports)
             try:
@@ -5041,6 +6328,8 @@ class MediaProducer:
                         kit=kit,
                         images=len(images) if references else 0,
                         model=str(params.get("model") or self._seedance_model),
+                        # EF-11: with references the prepared frame is «Image 1»
+                        opening_frame=references and prepared is not None,
                     )
                     if part is not None
                     else clip_prompt(
@@ -5057,6 +6346,14 @@ class MediaProducer:
                         model=str(params.get("model") or self._seedance_model),
                     )
                 )
+            except _EffectDoesNotFit as exc:
+                # EF-13: inside the production the copy was paid and is given back
+                raise _PromptOverBudget(
+                    ai_effect_does_not_fit_text(part=part is not None, spent=True),
+                    needed=exc.needed,
+                    budget=exc.budget,
+                    unit=exc.unit,
+                ) from exc
             finally:
                 _PROMPT_REPORTS.reset(collecting)
             report = reports[-1] if reports else {}
@@ -5122,6 +6419,13 @@ class MediaProducer:
                     "recortes": "; ".join(
                         f"{trim['line']}: {trim['kept']} de {trim['chars']}"
                         for trim in report.get("trims", ())
+                    ),
+                    # EF-13: the Seedance effect asked in this prompt
+                    "efecto con IA": (
+                        f"{ai_effect.entry.id} v{ai_effect.entry.version} · "
+                        f"{ai_effect.entry.prompt_version} · zona {ai_effect.zone}"
+                        if ai_effect is not None
+                        else "ninguno"
                     ),
                 },
             )
@@ -5189,6 +6493,15 @@ class MediaProducer:
         tokens = int(result.usage.output_tokens)
         cost = self._seedance_usage(result, out_resolution, usage)
         video = self._download(str(result.media_url))
+        if composing is not None:
+            # EF-14: the pass that HAS the clip waits for a part join before any fit or
+            # compose (the passes that only order it never wait); the queue replays the
+            # paid call from its checkpoint
+            from qualify_api.creative.video_pipeline.recompose import (  # noqa: PLC0415
+                wait_if_heavy_video_busy,
+            )
+
+            wait_if_heavy_video_busy()
         width, height = (
             _video_dimensions(video) if editing or extending else None
         ) or output_dimensions(result.model_id, out_resolution, ratio)
@@ -5210,6 +6523,14 @@ class MediaProducer:
         thumbnail = first
         logo_laid = False
         clean_key: str | None = None
+        compose_params: dict[str, Any] | None = None
+        if part is not None and composing is not None and fitter is not None:
+            # m-25103284: a part's texts and layers go on BEFORE its logo, so the file
+            # the join reads (`clean_key`, without the logo it lays once) carries them
+            video, composed_poster, width, height, compose_params = self._compose_clip(
+                draft_id, fitter, video, (width, height), composing, None, warnings, save
+            )
+            thumbnail = composed_poster or first
         if fitter is not None and logo is not None:
             if part is not None:
                 # VE-10a: the part's file WITHOUT the logo is kept as it came: the join
@@ -5232,7 +6553,7 @@ class MediaProducer:
                     ) from exc
                 logger.warning("clip %s: logo not laid: %s", draft_id, type(exc).__name__)
             else:
-                video, thumbnail = fitted.data, fitted.poster or first
+                video, thumbnail = fitted.data, fitted.poster or thumbnail
                 logo_laid = True
         cues: list[dict[str, Any]] = []
         if fitter is not None and subtitled:
@@ -5249,6 +6570,10 @@ class MediaProducer:
                 cues = []
             else:
                 video, thumbnail = fitted.data, fitted.poster or thumbnail
+        if part is None and composing is not None and fitter is not None:
+            video, thumbnail, width, height, compose_params = self._compose_clip(
+                draft_id, fitter, video, (width, height), composing, thumbnail, warnings, save
+            )
         if clean_key is None:
             video_key = save("clip.mp4", video, MP4)
         elif logo_laid:
@@ -5257,6 +6582,16 @@ class MediaProducer:
             video_key = clean_key  # the logo could not be laid: the clean file is shown
         thumbnail_key = (
             save.optional("first-frame.jpg", to_meta_jpeg(thumbnail), JPEG) if thumbnail else None
+        )
+        # EF-18: the composed preview's contact sheet, tied to the file the owner sees
+        sheet = compose_params.pop(CONTACT_SHEET_PARAMS_KEY, None) if compose_params else None
+        contact_sheet = shown_contact_sheet(
+            sheet,
+            video_key,
+            # m-25103284: a part is composed BEFORE its logo, so its clean file carries
+            # the texts too — the sheet shows what the owner sees, logo laid or not
+            clean_key=None if part is not None else clean_key,
+            logo_laid=logo_laid,
         )
         return [
             MediaWrite(
@@ -5279,6 +6614,13 @@ class MediaProducer:
                         **prompt_provenance,
                         "replication_brand_text": bool(_replication_brand_wording(brief, kit)),
                         "reference_manifest": list(transport_manifest) if references else [],
+                        # EF-11: which prepared stretch the opening frame came from, the
+                        # step's versions and the frame's sha256 (rule 6)
+                        **(
+                            {"prepared_frame": dict(prepared.manifest)}
+                            if prepared is not None
+                            else {}
+                        ),
                         **(
                             {
                                 "source_pins": [
@@ -5319,7 +6661,9 @@ class MediaProducer:
                             raw_key=payload.get("checkpoint_media"),
                             clean_key=clean_key or video_key,
                             logo=_logo_provenance(logo_key, logo) if logo_laid else None,
-                            prompt_version=part_prompt_version(brief, part),
+                            prompt_version=part_prompt_version(
+                                brief, part, opening_frame=references and prepared is not None
+                            ),
                             extend=extend_source,
                         ),
                         "logo": logo_laid,
@@ -5327,6 +6671,19 @@ class MediaProducer:
                         "clip_subtitles": media.clip_subtitles,
                         "subtitles": cues,
                         "model_revision": result.model_revision,
+                        # EF-14: the frozen recipe its final is composed again with
+                        **({"compose": compose_params} if compose_params else {}),
+                        **(
+                            {CONTACT_SHEET_PARAMS_KEY: contact_sheet}
+                            if contact_sheet is not None
+                            else {}
+                        ),
+                        # EF-13: which Seedance effect the prompt asked (rule 6)
+                        **(
+                            {SEEDANCE_EFFECT_PARAMS_KEY: ai_effect.provenance}
+                            if ai_effect is not None
+                            else {}
+                        ),
                     },
                     payload,
                     model_id=result.model_id,
@@ -5334,6 +6691,12 @@ class MediaProducer:
                     seconds=media.duration_seconds,
                     cost_usd=cost,
                     finish=FINISH_CLIP,
+                    # EF-13: the final (the draft's own task) keeps the effect's provenance
+                    **(
+                        {SEEDANCE_EFFECT_PARAMS_KEY: ai_effect.provenance}
+                        if ai_effect is not None
+                        else {}
+                    ),
                     # §1 #12: the final reads the mode from here, not from the brief
                     reference_mode=media.clip_reference_mode,
                     # risk 7: the worker's raw provider file, for «Sigue a la anterior»
@@ -5437,8 +6800,14 @@ class MediaProducer:
             raise _MediaFailed(FailureReason.INVALID_PARAMETERS.value, CLIP_NO_PUBLIC_URL)
         manifest_key = save.key_for(EXTEND_MANIFEST)
         manifest = self._extend_manifest(manifest_key)
+        own = brief.media.part.extend_own if brief.media.part is not None else None
         if manifest is None:
-            manifest = self._new_extend_source(tenant_id, draft_id, save)
+            # m-25129406: after the owner's OWN video in a Clip, that video is continued
+            manifest = (
+                self._own_extend_source(tenant_id, draft_id, own, save)
+                if own is not None
+                else self._new_extend_source(tenant_id, draft_id, save)
+            )
             written = save(
                 EXTEND_MANIFEST,
                 json.dumps(manifest, sort_keys=True).encode("utf-8"),
@@ -5456,6 +6825,8 @@ class MediaProducer:
         extend = {
             key: manifest.get(key)
             for key in (
+                "source_kind",
+                "source_window",
                 "source_draft_id",
                 "source_index",
                 "source_asset_id",
@@ -5485,6 +6856,89 @@ class MediaProducer:
         except ValueError:
             return None
         return manifest if isinstance(manifest, dict) and manifest.get("sent_key") else None
+
+    def _own_extend_source(
+        self, tenant_id: UUID, draft_id: UUID, own: SourceSegment, save: _Saver
+    ) -> dict[str, Any]:
+        """m-25129406 (Deivid, 2026-11-26): «Sigue a la anterior» right after the owner's
+        own video in a Clip — the LAST seconds of that stretch (at most
+        `EXTEND_OWN_SOURCE_MAX_S`, whole seconds, upright, no audio: `cut_window`), saved
+        in THIS part's revision folder, are what Seedance continues. Behind
+        `QUALIFY_CLIP_EXTEND_OWN_VIDEO` (off) until a paid measurement Deivid approves:
+        BytePlus may refuse a real face that is not one of its own outputs. Refused before
+        any spend (`part_failed`): the switch off, a file of another business, a file that
+        cannot be read or cut."""
+        import tempfile  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
+
+        from qualify_creative.video._source import VideoSourceError  # noqa: PLC0415
+        from qualify_creative.video.cut import cut_window  # noqa: PLC0415
+
+        from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
+            clip_extend_own_video_on,
+        )
+
+        if not clip_extend_own_video_on():
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw="extend own video is off"
+            )
+        if not owned_by(tenant_id, own.key):
+            logger.error("part %s: the own video it continues is not this business's", draft_id)
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw="foreign own video"
+            )
+        try:
+            data = self._store.read(own.key)
+        except Exception as exc:  # noqa: BLE001 — R2 down or the file gone
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value,
+                PART_FAILED_TEXT,
+                raw=f"own video unreadable: {type(exc).__name__}",
+            ) from exc
+        try:
+            # m-25129406: whole seconds rounded DOWN — a 4.71 s phone video sends its last
+            # 4 s; rounded up it asked for 5 s the file does not have and the part failed
+            tail_s = own_tail_seconds(own.end_s - own.start_s)
+        except ValueError as exc:
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw=f"own video short: {exc}"
+            ) from exc
+        start = max(0.0, own.end_s - tail_s)
+        with tempfile.TemporaryDirectory(prefix="qualify-extend-own-") as folder:
+            source = Path(folder) / "own.mp4"
+            source.write_bytes(data)
+            out = Path(folder) / "tail.mp4"
+            try:
+                window = cut_window(
+                    source,
+                    start,
+                    own.end_s,
+                    out=out,
+                    toward="previous",
+                    min_seconds=int(EXTEND_SOURCE_MIN_S),
+                    max_seconds=int(EXTEND_OWN_SOURCE_MAX_S),
+                    rounding="down",
+                )
+            except VideoSourceError as exc:
+                raise _MediaFailed(
+                    FailureReason.PART_FAILED.value,
+                    PART_FAILED_TEXT,
+                    raw=f"own video not cut: {exc}",
+                ) from exc
+            tail = out.read_bytes()
+        sent_key = save(f"extend-source-own-{hashlib.sha256(data).hexdigest()[:16]}.mp4", tail, MP4)
+        return {
+            "source_kind": "own_video",
+            "source_draft_id": None,
+            "source_index": None,
+            "source_asset_id": None,
+            "source_key": own.key,
+            "source_window": [window.start_s, window.end_s],
+            "source_made_at": None,
+            "sent_key": sent_key,
+            "input_seconds": round(window.duration_sec, 3),
+            "sha256": hashlib.sha256(tail).hexdigest(),
+        }
 
     def _new_extend_source(self, tenant_id: UUID, draft_id: UUID, save: _Saver) -> dict[str, Any]:
         """The previous part's file, checked and copied into this part's folder."""
@@ -6484,6 +7938,20 @@ class MediaProducer:
                 signature=signature,
                 palette=kit.palette_rgb,
             )
+        # m-25112920: an avatar block of a Clip runs on OmniHuman 1.5 only (Deivid) —
+        # refused before the presenter, the voice or the render is paid
+        from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+            BLOCK_MODEL_TEXT,
+            BLOCK_TOO_LONG_TEXT,
+            block_max_seconds,
+            block_model_problem,
+        )
+
+        wrong_model = block_model_problem(brief.media, self._omnihuman_req_key)
+        if wrong_model is not None:
+            raise _MediaFailed(
+                FailureReason.ROUTE_BLOCKED_BY_POLICY.value, BLOCK_MODEL_TEXT, raw=wrong_model
+            )
         # before anything is paid for: OmniHuman fetches the photo and the voice from a
         # public URL, so without one every step after this would be money lost
         if not _links_ready(self._reference_links):
@@ -6617,11 +8085,13 @@ class MediaProducer:
                 logger.warning("brand voice activation not stamped: %s", type(exc).__name__)
         voice_key = save("voice.mp3", audio, MP3)
         seconds = _media_seconds(audio) or len(script) / _CHARS_PER_SECOND
-        if seconds > self._omnihuman_max_seconds:
+        # m-25112920: a Clip's avatar block is capped at 30 s, before OmniHuman is ordered
+        longest = block_max_seconds(media, self._omnihuman_max_seconds)
+        if seconds > longest:
             raise _MediaFailed(
                 FailureReason.INVALID_PARAMETERS.value,
-                AVATAR_SCRIPT_TOO_LONG,
-                raw=f"voice track {seconds:.1f}s > {self._omnihuman_max_seconds}s",
+                BLOCK_TOO_LONG_TEXT if media.clip_avatar_block else AVATAR_SCRIPT_TOO_LONG,
+                raw=f"voice track {seconds:.1f}s > {longest}s",
             )
 
         # 3. the talking video, by OmniHuman
@@ -6818,7 +8288,12 @@ class MediaProducer:
         except _MediaFailed as exc:
             if "OmniHumanTimeout" in (exc.raw or ""):
                 # the window closed but the render goes on — and is billed when it ends:
-                # record what it will cost, so the budget is not blind to it
+                # record what it will cost, so the budget is not blind to it.
+                # m-25112161: on the task it names, so the row a success writes for that
+                # same task (a later wait by `RESUME_TASK_PARAM`) hits the key and adds
+                # nothing. Today this path runs only WITHOUT a vendor-task binding (with
+                # one `_run` raises `_MediaPending` first), so nothing records the id
+                # to resume it — the key is the guard for the day something does.
                 usage.append(
                     MediaUsage(
                         provider=OMNIHUMAN,
@@ -6831,6 +8306,7 @@ class MediaProducer:
                             self._omnihuman_resolution,
                             billed,
                         ),
+                        vendor_task_id=timed_out_task(exc.raw),
                     )
                 )
                 logger.warning("omnihuman timed out, billed render recorded: %s", exc.raw)
@@ -6849,6 +8325,7 @@ class MediaProducer:
                     int(payload.get("resolution") or self._omnihuman_resolution),
                     billed,
                 ),
+                vendor_task_id=vendor_task_of(payload),
             )
         )
         video = self._download(str(result.media_url))
@@ -7411,6 +8888,9 @@ def _budgeted_report(
     if clean:
         texts = [visual_text(value) for value in texts]
     originals = list(texts)
+    # EF-13: a Seedance effect's line, last and whole (never reworded, cleaned or cut)
+    holder = _EFFECT_SUFFIX.get()
+    suffix = holder.pop() if holder else ""
 
     def render() -> str:
         parts: list[str] = []
@@ -7420,15 +8900,24 @@ def _budgeted_report(
                     parts.append(f"{line.before}{text}{line.after}")
             elif text:
                 parts.append(text)
+        if suffix:
+            parts.append(suffix)
         return " ".join(parts)
 
     prompt = render()
     if budget is None:
         words = prompt_words(prompt)
         if words > VIDEO_PROMPT_MAX_WORDS:
+            if suffix:
+                raise _EffectDoesNotFit(
+                    AI_EFFECT_DOES_NOT_FIT_TEXT,
+                    needed=words,
+                    budget=VIDEO_PROMPT_MAX_WORDS,
+                    unit="words",
+                )
             raise _PromptOverBudget(
-                f"Hay demasiado texto para este video: tiene {words} palabras y admite hasta "
-                f"{VIDEO_PROMPT_MAX_WORDS}. Acorta lo que escribiste y vuelve a intentarlo.",
+                f"Hay demasiado texto para este video: tiene {words} palabras y admite "
+                f"hasta {VIDEO_PROMPT_MAX_WORDS}. Acorta lo que escribiste y vuelve a intentarlo.",
                 needed=words,
                 budget=VIDEO_PROMPT_MAX_WORDS,
                 unit="words",
@@ -7439,7 +8928,10 @@ def _budgeted_report(
         i: line for i, line in enumerate(lines) if isinstance(line, _Flex) and not line.protected
     }
     ranks = sorted({line.rank for line in flexible.values()})
-    for to_floor, order in ((True, ranks), (False, ranks[::-1])):
+    # EF-13: with a Seedance effect the owner's words never go below their floors — an
+    # effect over a topic or shots cut to nothing is not what the owner asked for
+    passes = ((True, ranks),) if suffix else ((True, ranks), (False, ranks[::-1]))
+    for to_floor, order in passes:
         for rank in order:
             group = [i for i, line in flexible.items() if line.rank == rank]
             while len(prompt) > budget:
@@ -7456,6 +8948,10 @@ def _budgeted_report(
         for i, line in flexible.items()
         if texts[i] != originals[i]
     )
+    if suffix and len(prompt) > budget:
+        # EF-13: the owner's words are at their least and the effect still does not fit:
+        # never cut the template (it would ask for something else than what was measured)
+        raise _EffectDoesNotFit(AI_EFFECT_DOES_NOT_FIT_TEXT, needed=len(prompt), budget=budget)
     if strict and len(prompt) > budget:
         raise _PromptOverBudget(
             f"Hay demasiado texto para esta pieza: necesita {len(prompt)} caracteres y admite "
@@ -7505,6 +9001,76 @@ def _video_budget(brief: ContentBrief, model: str | None) -> int | None:
     if brief.media.prompt_compiler_version >= 1:
         return MAX_PROMPT_CHARS
     return _base_budget()  # `main`'s 2,500 while compiling a brief frozen on it
+
+
+#: EF-13: how a refusal of a «Con IA» effect ends — before anything is paid (the checks
+#: before the copy: `prepare_new_brief`, the brand references' preflight), or inside the
+#: production, where the copy was paid and the creations are given back (the refund).
+_NOTHING_SPENT = "No se gastó nada."
+_GIVEN_BACK = "Te devolvimos lo que usaste."
+
+
+def ai_effect_does_not_fit_text(*, part: bool, spent: bool) -> str:
+    """EF-13: the chosen «Con IA» effect does not fit beside the owner's own words (the
+    prompt is compiled with its line inside the budget everywhere, so the checks before
+    the copy see it first: `spent` False there)."""
+    where = "esta parte" if part else "este video"
+    return (
+        f"El efecto no cabe junto a lo que escribiste para {where}. Acorta la descripción "
+        f"o quita el efecto. {_GIVEN_BACK if spent else _NOTHING_SPENT}"
+    )
+
+
+def ai_effect_model_text(*, spent: bool) -> str:
+    """EF-13 (D5): the effect was measured on a Seedance model other than the one this
+    piece would be made with (UX review, 2026-11-24)."""
+    return (
+        "Este efecto no se puede usar en este video. Quítalo o elige otro, y vuelve a "
+        f"intentarlo. {_GIVEN_BACK if spent else _NOTHING_SPENT}"
+    )
+
+
+#: The texts of a refusal before anything is paid — a Clip's (what `_budgeted_report`
+#: raises; a caller that knows the piece is a part, or that the copy was paid, rewords it).
+AI_EFFECT_DOES_NOT_FIT_TEXT = ai_effect_does_not_fit_text(part=False, spent=False)
+AI_EFFECT_MODEL_TEXT = ai_effect_model_text(spent=False)
+
+
+class _EffectDoesNotFit(_PromptOverBudget):
+    """EF-13: the prompt does not fit because of the Seedance effect's line — with the
+    owner's words at their floors (a capped model) or over the word ceiling (2.x)."""
+
+
+#: EF-13: the Seedance effect's line the video prompt being compiled ends with — a
+#: one-shot holder (`_budgeted_report` takes it), set by `_asks_seedance_effect` around
+#: `clip_prompt` and `_part_prompt`, so every caller (the call itself and every check
+#: before it) budgets the same prompt.
+_EFFECT_SUFFIX: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
+    "_EFFECT_SUFFIX", default=None
+)
+
+
+def _asks_seedance_effect(fn: Callable[..., str]) -> Callable[..., str]:
+    """A video prompt function whose brief may carry a Seedance effect (EF-13): its line
+    is compiled INSIDE the budget, at the end, whole — the owner's own words are trimmed
+    first (a capped model) and a prompt that still does not fit is refused
+    (`AI_EFFECT_DOES_NOT_FIT_TEXT`), never sent with a cut template."""
+
+    @functools.wraps(fn)
+    def compile_(*args: Any, **kwargs: Any) -> str:
+        from qualify_api.creative.video_pipeline.seedance_effect import (  # noqa: PLC0415
+            seedance_effect_of,
+        )
+
+        brief = kwargs.get("brief", args[0] if args else None)
+        effect = seedance_effect_of(brief) if isinstance(brief, ContentBrief) else None
+        token = _EFFECT_SUFFIX.set([effect.line] if effect is not None else None)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _EFFECT_SUFFIX.reset(token)
+
+    return compile_
 
 
 def _selective_references(refs: Sequence[BrandReference]) -> bool:
@@ -8111,6 +9677,58 @@ def _spanish_list(items: Sequence[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " o " + items[-1]
 
 
+def _uses_prepared_frame(brief: ContentBrief) -> bool:
+    """EF-11: whether this Clip opens on the prepared frame of own stretches (which then
+    replaces any opening frame the brief names). Pure but for the parts' switch."""
+    from qualify_api.creative.video_pipeline.prepared_frame import (  # noqa: PLC0415
+        uses_prepared_frame,
+    )
+
+    return brief.kind is ContentKind.CLIP and uses_prepared_frame(brief)
+
+
+def _clip_frame_images(brief: ContentBrief) -> int:
+    """The frames a Clip with references sends as reference images, as `_produce_clip`
+    builds them: the opening one (the prepared frame of own stretches, or the brief's
+    own) and the closing one."""
+    media = brief.media
+    opening = 1 if _uses_prepared_frame(brief) else int(bool(media.clip_first_frame_key))
+    return opening + int(bool(media.clip_last_frame_key))
+
+
+def _clip_over_limit_text(
+    *, limit: int, prepared: bool, frames: int, photos: int, brand_images: int
+) -> str:
+    """m-25078714: what the owner reads when a Clip's frames, photos and brand images do
+    not fit the model together — what it carries and how many to remove (qualify-copy-es)."""
+    total = frames + photos + brand_images
+    excess = total - limit
+    parts: list[str] = []
+    if frames:  # the opening frame is always the first; a closing one needs it
+        parts.append("1 imagen de tu propio video" if prepared else "la imagen de inicio")
+    if frames > 1:
+        parts.append("la imagen de cierre")
+    if photos:
+        parts.append("1 foto" if photos == 1 else f"{photos} fotos")
+    if brand_images:
+        parts.append(
+            "1 imagen de tu marca" if brand_images == 1 else f"{brand_images} imágenes de tu marca"
+        )
+    listed = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} y {parts[-1]}"
+    # only what the owner can remove and the video carries: never the frames
+    options = (
+        "tus fotos o imágenes de tu marca"
+        if photos and brand_images
+        else "tus fotos"
+        if photos
+        else "las imágenes de tu marca"
+    )
+    return (
+        f"Tu video lleva {total} imágenes y el máximo es {limit}. Cuentan: {listed}. "
+        f"Quita {excess} de {options} y vuelve a crear el video. No se cobró nada."
+    )
+
+
 def _over_budget_error(
     brief: ContentBrief,
     exc: BrandReferenceError,
@@ -8125,6 +9743,11 @@ def _over_budget_error(
     when several were chosen; shorten the «Datos clave» or the resources' notes. Never empty
     notes or a scene that does not exist. Any other refusal keeps its own text."""
     cause = exc.__cause__
+    if isinstance(cause, _EffectDoesNotFit):
+        # EF-13: the Seedance effect's line is what does not fit — say so, not «shorten»
+        return BrandReferenceError(
+            ai_effect_does_not_fit_text(part=brief.media.part is not None, spent=False)
+        )
     if not isinstance(cause, _PromptOverBudget) or isinstance(cause, _TalkingOverBudget):
         return exc
     excess, unit = cause.needed - cause.budget, cause.unit
@@ -8156,6 +9779,7 @@ def _over_budget_error(
     )
 
 
+@_asks_seedance_effect
 @_compiled_for
 def clip_prompt(
     *,
@@ -9601,13 +11225,23 @@ def _part_product(brief: ContentBrief) -> str:
     return _quoted(product, 120) if product else ""
 
 
-def _part_prompt(*, brief: ContentBrief, kit: BrandKit, images: int, model: str | None) -> str:
+@_asks_seedance_effect
+def _part_prompt(
+    *,
+    brief: ContentBrief,
+    kit: BrandKit,
+    images: int,
+    model: str | None,
+    opening_frame: bool = False,
+) -> str:
     part = brief.media.part
     if part is not None and part.mode == "edit":
         return part_edit_prompt(brief=brief, kit=kit, images=images, model=model)
     if part is not None and part.mode == "extend":
         return part_extend_prompt(brief=brief, kit=kit, images=images, model=model)
-    return part_reference_prompt(brief=brief, kit=kit, images=images, model=model)
+    return part_reference_prompt(
+        brief=brief, kit=kit, images=images, model=model, opening_frame=opening_frame
+    )
 
 
 def _part_common_lines(brief: ContentBrief, kit: BrandKit, model: str | None) -> list[str]:
@@ -9622,11 +11256,21 @@ def _part_common_lines(brief: ContentBrief, kit: BrandKit, model: str | None) ->
 
 @_compiled_for
 def part_reference_prompt(
-    *, brief: ContentBrief, kit: BrandKit, images: int, model: str | None = None
+    *,
+    brief: ContentBrief,
+    kit: BrandKit,
+    images: int,
+    model: str | None = None,
+    opening_frame: bool = False,
 ) -> str:
     """VE-09 «Nueva, inspirada en el original»: ONE shot made new from the product photos
     and the shot's sheet (rewritten, never the analysis pasted) — no video of the
-    original, nobody of it. Palette, typefaces and no text on screen as a clip's."""
+    original, nobody of it. Palette, typefaces and no text on screen as a clip's.
+
+    EF-11 (`opening_frame`, `PART_PREPARED_FRAME_PROMPT_VERSION`): the first reference
+    image is the prepared opening frame of the owner's own stretch (ModelArk takes no
+    `first_frame` role beside references), named «Image 1» the way `clip_prompt` names
+    one; the photos follow from «Image 2». Without it the text is what it was."""
     media = brief.media
     part = media.part
     seconds = media.duration_seconds
@@ -9643,14 +11287,19 @@ def part_reference_prompt(
     ]
     roles = media.clip_image_roles
     roles = roles if len(roles) == images else (unroled_image_role(brief),) * images
+    # EF-11: the prepared opening frame goes first among the reference images
+    first = 1
+    if opening_frame:
+        lines.append("The opening frame is Image 1: the shot starts on it and brings it to life.")
+        first = 2
     if images and _WORDING.get() and set(roles) != {"product"}:
         # compiler 5 (m-24985141): each photo told its own role, as a clip's — a place or
         # a style photo is never called the product (all products: the line as before)
         if product:
             lines.append("It shows the client's product, " + f'"{product}".')
-        lines.extend(_clip_role_lines(brief, roles, images, 1))
+        lines.extend(_clip_role_lines(brief, roles, images, first))
     elif images:
-        named = _image_names(range(1, images + 1), "Image")
+        named = _image_names(range(first, first + images), "Image")
         what = "the client's real product" + (f', "{product}",' if product else ",")
         lines.append(
             f"{named}: {what} shown in the shot — keep it exactly as it is (shape, colors, label)."

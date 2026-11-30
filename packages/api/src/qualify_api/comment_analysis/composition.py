@@ -107,10 +107,16 @@ def analyze_after_sync(*, tenant_id: UUID, connection_id: UUID) -> ConnectionAna
 
 
 def _instagram_connections(tenant_id: UUID) -> list[UUID]:
+    # WhatsApp too, only with QUALIFY_ADS_DM_INTENT (m-25091391): its messages attributed
+    # to an ad get their intent pass; sentiment and «Quieren comprar» only ever read comment
+    # threads, so nothing else runs there.
+    from qualify_api.ads.interested_cost import dm_intent_on  # noqa: PLC0415
+
+    platforms = (_PLATFORM_INSTAGRAM, "whatsapp") if dm_intent_on() else (_PLATFORM_INSTAGRAM,)
     with tenant_session(tenant_id) as session:
         return list(
             session.scalars(
-                select(SocialConnection.id).where(SocialConnection.platform == _PLATFORM_INSTAGRAM)
+                select(SocialConnection.id).where(SocialConnection.platform.in_(platforms))
             ).all()
         )
 

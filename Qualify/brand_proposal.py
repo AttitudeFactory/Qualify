@@ -45,6 +45,7 @@ from .creative_wizard_pages import (
     BrandConnectState,
     BrandWizardState,
 )
+from .niche_labels_vm import NICHE_DISPLAY_LABELS
 from .r2_media import issue_view_path
 from .ui import callout, card, drawer, media_thumb, tag
 from .ui import tokens as T
@@ -52,7 +53,8 @@ from .ui import tokens as T
 logger = logging.getLogger(__name__)
 
 _COUNTRY_NAMES: dict[str, str] = dict(COUNTRY_OPTIONS)
-_SECTOR_LABELS: dict[str, str] = dict(creator_discovery.NICHE_LABELS)
+#: Shown to the owner: the categories in their words («Ejercicio y salud»), as everywhere.
+_SECTOR_LABELS: dict[str, str] = dict(NICHE_DISPLAY_LABELS)
 
 #: Which button is saving ("" none): its spinner, and the other two off meanwhile.
 _APPROVE, _CHANGE, _DISCARD = "approve", "change", "discard"

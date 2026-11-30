@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.enums import ContentFormat, ContentKind, FailureReason
+from qualify_creative.layer_spec import LAYOUT_VERSION
 from qualify_creative.schemas import (
     ContentBrief,
     EffectUse,
@@ -22,6 +23,7 @@ from qualify_creative.schemas import (
     PartRef,
     SourceSegment,
     VideoPartPlan,
+    VideoRecipe,
     VideoTextLayer,
 )
 
@@ -46,6 +48,7 @@ from qualify_api.creative.video_pipeline import (
     recipe_of,
     validate_brief_recipe,
     validate_recipe,
+    validate_video_recipe,
 )
 
 from .test_content_service import (
@@ -103,11 +106,22 @@ def layers_offered(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.Tem
 def test_the_real_v1_library_refuses_an_unoffered_layer() -> None:
     from qualify_creative.effects import load_effects
 
+    # EF-08: the default library (v3) offers the recorded layers; v2 still does not
     part = PartRecipe(index=1, seconds=5, effects=(SMOKE,))
-    problems = validate_recipe((part,), video_by_parts=False, library=load_effects())
+    problems = validate_recipe((part,), video_by_parts=False, library=load_effects("v2"))
     assert [(p.code, p.field, p.effect_id) for p in problems] == [
         ("not_offered", "effects[0]", "humo_capa")
     ]
+
+
+def test_the_real_v3_library_offers_the_recorded_layers() -> None:
+    """EF-08 (m-25029102): smoke, embers and steam are recorded and offered from v3."""
+    from qualify_creative.effects import load_effects
+
+    for layer in ("humo_capa", "brasas_capa", "vapor_capa"):
+        use = SMOKE.model_copy(update={"effect_id": layer, "params": ()})
+        part = PartRecipe(index=1, seconds=5, effects=(use,))
+        assert validate_recipe((part,), video_by_parts=False, library=load_effects()) == ()
 
 
 def _stretch(key: str = OWN) -> SourceSegment:
@@ -127,6 +141,13 @@ def _codes(problems: tuple) -> list[str]:
     return [p.code for p in problems]
 
 
+def ledger_price(row: Any) -> tuple[str, int, int, int]:
+    """What a charge row of the in-memory ledger priced: (kind, creations, vistas previas,
+    video seconds)."""
+    price = row.price
+    return price.request_kind, price.weight, price.videos, price.video_seconds
+
+
 # ---------------------------------------------------------------------------
 # recipe_of
 
@@ -135,7 +156,7 @@ def test_a_clip_is_a_recipe_of_one_part_with_its_effects() -> None:
     brief = _clip(effects=(SMOKE, TEXT), text_layer=WORDS, mode_reason="own_video_local")
     (part,) = recipe_of(brief)
     assert (part.index, part.mode, part.seconds) == (1, "reference", 5)
-    assert part.effects == (SMOKE, TEXT) and part.text_layer == WORDS
+    assert part.effects == (SMOKE, TEXT) and part.text_layers == (WORDS,)
     assert part.transition_in is None and part.mode_reason == "own_video_local"
     edit = _clip(
         clip_reference_mode="edit",
@@ -161,7 +182,7 @@ def test_a_parent_is_its_plan_in_order_with_its_transitions() -> None:
     assert [p.seconds for p in recipe] == [5, 4, 6]
     assert [p.effects for p in recipe] == [(SMOKE,), (), (FAST,)]
     assert [p.transition_in for p in recipe] == [None, FADE, None]
-    assert recipe[1].text_layer == WORDS and recipe[2].mode == "local"
+    assert recipe[1].text_layers == (WORDS,) and recipe[2].mode == "local"
 
 
 def test_a_child_is_its_part_at_its_index() -> None:
@@ -178,7 +199,7 @@ def test_a_part_child_carries_its_parts_recipe_never_the_parents_text() -> None:
     entry = VideoPartPlan(seconds=5, description="Uno.", effects=(SMOKE,), transition_in=None)
     parent = parent_brief(entry, text_layer=VideoTextLayer(text="Todo el video"))
     child = _child_brief(parent, entry, 1, None)
-    assert child.media.effects == (SMOKE,) and child.media.text_layer is None
+    assert child.media.effects == (SMOKE,) and child.media.text_layers == ()
     assert child.media.part is not None and child.media.part.effects == (SMOKE,)
     assert recipe_of(child)[0].effects == (SMOKE,)
 
@@ -191,7 +212,7 @@ def test_other_kinds_have_no_recipe() -> None:
 def test_a_brief_from_before_the_recipe_has_an_empty_valid_recipe(path: Path) -> None:
     brief = ContentBrief.model_validate(json.loads(path.read_text(encoding="utf-8")))
     for part in recipe_of(brief):
-        assert part.effects == () and part.segments == () and part.text_layer is None
+        assert part.effects == () and part.segments == () and part.text_layers == ()
         assert part.transition_in is None and part.mode != "local"
     assert validate_brief_recipe(brief, tenant_id=TENANT_ID) == ()
 
@@ -337,20 +358,20 @@ def test_saving_a_plan_with_a_stretch_of_another_business_is_refused(
 
 
 # ---------------------------------------------------------------------------
-# `local` fails closed until EF-05/EF-06: never a Seedance call, never a charge
+# `local` (EF-06): its stretches are made; what the engine does not draw yet fails closed
 
 
-def test_a_local_clip_is_refused_before_any_row_or_dispatch() -> None:
+def test_a_local_clip_with_effects_is_refused_before_any_row_or_dispatch() -> None:
+    """EF-06 makes a `local` Clip from its stretches and EF-08 lays the library's layers
+    over it; any OTHER effect (here fast motion as an effect) is still refused — and only
+    it: neither `local` nor its stretches."""
     service, repo, dispatcher = make_service(kit=make_kit(), voice=make_voice())
     brief = _clip(clip_reference_mode="local", segments=(_stretch(),), effects=(FAST,))
     with pytest.raises(RecipeRefused) as refused:
         service.create_draft(tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=brief, user_id=USER_ID)
-    assert _codes(refused.value.problems) == [
-        "local_unavailable",
-        "recipe_unavailable",  # its effects
-        "recipe_unavailable",  # its stretches
+    assert [(p.code, p.field) for p in refused.value.problems] == [
+        ("recipe_unavailable", "effects")
     ]
-    assert refused.value.reason == "local_unavailable"
     assert repo.drafts == {} and repo.briefs == {} and dispatcher.calls == []
 
 
@@ -383,14 +404,27 @@ def test_the_effects_pipeline_version_is_the_servers() -> None:
 @pytest.mark.parametrize(
     ("media", "field"),
     [
-        ({"effects": (SMOKE,)}, "effects"),
-        ({"text_layer": WORDS}, "text_layer"),
-        ({"segments": (_stretch(),)}, "segments"),
+        # (EF-14 composes the library's layers and the texts over a 9:16 Seedance Clip:
+        # `test_video_pipeline_recompose.py`)
+        # D4 (EF-11): stretches of own video never go to an `edit` — only a `reference`
+        # (`motion`) piece opens on them, prepared
+        (
+            {
+                "clip_reference_mode": "edit",
+                "clip_video_keys": (f"uploads/{TENANT_ID}/reel.mp4",),
+                "clip_image_keys": (f"uploads/{TENANT_ID}/p.jpg",),
+                "segments": (_stretch(),),
+            },
+            "segments",
+        ),
     ],
 )
 def test_any_recipe_is_refused_until_the_engine_exists(media: dict, field: str) -> None:
-    """EF-02: the owner never pays for a video without what he chose — a Clip with effects,
-    a text over the video or stretches of own video is refused before any row."""
+    """EF-02: the owner never pays for a video without what he chose — what the engine
+    still does not make is refused before any row. EF-14 composes the texts and the
+    library's layers over a 9:16 `reference` Clip made by Seedance (no longer here:
+    `test_video_pipeline_recompose.py`); stretches of own video in an `edit` are still
+    refused (D4)."""
     service, repo, dispatcher = make_service(kit=make_kit(), voice=make_voice())
     with pytest.raises(RecipeRefused) as refused:
         service.create_draft(
@@ -402,9 +436,95 @@ def test_any_recipe_is_refused_until_the_engine_exists(media: dict, field: str) 
     assert repo.drafts == {} and dispatcher.calls == []
 
 
-def test_a_parent_with_a_recipe_is_refused_but_its_plan_may_be_saved(
+def test_a_local_piece_carries_its_texts_now_that_the_compose_draws_them() -> None:
+    """EF-06 + EF-05: the texts of a `local` Clip or a `local` part are drawn over the
+    built video, so they are no longer `recipe_unavailable`; m-25103284: neither is a
+    text over a `reference` part made by Seedance (composed over its preview and its
+    final, `test_video_pipeline_recompose_parts.py`), while one over an `extend` part
+    still is. EF-08: a library layer over a `local` part is laid too, so it is no longer
+    refused either."""
+    from qualify_api.creative.video_pipeline.recipe import unbuilt_recipe_problems
+
+    local_clip = _clip(clip_reference_mode="local", segments=(_stretch(),), text_layers=(WORDS,))
+    assert unbuilt_recipe_problems(local_clip) == ()
+    parent = parent_brief(
+        VideoPartPlan(seconds=5, description="Uno.", text_layers=(WORDS,)),
+        VideoPartPlan(
+            mode="local",
+            seconds=5,
+            segments=(_stretch(),),
+            description="Dos.",
+            text_layers=(WORDS,),
+        ),
+        VideoPartPlan(
+            mode="local", seconds=5, segments=(_stretch(),), description="Tres.", effects=(SMOKE,)
+        ),
+        VideoPartPlan(mode="extend", seconds=4, description="Cuatro.", text_layers=(WORDS,)),
+    )
+    assert [(p.code, p.part, p.field) for p in unbuilt_recipe_problems(parent)] == [
+        ("recipe_unavailable", 4, "text_layers"),
+    ]
+
+
+def test_an_edit_part_with_texts_and_smoke_stays_refused() -> None:
+    """m-25103284 composes over a `reference` part only: an «Igual al original» (`edit`)
+    part comes out at the reel's own size, so its texts and layers stay refused."""
+    from qualify_api.creative.video_pipeline.recipe import unbuilt_recipe_problems
+
+    parent = parent_brief(
+        VideoPartPlan(seconds=5, description="Uno."),
+        VideoPartPlan(
+            mode="edit",
+            seconds=4,
+            description="Dos.",
+            clip_video_keys=(f"uploads/{TENANT_ID}/reel.mp4",),
+            text_layers=(WORDS,),
+            effects=(SMOKE,),
+        ),
+    )
+    assert sorted((p.code, p.part, p.field) for p in unbuilt_recipe_problems(parent)) == [
+        ("recipe_unavailable", 2, "effects"),
+        ("recipe_unavailable", 2, "text_layers"),
+    ]
+
+
+def test_a_local_text_in_a_design_the_video_does_not_draw_is_unknown_layout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A video text draws ED-13's four backgrounds (m-25029108): a `local` Clip whose text
+    asks for another ADR 49 design (the plate) is refused as `unknown_layout` on that text —
+    before any row or charge — and not as `recipe_unavailable`."""
+    from qualify_creative.layer_spec import LayoutId
+
+    from qualify_api.creative.queue_dispatch import SWITCH
+
+    monkeypatch.setenv(SWITCH, "queue")
+    band = VideoTextLayer(text="Hola", layout_id=LayoutId.PLATE, layout_version=LAYOUT_VERSION)
+    brief = _clip(clip_reference_mode="local", segments=(_stretch(),), text_layers=(band,))
+    service, repo, dispatcher = make_service(kit=make_kit(), voice=make_voice())
+    with pytest.raises(RecipeRefused) as refused:
+        service.create_draft(tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=brief, user_id=USER_ID)
+    assert [(p.code, p.part, p.field) for p in refused.value.problems] == [
+        ("unknown_layout", None, "text_layers[0].layout_id")
+    ]
+    assert repo.drafts == {} and dispatcher.calls == []
+    # the four backgrounds, at the catalog's version, go on
+    for layout_id in (LayoutId.SCRIM, LayoutId.BAND, LayoutId.BRAND_FILL, "shadow"):
+        fine = band.model_copy(update={"layout_id": layout_id})
+        ok = _clip(clip_reference_mode="local", segments=(_stretch(),), text_layers=(fine,))
+        draft = service.create_draft(
+            tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=ok, user_id=USER_ID
+        )
+        assert draft in repo.drafts
+
+
+def test_a_parent_with_an_unbuilt_recipe_is_refused_but_an_offered_plan_may_be_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rule (saving stays free, creating refuses what is not made yet) against this
+    module's v1-with-layers library, where `fundido` v1 is still OFFERED. In production
+    (ADR 50 D9, library v4) `fundido` v1 is not offered, so saving it is refused too:
+    `test_saving_a_hidden_transition_is_not_offered`."""
     from qualify_api.creative.video_pipeline.recipe import unbuilt_recipe_problems
 
     plan = (
@@ -414,7 +534,7 @@ def test_a_parent_with_a_recipe_is_refused_but_its_plan_may_be_saved(
     parent = parent_brief(*plan, text_layer=WORDS)
     assert [(p.code, p.part, p.field) for p in unbuilt_recipe_problems(parent)] == [
         ("recipe_unavailable", 2, "transition_in"),
-        ("recipe_unavailable", None, "text_layer"),
+        ("recipe_unavailable", None, "text_layers"),
     ]
     service, repo, _ = make_service(kit=make_kit(), voice=make_voice())
     with pytest.raises(RecipeRefused):
@@ -427,6 +547,63 @@ def test_a_parent_with_a_recipe_is_refused_but_its_plan_may_be_saved(
     assert _saved_parts(row)[1].transition_in == FADE
 
 
+def test_saving_a_hidden_transition_is_not_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR 50 D9 against the REAL default library: a plan carrying `fundido` v1 (hidden
+    until EF-16) is refused when saved again, `not_offered`, and nothing is written; the
+    same plan with `corte` is saved."""
+    from qualify_creative.effects import load_effects
+
+    from qualify_api.creative.video_pipeline import recipe
+
+    monkeypatch.setattr(recipe, "load_effects", load_effects)  # undo the v1 fixture
+    one = VideoPartPlan(seconds=5, description="Uno.")
+    two = VideoPartPlan(seconds=4, description="Dos.", transition_in=FADE)
+    row = _saving(monkeypatch, parent_brief(one, two))
+    with pytest.raises(PartsPlanRefused) as refused:
+        save_parts_plan(tenant_id=TENANT_ID, parent_id=uuid4(), parts=(one, two))
+    assert [(p.code, p.part, p.field) for p in refused.value.problems] == [
+        ("not_offered", 2, "transition_in")
+    ]
+    assert row.media is None
+    cut = two.model_copy(update={"transition_in": EffectUse(effect_id="corte", version=1)})
+    save_parts_plan(tenant_id=TENANT_ID, parent_id=uuid4(), parts=(one, cut))
+    assert _saved_parts(row)[1].transition_in == cut.transition_in
+
+
+def test_a_corte_between_parts_is_made_and_the_hidden_ones_are_not() -> None:
+    """ADR 50 D9: `corte`, the only transition offered, is the join's hard cut — creating
+    with it is not `recipe_unavailable`; `fundido` is not offered and not made. Checked
+    against the REAL default library (the autouse fixture's is v1)."""
+    from qualify_creative.effects import load_effects
+
+    from qualify_api.creative.video_pipeline.recipe import (
+        is_built_transition,
+        unbuilt_recipe_problems,
+        validate_brief_recipe,
+    )
+
+    cut = EffectUse(effect_id="corte", version=1)
+    assert is_built_transition(cut) and not is_built_transition(FADE)
+    assert not is_built_transition(None)
+    with_cut = parent_brief(
+        VideoPartPlan(seconds=5, description="Uno."),
+        VideoPartPlan(seconds=4, description="Dos.", transition_in=cut),
+    )
+    assert unbuilt_recipe_problems(with_cut) == ()
+    real = load_effects()
+    assert validate_brief_recipe(with_cut, library=real) == ()
+    with_fade = parent_brief(
+        VideoPartPlan(seconds=5, description="Uno."),
+        VideoPartPlan(seconds=4, description="Dos.", transition_in=FADE),
+    )
+    assert [(p.code, p.part, p.field) for p in unbuilt_recipe_problems(with_fade)] == [
+        ("recipe_unavailable", 2, "transition_in")
+    ]
+    assert [(p.code, p.part, p.field) for p in validate_brief_recipe(with_fade, library=real)] == [
+        ("not_offered", 2, "transition_in")
+    ]
+
+
 def test_a_part_with_a_recipe_makes_no_part_and_charges_nothing() -> None:
     plan = (
         VideoPartPlan(seconds=5, description="Uno."),
@@ -434,7 +611,9 @@ def test_a_part_with_a_recipe_makes_no_part_and_charges_nothing() -> None:
     )
     parts, _, repo, ledger, dispatcher, router, parent = world(plan=plan)
     brief = repo.briefs[repo.drafts[parent].brief_id]
-    smoky = plan[1].model_copy(update={"effects": (SMOKE,)})
+    # m-25103284: smoke over a `reference` part is composed now; fast motion as an
+    # effect is still not made
+    smoky = plan[1].model_copy(update={"effects": (FAST,)})
     repo.briefs[repo.drafts[parent].brief_id] = brief.model_copy(
         update={"media": brief.media.model_copy(update={"parts": (plan[0], smoky)})}
     )
@@ -453,11 +632,14 @@ def test_the_parents_whole_video_text_is_validated() -> None:
     parent = parent_brief(VideoPartPlan(seconds=5, description="Uno."), text_layer=bad)
     problems = validate_brief_recipe(parent)
     assert [(p.code, p.part, p.field) for p in problems] == [
-        ("unknown_layout", None, "text_layer.layout_id")
+        ("unknown_layout", None, "text_layers[0].layout_id")
     ]
 
 
-def test_a_plan_with_a_local_part_makes_no_part_and_charges_nothing() -> None:
+def test_a_plan_with_a_local_part_makes_it_and_charges_it_nothing() -> None:
+    """EF-06: a `local` part is made like the others — its child stamped for the local
+    pipeline, its charge of 0 creations, 0 vistas previas, 0 seconds (D3); the
+    `reference` part beside it is charged as before."""
     plan = (
         VideoPartPlan(seconds=5, description="Uno."),
         VideoPartPlan(seconds=5, description="Dos."),
@@ -468,23 +650,32 @@ def test_a_plan_with_a_local_part_makes_no_part_and_charges_nothing() -> None:
     repo.briefs[repo.drafts[parent].brief_id] = brief.model_copy(
         update={"media": brief.media.model_copy(update={"parts": (plan[0], local)})}
     )
-    before = dict(ledger.rows)
-    calls = len(router.budgets)
-    with pytest.raises(PartsLocalUnavailable) as refused:
-        parts.create_parts(tenant_id=TENANT_ID, parent_id=parent, user_id=USER_ID)
-    assert refusal_of(refused.value) == ("local_unavailable", None, 0)
-    assert repo.parts_of(tenant_id=TENANT_ID, parent_id=parent) == ()
-    assert ledger.rows == before and dispatcher.calls == [] and len(router.budgets) == calls
+    ids = parts.create_parts(tenant_id=TENANT_ID, parent_id=parent, user_id=USER_ID)
+    assert len(ids) == 2 and len(dispatcher.calls) == 2
+    child = repo.briefs[repo.drafts[ids[1]].brief_id]
+    assert child.media.clip_reference_mode == "local"
+    assert child.media.effects_pipeline_version == 1
+    first = repo.briefs[repo.drafts[ids[0]].brief_id]
+    assert first.media.effects_pipeline_version == 0
+    assert parts.estimated_usd([child]) == 0
+    prices = {key[0]: row for key, row in ledger.rows.items()}
+    assert ledger_price(prices[ids[1]]) == ("local_video", 0, 0, 0)
+    assert ledger_price(prices[ids[0]])[2] == 1  # the `reference` part: one vista previa
 
 
-def test_a_parent_with_a_local_part_is_refused_at_creation() -> None:
+def test_a_stored_local_refusal_still_reads() -> None:
+    """EF-06 no longer raises `PartsLocalUnavailable`; a refusal stored before it reads."""
+    assert refusal_of(PartsLocalUnavailable()) == ("local_unavailable", None, 0)
+
+
+def test_a_parent_with_a_local_part_may_be_created() -> None:
+    """EF-06: a `local` part is made — the parent with one is no longer refused."""
     service, repo, _ = make_service(kit=make_kit(), voice=make_voice())
     local = VideoPartPlan(mode="local", seconds=5, segments=(_stretch(),), description="Uno.")
-    with pytest.raises(RecipeRefused, match="local_unavailable"):
-        service.create_draft(
-            tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=parent_brief(local), user_id=USER_ID
-        )
-    assert repo.drafts == {}
+    service.create_draft(
+        tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=parent_brief(local), user_id=USER_ID
+    )
+    assert len(repo.drafts) == 1
 
 
 def test_a_recipe_refusal_of_a_part_is_a_stored_code() -> None:
@@ -494,13 +685,16 @@ def test_a_recipe_refusal_of_a_part_is_a_stored_code() -> None:
     assert refusal_of(refused) == ("effects_invalid", 2, 0)
 
 
-def test_the_producer_never_sends_a_local_clip_to_seedance() -> None:
+def test_the_producer_never_sends_an_unstamped_local_clip_to_seedance() -> None:
+    """A `local` brief the server never stamped (`effects_pipeline_version` 0: stored
+    before EF-06) is refused before any read — never made as a Seedance clip."""
     from .test_creative_media import TENANT_ID as MEDIA_TENANT
     from .test_creative_media import MemoryStore, SpyVendor, _produce, _producer
 
     vendor = SpyVendor()
     stretch = _stretch(f"uploads/{MEDIA_TENANT}/mi-cocina.mp4")
     brief = _clip(clip_reference_mode="local", segments=(stretch,))
+    assert brief.media.effects_pipeline_version == 0
     outcome = _produce(_producer(MemoryStore(), vendor), brief, uuid4())
     assert outcome.failure == FailureReason.INVALID_PARAMETERS.value
     assert outcome.detail == LOCAL_CLIP_UNAVAILABLE
@@ -540,7 +734,7 @@ def test_reordering_keeps_each_parts_effects(monkeypatch: pytest.MonkeyPatch) ->
     save_parts_plan(tenant_id=TENANT_ID, parent_id=uuid4(), parts=(two, three, one))
     assert _saved_parts(row) == (two, three, one)
     assert [p.effects for p in _saved_parts(row)] == [(TEXT,), (), (SMOKE,)]
-    assert _saved_parts(row)[0].text_layer == WORDS
+    assert _saved_parts(row)[0].text_layers == (WORDS,)
     assert _saved_parts(row)[1].transition_in == FADE
 
 
@@ -603,13 +797,35 @@ def test_the_same_effect_chosen_differently_is_refused(other: EffectUse) -> None
     [
         VideoTextLayer(text="Otra cosa", place="top"),
         VideoTextLayer(text="Shawarma mixto", place="bottom"),
-        VideoTextLayer(text="Shawarma mixto", place="top", layout_id="band", layout_version=1),
+        # the design named explicitly (EF-05: the scrim is the one a video text draws)
+        VideoTextLayer(
+            text="Shawarma mixto", place="top", layout_id="scrim", layout_version=LAYOUT_VERSION
+        ),
     ],
     ids=["words", "place", "design"],
 )
-def test_joining_two_parts_with_different_texts_is_refused(other: VideoTextLayer) -> None:
+def test_joining_two_parts_with_different_texts_keeps_both(other: VideoTextLayer) -> None:
+    """ED-15: a part holds up to 3 texts, so two different texts are both kept, each at
+    its own place in the joined part (EF-02 refused them: one text per part)."""
+    merged = merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=other), REEL)
+    assert merged.text_layers == (
+        WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0}),
+        other.model_copy(update={"start_s": 2.0, "end_s": 5.0}),
+    )
+
+
+def test_joining_parts_with_more_than_three_texts_is_refused() -> None:
+    """ED-15: the joined part keeps every text of both — never more than 3."""
+    two = (
+        VideoTextLayer(text="Uno", place="top"),
+        VideoTextLayer(text="Dos", place="bottom"),
+    )
+    others = (
+        VideoTextLayer(text="Tres", place="top"),
+        VideoTextLayer(text="Cuatro", place="bottom"),
+    )
     with pytest.raises(PartsPlanRefused) as refused:
-        merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=other), REEL)
+        merge_short_part(_cut(0, 2, text_layers=two), _cut(1, 3, text_layers=others), REEL)
     assert refused.value.reason == PLAN_MERGE_TEXT
 
 
@@ -637,7 +853,7 @@ def test_joining_two_parts_keeps_both_parts_effects(monkeypatch: pytest.MonkeyPa
         embers.model_copy(update={"start_s": 2.5, "end_s": 4.5}),
         VAPOR.model_copy(update={"start_s": 2.0, "end_s": 5.0}),
     )
-    assert merged.text_layer == WORDS.model_copy(update={"start_s": 2.0, "end_s": 5.0})
+    assert merged.text_layers == (WORDS.model_copy(update={"start_s": 2.0, "end_s": 5.0}),)
     assert merged.transition_in is None  # the first part's (none): the fade is now inside
     assert (merged.mode, merged.mode_reason, merged.mode_rule_version) == (
         "edit",
@@ -649,7 +865,7 @@ def test_joining_two_parts_keeps_both_parts_effects(monkeypatch: pytest.MonkeyPa
     row = _saving(monkeypatch, parent_brief(first, second, third))
     save_parts_plan(tenant_id=TENANT_ID, parent_id=uuid4(), parts=(merged, third), analysis=REEL)
     saved = _saved_parts(row)
-    assert saved[0].effects == merged.effects and saved[0].text_layer == merged.text_layer
+    assert saved[0].effects == merged.effects and saved[0].text_layers == merged.text_layers
     assert saved[0].shot_indexes == (0, 1) and saved[1] == third
 
 
@@ -696,20 +912,24 @@ def test_the_same_effect_that_does_not_meet_is_refused_never_filled_in() -> None
 
 def test_a_text_for_the_whole_part_gets_explicit_times() -> None:
     _, text = merged_recipe(_cut(0, 2, text_layer=WORDS), _cut(1, 3))
-    assert text == WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0})
+    assert text == (WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0}),)
     _, same = merged_recipe(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=WORDS))
-    assert same == WORDS.model_copy(update={"start_s": 0.0, "end_s": 5.0})
+    assert same == (WORDS.model_copy(update={"start_s": 0.0, "end_s": 5.0}),)
     ending = WORDS.model_copy(update={"start_s": 1.0, "end_s": 2.0})
     starting = WORDS.model_copy(update={"start_s": 0.0, "end_s": 1.0})
     _, met = merged_recipe(_cut(0, 2, text_layer=ending), _cut(1, 3, text_layer=starting))
-    assert met == WORDS.model_copy(update={"start_s": 1.0, "end_s": 3.0})
+    assert met == (WORDS.model_copy(update={"start_s": 1.0, "end_s": 3.0}),)
 
 
-def test_the_same_text_that_does_not_meet_is_refused() -> None:
+def test_the_same_text_that_does_not_meet_stays_two_texts() -> None:
+    """ED-15: the same words at 0-2 s of the first part and at 1-2 s of the second do not
+    meet: two texts (0-2 and 3-4 s of the joined part), never one filled in between."""
     late = WORDS.model_copy(update={"start_s": 1.0, "end_s": 2.0})
-    with pytest.raises(PartsPlanRefused) as refused:
-        merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=late), REEL)
-    assert refused.value.reason == PLAN_MERGE_TEXT
+    merged = merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=late), REEL)
+    assert merged.text_layers == (
+        WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0}),
+        WORDS.model_copy(update={"start_s": 3.0, "end_s": 4.0}),
+    )
 
 
 def test_a_join_of_fractional_cuts_fits_the_joined_length() -> None:
@@ -729,7 +949,7 @@ def test_a_join_of_fractional_cuts_fits_the_joined_length() -> None:
         TEXT.model_copy(update={"start_s": 0.0, "end_s": 2.0}),
         SMOKE.model_copy(update={"start_s": 2.0, "end_s": 4.0}),
     )
-    assert merged.text_layer == WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0})
+    assert merged.text_layers == (WORDS.model_copy(update={"start_s": 0.0, "end_s": 2.0}),)
     lost = EffectUse(effect_id="humo_capa", version=1, start_s=2.5, end_s=3.0)
     with pytest.raises(PartsPlanRefused) as refused:
         merge_short_part(cut(0, 2), cut(1, 3, effects=(lost,)), reel)  # would start at 4.5
@@ -824,8 +1044,10 @@ def test_a_local_part_must_last_its_seconds() -> None:
     short = SourceSegment(key=OWN, start_s=0.0, end_s=6.0, speed=3.0)
     part = PartRecipe(index=1, mode="local", seconds=5, segments=(short,))
     problems = validate_recipe((part,), video_by_parts=True)
-    assert [(p.code, p.part, p.field) for p in problems] == [
-        ("segments_length_mismatch", 1, "segments")
+    # option A: 2 s is also under the speed step's 3 s
+    assert [(p.code, p.part, p.field, p.duration_s) for p in problems] == [
+        ("local_length_out_of_range", 1, "segments", 2.0),
+        ("segments_length_mismatch", 1, "segments", 2.0),
     ]
     fits = SourceSegment(key=OWN, start_s=0.0, end_s=15.3, speed=3.0)  # 5.1 s: within 0.5
     ok = part.model_copy(update={"segments": (fits,)})
@@ -837,4 +1059,125 @@ def test_a_local_clip_lasts_3_to_60_seconds(end_s: float, ok: bool) -> None:
     stretch = SourceSegment(key=OWN, start_s=0.0, end_s=end_s)
     clip = PartRecipe(index=1, mode="local", seconds=5, segments=(stretch,))
     problems = validate_recipe((clip,), video_by_parts=False)
-    assert _codes(problems) == ([] if ok else ["local_length_out_of_range"])
+    assert "local_length_out_of_range" in _codes(problems) if not ok else problems == ()
+
+
+@pytest.mark.parametrize(
+    ("start_s", "end_s", "speed", "refused"),
+    [
+        (0.0, 60.0, 1.0, False),  # exactly 60 s of source: made
+        (10.0, 70.03, 2.0, False),  # within a frame of float slack
+        (0.0, 60.5, 2.0, True),
+        (30.0, 120.0, 10.0, True),  # 90 s of source at ×10: 9 s out, still refused
+        (0.0, 1800.0, 30.0, True),  # the ×30 case the limit is for
+    ],
+)
+def test_a_video_stretch_takes_at_most_60_seconds_of_its_source(
+    start_s: float, end_s: float, speed: float, refused: bool
+) -> None:
+    """m-25042483: each video stretch reads at most 60 s of its source, whatever its
+    speed — refused before anything is created, with how much it takes."""
+    long = SourceSegment(key=OWN, start_s=start_s, end_s=end_s, speed=speed)
+    short = SourceSegment(key=OWN, start_s=0.0, end_s=20.0, speed=2.0)
+    for by_parts, number in ((False, None), (True, 2)):
+        seconds = (end_s - start_s) / speed + 10.0
+        part = PartRecipe(index=2, mode="local", seconds=seconds, segments=(short, long))
+        problems = [
+            (p.code, p.part, p.field, p.duration_s)
+            for p in validate_recipe((part,), video_by_parts=by_parts)
+            if p.code == "segment_source_too_long"
+        ]
+        want = [("segment_source_too_long", number, "segments", round(end_s - start_s, 1))]
+        assert problems == (want if refused else [])
+
+
+def test_a_photo_is_never_a_long_stretch() -> None:
+    """Photos have their own 1-5 s; the 60 s of source is a video stretch's."""
+    photo = SourceSegment(key=OWN, start_s=0.0, end_s=4.0, kind="photo")
+    video = SourceSegment(key=OWN, start_s=0.0, end_s=30.0, speed=10.0)
+    part = PartRecipe(index=1, mode="local", seconds=7, segments=(video, photo))
+    assert "segment_source_too_long" not in _codes(validate_recipe((part,), video_by_parts=False))
+
+
+# ---------------------------------------------------------------------------
+# ED-15: the parent's VideoRecipe — what crosses parts, in seconds of the whole video
+
+
+def _whole(**fields: Any) -> VideoRecipe:
+    parts = (PartRecipe(index=1, seconds=5), PartRecipe(index=2, seconds=4))
+    return VideoRecipe(parts=parts, **fields)
+
+
+def test_a_parent_without_a_video_recipe_reads_and_with_one_round_trips() -> None:
+    plan = (
+        VideoPartPlan(seconds=5, description="Uno."),
+        VideoPartPlan(seconds=4, description="Dos."),
+    )
+    stored = json.loads(parent_brief(*plan).model_dump_json())
+    del stored["media"]["video_recipe"]  # a parent stored before ED-15
+    assert ContentBrief.model_validate(stored).media.video_recipe is None
+    recipe = _whole(
+        text_layers=(WORDS.model_copy(update={"start_s": 3.0, "end_s": 7.0}),),
+        effects=(SMOKE.model_copy(update={"start_s": 4.0, "end_s": 6.0}),),
+    )
+    parent = parent_brief(*plan, video_recipe=recipe)
+    again = ContentBrief.model_validate_json(parent.model_dump_json())
+    assert again == parent and again.media.video_recipe == recipe
+    assert validate_brief_recipe(parent, tenant_id=TENANT_ID) == ()
+
+
+def test_a_video_recipe_is_only_a_parents() -> None:
+    with pytest.raises(ValueError, match="effects_not_for_kind"):
+        _clip(video_recipe=_whole())
+
+
+def test_a_video_recipe_has_a_parts_limits_in_whole_video_seconds() -> None:
+    late = WORDS.model_copy(update={"start_s": 8.0, "end_s": 10.0})  # the video lasts 9 s
+    clash = (
+        WORDS.model_copy(update={"start_s": 0.0, "end_s": 4.0}),
+        WORDS.model_copy(update={"text": "Otro", "start_s": 3.0, "end_s": 5.0}),
+    )
+    twice = (VAPOR.model_copy(update={"start_s": 5.0, "end_s": 8.0}),) * 2
+    problems = validate_video_recipe(_whole(text_layers=(*clash, late), effects=twice))
+    assert [(p.code, p.part, p.field) for p in problems] == [
+        ("span_outside_part", None, "text_layers[2]"),
+        ("texts_overlap", None, "text_layers[1]"),
+        ("too_many_of_effect", None, "effects[1]"),  # v1 (this file's library): one use
+    ]
+    fade = validate_video_recipe(_whole(effects=(FADE,)))
+    assert [(p.code, p.part) for p in fade] == [("transition_in_effects", None)]
+
+
+def test_a_parent_with_a_video_recipe_is_refused_until_the_engine_exists() -> None:
+    from qualify_api.creative.video_pipeline.recipe import unbuilt_recipe_problems
+
+    parent = parent_brief(
+        VideoPartPlan(seconds=5, description="Uno."),
+        VideoPartPlan(seconds=4, description="Dos."),
+        video_recipe=_whole(),
+    )
+    assert [(p.code, p.part, p.field) for p in unbuilt_recipe_problems(parent)] == [
+        ("recipe_unavailable", None, "video_recipe")
+    ]
+
+
+def test_a_parts_child_never_carries_the_parents_video_recipe() -> None:
+    from qualify_api.creative.parts import _child_brief
+
+    entry = VideoPartPlan(seconds=5, description="Uno.", effects=(SMOKE,))
+    parent = parent_brief(
+        entry, VideoPartPlan(seconds=4, description="Dos."), video_recipe=_whole()
+    )
+    child = _child_brief(parent, entry, 1, None)
+    assert child.media.video_recipe is None and child.media.part is not None
+    assert recipe_of(child)[0].effects == (SMOKE,)
+
+
+def test_a_text_that_meets_itself_with_another_fade_is_one_text_with_the_first_fade() -> None:
+    """EF-05 (owner-chosen fade): a text that runs on across the join never appears again,
+    so the second part's fade has nothing to fade — the same words, place and design are
+    one text, with the fade it appeared with (the first part's)."""
+    slow = WORDS.model_copy(update={"fade_s": 1.0})
+    merged = merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=slow), REEL)
+    assert merged.text_layers == (WORDS.model_copy(update={"start_s": 0.0, "end_s": 5.0}),)
+    assert merged.text_layers[0].fade_s == 0.5

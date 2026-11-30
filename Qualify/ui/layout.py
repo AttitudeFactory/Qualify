@@ -46,7 +46,14 @@ from ..pending_state import HEARTBEAT_MS, PendingState
 from ..r2_media import BACKEND_BASE
 from . import tokens as T
 from .nav_vm import FROM_APPROVED, FROM_WEEK, HOME_ROUTE, URL_FROM, is_current
-from .primitives import loading_spinner, media_thumb, tone_badge
+from .primitives import (
+    MARK_Q,
+    MARK_WAVES,
+    loading_spinner,
+    media_thumb,
+    theme_toggle,
+    tone_badge,
+)
 from .state import NavState
 
 LANDING_URL = "https://qualify.la"
@@ -83,12 +90,11 @@ NAV_ZONES: list[tuple[str, str, list[Item]]] = [
             # One place to answer (founder decision 3): messages, buyers, comments,
             # WhatsApp chats and interested people are tabs of «Por responder».
             ("Por responder", "messages-square", RESPOND_ROUTE, True),
-            # WA-12: the WhatsApp module. m-25029799 (BU-A11): its chats are attended
-            # only in «Por responder» (they count there, once); what is left here is
-            # «Tu número» — no chats, no badge. Its promotions have their own entry in
-            # «Publica» (m-25017862), its menu is in «Ajustes de chats» (m-25017861). It
-            # leaves the menu when «Tu número» moves into «Tus redes» (m-25027373).
-            ("WhatsApp", "message-circle", "/whatsapp", True),
+            # WA-12's «WhatsApp» entry is gone (m-25027373, BU-A10): its chats are
+            # attended here, in «Por responder» (m-25029799); its promotions have their
+            # own entry in «Publica» (m-25017862); its menu, profile, QR codes and
+            # payment methods are in «Ajustes de chats»; the number's state and
+            # activity in «Tus redes». An old `/whatsapp` address redirects there.
             # m-25017861 (D1, founder 2026-11-12): what the owner prepares once (the
             # menu, the starter questions…) lives apart from the messages, last in the
             # zone: answering comes first.
@@ -154,7 +160,7 @@ NAV_BUSINESS: list[Item] = [
 # `neutral` (the tone of «Pronto») where nothing is urgent. At 0 nothing is rendered.
 NAV_COUNTERS: dict[str, tuple[rx.Var, str, rx.Var]] = {
     # m-25029799: WhatsApp's chats count only here (`attention.total`, each chat once);
-    # the «WhatsApp» entry holds no chats any more, so it carries no number.
+    # there is no «WhatsApp» entry any more (m-25027373).
     "Por responder": (PendingState.respond_badge, "warn", PendingState.respond_aria),
     "Por aprobar": (PendingState.approve_badge, "neutral", PendingState.approve_aria),
     "Tu semana": (PendingState.schedule_badge, "neutral", PendingState.schedule_aria),
@@ -280,22 +286,6 @@ if (!window.__qZenKey) {
 """
 
 
-# The Lucide `radar` icon (ISC), rotated 90° so its needle is the tail of a Q, and split
-# in two layers: the Q (inner ring, centre dot, needle) and the waves (outer ring, the
-# stray dot). Same 24-unit paths as the icon — nothing redrawn.
-_MARK_Q: tuple[str, ...] = (
-    "M16.24 7.76A6 6 0 1 0 8.23 16.67",
-    "M17.99 11.66A6 6 0 0 1 15.77 16.67",
-    "M12 18h.01",
-    "m13.41 10.59 5.66-5.66",
-)
-_MARK_WAVES: tuple[str, ...] = (
-    "M19.07 4.93A10 10 0 0 0 6.99 3.34",
-    "M2.29 9.62A10 10 0 1 0 21.31 8.35",
-    "M4 6h.01",
-)
-
-
 def qualify_mark(size: int = 22) -> rx.Component:
     """The isotype (decided 2026-10-12): a Q that is also a radar. One hue, two
     luminosities — the Q in accent 11, the waves in accent 9 at 45 % — so the near
@@ -305,11 +295,11 @@ def qualify_mark(size: int = 22) -> rx.Component:
     return svg(
         svg.g(
             svg.g(
-                *(svg.path(d=d) for d in _MARK_WAVES),
+                *(svg.path(d=d) for d in MARK_WAVES),
                 stroke="var(--accent-9)",
                 stroke_opacity="0.45",
             ),
-            svg.g(*(svg.path(d=d) for d in _MARK_Q), stroke="var(--accent-11)"),
+            svg.g(*(svg.path(d=d) for d in MARK_Q), stroke="var(--accent-11)"),
             svg.circle(cx=12, cy=12, r=2, fill="var(--accent-11)", stroke="var(--accent-11)"),
             fill="none",
             stroke_width="2",
@@ -1028,7 +1018,7 @@ def page_header(
         rx.spacer(),
         *actions,
         # Ghost: the toggle is a page control, never the page's one solid action (P3).
-        rx.color_mode.button(variant="ghost", color_scheme="gray"),
+        theme_toggle(),
         width="100%",
         padding=T.PAD_HEADER,
         align="center",

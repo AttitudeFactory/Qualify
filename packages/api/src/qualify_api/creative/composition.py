@@ -26,7 +26,7 @@ import os
 from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_creative.adapters.anthropic_copy import AnthropicCopyAdapter
@@ -83,6 +83,7 @@ from qualify_api.creative.brand_fonts import DbBrandFontFiles
 from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_names import DbBrandNames
 from qualify_api.creative.brand_service import BrandKitService
+from qualify_api.creative.clip_avatar import db_generated_sources
 from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.dispatch import InlineDispatcher, record_progress
 from qualify_api.creative.gallery_media import DbGalleryMedia
@@ -174,6 +175,35 @@ def public_media_ready() -> bool:
     except Exception:  # noqa: BLE001 — any missing R2 setting means "not ready"
         return False
     return True
+
+
+#: Which vendor renders the two avatar kinds. HeyGen is retired (2026-10-16): the
+#: talking presenter is OmniHuman (photo + Seed Speech voice, lips in sync), the scene
+#: video Seedance. Read per call, like the keys: an env change, nothing else. Moved here
+#: from `Qualify/creative_provider.py` (m-25121346) so the monthly post's job reads the
+#: same engine «Crear pieza» shows.
+VIDEO_ENGINE_ENV = "QUALIFY_VIDEO_ENGINE"
+VIDEO_ENGINES = ("omnihuman", "seedance")
+#: The two keys the talking presenter needs (Seed Speech reads, OmniHuman animates).
+PRESENTER_KEY_ENVS = ("QUALIFY_BYTEPLUS_SPEECH_API_KEY", "QUALIFY_BYTEPLUS_CV_API_KEY")
+
+
+def presenter_keys_ready() -> bool:
+    return all(os.environ.get(name, "").strip() for name in PRESENTER_KEY_ENVS)
+
+
+def configured_video_engine() -> str:
+    """`QUALIFY_VIDEO_ENGINE` when it names a live engine; otherwise OmniHuman once both
+    of its keys are set (§ request 2026-10-16: «dejar todo preparado para cuando tenga
+    las api key»), Seedance until then. A stale `heygen` falls through the same way."""
+    value = (os.environ.get(VIDEO_ENGINE_ENV) or "").strip().lower()
+    if value in VIDEO_ENGINES:
+        return value
+    if not presenter_keys_ready():
+        return "seedance"
+    # OmniHuman downloads the photo and the voice: without a public URL (a local run, no
+    # tunnel) every presenter would fail after its frame and voice were paid for
+    return "omnihuman" if public_media_ready() else "seedance"
 
 
 def _check_reference_url(url: str, *, content_type: str, size: int) -> None:
@@ -378,10 +408,9 @@ def production_content_service() -> ContentService:
     seedance = SeedanceVideoAdapter(model=seedance_model, base_url=ark_base_url)
     # the brand's logo may live in R2 (Brand Kit, 2026-10-01): read it there
     store = R2ReadingMediaStore(LocalMediaStore(media_root()))
-    remotion = RemotionTemplateAdapter(
-        RemotionRenderClient(os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL),
-        read_media=store.read,
-    )
+    # one client of our render service: the templates' and a local video's texts (EF-05)
+    render_client = RemotionRenderClient(os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL)
+    remotion = RemotionTemplateAdapter(render_client, read_media=store.read)
     router = CreativeRouter(
         # the models under test are traced in Langfuse (Claude, Seedream, Seedance —
         # not Remotion, 2026-10-13); a no-op without LANGFUSE_* keys
@@ -477,6 +506,15 @@ def production_content_service() -> ContentService:
             part_joins=_part_joins(),
             # VE-13: the previous part a «Sigue a la anterior» part continues
             previous_parts=_previous_parts(),
+            # EF-06 + EF-05: a `local` video's texts, drawn by the same render service
+            render_client=render_client,
+            # m-25112920: which stretches of a `local` Clip are its avatar blocks' videos
+            clip_avatar_sources=db_generated_sources,
+            # m-25128784: a character scene's saved character, byte for byte (m-25129385),
+            # and a Clip's made scenes for its assembly — both behind
+            # QUALIFY_CLIP_CHARACTER_SCENE (off: no scene exists, nothing is read)
+            character_references=_character_references(),
+            character_scene_videos=_character_scene_videos,
         ),
     )
     service.dispatcher = (
@@ -485,6 +523,43 @@ def production_content_service() -> ContentService:
         else InlineDispatcher(service.run_generation, service.run_finalize)
     )
     return service
+
+
+def _open_business_character(tenant_id: UUID, brand_id: UUID, key: str) -> Any:
+    """A saved character's drawing, read through the business-bounded door — R2 is opened
+    only when a scene really reads one (never at compose time)."""
+    from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
+    from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415
+    from qualify_shared.objects.s3 import R2ObjectStore  # noqa: PLC0415
+
+    gate = ObjectGate(R2ObjectStore(R2Settings.from_env()))
+    return gate.open_business_character(tenant_id, brand_id, key)
+
+
+def _character_references() -> Any:
+    """m-25128784: the scene's `CharacterReferenceSource` over m-25129385's saved
+    characters (`character_reference`, which refuses while the switch is off) and their
+    drawings' bytes, never re-encoded."""
+    from qualify_api.creative.business_characters import (  # noqa: PLC0415
+        production_business_character_service,
+    )
+    from qualify_api.creative.character_scene import business_character_source  # noqa: PLC0415
+
+    return business_character_source(
+        production_business_character_service(), _open_business_character
+    )
+
+
+def _character_scene_videos(tenant_id: UUID, clip_id: UUID, brief: Any) -> Any:
+    """m-25128784 PR 2: a Clip's made scenes as its assembly lays them (RLS reads)."""
+    from qualify_api.creative.character_scene import (  # noqa: PLC0415
+        PostgresCharacterSceneStore,
+        clip_scene_sources,
+    )
+
+    return clip_scene_sources(
+        PostgresCharacterSceneStore(), tenant_id=tenant_id, clip_id=clip_id, brief=brief
+    )
 
 
 def _part_windows() -> PartWindows:
