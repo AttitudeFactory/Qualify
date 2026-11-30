@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import shutil
+from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
 from uuid import uuid4
@@ -13,7 +14,26 @@ import pytest
 from PIL import Image
 from qualify_creative.video.still import VideoStillError, poster_from_video_file
 
-from qualify_api.creative.story_covers import PIECE_FILES, cover_key, vertical_jpeg
+from qualify_api.creative.story_covers import (
+    COVER_WAIT,
+    PIECE_FILES,
+    cover_key,
+    cover_wait,
+    recently_approved,
+    vertical_jpeg,
+)
+
+
+def test_a_cover_is_waited_for_only_after_a_recent_approval() -> None:
+    """m-25188222: what the screens say of a historia blocked only by its video's cover."""
+    now = datetime.now(UTC)
+    assert cover_wait([], now) == "pending"
+    assert cover_wait(["failed"], now) == "failed"
+    assert cover_wait(["failed"], now - 2 * COVER_WAIT) == "failed"
+    assert cover_wait([], now - 2 * COVER_WAIT) is None  # the worker is late: no promise
+    assert cover_wait([], None) is None
+    assert cover_wait(["stored"], now) is None
+    assert recently_approved(now - COVER_WAIT / 2) and not recently_approved(now - COVER_WAIT)
 
 
 def jpeg(width: int, height: int) -> bytes:

@@ -15,10 +15,16 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from qualify_api.ads.story_readiness import StoryBlock, files_block
 from qualify_api.ads.unpublished import ImageAdForm
 from qualify_api.ads.unpublished_repository import NOT_PUBLISHED_BY_QUALIFY
 from qualify_api.ads.wizard import _saved_ad_destination
-from qualify_api.creative.story_covers import PIECE_FILES
+from qualify_api.creative.story_covers import (
+    COVER_STATES,
+    PIECE_FILES,
+    cover_wait,
+    recently_approved,
+)
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -174,7 +180,7 @@ def story_ad_ready(tenant_id: UUID, draft_id: UUID) -> bool:
 # HIS-1 (m-25130281): `_PIECE`/`_ASSETS` for many pieces at once, built FROM them so the
 # card's check and the wizard can never disagree on what qualifies.
 _PIECES = text(
-    _PIECE.text.replace("SELECT d.brand_id", "SELECT d.id,d.brand_id", 1).replace(
+    _PIECE.text.replace("SELECT d.brand_id", "SELECT d.id,d.approved_at,d.brand_id", 1).replace(
         "WHERE d.id=:draft", "WHERE d.id=ANY(:drafts)", 1
     )
 )
@@ -189,13 +195,21 @@ assert "ANY(:drafts)" in _ASSETS_MANY.text and "version_id," in _ASSETS_MANY.tex
 
 def story_ads_ready(tenant_id: UUID, draft_ids: list[UUID]) -> set[UUID]:
     """`story_ad_ready` for a whole gallery in one session: the pieces the story-only ad
-    can be made from. Two reads plus one per brand, whatever the number of pieces."""
+    can be made from."""
+    return story_ad_offers(tenant_id, draft_ids)[0]
+
+
+def story_ad_offers(tenant_id: UUID, draft_ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
+    """(ready, cover pending): the pieces the story-only ad can be made from, and those
+    that will be once N1's cover of their video is made (m-25188222) — recently approved,
+    an ad account, a 9:16 video and no cover row yet. Two reads plus one per brand, and
+    one more only when a recent approval waits for its cover."""
     if not draft_ids:
-        return set()
+        return set(), set()
     with tenant_session(tenant_id) as session:
         pieces = list(session.execute(_PIECES, {"drafts": draft_ids, "story": True}).mappings())
         if not pieces:
-            return set()
+            return set(), set()
         brands = {piece["brand_id"] for piece in pieces}
         with_accounts = {
             brand for brand in brands if session.execute(_ACCOUNTS, {"brand": brand}).first()
@@ -204,12 +218,28 @@ def story_ads_ready(tenant_id: UUID, draft_ids: list[UUID]) -> set[UUID]:
         ids = [piece["id"] for piece in pieces]
         for row in session.execute(_ASSETS_MANY, {"drafts": ids}).mappings():
             assets.setdefault((row["draft_id"], row["version_id"]), []).append(dict(row))
-    return {
-        piece["id"]
-        for piece in pieces
-        if piece["brand_id"] in with_accounts
-        and story_kinds(assets.get((piece["id"], piece["active_version_id"]), []))
+        ready, waiting = set(), {}
+        for piece in pieces:
+            if piece["brand_id"] not in with_accounts:
+                continue
+            files = assets.get((piece["id"], piece["active_version_id"]), [])
+            if story_kinds(files):
+                ready.add(piece["id"])
+            elif recently_approved(piece["approved_at"]) and (
+                files_block(files) is StoryBlock.VIDEO_WITHOUT_COVER
+            ):
+                waiting[piece["id"]] = piece
+        states: dict[UUID, list[str]] = {piece_id: [] for piece_id in waiting}
+        if waiting:
+            for row in session.execute(COVER_STATES, {"drafts": list(waiting)}).mappings():
+                if row["version_id"] == waiting[row["draft_id"]]["active_version_id"]:
+                    states[row["draft_id"]].append(row["state"])
+    pending = {
+        piece_id
+        for piece_id, piece in waiting.items()
+        if cover_wait(states[piece_id], piece["approved_at"]) == "pending"
     }
+    return ready, pending
 
 
 def existing_story_ad(tenant_id: UUID, draft_id: UUID) -> tuple[str, str]:

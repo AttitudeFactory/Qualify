@@ -106,7 +106,7 @@ from .planner_vm import (
     time_label_12h,
     week_label,
 )
-from .promotion_unpublished_provider import story_ads_ready
+from .promotion_unpublished_provider import story_ad_offers
 from .r2_media import is_r2_key, issue_view_path
 
 logger = logging.getLogger(__name__)
@@ -377,10 +377,11 @@ def _with_story_ads(tenant_id: UUID, options: list[PostOptionVM]) -> list[PostOp
     to an empty wizard. One batched read; a failed read hides every such link."""
     wanted = [UUID(o.post_id) for o in options if o.is_story and o.is_approved]
     try:
-        ready = {str(i) for i in story_ads_ready(tenant_id, wanted)} if wanted else set()
+        offers = story_ad_offers(tenant_id, wanted) if wanted else (set(), set())
+        ready, waiting = ({str(i) for i in ids} for ids in offers)
     except Exception as exc:  # noqa: BLE001 — no link is better than a dead end
         logger.warning("story ad readiness read failed: %s", type(exc).__name__)
-        ready = set()
+        ready, waiting = set(), set()
     # N3 (m-25142902): and the ones that already have a story ad, said on the card.
     try:
         having = {str(i) for i in story_ads(tenant_id, wanted)} if wanted else set()
@@ -388,8 +389,13 @@ def _with_story_ads(tenant_id: UUID, options: list[PostOptionVM]) -> list[PostOp
         logger.warning("story ad lookup failed: %s", type(exc).__name__)
         having = set()
     return [
-        replace(o, story_ad_ready=o.post_id in ready, story_ad_exists=o.post_id in having)
-        if o.post_id in ready | having
+        replace(
+            o,
+            story_ad_ready=o.post_id in ready,
+            story_cover_pending=o.post_id in waiting,
+            story_ad_exists=o.post_id in having,
+        )
+        if o.post_id in ready | waiting | having
         else o
         for o in options
     ]
