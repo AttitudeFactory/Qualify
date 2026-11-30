@@ -22,6 +22,43 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="referentes-pais-001"></a>
+
+## REFERENTES-PAIS-001 — País de una cuenta por IA, solo con evidencia escrita (RF-12, m-25119986) — 2026-11-30 · PASA: precisión del país en test 1,00 (set nuevo) y 0,97 (set viejo) frente a 0,95; rubro 0,88; `encaja` y trampas sin regresión; US$0,33
+
+- **Qué:** prompt `referentes-review-4` de la revisión de referentes (`claude-sonnet-5` @ `low`,
+  sin cambio de modelo). Exige evidencia escrita del país en los textos de la cuenta, nombra lo
+  prohibido (idioma, lo que el modelo sabe, el usuario, el país de la marca, viajes, lugares de
+  varios países) y pide `pais_evidencia`, las palabras exactas. El código (`verify_country`)
+  descarta el país si esas palabras no están en los textos de la cuenta; el usuario y la nota del
+  operador no cuentan como texto de la cuenta.
+- **Datos:** dos sets.
+  - Uno **nuevo**, `pais_cases.json`: 137 cuentas reales de la base local `qualify_rf05_live`
+    (leída en solo lectura), etiquetadas a mano por un agente y divididas en 73 de dev y 64 de
+    test. Cada lote se revisa para una marca colombiana, así que copiar el país de la marca se ve
+    como error.
+  - La partición test de `cases.json` (85 cuentas), para medir que no haya regresión.
+- **Resultado:**
+  - País: precisión 1,000 / 1,000 en dev / test del set nuevo y 0,969 (31/32) en el set viejo.
+    Todo test junto da 51/52 (0,981). El único «error» es un oro dudoso (`diegolesrecomienda`).
+  - La IA es prudente: la cobertura es de 0,80 / 0,51 / 0,69.
+  - El código salvó un país inventado (MX sin evidencia) y descartó 5 correctos que vinieron sin
+    evidencia.
+  - Sin regresión: `encaja` 1,000 / 1,000 y trampas 0/54. El rubro da 0,882 (pasa ≥ 0,85) y `tipo`
+    0,918 (v3 dio 0,945–0,973, con una sola corrida).
+  - UY no tiene casos y CO tiene 3.
+- **Hallazgo:** la fuente gratis `sightings` (el país de la búsqueda) acierta 0,43 / 0,49 en el set
+  nuevo. Dice VE de casi todo, porque todas las búsquedas se corrieron desde Venezuela.
+- **Costo real:** US$0,3348 por 222 cuentas (US$0,0015 por cuenta), con el OK de Deivid y un tope de
+  US$0,60. En producción no hay llamada nueva: el costo marginal es ≈ US$0,00015 por cuenta.
+- **Decisión:** como pasa, el país verificado se guarda como la fuente `ai`, la **última** (debajo de
+  las fuentes gratis), con modelo, versión y `review-input` (migración 0194).
+  - **Recomendación del agente:** ponerla por encima de `sightings`. Lo decide Deivid.
+  - **Pendiente:** el muestreo humano de 12 casos dudosos.
+- **Detalle:** [`referentes-pais-001.md`](referentes-pais-001.md).
+
+---
+
 <a id="extpropio-001"></a>
 
 ## EXTPROPIO-001 — Seedance 2.5 `extend` («Sigue a la anterior») después de un video PROPIO del dueño (m-25129406) — 2026-11-30 · UN SOLO CASO (`producto`), aceptado; faltan los juicios; US$0,55

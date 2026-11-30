@@ -1,0 +1,712 @@
+{
+ "split": "dev",
+ "model": "claude-sonnet-5",
+ "effort": "low",
+ "prompt_version": "referentes-review-4",
+ "accounts": 73,
+ "answered": 73,
+ "cost_usd": 0.13504,
+ "cost_per_account_usd": 0.00185,
+ "seconds": 124.3,
+ "stopped": "",
+ "errors": [],
+ "score": {
+  "n": 73,
+  "given": 36,
+  "precision": 1.0,
+  "coverage": 0.8,
+  "per_class": {
+   "CO": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "said": 1,
+    "gold": 1
+   },
+   "VE": {
+    "precision": 1.0,
+    "recall": 0.806,
+    "said": 25,
+    "gold": 31
+   },
+   "UY": {
+    "precision": null,
+    "recall": null,
+    "said": 0,
+    "gold": 0
+   },
+   "otro": {
+    "precision": 1.0,
+    "recall": 0.769,
+    "said": 10,
+    "gold": 13
+   },
+   "no se sabe": {
+    "precision": 0.757,
+    "recall": 1.0,
+    "said": 37,
+    "gold": 28
+   }
+  },
+  "wrong": [
+   "instagram:samulx_: - (gold VE)",
+   "instagram:tutiituu: - (gold VE)",
+   "tiktok:100porcientocomida: - (gold VE)",
+   "tiktok:eliasdosunmu: - (gold ES)",
+   "tiktok:peetfoodie: - (gold VE)",
+   "tiktok:robegrill: - (gold MX)",
+   "tiktok:rutacallejera: - (gold VE)",
+   "tiktok:shhhhimeating: - (gold US)",
+   "tiktok:yesscazorlaa: - (gold VE)"
+  ]
+ },
+ "score_claimed": {
+  "n": 73,
+  "given": 40,
+  "precision": 1.0,
+  "coverage": 0.889,
+  "per_class": {
+   "CO": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "said": 1,
+    "gold": 1
+   },
+   "VE": {
+    "precision": 1.0,
+    "recall": 0.871,
+    "said": 27,
+    "gold": 31
+   },
+   "UY": {
+    "precision": null,
+    "recall": null,
+    "said": 0,
+    "gold": 0
+   },
+   "otro": {
+    "precision": 1.0,
+    "recall": 0.923,
+    "said": 12,
+    "gold": 13
+   },
+   "no se sabe": {
+    "precision": 0.848,
+    "recall": 1.0,
+    "said": 33,
+    "gold": 28
+   }
+  },
+  "wrong": [
+   "instagram:samulx_: - (gold VE)",
+   "instagram:tutiituu: - (gold VE)",
+   "tiktok:100porcientocomida: - (gold VE)",
+   "tiktok:eliasdosunmu: - (gold ES)",
+   "tiktok:peetfoodie: - (gold VE)"
+  ]
+ },
+ "dropped_by_code": {
+  "saved": 0,
+  "cost": 4,
+  "ids": [
+   "tiktok:robegrill: MX — check COST it",
+   "tiktok:rutacallejera: VE — check COST it",
+   "tiktok:shhhhimeating: US — check COST it",
+   "tiktok:yesscazorlaa: VE — check COST it"
+  ]
+ },
+ "sightings": {
+  "n": 73,
+  "given": 73,
+  "precision": 0.425,
+  "coverage": 0.689,
+  "per_class": {
+   "CO": {
+    "precision": null,
+    "recall": 0.0,
+    "said": 0,
+    "gold": 1
+   },
+   "VE": {
+    "precision": 0.425,
+    "recall": 1.0,
+    "said": 73,
+    "gold": 31
+   },
+   "UY": {
+    "precision": null,
+    "recall": null,
+    "said": 0,
+    "gold": 0
+   },
+   "otro": {
+    "precision": null,
+    "recall": 0.0,
+    "said": 0,
+    "gold": 13
+   },
+   "no se sabe": {
+    "precision": null,
+    "recall": 0.0,
+    "said": 0,
+    "gold": 28
+   }
+  },
+  "wrong": [
+   "instagram:365sanguchez: VE (gold -)",
+   "instagram:alandaitch: VE (gold -)",
+   "instagram:blazar.burgers: VE (gold CO)",
+   "instagram:blueaipodcast: VE (gold -)",
+   "instagram:burgerqueen.clt: VE (gold US)",
+   "instagram:camilacalderon2: VE (gold PE)",
+   "instagram:carelessmorgann: VE (gold -)",
+   "instagram:champs_burger: VE (gold -)",
+   "instagram:chubbies_burger: VE (gold MX)",
+   "instagram:diegoveloper: VE (gold PE)",
+   "instagram:ea_fuenmayor: VE (gold -)",
+   "instagram:gordonramsayburger: VE (gold US)",
+   "instagram:hackeatutiempo: VE (gold -)",
+   "instagram:hamburguesas_delicias1: VE (gold US)",
+   "instagram:hamburguesasextremasoficialok: VE (gold AR)",
+   "instagram:inthemomentworld: VE (gold -)",
+   "instagram:isa_marcial: VE (gold -)",
+   "instagram:keith_lee125: VE (gold -)",
+   "instagram:programador.x: VE (gold -)",
+   "instagram:smashburger: VE (gold -)",
+   "instagram:smash_hiro: VE (gold ES)",
+   "instagram:soyelarturito: VE (gold -)",
+   "instagram:t10nat: VE (gold -)",
+   "tiktok:baxate_carter: VE (gold -)",
+   "tiktok:blatantreviews: VE (gold -)",
+   "tiktok:camilacalderon2: VE (gold -)",
+   "tiktok:carelessmorgann: VE (gold -)",
+   "tiktok:dannygaming603: VE (gold -)",
+   "tiktok:devourpower: VE (gold US)",
+   "tiktok:drechupetepapa: VE (gold -)",
+   "tiktok:dunia_santos_urbina: VE (gold -)",
+   "tiktok:eliasdosunmu: VE (gold ES)",
+   "tiktok:how.kev.eats: VE (gold -)",
+   "tiktok:isa_marcial: VE (gold -)",
+   "tiktok:jorgitoparrillero: VE (gold -)",
+   "tiktok:keith_lee125: VE (gold -)",
+   "tiktok:kibum.png: VE (gold -)",
+   "tiktok:luanabarron: VE (gold -)",
+   "tiktok:macabeodigital1: VE (gold -)",
+   "tiktok:robegrill: VE (gold MX)",
+   "tiktok:shhhhimeating: VE (gold US)",
+   "tiktok:vegas: VE (gold US)"
+  ]
+ },
+ "answers": {
+  "instagram:365sanguchez": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador de sándwiches/burgers en el mundo, referente de comida rápida"
+  },
+  "instagram:blazar.burgers": {
+   "country": "CO",
+   "claimed": "CO",
+   "evidence": "cartagena",
+   "rubro": "food_drink",
+   "reason": "Restaurante de hamburguesas con domicilios, igual modelo de negocio"
+  },
+  "instagram:burgerhouse_fastfood": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "Táriba - Táchira | #venezuela",
+   "rubro": "food_drink",
+   "reason": "Restaurante especializado en hamburguesas y perros calientes"
+  },
+  "instagram:burgerqueen.clt": {
+   "country": "US",
+   "claimed": "US",
+   "evidence": "Charlotte",
+   "rubro": "food_drink",
+   "reason": "Marca de hamburguesas con food truck y local, mismo modelo de negocio"
+  },
+  "instagram:champs_burger": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Carrito de hamburguesas, mismo producto"
+  },
+  "instagram:chubbies_burger": {
+   "country": "MX",
+   "claimed": "MX",
+   "evidence": "CDMX",
+   "rubro": "food_drink",
+   "reason": "Smash burgers con delivery, mismo modelo de negocio"
+  },
+  "instagram:ciriloshamburg": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "sanjuandecolontachira",
+   "rubro": "food_drink",
+   "reason": "Hamburguesas y perros calientes a domicilio, mismo producto"
+  },
+  "instagram:gordonramsayburger": {
+   "country": "US",
+   "claimed": "US",
+   "evidence": "Boston • Chicago • Vegas • Vancouver",
+   "rubro": "food_drink",
+   "reason": "Cadena de hamburguesas gourmet, mismo producto"
+  },
+  "instagram:hackeatutiempo": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Cuenta de contenido sobre IA, nada que ver con restaurantes"
+  },
+  "instagram:hamburguesas_delicias1": {
+   "country": "US",
+   "claimed": "US",
+   "evidence": "Tolleson, AZ",
+   "rubro": "food_drink",
+   "reason": "Restaurante de hamburguesas al carbón, mismo producto"
+  },
+  "instagram:hamburguesasextremasoficialok": {
+   "country": "AR",
+   "claimed": "AR",
+   "evidence": "costaatlanticaargentina",
+   "rubro": "food_drink",
+   "reason": "Marca de hamburguesas, mismo producto"
+  },
+  "instagram:keith_lee125": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Crítico de comida con enfoque en food reviews"
+  },
+  "instagram:smashburger": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Cadena de smash burgers, mismo producto"
+  },
+  "instagram:smash_hiro": {
+   "country": "ES",
+   "claimed": "ES",
+   "evidence": "Barcelona - Andorra - Valencia - Málaga - Murcia",
+   "rubro": "food_drink",
+   "reason": "Cadena de smash burgers, mismo modelo de negocio"
+  },
+  "instagram:soyelarturito": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador de comida que recorre el mundo, incluye sándwiches"
+  },
+  "instagram:tutiituu": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Streamer de videojuegos, no relacionado con comida"
+  },
+  "tiktok:100porcientocomida": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Medio que reseña hamburguesas smash, referente del rubro"
+  },
+  "tiktok:adrianroa15": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "tachira | sancristobal",
+   "rubro": "food_drink",
+   "reason": "Reseña restaurantes de comida rápida como hamburguesas"
+  },
+  "tiktok:alejolocuras": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "tachira",
+   "rubro": "food_drink",
+   "reason": "Reseña comida callejera económica incluyendo hamburguesas y perros"
+  },
+  "tiktok:baxate_carter": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Contenido de tecnología, no relacionado con comida"
+  },
+  "tiktok:blatantreviews": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Medio de food reviews enfocado en hamburguesas"
+  },
+  "tiktok:carlosdelgadosc": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "San Cristóbal",
+   "rubro": "otro",
+   "reason": "Cuenta mixta de contenido local, no enfocada en comida rápida"
+  },
+  "tiktok:delosandes_soy": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "lagrita🇻🇪tachira | venezuela",
+   "rubro": "food_drink",
+   "reason": "Reseñador de comida local incluyendo emprendimientos de comida rápida"
+  },
+  "tiktok:devourpower": {
+   "country": "US",
+   "claimed": "US",
+   "evidence": "Connecticut",
+   "rubro": "food_drink",
+   "reason": "Medio de reseñas de comida incluyendo hot dogs y smash burgers"
+  },
+  "tiktok:drechupetepapa": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador de hamburguesas smash"
+  },
+  "tiktok:eliasdosunmu": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseña hamburguesas y comida, referente del rubro"
+  },
+  "tiktok:how.kev.eats": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador de comida y food reviews"
+  },
+  "tiktok:jorgitoparrillero": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Creador de contenido sobre técnica de hamburguesas a la parrilla"
+  },
+  "tiktok:keith_lee125": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Crítico de comida, referente para restaurantes de comida rápida"
+  },
+  "tiktok:lamoralamora95": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "venezuela",
+   "rubro": "food_drink",
+   "reason": "Cuenta de recetas y comida venezolana"
+  },
+  "tiktok:macabeodigital1": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador de comida que incluye hamburguesas y comida rápida"
+  },
+  "tiktok:manufung3": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela",
+   "rubro": "food_drink",
+   "reason": "Foodie que reseña hamburguesas y comida callejera"
+  },
+  "tiktok:monza.sc": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#tachira #sancristobal",
+   "rubro": "food_drink",
+   "reason": "Contenido de comida rápida en la misma región"
+  },
+  "tiktok:peetfoodie": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñas de restaurantes y comida incluyendo hamburguesas"
+  },
+  "tiktok:robegrill": {
+   "country": "",
+   "claimed": "MX",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Creador de contenido de comida variado, reseñas que incluyen hamburguesas"
+  },
+  "tiktok:rutacallejera": {
+   "country": "",
+   "claimed": "VE",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñas específicas de hamburguesas en la región"
+  },
+  "tiktok:samuelgarciasoy": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela #caracas",
+   "rubro": "food_drink",
+   "reason": "Foodie que reseña comida rápida incluyendo hamburguesas"
+  },
+  "tiktok:shhhhimeating": {
+   "country": "",
+   "claimed": "US",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Reseñador especializado en smash burgers, mismo producto"
+  },
+  "tiktok:theavengersburger": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#tachira #sancristobal",
+   "rubro": "food_drink",
+   "reason": "Marca de hamburguesas, mismo producto y modelo de negocio"
+  },
+  "tiktok:unatalgenesisss": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#barinaszvzla #barinasvenezuela",
+   "rubro": "food_drink",
+   "reason": "Promociona combos de hamburguesas smash"
+  },
+  "tiktok:unturistax": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "MARACAIBO",
+   "rubro": "food_drink",
+   "reason": "Reseña hamburguesas smash, mismo producto"
+  },
+  "tiktok:vegas": {
+   "country": "US",
+   "claimed": "US",
+   "evidence": "Las Vegas",
+   "rubro": "travel_lifestyle",
+   "reason": "Canal de estilo de vida/entretenimiento en Las Vegas, formato distinto al de un restaurante de hamburguesas local"
+  },
+  "tiktok:viickyzerpa": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela",
+   "rubro": "food_drink",
+   "reason": "Contenido sobre hamburguesas y restaurantes"
+  },
+  "tiktok:world_burger_sc": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#tachira #sancristobal",
+   "rubro": "food_drink",
+   "reason": "Marca de hamburguesas smash, mismo producto"
+  },
+  "tiktok:yesscazorlaa": {
+   "country": "",
+   "claimed": "VE",
+   "evidence": "",
+   "rubro": "food_drink",
+   "reason": "Foodie que reseña comida incluyendo smash burgers"
+  },
+  "instagram:alandaitch": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "education",
+   "reason": "Enseña IA y tecnología de forma gratuita, público similar al de una academia de programación"
+  },
+  "instagram:asdruboi": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "🇻🇪",
+   "rubro": "entertainment",
+   "reason": "Streamer de gaming y entretenimiento, no relacionado con cursos de programación"
+  },
+  "instagram:blueaipodcast": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Podcast sobre IA y temas generales de tecnología, no ofrece cursos de programación"
+  },
+  "instagram:camilacalderon2": {
+   "country": "PE",
+   "claimed": "PE",
+   "evidence": "Lima, Perú",
+   "rubro": "travel_lifestyle",
+   "reason": "Creadora de contenido de baile y lifestyle, sin relación con programación"
+  },
+  "instagram:carelessmorgann": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Contenido de lifestyle y familia sin relación con programación"
+  },
+  "instagram:diegoveloper": {
+   "country": "PE",
+   "claimed": "PE",
+   "evidence": "🇵🇪",
+   "rubro": "education",
+   "reason": "Programador que enseña sobre desarrollo de software, mismo público que una academia de programación"
+  },
+  "instagram:ea_fuenmayor": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "education",
+   "reason": "Enseña a trabajar con IA, mismo tema y formato educativo"
+  },
+  "instagram:inthemomentworld": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "otro",
+   "reason": "Cuenta con casi ningún dato, solo menciona 'Entrepreneur' sin relación clara con programación"
+  },
+  "instagram:isa_marcial": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Analista y reviewer de tecnología de consumo, no enseña programación ni cursos"
+  },
+  "instagram:programador.x": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "education",
+   "reason": "Enseña desarrollo web, mismo público y tema que la academia"
+  },
+  "instagram:samulx_": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Streamer de gaming, sin relación con educación en programación"
+  },
+  "instagram:t10nat": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Streamer de gaming y variedad, sin relación con programación"
+  },
+  "tiktok:abelardojsj": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela",
+   "rubro": "entertainment",
+   "reason": "Streamer de entretenimiento, sin relación con cursos de programación"
+  },
+  "tiktok:actualizacionesdeivi": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela",
+   "rubro": "entertainment",
+   "reason": "Cuenta sobre actualizaciones de streamers, entretenimiento, no educativo"
+  },
+  "tiktok:camilacalderon2": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "travel_lifestyle",
+   "reason": "Contenido de viajes, sin relación con programación"
+  },
+  "tiktok:carelessmorgann": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Contenido de lifestyle y organización del hogar, sin relación con programación"
+  },
+  "tiktok:chamuelx": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "STREAMER #1 DE VENEZUELA",
+   "rubro": "entertainment",
+   "reason": "Streamer de Venezuela, entretenimiento, no relacionado con cursos de programación"
+  },
+  "tiktok:dannygaming603": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "entertainment",
+   "reason": "Streamer de videojuegos, sin relación con educación en programación"
+  },
+  "tiktok:dunia_santos_urbina": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "travel_lifestyle",
+   "reason": "Creadora de contenido de viajes, sin relación con programación"
+  },
+  "tiktok:edtecnica": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#caracas",
+   "rubro": "education",
+   "reason": "Academia de cursos de programación y tecnología, mismo producto y público"
+  },
+  "tiktok:feirlygab": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela",
+   "rubro": "entertainment",
+   "reason": "Streamer de Venezuela, contenido de entretenimiento, no educativo"
+  },
+  "tiktok:ingenieriadigitalsc": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#tachira | #sancristobal | #venezuela",
+   "rubro": "education",
+   "reason": "Academia que ofrece cursos de programación básica, mismo producto y público"
+  },
+  "tiktok:isa_marcial": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Comunicador de noticias tecnológicas, no enseña programación como cursos"
+  },
+  "tiktok:josegabrielarape": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#tachira | #venezuela",
+   "rubro": "education",
+   "reason": "Discute sobre la carrera y salarios de programadores, mismo público interesado en programación"
+  },
+  "tiktok:kibum.png": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "technology",
+   "reason": "Casi sin datos pero hashtags apuntan a tecnología y programación, compatible con el rubro"
+  },
+  "tiktok:luanabarron": {
+   "country": "",
+   "claimed": "",
+   "evidence": "",
+   "rubro": "travel_lifestyle",
+   "reason": "Contenido de viajes de lujo, sin relación con programación"
+  },
+  "tiktok:somosisum": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#caracas",
+   "rubro": "education",
+   "reason": "Institución que ofrece estudios de informática y programación, mismo público y producto"
+  },
+  "tiktok:uneweb": {
+   "country": "VE",
+   "claimed": "VE",
+   "evidence": "#venezuela | #caracas",
+   "rubro": "education",
+   "reason": "Cursos y diplomados en tecnología y programación, mismo producto y público"
+  }
+ }
+}

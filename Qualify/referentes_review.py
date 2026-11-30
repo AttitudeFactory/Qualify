@@ -17,8 +17,9 @@ Both store what the review infers about each PUBLIC account's rubro (RF-04,
 m-25119461) on the shared `creators` row with its provenance
 (`qualify_api.creators.region_rubro.record_inferences`), through the reviewing business's
 own door, and fill the region of those accounts from free sources. The review's `pais`
-is NOT stored: the country comes from free sources only (Deivid, 2026-11-25, after
-REFERENTES-RUBRO-001). No extra call: it is part of the same verdict. A failed write is
+is stored only where no free source answers, and only when its written evidence is in
+the account's own texts (RF-12, m-25119986, prompt `referentes-review-4`,
+REFERENTES-PAIS-001). No extra call: it is part of the same verdict. A failed write is
 logged and never fails the review.
 
 Kept OUT of `creator_discovery.py`: that module's code is fingerprinted as the
@@ -131,9 +132,10 @@ def inferences(
     *,
     sent: Sequence[review_ai.AccountToReview] | None = None,
 ) -> list[region_rubro.ReviewInference]:
-    """What the review said about each candidate's rubro, ready to store. Its `pais`
-    is never stored (country from free sources only, Deivid 2026-11-25). Accounts outside
-    the pool's networks, and answers with no rubro, are left out. `sent` is what the
+    """What the review said about each candidate's rubro and country, ready to store. The
+    country is the one `review_ai.verify_country` kept (prompt `referentes-review-4`,
+    RF-12): `region_rubro` stores it only where no free source answers. Accounts outside
+    the pool's networks, and answers with neither, are left out. `sent` is what the
     model read (by default `to_review(candidate)`): its digest is the provenance, and an
     account the model read with an operator's NOTE is
     left out entirely — the note is the business's own private text, and what the model
@@ -144,7 +146,7 @@ def inferences(
         answer = answers.get(account_id(candidate))
         if answer is None or candidate.network not in region_rubro.NETWORKS:
             continue
-        if not answer.rubro:
+        if not answer.rubro and not answer.country:
             continue
         item = read.get(account_id(candidate)) or to_review(candidate)
         if item.note.strip():
@@ -157,6 +159,7 @@ def inferences(
                 model=model_id,
                 version=review_ai.REVIEW_PROMPT_VERSION,
                 source_ref=review_ai.review_input_ref(item),
+                country=answer.country,
             )
         )
     return out

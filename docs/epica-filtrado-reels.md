@@ -97,6 +97,25 @@ rubro en test 0,941 / 0,906 (v2: 0,894 / 0,847), sin regresión, USD 0,4287. Exc
 «Viajes y estilo de vida» 0,57 / 0,43 (n = 7, todo lauratuttman). El país por IA pasa a
 `referentes-review-4` en RF-12. #806 fusionado (main 9407a6a6); #807 fusionado (main ee64050b, migración 0182).
 
+**RF-12 construido y medido (2026-11-30, m-25119986, migración 0194; rama
+`feat/m-25119986-pais-ia`, sin PR todavía).**
+
+- **Prompt `referentes-review-4`:** el país solo con evidencia escrita de esa cuenta.
+  `pais_evidencia` trae las palabras exactas, y el código (`verify_country`) descarta el país si
+  no están en los textos de la cuenta.
+- **REFERENTES-PAIS-001** (`docs/modelos-generativos/referentes-pais-001.md`, US$0,33):
+  - **país:** precisión en test 1,00 en un set nuevo de 137 cuentas reales de la base local y
+    0,97 en el set viejo;
+  - **rubro:** 0,88;
+  - **encaja y trampas:** sin regresión.
+
+  Por eso el país verificado vuelve a guardarse, como fuente `ai`, **la última**, con modelo,
+  versión y `review-input`.
+- **Hallazgo:** la fuente gratis `sightings` acierta 0,43–0,49 en ese set. Dice VE de casi todo,
+  porque las búsquedas se corrieron desde Venezuela. Con `ai` debajo de ella, la IA casi nunca
+  escribe. El agente recomienda subir `ai` por encima de `sightings`; lo decide Deivid.
+- **Pendiente:** el muestreo humano de 12 casos dudosos (§7 de ese documento).
+
 **RF-05 construido (2026-11-25, m-25119465, migración 0183).** Backend completo, sin
 llamadas pagadas durante el desarrollo (pruebas sin red con fakes y `-m db` en una base
 aislada). La corrida del lunes lee las 6 cuentas `competencia` elegidas

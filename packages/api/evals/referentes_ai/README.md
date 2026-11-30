@@ -64,6 +64,22 @@ por partición (`dev`, `test` y todo el set):
 
 Resultado y decisión: `docs/modelos-generativos/pruebas.md#referentes-rubro-001`.
 
+## País con evidencia escrita (REFERENTES-PAIS-001, m-25119986, 2026-11-30)
+
+Con `referentes-review-4`, el modelo entrega `pais_evidencia` y el código descarta el país si esas
+palabras no están en los textos de la cuenta (`verify_country`).
+
+- **Golden set propio:** `pais_cases.json`, con 137 cuentas reales de la base local
+  `qualify_rf05_live`. Las reglas del oro están en su `_doc`.
+- **`run_pais_eval.py`:** puntúa la precisión del país por clase (CO, VE, UY, otro y «no se sabe»),
+  lo que descartó el código y la fuente gratis `sightings` como comparación.
+- **Tope de gasto:** los dos runners aceptan `--budget-usd`. Antes de cada lote estiman su costo y
+  paran si pasaría el tope.
+- **Solo una partición:** `run_eval.py --split test` corre solo esa partición de `cases.json`.
+- **`--rescore`:** ahora puntúa también `encaja`, `tipo` y trampas por partición, sin costo.
+
+Resultado y decisión: `docs/modelos-generativos/referentes-pais-001.md`.
+
 ## Experimento en Langfuse — 2026-10-14 (`results/langfuse-20261014-065507.json`) — ACTUAL
 
 Los mismos casos y el mismo puntaje, como corridas de dataset en Langfuse (dataset

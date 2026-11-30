@@ -1,0 +1,3534 @@
+{
+ "_doc": "Gold labels of the COUNTRY of an account for RF-12 (m-25119986, prompt referentes-review-4). Accounts are REAL: every referente/competencia label and every account the referentes searches stored (brand_discovered_accounts) in the local base qualify_rf05_live, read read-only on 2026-11-30, with the texts the review reads (name, bio, category, up to 3 captions of public_reels or the search blurb, hashtags); phones (also local numbers with no prefix), e-mails and a personal tax id (RIF V-) masked. 7 accounts with no text were left out. pais = ISO alpha-2 only when the account's OWN texts say where it is: a city, state or region, the country or its demonym, an address, a flag, a phone prefix or the currency; a single review at a named place counts when nothing says it was a trip. Not evidence: language, what one knows about the person, the handle, the brand's country, sponsors, places of a trip, a place name of several countries (Valencia, San Cristobal, Brentwood) with no other hint, two countries at once; else ''. Labeled by an agent (Claude) on 2026-11-30; dudoso = the least sure labels, for Deivid's review; nota = why. sightings_country = the country of the searches that surfaced the account (the free `sightings` source of RF-04), NOT gold: kept to compare. split: dev/test over unique handles, stratified by gold class, alternating in sha256 order.",
+ "brands": [
+  {
+   "id": "burger-cucuta",
+   "brand": {
+    "handle": "hamburguesas.cucuta",
+    "category": "Restaurante",
+    "bio": "Smash burgers y perros calientes. Domicilios en Cúcuta.",
+    "rubro": [
+     "hamburguesas",
+     "comida rápida"
+    ],
+    "niches": [
+     "Comida y bebida"
+    ],
+    "city": "Cúcuta",
+    "country": "Colombia"
+   }
+  },
+  {
+   "id": "academia-cucuta",
+   "brand": {
+    "handle": "academia.codigo.cucuta",
+    "category": "Educación",
+    "bio": "Cursos de programación e inteligencia artificial para jóvenes y adultos en Cúcuta.",
+    "rubro": [
+     "programación",
+     "cursos de tecnología"
+    ],
+    "niches": [
+     "Educación"
+    ],
+    "city": "Cúcuta",
+    "country": "Colombia"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "network": "instagram",
+   "handle": "365sanguchez",
+   "name": "Felipe Sanchez 🍔",
+   "bio": "+800 sándwiches en 60 ciudades de 35 países. Busca usando #365 + la ciudad, el país, restaurante o nota. 🎥 Review completo ElKika acá abajo",
+   "category": "",
+   "followers": 160849,
+   "captions": [
+    "+800 sándwiches en 60 ciudades de 35 países. Busca usando #365 + la ciudad, el país, restaurante o nota. 🎥 R…"
+   ],
+   "hashtags": [
+    "publicidad"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "60 ciudades de 35 países, sin país propio",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "alandaitch",
+   "name": "Alan Daitch",
+   "bio": "🤖 Te enseño GRATIS sobre IA, Tech, Startups y + SIN humo 🚀 Fundé y Vendí Digodat Ex Google Top Contributor LinkedIn Top Voice ‘26",
+   "category": "",
+   "followers": 357514,
+   "captions": [
+    "🤖 Te enseño GRATIS sobre IA, Tech, Startups y + SIN humo 🚀 Fundé y Vendí Digodat Ex Google Top Contributor Lin…"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "aquinoby2002_",
+   "name": "Diego Aquino",
+   "bio": "Pierdo el tiempo subiendo videos a Youtube y haciendo directos por Kick. 24 años 🇵🇪 Contacto: [correo]",
+   "category": "",
+   "followers": 312682,
+   "captions": [
+    "Pierdo el tiempo subiendo videos a Youtube y haciendo directos por Kick. 24 años 🇵🇪 Contacto: aquino@mtymedia.…"
+   ],
+   "hashtags": [
+    "aquino",
+    "spiderman",
+    "tomholland",
+    "webonesawards2026",
+    "webones"
+   ],
+   "pais": "PE",
+   "dudoso": false,
+   "nota": "bandera PE en la bio",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "asdruboi",
+   "name": "Asdruboi",
+   "bio": "Professional Papi™️ 🇻🇪 Twitch/YT ➡️ Asdruboi Spotify ➡️ ModRaiders Podcast 📧[correo] for business inquiries Join the Dru Crew!",
+   "category": "",
+   "followers": 1084,
+   "captions": [
+    "Professional Papi™️ 🇻🇪 Twitch/YT ➡️ Asdruboi Spotify ➡️ ModRaiders Podcast 📧[correo] for business …"
+   ],
+   "hashtags": [
+    "twitchlatinguild",
+    "pancitomerge",
+    "gamingtournament",
+    "twitch",
+    "latineheritagemonth"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "bandera VE pero bio en inglés, Twitch, #latineheritagemonth: probablemente vive en EE. UU.",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "blazar.burgers",
+   "name": "Blazar•Restaurante•Hamburguesas",
+   "bio": "✨|Taste the universe 📍lManga, Cl.29-18b-74 🪐|Mar, Miér, Jue y Dom: 6pm-10pm ⏰|Vier y Sab: 6pm-11pm 👇🏻|Domicilios y recogida: 6pm-9:30pm 📞|••• ••• ••97",
+   "category": "",
+   "followers": 7860,
+   "captions": [
+    "✨|Taste the universe 📍lManga, Cl.29-18b-74 🪐|Mar, Miér, Jue y Dom: 6pm-10pm ⏰|Vier y Sab: 6pm-11pm 👇🏻|Domicili…"
+   ],
+   "hashtags": [
+    "burgerlovers",
+    "burgertime",
+    "humor",
+    "burger",
+    "delicioso",
+    "cartagena",
+    "trabajo",
+    "boss",
+    "parche",
+    "amigos",
+    "scary",
+    "viral"
+   ],
+   "pais": "CO",
+   "dudoso": false,
+   "nota": "Manga (Cartagena) + #cartagena",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "blueaipodcast",
+   "name": "",
+   "bio": "Podcast de @orts_lidia y @arantzacaballeroglezrojas Episodios completos en BIO",
+   "category": "",
+   "followers": 1402,
+   "captions": [
+    "Podcast de @orts_lidia y @arantzacaballeroglezrojas Episodios completos en BIO"
+   ],
+   "hashtags": [
+    "blueaipodcast",
+    "mythos",
+    "inteligenciaartificial",
+    "ia",
+    "ciberseguridad",
+    "iapráctica",
+    "incendios",
+    "salud",
+    "medicina",
+    "healthcare",
+    "tecnología",
+    "defensa"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "burgerhouse_fastfood",
+   "name": "Burger House🍔🌭🥪🍟",
+   "bio": "🍔 BURGER HOUSE | Táriba - Táchira Especialistas en Hamburguesas, Perros y Club House 📍 Santa Eduviges, Táriba 🕒 L- L | 6pm - 10pm 👇 Escríbenos aquí",
+   "category": "",
+   "followers": 1957,
+   "captions": [
+    "🍔 BURGER HOUSE | Táriba - Táchira Especialistas en Hamburguesas, Perros y Club House 📍 Santa Eduviges, Táriba …"
+   ],
+   "hashtags": [
+    "burgerhouse",
+    "salchipapa",
+    "carnemechada",
+    "comidarapida",
+    "fastfood",
+    "burger",
+    "food",
+    "foodie",
+    "venezuela",
+    "clubhouse",
+    "diadelahamburguesa"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Táriba - Táchira",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "burgerqueen.clt",
+   "name": "Burger Queen | Hamburguesas",
+   "bio": "👑 | La reina de las hamburguesas en Charlotte 🚚 | Food Truck:📍3101 S Tryon St 🏫| Local:📍7945 N Tryon St 📱 | Ordena aquí 👇🏼",
+   "category": "",
+   "followers": 5186,
+   "captions": [
+    "👑 | La reina de las hamburguesas en Charlotte 🚚 | Food Truck:📍3101 S Tryon St 🏫| Local:📍7945 N Tryon St 📱 | Or…"
+   ],
+   "hashtags": [
+    "burgerqueen",
+    "charlottenc",
+    "charlottefoodies",
+    "foodtruckclt",
+    "bestburgers",
+    "todoslosjueves",
+    "promofija",
+    "charlottefood",
+    "halloween",
+    "dulceotruco",
+    "niñosfelices",
+    "disfrazhalloween"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "Charlotte, Tryon St, #charlottenc",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "burgerwingsagredanos",
+   "name": "Agredano's Burger & wings",
+   "bio": "Hamburguesas artesanales & wings🤤 📍Alameda: •••-•••-••07 📍Otay: •••-•••-••86 📍plaza Landmark ••••••••28 📍playas de Tijuana •••-•••-••-14",
+   "category": "",
+   "followers": 36543,
+   "captions": [
+    "Hamburguesas artesanales & wings🤤 📍Alameda: •••-•••-••07 📍Otay: •••-•••-••86 📍plaza Landmark ••••••••28 📍playa…"
+   ],
+   "hashtags": [],
+   "pais": "MX",
+   "dudoso": false,
+   "nota": "Tijuana",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "camilacalderon2",
+   "name": "C A M I L A  C A L D E R O N",
+   "bio": "📍Lima, Perú. Tiktok—> camilacalderon2 (2.8 M) TEAM: ⚡️ 📩 representada: [correo]",
+   "category": "",
+   "followers": 155761,
+   "captions": [
+    "📍Lima, Perú. Tiktok—> camilacalderon2 (2.8 M) TEAM: ⚡️ 📩 representada: [correo]"
+   ],
+   "hashtags": [
+    "concepthouse",
+    "dance",
+    "reel",
+    "publicidad",
+    "fluyamosjuntas",
+    "sedalenmovimiento",
+    "grwm",
+    "eurotrip",
+    "roma",
+    "españa",
+    "limaperu",
+    "viaje"
+   ],
+   "pais": "PE",
+   "dudoso": false,
+   "nota": "Lima, Perú",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "carelessmorgann",
+   "name": "idk",
+   "bio": "",
+   "category": "",
+   "followers": 6,
+   "captions": [
+    "I thought the thunderstorm was gonna take me out honestly 😂 #spendthedaywithme #Lifestyle #cleaning #family #o…"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "champs_burger",
+   "name": "Champs Burger",
+   "bio": "Burger cart at @awaydaysbrewingco lunch + dinner hours: Thurs 4pm-7pm Fri 12pm-7pm Sat 12pm-7pm Sun 12pm-3pm Breakfast Sat/Sun 8am-11am",
+   "category": "",
+   "followers": 11603,
+   "captions": [
+    "Burger cart at @awaydaysbrewingco lunch + dinner hours: Thurs 4pm-7pm Fri 12pm-7pm Sat 12pm-7pm Sun 12pm-3pm B…"
+   ],
+   "hashtags": [
+    "makeitnewschool",
+    "studiotemporary_work"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "sin lugar",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "chubbies_burger",
+   "name": "Chubbies Burger",
+   "bio": "Smash Burger 100% res | By @amg.hg y @chubbies_team 📍CDMX - EDOMEX 👉🏽DARK KITCHEN: DELIVERY Y PICKUP PEDIDOS ⬇️",
+   "category": "",
+   "followers": 139707,
+   "captions": [
+    "In my Chubbies era💙✨ Y la verdad, no pienso salir de aquí, nunca jamás en la vida!",
+    "Camote, helado, tocino y maple. 🤤 Porque el postre también puede ser una locura.\n¿Ya probaste nuestras Dessert Fries? 🔥\n\n#chubbies #cdmx #desaertfries #delicious",
+    "Escucha a la parrilla, así se prepara una Chubbies Especial doble! 🍔🍔\n\n#chubbies #cdmx #delivery #yummy #chubbiesnation"
+   ],
+   "hashtags": [
+    "chubbiesnation",
+    "chubbies",
+    "cdmx",
+    "delivery",
+    "chubbies6",
+    "chubbiesversary",
+    "smashlovers",
+    "burgertime",
+    "yummy",
+    "burger",
+    "aeropuerto",
+    "viajar"
+   ],
+   "pais": "MX",
+   "dudoso": false,
+   "nota": "CDMX",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "ciriloshamburg",
+   "name": "ciriloshamburg",
+   "bio": "CIRILOS HAMBURG Rif: V-•••••••-9 Hamburguesas, perros calientes, cachapas, pepitos y morochos MENÚ 👇",
+   "category": "",
+   "followers": 9981,
+   "captions": [
+    "CIRILOS HAMBURG Rif: V-•••••••-9 Hamburguesas, perros calientes, cachapas, pepitos y morochos MENÚ 👇"
+   ],
+   "hashtags": [
+    "hamburg",
+    "comidaadomicilio",
+    "delivery",
+    "delicious",
+    "felizdiapapa",
+    "férias",
+    "sanjuandecolontachira",
+    "felizdiamamá",
+    "felizdíadeltrabajador",
+    "vallenato"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "RIF V- y #sanjuandecolontachira",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "deiv_rivera",
+   "name": "Deiv Rivera",
+   "bio": "Te explico tecnología como me hubiera gustado que me la expliquen a mi 😁 🤝 [correo]",
+   "category": "",
+   "followers": 205929,
+   "captions": [
+    "Te explico tecnología como me hubiera gustado que me la expliquen a mi 😁 🤝 [correo]"
+   ],
+   "hashtags": [
+    "deivpc",
+    "pcamd",
+    "pcgaming",
+    "tipspc",
+    "galaxys26fe",
+    "tipssamsung",
+    "trucossamsung",
+    "galaxyai",
+    "publicidad",
+    "nimvideo",
+    "videosia",
+    "aivideos"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "diegoveloper",
+   "name": "diegoveloper",
+   "bio": "- Programador 🇵🇪 - Remoto para Silicon Valley - Experto reconocido por Google - Creador de pseudocodigo.app & consoly.app - YouTube: diegoveloper",
+   "category": "",
+   "followers": 22017,
+   "captions": [
+    "- Programador 🇵🇪 - Remoto para Silicon Valley - Experto reconocido por Google - Creador de pseudocodigo.app & …"
+   ],
+   "hashtags": [
+    "programacion",
+    "programador",
+    "software",
+    "desarrollador",
+    "programando",
+    "trabajoremoto",
+    "softwareengineer",
+    "trabajoprogramador",
+    "trabajo",
+    "primerempleo",
+    "inteligenciaartificial",
+    "diegoveloper"
+   ],
+   "pais": "PE",
+   "dudoso": false,
+   "nota": "bandera PE; trampa Silicon Valley",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "ea_fuenmayor",
+   "name": "Ernesto Andrés Fuenmayor",
+   "bio": "Te enseño a trabajar y pensar mejor con IA. Periodista y presentador de \"Cómo te afecta\" en DW.",
+   "category": "",
+   "followers": 130749,
+   "captions": [
+    "Te enseño a trabajar y pensar mejor con IA. Periodista y presentador de \"Cómo te afecta\" en DW."
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "trampa DW (Alemania)",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "eduardovazquez.ia",
+   "name": "Eduardo Vazquez",
+   "bio": "🚀 Fundador & CEO @academiade.ia 🎤 Profesor & Conferencista Internacional 📚 +55,000 alumnos en LATAM ⬇️ Aprende IA conmigo en vivo",
+   "category": "",
+   "followers": 440919,
+   "captions": [
+    "🚀 Fundador & CEO @academiade.ia 🎤 Profesor & Conferencista Internacional 📚 +55,000 alumnos en LATAM ⬇️ Aprende…"
+   ],
+   "hashtags": [
+    "aprendemosjuntosmex",
+    "ia",
+    "tecnología"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "solo #aprendemosjuntosmex y LATAM",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "foodie",
+   "name": "Official Foodie",
+   "bio": "The Official Foodie account 📍 based in NYC, PHL & WILM",
+   "category": "",
+   "followers": 540383,
+   "captions": [
+    "The Official Foodie account 📍 based in NYC, PHL & WILM"
+   ],
+   "hashtags": [
+    "foodie",
+    "nycfood",
+    "asianfood",
+    "dessert",
+    "tanghulu",
+    "tanghuluasmr",
+    "candy",
+    "fruit",
+    "foodpic",
+    "nycrestaurants",
+    "nyceats",
+    "ilovefood"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "NYC, PHL",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "gordonramsayburger",
+   "name": "Gordon Ramsay Burger",
+   "bio": "🍔 Gourmet burgers, fries, shakes & more by @gordongram 📍Boston • Chicago • Vegas • Vancouver (Walk-ins welcome!) 👇 Menus, ordering & specials:",
+   "category": "",
+   "followers": 80783,
+   "captions": [
+    "🍔 Gourmet burgers, fries, shakes & more by @gordongram 📍Boston • Chicago • Vegas • Vancouver (Walk-ins welcome…"
+   ],
+   "hashtags": [],
+   "pais": "US",
+   "dudoso": true,
+   "nota": "Boston, Chicago, Vegas y Vancouver (Canadá): dos países",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "hackeatutiempo",
+   "name": "Inteligencia Artificial | Agentes IA | Contenido con IA",
+   "bio": "→ IA para emprendedores y creadores → No necesitas más IA suelta… 👇Necesitas un SISTEMA que trabaje",
+   "category": "",
+   "followers": 69683,
+   "captions": [
+    "→ IA para emprendedores y creadores → No necesitas más IA suelta… 👇Necesitas un SISTEMA que trabaje"
+   ],
+   "hashtags": [
+    "genjutsu",
+    "higgsfield",
+    "videoia",
+    "inteligenciaartificial",
+    "hackeatutiempo"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "hamburguesas_delicias1",
+   "name": "",
+   "bio": "🔥🍔Hamburguesas al Carbon 🍔🔥 Jueves-Domingo Sus Hamburguesas Favoritas ❤️ 📍8475 W McDowell Rd Tolleson, AZ 📍 Est. 1988 🇲🇽",
+   "category": "",
+   "followers": 13436,
+   "captions": [
+    "🔥🍔Hamburguesas al Carbon 🍔🔥 Jueves-Domingo Sus Hamburguesas Favoritas ❤️ 📍8475 W McDowell Rd Tolleson, AZ 📍 Es…"
+   ],
+   "hashtags": [
+    "hamburguesas",
+    "humor",
+    "hamburger",
+    "food",
+    "phoenix",
+    "foodie",
+    "arizona",
+    "hamburguer",
+    "halloween",
+    "fall",
+    "foodpics",
+    "haha"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "Tolleson, AZ; trampa bandera MX",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "hamburguesasextremasoficialok",
+   "name": "Hamburguesas Extremas 🍔🍟",
+   "bio": "Las mejores hamburguesas de la costa atlántica HAMBURGUESAS EXTRE〽️AS #hamburguesasextremasoficialok Seguinos en facebook👇🏻",
+   "category": "",
+   "followers": 2154,
+   "captions": [
+    "Las mejores hamburguesas de la costa atlántica HAMBURGUESAS EXTRE〽️AS #hamburguesasextremasoficialok Seguinos …"
+   ],
+   "hashtags": [
+    "burgers",
+    "cheddarybacon",
+    "extremas",
+    "hamburguesasextremasoficial",
+    "hamburguesas",
+    "fritas",
+    "papasfritas",
+    "verano2022",
+    "temporada2022",
+    "costaatlanticaargentina",
+    "hamburguesasextremasoficialok",
+    "sanbernardo"
+   ],
+   "pais": "AR",
+   "dudoso": false,
+   "nota": "#costaatlanticaargentina",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "hamburguesas_mati",
+   "name": "HAMBURGUESAS MATI",
+   "bio": "HAMBURGUESAS ESTILO MICHOACÁN🇲🇽🍔. 📍657 Indian Hill blvd call us. ••• ••• ••51",
+   "category": "",
+   "followers": 3178,
+   "captions": [
+    "HAMBURGUESAS ESTILO MICHOACÁN🇲🇽🍔. 📍657 Indian Hill blvd call us. ••• ••• ••51"
+   ],
+   "hashtags": [
+    "aguasfrescas",
+    "bienricas",
+    "fyp",
+    "parati",
+    "burgers",
+    "wings",
+    "loadedfries",
+    "aguasfrecas",
+    "reel",
+    "909tacolandia",
+    "jayeatzofficial",
+    "explore"
+   ],
+   "pais": "US",
+   "dudoso": true,
+   "nota": "bandera MX (estilo Michoacán) pero dirección y prefijo 909 de California sin estado escrito",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "hamburguesas.uruapan",
+   "name": "Hamburguesas Uruapan™️",
+   "bio": "🇲🇽🍔 📍Compton 📍Anaheim 📍Riverside 📍Bell Gardens 📍Vernon 📍Whittier 📍Perris",
+   "category": "",
+   "followers": 59472,
+   "captions": [
+    "🇲🇽🍔 📍Compton 📍Anaheim 📍Riverside 📍Bell Gardens 📍Vernon 📍Whittier 📍Perris"
+   ],
+   "hashtags": [],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "Compton, Anaheim; trampa bandera MX",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "inthemomentworld",
+   "name": "IntheMoment",
+   "bio": "",
+   "category": "",
+   "followers": 545,
+   "captions": [
+    "Entrepreneur"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "isa_marcial",
+   "name": "Isa Marcial",
+   "bio": "Comunicador y analista de tecnología. 📺 4.2+ M en YouTube 📱 1.8+ M en Facebook 🎶 4+ M en TikTok",
+   "category": "",
+   "followers": 570811,
+   "captions": [
+    "Comunicador y analista de tecnología. 📺 4.2+ M en YouTube 📱 1.8+ M en Facebook 🎶 4+ M en TikTok"
+   ],
+   "hashtags": [
+    "isamarcial",
+    "unboxing",
+    "vistazorapido",
+    "iphone18promax",
+    "apple",
+    "ios",
+    "review",
+    "rendimiento",
+    "xiaomipoco",
+    "pocof9ultra",
+    "ayc194",
+    "mercadolibre"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "javascript.js",
+   "name": "JavaScript",
+   "bio": "📥 DM for promo || removal in case of missed credits, ❌ Do not give us !credits for memes/content,",
+   "category": "",
+   "followers": 679635,
+   "captions": [
+    "📥 DM for promo || removal in case of missed credits, ❌ Do not give us !credits for memes/content,"
+   ],
+   "hashtags": [
+    "javascript",
+    "typescript",
+    "webdevelopment",
+    "programming",
+    "editor",
+    "api",
+    "rest",
+    "developers",
+    "softwareengineering",
+    "vibecoding",
+    "ai",
+    "interviews"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "jonhernandezia",
+   "name": "Jon Hernández",
+   "bio": "🤖 | Divulgador de Inteligencia Artificial 📍 | Barcelona 📰 | Apúntate a la Newsletter de IA 👇🏼",
+   "category": "",
+   "followers": 246073,
+   "captions": [
+    "🤖 | Divulgador de Inteligencia Artificial 📍 | Barcelona 📰 | Apúntate a la Newsletter de IA 👇🏼"
+   ],
+   "hashtags": [],
+   "pais": "ES",
+   "dudoso": false,
+   "nota": "Barcelona",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "keith_lee125",
+   "name": "Keith Lee",
+   "bio": "Join the FamiLee 👨‍👩‍👧‍👧 Married Father of 3 💕 17 Million on TikTok 🫂 Contact : [correo] @unitedtalent 🤎",
+   "category": "",
+   "followers": 2783177,
+   "captions": [
+    "Join the FamiLee 👨‍👩‍👧‍👧 Married Father of 3 💕 17 Million on TikTok 🫂 Contact : [correo] @unitedt…"
+   ],
+   "hashtags": [
+    "foodcritic"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "leomarisreyes.dev",
+   "name": "Leomaris Reyes | 👩‍💻 Programación & Tecnología",
+   "bio": "👩‍💻 Te explico tecnología de forma simple 🏆 Microsoft MVP 8× | Software Engineer 💌 [correo]",
+   "category": "",
+   "followers": 5678,
+   "captions": [
+    "👩‍💻 Te explico tecnología de forma simple 🏆 Microsoft MVP 8× | Software Engineer 💌 [correo]"
+   ],
+   "hashtags": [
+    "tech",
+    "qaengineer",
+    "qualityassurance",
+    "carrerastech",
+    "tecnología",
+    "softwareengineer",
+    "androiddeveloper",
+    "developerlife",
+    "womenintech",
+    "programacion",
+    "softwaredeveloper",
+    "desarrolloweb"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "mouredev",
+   "name": "Brais Moure | Programador",
+   "bio": "💻 Te ayudo a aprender programación e IA desde cero 👨‍💻 16 años como Ingeniero de software | Divulgador ⭐️ GitHub Star · Microsoft MVP 👇 Empieza gratis",
+   "category": "",
+   "followers": 625539,
+   "captions": [
+    "💻 Te ayudo a aprender programación e IA desde cero 👨‍💻 16 años como Ingeniero de software | Divulgador ⭐️ GitH…"
+   ],
+   "hashtags": [
+    "programador",
+    "programacion",
+    "programadores",
+    "tecnologia",
+    "software",
+    "progamadores",
+    "python",
+    "javascript",
+    "cursos",
+    "comunidad",
+    "git",
+    "github"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "ny.smashburger",
+   "name": "NY SMASH BK 🍔🔥",
+   "bio": "Glatt Kosher Smash Burgers & Fried Chicken 📍1360 Coney Island Ave, Bk 🚚 UberEats | Pickup 🕒 Sun–Thu 12–12 | Sat 6:30–1AM Kosher by Tartikov",
+   "category": "",
+   "followers": 3394,
+   "captions": [
+    "Glatt Kosher Smash Burgers & Fried Chicken 📍1360 Coney Island Ave, Bk 🚚 UberEats | Pickup 🕒 Sun–Thu 12–12 | Sa…"
+   ],
+   "hashtags": [
+    "brightonbeach",
+    "foodie",
+    "kosher",
+    "burger",
+    "midwood",
+    "kosherfood",
+    "kosherfoodie",
+    "koshersmashburgers",
+    "hamburger",
+    "smashburger",
+    "brooklyn",
+    "restaurant"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "Coney Island Ave, Brooklyn",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "programador.x",
+   "name": "Xavier Reyes Ochoa",
+   "bio": "Te guío a ser Desarrollador Web PRO! 🚀 Programé para Google | Nintendo | Amazon ⭐️👇🏼",
+   "category": "",
+   "followers": 31822,
+   "captions": [
+    "Te guío a ser Desarrollador Web PRO! 🚀 Programé para Google | Nintendo | Amazon ⭐️👇🏼"
+   ],
+   "hashtags": [
+    "dev",
+    "programación",
+    "desarrolloweb",
+    "programacion",
+    "desarrolladores",
+    "html",
+    "css",
+    "javascript",
+    "desarrollador",
+    "ingenierodesoftware",
+    "codelife",
+    "workbalance"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "ruta66sc",
+   "name": "Ruta 66 | fast food",
+   "bio": "J - •••••••37 Vive la leyenda. 📜🛤️ 🍔Burgers 🌭Hot Dogs 🍟 Papitas 🍹Bebidas 🏍 Delivery & Pick up 📲 +58 ••• ••• ••42",
+   "category": "",
+   "followers": 2966,
+   "captions": [
+    "J - •••••••37 Vive la leyenda. 📜🛤️ 🍔Burgers 🌭Hot Dogs 🍟 Papitas 🍹Bebidas 🏍 Delivery & Pick up 📲 +58 ••• ••• ••52…"
+   ],
+   "hashtags": [
+    "instafood",
+    "burger",
+    "cocacola",
+    "route66",
+    "food",
+    "foodporn",
+    "tachira",
+    "sancristobal",
+    "venezuela",
+    "sc",
+    "delivery",
+    "3"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "+58, #tachira #venezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "samulx_",
+   "name": "Samuel Sanchez",
+   "bio": "Founder @velourexp Streamer #1 de Venezuela Contacto - [correo] @stake @stakecolombia",
+   "category": "",
+   "followers": 392266,
+   "captions": [
+    "Founder @velourexp Streamer #1 de Venezuela Contacto - [correo] @stake @stakecolombia"
+   ],
+   "hashtags": [
+    "samu",
+    "willito",
+    "virals",
+    "worldcup",
+    "messi"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Streamer #1 de Venezuela; trampa @stakecolombia",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "smashack.ve",
+   "name": "SMASHACK BURGERS",
+   "bio": "🍔 Smashed Burgers 📍Bella Vista - Maracaibo 📍Sambil - Maracaibo 📍El Viñedo - Valencia 🧡 #FirstSmashedBurgersInTown ⬇️ HAZ TU PEDIDO",
+   "category": "",
+   "followers": 142215,
+   "captions": [
+    "🍔 Smashed Burgers 📍Bella Vista - Maracaibo 📍Sambil - Maracaibo 📍El Viñedo - Valencia 🧡 #FirstSmashedBurgersInT…"
+   ],
+   "hashtags": [],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Maracaibo",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "smashburger",
+   "name": "Smashburger",
+   "bio": "Belief is in the Bite 🍔",
+   "category": "",
+   "followers": 116078,
+   "captions": [
+    "Belief is in the Bite 🍔"
+   ],
+   "hashtags": [
+    "smashburger",
+    "smashburgerpartner",
+    "beliefisinthebite",
+    "ad",
+    "denvercreator",
+    "burger",
+    "burgerlover"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "solo #denvercreator de un creador patrocinado",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "smashers",
+   "name": "SMASHERS BURGERS AND FRIES",
+   "bio": "🍔Satirical Smashburgers 📍1551 Premium Outlets Blvd • 11AM-9PM",
+   "category": "",
+   "followers": 160272,
+   "captions": [
+    "🍔Satirical Smashburgers 📍1551 Premium Outlets Blvd • 11AM-9PM"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "dirección sin ciudad",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "smash_hiro",
+   "name": "SMASH HIRO",
+   "bio": "🔥SMASH TO THE FUTURE🔥 📍Barcelona - Andorra - Valencia - Málaga - Murcia 💥SIN RESERVA",
+   "category": "",
+   "followers": 80559,
+   "captions": [
+    "Rocky ya tiene rival. 🥊\n\nLlega APOLO, nuestra smash del mes: pollo crujiente casero, queso cheddar, bacon crujiente, cebolla caramelizada, salsa rocky, lechuga y pepinillos.\n\nSolo durante noviembre. Cuando suene la campana, se acabó. 🔔\n\n🏆 Disponible en nuestros locales y en Glovo y Uber Eats.\n\n¿Team Rocky o Team Apolo? 👇\n\n—\n\nRocky ja té rival. 🥊\n\nArriba l’APOLO, la nostra smash del mes: pollastre cruixent casolà, formatge cheddar, ceba caramel·litzada, bacó, salsa rocky, enciam i cogombrets.\n\nNomés durant el novembre. Quan soni la campana, s’ha acabat. 🔔\n\n🏆 Disponible als nostres locals i a Glovo i Uber Eats.\n\nTeam Rocky o Team Apolo? 👇",
+    "Por fin he probado Smash Hiro y ahora me pregunto por qué no había venido antes!\n\nOs cuento lo bueno y lo malo..\n\n👍 Decoración súper guay y ambiente divertido 🎮\n👍 Entrantes muy originales\n👍 Smash burgers con carne premium desde 9,50€\n👍 Puedes convertir tu burger en menú por solo 3€ más Ni tan mallll!\n👍 Ingredientes caseros\n👍 Trato muuuy top\n👍 CHEESECAKE\n\n👎 No conocí a Esttik 🥲😂\n\n📍 Apúntalo para tu próxima ruta burger por Málaga.\n\n#malaga #malagafoodheaven #malagaburgers #smashhiro #hamburguesasmalaga",
+    "Tenemos un plato que no vas a encontrar en la carta. Bueno, sí. Pero tienes que saber la contraseña. 👀\n\nLas SECRET FRIES viven escondidas en nuestra web. Patatas fritas al punto de sal, salsa EMMY casera, mermelada de bacon y cheddar. 7€.\n\nPara desbloquearlas solo tienes que responder una pregunta: ¿en qué año viajó el DeLorean al futuro?\n\nSi fallas, la web te da una pista. Y es de las que se cantan. 💥\n\n—\n\nTenim un plat que no trobaràs a la carta. Bé, sí. Però has de saber la contrasenya. 👀\n\nLes SECRET FRIES viuen amagades a la nostra web. Patates fregides al punt de sal, salsa EMMY casolana, melmelada de bacon i cheddar. 7€.\n\nPer desbloquejar-les només has de respondre una pregunta: en quin any va viatjar el DeLorean al futur?\n\nSi falles, la web et dona una pista. I és de les que es canten. 💥"
+   ],
+   "hashtags": [
+    "valencia",
+    "smash",
+    "burger",
+    "esttik",
+    "smashhiro",
+    "acecina",
+    "smashburger",
+    "burgerlovers",
+    "nuevacomida",
+    "welovemurcia",
+    "murcia",
+    "regióndemurcia"
+   ],
+   "pais": "ES",
+   "dudoso": false,
+   "nota": "Barcelona, Valencia, Málaga, Murcia",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "snarklive",
+   "name": "Snark",
+   "bio": "Your favorite streamer's favorite streamer, but I'm not a streamer",
+   "category": "",
+   "followers": 627,
+   "captions": [
+    "Your favorite streamer's favorite streamer, but I'm not a streamer"
+   ],
+   "hashtags": [
+    "tomodachilife",
+    "tomodachigame",
+    "nintendo",
+    "streamer",
+    "twitchclips",
+    "stream",
+    "twitch",
+    "twitchstreamer",
+    "mariokart",
+    "choicervoicer",
+    "singing",
+    "snark"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "soyelarturito",
+   "name": "Arturo Lemmen",
+   "bio": "🐷 Un porcoshon comiendo por el mundo 🗺️ 👕👓 CEO & Founder @crybclothing 👨🏽‍🎤 Mi Alter Ego @arturolemmen 📧 [correo]",
+   "category": "",
+   "followers": 1023845,
+   "captions": [
+    "🐷 Un porcoshon comiendo por el mundo 🗺️ 👕👓 CEO & Founder @crybclothing 👨🏽‍🎤 Mi Alter Ego @arturolemmen 📧 artur…"
+   ],
+   "hashtags": [
+    "florencia",
+    "italia",
+    "foodreviews",
+    "sandwich",
+    "viral",
+    "roma",
+    "pasta",
+    "cafeviral",
+    "trastevere",
+    "lalo",
+    "cdmx",
+    "romanorte"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "lugares visitados (Italia, CDMX), «comiendo por el mundo»",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "t10nat",
+   "name": "T10NAT",
+   "bio": "📍LA / Syd Variety Twitch Streamer and YouTuber IBS Survivor, Gaming, IRL streamer , 24/7 Yapper. 📧 [correo]",
+   "category": "",
+   "followers": 260673,
+   "captions": [
+    "📍LA / Syd Variety Twitch Streamer and YouTuber IBS Survivor, Gaming, IRL streamer , 24/7 Yapper. 📧 T10nat@keyc…"
+   ],
+   "hashtags": [
+    "t10nat",
+    "twitchclips",
+    "funnyclips",
+    "umbrella",
+    "viral",
+    "hugs",
+    "wholesome",
+    "marvelrivals",
+    "emiru",
+    "jolibee",
+    "extraemily",
+    "livestreamer"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "LA / Syd: dos países",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "tottoburger",
+   "name": "Totto Burger",
+   "bio": "Ofrecemos para ti: Hamburguesas 🍔 Perros calientes 🌭 Salchipapas 🍟 Club house 🥪 Pizzas 🍕 Calle 15 de Táriba. ••• ••• ••87",
+   "category": "",
+   "followers": 2465,
+   "captions": [
+    "Ofrecemos para ti: Hamburguesas 🍔 Perros calientes 🌭 Salchipapas 🍟 Club house 🥪 Pizzas 🍕 Calle 15 de Táriba. 0…"
+   ],
+   "hashtags": [
+    "hamburguesa",
+    "tottoburger",
+    "camarones",
+    "burger",
+    "brutal",
+    "delicioso",
+    "tachira",
+    "tariba",
+    "venezuela",
+    "fastfood",
+    "comidarapida"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Táriba, #tachira #venezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "tutiituu",
+   "name": "Suzana el antarazi",
+   "bio": "Twitch partner Content creator Dm me 4 collab😛 Venezolana",
+   "category": "",
+   "followers": 19885,
+   "captions": [
+    "Twitch partner Content creator Dm me 4 collab😛 Venezolana"
+   ],
+   "hashtags": [
+    "steam",
+    "edithfinch",
+    "panicore",
+    "stillwakesthedeep",
+    "rebajas",
+    "buckshotroulette",
+    "outlast2",
+    "warhammer",
+    "howtofish",
+    "bendyandthedarkrevival",
+    "epicgames",
+    "juegosgratis"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "«Venezolana»",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "instagram",
+   "handle": "wills_smashburgers",
+   "name": "Will’s Smashburgers",
+   "bio": "🍔 Old-school flavor. New-school mission. 🇺🇸 We give back to veterans. 📧 [correo] - For inquiries",
+   "category": "",
+   "followers": 4412,
+   "captions": [
+    "🍔 Old-school flavor. New-school mission. 🇺🇸 We give back to veterans. 📧 [correo] - For inquir…"
+   ],
+   "hashtags": [
+    "smashburgers",
+    "veterans",
+    "websitedesignservices",
+    "webelites",
+    "northforkeats",
+    "shoplocal",
+    "willssmashburgers",
+    "mattituckny",
+    "centercuts",
+    "longisland",
+    "burger",
+    "hardwork"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "bandera US, #mattituckny #longisland",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "100porcientocomida",
+   "name": "100%comida",
+   "bio": "",
+   "category": "",
+   "followers": 338430,
+   "captions": [
+    "Ellos son @waowao_ve y tienen unas de las mejores hamburesas smash que hemos probado en Maracay‼️ #maracay #re…"
+   ],
+   "hashtags": [
+    "maracay",
+    "review",
+    "comida",
+    "valencia",
+    "caracas"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Maracay, Valencia, Caracas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "2foodies.ve",
+   "name": "2Foodies.ve",
+   "bio": "",
+   "category": "",
+   "followers": 94089,
+   "captions": [
+    "Ya conocíamos el excelente sabor de @smashack.ve pero no podíamos dejar de ir a la nueva sede física en 📍El Vi…"
+   ],
+   "hashtags": [
+    "smashburger",
+    "smashack",
+    "hamburguesas",
+    "valenciacarabobo",
+    "valenciavenezuela",
+    "valencia",
+    "carabobo",
+    "venezuela"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#valenciavenezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "aaronga97",
+   "name": "Aaron Garcia",
+   "bio": "",
+   "category": "",
+   "followers": 1178511,
+   "captions": [
+    "C++ como buena base para empezar a programar #parati #programacion"
+   ],
+   "hashtags": [
+    "parati",
+    "programacion"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "abelardojsj",
+   "name": "abelardojsj",
+   "bio": "",
+   "category": "",
+   "followers": 150562,
+   "captions": [
+    "Soy abelardo y quiero ser el mejor streamer de Venezuela! #abelardojsj #streamer #venezuela #venezuela🇻🇪 #buen…"
+   ],
+   "hashtags": [
+    "abelardojsj",
+    "streamer",
+    "venezuela",
+    "buenasnoches",
+    "fyp",
+    "fypシ",
+    "ailoviu",
+    "humor",
+    "lacra",
+    "disciplina",
+    "esfuerzo"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "mejor streamer de Venezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "actualizacionesdeivi",
+   "name": "Deivi_Actualizaciones",
+   "bio": "",
+   "category": "",
+   "followers": 193755,
+   "captions": [
+    "@Ar2rish gran creador de contenido, eres un crack #venezuela🇻🇪 #venezuela"
+   ],
+   "hashtags": [
+    "venezuela"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "solo el hashtag #venezuela en una publicación sobre otro creador",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "adriancho_oficial",
+   "name": "Adriancho_oficial",
+   "bio": "",
+   "category": "",
+   "followers": 20401,
+   "captions": [
+    "Disfruta de sabores de calidad #Viral #comida #creatorsearchinsights #rubio #tachira #viral"
+   ],
+   "hashtags": [
+    "viral",
+    "comida",
+    "creatorsearchinsights",
+    "rubio",
+    "tachira"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#rubio #tachira",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "adrianroa15",
+   "name": "Adrián Roa",
+   "bio": "",
+   "category": "",
+   "followers": 47360,
+   "captions": [
+    "Así se vive la experiencia de comer en Doggy Doggy en Rubio 🌭✨ Con su nueva propuesta la Big Mac 🍔 📍San Rafael…"
+   ],
+   "hashtags": [
+    "rubio",
+    "tachira",
+    "nominado",
+    "sancristobal",
+    "tachiratienetalento",
+    "hamburguesa",
+    "negocio"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Rubio, #tachira",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "alejolocuras",
+   "name": "Alejolocuras",
+   "bio": "",
+   "category": "",
+   "followers": 546602,
+   "captions": [
+    "QUIERES COMER CON LA POLLA Y A UN BUEN PRECIO? ESTE VIDEO ES PARA TI 🍔🌭🫓🤷🏻‍♂️😮‍💨 #tachira #pueblonuevo #comida…"
+   ],
+   "hashtags": [
+    "tachira",
+    "pueblonuevo",
+    "comida",
+    "gochos",
+    "viral",
+    "capachoindependencia",
+    "ayuda",
+    "unidadvecinal",
+    "ofertastachira",
+    "celularesbaratos",
+    "ventas",
+    "tegnologia"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #pueblonuevo",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "andersonjfp",
+   "name": "Anderson Fernández",
+   "bio": "",
+   "category": "",
+   "followers": 23342,
+   "captions": [
+    "POV: En San Antonio te dicen que solo hay comida rápida 😒 Y yo te muestro ESTO 👇 El plato de los venezolanos e…"
+   ],
+   "hashtags": [
+    "sanantonio",
+    "tachira",
+    "comidavenezolana",
+    "mofongo",
+    "cajunchicken"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "San Antonio + #tachira",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "anthony_suar",
+   "name": "anthony_",
+   "bio": "",
+   "category": "",
+   "followers": 13506,
+   "captions": [
+    "En La Esquina Burguer 🍔🛒🇻🇪. #venezuela #food #emprendimiento #comida #tachira"
+   ],
+   "hashtags": [
+    "venezuela",
+    "food",
+    "emprendimiento",
+    "comida",
+    "tachira",
+    "toñofest",
+    "hamburguesa",
+    "burguer",
+    "ureña"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "bandera VE, #tachira #ureña",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "arturosdeverdad",
+   "name": "Arturos Venezuela",
+   "bio": "",
+   "category": "",
+   "followers": 5025805,
+   "captions": [
+    "Combo para 4 personas por menos de $5 #arturos #venezuela #fyp"
+   ],
+   "hashtags": [
+    "arturos",
+    "venezuela",
+    "fyp"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "nombre «Arturos Venezuela»",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "baxate_carter",
+   "name": "Baxate",
+   "bio": "",
+   "category": "",
+   "followers": 496223,
+   "captions": [
+    "What will be created that wasn’t possible before #technology #software"
+   ],
+   "hashtags": [
+    "technology",
+    "software"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "beydaangelica",
+   "name": "Beyda Angelica",
+   "bio": "",
+   "category": "",
+   "followers": 39559,
+   "captions": [
+    "@Smashack Burgers aprovando 👌🏼#Hamburguesas #Smash #Valencia #Venezuela #ComidaRapida #hamburguesas #smash #va…"
+   ],
+   "hashtags": [
+    "hamburguesas",
+    "smash",
+    "valencia",
+    "venezuela",
+    "comidarapida"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#valencia #venezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "blatantreviews",
+   "name": "Blatant Reviews",
+   "bio": "",
+   "category": "",
+   "followers": 4065521,
+   "captions": [
+    "$8 VS $33 Smash Burger. #Foodie #foodreview #FoodTok #food #foodie #foodtok"
+   ],
+   "hashtags": [
+    "foodie",
+    "foodreview",
+    "foodtok",
+    "food"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "precios en $ no bastan",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "brujeriatech",
+   "name": "No es Brujería, es Tecnología",
+   "bio": "",
+   "category": "",
+   "followers": 1833183,
+   "captions": [
+    "Guía para Aprender a Programar Desde Cero: para Programadores Principiantes #developer #programador #programmi…"
+   ],
+   "hashtags": [
+    "developer",
+    "programador",
+    "programming",
+    "brujeriatech"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "burgertwinsbqto",
+   "name": "Burgertwinsbqto",
+   "bio": "",
+   "category": "",
+   "followers": 73157,
+   "captions": [
+    "LA SMASH Burguer perfecta es esta🍔 En burguer twins no jugamos y créanme que todas están buenisimas🤩 Te espera…"
+   ],
+   "hashtags": [
+    "barquisimeto",
+    "venezuela",
+    "creatorsearchinsights"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#barquisimeto #venezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "bymarchan",
+   "name": "MARCHAN",
+   "bio": "",
+   "category": "",
+   "followers": 974206,
+   "captions": [
+    "¡Nos fuimos a probar la nueva #SmashRussell de @Care Perro’s House en #PuenteHierro! 🥵✅ Nuestra pasantía por #…"
+   ],
+   "hashtags": [
+    "smashrussell",
+    "puentehierro",
+    "caracas",
+    "hamburguesas",
+    "venezuela",
+    "foodie"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Puente Hierro, #caracas",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "camilacalderon2",
+   "name": "Camila calderon⚡️",
+   "bio": "",
+   "category": "",
+   "followers": 2801378,
+   "captions": [
+    "huaraz que bonito eres 🗻 #huaraz #peru #viaje"
+   ],
+   "hashtags": [
+    "huaraz",
+    "peru",
+    "viaje"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "#huaraz #peru #viaje: un viaje, no dice dónde vive (en Instagram sí dice Lima)",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "carelessmorgann",
+   "name": "carelessmorgann",
+   "bio": "",
+   "category": "",
+   "followers": 2060187,
+   "captions": [
+    "I thought the thunderstorm was gonna take me out honestly 😂 #spendthedaywithme #Lifestyle #cleaning #family #o…"
+   ],
+   "hashtags": [
+    "spendthedaywithme",
+    "lifestyle",
+    "cleaning",
+    "family",
+    "organizing"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "carlosdelgadosc",
+   "name": "Carlos Delgado | San Cristóbal",
+   "bio": "",
+   "category": "",
+   "followers": 190169,
+   "captions": [
+    "En @cemocsc queremos cambiar historias y transformar realidades! Más que una clínica somos humanidad ❤️‍🩹🫶🏼 @CEMOC ",
+    "Mala persona? No creo ",
+    "Las AREPAS cuadradas llegaron a invadir Barrio Obrero 🤯 @arepacuadradaexpress"
+   ],
+   "hashtags": [],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "«San Cristóbal» y Barrio Obrero, arepas: San Cristóbal existe en VE, DO y otros",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "chamuelx",
+   "name": "Samulx",
+   "bio": "STREAMER #1 DE VENEZUELA [correo]",
+   "category": "",
+   "followers": 243400,
+   "captions": [
+    "STREAMER #1 DE VENEZUELA [correo]"
+   ],
+   "hashtags": [],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "STREAMER #1 DE VENEZUELA",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "dannygaming603",
+   "name": "DannyGaming",
+   "bio": "",
+   "category": "",
+   "followers": 182970,
+   "captions": [
+    "Hoy sale el GTA 6 y lo estaremos jugando en EXTENSIBLE entren y den todo su apoyo\n#gta6 #streamerpequeño #metasysueños #EXTENSIBLE #LIVE",
+    "No podre jugar el GTA 6, o tal vez si alguien quisas, si aparece UNAAAA @roxychq XD, Gracias mi roxy gracias a ti mi comunidad podra disfrutar de este gran titulo \n#teAmamosROXY #streamerpequeño #metasysueños #GTA6",
+    "Reglas del EXTENSIBLE, realmente existen? cada streamer pones sus porpias reglas chicos.\n#streamerpequeño #metasysueños #Extensible #dannygaming"
+   ],
+   "hashtags": [
+    "streamerpequeño",
+    "metasysueños",
+    "norendirsejamas",
+    "stremerpequeño",
+    "vivirdetiktok",
+    "liveincentiveprogram",
+    "livecanbeeasy",
+    "extensible",
+    "dia24",
+    "live",
+    "dia18"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "deiv_rivera",
+   "name": "Deiv Rivera",
+   "bio": "",
+   "category": "",
+   "followers": 2964855,
+   "captions": [
+    "@edteam #programacion #cursosgratis #cursosonlinegratis #programadores #aprendeprogramacion #informatica"
+   ],
+   "hashtags": [
+    "ia",
+    "videomarketing",
+    "negociosdigitales",
+    "herramientasdigitales",
+    "seedance2",
+    "programacion",
+    "cursosgratis",
+    "cursosonlinegratis",
+    "programadores",
+    "aprendeprogramacion",
+    "informatica",
+    "apobai"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "delosandes_soy",
+   "name": "Nolberto Salas",
+   "bio": "Soy andino hasta el tuétano, también soy foodie, amo la 🍕 pero me gusta toda la comida además de conocer lugares ✔️",
+   "category": "",
+   "followers": 28850,
+   "captions": [
+    "llegó la reapertura de Surtiplaza y a la vez se vienen ofertas y espacios más cómodos con víveres charcutería carnicería productos de higiene y mucho más ¿Qué esperas para visitarlos? #lagrita #lagrita🇻🇪tachira #reapertura #volvio  #regreso ",
+    "Este emprendimiento ofrece merengadas como esta de mango y wafles brutales con sirop de chocolate arequipe helado y toppings que son una delicia total #lagrita  #eafle #wafles #helado #chocolate ",
+    "viene de San José de Bolívar con sus ricas tortas a la Grita una delicia total #lagrita #torta #tortas #lacerezadelpastel #sanjosedebolivar "
+   ],
+   "hashtags": [
+    "tachira",
+    "lagrita",
+    "venezuela",
+    "gochosporelmundo",
+    "gochos",
+    "gocho",
+    "comida",
+    "tachirense",
+    "comidavenezolana",
+    "tachirafood",
+    "tachirensesporelmundo",
+    "sancristobal"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "La Grita, #tachira, bandera VE",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "devourpower",
+   "name": "DEVOURPOWER",
+   "bio": "",
+   "category": "",
+   "followers": 4475378,
+   "captions": [
+    "BRUNCH PANCAKE TACOS from @elmstreetdiner in Norwalk & Stamford, Connecticut! 🥞🧇🌮🍯🔥 We can’t WAIT to go back here! Who’s hungry??? #DEVOURPOWER #fyp #foryou #elmstreetdiner #connecticut ",
+    "The CRAZY LONG HOT DOGS coming out of @Doogie’s Restaurant in Newington, Connecticut are INSANE! 🌭🌭🔥🔥 Who’s hungry??? #DEVOURPOWER #fyp #foryou #hotdogs #connecticut ",
+    "ALL OUT with JAPANESE CREAM SANDOS and DELICIOUS YAKI BOWLS from @eat.koyaki in Floral Park, NY! 😍🤤 WOW! This place is insane. And they’re 100% Zabiha Halal! Who’s hungry??? #DEVOURPOWER #fyp #foryou #nyfood #viral "
+   ],
+   "hashtags": [
+    "devourpower",
+    "fyp",
+    "foryou",
+    "smashburger",
+    "njfood"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "reseñas en Connecticut, NY, #njfood: siempre la misma zona",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "diegolesrecomienda",
+   "name": "Diego Les Recomienda",
+   "bio": "",
+   "category": "",
+   "followers": 261744,
+   "captions": [
+    "COMBO SMASH DOBLE CARNE🤩 ⭐️Nombre: THE BURGER JOINT 📲Redes: @Theburgerjoint 📍Dirección: Centro comercial Camin…"
+   ],
+   "hashtags": [
+    "promocion",
+    "hamburguesas",
+    "maracaibo",
+    "zulia",
+    "venezuela",
+    "computadoras",
+    "tecnologia"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#maracaibo #zulia #venezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "diplomadosonline1",
+   "name": "diplomadosonline",
+   "bio": "",
+   "category": "",
+   "followers": 40017,
+   "captions": [
+    "Diplomado en Programación #universidadcentraldevenezuela #DiplomadosOnline #diplomadosonline"
+   ],
+   "hashtags": [
+    "universidadcentraldevenezuela",
+    "diplomadosonline"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "solo #universidadcentraldevenezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "drechupetepapa",
+   "name": "drechupetepapa",
+   "bio": "",
+   "category": "",
+   "followers": 59326,
+   "captions": [
+    "@Humbertoinciarte sabe dónde están las mejores hamburguesas smash del sur de valencia 🍔🍔 #telovasaperderrrrr"
+   ],
+   "hashtags": [
+    "telovasaperderrrrr"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "«sur de valencia»: Valencia es de VE y de ES",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "dunia_santos_urbina",
+   "name": "Dunia Santos",
+   "bio": "",
+   "category": "",
+   "followers": 10554100,
+   "captions": [
+    "Que frío hace aquí ",
+    "¿Que país me recomiendan para ir siguiente?",
+    "Nicaragua no es lo que parece!"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "Nicaragua visitada",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "edteam",
+   "name": "EDteam",
+   "bio": "",
+   "category": "",
+   "followers": 819524,
+   "captions": [
+    "¿Sabías que la programación va mucho más allá de solo escribir código? Es sobre dar instrucciones precisas y c…"
+   ],
+   "hashtags": [
+    "nadieexplicamejor",
+    "programación",
+    "software",
+    "logica",
+    "aprenderprogramación",
+    "loaprendisteenedteam",
+    "latecnologiaesfacilconedteam",
+    "datos",
+    "aplicaciones",
+    "input",
+    "output",
+    "desarrolloweb"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "edtecnica",
+   "name": "EDTécnica",
+   "bio": "",
+   "category": "",
+   "followers": 48615,
+   "captions": [
+    "¡Transforma tu pasión por la tecnología en tu estilo de vida freelance! 🚀 En solo 8 meses, te convertirás en u…"
+   ],
+   "hashtags": [
+    "edtecnica",
+    "caracas",
+    "cursos",
+    "programacion",
+    "diseñodigital",
+    "marketingdigital",
+    "programación",
+    "inteligenciartificial"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#caracas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "eliasdosunmu",
+   "name": "Elias Dosunmu",
+   "bio": "",
+   "category": "",
+   "followers": 9503063,
+   "captions": [
+    "He probado la hamburguesa más cara de España."
+   ],
+   "hashtags": [
+    "cocinacasera",
+    "españa",
+    "españatiktok",
+    "comidacasera",
+    "recetasrapidas",
+    "recetasrapidasyricas",
+    "recetasfaciles",
+    "comidatiktok",
+    "recetastiktok",
+    "hamburguesas"
+   ],
+   "pais": "ES",
+   "dudoso": true,
+   "nota": "«la hamburguesa más cara de España», #españatiktok: ¿vive allá o la visitó?",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "elmanualdediego",
+   "name": "DIEGO SALAZAR",
+   "bio": "",
+   "category": "",
+   "followers": 1021220,
+   "captions": [
+    "Respuesta a @(●__●) Aprender a Programar 💻 #estudiantes #programacion #programar #paginas #estudio"
+   ],
+   "hashtags": [
+    "estudiantes",
+    "programacion",
+    "programar",
+    "paginas",
+    "estudio"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "elrojitococina",
+   "name": "El rojito!",
+   "bio": "",
+   "category": "",
+   "followers": 2983664,
+   "captions": [
+    "Hoy visitamos @Kochinamente 🐽🔥 un lugar especializado en hacer un sin fin de platos con cerdo que son una locu…"
+   ],
+   "hashtags": [
+    "review",
+    "restaurante",
+    "comida",
+    "venezuela",
+    "receta",
+    "arepa",
+    "comidavenezolana",
+    "salchipapa",
+    "pasta",
+    "enrollado",
+    "pollo",
+    "carne"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#venezuela #comidavenezolana",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "elvergacionpapi",
+   "name": "VERGACIONPAPI",
+   "bio": "",
+   "category": "",
+   "followers": 761144,
+   "captions": [
+    "NUEVO RESTAURANTE EN CABUDARE🤯🔥\n\n@bigpapasgrill.vzla tiene un menú increíble a unos precios de locura pa’ que resolvai almuerzo o cena😮‍💨\n\nC.C. Ciudad Traki Cabudare📍\n\n#Foodie #barquisimeto #lara #cabudare #restaurante ",
+    "NUEVO RESTAURANT EN CABUDARE🤯🔥\n\nVisite nuevamente @bigpapasgrill.vzla ahora con su nuevo menú que está de locura con cortes Premium que están de película😮‍💨\n\nCabudare, C.C. Ciudad Traki📍\n\n#Foodie #barquisimeto #lara #parrilla #cabudare ",
+    "FESTIVAL DE PERROS CALIENTESPOR 8MIL PESOS🤯🔥\n\nEl festival del perro caliente de @El gran angeluchii llega a @CaracasDog en San Cristóbal pa’ que todos los tachirenses vivan esta experiencia que está de locura, yo me vine del Zulia hasta Táchira nada más a esto así que háganme caso😮‍💨😂\n\nSan Cristóbal, Barrio Obrero📍\n\n#Foodie #sancristobal #tachira #perrocaliente #festival "
+   ],
+   "hashtags": [
+    "foodie",
+    "maracaibo",
+    "zulia",
+    "pescadofrito",
+    "tradicion",
+    "hamburguesas",
+    "comidarapida"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Cabudare, Barquisimeto, San Cristóbal; trampa «8MIL PESOS»",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "feirlygab",
+   "name": "FeirlyGab",
+   "bio": "",
+   "category": "",
+   "followers": 764133,
+   "captions": [
+    "cómo me enteré de todo 😧 #venezuela #twitch #streamer"
+   ],
+   "hashtags": [
+    "venezuela",
+    "twitch",
+    "streamer",
+    "minecraft",
+    "elbunker",
+    "clips",
+    "latam",
+    "twitchstreamer",
+    "feirlygab"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "solo #venezuela en un clip de streamer",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "foodporn",
+   "name": "Foodporn",
+   "bio": "Foodporn is your guide to all things delicious 😋🍜🥐🍔 Follow us on YouTube for longer videos! 👇♥️",
+   "category": "",
+   "followers": 5600000,
+   "captions": [
+    "Is this the best way to eat a chicken parm? Today we are at @oldschoolpizzaofficial to try their viral slide on cheesy chicken parmigiana! #chicken #parma #cheese",
+    "Today we're on the streets of China to make some peanut Street candy🍭 have you ever seen anything like this? #candy #streetfood ",
+    "Have you ever heard of solo garlic? It is a type of garlic where there is just one singular large clove! People describe the taste as a more subtle version of garlic! #garlic"
+   ],
+   "hashtags": [
+    "burger",
+    "cooking",
+    "fyp",
+    "foryou",
+    "foodporn"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "China visitada",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "gazi.ai",
+   "name": "Gazi Jarin",
+   "bio": "",
+   "category": "",
+   "followers": 664902,
+   "captions": [
+    "first day as a software engineer at pinterest 📌 #fyp #csmajors #techtok #softwareengineer #dayinmylife #vlogs …"
+   ],
+   "hashtags": [
+    "fyp",
+    "csmajors",
+    "techtok",
+    "softwareengineer",
+    "dayinmylife",
+    "vlogs",
+    "compsci",
+    "officelife"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "georchauuu",
+   "name": "GeorChauuu",
+   "bio": "",
+   "category": "",
+   "followers": 31215,
+   "captions": [
+    "Atropellaron a un perrito en capacho independencia a la altura de la pasarela del grupo Miranda. Etiqueten fundaciones porfavor. #perritos #accidentes #rescatandohuellas #capacho ",
+    "Casas En Barrio Obrero En 7mil😱😱😱😱 No me pidan casas en barrio obrero con locales comercial, estacionamientos, 2 pisos, 7 cuartos y que esté moderna porque va pasar penas… Se nota que no saben ni cuánto sale hacer mercado. #casasenventa #casas #inmuebles #capacho #tachira ",
+    "Les gusta hablar de los demás y no se miran las manos? Andan curtidos y no son cueros. Aquí lanzamos la piedra y alzamos las manos. No como Uds cuerda e falsosss..: No se preocupen que el que me cuida no duerme. #Georchauuu "
+   ],
+   "hashtags": [
+    "hamburguesas",
+    "comidarapida",
+    "capacho",
+    "tachira",
+    "ropa",
+    "oferta",
+    "sancristobal",
+    "creadoresdecontenido",
+    "casasenventa",
+    "hierrosancristobal"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "capacho, #tachira",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "how.kev.eats",
+   "name": "how.kev.eats",
+   "bio": "",
+   "category": "",
+   "followers": 3495858,
+   "captions": [
+    "Burger She Wrote Review now that it’s in Brentwood! #foodreview #mukbang"
+   ],
+   "hashtags": [
+    "foodreview",
+    "mukbang"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "«Brentwood»: existe en EE. UU. y Reino Unido",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "iambiggroove",
+   "name": "Biggroove",
+   "bio": "",
+   "category": "",
+   "followers": 8198064,
+   "captions": [
+    "This burger is massive! 🍔 @islandlakediner @Island Lake Diner • 📍625 portion road, Ronkonkoma NY 11779 • • • •…"
+   ],
+   "hashtags": [
+    "restaurant",
+    "foodie",
+    "diner",
+    "happy",
+    "burger",
+    "culture",
+    "dance",
+    "vibes",
+    "steak",
+    "turkishfood",
+    "funny"
+   ],
+   "pais": "US",
+   "dudoso": true,
+   "nota": "una sola reseña con dirección Ronkonkoma NY: ¿vive allá o la visitó?",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "ibngarcia",
+   "name": "Iban Garcia",
+   "bio": "",
+   "category": "",
+   "followers": 3358238,
+   "captions": [
+    "próximo destino…? 😏✈️ #viaje #humor"
+   ],
+   "hashtags": [
+    "viaje",
+    "humor"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "ingenieriadigitalsc",
+   "name": "ingenieriadigitalsc",
+   "bio": "",
+   "category": "",
+   "followers": 4864,
+   "captions": [
+    "💻 Nuestro curso de Programación Básica es perfecto para ti. No necesitas experiencia previa. Aprenderás los fu…"
+   ],
+   "hashtags": [
+    "ingenieriadigital",
+    "tachira",
+    "sancristobal",
+    "venezuela",
+    "programacion",
+    "cursos",
+    "diplomados",
+    "diseñografico",
+    "photoshop",
+    "illustrator",
+    "fotografia"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #sancristobal #venezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "isa_marcial",
+   "name": "Isa Marcial",
+   "bio": "",
+   "category": "",
+   "followers": 5678700,
+   "captions": [
+    "¡REVOLUCIÓN EN RAZONAMIENTO Y CÓDIGO! Google presenta Gemini 4 Argon: -Google presentó su nuevo modelo fronter…"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "jean.iovino",
+   "name": "Jean Iovino ⚡️",
+   "bio": "",
+   "category": "",
+   "followers": 49323,
+   "captions": [
+    "Si buscas trabajo en Venezuela 🇻🇪 y sabes de tecnología, programación, IA, es tu momento!! #thorplay #intezia"
+   ],
+   "hashtags": [
+    "thorplay",
+    "intezia"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "«si buscas trabajo en Venezuela»: habla del país, no dice que esté allí",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "jl10joseluis",
+   "name": "JL10",
+   "bio": "",
+   "category": "",
+   "followers": 629004,
+   "captions": [
+    "Te imaginas crear el contenido de todo un mes en solo minutos? #InteligenciaArtificial #ia #inteligenciaartifi…"
+   ],
+   "hashtags": [
+    "venezuela",
+    "redessociales",
+    "inteligenciaartificial",
+    "ia",
+    "crecimientopersonal"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "solo #venezuela entre los hashtags",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "joeburgerchallenge",
+   "name": "Joe Burger",
+   "bio": "",
+   "category": "",
+   "followers": 1100623,
+   "captions": [
+    "¿Subirías 5.000 metros para comerte una alpaca en Vinicunca, Perú?",
+    "Lo siento. Tenía que hacerlo. Una persona que se dedica a recorrer el mundo probando las comidas más curiosas y originales no me iba a perder esta costumbre del sur de Perú 🇵🇪 desde el periodo de lo Incas. Era una de mis misiones en la vida.\n\nSi. ME HE COMIDO UN CUY 🐹\n(Bueno, me he comido 2)\n\nEn Cuzco fuimos a un local especializado donde llegan a cocinar 400 cuys al día, todos los días de la semana. El único plato de la carta y había cola.\n\nY aunque os impresione mucho, os ofendáis, dejéis de seguirme, os escandalicéis… cuando lo tienes delante no impresiona tanto. Es como un cochinillo de los que comemos en Segovia, pero un poco más pequeño y con cara de ratón. \n\nSabe rico y está bien cocinado. No solo volvería a repetirlo… es que repetí varias veces durante mi estancia en Perú \n\n¿Te he convencido para querer probar uno?",
+    "Esto es todo lo que como en mis primeras 24 horas en Lima.\n¿Que me falta?"
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "Perú visitado («recorrer el mundo»)",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "jorgitoparrillero",
+   "name": "Jorgito Parrillero",
+   "bio": "",
+   "category": "",
+   "followers": 3344384,
+   "captions": [
+    "La hamburguesa perfecta no es suerte… es un poco de técnica 👉Carne con grasa: más jugosa. 👉No formes medallone…"
+   ],
+   "hashtags": [
+    "burger",
+    "hamburguesa"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "josegabrielarape",
+   "name": "JOSÉ GABRIEL ARAPÉ ✅",
+   "bio": "",
+   "category": "",
+   "followers": 597005,
+   "captions": [
+    "💻💰 ¡Descifrando la Brecha Salarial de los Programadores en Venezuela! 📊👩‍💻 🚀 ¡Excelente elección querer adentr…"
+   ],
+   "hashtags": [
+    "venezuela",
+    "vivirenvenezuela",
+    "programadoresvenezuela",
+    "salariosti",
+    "freelance",
+    "compartetuexperiencia",
+    "tachira"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "programadores en Venezuela, #vivirenvenezuela #tachira",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "joseleonoficial",
+   "name": "Jose Leon Oficial 🎤🎶🎸🍔",
+   "bio": "",
+   "category": "",
+   "followers": 82793,
+   "captions": [
+    "Hamburguesa de Pollo Crispy con nuestros amigos de @machinesmgta el toque de queso Cheddar Kraft es brutal, Fe…"
+   ],
+   "hashtags": [
+    "villajuana",
+    "villarosaislademargarita",
+    "emprendiendoenmargaritavenezuela",
+    "hamburguesa"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#emprendiendoenmargaritavenezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "kaolof",
+   "name": "Kao Lo 👩‍💻",
+   "bio": "",
+   "category": "",
+   "followers": 21974,
+   "captions": [
+    "los quiero mucho✨💗#programacion #informatica #ingenieria #frontend #devtokers #programacionenvenezuela #tecnol…"
+   ],
+   "hashtags": [
+    "programacion",
+    "informatica",
+    "ingenieria",
+    "frontend",
+    "devtokers",
+    "programacionenvenezuela",
+    "tecnologiavenezuela",
+    "capcut"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#programacionenvenezuela",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "keilapacheco",
+   "name": "Keila",
+   "bio": "",
+   "category": "",
+   "followers": 4572916,
+   "captions": [
+    "SMASH BURGER🍔 OMGGG THIS MIGHT BE MY NEW FAV!!😳 The flavor was insane!!😋wheres ur fav burgers from?#tannerspri…"
+   ],
+   "hashtags": [
+    "tannersprimeburgers",
+    "burger",
+    "giantburger",
+    "burgermukbang",
+    "mukbang",
+    "mukbangeatingshow",
+    "mukbangfoodasmr",
+    "eatingshow",
+    "eatwithme",
+    "foodvideo",
+    "foodasmr",
+    "bigbites"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "keith_lee125",
+   "name": "Keith Lee",
+   "bio": "",
+   "category": "",
+   "followers": 17294590,
+   "captions": [
+    "Chef Nate Wangz & Mo taste test 💕 would you try it? 💕#foodcritic @chef_nate_wangznmo ",
+    "Keith Speaks 💕 would you use any of these ? 💕 ",
+    "Boston Market taste test 💕 are you the one keeping them alive ? 💕 #foodcritic "
+   ],
+   "hashtags": [
+    "foodcritic"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "Boston Market es una cadena, no un lugar",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "kelvynpadillaa",
+   "name": "KELVYN PADILLA",
+   "bio": "",
+   "category": "",
+   "followers": 2256680,
+   "captions": [
+    "¿Te gustaría participar en el próximo reto? 🔥😎🇻🇪 #kelvynpadilla #venezuela🇻🇪 #preguntaseria #caracas ",
+    "¡¡EN ESTE LUGAR TU ELIGES LA FRUTA Y TE PREPARAN EL JUGO AL MOMENTO 🍓🍏🍑!! \n\nEsta es la feria de hortaliza más grande de Caracas @Territorio_andino 🥬  tiene variedad de frutas y verduras en excelente calidad 🤩. \n\n¿Conocías este lugar? \n#preguntaseria #venezuela🇻🇪#kelvynpadilla #caracas ",
+    "¡¡ LA MEJOR PALETA DEL MUNDO LLEGÓ A CARACAS 🇻🇪!! \n\nOficialmente @kekala Venezuela  llegó a la Capital 🏙️  donde puedes personalizar tu paleta con más de 300 combinaciones diferentes 😱. \n\n¿Qué te parece este lugar?\n#preguntaseria #venezuela🇻🇪#kelvynpadilla #caracas"
+   ],
+   "hashtags": [
+    "preguntaseria",
+    "venezuela",
+    "kelvynpadilla",
+    "maracay"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Caracas, bandera VE",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "kibum.png",
+   "name": "Laura",
+   "bio": "",
+   "category": "",
+   "followers": 902274,
+   "captions": [
+    "#technology #ia #programming"
+   ],
+   "hashtags": [
+    "technology",
+    "ia",
+    "programming"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "lamoralamora95",
+   "name": "La Mora la Mora",
+   "bio": "",
+   "category": "",
+   "followers": 916741,
+   "captions": [
+    "#lamora #comida #venezuela #venezolana #recetas"
+   ],
+   "hashtags": [
+    "lamora",
+    "comida",
+    "venezuela",
+    "venezolana",
+    "recetas"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#venezuela #venezolana",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "linkfydev",
+   "name": "Linkfydev",
+   "bio": "",
+   "category": "",
+   "followers": 480069,
+   "captions": [
+    "Libros y recursos GRATIS de programación #python #programacion #javascript #Tech #tecnologia #tech"
+   ],
+   "hashtags": [
+    "python",
+    "programacion",
+    "javascript",
+    "tech",
+    "tecnologia"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "luanabarron",
+   "name": "Luana",
+   "bio": "",
+   "category": "",
+   "followers": 1480020,
+   "captions": [
+    "Endeudada pero FELIZ de estar en BORA BORAAAA jajaja🌴☀️💙 Que les gustaría que les comparta de este viaje? Hote…"
+   ],
+   "hashtags": [
+    "borabora",
+    "viaje",
+    "tahiti",
+    "trip",
+    "destination"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "Bora Bora visitada",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "lucaswebq",
+   "name": "lucaswebq",
+   "bio": "",
+   "category": "",
+   "followers": 1093303,
+   "captions": [
+    "Powerful Websites You Should Know (Part 761) Learn how to code in any language. #coding #programming #student …"
+   ],
+   "hashtags": [
+    "coding",
+    "programming",
+    "student",
+    "lucaswebq"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "macabeodigital1",
+   "name": "Luis Macabeo",
+   "bio": "",
+   "category": "",
+   "followers": 47265,
+   "captions": [
+    "NUEVAS PROMOS @rancho_bonito @ranchobonitoclubcampestre 🥩🔥 . Aquí vas a conseguir promos para todos y si traes…"
+   ],
+   "hashtags": [
+    "probandocomida",
+    "parati",
+    "carneenvara",
+    "sushi",
+    "almuerzos",
+    "hamburguesas",
+    "smash",
+    "torta"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "manufung3",
+   "name": "Manufung",
+   "bio": "",
+   "category": "",
+   "followers": 263305,
+   "captions": [
+    "Me fui a buscar la mejor hamburguesa del 2026 con el As gastronómico y Heinz. Se podrán imaginar, no es cuanto…"
+   ],
+   "hashtags": [
+    "venezuela",
+    "comer",
+    "comida",
+    "carne",
+    "hamburguesas",
+    "comidacallejera"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#venezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "manulanda10",
+   "name": "Landa",
+   "bio": "",
+   "category": "",
+   "followers": 149802,
+   "captions": [
+    "Hacer Stream en Venezuela es jugar en dificultad máxima #venezuela #streamer #twitch #Gaming #streamervenezola…"
+   ],
+   "hashtags": [
+    "venezuela",
+    "streamer",
+    "twitch",
+    "gaming",
+    "streamervenezolano"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "«Hacer Stream en Venezuela», #streamervenezolano",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "marjorihaddad",
+   "name": "Marjori Haddad",
+   "bio": "",
+   "category": "",
+   "followers": 722301,
+   "captions": [
+    "[LINK EN LA BIO] IA que sí funciona en en el país. Sin VPN, sin excusas, sin teoría. VENEZUELA NEXT es una mas…"
+   ],
+   "hashtags": [
+    "ia",
+    "venezuela",
+    "masterclass",
+    "gemini",
+    "metaai"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "«VENEZUELA NEXT», «en el país»",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "miguelfarro79",
+   "name": "Miguel A Farro R",
+   "bio": "",
+   "category": "",
+   "followers": 220509,
+   "captions": [
+    "#Repost @jl.mindset ... Conocías la carrera por la AGI, el primero en lograrlo se lleva todo #venezuela #intel…"
+   ],
+   "hashtags": [
+    "repost",
+    "venezuela",
+    "inteligenciaartificial"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "solo #venezuela en un repost",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "monza.sc",
+   "name": "monza.sc",
+   "bio": "",
+   "category": "",
+   "followers": 15887,
+   "captions": [
+    "Me queme #tachira #sancristobal #comidarapida ",
+    "33 de octubre 🎃 #sancristobal #tachira #comidarapida ",
+    "Negociando con @Riscatachira 👀 #sancristobal #tachira #comidarapida "
+   ],
+   "hashtags": [
+    "tachira",
+    "sancristobal",
+    "comidarapida"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #sancristobal",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "papi.burguer.tachira",
+   "name": "PAPI BURGUER TÁCHIRA 🍔🥑🍟🥓",
+   "bio": "",
+   "category": "",
+   "followers": 9501,
+   "captions": [
+    "papi burger táchira estamos laborando mi gente contamos con delivery económico para mayor información contácta…"
+   ],
+   "hashtags": [
+    "tachira",
+    "sancristobaltachiravenezuela",
+    "sancristobal_venezuela",
+    "tachirasancristobal"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Táchira en el nombre y hashtags",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "peetfoodie",
+   "name": "Peetfoodie",
+   "bio": "",
+   "category": "",
+   "followers": 208842,
+   "captions": [
+    "¿CUÁNTO CUESTA REALMENTE IR A LOS ROQUES EN 2026? 🏝️🇻🇪\n\nContacto viajes trendy 👇🏻 \n\n+58 ••• ••• ••82 (recuerda usar tu descuento de 10%)\n\nNos fuimos al lugar más paradisíaco de toda Venezuela y armé el presupuesto completo para que sepas exactamente cuánto se necesita para vivir la experiencia en el Archipiélago Los Roques.\n\nPara el hospedaje me quedé en dos opciones brutales en Gran Roque: la Posada tropicana y la Acquamarina Los Roques. Ambas ofrecen una atención de primera con plan todo incluido (desayuno, cava preparada para la playa con almuerzo y cena completa). La noche por persona suele rondar entre los 120 y 150 según el tipo de posada y temporada.\n\nEn cuanto a los paseos y la adrenalina en las islas:\nViñeta 🚤 Tour a Cayo de Agua: El cayo más famoso y espectacular cuesta entre 80y 100 por persona la lancha (ida y vuelta con servicio en playa).\nViñeta 🏄‍♂️ Deportes acuáticos (Wakeboard / Kite): Si te gusta la acción en el agua, hacer una sesión de wakeboard o deportes acuáticos te sale desde 50$ en adelante.\n\nEL MEJOR TIP DEL VIAJE:\nLa clave para no complicarte la vida coordinando vuelos, traslados, lanchas y posadas por separado es hacer todo con la agencia de viajes Viajes Trendy. Ellos se encargan de absolutamente todo, tienen los mejores paquetes armados a tu medida y te garantizan una experiencia sin estrés para que tú solo te preocupes por disfrutar del agua cristalina.\n\nEnviale esto a la persona que quiere ir a los roques contigo :) y recuerden usar su descuento con viajes trendy\n\n#losroques #venezuela #viaje #playa ",
+    "¿HALLACAS, SOPA DE COSTILLA Y PATACÓN EN UN SOLO LUGAR? 🇻🇪🔥\nAprovechamos la visita a Sabores de la Mamá para armarnos un banquete criollo completo con puro sazón casero, y de verdad que salimos rodando. Si andas buscando comida tradicional venezolana de la buena, anota todo lo que probamos:\n🥣 Sopa de Costilla: Levanta muertos total. Bien cargada de sustancia, con bastante verdura y una costilla suavecita que se deshace. De esas sopas que te reconfortan el alma desde la primera cucharada.\n🫔 La Hallaca: Un espectáculo absoluto. La masa suave y con buen color, y un guiso criollo brutal con el balance perfecto entre dulce y salado. ¡Sabe a diciembre y a casa!\n🫓 Arepa de Parrilla: Bien tostada por fuera y rellena hasta arriba de carne asada jugosa con ese sabor ahumado brutal y su buen queso.\n🍌 Patacón Mixto (Carne y Pollo): Con su plátano verde súper crujiente, bien resuelto con doble proteína, ensalada, salsas y una montaña de queso. ¡Una barbaridad de tamaño!\n📌 INFORMACIÓN PRÁCTICA:\nViñeta 📍 Lugar: Restaurante Sabores de la Mamá\nViñeta 🍽️ Destacados: La sopa de costilla para arrancar y la hallaca para quitarte el antojo navideño.\nViñeta 💡 Tip Peetfoodie: Llega con bastante hambre porque las raciones son súper generosas y no te olvides de acompañar todo con un papelón con limón bien frío.\n¿Con quién te vendrías a meterte este banquete venezolano? Etiquétalo en los comentarios y GUARDA este video para tu próxima salida 📌👇\n\n#venezuela #madrid #españa #patacon #comida ",
+    "EMPANADAS VENEZOLANAS GIGANTES CON VISTAS AL ARCO DEL TRIUNFO EN BARCELONA? 🇻🇪🇪🇸\nSi estás por Barcelona y te entra ese antojo salvaje de un buen empanadón criollo bien resuelto, tienes que llegarle a Mr. Dawalter, exactamente en su sede al lado del emblemático Arc de Triomf.\nEl concepto de este sitio es una locura: sirven unas empanadas gigantescas, súper crujientes por fuera y bien cargadas de relleno hasta el último bocado. Tienen desde las tradicionales como carne mechada, cazón (auténtico) y la de pabellón completa, hasta combinaciones brutales como la de asado negro con queso o la empanada con masa de cachapa.\nAdemás de las empanadas, te puedes armar un banquete completo con tequeños bien quesudos, tostones con queso llanero, yuca frita y sus buenas arepas rellenas.\n📌 INFORMACIÓN PRÁCTICA:\nViñeta 📍 Ubicación: Passeig de Lluís Companys, 8 (Justo al lado del Arc de Triomf, Barcelona).\nViñeta 🍽️ Destacados: La empanada de Pabellón, la de Asado Negro con queso y los tequeños para compartir.\nViñeta 💡 Tip Peetfoodie: Pide mesa en la terraza exterior para comer con vistas directas al Arco del Triunfo y acompaña todo con su buena guasacaca y una Frescolita o Maltín Polar bien fría.\n¿Con quién te vendrías a comer estas empanadas gigantes por Barcelona? Etiquétalo en los comentarios y GUARDA este video para tu próxima ruta gastronómica 📌👇\n\n#españa #barcelona #empanada #Foodie "
+   ],
+   "hashtags": [
+    "foodie",
+    "reseña",
+    "comida",
+    "restaurante",
+    "valencia",
+    "carabobo",
+    "venezuela",
+    "food",
+    "hamburguesa",
+    "smash",
+    "top",
+    "comidagourmet"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Los Roques, +58, #valencia #carabobo; trampa Barcelona",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "pruebaconsamu",
+   "name": "SAMU💛",
+   "bio": "",
+   "category": "",
+   "followers": 52798,
+   "captions": [
+    "¡Esto me encanto! #Barquisimeto #SmashBurger #Sambil #QueHacerEnBarquisimeto #Venezuela #FoodExperience #barqu…"
+   ],
+   "hashtags": [
+    "barquisimeto",
+    "smashburger",
+    "sambil",
+    "quehacerenbarquisimeto",
+    "venezuela",
+    "foodexperience"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Barquisimeto",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "robegrill",
+   "name": "robegrill",
+   "bio": "",
+   "category": "",
+   "followers": 16726649,
+   "captions": [
+    "🌮🇲🇽 KEBAB MEXICANIZADO con el Nuevo #OIKOSTripleZero 0️⃣ \n\nEl menjurjito cremoso de @oikosmexico lo lleva a otro nivel🔥\n\n#QueChille #Publicidad",
+    "Cambié la RECETA de mi ABUELA… ¡después de 100 años! 👵🏼🫣\nPero hay algo que definitivamente no se cambia: ¡acompañarla siempre con @cocacolamx! \n#CocaCola100Años",
+    "¿Donde se come mejor en el @MexicoGP ? 🇲🇽🏎️\n\nDesde lugares que cuestan $10,000 hasta $200,000… vamos a ver 👀"
+   ],
+   "hashtags": [
+    "quechille"
+   ],
+   "pais": "MX",
+   "dudoso": true,
+   "nota": "bandera MX, @cocacolamx, @oikosmexico, @MexicoGP: marcas mexicanas, no dice dónde vive",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "rutacallejera",
+   "name": "Cecilio Peñaranda",
+   "bio": "",
+   "category": "",
+   "followers": 5292,
+   "captions": [
+    "Home Burger Ep. 14 Hamburguesas en San Cristóbal #comida #cena #venezuela #tachira #sancristobal"
+   ],
+   "hashtags": [
+    "comida",
+    "cena",
+    "venezuela",
+    "tachira",
+    "sancristobal",
+    "fyp",
+    "fypシ",
+    "viral",
+    "hamburguesa"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "San Cristóbal, #tachira",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "salchiking1",
+   "name": "salchiking",
+   "bio": "",
+   "category": "",
+   "followers": 22464,
+   "captions": [
+    "Una noche en nuestra sede de Barrio Obrero ¿Ya probaste nuestros tender? No te los pierdas!! 🧡🔥 #tachira #comi…"
+   ],
+   "hashtags": [
+    "tachira",
+    "comida",
+    "fypシ",
+    "sancristobal",
+    "salchipapa"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #sancristobal",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "samuelgarciasoy",
+   "name": "SAMU",
+   "bio": "",
+   "category": "",
+   "followers": 497467,
+   "captions": [
+    "Aquí si tienen de todo @lanota_vzla #lugaresparavisitar #parati #pastas #restaurant #venezuela ",
+    "Fresa con crema gigante #venezuela #fresasconcrema #lugaresparavisitar #dulces #postres ",
+    "Aquí puedes comer de todo @El Sabor Del Chino 💙🥟 #venezuela #lugaresparavisitar #sopas #empanadas #parati "
+   ],
+   "hashtags": [
+    "venezuela",
+    "caracas",
+    "comidarapida",
+    "hamburguesa",
+    "perrocaliente",
+    "parati",
+    "comidacallejera",
+    "lugaresparavisitar",
+    "carneenvara",
+    "cachapas",
+    "comida"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#venezuela #caracas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "samys.sc",
+   "name": "samys.sc",
+   "bio": "",
+   "category": "",
+   "followers": 5825,
+   "captions": [
+    "🍔🍔🍔🤤 Samy’s Burger… 😁😁 #Hamburguesas #SamysBurger #smash #Táchira ",
+    "Ya probaste la Rica Samy’s…. 😏😏 #Hamburguesas #SamysBurger #Táchira Barrio Obrero y Las Vegas de Tariba/ visítanos ",
+    "En samy’s sabemos lo que les gusta../ 😎😎 una deliciosa burger 🍔🍔🍔🍔 visítanos #SamysBurger #Táchira #Hamburguesas "
+   ],
+   "hashtags": [
+    "smash",
+    "burger",
+    "tachira",
+    "tachira_venezuela",
+    "andesya",
+    "trabajo",
+    "samys",
+    "samysburger",
+    "bimbo",
+    "táchira",
+    "sancristóbal",
+    "hamburguesas"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "Táchira, Táriba",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "setupspawn",
+   "name": "Matty McTech",
+   "bio": "",
+   "category": "",
+   "followers": 5206868,
+   "captions": [
+    "Learn to code tons of programming languages #programming #coding #softwareengineer"
+   ],
+   "hashtags": [
+    "programming",
+    "coding",
+    "softwareengineer"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "shhhhimeating",
+   "name": "ShhhhImEating",
+   "bio": "",
+   "category": "",
+   "followers": 5541204,
+   "captions": [
+    "Trying new smashed burger in NY @Skinny Louie #smashedburger #burger #smashburger #eatingshow #mukbangeatingsh…"
+   ],
+   "hashtags": [
+    "smashedburger",
+    "burger",
+    "smashburger",
+    "eatingshow",
+    "mukbangeatingshow",
+    "fypシ"
+   ],
+   "pais": "US",
+   "dudoso": true,
+   "nota": "una sola reseña «in NY»: ¿vive allá o la visitó?",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "sk.ardila",
+   "name": "Sandra Ardila",
+   "bio": "",
+   "category": "",
+   "followers": 221676,
+   "captions": [
+    "Munchis en el As de la hamburguesa San Cristóbal #hamburguesa #sancristobal #tachira #gochos #munchis"
+   ],
+   "hashtags": [
+    "hamburguesa",
+    "sancristobal",
+    "tachira",
+    "gochos",
+    "munchis"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "San Cristóbal, #tachira",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "somosisum",
+   "name": "somosisum",
+   "bio": "",
+   "category": "",
+   "followers": 50628,
+   "captions": [
+    "¿Te gustaría estudiar Informática? 🧑‍💻 Esto es todo lo que aprenderás con nosotros: ✅Fundamentos de la Informá…"
+   ],
+   "hashtags": [
+    "informatica",
+    "programacion",
+    "carreras",
+    "caracas",
+    "isum"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#caracas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "tecnologiaparami",
+   "name": "Tecnología para Mi☑️",
+   "bio": "",
+   "category": "",
+   "followers": 2231059,
+   "captions": [
+    "🤯 IA hiperrealista desde tu celular 📱✨ Sí, estos videos se pueden hacer solo con tu smartphone y el resultado …"
+   ],
+   "hashtags": [
+    "nanobananapro",
+    "higgsfield",
+    "inteligenciaartificial",
+    "ia",
+    "tecnologiaparami"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "theavengersburger",
+   "name": "The Avengers Burger",
+   "bio": "",
+   "category": "",
+   "followers": 113013,
+   "captions": [
+    "VERONICA 🍔🔥 Si te gustan las hamburguesas grandes 😏 entonces tienes que probar nuestra hamburguesa de 1kg de p…"
+   ],
+   "hashtags": [
+    "hamburguesas",
+    "tachira",
+    "sancristobal",
+    "paratiiiiiiiiiiii",
+    "comparte",
+    "parati",
+    "probandocomida",
+    "sc",
+    "hamburguesasvenezolanas",
+    "viraltiktok",
+    "burger",
+    "paratiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #sancristobal #hamburguesasvenezolanas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "thegoldenbalance",
+   "name": "The Golden Balance",
+   "bio": "",
+   "category": "",
+   "followers": 8576617,
+   "captions": [
+    "Filet O Fish 😋\n\n2lbs cod (4-6 filets) \nDry batter: \n2 cups flour \n1 cup rice flour (not shown in video) \n2 tsp baking powder \n1 tbsp curry powder \n2 tsp paprika \n1 tsp chili powder \n2 tsp salt\n1 egg \n2-2.5 cups sparkling water (cold) \n\nTartar:\n2 cups mayo \n3/4 cup sour cream \n1/4 cup cornichons (pickles) \n2 tbsp dill\n1 tbsp Worcestershire \n1 lemon, zest and juice \nSalt and pepper to taste",
+    "Tandoori Style Chicken Shawarma 😉\n\nRecipe: \n2lbs chicken thighs, sliced \n1/4 cup yogurt \n5 cloves garlic\n1/2 inch ginger\n1/4 cup tandoori spices \n1/2 lemon, juiced \n1 tbsp tomato paste \nSalt to taste \n\nSandwich: \n4 pitas \nToum of choice (I love @Toom Garlic Dip) \nWild cucumber pickles \nBrush of spices and oil ",
+    "Egyptian Umm Ali with @Abdul El-Sayed "
+   ],
+   "hashtags": [],
+   "pais": "",
+   "dudoso": false,
+   "nota": "",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "thezachchoi",
+   "name": "Zach Choi",
+   "bio": "",
+   "category": "",
+   "followers": 29029561,
+   "captions": [
+    "Vodka Pasta (with Gochujang) & Ribeye Steak 🍝🥩\nPrep Time: 15 mins | Cook Time: 30-60 mins | Servings: 4\n\nINGREDIENTS\nGochujang Vodka Pasta\n1 lb rigatoni\n1 1/2 tsp olive oil\n1/2 onion, diced\n2 cloves garlic, minced\n1/4 cup tomato paste\n1/4 cup gochujang (4 tbsp)\n1/3 cup vodka\n1 1/4 cups heavy cream\n1 tsp salt (plus more to taste)\nPinch of black pepper\nGrated Parmesan cheese, to taste\n1/2 cup reserved pasta water\n2 tsp chopped fresh parsley\n\nSteak\nRibeye steak\nSalt and black pepper, to taste\n1 tbsp neutral oil (for searing)\nButter, garlic, and fresh herbs (for basting)\n\nINSTRUCTIONS\n1. For a thick steak (1.5 inches or thicker, Reverse Sear): Preheat oven to 225°F. Season ribeye generously with salt and pepper and place on a wire rack over a baking sheet. Bake until internal temperature reaches 115°F-120°F for medium-rare, about 45-55 minutes, then remove and rest for 10 minutes. Heat 1 tbsp oil in a cast-iron skillet over high heat until smoking, sear steak for 60-90 seconds per side until a deep crust forms, then lower heat, add butter, garlic, and herbs, and baste for 30 seconds before resting.\n2. For a thinner steak (under 1.5 inches, Skip the Oven): Season ribeye with salt and black pepper. Heat 1 tbsp oil in a skillet over medium-high heat and cook directly on the stovetop for 3-4 minutes per side. During the final minute, add butter, garlic, and fresh herbs and spoon the melted aromatics over the steak. Transfer to a plate to rest.\n3. Bring a pot of generously salted water to a boil and cook 1 lb rigatoni until just shy of al dente. Reserve 1/2 cup of the starchy pasta water before draining.\n4. In a large skillet or sauté pan over medium heat, warm 1 1/2 tsp olive oil. Add diced onion and cook until softened and translucent, then stir in minced garlic for about 30 seconds until fragrant.\n5. Stir in 1/4 cup tomato paste and 1/4 cup gochujang. Cook for 2-3 minutes, stirring constantly so the sugars caramelize without scorching.\n6. Pour in 1/3 cup vodka to deglaze the pan, scraping up any browned bits, and let simmer for 1-2 minutes until slightly reduced.\n7. Lower heat to medium-low and slowly stir in 1 1/4 cups heavy cream, 1 tsp salt, and a pinch of black pepper until smooth and fully combined.\n8. Add drained rigatoni and splash in a little of the reserved 1/2 cup pasta water. Toss over low heat until the sauce clings to the ridges. Top with grated parmesan and chopped parsley. Serve alongside the sliced steak.\n\n#Recipe #cooking #FoodTok #asmr ",
+    "Cheesy Garlic Potato Bread 🥔🧀\nPrep Time: 1 hr 40 mins | Cook Time: 25 mins | Servings: 6-8\n\nINGREDIENTS\nSoft Milk Dough\n3 cups bread flour, plus extra for dusting\n1 cup whole or 2% milk, warmed to 105°F-110°F\n2 tsp instant yeast (1 standard packet)\n1 tbsp granulated sugar (or honey)\n1 1/2 tsp kosher salt\n2 tbsp extra-virgin olive oil, plus extra for greasing\n\nCreamy Gold Potato and Mozzarella Filling\n1 lb Yukon Gold potatoes (about 2 medium-large), peeled and cut into 1-inch chunks\n1 1/2 tbsp unsalted butter\n1 1/2 tbsp mayonnaise (or sour cream/cream cheese)\n1-2 tbsp milk, as needed\n1/2 tsp kosher salt (plus salt for boiling water)\n1/4 tsp freshly ground black pepper\n1/4 tsp garlic powder\n2 to 2 1/2 cups low-moisture mozzarella cheese, shredded\n\nPan-Frying and Garlic Butter Finish\n2-3 tbsp neutral oil or unsalted butter, divided\n3 tbsp unsalted butter, melted\n2-3 cloves garlic, finely grated or minced\n2 tbsp fresh parsley, finely chopped\n1/4 tsp kosher salt\n\nINSTRUCTIONS\n1. Whisk warm milk, sugar, and instant yeast in a large bowl and let sit for 5 minutes until foamy. Add bread flour, 1 1/2 tsp kosher salt, and 2 tbsp olive oil, stirring until a shaggy dough forms.\n2. Knead on a lightly floured surface for 6-8 minutes by hand (or 5-6 minutes in a stand mixer) until smooth and elastic. Place in a lightly oiled bowl, cover tightly, and let rise in a warm spot for 60-90 minutes until doubled.\n3. Boil Yukon Gold potato chunks in salted water for 12-15 minutes until fork-tender. Drain thoroughly and return to the hot pot for 1 minute over low heat to evaporate excess moisture.\n4. Mash potatoes smooth with 1 1/2 tbsp butter, mayonnaise, 1-2 tbsp milk, 1/2 tsp kosher salt, black pepper, and garlic powder. Cool completely to room temperature.\n5. Punch down risen dough and divide into 8 equal balls. Roll each ball into a 5-inch circle, keeping the center slightly thicker than the edges.\n6. Scoop 2 tbsp cooled mashed potatoes onto the center of a circle, flatten slightly, and top with a generous handful of shredded mozzarella, leaving a clean 1/2-inch border.\n7. Gather dough edges over the filling, pinch the seam tightly shut, and place seam-side down on a lightly floured counter. Gently flatten with your palm and work into a 1/2-inch-thick disc. Repeat with remaining dough.\n8. Heat 1 tbsp oil or butter in a large skillet over medium-low to medium heat. Cook 1-2 flatbreads for 3-4 minutes until golden-brown and blistered on the bottom.\n9. Flip, press gently with a spatula, and cook for 2-3 minutes until golden on the second side.\n10. Stir together 3 tbsp melted butter, grated garlic, chopped parsley, and 1/4 tsp salt. Brush generously over the hot flatbreads and serve immediately.\n\n#Recipe #cooking #FoodTok #asmr ",
+    "Crispy Potato Nuggets 🥔✨\nPrep Time: 15 mins | Cook Time: 20 mins | Servings: 3-4\n\nINGREDIENTS\nPotato Nuggets\n4 medium Yukon Gold potatoes, peeled and cut into even chunks\n2 slices bread\n3 tbsp cornstarch\n1 1/2 tsp salt (split: 1 tsp for boiling water, 1/2 tsp for dough)\n1 tsp pepper\n1 tsp paprika\n1 tsp garlic powder\n1 tsp aromatic seasoning\n1/2 tsp chili flakes\nOil, for frying\n\nINSTRUCTIONS\n1. Place potato chunks in a pot of water with 1 tsp salt. Bring to a boil over medium-high heat and cook for 12–15 minutes until fork-tender. Drain well, return to the hot empty pot for 1 minute to let excess steam escape, then mash until completely smooth.\n2. Quickly dip the 2 slices of bread into a bowl of water just until softened. Press firmly between your hands to wring out as much water as possible, then tear into tiny bits.\n3. Add squeezed bread, 3 tbsp cornstarch, remaining 1/2 tsp salt, 1 tsp pepper, 1 tsp paprika, 1 tsp garlic powder, 1 tsp aromatic seasoning, and 1/2 tsp chili flakes to the mashed potatoes. Knead or mix thoroughly until smooth and uniform.\n4. Rub a drop of oil on your hands if tacky. Divide dough into 16–20 equal portions, roll into balls, flatten slightly into oval nuggets, and press gently with fork tines to create ridges.\n5. Heat about 1/2 inch of oil in a skillet over medium-high heat until shimmering (about 375°F). Fry nuggets in batches for 2–3 minutes per side until deeply golden brown and crunchy. Drain on a paper-towel-lined plate and serve hot.\n\n#Recipe #cooking #asmr #FoodTok "
+   ],
+   "hashtags": [
+    "tiktokfood",
+    "asmr"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "unidades de EE. UU. no bastan",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "unatalgenesisss",
+   "name": "unatalgenesisss",
+   "bio": "",
+   "category": "",
+   "followers": 81016,
+   "captions": [
+    "10$ este COMBO🍔👌🏻. +58 ••• ••• ••54 aqui pueden hacer sus pedidos @SmashBurguer and Sandwich #barinaszvzla🇻🇪🇻🇪🇻…"
+   ],
+   "hashtags": [
+    "barinaszvzla",
+    "barinasvenezuela",
+    "combo",
+    "hamburguesa",
+    "pyf"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "+58, #barinasvenezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "uneweb",
+   "name": "Cursos y Diplomados",
+   "bio": "",
+   "category": "",
+   "followers": 41131,
+   "captions": [
+    "Venezolanos el país se construye con educación y tecnología en #uneweb puedes ampliar tu #currículo en nuestro…"
+   ],
+   "hashtags": [
+    "uneweb",
+    "currículo",
+    "certificado",
+    "venezuela",
+    "ucv",
+    "ucab",
+    "unimet",
+    "aprendeaprogramar",
+    "grupozoom",
+    "pasantias",
+    "caracas",
+    "programadores"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "«Venezolanos el país…», #caracas",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "unturistax",
+   "name": "unturistax",
+   "bio": "",
+   "category": "",
+   "followers": 147120,
+   "captions": [
+    "La mejor hamburguesa SMASH DE MARACAIBO se come en el patio de una casa. Nos metimos literalmente dentro de la…"
+   ],
+   "hashtags": [
+    "unturistax",
+    "marac"
+   ],
+   "pais": "VE",
+   "dudoso": true,
+   "nota": "una reseña en Maracaibo de una cuenta que se llama «un turista»",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "upbeateats",
+   "name": "Upbeat Eats",
+   "bio": "",
+   "category": "",
+   "followers": 5118,
+   "captions": [
+    "Club Sub 🦃🐷\n\nThe only thing you should be making with your Thanksgiving leftovers \n\nComment “FIRE” for the full recipe \n\n#sandwich #thanksgivingleftovers #thanksgivingrecipe ",
+    "Quest for The Best 🥵🍯 Ep. 4: Hot Honey Ham Sandwich 🐖\n\nHam over Turkey any day \n\nFollow so you don’t miss the next one!\n\n#thanksgiving #questforthebest #hamsandwich ",
+    "Can’t Beat the Classics Ep. 2: New York Strip 🗽🥩\n\nAlways in the New York State of Mind\n\nComment fire for the full recipe and follow so you don’t miss any of my classic dishes \n\n#stripsteak #steakporn #theclassics "
+   ],
+   "hashtags": [
+    "perfect",
+    "smashburger",
+    "cheeseburger",
+    "sandwich",
+    "recipe",
+    "fyp",
+    "fypシ",
+    "foodart",
+    "smoked",
+    "smashburgers",
+    "cheese",
+    "burger"
+   ],
+   "pais": "",
+   "dudoso": false,
+   "nota": "«New York Strip» es un corte",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "user5096735078860",
+   "name": "user5096735078860",
+   "bio": "",
+   "category": "",
+   "followers": 26317,
+   "captions": [
+    "COMIENDO la MEJOR SMASHBURGER de VENEZUELA 🍔 🇻🇪 (NOOO PUEDOO MASS)-1"
+   ],
+   "hashtags": [],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "«MEJOR SMASHBURGER de VENEZUELA» bandera VE",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "valen_reyesss",
+   "name": "Valen bonita",
+   "bio": "",
+   "category": "",
+   "followers": 1556247,
+   "captions": [
+    "amigas adivinen 👀💚 nos regresamos para #brasil 🇧🇷 acompáñame en mi #viaje de vuelta a los brazos de mi enamora…"
+   ],
+   "hashtags": [
+    "brasil",
+    "viaje",
+    "aeropuerto",
+    "vlog"
+   ],
+   "pais": "",
+   "dudoso": true,
+   "nota": "«nos regresamos para brasil… de vuelta»: ¿vuelve a casa o de visita?",
+   "sightings_country": "VE",
+   "split": "test",
+   "brand": "academia-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "vegas",
+   "name": "Las Vegas",
+   "bio": "",
+   "category": "",
+   "followers": 4167510,
+   "captions": [
+    "Okay but at least @Gordon Ramsay didn’t call me an Idiot Sandwich 🤭 📍 Gordon Ramsay Burger at Flamingo Las Veg…"
+   ],
+   "hashtags": [
+    "vegasfoodie",
+    "gordonramsay"
+   ],
+   "pais": "US",
+   "dudoso": false,
+   "nota": "«Las Vegas», #vegasfoodie",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "viickyzerpa",
+   "name": "viickyzerpa",
+   "bio": "",
+   "category": "",
+   "followers": 77145,
+   "captions": [
+    "#margarita #restaurant #hamburguesas #venezuela"
+   ],
+   "hashtags": [
+    "margarita",
+    "restaurant",
+    "hamburguesas",
+    "venezuela"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#margarita #venezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "world_burger_sc",
+   "name": "@World_burger_sc",
+   "bio": "",
+   "category": "",
+   "followers": 5425,
+   "captions": [
+    "Este sí es el verdadero poder americano 🇺🇸🔥 Te presento la Bacon Champions de World Burger… una bestia cargada…"
+   ],
+   "hashtags": [
+    "tachira",
+    "sancristobal",
+    "smashburger",
+    "parati",
+    "worldburger"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#tachira #sancristobal; trampa bandera US",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  },
+  {
+   "network": "tiktok",
+   "handle": "yesscazorlaa",
+   "name": "Yess cazorla",
+   "bio": "",
+   "category": "",
+   "followers": 198811,
+   "captions": [
+    "#smash #valenciacarabobo #foodie #review #reseña #food #guacaracarabobo #guacaravenezuela"
+   ],
+   "hashtags": [
+    "smash",
+    "valenciacarabobo",
+    "foodie",
+    "review",
+    "reseña",
+    "food",
+    "guacaracarabobo",
+    "guacaravenezuela"
+   ],
+   "pais": "VE",
+   "dudoso": false,
+   "nota": "#valenciacarabobo #guacaravenezuela",
+   "sightings_country": "VE",
+   "split": "dev",
+   "brand": "burger-cucuta"
+  }
+ ]
+}
