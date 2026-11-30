@@ -373,6 +373,7 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
                     )
                 )
         updated = row["insights_checked_at"] if row["cache_current"] else None
+        from qualify_api.ads.interested_cost import promotion_interested_cost
         from qualify_api.ads.messaging_attribution import promotion_conversation_count
         from qualify_api.ads.traffic_light import Advice, traffic_light_on
 
@@ -395,6 +396,14 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
                 promotion_id=promotion_id,
             ),
             advice=advice,
+            interested_cost=promotion_interested_cost(
+                tenant_id=tenant_id,
+                promotion_id=promotion_id,
+                daily=tuple(daily),
+                timezone_name=summary.timezone_name,
+            )
+            if summary.timezone_name
+            else None,
         )
 
 
@@ -694,6 +703,14 @@ async def _advise(
         (await api.recommendations()).data,
         object_ids=(scope.ad_id, scope.adset_id, scope.campaign_id),
     )
+    from qualify_api.ads.interested_cost import promotion_interested_cost
+
+    interested = promotion_interested_cost(
+        tenant_id=scope.tenant_id,
+        promotion_id=scope.promotion_id,
+        daily=daily,
+        timezone_name=scope.timezone_name,
+    )
     with tenant_session(scope.tenant_id, independent=True) as s:
         row = (
             s.execute(
@@ -724,6 +741,7 @@ async def _advise(
             audience_lower=nonnegative(row["audience_lower"], integer=True),
             observed_at=now,
             unspent_minor=from_meta(remaining, scope.currency) if remaining is not None else None,
+            interested=interested,
         )
         s.execute(
             text(

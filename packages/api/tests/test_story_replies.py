@@ -411,3 +411,30 @@ def test_story_replies_are_classified_only_with_the_capability(include: bool) ->
     summary = service.analyze_pending_intents(tenant_id=uuid4(), connection_id=connection)
     assert summary.new_results == (2 if include else 1)
     assert ("¿Cuánto cuesta ese vestido?" in classifier.seen) is include
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_recent_ad_messages_are_classified_only_with_the_flag(flag: bool) -> None:
+    """m-25091391: an attributed DM/WhatsApp message is pending only while
+    QUALIFY_ADS_DM_INTENT is on (`ad_messages_since`), and only if recent: an old one the
+    classifier could not label is not billed again on every sweep."""
+    repo = MemoryIntentRepository()
+    connection, now = uuid4(), datetime.now(UTC)
+    for mid, age in (("mid.ad", 1), ("mid.old", 5)):
+        repo.seed_message(
+            message_id=uuid4(),
+            connection_id=connection,
+            source_id=mid,
+            text=mid,
+            story_reply=True,
+            ad_attributed_at=now - timedelta(hours=age),
+        )
+    classifier = _Classifier()
+    service = IntentService(
+        repository=repo,
+        version=CURRENT_INTENT_VERSION,
+        classifier=classifier,  # type: ignore[arg-type]
+        ad_messages_since=(lambda: now - timedelta(hours=2)) if flag else None,
+    )
+    service.analyze_pending_intents(tenant_id=uuid4(), connection_id=connection)
+    assert classifier.seen == (["mid.ad"] if flag else [])
