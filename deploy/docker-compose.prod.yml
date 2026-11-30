@@ -296,10 +296,16 @@ services:
       QUALIFY_CALENDAR_WORKER: "off"
       # One worker process with Reflex's default (disk) state manager. Per-tab state —
       # including the login, which lives only in backend state (Qualify/auth_state.py) — is
-      # pickled to /app/.states, kept on a volume so a deploy does not log everyone out.
-      # Scaling past one worker needs REFLEX_REDIS_URL (shared state) first.
+      # pickled to /app/.states, on a volume. Scaling past one worker needs
+      # REFLEX_REDIS_URL (shared state) first.
       GRANIAN_WORKERS: "1"
-    command: ["reflex", "run", "--env", "prod", "--backend-only", "--backend-port", "8000"]
+    # m-25142806: `reflex run` itself deletes every file in .states before it starts, so
+    # the volume alone never kept anyone logged in across a deploy/restart. The launcher is
+    # that same `reflex run --env prod --backend-only --backend-port 8000` without the
+    # wipe, and refuses to start if a Reflex upgrade moves what it relies on. Logins still
+    # reset when a release changes AuthState's fields (Reflex discards a pickled substate
+    # whose schema changed) and after `token_expiration` (1 h) idle.
+    command: ["python", "-m", "Qualify.serve_backend", "--env", "prod", "--backend-only", "--backend-port", "8000"]
     volumes:
       - uploads:/data/uploaded_files
       - avatars:/data/avatars
