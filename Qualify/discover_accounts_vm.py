@@ -63,11 +63,13 @@ FEW_TEXT = paid.FEW_RESULTS_TEXT
 INSTAGRAM_TEXT = paid.INSTAGRAM_TEXT
 DAILY_CAP_TEXT = paid.DAILY_CAP_TEXT
 #: This view's own words when the search found nobody new (ux-designer, 2026-11-30): what to
-#: try instead. `paid.NO_NEW_TEXT` stays the backend's sentence for other callers.
+#: try instead — «Lugar: Todas» only when a place is chosen (on «Todas» it would not help).
+#: `paid.NO_NEW_TEXT` stays the backend's sentence for other callers.
 NO_NEW_TEXT = (
     "No encontramos cuentas nuevas en TikTok. Prueba con «Lugar: Todas» o vuelve a buscar "
     "en unos días."
 )
+NO_NEW_TEXT_ALL_PLACES = "No encontramos cuentas nuevas en TikTok. Vuelve a buscar en unos días."
 UNAVAILABLE_TEXT = paid.UNAVAILABLE_TEXT
 
 #: Under the panel's title: what it does, and that following is only inside Qualify.
@@ -612,10 +614,16 @@ class SearchAnswer:
 
 
 def after_search(
-    status: str, message: str | None, *, before: int, after: int | None
+    status: str,
+    message: str | None,
+    *,
+    before: int,
+    after: int | None,
+    place_chosen: bool = False,
 ) -> SearchAnswer:
     """The search's outcome in the owner's words. `before` / `after` are the list's totals
-    around it (`after` None: the list could not be read again)."""
+    around it (`after` None: the list could not be read again); `place_chosen`: «Lugar» is
+    not «Todas», so trying «Todas» is worth saying when nothing new was found."""
     if status in ("daily_cap", "monthly_cap"):
         return SearchAnswer(message or DAILY_CAP_TEXT, "warn")
     if status == "instagram_unsupported":
@@ -625,7 +633,9 @@ def after_search(
     if status == "enough_results":
         return SearchAnswer("", "")
     if message:  # nothing found: this view's own words, a cap's sentence as it comes
-        return SearchAnswer(NO_NEW_TEXT if message == paid.NO_NEW_TEXT else message, "info")
+        if message == paid.NO_NEW_TEXT:
+            message = NO_NEW_TEXT if place_chosen else NO_NEW_TEXT_ALL_PLACES
+        return SearchAnswer(message, "info")
     if after is None:
         return SearchAnswer("", "")
     added = after - before

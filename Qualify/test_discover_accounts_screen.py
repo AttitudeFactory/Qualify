@@ -677,7 +677,9 @@ def test_the_view_says_what_the_search_costs_and_hides_it_while_bringing() -> No
     # the backend's sentence stays for other callers; this view says its own
     assert paid_mod.NO_NEW_TEXT != vm.NO_NEW_TEXT
     answer = vm.after_search("searched", paid_mod.NO_NEW_TEXT, before=1, after=1)
-    assert answer.text == vm.NO_NEW_TEXT
+    assert answer.text == vm.NO_NEW_TEXT_ALL_PLACES
+    # the view passes whether «Lugar» is chosen
+    assert "place_chosen=bool(choice.place)" in inspect.getsource(view.DiscoverAccountsState)
     assert "categoría" in vm.NO_RUBRO_TEXT and "rubro" not in vm.NO_RUBRO_TEXT
     assert "_button_link(vm.NO_RUBRO_ACTION" in inspect.getsource(view.new_accounts_view)
 

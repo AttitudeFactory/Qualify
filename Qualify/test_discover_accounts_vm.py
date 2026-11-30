@@ -351,8 +351,13 @@ def test_what_the_view_says_after_a_search() -> None:
     one = vm.after_search("cached", None, before=2, after=3)
     assert one.text == "Sumamos 1 cuenta nueva de TikTok a la lista."
     assert vm.after_search("searched", None, before=2, after=2).text == vm.FILTERED_OUT_TEXT
-    # nothing new: this view's own sentence (ux-designer, 2026-11-30)
-    assert vm.after_search("searched", paid.NO_NEW_TEXT, before=2, after=2).text == (vm.NO_NEW_TEXT)
+    # nothing new: this view's own sentence (ux-designer, 2026-11-30) — «Lugar: Todas» is
+    # only suggested when a place is chosen; on «Todas» it would not help
+    assert vm.after_search("searched", paid.NO_NEW_TEXT, before=2, after=2).text == (
+        "No encontramos cuentas nuevas en TikTok. Vuelve a buscar en unos días."
+    )
+    chosen = vm.after_search("searched", paid.NO_NEW_TEXT, before=2, after=2, place_chosen=True)
+    assert chosen.text == vm.NO_NEW_TEXT and "«Lugar: Todas»" in chosen.text
     capped = vm.after_search("daily_cap", paid.DAILY_CAP_TEXT, before=2, after=2)
     assert (capped.text, capped.tone) == (paid.DAILY_CAP_TEXT, "warn")
     failed = vm.after_search("error", paid.UNAVAILABLE_TEXT, before=2, after=None)

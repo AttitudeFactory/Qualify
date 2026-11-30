@@ -642,7 +642,13 @@ class DiscoverAccountsState(rx.State):
                 self.answer_text, self.answer_tone = vm.UNAVAILABLE_TEXT, "error"
             return None
         after = outcome.page.total if outcome.page is not None else None
-        answer = vm.after_search(outcome.status, outcome.message, before=before, after=after)
+        answer = vm.after_search(
+            outcome.status,
+            outcome.message,
+            before=before,
+            after=after,
+            place_chosen=bool(choice.place),
+        )
         async with self:
             self.searching = False
             if outcome.status in ("daily_cap", "monthly_cap") and outcome.message:
