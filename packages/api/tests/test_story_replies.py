@@ -411,3 +411,26 @@ def test_story_replies_are_classified_only_with_the_capability(include: bool) ->
     summary = service.analyze_pending_intents(tenant_id=uuid4(), connection_id=connection)
     assert summary.new_results == (2 if include else 1)
     assert ("¿Cuánto cuesta ese vestido?" in classifier.seen) is include
+
+
+def test_messages_attributed_to_an_ad_are_always_classified() -> None:
+    """m-25091391: the ads results count interested clients, so an attributed DM or
+    WhatsApp message is pending even without the story-reply capability."""
+    repo = MemoryIntentRepository()
+    connection = uuid4()
+    repo.seed_message(
+        message_id=uuid4(),
+        connection_id=connection,
+        source_id="mid.ad",
+        text="¿Tienen envíos?",
+        story_reply=True,
+        ad_attributed=True,
+    )
+    classifier = _Classifier()
+    service = IntentService(
+        repository=repo,
+        version=CURRENT_INTENT_VERSION,
+        classifier=classifier,  # type: ignore[arg-type]
+    )
+    assert service.analyze_pending_intents(tenant_id=uuid4(), connection_id=connection).new_results
+    assert classifier.seen == ["¿Tienen envíos?"]

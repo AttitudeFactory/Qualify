@@ -13,6 +13,9 @@ import pytest
 
 from qualify_api.ads import results_service
 from qualify_api.ads import traffic_light as tl
+from qualify_api.ads.interested_cost import InterestedCost, min_conversations
+from qualify_api.ads.interested_cost import period as ic_period
+from qualify_api.ads.interested_cost import spend_minor as ic_spend
 from qualify_api.ads.results import DailyInsight, ResultsUnavailable
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
@@ -418,3 +421,44 @@ async def test_a_failing_meta_read_or_a_paused_ad_leaves_no_advice(monkeypatch, 
         scope, Api(), uuid4(), NOW, date(2026, 11, 1), date(2026, 11, 25), (), status
     )
     assert calls == ([] if status == "PAUSED" else ["adset", "insights", "recommendations"])
+
+
+# --- Cost per interested client (m-25091391) ---
+
+
+def interested(conversations: int = 12, people: int = 4, **extra) -> InterestedCost:
+    return InterestedCost(conversations, people, spend_minor=40_000_000, min_conversations=10,
+                          **extra)  # fmt: skip
+
+
+def test_interested_cost_needs_the_versioned_minimum_and_no_pending_message():
+    assert min_conversations() == 10  # data/costo-interesado-v1.json, not a code constant
+    assert interested().cost_minor == 10_000_000  # $400.000 / 4 = $100.000
+    assert interested(conversations=9).cost_minor is None
+    assert not interested(conversations=9).enough
+    assert interested(pending=1).cost_minor is None
+    assert interested(people=0).enough and interested(people=0).cost_minor is None
+    assert InterestedCost(12, 4, min_conversations=10).cost_minor is None  # no spend stored
+    record = interested(attribution_versions=("ad-messaging-v1",)).record()
+    assert record["rules_version"] == "costo-interesado-v1" and record["cost_minor"] == 10_000_000
+
+
+def test_period_and_spend_come_from_the_stored_days_in_the_accounts_zone():
+    since, until = ic_period(STEADY, "America/Bogota")
+    assert since.isoformat() == "2026-11-01T00:00:00-05:00"
+    assert until.isoformat() == "2026-11-07T00:00:00-05:00"
+    assert ic_period((), "America/Bogota") is None
+    assert ic_spend(STEADY) == 6_000_000  # 6 x $10.000 in hundredths
+
+
+def test_light_uses_cost_per_interested_client_when_there_is_enough():
+    # Meta says 2 results (too few) at $10.000; ours: 4 interested at $100.000 each.
+    ours = advise(period=period(results=2), interested=interested())
+    assert (ours.action, ours.reason, ours.cost_source) == ("change", "expensive", "interested")
+    assert ours.cost_per_result_minor == 10_000_000
+    assert ours.inputs["interested"]["conversations"] == 12
+    # Below the minimum the light falls back to Meta's cost and its own minimum.
+    meta = advise(period=period(results=2), interested=interested(conversations=3))
+    assert (meta.action, meta.reason, meta.cost_source) == ("wait", "few_results", "meta")
+    assert tl.Advice.from_record(ours.record()) == ours
+    assert tl.Advice.from_record({**ours.record(), "cost_source": "x"}) is None

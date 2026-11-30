@@ -662,3 +662,45 @@ def test_provider_prepares_the_advised_raise_and_refuses_another_amount(
     else:
         with pytest.raises(ResultsUnavailable):
             call()
+
+
+# --- Cost per interested client (m-25091391), shown with or without the traffic light ---
+
+
+def _with_interest(**changes: object) -> PromotionResults:
+    from qualify_api.ads.interested_cost import InterestedCost
+
+    cost = InterestedCost(
+        **(
+            {
+                "conversations": 12,
+                "interested": 4,
+                "spend_minor": 40_000_000,
+                "min_conversations": 10,
+            }
+            | changes
+        )  # fmt: skip
+    )
+    return replace(_with_advice(None), interested_cost=cost)
+
+
+def test_cost_per_interested_client_shows_without_the_traffic_light() -> None:
+    vm = provider.detail_vm(_with_interest())
+    assert not vm.advice.shown  # the light is off: the cost still shows
+    assert (vm.interested_people, vm.interested_cost) == ("4", "$100.000 COP")
+    assert vm.interested_note.startswith("De 12 personas que te escribieron por este anuncio, 4")
+
+
+def test_cost_per_interested_client_says_not_enough_data_below_the_minimum() -> None:
+    few = provider.detail_vm(_with_interest(conversations=3, interested=1))
+    assert few.interested_cost == "Sin datos suficientes"
+    assert "al menos 10 personas" in few.interested_note and "Van 3" in few.interested_note
+    pending = provider.detail_vm(_with_interest(pending=2))
+    assert pending.interested_cost == "Sin datos suficientes"
+    nobody = provider.detail_vm(_with_interest(interested=0))
+    assert nobody.interested_cost == "Nadie ha preguntado por comprar todavía"
+    missing = provider.detail_vm(_with_advice(None))
+    assert (missing.interested_people, missing.interested_cost) == (
+        "Sin datos",
+        "Sin datos suficientes",
+    )

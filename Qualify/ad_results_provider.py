@@ -24,6 +24,8 @@ from .ad_results_vm import (
     ALERTS_ON,
     EDIT_ACTION_LABELS,
     EDIT_UNKNOWN,
+    NOT_ENOUGH,
+    UNAVAILABLE,
     AdAdviceVM,
     AdDayVM,
     AdDetailVM,
@@ -123,6 +125,44 @@ def advice_vm(result: PromotionResults) -> AdAdviceVM:
     )
 
 
+def interested_vm(result: PromotionResults) -> dict[str, str]:
+    """Cost per interested client (m-25091391), shown with or without the traffic light."""
+    cost = getattr(result, "interested_cost", None)
+    if cost is None or cost.spend_minor is None:
+        return {
+            "interested_people": UNAVAILABLE,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Lo calculamos cuando tengamos los resultados de Meta de este "
+            "anuncio.",
+        }
+    people = number_label(cost.interested)
+    if not cost.enough:
+        if cost.conversations < cost.min_conversations:
+            note = (
+                f"Lo calculamos cuando al menos {cost.min_conversations} personas te escriban "
+                f"por este anuncio. Van {number_label(cost.conversations)}."
+            )
+        else:
+            note = "Estamos revisando los últimos mensajes. Vuelve a mirar en unos minutos."
+        return {
+            "interested_people": people,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": note,
+        }
+    amount = cost.cost_minor
+    return {
+        "interested_people": people,
+        "interested_cost": money_label(Decimal(amount) / 100, result.promotion.currency)
+        if amount is not None
+        else "Nadie ha preguntado por comprar todavía",
+        "interested_note": (
+            f"De {number_label(cost.conversations)} personas que te escribieron por este "
+            f"anuncio, {people} preguntaron por precios, productos o cómo comprar. Es lo que "
+            "invertiste en los mismos días dividido entre esas personas."
+        ),
+    }
+
+
 def detail_vm(result: PromotionResults) -> AdDetailVM:
     zone = result.promotion.timezone_name
     return AdDetailVM(
@@ -149,6 +189,7 @@ def detail_vm(result: PromotionResults) -> AdDetailVM:
         insights_refresh_failed=result.insights_refresh_failed,
         observed_conversations=number_label(result.observed_conversations),
         advice=advice_vm(result),
+        **interested_vm(result),
     )
 
 

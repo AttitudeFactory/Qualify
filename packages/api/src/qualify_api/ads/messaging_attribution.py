@@ -226,6 +226,64 @@ def promotion_conversation_count(*, tenant_id: UUID, promotion_id: UUID) -> int:
         )
 
 
+def promotion_interest_counts(
+    *, tenant_id: UUID, promotion_id: UUID, since: datetime, until: datetime
+) -> dict[str, Any]:
+    """Attributed messages of this promotion received in [since, until) and how many carry
+    commercial intent under the current intent version (m-25091391). Only the attributed
+    message itself is judged, never the rest of its conversation; `pending` = attributed
+    messages with text the intent pass has not reached yet."""
+    from qualify_api.intent.composition import CURRENT_INTENT_VERSION as v
+
+    query = text(
+        """WITH attributed AS (
+        SELECT m.id,m.thread_id,m.text,a.pipeline_version,
+          (SELECT bool_or(c.commercial_intent) FROM comment_intent_results c
+            WHERE c.message_id=m.id AND c.tenant_id=m.tenant_id
+              AND c.detector_version=:detector AND c.pipeline_version=:intent_pipeline
+              AND c.model_id=:model AND COALESCE(c.model_revision,'')=:revision) AS commercial
+        """
+        + _VISIBLE_ORIGINS
+        + """ AND a.promotion_id=:promotion AND a.attributed_at>=:since AND a.attributed_at<:until)
+        SELECT count(*) AS messages,count(DISTINCT thread_id) AS conversations,
+          count(*) FILTER (WHERE commercial) AS interested_messages,
+          count(DISTINCT thread_id) FILTER (WHERE commercial) AS interested,
+          count(*) FILTER (WHERE commercial IS NULL AND text IS NOT NULL) AS pending,
+          COALESCE(array_agg(DISTINCT pipeline_version),'{}') AS attribution_versions
+        FROM attributed"""
+    )
+    with tenant_session(tenant_id) as session:
+        row = (
+            session.execute(
+                query,
+                {
+                    "promotion": promotion_id,
+                    "since": since,
+                    "until": until,
+                    "detector": v.detector_version,
+                    "intent_pipeline": v.pipeline_version,
+                    "model": v.model_id,
+                    "revision": v.model_revision or "",
+                },
+            )
+            .mappings()
+            .one()
+        )
+    return {
+        **{
+            k: int(row[k])
+            for k in ("messages", "conversations", "interested_messages", "interested", "pending")
+        },
+        "attribution_versions": sorted(row["attribution_versions"]),
+        "intent_version": {
+            "detector_version": v.detector_version,
+            "pipeline_version": v.pipeline_version,
+            "model_id": v.model_id,
+            "model_revision": v.model_revision,
+        },
+    }
+
+
 def raw_whatsapp_referral(event: ClaimedEvent, message_id: str, sender: str) -> Any:
     value = event.value
     if not isinstance(value, dict) or not isinstance(value.get("messages"), list):

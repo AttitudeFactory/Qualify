@@ -1227,6 +1227,9 @@ async def test_traffic_light_is_read_and_kept_with_provenance_only_when_on(
         off = await service._refresh(ids["tenant_id"], promotion.id, api=api)
     assert off.advice is None
     assert not [c for c in api.calls if c[1] in {"2", recommendations}]
+    # m-25091391: the cost per interested client is shown with the light off too.
+    assert off.interested_cost is not None and off.interested_cost.spend_minor == 152345
+    assert off.interested_cost.cost_minor is None  # no attributed conversations yet
     monkeypatch.setenv("QUALIFY_ADS_TRAFFIC_LIGHT", "1")
     with acting_login(login):
         on = await service._refresh(ids["tenant_id"], promotion.id, api=api)
@@ -1248,6 +1251,8 @@ async def test_traffic_light_is_read_and_kept_with_provenance_only_when_on(
     assert stored["rules_version"] == "semaforo-v1"
     assert stored["inputs"]["learning"]["conversions_threshold"] == 25
     assert stored["inputs"]["recommendations"][0]["type"] == "CREATIVE_FATIGUE"
+    assert stored["inputs"]["interested"]["rules_version"] == "costo-interesado-v1"
+    assert stored["cost_source"] == "meta"
     assert datetime.fromisoformat(stored["observed_at"]) == on.updated_at
     # Reading the light never writes to Meta.
     assert not [c for c in api.calls if c[0] == "POST"]

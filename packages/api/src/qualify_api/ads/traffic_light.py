@@ -20,6 +20,11 @@ Rules, first match wins (`advise`, pure):
 7. cost per result ≤ `cheap_share_of_max_cost` × what a client can cost → «súbele X %»
    (green); ≤ that maximum → «mantén» (yellow); above → «no subas» (red).
 
+The cost in rules 3 and 7 is the cost per interested client from Qualify's own
+conversations (`interested_cost`, m-25091391) whenever it has enough data (its own versioned
+minimum replaces `min_results`); otherwise Meta's cost per result. `cost_source` records
+which one («interested» / «meta») and `inputs.interested` the counts and versions it used.
+
 Meta's `SCALE_GOOD_CAMPAIGN` / `BUDGET_LIMITED` are shown as «Meta sugiere…» and may be applied
 only as our own budget raise (`prepare_advised_raise` → the consented two-step edit of
 `live_management`); `CREATIVE_FATIGUE` is only ever a notice. Nothing here writes to Meta.
@@ -42,12 +47,13 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from qualify_api.ads.interested_cost import InterestedCost
 from qualify_api.ads.investment_profile import display_step_minor
 from qualify_api.ads.money import money_display
 from qualify_api.ads.results import DailyInsight, ResultsUnavailable, nonnegative
 
 RULES_VERSION = "semaforo-v1"
-PIPELINE_VERSION = "ad-traffic-light-v1"
+PIPELINE_VERSION = "ad-traffic-light-v2"  # v2: cost per interested client (m-25091391)
 _DATA = Path(__file__).parent / "data"
 # shortcut: off by default because none of these reads was measured against a real account;
 # turn on in production after m-24828971 (same pattern as QUALIFY_ADS_CHAT_GOAL).
@@ -226,6 +232,7 @@ class Advice:
     # percent of this, not of the whole lifetime budget, which may be almost spent.
     unspent_minor: int | None = None
     meta: tuple[str, ...] = ()
+    cost_source: str = "meta"
     # Provenance: the Meta data and our inputs the rules read.
     inputs: dict[str, Any] = field(default_factory=dict)
     pipeline_version: str = PIPELINE_VERSION
@@ -262,6 +269,7 @@ class Advice:
             or raw.get("rules_version") != RULES_VERSION
             or raw.get("pipeline_version") != PIPELINE_VERSION
             or raw.get("action") not in ACTIONS
+            or raw.get("cost_source", "meta") not in ("meta", "interested")
             or not isinstance(raw.get("meta"), list)
             or not set(raw["meta"]) <= set(META_TYPES)
         ):
@@ -301,12 +309,16 @@ def advise(
     observed_at: datetime,
     unspent_minor: int | None = None,
     rules: Rules | None = None,
+    interested: InterestedCost | None = None,
 ) -> Advice:
     rules = rules or load_rules()
     results, spend = period.get("results"), period.get("spend")
     cost = period.get("cost_per_result")
     if cost is None and results and spend is not None:
         cost = spend / results
+    ours = interested.cost_minor if interested is not None else None
+    if ours is not None:
+        cost = Decimal(ours) / 100
     rise = cost_rise(daily, rules.fatigue_window_days)
     inputs = {
         "learning": learning,
@@ -317,6 +329,7 @@ def advise(
         "audience_lower": audience_lower,
         "unspent_minor": unspent_minor,
         "daily_days": len(daily),
+        "interested": interested.record() if interested is not None else None,
     }
     base = {
         "observed_at": observed_at.isoformat(),
@@ -327,6 +340,7 @@ def advise(
         "learning_threshold": learning.get("conversions_threshold"),
         "unspent_minor": unspent_minor,
         "meta": tuple(r["type"] for r in recommendations),
+        "cost_source": "interested" if ours is not None else "meta",
         "inputs": json.loads(json.dumps(inputs, default=str)),
     }
     frequency, reach = period.get("frequency"), period.get("reach")
@@ -339,7 +353,7 @@ def advise(
         return pick("change", "learning_failed")
     if learning.get("status") == "LEARNING":
         return pick("wait", "learning")
-    if results is None or results < rules.min_results or cost is None:
+    if ours is None and (results is None or results < rules.min_results or cost is None):
         return pick("wait", "few_results")
     if (
         frequency is not None

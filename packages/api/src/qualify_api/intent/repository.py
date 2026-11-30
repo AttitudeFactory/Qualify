@@ -15,6 +15,11 @@ sentiment.
 replies to a story (`messages.story_reply_id`, 0075) is pending too — the ticket's «se
 clasifica el texto del mensaje con el mismo `IntentSignal`». Its result is a row of the
 same table; the message id is the provenance, whatever its channel.
+
+**Messages attributed to an ad** (m-25091391): an inbound message with an
+`ad_message_attributions` row (Instagram Direct or WhatsApp) is always pending too, so the
+ads results can count interested clients. Followups still open only from comments and story
+replies (`followups.origins`), so these rows never open a «Quieren comprar» query.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from typing import Protocol
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, column, func, or_, select, table
 from sqlalchemy.exc import IntegrityError
 
 from qualify_api.inbox.models import Message, Thread
@@ -38,6 +43,7 @@ _INBOUND = "inbound"
 
 # (message_id, detector_version, pipeline_version, model_id, model_revision or "")
 _VersionKey = tuple[UUID, str, str, str, str]
+_AD_ATTRIBUTIONS = table("ad_message_attributions", column("message_id"))
 
 
 def signal_version(signal: IntentSignal) -> AnalysisVersion:
@@ -100,6 +106,7 @@ class MemoryIntentRepository:
         self._messages: dict[UUID, tuple[UUID, str, str | None, bool]] = {}
         # The seeded messages that are DMs replying to a story, not comments.
         self._story_replies: set[UUID] = set()
+        self._ad_attributed: set[UUID] = set()
         self._signals: dict[_VersionKey, IntentSignal] = {}
 
     def seed_message(
@@ -111,6 +118,7 @@ class MemoryIntentRepository:
         text: str | None,
         deleted: bool = False,
         story_reply: bool = False,
+        ad_attributed: bool = False,
     ) -> None:
         """Test/dev helper: in Postgres `messages` rows come from the inbox sync, not
         from this module. `deleted` mirrors `messages.deleted_at IS NOT NULL`;
@@ -118,6 +126,8 @@ class MemoryIntentRepository:
         self._messages[message_id] = (connection_id, source_id, text, deleted)
         if story_reply:
             self._story_replies.add(message_id)
+        if ad_attributed:
+            self._ad_attributed.add(message_id)
 
     def list_pending_for_intent(
         self,
@@ -134,7 +144,11 @@ class MemoryIntentRepository:
             if conn_id == connection_id
             and text is not None
             and not deleted
-            and (include_story_replies or message_id not in self._story_replies)
+            and (
+                message_id in self._ad_attributed
+                or include_story_replies
+                or message_id not in self._story_replies
+            )
             and _key(message_id, version) not in self._signals
         )
         return pending if limit is None else pending[:limit]
@@ -178,6 +192,12 @@ class PostgresIntentRepository:
                 origin,
                 and_(Thread.channel == _DM_CHANNEL, Message.story_reply_id.is_not(None)),
             )
+        origin = or_(
+            origin,
+            select(_AD_ATTRIBUTIONS.c.message_id)
+            .where(_AD_ATTRIBUTIONS.c.message_id == Message.id)
+            .exists(),
+        )
         with tenant_session(tenant_id) as session:
             already_analyzed = (
                 select(CommentIntentResult.message_id)
