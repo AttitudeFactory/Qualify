@@ -316,7 +316,10 @@ def advise(
     cost = period.get("cost_per_result")
     if cost is None and results and spend is not None:
         cost = spend / results
-    ours = interested.cost_minor if interested is not None else None
+    # Enough of our own conversations: our cost replaces Meta's, and nobody interested
+    # is a «no subas», never a fallback to Meta's cost (m-25091391).
+    use_ours = interested is not None and interested.enough
+    ours = interested.cost_minor if use_ours else None
     if ours is not None:
         cost = Decimal(ours) / 100
     rise = cost_rise(daily, rules.fatigue_window_days)
@@ -340,7 +343,7 @@ def advise(
         "learning_threshold": learning.get("conversions_threshold"),
         "unspent_minor": unspent_minor,
         "meta": tuple(r["type"] for r in recommendations),
-        "cost_source": "interested" if ours is not None else "meta",
+        "cost_source": "interested" if use_ours else "meta",
         "inputs": json.loads(json.dumps(inputs, default=str)),
     }
     frequency, reach = period.get("frequency"), period.get("reach")
@@ -353,7 +356,9 @@ def advise(
         return pick("change", "learning_failed")
     if learning.get("status") == "LEARNING":
         return pick("wait", "learning")
-    if ours is None and (results is None or results < rules.min_results or cost is None):
+    if use_ours and ours is None:
+        return pick("change", "no_interest")
+    if not use_ours and (results is None or results < rules.min_results or cost is None):
         return pick("wait", "few_results")
     if (
         frequency is not None
@@ -415,6 +420,10 @@ def message(advice: Advice, currency: str) -> str:
         ),
         "few_results": (
             "Espera unos días. Todavía hay pocos resultados para saber si conviene subir."
+        ),
+        "no_interest": (
+            "No subas. De las personas que te escribieron por este anuncio, nadie preguntó "
+            "por precios ni cómo comprar. Cambia la pieza o el público."
         ),
         "fatigue": (
             "Tu público se cansó: ya vio tu anuncio muchas veces y cada clic sale más caro. "

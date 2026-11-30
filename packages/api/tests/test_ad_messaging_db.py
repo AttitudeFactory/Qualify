@@ -762,7 +762,11 @@ def test_interest_counts_only_this_promotions_attributed_messages_and_business(m
         _attributed(b, "dm", f"b.{n}", commercial=True)
     loose = _message(a, "dm", mid="a.loose", sender="a.loose")  # same business, never attributed
     _intent(a, loose, commercial=True)
-    window = dict(since=a["now"] - timedelta(days=1), until=a["now"] + timedelta(days=1))
+    window = dict(
+        since=a["now"] - timedelta(days=1),
+        until=a["now"] + timedelta(days=1),
+        fresh_since=a["now"] - timedelta(hours=2),
+    )
     counts = promotion_interest_counts(tenant_id=a["tenant"], promotion_id=promotion_a.id, **window)
     assert (counts["conversations"], counts["interested"], counts["pending"]) == (3, 1, 1)
     assert counts["messages"] == 3 and counts["interested_messages"] == 1
@@ -779,10 +783,26 @@ def test_interest_counts_only_this_promotions_attributed_messages_and_business(m
         promotion_id=promotion_a.id,
         since=a["now"] + timedelta(days=1),
         until=a["now"] + timedelta(days=2),
+        fresh_since=a["now"],
     )
     assert late["conversations"] == 0
+    # A message waiting longer than the intent window is no longer pending.
+    stale = promotion_interest_counts(
+        tenant_id=a["tenant"],
+        promotion_id=promotion_a.id,
+        **(window | {"fresh_since": datetime.now(UTC) + timedelta(minutes=1)}),
+    )
+    assert (stale["conversations"], stale["pending"]) == (3, 0)
     # The intent pass now reaches the attributed, still unclassified DM (and not a.loose).
-    pending = PostgresIntentRepository().list_pending_for_intent(
-        tenant_id=a["tenant"], connection_id=a["source"], version=CURRENT_INTENT_VERSION
+    repo, since = PostgresIntentRepository(), a["now"] - timedelta(hours=2)
+    pending = repo.list_pending_for_intent(
+        tenant_id=a["tenant"],
+        connection_id=a["source"],
+        version=CURRENT_INTENT_VERSION,
+        ad_messages_since=since,
     )
     assert [p.source_id for p in pending] == ["a.3"]
+    # Flag off (no window): main's behavior, the DM is not sent to Claude.
+    assert not repo.list_pending_for_intent(
+        tenant_id=a["tenant"], connection_id=a["source"], version=CURRENT_INTENT_VERSION
+    )

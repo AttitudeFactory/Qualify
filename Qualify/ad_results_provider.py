@@ -136,6 +136,13 @@ def interested_vm(result: PromotionResults) -> dict[str, str]:
             "anuncio.",
         }
     people, wrote = number_label(cost.interested), number_label(cost.conversations)
+    if not cost.intent_on:  # QUALIFY_ADS_DM_INTENT off: nobody reads the messages yet
+        return {
+            "interested_people": NOT_ENOUGH,
+            "interested_cost": NOT_ENOUGH,
+            "interested_note": "Todavía no revisamos los mensajes de tus anuncios para saber "
+            "quién quiere comprar.",
+        }
     if not cost.enough:
         if cost.conversations < cost.min_conversations:
             note = (

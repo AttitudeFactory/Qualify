@@ -15,14 +15,22 @@ docs/diseno-referencias-rubro.md «Costo por conversación»):
   the ad account's time zone. No Meta call here.
 - **cost per interested client** = spend ÷ interested clients, only with at least
   `min_conversations` conversations (versioned in `data/costo-interesado-v1.json`) and no
-  attributed message still waiting for its intent pass; otherwise «sin datos suficientes».
+  attributed message still waiting for its intent pass (younger than `intent_max_age_hours`);
+  otherwise «sin datos suficientes».
+- Conversations are dated by the message's own time (`posted_at`), else by when it was
+  attributed.
+
+Classifying ad DMs and WhatsApp messages with Claude is behind `QUALIFY_ADS_DM_INTENT`
+(off by default, founder 2026-11-30: the classifier is measured on comments only). Off: no
+new Claude call, the sweep is main's, and the cost always reads «sin datos suficientes».
 """
 
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -35,14 +43,37 @@ from qualify_api.ads.results import DailyInsight
 RULES_VERSION = "costo-interesado-v1"
 PIPELINE_VERSION = "ad-interested-cost-v1"
 _DATA = Path(__file__).parent / "data"
+# shortcut: off until the intent classifier is measured on DMs and WhatsApp (qualify-measure).
+DM_INTENT_ENV = "QUALIFY_ADS_DM_INTENT"
+
+
+def dm_intent_on() -> bool:
+    return os.environ.get(DM_INTENT_ENV, "").strip().lower() in {"1", "true"}
 
 
 @lru_cache(maxsize=4)
-def min_conversations(version: str = RULES_VERSION) -> int:
+def _table(version: str = RULES_VERSION) -> dict[str, Any]:
     raw = json.loads((_DATA / f"{version}.json").read_text(encoding="utf-8"))
-    if raw["version"] != version or int(raw["min_conversations"]) <= 0:
+    if (
+        raw["version"] != version
+        or int(raw["min_conversations"]) <= 0
+        or int(raw["intent_max_age_hours"]) <= 0
+    ):
         raise ValueError(f"interested-cost table {version!r} is malformed")
-    return int(raw["min_conversations"])
+    return raw
+
+
+def min_conversations() -> int:
+    return int(_table()["min_conversations"])
+
+
+def intent_max_age() -> timedelta:
+    return timedelta(hours=int(_table()["intent_max_age_hours"]))
+
+
+def ad_messages_since() -> datetime | None:
+    """The oldest attribution still sent to the intent pass; None while the flag is off."""
+    return datetime.now(UTC) - intent_max_age() if dm_intent_on() else None
 
 
 @dataclass(frozen=True)
@@ -53,6 +84,7 @@ class InterestedCost:
     interested_messages: int = 0
     pending: int = 0
     spend_minor: int | None = None
+    intent_on: bool = True
     min_conversations: int = 0
     # Provenance: the rules, the attribution and intent versions and the period counted.
     rules_version: str = RULES_VERSION
@@ -65,7 +97,8 @@ class InterestedCost:
     @property
     def enough(self) -> bool:
         return (
-            self.spend_minor is not None
+            self.intent_on
+            and self.spend_minor is not None
             and self.conversations >= self.min_conversations
             and self.pending == 0
         )
@@ -114,9 +147,13 @@ def promotion_interested_cost(
 
     bounds = period(daily, timezone_name)
     if bounds is None:
-        return InterestedCost(0, 0, min_conversations=min_conversations())
+        return InterestedCost(0, 0, intent_on=dm_intent_on(), min_conversations=min_conversations())
     counts = promotion_interest_counts(
-        tenant_id=tenant_id, promotion_id=promotion_id, since=bounds[0], until=bounds[1]
+        tenant_id=tenant_id,
+        promotion_id=promotion_id,
+        since=bounds[0],
+        until=bounds[1],
+        fresh_since=datetime.now(UTC) - intent_max_age(),
     )
     return InterestedCost(
         counts["conversations"],
@@ -125,6 +162,7 @@ def promotion_interested_cost(
         interested_messages=counts["interested_messages"],
         pending=counts["pending"],
         spend_minor=spend_minor(daily),
+        intent_on=dm_intent_on(),
         min_conversations=min_conversations(),
         attribution_versions=tuple(counts["attribution_versions"]),
         intent_version=counts["intent_version"],

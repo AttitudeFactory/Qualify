@@ -438,6 +438,7 @@ def test_interested_cost_needs_the_versioned_minimum_and_no_pending_message():
     assert not interested(conversations=9).enough
     assert interested(pending=1).cost_minor is None
     assert interested(people=0).enough and interested(people=0).cost_minor is None
+    assert not interested(intent_on=False).enough  # QUALIFY_ADS_DM_INTENT off
     assert InterestedCost(12, 4, min_conversations=10).cost_minor is None  # no spend stored
     record = interested(attribution_versions=("ad-messaging-v1",)).record()
     assert record["rules_version"] == "costo-interesado-v1" and record["cost_minor"] == 10_000_000
@@ -461,4 +462,20 @@ def test_light_uses_cost_per_interested_client_when_there_is_enough():
     meta = advise(period=period(results=2), interested=interested(conversations=3))
     assert (meta.action, meta.reason, meta.cost_source) == ("wait", "few_results", "meta")
     assert tl.Advice.from_record(ours.record()) == ours
+    # Enough conversations and nobody interested: «no subas», never Meta's cheap cost.
+    none = advise(period=period(spend="1000"), interested=interested(people=0))
+    assert (none.action, none.reason, none.cost_source) == ("change", "no_interest", "interested")
+    assert tl.message(none, "COP").startswith("No subas. De las personas que te escribieron")
     assert tl.Advice.from_record({**ours.record(), "cost_source": "x"}) is None
+
+
+def test_dm_intent_flag_gates_the_classification_window(monkeypatch):
+    from qualify_api.ads import interested_cost as ic
+
+    monkeypatch.delenv(ic.DM_INTENT_ENV, raising=False)
+    assert ic.ad_messages_since() is None
+    monkeypatch.setenv(ic.DM_INTENT_ENV, "1")
+    since = ic.ad_messages_since()
+    assert since is not None and datetime.now(UTC) - since >= timedelta(hours=2) - timedelta(
+        seconds=5
+    )

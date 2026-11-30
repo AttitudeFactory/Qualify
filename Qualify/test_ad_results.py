@@ -707,3 +707,12 @@ def test_cost_per_interested_client_says_not_enough_data_below_the_minimum() -> 
         "Sin datos suficientes",
         "Sin datos suficientes",
     )
+
+
+def test_cost_per_interested_client_waits_while_messages_are_not_read() -> None:
+    off = provider.detail_vm(_with_interest(intent_on=False))
+    assert (off.interested_people, off.interested_cost) == (
+        "Sin datos suficientes",
+        "Sin datos suficientes",
+    )
+    assert off.interested_note.startswith("Todavía no revisamos los mensajes")
