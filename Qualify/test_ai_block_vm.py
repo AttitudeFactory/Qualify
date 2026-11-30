@@ -83,6 +83,11 @@ CONTRACT_TABLE = {
     "extend_own_video_short": (
         "Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva»."
     ),
+    # m-25188613: said by the producer before any spend
+    "extend_own_video_past_end": (
+        "No pudimos continuar ese video porque es más corto de lo que marcaste. "
+        "Ajusta dónde termina o elige «Nueva»."
+    ),
 }
 
 TENANT = "11111111-1111-1111-1111-111111111111"

@@ -60,6 +60,7 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.media import owned_by, parse_tenant_key
+from qualify_api.creative.part_extend import EXTEND_SOURCE_MIN_S, EXTEND_SOURCE_MIN_SLACK_S
 from qualify_api.stock.keys import is_stock_key
 
 logger = logging.getLogger(__name__)
@@ -73,9 +74,10 @@ CLIP_AI_PARTS_SWITCH = "QUALIFY_CLIP_AI_PARTS"
 #: default, every environment) until a paid measurement Deivid approves in session
 #: (`just eval-extender-propio`): `extend_after_own_media` stays as in PR 1.
 CLIP_EXTEND_OWN_VIDEO_SWITCH = "QUALIFY_CLIP_EXTEND_OWN_VIDEO"
-#: What Seedance continues at least (ModelArk takes a 2-30 s source, `part_extend`): the
-#: owner's video right before must last this long at ×1.
-EXTEND_OWN_MIN_S = 2.0
+#: What Seedance continues at least (ModelArk takes a 2-30 s source): the owner's video
+#: right before must last this long at ×1 — `part_extend`'s own minimum less its float
+#: slack (m-25188613), so the Clip, the producer and the bench refuse the same videos.
+EXTEND_OWN_MIN_S = EXTEND_SOURCE_MIN_S - EXTEND_SOURCE_MIN_SLACK_S
 #: §13.2 (Deivid, 2026-11-26, answer 4): AI parts and character scenes share the child
 #: places `part_index` 1-6 — at most this many in one Clip, without a migration.
 AI_CHILDREN_MAX = PARTS_MAX
@@ -155,6 +157,12 @@ AI_PART_TEXTS: dict[str, str] = {
     ),
     "extend_own_video_short": (
         "Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva»."
+    ),
+    # m-25188613: said by the producer, before any spend — the stretch marked runs past
+    # the end of the video file by more than `part_extend.EXTEND_OWN_END_SLACK_S`
+    "extend_own_video_past_end": (
+        "No pudimos continuar ese video porque es más corto de lo que marcaste. "
+        "Ajusta dónde termina o elige «Nueva»."
     ),
 }
 

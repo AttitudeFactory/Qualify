@@ -769,6 +769,8 @@ RecipeRefusal = Literal[
     "references_and_old_fields",  # reference tracks together with the old per-part keys
     # m-25143472 (Deivid, 2026-11-14): appended, never reordered
     "reference_not_for_video",  # a stock file or a Pin's image used as a block of the video
+    # m-25188613: appended, never reordered — said by the producer before any spend
+    "extend_own_video_past_end",  # «Sigue a la anterior» after an own video marked past its end
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 

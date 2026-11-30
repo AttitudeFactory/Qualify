@@ -78,6 +78,8 @@ CODES = (
     "extend_own_video_speed",
     "extend_own_video_short",
 )
+#: m-25188613: the codes the producer says with this contract's words, appended later.
+PRODUCER_CODES = ("extend_own_video_past_end",)
 
 
 @pytest.fixture
@@ -532,11 +534,12 @@ def test_the_codes_are_appended_in_order() -> None:
     at = RECIPE_REFUSALS.index(CODES[0])
     assert RECIPE_REFUSALS[at : at + len(CODES)] == CODES
     assert RECIPE_REFUSALS[at - 1] == "transitions_longer_than_block"
+    assert RECIPE_REFUSALS[-len(PRODUCER_CODES) :] == PRODUCER_CODES
 
 
 def test_every_code_has_its_spanish_words() -> None:
-    assert set(AI_PART_TEXTS) == set(CODES)
-    for code in CODES:
+    assert set(AI_PART_TEXTS) == set(CODES) | set(PRODUCER_CODES)
+    for code in (*CODES, *PRODUCER_CODES):
         text = ai_part_text(code)
         assert text and text.lstrip("«")[0].isupper() and text.endswith("."), code
         # no English words the owner would read (`qualify-copy-es`)

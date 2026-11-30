@@ -165,6 +165,8 @@ def test_recipe_refusals_are_pinned() -> None:
         "references_and_old_fields",
         # m-25143472: appended, never reordered
         "reference_not_for_video",
+        # m-25188613: appended, never reordered
+        "extend_own_video_past_end",
     )
 
 
