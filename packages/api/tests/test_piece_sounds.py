@@ -710,6 +710,8 @@ def test_the_screen_knows_the_seconds_still_free_under_a_part() -> None:
     assert cp.piece_sound_seconds_left([ten, ten], V20) == 5.0  # one audio counted once
     assert cp.piece_sound_seconds_left([ten, own], V20, {own: 7.0}) == 0.0
     assert cp.piece_sound_seconds_left([ten], V25) == 20.0
+    # rounded down, never up: 15 - 7.35 is 7.6, so a cut of it keeps the part at 15
+    assert cp.piece_sound_seconds_left([own], V20, {own: 7.35}) == 7.6
 
 
 def test_the_screen_gets_the_owners_words_on_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

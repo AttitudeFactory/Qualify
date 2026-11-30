@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
@@ -110,7 +111,9 @@ def audio_seconds_left(
         if seconds is None:
             seconds = piece_sound_seconds(key)
         taken += float(seconds or 0.0)
-    return max(0.0, round(sound_limits(model)["total_s"] - taken, 1))
+    # rounded DOWN to a tenth (as `used_seconds`): a cut never pushes the part over
+    left = math.floor((sound_limits(model)["total_s"] - taken) * 10 + 1e-6) / 10
+    return max(0.0, left)
 
 
 def refusal_text(code: str, model: str | None = None) -> str:
