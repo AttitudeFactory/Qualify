@@ -13,7 +13,7 @@ import pytest
 from qualify_creative.schemas import SourceSegment
 
 from qualify_api.creative.media import _MediaFailed, _Saver
-from qualify_api.creative.part_extend import EXTEND_MANIFEST, EXTEND_SWITCH
+from qualify_api.creative.part_extend import EXTEND_MANIFEST, EXTEND_SWITCH, own_tail_seconds
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_EXTEND_OWN_VIDEO_SWITCH
 
 from .test_clip_avatar import _video_with_sound_bytes
@@ -79,3 +79,48 @@ def test_the_last_seconds_of_the_stretch_go_to_the_parts_own_folder(switch_on: N
     assert len(manifest["sha256"]) == 64
     json.dumps(manifest)  # the manifest the producer writes as `EXTEND_MANIFEST`
     assert EXTEND_MANIFEST.endswith(".json")
+
+
+# m-25129406: the tail is whole seconds rounded DOWN — a fractional phone video (4.7 s here,
+# 141 frames at 30 fps) rounded up asked for 5 s it does not have and the part failed.
+@pytest.mark.parametrize(
+    ("seconds", "window"),
+    [(4.7, 4), (2.0, 2), (5.0, 5), (12.3, 10)],
+)
+def test_the_tail_is_the_stretchs_whole_seconds_rounded_down(
+    seconds: float, window: int, switch_on: None
+) -> None:
+    store = ReadingStore({OWN: _video_with_sound_bytes(seconds, 0.5)})
+    manifest, _ = _call(store, _own(0.0, seconds))
+    start, end = manifest["source_window"]
+    assert end == pytest.approx(seconds, abs=1e-3)
+    assert end - start == pytest.approx(window, abs=1e-3)
+    assert manifest["input_seconds"] == pytest.approx(window, abs=0.05)
+    assert own_tail_seconds(seconds) == window
+
+
+def test_a_stretch_under_two_seconds_fails_before_anything_is_cut(switch_on: None) -> None:
+    store = ReadingStore({OWN: _video_with_sound_bytes(1.9, 0.5)})
+    with pytest.raises(_MediaFailed) as refused:
+        _call(store, _own(0.0, 1.9))
+    assert refused.value.failure == "part_failed"
+    # refused by the tail rule itself, before the file is cut
+    assert (refused.value.raw or "").startswith("own video short")
+    assert not any("extend-source-own" in key for key in store.files)
+
+
+def test_the_quote_is_made_with_the_seconds_really_cut(switch_on: None) -> None:
+    """The price guard is fed `input_seconds` of the real cut; the bench quotes
+    `tail_seconds` before cutting — both give the same figure."""
+    from qualify_creative.pricing import JsonPricingTable
+
+    from qualify_api.evals import extend_own_video_bench as bench
+
+    store = ReadingStore({OWN: _video_with_sound_bytes(4.7, 0.5)})
+    manifest, _ = _call(store, _own(0.0, 4.7))
+    pricing = JsonPricingTable(bench.PRICING_VERSION)
+    case = bench.CASES[0]
+    assert bench.tail_seconds(4.7) == 4.0
+    assert bench.case_quote(case, pricing, manifest["input_seconds"]) == bench.case_quote(
+        case, pricing, bench.tail_seconds(4.7)
+    )
