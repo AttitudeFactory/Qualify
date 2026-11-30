@@ -45,6 +45,7 @@ from qualify_api.referentes.reels import NETWORK_LABELS
 from qualify_api.tenancy.locale import COUNTRIES
 
 from . import catalog_vm, reels_ideas_vm
+from .niche_labels_vm import NICHE_DISPLAY_LABELS
 from .reels_filters_vm import account_key, parse_account_key, place_name
 
 # --------------------------------------------------------------------------------------
@@ -61,7 +62,12 @@ SEARCH_BUTTON = paid.SEARCH_BUTTON
 FEW_TEXT = paid.FEW_RESULTS_TEXT
 INSTAGRAM_TEXT = paid.INSTAGRAM_TEXT
 DAILY_CAP_TEXT = paid.DAILY_CAP_TEXT
-NO_NEW_TEXT = paid.NO_NEW_TEXT
+#: This view's own words when the search found nobody new (ux-designer, 2026-11-30): what to
+#: try instead. `paid.NO_NEW_TEXT` stays the backend's sentence for other callers.
+NO_NEW_TEXT = (
+    "No encontramos cuentas nuevas en TikTok. Prueba con «Lugar: Todas» o vuelve a buscar "
+    "en unos días."
+)
 UNAVAILABLE_TEXT = paid.UNAVAILABLE_TEXT
 
 #: Under the panel's title: what it does, and that following is only inside Qualify.
@@ -77,17 +83,20 @@ BRING_LIMIT = 12
 READS_NOTE = f"Para mostrarte sus reels usamos hasta {BRING_LIMIT} lecturas de tu mes."
 #: Over the cards: what is on screen, and the way back.
 VIEW_NOTICE = "Estás viendo reels de cuentas que aún no sigues."
+#: The way back names the side the view was opened from (ux-designer, 2026-11-30).
 BACK_LABEL = "Volver a tus inspiraciones"
+BACK_TO_COMPETITORS = "Volver a tus competidores"
 CHANGE_FILTERS = "Cambiar filtros"
 #: While their reels are brought (`progress_panel`).
 BRINGING_TITLE = "Trayendo reels de cuentas nuevas: {done} de {total}"
 #: The business's reads are spent: what is on screen stays.
 DAILY_LIMIT_TEXT = competitors.DAILY_LIMIT_TEXT
 MONTHLY_LIMIT_TEXT = competitors.MONTHLY_LIMIT_TEXT
-#: Under the search's question: it also brings the reels of what it finds.
+#: Under the search's question, before it charges (ux-designer, 2026-11-30): what the
+#: search itself uses (`paid.SEARCH_MAX_CREDITS`) and what bringing the reels may add.
 SEARCH_READS_NOTE = (
-    f"Si encontramos cuentas, también traemos sus reels: hasta {BRING_LIMIT} lecturas más "
-    "de tu mes."
+    f"Buscar usa hasta {paid.SEARCH_MAX_CREDITS} lecturas de tu mes. Si encontramos cuentas, "
+    f"traer sus reels usa hasta {BRING_LIMIT} más."
 )
 #: With no account at all, the question without «Encontramos pocas cuentas».
 NONE_TEXT = "¿Quieres que busquemos en TikTok?"
@@ -95,7 +104,7 @@ NONE_TEXT = "¿Quieres que busquemos en TikTok?"
 SEARCH_BUSY = "Buscando…"
 #: No rubro to search for: the business's identity does not say one yet.
 NO_RUBRO_TEXT = (
-    "Para buscar en TikTok, primero elige el rubro de tu negocio en tu identidad de marca."
+    "Para buscar en TikTok, primero elige la categoría de tu negocio en tu identidad de marca."
 )
 #: The search added accounts to the list / found some that the filters leave out.
 FOUND_TEXT_ONE = "Sumamos 1 cuenta nueva de TikTok a la lista."
@@ -352,7 +361,7 @@ def facts_line(account: DiscoveredAccount) -> str:
     if region := region_name(account.region_code):
         parts.append(region)
     if account.rubro in NICHE_LABELS:
-        parts.append(NICHE_LABELS[account.rubro])
+        parts.append(NICHE_DISPLAY_LABELS[account.rubro])
     return " · ".join(parts)
 
 
@@ -615,8 +624,8 @@ def after_search(
         return SearchAnswer(UNAVAILABLE_TEXT, "error")
     if status == "enough_results":
         return SearchAnswer("", "")
-    if message:  # nothing found (`NO_NEW_TEXT`)
-        return SearchAnswer(message, "info")
+    if message:  # nothing found: this view's own words, a cap's sentence as it comes
+        return SearchAnswer(NO_NEW_TEXT if message == paid.NO_NEW_TEXT else message, "info")
     if after is None:
         return SearchAnswer("", "")
     added = after - before

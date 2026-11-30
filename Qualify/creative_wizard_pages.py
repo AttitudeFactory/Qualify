@@ -84,6 +84,7 @@ from .auth_state import BRAND_READY_QUERY, AuthState, brand_tenant_id
 from .connections_provider import acting_user_id
 from .creative_provider import default_brand_id
 from .creative_state import KIT_PILL_LIMITS, CreativeState
+from .niche_labels_vm import NICHE_DISPLAY_LABELS
 from .r2_media import BACKEND_BASE, issue_view_path
 from .tenant import tenant_uuid
 from .ui import (
@@ -6703,8 +6704,8 @@ def _connect_step_account_kind() -> rx.Component:
 
 
 #: The business's category (`connect.sector`): the same options in the connect flow and in
-#: the Brand Kit's «Tu rubro y tus etiquetas» (Deivid, 2026-11-27).
-SECTOR_OPTIONS: tuple[tuple[str, str], ...] = tuple(creator_discovery.NICHE_LABELS.items())
+#: the Brand Kit's «Tu rubro y tus etiquetas» (Deivid, 2026-11-27), in the owner's words.
+SECTOR_OPTIONS: tuple[tuple[str, str], ...] = tuple(NICHE_DISPLAY_LABELS.items())
 SECTOR_PLACEHOLDER = "Elige una categoría"
 
 

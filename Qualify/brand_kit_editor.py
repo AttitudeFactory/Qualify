@@ -137,6 +137,7 @@ PERKS_EMPTY = "Todavía no has escrito nada"
 #: «Tu rubro y tus etiquetas»: the category select (Deivid, 2026-11-27) — its label, and
 #: the id «Descubrir cuentas nuevas» puts the focus on when it sends the owner here.
 SECTOR_LABEL = "Categoría"
+SECTOR_HELP = "Con esto te mostramos cuentas de negocios como el tuyo."
 SECTOR_TRIGGER_ID = "brand-rubro-sector"
 
 #: «Tu rubro y tus etiquetas» (m-25029206): what the etiquetas are for — true for every
@@ -924,13 +925,20 @@ def _rubro_editor() -> tuple[rx.Component, ...]:
     connect flow's own select (`_select_field`, `SECTOR_OPTIONS`) — which «Descubrir
     cuentas nuevas» filters by (Deivid, 2026-11-27)."""
     return (
-        _select_field(
-            SECTOR_LABEL,
-            BrandEditState.sector_draft,
-            BrandEditState.set_sector_draft,
-            SECTOR_OPTIONS,
-            SECTOR_PLACEHOLDER,
-            trigger_id=SECTOR_TRIGGER_ID,
+        rx.vstack(
+            _select_field(
+                SECTOR_LABEL,
+                BrandEditState.sector_draft,
+                BrandEditState.set_sector_draft,
+                SECTOR_OPTIONS,
+                SECTOR_PLACEHOLDER,
+                trigger_id=SECTOR_TRIGGER_ID,
+            ),
+            # what the category is for (ux-designer, 2026-11-30)
+            rx.text(SECTOR_HELP, size="2", color=T.TEXT_MUTED),
+            spacing="2",
+            width="100%",
+            align_items="stretch",
         ),
         rx.vstack(
             rx.el.label(

@@ -248,7 +248,10 @@ class _Proxy:
 
     async def get_state(self, cls: Any) -> Any:
         from .auth_state import AuthState
+        from .discover_reels import DiscoverReelsState
 
+        if cls is DiscoverReelsState:  # the reels screen's side under the view
+            return self.__dict__.get("reels") or SimpleNamespace(filter_kind="referente")
         assert cls is AuthState
         return self.auth
 
@@ -628,6 +631,57 @@ async def test_the_review_says_the_cap_and_when_it_is_slow(world: World, monkeyp
     assert (state.followed_text, state.followed_tone) == (vm.DAILY_LIMIT_TEXT, "warn")
 
 
+async def test_the_way_back_names_and_returns_to_the_side_it_was_opened_from(
+    world: World,
+) -> None:
+    """ux-designer, 2026-11-30: opened over the competitors' reels, «Volver a tus
+    competidores» goes back there; over the inspiring ones, «Volver a tus inspiraciones»."""
+    from .discover_reels import DiscoverReelsState
+
+    world.accounts(1)
+    state, proxy = _drawer()
+    object.__setattr__(proxy, "reels", SimpleNamespace(filter_kind="competencia"))
+    await _show(proxy)
+    assert state.opened_side == "competencia"
+    back = S.leave.fn(proxy)
+    assert "show_side" in str(back) and not state.showing
+    reels = DiscoverReelsState()
+    reels._brand_id, reels._cards_tenant_id = str(uuid4()), str(TENANT_A)
+    reels.filter_kind = "competencia"
+    assert DiscoverReelsState.show_side.fn(reels, "competencia") is None  # already there
+    assert "refilter" in str(DiscoverReelsState.show_side.fn(reels, "referente"))
+    assert reels.filter_kind == "referente"
+    object.__setattr__(proxy, "reels", SimpleNamespace(filter_kind="referente"))
+    await _show(proxy)
+    assert state.opened_side == "referente"
+    assert vm.BACK_TO_COMPETITORS == "Volver a tus competidores"
+    assert vm.BACK_LABEL == "Volver a tus inspiraciones"
+
+
+def test_the_view_says_what_the_search_costs_and_hides_it_while_bringing() -> None:
+    import inspect
+
+    from qualify_api.creators import discover_paid as paid_mod
+
+    assert vm.SEARCH_READS_NOTE == (
+        f"Buscar usa hasta {paid_mod.SEARCH_MAX_CREDITS} lecturas de tu mes. Si encontramos "
+        f"cuentas, traer sus reels usa hasta {vm.BRING_LIMIT} más."
+    )
+    block = inspect.getsource(view._search_block)
+    assert "rx.cond(S.bringing, rx.fragment(), offer)" in block
+    assert "S.bringing |" not in block  # hidden, never only greyed out
+    assert vm.NO_NEW_TEXT == (
+        "No encontramos cuentas nuevas en TikTok. Prueba con «Lugar: Todas» o vuelve a "
+        "buscar en unos días."
+    )
+    # the backend's sentence stays for other callers; this view says its own
+    assert paid_mod.NO_NEW_TEXT != vm.NO_NEW_TEXT
+    answer = vm.after_search("searched", paid_mod.NO_NEW_TEXT, before=1, after=1)
+    assert answer.text == vm.NO_NEW_TEXT
+    assert "categoría" in vm.NO_RUBRO_TEXT and "rubro" not in vm.NO_RUBRO_TEXT
+    assert "_button_link(vm.NO_RUBRO_ACTION" in inspect.getsource(view.new_accounts_view)
+
+
 async def test_a_bar_control_closes_the_view_first(world: World) -> None:
     """Deivid's default (2026-11-27): a filter, the side button or the search used over
     the view closes it, and the list comes back with the change applied."""
@@ -710,7 +764,7 @@ async def test_the_way_back_returns_to_the_inspiring_side(world: World) -> None:
     await _show(proxy)
     back = S.leave.fn(proxy)
     assert not state.showing and state.cards == []
-    assert "show_inspiring" in str(back)
+    assert "show_side" in str(back) and "referente" in str(back)
 
 
 async def test_leaving_stops_the_bringing(world: World, monkeypatch: Any) -> None:

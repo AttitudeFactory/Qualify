@@ -354,7 +354,16 @@ def test_the_category_select_is_the_connect_flows_own() -> None:
     assert shown(SECTOR_LABEL) in rendered and SECTOR_TRIGGER_ID in rendered
     for _key, label in wiz.SECTOR_OPTIONS:
         assert shown(label) in rendered
-    assert wiz.SECTOR_OPTIONS == tuple(wiz.creator_discovery.NICHE_LABELS.items())
+    from .niche_labels_vm import NICHE_DISPLAY_LABELS
+
+    assert wiz.SECTOR_OPTIONS == tuple(NICHE_DISPLAY_LABELS.items())
+    # Deivid, 2026-11-27: what the owner reads is Spanish; the key and the prompts' word stay
+    assert dict(wiz.SECTOR_OPTIONS)["fitness_health"] == "Ejercicio y salud"
+    assert wiz.creator_discovery.NICHE_LABELS["fitness_health"] == "Fitness y salud"
+    from .brand_kit_editor import SECTOR_HELP
+
+    assert SECTOR_HELP == "Con esto te mostramos cuentas de negocios como el tuyo."
+    assert shown(SECTOR_HELP) in rendered
     # the wizard reads the same options
     assert shown(wiz.SECTOR_PLACEHOLDER) in str(wiz._rubro_fields().render())
 

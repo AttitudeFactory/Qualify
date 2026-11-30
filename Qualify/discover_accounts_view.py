@@ -84,6 +84,9 @@ class DiscoverAccountsState(rx.State):
     place_options: list[dict[str, str]] = [{"value": "", "label": "Todas"}]
     #: The screen shows the new accounts' cards instead of its list.
     showing: bool = False
+    #: The reels screen's side when «Listo» opened the view (`referente` / `competencia`):
+    #: «Volver a tus …» names it and goes back to it (ux-designer, 2026-11-30).
+    opened_side: str = ""
     #: One card per account (`vm.new_account_card`), in the view's order.
     cards: list[dict[str, str]] = []
     #: How many accounts match the filters (RF-07b's offer reads it).
@@ -240,14 +243,15 @@ class DiscoverAccountsState(rx.State):
 
     @rx.event
     def leave(self) -> Any:
-        """«Volver a tus inspiraciones»: the screen's list again, on the inspiring side. A
-        bringing in flight stops at its next account (what it paid stays kept)."""
+        """«Volver a tus inspiraciones / competidores»: the screen's list again, on the side
+        the view was opened from. A bringing in flight stops at its next account (what it
+        paid stays kept)."""
         self.showing = False
         self._load_id += 1
         self._clear_view()
         from .discover_reels import DiscoverReelsState  # the screen imports this module
 
-        return DiscoverReelsState.show_inspiring
+        return DiscoverReelsState.show_side(self.opened_side)
 
     def _clear_view(self) -> None:
         self.cards = []
@@ -345,6 +349,10 @@ class DiscoverAccountsState(rx.State):
             choice = self._choice()
             auth = await self.get_state(AuthState)
             user_id = tenant_uuid(auth._session_user_id) if auth._session_user_id else None
+            from .discover_reels import DiscoverReelsState  # the screen imports this module
+
+            reels = await self.get_state(DiscoverReelsState)
+            self.opened_side = str(getattr(reels, "filter_kind", "") or "")
         now = datetime.now(UTC)
         try:
             brand_id, context, _ = await self._context_for(tenant_id, brand_text, fresh=True)
@@ -1022,7 +1030,7 @@ def _notice_line() -> rx.Component:
         rx.text(vm.VIEW_NOTICE, size="2", align_self="center", text_align="center"),
         rx.button(
             rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
-            vm.BACK_LABEL,
+            rx.cond(S.opened_side == "competencia", vm.BACK_TO_COMPETITORS, vm.BACK_LABEL),
             type="button",
             variant="soft",
             size="2",
@@ -1065,7 +1073,7 @@ def _search_block() -> rx.Component:
             on_click=S.search_more,
             aria_disabled=rx.cond(S.searching, "true", "false"),
             aria_busy=rx.cond(S.searching, "true", "false"),
-            disabled=(S.follow_busy != "") | S.bringing | S.loading,
+            disabled=(S.follow_busy != "") | S.loading,
         ),
         spacing="2",
         width="100%",
@@ -1077,7 +1085,8 @@ def _search_block() -> rx.Component:
     )
     return rx.match(
         S.search_mode,
-        (vm.SEARCH_OFFER, offer),
+        # hidden, not greyed out, while the cards' reels are brought (ux-designer, 2026-11-30)
+        (vm.SEARCH_OFFER, rx.cond(S.bringing, rx.fragment(), offer)),
         (vm.SEARCH_CAPPED, callout(S.search_text, "warn")),
         (vm.SEARCH_INSTAGRAM, callout(S.search_text, "info")),
         (vm.SEARCH_NO_RUBRO, callout(S.search_text, "info")),
@@ -1194,6 +1203,8 @@ def new_accounts_view() -> rx.Component:
     """In place of the screen's list while `showing`: the line and the way back, the
     bringing's progress, the cards (painted as their reels arrive), the empty sentence,
     and RF-07b's offer."""
+    from .discover_reels import _button_link  # the screen imports this module
+
     cards = rx.box(
         rx.foreach(S.cards, _card),
         class_name="q-dr-grid",
@@ -1220,20 +1231,8 @@ def new_accounts_view() -> rx.Component:
             S.missing_rubro,
             rx.vstack(
                 callout(vm.NO_RUBRO_VIEW, "info"),
-                rx.link(
-                    rx.button(
-                        rx.icon("tag", size=T.ICON_SM, aria_hidden="true"),
-                        vm.NO_RUBRO_ACTION,
-                        type="button",
-                        variant="soft",
-                        size="2",
-                        width="100%",
-                        min_height=_TARGET,
-                    ),
-                    href=vm.NO_RUBRO_HREF,
-                    display="block",
-                    width="100%",
-                ),
+                # one tappable element, the screen's own link-button (ux-designer)
+                _button_link(vm.NO_RUBRO_ACTION, vm.NO_RUBRO_HREF, icon="tag", full=True),
                 spacing="3",
                 width="100%",
             ),

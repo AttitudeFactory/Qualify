@@ -545,6 +545,17 @@ class DiscoverReelsState(rx.State):
         return [accounts_view.DiscoverAccountsState.forget_followed, *events]
 
     @rx.event
+    def show_side(self, kind: str) -> Any:
+        """«Descubrir cuentas nuevas»'s «Volver a tus …»: back to the side the view was
+        opened from (`referente` by default); nothing to read when already on it."""
+        self.sheet = ""
+        target = kind if kind in (KIND_REFERENTE, KIND_COMPETENCIA) else KIND_REFERENTE
+        if self.filter_kind == target:
+            return None
+        self._set_choice(reels_filters_vm.switch_side(self._choice(), self._accounts))
+        return self._start_refilter()
+
+    @rx.event
     def show_inspiring(self) -> Any:
         """«Ver cuentas que te inspiran» (competitors not read yet): back to the inspiring
         side."""
