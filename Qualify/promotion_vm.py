@@ -120,6 +120,17 @@ STORY_BLOCKS: dict[str, tuple[str, tuple[str, str] | None]] = {
         "sin ella. Mientras tanto, anuncia una historia con foto.",
         None,
     ),
+    # N1's automatic cover (m-25188222): still being made, or the video gave no frame.
+    "cover_pending": (
+        "Estamos preparando la portada de este video para el anuncio. Vuelve en unos minutos "
+        "y toca otra vez «Promocionar como anuncio».",
+        None,
+    ),
+    "cover_failed": (
+        "No pudimos sacar una portada de este video, y sin ella no podemos anunciarlo. Crea "
+        "otra historia con un video distinto, o anuncia una historia con foto.",
+        None,
+    ),
     "button": (
         "El botón de esta historia es para chatear o llamar, o su enlace no funciona. Un "
         "anuncio en historias solo puede llevar a tu página web. Cambia el botón en la pieza "
@@ -164,6 +175,12 @@ STORY_AD_ONLY = (
 #: HIS-1 (m-25130281): a historia's card opens the story-only ad, and the wizard says so.
 #: Founder 2026-11-27: one name for this action everywhere (card and Tu semana).
 STORY_PROMOTE = "Promocionar como anuncio"
+#: The card's and the piece page's line while N1's cover is being made (m-25188222), in
+#: place of the link that is not offered yet.
+STORY_COVER_PENDING = (
+    "Estamos preparando la portada de este video. Vuelve en unos minutos para promocionarlo "
+    "como anuncio."
+)
 STORY_AD_CONTINUE = STORY_PROMOTE
 STORY_PAID_NOTE = (
     "Esto crea un anuncio pagado que se muestra entre las historias de otras cuentas. "

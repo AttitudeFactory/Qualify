@@ -78,7 +78,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -128,7 +128,9 @@ def production_run(tenant_id: UUID, run_id: UUID) -> reel_runs.RunOutcome:
     """The run of the `--all-tenants` service: the vendor and Claude for real, through
     `tenant_session(tenant_id)`. Once it ends `ok`, its ideas go through
     `production_ideas_hook`: their covers to R2, then the shared analysis."""
-    return reel_runs.run(tenant_id, run_id, analyze=production_ideas_hook)
+    return reel_runs.run(
+        tenant_id, run_id, analyze=production_ideas_hook, keep=production_keep_hook
+    )
 
 
 def production_ideas_hook(
@@ -145,6 +147,23 @@ def production_ideas_hook(
 
     reel_covers.copy_idea_covers(tenant_id, run_id, sources)
     return reel_analysis_worker.analyze_run_ideas(tenant_id, brand_id, run_id, sources)
+
+
+def production_keep_hook(
+    tenant_id: UUID, brand_id: UUID, run_id: UUID, sources: Sequence[reel_runs.IdeaSource]
+) -> Decimal:
+    """RF-07a: what a one-account read («Ver sus reels ahora», `competitor_now`) does with
+    its ideas instead of the analysis — the same copies a weekly run makes, no model call:
+    each cover to R2 (`reel_covers.copy_idea_covers`) and each video downloaded from the
+    CDN and stored in R2 (`analyze_run_ideas` on a worker whose describe step is off, so
+    the row is left with its source stored, `downloaded`). The video stays 30 days like
+    any other source. Returns what it cost: nothing (no paid call is made)."""
+    from qualify_api.referentes import reel_analysis_worker, reel_covers  # noqa: PLC0415
+
+    reel_covers.copy_idea_covers(tenant_id, run_id, sources)
+    worker = replace(reel_analysis_worker.default_worker(), describe=None)
+    reel_analysis_worker.analyze_run_ideas(tenant_id, brand_id, run_id, sources, worker=worker)
+    return Decimal("0")
 
 
 def scoped_run(tenant_id: UUID, run_id: UUID) -> reel_runs.RunOutcome:
@@ -520,6 +539,7 @@ __all__ = [
     "RunFn",
     "production_drain",
     "production_ideas_hook",
+    "production_keep_hook",
     "production_run",
     "scoped_run",
 ]

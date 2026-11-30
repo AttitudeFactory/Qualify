@@ -178,7 +178,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_preparar(args: argparse.Namespace) -> int:
     from qualify_creative.video.cut import cut_window
 
-    from qualify_api.creative.part_extend import EXTEND_OWN_SOURCE_MAX_S, EXTEND_SOURCE_MIN_S
+    from qualify_api.creative.part_extend import (
+        EXTEND_OWN_SOURCE_MAX_S,
+        EXTEND_SOURCE_MIN_S,
+        own_tail_seconds,
+    )
     from qualify_api.evals.extend_own_video_bench import CASE_IDS
 
     material = _material(args.material)
@@ -193,7 +197,13 @@ def cmd_preparar(args: argparse.Namespace) -> int:
 
         with open_video(entry["file"]) as (container, stream):
             end = probe(container, stream).end_s or 0.0
-        start = max(0.0, end - EXTEND_OWN_SOURCE_MAX_S)
+        # m-25129406: the producer's own rule — whole seconds rounded down, at most 10
+        try:
+            tail_s = own_tail_seconds(end)
+        except ValueError:
+            print(f"- {case_id}: el video dura {end:.2f} s, menos de 2 s; queda fuera")
+            continue
+        start = max(0.0, end - tail_s)
         out = run / f"cola-{case_id}.mp4"
         cut = cut_window(
             entry["file"],
@@ -203,6 +213,7 @@ def cmd_preparar(args: argparse.Namespace) -> int:
             toward="previous",
             min_seconds=int(EXTEND_SOURCE_MIN_S),
             max_seconds=int(EXTEND_OWN_SOURCE_MAX_S),
+            rounding="down",
         )
         tails[case_id] = {"file": str(out), "input_seconds": round(cut.duration_sec, 3)}
         print(f"- {case_id}: {out} ({cut.duration_sec:.2f} s, {cut.width}x{cut.height})")

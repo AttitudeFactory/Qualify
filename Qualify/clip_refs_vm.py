@@ -32,7 +32,8 @@ The state keeps each reference as ONE item (a block of a track):
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Mapping, Sequence, Set
 from functools import lru_cache
 from typing import Any, Final
 from uuid import UUID
@@ -196,6 +197,17 @@ NOW_USED_LINE: Final = "Ahora {what} {verb} en {parts}."
 NOW_UNUSED_LINE: Final = "Ahora {what} {verb} debajo de ninguna parte con IA: la IA no {it} usa."
 FOLLOW_ONE_LINE: Final = "Las referencias de la parte con IA {n} se movieron con ella."
 FOLLOW_LINE: Final = "Las referencias se movieron con su parte con IA."
+#: UX review: only one stayed — it is named (`stayed_line`).
+STAYED_ONE_LINE: Final = (
+    "{what} {verb}: {was} debajo de las partes con IA {parts}. Revisa si {it} quieres en una sola."
+)
+#: UX review: ↑/↓ or a drop asked for a row the reference could not take.
+#: code review: «se quedó en su fila» when it is back on its own row, «pasó a otra fila
+#: libre» when that one was taken too in its new seconds.
+ROW_PRODUCT_LINE: Final = "Esa fila es para las fotos de {product}: tu {noun} {where}."
+ROW_TAKEN_LINE: Final = "Esa fila ya está ocupada en esos segundos: {what} {where}."
+ROW_KEPT: Final = ("se quedó en su fila", "se quedaron en su fila")
+ROW_ELSEWHERE: Final = ("pasó a otra fila libre", "pasaron a otra fila libre")
 STAYED_LINE: Final = (
     "Las referencias que estaban debajo de varias partes con IA no se movieron. Revisa en "
     "qué partes se usan ahora."
@@ -357,6 +369,28 @@ def now_line(item: Mapping[str, Any], numbers: Mapping[str, int], used: Sequence
     return NOW_USED_LINE.format(what=what, verb="se usan" if plural else "se usa", parts=parts)
 
 
+def row_refused_line(
+    item: Mapping[str, Any],
+    numbers: Mapping[str, int],
+    product: str | None = None,
+    *,
+    kept: bool = True,
+) -> str:
+    """UX review: ↑/↓ or a drop asked for a row the reference did not take. `product`:
+    the name of the product whose block holds that row (None = another reference holds
+    it there); `kept`: it is back on its own row (else it went to another free one) —
+    «Esa fila es para las fotos de Combo: tu foto se quedó en su fila.» / «Esa fila ya
+    está ocupada en esos segundos: la foto de referencia 2 pasó a otra fila libre.»."""
+    words = ROW_KEPT if kept else ROW_ELSEWHERE
+    if product is not None:
+        name = product.strip() or "tu producto"
+        return ROW_PRODUCT_LINE.format(
+            product=name, noun=NOUNS[str(item["kind"])][0], where=words[0]
+        )
+    what, plural = subject(item, numbers)
+    return ROW_TAKEN_LINE.format(what=what, where=words[1 if plural else 0])
+
+
 def removed_line(item: Mapping[str, Any], numbers: Mapping[str, int]) -> str:
     return REMOVED_LINE.format(what=subject(item, numbers)[0])
 
@@ -424,15 +458,29 @@ def _same_kind(items: Sequence[Mapping[str, Any]], kind: str, but: str = "") -> 
     return [i for i in items if i.get("kind") == kind and str(i.get("uid")) != but]
 
 
+def _span(item: Mapping[str, Any]) -> tuple[float, float]:
+    """The seconds `item` takes on its row: a product's block that follows the whole
+    video (`whole`) takes every second, whatever its stored seconds say (m-25142725: it is
+    stored at 0…0 and resolved to the video's length only when drawn)."""
+    if item.get("whole"):
+        return 0.0, math.inf
+    return _f(item.get("start")), _f(item.get("end"))
+
+
+def _clash(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """Two spans overlap (meeting at a second is fine)."""
+    return a[0] < b[1] - 1e-6 and b[0] < a[1] - 1e-6
+
+
 def free_row(items: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> int:
     """The upper row of `item`'s kind where its seconds are free (meeting at a second is
-    fine), else a new one under the last."""
+    fine), else a new one under the last. A `whole` block takes its whole row."""
     others = _same_kind(items, str(item.get("kind")), str(item.get("uid")))
     count = max((int(i.get("row") or 0) for i in others), default=-1) + 1
     rows: list[list[tuple[float, float]]] = [[] for _ in range(count)]
     for other in others:
-        rows[int(other.get("row") or 0)].append((_f(other.get("start")), _f(other.get("end"))))
-    found = timeline_vm.first_free_row(rows, (_f(item.get("start")), _f(item.get("end"))))
+        rows[int(other.get("row") or 0)].append(_span(other))
+    found = timeline_vm.first_free_row(rows, _span(item))
     return count if found is None else found
 
 
@@ -456,13 +504,64 @@ def unstack(items: Sequence[Mapping[str, Any]], uid: str) -> list[dict[str, Any]
     if item is not None:
         row = int(item.get("row") or 0)
         clash = any(
-            int(o.get("row") or 0) == row
-            and _f(o.get("start")) < _f(item.get("end")) - 1e-6
-            and _f(item.get("start")) < _f(o.get("end")) - 1e-6
+            int(o.get("row") or 0) == row and _clash(_span(o), _span(item))
             for o in _same_kind(out, str(item.get("kind")), uid)
         )
         if clash:
             item["row"] = free_row(out, item)
+    return compact(out)
+
+
+def restack(
+    items: Sequence[Mapping[str, Any]], total: float, movers: Set[str] | None = None
+) -> list[dict[str, Any]]:
+    """No two references of a kind over each other on a row (m-25142725): with the
+    seconds as the video is now (`resolved`; a `whole` block takes its whole row), where
+    two clash on a row one of them goes to the first row of its kind free for its
+    seconds (a new one under the last when none is).
+
+    The rule of who gives way (code review): what the SYSTEM moved gives way — `movers`,
+    the uids a part dragged along, a shorter video cut, or that were already there when
+    the owner put a new one —; what the owner put or nobody touched stays. Among the same
+    (two movers, or no mover in the clash) the one that starts later goes.
+
+    Stable: a reference that clashes with nothing keeps its row; only the rows change,
+    never the stored seconds. Then the rows are compacted."""
+    out = [dict(i) for i in items]
+    fitted = resolved(out, total)
+    spans = [_span(f) for f in fitted]
+    moving = set(movers or ())
+    for kind in KINDS:
+        mine = [n for n, item in enumerate(out) if item.get("kind") == kind]
+        # who keeps its row: walking each row — what nobody moved first, then by start (a
+        # `whole` block first, then the items' order) —, one that clashes with a kept one
+        # on its row has to go
+        order = sorted(
+            mine,
+            key=lambda n: (
+                int(out[n].get("row") or 0),
+                1 if str(out[n].get("uid")) in moving else 0,
+                spans[n][0],
+                0 if out[n].get("whole") else 1,
+                n,
+            ),
+        )
+        placed: dict[int, list[tuple[float, float]]] = {}
+        losers: list[int] = []
+        for n in order:
+            row = int(out[n].get("row") or 0)
+            if any(_clash(spans[n], s) for s in placed.get(row, ())):
+                losers.append(n)
+            else:
+                placed.setdefault(row, []).append(spans[n])
+        # the ones that go, by start: each on the first row free for it
+        for n in sorted(losers, key=lambda n: (spans[n][0], n)):
+            count = max(placed, default=-1) + 1
+            rows = [placed.get(r, []) for r in range(count)]
+            found = timeline_vm.first_free_row(rows, spans[n])
+            row = count if found is None else found
+            out[n]["row"] = row
+            placed.setdefault(row, []).append(spans[n])
     return compact(out)
 
 
@@ -482,6 +581,20 @@ def resolved(items: Sequence[Mapping[str, Any]], total: float) -> list[dict[str,
         fitted["start"], fitted["end"] = round(max(start, 0.0), 2), round(end, 2)
         out.append(fitted)
     return out
+
+
+def cut(items: Sequence[Mapping[str, Any]], total: float) -> set[str]:
+    """The references a video of `total` seconds cuts or pushes in (`resolved` moves
+    their seconds): what the system moved, the ones that give way in `restack`."""
+    return {
+        str(f.get("uid"))
+        for item, f in zip(items, resolved(items, total), strict=True)
+        if not item.get("whole")
+        and (
+            abs(_f(item.get("start")) - f["start"]) > 1e-6
+            or abs(_f(item.get("end")) - f["end"]) > 1e-6
+        )
+    }
 
 
 def shown(items: Sequence[Mapping[str, Any]], total: float) -> list[dict[str, Any]]:
@@ -534,10 +647,34 @@ def shift(
 ) -> list[dict[str, Any]]:
     """The whole reference dragged to `start` (same length), on `row` when given (↑/↓ or
     dropped on another row of its kind). Its start sticks to an AI part's edge as its
-    end does (whichever is nearer)."""
+    end does (whichever is nearer). A row asked for that is taken in its new seconds is
+    refused: it goes back to its own row (code review), and only when that one is taken
+    too in those seconds does it go to the first row free for it (`row_refusal` says
+    which)."""
+    span = _shifted(items, uid, start, total, edges)
+    if span is None:
+        return [dict(i) for i in items]
+    a, b = span
+    out = [dict(i) for i in resolved(items, total)]
+    for item in out:
+        if str(item.get("uid")) == uid:
+            item["start"], item["end"], item["whole"] = a, b, ""
+            if row is not None and not _row_taken(out, item, max(int(row), 0)):
+                item["row"] = max(int(row), 0)
+    return unstack(out, uid)
+
+
+def _shifted(
+    items: Sequence[Mapping[str, Any]],
+    uid: str,
+    start: float,
+    total: float,
+    edges: Sequence[float],
+) -> tuple[float, float] | None:
+    """`shift`'s new seconds for `uid` (None = no such reference)."""
     current = next((i for i in resolved(items, total) if str(i.get("uid")) == uid), None)
     if current is None:
-        return [dict(i) for i in items]
+        return None
     length = current["end"] - current["start"]
     a = float(start)
     # the start or the end sticks to an AI part's edge (the nearer one), else the ½ s magnet
@@ -549,13 +686,55 @@ def shift(
     ]
     a = min(near)[1] if near else timeline_vm.snap(a)
     a = min(max(a, 0.0), max(float(total) - length, 0.0))
-    out = [dict(i) for i in resolved(items, total)]
-    for item in out:
-        if str(item.get("uid")) == uid:
-            item["start"], item["end"], item["whole"] = round(a, 2), round(a + length, 2), ""
-            if row is not None:
-                item["row"] = max(int(row), 0)
-    return unstack(out, uid)
+    return round(a, 2), round(a + length, 2)
+
+
+def _row_taken(items: Sequence[Mapping[str, Any]], item: Mapping[str, Any], row: int) -> bool:
+    """Another reference of `item`'s kind holds `row` in `item`'s seconds."""
+    return any(
+        int(o.get("row") or 0) == row and _clash(_span(o), _span(item))
+        for o in _same_kind(items, str(item.get("kind")), str(item.get("uid")))
+    )
+
+
+def row_refusal(
+    items: Sequence[Mapping[str, Any]],
+    uid: str,
+    start: float,
+    total: float,
+    *,
+    edges: Sequence[float] = (),
+    row: int,
+) -> tuple[str, str, bool]:
+    """Whether `shift(..., row=row)` refuses that row, decided on the rows as they are
+    BEFORE the move (never on where the others end up: rows are renumbered and
+    restacked after it) — (why, product's name, kept):
+
+    - why "" it takes it; "product" a product's block holds it; "taken" another
+      reference holds it in the new seconds;
+    - kept: refused, it stays on its own row (else that one is taken too in the new
+      seconds and it goes to the first free one)."""
+    span = _shifted(items, uid, start, total, edges)
+    fitted = resolved(items, total)
+    item = next((i for i in fitted if str(i.get("uid")) == uid), None)
+    asked = max(int(row), 0)
+    if span is None or item is None or int(item.get("row") or 0) == asked:
+        return "", "", True
+    moved = {**item, "start": span[0], "end": span[1], "whole": ""}
+    if not _row_taken(fitted, moved, asked):
+        return "", "", True
+    kept = not _row_taken(fitted, moved, int(item.get("row") or 0))
+    product = next(
+        (
+            o
+            for o in _same_kind(fitted, str(item.get("kind")), uid)
+            if o.get("whole") and int(o.get("row") or 0) == asked
+        ),
+        None,
+    )
+    if product is not None:
+        return "product", str(product.get("name") or ""), kept
+    return "taken", "", kept
 
 
 def remove(items: Sequence[Mapping[str, Any]], uid: str) -> list[dict[str, Any]]:
@@ -629,18 +808,49 @@ def own_spans(spans: Mapping[str, Sequence[float]]) -> dict[str, tuple[float, fl
     return out
 
 
+def _under(a: float, b: float, own: Mapping[str, Sequence[float]]) -> list[str]:
+    """The AI parts whose own seconds (`own_spans`) `a`…`b` reaches into."""
+    return [
+        pid for pid, span in own.items() if _overlap(a, b, float(span[0]), float(span[1])) > _EPS
+    ]
+
+
+def follow_owner(
+    items: Sequence[Mapping[str, Any]], spans: Mapping[str, Sequence[float]]
+) -> dict[str, str]:
+    """Which AI part each reference goes with when that part moves (`spans`: every part's
+    id → (start, end) in seconds of the video): the one it sits WHOLE under, reaching into
+    no other part's own seconds (`own_spans`: a join laid over a neighbour stays this
+    part's). Never a product's block along the whole video. The one rule of `follow`,
+    `whole_under` and the drag (`data-tl-follow`, `assets/timeline-drag.js`)."""
+    own = own_spans(spans)
+    out: dict[str, str] = {}
+    for item in items:
+        if item.get("whole"):
+            continue
+        a, b = _f(item.get("start")), _f(item.get("end"))
+        under = _under(a, b, own)
+        if len(under) != 1:
+            continue
+        pid = under[0]
+        if a >= float(spans[pid][0]) - _EPS and b <= float(spans[pid][1]) + _EPS:
+            out[str(item.get("uid"))] = pid
+    return out
+
+
 def follow(
     items: Sequence[Mapping[str, Any]],
     before: Mapping[str, Sequence[float]],
     after: Mapping[str, Sequence[float]],
     total: float,
-) -> tuple[list[dict[str, Any]], list[str], int]:
+) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Decision 3 (contract §3.4): an AI part changed place or length (`before`/`after`:
     its id → (start, end) in seconds of the video). A reference that sat WHOLE under one
     part that moved follows it — shifted by as much as the part's start, kept inside the
     part's new span; one that touched more than one part, or none, stays at its time.
     Returns (items, the ids of the parts whose references followed — one per reference —,
-    how many under a moved part stayed)."""
+    the uids of the ones under a moved part that stayed). The ones that followed are the
+    ones that give way on a row (`restack`'s `movers`): what stayed was not moved."""
     moved = {
         pid: (span, after[pid])
         for pid, span in before.items()
@@ -651,12 +861,16 @@ def follow(
         )
     }
     if not moved:
-        return [dict(i) for i in items], [], 0
+        return [dict(i) for i in items], [], []
     out: list[dict[str, Any]] = []
     own = own_spans(before)
+    # third review: a part's own seconds are its span less the join it shares with a
+    # neighbour (a fade lays two parts over each other): a reference over that stretch
+    # is still only its own part's (`follow_owner`)
+    owner = follow_owner(items, before)
     went: list[str] = []
-    moved_uids: list[str] = []
-    stayed = 0
+    movers: set[str] = set()
+    stayed: list[str] = []
     # code review: the shift is reckoned on the seconds as they were (a shorter video
     # would cut a reference before it moves with its part); cut to the video only at the end
     for raw in items:
@@ -665,21 +879,9 @@ def follow(
             out.append(item)
             continue
         a, b = _f(item.get("start")), _f(item.get("end"))
-        # third review: a part's own seconds are its span less the join it shares with a
-        # neighbour (a fade lays two parts over each other): a reference over that stretch
-        # is still only its own part's
-        under = [
-            pid
-            for pid, span in own.items()
-            if _overlap(a, b, float(span[0]), float(span[1])) > _EPS
-        ]
-        whole_in = [
-            pid
-            for pid in under
-            if a >= float(before[pid][0]) - _EPS and b <= float(before[pid][1]) + _EPS
-        ]
-        if len(under) == 1 and whole_in and whole_in[0] in moved:
-            (old_a, _old_b), (new_a, new_b) = moved[whole_in[0]]
+        pid = owner.get(str(item.get("uid")), "")
+        if pid in moved:
+            (old_a, _old_b), (new_a, new_b) = moved[pid]
             delta = float(new_a) - float(old_a)
             length = b - a
             na = a + delta
@@ -687,16 +889,44 @@ def follow(
             if nb - na < MIN_S:
                 na = max(float(new_a), nb - MIN_S)
             item = {**item, "start": round(na, 2), "end": round(nb, 2)}
-            went.append(whole_in[0])
-            moved_uids.append(str(item.get("uid")))
-        elif any(pid in moved for pid in under):
-            stayed += 1
+            went.append(pid)
+            movers.add(str(item.get("uid")))
+        elif any(p in moved for p in _under(a, b, own)):
+            stayed.append(str(item.get("uid")))
         out.append(item)
-    out = resolved(out, total) if total > 0 else out
+    if total > 0:
+        movers |= cut(out, total)  # a shorter video cut it in: the system moved it too
+        out = resolved(out, total)
     # code review: one that moved onto another on its row goes to the first free row
-    for uid in moved_uids:
-        out = unstack(out, uid)
-    return compact(out), went, stayed
+    # (m-25142725: `restack`, which also sees a product's block along the whole video; what
+    # followed its part gives way, what nobody moved stays)
+    return restack(out, total, movers), went, stayed
+
+
+def parts_under(item: Mapping[str, Any], spans: Mapping[str, Sequence[float]]) -> list[str]:
+    """The AI parts whose own seconds `item` reaches into (`own_spans`), in their order."""
+    return _under(_f(item.get("start")), _f(item.get("end")), own_spans(spans))
+
+
+def stayed_line(
+    items: Sequence[Mapping[str, Any]], numbers: Mapping[str, int], parts: Sequence[int]
+) -> str:
+    """UX review: the live line for the references under a moved AI part that stayed.
+    Only one, under two parts or more: it is named — «La foto de referencia 1 no se
+    movió: estaba debajo de las partes con IA 1 y 2. Revisa si la quieres en una sola.» —;
+    else `STAYED_LINE`."""
+    if len(items) != 1 or len(parts) < 2:
+        return STAYED_LINE
+    what, plural = subject(items[0], numbers)
+    return STAYED_ONE_LINE.format(
+        what=what[:1].upper() + what[1:],
+        verb="no se movieron" if plural else "no se movió",
+        was="estaban" if plural else "estaba",
+        parts=parts_words(sorted(parts)),
+        it="las"
+        if plural
+        else ("la" if THE.get(str(items[0].get("kind")), "la") == "la" else "lo"),
+    )
 
 
 #: Deivid (2026-11-27, option A): removing an AI part removes the references WHOLE under
@@ -716,22 +946,7 @@ def whole_under(
     whole video."""
     if pid not in spans:
         return []
-    lo, hi = float(spans[pid][0]), float(spans[pid][1])
-    own = own_spans(spans)
-    out: list[str] = []
-    for item in items:
-        if item.get("whole"):
-            continue
-        a, b = _f(item.get("start")), _f(item.get("end"))
-        if not (a >= lo - _EPS and b <= hi + _EPS and _overlap(a, b, lo, hi) > _EPS):
-            continue
-        if any(
-            other != pid and _overlap(a, b, float(s[0]), float(s[1])) > _EPS
-            for other, s in own.items()
-        ):
-            continue
-        out.append(str(item.get("uid")))
-    return out
+    return [uid for uid, owner in follow_owner(items, spans).items() if owner == pid]
 
 
 def applies(a: float, b: float, lo: float, hi: float) -> bool:
@@ -1157,13 +1372,18 @@ def rows(
     total: float,
     *,
     thumbs: Mapping[str, str] | None = None,
+    spans: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, str]]:
     """Every reference's row, in the timeline's row shape (`timeline_vm.overlay_blocks`'
     keys, so `ui.timeline` draws it as a text or an effect: moved and trimmed in time),
-    with its kind (`refphoto`…), its tag and its use."""
+    with its kind (`refphoto`…), its tag and its use — and ``follow``, the AI part it
+    moves with while that part is dragged (`follow_owner` over `spans`, the parts as
+    `ai_spans` gives them; "" = none). Never two of a kind over each other on a row
+    (`restack`: the state stores them so; this only keeps the drawing honest)."""
     thumbs = thumbs or {}
-    live = shown(items, total)
+    live = shown(restack(items, total), total)
     numbers = _numbers(live)
+    owners = follow_owner(live, {str(s["id"]): (s["start"], s["end"]) for s in spans})
     over_uids = {
         uid
         for part in the_plan.get("parts") or ()
@@ -1218,6 +1438,7 @@ def rows(
                 "ref_kind": str(item["kind"]),
                 "ref_use": use,
                 "ref_off": "1" if not used else "",
+                "follow": owners.get(uid, ""),
                 "start_label": "Empieza",
                 "end_label": "Termina",
             }
@@ -1278,6 +1499,8 @@ def columns(
         end = float(part.get("end", span["end"]))
         out.append(
             {
+                # the AI part's block id: its column moves with it while it is dragged
+                "id": str(span["id"]),
                 "start": timeline_vm.exact(start),
                 "length": timeline_vm.exact(max(end - start, 0.0)),
                 "n": str(span["n"]),
@@ -1449,11 +1672,13 @@ __all__ = [
     "brief_references",
     "columns",
     "follow",
+    "follow_owner",
     "lanes",
     "new_item",
     "panel",
     "plan",
     "product_item",
+    "restack",
     "rows",
     "set_time",
     "shift",

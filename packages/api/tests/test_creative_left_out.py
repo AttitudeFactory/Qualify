@@ -468,6 +468,15 @@ def test_the_notice_carries_the_caps_that_explain_it() -> None:
     assert set(LEFT_OUT_REASON_TEXTS) == {"parts_cap", "split_tail", "not_analyzed"}
 
 
+def test_the_reason_texts_are_the_approved_ones() -> None:
+    # m-25143223: wording approved by the owner; change it only with a new sign-off.
+    assert LEFT_OUT_REASON_TEXTS == {
+        "parts_cap": "No cupo en tu video, o lo quitaste.",
+        "split_tail": "Es la continuación del tramo anterior: solo puede ir justo después de él.",
+        "not_analyzed": "No revisamos este tramo del reel, así que no se puede usar.",
+    }
+
+
 def test_each_piece_of_a_long_take_shows_a_frame_of_its_own_seconds() -> None:
     keys = tuple(reel_frame_key("instagram", "p1", ANALYSIS_ID, 0, n) for n in range(6))
     long_take = replace(

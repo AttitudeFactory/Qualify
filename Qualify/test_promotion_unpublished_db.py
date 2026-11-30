@@ -18,7 +18,12 @@ from packages.api.tests.test_ad_unpublished_db import publish
 from packages.api.tests.test_ad_unpublished_db import unpublished_world as shared_unpublished
 from packages.api.tests.test_story_covers import jpeg
 
-from .promotion_unpublished_provider import story_ad_ready, story_ads_ready, unpublished_sources
+from .promotion_unpublished_provider import (
+    story_ad_offers,
+    story_ad_ready,
+    story_ads_ready,
+    unpublished_sources,
+)
 
 pytestmark = pytest.mark.db
 audience_world = shared_audience_world
@@ -147,3 +152,35 @@ def test_a_video_historia_with_its_automatic_cover_is_offered(unpublished_world)
             {"id": source.draft_id},
         )
     assert images == 1  # only the video itself: the cover lives apart
+
+
+def test_a_recent_video_historia_waits_for_its_cover_on_the_card(unpublished_world):
+    """m-25188222: in the same batched read — an old approval with no cover is neither
+    ready nor waiting; a recent one is «on its way»; a failed cover is neither again."""
+    source, _, login, _ = unpublished_world
+    ids = {"draft": source.draft_id, "vertical": source.vertical.asset_id}
+    approved = "UPDATE content_drafts SET approved_at=now()-CAST(:ago AS interval) WHERE id=:draft"
+    with tenant_session(source.tenant_id) as session:
+        session.execute(
+            text("""UPDATE image_assets SET media_type='video',content_type='video/mp4'
+              WHERE id=:vertical"""),
+            ids,
+        )
+        session.execute(text(approved), ids | {"ago": "1 day"})
+    with acting_login(login):
+        assert story_ad_offers(source.tenant_id, [source.draft_id]) == (set(), set())
+    with tenant_session(source.tenant_id) as session:
+        session.execute(text(approved), ids | {"ago": "1 minute"})
+    with acting_login(login):
+        assert story_ad_offers(source.tenant_id, [source.draft_id]) == (set(), {source.draft_id})
+        assert story_ad_offers(uuid4(), [source.draft_id]) == (set(), set())
+    with tenant_session(source.tenant_id) as session:
+        session.execute(
+            text("""INSERT INTO piece_story_covers (tenant_id,draft_id,version_id,
+              source_asset_id,source_object_key,state,pipeline_version,failure_reason)
+            SELECT tenant_id,draft_id,version_id,id,object_key,'failed','story-cover-v1',
+              'no_frame' FROM image_assets WHERE id=:vertical"""),
+            ids,
+        )
+    with acting_login(login):
+        assert story_ad_offers(source.tenant_id, [source.draft_id]) == (set(), set())

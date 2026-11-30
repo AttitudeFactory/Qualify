@@ -29,9 +29,11 @@ _CASES = [
     (StoryBlock.EDITED, "UPDATE content_drafts SET revision=revision+1 WHERE id=:draft"),
     (StoryBlock.FILES_DELETED, "UPDATE content_drafts SET media_purged_at=now() WHERE id=:draft"),
     (StoryBlock.NO_VERTICAL, "UPDATE image_assets SET height=width WHERE id=:vertical"),
-    (
+    (  # approved long ago: no longer «cover on its way» (m-25188222)
         StoryBlock.VIDEO_WITHOUT_COVER,
-        "UPDATE image_assets SET media_type='video',content_type='video/mp4' WHERE id=:vertical",
+        """WITH old AS (UPDATE content_drafts SET approved_at=now()-interval '1 day'
+          WHERE id=:draft) UPDATE image_assets SET media_type='video',content_type='video/mp4'
+          WHERE id=:vertical""",
     ),
     (StoryBlock.NO_AD_ACCOUNT, "UPDATE ad_accounts SET selected=false WHERE id=:account"),
     (StoryBlock.RECONNECT, "UPDATE ad_accounts SET available=false WHERE id=:account"),
@@ -131,3 +133,39 @@ def test_reading_the_causes_never_waits_on_the_brand_row(unpublished_world) -> N
             text("SELECT id FROM brands WHERE id=:id FOR UPDATE"), {"id": source.brand_id}
         )
         assert pool.submit(read).result(timeout=10) is None
+
+
+_AS_VIDEO = """UPDATE image_assets SET media_type='video',content_type='video/mp4'
+  WHERE id=:vertical"""
+_FAILED_COVER = """INSERT INTO piece_story_covers (tenant_id,draft_id,version_id,source_asset_id,
+  source_object_key,state,pipeline_version,failure_reason)
+SELECT tenant_id,draft_id,version_id,id,object_key,'failed','story-cover-v1','no_frame'
+FROM image_assets WHERE id=:vertical"""
+
+
+@pytest.mark.parametrize(
+    ("approved", "failed", "expected"),
+    [
+        ("now()", False, StoryBlock.COVER_PENDING),
+        ("now()", True, StoryBlock.COVER_FAILED),
+        ("now()-interval '1 day'", True, StoryBlock.COVER_FAILED),
+        ("now()-interval '1 day'", False, StoryBlock.VIDEO_WITHOUT_COVER),
+    ],
+)
+def test_a_video_historias_cover_says_whether_it_is_coming_or_failed(
+    unpublished_world, approved: str, failed: bool, expected: StoryBlock
+) -> None:
+    """m-25188222: a cover the worker could not make, or one still on its way, is named;
+    another business never sees either."""
+    source, _, login, _ = unpublished_world
+    with tenant_session(source.tenant_id) as session:
+        session.execute(
+            text(f"UPDATE content_drafts SET approved_at={approved} WHERE id=:draft"),
+            _ids(source),
+        )
+        session.execute(text(_AS_VIDEO), _ids(source))
+        if failed:
+            session.execute(text(_FAILED_COVER), _ids(source))
+    with acting_login(login):
+        assert story_block(source.tenant_id, source.draft_id) == expected
+        assert story_block(uuid4(), source.draft_id) == StoryBlock.MISSING
