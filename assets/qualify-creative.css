@@ -748,11 +748,12 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
    sum of the narrow row (estimates at the bar's ~7.4 px a letter, size 2: 10 px padding a
    side, 16 px icon, 8 px gap, 2 px border):
      telescope 44 + search 44 + 3 gaps x 8                              = 112
-     «Filtros · 2» 120 (its words)  ·  its icon, + its count «2» = 60, or 44 with none
+     «Filtros · 2» ~127 (its words: 11 letters ~81 + icon 16 + gap 8 + padding 20 +
+     border 2)  ·  its icon, + its count «2» = 60, or 44 with none
      side button 118 («Inspiraciones», its longer face; words only on this row since
      8e51a998, m-25142823)
-   - every word: 112 + 120 + 118 = 350 + ~2 % → «Filtros» shows its words from 360 px;
-   - below 360: «Filtros» is its icon, with the number of filters on beside it in a small
+   - every word: 112 + 127 + 118 = 357 + ~3 % → «Filtros» shows its words from 368 px;
+   - below 368: «Filtros» is its icon, with the number of filters on beside it in a small
      `tone_badge` (`soft` while filtering; «Filtros: 2 activos» stays its name):
      112 + 60 + 118 = 290 px. At 375 px of screen (~343 px of bar) that is the row, whole.
      Under ~290 px of bar the side word would end in «…» (a screen under ~340 px; the
@@ -760,7 +761,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-reels-bar .q-reels-bar__filters { flex: 0 0 auto; min-width: 44px; padding-left: 0; padding-right: 0; justify-content: center; }
 .q-reels-bar .q-reels-bar__filters-words { display: none; }
 .q-reels-bar .q-reels-bar__filters-count { display: inline-flex; }
-@container (min-width: 360px) {
+@container (min-width: 368px) {
   .q-reels-bar .q-reels-bar__filters { flex: 1 1 0; padding-left: 0.625rem; padding-right: 0.625rem; }
   .q-reels-bar .q-reels-bar__filters-words { display: inline; }
   .q-reels-bar .q-reels-bar__filters-count { display: none; }

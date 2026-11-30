@@ -1904,7 +1904,7 @@ def test_descubrir_cuentas_nuevas_sits_beside_the_side_button() -> None:
     assert discover_accounts_view.ENTRY_ICON == "telescope"
     # closing the drawer gives the focus back to what opened it
     assert "__qDiscoverOpener" in discover_accounts_view._focus_script(("x",))
-    # the narrow row's cut (the sums in the CSS rule): «Filtros» words from 360 px of bar;
+    # the narrow row's cut (the sums in the CSS rule): «Filtros» words from 368 px of bar;
     # the side button is its words only there (8e51a998), the telescope and the search
     # are always whole
     found = re.search(
@@ -1912,7 +1912,7 @@ def test_descubrir_cuentas_nuevas_sits_beside_the_side_button() -> None:
         r"q-reels-bar__filters-words \{ display: inline",
         css,
     )
-    assert found and int(found.group(1)) == discover_reels.FILTERS_WORDS_FROM_PX == 360
+    assert found and int(found.group(1)) == discover_reels.FILTERS_WORDS_FROM_PX == 368
     assert "q-reels-side__icon" not in css
     narrow_button = inspect.getsource(discover_accounts_view.bar_button)
     assert "rx.icon_button(" in narrow_button and "ENTRY_CHIP_ID" in narrow_button

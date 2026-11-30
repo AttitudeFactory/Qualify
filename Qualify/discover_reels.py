@@ -1706,7 +1706,7 @@ DISCOVER_WORDS_FROM_PX = 1130
 #: RF-07a: the narrow row is [Filtros · N | side | telescope | search]. «Filtros» shows its
 #: words from `FILTERS_WORDS_FROM_PX` of bar (its icon and count only below); the side
 #: button is its words only on this row (8e51a998). The sums are in the CSS rule.
-FILTERS_WORDS_FROM_PX = 360
+FILTERS_WORDS_FROM_PX = 368
 _FILTERS_CLASS = "q-reels-bar__filters"
 _FILTERS_WORDS_CLASS = "q-reels-bar__filters-words"
 _FILTERS_COUNT_CLASS = "q-reels-bar__filters-count"
@@ -2291,7 +2291,9 @@ def _empty_lists() -> rx.Component:
                 # side) and, RF-07a, «Descubrir cuentas nuevas» beside it — side by side
                 # when they fit, else one per line, each the full width
                 accounts_view.actions_pair(
-                    _button_link(reels_filters_vm.NO_COMPETITORS_ACTION, CHANGE_COMPETITORS_HREF),
+                    _button_link(
+                        reels_filters_vm.NO_COMPETITORS_ACTION, CHANGE_COMPETITORS_HREF, full=True
+                    ),
                     accounts_view.entry_button(id=accounts_view.ENTRY_EMPTY_ID, full=True),
                 ),
             ),
@@ -2363,20 +2365,25 @@ def _pager() -> rx.Component:
     )
 
 
-def _button_link(label: str, href: str, *, size: str = "2", icon: str = "") -> rx.Component:
+def _button_link(
+    label: str, href: str, *, size: str = "2", icon: str = "", full: bool = False
+) -> rx.Component:
     """A link that looks like a button — ONE tappable element (Radix `as_child`), never a
     button inside a link: a keyboard or a screen reader stops once. The child is `rx.link`
     — the app's own navigation, no full page load — so the reels screen unmounts and
     `leave` runs on the way out (a plain `<a>` reloads the page: no unmount, and the
     «once» markers of `?abrir=` / `?lado=` would never start over; independent review).
-    `color`/`underline` keep Radix Link from painting its own text colour on the button."""
+    `color`/`underline` keep Radix Link from painting its own text colour on the button.
+    `full`: the whole width of its cell (RF-07a: beside «Descubrir cuentas nuevas»)."""
     parts: list[Any] = [rx.icon(icon, size=T.ICON_SM, aria_hidden="true")] if icon else []
+    width: dict[str, Any] = {"width": "100%"} if full else {}
     return rx.button(
         rx.link(*parts, label, href=href, color="inherit", underline="none"),
         as_child=True,
         variant="soft",
         size=size,
         min_height=_TARGET,
+        **width,
     )
 
 
