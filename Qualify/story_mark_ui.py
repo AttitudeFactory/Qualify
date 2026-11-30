@@ -13,6 +13,7 @@ import reflex as rx
 
 from .gallery_state import USER_AGENT_JS, GalleryState
 from .promotion_entry import story_promotion_offer
+from .promotion_vm import STORY_HAS_AD
 from .stories_page import story_share_block, story_share_button_id
 from .stories_vm import PLATFORM_IOS, STORY_DOWNLOAD_HINT_IOS
 from .story_mark_state import StoryMarkState as S
@@ -73,7 +74,18 @@ def story_page_ad_offer(draft_id: rx.Var[str]) -> rx.Component:
     their rule (`S.story_ad_ready`, hidden when not ready), or the line while N1's cover
     of its video is being made. Follows the switch: marking re-reads the piece."""
     mine = _mine(draft_id)
-    return story_promotion_offer(draft_id, mine & S.story_ad_ready, mine & S.story_cover_pending)
+    return rx.fragment(
+        rx.cond(mine & S.story_ad_exists, rx.text(STORY_HAS_AD, size="2", color=T.TEXT_MUTED)),
+        story_promotion_offer(
+            draft_id, mine & S.story_ad_ready, mine & S.story_cover_pending, S.story_ad_exists
+        ),
+    )
+
+
+def story_ad_offered(draft_id: rx.Var[str]) -> rx.Var[bool]:
+    """The page shows the historia's own offer: the general «Promocionar» steps aside, so
+    the owner never sees two ad buttons (the card shows one or the other too)."""
+    return _mine(draft_id) & (S.story_ad_ready | S.story_cover_pending)
 
 
 def story_mark_control(draft_id: rx.Var[str], status: rx.Var[str] | str = "") -> rx.Component:

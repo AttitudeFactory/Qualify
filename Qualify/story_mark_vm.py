@@ -79,6 +79,8 @@ class StoryMarkVM:
     #: (`story_ad_offers`) — or, while N1's cover of its video is being made, a line.
     story_ad_ready: bool = False
     story_cover_pending: bool = False
+    #: N3 (m-25142902) as on the card: it already has a story ad.
+    story_ad_exists: bool = False
     #: With `REASON_SCHEDULED`: Tu semana opened on the next event to go out
     #: (`scheduled_event_href`), where the owner can remove it.
     event_href: str = ""

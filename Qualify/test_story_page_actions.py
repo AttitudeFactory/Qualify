@@ -151,6 +151,7 @@ def db(monkeypatch: pytest.MonkeyPatch, media: None) -> dict[str, Any]:
     monkeypatch.setattr(provider, "_events", lambda _t, _d: box["events"])
     monkeypatch.setattr(provider, "_zone", zone)
     monkeypatch.setattr(provider, "_story_ad_offers", story_ad_offers)
+    monkeypatch.setattr(provider, "_story_ads", lambda _t, ids: box.get("ads", {}))
     return box
 
 
@@ -204,6 +205,25 @@ def test_the_page_offers_the_story_ad_by_the_cards_rule(db: dict) -> None:
     db["post"] = _summary(approval=ApprovalStatus.PENDING)
     assert not provider.story_mark_info(TENANT, DRAFT).story_ad_ready
     assert db["offers"] == []  # no read for a piece that is not an approved historia
+
+
+def test_the_page_says_the_historia_already_has_an_ad_as_the_card_does(db: dict) -> None:
+    assert not provider.story_mark_info(TENANT, DRAFT).story_ad_exists
+    db["ads"] = {DRAFT: (uuid4(), None)}
+    assert provider.story_mark_info(TENANT, DRAFT).story_ad_exists
+
+
+def test_the_piece_page_shows_one_ad_button() -> None:
+    """The general «Promocionar» steps aside while the historia's own offer shows."""
+    from .creative_state import CreativeState
+    from .promotion_vm import STORY_CREATE_ANOTHER
+
+    tree = _render(creative_pages._single_piece_detail())
+    general = tree.index("Anunciar sin publicar")
+    assert "entry_available" in tree[:general][-3000:]
+    assert "story_cover_pending" in tree[:general][-3000:]  # ~(ready | pending)
+    offer = _render(story_mark_ui.story_page_ad_offer(CreativeState.draft.draft_id))
+    assert STORY_CREATE_ANOTHER in offer and "story_ad_exists" in offer
 
 
 def test_a_failed_offer_read_only_hides_the_link(db: dict, monkeypatch: pytest.MonkeyPatch) -> None:

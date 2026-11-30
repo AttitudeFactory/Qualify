@@ -50,6 +50,12 @@ def _story_ad_offers(tenant_id: UUID, draft_ids: list[UUID]) -> tuple[set[UUID],
     return story_ad_offers(tenant_id, draft_ids)
 
 
+def _story_ads(tenant_id: UUID, draft_ids: list[UUID]) -> dict:
+    from qualify_api.ads.unpublished_repository import story_ads  # noqa: PLC0415
+
+    return story_ads(tenant_id, draft_ids)
+
+
 #: Event statuses that may still go out: `scheduled` (an overdue one too — it can be
 #: moved to another day, `PlannerService.reschedule`) and `publishing`. `failed`,
 #: `cancelled` and `published` are terminal (`planner.fsm.EventStatus.is_terminal`).
@@ -114,7 +120,7 @@ def story_mark_info(tenant_id: UUID, draft_id: UUID, tz_override: str = "") -> S
         return StoryMarkVM()
     live = [e for e in _events(tenant_id, draft_id) if e.status in PENDING_EVENT_STATUSES]
     mark = story_mark_of(post, pending_event=bool(live))
-    share_url, ad_ready, cover_pending = "", False, False
+    share_url, ad_ready, cover_pending, ad_exists = "", False, False, False
     if _story_candidate(post):  # no media path is minted for anything else
         try:
             share_url = _share_url(tenant_id, post)
@@ -125,6 +131,10 @@ def story_mark_info(tenant_id: UUID, draft_id: UUID, tz_override: str = "") -> S
             ad_ready, cover_pending = draft_id in ready, draft_id in waiting
         except Exception as exc:  # noqa: BLE001 — no link is better than a dead end
             logger.warning("story ad readiness read failed: %s", type(exc).__name__)
+        try:  # N3 (m-25142902) as on the card: «Esta historia ya tiene un anuncio»
+            ad_exists = draft_id in _story_ads(tenant_id, [draft_id])
+        except Exception as exc:  # noqa: BLE001 — only a note; the wizard warns again
+            logger.warning("story ad lookup failed: %s", type(exc).__name__)
     event_href = ""
     nxt = next_live_event((str(e.id), e.scheduled_at) for e in live)
     if mark.shown and nxt is not None and mark.reason == REASON_SCHEDULED:
@@ -142,6 +152,7 @@ def story_mark_info(tenant_id: UUID, draft_id: UUID, tz_override: str = "") -> S
         story_ready=bool(share_url),
         story_ad_ready=ad_ready,
         story_cover_pending=cover_pending,
+        story_ad_exists=ad_exists,
         event_href=event_href,
     )
 

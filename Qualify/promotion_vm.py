@@ -128,7 +128,7 @@ STORY_BLOCKS: dict[str, tuple[str, tuple[str, str] | None]] = {
     ),
     "cover_failed": (
         "No pudimos sacar una portada de este video, y sin ella no podemos anunciarlo. Crea "
-        "la historia de nuevo con otro video, o anuncia una historia con foto.",
+        "otra historia con un video distinto, o anuncia una historia con foto.",
         None,
     ),
     "button": (
@@ -178,7 +178,7 @@ STORY_PROMOTE = "Promocionar como anuncio"
 #: The card's and the piece page's line while N1's cover is being made (m-25188222), in
 #: place of the link that is not offered yet.
 STORY_COVER_PENDING = (
-    "Estamos preparando la portada de este video. En unos minutos podrás promocionarlo "
+    "Estamos preparando la portada de este video. Vuelve en unos minutos para promocionarlo "
     "como anuncio."
 )
 STORY_AD_CONTINUE = STORY_PROMOTE
