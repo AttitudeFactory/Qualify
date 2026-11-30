@@ -685,3 +685,14 @@ def test_a_run_without_ideas_but_more_reviewed_reels_shows_them() -> None:
     # without a second list either, the run found nothing: as before RF-02
     empty = vm.ideas_screen(_filtered(_stored(shown=run, ideas=[]), ideas=[]), now=NOW)
     assert empty.screen == vm.SCREEN_NO_IDEAS
+
+
+def test_a_one_account_reads_ideas_show_before_any_weekly_run() -> None:
+    """RF-07a: the account just followed was read alone and its reels fit — the screen
+    shows those ideas even when no weekly run is `ok` yet."""
+    stored = _stored(ideas=[_idea(1, _reel("A")), _idea(2, _reel("B"))])
+    screen = vm.ideas_screen(stored, now=NOW)
+    assert screen.screen == vm.SCREEN_IDEAS
+    assert [c["id"] for c in screen.cards] == ["A", "B"]
+    # nothing to show without them: the old screens stay
+    assert vm.ideas_screen(_stored(), now=NOW).screen != vm.SCREEN_IDEAS

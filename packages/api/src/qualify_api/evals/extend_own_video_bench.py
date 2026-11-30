@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from qualify_api.creative.part_extend import EXTEND_OWN_SOURCE_MAX_S
+from qualify_api.creative.part_extend import EXTEND_OWN_SOURCE_MAX_S, own_tail_seconds
 from qualify_api.evals.avatar_scene_bench import (
     HARD_CEILING_USD,
     PlanItem,
@@ -103,10 +103,9 @@ def extend_prompt(case: Case) -> str:
 
 def tail_seconds(source_seconds: float) -> float:
     """What of the owner's stretch is sent: its last seconds, at most
-    `EXTEND_OWN_SOURCE_MAX_S` — whole seconds, as `cut_window` writes them."""
-    import math
-
-    return float(min(math.ceil(source_seconds - 1e-3), int(EXTEND_OWN_SOURCE_MAX_S)))
+    `EXTEND_OWN_SOURCE_MAX_S` — whole seconds rounded DOWN, the producer's own rule
+    (`part_extend.own_tail_seconds`, m-25129406), so the quote is the cut."""
+    return float(own_tail_seconds(source_seconds))
 
 
 def extend_params(case: Case, *, video_url: str, input_seconds: float) -> dict[str, Any]:

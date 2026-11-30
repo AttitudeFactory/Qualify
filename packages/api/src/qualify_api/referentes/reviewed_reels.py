@@ -5,7 +5,8 @@ Every run already stores Claude's verdict of ~32 reels + 3 per account in
 `brand_reel_verdicts` (RLS, never purged), but the screen shows only the run's 6-8 ideas.
 This module reads what is already stored and returns, for one brand:
 
-- **the ideas** of the current run (`reel_runs.view`), in their order — R9/R11 unchanged:
+- **the ideas** of the current run (`reel_runs.view`, with — ADR 42 amendment of
+  2026-11-27 — the ideas of the one-account reads of the last 7 days), in their order:
   with no filter they are today's list (`view.ideas`) minus any idea whose account is
   labelled `detractor` today; a filter keeps the matching ones in the same order. The
   screen reads `ReviewedReels.ideas`, never `ReviewedReels.view.ideas` (unfiltered);

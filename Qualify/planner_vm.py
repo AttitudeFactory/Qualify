@@ -1243,6 +1243,8 @@ class PostOptionVM:
     #: HIS-1 (m-25130281): the story-only ad wizard will have a source for this historia
     #: (`promotion_unpublished_provider.story_ad_ready`) — only then the card offers it.
     story_ad_ready: bool = False
+    #: m-25188222: not ready yet only because N1's cover of its video is being made.
+    story_cover_pending: bool = False
     #: N3 (m-25142902): this historia already has a story ad (prepared or created).
     story_ad_exists: bool = False
     #: The gallery card's media line: `media_label`, minus «Historia» on a historia —

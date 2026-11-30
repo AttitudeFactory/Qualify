@@ -233,6 +233,7 @@ class _Editor:
         for name in (
             "open_section",
             "rubro_draft",
+            "sector_draft",
             "tags_draft",
             "tag_input",
             "adding_tag",

@@ -116,6 +116,7 @@ Cada una es un Issue bajo la Feature «Épica — Promocionar una historia» (m-
 | N1 portada automática del video | [m-25142900](https://project.larksuite.com/5h2wsx/issue/detail/25142900) | P2 | M | — |
 | N2 leer de vuelta el anuncio de historia en pausa | [m-25142901](https://project.larksuite.com/5h2wsx/issue/detail/25142901) | P2 | S | HIS-0 |
 | N3 la historia se ve como anuncio y aviso de duplicado | [m-25142902](https://project.larksuite.com/5h2wsx/issue/detail/25142902) | P2 | M | HIS-1 |
+| Pendientes de UX: «Promocionar como anuncio» en la pieza, portada que falló, portada en preparación | [m-25188222](https://project.larksuite.com/5h2wsx/issue/detail/25188222) | P2 | S | HIS-1, N1 |
 
 ### HIS-0 · Anuncios: prueba en vivo de historia y música (30 minutos, todo en pausa)
 
