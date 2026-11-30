@@ -85,8 +85,8 @@ CONTRACT_TABLE = {
     ),
     # m-25188613: said by the producer before any spend
     "extend_own_video_past_end": (
-        "No pudimos continuar ese video porque es más corto de lo que marcaste. "
-        "Ajusta dónde termina o elige «Nueva»."
+        "No pudimos continuar ese video porque termina un poco antes de lo que se ve aquí. "
+        "Recorta un poco su final o elige «Nueva»."
     ),
 }
 

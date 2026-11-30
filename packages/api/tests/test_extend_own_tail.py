@@ -128,6 +128,25 @@ def test_the_audio_running_past_the_picture_widens_the_slack_by_that_much() -> N
     assert refused.value.code == "extend_own_video_past_end"
 
 
+def test_the_credit_for_audio_past_the_picture_is_capped() -> None:
+    """A file with 60 s of audio after 5 s of picture: never 60 s of slack."""
+    assert own_end_slack(5.0, 65.0) == pytest.approx(EXTEND_OWN_END_SLACK_S + 0.5)
+    with pytest.raises(OwnTailRefused) as refused:
+        own_tail(0.0, 30.0, video_end_s=5.0, container_s=65.0)
+    assert refused.value.code == "extend_own_video_past_end"
+
+
+def test_short_only_once_held_to_the_picture_is_the_end_not_the_length() -> None:
+    """3.0 s of picture, 3.3 s of audio, marked 1.2-3.3 s (2.1 s, as the editor shows):
+    held to 3.0 s, 1.8 s are left — the owner is told about the end, not «under 2 s»."""
+    with pytest.raises(OwnTailRefused) as refused:
+        own_tail(1.2, 3.3, video_end_s=3.0, container_s=3.3)
+    assert refused.value.code == "extend_own_video_past_end"
+    with pytest.raises(OwnTailRefused) as only_audio:
+        own_tail(3.1, 3.3, video_end_s=3.0, container_s=3.3)
+    assert only_audio.value.code == "extend_own_video_past_end"
+
+
 @pytest.mark.parametrize(("seconds", "whole"), [(2.0, 2), (2.05, 2), (1.9995, 2), (4.71, 4)])
 def test_two_seconds_and_a_little_more_give_two(seconds: float, whole: int) -> None:
     assert own_tail_seconds(seconds) == whole
@@ -157,7 +176,8 @@ def test_the_clip_refuses_the_same_short_videos_as_the_producer() -> None:
 
 
 def test_the_new_code_is_the_last_refusal_and_has_its_words() -> None:
-    assert RECIPE_REFUSALS[-1] == "extend_own_video_past_end"
+    at = RECIPE_REFUSALS.index("extend_own_video_past_end")
+    assert RECIPE_REFUSALS[at - 1] == "reference_not_for_video"  # appended after m-25143472
     text = ai_part_text("extend_own_video_past_end")
     assert text == AI_PART_TEXTS["extend_own_video_past_end"] and text != PART_FAILED_TEXT
 

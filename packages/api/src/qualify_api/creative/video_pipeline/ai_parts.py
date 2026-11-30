@@ -161,8 +161,8 @@ AI_PART_TEXTS: dict[str, str] = {
     # m-25188613: said by the producer, before any spend — the stretch marked runs past
     # the end of the video file by more than `part_extend.EXTEND_OWN_END_SLACK_S`
     "extend_own_video_past_end": (
-        "No pudimos continuar ese video porque es más corto de lo que marcaste. "
-        "Ajusta dónde termina o elige «Nueva»."
+        "No pudimos continuar ese video porque termina un poco antes de lo que se ve aquí. "
+        "Recorta un poco su final o elige «Nueva»."
     ),
 }
 
