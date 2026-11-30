@@ -44,6 +44,12 @@ def _service():  # noqa: ANN202
     return production_content_service()
 
 
+def _story_ad_offers(tenant_id: UUID, draft_ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
+    from .promotion_unpublished_provider import story_ad_offers  # noqa: PLC0415 — heavy
+
+    return story_ad_offers(tenant_id, draft_ids)
+
+
 #: Event statuses that may still go out: `scheduled` (an overdue one too — it can be
 #: moved to another day, `PlannerService.reschedule`) and `publishing`. `failed`,
 #: `cancelled` and `published` are terminal (`planner.fsm.EventStatus.is_terminal`).
@@ -108,12 +114,17 @@ def story_mark_info(tenant_id: UUID, draft_id: UUID, tz_override: str = "") -> S
         return StoryMarkVM()
     live = [e for e in _events(tenant_id, draft_id) if e.status in PENDING_EVENT_STATUSES]
     mark = story_mark_of(post, pending_event=bool(live))
-    share_url = ""
+    share_url, ad_ready, cover_pending = "", False, False
     if _story_candidate(post):  # no media path is minted for anything else
         try:
             share_url = _share_url(tenant_id, post)
         except Exception as exc:  # noqa: BLE001 — the button is an extra: hidden, not fatal
             logger.warning("story share source failed: %s", type(exc).__name__)
+        try:  # m-25188222: the cards' «Promocionar como anuncio», by their batched rule
+            ready, waiting = _story_ad_offers(tenant_id, [draft_id])
+            ad_ready, cover_pending = draft_id in ready, draft_id in waiting
+        except Exception as exc:  # noqa: BLE001 — no link is better than a dead end
+            logger.warning("story ad readiness read failed: %s", type(exc).__name__)
     event_href = ""
     nxt = next_live_event((str(e.id), e.scheduled_at) for e in live)
     if mark.shown and nxt is not None and mark.reason == REASON_SCHEDULED:
@@ -125,7 +136,14 @@ def story_mark_info(tenant_id: UUID, draft_id: UUID, tz_override: str = "") -> S
         event_href = scheduled_event_href(nxt[0], local_day)
     # the iPhone line follows the Android button: one rule (`story_share_source`), so a
     # purged, unpublishable or several-file piece gets neither
-    return replace(mark, share_url=share_url, story_ready=bool(share_url), event_href=event_href)
+    return replace(
+        mark,
+        share_url=share_url,
+        story_ready=bool(share_url),
+        story_ad_ready=ad_ready,
+        story_cover_pending=cover_pending,
+        event_href=event_href,
+    )
 
 
 def set_story(

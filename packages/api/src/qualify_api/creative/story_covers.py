@@ -34,6 +34,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid5
@@ -94,6 +95,32 @@ _INSERT = text("""INSERT INTO piece_story_covers (tenant_id,draft_id,version_id,
 VALUES (:tenant,:draft,:version,:asset,:source,:state,:key,:type,:width,:height,:pipeline,
   :reason)
 ON CONFLICT (tenant_id,source_asset_id,source_object_key) DO NOTHING""")
+
+#: How long a historia approved with no cover row yet is said to be «getting its cover»: a
+#: pass runs every minute, so past this the worker is down or the video is not a candidate,
+#: and the screens fall back to «video sin portada» rather than promise a wait forever.
+COVER_WAIT = timedelta(minutes=30)
+#: The cover rows of the pieces' current video files (a replaced file's old row is no row).
+COVER_STATES = text("""SELECT c.draft_id,c.version_id,c.state FROM piece_story_covers c
+JOIN image_assets v ON v.id=c.source_asset_id AND v.tenant_id=c.tenant_id
+  AND v.object_key=c.source_object_key
+WHERE c.draft_id=ANY(:drafts)""")
+
+
+def recently_approved(approved_at: datetime | None, now: datetime | None = None) -> bool:
+    """Approved within `COVER_WAIT`: its video's cover may still be on its way."""
+    now = now or datetime.now(UTC)
+    return approved_at is not None and now - approved_at < COVER_WAIT
+
+
+def cover_wait(states: Iterable[str], approved_at: datetime | None) -> str | None:
+    """For a historia blocked only by its video's cover: «failed» when the worker could not
+    make it, «pending» when it was approved recently and has no cover row yet, else None."""
+    found = set(states)
+    if "failed" in found:
+        return "failed"
+    return "pending" if not found and recently_approved(approved_at) else None
+
 
 Grab = Callable[..., bytes]
 

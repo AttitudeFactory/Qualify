@@ -75,6 +75,10 @@ class StoryMarkVM:
     #: rule — approved, publishable, kept, one image or video). Independent of `shown`:
     #: a template package has no switch.
     story_ready: bool = False
+    #: m-25188222: «Promocionar como anuncio» on this page, by the cards' own batched rule
+    #: (`story_ad_offers`) — or, while N1's cover of its video is being made, a line.
+    story_ad_ready: bool = False
+    story_cover_pending: bool = False
     #: With `REASON_SCHEDULED`: Tu semana opened on the next event to go out
     #: (`scheduled_event_href`), where the owner can remove it.
     event_href: str = ""

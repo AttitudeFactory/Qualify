@@ -12,6 +12,7 @@ from __future__ import annotations
 import reflex as rx
 
 from .gallery_state import USER_AGENT_JS, GalleryState
+from .promotion_entry import story_promotion_offer
 from .stories_page import story_share_block, story_share_button_id
 from .stories_vm import PLATFORM_IOS, STORY_DOWNLOAD_HINT_IOS
 from .story_mark_state import StoryMarkState as S
@@ -65,6 +66,14 @@ def story_page_phone_actions(draft_id: rx.Var[str]) -> rx.Component:
             ),
         ),
     )
+
+
+def story_page_ad_offer(draft_id: rx.Var[str]) -> rx.Component:
+    """m-25188222: the cards' «Promocionar como anuncio» on the historia's own page, by
+    their rule (`S.story_ad_ready`, hidden when not ready), or the line while N1's cover
+    of its video is being made. Follows the switch: marking re-reads the piece."""
+    mine = _mine(draft_id)
+    return story_promotion_offer(draft_id, mine & S.story_ad_ready, mine & S.story_cover_pending)
 
 
 def story_mark_control(draft_id: rx.Var[str], status: rx.Var[str] | str = "") -> rx.Component:
