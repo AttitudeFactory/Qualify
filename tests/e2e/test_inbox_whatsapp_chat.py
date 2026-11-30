@@ -174,9 +174,9 @@ def test_capture_whatsapp_in_inbox(chats_page) -> None:  # noqa: ANN001
                     "fit": page.evaluate(_FIT),
                     "room": page.evaluate(_ROOM),
                 }
-            # m-25029799: `/whatsapp` keeps «Tu número» only.
+            # m-25027373: `/whatsapp` lands on the number's card in «Tus redes».
             page.goto(_origin(page) + "/whatsapp")
-            expect(page.get_by_text("Ver detalles").first).to_be_visible(timeout=60_000)
+            expect(page.get_by_text("Más detalles").first).to_be_visible(timeout=60_000)
             page.wait_for_timeout(600)
             page.screenshot(path=str(out / f"{label}-whatsapp-tab-{size_name}-{scheme}.png"))
     (out / f"{label}-where.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
@@ -224,8 +224,8 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
         ".getBoundingClientRect(); return b.bottom <= t.bottom + 1; }"
     )
     assert inside
-    # «✕ Volver a la lista» (the desk's way back): the list as it was, the figures again.
-    close = page.locator(".q-chat-head").first.get_by_role("button", name="Volver a la lista")
+    # «✕ Volver a Por responder» (the desk's way back): the list as it was, the figures again.
+    close = page.locator(".q-chat-head").first.get_by_role("button", name="Volver a Por responder")
     expect(close).to_be_visible()
     box = close.bounding_box()
     assert box is not None and box["height"] >= 44 and box["width"] >= 44, box
@@ -354,7 +354,7 @@ def test_phone_full_screen_back_keeps_filter_channel_and_scroll(chats_page) -> N
     assert abs(_panel_scroll(page) - before) <= 4, (_panel_scroll(page), before)
     expect(_row(page, "Cliente 14")).to_be_in_viewport()
     chips = page.get_by_role("group", name="Qué chats ver")
-    expect(chips.get_by_role("button", name=re.compile("^Todos"))).to_have_attribute(
+    expect(chips.get_by_role("button", name=re.compile("^Abiertos"))).to_have_attribute(
         "aria-pressed", "true"
     )
 
@@ -366,7 +366,7 @@ def test_phone_full_screen_back_keeps_filter_channel_and_scroll(chats_page) -> N
     page.wait_for_timeout(800)
     assert abs(_panel_scroll(page) - before) <= 4, (_panel_scroll(page), before)
 
-    # Instagram keeps the scroll too (its row is on the «Todos» list of every channel).
+    # Instagram keeps the scroll too (its row is on the «Abiertos» list of every channel).
     _list(page, "&filtro=todos")
     cami = _row(page, "Camila Ríos")
     cami.scroll_into_view_if_needed()
@@ -399,7 +399,8 @@ def test_old_whatsapp_chat_addresses_land_in_por_responder(chats_page) -> None: 
         expect(page.locator(".q-chat-head").first.get_by_role("heading")).to_have_text(
             "Laura Gómez"
         )
-    # The WhatsApp screen itself stays put (no loop): «Tu número» and the settings.
+    # Nothing else lands in «Por responder» (no loop): «Tu número»'s old addresses go to
+    # «Tus redes» / «Ajustes de chats» (m-25027373), the settings stay.
     for stays in ("/whatsapp", "/whatsapp?tab=numero&sub=qr", "/chats/ajustes/whatsapp"):
         page.goto(_origin(page) + stays)
         page.wait_for_timeout(2_000)

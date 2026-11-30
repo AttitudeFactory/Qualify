@@ -160,6 +160,20 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "Ajusta el encargo: acorta el texto o agrega fotos del producto",
         "/create",
     ),
+    # The text layer's compositor (m-25040499): one honest reason, the piece is refunded
+    # (`_refund_if_not_delivered`); there is no free retry yet, so the button opens a new
+    # order. A catalog price label never overflows its box (≤ 21 characters fit the
+    # narrowest one), so the price code says the same — the owner has nothing to shorten.
+    "price_does_not_fit": (
+        "No pudimos terminar tu publicación. Esta no se te cobró. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
+        "/create",
+    ),
+    "compose_unavailable": (
+        "No pudimos terminar tu publicación. Esta no se te cobró. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
+        "/create",
+    ),
     "dependency_failed": (
         "No pudimos leer una foto, un video o una tipografía de tu marca.",
         "Revisa los archivos del producto y de tu marca y reintenta",
@@ -179,6 +193,13 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     "analysis_not_ready": ("Todavía estamos mirando el reel", "", ""),
     "window_unavailable": ("No pudimos tomar este momento del reel", "", ""),
     "part_failed": ("No pudimos crear esta parte", "", ""),
+    # m-25128784 (ADR 50 §12, R7): the saved character needs a new drawing. No route to
+    # «tus personajes» yet (lane B): until it exists the action makes the video again
+    "character_needs_redraw": (
+        "Tu personaje necesita un dibujo nuevo",
+        "Elige un dibujo nuevo y crea tu video otra vez",
+        "/create",
+    ),
 }
 
 
@@ -1036,6 +1057,8 @@ def is_view_only_upload(kind: str | None, reuse_type: str | None) -> bool:
 _UNLISTED_KIND_LABELS: dict[str, str] = {
     "shot_video": "Video por partes",
     "own_media": "Subida por ti",
+    # m-25128784: a character's scene lives under its Clip, never offered on its own
+    "character_scene": "Escena con personaje",
 }
 KIND_LABELS: dict[str, str] = {
     **{key: title for key, title, _, _ in KIND_OPTIONS},
@@ -2341,8 +2364,8 @@ def remove_phrase(current: str, phrase: str) -> str:
 
 HASHTAG_KIND_LABELS: dict[str, str] = {
     "popular": "Populares",
-    "nicho": "De nicho",
-    "marca": "Locales y de marca",
+    "nicho": "De tu tipo de negocio",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
+    "marca": "De tu zona y tu marca",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
 }
 
 
@@ -2354,15 +2377,33 @@ class HashtagIdeaVM:
     kind: str  # popular / nicho / marca
     reason: str
     seen_label: str = ""  # "visto 1.2k veces" when the catalog has seen it on real posts
-    best: bool = False  # among the first HASHTAG_RECOMMENDED of the AI's own order
+    best: bool = False  # among the first HASHTAG_RECOMMENDED eligible ones of the AI's order
+    #: m-25032581: the pick is a tag watched on the rubro's videos (not a catalog one) …
+    watched: bool = False
+    #: … and the publication's text names it (`caption.named_in_text`). Not rendered.
+    in_text: bool = False
+
+
+def best_eligible(idea: HashtagIdeaVM) -> bool:
+    """m-25032581 (UX review): a watched tag earns «Mejor» only when the text names it —
+    measured: `carne` and `pollo` reached the top five of a «¿Cómo llegar?» text. Any
+    other pick is eligible as before."""
+    return not idea.watched or idea.in_text
 
 
 def mark_best_ideas(
     ideas: list[HashtagIdeaVM], limit: int = HASHTAG_RECOMMENDED
 ) -> list[HashtagIdeaVM]:
     """m-25026376: `suggest_for_caption` returns its picks best first, so the best are
-    simply the first `limit` of that order — marked, never reordered."""
-    return [replace(idea, best=i < limit) for i, idea in enumerate(ideas)]
+    the first `limit` ELIGIBLE ones of that order (`best_eligible`) — marked, never
+    reordered nor dropped: a watched tag the text does not name stays a plain idea."""
+    marked: list[HashtagIdeaVM] = []
+    left = limit
+    for idea in ideas:
+        best = left > 0 and best_eligible(idea)
+        left -= best
+        marked.append(replace(idea, best=best))
+    return marked
 
 
 def best_ideas_to_add(ideas: list[HashtagIdeaVM], chosen: list[str]) -> list[str]:

@@ -48,7 +48,7 @@ NOTE_INVALID_STORED = (
     "Las etiquetas marcadas no sirven: quítalas con la ✕ y escríbelas de nuevo con solo "
     "letras, números o guion bajo."
 )
-RUBRO_MISSING = "Escribe a qué se dedica tu negocio para poder guardar."
+RUBRO_MISSING = "Elige tu categoría o escribe a qué se dedica tu negocio para poder guardar."
 
 
 def clean_rubro(text: str) -> str:

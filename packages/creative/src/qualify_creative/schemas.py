@@ -13,18 +13,23 @@ so `render_prompt` can rely on byte-identical output for the cacheable prefix.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
     ValidationInfo,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -77,6 +82,13 @@ MAX_PRODUCT_IMAGES = 10
 #: Brand Kit elements (not the logo) one piece may draw on (§ request 2026-10-06).
 MAX_BRAND_ELEMENTS = 6
 AVATAR_PROMPT_MAX = 600
+#: The presenter has no library (Seedance 2026-10-07, OmniHuman 2026-10-16): «Mujer» /
+#: «Hombre» are a described synthetic person, with this description — what «Crear pieza»
+#: and «Publicación del mes» (m-25121346) send as `avatar_prompt`.
+PRESENTER_DESCRIPTIONS: dict[str, str] = {
+    "female": "Mujer latina de unos 30 años, sonriente y cercana, ropa casual moderna.",
+    "male": "Hombre latino de unos 30 años, sonriente y cercano, ropa casual moderna.",
+}
 #: The scene an advertising image asks the image model for ("a hand holding the glass,
 #: the bar blurred behind").
 SCENE_PROMPT_MAX = 600
@@ -690,7 +702,7 @@ RecipeRefusal = Literal[
     "too_many_ai_effects",  # more than one `seedance_prompt` effect in one part
     "too_many_of_effect",  # the same effect more times than its `max_per_part`
     "effect_needs_own_video",  # an effect that works on the owner's video, without one
-    "transition_on_clip",  # a transition in a normal Clip (only between parts)
+    "transition_on_clip",  # a transition in a normal Clip outside a block's `transition_in`
     "transition_in_effects",  # a transition among a part's effects, not `transition_in`
     "transition_not_a_transition",  # `transition_in` names an effect that is not one
     "transition_on_first_part",  # the first part has no part before it to blend with
@@ -698,13 +710,65 @@ RecipeRefusal = Literal[
     "segments_length_mismatch",  # a `local` part whose stretches do not last its `seconds`
     "local_length_out_of_range",  # a `local` Clip whose stretches last under 3 s or over 60 s
     "local_with_ai_effect",  # `local` makes no Seedance call: no `seedance_prompt` effect
-    "local_unavailable",  # `local` is not produced yet (until EF-05/EF-06): fail closed
+    "local_unavailable",  # `local` cannot be made here: the dispatcher is `inline` (EF-06)
     "recipe_unavailable",  # effects, video text, stretches or a transition: not composed yet
     "effects_not_for_kind",  # effects, video text or stretches on a piece that is no video
     "span_outside_part",  # an effect's or a text's times fall outside its part (or Clip)
     "unknown_layout",  # the video text names an ADR 49 design not in 9:16 with a title
     "malformed_key",  # a stretch's file key is not a tenant-rooted path
     "foreign_key",  # a stretch's file is another business's
+    # ED-15 (contract v2): appended, never reordered
+    "too_many_texts",  # more than `TEXT_LAYERS_MAX` texts over one part, Clip or video
+    "texts_overlap",  # two texts in the same `place` show at the same time
+    "effect_uses_overlap",  # two uses of the same effect cover the same seconds
+    "photo_with_speed",  # a still photo played at a speed other than 1
+    "photo_length_out_of_range",  # a still photo shown under 1 s or over 5 s
+    "photo_not_from_start",  # a still photo's stretch does not start at 0
+    # m-25042483: appended, never reordered
+    "segment_source_too_long",  # a video stretch takes over `SEGMENT_SOURCE_MAX_S` of source
+    # EF-16 (m-25026594): appended, never reordered
+    "transitions_longer_than_part",  # a part shorter than the transitions eating into it
+    # m-25026592 (decision 2026-11-23): appended, never reordered
+    "text_bottom_with_subtitles",  # a Clip's subtitles on and an owner's text at the bottom
+    # ED-13 (m-25029108): appended, never reordered
+    "unknown_text_motion",  # a text's entrance or exit animation is not one of the closed ones
+    "typewriter_text_too_long",  # «Letra por letra» on a text over the typewriter's limit
+    # ED-13 (m-25029108): appended, never reordered
+    "bad_text_box_color",  # a text's background colour is not a `#RRGGBB` hex in capitals
+    # ED-13 round 3 (m-25029108): appended, never reordered
+    "bad_text_color",  # a text's letters colour is not a `#RRGGBB` hex in capitals
+    # ED-13 round 4 (m-25029108): appended, never reordered
+    "unknown_text_size",  # a text's size is not «Pequeña», «Mediana» or «Grande»
+    "text_too_long_for_large",  # «Grande» on a text over `VIDEO_TEXT_LARGE_MAX_CHARS`
+    # m-25114465: appended, never reordered
+    "transition_on_first_block",  # a Clip's first block has no block before it to blend with
+    "transitions_longer_than_block",  # a Clip's block shorter than the transitions eating it
+    # m-25129405 (ADR 50 §13.2, the «parte con IA» block): appended, never reordered
+    "switched_off",  # an AI block while `QUALIFY_CLIP_AI_PARTS` is off
+    "too_many_blocks",  # more than `SEGMENTS_MAX` blocks, own and AI together
+    "too_many_ai_children",  # more than `PARTS_MAX` AI parts and character scenes together
+    "extend_needs_block_before",  # «Sigue a la anterior» with no video or AI part right before
+    "edit_needs_reel_window",  # «Igual al original» without the reel's cuts it copies
+    "ai_part_with_speed",  # an AI block played at a speed other than 1
+    "own_media_too_short",  # AI blocks with scenes or avatars and under 3 s of own material
+    "ai_parts_mismatch",  # an AI block and the `ai_parts` entries do not match one to one
+    "ai_part_length_mismatch",  # an AI block that does not last its entry's `seconds`
+    "ai_part_outside_clip",  # an AI block outside a Clip made of blocks (`local`)
+    "ai_part_local",  # an entry of `ai_parts` in mode `local`: that is own blocks
+    "ai_part_own_recipe",  # an entry with its own effects, texts, stretches or join
+    "ai_part_guide_type",  # «Video o audio tuyo» that is not an MP4/MOV video or MP3/WAV audio
+    "extend_after_own_media",  # «Sigue a la anterior» right after the owner's video or photo
+    "extend_not_same_moment",  # «Sigue a la anterior» not split from the same take as before
+    # m-25129406 (ADR 50 §13, PR 2): appended, never reordered
+    "extend_own_video_speed",  # «Sigue a la anterior» after an own video not at ×1
+    "extend_own_video_short",  # «Sigue a la anterior» after an own video under 2 s
+    # m-25142725 (reference tracks of the single editor): appended, never reordered
+    "too_many_references",  # an AI part under more photos, videos or audios than its model takes
+    "reference_type",  # a reference that is no JPG/PNG photo, MP4/MOV video or MP3/WAV audio
+    "reference_out_of_clip",  # a reference whose seconds fall outside the Clip
+    "references_and_old_fields",  # reference tracks together with the old per-part keys
+    # m-25143472 (Deivid, 2026-11-14): appended, never reordered
+    "reference_not_for_video",  # a stock file or a Pin's image used as a block of the video
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 
@@ -713,8 +777,101 @@ EFFECTS_MAX = 8
 SEGMENTS_MAX = 8
 #: The owner's text over the video (D1: drawn later by the compose step, not here).
 VIDEO_TEXT_MAX = 120
+#: ED-15 (D-T2): at most this many texts over one part, one Clip or the whole video.
+TEXT_LAYERS_MAX = 3
+#: EF-05 (Deivid, 2026-11-16: «Que el dueño elija»): how long a text takes to appear, in
+#: seconds — the owner picks it, from 0.3 to 1.0 s (both included); 0.5 s when not chosen
+#: (and for every text stored before the field existed). Applied by the compose step
+#: (`video_pipeline.compose`): a text on screen for less than twice it fades for half its time.
+VIDEO_TEXT_FADE_MIN_S = 0.3
+VIDEO_TEXT_FADE_MAX_S = 1.0
+VIDEO_TEXT_FADE_DEFAULT_S = 0.5
+#: ED-15 (D-T1): a still photo among the stretches lasts 1 to 5 s of the video.
+PHOTO_SECONDS_MIN = 1.0
+PHOTO_SECONDS_MAX = 5.0
+#: What a stretch is made from: a stretch of a video, or a still photo held on screen —
+#: the owner's own material (`SEGMENT_KINDS`: the kinds the Clip editor writes today).
+#: m-25129405 (ADR 50 §13.2): or `ai_part`, a block made by AI — see `SourceSegment`.
+SegmentKind = Literal["video", "photo", "ai_part"]
+SEGMENT_KINDS: tuple[str, ...] = ("video", "photo")
+AI_PART_KIND = "ai_part"
+#: m-25129405: an `ai_part` block's `key` names its entry of `MediaInputs.ai_parts` —
+#: `ai_part:<n>`, `n` its position in that tuple from 0 (`ai_part_key`). Never a file.
+AI_PART_KEY_PREFIX = "ai_part:"
+_AI_PART_KEY = re.compile(r"^ai_part:([0-9])$")
+
+
+def ai_part_key(at: int) -> str:
+    """The `key` of the `ai_part` block that points to `MediaInputs.ai_parts[at]`."""
+    return f"{AI_PART_KEY_PREFIX}{at}"
+
+
 VideoTextPlace = Literal["top", "middle", "bottom"]
 VIDEO_TEXT_PLACES: tuple[str, ...] = get_args(VideoTextPlace)
+#: ED-13 (m-25029108; Deivid, 2026-11-23): the backgrounds a video text is drawn on — the
+#: SAME text block in all four, only what is behind it changes (ADR 50 D1, amended):
+#: `scrim` «Sombra» (the default, None), `band` «Franja» (a full-width strip hugging the
+#: text, the fixed dark neutral `VIDEO_TEXT_BAND_COLOR`), `brand_fill` «Recuadro de tu
+#: color» (a rounded box just behind the letters, `palette.accent`) and `shadow`
+#: «Sin fondo» (clean white letters: no shadow, no outline — Deivid, 2026-11-23).
+#: `shadow` is not an ADR 49 design: it names the catalog version like the other three.
+VideoTextLayoutId = LayoutId | Literal["shadow"]
+VIDEO_TEXT_LAYOUTS: tuple[str, ...] = ("scrim", "band", "brand_fill", "shadow")
+#: `band`/`brand_fill`: the margin around the text block, px of the 1080-wide canvas, and the
+#: box's corner radius (`brand_fill` only).
+VIDEO_TEXT_BOX_PAD_PX = 48
+VIDEO_TEXT_BOX_RADIUS_PX = 24
+#: ED-13: how a text enters («Aparece», «Sube», «Crece», «Letra por letra») and leaves
+#: («Desaparece», «Baja», «Se encoge», «De golpe»). The type's defaults are what a text
+#: stored before them looks like (fades in, cut at the end); the editor writes `fade`/`fade`.
+VideoTextMotionIn = Literal["fade", "slide", "zoom", "typewriter"]
+VideoTextMotionOut = Literal["none", "fade", "slide", "zoom"]
+VIDEO_TEXT_MOTIONS_IN: tuple[str, ...] = get_args(VideoTextMotionIn)
+VIDEO_TEXT_MOTIONS_OUT: tuple[str, ...] = get_args(VideoTextMotionOut)
+#: `slide`: how far the text travels, as a fraction of the 1920-high canvas (96 px) — it
+#: enters from below rising and leaves going down, wherever it is.
+VIDEO_TEXT_SLIDE_FRACTION = 0.05
+#: `zoom`: the scale it enters from (and leaves to), centred on the text block.
+VIDEO_TEXT_ZOOM_FROM = 0.9
+#: `typewriter` («Letra por letra», entrance only): texts up to this many characters, each
+#: character appearing after this many seconds (the whole text within a third of its time).
+VIDEO_TEXT_TYPEWRITER_MAX_CHARS = 40
+VIDEO_TEXT_TYPEWRITER_S_PER_CHAR = 0.06
+#: Each animation takes at most this share of the text's time on screen.
+VIDEO_TEXT_MOTION_MAX_SHARE = 1 / 3
+#: `band` («Franja»; Deivid, 2026-11-23: «oscura y neutra»): a FIXED near-black strip with
+#: white letters, whatever the brand — never `palette.surface`, which is white on brands
+#: like Polette (the strip came out white). White on #111111 is 18.9:1 (≥ 4.5).
+VIDEO_TEXT_BAND_COLOR = "#111111"
+VIDEO_TEXT_BAND_INK = "#FFFFFF"
+#: ED-13 (Deivid, 2026-11-23): the owner may pick the colour of «Franja» and «Recuadro de tu
+#: color» (`VideoTextLayer.box_color`, a `#RRGGBB` hex in capitals; None = the default,
+#: `VIDEO_TEXT_BAND_COLOR` / `palette.accent`). Only those two backgrounds take it.
+VIDEO_TEXT_BOX_COLOR_PATTERN = r"^#[0-9A-F]{6}$"
+_BOX_COLOR = re.compile(VIDEO_TEXT_BOX_COLOR_PATTERN)
+VIDEO_TEXT_BOX_COLOR_LAYOUTS: tuple[str, ...] = ("band", "brand_fill")
+#: ED-13 round 3 (Deivid, 2026-11-23): with «Sin fondo» the owner picks the letters' colour
+#: (`VideoTextLayer.text_color`, the same `#RRGGBB` in capitals; None = white). Only
+#: `shadow` takes it: the other backgrounds choose their letters for contrast.
+VIDEO_TEXT_TEXT_COLOR_PATTERN = VIDEO_TEXT_BOX_COLOR_PATTERN
+VIDEO_TEXT_TEXT_COLOR_LAYOUTS: tuple[str, ...] = ("shadow",)
+#: On a colour the owner picked, the letters are white or near-black, whichever contrasts
+#: more (the render's `layout.ts` `boxInk`, mirrored by the screen's
+#: `editor_preview_contract.box_ink`; both read `packages/render/server/box-ink-vectors.json`).
+VIDEO_TEXT_INK_LIGHT = "#FFFFFF"
+VIDEO_TEXT_INK_DARK = "#111111"
+#: ED-13 round 4 (Deivid, 2026-11-23: «3 tamaños»): the letters' size the owner picks —
+#: «Pequeña», «Mediana» (the default: every text stored before it) and «Grande». Each one
+#: scales the catalog's 9:16 title range (112 → 76 px) by its factor; the safe zone, the
+#: width and the lines allowed do not change. The render's `layout.ts` `SIZE_SCALE` and the
+#: screen's `editor_preview_contract` copy these, pinned by the parity test.
+VideoTextSize = Literal["small", "medium", "large"]
+VIDEO_TEXT_SIZES: tuple[str, ...] = get_args(VideoTextSize)
+VIDEO_TEXT_SIZE_SCALE: dict[str, float] = {"small": 0.75, "medium": 1.0, "large": 1.25}
+#: «Grande» takes texts up to this many characters (Deivid, 2026-11-23, option A: longer,
+#: «Grande» is off and says why) — measured with the render's own layout on the widest
+#: bold faces, three places, four backgrounds (ADR 50 §2.3).
+VIDEO_TEXT_LARGE_MAX_CHARS = 40
 #: How fast a stretch plays (D-T3: «Cámara rápida» is this speed): 1 = as recorded, up
 #: to 30×. The SAME bounds as `qualify_creative.video.speed.MIN_SPEED`/`MAX_SPEED`, which
 #: applies it (EF-04) — copied, not imported: importing `video` pulls PyAV and the whole
@@ -727,9 +884,17 @@ SEGMENT_SPEED_MAX = 30.0
 #: test).
 LOCAL_TOTAL_MIN_S = 3.0
 LOCAL_TOTAL_MAX_S = 60.0
+#: m-25042483 (Deivid, 2026-11-17: «Bajarlos a 4K 8 bits»): one video stretch takes at
+#: most this many seconds of its SOURCE (`end_s - start_s`, before its speed) — what the
+#: local assembly's memory and time were measured for (`docs/armado-local-medicion.md`).
+#: At ×30, 60 s of output could otherwise read 30 minutes of a 4K video.
+SEGMENT_SOURCE_MAX_S = 60.0
 SegmentRotation = Literal[0, 90, 180, 270]
 #: An effect id as the library writes it (`effects_data/vN.json`).
 EFFECT_ID_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
+#: The library's hard cut (`corte`): no transition at all — a block's `transition_in`
+#: naming it reads as None (m-25114465).
+CUT_EFFECT_ID = "corte"
 EffectParamValue = bool | int | float | str
 
 
@@ -801,10 +966,10 @@ class VideoTextLayer(BaseModel):
 
     Times (`start_s`, `end_s`) are SECONDS OF THAT PART'S OWN OUTPUT, counted from its
     start, speed already applied — in a normal Clip the part is the whole video. `start_s`
-    0 = the part's start; `end_s` None = until its end. The PARENT's text (`text_layer`
-    of a video by parts' parent) is of the whole joined video, from its start. What else
-    crosses parts belongs to the parent's recipe (ED-15), not here. Whether the times fall
-    in `[0, part length]` is `validate_recipe`'s.
+    0 = the part's start; `end_s` None = until its end. The PARENT's texts
+    (`MediaInputs.text_layers` of a video by parts' parent, and `VideoRecipe.text_layers`,
+    ED-15) are of the whole joined video, from its start. Whether the times fall in
+    `[0, part length]` is `validate_recipe`'s.
 
     D1 (ADR 50): the text is drawn with ADR 49's closed designs, never with styles of its
     own. `layout_id`/`layout_version` name the design of `qualify_creative.layer_spec`
@@ -819,8 +984,93 @@ class VideoTextLayer(BaseModel):
     place: VideoTextPlace = "bottom"
     start_s: float = Field(default=0.0, ge=0)
     end_s: float | None = Field(default=None, gt=0)
-    layout_id: LayoutId | None = None
+    #: ED-13: `VideoTextLayoutId` — an ADR 49 design or `shadow` («Sin fondo»).
+    layout_id: VideoTextLayoutId | None = None
     layout_version: int | None = Field(default=None, ge=1)
+    #: EF-05: the fade in the owner chose (`VIDEO_TEXT_FADE_MIN_S`-`VIDEO_TEXT_FADE_MAX_S`);
+    #: a stored text without it reads as `VIDEO_TEXT_FADE_DEFAULT_S`. ED-13: how long its
+    #: entrance and its exit take («Tarda en entrar y salir»; «Letra por letra» times its own).
+    fade_s: float = Field(
+        default=VIDEO_TEXT_FADE_DEFAULT_S, ge=VIDEO_TEXT_FADE_MIN_S, le=VIDEO_TEXT_FADE_MAX_S
+    )
+    #: ED-13 (m-25029108): how it enters and leaves. Defaults = a text stored before them.
+    motion_in: VideoTextMotionIn = "fade"
+    motion_out: VideoTextMotionOut = "none"
+    #: ED-13 (m-25029108; Deivid, 2026-11-23): the colour the owner picked for «Franja» /
+    #: «Recuadro de tu color» (`VIDEO_TEXT_BOX_COLOR_PATTERN`); None = that background's
+    #: default. Ignored with `scrim`/`shadow`. Not serialized while None, so a stored text
+    #: keeps its shape (and every digest over it).
+    box_color: str | None = None
+    #: ED-13 round 3 (Deivid, 2026-11-23): the letters' colour the owner picked for «Sin
+    #: fondo» (`VIDEO_TEXT_TEXT_COLOR_PATTERN`); None = white. Ignored with the other
+    #: backgrounds. Not serialized while None, as `box_color`.
+    text_color: str | None = None
+    #: ED-13 round 4 (Deivid, 2026-11-23): the letters' size (`VIDEO_TEXT_SIZES`); «Mediana»
+    #: is what every text looked like before. Not serialized while `medium`, as `box_color`.
+    text_size: VideoTextSize = "medium"
+
+    @field_validator("text_size", mode="before")
+    @classmethod
+    def _known_size(cls, value: object) -> object:
+        if value not in VIDEO_TEXT_SIZES:
+            raise PydanticCustomError(
+                "unknown_text_size", "a text's size is one of {known}", {"known": VIDEO_TEXT_SIZES}
+            )
+        return value
+
+    @field_validator("box_color", mode="before")
+    @classmethod
+    def _box_color_hex(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not _BOX_COLOR.match(value):
+            raise PydanticCustomError(
+                "bad_text_box_color", "a text's background colour is a #RRGGBB hex in capitals"
+            )
+        return value
+
+    @field_validator("text_color", mode="before")
+    @classmethod
+    def _text_color_hex(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not _BOX_COLOR.match(value):
+            raise PydanticCustomError(
+                "bad_text_color", "a text's letters colour is a #RRGGBB hex in capitals"
+            )
+        return value
+
+    @model_serializer(mode="wrap")
+    def _without_unset_box_color(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict):
+            if self.box_color is None:
+                data.pop("box_color", None)
+            if self.text_color is None:
+                data.pop("text_color", None)
+            if self.text_size == "medium":
+                data.pop("text_size", None)
+        return data
+
+    @property
+    def effective_box_color(self) -> str | None:
+        """`box_color` where it counts (`band`, `brand_fill`); None elsewhere."""
+        return self.box_color if self.layout_id in VIDEO_TEXT_BOX_COLOR_LAYOUTS else None
+
+    @property
+    def effective_text_color(self) -> str | None:
+        """`text_color` where it counts (`shadow`, «Sin fondo»); None elsewhere."""
+        return self.text_color if self.layout_id in VIDEO_TEXT_TEXT_COLOR_LAYOUTS else None
+
+    @field_validator("motion_in", "motion_out", mode="before")
+    @classmethod
+    def _known_motion(cls, value: object, info: ValidationInfo) -> object:
+        known = VIDEO_TEXT_MOTIONS_IN if info.field_name == "motion_in" else VIDEO_TEXT_MOTIONS_OUT
+        if value not in known:
+            raise PydanticCustomError(
+                "unknown_text_motion", "a text moves in one of {known}", {"known": known}
+            )
+        return value
 
     @model_validator(mode="after")
     def _coherent(self) -> VideoTextLayer:
@@ -830,6 +1080,21 @@ class VideoTextLayer(BaseModel):
             raise ValueError("a video text's design names its layout and its version")
         if self.end_s is not None and self.end_s <= self.start_s:
             raise ValueError("a video's text disappears after it appears")
+        if (
+            self.motion_in == "typewriter"
+            and len(self.text.strip()) > VIDEO_TEXT_TYPEWRITER_MAX_CHARS
+        ):
+            raise PydanticCustomError(
+                "typewriter_text_too_long",
+                "«Letra por letra» takes texts up to {limit} characters",
+                {"limit": VIDEO_TEXT_TYPEWRITER_MAX_CHARS},
+            )
+        if self.text_size == "large" and len(self.text.strip()) > VIDEO_TEXT_LARGE_MAX_CHARS:
+            raise PydanticCustomError(
+                "text_too_long_for_large",
+                "«Grande» takes texts up to {limit} characters",
+                {"limit": VIDEO_TEXT_LARGE_MAX_CHARS},
+            )
         return self
 
 
@@ -838,7 +1103,29 @@ class SourceSegment(BaseModel):
     (`key`, checked to be the business's by `owned_by` before any read), from `start_s`
     to `end_s` seconds of it, played at `speed` (1 = as recorded; «Cámara rápida» more)
     and turned upright by `rotate` degrees clockwise (EF-03's «Girar»). Order in the
-    tuple = order in the video."""
+    tuple = order in the video.
+
+    ED-15 (D-T1): `kind` says what the file is. `video` (the default: every stretch
+    stored before it) is the above. `photo` is a still photo held on screen: the SAME
+    tuple, in the same order as the videos — no type of its own —, from `start_s` 0 to
+    `end_s` = how long it shows (`PHOTO_SECONDS_MIN`-`PHOTO_SECONDS_MAX`), at `speed` 1,
+    `rotate` allowed. Those rules need no library and never change, so the type checks
+    them, each with its `RecipeRefusal` code as the error's `type`.
+
+    m-25114465 (ADR 50 §10, proposed): `transition_in` is how this block blends with the
+    block BEFORE it in a normal Clip — a `transition` effect of the library (`fundido`,
+    `barrido`) with no span of its own. None is the hard cut (`corte`), and a `corte`
+    given explicitly is read as None: a cut is the absence of a transition, so a Clip
+    whose joins are all cuts serializes — and digests — exactly as before the field
+    existed (`transition_in` None is never dumped). Whether it is offered, built, not on
+    the first block and short enough for its blocks is `validate_recipe`'s.
+
+    m-25129405 (ADR 50 §13.2): `kind="ai_part"` is a block made by AI — a «parte con
+    IA», a child Clip made by Seedance. Its `key` is not a file but `ai_part:<n>`
+    (`ai_part_key`), the entry `n` (from 0) of `MediaInputs.ai_parts` that says how it is
+    made (a `VideoPartPlan`, unchanged). It lasts `end_s` from `start_s` 0, upright; its
+    `transition_in` is its join as any block's. Every other rule (×1, its length = its
+    entry's `seconds`, the switch) is `validate_recipe`'s, each with its code."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -847,17 +1134,99 @@ class SourceSegment(BaseModel):
     end_s: float = Field(gt=0)
     speed: float = Field(default=1.0, ge=SEGMENT_SPEED_MIN, le=SEGMENT_SPEED_MAX)
     rotate: SegmentRotation = 0
+    kind: SegmentKind = "video"
+    transition_in: EffectUse | None = None
+
+    @field_validator("transition_in", mode="after")
+    @classmethod
+    def _a_cut_is_no_transition(cls, value: EffectUse | None) -> EffectUse | None:
+        return None if value is not None and value.effect_id == CUT_EFFECT_ID else value
+
+    @model_serializer(mode="wrap")
+    def _without_a_cut(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and self.transition_in is None:
+            data.pop("transition_in", None)
+        return data
 
     @property
     def output_seconds(self) -> float:
         """How long the stretch lasts in the video, at its speed (derived, never stored)."""
         return (self.end_s - self.start_s) / self.speed
 
+    @property
+    def ai_part_at(self) -> int | None:
+        """m-25129405: the entry of `MediaInputs.ai_parts` an `ai_part` block points to
+        (from 0); None for the owner's own video or photo."""
+        found = _AI_PART_KEY.match(self.key) if self.kind == AI_PART_KIND else None
+        return int(found.group(1)) if found else None
+
     @model_validator(mode="after")
     def _coherent(self) -> SourceSegment:
         if self.end_s <= self.start_s:
             raise ValueError("a stretch of video ends after it starts")
+        if self.kind == AI_PART_KIND and (
+            self.ai_part_at is None or self.start_s != 0 or self.rotate != 0
+        ):
+            raise ValueError("an AI block names its entry (ai_part:<n>) and starts at 0, upright")
+        if self.kind == "photo":
+            if self.start_s != 0:
+                raise PydanticCustomError(
+                    "photo_not_from_start", "a photo is shown from its start (start_s 0)"
+                )
+            if self.speed != 1:
+                raise PydanticCustomError("photo_with_speed", "a photo has no speed of its own")
+            if not PHOTO_SECONDS_MIN <= self.end_s <= PHOTO_SECONDS_MAX:
+                raise PydanticCustomError(
+                    "photo_length_out_of_range",
+                    "a photo shows {low} to {high} seconds",
+                    {"low": PHOTO_SECONDS_MIN, "high": PHOTO_SECONDS_MAX},
+                )
+        if self.transition_in is not None and (
+            self.transition_in.start_s is not None or self.transition_in.end_s is not None
+        ):
+            raise ValueError("a transition between blocks has no span of its own")
         return self
+
+
+def _at_most_three_texts(layers: tuple[VideoTextLayer, ...]) -> tuple[VideoTextLayer, ...]:
+    if len(layers) > TEXT_LAYERS_MAX:
+        raise PydanticCustomError(
+            "too_many_texts", "at most {limit} texts over the video", {"limit": TEXT_LAYERS_MAX}
+        )
+    return layers
+
+
+#: ED-15 (D-T2): the texts over one part, one Clip or the whole video, in order — at most
+#: `TEXT_LAYERS_MAX` (`too_many_texts`, the error's `type`). Whether two of them in the
+#: same place overlap needs the part's length (`end_s` None = until its end): that is
+#: `validate_recipe`'s (`texts_overlap`).
+TextLayers = Annotated[tuple[VideoTextLayer, ...], AfterValidator(_at_most_three_texts)]
+
+
+def _text_layers_from_legacy(value: object) -> object:
+    """ED-15 compatibility: a recipe stored (or sent by the screen) with EF-02's single
+    `text_layer` reads as `text_layers` of one. Both keys may come together (the screen
+    while it moves to v2): the old one is kept first unless `text_layers` already holds
+    it; null is «no text». Any other input is left for the field to validate."""
+    if not isinstance(value, dict) or "text_layer" not in value:
+        return value
+    data = dict(value)
+    legacy = data.pop("text_layer")
+    layers = data.get("text_layers")
+    if legacy is None:
+        if layers is None and "text_layers" in data:
+            data["text_layers"] = ()
+        return data
+    current = tuple(layers or ())
+    try:
+        already = VideoTextLayer.model_validate(legacy) in {
+            VideoTextLayer.model_validate(layer) for layer in current
+        }
+    except ValidationError:
+        already = False  # the field reports what is wrong with either
+    data["text_layers"] = current if already else (legacy, *current)
+    return data
 
 
 def _local_problem(mode: str, segments: tuple[SourceSegment, ...]) -> PydanticCustomError | None:
@@ -931,11 +1300,12 @@ class _PartSource(BaseModel):
     clip_image_roles: tuple[str, ...] = Field(default=(), max_length=CLIP_MAX_IMAGES)
     clip_video_keys: tuple[str, ...] = Field(default=(), max_length=CLIP_MAX_VIDEOS)
     clip_audio_keys: tuple[str, ...] = Field(default=(), max_length=CLIP_MAX_AUDIOS)
-    #: EF-02 (ADR 50): the part's recipe — its effects, its text over the video and the
-    #: stretches of the owner's own video it is made from, in order. Empty / None on
-    #: every part stored before them: made byte for byte as before.
+    #: EF-02 (ADR 50): the part's recipe — its effects, its texts over the video (ED-15:
+    #: up to `TEXT_LAYERS_MAX`; a stored `text_layer` reads as one) and the stretches of
+    #: the owner's own video or photos it is made from, in order. Empty on every part
+    #: stored before them: made byte for byte as before.
     effects: tuple[EffectUse, ...] = Field(default=(), max_length=EFFECTS_MAX)
-    text_layer: VideoTextLayer | None = None
+    text_layers: TextLayers = ()
     segments: tuple[SourceSegment, ...] = Field(default=(), max_length=SEGMENTS_MAX)
     #: EF-02/EF-09: what the mode rule proposed — its version (0 = no rule, every part
     #: before it), its reason as a code (never client text) — and whether the owner
@@ -943,6 +1313,11 @@ class _PartSource(BaseModel):
     mode_rule_version: int = Field(default=0, ge=0)
     mode_reason: str = Field(default="", max_length=40, pattern=r"^[a-z0-9_]*$")
     mode_changed_by_owner: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_text_layer(cls, value: object) -> object:
+        return _text_layers_from_legacy(value)
 
     @property
     def generation_seconds(self) -> int:
@@ -1039,7 +1414,8 @@ class PartsProvenance(BaseModel):
     """Who proposed a parent's plan without a reel (VE-14, «Proponerme las partes»): the
     model that answered, the prompt it was asked with and what the call cost. Stored on
     the parent (`MediaInputs.parts_provenance`) so the plan the owner started from stays
-    traceable after he edits it. None on a plan from a reel or one the owner built."""
+    traceable after he edits it. None on a plan from a reel or one the owner built.
+    m-25026636: a local Clip whose AI parts «Pedir una idea» proposed keeps it too."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -1055,6 +1431,9 @@ class PartsProvenance(BaseModel):
     #: English or film word, too few parts) and was corrected once. 0 on rows stored before
     #: the count existed.
     turns: int = Field(default=0, ge=0)
+    #: m-25026636: the id `propose_parts` gave this proposal, to tell two ideas apart.
+    #: None on rows stored before it existed.
+    proposal_id: UUID | None = None
 
 
 #: What the owner asked for the parts of a video by parts when he created it (UI-6,
@@ -1066,7 +1445,7 @@ PartsScope = Literal["all", "first"]
 PartsRefusal = Literal[
     "unavailable",  # the generation queue is off
     "extend_unavailable",  # VE-13 continuity is not implemented
-    "local_unavailable",  # EF-02: a «Tu video, con efectos» part is not produced yet
+    "local_unavailable",  # a `local` part could not be made (stored before EF-06)
     "recipe_unavailable",  # EF-02: a part with effects or text — not composed yet
     "effects_invalid",  # EF-02: a part's effects or stretches were refused (`RecipeRefused`)
     "text_missing",  # the video's text did not come out (or is not there yet)
@@ -1080,6 +1459,13 @@ PartsRefusal = Literal[
     "purged",  # the video's files were purged
     "brand_not_ready",  # the brand kit or the voice is missing
     "error",  # anything else (logged); asking again is safe
+    # EF-06 (option A): appended, never reordered
+    "local_length_out_of_range",  # a `local` part lasting under 3 s or over 60 s
+    # EF-15 (m-25026575): appended, never reordered
+    "local_daily_cap_reached",  # today's local builds of the business are spent
+    # m-25042483: appended, never reordered
+    "segment_source_too_long",  # a video stretch of a `local` part takes over 60 s of source
+    "transitions_longer_than_part",  # EF-16: a part shorter than its transitions
 ]
 PARTS_REFUSALS: tuple[str, ...] = get_args(PartsRefusal)
 
@@ -1109,6 +1495,99 @@ class PartsRequest(BaseModel):
     #: before it creates anything and writes its outcome only while it is still the last
     #: one started: a late, older outcome never overwrites a newer attempt's.
     attempt: int = Field(default=0, ge=0)
+    #: EF-06 (option A): with `local_length_out_of_range`, how long the part's photos and
+    #: videos last at their speed, rounded to 0.1 s — so the screen can say it. None
+    #: otherwise.
+    duration_s: float | None = None
+
+
+#: m-25142725: at most this many items on the Clip's reference tracks, photos, videos
+#: and audios together.
+CLIP_REFERENCES_MAX = 40
+ReferenceKind = Literal["photo", "video", "audio"]
+REFERENCE_KINDS: tuple[str, ...] = get_args(ReferenceKind)
+#: m-25143472: where an item of the reference tracks came from. `owner`: anything the
+#: owner chose (every reference stored before the other values); `product`: a photo of a
+#: Catálogo product (`product_id`); `piece`: a picture or video of one of the business's
+#: pieces; `gallery`: a file of the Galería; `stock`: an «Inspiración» file imported from
+#: a stock bank (its key is a stock key); `pinterest`: an image imported from a Pin
+#: (`MediaInputs.source_pins` names it).
+ReferenceOrigin = Literal["owner", "product", "piece", "gallery", "stock", "pinterest"]
+REFERENCE_ORIGINS: tuple[str, ...] = get_args(ReferenceOrigin)
+#: m-25143472: the origins whose `source_id` must be given; `gallery` may carry one.
+_SOURCE_REQUIRED: frozenset[str] = frozenset({"piece", "stock", "pinterest"})
+_SOURCE_ALLOWED: frozenset[str] = _SOURCE_REQUIRED | {"gallery"}
+#: m-25143472: what each origin may be — audio is only the owner's, a Pin is an image.
+REFERENCE_ORIGIN_KINDS: dict[str, frozenset[str]] = {
+    "owner": frozenset({"photo", "video", "audio"}),
+    "product": frozenset({"photo"}),
+    "piece": frozenset({"photo", "video"}),
+    "gallery": frozenset({"photo", "video"}),
+    "stock": frozenset({"photo", "video"}),
+    "pinterest": frozenset({"photo"}),
+}
+
+
+def is_stock_reference_key(key: str | None) -> bool:
+    """`t/<tenant>/stock/…` — the same test as `qualify_api.stock.keys.is_stock_key`
+    (this package cannot import the API's); a test pins them equal."""
+    if not key:
+        return False
+    parts = key.split("/")
+    return len(parts) >= 5 and parts[0] == "t" and parts[2] == "stock"
+
+
+class ClipReference(BaseModel):
+    """m-25142725: one item of a Clip's reference tracks in the single editor — a photo,
+    video or audio the AI parts under it follow. `start_s`/`end_s` are seconds of the
+    FINAL video; `row` is only the screen's (which track line it sits on, also the
+    tie-break of the order).
+
+    m-25143472: `origin` says where it came from (`ReferenceOrigin`). `product` names
+    its Catálogo product (`product_id`); `piece`, `stock` and `pinterest` name their
+    source (`source_id`, free text as the screen has it: the piece's id, the stock
+    file's, the Pin's) and `gallery` may (the Galería file's id); `owner` names neither,
+    as every reference stored before. A stock key is only ever `origin` `stock`, so a
+    stock file cannot pass as the owner's. Audio is only the owner's; a Pin is a photo.
+    Which part takes it is `video_pipeline.ai_parts.references_for_parts`'."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: ReferenceKind
+    key: str = Field(min_length=1, max_length=500)
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+    row: int = Field(default=0, ge=0, le=CLIP_REFERENCES_MAX)
+    origin: ReferenceOrigin = "owner"
+    product_id: UUID | None = None
+    #: m-25143472: the id of what it came from, as the screen has it (no fixed format).
+    source_id: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_serializer(mode="wrap")
+    def _without_unset_source(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A reference without `source_id` dumps exactly as one stored before the field."""
+        data = handler(self)
+        if isinstance(data, dict) and self.source_id is None:
+            data.pop("source_id", None)
+        return data
+
+    @model_validator(mode="after")
+    def _coherent(self) -> ClipReference:
+        if self.end_s <= self.start_s:
+            raise ValueError("a reference ends after it starts")
+        if self.kind not in REFERENCE_ORIGIN_KINDS[self.origin]:
+            raise ValueError(f"a reference of origin {self.origin} cannot be a {self.kind}")
+        if self.origin == "product" and self.product_id is None:
+            raise ValueError("a product's reference is a photo of a named product")
+        if self.origin != "product" and self.product_id is not None:
+            raise ValueError("only a product's reference names a product")
+        if self.origin in _SOURCE_REQUIRED and self.source_id is None:
+            raise ValueError(f"a reference of origin {self.origin} names its source")
+        if self.origin not in _SOURCE_ALLOWED and self.source_id is not None:
+            raise ValueError(f"a reference of origin {self.origin} names no source")
+        if is_stock_reference_key(self.key) != (self.origin == "stock"):
+            raise ValueError("a stock file is a reference of origin stock, and only it")
+        return self
 
 
 class PartRef(_PartSource):
@@ -1119,6 +1598,322 @@ class PartRef(_PartSource):
     creates the children (VE-08): a brief alone does not see its parent."""
 
     index: int = Field(ge=1, le=PARTS_MAX)
+    #: m-25129406 (ADR 50 §13, PR 2; Deivid: «Sigue a la anterior» after the owner's OWN
+    #: video): the owner's video stretch right before this part in its Clip, which
+    #: «Sigue a la anterior» continues instead of a previous part's vendor file. Only on
+    #: an `extend` child of a Clip, written by the server (`clip_ai_parts`), behind
+    #: `QUALIFY_CLIP_EXTEND_OWN_VIDEO` (off) until a paid measurement Deivid approves.
+    extend_own: SourceSegment | None = None
+    #: m-25142725 (PR B): the items of its Clip's reference tracks this part took when it
+    #: was created (`video_pipeline.ai_parts.references_for_parts`), as provenance. Its
+    #: `clip_*_keys` are derived from them; empty on every part before the tracks.
+    references: tuple[ClipReference, ...] = Field(default=(), max_length=CLIP_REFERENCES_MAX)
+
+    @model_serializer(mode="wrap")
+    def _without_empty_references(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A part without references dumps exactly as one stored before the field."""
+        data = handler(self)
+        if isinstance(data, dict) and not self.references:
+            data.pop("references", None)
+        return data
+
+    @model_validator(mode="after")
+    def _extend_own_only_extends(self) -> PartRef:
+        own = self.extend_own
+        if own is None:
+            return self
+        if self.mode != "extend":
+            raise ValueError("only «Sigue a la anterior» continues the owner's own video")
+        if own.kind != "video" or own.speed != 1:
+            raise ValueError("an own video continued by a part is a video at normal speed")
+        return self
+
+
+class PartRecipe(BaseModel):
+    """One part of the engine's work (a Clip is a recipe of one): its 1-based `index`
+    in the video, how it is made (`mode`), its length in the video (`seconds`), its
+    effects, its texts over the video and the stretches of own video (or photos) it uses,
+    how it blends with the part before it (`transition_in`, None in a Clip) and what the
+    mode rule said. Pure data: frozen, JSON round-trips, nothing derived is stored.
+
+    Its times are seconds of THE PART'S own output, from its start, speed applied (as
+    `EffectUse`/`VideoTextLayer` say). Defined here (ED-15) so a parent's `VideoRecipe`
+    can hold it; `qualify_api.creative.video_pipeline` re-exports it under the same name.
+    A stored `text_layer` reads as `text_layers` of one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    index: int = Field(ge=1, le=PARTS_MAX)
+    mode: PartMode = "reference"
+    seconds: float = Field(gt=0)
+    effects: tuple[EffectUse, ...] = Field(default=(), max_length=EFFECTS_MAX)
+    text_layers: TextLayers = ()
+    segments: tuple[SourceSegment, ...] = Field(default=(), max_length=SEGMENTS_MAX)
+    transition_in: EffectUse | None = None
+    mode_rule_version: int = Field(default=0, ge=0)
+    mode_reason: str = ""
+    mode_changed_by_owner: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_text_layer(cls, value: object) -> object:
+        return _text_layers_from_legacy(value)
+
+    @property
+    def has_own_video(self) -> bool:
+        """«Video propio»: at least one stretch of a file the owner uploaded."""
+        return bool(self.segments)
+
+
+class VideoRecipe(BaseModel):
+    """The recipe of a whole video by parts (ED-15), kept on the parent
+    (`MediaInputs.video_recipe`): its parts in video order (`PartRecipe`, indexes 1..N)
+    and what crosses them — `text_layers` (up to `TEXT_LAYERS_MAX`) and `effects` (up to
+    `EFFECTS_MAX`) whose times are SECONDS OF THE WHOLE VIDEO, from its start (`end_s`
+    None = until its end; an effect with no span = the whole video). What lives inside a
+    part stays relative to that part, as in EF-02.
+
+    The type checks only what needs no library; `validate_video_recipe` checks the rest
+    (spans inside `[0, seconds]`, overlaps, `max_per_part`). When the parts are reordered
+    or trimmed, `refit_video_recipe` keeps each block at its absolute time."""
+
+    model_config = ConfigDict(frozen=True)
+
+    parts: tuple[PartRecipe, ...] = Field(min_length=1, max_length=PARTS_MAX)
+    text_layers: TextLayers = ()
+    effects: tuple[EffectUse, ...] = Field(default=(), max_length=EFFECTS_MAX)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_text_layer(cls, value: object) -> object:
+        return _text_layers_from_legacy(value)
+
+    @model_validator(mode="after")
+    def _parts_in_order(self) -> VideoRecipe:
+        if [part.index for part in self.parts] != list(range(1, len(self.parts) + 1)):
+            raise ValueError("a video's parts are numbered 1 to N in video order")
+        return self
+
+    @property
+    def seconds(self) -> float:
+        """How long the whole video lasts: its parts' lengths, joined (derived)."""
+        return float(sum(part.seconds for part in self.parts))
+
+
+class RefitVideoRecipe(NamedTuple):
+    """What `refit_video_recipe` gives back: the recipe on its new parts, and every block
+    of the whole video it had to take out because it would start at or after the new end
+    (in their original order) — returned, never lost in silence: the screen tells the
+    owner which texts and effects no longer fit."""
+
+    recipe: VideoRecipe
+    dropped_text_layers: tuple[VideoTextLayer, ...]
+    dropped_effects: tuple[EffectUse, ...]
+
+
+def refit_video_recipe(recipe: VideoRecipe, parts: Sequence[PartRecipe]) -> RefitVideoRecipe:
+    """The whole video's recipe after its parts were reordered, added, removed or trimmed
+    (pure): `parts` is the new order (renumbered 1..N here). Each part's own effects and
+    texts move with it untouched — their times are the part's. Each block of the WHOLE
+    video (`text_layers`, `effects`) keeps its ABSOLUTE time: a block ending past the new
+    end is cut at it; one that would START at or after it is taken out and returned in
+    `dropped_*` (the decision of ED-15: dropped and reported, not refused — reordering
+    must always be possible). A block with no end (a text's `end_s` None, an effect with
+    no span) still runs to the end, whatever it is now. An empty `parts` is a
+    `ValueError`: a video by parts has at least one part."""
+    if not parts:
+        raise ValueError("a video by parts keeps at least one part")
+    renumbered = tuple(
+        part if part.index == at else part.model_copy(update={"index": at})
+        for at, part in enumerate(parts, 1)
+    )
+    total = float(sum(part.seconds for part in renumbered))
+    texts: list[VideoTextLayer] = []
+    dropped_texts: list[VideoTextLayer] = []
+    for layer in recipe.text_layers:
+        if layer.start_s >= total:
+            dropped_texts.append(layer)
+        elif layer.end_s is not None and layer.end_s > total:
+            texts.append(layer.model_copy(update={"end_s": total}))
+        else:
+            texts.append(layer)
+    effects: list[EffectUse] = []
+    dropped_effects: list[EffectUse] = []
+    for use in recipe.effects:
+        if use.start_s is None or use.end_s is None:
+            effects.append(use)
+        elif use.start_s >= total:
+            dropped_effects.append(use)
+        elif use.end_s > total:
+            effects.append(use.model_copy(update={"end_s": total}))
+        else:
+            effects.append(use)
+    refit = VideoRecipe(parts=renumbered, text_layers=tuple(texts), effects=tuple(effects))
+    return RefitVideoRecipe(refit, tuple(dropped_texts), tuple(dropped_effects))
+
+
+#: m-25119867: a refusal code a plan entry may carry (`ClipAvatarSlot.refused`).
+_PLAN_REFUSAL = r"^[a-z0-9_]*$"
+
+
+class ClipAvatarSlot(BaseModel):
+    """m-25119867 (option B of m-25112920): one avatar block a `local` Clip waits for,
+    chosen at its first «Crear». `slot` is the block's `part_index` under the Clip (1 to
+    `PARTS_MAX`, migration 0119's range); `at` the index of the owner's stretch it goes
+    BEFORE (`len(segments)` = at the end; equal `at` keep slot order); `seconds_estimate`
+    its script read aloud, the length the screen drew it with. `refused` is the server's
+    code when the block cannot go into the Clip as it came out (`clip_too_long`): the
+    owner retries or removes it (m-25119867 PR 2). Pure data, server-owned, in
+    `content_briefs.media`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slot: int = Field(ge=1, le=PARTS_MAX)
+    at: int = Field(ge=0, le=SEGMENTS_MAX)
+    seconds_estimate: int = Field(ge=1, le=int(LOCAL_TOTAL_MAX_S))
+    refused: str | None = Field(default=None, max_length=40, pattern=_PLAN_REFUSAL)
+    #: When the server first saw this block failed (or refused it): the Clip waits for the
+    #: owner `CLIP_AVATAR_OWNER_WAIT` (72 h, ADR 50 §11 P2) from the latest one. None while
+    #: the block is fine; a retry clears it.
+    failed_at: datetime | None = None
+
+
+def _plan_slots_unique(plan: tuple[ClipAvatarSlot, ...]) -> tuple[ClipAvatarSlot, ...]:
+    if len({entry.slot for entry in plan}) != len(plan):
+        raise ValueError("each avatar block of a Clip has its own slot")
+    return plan
+
+
+# -- m-25128784 (ADR 50 §12): the «Personajes» track of a Clip ----------------------------
+
+#: A scene lasts 5 to 10 whole seconds (ADR 50 §12.1).
+CHARACTER_SCENE_MIN_S = 5
+CHARACTER_SCENE_MAX_S = 10
+#: At most 3 scenes in one video (§12.2) — they never overlap.
+CHARACTER_SCENES_MAX = 3
+#: The line fits in its scene: at most `15 × (duration − 2.5)` characters — 37 at 5 s,
+#: 82 at 8 s, 112 at 10 s. `[H]` from AVESC-001: the character started speaking between
+#: second 2.0 and 5.9 and read about 14 characters a second.
+CHARACTER_LINE_CHARS_PER_SECOND = 15
+CHARACTER_LINE_LEAD_S = 2.5
+#: Two scenes touch, never overlap: a tolerance for the editor's float seconds.
+_SCENE_EPSILON_S = 1e-6
+
+
+def character_line_max_chars(duration: int) -> int:
+    """How many characters the line of a `duration`-second scene may have (§12.2)."""
+    import math  # noqa: PLC0415
+
+    return math.floor(CHARACTER_LINE_CHARS_PER_SECOND * (duration - CHARACTER_LINE_LEAD_S))
+
+
+class CharacterSceneProduct(BaseModel):
+    """The product the character shows: a Catálogo product and one of its photos, sent
+    as a reference — never drawn again (ADR 50 §12.3)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    product_id: UUID
+    photo_key: str = Field(min_length=1, max_length=500)
+
+
+class CharacterSceneBackground(BaseModel):
+    """Where the scene happens: a photo of the place the owner uploaded (`photo`) or a
+    background Seedream drew from the owner's description, already kept (`drawn`, its
+    prompt asks for no signs nor letters — R6). Either way a file of this business."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str = Field(min_length=1, max_length=500)
+    source: Literal["photo", "drawn"] = "photo"
+
+
+class CharacterSceneItem(BaseModel):
+    """One appearance of the brand's saved character in a Clip (ADR 50 §12.2): its own
+    scene, `duration` whole seconds from `start` of the Clip's output, that REPLACES what
+    the owner had there (the Clip does not get longer). `line` is what the character
+    says — written by the owner or suggested and approved by them (`line_suggested`,
+    with the suggestion's prompt version, m-25129386). `transition_in` is how the scene
+    comes in (any library transition, §12.6 — refused by the server until the assembly
+    draws it, m-25128784 PR 2); it always leaves with «Corte». Written by
+    the editor; the server checks the whole track before writing or paying."""
+
+    model_config = ConfigDict(frozen=True)
+
+    character_id: UUID
+    product: CharacterSceneProduct
+    background: CharacterSceneBackground
+    line: str = Field(min_length=1, max_length=500)
+    start: float = Field(ge=0, le=LOCAL_TOTAL_MAX_S)
+    duration: int
+    line_suggested: bool = False
+    line_prompt_version: str | None = Field(default=None, max_length=60)
+    #: The scene's own stable key, minted by the editor when the scene is added and kept
+    #: while it is edited (m-25129386): what «Sugerir con IA» counts its daily cap by.
+    #: Never part of the scene's digest (`character_scene.scene_inputs`): moving or
+    #: re-keying a scene changes nothing that is paid.
+    key: UUID | None = None
+    transition_in: EffectUse | None = None
+    #: Server-owned (m-25128784 PR 2): when the Clip's wait first saw this scene failed —
+    #: its failure email goes out with it and the Clip waits for the owner 72 h from the
+    #: latest one (ADR 50 §12.1, §11 P2). None while the scene is fine; never sent by the
+    #: editor (a «Crear» with it is refused) and never part of the scene's digest.
+    failed_at: datetime | None = None
+
+    @field_validator("line")
+    @classmethod
+    def _line_said(cls, value: str) -> str:
+        line = " ".join(value.split())
+        if not line:
+            raise PydanticCustomError("character_line_empty", "the character has to say something")
+        return line
+
+    @field_validator("transition_in")
+    @classmethod
+    def _cut_is_none(cls, value: EffectUse | None) -> EffectUse | None:
+        return None if value is not None and value.effect_id == CUT_EFFECT_ID else value
+
+    @model_validator(mode="after")
+    def _fits(self) -> CharacterSceneItem:
+        if not CHARACTER_SCENE_MIN_S <= self.duration <= CHARACTER_SCENE_MAX_S:
+            raise PydanticCustomError(
+                "character_scene_duration",
+                "a scene lasts {low} to {high} whole seconds, not {duration}",
+                {
+                    "low": CHARACTER_SCENE_MIN_S,
+                    "high": CHARACTER_SCENE_MAX_S,
+                    "duration": self.duration,
+                },
+            )
+        limit = character_line_max_chars(self.duration)
+        if len(self.line) > limit:
+            raise PydanticCustomError(
+                "character_line_too_long",
+                "the line has {chars} characters; a {duration}-second scene takes {limit}",
+                {"chars": len(self.line), "duration": self.duration, "limit": limit},
+            )
+        return self
+
+    @property
+    def end(self) -> float:
+        return self.start + self.duration
+
+
+def _scenes_apart(scenes: tuple[CharacterSceneItem, ...]) -> tuple[CharacterSceneItem, ...]:
+    """ADR 50 §12.2: at most `CHARACTER_SCENES_MAX` scenes, one at a time."""
+    if len(scenes) > CHARACTER_SCENES_MAX:
+        raise PydanticCustomError(
+            "too_many_character_scenes",
+            "a video has at most {cap} scenes, not {count}",
+            {"cap": CHARACTER_SCENES_MAX, "count": len(scenes)},
+        )
+    ordered = sorted(scenes, key=lambda scene: scene.start)
+    for before, after in zip(ordered, ordered[1:], strict=False):
+        if after.start < before.end - _SCENE_EPSILON_S:
+            raise PydanticCustomError(
+                "character_scenes_overlap", "two scenes cannot play at the same time"
+            )
+    return scenes
 
 
 class MediaInputs(BaseModel):
@@ -1250,10 +2045,11 @@ class MediaInputs(BaseModel):
     #: refused before anything is written or paid until EF-05/EF-06 produce it.
     clip_reference_mode: Literal["motion", "edit", "extend", "local"] = "motion"
     #: EF-02 (ADR 50): a Clip's recipe, as `_PartSource` keeps a part's — on a CHILD it
-    #: is copied from its `part`; on the PARENT of a video by parts `text_layer` is the
-    #: whole video's text and `effects`/`segments` stay empty (each part has its own).
+    #: is copied from its `part`; on the PARENT of a video by parts `text_layers` are the
+    #: whole video's texts and `effects`/`segments` stay empty (each part has its own).
+    #: ED-15: up to `TEXT_LAYERS_MAX` texts; a stored `text_layer` reads as one.
     effects: tuple[EffectUse, ...] = Field(default=(), max_length=EFFECTS_MAX)
-    text_layer: VideoTextLayer | None = None
+    text_layers: TextLayers = ()
     segments: tuple[SourceSegment, ...] = Field(default=(), max_length=SEGMENTS_MAX)
     mode_rule_version: int = Field(default=0, ge=0)
     mode_reason: str = Field(default="", max_length=40, pattern=r"^[a-z0-9_]*$")
@@ -1263,6 +2059,35 @@ class MediaInputs(BaseModel):
     #: EF-06 —, produced byte for byte by today's `_clip`; ≥ 1 delegates to
     #: `qualify_api.creative.video_pipeline`. `create_draft` resets what a caller sends.
     effects_pipeline_version: int = Field(default=0, ge=0)
+    #: Server-owned (m-25112920, ADR 50 amendment [PROPUESTO]): this avatar brief is a
+    #: BLOCK of a Clip — a child `AVATAR_VIDEO` / `ANIMATED_AVATAR_VIDEO` draft under the
+    #: Clip (`parent_draft_id`), whose talking video enters the Clip's recipe as a video
+    #: stretch. Only `qualify_api.creative.clip_avatar` sets it; `create_draft` refuses a
+    #: brief that carries it (`check_part_link`: a block never exists loose). Kept in
+    #: `content_briefs.media` (no migration); False for
+    #: every brief stored before it, which reads exactly as it did.
+    clip_avatar_block: bool = False
+    #: Server-owned (m-25119867, option B): the avatar blocks a `local` Clip chosen at
+    #: its first «Crear» waits for, before it is assembled once
+    #: (`qualify_api.creative.clip_avatar.create_clip_with_blocks`). Only that service sets
+    #: it; `create_draft` refuses a brief that carries it. When every block is made, the
+    #: Clip gets a new brief with their videos as stretches and this plan empty. Empty on
+    #: every brief stored before it, which reads exactly as it did.
+    clip_avatar_plan: Annotated[tuple[ClipAvatarSlot, ...], AfterValidator(_plan_slots_unique)] = (
+        Field(default=(), max_length=PARTS_MAX)
+    )
+    #: m-25128784 (ADR 50 §12): the «Personajes» track of a `local` Clip — each item a
+    #: scene of the brand's saved character that replaces the owner's video in its
+    #: window. On a `CHARACTER_SCENE` child it holds exactly that scene. Empty on every
+    #: brief stored before it, which reads exactly as it did.
+    character_scenes: Annotated[tuple[CharacterSceneItem, ...], AfterValidator(_scenes_apart)] = ()
+    #: Server-owned (m-25119867, provenance): the brief the owner sent that the server
+    #: derived this one from (`content_briefs.id`) — a Clip's brief with its avatar blocks'
+    #: videos put in its recipe (option B, `ContentService._replace_clip_brief`) or with a
+    #: block placed (option A, `ClipAvatarService.place_block`); a brief derived from a
+    #: derived one keeps pointing to the owner's. `create_draft` clears it. None on every
+    #: brief the owner sent and on every one stored before it.
+    derived_from_brief_id: UUID | None = None
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved
     #: CTAs on the text surfaces the original reel ALREADY shows (never new ones). Off by
     #: default; read only by the edit-clip prompt compiler 1 (`prompt_compiler_version`).
@@ -1314,13 +2139,35 @@ class MediaInputs(BaseModel):
     #: Video by parts, a CHILD (a `CLIP` draft with `parent_draft_id`): its place in the
     #: parent's plan. Its `duration_seconds` is then the part's `generation_seconds`.
     part: PartRef | None = None
+    #: m-25129405 (ADR 50 §13.2): a normal `local` Clip's «partes con IA» — what each
+    #: `ai_part` block of `segments` is made from (its `key` is `ai_part:<n>`, `n` the
+    #: position here from 0), one entry per block, each a `VideoPartPlan` unchanged. Its
+    #: join is the block's `transition_in`, never the entry's. Empty on every other brief
+    #: and on every one stored before it. Checked by `validate_recipe`.
+    ai_parts: tuple[VideoPartPlan, ...] = Field(default=(), max_length=PARTS_MAX)
+    #: m-25142725: a normal `local` Clip's reference tracks (`ClipReference`), in seconds
+    #: of the final video, and which contract they follow: 0 = every brief before them
+    #: (the old per-part `clip_*_keys` are read as today); 1 = the tracks, and the old
+    #: fields are refused (`references_and_old_fields`). Checked by `validate_recipe`.
+    clip_references: tuple[ClipReference, ...] = Field(default=(), max_length=CLIP_REFERENCES_MAX)
+    references_version: int = Field(default=0, ge=0, le=1)
     #: Video by parts, the PARENT: who proposed its plan without a reel (VE-14); None
-    #: when the plan came from a reel or the owner built it himself.
+    #: when the plan came from a reel or the owner built it himself. m-25026636: also a
+    #: local Clip's (not a part's), when «Pedir una idea» proposed its `ai_parts`.
     parts_provenance: PartsProvenance | None = None
     #: Video by parts, the PARENT (m-24921081): what the owner asked to create of its
     #: parts and the outcome of the last attempt. None on a parent whose parts are
     #: created only on the screen's own ask, and on any other piece.
     parts_request: PartsRequest | None = None
+    #: Video by parts, the PARENT (ED-15): the recipe of the whole video — its
+    #: parts and what crosses them, in seconds of the WHOLE video (`VideoRecipe`). None
+    #: on every brief stored before it and on any other piece (`effects_not_for_kind`).
+    video_recipe: VideoRecipe | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_text_layer(cls, value: object) -> object:
+        return _text_layers_from_legacy(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -1362,6 +2209,8 @@ class MediaInputs(BaseModel):
                 *self.clip_image_keys,
                 self.clip_first_frame_key,
                 self.clip_last_frame_key,
+                # m-25142725: a photo on a Clip's reference tracks
+                *(ref.key for ref in self.clip_references if ref.kind == "photo"),
             )
             if key
         )
@@ -1374,6 +2223,12 @@ class MediaInputs(BaseModel):
             key not in selected_images for key in pin_keys
         ):
             raise ValueError("a Pinterest origin belongs to one selected image or frame")
+        # m-25143472: a Pin's image on the tracks keeps its whole provenance — the Pin
+        # behind it is in `source_pins` (the repo's provenance rule)
+        if any(
+            ref.origin == "pinterest" and ref.key not in pin_keys for ref in self.clip_references
+        ):
+            raise ValueError("a Pinterest reference names its Pin in source_pins")
         if self.brand_logo_key in self.brand_logo_reference_keys and not self.brand_logo_in_scene:
             raise ValueError("the same logo cannot be a signature and an in-scene reference")
         additional = set(self.brand_logo_reference_keys) | set(self.brand_element_keys)
@@ -1728,17 +2583,43 @@ class ContentBrief(BaseModel):
     def _recipe_is_for_a_video(self) -> None:
         """EF-02: effects, a video text and stretches of own video belong to a Clip (or a
         part, which is a Clip); the parent of a video by parts keeps only the whole
-        video's text — each part carries its own effects and stretches."""
+        video's texts and (ED-15) its `video_recipe` — each part carries its own effects
+        and stretches."""
         media = self.media
         if self.kind is ContentKind.CLIP:
-            return
-        if self.kind is ContentKind.SHOT_VIDEO:
+            stray = media.video_recipe is not None  # a whole video's recipe is a parent's
+        elif self.kind is ContentKind.SHOT_VIDEO:
             stray = bool(media.effects or media.segments)
         else:
-            stray = bool(media.effects or media.segments or media.text_layer is not None)
+            stray = bool(
+                media.effects
+                or media.segments
+                or media.text_layers
+                or media.video_recipe is not None
+            )
         if stray:
             raise PydanticCustomError(
                 "effects_not_for_kind", "effects and stretches of video are for a video"
+            )
+        if media.clip_avatar_plan and (
+            self.kind is not ContentKind.CLIP
+            or media.part is not None
+            or media.clip_reference_mode != "local"
+        ):
+            # m-25119867: only a Clip of the owner's own photos and videos waits for blocks
+            raise ValueError("avatar blocks are planned only in a local Clip")
+        if self.kind is ContentKind.CHARACTER_SCENE:
+            # m-25128784: a scene's brief carries exactly its own scene
+            if len(media.character_scenes) != 1:
+                raise ValueError("a character scene's brief holds exactly its scene")
+        elif media.character_scenes and (
+            self.kind is not ContentKind.CLIP
+            or media.part is not None
+            or media.clip_reference_mode != "local"
+        ):
+            # m-25128784: only a Clip of the owner's own photos and videos has scenes
+            raise PydanticCustomError(
+                "character_scene_not_local", "character scenes go only in a local Clip"
             )
 
     def _parts_are_coherent(self) -> None:
@@ -1801,13 +2682,15 @@ class ContentBrief(BaseModel):
                 ]
                 if len(ordinary) > 1:
                     raise ValueError("two parts cannot cover the same cut of a reel")
-        elif (
-            media.parts
-            or media.parts_removed
-            or media.parts_provenance is not None
-            or media.parts_request is not None
-        ):
+        elif media.parts or media.parts_removed or media.parts_request is not None:
             raise ValueError("a plan of parts is for a video by parts")
+        elif media.parts_provenance is not None and (
+            self.kind is not ContentKind.CLIP
+            or media.part is not None
+            or media.clip_reference_mode != "local"
+        ):
+            # m-25026636: «Pedir una idea» also proposes a local Clip's AI parts
+            raise ValueError("a proposal's provenance is for a video by parts or a local clip")
         part = media.part
         if part is None:
             if media.clip_reference_mode == "extend":
@@ -1815,7 +2698,8 @@ class ContentBrief(BaseModel):
             return
         if self.kind is not ContentKind.CLIP:
             raise ValueError("a part of a video by parts is a clip")
-        if part.mode == "extend" and part.index == 1:
+        if part.mode == "extend" and part.index == 1 and part.extend_own is None:
+            # m-25129406: a Clip's first AI part may continue the owner's own video
             raise ValueError("the first part cannot continue a previous one")
         expected = CLIP_MODE_OF_PART[part.mode]
         if media.clip_reference_mode != expected:
@@ -1837,6 +2721,10 @@ class ContentBrief(BaseModel):
         `MediaWrite.ai_generated`): a flyer stored before `ad_mode` existed is still
         rendered by Seedream when it is wired — the producer infers the mode — and only
         the producer's output can say so."""
+        if self.kind is ContentKind.CLIP and self.media.clip_reference_mode == "local":
+            # EF-06: «Tu video, con efectos» is the owner's own video, cut and sped up
+            # here with no model: not AI imagery (its asset says `ai_generated=False`)
+            return False
         # an advertising image with a mode is GENERATED by Seedream since 2026-10-07: its
         # photograph is AI imagery even though the product in it is the operator's
         generated_ad = self.kind is ContentKind.STATIC_FLYER and self.media.ad_mode is not None

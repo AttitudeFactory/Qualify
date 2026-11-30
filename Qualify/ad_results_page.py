@@ -5,8 +5,19 @@ from __future__ import annotations
 import reflex as rx
 from qualify_api.ads.status_webhook import SUBSCRIBE_OFFER
 
+from .ad_month_plan_ui import month_plan_card
 from .ad_results_state import AdResultsState as S
-from .ad_results_vm import URGENT_PAUSE, AdDayVM, AdResultVM, AlertAccountVM
+from .ad_results_vm import (
+    ADVICE_NOTE,
+    EDIT_STOP_SPEND,
+    PAUSE_HERE,
+    URGENT_PAUSE,
+    AdDayVM,
+    AdResultVM,
+    AlertAccountVM,
+)
+from .investment_profile_page import investment_profile_card
+from .promotion_vm import STORY_AD_LABEL, STORY_SEE_PIECE
 from .ui import (
     app_shell,
     callout,
@@ -31,36 +42,77 @@ def _fact(label: str, value: str | rx.Var[str]) -> rx.Component:
     )
 
 
+def _story_mark(row: rx.Var[AdResultVM]) -> rx.Component:
+    """N3 (m-25142902): a story ad says so, with its 9:16 picture when the piece has one."""
+    return rx.cond(
+        row.story,
+        rx.hstack(
+            rx.cond(
+                row.story_image != "",
+                rx.image(
+                    src=row.story_image,
+                    alt="",
+                    width="3rem",
+                    aspect_ratio="9 / 16",
+                    object_fit="cover",
+                    border_radius="6px",
+                    flex_shrink="0",
+                ),
+            ),
+            rx.badge(rx.icon("smartphone", size=12), STORY_AD_LABEL, variant="soft"),
+            align="center",
+            spacing="2",
+        ),
+    )
+
+
 def _ad(row: rx.Var[AdResultVM]) -> rx.Component:
-    return rx.link(
-        card(
-            rx.vstack(
-                signal_pill(row.status_label, row.tone),
-                rx.cond(
-                    row.stale | row.refresh_failed,
-                    rx.text("Actualiza con Meta para comprobar el estado actual.", size="2"),
+    # Two links side by side, never one inside the other: the ad, and its historia.
+    return card(
+        rx.vstack(
+            rx.link(
+                rx.vstack(
+                    signal_pill(row.status_label, row.tone),
+                    _story_mark(row),
+                    rx.cond(
+                        row.stale | row.refresh_failed,
+                        rx.text("Actualiza con Meta para comprobar el estado actual.", size="2"),
+                    ),
+                    rx.text(row.title, weight="medium", class_name="q-clamp-3"),
+                    rx.text(row.account, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
+                    _fact("Presupuesto aprobado al crear", row.approved_budget),
+                    rx.text("Última consulta: " + row.checked_label, size="1", color=T.TEXT_MUTED),
+                    rx.cond(
+                        row.rejection_reason != "",
+                        rx.text(row.rejection_reason, size="2", overflow_wrap="anywhere"),
+                    ),
+                    rx.text("Ver estado y resultados →", size="2"),
+                    align_items="start",
+                    spacing="3",
+                    width="100%",
                 ),
-                rx.text(row.title, weight="medium", class_name="q-clamp-3"),
-                rx.text(row.account, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
-                _fact("Presupuesto aprobado al crear", row.approved_budget),
-                rx.text("Última consulta: " + row.checked_label, size="1", color=T.TEXT_MUTED),
-                rx.cond(
-                    row.rejection_reason != "",
-                    rx.text(row.rejection_reason, size="2", overflow_wrap="anywhere"),
-                ),
-                rx.text("Ver estado y resultados →", size="2"),
-                align_items="start",
-                spacing="3",
+                href="/promotions/" + row.id,
+                underline="none",
+                color="inherit",
+                display="block",
+                min_height="44px",
                 width="100%",
             ),
-            interactive=True,
+            rx.cond(
+                row.story,
+                rx.link(
+                    STORY_SEE_PIECE,
+                    href=row.fix_href,
+                    size="2",
+                    min_height="44px",
+                    display="inline-flex",
+                    align_items="center",
+                ),
+            ),
+            align_items="start",
+            spacing="2",
             width="100%",
         ),
-        href="/promotions/" + row.id,
-        underline="none",
-        color="inherit",
-        display="block",
-        min_height="44px",
         width="100%",
     )
 
@@ -161,8 +213,10 @@ def ad_results_index() -> rx.Component:
                 ),
                 width="100%",
             ),
+            investment_profile_card(),
             rx.cond(S.error != "", callout(S.error, "error")),
             rx.cond(S.loading, rx.fragment(), _alerts()),
+            month_plan_card(),
             rx.cond(
                 S.loading,
                 skeleton_card(4),
@@ -290,12 +344,12 @@ def _edit_confirmation() -> rx.Component:
             rx.vstack(
                 rx.cond(S.error != "", callout(S.error, "error")),
                 rx.cond(S.edit_warning != "", callout(S.edit_warning, "warn")),
-                rx.cond(S.change_pending, callout(URGENT_PAUSE, "warn")),
+                rx.cond(S.change_pending, callout(EDIT_STOP_SPEND, "warn")),
                 rx.cond(
                     S.edit_action == "budget",
                     rx.vstack(
                         rx.text(
-                            "Nuevo presupuesto total en pesos colombianos",
+                            "Nuevo presupuesto total en " + S.edit_unit,
                             as_="label",
                             html_for="ad-edit-budget",
                         ),
@@ -309,7 +363,7 @@ def _edit_confirmation() -> rx.Component:
                             width="100%",
                         ),
                         rx.text(
-                            "Escribe pesos completos, sin puntos ni comas. "
+                            "Escribe el monto en " + S.edit_unit + " enteros, sin puntos ni comas. "
                             "El nuevo total debe ser mayor al actual.",
                             size="2",
                         ),
@@ -321,7 +375,7 @@ def _edit_confirmation() -> rx.Component:
                     S.edit_action == "budget_down",
                     rx.vstack(
                         rx.text(
-                            "Nuevo presupuesto total en pesos colombianos",
+                            "Nuevo presupuesto total en " + S.edit_unit,
                             as_="label",
                             html_for="ad-edit-budget-down",
                         ),
@@ -346,7 +400,7 @@ def _edit_confirmation() -> rx.Component:
                             weight="medium",
                         ),
                         rx.text(
-                            "Escribe pesos completos, sin puntos ni comas. "
+                            "Escribe el monto en " + S.edit_unit + " enteros, sin puntos ni comas. "
                             "Es el total para todo el anuncio, no por día.",
                             size="2",
                         ),
@@ -450,11 +504,18 @@ def _management() -> rx.Component:
         rx.vstack(
             rx.heading("Controla este anuncio", size="4", as_="h2"),
             rx.cond(
-                S.change_pending
-                | S.detail.promotion.operation_pending
-                | S.detail.promotion.stale
-                | S.detail.promotion.refresh_failed,
-                callout(URGENT_PAUSE, "warn"),
+                ~S.detail.promotion.can_pause,
+                rx.cond(
+                    S.change_pending
+                    | S.detail.promotion.operation_pending
+                    | S.detail.promotion.stale
+                    | S.detail.promotion.refresh_failed,
+                    callout(URGENT_PAUSE, "warn"),
+                ),
+                rx.cond(
+                    S.change_pending | S.detail.promotion.operation_pending,
+                    callout(PAUSE_HERE, "info"),
+                ),
             ),
             rx.button(
                 "Pausar anuncio",
@@ -524,6 +585,57 @@ def _management() -> rx.Component:
     )
 
 
+def _advice() -> rx.Component:
+    """The traffic light (m-25091390): one recommendation, at most one raise button that
+    opens the usual check-and-confirm edit. Shown only when the backend has a current one."""
+    advice = S.detail.advice
+    return rx.cond(
+        advice.shown,
+        card(
+            rx.vstack(
+                rx.heading("Qué te recomendamos", size="4", as_="h2"),
+                signal_pill(advice.label, advice.tone, size="2"),
+                rx.text(advice.message, size="3"),
+                rx.foreach(advice.meta, lambda line: rx.text(line, size="2")),
+                rx.cond(
+                    advice.can_raise,
+                    rx.button(
+                        advice.raise_label,
+                        on_click=S.open_advised_raise,
+                        disabled=S.busy | ~S.detail.promotion.can_manage | S.change_pending,
+                        min_height="44px",
+                        size="3",
+                        width=rx.breakpoints(initial="100%", sm="auto"),
+                    ),
+                ),
+                rx.cond(
+                    advice.new_piece,
+                    rx.link(
+                        rx.button("Crear publicación", variant="outline", min_height="44px"),
+                        href="/create",
+                    ),
+                ),
+                rx.cond(
+                    advice.profile_link,
+                    rx.link(
+                        rx.button(
+                            "Calcular cuánto puedo pagar por cliente",
+                            variant="outline",
+                            min_height="44px",
+                        ),
+                        href="/promotions/perfil",
+                    ),
+                ),
+                rx.text(ADVICE_NOTE, size="1", color=T.TEXT_MUTED),
+                spacing="3",
+                align_items="start",
+                width="100%",
+            ),
+            width="100%",
+        ),
+    )
+
+
 def _detail_facts() -> rx.Component:
     return rx.vstack(
         _fact("Cuenta para anuncios", S.detail.promotion.account),
@@ -557,6 +669,23 @@ def _detail() -> rx.Component:
                     ),
                 ),
                 rx.heading(S.detail.promotion.title, size="4", as_="h2", overflow_wrap="anywhere"),
+                rx.cond(
+                    S.detail.promotion.story,
+                    rx.hstack(
+                        rx.badge(rx.icon("smartphone", size=12), STORY_AD_LABEL, variant="soft"),
+                        rx.link(
+                            STORY_SEE_PIECE,
+                            href=S.detail.promotion.fix_href,
+                            size="2",
+                            min_height="44px",
+                            display="inline-flex",
+                            align_items="center",
+                        ),
+                        align="center",
+                        spacing="3",
+                        wrap="wrap",
+                    ),
+                ),
                 rx.cond(
                     S.detail.promotion.rejection_reason != "",
                     callout(S.detail.promotion.rejection_reason, "error"),
@@ -605,6 +734,7 @@ def _detail() -> rx.Component:
             ),
             width="100%",
         ),
+        _advice(),
         card(
             rx.vstack(
                 _fact("Conversaciones vinculadas en Qualify", S.detail.observed_conversations),
@@ -614,6 +744,14 @@ def _detail() -> rx.Component:
                     size="2",
                     color=T.TEXT_MUTED,
                 ),
+                rx.grid(
+                    _fact("Clientes interesados en comprar", S.detail.interested_people),
+                    _fact("Costo por cliente interesado", S.detail.interested_cost),
+                    columns=rx.breakpoints(initial="1", sm="2"),
+                    spacing="3",
+                    width="100%",
+                ),
+                rx.text(S.detail.interested_note, size="2", color=T.TEXT_MUTED),
                 spacing="2",
                 align_items="start",
                 width="100%",

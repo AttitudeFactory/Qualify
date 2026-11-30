@@ -7,8 +7,12 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from qualify_api.ads.interested_cost import InterestedCost
+    from qualify_api.ads.traffic_light import Advice
 
 PIPELINE_VERSION = "ad-results-v1"
 MANAGEMENT_REASON = (
@@ -65,6 +69,9 @@ class PromotionResultSummary:
     operation_pending: bool = False
     # The piece the promotion came from, so a rejected ad can lead back to it (m-25026344).
     content_draft_id: UUID | None = None
+    # N3 (m-25142902): a story-only ad, and the object key of its 9:16 image ("" if none).
+    story: bool = False
+    story_image_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,6 +97,11 @@ class PromotionResults:
     insights_stale: bool = True
     insights_refresh_failed: bool = False
     observed_conversations: int | None = None
+    # m-25091390: the traffic light of the same read, only with QUALIFY_ADS_TRAFFIC_LIGHT.
+    advice: Advice | None = None
+    # m-25091391: cost per interested client from our own conversations, with or without
+    # the traffic light.
+    interested_cost: InterestedCost | None = None
 
 
 def nonnegative(value: Any, *, integer: bool = False) -> Decimal | int | None:

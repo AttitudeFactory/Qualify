@@ -2,7 +2,7 @@
 responder»; what WhatsApp's own list offered and the single list lacked is there now.
 
 - «Abiertos» (WhatsApp's default chip: the open chats, answered or not) is the single
-  list's «Todos» — the same rule; `?filtro=abiertos` lands on it.
+  list's «Abiertos» — the same rule; `?filtro=abiertos` lands on it.
 - The number choice: drawn only for a business with two or more WhatsApp numbers (and
   not on the Instagram view); it narrows the list AND its chips to that number; an id
   the business does not own never narrows anything.
@@ -67,11 +67,11 @@ class _Tally:
 
 def test_abiertos_is_the_lists_todos() -> None:
     """WhatsApp's «Abiertos» listed `status = 'open'` chats, answered or not: the single
-    list's «Todos» (proven against Postgres in `test_inbox_unified_numbers_db.py`)."""
+    list's «Abiertos» (proven against Postgres in `test_inbox_unified_numbers_db.py`)."""
     assert filter_from_params({"filtro": "abiertos"}) == FILTER_ALL
     assert filter_from_params({"filtro": "sin-leer"}) == FILTER_AWAITING
     assert filter_from_params({"filtro": "cerrados"}) == FILTER_CLOSED
-    # One chip for it, not two with the same number: «Todos» lists both channels' open chats.
+    # One chip for it, not two with the same number: «Abiertos» lists both channels' open chats.
     keys = [c.key for c in filter_chips(_Tally(), FILTER_ALL, ALL_CHANNELS)]
     assert keys.count(FILTER_ALL) == 1 and "abiertos" not in keys
 
@@ -110,7 +110,7 @@ def test_the_chips_count_the_number_on_screen() -> None:
     assert count_of(tally, FILTER_AWAITING, CHANNEL_WHATSAPP) == 3
     assert count_of(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, SECOND) == 2
     labels = [c.label for c in filter_chips(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, SECOND)]
-    assert labels == ["Por responder · 2", "Todos · 2", "Cerrados · 1", "Pago por revisar · 1"]
+    assert labels == ["Por responder · 2", "Abiertos · 2", "Cerrados · 1", "Pago por revisar · 1"]
     # FIRST has nothing to check: «Pago por revisar» is not drawn on it.
     first = [c.key for c in filter_chips(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, FIRST)]
     assert "pago_por_revisar" not in first
@@ -295,16 +295,15 @@ async def test_a_dropped_number_tidies_the_address(fake: _Fake) -> None:  # noqa
 # --- UX review ------------------------------------------------------------------------------
 
 
-def test_whatsapp_says_where_the_chats_went_with_this_numbers_way_there() -> None:
+def test_the_chats_notice_left_with_the_whatsapp_screen() -> None:
+    """m-25027373: `/whatsapp` draws nothing, so its «Tus chats de WhatsApp se responden
+    en Por responder» notice (and its link) left with it."""
+    from . import whatsapp_vm
     from .whatsapp_state import WhatsAppState
-    from .whatsapp_vm import CHATS_MOVED_ACTION, CHATS_MOVED_NOTICE, WHATSAPP_SUBTITLE
 
-    assert CHATS_MOVED_NOTICE == "Tus chats de WhatsApp se responden en Por responder."
-    assert CHATS_MOVED_ACTION == "Ir a Por responder"
-    assert WHATSAPP_SUBTITLE.startswith("Revisa que tu WhatsApp funcione")
-    state = WhatsAppState()
-    state.selected_connection_id = FIRST
-    assert state.chats_href == f"/responder?tab=mensajes&canal=whatsapp&numero={FIRST}"
+    for gone in ("CHATS_MOVED_NOTICE", "CHATS_MOVED_ACTION", "WHATSAPP_SUBTITLE"):
+        assert not hasattr(whatsapp_vm, gone), gone
+    assert "chats_href" not in WhatsAppState.computed_vars
 
 
 def test_the_header_number_select_fits_a_phone_row_with_the_theme_button() -> None:
@@ -328,7 +327,7 @@ def test_an_empty_whatsapp_view_offers_a_qr_code() -> None:
     assert empty_for(FILTER_CLOSED, connected, CHANNEL_WHATSAPP).action == "awaiting"
     assert (EMPTY_QR_LABEL, EMPTY_QR_HREF) == (
         "Crear un código QR",
-        "/whatsapp?tab=numero&sub=qr",
+        "/chats/ajustes/whatsapp/codigos-qr",  # m-25027373
     )
     from .whatsapp_vm import TAB_QR, tab_url
 
