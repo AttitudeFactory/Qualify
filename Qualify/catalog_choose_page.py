@@ -30,7 +30,7 @@ from .catalog_choose_vm import (
 from .catalog_gallery_state import CatalogGalleryState
 from .catalog_state import CatalogState
 from .post_card import viewable_src
-from .ui import media_thumb, section, tone_badge
+from .ui import choice_card_number, media_thumb, section, tone_badge
 from .ui import tokens as T
 
 __all__ = ["choice_grid", "choose_button", "choose_view", "product_choice_group"]
@@ -95,11 +95,23 @@ def _picture(c: rx.Var[ChoiceVM]) -> rx.Component:
     )
 
 
-def _tile(c: rx.Var[ChoiceVM], on_pick: Callable[[rx.Var[str]], Any]) -> rx.Component:
+def _tile(
+    c: rx.Var[ChoiceVM],
+    on_pick: Callable[[rx.Var[str]], Any],
+    numbers: rx.Var[dict[str, str]] | None = None,
+) -> rx.Component:
     # chosen here (its number), or — the generator's «Tu Galería», m-25026648 — already
     # among the slot's files («Ya está»): both drawn chosen, as every other tab draws
     # what the slot holds (CM-5 never sets `added`)
     on = (c.order > 0) | c.added
+    added = c.added
+    extra: list[rx.Component] = []
+    if numbers is not None:
+        # m-25143472: «Mostrar a la IA» — what is chosen wears its place in the order it
+        # goes on the track (`choice_card_number`), never «Ya está»
+        numbered = numbers.contains(c.token)
+        added = c.added & ~numbered
+        extra = [rx.cond(numbered, choice_card_number(numbers[c.token].to(str)))]
     return rx.el.button(
         rx.box(
             _picture(c),
@@ -121,8 +133,9 @@ def _tile(c: rx.Var[ChoiceVM], on_pick: Callable[[rx.Var[str]], Any]) -> rx.Comp
                     aria_hidden="true",
                 ),
             ),
+            *extra,
             rx.cond(
-                c.added,
+                added,
                 # m-24985141: already among the slot's files (the generator's Galería)
                 rx.box(
                     tone_badge("Ya está", "ok", icon="check"),
@@ -157,12 +170,16 @@ def _tile(c: rx.Var[ChoiceVM], on_pick: Callable[[rx.Var[str]], Any]) -> rx.Comp
 
 
 def choice_grid(
-    choices: rx.Var[list[ChoiceVM]], on_pick: Callable[[rx.Var[str]], Any] = S.pick
+    choices: rx.Var[list[ChoiceVM]],
+    on_pick: Callable[[rx.Var[str]], Any] = S.pick,
+    numbers: rx.Var[dict[str, str]] | None = None,
 ) -> rx.Component:
     """CM-5's tiles in a grid; `on_pick(token)` is the tap (m-24985141: the generator's
-    «Elegir de tu Galería» drawer passes its own)."""
+    «Elegir de tu Galería» drawer passes its own). m-25143472 `numbers`: token → its
+    number in «Mostrar a la IA»'s order, drawn with `choice_card_number`; None (every
+    other use) draws exactly as before."""
     return rx.box(
-        rx.foreach(choices, lambda c: _tile(c, on_pick)),
+        rx.foreach(choices, lambda c: _tile(c, on_pick, numbers)),
         display="grid",
         # three a row on a 360 px phone
         grid_template_columns="repeat(auto-fill, minmax(6.25rem, 1fr))",
@@ -172,11 +189,13 @@ def choice_grid(
 
 
 def product_choice_group(
-    group: rx.Var[ProductChoicesVM], on_pick: Callable[[rx.Var[str]], Any] = S.pick
+    group: rx.Var[ProductChoicesVM],
+    on_pick: Callable[[rx.Var[str]], Any] = S.pick,
+    numbers: rx.Var[dict[str, str]] | None = None,
 ) -> rx.Component:
     return rx.vstack(
         rx.text(group.name, size="2", weight="medium"),
-        choice_grid(group.choices, on_pick),
+        choice_grid(group.choices, on_pick, numbers),
         spacing="2",
         width="100%",
         key=group.name,

@@ -70,6 +70,7 @@ from .ui.primitives import (
     callout,
     choice_card,
     choice_card_check,
+    choice_card_number,
     drawer,
     dropzone,
     progress_panel,
@@ -1086,6 +1087,12 @@ def _ref_panel() -> rx.Component:
                 align_items="start",
             ),
         ),
+        # m-25143472 (P8=A): an Inspiración or Pinterest reference says why it has no
+        # «Usar también en el video»
+        rx.cond(
+            row["foreign"] != "",
+            rx.text(row["foreign"], size="1", color=T.TEXT_MUTED),
+        ),
         rx.cond(
             row["copy"] == "1",
             rx.vstack(
@@ -1106,6 +1113,76 @@ def _ref_panel() -> rx.Component:
         width="100%",
         align_items="start",
         custom_attrs={"data-ref-panel": row["id"]},
+    )
+
+
+def _not_for_video_panel() -> rx.Component:
+    """m-25143472 (P5=A): a block of «Fotos y videos» that only guides the AI — what it
+    is and «Pasar a referencias» (it MOVES it under the nearest AI part, with its same
+    length); without AI parts, only how to fix it."""
+    row = S.clip_nfv_chosen
+    return rx.cond(
+        row["text"] != "",
+        rx.vstack(
+            callout(row["text"], "warn"),
+            rx.cond(
+                row["move"] == "1",
+                rx.vstack(
+                    rx.button(
+                        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                        refs_vm.MOVE_LABEL,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=S.move_clip_block_to_refs(""),
+                    ),
+                    rx.text(row["move_help"], size="1", color=T.TEXT_MUTED),
+                    spacing="1",
+                    align_items="start",
+                ),
+                rx.text(row["hint"], size="1", color=T.TEXT_MUTED),
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
+def _not_for_video_card(card: rx.Var) -> rx.Component:
+    """P9=A: the card under the line for a block the server refuses with
+    `reference_not_for_video`, naming the block, its track and its source; «Pasar a
+    referencias» (with AI parts) and «Ver la foto n»."""
+    return rx.vstack(
+        callout(card["text"], "warn"),
+        rx.hstack(
+            rx.cond(
+                card["move"] == "1",
+                rx.button(
+                    refs_vm.MOVE_LABEL,
+                    type="button",
+                    variant="surface",
+                    size="1",
+                    min_height="44px",
+                    on_click=S.move_clip_block_to_refs(card["id"]),
+                ),
+            ),
+            rx.button(
+                card["see"],
+                type="button",
+                variant="soft",
+                color_scheme="gray",
+                size="1",
+                min_height="44px",
+                on_click=S.select_clip_block(card["id"]),
+            ),
+            spacing="2",
+            wrap="wrap",
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-nfv-card": card["id"]},
     )
 
 
@@ -1162,64 +1239,224 @@ def _ref_seg(
     )
 
 
-def _ref_pick(item: rx.Var) -> rx.Component:
-    """A product's photo or video, put under the AI part in one tap."""
+def _ref_pick(item: rx.Var, on_click: Any = None) -> rx.Component:
+    """A product's photo or video (or an upload), chosen (or let go) in one tap —
+    m-25143472 (P2=B): with its number (`choice_card_number`, `aria-pressed`); past the
+    cap the others are drawn off (`aria-disabled`, still focusable: the cap's words say
+    why); one already under the part shows «Ya está», drawn off too."""
+    numbers = S.clip_ref_numbers
+    chosen = numbers.contains(item["key"])
+    held = S.clip_ref_held.contains(item["key"])
     return rx.el.button(
-        _ref_thumb(
-            {"thumb": item["thumb"], "kind": S.clip_ref_kind},  # type: ignore[arg-type]
-            "56px",
+        rx.box(
+            _ref_thumb(
+                {"thumb": item["thumb"], "kind": S.clip_ref_kind},  # type: ignore[arg-type]
+                "56px",
+            ),
+            rx.cond(chosen, choice_card_number(numbers[item["key"]].to(str))),
+            position="relative",
         ),
         rx.text(item["name"], size="1", class_name="q-truncate"),
+        rx.cond(held, rx.text(refs_vm.ALREADY_HERE, size="1", color=T.TEXT_MUTED)),
         type="button",
-        class_name="q-ref-pick",
-        on_click=S.add_clip_ref_key(item["key"]),
+        class_name=rx.cond(chosen, "q-ref-pick q-choice-card--on", "q-ref-pick"),
+        on_click=on_click if on_click is not None else S.add_clip_ref_key(item["key"]),
+        aria_pressed=rx.cond(chosen, "true", "false"),
+        aria_disabled=rx.cond((~chosen & S.clip_ref_full) | held, "true", "false"),
         aria_label=rx.cond(
-            S.clip_ref_kind == "video",
-            refs_vm.PICK_LABEL["video"],
-            refs_vm.PICK_LABEL["photo"],
-        )
-        + ": "
-        + item["name"],
+            chosen,
+            item["name"]
+            + rx.cond(S.clip_ref_kind == "photo", ", elegida, número ", ", elegido, número ")
+            + numbers[item["key"]].to(str),
+            item["name"] + rx.cond(held, refs_vm.ALREADY_HERE_NAME, ""),
+        ),
     )
 
 
 def _ref_upload(kind: str) -> rx.Component:
+    """«De tu teléfono»: several files at once, up to what still fits (UX review)."""
     return dropzone(
         rx.hstack(
             rx.icon("upload", size=T.ICON_SM, aria_hidden="true"),
-            rx.text(refs_vm.UPLOAD_LABELS[kind], size="2"),
+            rx.text(refs_vm.UPLOAD_MANY_LABELS[kind], size="2"),
             spacing="2",
             align="center",
         ),
         upload_id=REF_UPLOAD_ID,
         accept=dict(refs_vm.ACCEPT[kind]),
-        max_files=1,
+        max_files=S.clip_ref_upload_room,
         variant="compact",
-        multiple=False,
+        multiple=True,
         on_drop=S.handle_clip_ref_uploads(  # type: ignore[call-arg]
             rx.upload_files(upload_id=REF_UPLOAD_ID)
         ),
     )
 
 
-def _ref_tab() -> rx.Component:
-    """«Mostrar a la IA» (notas §9, UX review): where it goes and that it is not in the
-    video, «Foto · Video · Audio», then the two sources one under the other — «De tus
-    productos» with their pictures and «De tu teléfono» to upload (an audio only from the
-    phone). Without an AI part it only says why."""
-    products = rx.cond(
-        S.clip_ref_products.length() > 0,  # type: ignore[attr-defined]
-        rx.el.div(rx.foreach(S.clip_ref_products, _ref_pick), class_name="q-ref-picks"),
-        rx.text(S.clip_ref_products_none, size="1", color=T.TEXT_MUTED),
+def _ref_source_body(source: str) -> rx.Component:
+    """One source's selector (m-25143472, §5): the Clip's own — «De tus publicaciones»
+    (`_clip_pieces_tab`, a carousel opens), «Tu Galería» (`gallery_tab`), «Inspiración»
+    (`_inspiration_search`, photo and video) and Pinterest (`pinterest_picker` with its
+    `_connect_hint`) —, each with the tracks' target of the kind shown."""
+    # the selectors live with the generator's drawer (it imports this module)
+    from .content_generator import _clip_pieces_tab, _inspiration_search  # noqa: PLC0415
+    from .gen_gallery_pick_page import gallery_tab  # noqa: PLC0415
+    from .pinterest_ui import pinterest_picker  # noqa: PLC0415
+
+    photo, video = refs_vm.PICK_TARGETS["photo"], refs_vm.PICK_TARGETS["video"]
+    if source == refs_vm.SRC_PRODUCTS:
+        return rx.cond(
+            S.clip_ref_products.length() > 0,  # type: ignore[attr-defined]
+            rx.el.div(
+                # one argument: `rx.foreach` would pass the index as `on_click`
+                rx.foreach(S.clip_ref_products, lambda item: _ref_pick(item)),
+                class_name="q-ref-picks",
+            ),
+            rx.text(S.clip_ref_products_none, size="1", color=T.TEXT_MUTED),
+        )
+    if source == refs_vm.SRC_PHONE:
+        return rx.vstack(
+            rx.cond(
+                S.clip_ref_kind == "photo",
+                rx.text(refs_vm.PHONE_EXAMPLE, size="1", color=T.TEXT_MUTED),
+            ),
+            rx.match(
+                S.clip_ref_kind,
+                ("video", _ref_upload("video")),
+                ("audio", _ref_upload("audio")),
+                _ref_upload("photo"),
+            ),
+            # UX review: what was uploaded shows here, chosen with its number
+            rx.cond(
+                S.clip_ref_phone_picks.length() > 0,  # type: ignore[attr-defined]
+                rx.el.div(
+                    rx.foreach(
+                        S.clip_ref_phone_picks,
+                        lambda item: _ref_pick(item, S.drop_clip_ref_pick(item["key"])),
+                    ),
+                    class_name="q-ref-picks",
+                ),
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        )
+    if source == refs_vm.SRC_PIECES:
+        return _clip_pieces_tab(refs=True)
+    if source == refs_vm.SRC_GALLERY:
+        return rx.cond(
+            S.clip_ref_kind == "video",
+            gallery_tab(inline=video),
+            gallery_tab(inline=photo),
+        )
+    if source == refs_vm.SRC_STOCK:
+        return rx.vstack(
+            rx.cond(
+                S.clip_ref_kind == "video",
+                _inspiration_search(video, False),
+                _inspiration_search(photo, True),
+            ),
+            rx.link(
+                rx.cond(
+                    S.clip_ref_kind == "video", refs_vm.STOCK_CREDIT[1], refs_vm.STOCK_CREDIT[0]
+                ),
+                href=refs_vm.STOCK_CREDIT_URL,
+                is_external=True,
+                size="1",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        )
+    return pinterest_picker(photo)
+
+
+def _ref_source(row: dict[str, str]) -> rx.Component:
+    """One source of «¿De dónde?»: its header — a 56 px `<button>` with `aria-expanded`
+    (the Radix trigger) — names it and what it is for; its body mounts only open."""
+    source = row["value"]
+    # Inspiración and Pinterest only guide the AI: their icon in iris (§2.1, never alone:
+    # their line says it too)
+    icon = rx.box(
+        rx.icon(refs_vm.SOURCE_ICONS[source], size=T.ICON_MD, aria_hidden="true"),
+        class_name="q-ref-src-ic",
+        aria_hidden="true",
+        custom_attrs={"data-ai": "1"} if source in refs_vm.GUIDE_SOURCES else {},
     )
-    upload = rx.match(
-        S.clip_ref_kind,
-        ("video", _ref_upload("video")),
-        ("audio", _ref_upload("audio")),
-        _ref_upload("photo"),
+    header = rx.hstack(
+        icon,
+        rx.vstack(
+            rx.text(refs_vm.SOURCE_TITLES[source], size="2", weight="medium"),
+            rx.text(
+                S.clip_ref_source_lines[source].to(str),
+                size="1",
+                color=T.TEXT_MUTED,
+                text_align="left",
+            ),
+            spacing="0",
+            align_items="start",
+            min_width="0",
+        ),
+        spacing="3",
+        align="center",
+        min_height="56px",
+        width="100%",
     )
+    return rx.cond(
+        S.clip_ref_sources_offered.contains(source),
+        rx.accordion.item(
+            header=header,
+            content=rx.cond(S.clip_ref_source == source, _ref_source_body(source), rx.fragment()),
+            value=source,
+            custom_attrs={"data-ref-source": source},
+        ),
+    )
+
+
+def _ref_foot() -> rx.Component:
+    """The tab's foot (§2.5), the side panel's fixed foot while «Mostrar a la IA» is open
+    (UX review: no «Listo» there — ✕ and Esc close the panel): the cap's amber words
+    (said only here), the line that says what is chosen and how much more fits
+    (`role="status"`), «Agregar N fotos» the whole width and, with Inspiración or
+    Pinterest chosen, that they only guide the AI."""
+    foot = S.clip_ref_foot
     return rx.vstack(
-        rx.text(S.clip_ref_where, size="2"),
+        rx.cond(foot["cap"] != "", callout(foot["cap"], "warn")),
+        rx.text(
+            foot["status"],
+            size="2",
+            role="status",
+            aria_live="polite",
+            class_name="q-nums",
+        ),
+        rx.button(
+            rx.icon("plus", size=T.ICON_SM, aria_hidden="true"),
+            foot["button"],
+            type="button",
+            min_height="44px",
+            width="100%",
+            disabled=foot["off"] == "1",
+            on_click=S.add_clip_ref_pending,
+        ),
+        rx.cond(
+            foot["guide"] == "1",
+            rx.text(refs_vm.ONLY_AI_NOTE, size="1", color=T.TEXT_MUTED),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        class_name="q-ref-foot",
+    )
+
+
+def _ref_tab() -> rx.Component:
+    """«Mostrar a la IA» (m-25143472, signed 2026-11-30): where what is chosen goes and
+    that it is not in the video, «Foto · Video · Audio», then «¿De dónde?» — the kind's
+    sources as a list that opens one at a time (`rx.accordion`, single, collapsible; the
+    last one used opens by itself) — and the foot: choose several, «Agregar N fotos».
+    Without an AI part it only says why."""
+    return rx.vstack(
+        rx.cond(S.clip_ref_where_many != "", callout(S.clip_ref_where_many, "info")),
         rx.cond(
             S.clip_ref_can_add,
             rx.vstack(
@@ -1227,31 +1464,22 @@ def _ref_tab() -> rx.Component:
                     refs_vm.KIND_OPTIONS, S.clip_ref_kind, S.set_clip_ref_kind, refs_vm.KIND_LABEL
                 ),
                 rx.cond(
-                    S.clip_ref_kind != "audio",
-                    rx.vstack(
-                        rx.text(refs_vm.FROM_PRODUCTS, size="2", weight="bold", as_="div"),
-                        products,
-                        spacing="2",
-                        width="100%",
-                        align_items="start",
-                    ),
+                    S.clip_ref_tab_note != "",
+                    rx.text(S.clip_ref_tab_note, size="1", color=T.TEXT_MUTED, role="status"),
                 ),
-                rx.vstack(
-                    rx.text(refs_vm.FROM_PHONE, size="2", weight="bold", as_="div"),
-                    rx.cond(
-                        S.clip_ref_kind == "audio",
-                        rx.text(refs_vm.NO_PRODUCT_MEDIA["audio"], size="1", color=T.TEXT_MUTED),
-                        rx.cond(
-                            S.clip_ref_kind == "photo",
-                            rx.text(refs_vm.PHONE_EXAMPLE, size="1", color=T.TEXT_MUTED),
-                        ),
-                    ),
-                    upload,
-                    spacing="2",
+                rx.text(refs_vm.SOURCES_LABEL, size="2", weight="bold", as_="div"),
+                rx.accordion.root(
+                    *(_ref_source({"value": s}) for s in refs_vm.SOURCES),
+                    type="single",
+                    collapsible=True,
+                    value=S.clip_ref_source,
+                    on_value_change=S.set_clip_ref_source,
+                    # ghost: the list's material is `.q-ref-sources`'s (qualify-creative.css)
+                    variant="ghost",
                     width="100%",
-                    align_items="start",
+                    class_name="q-ref-sources",
                 ),
-                spacing="4",
+                spacing="3",
                 width="100%",
                 align_items="start",
             ),
@@ -1537,11 +1765,12 @@ def _block_extra() -> rx.Component:
     ref = _ref_panel()
     return rx.match(
         row["kind"],
-        ("photo", rx.fragment(_photo_block(), _use_as_ref())),
+        ("photo", rx.fragment(_not_for_video_panel(), _photo_block(), _use_as_ref())),
         (ai_vm.TL_KIND, _ai_part()),
         (
             "video",
             rx.fragment(
+                _not_for_video_panel(),  # m-25143472
                 rx.cond(
                     row["own"] == "1",
                     _own_video(),
@@ -1712,27 +1941,33 @@ def _flow_drawer(media_body: rx.Component) -> rx.Component:
         on_open_change=S.set_clip_flow_drawer_open,
         title=vm.FLOW_PANEL_TITLE,
         icon="plus",
-        footer=rx.el.div(
-            # what the video holds, at the foot where the eye is: a pick from any source
-            # («Inspiración» too, which is never a block of the timeline) shows here
-            rx.text(
-                rx.cond(S.clip_tl_flow == vm.FLOW_MEDIA, S.clip_refs_summary, ""),
-                size="2",
-                weight="medium",
-                role="status",
-                aria_live="polite",
-                class_name="q-nums",
-                flex="1",
-                min_width="0",
+        # m-25143472 (UX review): «Mostrar a la IA»'s own foot, fixed — «Agregar N fotos»
+        # is its only action (no «Listo»: ✕ and Esc close the panel)
+        footer=rx.cond(
+            (S.clip_tl_flow == vm.FLOW_REF) & S.clip_ref_can_add,
+            rx.el.div(_ref_foot(), class_name="q-tl-panel__done", width="100%"),
+            rx.el.div(
+                # what the video holds, at the foot where the eye is: a pick from any
+                # source («Inspiración» too, which is never a block of the timeline)
+                rx.text(
+                    rx.cond(S.clip_tl_flow == vm.FLOW_MEDIA, S.clip_refs_summary, ""),
+                    size="2",
+                    weight="medium",
+                    role="status",
+                    aria_live="polite",
+                    class_name="q-nums",
+                    flex="1",
+                    min_width="0",
+                ),
+                rx.button(
+                    tl_vm.DONE_LABEL,
+                    type="button",
+                    on_click=S.done_clip_block,
+                    class_name="q-tl-actions__btn",
+                ),
+                class_name="q-tl-panel__done",
+                style={"alignItems": "center", "gap": "0.75rem"},
             ),
-            rx.button(
-                tl_vm.DONE_LABEL,
-                type="button",
-                on_click=S.done_clip_block,
-                class_name="q-tl-actions__btn",
-            ),
-            class_name="q-tl-panel__done",
-            style={"alignItems": "center", "gap": "0.75rem"},
         ),
         on_close_auto_focus=rx.call_script(FLOW_FOCUS_SCRIPT).prevent_default,
     )
@@ -1936,6 +2171,8 @@ def arma_tu_video(media_body: rx.Component, general: rx.Component | None = None)
             # m-25142725: a card under the line for each AI part over its cap
             # (plegar, signed mockup 04): with its way to the part, which unfolds the group
             rx.foreach(S.clip_ref_card_rows, _ref_card),
+            # m-25143472 (P9=A): a card for each block that only guides the AI
+            rx.foreach(S.clip_nfv_cards, _not_for_video_card),
             _problem(),
             rx.text(vm.PREVIEW_FREE, size="1", color=T.TEXT_MUTED),
             # m-25114465 (ux review): how to find the joins, until the first one; and,

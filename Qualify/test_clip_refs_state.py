@@ -518,6 +518,9 @@ def test_the_upload_keeps_only_the_kinds_types(monkeypatch: pytest.MonkeyPatch) 
     assert stored == [] and state.clip_edit_notice == vm.WRONG_TYPE
     asyncio.run(CreativeState.handle_clip_ref_uploads.fn(state, [_File("ritmo.mp3")]))
     assert stored == ["ritmo.mp3"]
+    # m-25143472 (P2=B): an upload is chosen with the rest; «Agregar este audio» puts it
+    assert state.clip_ref_foot["button"] == "Agregar este audio"
+    CreativeState.add_clip_ref_pending.fn(state)
     assert state.clip_refs[0]["kind"] == "audio"
 
 

@@ -8,7 +8,15 @@ from .auth_state import AuthState
 from .business_switch import open_connections_tab_script
 from .pinterest_state import PinterestState as P
 from .pinterest_vm import BoardVM, PinVM
-from .ui import callout, card, loading_spinner, section, skeleton_card, tone_badge
+from .ui import (
+    callout,
+    card,
+    choice_card_number,
+    loading_spinner,
+    section,
+    skeleton_card,
+    tone_badge,
+)
 from .ui import tokens as T
 
 CONNECT_HINT = (
@@ -49,23 +57,51 @@ def _connect_hint() -> rx.Component:
     )
 
 
+#: m-25143472: «Mostrar a la IA»'s photos (`creative_state.REF_PICK_TARGETS`).
+_REF_PHOTO = "ref_photo"
+
+
 def _pin_tile(pin: rx.Var[PinVM], target: str) -> rx.Component:
     gallery = target == "gallery"
+    picture = rx.cond(
+        pin.thumbnail != "",
+        rx.image(
+            src=pin.thumbnail,
+            alt=pin.title,
+            width="100%",
+            height="8rem",
+            object_fit="contain",
+            loading="lazy",
+            referrer_policy="no-referrer",
+        ),
+        rx.text("Este Pin no tiene una imagen disponible.", size="2"),
+    )
+    extra: dict[str, object] = {}
+    if target == _REF_PHOTO:
+        # m-25143472: a chosen Pin wears its number in the order it goes on the track,
+        # and its button says it is pressed
+        from .creative_state import CreativeState  # noqa: PLC0415
+
+        numbers = CreativeState.clip_ref_pin_numbers
+        chosen = numbers.contains(pin.id)
+        picture = rx.box(
+            picture,
+            rx.cond(
+                chosen,
+                rx.box(
+                    choice_card_number(numbers[pin.id].to(str)),
+                    position="absolute",
+                    top="4px",
+                    right="4px",
+                ),
+            ),
+            position="relative",
+            width="100%",
+        )
+        extra = {"aria_pressed": rx.cond(chosen, "true", "false")}
     return card(
         rx.vstack(
-            rx.cond(
-                pin.thumbnail != "",
-                rx.image(
-                    src=pin.thumbnail,
-                    alt=pin.title,
-                    width="100%",
-                    height="8rem",
-                    object_fit="contain",
-                    loading="lazy",
-                    referrer_policy="no-referrer",
-                ),
-                rx.text("Este Pin no tiene una imagen disponible.", size="2"),
-            ),
+            picture,
             rx.text(pin.title, size="2", weight="medium", overflow_wrap="anywhere"),
             rx.button(
                 "Continuar en Crear publicación" if gallery else "Usar esta imagen",
@@ -76,6 +112,7 @@ def _pin_tile(pin: rx.Var[PinVM], target: str) -> rx.Component:
                 variant="soft",
                 min_height="44px",
                 width="100%",
+                **extra,
             ),
             width="100%",
             spacing="2",

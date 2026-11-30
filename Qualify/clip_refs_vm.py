@@ -19,14 +19,20 @@ rows, columns and lines.
 The state keeps each reference as ONE item (a block of a track):
 
     {"uid", "kind": "photo"|"video"|"audio", "keys": [...], "start", "end", "row",
-     "origin": "owner"|"product", "product_id", "name", "whole": "1"|""}
+     "origin": "owner"|"product"|"piece"|"gallery"|"stock"|"pinterest", "product_id",
+     "source_id", "name", "whole": "1"|""}
 
 - an owner's reference has one key; the chosen product's photos are ONE item with all its
   keys, «De tu producto», along the whole video (decision 2: `whole` "1" follows the
   video's length until the owner moves or trims it) — each key is one `ClipReference` of
   the brief, so each photo counts for the cap and is removed one by one in its panel;
 - ``start``/``end`` are seconds of the final video, ``row`` the track's line (0-based,
-  compact: rows come and go on their own, as «Efectos»).
+  compact: rows come and go on their own, as «Efectos»);
+- m-25143472: ``origin`` is where it came from (the contract's `ReferenceOrigin`) and
+  ``source_id`` what names that source — a piece's id, the Galería file's, the stock
+  file's Pixabay digits, the Pin's id (whose `SourcePinProvenance` the state keeps in
+  `source_pins`). A stock key is always sent as `stock`, whatever the item says: the
+  server judges it by its key.
 """
 
 from __future__ import annotations
@@ -40,7 +46,15 @@ from uuid import UUID
 
 from pydantic import ValidationError
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
-from qualify_creative.schemas import CLIP_REFERENCES_MAX, ContentBrief
+from qualify_creative.schemas import (
+    AI_PART_KIND,
+    CLIP_REFERENCES_MAX,
+    ContentBrief,
+    MediaInputs,
+    SourcePinProvenance,
+    SourceSegment,
+    is_stock_reference_key,
+)
 
 from .ui import timeline_vm
 
@@ -435,9 +449,11 @@ def new_item(
     product_id: str = "",
     name: str = "",
     whole: bool = False,
+    source_id: str = "",
 ) -> dict[str, Any]:
     """A new reference over `start`…`end`, on the first row of its kind that is free
-    there (a new row when none is: they stack, decision «se apilan en filas»)."""
+    there (a new row when none is: they stack, decision «se apilan en filas»).
+    m-25143472: `origin` and `source_id` say where it came from."""
     item = {
         "uid": new_uid(items),
         "kind": kind,
@@ -449,6 +465,7 @@ def new_item(
         "product_id": product_id if origin == "product" else "",
         "name": name,
         "whole": "1" if whole else "",
+        "source_id": str(source_id or "") if origin in SOURCED else "",
     }
     item["row"] = free_row(items, item)
     return item
@@ -1019,25 +1036,83 @@ def edges_of(spans: Sequence[Mapping[str, Any]]) -> list[float]:
     return sorted({float(s["start"]) for s in spans} | {float(s["end"]) for s in spans})
 
 
+def stock_digits(key: str) -> str:
+    """The Pixabay id of a stock key (`t/<tenant>/stock/<provider>/<id>/…`): only its
+    digits, as the contract keeps a stock reference's `source_id` (#882)."""
+    parts = str(key or "").split("/")
+    media_id = parts[4] if len(parts) > 4 else ""
+    # code review: no digits — the key's own id as it is, never an invented «0»
+    return "".join(ch for ch in media_id if ch.isdigit()) or media_id
+
+
+def origin_of(item: Mapping[str, Any], key: str) -> tuple[str, str]:
+    """m-25143472: the `origin` and `source_id` one key of `item` goes to the brief with
+    (#882's contract). A stock key is always `stock`, named by its Pixabay digits — the
+    server refuses a stock key under any other origin, so a copy marked `owner` goes as
+    `stock` too —; a key that is not stock is never `stock`; `piece` and `pinterest`
+    without their id go as the owner's; `gallery` may go without one. A product's block
+    is ("product", "")."""
+    origin = str(item.get("origin") or "owner")
+    source_id = str(item.get("source_id") or "")
+    if origin == "product" and item.get("product_id"):
+        return "product", ""
+    if is_stock_reference_key(key):
+        return "stock", source_id if source_id.isdigit() else stock_digits(key)
+    if origin == "gallery":
+        return "gallery", source_id
+    if origin in ("piece", "pinterest") and source_id:
+        return origin, source_id
+    return "owner", ""
+
+
 def brief_references(items: Sequence[Mapping[str, Any]], total: float) -> list[dict[str, Any]]:
     """`MediaInputs.clip_references` (`ClipReference` as JSON): one per key, in the
-    items' order — a product's block gives one per photo."""
+    items' order — a product's block gives one per photo. m-25143472: each with its real
+    `origin` and `source_id` (`origin_of`)."""
     out: list[dict[str, Any]] = []
     for item in shown(items, total):
-        product = item.get("origin") == "product" and item.get("product_id")
         for key in item.get("keys") or ():
-            out.append(
-                {
-                    "kind": item["kind"],
-                    "key": str(key),
-                    "start_s": item["start"],
-                    "end_s": item["end"],
-                    "row": int(item.get("row") or 0),
-                    "origin": "product" if product else "owner",
-                    "product_id": str(item["product_id"]) if product else None,
-                }
-            )
+            origin, source_id = origin_of(item, str(key))
+            ref: dict[str, Any] = {
+                "kind": item["kind"],
+                "key": str(key),
+                "start_s": item["start"],
+                "end_s": item["end"],
+                "row": int(item.get("row") or 0),
+                "origin": origin,
+                "product_id": str(item["product_id"]) if origin == "product" else None,
+            }
+            if source_id:
+                ref["source_id"] = source_id
+            out.append(ref)
     return out[:REFERENCES_MAX]
+
+
+def brief_pins(
+    items: Sequence[Mapping[str, Any]],
+    sources: Sequence[Mapping[str, Any]],
+    total: float,
+) -> list[dict[str, Any]]:
+    """`MediaInputs.source_pins` of the tracks: the `SourcePinProvenance` of each Pin whose
+    image goes as a reference of origin pinterest (the contract asks for it), once."""
+    sent = {r["key"] for r in brief_references(items, total) if r["origin"] == "pinterest"}
+    out: list[dict[str, Any]] = []
+    for source in sources:
+        key = str(source.get("image_key") or "")
+        if key in sent:
+            sent.discard(key)
+            out.append(dict(source))
+    return out
+
+
+def pin_keys_of(items: Sequence[Mapping[str, Any]]) -> set[str]:
+    """The keys of the Pins' images on the tracks."""
+    return {
+        str(key)
+        for item in items
+        if item.get("origin") == "pinterest"
+        for key in item.get("keys") or ()
+    }
 
 
 def _owners(items: Sequence[Mapping[str, Any]], total: float) -> list[str]:
@@ -1050,6 +1125,7 @@ def brief_of(
     segments: Sequence[Mapping[str, Any]],
     entries: Sequence[Mapping[str, Any]],
     references: Sequence[Mapping[str, Any]],
+    pins: Sequence[Mapping[str, Any]] = (),
 ) -> ContentBrief:
     """The smallest brief the contract reads (`references_for_parts`, `reference_notices`):
     a normal `local` Clip with the timeline's blocks, its AI parts' entries and the
@@ -1071,6 +1147,7 @@ def brief_of(
                 "ai_parts": list(entries),
                 "references_version": 1,
                 "clip_references": list(references),
+                "source_pins": list(pins),
             },
         }
     )
@@ -1084,6 +1161,7 @@ def plan(
     total: float,
     *,
     model: str | None = None,
+    pins: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """What each AI part takes, asked of the contract at every change
     (`references_for_parts(brief)` and `reference_notices(brief)`), keyed back to the
@@ -1110,7 +1188,7 @@ def plan(
     try:
         if not cap:
             raise ValueError("no caps")
-        brief = brief_of(segments, entries, refs)
+        brief = brief_of(segments, entries, refs, brief_pins(items, pins, total))
         parts = contract_ai.references_for_parts(brief, model=model)
         notices = contract_ai.reference_notices(brief, model=model)
     except (ValidationError, ValueError):
@@ -1196,6 +1274,7 @@ def _plan_json(payload: str, model: str | None) -> str:
             data["spans"],
             data["total"],
             model=model,
+            pins=data.get("pins") or (),
         )
     )
 
@@ -1208,9 +1287,11 @@ def plan_cached(
     total: float,
     *,
     model: str | None = None,
+    pins: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """`plan`, asked once per state of the timeline: every var of the screen reads the
-    same answer (the caps are read again with the active model's name)."""
+    same answer (the caps are read again with the active model's name). `pins`: the
+    state's `source_pins` (a Pin's image on the tracks needs its own)."""
     payload = json.dumps(
         _plain(
             {
@@ -1219,6 +1300,7 @@ def plan_cached(
                 "entries": entries,
                 "spans": spans,
                 "total": float(total),
+                "pins": pins,
             }
         ),
         sort_keys=True,
@@ -1416,10 +1498,14 @@ def rows(
             if used or not ignored
             else contract_ai.reference_text("reference_mode_ignored") or ""
         )
+        use_tag = UNUSED_TAG if not used and not ignored else (IGNORED_TAG if not used else "")
+        # m-25143472 (P8=A): only «De Inspiración» and «De Pinterest» name a source; Deivid
+        # (2026-11-30): with its use beside it — «De Inspiración · No se usa»
+        origin_tag = ORIGIN_TAGS.get(foreign_origin(item), "")
         tag = (
             PRODUCT_TAG
             if item.get("origin") == "product"
-            else (UNUSED_TAG if not used and not ignored else (IGNORED_TAG if not used else ""))
+            else " · ".join(t for t in (origin_tag, use_tag) if t)
         )
         first = str((item.get("keys") or [""])[0])
         tl_kind = TL_KINDS[str(item["kind"])]
@@ -1427,7 +1513,7 @@ def rows(
             {
                 "kind": tl_kind,
                 "track": tl_kind,
-                "name": f"{_aria_label(item, numbers)}, de {a} a {b}. {use}"
+                "name": f"{_aria_label(item, numbers)}{_origin_words(item)}, de {a} a {b}. {use}"
                 + (f" {over_words[str(item['kind'])]}" if uid in over_uids else ""),
                 "panel": f"{label} · de {a} a {b}",
                 "help": HELP,
@@ -1538,6 +1624,7 @@ def panel(
     if not used and not ignored:
         lines = [used_text([]), UNUSED_HELP]
     product = current.get("origin") == "product"
+    foreign = foreign_origin(current)
     return {
         "id": ref_id(uid),
         "kind": str(current["kind"]),
@@ -1548,7 +1635,9 @@ def panel(
             start=timeline_vm.clock(current["start"]), end=timeline_vm.clock(current["end"])
         ),
         "hint": DRAG_HINT,
-        "copy": "" if current["kind"] == "audio" or product else "1",
+        # m-25143472 (P8=A): an Inspiración or Pinterest file never goes in the video
+        "copy": "" if current["kind"] == "audio" or product or foreign else "1",
+        "foreign": FOREIGN_PANEL.format(source=FOREIGN_WORDS[foreign]) if foreign else "",
         "product": "1" if product else "",
         "photos": [
             {
@@ -1823,6 +1912,8 @@ def _units(
     for item in ordered:
         kind = str(item["kind"])
         off = "" if str(item["uid"]) in used else "1"
+        # m-25143472: «De Inspiración» / «De Pinterest» go with the bubble (`data-origin`)
+        origin = foreign_origin(item)
         for key in item.get("keys") or ():
             out.append(
                 {
@@ -1830,9 +1921,21 @@ def _units(
                     "kind": kind,
                     "off": off,
                     "thumb": "" if kind == "audio" else str(thumbs.get(str(key), "")),
+                    "origin": origin,
                 }
             )
     return out
+
+
+def _origin_count_words(units: Sequence[Mapping[str, str]]) -> str:
+    """m-25143472: «, 2 de Inspiración y 1 de Pinterest» for a folded row's name ("" when
+    none only guides the AI)."""
+    words = [
+        f"{count} {ORIGIN_TAGS[origin][:1].lower()}{ORIGIN_TAGS[origin][1:]}"
+        for origin in ("stock", "pinterest")
+        if (count := sum(1 for u in units if u.get("origin") == origin))
+    ]
+    return f", {_and(words)}" if words else ""
 
 
 def _capped(units: Sequence[Mapping[str, str]], most: int) -> tuple[list[dict[str, str]], str]:
@@ -1918,14 +2021,16 @@ def _fold_row(
         warn_short = WARNS_SHORT.format(n=len(warns))
         warn_long = WARNS_LONG.format(n=len(warns), list=_and([w[2] for w in warns]))
         name_warn = TOGGLE_WARNS.format(warn=warn_long)
+    # m-25143472: the name also says which only guide the AI («…: 3 fotos, 2 de Inspiración»)
+    spoken = summary + _origin_count_words(units)
     if span is not None:
         n = str(span["n"])
         row_id = ROW_ID.format(n=n)
-        name = TOGGLE_FOLDED_NAME.format(n=n, summary=summary, warn=name_warn)
+        name = TOGGLE_FOLDED_NAME.format(n=n, summary=spoken, warn=name_warn)
     else:
         n = ""
         row_id = OFF_ROW_ID.format(n=off_n)
-        name = TOGGLE_OFF_NAME.format(summary=summary, warn=name_warn)
+        name = TOGGLE_OFF_NAME.format(summary=spoken, warn=name_warn)
     row = {
         "id": row_id,
         # the AI part it slides with while that part is dragged ("" = none)
@@ -2157,6 +2262,636 @@ def over_cards(
                     }
                 )
     return out
+
+
+# ---------------------------------------------------------------------------------------
+# m-25143472 (PR A): the new sources of «Mostrar a la IA», several at once, where each
+# one came from, and «Pasar a referencias». Words: docs/mockups/fuentes-referencias §3.
+# ---------------------------------------------------------------------------------------
+
+#: The origins that name their source (`source_id`; `gallery` may leave it out).
+SOURCED: Final = frozenset({"piece", "gallery", "stock", "pinterest"})
+#: P8=A: the only sources a reference's tag names, besides «De tu producto».
+ORIGIN_TAGS: Final[Mapping[str, str]] = {"stock": "De Inspiración", "pinterest": "De Pinterest"}
+FOREIGN_WORDS: Final[Mapping[str, str]] = {"stock": "Inspiración", "pinterest": "Pinterest"}
+FOREIGN_PANEL: Final = (
+    "Es de {source}: solo sirve para guiar a la IA, por eso no puede ir en tu video."
+)
+
+# -- the sources, in their signed order (§2.2) and by kind (§2.3) ----------------------
+
+SRC_PRODUCTS: Final = "products"
+SRC_PHONE: Final = "phone"
+SRC_PIECES: Final = "pieces"
+SRC_GALLERY: Final = "gallery"
+SRC_STOCK: Final = "stock"
+SRC_PINTEREST: Final = "pinterest"
+SOURCES: Final = (SRC_PRODUCTS, SRC_PHONE, SRC_PIECES, SRC_GALLERY, SRC_STOCK, SRC_PINTEREST)
+SOURCES_LABEL: Final = "¿De dónde?"
+SOURCE_TITLES: Final[Mapping[str, str]] = {
+    SRC_PRODUCTS: "De tus productos",
+    SRC_PHONE: "De tu teléfono",
+    SRC_PIECES: "De tus publicaciones",
+    SRC_GALLERY: "De tu Galería",
+    SRC_STOCK: "Inspiración gratis",
+    SRC_PINTEREST: "De Pinterest",
+}
+#: Each source's line, by kind — a kind without a source's line does not offer it. Audio
+#: offers only «De tu teléfono» in this PR: the sound of the pieces is PR B's.
+SOURCE_LINES: Final[Mapping[str, Mapping[str, str]]] = {
+    "photo": {
+        SRC_PRODUCTS: "Las fotos de tu catálogo",
+        SRC_PHONE: "Sube fotos que tengas a mano",
+        SRC_PIECES: "Lo que ya creaste en Qualify",
+        SRC_GALLERY: "Las fotos de tu negocio que guardaste",
+        SRC_STOCK: "Fotos gratis, sin personas. Solo para guiar a la IA",
+        SRC_PINTEREST: "Las ideas de tus tableros. Solo para guiar a la IA",
+    },
+    "video": {
+        SRC_PRODUCTS: "Los videos de tu catálogo",
+        SRC_PHONE: "Sube videos de 2 a 15 s",
+        SRC_PIECES: "Los videos que ya creaste en Qualify",
+        SRC_GALLERY: "Los videos de tu negocio que guardaste",
+        SRC_STOCK: "Videos gratis de hasta 15 s. Solo para guiar a la IA",
+    },
+    "audio": {SRC_PHONE: "Sube una música o un sonido"},
+}
+SOURCE_ICONS: Final[Mapping[str, str]] = {
+    SRC_PRODUCTS: "package",
+    SRC_PHONE: "upload",
+    SRC_PIECES: "layout-grid",
+    SRC_GALLERY: "images",
+    SRC_STOCK: "sparkles",
+    SRC_PINTEREST: "pin",
+}
+#: §2.9: the Pixabay credit, always under the results.
+STOCK_CREDIT: Final = ("Fotos gratis de Pixabay", "Videos gratis de Pixabay")
+STOCK_CREDIT_URL: Final = "https://pixabay.com/"
+#: The sources that only guide the AI: their icon goes in iris (§2.1).
+GUIDE_SOURCES: Final = frozenset({SRC_STOCK, SRC_PINTEREST})
+#: The picker targets the reused selectors take for the tracks (`CreativeState._pick`).
+PICK_TARGETS: Final[Mapping[str, str]] = {"photo": "ref_photo", "video": "ref_video"}
+KIND_OF_TARGET: Final[Mapping[str, str]] = {t: k for k, t in PICK_TARGETS.items()}
+#: Where each picker source comes from, as the item's `origin`.
+ORIGIN_OF_SOURCE: Final[Mapping[str, str]] = {
+    "catalog": "owner",
+    "upload": "owner",
+    "pieces": "piece",
+    "gallery": "gallery",
+    "inspiration": "stock",
+    "pinterest": "pinterest",
+}
+
+
+def sources_for(kind: str, *, product_videos: bool = True) -> list[str]:
+    """§2.3: the sources a kind offers — a photo the six, a video five (no Pinterest:
+    a Pin is an image; «De tus productos» only when a product has a video), an audio
+    «De tu teléfono» (PR B adds the sound of the pieces)."""
+    lines = SOURCE_LINES.get(kind, {})
+    out = [s for s in SOURCES if s in lines]
+    if kind == "video" and not product_videos:
+        out = [s for s in out if s != SRC_PRODUCTS]
+    return out
+
+
+def open_source(kind: str, last: str, *, has_catalog: bool, product_videos: bool = True) -> str:
+    """§2.4: the source that opens by itself — the last one used, when the kind offers
+    it; else «De tus productos» (or «De tu teléfono» without a catalog), else the first."""
+    offered = sources_for(kind, product_videos=product_videos)
+    if last in offered:
+        return last
+    first = SRC_PRODUCTS if has_catalog else SRC_PHONE
+    return first if first in offered else offered[0]
+
+
+# -- several at once, up to the cap (P2=B) ---------------------------------------------
+
+WHERE_MANY: Final = (
+    "Van debajo de la parte con IA {n}, donde está el cabezal, y duran lo mismo. La IA las "
+    "mira para hacer esa parte; no salen en tu video."
+)
+ONLY_AI_NOTE: Final = "Solo para guiar a la IA: no van dentro de tu video."
+FOOT_NONE: Final = "Elige una o varias. Caben {m} {noun} más en la parte con IA {n}."
+FOOT_ROOM: Final = "{chosen}. Caben {m} {noun} más en la parte con IA {n}."
+FOOT_FULL: Final = "{chosen}. Ya no caben más en esta parte."
+ADD_NONE: Final = "Agregar"
+ADD_MANY: Final = "Agregar {count} {noun}"
+CAP_REACHED: Final[Mapping[str, str]] = {
+    "photo": (
+        "Llegaste a {cap} fotos, el máximo para la parte con IA {n}. Para cambiar una, toca "
+        "una elegida y suéltala."
+    ),
+    "video": (
+        "Llegaste a {cap} videos, el máximo para la parte con IA {n}. Para cambiar uno, toca "
+        "uno elegido y suéltalo."
+    ),
+    "audio": (
+        "Llegaste a {cap} audios, el máximo para la parte con IA {n}. Para cambiar uno, toca "
+        "uno elegido y suéltalo."
+    ),
+}
+RELEASED: Final[Mapping[str, tuple[str, str]]] = {
+    "photo": ("la foto", "las {count} fotos"),
+    "video": ("el video", "los {count} videos"),
+    "audio": ("el audio", "los {count} audios"),
+}
+RELEASED_LINE: Final = "Soltamos {what} que habías elegido."
+CHOSEN_NAME: Final = "{name}, {chosen}, número {k}"
+ALREADY_HERE: Final = "Ya está"
+#: UX review: a file already under the part — its tile's name and the tab's note.
+ALREADY_HERE_NAME: Final = ", ya está debajo de esta parte"
+ALREADY_HERE_LINE: Final[Mapping[str, str]] = {
+    "photo": "Esa foto ya está debajo de la parte con IA {n}.",
+    "video": "Ese video ya está debajo de la parte con IA {n}.",
+    "audio": "Ese audio ya está debajo de la parte con IA {n}.",
+}
+#: UX review: «De tu teléfono» takes several files at once.
+UPLOAD_MANY_LABELS: Final[Mapping[str, str]] = {
+    "photo": "Subir fotos",
+    "video": "Subir videos",
+    "audio": "Subir audios",
+}
+#: UX review (opcional 4): a block of «Fotos y videos» that only guides the AI names it.
+NFV_LABEL: Final = "{label} · {source}"
+NFV_NAME: Final = ", es de {source} y no puede ir en tu video"
+ADDED_MANY_LINE: Final = "Agregaste {count} {noun} de referencia a la parte con IA {n}."
+
+
+def _chosen_word(kind: str, count: int) -> str:
+    """«elegida(s)» for photos, «elegido(s)» for videos and audios (§3)."""
+    word = "elegida" if kind == "photo" else "elegido"
+    return word if count == 1 else f"{word}s"
+
+
+def held_keys(
+    items: Sequence[Mapping[str, Any]], span: Mapping[str, Any], kind: str, total: float
+) -> set[str]:
+    """The files of `kind` already under the AI part `span` (the contract's rule: more
+    than `REFERENCE_OVERLAP_MIN_S` of overlap), each key ONCE — the same file twice under
+    a part counts once, as `plan_references` counts it."""
+    lo, hi = float(span["start"]), float(span["end"])
+    return {
+        str(key)
+        for item in shown(items, total)
+        if item.get("kind") == kind and applies(item["start"], item["end"], lo, hi)
+        for key in item.get("keys") or ()
+    }
+
+
+def room_left(
+    items: Sequence[Mapping[str, Any]],
+    span: Mapping[str, Any],
+    kind: str,
+    total: float,
+    cap: int | None,
+) -> int:
+    """How many more files of `kind` fit under the AI part `span`: the active model's
+    cap (`reference_caps`, never a number written here) less what is already under it
+    (`held_keys`), and never past the brief's 40 references."""
+    under = len(held_keys(items, span, kind, total))
+    everything = sum(len(i.get("keys") or ()) for i in items)
+    limit = int(cap) if cap else REFERENCES_MAX
+    return max(min(limit - under, REFERENCES_MAX - everything), 0)
+
+
+def pending_of(pending: Sequence[Mapping[str, Any]], kind: str) -> list[dict[str, Any]]:
+    """What is chosen of `kind`, in the order it was chosen (its numbers)."""
+    return [dict(p) for p in pending if p.get("kind") == kind]
+
+
+def toggle_pending(
+    pending: Sequence[Mapping[str, Any]],
+    pick: Mapping[str, Any],
+    *,
+    room: int,
+    held: Set[str] = frozenset(),
+) -> tuple[list[dict[str, Any]], str]:
+    """A tap on a file: chosen → let go (the numbers after it close up); not chosen →
+    chosen last, unless it is already under the part ("held": «Ya está») or the part is
+    full ("cap"). Returns the new list and why it did not go in ("" = it did)."""
+    key, kind = str(pick.get("key") or ""), str(pick.get("kind") or "")
+    current = [dict(p) for p in pending]
+    if any(p.get("key") == key and p.get("kind") == kind for p in current):
+        return [p for p in current if not (p.get("key") == key and p.get("kind") == kind)], ""
+    if not key or kind not in KINDS:
+        return current, ""
+    if key in held:
+        return current, "held"
+    if len(pending_of(current, kind)) >= room:
+        return current, "cap"
+    return [*current, dict(pick)], ""
+
+
+def pending_numbers(pending: Sequence[Mapping[str, Any]], kind: str) -> dict[str, str]:
+    """Each chosen file's number («1», «2»…) — the disc of `choice_card_number`."""
+    return {str(p["key"]): str(n) for n, p in enumerate(pending_of(pending, kind), start=1)}
+
+
+def keep_kind(pending: Sequence[Mapping[str, Any]], kind: str) -> tuple[list[dict[str, Any]], str]:
+    """Changing the kind lets go what was chosen of another kind, and says so (§2.5:
+    «Soltamos las 2 fotos que habías elegido.»); changing the source keeps it all."""
+    gone = [p for p in pending if p.get("kind") != kind]
+    if not gone:
+        return [dict(p) for p in pending], ""
+    old = str(gone[0].get("kind") or "photo")
+    one, many = RELEASED[old]
+    what = one if len(gone) == 1 else many.format(count=len(gone))
+    return [dict(p) for p in pending if p.get("kind") == kind], RELEASED_LINE.format(what=what)
+
+
+def foot_line(kind: str, count: int, left: int, n: int, cap: int) -> str:
+    """The foot's live line (`role="status"`): what is chosen and how much more fits
+    under the part — or, nothing chosen and the part already full when the tab opened,
+    the signed «La parte con IA 1 ya tiene 9 fotos…»."""
+    noun = NOUNS[kind][1]
+    more = left - count
+    if count <= 0:
+        if left <= 0:
+            return cap_full(kind, n, cap)
+        return FOOT_NONE.format(m=left, noun=noun, n=n)
+    chosen = (
+        f"1 {NOUNS[kind][0]} {_chosen_word(kind, 1)}"
+        if count == 1
+        else f"{count} {noun} {_chosen_word(kind, count)}"
+    )
+    if more <= 0:
+        return FOOT_FULL.format(chosen=chosen)
+    return FOOT_ROOM.format(chosen=chosen, m=more, noun=noun, n=n)
+
+
+def foot_button(kind: str, count: int) -> str:
+    """«Agregar» (off), «Agregar esta foto», «Agregar 3 fotos»."""
+    if count <= 0:
+        return ADD_NONE
+    if count == 1:
+        return PICK_LABEL[kind]
+    return ADD_MANY.format(count=count, noun=NOUNS[kind][1])
+
+
+def cap_reached_line(kind: str, cap: int, n: int) -> str:
+    return CAP_REACHED[kind].format(cap=cap, n=n)
+
+
+def chosen_label(kind: str, name: str, k: int) -> str:
+    """A chosen file's accessible name: «Combo Vecino, elegida, número 2»."""
+    return CHOSEN_NAME.format(name=name, chosen=_chosen_word(kind, 1), k=k)
+
+
+def added_many_line(kind: str, count: int, n: int) -> str:
+    """«Agregaste 3 fotos de referencia a la parte con IA 1.»; one, the signed line."""
+    if count == 1:
+        return added_line(kind, n)
+    return ADDED_MANY_LINE.format(count=count, noun=NOUNS[kind][1], n=n)
+
+
+def add_pending(
+    items: Sequence[Mapping[str, Any]],
+    pending: Sequence[Mapping[str, Any]],
+    kind: str,
+    span: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """«Agregar N fotos»: one block per chosen file, as long as the AI part `span`, in
+    the order of their numbers — each on the first row of its kind free there, so they
+    stack one under the other (§2.5). Returns the items and the new uids."""
+    out = [dict(i) for i in items]
+    uids: list[str] = []
+    for pick in pending_of(pending, kind):
+        item = new_item(
+            out,
+            kind,
+            [str(pick["key"])],
+            float(span["start"]),
+            float(span["end"]),
+            origin=str(pick.get("origin") or "owner"),
+            source_id=str(pick.get("source_id") or ""),
+            name=str(pick.get("name") or ""),
+        )
+        item["source"] = str(pick.get("source") or "upload")
+        out.append(item)
+        uids.append(str(item["uid"]))
+    return out, uids
+
+
+# -- «De tus publicaciones»: one tile per publication, a carousel opens (P4=A) ----------
+
+PIECES_NOTES: Final[Mapping[str, str]] = {
+    "photo": "Solo las que tienen fotos. Los videos están en «Video».",
+    "video": (
+        "La IA mira videos de 2 a 15 s. Los más largos se ven apagados: córtalos primero en "
+        "tu video."
+    ),
+}
+PIECES_EMPTY: Final[Mapping[str, str]] = {
+    "photo": "Aún no tienes publicaciones con fotos. Crea una y vuelve aquí.",
+    # proposed (§3 names only the photos' empty state)
+    "video": "Aún no tienes publicaciones con videos. Crea una y vuelve aquí.",
+}
+CAROUSEL_LINE: Final = "{name} · carrusel de {n} fotos"
+CAROUSEL_HELP: Final = "Toca las que quieras. Cada foto cuenta por separado."
+_PIECE_MEDIA: Final[Mapping[str, str]] = {"photo": "image", "video": "video"}
+
+
+def piece_tiles(
+    piece_items: Sequence[Mapping[str, Any]],
+    kind: str,
+    pending: Sequence[Mapping[str, Any]] = (),
+) -> list[dict[str, str]]:
+    """The publications with a file of `kind`, one tile each (its cover, how many files
+    of that kind, `carousel` "1" when it opens to choose its photos one by one) — and
+    `chosen`, how many of its files are chosen now."""
+    media = _PIECE_MEDIA.get(kind, "")
+    order: list[str] = []
+    files: dict[str, list[Mapping[str, Any]]] = {}
+    for item in piece_items:
+        if item.get("media_type") != media or not item.get("key"):
+            continue
+        piece = str(item.get("piece") or item.get("key"))
+        if piece not in files:
+            order.append(piece)
+            files[piece] = []
+        files[piece].append(item)
+    chosen = {str(p.get("key")) for p in pending_of(pending, kind)}
+    tiles = []
+    for piece in order:
+        rows = sorted(files[piece], key=lambda i: int(i.get("position") or 0))
+        cover = rows[0]
+        tiles.append(
+            {
+                "piece": piece,
+                "key": str(cover.get("key") or ""),
+                "label": str(cover.get("label") or "Publicación"),
+                "view": str(cover.get("view") or ""),
+                "count": str(len(rows)),
+                "carousel": "1" if len(rows) > 1 else "",
+                "chosen": str(sum(1 for r in rows if str(r.get("key")) in chosen)),
+            }
+        )
+    return tiles
+
+
+def piece_files(
+    piece_items: Sequence[Mapping[str, Any]], piece: str, kind: str
+) -> list[dict[str, str]]:
+    """A publication's files of `kind`, in its own order (a carousel opened)."""
+    media = _PIECE_MEDIA.get(kind, "")
+    rows = [
+        i
+        for i in piece_items
+        if str(i.get("piece") or i.get("key")) == piece and i.get("media_type") == media
+    ]
+    rows.sort(key=lambda i: int(i.get("position") or 0))
+    return [
+        {"key": str(r.get("key") or ""), "view": str(r.get("view") or ""), "n": str(n)}
+        for n, r in enumerate(rows, start=1)
+        if r.get("key")
+    ]
+
+
+def carousel_line(name: str, count: int) -> str:
+    return CAROUSEL_LINE.format(name=name or "Publicación", n=count)
+
+
+# -- what only guides the AI, inside the video (P5, P7, P9) ----------------------------
+
+#: The words of a block of «Fotos y videos» that only guides the AI (§3).
+NFV_CARD_AI: Final[Mapping[str, str]] = {
+    "photo": (
+        "La foto {n} de «Fotos y videos» es de {source}: solo sirve para guiar a la IA y no "
+        "puede ir dentro de tu video. Pásala a «Fotos de referencia» o cámbiala por una foto "
+        "tuya."
+    ),
+    "video": (
+        "El video {n} de «Fotos y videos» es de {source}: solo sirve para guiar a la IA y no "
+        "puede ir dentro de tu video. Pásalo a «Videos de referencia» o cámbialo por un "
+        "video tuyo."
+    ),
+}
+NFV_CARD: Final[Mapping[str, str]] = {
+    "photo": (
+        "La foto {n} es de {source}: solo sirve para guiar a la IA y no puede ir dentro de "
+        "tu video. Quítala o cámbiala por una foto tuya."
+    ),
+    "video": (
+        "El video {n} es de {source}: solo sirve para guiar a la IA y no puede ir dentro de "
+        "tu video. Quítalo o cámbialo por un video tuyo."
+    ),
+}
+NFV_FOOT: Final[Mapping[str, str]] = {
+    "photo": "La foto {n} es de {source} y no puede ir en tu video.",
+    "video": "El video {n} es de {source} y no puede ir en tu video.",
+}
+NFV_PANEL: Final[Mapping[str, str]] = {
+    "photo": (
+        "Esta foto es de {source}: solo sirve para guiar a la IA y no puede ir dentro de tu video."
+    ),
+    # proposed: the video's form of the signed photo's words
+    "video": (
+        "Este video es de {source}: solo sirve para guiar a la IA y no puede ir dentro de tu video."
+    ),
+}
+NFV_PANEL_NO_AI: Final[Mapping[str, str]] = {
+    "photo": "Quítala o cámbiala por una foto tuya.",
+    "video": "Quítalo o cámbialo por un video tuyo.",
+}
+NFV_NO_AI_HINT: Final[Mapping[str, str]] = {
+    "photo": "Para que la IA la mire, primero agrega una parte con IA.",
+    "video": "Para que la IA lo mire, primero agrega una parte con IA.",
+}
+MOVE_LABEL: Final = "Pasar a referencias"
+MOVE_HELP: Final[Mapping[str, str]] = {
+    "photo": (
+        "La quita de tu video y la pone en «Fotos de referencia», debajo de la parte con IA "
+        "{n}. Gratis."
+    ),
+    "video": (
+        "Lo quita de tu video y lo pone en «Videos de referencia», debajo de la parte con IA "
+        "{n}. Gratis."
+    ),
+}
+SEE_BLOCK: Final[Mapping[str, str]] = {"photo": "Ver la foto {n}", "video": "Ver el video {n}"}
+MOVED_LINE: Final[Mapping[str, str]] = {
+    "photo": (
+        "Pasamos la foto {n} a «Fotos de referencia», debajo de la parte con IA {m}. Ya no "
+        "está en tu video: lo que venía después se corrió {s} s."
+    ),
+    "video": (
+        "Pasamos el video {n} a «Videos de referencia», debajo de la parte con IA {m}. Ya no "
+        "está en tu video: lo que venía después se corrió {s} s."
+    ),
+}
+#: Proposed: a file the timeline never drew (a tile of «¿Con qué lo armamos?») moved.
+MOVED_TILE_LINE: Final[Mapping[str, str]] = {
+    "photo": (
+        "Pasamos la foto de {source} a «Fotos de referencia», debajo de la parte con IA {m}."
+    ),
+    "video": (
+        "Pasamos el video de {source} a «Videos de referencia», debajo de la parte con IA {m}."
+    ),
+}
+TILE_ONLY_AI: Final = "{source}: solo para la IA"
+#: P6=A: «Foto o video» with AI parts — the box at the end that leads to the tracks.
+MEDIA_TO_REFS: Final = (
+    "¿Buscas fotos de Inspiración o de Pinterest? Son solo para guiar a la IA: agrégalas en "
+    "«Mostrar a la IA»."
+)
+MEDIA_TO_REFS_BUTTON: Final = "Ir a «Mostrar a la IA»"
+
+
+def _pins_media(pin_keys: Set[str]) -> MediaInputs:
+    """A `MediaInputs` holding only the Pins' image keys — what `not_for_video` reads —
+    built without its validators (it is never sent anywhere)."""
+    return MediaInputs.model_construct(
+        source_pins=tuple(SourcePinProvenance.model_construct(image_key=k) for k in pin_keys)
+    )
+
+
+def guide_only(key: str, pin_keys: Set[str] = frozenset()) -> str:
+    """m-25143472 (coordinator): whether a file only guides the AI, decided BY ITS KEY as
+    the server decides it (`ai_parts.not_for_video`: a stock key, or a Pin's image named
+    in `source_pins`) — "stock", "pinterest" or "" — whatever source the screen gave it:
+    a stock copy marked `owner` is still stock."""
+    if not key or not contract_ai.not_for_video(_pins_media(pin_keys), key):
+        return ""
+    return "stock" if is_stock_reference_key(key) else "pinterest"
+
+
+def foreign_origin(item: Mapping[str, Any]) -> str:
+    """A reference that only guides the AI: "stock" (a stock key, by its key), "pinterest"
+    (a Pin's image) or ""."""
+    keys = [str(k) for k in item.get("keys") or ()]
+    if any(is_stock_reference_key(k) for k in keys):
+        return "stock"
+    return "pinterest" if item.get("origin") == "pinterest" else ""
+
+
+def _origin_words(item: Mapping[str, Any]) -> str:
+    """«, de Inspiración» in a reference's accessible name (its tag is hidden)."""
+    tag = ORIGIN_TAGS.get(foreign_origin(item), "")
+    return f", {tag[:1].lower()}{tag[1:]}" if tag else ""
+
+
+def not_for_video_blocks(
+    segments: Sequence[Mapping[str, Any]], pin_keys: Set[str] = frozenset()
+) -> list[int]:
+    """The blocks `j` of «Fotos y videos» the server refuses with `reference_not_for_video`
+    (`segments[j].key`): the contract's own `not_for_video_problems`, never a copy of its
+    rule. A block the type cannot read is judged alone (`not_for_video`)."""
+    media = _pins_media(pin_keys)
+    fields = set(SourceSegment.model_fields)
+    try:
+        typed = [
+            SourceSegment.model_validate(
+                {k: v for k, v in s.items() if k in fields and v is not None}
+            )
+            for s in segments
+        ]
+    except ValidationError:
+        return [
+            at
+            for at, s in enumerate(segments)
+            if s.get("kind") != AI_PART_KIND
+            and contract_ai.not_for_video(media, str(s.get("key") or ""))
+        ]
+    out = []
+    for problem in contract_ai.not_for_video_problems(media, typed):
+        at = _segment_index(problem.field)
+        if at is not None:
+            out.append(at)
+    return out
+
+
+def _segment_index(field: str | None) -> int | None:
+    head, _, rest = str(field or "").partition("[")
+    number = rest.partition("]")[0]
+    return int(number) if head == "segments" and number.isdigit() else None
+
+
+def nfv_row(row: Mapping[str, str], source: str) -> dict[str, str]:
+    """The amber block's label and accessible name name its source: «Foto 3 ·
+    Inspiración», «…, es de Inspiración y no puede ir en tu video»."""
+    words = FOREIGN_WORDS.get(source, "Inspiración")
+    return {
+        "label": NFV_LABEL.format(label=row.get("label", ""), source=words),
+        "name": f"{row.get('name', '')}{NFV_NAME.format(source=words)}",
+    }
+
+
+def nfv_card(kind: str, n: int, source: str, *, ai_parts: bool) -> str:
+    """P9=A: the card under the line for block `n` of «Fotos y videos» («La foto 3 de
+    «Fotos y videos» es de Inspiración…»); without AI parts, the shorter one."""
+    words = (NFV_CARD_AI if ai_parts else NFV_CARD)[_media_kind(kind)]
+    return words.format(n=n, source=FOREIGN_WORDS.get(source, "Inspiración"))
+
+
+def nfv_foot(kind: str, n: int, source: str, *, ai_parts: bool) -> str:
+    """The same, short, beside «Siguiente» (without AI parts the card's own words)."""
+    if not ai_parts:
+        return nfv_card(kind, n, source, ai_parts=False)
+    return NFV_FOOT[_media_kind(kind)].format(n=n, source=FOREIGN_WORDS.get(source, "Inspiración"))
+
+
+def nfv_panel(kind: str, source: str, *, n_part: int) -> dict[str, str]:
+    """The panel of a block of «Fotos y videos» that only guides the AI: what it is,
+    and «Pasar a referencias» with where it lands (`n_part`, the nearest AI part); with
+    no AI part (0), only how to fix it and that an AI part comes first."""
+    kind = _media_kind(kind)
+    what = NFV_PANEL[kind].format(source=FOREIGN_WORDS.get(source, "Inspiración"))
+    if n_part <= 0:
+        return {
+            "text": f"{what} {NFV_PANEL_NO_AI[kind]}",
+            "hint": NFV_NO_AI_HINT[kind],
+            "move": "",
+            "move_help": "",
+        }
+    return {
+        "text": what,
+        "hint": "",
+        "move": "1",
+        "move_help": MOVE_HELP[kind].format(n=n_part),
+    }
+
+
+def _media_kind(kind: str) -> str:
+    return "video" if kind == "video" else "photo"
+
+
+def nearest_span(
+    spans: Sequence[Mapping[str, Any]], start: float, end: float
+) -> Mapping[str, Any] | None:
+    """P5=A: the AI part nearest a block over `start`…`end` — the one it overlaps most,
+    else the one whose edge is closest (the earlier one on a tie)."""
+    if not spans:
+        return None
+    a, b = float(start), float(end)
+
+    def distance(s: Mapping[str, Any]) -> tuple[float, float, float]:
+        lo, hi = float(s["start"]), float(s["end"])
+        overlap = _overlap(a, b, lo, hi)
+        gap = 0.0 if overlap > 0 else min(abs(lo - b), abs(a - hi))
+        return (-overlap, gap, lo)
+
+    return min(spans, key=distance)
+
+
+def landing(span: Mapping[str, Any]) -> tuple[float, float]:
+    """Where a block passed to the references lands (P5=A, mockup 03 B): under the AI
+    part `span`, as long as the part — from a block of the video and from a tile alike."""
+    return round(float(span["start"]), 2), round(float(span["end"]), 2)
+
+
+def moved_origin(key: str, pins: Sequence[Mapping[str, Any]] = ()) -> tuple[str, str]:
+    """The origin a file passed to the references takes, by its key: stock → its
+    Pixabay digits; a Pin's image → the Pin's id; else the owner's."""
+    if is_stock_reference_key(key):
+        return "stock", stock_digits(key)
+    pin = next((p for p in pins if str(p.get("image_key") or "") == key), None)
+    if pin is not None and pin.get("pin_id"):
+        return "pinterest", str(pin["pin_id"])
+    return "owner", ""
+
+
+def moved_line(kind: str, n: int, m: int, seconds: float) -> str:
+    return MOVED_LINE[_media_kind(kind)].format(n=n, m=m, s=timeline_vm.amount(seconds))
 
 
 __all__ = [
