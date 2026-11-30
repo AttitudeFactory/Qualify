@@ -99,20 +99,44 @@
       d.items = itemsOf(d.lane);
       d.from = d.to = d.items.indexOf(d.item);
       var origin = d.items.length ? d.items[0].getBoundingClientRect().left : 0;
-      d.widths = d.items.map(function (it) {
-        return it.getBoundingClientRect().width;
+      var boxes = d.items.map(function (it) {
+        return it.getBoundingClientRect();
       });
-      d.left0 = d.item.getBoundingClientRect().left - origin;
-      // the block stays inside the row: the blocks' own extent
+      // m-25114465 (review): each block's STEP on the row, not its drawn width — blocks
+      // laid over each other at their transitions would count each overlap twice
+      d.widths = core().stepWidths(
+        boxes.map(function (b) {
+          return b.left - origin;
+        }),
+        boxes.map(function (b) {
+          return b.width;
+        })
+      );
+      d.left0 = boxes[d.from] ? boxes[d.from].left - origin : 0;
+      // the block stays inside the row: the row's real span (the steps' sum)
       d.bound = {
         left: d.left0,
-        width: d.widths[d.from] || 0,
+        width: boxes[d.from] ? boxes[d.from].width : 0,
         span: d.widths.reduce(function (sum, w) {
           return sum + w;
         }, 0),
       };
       d.items.forEach(function (it) {
         if (it !== d.item) it.classList.add("q-tl__item--shifting");
+      });
+      // m-25142725: what slides with each block — a reference whole under an AI part and
+      // that part's column (`data-tl-follow` = its block id); the held one's go with the
+      // pointer at once, the others' glide as their blocks do
+      d.ids = d.items.map(blockId);
+      d.shifts = [];
+      d.followers = Array.prototype.slice
+        .call(d.root.querySelectorAll(".q-tl__refs [data-tl-follow]"))
+        .filter(function (el) {
+          var owner = el.getAttribute("data-tl-follow");
+          return !!owner && d.ids.indexOf(owner) >= 0;
+        });
+      d.followers.forEach(function (el) {
+        if (el.getAttribute("data-tl-follow") !== d.id) el.classList.add("q-tl__item--shifting");
       });
     } else {
       var total = parseFloat(getComputedStyle(d.root).getPropertyValue("--tl-total")) || 0;
@@ -130,17 +154,18 @@
       d.item.setAttribute("data-tl-time", core().clock(d.start));
       // ED-04: an effect may go up or down to another row of «Efectos» (never out of
       // them); a text, a photo or a video only ever moves in X
-      if (d.block.getAttribute("data-tl-block") === "effect") {
-        d.lanes = Array.prototype.slice.call(
-          d.root.querySelectorAll(".q-tl__lane--effect")
-        );
+      // m-25142725: a reference likewise, among the rows of its own kind
+      var rows = core().rowKind(d.block.getAttribute("data-tl-block"));
+      if (rows) {
+        d.lanes = Array.prototype.slice.call(d.root.querySelectorAll(rows.lanes));
         d.laneFrom = d.laneTo = d.lanes.indexOf(d.lane);
         if (d.laneFrom < 0) d.lanes = null;
         // Deivid 2026-11-20: no «+ Pista» — one more row shows under the last one while
         // an effect is held; dropped there it opens a new row (not for the only effect
         // of the last row: that would be its own row again)
         var last = d.lanes ? d.lanes.length - 1 : -1;
-        d.newLane = !!d.lanes && !(d.laneFrom === last && itemsOf(d.lane).length < 2);
+        d.newLane =
+          rows.newLane && !!d.lanes && !(d.laneFrom === last && itemsOf(d.lane).length < 2);
         if (d.newLane) d.root.setAttribute("data-tl-new-lane", "");
       }
       // the block stays inside the video (unknown length: no bound to keep)
@@ -182,10 +207,12 @@
       if (to !== d.to) {
         d.to = to;
         var shifts = core().layoutShifts(d.widths, d.from, d.to);
+        d.shifts = shifts;
         d.items.forEach(function (it, i) {
           if (it !== d.item) it.style.transform = shifts[i] ? "translateX(" + shifts[i] + "px)" : "";
         });
       }
+      paintFollowers(d, d.shifts, dx);
     } else {
       var start = core().shiftedStart({
         start: d.start,
@@ -225,6 +252,23 @@
     return core().laneShift({ tops: tops, from: d.laneFrom, to: d.laneTo });
   }
 
+  // m-25142725: a block of «Fotos y videos» moved (its id in the row's order).
+  function blockId(it) {
+    var block = it.querySelector("[data-tl-block]");
+    return block ? block.getAttribute("data-tl-id") || "" : "";
+  }
+
+  // m-25142725: the references and columns under each block slide as far as it does —
+  // the held one's by `dx`, the others' by their `shifts` (`core.followShifts`).
+  function paintFollowers(d, shifts, dx) {
+    if (!d.followers || !d.followers.length) return;
+    var by = core().followShifts({ ids: d.ids, shifts: shifts, from: d.from, dx: dx });
+    d.followers.forEach(function (el) {
+      var px = by[el.getAttribute("data-tl-follow")];
+      el.style.transform = px ? "translateX(" + px + "px)" : "";
+    });
+  }
+
   // X alone for everything; an effect on another row also moves in Y.
   function moveOf(dx, dy) {
     return dy ? "translate(" + dx + "px, " + dy + "px)" : "translateX(" + dx + "px)";
@@ -260,9 +304,15 @@
     // a drag that began since (`drag`, not this one) keeps its own blocks and its row
     var active = drag && drag !== d ? drag : null;
     function held(it) {
-      return !!active && (it === active.item || (active.items || []).indexOf(it) >= 0);
+      return (
+        !!active &&
+        (it === active.item ||
+          (active.items || []).indexOf(it) >= 0 ||
+          (active.followers || []).indexOf(it) >= 0)
+      );
     }
-    var all = (d.items || [d.item]).filter(function (it) {
+    // m-25142725: the references and columns that slid with the blocks go back with them
+    var all = (d.items || [d.item]).concat(d.followers || []).filter(function (it) {
       return !held(it);
     });
     Array.prototype.forEach.call(
@@ -338,10 +388,15 @@
       done = true;
       observer.disconnect();
       clearTransforms(d);
+      remarkJoins(d.root);
     });
     // ED-04: an effect may land on another row, or be refused (the live line says
     // why): every row of «Efectos» and the live line are the screen's answer too
+    // m-25142725: and the reference tracks, whose blocks and columns slid with the parts —
+    // the first change of either clears both in the same frame
+    var refs = d.followers && d.followers.length ? d.root.querySelector(".q-tl__refs") : null;
     var watched = [d.lane].concat(d.lanes || []);
+    if (refs) watched.push(refs);
     watched.forEach(function (lane) {
       observer.observe(lane, {
         subtree: true,
@@ -377,7 +432,8 @@
     var item = block.closest(".q-tl__item");
     var lane = item ? item.parentElement : null;
     if (!item || !lane) return;
-    var mode = kind === "video" || kind === "photo" ? "move" : "time";
+    // ED-07 (m-25026638): a «parte con IA» («ai») moves as a photo or a video
+    var mode = core().dragMode(kind);
     if (mode === "move" && itemsOf(lane).length < 2) return; // nothing to swap with
     var touch = e.pointerType !== "mouse";
     drag = {
@@ -499,6 +555,11 @@
     if (d.mode === "move") {
       var shifts = core().layoutShifts(d.widths, d.from, d.to);
       d.item.style.transform = "translateX(" + shifts[d.from] + "px)";
+      // m-25142725: the held one's references settle into its slot with it
+      (d.followers || []).forEach(function (el) {
+        if (el.getAttribute("data-tl-follow") === d.id) el.classList.add("q-tl__item--settle");
+      });
+      paintFollowers(d, shifts, shifts[d.from]);
     } else {
       d.item.style.transform = moveOf((d.newStart - d.start) * d.px, d.dy || 0);
     }
@@ -572,18 +633,91 @@
     var end = t.edge === "start" ? t.end : t.value;
     var left = ((start - t.from) / t.speed) * t.px;
     var width = Math.max(((end - start) / t.speed) * t.px, 0);
-    var box = trimBox(t);
-    box.style.left = left + "px";
-    box.style.width = width + "px";
     var shift = ((t.value - t.value0) / t.speed) * t.px;
-    t.handle.style.transform = "translateX(" + shift + "px)";
-    // «Desde 0:06» / «Hasta 0:09» (the handle's own word), to the hundredth
-    var word = t.handle.getAttribute("data-tl-word") || "";
-    t.handle.setAttribute("data-tl-time", (word ? word + " " : "") + core().clockExact(t.value));
+    // ED-14 option B («Crece sin verse», Deivid 2026-11-24): the handle and the box (the
+    // silhouette) wait at the edge — of what is seen AND of the track itself, never in
+    // the room the desktop leaves beside it — while the value goes on (`core.trimDrawing`)
+    var edges = drawEdges(t);
+    var drawn = core().trimDrawing({
+      shift: shift,
+      edge: t.edge,
+      boxLeft: left,
+      boxWidth: width,
+      handleLeft: t.handleLeft,
+      handleWidth: t.handleWidth,
+      blockEdge: t.edge === "start" ? t.blockStart : t.blockEnd,
+      limitLeft: canvasX(t, edges.left),
+      limitRight: canvasX(t, edges.right),
+    });
+    var box = trimBox(t);
+    box.style.left = drawn.boxLeft + "px";
+    box.style.width = drawn.boxWidth + "px";
+    t.handle.style.transform = "translateX(" + drawn.handle + "px)";
+    if (t.photo) {
+      // ED-14: a photo's handle says how long it shows — «Se ve 2,5 s» — in the words of
+      // its own `aria-valuetext` (`timeline_vm.media_blocks`), only the number changes
+      var secs = String(t.value).replace(".", ",");
+      var number = /[\d.,]+(?=\s*s$)/;
+      var text = number.test(t.photoWords) ? t.photoWords.replace(number, secs) : secs + " s";
+      t.handle.setAttribute("data-tl-time", text);
+    } else {
+      // «Desde 0:06» / «Hasta 0:09» (the handle's own word), to the hundredth
+      var word = t.handle.getAttribute("data-tl-word") || "";
+      t.handle.setAttribute(
+        "data-tl-time",
+        (word ? word + " " : "") + core().clockExact(t.value)
+      );
+    }
+    placeBubble(t);
   }
 
-  // The preview shows the handle's frame: a video's own second, or a text's or effect's
-  // moment of the final video.
+  // ED-14 (Deivid 2026-11-24): what is seen of the tracks — the scroller's box inside the
+  // screen — in viewport px.
+  function viewBox(t) {
+    var area = t.scroller || t.root;
+    var box = area.getBoundingClientRect();
+    var screen = document.documentElement.clientWidth || window.innerWidth || box.right;
+    return { left: Math.max(box.left, 0), right: Math.min(box.right, screen) };
+  }
+
+  // …and the track itself (its lane: from its first second to its last), in viewport px:
+  // a drag draws nothing past either (`core.dragEdges`).
+  function drawEdges(t) {
+    var view = viewBox(t);
+    var lane = t.lane ? t.lane.getBoundingClientRect() : view;
+    return core().dragEdges({
+      viewLeft: view.left,
+      viewRight: view.right,
+      trackLeft: lane.left,
+      trackRight: lane.right,
+    });
+  }
+
+  // The bubble over the handle moves sideways to stay on screen (`core.bubbleShift`),
+  // also at 375 px. Its width is the `::after`'s own; an estimate when the browser does
+  // not say it.
+  function placeBubble(t) {
+    var handleBox = t.handle.getBoundingClientRect();
+    var label = t.handle.getAttribute("data-tl-time") || "";
+    var width = parseFloat(getComputedStyle(t.handle, "::after").width);
+    if (!isFinite(width) || width <= 0) width = label.length * 7.5 + 12;
+    // inside the timeline's tracks (not only the screen): away from the clock and the
+    // playhead above the desktop's end
+    var view = drawEdges(t);
+    var shift = core().bubbleShift({
+      center: handleBox.left + handleBox.width / 2,
+      width: width,
+      viewLeft: view.left,
+      viewRight: view.right,
+      margin: 4,
+    });
+    t.handle.style.setProperty("--tl-bubble-x", shift + "px");
+  }
+
+  // The preview shows the handle's frame: a video's own second, a photo's end on the
+  // final video (ED-14: `at + value`, kept inside the photo as it plays now, so the
+  // preview shows the photo and never the next block), or a text's or effect's moment
+  // of the final video.
   function showTrimFrame(t) {
     var api = seqApi();
     var host = previewOf(t.root);
@@ -592,7 +726,9 @@
       api.showSource(host, t.index, t.value);
     } else if (api.goTo) {
       if (api.pause) api.pause(host, true);
-      api.goTo(host, t.value, true);
+      var to = t.value;
+      if (t.photo) to = t.at + Math.max(Math.min(t.value, t.value0) - 0.05, 0);
+      api.goTo(host, to, true);
     }
   }
 
@@ -600,6 +736,9 @@
     var t = trim;
     if (!t) return;
     var dx = canvasX(t, t.clientX) - t.x0;
+    // the value follows the pointer inside the handle's own bounds only (5 s, the
+    // video's material, the video): past the edge of what is seen it keeps going while
+    // the handle waits there (ED-14 option B, `paintTrim` / `core.pinShift`)
     var next = core().trimValue({
       value: t.value0,
       dx: dx,
@@ -611,6 +750,10 @@
       min: t.min,
       max: t.max,
     }).value;
+    if (t.photo) {
+      // ED-14: a photo's seconds sit on the ½ s magnet only (the screen keeps them so)
+      next = core().stepValue(next, t.min, t.max);
+    }
     if (next === t.value && t.painted) return;
     t.value = next;
     t.painted = true;
@@ -624,8 +767,9 @@
     var box = t.scroller.getBoundingClientRect();
     var step = core().autoScrollStep({ x: t.clientX, left: box.left, right: box.right });
     if (step) {
-      var max = t.scroller.scrollWidth - t.scroller.clientWidth;
-      var next = core().clampScroll(t.scroller.scrollLeft, step, max);
+      // ED-14: as far as the tracks went when the handle was taken — the box it draws
+      // never widens them, so the drag never pushes the timeline out of view
+      var next = core().clampScroll(t.scroller.scrollLeft, step, t.maxScroll);
       if (next !== t.scroller.scrollLeft) {
         t.scroller.scrollLeft = next;
         trimUpdate();
@@ -639,6 +783,7 @@
     var box = t.item.querySelector(":scope > .q-tl__trim");
     if (box) box.remove();
     t.handle.style.transform = "";
+    t.handle.style.removeProperty("--tl-bubble-x");
     t.handle.removeAttribute("data-tl-time");
     t.item.classList.remove("q-tl__item--trimming");
     t.root.removeAttribute("data-tl-trimming");
@@ -688,6 +833,8 @@
         edge: edge,
         id: handle.getAttribute("data-tl-id") || "",
         video: kind === "video",
+        photo: kind === "photo",
+        photoWords: handle.getAttribute("aria-valuetext") || "",
         index: Array.prototype.indexOf.call(lane.querySelectorAll(":scope > .q-tl__item"), item),
         pointer: e.pointerId,
         canvas: root.querySelector(".q-tl__canvas"),
@@ -716,6 +863,17 @@
       if (!isFinite(t.min)) t.min = undefined;
       if (!isFinite(t.max)) t.max = undefined;
       t.x0 = canvasX(t, e.clientX);
+      // ED-14: where the handle is now (canvas px) and how far the tracks scroll, for the
+      // drag's stop at what is seen of the timeline (`core.viewBounds`)
+      var handleBox = handle.getBoundingClientRect();
+      t.handleLeft = canvasX(t, handleBox.left);
+      t.handleWidth = handleBox.width;
+      // the block's edges at rest and its track (lane): where the silhouette may reach
+      var itemBox = item.getBoundingClientRect();
+      t.blockStart = canvasX(t, itemBox.left);
+      t.blockEnd = canvasX(t, itemBox.right);
+      t.lane = lane;
+      t.maxScroll = t.scroller ? t.scroller.scrollWidth - t.scroller.clientWidth : 0;
       t.targets = magnetTargets(root, item);
       t.seqRaw = "";
       var host = previewOf(root);
@@ -746,6 +904,43 @@
     { passive: false }
   );
 
+  // ED-14 option B: once the block is back at its new size, the tracks scroll so it is
+  // seen whole if it fits, else its dragged edge (`core.revealScroll`). A desktop's tracks
+  // do not scroll: the timeline lays itself out again at the new length.
+  function revealBlock(t) {
+    var scroller = t.scroller;
+    if (!scroller || !t.root.isConnected) return;
+    var max = scroller.scrollWidth - scroller.clientWidth;
+    if (max <= 0) return;
+    var block = null;
+    var blocks = t.root.querySelectorAll("[data-tl-block]");
+    for (var i = 0; i < blocks.length; i++) {
+      if (blocks[i].getAttribute("data-tl-id") === t.id) block = blocks[i];
+    }
+    if (!block) return;
+    var box = block.getBoundingClientRect();
+    var view = viewBox(t);
+    var next = core().revealScroll({
+      scrollLeft: scroller.scrollLeft,
+      maxScroll: max,
+      viewLeft: view.left,
+      viewRight: view.right,
+      blockLeft: box.left,
+      blockRight: box.right,
+      edge: t.edge,
+      margin: 8,
+    });
+    if (next !== scroller.scrollLeft) scroller.scrollLeft = next;
+  }
+
+  // m-25114465: a block trimmed to a new size moves its neighbours and the joins' points:
+  // which points sit under the chosen block's handles is measured again
+  // (`timeline.js` `markJoins`), never left as it was before the trim.
+  function remarkJoins(root) {
+    var tl = window.__qTimeline;
+    if (root && tl && tl.markJoins) tl.markJoins(root);
+  }
+
   function trimRelease(e) {
     var t = trim;
     if (!t || e.pointerId !== t.pointer) return;
@@ -763,6 +958,10 @@
       done = true;
       observer.disconnect();
       trimClear(t);
+      window.requestAnimationFrame(function () {
+        revealBlock(t);
+        remarkJoins(t.root);
+      });
     });
     observer.observe(t.item, {
       subtree: true,
@@ -774,11 +973,14 @@
       done = true;
       observer.disconnect();
       trimClear(t);
+      revealBlock(t); // the block is seen even when its new size came unnoticed
+      remarkJoins(t.root);
     }, GIVE_UP_MS);
     report(t.root, t.id, t.edge, t.value);
     // «Al soltar, reproduce el bloque»: from where it starts once the screen answered
     var host = previewOf(t.root);
-    var start = t.video ? t.at : t.edge === "start" ? t.value : t.from;
+    // (a photo from where it starts on the final video, ED-14)
+    var start = t.video || t.photo ? t.at : t.edge === "start" ? t.value : t.from;
     playWhenReady(host, t.seqRaw, start, 150);
   }
 
@@ -793,4 +995,58 @@
     trim = null;
     trimClear(t);
   }, true);
+
+  // m-25114465 (UX review): a text or an effect just added may land later in the video,
+  // out of view: once its block is drawn, the tracks (`.q-tl__scroller`) scroll SIDEWAYS
+  // so it is seen — the same `core.revealScroll` as after a trim. Only that axis: up and
+  // down is `__qTimeline.reveal`'s (`timeline.js`, with its `scroll-margin`); a desktop's
+  // tracks do not overflow, so nothing moves there. Smooth unless the owner asked for
+  // reduced motion. Waits up to ~1 s for the re-render. Called by the screen
+  // (`CreativeState`) as `window.__qTimelineRevealNew(id)`.
+  function reduceMotion() {
+    return !!(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function revealNew(id, tries) {
+    var left = tries === undefined ? 60 : tries;
+    var block = null;
+    var blocks = document.querySelectorAll("[data-q-timeline] [data-tl-block]");
+    for (var i = 0; i < blocks.length; i++) {
+      if (blocks[i].getAttribute("data-tl-id") === id) block = blocks[i];
+    }
+    if (!block) {
+      if (left > 0) {
+        window.requestAnimationFrame(function () {
+          revealNew(id, left - 1);
+        });
+      }
+      return;
+    }
+    var root = block.closest("[data-q-timeline]");
+    var scroller = root ? root.querySelector(".q-tl__scroller") : null;
+    var max = scroller ? scroller.scrollWidth - scroller.clientWidth : 0;
+    if (!scroller || max <= 0) return;
+    var box = block.getBoundingClientRect();
+    var view = viewBox({ scroller: scroller, root: root });
+    var x = core().revealScroll({
+      scrollLeft: scroller.scrollLeft,
+      maxScroll: max,
+      viewLeft: view.left,
+      viewRight: view.right,
+      blockLeft: box.left,
+      blockRight: box.right,
+      edge: "start",
+      margin: 8,
+    });
+    if (x === scroller.scrollLeft) return;
+    if (scroller.scrollTo) {
+      scroller.scrollTo({ left: x, behavior: reduceMotion() ? "auto" : "smooth" });
+    } else {
+      scroller.scrollLeft = x;
+    }
+  }
+
+  window.__qTimelineRevealNew = revealNew;
 })();

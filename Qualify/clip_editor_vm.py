@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from urllib.parse import quote
 
-from . import clip_gallery_vm
+from . import clip_gallery_vm, clip_joins_vm
 from . import editor_preview_contract as contract
 from .ui import timeline_vm
 
@@ -77,7 +77,13 @@ FLOW_MEDIA = "media"
 FLOW_TEXT = "text"
 FLOW_EFFECT = "effect"
 FLOW_IDEA = "idea"
-FLOWS: tuple[str, ...] = (FLOW_MEDIA, FLOW_TEXT, FLOW_EFFECT, FLOW_IDEA)
+#: m-25142725: «Mostrar a la IA» — its tab shows only with the AI parts on
+#: (`REF_TAB`, never in `FLOW_TABS`: off, the panel is as before).
+FLOW_REF = "ref"
+#: m-25143223: «Lo que quedó fuera del reel» — its tab shows only while the reel's plan
+#: was cut and the AI parts are on (`left_out_vm.TAB`, never in `FLOW_TABS`).
+FLOW_LEFT_OUT = "left_out"
+FLOWS: tuple[str, ...] = (FLOW_MEDIA, FLOW_TEXT, FLOW_EFFECT, FLOW_IDEA, FLOW_REF, FLOW_LEFT_OUT)
 #: A flow open in the panel is held where a chosen block's id would be, with this mark
 #: (`+media`): one thing at a time under the timeline.
 FLOW_MARK = "+"
@@ -86,16 +92,20 @@ FLOW_QUESTIONS = {
     FLOW_TEXT: "¿Qué dice tu video?",
     FLOW_EFFECT: "¿Qué le pones a tu video?",
     FLOW_IDEA: "¿De qué trata tu video?",
+    FLOW_REF: "¿Qué le mostramos a la IA?",
+    FLOW_LEFT_OUT: "Lo que quedó fuera del reel",
 }
 #: Deivid 2026-11-17 («que se junten todo en un solo slide panel»): every flow is a tab of
 #: ONE side panel — (flow, lucide icon, the tab's name). The chosen tab shows its icon and
 #: name, the others their icon (`.q-source-seg`, the name in `aria-label`/`title`).
 FLOW_TABS: tuple[tuple[str, str, str], ...] = (
     (FLOW_MEDIA, "image-plus", "¿Con qué lo armamos?"),
-    (FLOW_TEXT, "type", "Texto"),
+    (FLOW_TEXT, "type", "Texto en pantalla"),
     (FLOW_EFFECT, "sparkles", "Efecto"),
     (FLOW_IDEA, "lightbulb", "Pedir una idea"),
 )
+#: m-25142725: the reference's tab, after the others, only while the AI parts are on.
+REF_TAB: tuple[str, str, str] = (FLOW_REF, "scan-eye", "Referencia")
 #: The side panel's title (the tab's question goes under it, over its fields).
 FLOW_PANEL_TITLE = "Agregar a tu video"
 FLOW_TABS_LABEL = "Qué agregar"
@@ -124,13 +134,16 @@ ORDER_HINT = (
 
 # -- «Idea» --------------------------------------------------------------------------------
 
-IDEA_HELP = "Esto guía el texto de todo tu video."
+#: ED-06 (m-25026636): the ticket's words, in the general panel and in «Pedir una idea».
+IDEA_HELP = "Esto guía el texto de todo el video."
 #: In the help only, never as a placeholder.
 IDEA_EXAMPLE = "Ej.: «Promoción de 2×1 los martes»."
 
 # -- «Efectos» -----------------------------------------------------------------------------
 
-TEXT_TITLE = "Texto sobre el video"
+#: ED-13 (m-25029108, Deivid): the tab and the panel are «Texto en pantalla» (its other
+#: words live in `clip_texts_vm`); the track's row still says «Textos».
+TEXT_TITLE = "Texto en pantalla"
 TEXT_EXAMPLE = "Ej.: 2×1 solo este fin de semana"
 TEXT_PLACES = {"top": "Arriba", "middle": "En el medio", "bottom": "Abajo"}
 TEXT_PLACE_LABEL = "Dónde va el texto"
@@ -165,7 +178,7 @@ def fast_too_short_line(seconds: float) -> str:
     """The warning when «Cámara rápida» leaves less than 3 s."""
     return (
         f"Tu video durará {contract.seconds_text(seconds)} s: muy poco para un reel. "
-        "Elige un pedazo más largo o una velocidad menor."
+        "Alarga el bloque o elige una velocidad menor."
     )
 
 
@@ -173,7 +186,7 @@ def fast_too_long_line(seconds: float) -> str:
     """The words when «Cámara rápida» leaves more than 60 s (EF-04 refuses past 60 s)."""
     return (
         f"Con esa velocidad tu video duraría {contract.seconds_text(seconds)} s: muy largo "
-        "para un reel. Elige una velocidad mayor o corta un pedazo más corto."
+        "para un reel. Elige una velocidad mayor o acorta el bloque."
     )
 
 
@@ -217,11 +230,11 @@ def speed_reasons(duration: float, *, known: bool = True) -> dict[str, str]:
 
 
 def piece_too_short_line(speed: int, seconds: float) -> str:
-    """Why a speed is off for a piece too short for it: «Con ×20 este pedazo duraría
+    """Why a speed is off for a piece too short for it: «Con ×20 este bloque duraría
     0,3 s: es muy poco.»."""
     shown = contract.seconds_text(seconds)
     return (
-        f"Con ×{int(speed)} este pedazo duraría {shown} s: es muy poco. Alárgalo o elige "
+        f"Con ×{int(speed)} este bloque duraría {shown} s: es muy poco. Alárgalo o elige "
         "una velocidad menor."
     )
 
@@ -253,9 +266,13 @@ def piece_speed_reasons(
     start = float(item.get("src_start") or 0.0)  # type: ignore[arg-type]
     end = float(item.get("src_end") or 0.0)  # type: ignore[arg-type]
     source = max(end - start, 0.0)
-    others = media_total(media) - _shown_length(item)
+    # m-25114465 review: as the server — 60 s against the blocks laid end to end, 3 s
+    # against what comes out once the transitions overlap them
+    overlaps = sum(clip_joins_vm.tail_of(m) for m in media)
+    others = sum(_shown_length(m) + clip_joins_vm.tail_of(m) for m in media if m is not item)
     for speed in contract.FAST_MOTION_SPEEDS:
-        total = others + source / speed
+        laid = others + source / speed
+        total = judged_length(laid, laid - overlaps)
         if source_too_long(start, end):
             why = SOURCE_TOO_LONG
         elif not FAST_MIN_SECONDS - 1e-6 <= total <= FAST_MAX_SECONDS + 1e-6:
@@ -334,10 +351,6 @@ def fast_proposal(duration: float) -> tuple[float, float, int]:
 
 FROM_LABEL = "Desde"
 TO_LABEL = "Hasta"
-EARLIER = "Medio segundo antes"
-LATER = "Medio segundo después"
-EARLIER_TEXT = "− ½ s"
-LATER_TEXT = "+ ½ s"
 ROTATE = "Girar"
 ROTATE_LABEL = "Girar el video un cuarto de vuelta"
 WHOLE_VIDEO = "Usar el video entero"
@@ -365,7 +378,7 @@ FULL_LINE = f"{_FULL_NOW} Quita una para agregar otra."
 CUT_FULL = f"{_FULL_NOW} Quita una para cortar de nuevo."
 #: Fallback lines of `change_message` (the screen says which block: `cut_line`, …).
 CUT_DONE_LINE = "Cortaste tu video."
-PIECE_REMOVED_LINE = "Quitaste un pedazo de tu video."
+PIECE_REMOVED_LINE = "Quitaste un bloque de tu video."
 
 
 #: ED-03 (Deivid 2026-11-19: «lo de los tiradores no lo entendí»): beside the live line
@@ -411,14 +424,14 @@ SOURCE_SLACK_SECONDS = 0.03
 #: In the video's panel, where a handle stops and before «Crear» (UX review ED-03: the
 #: way out is right there, nothing to create again yet).
 SOURCE_TOO_LONG = (
-    "Cada pedazo puede tomar hasta 1 minuto de tu video, aunque lo aceleres. Acorta el "
-    "pedazo más largo o pártelo en dos con «Cortar»."
+    "Cada bloque puede tomar hasta 1 minuto de tu video, aunque lo aceleres. Acorta el "
+    "bloque más largo o pártelo en dos con «Cortar»."
 )
 #: A9's own words (`LOCAL_SOURCE_TOO_LONG_TEXT` of `video_pipeline.local`; a test pins
 #: they agree), for the backend's refusal after «Crear».
 SOURCE_TOO_LONG_REFUSED = (
-    "Cada pedazo puede tomar hasta 1 minuto de tu video, aunque lo aceleres. Acorta el "
-    "pedazo más largo o pártelo en dos con «Cortar», y vuelve a crear el video."
+    "Cada bloque puede tomar hasta 1 minuto de tu video, aunque lo aceleres. Acorta el "
+    "bloque más largo o pártelo en dos con «Cortar», y vuelve a crear el video."
 )
 
 
@@ -461,19 +474,19 @@ def trim_value(value: float, bounds: tuple[float, float]) -> float:
 
 
 def too_short_text(speed: float) -> str:
-    """Why a handle stops before the piece gets too short: «El pedazo tiene que durar al
+    """Why a handle stops before the piece gets too short: «El bloque tiene que durar al
     menos 1 segundo.», or — sped up — «…al menos ½ s.» (of the final video)."""
     shown = trim_min_source(speed) / (float(speed) if float(speed or 0) > 0 else 1.0)
     if shown >= 1.0 - 1e-6:
         return TOO_SHORT
     text = "½" if abs(shown - 0.5) < 1e-6 else f"{shown:.1f}".replace(".", ",")
-    return f"El pedazo tiene que durar al menos {text} s."
+    return f"El bloque tiene que durar al menos {text} s."
 
 
 #: How close to a block's edge the marker may be and still cut it (seconds of the final
 #: video); a piece also keeps at least `contract.SEGMENT_MIN_SECONDS` of the source.
 CUT_EDGE_SECONDS = 0.5
-TOO_SHORT = "El pedazo tiene que durar al menos 1 s."
+TOO_SHORT = "El bloque tiene que durar al menos 1 s."
 CUT_WAITING = "Espera unos segundos: estamos leyendo cuánto dura tu video."
 #: Any refusal code (EF-03 «Preparar», PR #679) with no words of its own.
 REFUSAL_GENERIC = "No pudimos usar ese pedazo de tu video. Prueba con otro."
@@ -547,10 +560,10 @@ def prepare_check(
 
 
 def usage_line(seconds: float) -> str:
-    """«Usas {s} s de tu video.» — rounded as the chosen block's heading and the
-    timeline round it (`timeline_vm.amount`, the ½ s magnet): the same stretch never
-    reads «6,5 s» above and «6,6 s» below (Deivid, 2026-11-16)."""
-    return f"Usas {timeline_vm.amount(seconds)} s de tu video."
+    """«Usas {s} s de tu video.» — rounded as the chosen video's heading and the
+    timeline round it (`timeline_vm.amount_tenth`, to the tenth since m-25129389): the
+    same stretch never reads «6,5 s» above and «6,6 s» below (Deivid, 2026-11-16)."""
+    return f"Usas {timeline_vm.amount_tenth(seconds)} s de tu video."
 
 
 def range_line(start: float, end: float) -> str:
@@ -572,11 +585,24 @@ _CHANGE_LINES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("rotate",), "Giraste tu video."),
     (("effects",), "Cambiaste el efecto de tu video."),
     (("speed",), "Cambiaste la velocidad de tu video."),
-    # the place first: choosing it also keeps the text being typed (one line says it)
-    (("place",), "Cambiaste el lugar del texto."),
-    (("text",), "Cambiaste el texto de tu video."),
 )
 SNAPSHOT_FIELDS: tuple[str, ...] = tuple(f for fields, _ in _CHANGE_LINES for f in fields)
+
+
+def _text_snap(use: Mapping[str, object]) -> dict[str, object]:
+    """One written text as a snapshot keeps it (its seconds as resolved now)."""
+    return {
+        "uid": str(use.get("uid") or ""),
+        "text": str(use.get("text") or "").strip(),
+        "place": str(use.get("place") or ""),
+        "start": round(float(use.get("start") or 0.0), 2),  # type: ignore[arg-type]
+        "end": round(float(use.get("end") or 0.0), 2),  # type: ignore[arg-type]
+        "fade": round(float(use.get("fade") or 0.0), 1),  # type: ignore[arg-type]
+        # ED-13 C/D: its background and how it enters and leaves
+        "layout": str(use.get("layout") or ""),
+        "motion_in": str(use.get("motion_in") or ""),
+        "motion_out": str(use.get("motion_out") or ""),
+    }
 
 
 def snapshot(
@@ -586,17 +612,15 @@ def snapshot(
     rotate: int,
     effects: Sequence[str],
     speed: int,
-    text: str,
-    place: str,
     order: Sequence[str] = (),
-    text_start: float = 0.0,
-    text_end: float = -1.0,
+    texts: Sequence[Mapping[str, object]] = (),
     pieces: Sequence[Sequence[float]] = (),
 ) -> dict[str, object]:
     """The editor's choices as one plain value: two of them, before and after a change,
     give the live line (`change_message`). ED-10: the order of «Fotos y videos»
-    (`order`, the files' keys) and when the text shows (`text_end` -1 = to the end; the
-    effects' own lines are said where they change, ED-04). «Cortar»: the
+    (`order`, the files' keys); ED-13 (m-25029108): the written texts (`texts`, the
+    `clip_texts_vm` uses at their seconds now — one being typed and still empty is not a
+    text yet); the effects' own lines are said where they change (ED-04). «Cortar»: the
     own video's `pieces` (`[start, end, speed]` of the source each, in the video's order;
     empty = one piece, the stretch `start`-`end`)."""
     return {
@@ -605,11 +629,8 @@ def snapshot(
         "rotate": int(rotate),
         "effects": list(effects),
         "speed": int(speed),
-        "text": str(text),
-        "place": str(place),
         "order": [str(key) for key in order],
-        "text_start": float(text_start),
-        "text_end": float(text_end),
+        "texts": [_text_snap(use) for use in texts if str(use.get("text") or "").strip()],
         # `[start, end, speed]` each (ED-03: the speed is the piece's own)
         "pieces": [[float(x) for x in piece] for piece in pieces],
     }
@@ -619,8 +640,46 @@ FAST_ON_LINE = "Pusiste tu video más rápido."
 FAST_OFF_LINE = "Volviste tu video a la velocidad normal."
 #: ED-10: the order changed (the screen says which block, `timeline_vm.moved_text`).
 ORDER_LINE = "Cambiaste el orden de tu video."
+#: ED-13: the texts' lines (`_texts_line`).
+TEXT_PUT_LINE = "Pusiste un texto."
+TEXT_REMOVED_LINE = "Quitaste un texto de tu video."
+TEXT_CHANGED_LINE = "Cambiaste el texto de tu video."
+TEXT_PLACE_LINE = "Cambiaste el lugar del texto."
+TEXT_FADE_LINE = "Cambiaste cuánto tarda en entrar y salir el texto."
 TEXT_TIME_LINE = "Cambiaste cuándo sale el texto."
-TEXT_REMOVED_LINE = "Quitaste el texto de tu video."
+#: ED-13 C/D (Deivid 2026-11-23): its background, and how it enters and leaves.
+TEXT_LAYOUT_LINE = "Cambiaste el fondo de las letras."
+TEXT_MOTION_LINE = "Cambiaste cómo entra y sale el texto."
+
+
+def _texts_line(before: Sequence[object], after: Sequence[object]) -> str:
+    """The live line for the written texts ("" = they did not change): one more is put,
+    one less is taken out; else the first text that changed says what — its place (a
+    place chosen while typing keeps the words too: one line says it), its words, its
+    fade, its seconds."""
+    was = [dict(t) for t in before if isinstance(t, Mapping)]
+    now = [dict(t) for t in after if isinstance(t, Mapping)]
+    if len(now) > len(was):
+        return TEXT_PUT_LINE
+    if len(now) < len(was):
+        return TEXT_REMOVED_LINE
+    old = {str(t.get("uid")): t for t in was}
+    for text in now:
+        prior = old.get(str(text.get("uid")))
+        if prior is None or prior == text:
+            continue
+        for field, line in (
+            ("place", TEXT_PLACE_LINE),
+            ("text", TEXT_CHANGED_LINE),
+            ("fade", TEXT_FADE_LINE),
+            ("layout", TEXT_LAYOUT_LINE),
+            ("motion_in", TEXT_MOTION_LINE),
+            ("motion_out", TEXT_MOTION_LINE),
+        ):
+            if prior.get(field) != text.get(field):
+                return line
+        return TEXT_TIME_LINE
+    return ""
 
 
 def _effect_label(effect_id: str) -> str:
@@ -666,12 +725,10 @@ def change_message(before: Mapping[str, object], after: Mapping[str, object]) ->
             return line
     if before.get("order", []) != after.get("order", []):
         return ORDER_LINE
-    if (before.get("text_start", 0.0), before.get("text_end", -1.0)) != (
-        after.get("text_start", 0.0),
-        after.get("text_end", -1.0),
-    ):
-        return TEXT_TIME_LINE
-    return ""
+    return _texts_line(
+        list(before.get("texts") or []),  # type: ignore[call-overload]
+        list(after.get("texts") or []),  # type: ignore[call-overload]
+    )
 
 
 # -- which screen and which video ----------------------------------------------------------
@@ -727,19 +784,17 @@ def editor_shown(
     has_plan: bool,
     reel_video: bool,
     enabled: bool | None = None,
+    reel_blocks: bool = False,
 ) -> bool:
     """«Arma tu video» replaces «Qué mostrar» on a normal Clip only — with the switch on
     (`CLIP_EDITOR_ON`, read at call time so tests can patch it) — and never on a video by
-    parts (a plan on screen), «Hacer uno parecido» or a reel's replica."""
+    parts (a plan on screen), «Hacer uno parecido» or a reel's replica. ED-06
+    (m-25026636): `reel_blocks` — a reel's plan the editor holds as blocks («Hacer uno
+    parecido» with `QUALIFY_CLIP_AI_PARTS` on) — is the editor too."""
     on = CLIP_EDITOR_ON if enabled is None else enabled
-    return (
-        on
-        and category == "clip"
-        and kind == "clip"
-        and not from_reel
-        and not has_plan
-        and not reel_video
-    )
+    if not (on and category == "clip" and kind == "clip"):
+        return False
+    return reel_blocks or (not from_reel and not has_plan and not reel_video)
 
 
 def recipe_of(
@@ -750,8 +805,8 @@ def recipe_of(
     rotate: int,
     effects: Sequence[str],
     speed: int,
-    text: str,
-    place: str,
+    text: str = "",
+    place: str = "bottom",
     text_start: float = 0.0,
     text_end: float | None = None,
     pieces: Sequence[Sequence[float]] = (),
@@ -763,9 +818,11 @@ def recipe_of(
     backend makes no such effect (B6 m-25048789: it would refuse the Clip as
     `recipe_unavailable`). An unset stretch is left out.
 
-    ED-10: when the owner moved the text on the timeline, its seconds of the final video
-    (`text_start`/`text_end`); untouched, the recipe is exactly ED-02's (the text from 0
-    with no end).
+    ED-10: ONE text (`text`, `place`, its seconds `text_start`/`text_end`); untouched,
+    the recipe is exactly ED-02's (the text from 0 with no end). ED-13 (m-25029108): the
+    editor gives no text here — its up to 3 texts go on with
+    `clip_texts_vm.with_texts(recipe_of(...), text_layers_for_recipe(...))`, which a test
+    pins equal to this one text over the whole video.
 
     «Cortar» (Deivid 2026-11-17): the own video cut in `pieces` is one `SourceSegment`
     per piece, in the video's order — the same `key`, each with its own `start_s`/`end_s`
@@ -863,6 +920,12 @@ def _inside(span: Sequence[float], total: float | None) -> tuple[float, float] |
     return (start, end) if end > start else None
 
 
+#: ED-07 (m-25026638): a «parte con IA» on «Fotos y videos» (`data-tl-block="ai"`,
+#: docs/design-system.md §5.10.1) — the timeline's kind; its recipe stretch is
+#: `contract.AI_PART_KIND` (`ai_block_vm.timeline_items` builds it).
+AI_BLOCK_KIND = "ai"
+
+
 def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.SourceSegment, ...]:
     """B6 (m-25048789): the recipe's stretches from the timeline's blocks
     (`timeline_media`), in their order — a photo is a still stretch (`kind` photo, from 0
@@ -873,10 +936,38 @@ def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.S
         key = str(item.get("key") or "")
         if not key:
             continue
+        if item.get("kind") == AI_BLOCK_KIND:
+            # ED-07 (m-25026638): a «parte con IA» — its entry of `media.ai_parts`
+            # (`entry`), from 0 to its whole seconds, upright, at ×1 (contract §2)
+            seconds = round(float(item.get("src_end") or 0.0), 2)  # type: ignore[arg-type]
+            entry = int(item.get("entry") or 0)  # type: ignore[call-overload]
+            if seconds > 0:
+                out.append(
+                    contract.SourceSegment(
+                        f"{contract.AI_PART_KIND}:{entry}",
+                        0.0,
+                        seconds,
+                        1.0,
+                        0,
+                        contract.AI_PART_KIND,
+                        _joined_in(item, bool(out)),
+                    )
+                )
+            continue
         if item.get("kind") == "photo":
             seconds = round(float(item.get("dur") or 0.0), 2)  # type: ignore[arg-type]
+            try:
+                turn = int(item.get("rotate") or 0)  # type: ignore[call-overload]
+            except (TypeError, ValueError):
+                turn = 0
+            if turn not in contract.ROTATIONS:
+                turn = 0  # ED-14: only a quarter turn travels; anything else is upright
             if seconds > 0:
-                out.append(contract.SourceSegment(key, 0.0, seconds, 1.0, 0, "photo"))
+                out.append(
+                    contract.SourceSegment(
+                        key, 0.0, seconds, 1.0, turn, "photo", _joined_in(item, bool(out))
+                    )
+                )
             continue
         start = round(float(item.get("src_start") or 0.0), 2)  # type: ignore[arg-type]
         end = round(float(item.get("src_end") or 0.0), 2)  # type: ignore[arg-type]
@@ -889,15 +980,38 @@ def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.S
                     end,
                     round(speed, 2),
                     int(item.get("rotate") or 0),  # type: ignore[call-overload]
+                    transition_in=_joined_in(item, bool(out)),
                 )
             )
     return tuple(out)
 
 
+def _joined_in(item: Mapping[str, object], after: bool) -> contract.EffectUse | None:
+    """m-25114465: the block's `transition_in` (`clip_joins_vm.apply_joins`) — never on
+    the first stretch (`after` False)."""
+    return clip_joins_vm.transition_of(item) if after else None
+
+
 def recipe_seconds(segments: Sequence[contract.SourceSegment]) -> float:
     """How long the video of `segments` lasts, as the backend reads it (EF-06
-    `segments_seconds`: each stretch at its speed; a photo its seconds)."""
-    return sum((s.end_s - s.start_s) / (s.speed or 1.0) for s in segments)
+    `segments_seconds`: each stretch at its speed; a photo its seconds) — m-25114465:
+    minus what each block's transition overlaps the one before it (`clip_seconds`)."""
+    joined = clip_joins_vm.transitions_seconds(segments)
+    return sum((s.end_s - s.start_s) / (s.speed or 1.0) for s in segments) - joined
+
+
+def judged_length(laid: float, joined: float) -> float:
+    """The length the server judges against 3–60 s (`recipe._length_problems`): the
+    blocks laid end to end (`laid`, at most 60 s: the speed step's bound) unless what
+    comes out once the transitions overlap them (`joined`) is under 3 s — then that."""
+    return joined if joined < LOCAL_MIN_SECONDS else laid
+
+
+def local_length(segments: Sequence[contract.SourceSegment]) -> float:
+    """m-25114465 review: `judged_length` of a recipe's stretches — 60 s against their
+    sum, 3 s against `recipe_seconds` (their transitions taken off), as the server."""
+    laid = sum((s.end_s - s.start_s) / (s.speed or 1.0) for s in segments)
+    return judged_length(laid, recipe_seconds(segments))
 
 
 # -- B6 (m-25048789): what «Crear» needs on «Arma tu video» ----------------------------------
@@ -944,7 +1058,7 @@ def length_out_of_range_line(seconds: float, *, fast: bool = False, video: bool 
     if seconds < LOCAL_MIN_SECONDS:
         line = f"Tu video dura {shown} s y necesita al menos 3 s. Agrega otra foto o video"
         return f"{line}, o baja la velocidad." if fast else f"{line}."
-    line = f"Tu video dura {shown} s y puede durar hasta 60 s. Quita alguna foto o pedazo de video"
+    line = f"Tu video dura {shown} s y puede durar hasta 60 s. Quita alguna foto o bloque de video"
     if fast:
         return f"{line}, o sube la velocidad."
     return f"{line}, o hazlo más rápido en «{SPEED_TITLE}»." if video else f"{line}."
@@ -957,7 +1071,7 @@ def speed_facts(
     faster than recorded; a video stretch «Velocidad» could make faster — none when no
     speed is on for the own video (`speed_offered` False, e.g. under 6 s)."""
     fast = any(float(s.speed or 1.0) > 1.0 + 1e-6 for s in segments)
-    video = speed_offered and any(s.kind != "photo" for s in segments)
+    video = speed_offered and any(s.kind == "video" for s in segments)  # ED-07: not an AI one
     return fast, video
 
 
@@ -968,6 +1082,7 @@ def recipe_problem(
     waiting: bool = False,
     not_in_video: bool = False,
     speed_offered: bool = True,
+    texts_line: str = "",
 ) -> tuple[str, str]:
     """B6 (m-25048789): why «Crear» cannot make the editor's video yet — `(words, tone)`,
     ("", "") when it can. Said in the editor before «Crear» and by «Crear» itself, with
@@ -976,7 +1091,9 @@ def recipe_problem(
     `unmeasured`: the timeline's videos whose length the browser has not read (their
     stretch is a guess); `waiting`: …and it is still reading them (`CUT_WAITING`, info),
     else it cannot (`LENGTH_UNKNOWN`). `not_in_video`: the Clip also holds what only an
-    AI reads (a reference image, an audio) — it would not come out."""
+    AI reads (a reference image, an audio) — it would not come out. `texts_line`: what
+    stops the texts (ED-13, `clip_texts_vm.texts_problem`: two in one place at once, or
+    more than 3) — it stops «Siguiente» too."""
     has_overlay = bool(recipe.text_layers or recipe.effects)
     if not recipe.segments:
         return (NEEDS_MEDIA, "warn") if has_overlay else ("", "")
@@ -986,13 +1103,19 @@ def recipe_problem(
         return TOO_MANY_PIECES, "warn"
     if any(s.kind != "photo" and source_too_long(s.start_s, s.end_s) for s in recipe.segments):
         return SOURCE_TOO_LONG, "warn"  # A9 (m-25042483): the backend would refuse it
-    seconds = recipe_seconds(recipe.segments)
+    # m-25114465: a block shorter than the transitions eating into it — the server's words
+    joins = clip_joins_vm.room_problems(recipe.segments)
+    if joins:
+        return joins[min(joins)], "warn"
+    seconds = local_length(recipe.segments)
     if not LOCAL_MIN_SECONDS - 1e-6 <= seconds <= LOCAL_MAX_SECONDS + 1e-6:
         fast, video = speed_facts(recipe.segments, speed_offered=speed_offered)
         return length_out_of_range_line(round(seconds, 1), fast=fast, video=video), "warn"
     effects_line = effects_problem(recipe.effects)
     if effects_line:
         return effects_line, "warn"
+    if texts_line:
+        return texts_line, "warn"
     if not_in_video:
         return NOT_IN_VIDEO, "warn"
     return "", ""
@@ -1029,10 +1152,32 @@ def refusal_line(
     """The backend's refusal of the editor's video (`RecipeRefused` codes), in the owner's
     words: the length with its seconds (`local_length_out_of_range`, `duration_s`; what
     to change read from the editor's `segments`), the queue off (`local_unavailable`),
-    a stretch over 1 minute of its video (`segment_source_too_long`, A9's words),
-    anything else the generic line."""
+    a stretch over 1 minute of its video (`segment_source_too_long`, A9's words), a text
+    «Abajo» under the subtitles (ED-13, `text_bottom_with_subtitles`: the screen's own
+    words, `clip_texts_vm.SUBTITLES_BOTTOM_LINE`), a text's motion the server does not
+    know or «Letra por letra» over 40 characters (ED-13, `unknown_text_motion`,
+    `typewriter_text_too_long`), a text's background colour it refused (ED-13,
+    `bad_text_box_color`) or its letters' colour (round 3, `bad_text_color`), anything else
+    the generic line."""
+    from . import clip_texts_vm  # noqa: PLC0415 — it imports this module
+
     if "local_unavailable" in codes:
         return LOCAL_UNAVAILABLE
+    if clip_texts_vm.SUBTITLES_CODE in codes:
+        return clip_texts_vm.SUBTITLES_BOTTOM_LINE
+    # ED-13: how a text enters and leaves
+    if clip_texts_vm.TYPEWRITER_CODE in codes:
+        return clip_texts_vm.TYPEWRITER_TOO_LONG_LINE
+    if clip_texts_vm.MOTION_CODE in codes:
+        return clip_texts_vm.MOTION_REFUSED_LINE
+    if clip_texts_vm.BOX_COLOR_CODE in codes:
+        return clip_texts_vm.BOX_COLOR_REFUSED_LINE
+    if clip_texts_vm.TEXT_COLOR_CODE in codes:  # round 3: «Sin fondo»'s letters
+        return clip_texts_vm.TEXT_COLOR_REFUSED_LINE
+    if clip_texts_vm.LARGE_CODE in codes:  # round 4: «Grande» on a long text
+        return clip_texts_vm.LARGE_REFUSED_LINE
+    if clip_texts_vm.SIZE_CODE in codes:  # round 4: a size that is not one of the three
+        return clip_texts_vm.SIZE_REFUSED_LINE
     if "segment_source_too_long" in codes:
         return SOURCE_TOO_LONG_REFUSED
     if "local_length_out_of_range" in codes and duration_s is not None:
@@ -1047,19 +1192,26 @@ def refusal_line(
 BLOCK_PARAM = "bloque"
 #: How long a photo shows on the timeline (D-T1 = A; 2 s is the hypothesis of §3.1).
 PHOTO_SECONDS = 2.0
-#: The text's block id (one text today; ED-13 brings up to three).
-TEXT_ID = "texto-1"
 #: An effect's block id is this plus its library id (`efecto-vapor_capa`).
 EFFECT_ID_PREFIX = "efecto-"
-#: The chosen block's bar in the editor: only what works on this screen today. «Girar»
-#: of a photo and «Duración» (ED-14) come with their tickets; «Cortar» (where the
-#: marker is), «Girar» and «Velocidad» of the video are in its panel (one place each).
+#: The chosen block's bar in the editor: only what works on this screen today. A photo's
+#: bar is «Girar · Quitar» (ED-14); its seconds change only by dragging its end handle
+#: (Deivid 2026-11-20: no «Duración» in the bar; 2026-11-24: no «− ½ s / + ½ s»). «Cortar» (where
+#: the marker is), «Girar» and «Velocidad» of the video are in its panel (one place each).
+#: ED-13: a text's bar is «Editar texto» (to its field) · «Quitar».
 REMOVE = "Quitar"
+TEXT_EDIT = "Editar texto"
 EDITOR_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "video": ((REMOVE, "trash-2"),),
-    "photo": ((REMOVE, "trash-2"),),
-    "text": ((REMOVE, "trash-2"),),
+    "photo": ((ROTATE, "rotate-cw"), (REMOVE, "trash-2")),
+    "text": ((TEXT_EDIT, "pencil"), (REMOVE, "trash-2")),
     "effect": ((REMOVE, "trash-2"),),
+    # ED-07: a «parte con IA» — its panel holds the rest (mode, words, seconds…)
+    AI_BLOCK_KIND: ((REMOVE, "trash-2"),),
+    # m-25142725: a reference — «Quitar» on the bar, without asking (free to put back)
+    "refphoto": ((REMOVE, "trash-2"),),
+    "refvideo": ((REMOVE, "trash-2"),),
+    "refaudio": ((REMOVE, "trash-2"),),
 }
 #: «Velocidad» of the editor's video: «Normal» or one of «Cámara rápida»'s speeds.
 SPEED_NORMAL = "1"
@@ -1096,13 +1248,16 @@ def too_close_text(edge: float) -> str:
 
 
 def _shown_length(item: Mapping[str, object]) -> float:
-    """Seconds a media block lasts in the final video (a video at its speed)."""
+    """Seconds a media block takes on the final video's track (a video at its speed) —
+    m-25114465: less what the next block's transition overlaps its end (`tail_s`), so
+    the next block starts where the server starts it."""
+    tail = clip_joins_vm.tail_of(item)
     if item.get("kind") == "photo":
-        return float(item.get("dur") or 0.0)  # type: ignore[arg-type]
+        return max(float(item.get("dur") or 0.0) - tail, 0.0)  # type: ignore[arg-type]
     speed = float(item.get("speed") or 1.0) or 1.0  # type: ignore[arg-type]
     src_start = float(item.get("src_start") or 0.0)  # type: ignore[arg-type]
     src_end = float(item.get("src_end") or 0.0)  # type: ignore[arg-type]
-    return max(src_end - src_start, 0.0) / speed
+    return max(max(src_end - src_start, 0.0) / speed - tail, 0.0)
 
 
 def block_at(media: Sequence[Mapping[str, object]], key: str, playhead: float) -> str:
@@ -1334,13 +1489,21 @@ def timeline_rejected_line(rejected: Sequence[object] | None) -> str:
 def jump_script(seconds: float) -> str:
     """The preview in sequence goes to `seconds` (criterion: «la vista previa salta
     ahí»), once the timeline re-rendered with what went in (`assets/edit-preview.js`
-    `seq.goTo`)."""
+    `seq.goTo`) — m-25114465: that block alone, never mid-transition (`noJoin`)."""
     return (
         "window.setTimeout(function () {"
         " var h = document.querySelector('[data-edit-sync] [data-edit-seq-host]');"
         " var p = window.__qEditPreview;"
-        f" if (h && p && p.seq) p.seq.goTo(h, {max(float(seconds), 0.0):.2f}); }}, 150)"
+        f" if (h && p && p.seq) p.seq.goTo(h, {max(float(seconds), 0.0):.2f}, false, true);"
+        " }, 150)"
     )
+
+
+def reveal_new_script(block_id: str) -> str:
+    """m-25114465 (UX review): the tracks scroll sideways to a text or effect just added,
+    once its block is drawn (`assets/timeline-drag.js` `__qTimelineRevealNew`; up and
+    down stays `__qTimeline.reveal`'s)."""
+    return f"window.__qTimelineRevealNew && window.__qTimelineRevealNew({json.dumps(block_id)})"
 
 
 def is_flow(block: str) -> bool:
@@ -1466,9 +1629,11 @@ def block_thumbs(
 
 
 def media_total(media: Sequence[Mapping[str, object]]) -> float:
-    """The video's length on the timeline: the media track has no gaps."""
+    """The video's length on the timeline: the media track has no gaps. m-25114465: less
+    each transition between two blocks (`tail_s`)."""
     total = 0.0
     for item in media:
+        total -= clip_joins_vm.tail_of(item)
         if item.get("kind") == "photo":
             total += float(item.get("dur") or 0.0)  # type: ignore[arg-type]
             continue
@@ -1480,8 +1645,8 @@ def media_total(media: Sequence[Mapping[str, object]]) -> float:
 
 
 def _span(start: float, end: float | None, total: float) -> tuple[float, float]:
-    """A text's or effect's seconds inside the video (an open end runs to the end; one
-    the video no longer reaches is cut to its end, never under 1 s — §3.5)."""
+    """An effect's seconds inside the video (an open end runs to the end; one the video
+    no longer reaches is cut to its end, never under 1 s — §3.5)."""
     finish = total if end is None or end < 0 else min(float(end), total)
     begin = min(max(float(start), 0.0), max(finish - contract.SEGMENT_MIN_SECONDS, 0.0))
     return begin, max(finish, begin)
@@ -1489,31 +1654,16 @@ def _span(start: float, end: float | None, total: float) -> tuple[float, float]:
 
 def timeline_overlays(
     *,
-    text: str,
-    place: str,
-    text_start: float,
-    text_end: float,
-    total: float,
+    texts: Sequence[Mapping[str, object]] = (),
     effect_uses: Sequence[Mapping[str, object]] = (),
 ) -> list[dict[str, object]]:
-    """«Textos» and «Efectos» on the timeline (`ui.timeline_vm`'s raw overlays): the
-    text (from 0:00 to the end unless the owner moved it) and, ED-04 (m-25026627), the
-    effects as blocks (`resolve_effect_uses`: already at their seconds), one block each —
-    the same effect may be there several times — on its row (`lane`), with its preview
-    opacity. «Cámara rápida» is the video's «Velocidad», never a block (D-T3)."""
-    rows: list[dict[str, object]] = []
-    if text.strip():
-        start, end = _span(text_start, None if text_end < 0 else text_end, total)
-        rows.append(
-            {
-                "id": TEXT_ID,
-                "kind": "text",
-                "label": text.strip(),
-                "start": start,
-                "end": end,
-                "place": place,
-            }
-        )
+    """«Textos» and «Efectos» on the timeline (`ui.timeline_vm`'s raw overlays), the
+    texts first: ED-13 (m-25029108) `texts` are `clip_texts_vm.timeline_text_overlays`
+    (up to 3, at their seconds, in time order) and, ED-04 (m-25026627), the effects as
+    blocks (`resolve_effect_uses`: already at their seconds), one block each — the same
+    effect may be there several times — on its row (`lane`), with its preview opacity.
+    «Cámara rápida» is the video's «Velocidad», never a block (D-T3)."""
+    rows: list[dict[str, object]] = [dict(text) for text in texts]
     ordered = sorted(
         effect_uses,
         key=lambda u: (int(u.get("lane") or 0), float(u.get("start") or 0)),  # type: ignore[call-overload, arg-type]
@@ -1545,8 +1695,15 @@ def block_slug(
     block_id: str,
 ) -> str:
     """The address's word for a block (`video-2`, `foto-1`, `texto-1`, `efecto-1`): its
-    kind and its number as the owner reads it («Video 2 de 3» is `video-2`)."""
+    kind and its number as the owner reads it («Video 2 de 3» is `video-2`). ED-07: a
+    «parte con IA» is `parte-ia-1`, counted among the AI parts only, as its name."""
+    ai = 0
     for n, item in enumerate(media, start=1):
+        if item.get("kind") == AI_BLOCK_KIND:
+            ai += 1
+            if item.get("id") == block_id:
+                return f"parte-ia-{ai}"
+            continue
         if item.get("id") == block_id:
             return f"{'foto' if item.get('kind') == 'photo' else 'video'}-{n}"
     counts = {"text": 0, "effect": 0}
@@ -2052,13 +2209,16 @@ def pick_lane(
 ) -> int:
     """The row a new use of `span` goes on: `prefer` when it fits there, else the first
     one where it fits, else a new row (`lanes`) — two effects at the same time never
-    share a row."""
-    order = [prefer] if 0 <= prefer < lanes else []
-    order += [lane for lane in range(lanes) if lane not in order]
-    for lane in order:
-        if lane_fits(uses, span, lane):
-            return lane
-    return max(lanes, 0)
+    share a row. m-25114465: «the first one where it fits» is the shared rule of
+    `timeline_vm.first_free_row`, over every row of «Efectos»."""
+    if 0 <= prefer < lanes and lane_fits(uses, span, prefer):
+        return prefer
+    rows = [
+        [_use_span(u) for u in uses if int(u.get("lane") or 0) == lane]  # type: ignore[call-overload]
+        for lane in range(max(lanes, 0))
+    ]
+    row = timeline_vm.first_free_row(rows, span)
+    return max(lanes, 0) if row is None else row
 
 
 def effect_obstacles(
@@ -2077,17 +2237,9 @@ def effect_obstacles(
     ]
 
 
-def free_gaps(obstacles: Sequence[Sequence[float]], total: float) -> list[tuple[float, float]]:
-    """The free stretches of a row of a video of `total` s, around `obstacles`."""
-    gaps: list[tuple[float, float]] = []
-    at = 0.0
-    for a, b in sorted((float(a), float(b)) for a, b in obstacles):
-        if a > at + 1e-6:
-            gaps.append((at, min(a, float(total))))
-        at = max(at, b)
-    if float(total) > at + 1e-6:
-        gaps.append((at, float(total)))
-    return [(round(a, 2), round(b, 2)) for a, b in gaps if b - a > 1e-6]
+#: The free stretches of a row (m-25114465: moved to `timeline_vm`, shared with
+#: `first_free_slot`).
+free_gaps = timeline_vm.free_gaps
 
 
 def fit_in_gap(

@@ -257,11 +257,11 @@ def test_the_chips_and_their_counts() -> None:
     chips = filter_chips(tally, FILTER_AWAITING, ALL_CHANNELS)
     assert [(c.key, c.label, c.pressed) for c in chips] == [
         (FILTER_AWAITING, "Por responder · 3", True),
-        (FILTER_ALL, "Todos · 7", False),
+        (FILTER_ALL, "Abiertos · 7", False),
         (FILTER_CLOSED, "Cerrados · 3", False),
     ]
     on_whatsapp = filter_chips(tally, FILTER_ALL, CHANNEL_WHATSAPP)
-    assert [c.label for c in on_whatsapp] == ["Por responder · 1", "Todos · 4", "Cerrados · 2"]
+    assert [c.label for c in on_whatsapp] == ["Por responder · 1", "Abiertos · 4", "Cerrados · 2"]
     assert count_of(tally, FILTER_AWAITING, CHANNEL_INSTAGRAM) == 2
 
 
@@ -1044,15 +1044,14 @@ def test_the_chips_are_44_px_pressed_and_wrap() -> None:
         assert text in rendered or escaped in rendered, text
 
 
-def test_the_whatsapp_entry_opens_tu_numero_with_no_chats_badge() -> None:
-    """m-25029799: WhatsApp's chats are attended (and counted) only in «Por responder»;
-    the «WhatsApp» entry leads to «Tu número» with no number of its own."""
+def test_no_whatsapp_entry_and_no_chats_badge() -> None:
+    """m-25029799: WhatsApp's chats are attended (and counted) only in «Por responder».
+    m-25027373: the «WhatsApp» entry is gone with «Tu número»."""
     from .ui.layout import NAV_COUNTERS, NAV_ZONES, sidebar
 
     assert "WhatsApp" not in NAV_COUNTERS and "Por responder" in NAV_COUNTERS
     atiende = {zone: items for zone, _t, items in NAV_ZONES}["listen"]
-    assert [label for label, *_ in atiende] == ["Por responder", "WhatsApp", "Ajustes de chats"]
-    assert ("WhatsApp", "message-circle", "/whatsapp", True) in atiende
+    assert [label for label, *_ in atiende] == ["Por responder", "Ajustes de chats"]
     rendered = str(sidebar())
     assert "tab=chats" not in rendered and "filtro=por-responder" not in rendered
     assert "whatsapp_badge" not in rendered

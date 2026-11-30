@@ -20,7 +20,16 @@ from __future__ import annotations
 
 import reflex as rx
 
-from . import clip_editor_vm, clip_gallery_vm, part_editor_vm, reel_parts_vm, reel_wait_vm
+from . import (
+    ai_block_vm,
+    clip_editor_vm,
+    clip_gallery_vm,
+    editor_idea_vm,
+    left_out_vm,
+    part_editor_vm,
+    reel_parts_vm,
+    reel_wait_vm,
+)
 from .ask_more_ui import ask_more_block
 from .audience_view import audience_question
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
@@ -5030,6 +5039,7 @@ def _phrase_field(
     on_submit: rx.event.EventHandler,
     on_remove: object,
     placeholder: str,
+    field_id: str = "",
 ) -> rx.Component:
     """«Debe mencionar» / «Debe evitar» (CREAR-6): one phrase per «Agregar» (or the
     keyboard's Intro / «Listo»), each a chip — never a single field «separado por
@@ -5039,7 +5049,13 @@ def _phrase_field(
     return rx.vstack(
         rx.vstack(
             rx.text(label, size="2", weight="medium"),
-            rx.text(rx.cond(full, PHRASE_LIMIT_HINT, hint), size="1", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(full, PHRASE_LIMIT_HINT, hint),
+                size="1",
+                color=T.TEXT_MUTED,
+                # ED-06: with 12 phrases the field is off — «Editar» focuses this instead
+                **({"id": f"{field_id}-help", "tab_index": -1} if field_id else {}),
+            ),
             spacing="0",
             align_items="start",
         ),
@@ -5070,6 +5086,8 @@ def _phrase_field(
                     min_width="0",
                     aria_label=label,
                     disabled=full,
+                    # ED-06: «Editar» of its own row on «Revisa y crea» focuses it
+                    **({"id": field_id} if field_id else {}),
                 ),
                 rx.button(
                     rx.icon("plus", size=T.ICON_SM),
@@ -5135,6 +5153,7 @@ def _section_rules() -> rx.Component:
                     size="2",
                     on_click=CreativeState.add_highlight,
                     disabled=CreativeState.brief_highlights.length() >= 12,
+                    id=editor_idea_vm.RULES_ADD_ID,
                 ),
                 spacing="2",
                 wrap="wrap",
@@ -5153,6 +5172,7 @@ def _section_rules() -> rx.Component:
             CreativeState.submit_must_mention,
             CreativeState.remove_must_mention,
             "Ej.: envío gratis",
+            field_id=editor_idea_vm.MENTION_FIELD_ID,
         ),
         _phrase_field(
             "Debe evitar",
@@ -5164,6 +5184,7 @@ def _section_rules() -> rx.Component:
             CreativeState.submit_must_avoid,
             CreativeState.remove_must_avoid,
             "Ej.: barato",
+            field_id=editor_idea_vm.AVOID_FIELD_ID,
         ),
         spacing="4",
         width="100%",
@@ -5950,10 +5971,132 @@ def _clip_editor_media() -> rx.Component:
     )
 
 
+_CLIP_TOPIC_HELP_ID = "clip-topic-help"
+
+
+def _clip_general() -> rx.Component:
+    """ED-06 (m-25026636, D-E4 signed): «Arma tu video»'s general panel, with nothing
+    chosen — the context of the whole video, moved here from «Qué decir» (the video walks
+    3 steps): «¿De qué trata tu video?» with its help and example (never a placeholder),
+    «Mejorar mi texto», «¿A quién le habla este video?» and «Datos clave» behind «Más
+    opciones». The same fields as step 2's: `topic` and `rules` reach the copy as before."""
+    return rx.vstack(
+        rx.el.label(
+            rx.heading(editor_idea_vm.TOPIC_QUESTION, size="4", as_="span"),
+            html_for=CONTEXT_FIELD_ID,
+        ),
+        rx.text(
+            editor_idea_vm.TOPIC_HELP + " " + editor_idea_vm.TOPIC_EXAMPLE,
+            id=_CLIP_TOPIC_HELP_ID,
+            size="1",
+            color=T.TEXT_MUTED,
+        ),
+        _carried_text_notice(),
+        rx.text_area(
+            value=CreativeState.brief_topic,
+            on_change=CreativeState.set_brief_topic,
+            id=CONTEXT_FIELD_ID,
+            aria_describedby=_CLIP_TOPIC_HELP_ID,
+            width="100%",
+            rows="4",
+        ),
+        _context_ai_tools(),
+        rx.divider(),
+        # ED-06 (UX review): «¿A quién le habla?» (m-25026509, under step 2's field before)
+        # and «Datos clave» fold under ONE «Más opciones» that names them
+        _more_options(
+            CreativeState.rules_open,
+            CreativeState.toggle_rules,
+            CreativeState.rules_hint,
+            rx.vstack(
+                audience_question(editor_idea_vm.AUDIENCE_FIELD_ID, closable=True),
+                _section_rules(),
+                spacing="5",
+                width="100%",
+                align_items="start",
+            ),
+            label=editor_idea_vm.MORE_LABEL,
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
+        class_name="q-edit__general",
+    )
+
+
+def _clip_inspiration() -> rx.Component:
+    """ED-06 (design D20): «Hacer uno parecido» on the editor — the reel the blocks come
+    from, in one row over the editor: «Video de inspiración», «Basado en un reel de @…»
+    and «Ir al video ↗»."""
+    href = CreativeState.reel_source_href
+    return rx.cond(
+        CreativeState.clip_reel_blocks,
+        card(
+            rx.flex(
+                rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+                rx.vstack(
+                    rx.text(editor_idea_vm.INSPIRATION_TITLE, size="2", weight="medium"),
+                    rx.text(CreativeState.reel_based_on_text, size="1", color=T.TEXT_MUTED),
+                    # m-25143223: the plan stops before the reel's end — how much it uses
+                    rx.cond(
+                        CreativeState.clip_reel_cut != "",
+                        rx.text(CreativeState.clip_reel_cut, size="1", color=T.TEXT_MUTED),
+                    ),
+                    spacing="0",
+                    align_items="start",
+                    flex="1",
+                    min_width="0",
+                ),
+                # m-25143223 (Deivid, option A): what the cut left out, behind the switch
+                rx.cond(
+                    CreativeState.clip_left_out_on,
+                    rx.button(
+                        rx.icon("scissors", size=T.ICON_SM, aria_hidden="true"),
+                        left_out_vm.OPEN_LABEL,
+                        type="button",
+                        variant="soft",
+                        min_height="44px",
+                        # the focus comes back here when the panel closes
+                        id=left_out_vm.OPEN_ID,
+                        on_click=CreativeState.open_clip_left_out,
+                    ),
+                ),
+                rx.cond(
+                    href != "",
+                    rx.link(
+                        editor_idea_vm.GO_TO_VIDEO,
+                        rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
+                        aria_label=editor_idea_vm.GO_TO_VIDEO_ARIA,
+                        href=href,
+                        is_external=True,
+                        size="2",
+                        display="inline-flex",
+                        align_items="center",
+                        gap="0.25rem",
+                        min_height="44px",
+                    ),
+                ),
+                align="center",
+                gap="0.75rem",
+                wrap="wrap",
+                width="100%",
+            ),
+            padding="0.75rem 1rem",
+            role="region",
+            aria_label=editor_idea_vm.INSPIRATION_TITLE,
+        ),
+    )
+
+
 def _clip_editor() -> rx.Component:
     """ED-10 (m-25026648): «Arma tu video» — the preview in sequence, the timeline, its
-    bar and the chosen block's panel."""
-    return arma_tu_video(_clip_editor_media())
+    bar and the chosen block's panel. ED-06: with nothing chosen its panel is the general
+    one (`_clip_general`), and a reel's plan laid as blocks has its card on top."""
+    # a fragment: the step's own stack spaces them, the editor's layout is untouched
+    return rx.fragment(
+        _clip_inspiration(),
+        arma_tu_video(_clip_editor_media(), general=_clip_general()),
+    )
 
 
 def _step_show() -> rx.Component:
@@ -6028,13 +6171,15 @@ def _more_options(
     toggle: rx.event.EventHandler,
     hint: str | rx.Var[str],
     body: rx.Component,
+    label: str = "Más opciones",
 ) -> rx.Component:
     """«Más opciones» (N6): a step's optional fields, folded until the owner opens them,
-    with a hint of what is inside while it is closed."""
+    with a hint of what is inside while it is closed. `label`: ED-06's general panel
+    names what it folds."""
     return rx.vstack(
         rx.button(
             rx.icon(rx.cond(is_open, "chevron-up", "chevron-down"), size=T.ICON_SM),
-            "Más opciones",
+            label,
             variant="ghost",
             color_scheme="gray",
             size="3",
@@ -6184,10 +6329,32 @@ def _summary_view() -> rx.Component:
             width="100%",
         ),
         rx.cond(CreativeState.reel_plan_shown, _parts_review()),
+        # ED-07 (m-25026638): a Clip with «partes con IA» — what it uses, and when
+        rx.cond(CreativeState.clip_ai_review_shown, _ai_parts_review()),
         _creations_notice(),
         spacing="4",
         width="100%",
         align_items="start",
+    )
+
+
+def _ai_parts_review() -> rx.Component:
+    """«Lo que usa de tu mes» of a Clip with AI parts (design D12, 04A): «Ahora, al
+    crear» and «Después, al aprobar» apart and «Si una parte no sale…». Why «Crear» is
+    off until PR 2 (m-25129406) is said ONCE, by the summary's problem line above
+    (`gen_problem`), and in short beside «Crear» (`create_reason`); «Probar esta parte»
+    lives in each part's panel, which says which part (ux review). Nothing here charges:
+    it only says."""
+    review = CreativeState.clip_ai_review
+    return rx.vstack(
+        rx.heading(ai_block_vm.REVIEW_TITLE, size="3", as_="h4"),
+        rx.text(review["now"], size="2"),
+        rx.text(review["later"], size="2"),
+        rx.text(review["not_counted"], size="1", color=T.TEXT_MUTED),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-ai-review": ""},
     )
 
 

@@ -129,7 +129,7 @@ Decisión de Deivid (2026-11-17), textual: «Bajarlos a 4K 8 bits (Recomendado)�
   Queda en la procedencia de cada tramo.
 - **60 s de video por tramo** (`SEGMENT_SOURCE_MAX_S`), a cualquier velocidad: se rechaza antes
   de crear la pieza (`segment_source_too_long`). El worker lo vuelve a revisar y muestra el
-  aviso revisado por ux-designer: «Cada pedazo puede tomar hasta 1 minuto de tu video, aunque
+  aviso revisado por ux-designer: «Cada bloque puede tomar hasta 1 minuto de tu video, aunque
   lo aceleres…».
 - **No arma a la vez que una unión de partes.** La unión espera su turno y el armado local se
   reintenta en la pasada siguiente, sin fallar (`creative/heavy_video.py`).
@@ -373,6 +373,167 @@ Ningún toque al límite (`memory.events max` = 0) ni OOM. El peor caso queda en
 de los 600 MiB del ticket y con ~340 MiB de margen hasta 768m. Lo que pesa es el decodificador
 HEVC de 5K; la codificación a 480p casi no suma. En arm64 (producción) el tiempo será mayor; el
 tiempo permitido es 300 s + 20 s por segundo de video (2540 s para 112 s), tope 3 h.
+
+## Tira de cuadros de la línea de tiempo (ED-11b, m-25029110, medido 2026-11-23)
+
+Desde `upload-preview-480p-strip-v2`, el mismo FFmpeg que hace la copia de 480p saca también la
+tira de cuadros del editor: un cuadro por segundo, el último que haya hasta la mitad de cada
+segundo (`i + 0,5` s; `setpts` + `fps`, que repite el cuadro anterior si el video no tiene
+cuadros por más de un segundo, así que la tira nunca se corre), de 56 px de alto, en una sola imagen JPEG de una fila por minuto (60 cuadros por fila, tope
+de una hora). El video se descarga y se decodifica una sola vez para las dos salidas
+(`-filter_complex` con `split`). Va junto a la copia, en
+`t/{tenant}/uploads/previews/{uuid5}/strip.jpg`. Costo de proveedor: US$0.
+
+Las copias v1 que ya existían no se rehacen: se siguen mostrando, y su tira se pide aparte (un
+trabajo v2 que encuentra la copia en su lugar y decodifica el original solo para la tira).
+
+Medido con `deploy/measure/upload-preview-memory.sh run SOURCE [both|copy|strip]`, mismas
+fuentes, imagen y límites que ED-09 (768m, 1 CPU, amd64), una corrida por contenedor:
+
+| Fuente | Modo | Pico `anon` MiB | RSS de ffmpeg MiB | CPU s | Tira |
+|---|---|---|---|---|---|
+| 5K HEVC 10 bits, 112 s | copia sola (v1) | 406 | 427 | 372 | — |
+| 5K HEVC 10 bits, 112 s | copia + tira (v2) | **408** | 430 | 465 | 6000×112, 109 KiB |
+| 5K HEVC 10 bits, 112 s | tira sola | 367 | 390 | 329 | 6000×112, 96 KiB |
+| 5K HEVC 8 bits, 112 s | copia + tira (v2) | 281 | 304 | 374 | 6000×112, 109 KiB |
+| 4K HEVC 10 bits, 60 s, rotado 90° | copia + tira (v2) | 284 | 305 | 291 | 1920×56 (cuadros de 32 px), 15 KiB |
+| 4K HEVC 10 bits, 60 s, rotado 90° | tira sola | 243 | 265 | 167 | 1920×56, 13 KiB |
+
+Ningún OOM. La memoria no cambia con la tira (408 contra 406 MiB): el decodificador de 5K sigue
+siendo lo que pesa. `memory.events max` > 0 en las corridas de 5K de 10 bits (también en la copia
+sola): es la caché de archivos de la fuente de 900 MB empujando contra el límite, no memoria
+anónima.
+
+**Tiempo de CPU por minuto de video.** Las corridas largas varían mucho entre una y otra en esta
+máquina (el mismo 5K de 8 bits dio 458 s de CPU con la copia sola el 2026-11-20 y 374 s con copia
++ tira hoy), así que el costo de la tira se midió aparte, con `-benchmark`, sobre 10 s del 5K de
+10 bits, las variantes una detrás de otra en el mismo contenedor:
+
+| Variante (10 s de 5K 10 bits) | CPU s, pasada 1 | CPU s, pasada 2 |
+|---|---|---|
+| copia sola, `-vf` (v1) | 40,2 | 62,5 |
+| copia sola, `-filter_complex` | 35,8 | 34,4 |
+| copia + tira (v2, lo que corre) | 36,1 | 52,9 |
+| tira sola | 31,8 | 29,8 |
+
+La segunda pasada muestra cuánto varía esta máquina (la misma copia sola: 34 a 63 s), así que el
+costo propio de la tira no se puede separar con más precisión que eso. Lo que sí queda claro: la
+tira sola (decodificar y tomar 1 cuadro por segundo) ya cuesta ~30 s de los ~35 s de la copia, o
+sea que casi todo es decodificar el HEVC, y en la primera pasada, la más limpia, la tira sumó ~1 %.
+La cota alta es la de las corridas largas: +25 % (465 contra 372 s).
+
+Por minuto de video, en amd64 y 1 CPU: **copia + tira de un 5K de 10 bits, 200 a 250 s de CPU**
+(la copia sola, ~200 s), **4K de 10 bits rotado, ~290 s**; **la tira sola de una copia v1,
+~170–180 s por minuto** (decodifica el original otra vez). En arm64 (producción) será más; el
+tiempo permitido (300 s + 20 s por segundo de video) no cambia y sobra.
+
+## Textos sobre el final de una parte hecha con Seedance (m-25103284, medido 2026-11-23)
+
+El final de una parte con textos o capas se compone directo sobre el 1080p que entrega
+Seedance 2.5 (H.265 de 10 bits), sin pasarlo antes a H.264, dentro del candado `heavy_video`.
+Harness: `deploy/measure/recompose-memory.sh` (caso nuevo `part_final_hevc10_3texts_3layers`,
+fuente sintética de 15 s, 1080×1920, 10 bits, retenida una sola vez en memoria), imagen
+`qualify-memtest:deps`, `--memory 768m --memory-swap 768m`, amd64 sin límite de CPU.
+
+| Caso | Anon pico MiB | RSS MiB | cgroup pico MiB | CPU s | Pared s | OOM |
+|---|---|---|---|---|---|---|
+| Final de una parte, H.265 10 bits, 3 textos + 3 capas | **467** | — | 631 | 221 | 176 | no |
+| Referencia EF-14: final de un Clip, H.264, 3 textos + 3 capas | 416 | 463 | 507 | 175 | 142 | no |
+
+La primera corrida de la parte (2026-11-23) dio 569 s de pared, pero coincidió con pruebas en la
+misma máquina; la cifra de la tabla es la de la máquina descargada (2026-11-24).
+
+Lectura: cabe en los 768m del worker (467 MiB anónimos). Son ~3 min en amd64 por 15 s y más en
+arm64 (sin medir), cerca del lease de 10 min. Por eso el final de una parte con textos corre fuera
+del bucle principal del worker, en el hilo de fondo de las uniones, con el lease renovado y
+`rendering_at` estampado mientras dura.
+
+Hilos del decodificador (`EF14_DECODE=<tipo>:<hilos>` en el harness; el código usa SLICE×2):
+
+| Decodificador | Anon pico MiB | cgroup pico MiB | CPU s | Pared s |
+|---|---|---|---|---|
+| SLICE×2 (el código), máquina descargada | 467 | 631 | 221 | 176 |
+| FRAME×2 | 469 | 580 | 245 | 190 |
+| AUTO×2 | 469 | 579 | 185 | 138 |
+| FRAME×4 | 490 | 602 | 340 | 281 |
+
+Decisión: no se cambia el código. AUTO×2 ahorra ~20 %, FRAME×2 y FRAME×4 no ayudan, y en un
+escritorio con carga variable esas diferencias son ruido. Ningún caso se acerca a 768m. Vale la
+pena repetirlo en arm64.
+
+## Transiciones entre los bloques de un Clip (m-25114465, medido 2026-11-24)
+
+Un bloque puede unirse con el anterior con «Fundido» o «Barrido». El armado pega los bloques con
+corte, como siempre, y después mezcla las uniones con el código de la unión de partes de EF-16
+(`video_pipeline/block_join.py`: segmentos, 1 hilo, un decodificador a la vez). Un Clip con solo
+cortes no pasa por ese paso.
+
+Harness: `deploy/measure/local-video-memory.sh` con los casos nuevos `blocks3_cut`,
+`blocks3_fade2` y `blocks3_wipe2` (y `CPUS=1`, nuevo), imagen `qualify-memtest:deps`,
+`--memory 768m --memory-swap 768m --cpus 1`, amd64, en el volumen temporal `m25114465-clips`
+(borrado al terminar). Bloques: 20 s de 4K H.264 a ×2, 15 s de 1080p a ×1 y 20 s de 4K a ×2.
+
+| Caso | Salida s | Pico anon MiB | prepare / speed / unión, anon MiB | RSS MiB | CPU s | Pared s | OOM |
+|---|---|---|---|---|---|---|---|
+| blocks3_cut (referencia) | 35,0 | 327 | 327 / 295 / — | 370 | 537 | 542 | no |
+| blocks3_fade2 (2 × 0,8 s) | 33,4 | **341** | 341 / 284 / 275 | 384 | 908 | 914 | no |
+| blocks3_wipe2 (2 × 0,8 s) | 33,4 | 338 | 338 / 280 / 262 | 381 | 1053 | 1060 | no |
+
+El pico de cgroup llega a 768 MiB en los tres casos: es la caché de páginas de los archivos
+copiados y escritos, que el kernel suelta antes de un OOM (`oom_kill` 0).
+
+Lectura: cabe con holgura en 768m (pico anónimo 341 MiB, el mismo paso `prepare` de siempre). El
+paso de unión usa ~275 MiB. El costo es el tiempo: +372 s con fundidos y +518 s con barridos a
+1 CPU, porque vuelve a codificar el Clip entero y cada transición decodifica el tramo anterior
+desde su comienzo (sin buscar). Si hiciera falta bajar ese tiempo, la opción es buscar el
+cuadro clave más cercano en `encode_transition`; queda anotado, sin ticket.
+
+Después de la revisión (2026-11-25) cada tramo se decodifica desde el cuadro clave anterior
+(`JoinClip.seek`; la salida es la misma byte por byte). Repetí `blocks3_fade2` en las mismas
+condiciones: pico anon 338 MiB, unión 276 MiB, 929 s de CPU y 936 s de pared. No bajó el
+tiempo. Esa corrida coincidió con pruebas en la misma máquina, pero con 3 bloques casi todo el
+costo de la unión está en volver a codificar el Clip, no en decodificar desde el comienzo. La
+búsqueda ayuda más con muchos bloques.
+
+### Clip de 60 s en 8 bloques y el latido (medido 2026-11-25, punta `cf3d0a53`)
+
+Mismas condiciones (`qualify-memtest:deps`, `--memory 768m --memory-swap 768m --cpus 1`, amd64,
+escritorio con Docker Desktop), fuentes hechas con
+`make … --only k4_h264_60.mp4 hd_h264_15.mp4` en un volumen temporal propio
+(`m25114465-clips-a84d`, borrado al terminar). Los tres casos se corrieron uno detrás del otro,
+sin otra medición en paralelo. `blocks8_*` son 8 bloques de 7,5 s de salida que alternan 4K a ×2
+y 1080p a ×1: 60 s con corte, 54,4 s con 7 uniones de 0,8 s (fundido y barrido alternados).
+
+Para ver el latido, el harness corrió dentro de un envoltorio de medición que no está en el
+repositorio: le pasa a `render_local_part` un `beat` que imprime la hora de cada latido, e imprime
+la hora de cada paso. Es el mismo `beat` que recibe en el worker (`media._local_clip` →
+`produce_local`); el resto no cambia. «Hueco» es el tiempo más largo entre dos latidos, contando
+desde el arranque y hasta el final.
+
+| Caso | Salida s | Pico anon MiB (tope 768) | prepare / speed / unión, anon MiB | CPU s | Pared s | `speed` s | Unión s | Hueco más largo sin latido | OOM |
+|---|---|---|---|---|---|---|---|---|---|
+| blocks3_wipe2 (2 barridos, con búsqueda) | 33,4 | 333 | 333 / 282 / 259 | 1157 | 1162 | 474 | 422 | 474 s (paso `speed`) | no |
+| blocks8_cut (solo cortes) | 60,0 | **343** | 343 / 288 / — | 1378 | 1385 | 867 | no corre | **867 s** (paso `speed` hasta el final) | no |
+| blocks8_mixed7 (7 uniones) | 54,4 | 340 | 340 / 280 / 278 | 1706 | 1715 | 635 | 708 | 636 s (paso `speed`) | no |
+
+`oom_kill` 0 en los tres; el pico de cgroup llega a 768 MiB por la caché de páginas, como antes.
+
+Lectura:
+
+- **Memoria:** cabe. El pico sigue en `prepare` del 4K (~340 MiB); la unión de 7 transiciones
+  usa 278 MiB, lo mismo que con 2.
+- **Tiempo:** el Clip más largo con 7 uniones tarda 28,6 min de pared a 1 CPU; el paso de unión
+  es 11,8 min de eso. `blocks3_wipe2` con la búsqueda tardó más que sin ella (1162 s contra
+  1060 s el 2026-11-24), pero la diferencia está en `speed`, que no cambió: es ruido de la
+  máquina. Las corridas del mismo día también varían (`speed` 867 s con cortes contra 635 s
+  con uniones, sobre las mismas fuentes).
+- **Latido durante la unión:** sí, cada ≤60 s (hueco más largo dentro de la unión: 60,0 s).
+- **El hueco largo no está en la unión, está en `speed`:** `render_speed` no da latidos, y
+  con 8 bloques a 1 CPU estuvo **14,5 min** sin latido (`blocks8_cut`, donde además no hay
+  latido después de `speed` porque no hay unión, capas ni textos). El reaper marca fallido a
+  los 20 min: queda un margen de ~5,5 min en amd64, y arm64 (no medido) puede ser más lento.
+  No viene de m-25114465 (pasa igual sin transiciones), pero este Clip de 60 s es el que lo
+  acerca al límite. Queda anotado para quien lleve el armado local; no se cambió código.
 
 ## Pendiente
 

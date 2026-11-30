@@ -177,6 +177,23 @@ def tag(label: str | rx.Var, size: str = "1") -> rx.Component:
     return rx.badge(label, variant="surface", color_scheme="gray", size=size)
 
 
+def ai_mode_tag(label: str | rx.Var, icon: str, size: str = "1") -> rx.Component:
+    """The full mode badge of an AI part (m-25026602, docs/design-system.md §5.10.1):
+    ✦ + the mode's icon + its full name («Nueva, inspirada en el original»). A category,
+    so ``surface`` like `tag`, in the role «hecho con IA» (`T.AI_SCALE`) rather than gray.
+    It goes in the part's panel; on the timeline the short word rides on the block
+    (`.q-tl__mode`)."""
+    return rx.badge(
+        rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
+        rx.icon(icon, size=12, aria_hidden="true"),
+        label,
+        variant="surface",
+        color_scheme=T.AI_SCALE,
+        radius="full",
+        size=size,
+    )
+
+
 def removable_pill(
     label: str | rx.Var | rx.Component,
     on_remove: Any,
@@ -320,10 +337,14 @@ def callout(
     message: str | rx.Var,
     tone: str = "info",
     icon: str | None = None,
+    *,
+    live: bool = True,
     **props,
 ) -> rx.Component:
     """Inline, persistent feedback tied to a place on the page (a load error above a
-    list, a warning about a limit). Not for transient confirmations — use ``rx.toast``."""
+    list, a warning about a limit). Not for transient confirmations — use ``rx.toast``.
+    ``live=False`` drops its own `role` (alert/status) for a callout that sits inside a
+    live region already: a region nested in another is read twice, or not at all."""
     default_icon = {
         "error": "triangle-alert",
         "warn": "triangle-alert",
@@ -332,12 +353,13 @@ def callout(
         "neutral": "info",
         "accent": "info",
     }[tone if tone in T.TONE_SCALE else "info"]
+    if live:
+        props = {"role": "alert" if tone == "error" else "status", **props}
     return rx.callout(
         message,
         icon=icon or default_icon,
         variant="surface",
         width="100%",
-        role="alert" if tone == "error" else "status",
         **T.tone_scheme(tone),
         **props,
     )
@@ -521,13 +543,16 @@ class OrbitItem:
     its `text` (16 characters at most, never icon alone) and the event that OPENS a flow
     (never one that sends or publishes). ``disabled`` (a bool or a `Var[bool]`): the
     option shows but cannot be chosen — the screen says why beside the «+» (ED-12:
-    «Foto o video» with 8 photos or videos)."""
+    «Foto o video» with 8 photos or videos). ``shown`` (a `Var[bool]`, ED-07): the
+    option is drawn only while it is true — outside its conditions it is not drawn
+    rather than disabled (§5.9); True = always."""
 
     key: str
     icon: str
     text: str
     on_select: Any
     disabled: Any = False
+    shown: Any = True
 
 
 def orbit_menu(
@@ -591,22 +616,8 @@ def orbit_menu(
         ),
         rx.menu.content(
             *[
-                rx.menu.item(
-                    rx.el.span(
-                        rx.icon(item.icon, size=T.ICON_MD, aria_hidden="true"),
-                        class_name="q-orbit-dot",
-                    ),
-                    rx.text(item.text, size="2", weight="medium"),
-                    on_click=item.on_select,
-                    disabled=item.disabled,
-                    class_name="q-orbit-pill",
-                    custom_attrs={"data-orbit-key": item.key},
-                    # the nearest to the button rises first, then each 30 ms (§5): a real
-                    # style mapping (React refuses a string `style`). Up, the nearest is
-                    # the last option; to the right, the first.
-                    style={"--q-orbit-i": str(i if right else len(items) - 1 - i)},
-                )
-                for i, item in enumerate(items)
+                _orbit_shown(item.shown, pill)
+                for item, pill in zip(items, _orbit_pills(items, right), strict=True)
             ],
             side="right" if right else "top",
             align="center" if right else "start",
@@ -616,6 +627,32 @@ def orbit_menu(
             class_name="q-orbit-menu q-orbit-menu--right" if right else "q-orbit-menu",
         ),
     )
+
+
+def _orbit_shown(shown: Any, pill: rx.Component) -> rx.Component:
+    """A pill drawn always (``shown`` True) or only while its `Var[bool]` is true."""
+    return pill if shown is True else rx.cond(shown, pill)
+
+
+def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
+    return [
+        rx.menu.item(
+            rx.el.span(
+                rx.icon(item.icon, size=T.ICON_MD, aria_hidden="true"),
+                class_name="q-orbit-dot",
+            ),
+            rx.text(item.text, size="2", weight="medium"),
+            on_click=item.on_select,
+            disabled=item.disabled,
+            class_name="q-orbit-pill",
+            custom_attrs={"data-orbit-key": item.key},
+            # the nearest to the button rises first, then each 30 ms (§5): a real
+            # style mapping (React refuses a string `style`). Up, the nearest is
+            # the last option; to the right, the first.
+            style={"--q-orbit-i": str(i if right else len(items) - 1 - i)},
+        )
+        for i, item in enumerate(items)
+    ]
 
 
 def asset_script(name: str) -> str:
@@ -865,6 +902,7 @@ def choice_card(
     disabled: rx.Var[bool] | bool = False,
     padding: str = "1rem 1.25rem",
     checked: rx.Var[bool] | bool | None = None,
+    soft_off: rx.Var[bool] | None = None,
     **props: Any,
 ) -> rx.Component:
     """A card that is a choice: a real ``<button>`` (§8 — never a box with ``on_click``)
@@ -877,7 +915,10 @@ def choice_card(
     next to the title. Put the check mark the kit draws
     in the corner with ``choice_card_check()`` when the ring alone would be too quiet.
     ``checked``: what ``aria-checked`` says when it differs from the ring (a tile drawn
-    on while it is still loading is not chosen yet); ``None`` = ``selected``."""
+    on while it is still loading is not chosen yet); ``None`` = ``selected``.
+    ``soft_off`` (ED-13): drawn off and `aria-disabled`, yet still focusable and
+    clickable — the handler refuses it and a visible line nearby says why (like «Abajo»
+    with the subtitles)."""
     is_disabled = disabled
     on = rx.cond(selected, "q-choice-card q-choice-card--on", "q-choice-card")
     class_name = (
@@ -890,6 +931,9 @@ def choice_card(
         if isinstance(is_disabled, rx.Var)
         else ("true" if is_disabled else "false")
     )
+    if soft_off is not None:
+        class_name = rx.cond(soft_off, "q-choice-card q-choice-card--off", on)
+        aria_disabled = rx.cond(soft_off, "true", "false")
     return rx.el.button(
         *children,
         type="button",
@@ -915,6 +959,14 @@ def choice_card_check(size: str = "1.15rem") -> rx.Component:
         min_width=size,
         aria_hidden="true",
     )
+
+
+def choice_card_number(label: rx.Var | str) -> rx.Component:
+    """A selected `choice_card`'s place in an order (1, 2, 3…), pinned over its photo:
+    solid accent-12 with accent-1 text (AA in both themes) and an accent-1 halo, so it
+    reads on a white photo and on a dark one. Hidden from readers: the card's
+    ``aria_label`` says the place in words. Render it under ``rx.cond``."""
+    return rx.box(label, class_name="q-choice-card-number q-nums", aria_hidden="true")
 
 
 def media_thumb(
@@ -997,6 +1049,7 @@ def drawer(
     step: rx.Component | None = None,
     on_open_auto_focus: Any | None = None,
     on_close_auto_focus: Any | None = None,
+    side: str = "right",
 ) -> rx.Component:
     """A panel that slides in from the right edge and stays there while the operator
     works through something longer than a dialog — the Planificador's assign flow.
@@ -1010,7 +1063,13 @@ def drawer(
     docs/design-system.md §4.5): pass ``ui.steps.step_progress(n, m)`` and it sits in
     the fixed header under the title, which then takes the focus on a step change
     (``ui.steps.settle_step("drawer")``); the matching foot is
-    ``step_foot(..., in_drawer=True)`` as ``footer``."""
+    ``step_foot(..., in_drawer=True)`` as ``footer``.
+
+    ``side="bottom"`` is the phone's sheet (RF-02, m-25119460): the same dialog rising
+    from the bottom edge, full width, as tall as its content up to 85 % of the screen,
+    rounded on top (``.q-drawer--bottom``) — for a short choice reached from a chip."""
+    if side not in ("right", "bottom"):
+        raise ValueError(f"unknown drawer side: {side}")
     body = rx.box(
         *children,
         class_name="q-drawer-body",
@@ -1080,7 +1139,7 @@ def drawer(
     return rx.dialog.root(
         rx.dialog.content(
             rx.flex(*parts, direction="column", height="100%", width="100%", gap="0"),
-            class_name="q-drawer",
+            class_name="q-drawer q-drawer--bottom" if side == "bottom" else "q-drawer",
             style={"--q-drawer-w": width},
             **(
                 {"on_open_auto_focus": on_open_auto_focus} if on_open_auto_focus is not None else {}

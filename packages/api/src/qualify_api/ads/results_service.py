@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -111,14 +112,20 @@ def _scope(tenant: UUID, promotion: UUID, *, system: bool = False) -> ResultScop
               SELECT p.id,p.meta_ad_account_id,p.meta_ad_id,p.meta_adset_id,p.meta_campaign_id,
                      p.currency,a.id AS account_id,a.connection_id,a.timezone_name
               FROM ad_promotions p JOIN ad_unpublished_sources u
-                ON u.promotion_id=p.id AND u.tenant_id=p.tenant_id
-                AND u.draft_id=p.content_draft_id AND u.brand_id=p.brand_id
+                ON u.promotion_id=p.id AND u.tenant_id=p.tenant_id AND u.brand_id=p.brand_id
+                AND (
+                  (u.draft_id=p.content_draft_id AND p.source_media_id IS NULL)
+                  -- m-25113484: a catalog carousel has no piece; its approval is the source.
+                  OR (u.draft_id IS NULL AND p.content_draft_id IS NULL
+                    AND u.pipeline_version='ad-catalog-carousel-v1'
+                    AND p.source_media_id='catalog-carousel:' || u.id::text)
+                )
               JOIN ad_accounts a ON a.id=u.ad_account_id AND a.tenant_id=u.tenant_id
                 AND a.brand_id=u.brand_id AND a.ad_account_id=p.meta_ad_account_id
                 AND a.currency=p.currency AND a.connection_id=u.connection_id
               JOIN social_connections c ON c.id=u.connection_id AND c.tenant_id=u.tenant_id
                 AND c.brand_id=u.brand_id
-              WHERE p.id=:id AND p.publish_attempt_id IS NULL AND p.source_media_id IS NULL
+              WHERE p.id=:id AND p.publish_attempt_id IS NULL
                 AND a.selected AND a.available AND c.status='active'
                 AND a.credential_version=c.current_credential_version
                 AND c.purged_at IS NULL AND c.purge_started_at IS NULL
@@ -225,6 +232,8 @@ def _summary(row: Any) -> PromotionResultSummary:
         review_reason(status, specific),
         caption=row["source_caption"],
         content_draft_id=row.get("content_draft_id"),
+        story=row.get("story") is True,
+        story_image_key=row.get("story_image_key") or "",
         account_name=row["account_name"] or "",
         timezone_name=row["timezone_name"] or "",
         stale=stale,
@@ -254,6 +263,7 @@ def _summary(row: Any) -> PromotionResultSummary:
 
 _SUMMARY_SQL = """
     SELECT p.*,o.checked_at,o.insights_checked_at,o.read_failed,o.insights_read_failed,
+      o.advice,
       o.effective_status AS observed_status,
       a.name AS account_name,a.timezone_name,
       CASE WHEN source.id IS NOT NULL AND pub.status='published'
@@ -275,7 +285,14 @@ _SUMMARY_SQL = """
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',x.id,'state',x.state,
         'action',x.action,'payload',x.payload,'approval_evidence',x.approval_evidence)
         ORDER BY x.created_at,x.id) FROM ad_promotion_operations x
-        WHERE x.promotion_id=p.id AND x.tenant_id=p.tenant_id),'[]'::jsonb) AS edit_operations
+        WHERE x.promotion_id=p.id AND x.tenant_id=p.tenant_id),'[]'::jsonb) AS edit_operations,
+      -- N3 (m-25142902): a story ad and its 9:16 image (a video's cover), while the piece
+      -- keeps its files.
+      COALESCE(u.source->>'pipeline' IN ('ad-story-image-v1','ad-story-video-v1'),false)
+        AS story,
+      CASE WHEN sd.media_purged_at IS NULL THEN COALESCE(
+        u.source#>>'{vertical,thumbnail,object_key}',u.source#>>'{vertical,object_key}')
+      END AS story_image_key
     FROM ad_promotions p LEFT JOIN ad_promotion_observations o ON o.promotion_id=p.id
       AND o.tenant_id=p.tenant_id
     LEFT JOIN ad_accounts a ON a.id=o.account_id AND a.tenant_id=p.tenant_id
@@ -286,6 +303,8 @@ _SUMMARY_SQL = """
     LEFT JOIN social_connections source ON source.id=pub.connection_id
       AND source.tenant_id=p.tenant_id AND source.brand_id=p.brand_id
       AND source.purged_at IS NULL AND source.purge_started_at IS NULL
+    LEFT JOIN ad_unpublished_sources u ON u.promotion_id=p.id AND u.tenant_id=p.tenant_id
+    LEFT JOIN content_drafts sd ON sd.id=u.draft_id AND sd.tenant_id=u.tenant_id
 """
 
 
@@ -354,7 +373,15 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
                     )
                 )
         updated = row["insights_checked_at"] if row["cache_current"] else None
+        from qualify_api.ads.interested_cost import promotion_interested_cost
         from qualify_api.ads.messaging_attribution import promotion_conversation_count
+        from qualify_api.ads.traffic_light import Advice, traffic_light_on
+
+        advice = Advice.from_record(row["advice"]) if traffic_light_on() else None
+        if advice is not None and (
+            updated is None or datetime.fromisoformat(advice.observed_at) != updated
+        ):
+            advice = None  # another read's advice: never shown beside these results
 
         return PromotionResults(
             summary,
@@ -368,6 +395,15 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
                 tenant_id=tenant_id,
                 promotion_id=promotion_id,
             ),
+            advice=advice,
+            interested_cost=promotion_interested_cost(
+                tenant_id=tenant_id,
+                promotion_id=promotion_id,
+                daily=tuple(daily),
+                timezone_name=summary.timezone_name,
+            )
+            if summary.timezone_name
+            else None,
         )
 
 
@@ -580,6 +616,11 @@ async def _refresh(
         _same(scope, system=system)
         _save_observation(scope, token, status, configured, tuple(daily.values()), now)
         _same(scope, system=system)
+        from qualify_api.ads.traffic_light import traffic_light_on
+
+        if traffic_light_on():
+            await _save_advice(scope, api, token, now, since, until, tuple(daily.values()), status)
+            _same(scope, system=system)
         if client is not None:
             from qualify_api.ads.live_management import reconcile_promotion_edit
 
@@ -591,6 +632,124 @@ async def _refresh(
     finally:
         if client is not None and hasattr(client, "aclose"):
             await client.aclose()
+
+
+async def _save_advice(
+    scope: ResultScope,
+    api: MarketingAPI,
+    token: UUID,
+    now: datetime,
+    since: date,
+    until: date,
+    daily: tuple[DailyInsight, ...],
+    status: str,
+) -> None:
+    """Read Meta's learning, whole-period and recommendation signals and keep the traffic
+    light with its provenance (m-25091390). Read-only. Only for an ad Meta reports ACTIVE (a
+    paused or ended one gets none); a failed or unexpected read or step leaves no advice
+    (the screen shows none) and never fails the results it sits beside."""
+    if status != "ACTIVE":
+        return
+    try:
+        await _advise(scope, api, token, now, since, until, daily)
+    except Exception as exc:  # the light is optional: it never breaks the results read
+        logging.getLogger(__name__).warning("traffic light skipped: %s", type(exc).__name__)
+
+
+async def _advise(
+    scope: ResultScope,
+    api: MarketingAPI,
+    token: UUID,
+    now: datetime,
+    since: date,
+    until: date,
+    daily: tuple[DailyInsight, ...],
+) -> None:
+    from qualify_api.ads.investment_profile import shown_max_cost_minor
+    from qualify_api.ads.live_management import _whole
+    from qualify_api.ads.money import from_meta
+    from qualify_api.ads.traffic_light import (
+        advise,
+        parse_learning,
+        parse_period,
+        parse_recommendations,
+    )
+
+    adset = await api.read_object(scope.adset_id, fields="id,learning_stage_info,budget_remaining")
+    learning = parse_learning(adset, adset_id=scope.adset_id)
+    remaining = _whole(adset.get("budget_remaining"))  # Meta's unit (whole pesos for COP)
+    period = parse_period(
+        (
+            await api.insights(
+                scope.ad_id,
+                params={
+                    # No time_increment: daily reach does not add up to the period's
+                    # (discovery §6), so frequency comes from this one row.
+                    "fields": (
+                        "ad_id,account_id,account_currency,spend,reach,impressions,"
+                        "frequency,results,cost_per_result"
+                    ),
+                    "time_range": {"since": since.isoformat(), "until": until.isoformat()},
+                    "level": "ad",
+                },
+            )
+        ).data,
+        ad_id=scope.ad_id,
+        account_id=scope.meta_account_id,
+        currency=scope.currency,
+    )
+    # shortcut: first page only; Meta returns few per account (§7). Page if that changes.
+    recommendations = parse_recommendations(
+        (await api.recommendations()).data,
+        object_ids=(scope.ad_id, scope.adset_id, scope.campaign_id),
+    )
+    from qualify_api.ads.interested_cost import promotion_interested_cost
+
+    interested = promotion_interested_cost(
+        tenant_id=scope.tenant_id,
+        promotion_id=scope.promotion_id,
+        daily=daily,
+        timezone_name=scope.timezone_name,
+    )
+    with tenant_session(scope.tenant_id, independent=True) as s:
+        row = (
+            s.execute(
+                text("""SELECT f.currency AS profile_currency,f.average_ticket_minor,
+                  f.margin_basis_points,m.estimate->>'audience_lower' AS audience_lower
+                FROM ad_promotions p
+                LEFT JOIN ad_investment_profiles f ON f.brand_id=p.brand_id
+                  AND f.tenant_id=p.tenant_id
+                LEFT JOIN ad_promotion_market_estimates m ON m.promotion_id=p.id
+                  AND m.tenant_id=p.tenant_id
+                WHERE p.id=:id"""),
+                {"id": scope.promotion_id},
+            )
+            .mappings()
+            .one()
+        )
+        advice = advise(
+            learning=learning,
+            period=period,
+            recommendations=recommendations,
+            daily=daily,
+            # What a client can cost, only in the account's own currency.
+            max_cost_minor=shown_max_cost_minor(
+                row["average_ticket_minor"], row["margin_basis_points"], scope.currency
+            )
+            if row["profile_currency"] == scope.currency
+            else None,
+            audience_lower=nonnegative(row["audience_lower"], integer=True),
+            observed_at=now,
+            unspent_minor=from_meta(remaining, scope.currency) if remaining is not None else None,
+            interested=interested,
+        )
+        s.execute(
+            text(
+                "UPDATE ad_promotion_observations SET advice=CAST(:advice AS jsonb) "
+                "WHERE promotion_id=:id AND refresh_token=:token"
+            ),
+            {"advice": json.dumps(advice.record()), "id": scope.promotion_id, "token": token},
+        )
 
 
 async def refresh_promotion_results(*, tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
@@ -611,6 +770,7 @@ async def prepare_promotion_edit(
     action: str,
     budget_minor: int | None = None,
     end_time: datetime | None = None,
+    advice: dict[str, Any] | None = None,
 ) -> PreparedPromotionEdit:
     from qualify_api.ads.live_management import prepare_promotion_edit as prepare
     from qualify_api.ads.wizard import WizardUnavailable
@@ -623,6 +783,7 @@ async def prepare_promotion_edit(
             action=action,
             budget_minor=budget_minor,
             end_time=end_time,
+            advice=advice,
         )
     except (MarketingError, AdAccountUnavailable, WizardUnavailable):
         raise ResultsUnavailable(UNAVAILABLE) from None

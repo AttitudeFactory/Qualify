@@ -273,6 +273,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .ad_accounts_state import AdAccountsState
     from .ad_enhancements_state import AdEnhancementsState
     from .ad_forms_state import AdFormsState
+    from .ad_month_plan_state import AdMonthPlanState
     from .ad_results_state import AdResultsState
     from .ask_more_state import AskMoreState
     from .brand_answers import BrandAnswersState
@@ -293,12 +294,15 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
     from .connections_state import ConnectionsState
+    from .contact_sheet_panel import ContactSheetState
+    from .conversations_pick_state import InstagramPickState
     from .conversations_state import ConversationsState
     from .create_gallery_state import CreateGalleryState
     from .creative_state import CreativeState
     from .creative_wizard_pages import BrandConnectState, BrandWizardState
     from .creators_access import CreatorsAccessState
     from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
+    from .discover_accounts_view import DiscoverAccountsState
     from .discover_reels import DiscoverReelsState
     from .final_review_state import FinalReviewState
     from .final_video_card_state import FinalVideoState
@@ -312,6 +316,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .inbox_state import InboxState
     from .investment_profile_state import InvestmentProfileState
     from .leads_state import LeadsState
+    from .monthly_post_state import MonthlyPostState
     from .offer_mark_state import OfferMarkState
     from .part_progress_state import PartProgressState
     from .parts_start_state import PartsStartState
@@ -354,6 +359,10 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         AdFormsState,
         # m-25091387: the brand's investment profile and the session's offer flags
         InvestmentProfileState,
+        # m-25091392: the month plan card on Anuncios
+        AdMonthPlanState,
+        # m-25120704: «Publicación del mes» on the Planificador
+        MonthlyPostState,
         PromotionState,
         AdResultsState,
         ConnectionsState,
@@ -382,8 +391,12 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         UploadPreviewState,
         PinterestState,
         FinalVideoState,  # m-24921084: «Tu video completo» of a video by parts
+        # m-25026598 EF-18: the piece's contact sheet (`/r2media` paths of a tenant)
+        ContactSheetState,
         # «Descubrir reels» (2026-10-15): the brand's referentes' reels
         DiscoverReelsState,
+        # RF-07a / RF-07b: the suggested accounts and filters of «Descubrir cuentas nuevas»
+        DiscoverAccountsState,
         # The Brand Kit wizard's OWN draft fields (request 2026-09-08) — step, chosen
         # plan, staged logo, the connect flow's read profile. None of this lives in
         # `CreativeState`, so it was never covered by the reset above: without these
@@ -450,6 +463,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # QUA-226: the private inbox — accounts, access state, threads, the open
         # conversation, the reply draft and the acting user's id
         ConversationsState,
+        InstagramPickState,
         # m-25017859: the single chat list of «Por responder» — rows, counts, the
         # notice's per-business dismissal and the scroll kept for the way back
         InboxListState,

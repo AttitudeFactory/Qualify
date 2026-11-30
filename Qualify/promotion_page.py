@@ -12,6 +12,7 @@ from .promotion_market_vm import SATURATED
 from .promotion_state import PromotionState as S
 from .promotion_story_ui import (
     story_audience,
+    story_duplicate,
     story_empty,
     story_link,
     story_media,
@@ -21,6 +22,7 @@ from .promotion_unpublished_ui import (
     unpublished_country,
     unpublished_feed_video,
     unpublished_images,
+    unpublished_products,
     unpublished_review,
     unpublished_text,
     unpublished_vertical_video,
@@ -32,7 +34,8 @@ from .promotion_vm import (
     EMPTY_SOURCES,
     GREETING_QUESTION_SLOTS,
     LEAD_CTA_LABELS,
-    STORY_EMPTY,
+    STORY_CHOOSE_FIRST,
+    STORY_PAID_NOTE,
     STORY_PLACEMENT,
     STORY_PREVIEW_BUTTON,
     WEBSITE_CTA_LABELS,
@@ -159,9 +162,10 @@ def _source_choice(source: rx.Var) -> rx.Component:
                             "Con el video vertical",
                             "Con la imagen vertical",
                         ),
-                        rx.cond(
-                            source.media_kind == "videos",
-                            "Con los dos videos",
+                        rx.match(
+                            source.media_kind,
+                            ("videos", "Con los dos videos"),
+                            ("carousel", "Varios productos (carrusel)"),
                             "Con las dos imágenes",
                         ),
                     )
@@ -179,9 +183,14 @@ def _source_choice(source: rx.Var) -> rx.Component:
                     rx.cond(
                         source.story,
                         "Solo en historias de Instagram",
-                        rx.cond(
-                            source.media_kind == "videos",
-                            "Dos videos de la pieza: para el perfil y vertical",
+                        rx.match(
+                            source.media_kind,
+                            ("videos", "Dos videos de la pieza: para el perfil y vertical"),
+                            (
+                                "carousel",
+                                "Muestra de 2 a 10 productos en un solo anuncio: la gente "
+                                "desliza y ve la foto y el precio de cada uno.",
+                            ),
                             "Dos imágenes de la pieza: para el perfil y vertical",
                         ),
                     ),
@@ -1090,7 +1099,7 @@ def promotion_index() -> rx.Component:
                 rx.button(
                     "Volver a consultar", on_click=S.load, variant="outline", min_height="44px"
                 ),
-                callout(rx.cond(S.story_entry, STORY_EMPTY, EMPTY_SOURCES), "info"),
+                callout(rx.cond(S.story_entry, S.story_block, EMPTY_SOURCES), "info"),
             ),
             rx.cond(
                 S.reviewed,
@@ -1110,6 +1119,7 @@ def promotion_index() -> rx.Component:
                     ("greeting", _greeting()),
                     ("audience", promotion_audience()),
                     ("images", unpublished_images()),
+                    ("products", unpublished_products()),
                     ("feed_video", unpublished_feed_video()),
                     ("vertical_video", unpublished_vertical_video()),
                     ("text", unpublished_text()),
@@ -1146,10 +1156,14 @@ def promotion_index() -> rx.Component:
                 on_primary=S.create_preview,
                 on_back=S.back_step,
                 primary_disabled=(
-                    S.busy | S.paid_operation_locked | (S.execution_reason != "") | S.needs_help
+                    S.busy
+                    | S.paid_operation_locked
+                    | (S.execution_reason != "")
+                    | S.needs_help
+                    | (S.story_existing != "")
                 ),
                 primary_loading=S.busy,
-                reason=S.execution_reason,
+                reason=rx.cond(S.story_existing != "", STORY_CHOOSE_FIRST, S.execution_reason),
             ),
         ),
         step_foot(
@@ -1176,6 +1190,9 @@ def promotion_index() -> rx.Component:
 def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
     return step_frame(
         step_sync(S.step, S.direction),
+        # HIS-1 (m-25130281): right under the title, on the story path only
+        rx.cond(S.story_entry, rx.text(STORY_PAID_NOTE, size="2", color=T.TEXT_MUTED)),
+        story_duplicate(),
         rx.cond((S.error != "") & ~S.error_by_locate, callout(S.error, "error")),
         rx.cond(S.success != "", callout(S.success, "ok")),
         rx.cond(

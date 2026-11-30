@@ -39,8 +39,9 @@ def _run(body: str) -> object:
         f"const seq = {sequence};\n"
         f"console.log(JSON.stringify((() => {{ {body} }})()));\n"
     )
+    # through stdin: a long script overflows Windows' command line (WinError 206)
     out = subprocess.run(
-        [_NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True
+        [_NODE], input=script, capture_output=True, text=True, timeout=30, check=True
     )
     return json.loads(out.stdout)
 
@@ -91,6 +92,49 @@ def test_clock_text() -> None:
         "0:04,5",
         "1:02",
     ]
+
+
+#: m-25129389: halves up, float noise, the minute's carry — the cases that differed.
+_CLOCK_CASES = (0, 0.04, 0.05, 1.15, 1.25, 1.48, 1.75, 3.05, 4.5, 4.7, 9.96, 12.04)
+_CLOCK_CASES += (59.95, 59.96, 61.25, 62, 119.96, -1)
+
+
+def test_the_preview_clock_matches_python() -> None:
+    from . import editor_preview_contract as contract
+
+    got = _run(f"return {json.dumps(_CLOCK_CASES)}.map(core.clock);")
+    assert got == [contract.clock_text(s) for s in _CLOCK_CASES]
+    assert got[_CLOCK_CASES.index(59.96)] == "1:00"
+    assert got[_CLOCK_CASES.index(119.96)] == "2:00"
+    assert got[_CLOCK_CASES.index(1.15)] == "0:01,2"
+    assert got[_CLOCK_CASES.index(3.05)] == "0:03,1"
+
+
+def _own_clock(name: str) -> list[object]:
+    """The `clock` copied inside `name` (an IIFE that needs a page), run alone by node."""
+    import re
+
+    source = (_ASSETS / name).read_text(encoding="utf-8")
+    found = re.search(r"\n  function clock\(\w+\) \{\n.*?\n  \}\n", source, re.S)
+    assert found, f"{name} has no clock"
+    cases = json.dumps(_CLOCK_CASES)
+    script = f"{found.group(0)}\nconsole.log(JSON.stringify({cases}.map(clock)));"
+    out = subprocess.run(
+        [_NODE], input=script, capture_output=True, text=True, timeout=30, check=True
+    )
+    return json.loads(out.stdout)
+
+
+def test_the_page_clocks_match_python() -> None:
+    """`edit-preview.js` keeps its own copy of the clock and `timeline.js` the playhead's
+    (`timeline_vm.playhead_text`): both read as Python, to the tenth (m-25129389)."""
+    from . import editor_preview_contract as contract
+    from .ui import timeline_vm as vm
+
+    want = [contract.clock_text(s) for s in _CLOCK_CASES]
+    assert _own_clock("edit-preview.js") == want
+    assert _own_clock("timeline.js") == want
+    assert want == [vm.clock_tenth(s) for s in _CLOCK_CASES]
 
 
 def test_rewinding_by_a_slide_sticks_and_is_not_scrolled_back() -> None:
@@ -316,6 +360,74 @@ def test_a_sequence_that_was_playing_plays_again_after_the_measure() -> None:
         "  core.resumeIfPlaying(player(false), false)];"
     )
     assert got == [[1, False], [0, True], 1, [3, 3], False, False, False]
+
+
+def test_text_motions_match_the_python_mirror() -> None:
+    """ED-13 (m-25029108): `edit-sequence-core.js` `textFrame` draws each moment of a
+    text's entrance and exit like `editor_preview_contract.text_frame` (the contract's
+    curves, a third of its time at most, «Letra por letra» by letters on the final
+    video's clock: whitespace collapsed, the spaces line breaks eat left out)."""
+    from . import editor_preview_contract as contract
+
+    texts = ("2×1 hoy en shawarma", "  Pan   fresco 🌯 hoy ")
+    cases = []
+    for motion_in in contract.VIDEO_TEXT_MOTIONS_IN:
+        for motion_out in contract.VIDEO_TEXT_MOTIONS_OUT:
+            for fade, start, end in ((0.5, 2.0, 6.0), (1.0, 0.0, 1.2), (0.3, 1.0, 9.0)):
+                for reduced in (False, True):
+                    for text, breaks in ((texts[0], 0), (texts[0], 2), (texts[1], 1)):
+                        cases.append(
+                            {
+                                "text": text,
+                                "breaks": breaks,
+                                "start": start,
+                                "end": end,
+                                "fade": fade,
+                                "motion_in": motion_in,
+                                "motion_out": motion_out,
+                                "reduced": reduced,
+                            }
+                        )
+    times = [0.0, 0.05, 0.1, 0.2, 0.33, 0.4, 0.5, 0.9, 1.0, 1.1, 1.19, 2.0, 3.3, 5.8, 8.9, 9.5]
+    got = _run(
+        f"const cases = {json.dumps(cases)}; const times = {json.dumps(times)};"
+        " return cases.map(c => times.map(t => {"
+        "  const f = core.textFrame(c, c.start + t, c.reduced);"
+        "  return [f.a, f.dy, f.s, f.chars]; }));"
+    )
+    for case, rows in zip(cases, got, strict=True):  # type: ignore[arg-type]
+        for t, (a, dy, s, chars) in zip(times, rows, strict=True):
+            mine = contract.text_frame(
+                t,
+                case["end"] - case["start"],
+                text=case["text"],
+                fade_s=case["fade"],
+                motion_in=case["motion_in"],
+                motion_out=case["motion_out"],
+                reduced=case["reduced"],
+                breaks=case["breaks"],
+            )
+            assert (a, dy, s) == pytest.approx((mine.alpha, mine.dy, mine.scale), abs=2e-4), (
+                case,
+                t,
+            )
+            assert chars == mine.chars, (case, t)
+    # the characters typed are the render's: whitespace collapsed, by code point
+    typed = _run(
+        f"return [core.typedChars({json.dumps(texts[0])}),"
+        f" core.typedChars({json.dumps(texts[1])})];"
+    )
+    assert typed == [contract.typed_chars(texts[0]), contract.typed_chars(texts[1])]
+
+
+def test_the_preview_animates_texts_on_the_clock_and_no_fixed_fade_is_left() -> None:
+    script = (_ASSETS / "edit-preview.js").read_text(encoding="utf-8")
+    assert "core().textFrame(timed, t, still)" in script
+    assert 'setProperty("--q-a"' in script and "showMotion: seqShowMotion" in script
+    css = (_ASSETS / "qualify-creative.css").read_text(encoding="utf-8")
+    assert "transition: opacity 0.5s linear" not in css  # bug E: the fixed 0,5 s is gone
+    assert "opacity: var(--q-a, 1)" in css
+    subprocess.run([_NODE, "--check", str(_ASSETS / "choice-radio.js")], check=True, timeout=30)
 
 
 def test_the_preview_resumes_after_a_measure_and_never_fights_a_pause() -> None:

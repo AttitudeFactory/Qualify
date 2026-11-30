@@ -49,6 +49,17 @@
   --q-dur-fast: 140ms;
   --q-dur: 240ms;
   --q-dur-slow: 380ms;
+
+  /* Role «hecho con IA» (m-25026602, docs/design-system.md §5.10.1): what the AI makes
+     on the timeline wears Radix's iris scale, already loaded for the «Publica» zone wash
+     (§3.1). A role, not a new colour: these six tokens are the only steps it uses, and it
+     never goes alone — always the ✦ icon and a word with it. */
+  --q-ai-fill: var(--iris-a4);       /* the AI block's background */
+  --q-ai-edge: var(--iris-a7);       /* its border */
+  --q-ai-ring: var(--iris-a9);       /* the ring of its mode badge and of the preview's mark */
+  --q-ai-edge-plan: var(--iris-a8);  /* its dashed border while it is not created yet */
+  --q-ai-ink: var(--iris-12);        /* text on the iris fill (≥ 4.5:1 on iris-a4) */
+  --q-ai-icon: var(--iris-11);       /* the «i» of the mode's reason, in the panel */
 }
 
 @media (max-width: 900px) {
@@ -1339,6 +1350,24 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   color: var(--accent-contrast);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 10px var(--accent-a5);
 }
+/* `ui.choice_card_number` — a chosen card's place in an order, over its photo. Solid
+   accent-12 on accent-1 (≈12:1 light, ≈14:1 dark; m-25114606) with an accent-1 halo
+   so the disc stands out on a photo of either lightness. */
+.q-choice-card-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  background: var(--accent-12);
+  color: var(--accent-1);
+  font-size: var(--font-size-1);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--accent-1), 0 2px 6px var(--black-a5);
+}
 
 /* `ui.media_thumb` — a picture in the control frame, or the frame holding an icon.
    `--round` is the avatar (the kit's `.lq-avatar`). */
@@ -1707,6 +1736,39 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rt-DialogContent.q-drawer { animation: none; }
+}
+/* The phone's sheet (`drawer(side="bottom")`, RF-02 m-25119460): the same dialog rising
+   from the bottom edge, full width, as tall as its content (85 % at most), rounded on
+   top. Declared after the right-edge rules so it wins on the same specificity. */
+.rt-DialogContent.q-drawer.q-drawer--bottom {
+  top: auto !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: auto !important;
+  max-height: 85dvh !important;
+  border-radius: var(--q-radius-card, 16px) var(--q-radius-card, 16px) 0 0 !important;
+  animation: q-sheet-in var(--q-dur) var(--q-ease);
+}
+.q-drawer--bottom .q-drawer-foot { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+/* RF-02b (Deivid, live at 375 px, 2026-11-27): the primitive's column (the only child of
+   the content: head, body, foot) must be bounded by the panel, or `.q-drawer-body` grows
+   to its content and never scrolls — the sheet's `height: auto` gives its `height: 100%`
+   nothing to resolve against (the right-edge drawer worked only because it is `100dvh`).
+   As a flex item that may shrink (`min-height: 0`), the column takes the panel's height
+   (85dvh at most here, 100dvh on the right); the body (`flex: 1`, `min-height: 0`, set by
+   the primitive) then scrolls, and the head and the foot stay in view. */
+.rt-DialogContent.q-drawer > .rt-Flex {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+.q-drawer-head, .q-drawer-foot { flex-shrink: 0; }
+@keyframes q-sheet-in {
+  from { translate: 0 100%; }
+  to { translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-DialogContent.q-drawer.q-drawer--bottom { animation: none; }
 }
 
 /* ── Stepper (ui.stepper, QUA-118) ──────────────────────────────────────────── */
@@ -2358,6 +2420,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .radix-themes .rt-BaseDialogContent.q-drawer {
   background: var(--q-dialog-fill);
   box-shadow: inset 1px 0 0 var(--q-glass-edge), var(--lq-shadow-overlay);
+}
+.radix-themes .rt-BaseDialogContent.q-drawer.q-drawer--bottom {
+  box-shadow: inset 0 1px 0 var(--q-glass-edge), var(--lq-shadow-overlay);
 }
 .q-drawer-foot { background: transparent; }
 

@@ -321,25 +321,50 @@ def _time_trigger(on_time: object) -> rx.Component:
 
 
 def _seq_text(row: rx.Var) -> rx.Component:
-    """A text of the sequence: hidden until the script marks it on (`data-on`)."""
+    """A text of the sequence: hidden until the script marks it on (`data-on`). ED-13:
+    drawn over its own background (`data-layout`: `scrim`, `band`, `brand_fill`,
+    `shadow`), the box in the brand's colour with legible letters (`--q-text-bg`,
+    `--q-text-ink`), the smaller title size past 32 characters (`data-long`), scaled by
+    the owner's size (`data-size`, round 4); the script
+    animates it through `--q-a`, `--q-dy` and `--q-s`. «Letra por letra»: the script
+    lays the whole text out, a span per character, in the empty `[data-seq-type]` line laid
+    over the whole one (which keeps the box its final size, hidden meanwhile) and shows the
+    letters typed so far on the final video's clock — React never renders children there,
+    so the two never fight."""
     return rx.box(
-        rx.el.p(row["text"], class_name="q-edit-preview__text-line"),
+        rx.box(
+            rx.el.p(row["text"], class_name="q-edit-preview__text-line q-edit-seq__full"),
+            rx.el.p(
+                class_name="q-edit-preview__text-line q-edit-seq__type",
+                aria_hidden="true",
+                custom_attrs={"data-seq-type": ""},
+            ),
+            class_name="q-edit-preview__text-box",
+        ),
         class_name="q-edit-preview__text q-edit-seq__overlay",
+        style={"--q-text-bg": row["bg"], "--q-text-ink": row["ink"]},
         custom_attrs={
             "data-place": row["place"],
-            "data-layout": "scrim",
-            "data-long": "false",
+            "data-layout": row["layout"],
+            "data-long": row["long"],
+            # ED-13 round 4: «Pequeña» / «Mediana» / «Grande» scale both title sizes
+            "data-size": row["size"],
             "data-seq-text": row["index"],
         },
     )
 
 
-def _seq_effect(row: rx.Var) -> rx.Component:
-    """An effect's loop (only when its file exists), shown while it is on."""
+def _seq_effect(row: rx.Var, url_base: tuple[str, rx.Var[str]] | None = None) -> rx.Component:
+    """An effect's loop (only when its file exists), shown while it is on. ``url_base``
+    `(mark, origin)` puts the origin the browser sees where a row's address carries the
+    mark (an effect served by the backend, m-25120474)."""
+    src = row["url"].to(str)
+    if url_base is not None:
+        src = src.replace(url_base[0], url_base[1])
     return rx.cond(
         row["url"] != "",
         rx.el.video(
-            src=row["url"],
+            src=src,
             muted=True,
             loop=True,
             plays_inline=True,
@@ -371,6 +396,8 @@ def edit_sequence_preview(
     mute_label: str,
     region_label: str,
     clock: bool = True,
+    effect_url_base: tuple[str, rx.Var[str]] | None = None,
+    ai_mark: rx.Var[bool] | bool = False,
 ) -> rx.Component:
     """The preview of a whole video in order (ED-01b): `sequence` is
     `edit_sequence.PreviewSequence.to_json()`; `texts`/`effects` its overlays as rows
@@ -384,9 +411,19 @@ def edit_sequence_preview(
 
     ``clock`` False (ED-10's editor): no «{t} de {total}» under the frame — the linked
     timeline's clock over the tracks is the only one; with ``note_text`` "" too, the
-    line under the frame is not drawn at all (the frame gets its height)."""
+    line under the frame is not drawn at all (the frame gets its height).
+
+    ``effect_url_base`` `(mark, origin)`: an effect row's address carrying `mark` gets
+    `origin` there (the R2 «Así se ve» videos live on the backend's origin, m-25120474)."""
     layer = "q-edit-preview__video q-edit-seq__layer"
     frame = rx.box(
+        # m-25114465: the photo of the block that goes on UNDER the next one while that
+        # one fades or wipes in (a video goes on in its own player: `data-under`)
+        rx.image(
+            alt="",
+            class_name="q-edit-preview__poster q-edit-seq__layer",
+            custom_attrs={"data-edit-seq-under": ""},
+        ),
         rx.image(
             alt="",
             class_name="q-edit-preview__poster q-edit-seq__layer",
@@ -408,8 +445,40 @@ def edit_sequence_preview(
             )
             for name in ("a", "b")
         ),
-        rx.foreach(effects, _seq_effect),
+        rx.foreach(effects, lambda row: _seq_effect(row, effect_url_base)),
         rx.foreach(texts, _seq_text),
+        # ED-07 (m-25026638): over a «parte con IA» not made yet, its mark — «✦ Parte con
+        # IA 1 · se crea al tocar «Crear»» (`.q-ai-mark`, docs/design-system.md §5.10.1);
+        # the script writes its words and shows it only while the clock is on that part.
+        # Only while ``ai_mark`` (the screen's state var) is true; a screen without AI
+        # parts passes nothing and renders as before
+        *(
+            [
+                rx.cond(
+                    ai_mark,
+                    rx.el.span(
+                        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                        # its name and the rest apart: a narrow frame shows the name
+                        # alone (m-25026638, `.q-edit-seq__ai-rest`)
+                        rx.el.span(
+                            rx.el.span(custom_attrs={"data-edit-seq-ai-name": ""}),
+                            rx.el.span(
+                                class_name="q-edit-seq__ai-rest",
+                                custom_attrs={"data-edit-seq-ai-rest": ""},
+                            ),
+                            custom_attrs={"data-edit-seq-ai-text": ""},
+                        ),
+                        class_name="q-ai-mark q-edit-seq__ai",
+                        # its words may end in «…» on a narrow frame: the full ones are
+                        # its name (`aria-label`, written by the script with its words)
+                        role="img",
+                        custom_attrs={"data-edit-seq-ai": ""},
+                    ),
+                )
+            ]
+            if isinstance(ai_mark, rx.Var)
+            else []
+        ),
         # the notice is announced when it appears: its live region is always rendered
         rx.el.div(
             rx.el.p(

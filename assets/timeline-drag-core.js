@@ -100,6 +100,21 @@
     return Math.min(best, n - 1);
   }
 
+  /* m-25114465 (review): the px each «Fotos y videos» block takes on the row while blocks
+     are reordered — the STEP to the next block's left edge (`lefts[i+1] - lefts[i]`), and
+     the last one its own width. Blocks drawn whole and laid over each other at their
+     transitions (Deivid: «bloques enteros, encimados») would make `dropIndex` and
+     `layoutShifts` count each overlap twice; their sum is the row's real span. */
+  function stepWidths(lefts, widths) {
+    var n = (widths || []).length;
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var next = i + 1 < n ? num(lefts[i + 1]) - num(lefts[i]) : num(widths[i]);
+      out.push(Math.max(next, 0));
+    }
+    return out;
+  }
+
   /* The px each block moves when `from` is dropped at `to` (remove-then-insert, like
      `timeline_vm.move_to`): the others make room with the lifted block's width, and the
      lifted block's own entry is where its slot is. */
@@ -247,6 +262,19 @@
     return n;
   }
 
+  /* m-25114465 (ux review): which join points really sit under a chosen block's trim
+     handles — in PIXELS, as the browser lays them (a desktop's scale is not a phone's).
+     `points` and `handles` are `{ left, right }` boxes (px); a point is under a handle
+     when their boxes overlap. One boolean per point. */
+  function joinsNear(opts) {
+    var handles = (opts && opts.handles) || [];
+    return ((opts && opts.points) || []).map(function (p) {
+      return handles.some(function (h) {
+        return p.left < h.right && h.left < p.right;
+      });
+    });
+  }
+
   /* ED-12: whether a drag over the timeline carries files of the computer (anything
      else — text, a link — is left alone). */
   function carriesFiles(types) {
@@ -327,6 +355,125 @@
     return { value: value, at: at + (value - from) / speed };
   }
 
+  /* ED-14 (Deivid 2026-11-24: «no me gusta que el slider pueda salir de pantalla y de la
+     linea del tiempo»; option B, «Crece sin verse»): where a dragged handle is DRAWN.
+     Its value follows the pointer as always (`trimValue`, its own bounds only: 5 s for
+     a photo, the video's material for a piece, the video for a text or effect), but the
+     handle and the box it draws stop at the edge of what is seen of the tracks — past
+     it the value keeps growing while the handle waits at the edge, and the bubble says
+     the real seconds. `shift`: the px the value asks for; `handleLeft`/`handleWidth`:
+     where the handle is at rest (px, the canvas's coordinates — what scrolls with the
+     tracks); `viewLeft`/`viewRight`: what is seen of the tracks (the scroller's box
+     inside the screen, same coordinates). Returns the px to draw — never further out
+     than where it already is (a handle already past the edge stays put). */
+  function pinShift(opts) {
+    var shift = num(opts.shift);
+    var left = num(opts.handleLeft);
+    var right = left + Math.max(num(opts.handleWidth), 0);
+    var most = Math.max(num(opts.viewRight) - right, 0);
+    var least = Math.min(num(opts.viewLeft) - left, 0);
+    return Math.min(Math.max(shift, least), most);
+  }
+
+  /* ED-14 (Deivid 2026-11-24, «sigue saliéndose»): the edges a drag may draw up to —
+     what is seen of the scroller (`viewLeft`/`viewRight`, inside the screen) AND the
+     track itself (`trackLeft`/`trackRight`: where its first second starts and its last
+     one ends; on a desktop the scroller has room on each side for the handles, which is
+     where the drag used to spill). All in the same px (the canvas's, or the viewport's). */
+  function dragEdges(opts) {
+    var left = Math.max(num(opts.viewLeft), num(opts.trackLeft));
+    var right = Math.min(num(opts.viewRight), num(opts.trackRight));
+    return { left: left, right: Math.max(right, left) };
+  }
+
+  /* What a trim drag draws (ED-14 option B, «Crece sin verse»): the handle and the box
+     (the silhouette over the block) stop at `limitLeft`/`limitRight` (`dragEdges`) while
+     the value goes on. `shift`: the px the value asks for; `edge` "start"/"end";
+     `boxLeft`/`boxWidth`: the box the value asks for (px from the block's left);
+     `handleLeft`/`handleWidth`: the handle at rest and `blockEdge`: the dragged edge of
+     the block at rest (canvas px). Returns `{handle, boxLeft, boxWidth}`: the handle's
+     shift to draw and the box to draw — neither past the limits (never further out than
+     at rest either). */
+  function trimDrawing(opts) {
+    var shift = num(opts.shift);
+    var limits = { viewLeft: opts.limitLeft, viewRight: opts.limitRight };
+    var handle = pinShift({
+      shift: shift,
+      handleLeft: opts.handleLeft,
+      handleWidth: opts.handleWidth,
+      viewLeft: limits.viewLeft,
+      viewRight: limits.viewRight,
+    });
+    var edgeShift = pinShift({
+      shift: shift,
+      handleLeft: opts.blockEdge,
+      handleWidth: 0,
+      viewLeft: limits.viewLeft,
+      viewRight: limits.viewRight,
+    });
+    var boxLeft = num(opts.boxLeft);
+    var boxWidth = num(opts.boxWidth);
+    if (opts.edge === "start") {
+      boxLeft += edgeShift - shift;
+      boxWidth -= edgeShift - shift;
+    } else {
+      boxWidth += edgeShift - shift;
+    }
+    return { handle: handle, boxLeft: boxLeft, boxWidth: Math.max(boxWidth, 0) };
+  }
+
+  /* Once a drag ends, the tracks scroll so the block is seen whole if it fits, else its
+     dragged edge (`edge` "start"/"end"). `blockLeft`/`blockRight` and `viewLeft`/
+     `viewRight`: viewport px; `scrollLeft`/`maxScroll`: the scroller's. Returns the new
+     scrollLeft (the same one when nothing needs to move). */
+  function revealScroll(opts) {
+    var margin = Math.max(num(opts.margin), 0);
+    var lo = num(opts.viewLeft) + margin;
+    var hi = num(opts.viewRight) - margin;
+    var left = num(opts.blockLeft);
+    var right = num(opts.blockRight);
+    var delta = 0;
+    if (right - left <= hi - lo) {
+      if (right > hi) delta = right - hi;
+      else if (left < lo) delta = left - lo;
+    } else if (opts.edge === "start") {
+      delta = left - lo;
+    } else {
+      delta = right - hi;
+    }
+    var next = num(opts.scrollLeft) + delta;
+    return Math.round(Math.min(Math.max(next, 0), Math.max(num(opts.maxScroll), 0)));
+  }
+
+  /* A photo's seconds while its handle moves: on the ½ s magnet only (the screen keeps
+     them so), inside `min`…`max` — the magnet's nearest step that fits, never past
+     them. */
+  function stepValue(value, min, max) {
+    var low = min === undefined || min === null ? -Infinity : Math.ceil(num(min) / STEP - 1e-6) * STEP;
+    var high =
+      max === undefined || max === null ? Infinity : Math.floor(num(max) / STEP + 1e-6) * STEP;
+    var v = snap(value);
+    if (high < low) return round2(Math.min(Math.max(num(value), num(min)), num(max)));
+    return round2(Math.min(Math.max(v, low), high));
+  }
+
+  /* The bubble over a dragged handle («Se ve 2,5 s», «Hasta 0:09») stays on screen: the
+     px it moves sideways from centred over the handle (`center`, `width`: viewport px)
+     so it sits inside `viewLeft`…`viewRight` with `margin` px to spare — 0 when it fits
+     centred; wider than the view, its start goes at the left edge. */
+  function bubbleShift(opts) {
+    var margin = Math.max(num(opts.margin), 0);
+    var width = Math.max(num(opts.width), 0);
+    var lo = num(opts.viewLeft) + margin;
+    var hi = num(opts.viewRight) - margin;
+    var left = num(opts.center) - width / 2;
+    var right = left + width;
+    if (width > hi - lo) return Math.round(lo - left);
+    if (left < lo) return Math.round(lo - left);
+    if (right > hi) return Math.round(hi - right);
+    return 0;
+  }
+
   /* «0:04», «0:03,7», «0:03,25»: a video's handle to the hundredth, as
      `timeline_vm.clock_exact` (the bubble says «Desde 0:03,7» — ED-03 UX review). */
   function clockExact(seconds) {
@@ -377,8 +524,50 @@
     return isFinite(v) ? v : 0;
   }
 
+  /* What a held block does (`data-tl-block`): a video, a photo or — ED-07 (m-25026638) —
+     a «parte con IA» («ai») is a block of «Fotos y videos» and changes place («move»);
+     a text or an effect slides in time («time»). */
+  var MOVE_KINDS = ["video", "photo", "ai"];
+  function dragMode(kind) {
+    return MOVE_KINDS.indexOf(kind) >= 0 ? "move" : "time";
+  }
+
+  /* What a held block that slides in time may also do up or down: an effect changes
+     row of «Efectos» (ED-04) and — m-25142725 — a reference changes row of ITS OWN
+     track («Fotos / Videos / Audios de referencia»: `.q-tl__lane--refphoto`…), never
+     another kind's. Only an effect opens a new row by being dropped under the last one;
+     references stack in rows on their own (the screen puts one that overlaps another on
+     the first free row). `rowKind(kind)` → {lanes: the rows' class, newLane}, or null. */
+  var REF_KINDS = ["refphoto", "refvideo", "refaudio"];
+  function rowKind(kind) {
+    if (kind === "effect") return { lanes: ".q-tl__lane--effect", newLane: true };
+    if (REF_KINDS.indexOf(kind) >= 0) return { lanes: ".q-tl__lane--" + kind, newLane: false };
+    return null;
+  }
+
+  /* m-25142725: while a block of «Fotos y videos» is dragged, what slides with each block
+     under it — a reference whole under an AI part, that part's column across the
+     reference tracks (`data-tl-follow` = the part's block id). `ids`: each block's id in
+     the row's order; `shifts`: `layoutShifts`' px for the others; `from`: the held one's
+     place; `dx`: how far the held one is drawn (on release, its settling shift).
+     → {id: px} for every block that moves (0 is left out: nothing to draw). */
+  function followShifts(opts) {
+    var ids = opts.ids || [];
+    var shifts = opts.shifts || [];
+    var out = {};
+    for (var i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      var px = i === opts.from ? num(opts.dx) : num(shifts[i]);
+      if (px) out[ids[i]] = px;
+    }
+    return out;
+  }
+
   var api = {
     STEP: STEP,
+    followShifts: followShifts,
+    dragMode: dragMode,
+    rowKind: rowKind,
     LONG_PRESS_MS: LONG_PRESS_MS,
     MOUSE_LIFT_PX: MOUSE_LIFT_PX,
     MOVE_CANCEL_PX: MOVE_CANCEL_PX,
@@ -405,9 +594,17 @@
     trimMinSource: trimMinSource,
     trimBounds: trimBounds,
     trimValue: trimValue,
+    pinShift: pinShift,
+    dragEdges: dragEdges,
+    trimDrawing: trimDrawing,
+    revealScroll: revealScroll,
+    stepValue: stepValue,
+    bubbleShift: bubbleShift,
     clockExact: clockExact,
     insertIndex: insertIndex,
     carriesFiles: carriesFiles,
+    joinsNear: joinsNear,
+    stepWidths: stepWidths,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.__qTimelineDragCore = api;

@@ -58,16 +58,14 @@
     return { start: start, end: end > start ? end : NaN };
   }
 
+  // As `edit-sequence-core.js` `clock` and Python's `editor_preview_contract.clock_text`
+  // (m-25129389): to the tenth, a half rounded up, a 60th second carried into the minute.
   function clock(seconds) {
-    var value = Math.max(seconds, 0);
-    var minutes = Math.floor(value / 60);
-    var rest = value - minutes * 60;
-    var whole = Math.floor(rest);
-    var tenth = Math.round((rest - whole) * 10);
-    if (tenth >= 10) {
-      whole += 1;
-      tenth = 0;
-    }
+    var tenths = Math.floor(Number((Math.max(seconds, 0) * 10).toFixed(6)) + 0.5);
+    var minutes = Math.floor(tenths / 600);
+    var rest = tenths % 600;
+    var whole = Math.floor(rest / 10);
+    var tenth = rest % 10;
     var text = minutes + ":" + (whole < 10 ? "0" : "") + whole;
     return tenth ? text + "," + tenth : text;
   }
@@ -308,7 +306,9 @@
        failed, shows its picture (or a card with its name) for its time — and, if it
        failed, `PREVIEW_BROKEN` — and the sequence goes on.
      - Texts and effects (`[data-seq-start]`/`[data-seq-end]`) get `data-on` while
-       `start <= t < end`.
+       `start <= t < end`. ED-13: a text's entrance and exit are drawn from the same `t`
+       (`seqPaintText`: `--q-a`, `--q-dy`, `--q-s`, «Letra por letra»), and
+       `seq.showMotion` plays a chosen motion once.
      - The time is written every frame (`requestAnimationFrame`) into the preview's
        «{t} de {total}» and the linked timeline's playhead (the `[data-q-timeline]` in the
        same `[data-edit-sync]` box): DOM only. The screen hears the time only on a pause
@@ -450,6 +450,79 @@
     }
   }
 
+  /* ED-13 (m-25029108): a text's entrance and exit on the clock — its alpha, how far
+     down and how big (`core().textFrame`, the contract's curves and the text's own
+     `fade`), as CSS variables on the overlay; «Letra por letra» lays the whole text out
+     in its `[data-seq-type]` line, a span per character (React renders nothing there),
+     so the lines never reflow while typing, and shows the letters typed so far. Paused
+     or dragged, the same `t` gives the same look. */
+  function seqPaintText(el, text, t, on, still) {
+    var line = el.querySelector("[data-seq-type]");
+    var typed = on && text && text.motion_in === "typewriter" && line ? seqTypeLayout(line, text) : null;
+    var timed = typed ? Object.assign({}, text, { breaks: typed.breaks }) : text;
+    var frame = on && text ? core().textFrame(timed, t, still) : { a: 0, dy: 0, s: 1, chars: -1 };
+    var a = String(frame.a);
+    var dy = String(frame.dy);
+    var s = String(frame.s);
+    if (el.style.getPropertyValue("--q-a") !== a) el.style.setProperty("--q-a", a);
+    if (el.style.getPropertyValue("--q-dy") !== dy) el.style.setProperty("--q-dy", dy);
+    if (el.style.getPropertyValue("--q-s") !== s) el.style.setProperty("--q-s", s);
+    var typing = frame.chars >= 0;
+    if (typing !== el.hasAttribute("data-typing")) el.toggleAttribute("data-typing", typing);
+    if (typed) {
+      // the render's letters (`letter_boxes`): every character but a space a line break
+      // eats; letter i shows once `chars` > i
+      var n = 0;
+      for (var i = 0; i < typed.spans.length; i++) {
+        var show = typing && !typed.eaten[i] && n < frame.chars;
+        if (!typed.eaten[i]) n += 1;
+        var vis = show ? "" : "hidden";
+        if (typed.spans[i].style.visibility !== vis) typed.spans[i].style.visibility = vis;
+      }
+    }
+  }
+
+  /* «Letra por letra»: the `[data-seq-type]` line holds the text as the render types it
+     (`core().typedChars`), one span per character, laid out like the whole line it covers.
+     The spaces where the browser breaks the line are not letters in the final video (the
+     render reports no box for them): `eaten` marks them and `breaks` counts them, so the
+     clock splits the typing time between the same letters. Cached per text and size (a
+     late font that rewraps the line changes its height). */
+  function seqTypeLayout(line, text) {
+    var chars = core().typedChars(text.text);
+    var key = chars.join("");
+    if (line.__qTypeKey !== key) {
+      line.textContent = "";
+      chars.forEach(function (ch) {
+        var span = document.createElement("span");
+        span.textContent = ch;
+        span.style.visibility = "hidden";
+        line.appendChild(span);
+      });
+      line.__qTypeKey = key;
+      line.__qTypeSize = "";
+    }
+    var spans = line.children;
+    var size = line.clientWidth + "x" + line.clientHeight;
+    if (line.__qTypeSize !== size || !line.__qTypeEaten) {
+      var eaten = [];
+      var breaks = 0;
+      for (var i = 0; i < spans.length; i++) {
+        var broke =
+          spans[i].textContent === " " &&
+          i > 0 &&
+          i + 1 < spans.length &&
+          spans[i + 1].offsetTop > spans[i - 1].offsetTop + 1;
+        eaten.push(broke);
+        if (broke) breaks += 1;
+      }
+      line.__qTypeEaten = eaten;
+      line.__qTypeBreaks = breaks;
+      line.__qTypeSize = size;
+    }
+    return { spans: spans, eaten: line.__qTypeEaten, breaks: line.__qTypeBreaks };
+  }
+
   function seqPaint(host) {
     var st = seqState(host);
     var c = core();
@@ -459,11 +532,31 @@
     if (out && out.textContent !== text) out.textContent = text;
     var texts = c.activeAt(st.seq.texts, st.t);
     var effects = c.activeAt(st.seq.effects, st.t);
-    Array.prototype.forEach.call(host.querySelectorAll("[data-seq-text]"), function (el) {
-      var on = texts.indexOf(parseInt(el.getAttribute("data-seq-text"), 10)) >= 0;
-      if (on !== el.hasAttribute("data-on")) el.toggleAttribute("data-on", on);
-    });
     var still = reducedMotion();
+    // m-25114465: the block coming in with a fade or a wipe, OVER the block before it
+    // (which goes on under it, `seqShowUnder`) — only its picture layers, never the
+    // texts and effects over it, never the block under. Once the transition is over,
+    // the block under goes away.
+    var noJoin = seqNoJoin(st);
+    if (c.joinUnder(st.seq, st.idx, st.t, noJoin) < 0) seqReleaseUnder(host);
+    else seqGuardUnder(host);
+    var join = c.joinFrame((st.seq.blocks || [])[st.idx], st.t, noJoin);
+    var joinA = join.a < 1 ? String(join.a) : "";
+    Array.prototype.forEach.call(
+      host.querySelectorAll("[data-edit-seq-video], [data-edit-seq-photo], [data-edit-seq-card]"),
+      function (el) {
+        var mine = el.hasAttribute("data-under") ? "" : joinA;
+        var clip = el.hasAttribute("data-under") ? "" : join.clip;
+        if (el.style.opacity !== mine) el.style.opacity = mine;
+        if (el.style.clipPath !== clip) el.style.clipPath = clip;
+      }
+    );
+    Array.prototype.forEach.call(host.querySelectorAll("[data-seq-text]"), function (el) {
+      var index = parseInt(el.getAttribute("data-seq-text"), 10);
+      var on = texts.indexOf(index) >= 0;
+      if (on !== el.hasAttribute("data-on")) el.toggleAttribute("data-on", on);
+      seqPaintText(el, (st.seq.texts || [])[index], st.t, on, still);
+    });
     Array.prototype.forEach.call(host.querySelectorAll("[data-seq-effect]"), function (el) {
       var on = effects.indexOf(parseInt(el.getAttribute("data-seq-effect"), 10)) >= 0;
       if (on !== el.hasAttribute("data-on")) el.toggleAttribute("data-on", on);
@@ -477,6 +570,131 @@
       }
     });
     seqPaintTimeline(host, st.t);
+  }
+
+  /* Preload the next video in the player that is not showing, seeked to its start — also
+     when it is the same file as now if it comes in with a transition (m-25114465: it
+     must start in its own player while this one goes on under it). Never into a player
+     that is playing a block under the one coming in. */
+  function seqPreload(host) {
+    var st = seqState(host);
+    var c = core();
+    var blocks = st.seq.blocks || [];
+    var block = blocks[st.idx];
+    var j = c.nextVideo(st.seq, st.idx, st.broken);
+    if (!block || j < 0 || j === st.idx) return;
+    var next = blocks[j];
+    var other = st.mode === "video" ? seqIdleVideo(host) : seqActiveVideo(host);
+    if (!other || other.hasAttribute("data-under")) return;
+    var joined = j === st.idx + 1 && !!next.join && !reducedMotion();
+    if (st.mode === "video" && next.url === block.url && !joined) return;
+    setSrc(other, next.url);
+    other.__qSeqWant = next.src_start;
+    if (other.readyState >= 1 && Math.abs(other.currentTime - next.src_start) > SLACK) {
+      try {
+        other.currentTime = next.src_start;
+      } catch (err) {
+        /* seeks on loadedmetadata */
+      }
+    }
+  }
+
+  /* m-25114465: the block UNDER the one coming in (`under`, null = none): its video goes
+     on in `underVideo` (playing with the sequence, at its own rate, never seeked while
+     it already shows the right moment) or its picture in `[data-edit-seq-under]`. */
+  function seqShowUnder(host, under, underVideo, play) {
+    var st = seqState(host);
+    var c = core();
+    var img = host.querySelector("[data-edit-seq-under]");
+    if (underVideo) {
+      setSrc(underVideo, under.url);
+      underVideo.setAttribute("data-rotate", String(under.rotate || 0));
+      underVideo.playbackRate = c.rate(under.speed);
+      var want = c.underSourceTime(under, st.t);
+      // review: a player already going on under is never sought while it plays (at ×4
+      // and up its time runs ahead of the clock's) — only when the owner seeks into the
+      // transition, with a slack that grows with its speed
+      var going = underVideo.hasAttribute("data-under") && !underVideo.paused && play;
+      var slack = SLACK * 2 * Math.max(1, Number(under.speed) || 1);
+      if (
+        !going &&
+        underVideo.readyState >= 1 &&
+        !underVideo.__qMeasuring &&
+        Math.abs(underVideo.currentTime - want) > slack
+      ) {
+        try {
+          underVideo.currentTime = want; // only when the owner seeks into a transition
+        } catch (err) {
+          /* seeks on loadedmetadata */
+        }
+      }
+      underVideo.__qSeqWant = want;
+      underVideo.muted = true;
+      underVideo.setAttribute("data-on", "");
+      underVideo.setAttribute("data-under", "");
+      if (play) {
+        if (underVideo.paused && underVideo.currentTime < Number(under.src_end) - 0.001) {
+          var started = underVideo.play();
+          if (started && started.catch) started.catch(function () {});
+        }
+      } else if (!underVideo.paused) underVideo.pause();
+    }
+    if (img) {
+      var pic = "";
+      if (under && !underVideo) {
+        pic = under.kind === "photo" ? under.url || under.poster : under.poster;
+        if (pic && st.badPics && st.badPics[pic]) pic = "";
+      }
+      if (pic) {
+        if (img.getAttribute("src") !== pic) img.setAttribute("src", pic);
+        img.setAttribute("data-rotate", String(under.rotate || 0));
+        img.setAttribute("data-on", "");
+        img.setAttribute("data-under", "");
+      } else {
+        img.removeAttribute("data-on");
+        img.removeAttribute("data-under");
+      }
+    }
+  }
+
+  /* m-25114465: no transition drawn right now — the owner's reduced motion, or a frame
+     the owner asked for (a trim handle, a jump to a block just added: `st.noJoin`), who
+     must see the frame they cut, never the block before it. */
+  function seqNoJoin(st) {
+    return reducedMotion() || !!st.noJoin;
+  }
+
+  /* Review: the block under never plays past its own stretch (`src_end`), even when
+     the block coming in is still loading and the clock waits. */
+  function seqGuardUnder(host) {
+    var st = seqState(host);
+    var under = (st.seq.blocks || [])[st.idx - 1];
+    var v = seqVideos(host);
+    [v.a, v.b].forEach(function (el) {
+      if (!el || !under || !el.hasAttribute("data-under") || el.paused) return;
+      if (el.currentTime >= Number(under.src_end) - 0.001) el.pause();
+    });
+  }
+
+  /* The transition is over (or was left): the block under goes away, its player stops
+     and takes the next video in. */
+  function seqReleaseUnder(host) {
+    var v = seqVideos(host);
+    var released = false;
+    [v.a, v.b].forEach(function (el) {
+      if (el && el.hasAttribute("data-under")) {
+        el.removeAttribute("data-under");
+        el.removeAttribute("data-on");
+        if (!el.paused) el.pause();
+        released = true;
+      }
+    });
+    var img = host.querySelector("[data-edit-seq-under]");
+    if (img && img.hasAttribute("data-on")) {
+      img.removeAttribute("data-on");
+      img.removeAttribute("data-under");
+    }
+    if (released) seqPreload(host);
   }
 
   /* Show what block `idx` shows at `st.t`: its video (seeked), picture or card. */
@@ -498,11 +716,40 @@
     if (block && block.kind === "video" && block.url && !st.broken[block.key]) mode = "video";
     else if (pic) mode = "photo";
     st.mode = mode;
+    // m-25114465 (Deivid: «quiero que la transición sea suave»): while this block fades or
+    // wipes in, the block before it goes on UNDER it — its video keeps playing in the
+    // player it was playing in (no seek, no pause), or its picture stays — never the
+    // frame's dark background, never a cut before the transition
+    var u = c.joinUnder(st.seq, st.idx, st.t, seqNoJoin(st));
+    var under = u >= 0 ? blocks[u] : null;
+    var underVideo = null;
+    if (under && under.kind === "video" && under.url && !st.broken[under.key]) {
+      // the player already UNDER (review: two stretches of one file must never swap
+      // roles), else the one showing it (the one that was playing), else the other one
+      var was = seqActiveVideo(host);
+      var idleNow = seqIdleVideo(host);
+      if (idleNow.hasAttribute("data-under")) underVideo = idleNow;
+      else if (was.hasAttribute("data-under")) underVideo = was;
+      else
+        underVideo =
+          (was.getAttribute("src") || "") === under.url && was.hasAttribute("data-on")
+            ? was
+            : idleNow;
+    }
     if (mode === "video") {
       var active = seqActiveVideo(host);
       var idle = seqIdleVideo(host);
-      // the next video is already in the idle player: take turns, no black frame
-      if ((idle.getAttribute("src") || "") === block.url && active.getAttribute("src") !== block.url) {
+      if (underVideo) {
+        // the block coming in plays in the OTHER player (preloaded there: `seqPreload`)
+        if (active === underVideo) {
+          st.active = st.active === "b" ? "a" : "b";
+          active = idle;
+        }
+      } else if (
+        // the next video is already in the idle player: take turns, no black frame
+        (idle.getAttribute("src") || "") === block.url &&
+        active.getAttribute("src") !== block.url
+      ) {
         st.active = st.active === "b" ? "a" : "b";
         active = idle;
       }
@@ -527,37 +774,27 @@
       var sound = host.querySelector("[data-edit-sound]");
       active.muted = !(sound && sound.getAttribute("aria-pressed") === "true");
       [v.a, v.b].forEach(function (el) {
-        if (!el) return;
+        if (!el || el === underVideo) return;
         var on = el === active;
         el.toggleAttribute("data-on", on);
+        el.removeAttribute("data-under");
         if (!on && !el.paused) el.pause();
       });
       if (play) {
         var started = active.play();
         if (started && started.catch) started.catch(function () {});
       } else if (!active.paused) active.pause();
-      // preload the next video in the other player, seeked to its start
-      var j = c.nextVideo(st.seq, st.idx, st.broken);
-      var other = active === v.a ? v.b : v.a;
-      if (j >= 0 && j !== st.idx && blocks[j].url !== block.url) {
-        setSrc(other, blocks[j].url);
-        other.__qSeqWant = blocks[j].src_start;
-        if (other.readyState >= 1) {
-          try {
-            other.currentTime = blocks[j].src_start;
-          } catch (err) {
-            /* seeks on loadedmetadata */
-          }
-        }
-      }
     } else {
       [v.a, v.b].forEach(function (el) {
-        if (el) {
+        if (el && el !== underVideo) {
           el.removeAttribute("data-on");
+          el.removeAttribute("data-under");
           if (!el.paused) el.pause();
         }
       });
     }
+    seqShowUnder(host, under, underVideo, play);
+    if (!underVideo) seqPreload(host);
     if (photo) {
       if (mode === "photo") {
         if (photo.getAttribute("src") !== pic) photo.setAttribute("src", pic);
@@ -565,13 +802,34 @@
         photo.setAttribute("data-on", "");
       } else photo.removeAttribute("data-on");
     }
+    var aiMark = host.querySelector("[data-edit-seq-ai]");
     if (card) {
-      var label = block ? block.label || "" : "";
+      // m-25026638: an AI part's name is in its mark, never big over the ▶ too
+      var label = c.cardLabel(block, !!aiMark);
       if (card.textContent !== label) card.textContent = label;
       card.toggleAttribute("data-on", mode === "card");
     }
     if (brokenText) {
       brokenText.toggleAttribute("data-on", !!(block && st.broken[block.key]));
+    }
+    // ED-07 (m-25026638): a «parte con IA» not made yet — its poster (or its card) and
+    // the mark «Parte con IA 1 · se crea al tocar «Crear»» (`block.mark`) over it
+    if (aiMark) {
+      var said = c.aiMark(st.seq, st.idx);
+      // its name and the rest apart: a narrow frame shows the name alone (CSS)
+      var parts = c.aiMarkParts(said);
+      var name = aiMark.querySelector("[data-edit-seq-ai-name]");
+      var rest = aiMark.querySelector("[data-edit-seq-ai-rest]");
+      if (name && name.textContent !== parts.name) name.textContent = parts.name;
+      if (rest && rest.textContent !== parts.rest) rest.textContent = parts.rest;
+      // the capsule shows at most two lines, cut with «…» (CSS): its full words stay
+      // in its accessible name
+      if (said) {
+        if (aiMark.getAttribute("aria-label") !== said) aiMark.setAttribute("aria-label", said);
+      } else {
+        aiMark.removeAttribute("aria-label");
+      }
+      aiMark.toggleAttribute("data-on", said !== "");
     }
     host.setAttribute("data-edit-state", st.playing ? "playing" : "idle");
     // only while playing: paused, some phones never fetch (Low Power, Data Saver)
@@ -680,8 +938,17 @@
     } else {
       st.t = Math.min(st.t + dt, block.out_end);
     }
+    // ED-13: a motion shown once (`showMotion`) stops where it ends
+    if (st.stopAt && st.t >= st.stopAt) {
+      st.stopAt = 0;
+      seqPaint(host);
+      seqPause(host);
+      st.raf = 0;
+      return;
+    }
     if (st.t >= block.out_end - SEQ_END_SLACK) {
       var step = c.advance(st.seq, block.out_end, 0);
+      st.noJoin = false; // a new block while playing: its transition shows
       st.t = step.t; // the next block's start, or 0:00 after the last
       seqShow(host, true);
     } else {
@@ -695,6 +962,7 @@
   function seqPlay(host) {
     var st = seqState(host);
     if (!st.seq || !(st.seq.blocks || []).length) return;
+    st.noJoin = false; // playing, the transitions show again
     // one sound on the page: whatever else plays stops
     Array.prototype.forEach.call(document.querySelectorAll("video"), function (other) {
       if (!host.contains(other) && !other.paused && !other.hasAttribute("data-edit-effect")) {
@@ -717,9 +985,13 @@
     var st = seqState(host);
     var was = st.playing;
     st.playing = false;
+    st.stopAt = 0;
     var video = seqActiveVideo(host);
     seqStopWaiting(st);
     if (video && !video.paused) video.pause();
+    // m-25114465: the block under a transition stops with it (it stays shown)
+    var idle = seqIdleVideo(host);
+    if (idle && idle.hasAttribute("data-under") && !idle.paused) idle.pause();
     Array.prototype.forEach.call(host.querySelectorAll("[data-seq-effect]"), function (el) {
       if (!el.paused) el.pause();
     });
@@ -756,9 +1028,12 @@
   /* «ir a t»: show the frame at `t`; playing goes on playing from there. `owner`: the
      owner moved the timeline (slide, its input, ←/→, the ruler), so the tracks are
      already there and are not scrolled back (only for this call: no flag survives it). */
-  function seqGoTo(host, t, owner) {
+  function seqGoTo(host, t, owner, noJoin) {
     var st = seqState(host);
     seqLoad(host);
+    // m-25114465 review: a frame asked for (a handle, a block just added) shows that
+    // block alone — never mid-transition over the block before it
+    st.noJoin = !!noJoin && !st.playing; // playing, the transitions always show
     var total = core().total(st.seq);
     st.t = Math.min(Math.max(Number(t) || 0, 0), Math.max(total - 0.001, 0));
     st.wall = 0;
@@ -781,7 +1056,8 @@
     var block = (st.seq.blocks || [])[index];
     if (!block) return;
     seqPause(host, true);
-    seqGoTo(host, edge === "end" ? Math.max(block.out_end - 0.05, block.out_start) : block.out_start);
+    var at = edge === "end" ? Math.max(block.out_end - 0.05, block.out_start) : block.out_start;
+    seqGoTo(host, at, false, true);
   }
 
   /* ED-03 (m-25026623): while a trim handle of video block `index` moves, its frame at
@@ -799,6 +1075,7 @@
     st.t = Math.min(Math.max(at, block.out_start), Math.max(block.out_end - 0.001, block.out_start));
     st.wall = 0;
     st.owner = true;
+    st.noJoin = true; // the frame the handle cuts, never the block before it
     try {
       seqShow(host, false);
     } finally {
@@ -820,8 +1097,25 @@
 
   /* «reproducir desde t». */
   function seqPlayFrom(host, t) {
+    seqState(host).stopAt = 0;
     seqGoTo(host, t);
     seqPlay(host);
+  }
+
+  /* ED-13 (m-25029108): a text's chosen entrance or exit, shown once — from `from` to
+     `to` (0,3 s around it) and paused there. Never by itself with prefers-reduced-motion:
+     there the panel's «Ver cómo se mueve» asks for it (`force`). The new look reaches
+     the page a moment after the choice, so it starts once the sequence has it. */
+  function seqShowMotion(host, from, to, force) {
+    if (!force && reducedMotion()) return;
+    window.setTimeout(function () {
+      if (!host.isConnected) return;
+      var st = seqState(host);
+      seqLoad(host);
+      seqGoTo(host, from);
+      seqPlay(host);
+      st.stopAt = Math.max(Number(to) || 0, Number(from) || 0);
+    }, 120);
   }
 
   function seqAttach(host) {
@@ -1074,10 +1368,18 @@
       showHandle: seqShowHandle,
       showSource: seqShowSource,
       playFrom: seqPlayFrom,
+      showMotion: seqShowMotion,
       pause: seqPause,
+      play: seqPlay,
+      tick: seqTick,
       time: function (host) {
         return seqState(host).t;
       },
+      // the engine's own steps, for `Qualify/test_clip_joins.py` (node, a DOM stub)
+      load: seqLoad,
+      show: seqShow,
+      paint: seqPaint,
+      state: seqState,
     },
   };
   attach();

@@ -29,7 +29,24 @@ _RECIPE_DEFAULTS: dict[str, Any] = {
     "mode_reason": "",
     "mode_changed_by_owner": False,
 }
-_MEDIA_DEFAULTS = {**_RECIPE_DEFAULTS, "effects_pipeline_version": 0, "video_recipe": None}
+_MEDIA_DEFAULTS = {
+    **_RECIPE_DEFAULTS,
+    "effects_pipeline_version": 0,
+    "video_recipe": None,
+    # m-25129405: a Clip's «partes con IA», empty on every brief stored before them
+    "ai_parts": [],
+    # m-25112920: no stored brief is a Clip's avatar block — an `avatar_video` /
+    # `animated_avatar_video` of before reads (and is made) exactly as it was
+    "clip_avatar_block": False,
+    # m-25119867: the avatar blocks a Clip waits for (option B), empty before it
+    "clip_avatar_plan": [],
+    # m-25128784: the «Personajes» track of a Clip, empty before it
+    "character_scenes": [],
+    "derived_from_brief_id": None,
+    # m-25142725: a Clip's reference tracks, empty (and version 0) before them
+    "clip_references": [],
+    "references_version": 0,
+}
 _PLAN_DEFAULTS = {**_RECIPE_DEFAULTS, "transition_in": None}
 #: Brief fields main added after the fixtures were taken (`awareness_level`, 94fa4556).
 _LATER_BRIEF_DEFAULTS: dict[str, Any] = {"awareness_level": None}
@@ -48,6 +65,8 @@ def _as_before(dumped: dict[str, Any]) -> dict[str, Any]:
     media["parts_removed"] = [_without(_PLAN_DEFAULTS, p) for p in media["parts_removed"]]
     if media["part"] is not None:
         media["part"] = _without(_RECIPE_DEFAULTS, media["part"])
+        # m-25129406: the owner's video an «extend» part of a Clip continues, None before
+        media["part"] = _without({"extend_own": None}, media["part"])
     if media.get("parts_request") is not None:
         # EF-06 (option A): the refused part's length, None on every older ask
         media["parts_request"] = _without({"duration_s": None}, media["parts_request"])
@@ -62,7 +81,9 @@ def _fixtures() -> list[Path]:
 
 def test_there_is_a_fixture_of_every_kind() -> None:
     kinds = {json.loads(p.read_text(encoding="utf-8"))["kind"] for p in _fixtures()}
-    assert kinds == {kind.value for kind in ContentKind}
+    # m-25128784: a character scene only exists under a Clip made after the recipe
+    newer = {ContentKind.CHARACTER_SCENE.value}
+    assert kinds == {kind.value for kind in ContentKind} - newer
 
 
 @pytest.mark.parametrize("path", _fixtures(), ids=lambda p: p.stem)

@@ -53,6 +53,7 @@ from qualify_creative.schemas import (
     MediaInputs,
     PartNotice,
     PartRef,
+    SourceSegment,
     VideoPartPlan,
 )
 from qualify_shared.db.session import tenant_unit_of_work
@@ -744,58 +745,104 @@ def plan_from_analysis(
     - the reel's own product («sliders de pescado») becomes the owner's (`products`) in
       the cuts that show a product (`reel_product_noun`, m-24992913).
     """
-    shots = sorted(analysis.shots, key=lambda s: s.shot_index)
-    if not shots:
-        return ()
-    editable = (
+    plan = [part for _, parts in proposed_groups(analysis, products, extend_on) for part in parts]
+    return tuple(plan[:PARTS_MAX])
+
+
+def _editable(analysis: ReelAnalysis) -> bool:
+    """The reel's cuts may be made «Igual al original» at all (source kept, 9:16)."""
+    return (
         analysis.edit_eligible
         and analysis.source_available
         and is_vertical(analysis.width, analysis.height)
     )
-    reel_product = reel_product_noun(analysis)
-    context = ModeContext(
+
+
+def _mode_context(analysis: ReelAnalysis, extend_on: bool | None) -> ModeContext:
+    return ModeContext(
         source="reel",
         source_available=analysis.source_available,
         edit_eligible=analysis.edit_eligible,
         vertical=is_vertical(analysis.width, analysis.height),
         extend_on=extend_available() if extend_on is None else extend_on,
     )
-    plan: list[VideoPartPlan] = []
-    for group in _groups(shots, editable):
-        unclear = any(people_unclear(shot) for shot in group)
-        description = join_unique(shot_description(s, products, reel_product) for s in group)
-        notices: list[PartNotice] = []
-        if unclear:
-            notices.append("people_unclear")
-        if not description:
-            notices.append("describe_it")
-        common: dict[str, Any] = {
-            "analysis_id": analysis.id,
-            "shot_indexes": tuple(s.shot_index for s in group),
-            "description": clip_description(description),
-            "talks_to_camera": any(_talks(s) for s in group),
-            "notices": tuple(notices),
-        }
-        lengths = (
-            _split(group[0].seconds)
-            if len(group) == 1 and group[0].seconds > PART_MAX_SECONDS
-            else [_seconds(_group_seconds(group))]
-        )
-        for at, seconds in enumerate(lengths):
-            # the grouping decides where a part is born `extend`; the rule decides its mode
-            choice = choose_part_mode(ModePart(shots=tuple(group), split_tail=at > 0), context)
-            plan.append(
-                VideoPartPlan(
-                    mode=choice.mode,
-                    original_mode="extend" if at > 0 else choice.mode,
-                    seconds=seconds,
-                    mode_rule_version=choice.rule_version,
-                    mode_reason=choice.reason_code,
-                    mode_changed_by_owner=False,
-                    **common,
-                )
+
+
+def _parts_for_group(
+    group: Sequence[ShotAnalysis],
+    *,
+    analysis_id: UUID,
+    context: ModeContext,
+    products: Sequence[str] = (),
+    reel_product: ReelProductNoun | None = None,
+) -> tuple[VideoPartPlan, ...]:
+    """The parts one group of consecutive cuts (`_groups`) becomes, in order: one part,
+    or — a single cut over 10 s — its head and every split tail («Sigue a la anterior»,
+    `original_mode="extend"`). The one rule `plan_from_analysis` and `left_out.span_entry`
+    (m-25143223) both build a part with, so a part that comes back into the video is the
+    part the plan would have proposed. Pure."""
+    unclear = any(people_unclear(shot) for shot in group)
+    description = join_unique(shot_description(s, products, reel_product) for s in group)
+    notices: list[PartNotice] = []
+    if unclear:
+        notices.append("people_unclear")
+    if not description:
+        notices.append("describe_it")
+    common: dict[str, Any] = {
+        "analysis_id": analysis_id,
+        "shot_indexes": tuple(s.shot_index for s in group),
+        "description": clip_description(description),
+        "talks_to_camera": any(_talks(s) for s in group),
+        "notices": tuple(notices),
+    }
+    lengths = (
+        _split(group[0].seconds)
+        if len(group) == 1 and group[0].seconds > PART_MAX_SECONDS
+        else [_seconds(_group_seconds(group))]
+    )
+    parts: list[VideoPartPlan] = []
+    for at, seconds in enumerate(lengths):
+        # the grouping decides where a part is born `extend`; the rule decides its mode
+        choice = choose_part_mode(ModePart(shots=tuple(group), split_tail=at > 0), context)
+        parts.append(
+            VideoPartPlan(
+                mode=choice.mode,
+                original_mode="extend" if at > 0 else choice.mode,
+                seconds=seconds,
+                mode_rule_version=choice.rule_version,
+                mode_reason=choice.reason_code,
+                mode_changed_by_owner=False,
+                **common,
             )
-    return tuple(plan[:PARTS_MAX])
+        )
+    return tuple(parts)
+
+
+def proposed_groups(
+    analysis: ReelAnalysis, products: Sequence[str] = (), extend_on: bool | None = None
+) -> list[tuple[tuple[ShotAnalysis, ...], tuple[VideoPartPlan, ...]]]:
+    """Every group of cuts the reel's analysis makes, in reel order, with the parts each
+    becomes (`_parts_for_group`) — BEFORE the cap of `PARTS_MAX`: `plan_from_analysis` is
+    their parts' first six; `left_out.left_out_spans` (m-25143223) reads the rest. Pure
+    but the «Sigue a la anterior» switch when `extend_on` is None."""
+    shots = sorted(analysis.shots, key=lambda s: s.shot_index)
+    if not shots:
+        return []
+    reel_product = reel_product_noun(analysis)
+    context = _mode_context(analysis, extend_on)
+    return [
+        (
+            tuple(group),
+            _parts_for_group(
+                group,
+                analysis_id=analysis.id,
+                context=context,
+                products=products,
+                reel_product=reel_product,
+            ),
+        )
+        for group in _groups(shots, _editable(analysis))
+    ]
 
 
 def check_extend_parts(parts: Sequence[VideoPartPlan], analysis: ReelAnalysis | None) -> None:
@@ -1002,7 +1049,14 @@ def mark_parent_dirty(session: Session, child_id: UUID) -> None:
     transaction. VE-10a: OPENS the run when there is none yet (the first part to settle
     does), so the parent never waits in `drafting` for its parts (risk N1); a run
     already there is dirtied. Two parts settling together only bump the same row: the
-    run's lease (`PipelineStore.acquire`) gives one join."""
+    run's lease (`PipelineStore.acquire`) gives one join.
+
+    m-25112920: only a video by parts joins — an avatar block settling under its Clip
+    opens no join (the Clip takes the block when the owner places it, `clip_avatar`).
+    m-25119867: but a Clip still WAITING for the blocks of its first «Crear» (`drafting`,
+    a plan) gets its `generation` run opened or dirtied, so it is made as soon as its
+    last block is. m-25129406: so does a Clip still waiting for its «parte con IA»
+    children (`media.ai_parts`, emptied once it is assembled)."""
     session.execute(
         text("""
         INSERT INTO creative_pipeline_runs AS r
@@ -1010,7 +1064,28 @@ def mark_parent_dirty(session: Session, child_id: UUID) -> None:
         SELECT p.tenant_id, p.id, p.revision, 'join', p.pipeline_version
         FROM content_drafts c
         JOIN content_drafts p ON p.tenant_id = c.tenant_id AND p.id = c.parent_draft_id
+        JOIN content_briefs pb ON pb.id = p.brief_id AND pb.kind = 'shot_video'
         WHERE c.id = :child
+        ON CONFLICT (tenant_id, draft_id, revision, phase)
+        DO UPDATE SET dirty_version = r.dirty_version + 1
+        """),
+        {"child": child_id},
+    )
+    # m-25119867: an avatar block chosen at its Clip's first «Crear» settled — the Clip,
+    # still waiting for its blocks (`clip_avatar.ClipBlocksWait`), tries again: its
+    # `generation` run is opened or dirtied (it is also retried on its own every 30 s)
+    session.execute(
+        text("""
+        INSERT INTO creative_pipeline_runs AS r
+            (tenant_id, draft_id, revision, phase, pipeline_version)
+        SELECT p.tenant_id, p.id, p.revision, 'generation', p.pipeline_version
+        FROM content_drafts c
+        JOIN content_drafts p ON p.tenant_id = c.tenant_id AND p.id = c.parent_draft_id
+        JOIN content_briefs pb ON pb.id = p.brief_id AND pb.kind = 'clip'
+        WHERE c.id = :child AND p.status = 'drafting'
+          AND (jsonb_array_length(COALESCE(pb.media->'clip_avatar_plan', '[]'::jsonb)) > 0
+               -- m-25129406: a Clip still waiting for its «parte con IA» children
+               OR jsonb_array_length(COALESCE(pb.media->'ai_parts', '[]'::jsonb)) > 0)
         ON CONFLICT (tenant_id, draft_id, revision, phase)
         DO UPDATE SET dirty_version = r.dirty_version + 1
         """),
@@ -1334,7 +1409,12 @@ def part_brief_with(parent: ContentBrief, old: ContentBrief, changes: PartChange
 
 
 def _child_brief(
-    parent: ContentBrief, plan: VideoPartPlan, index: int, window: str | None
+    parent: ContentBrief,
+    plan: VideoPartPlan,
+    index: int,
+    window: str | None,
+    *,
+    extend_own: SourceSegment | None = None,
 ) -> ContentBrief:
     """A part's own brief: a `CLIP` of the part's generation length in the part's mode,
     with the parent's product photos as its references (its words come from the
@@ -1353,7 +1433,8 @@ def _child_brief(
     if plan.clip_image_keys is not None:
         photos = plan.clip_image_keys
         roles = plan.clip_image_roles or (unroled,) * len(photos)
-    part = PartRef(index=index, **plan.model_dump())
+    # m-25129406: an «extend» part of a Clip right after the owner's own video continues it
+    part = PartRef(index=index, extend_own=extend_own, **plan.model_dump())
     video_keys = plan.clip_video_keys
     if plan.mode == "edit" and not video_keys and window:
         video_keys = (window,)

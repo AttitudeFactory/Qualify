@@ -21,6 +21,7 @@ from qualify_api.ads.messaging import MessagingTarget
 from qualify_api.ads.messaging_attribution import (
     attribute_inbound_message,
     promotion_conversation_count,
+    promotion_interest_counts,
 )
 from qualify_api.ads.messaging_destinations import (
     LINK_GUIDE,
@@ -33,6 +34,9 @@ from qualify_api.ads.promotion_repository import PostgresPromotionRepository
 from qualify_api.ads.promotions import PromotionRequest
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.conversations.repository import PostgresConversationRepository
+from qualify_api.intent.composition import CURRENT_INTENT_VERSION
+from qualify_api.intent.contract import IntentSignal
+from qualify_api.intent.repository import PostgresIntentRepository
 from qualify_api.tenancy.acting import acting_login
 from qualify_api.tenancy.models import Brand, Tenant, TenantMember, User
 from qualify_api.webhooks.receiver import record_delivery
@@ -45,6 +49,10 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture
 def messaging_world():
+    return _world()
+
+
+def _world():
     tenant, brand, user, login, source, target, phone_row, published = (uuid4() for _ in range(8))
     ig_id, phone_id, waba_id, ad_id = (str(uuid4().int) for _ in range(4))
     now = datetime.now(UTC)
@@ -191,7 +199,7 @@ def _promotion(world, channel, *, legacy=False, greeting=None):
     return promotion
 
 
-def _record(world, channel, *, mid="mid.1", raw_before_phone=False, entry=None):
+def _record(world, channel, *, mid="mid.1", raw_before_phone=False, entry=None, sender="customer"):
     w = world
     if channel == "whatsapp":
         value = {
@@ -203,7 +211,7 @@ def _record(world, channel, *, mid="mid.1", raw_before_phone=False, entry=None):
             "messages": [
                 {
                     "id": mid,
-                    "from": "customer",
+                    "from": sender,
                     "timestamp": "1760616000",
                     "type": "text",
                     "text": {"body": "hola"},
@@ -222,7 +230,7 @@ def _record(world, channel, *, mid="mid.1", raw_before_phone=False, entry=None):
         }
     else:
         value = {
-            "sender": {"id": "customer"},
+            "sender": {"id": sender},
             "recipient": {"id": w["ig_id"]},
             "timestamp": 1760616000000,
             "message": {
@@ -253,7 +261,7 @@ def _record(world, channel, *, mid="mid.1", raw_before_phone=False, entry=None):
     )
 
 
-def _message(world, channel, *, mid="mid.1", thread=None):
+def _message(world, channel, *, mid="mid.1", thread=None, sender="customer"):
     w = world
     thread = thread or uuid4()
     message = uuid4()
@@ -262,21 +270,28 @@ def _message(world, channel, *, mid="mid.1", thread=None):
         s.execute(
             text("""INSERT INTO threads
             (id,tenant_id,connection_id,channel,external_thread_id,status)
-            VALUES (:thread,:tenant,:connection,:channel,'customer','open')
+            VALUES (:thread,:tenant,:connection,:channel,:sender,'open')
             ON CONFLICT DO NOTHING"""),
-            {"thread": thread, "tenant": w["tenant"], "connection": connection, "channel": channel},
+            {
+                "thread": thread,
+                "tenant": w["tenant"],
+                "connection": connection,
+                "channel": channel,
+                "sender": sender,
+            },
         )
         s.execute(
             text("""INSERT INTO messages
             (id,tenant_id,thread_id,connection_id,external_message_id,direction,
              author_external_id,text,shape_version)
-            VALUES (:id,:tenant,:thread,:connection,:mid,'inbound','customer','hola','test')"""),
+            VALUES (:id,:tenant,:thread,:connection,:mid,'inbound',:sender,'hola','test')"""),
             {
                 "id": message,
                 "tenant": w["tenant"],
                 "thread": thread,
                 "connection": connection,
                 "mid": mid,
+                "sender": sender,
             },
         )
     return dict(
@@ -701,3 +716,95 @@ def test_promotion_freezes_only_a_saved_greeting_version(messaging_world):
     )
     with pytest.raises(ValueError, match="greeting"):
         _promotion(w, "whatsapp", greeting=replace(greeting, welcome_text="No guardado"))
+
+
+def _intent(world, kwargs, *, commercial: bool) -> None:
+    w = world
+    with tenant_session(w["tenant"]) as s:
+        message = s.execute(
+            text("SELECT id FROM messages WHERE connection_id=:c AND external_message_id=:m"),
+            {"c": kwargs["connection_id"], "m": kwargs["external_message_id"]},
+        ).scalar_one()
+    v = CURRENT_INTENT_VERSION
+    assert PostgresIntentRepository().record_intent_result(
+        tenant_id=w["tenant"],
+        connection_id=kwargs["connection_id"],
+        signal=IntentSignal(
+            comment_id=message,
+            source_id=kwargs["external_message_id"],
+            classes={"price": 0.9} if commercial else {"general": 0.9},
+            detector_version=v.detector_version,
+            pipeline_version=v.pipeline_version,
+            model_id=v.model_id,
+            model_revision=v.model_revision,
+        ),
+    )
+
+
+def _attributed(world, channel, mid, *, commercial: bool | None) -> None:
+    kwargs = _message(world, channel, mid=mid, sender=mid)
+    event = _record(world, channel, mid=mid, sender=mid)
+    assert attribute_inbound_message(event=event, **kwargs)
+    if commercial is not None:
+        _intent(world, kwargs, commercial=commercial)
+
+
+def test_interest_counts_only_this_promotions_attributed_messages_and_business(messaging_world):
+    """m-25091391: two businesses, each with its own promotion and conversations. Only the
+    messages attributed to this promotion's ad and seen under this tenant count; an
+    unattributed commercial message never does; an unclassified one is pending."""
+    a, b = messaging_world, _world()
+    promotion_a, promotion_b = _promotion(a, "dm"), _promotion(b, "dm")
+    _attributed(a, "dm", "a.1", commercial=True)
+    _attributed(a, "dm", "a.2", commercial=False)
+    _attributed(a, "dm", "a.3", commercial=None)
+    for n in range(3):
+        _attributed(b, "dm", f"b.{n}", commercial=True)
+    loose = _message(a, "dm", mid="a.loose", sender="a.loose")  # same business, never attributed
+    _intent(a, loose, commercial=True)
+    window = dict(
+        since=a["now"] - timedelta(days=1),
+        until=a["now"] + timedelta(days=1),
+        fresh_since=a["now"] - timedelta(hours=2),
+    )
+    counts = promotion_interest_counts(tenant_id=a["tenant"], promotion_id=promotion_a.id, **window)
+    assert (counts["conversations"], counts["interested"], counts["pending"]) == (2, 1, 1)
+    assert counts["attributed_conversations"] == 3 and counts["unlabeled"] == 1
+    assert counts["messages"] == 3 and counts["interested_messages"] == 1
+    assert counts["attribution_versions"] == ["ad-messaging-v1"]
+    assert counts["intent_version"]["detector_version"] == CURRENT_INTENT_VERSION.detector_version
+    # RLS: tenant B sees nothing of A's promotion, and A's numbers ignore B's rows.
+    other = promotion_interest_counts(tenant_id=b["tenant"], promotion_id=promotion_a.id, **window)
+    assert (other["conversations"], other["interested"]) == (0, 0)
+    mine = promotion_interest_counts(tenant_id=b["tenant"], promotion_id=promotion_b.id, **window)
+    assert (mine["conversations"], mine["interested"]) == (3, 3)
+    # Outside the period of the stored results: not counted.
+    late = promotion_interest_counts(
+        tenant_id=a["tenant"],
+        promotion_id=promotion_a.id,
+        since=a["now"] + timedelta(days=1),
+        until=a["now"] + timedelta(days=2),
+        fresh_since=a["now"],
+    )
+    assert late["attributed_conversations"] == 0
+    # A message that missed its intent window is no longer pending, and still not counted
+    # as a conversation without interest: it stays out, as unlabeled provenance.
+    stale = promotion_interest_counts(
+        tenant_id=a["tenant"],
+        promotion_id=promotion_a.id,
+        **(window | {"fresh_since": datetime.now(UTC) + timedelta(minutes=1)}),
+    )
+    assert (stale["conversations"], stale["pending"], stale["unlabeled"]) == (2, 0, 1)
+    # The intent pass now reaches the attributed, still unclassified DM (and not a.loose).
+    repo, since = PostgresIntentRepository(), a["now"] - timedelta(hours=2)
+    pending = repo.list_pending_for_intent(
+        tenant_id=a["tenant"],
+        connection_id=a["source"],
+        version=CURRENT_INTENT_VERSION,
+        ad_messages_since=since,
+    )
+    assert [p.source_id for p in pending] == ["a.3"]
+    # Flag off (no window): main's behavior, the DM is not sent to Claude.
+    assert not repo.list_pending_for_intent(
+        tenant_id=a["tenant"], connection_id=a["source"], version=CURRENT_INTENT_VERSION
+    )
