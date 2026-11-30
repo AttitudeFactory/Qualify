@@ -4229,7 +4229,12 @@ class CreativeState(rx.State):
                 self._settle_stuck_enhance()
             # A part-sheet Back must keep the row mounted for Radix's return focus.
             # All authentication and data reads below still run for this navigation.
-            self.create_loading = not (warm_close or warm_editor)
+            # RF-10 (m-25119468): «Comparar cuentas» on the reels ideas has its own history
+            # step (`?comparar=`); opening, closing or the phone's «atrás» over it is a
+            # `popstate` on the page already loaded — the ideas screen stays mounted (its
+            # side, filters and list), never swapped for «Cargando el generador»
+            warm_ideas = not warm_close and not warm_editor and self._ideas_history_warm()
+            self.create_loading = not (warm_close or warm_editor or warm_ideas)
             self.create_error = ""
             if not warm_editor:
                 # m-25017273: a photo upload the network cut (or a reload) never reached
@@ -4880,6 +4885,20 @@ class CreativeState(rx.State):
             and self.create_entered
             and not self.create_loading
             and self.clip_editor_on_screen
+            and identity[1:] == (self._brand_id, self._create_session_id())
+        )
+
+    def _ideas_history_warm(self) -> bool:
+        """RF-10: this `load_create` is a history step of «Ideas para tus reels» on the page
+        already loaded — the same business, the same socket, the ideas on screen and not
+        loading: the workspace stays (like `_clip_editor_history_warm`)."""
+        identity = self._create_loaded_identity
+        return bool(
+            len(identity) == 3
+            and all(identity)
+            and self.create_entered
+            and not self.create_loading
+            and self.gen_mode == "discover"
             and identity[1:] == (self._brand_id, self._create_session_id())
         )
 

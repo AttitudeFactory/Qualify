@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from qualify_api.creators import account_compare as ac
 from qualify_api.creators.metrics import MIN_SAMPLE, MetricValue
@@ -64,6 +64,8 @@ BACK = "Volver a los reels"
 LOAD_FAILED = COMPARE_LOAD_FAILED
 #: Under an account's name: measured on fewer than 12 reels / on too few to say anything.
 WITH_REELS = "con {n} reels"
+#: No reel of it kept yet (ux-designer: «Pocos … 0» read oddly).
+NO_REELS = "Aún no tenemos reels suyos"
 FEW_REELS = "Pocos reels guardados: {n}"
 REMOVE_NAME = "Quitar a {handle} de la comparación"
 #: The table's first header cell (its accessible name) and the list of figures (phone).
@@ -78,24 +80,38 @@ FRESHNESS_LINE = "Datos de: {parts}"
 #: A competitor: the Monday read (RF-05's 6), with the same toggle as «Tus competidores».
 WEEKLY_ADD = "Revisarla cada lunes"
 WEEKLY_ON = "Se revisa cada lunes"
-WEEKLY_ON_NAME = "Se revisa cada lunes. Pulsa para dejar de revisar a {handle}"
-WEEKLY_ADD_NAME = "Revisar a {handle} cada lunes"
-WEEKLY_FULL = "Ya revisamos 6 cada lunes. Cambia cuáles en «Cambiar competidores»."
+#: The accessible names start with the visible words (WCAG 2.5.3, ux-designer).
+WEEKLY_ON_NAME = "Se revisa cada lunes: {handle}"
+WEEKLY_ADD_NAME = "Revisarla cada lunes: {handle}"
+WEEKLY_FULL = (
+    "Ya revisamos 6 competidores cada lunes, que es el máximo. Para sumar este, quita otro "
+    "en «Cambiar competidores»."
+)
 WEEKLY_FULL_ACTION = "Cambiar competidores"
 #: An inspiration: its reels in the list («Cuenta» = that account), free.
 SEE_REELS = "Ver sus reels"
-SEE_REELS_NAME = "Ver los reels de {handle}"
+SEE_REELS_NAME = "Ver sus reels: {handle}"
+RETRY = "Intentar de nuevo"
+#: Over the figures when no account has `MIN_SAMPLE` reels kept (ux-designer): what to do.
+EMPTY_COMPETITORS = (
+    "Todavía no tenemos sus reels. Las que se revisan cada lunes tendrán sus cifras aquí "
+    "después del lunes."
+)
+EMPTY_INSPIRING = "Todavía no tenemos suficientes reels de estas cuentas para compararlas."
 
 # --- the rows ----------------------------------------------------------------------------
 
 #: row key → (label, visible hint). Plain words; never «me gusta» (decision of the epic).
 ROW_TEXT: dict[str, tuple[str, str]] = {
-    ac.ROW_VIEWS: ("Vistas por video", "Lo que suele ver un video suyo"),
-    ac.ROW_FITS: ("Reels que encajan con tus productos", "De los que revisamos con tus productos"),
+    ac.ROW_VIEWS: ("Vistas por video", "Cuántas personas suelen ver un video suyo"),
+    ac.ROW_FITS: (
+        "Reels que encajan con tus productos",
+        "De sus reels que revisamos, cuántos van con lo que vendes",
+    ),
     ac.ROW_RISING: ("Reels en ascenso", "Con el doble o más de sus vistas de siempre"),
     ac.ROW_REACH: (
         "Llega a gente que no la sigue",
-        "Sus vistas frente a sus seguidores: más de 100 % es que llega más lejos",
+        "Si pasa de 100 %, la ven más personas de las que la siguen",
     ),
     ac.ROW_ENGAGEMENT: ("Interacción", "De cada 100 que la ven, cuántos reaccionan o comentan"),
     ac.ROW_PACE: ("Qué tan seguido publica", ""),
@@ -167,7 +183,7 @@ def parse_compare_param(raw: object) -> list[str]:
         return []
     keys: list[str] = []
     for part in raw.split(",")[: ac.MAX_ACCOUNTS + 1]:
-        network, sep, handle = unquote(part.strip()).partition(":")
+        network, sep, handle = part.strip().partition(":")
         key = account_key(network, handle.strip().lstrip("@").lower()) if sep else ""
         if key and parse_account_key(key) and key not in keys:
             keys.append(key)
@@ -217,6 +233,8 @@ class CompareScreen:
     #: «Datos de: @a hoy · @b hace 3 días».
     freshness: str
     kind: str
+    #: `EMPTY_COMPETITORS` / `EMPTY_INSPIRING` when no account has enough reels, else "".
+    notice: str = ""
 
 
 def _of(value: MetricValue) -> str:
@@ -257,6 +275,8 @@ def duration_text(band: str) -> str:
 
 def reels_note(used: int) -> tuple[str, str]:
     """Under the name: «Pocos reels guardados: 2» (warn) under 3, «con 7 reels» under 12."""
+    if used == 0:
+        return NO_REELS, "warn"
     if used < MIN_SAMPLE:
         return FEW_REELS.format(n=used), "warn"
     if used < ac.COMPARE_REELS:
@@ -350,7 +370,12 @@ def screen(
     )
     kind = accounts[0].kind if accounts else ""
     freshness = FRESHNESS_LINE.format(parts=" · ".join(ages)) if ages else ""
-    return CompareScreen(columns=columns, rows=rows, tail_rows=tail, freshness=freshness, kind=kind)
+    notice = ""
+    if accounts and all(a.reels_used < MIN_SAMPLE for a in accounts):
+        notice = EMPTY_COMPETITORS if kind == KIND_COMPETENCIA else EMPTY_INSPIRING
+    return CompareScreen(
+        columns=columns, rows=rows, tail_rows=tail, freshness=freshness, kind=kind, notice=notice
+    )
 
 
 def is_competitors(kind: str) -> bool:

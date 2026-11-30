@@ -634,6 +634,14 @@ sobre RF-07a; diseño de Deivid del 2026-11-30).** Sin migración y sin llamadas
   siempre oculta. En inspiraciones, «encajan con tus productos» queda en «Sin dato» para
   joeburgerchallenge, samys.sc, thezachchoi y upbeateats (menos de 3 reels revisados), y
   «duración» para smash_hiro; 365sanguchez no tiene reels guardados.
+- **Revisiones.** Código: el «atrás» sobre `?comparar=` volvía a correr el `on_load` de
+  `/create` y remontaba las ideas (se perdía el lado); `CreativeState._ideas_history_warm`
+  lo trata como paso tibio, como hizo ED-04 con el editor. UX: con una cuenta sin reels la
+  nota dice «Aún no tenemos reels suyos», y si ninguna tiene 3 un aviso dice qué hacer
+  («Las que se revisan cada lunes tendrán sus cifras aquí después del lunes.»); los nombres accesibles empiezan con las palabras
+  visibles. Pendiente de Deivid: si la frase de arriba («Marcamos el mejor de cada fila»)
+  debe decir que «Mejor» va solo en las cinco primeras cifras, y si «Qué tan seguido
+  publica» debe decir «0» cuando su lectura completa no tiene reels (hoy, «Sin dato»).
 
 Descartadas: RF-06 «Competencia del sector» (decisión 1), RF-08 «Buscar por producto»
 (decisión 2), RF-03 (fusionada en RF-01).

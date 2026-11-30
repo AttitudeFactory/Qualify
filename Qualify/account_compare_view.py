@@ -85,6 +85,12 @@ CLOSE_SCRIPT = (
     " if (window.history.state?.qPrevHref === t) window.history.back();"
     " else window.history.replaceState(window.history.state, '', t); })();"
 )
+#: Opening: the pressed button goes with the list, so the focus lands on «Volver a los
+#: reels» — never lost on the page (ux-designer).
+FOCUS_BACK_SCRIPT = (
+    "window.setTimeout(function () {"
+    " var b = document.getElementById('reels-compare-back'); if (b) { b.focus(); } }, 50);"
+)
 #: The browser's history moved: press the hidden button, which reads the address.
 POP_SCRIPT = (
     "if (!window.__qReelsCompare) { window.__qReelsCompare = true;"
@@ -113,6 +119,8 @@ class AccountCompareState(rx.State):
     rows: list[vm.CompareRow] = []
     tail_rows: list[vm.CompareRow] = []
     freshness: str = ""
+    #: Over the figures when no account has enough reels yet (`vm.screen`'s notice).
+    notice: str = ""
     _load_id: int = 0
 
     def _clear(self) -> None:
@@ -124,6 +132,8 @@ class AccountCompareState(rx.State):
         self.rows = []
         self.tail_rows = []
         self.freshness = ""
+        self.notice = ""
+        self.kind = ""
         self._load_id += 1  # whatever was in flight no longer paints
 
     def _open(self, keys: list[str], kind: str) -> None:
@@ -135,6 +145,7 @@ class AccountCompareState(rx.State):
         self.columns = []
         self.rows = []
         self.tail_rows = []
+        self.notice = ""
         self._load_id += 1
 
     @rx.event
@@ -145,11 +156,24 @@ class AccountCompareState(rx.State):
         chosen = list(dict.fromkeys(k for k in keys if isinstance(k, str)))
         if not ac.MIN_ACCOUNTS <= len(chosen) <= ac.MAX_ACCOUNTS:
             return None
+        from .discover_reels import DiscoverReelsState  # the screen imports this module
+
         self._open(chosen, kind)
         return [
+            # the phone's «Filtros» sheet closes only for a live press (ux-designer)
+            DiscoverReelsState.close_sheet,
             rx.call_script(_query_script(vm.compare_param(chosen), kind, push=True)),
+            rx.call_script(FOCUS_BACK_SCRIPT),
             AccountCompareState.load,
         ]
+
+    @rx.event
+    def retry(self) -> Any:
+        """«Intentar de nuevo» after a failed read: the same accounts, read again."""
+        if not self.keys:
+            return None
+        self._open(self.keys, self.kind)
+        return AccountCompareState.load
 
     @rx.event
     def from_value(self, value: str) -> Any:
@@ -251,6 +275,8 @@ class AccountCompareState(rx.State):
             if self._load_id != load_id or auth.session_tenant_id != session_tenant:
                 return None
             self.loading = False
+            self.load_error = ""
+            self.notice = shown.notice
             self.kind = shown.kind
             self.columns = shown.columns
             self.rows = shown.rows
@@ -274,11 +300,11 @@ S = AccountCompareState
 
 
 def compare_button(
-    keys: rx.Var[list[str]], kind: rx.Var[str], *, ready: rx.Var[bool], before: Any = None
+    keys: rx.Var[list[str]], kind: rx.Var[str], *, ready: rx.Var[bool]
 ) -> rx.Component:
     """«Comparar cuentas»: live with 2-3 accounts; `q-button-off` + `aria-disabled`
     otherwise (it keeps the focus, so a screen reader reaches the line that says why)."""
-    events = [*([before] if before is not None else []), S.start(keys, kind)]
+    events = S.start(keys, kind)
     return rx.button(
         rx.icon("columns-3", size=T.ICON_SM, aria_hidden="true"),
         vm.TITLE,
@@ -299,8 +325,6 @@ def picker_block(
     keys: rx.Var[list[str]],
     kind: rx.Var[str],
     line: rx.Var[str],
-    *,
-    before: Any = None,
 ) -> rx.Component:
     """Under «Cuenta»'s list: the line (the ticket's words, or why the button is off) and
     «Comparar cuentas», the button described by the line."""
@@ -308,9 +332,7 @@ def picker_block(
     return rx.vstack(
         rx.divider(),
         rx.text(line, size="2", color=T.TEXT_MUTED, padding_x="0.75rem"),
-        rx.box(
-            compare_button(keys, kind, ready=ready, before=before), padding_x="0.5rem", width="100%"
-        ),
+        rx.box(compare_button(keys, kind, ready=ready), padding_x="0.5rem", width="100%"),
         spacing="2",
         width="100%",
         align_items="stretch",
@@ -473,6 +495,7 @@ def _action(col: rx.Var[dict[str, str]]) -> rx.Component:
             margin="0",
             loading=busy,
             aria_label=col["weekly_on_name"],
+            aria_pressed="true",
             title=col["weekly_on_name"],
             on_click=R.toggle_weekly(key),
         ),
@@ -711,11 +734,12 @@ def compare_view() -> rx.Component:
             callout(S.load_error, "error"),
             rx.button(
                 rx.icon("refresh-cw", size=T.ICON_SM, aria_hidden="true"),
-                "Intentar de nuevo",
+                vm.RETRY,
+                type="button",
                 variant="soft",
                 size="2",
                 min_height=_TARGET,
-                on_click=S.load,
+                on_click=S.retry,
             ),
             spacing="3",
             width="100%",
@@ -729,14 +753,9 @@ def compare_view() -> rx.Component:
                     DiscoverReelsState.competitor_error != "",
                     callout(DiscoverReelsState.competitor_error, "warn"),
                 ),
+                rx.cond(S.notice != "", callout(S.notice, "info")),
                 _table(),
                 _cards(),
-                rx.cond(
-                    S.freshness != "",
-                    rx.text(
-                        S.freshness, size="1", color=T.TEXT_MUTED, class_name="q-compare__table"
-                    ),
-                ),
                 spacing="3",
                 width="100%",
             ),

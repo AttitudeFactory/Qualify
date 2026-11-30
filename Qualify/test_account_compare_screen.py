@@ -135,7 +135,7 @@ def test_two_open_it_with_its_own_address() -> None:
     events = S.start.fn(state, ["instagram:uno", "instagram:dos"], "referente")
     assert state.showing and state.loading
     assert state.keys == ["instagram:uno", "instagram:dos"]
-    script = str(events[0])
+    script = str(events[1])
     assert "pushState" in script and "comparar=" in script
     assert "instagram:uno,instagram:dos" in script
 
@@ -143,7 +143,7 @@ def test_two_open_it_with_its_own_address() -> None:
 def test_the_competitors_side_rides_in_the_address() -> None:
     state, _ = _state()
     events = S.start.fn(state, ["instagram:rival", "instagram:otro"], "competencia")
-    assert "competidores" in str(events[0])
+    assert "competidores" in str(events[1])
     assert "competidores" not in view._query_script(
         "instagram:a,instagram:b", "referente", push=True
     )
@@ -159,6 +159,7 @@ async def test_the_comparison_reads_what_is_stored(world: ac.MemoryCompareStore)
     assert not state.loading and state.load_error == ""
     assert [c["handle"] for c in state.columns] == ["@uno", "@dos", "@tres"]
     assert [c["note"] for c in state.columns] == ["", "con 5 reels", "Pocos reels guardados: 2"]
+    assert state.notice == ""
     fits = next(r for r in state.rows if r.key == ac.ROW_FITS)
     assert [c.text for c in fits.cells] == ["4 de 12", "Sin dato", "Sin dato"]
     views = state.rows[0]
@@ -312,3 +313,60 @@ def test_the_phone_rule_no_sideways_scroll() -> None:
     assert "@container (min-width: 640px)" in css
     assert ".q-compare__unit { display: inline-flex;" in css
     assert "minmax(0, 1fr) auto" in css
+
+
+async def test_retry_after_an_error_shows_the_comparison(
+    world: ac.MemoryCompareStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = provider.compare
+    calls = {"n": 0}
+
+    def flaky(*args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("db down")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(provider, "compare", flaky)
+    state, proxy = _state()
+    S.start.fn(state, ["instagram:uno", "instagram:dos"], "referente")
+    await S.load.fn(proxy)
+    assert state.load_error
+    assert S.retry.fn(state) is not None
+    assert state.load_error == "" and state.loading
+    await S.load.fn(proxy)
+    assert state.load_error == ""
+    assert [c["handle"] for c in state.columns] == ["@uno", "@dos"]
+
+
+def test_a_live_press_closes_the_phone_sheet_and_moves_the_focus() -> None:
+    state, _ = _state()
+    events = S.start.fn(state, ["instagram:uno", "instagram:dos"], "referente")
+    assert "close_sheet" in str(events[0])
+    assert view.BACK_ID in str(events[2])
+    # an off press does nothing: the sheet stays open with its line
+    assert S.start.fn(state, ["instagram:uno"], "referente") is None
+
+
+def test_the_ideas_history_step_keeps_the_workspace() -> None:
+    """`?comparar=` is a history step on the loaded page: /create's on_load must not swap
+    the ideas for «Cargando el generador» (it would remount the screen and lose its side)."""
+    from .creative_state import CreativeState
+
+    warm = SimpleNamespace(
+        _create_loaded_identity=("t", "b", "s"),
+        create_entered=True,
+        create_loading=False,
+        gen_mode="discover",
+        _brand_id="b",
+        _create_session_id=lambda: "s",
+    )
+    assert CreativeState._ideas_history_warm(warm)
+    for change in (
+        {"gen_mode": "create"},
+        {"create_loading": True},
+        {"_create_session_id": lambda: "otro"},
+        {"_create_loaded_identity": ()},
+    ):
+        cold = SimpleNamespace(**{**vars(warm), **change})
+        assert not CreativeState._ideas_history_warm(cold)

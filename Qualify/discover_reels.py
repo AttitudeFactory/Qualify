@@ -1906,7 +1906,6 @@ def _account_options(*, close: bool = False) -> rx.Component:
         S.filter_accounts,
         S.filter_kind,
         S.compare_line,
-        before=None if close else S.close_sheet,
     )
     if close:
         ready = (S.filter_accounts.length() >= 2) & (S.filter_accounts.length() <= 3)

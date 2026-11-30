@@ -90,7 +90,7 @@ def test_notes_under_the_name() -> None:
     assert vm.reels_note(12) == ("", "")
     assert vm.reels_note(7) == ("con 7 reels", "neutral")
     assert vm.reels_note(2) == ("Pocos reels guardados: 2", "warn")
-    assert vm.reels_note(0) == ("Pocos reels guardados: 0", "warn")
+    assert vm.reels_note(0) == ("Aún no tenemos reels suyos", "warn")
 
 
 def _account(
@@ -207,3 +207,34 @@ def test_remove_never_leaves_fewer_than_two() -> None:
 def test_weekly_keys() -> None:
     rows = [{"key": "instagram:a", "weekly": "1"}, {"key": "instagram:b", "weekly": ""}]
     assert vm.weekly_keys(rows) == ["instagram:a"]
+
+
+def test_a_notice_says_what_to_do_when_nobody_has_reels() -> None:
+    empty = _comparison(_account("uno", 0, None), _account("dos", 2, None))
+    assert vm.screen(empty, now=NOW).notice == vm.EMPTY_INSPIRING
+    rivals = ac.AccountComparison(
+        accounts=tuple(
+            ac.ComparedAccount(
+                network=a.network,
+                handle=a.handle,
+                kind="competencia",
+                reels_used=a.reels_used,
+                read_at=a.read_at,
+                values=a.values,
+            )
+            for a in empty.accounts
+        ),
+        best={},
+        shows_top_rubro=False,
+    )
+    assert vm.screen(rivals, now=NOW).notice == vm.EMPTY_COMPETITORS
+    some = _comparison(_account("uno", 12, 9.0), _account("dos", 0, None))
+    assert vm.screen(some, now=NOW).notice == ""
+
+
+def test_accessible_names_start_with_the_visible_words() -> None:
+    shown = vm.screen(_comparison(_account("uno", 12, 9.0), _account("dos", 12, 3.0)), now=NOW)
+    column = shown.columns[0]
+    assert column["weekly_add_name"].startswith(vm.WEEKLY_ADD)
+    assert column["weekly_on_name"].startswith(vm.WEEKLY_ON)
+    assert column["see_reels_name"].startswith(vm.SEE_REELS)
