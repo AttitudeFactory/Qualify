@@ -545,8 +545,27 @@
     return null;
   }
 
+  /* m-25142725: while a block of «Fotos y videos» is dragged, what slides with each block
+     under it — a reference whole under an AI part, that part's column across the
+     reference tracks (`data-tl-follow` = the part's block id). `ids`: each block's id in
+     the row's order; `shifts`: `layoutShifts`' px for the others; `from`: the held one's
+     place; `dx`: how far the held one is drawn (on release, its settling shift).
+     → {id: px} for every block that moves (0 is left out: nothing to draw). */
+  function followShifts(opts) {
+    var ids = opts.ids || [];
+    var shifts = opts.shifts || [];
+    var out = {};
+    for (var i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      var px = i === opts.from ? num(opts.dx) : num(shifts[i]);
+      if (px) out[ids[i]] = px;
+    }
+    return out;
+  }
+
   var api = {
     STEP: STEP,
+    followShifts: followShifts,
     dragMode: dragMode,
     rowKind: rowKind,
     LONG_PRESS_MS: LONG_PRESS_MS,

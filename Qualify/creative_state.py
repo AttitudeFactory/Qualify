@@ -7711,6 +7711,7 @@ class CreativeState(rx.State):
             self._clip_refs_plan(),
             self._clip_refs_total(),
             thumbs=self._clip_ref_thumbs(),
+            spans=self._clip_ai_spans(),
         )
 
     def _clip_ref_item(self, block_id: str) -> dict[str, Any]:
@@ -7722,6 +7723,7 @@ class CreativeState(rx.State):
     def _clip_refs_store(self, items: list[dict[str, Any]]) -> None:
         now = self._clip_ai_span_map()
         pending = self._clip_ref_spans
+        movers: set[str] = set()
         if pending and pending != now:
             # third review: a move no sync saw yet is applied first to the references that
             # were already there (the new ones were laid against the timeline as it is)
@@ -7729,8 +7731,18 @@ class CreativeState(rx.State):
             old = [i for i in items if str(i.get("uid")) in held]
             new = [i for i in items if str(i.get("uid")) not in held]
             moved, _went, _stayed = clip_refs_vm.follow(old, pending, now, self._clip_refs_total())
+            # code review: the old ones that followed their part were moved by the system —
+            # they give way; the one the owner just put keeps its row
+            was = {str(i.get("uid")): (i.get("start"), i.get("end")) for i in old}
+            movers = {
+                str(i.get("uid"))
+                for i in moved
+                if was.get(str(i.get("uid"))) != (i.get("start"), i.get("end"))
+            }
             items = [*moved, *new]
-        self.clip_refs = clip_refs_vm.compact(items)
+        # m-25142725: the new one was laid against the rows as they were — any two of a
+        # kind over each other on a row now are taken apart (stable: the rest stay put)
+        self.clip_refs = clip_refs_vm.restack(items, self._clip_refs_total(), movers)
         # laid against the timeline as it is now
         self._clip_ref_spans = self._clip_ai_span_map()
 
@@ -8012,18 +8024,37 @@ class CreativeState(rx.State):
         if not item:
             return
         edges = clip_refs_vm.edges_of(self._clip_ai_spans())
+        total = self._clip_refs_total()
+        # UX + code review: whether the row asked for is refused, decided on the rows as
+        # they are BEFORE the move (they are renumbered and restacked after it)
+        why, product, kept = (
+            clip_refs_vm.row_refusal(
+                self.clip_refs, item["uid"], start, total, edges=edges, row=row
+            )
+            if row is not None
+            else ("", "", True)
+        )
+        was = (item.get("start"), item.get("end"))
         self._clip_notice_done()
         self._clip_refs_store(
-            clip_refs_vm.shift(
-                self.clip_refs,
-                item["uid"],
-                start,
-                self._clip_refs_total(),
-                edges=edges,
-                row=row,
-            )
+            clip_refs_vm.shift(self.clip_refs, item["uid"], start, total, edges=edges, row=row)
         )
         self._clip_ref_said(block_id)
+        if not why:
+            return
+        now = self._clip_ref_item(block_id)
+        if not now:
+            return
+        refused = clip_refs_vm.row_refused_line(
+            now,
+            clip_refs_vm.numbers_of(self.clip_refs, total),
+            product if why == "product" else None,
+            kept=kept,
+        )
+        # its seconds changed too: the row's words, then where it is used now
+        moved = (now.get("start"), now.get("end")) != was
+        said = self.clip_edit_notice
+        self.clip_edit_notice = f"{refused} {said}" if moved and said else refused
 
     def _clip_ref_said(self, block_id: str) -> None:
         """The live line once a reference moved: where it is used now."""
@@ -8238,7 +8269,24 @@ class CreativeState(rx.State):
         block before it added, removed or trimmed, a join…), a reference that sat whole
         under one of them follows it; the others stay, and the live line says so. Compared
         with where the parts were last (`_clip_ref_spans`), so it is never done twice.
-        Called once at the end of each change that may move the parts."""
+        Called once at the end of each change that may move the parts. Then (m-25142725)
+        no two references of a kind are left over each other on a row: a shorter video
+        cuts them to its end, and two cut onto the same seconds are taken apart — the cut
+        one goes to the first row of its kind free for it (stable: a no-op when nothing
+        clashes, so a total that did not change changes nothing). A reference that only
+        changed row is not said: the owner did not move it."""
+        self._clip_refs_follow_parts()
+        if self.clip_refs:
+            total = self._clip_refs_total()
+            # code review: what the shorter video cut or pushed in gives way; the rest stay
+            cut = clip_refs_vm.cut(self.clip_refs, total)
+            stacked = clip_refs_vm.restack(self.clip_refs, total, cut)
+            # `restack` only ever changes rows: the rows say whether anything moved
+            if [i["row"] for i in stacked] != [int(i.get("row") or 0) for i in self.clip_refs]:
+                self.clip_refs = stacked
+
+    def _clip_refs_follow_parts(self) -> None:
+        """`_clip_refs_sync`'s first half: the references under a moved AI part follow it."""
         now = self._clip_ai_span_map()
         before = dict(self._clip_ref_spans)
         self._clip_ref_spans = now
@@ -8255,7 +8303,20 @@ class CreativeState(rx.State):
         numbers = {s["id"]: int(s["n"]) for s in self._clip_ai_spans()}
         said = [clip_refs_vm.follow_line([numbers.get(p, 0) for p in went])] if went else []
         if stayed:
-            said.append(clip_refs_vm.STAYED_LINE)
+            # UX review: only one stayed — it is named, with the parts it sits under
+            still = [i for i in items if str(i.get("uid")) in stayed]
+            under = [
+                numbers[p]
+                for p in (clip_refs_vm.parts_under(still[0], before) if len(still) == 1 else [])
+                if p in numbers
+            ]
+            said.append(
+                clip_refs_vm.stayed_line(
+                    still,
+                    clip_refs_vm.numbers_of(items, self._clip_refs_total()),
+                    under,
+                )
+            )
         # a second sync of the same change replaces what the first one said (never twice)
         line = self.clip_edit_notice
         previous = self._clip_ref_followed
