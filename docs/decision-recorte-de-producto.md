@@ -4,7 +4,7 @@
 > 2026-12-01** (el dueño aprueba cada recorte al lado de su foto original antes de que se use).
 > La decisión del fundador está abajo y manda sobre el análisis.
 > - Dónde vive el recorte (tabla, versiones, procedencia, estado de aprobación) y cómo lo usan las
->   recetas: **ADR 52** (`docs/adr-52-estilo-de-marca-versionado.md`, `[PROPUESTO]`).
+>   recetas: **ADR 52** (`docs/adr-52-estilo-de-marca-versionado.md`, `[FIRMADO]` el 2026-12-01).
 > - Historia m-25042543 («tabla de opciones del recorte»), que desbloquea a m-25042551 («producto
 >   recortado sobre el disco»), épica m-25042540.
 > - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
@@ -57,9 +57,9 @@
 5. **Procedencia** en cada recorte: modelo, versión del prompt (`recorte-foto-v2`), versión del
    recorte, clave usada y foto de origen. La foto original siempre se guarda.
 6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. **El recorte no
-   consume creaciones del dueño** (decisión del fundador del 2026-12-01: las creaciones son para
-   piezas que generan una imagen o un video nuevos, como «Usar mi foto»; a diferencia de las
-   figuritas, que sí consumen). Es costo nuestro, registrado.
+   consume creaciones del dueño** (decisión del fundador del 2026-12-01: «No consumen»). Razón de la
+   opción recomendada que eligió: las creaciones son para piezas que generan una imagen o un video
+   nuevos, como «Usar mi foto»; a diferencia de las figuritas, que sí consumen. Es costo nuestro, registrado.
 
 ## Decisión del fundador (2026-11-30, primera parte): nada de modelo propio ni de servidor más grande
 
