@@ -1,14 +1,54 @@
 # Decisión: ¿cómo quitamos el fondo de la foto del producto?
 
-> **Estado: [PROPUESTO], reescrita el 2026-11-30** tras la decisión del fundador de abajo. Espera
-> su firma.
-> - Historia m-25042543 («tabla de opciones del recorte»), que bloquea a m-25042551 («producto
+> **Estado: [FIRMADO] el 2026-11-30.** La decisión del fundador está abajo y manda sobre el
+> análisis.
+> - Historia m-25042543 («tabla de opciones del recorte»), que desbloquea a m-25042551 («producto
 >   recortado sobre el disco»), épica m-25042540.
-> - Nada se construye antes de su elección.
 > - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
->   reescribió el 2026-11-30 con la medición RECORTE-002.
+>   reescribió el 2026-11-30 con RECORTE-002 y le agregó RECORTE-003.
 
-## Decisión del fundador (2026-11-30): nada de modelo propio ni de servidor más grande
+## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
+
+- **El recorte del producto usa Seedream 5.0 pro por el camino de las figuritas.** Seedream
+  redibuja el producto real sobre un fondo plano y el recorte por color lo saca; es la opción 3 de
+  §3. **Si el recorte no sirve, el respaldo es el contorno de Claude** sobre la foto real.
+- **Quedan rechazados**, con la misma fecha:
+  - todo modelo propio en nuestro servidor (BiRefNet, IS-Net, U²-Net, opciones A y B);
+  - agrandar el servidor para el recorte (ver la sección siguiente).
+- **El control previo (RECORTE-003) se hizo el mismo día y cumple la vara del fundador:** Seedream
+  cambió el producto en **1 de 30 fotos reales**, y la vara era 1 de cada 10. El detalle está en
+  §1 y en `docs/recorte-producto-medicion.md`, en la rama del spike.
+
+### Lo que tiene que incluir la historia de construcción m-25042551
+
+1. **Regla de clave de color:**
+   - verde por defecto;
+   - magenta si el producto tiene verde saturado (por ejemplo, más del 2 % del centro de la foto
+     con verde dominante);
+   - nunca azul.
+   - Con la corrección de borde que sigue a la clave y el recorte de sombras pintadas en un tono de
+     la clave (`recorte003.key_cut`, `shadow=True`).
+   - **Antes de cerrar la historia, confirmar la regla con ~10 fotos nuevas** (~US$0,45). La regla
+     de sombras salió de mirar las mismas fotos.
+2. **Rechazo automático:**
+   - Si después del recorte queda color de la clave en el borde (métrica `halo` sobre el umbral),
+     se repite una vez con la otra clave.
+   - Si vuelve a fallar, se pasa al respaldo.
+3. **El dueño aprueba cada recorte al lado de su foto original** antes de que se use en una pieza.
+   Es **recomendado, todavía no decidido por el fundador.** La única falla de producto de
+   RECORTE-003 (papas reacomodadas) solo se ve comparando con la original.
+4. **Respaldo con el contorno de Claude** (Sonnet 5.5, esfuerzo bajo, un polígono por objeto;
+   `product.outline` en `brand_still`, ya en la rama del spike).
+   - Se ofrece cuando el dueño rechaza el recorte, o cuando la foto es una escena y no un producto
+     (cocina, freidora).
+   - Si el dueño también rechaza el contorno, **la pieza vuelve a la foto dentro del disco de la
+     marca**, como hoy.
+5. **Procedencia** en cada recorte: modelo, versión del prompt (`recorte-foto-v2`), versión del
+   recorte, clave usada y foto de origen. La foto original siempre se guarda.
+6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. Se cobra como una
+   figurita, en creaciones.
+
+## Decisión del fundador (2026-11-30, primera parte): nada de modelo propio ni de servidor más grande
 
 > «¿Por qué vamos a implementar un modelo en nuestro server si tenemos un montón de modelos y
 > herramientas?»
@@ -83,11 +123,25 @@ El detalle está en `docs/modelos-generativos/pruebas.md` § RECORTE-002, en la 
 
 | Ruta | Calidad | Costo y tiempo por foto | Lo que se rompe |
 |---|---|---|---|
-| Seedream 5.0 pro redibuja el producto sobre verde plano + `kawaii.cut_out` (el camino de las figuritas) | A la par del techo en botellas y estudio. **Conserva la etiqueta y su texto**, incluido el teléfono impreso. Quita las manos | US$0,045 · 26–33 s | Halo verde fino: la corrección de borde de `chroma_key` es solo para magenta. Deja bandejas y la máquina del trompo. Una vez **inventó un producto** cortado en el borde |
+| Seedream 5.0 pro redibuja el producto sobre verde plano + `kawaii.cut_out` (el camino de las figuritas) | A la par del techo en botellas y estudio. **Conserva la etiqueta y su texto**, incluido el teléfono impreso. Quita las manos | US$0,045 · 26–33 s | Halo verde fino: la corrección de borde de `chroma_key` es solo para magenta. Deja bandejas y la máquina del trompo. (Fe de erratas, RECORTE-003: el «producto inventado» ya estaba en la foto, cortado por el borde.) |
 | Seedream 5.0 lite, igual | Misma forma y colores | US$0,035 · 28–46 s | **Deforma el texto de las etiquetas chicas** |
 | Claude Sonnet 5.5 (esfuerzo bajo) dibuja polígonos y Remotion enmascara la foto real | Píxeles reales, pero el borde es grueso: corta los costados de las botellas y deja restos de fondo | US$0,010–0,025 · 4–11 s | Falla en un primer plano desenfocado. 1 de 11 respuestas no pasó la validación |
 | BytePlus: recorte propio | **No existe** en ModelArk. Lo más cercano es `layer_decomposition` de Seedream 5.0 pro (capa PNG con transparencia, ~US$0,045 por foto con una capa) [V, docs.byteplus.com/en/docs/ModelArk/1541523, 2026-11-30] | — | En las figuritas no mejoró al recorte por color (STICKERS-KAWAII-001). No se probó con fotos de teléfono |
 
+
+**El control previo (RECORTE-003, 2026-11-30)** [V, 30 fotos reales, US$1,80 de un tope de US$2, un
+solo juez, reglas escritas antes]:
+
+- **Producto cambiado: 1 de 30** (cumple la vara de ≤ 1 de cada 10). **Pasan todo: 19 de 30.**
+- **Fallas:**
+  - 5 con sombra pintada en un tono oscuro del color de fondo;
+  - 4 con restos de la clave en el borde;
+  - 1 escena con equipo.
+  - Todas las de fondo y borde salieron con claves azul o magenta; **el verde pasó 10 de 10.**
+- Con el recorte de sombras por tono, *post hoc* y sin llamadas nuevas, desaparecen 7 de esas 10.
+- Detalle por foto y tipo de foto: `docs/recorte-producto-medicion.md`, en la rama
+  `spike/m-25042530-sistema-visual-marca`. Hoja de contacto solo en disco local:
+  `/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-003/hoja-recorte-003.jpg`.
 
 ## 2. Lo que no sabemos
 
@@ -105,7 +159,7 @@ hace una vez por foto, no una vez por pieza.
 
 | Opción | Qué es | Para el dueño | Costo al mes: hoy · con 100 negocios | Servidor | ¿Salen datos? | Calidad en fotos de teléfono [V, RECORTE-002] | ¿Se puede deshacer? |
 |---|---|---|---|---|---|---|---|
-| **1. Seedream 5.0 pro + recorte por color** | Al subir o elegir la foto, Seedream la redibuja aislada sobre un fondo plano y `cut_out` la recorta. Se guarda como versión «recorte» de la foto, junto a la original. El dueño la ve y la aprueba antes de usarla | Recorte en ~30 s; se ve como un volante de diseñador | **~US$0,45 · ~US$11**. US$0,045 por foto (`pricing_data`, `per_sticker_character`, la misma unidad) | Nada nuevo: el worker y el adaptador de las figuritas | Va a BytePlus, que con 5.0 pro **no** se queda con los datos (fundador, 2026-11-12) | A la par del techo; conserva etiqueta y texto. **Riesgo:** puede agregar o dejar cosas (bandejas, un producto de más) | Sí en el código. Cada recorte es una imagen nueva, aprobada por el dueño: si no le gusta, vuelve a la foto en el disco |
+| **1. Seedream 5.0 pro + recorte por color** | Al subir o elegir la foto, Seedream la redibuja aislada sobre un fondo plano y `cut_out` la recorta. Se guarda como versión «recorte» de la foto, junto a la original. El dueño la ve y la aprueba antes de usarla | Recorte en ~30 s; se ve como un volante de diseñador | **~US$0,45 · ~US$11**. US$0,045 por foto (`pricing_data`, `per_sticker_character`, la misma unidad) | Nada nuevo: el worker y el adaptador de las figuritas | Va a BytePlus, que con 5.0 pro **no** se queda con los datos (fundador, 2026-11-12) | A la par del techo; conserva etiqueta y texto. **Riesgo:** puede dejar cosas (bandejas, equipo) o rearmar el producto (1 de 30 en RECORTE-003) | Sí en el código. Cada recorte es una imagen nueva, aprobada por el dueño: si no le gusta, vuelve a la foto en el disco |
 | **2. Claude dibuja el contorno + Remotion enmascara** | Una llamada a Sonnet 5.5 da polígonos; `brand_still` enmascara la foto real (`product.outline`, ya en la rama del spike) | Recorte en ~5–10 s, con la foto real | ~US$0,20 · ~US$5 | Nada nuevo | Va a Anthropic, que ya recibe fotos (lector de menús) | **Borde grueso:** corta costados y deja fondo. Falla en primeros planos | Sí |
 | 3. Mezcla: 1 primero, 2 como respaldo | Si el dueño rechaza el recorte de Seedream (producto cambiado), se ofrece el contorno sobre la foto real | Siempre hay una salida con la foto real | ~US$0,50 · ~US$13 | Nada nuevo | Igual que 1 y 2 | La de 1, con la red de 2 | Sí |
 | 0. Dejar como está | La foto dentro del disco de la marca | Al instante, pero lejos de la referencia | US$0 | Nada | No | Sin recorte | Sí |
@@ -160,7 +214,12 @@ mes, o BytePlus publica un recorte propio. Revisión: **2026-12-31**.
 
 **Validación más barata:** repetir la ruta 1 con fondo magenta en las mismas 9 fotos (~US$0,40).
 
-## 6. Necesito que decidas
+## 6. Decidido (2026-11-30)
+
+El fundador eligió la opción 3. **Queda abierto un solo punto:** si cada recorte lo aprueba el dueño
+al lado de la original (recomendado) o se aprueba solo con la pieza.
+
+### Lo que se le preguntaba
 
 **¿Cómo hacemos el recorte del producto?**
 
