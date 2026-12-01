@@ -630,15 +630,24 @@ def test_a_passing_failure_is_never_cached_and_is_tried_again(
     assert again[0].has_audio is True and again[0].problem is None
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("disk (test)"),
+        av.error.MemoryError(12, "out of memory (test)"),
+        av.error.OSError(5, "EIO (test)"),
+        av.error.DemuxerNotFoundError(-1, "demuxer missing (test)"),
+    ],
+)
 def test_a_probe_that_fails_outside_the_file_is_never_cached(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    """Only a decode error marks a video unreadable: anything else PyAV's probe raises
-    (memory, the disk) is a passing failure."""
+    """Only FFmpeg's «invalid data» marks a video unreadable: anything else the probe
+    raises (memory, the disk, a PyAV build without the demuxer) is a passing failure."""
     from qualify_creative.video import sound as sound_mod
 
     def broken(_path: Any) -> Any:
-        raise OSError("disk (test)")
+        raise error
 
     monkeypatch.setattr(sound_mod, "probe_sound", broken)
     listed = _list(world, Files([world["rows"]["sound"]]))

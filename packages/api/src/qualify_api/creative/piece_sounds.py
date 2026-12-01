@@ -325,8 +325,9 @@ def _problem_measure(problem: str) -> dict[str, Any]:
 
 def _measure_file(path: Path, sha: str) -> dict[str, Any]:
     """What is cached in `params["sound"]` for a video read to `path`. Bytes PyAV cannot
-    decode raise `_Unreadable` (cached with its problem, never as a plain «no sound»);
-    anything else that fails here (PyAV missing, the disk) raises `_ReadFailed`."""
+    decode (`av.error.InvalidDataError`) raise `_Unreadable` (cached with its problem,
+    never as a plain «no sound»); anything else that fails here (PyAV missing, memory,
+    the disk, any other PyAV error) raises `_ReadFailed`."""
     try:
         import av  # noqa: PLC0415
         from qualify_creative.video.sound import probe_sound  # noqa: PLC0415
@@ -336,7 +337,9 @@ def _measure_file(path: Path, sha: str) -> dict[str, Any]:
 
     try:
         has_audio, seconds = probe_sound(path)
-    except av.error.FFmpegError as exc:
+    except av.error.InvalidDataError as exc:
+        # only FFmpeg's AVERROR_INVALIDDATA speaks of the bytes: every other PyAV error
+        # (ENOMEM, EIO, a demuxer missing from this build, a timeout) is passing
         logger.info("piece_sound.unreadable error_type=%s", type(exc).__name__)
         raise _Unreadable from exc
     except Exception as exc:
@@ -396,12 +399,11 @@ def piece_sound_files(
             records = records or DbSoundRecords()
             try:
                 with tempfile.TemporaryDirectory(prefix="piece-sound-") as tmp:
-                    measured = _measure_now(
+                    sound, _ = _measure_now(
                         tenant_id, file, gate=gate, records=records, folder=Path(tmp)
                     )
             except _ReadFailed:
-                measured = None  # tried again on a later call
-            sound = measured[0] if measured is not None else None
+                sound = None  # tried again on a later call
         out.append(
             PieceSound(
                 file=file,
