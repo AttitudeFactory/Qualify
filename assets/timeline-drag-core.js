@@ -563,9 +563,24 @@
     return out;
   }
 
+  /* m-25142725 «plegar» (mockup 05): an AI part dragged with the reference group folded
+     carries a balloon «0:07 · sus referencias van con ella» — where it lands. `template`:
+     the server's words with «{hora}»; `left`: the px from the row's start to the slot it
+     takes (its start before the drag plus its settling shift); `px`: px per second.
+     → the balloon's words ("" without a template). */
+  function travelBalloon(opts) {
+    var o = opts || {};
+    var template = String(o.template || "");
+    if (!template) return "";
+    var px = num(o.px);
+    var seconds = px > 0 ? Math.max(num(o.left) / px, 0) : 0;
+    return template.replace("{hora}", clock(seconds));
+  }
+
   var api = {
     STEP: STEP,
     followShifts: followShifts,
+    travelBalloon: travelBalloon,
     dragMode: dragMode,
     rowKind: rowKind,
     LONG_PRESS_MS: LONG_PRESS_MS,

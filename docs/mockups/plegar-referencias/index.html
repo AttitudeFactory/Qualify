@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plegar las referencias — mockups para firmar (m-25142725)</title>
+<link rel="stylesheet" href="../referencias/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="plegar.css">
+<script src="mock.js"></script>
+<style>
+  .ix { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
+  .ix a.card { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 6px; }
+  .ix .n { font-size: 12px; color: var(--accent-11); font-weight: 700; letter-spacing: .05em; }
+  .ix h2 { margin: 0; font-size: 17px; }
+  .ix p { font-size: 13px; color: var(--gray-11); }
+  .pair { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; margin-top: 8px; }
+  .pair > div { width: 343px; }
+</style>
+</head>
+<body>
+<div class="mk">
+  <h1 class="mk-title">Plegar las pistas de referencias en una fila</h1>
+  <p class="mk-sub">Pedido de Deivid: un control para plegar todas las pistas «Para la IA» en una sola fila chica donde las referencias se ven como burbujas redondas encimadas, igual que el selector de producto («Producto · super smash», <code>.q-avatar-stack</code>, design-system §5.6). Al tocar la fila plegada, se despliega. Parten de los mockups firmados de <code>docs/mockups/referencias/</code> (su CSS y su JS, copiados aquí) y de lo que ya está en <code>main</code> (<code>Qualify/ui/timeline.py</code>, <code>clip_refs_vm.py</code>). Ningún color nuevo. Cada pantalla se dibuja en un celular de 375 px y en escritorio. Las decisiones, en <code>notas.md</code>.</p>
+  <p class="mk-sub"><span class="mk-pick">Firmado por Deivid (2026-11-30).</span> Plegado, una fila corta por parte, del largo de la parte (Decisión de Deivid tras la prueba en vivo (2026-11-30); reemplaza la A firmada); la cabecera de 44 px es el botón, con «Ver más» / «Ver menos»; se recuerda mientras edita ese video; siempre empieza desplegado; agregar con todo plegado lo despliega; plegar cierra el panel de la referencia elegida. Las opciones descartadas quedan marcadas como tales.</p>
+  <p class="mk-sub" style="font-size:12.5px">Las fotos son degradados. En las pantallas 1, 2, 3 A, 4 y 6 el botón pliega y despliega de verdad; lo demás es dibujo.</p>
+
+  <div class="mk-card">
+    <h2>La idea en una mirada</h2>
+    <div class="pair">
+      <div><span class="mk-cap">Desplegado: la línea fina pasa a cabecera</span>
+        <div class="q-tl"><button type="button" class="q-rf q-rf--head" aria-expanded="true"><span class="q-rf__in"><span class="q-rf__sep"><span data-i="sparkles" data-c="sm"></span><span class="q-rf__sep-word">Para la IA · no sale en tu video</span></span><span class="q-rf__more"><span class="q-rf__more-word">Ver menos</span><span data-i="chevup" data-c="sm"></span></span></span></button></div></div>
+      <div><span class="mk-cap">Plegado: una fila, como el selector de producto</span>
+        <div class="q-tl"><button type="button" class="q-rf q-rf--folded" aria-expanded="false"><span class="q-rf__in"><span class="q-avatar-stack" aria-hidden="true"><span class="q-av pic-c"></span><span class="q-av pic-a"></span><span class="q-av pic-d"></span><span class="q-av q-av--more">+2</span></span><span class="q-rf__txt"><span class="q-rf__k"><span data-i="sparkles" data-c="xs"></span>Para la IA</span><span class="q-rf__v">4 fotos y 1 video</span></span><span class="q-rf__more"><span class="q-rf__more-word">Ver más</span><span data-i="chevdown" data-c="sm"></span></span></span></button></div></div>
+    </div>
+  </div>
+
+  <div class="ix">
+    <a class="card" href="01-plegar.html"><span class="n">1</span><h2>Desplegado y plegado</h2><p>La cabecera «Para la IA · no sale en tu video · Ver menos» y la fila plegada con burbujas, «Para la IA» y «4 fotos y 1 video».</p></a>
+    <a class="card" href="02-muchas.html"><span class="n">2</span><h2>Muchas referencias</h2><p>12 referencias: 3 burbujas y «+9». La regla del selector de producto, caso por caso.</p></a>
+    <a class="card" href="03-varias-partes.html"><span class="n">3</span><h2>Varias partes con IA</h2><p>Una fila corta por parte, del largo de la parte (Deivid, tras la prueba en vivo) y las burbujas en la columna, descartadas.</p></a>
+    <a class="card" href="04-avisos.html"><span class="n">4</span><h2>Avisos sin desplegar</h2><p>Tope pasado, «No se usa» y dos avisos a la vez: borde ámbar, la burbuja punteada primero y la palabra.</p></a>
+    <a class="card" href="05-arrastrar.html"><span class="n">5</span><h2>Arrastrar con todo plegado</h2><p>Las burbujas de la parte viajan con ella mientras se arrastra; lo que dice la línea viva al soltar.</p></a>
+    <a class="card" href="06-accesibilidad.html"><span class="n">6</span><h2>Accesibilidad y memoria</h2><p><code>aria-expanded</code>, lo que dice el lector, el foco, los 44 px y si el estado plegado se recuerda.</p></a>
+  </div>
+</div>
+</body>
+</html>

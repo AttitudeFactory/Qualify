@@ -79,6 +79,14 @@ REF_HELP = (
 )
 REF_HELP_ID = "q-tl-help-ref"
 REF_FOLDED_ADD = "Agregar"
+#: m-25142725 (plegar, Deivid 2026-11-30): the group's toggle — the header «✦ Para la IA ·
+#: no sale en tu video» unfolded, the ONE row «Para la IA» folded — is the same button in
+#: both states (its id asks the focus back); its rows live in `REF_LANES_ID`.
+REF_TOGGLE_ID = "q-tl-refs-toggle"
+REF_LANES_ID = "q-tl-refs"
+REF_FOLD_KEY = "Para la IA"
+REF_TOGGLE_OPEN_NAME = "Para la IA, no sale en tu video. Ver menos"
+REF_TOGGLE_MORE_NAME = "Para la IA, no sale en tu video. Ver más"
 DONE_LABEL = "Listo"
 MINUS_HALF = "− ½ s"
 PLUS_HALF = "+ ½ s"

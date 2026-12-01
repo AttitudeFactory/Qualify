@@ -1022,6 +1022,25 @@ def _ai_refs_box() -> rx.Component:
     )
 
 
+def _ref_card(card: rx.Var) -> rx.Component:
+    """m-25142725: an AI part over its cap — the card and «Ver las fotos de esta parte»,
+    which unfolds the group «Para la IA» and chooses that part (signed mockup 04)."""
+    return rx.vstack(
+        callout(card["text"], "warn"),
+        rx.button(
+            card["see"],
+            type="button",
+            variant="soft",
+            min_height="44px",
+            aria_label=card["see_name"],
+            on_click=S.show_clip_ref_part(card["part"]),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _ref_photo(photo: rx.Var) -> rx.Component:
     return rx.hstack(
         _ref_thumb({"thumb": photo["thumb"], "kind": "photo"}),  # type: ignore[arg-type]
@@ -1830,6 +1849,16 @@ def _tracks() -> rx.Component:
             "folded": S.clip_ref_folded,
             "columns": S.clip_ref_columns,
             "on_add": S.open_clip_refs_folded,
+            # m-25142725 (plegar, Deivid 2026-11-30): the header «Ver menos» unfolded; one
+            # short row per AI part, as long as the part, folded
+            "has_refs": S.clip_ref_has_refs,
+            "collapsed": S.clip_refs_collapsed,
+            "fold_rows": S.clip_ref_fold_rows,
+            "fold_bubbles": S.clip_ref_fold_bubbles,
+            "on_toggle": S.toggle_clip_refs,
+            # despliegue por parte (Deivid 2026-11-30): each short row unfolds / folds its part
+            "on_part": S.toggle_clip_ref_part,
+            "lanes_hidden": S.clip_refs_lanes_hidden,
         },
     )
 
@@ -1905,7 +1934,8 @@ def arma_tu_video(media_body: rx.Component, general: rx.Component | None = None)
                 else []
             ),
             # m-25142725: a card under the line for each AI part over its cap
-            rx.foreach(S.clip_ref_cards, lambda card: callout(card, "warn")),
+            # (plegar, signed mockup 04): with its way to the part, which unfolds the group
+            rx.foreach(S.clip_ref_card_rows, _ref_card),
             _problem(),
             rx.text(vm.PREVIEW_FREE, size="1", color=T.TEXT_MUTED),
             # m-25114465 (ux review): how to find the joins, until the first one; and,

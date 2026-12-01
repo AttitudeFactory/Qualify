@@ -97,7 +97,7 @@ def test_switch_off_nothing_changes() -> None:
     assert state._clip_edit_media() == media
     assert "clip_references" not in media and "references_version" not in media
     assert not state.clip_ref_shown and state.clip_ref_lanes == []
-    assert state.clip_ref_columns == [] and state.clip_ref_cards == []
+    assert state.clip_ref_columns == [] and state.clip_ref_card_rows == []
     assert CreativeState.open_clip_flow.fn(state, clip_editor_vm.FLOW_REF) == []
     assert state.clip_edit_block == ""
     assert clip_editor_vm.REF_TAB not in clip_editor_vm.FLOW_TABS
@@ -358,7 +358,7 @@ def test_over_the_models_cap_the_part_warns_and_siguiente_is_off() -> None:
         f"La parte con IA 1 tiene {cap + 1} fotos de referencia y la IA usa hasta {cap}. "
         "Quita una o muévela a otra parte para seguir."
     )
-    assert state.clip_ref_cards == [card]
+    assert [c["text"] for c in state.clip_ref_card_rows] == [card]
     (column,) = state.clip_ref_columns
     assert column["tone"] == "warn" and column["cap"] == f"⚠ {cap + 1} fotos · máx. {cap}"
     assert state.clip_editor_on_screen

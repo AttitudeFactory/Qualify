@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6 · Accesibilidad y memoria — plegar referencias</title>
+<link rel="stylesheet" href="../referencias/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="plegar.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-plegar.html">1 · Desplegado y plegado</a> · <a href="02-muchas.html">2 · Muchas referencias</a> · <a href="03-varias-partes.html">3 · Varias partes con IA</a> · <a href="04-avisos.html">4 · Avisos</a> · <a href="05-arrastrar.html">5 · Arrastrar</a> · <b>6 · Accesibilidad y memoria</b></nav>
+  <h1 class="mk-title">6 · Un solo botón, el foco que no se mueve, y qué se recuerda</h1>
+  <p class="mk-sub">Para probar: Tab hasta la cabecera «Para la IA», Enter, y otra vez Enter. El foco queda en el mismo botón; un lector de pantalla dice «contraído» o «expandido», y la línea viva dice «Lo que ve la IA quedó en una fila. La IA lo sigue usando igual.».</p>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · Pruébalo <small>— el contorno verde punteado marca el objetivo táctil de 44 px</small></h2>
+    <template id="s6a">
+      <div class="step-body"><div class="ed mk-live">
+        <script type="application/json" data-tl>
+        {"total":17,"t":4,"chosen":"","collapsed":false,"fold":true,
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"v1","kind":"video","name":"Video 1","start":7,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "joins":[{"at":2,"kind":"corte","label":"Unión: Corte"},{"at":7,"kind":"corte","label":"Unión: Corte"},{"at":11,"kind":"corte","label":"Unión: Corte"},{"at":15,"kind":"corte","label":"Unión: Corte"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 2 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":2},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],"status":""}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s6a"
+      data-note-phone="Toda la fila es el botón: 44 px de alto por todo el ancho de la línea. «Ver más» y «Ver menos» se dibujan como botón (32 px) pero no son otro botón: no hay dos objetivos en la misma fila."
+      data-note-desk="Plegado, las filas de referencias quedan con hidden: ni el Tab ni el lector pasan por sus bloques. Desplegado, el orden del Tab es: bloques de «Fotos y videos» → «Para la IA» → las referencias → «Textos»."></div>
+  </section>
+  </div>
+  <style>.mk-live .q-rf { outline: 1px dashed var(--grass-9); outline-offset: 0; }</style>
+
+  <div class="mk-card" style="margin-top:24px">
+    <h2>El botón</h2>
+    <ul>
+      <li>Un <code>&lt;button type="button"&gt;</code> real (nunca una caja con <code>on_click</code>), con <code>aria-expanded="true|false"</code> y <code>aria-controls</code> apuntando al contenedor de las filas (<code>id="q-tl-refs"</code>, <code>role="group"</code>, nombre «Referencias para la IA (no salen en tu video)», el <code>REF_GROUP_LABEL</code> de hoy).</li>
+      <li><b>El mismo elemento en los dos estados</b> (mismo <code>id</code>, solo cambian sus hijos): así el foco no se pierde al plegar ni al desplegar. En Reflex, un <code>rx.cond</code> que cambia el botón entero lo remonta y el foco cae al <code>body</code>: por eso el botón queda fijo y lo que cambia es su contenido; además, después del cambio se pide el foco por <code>id</code>, por si acaso.</li>
+      <li>Plegado, el contenedor de las filas lleva <code>hidden</code> (no basta con taparlo): ni el Tab ni el lector entran a bloques que no se ven.</li>
+      <li>Las burbujas son dibujo (<code>aria-hidden</code>); su contenido ya está en las palabras.</li>
+      <li>Nombre con <code>aria-label</code> armado en el servidor, para que el celular y el escritorio lean lo mismo aunque se vean distintos (en el celular el aviso se corta y «Ver más» es solo la flecha).</li>
+      <li>Enter o Espacio pliegan y despliegan. No usa Escape (no es un diálogo). Sin animación de alto: las filas aparecen y desaparecen de una vez (nada que marear, nada que respetar con <code>prefers-reduced-motion</code>).</li>
+    </ul>
+  </div>
+
+  <div class="mk-card" style="margin-top:16px">
+    <h2>Lo que dice el lector de pantalla</h2>
+    <table class="sr-table">
+      <thead><tr><th>Estado</th><th>Nombre del botón (<code>aria-label</code>)</th><th>Lo que se oye (TalkBack / VoiceOver / NVDA, aproximado)</th></tr></thead>
+      <tbody>
+        <tr><td>Desplegado</td><td>«Para la IA, no sale en tu video. Ver menos»</td><td>«Para la IA, no sale en tu video. Ver menos, botón, expandido»</td></tr>
+        <tr><td>Plegado</td><td>«Para la IA: 4 fotos y 1 video. Ver más»</td><td>«Para la IA: 4 fotos y 1 video. Ver más, botón, contraído»</td></tr>
+        <tr><td>Plegado, tope pasado</td><td>«Para la IA: 10 fotos. Aviso: sobra 1 foto en la parte con IA 1. Ver más»</td><td>igual, más «contraído»</td></tr>
+        <tr><td>Plegado, dos avisos</td><td>«Para la IA: 10 fotos y 1 video. 2 avisos: sobra 1 foto en la parte con IA 1 y 1 video no se usa. Ver más»</td><td>igual, más «contraído»</td></tr>
+        <tr><td>Después de plegar</td><td colspan="2">El estado cambia a «contraído» y la línea viva (<code>role="status"</code>, la de hoy) dice: «Lo que ve la IA quedó en una fila. La IA lo sigue usando igual.» Al desplegar no dice nada: «expandido» basta y las filas están a la vista.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mk-card" style="margin-top:16px">
+    <h2>El foco</h2>
+    <ul>
+      <li><b>Al plegar y al desplegar con el botón:</b> se queda en el botón.</li>
+      <li><b>Al abrir el paso:</b> siempre empieza desplegado, también en el celular (Firmado por Deivid (2026-11-30)); el dueño decide cuándo plegar.</li>
+      <li><b>Si había una referencia elegida</b> (su panel abierto) y el dueño pliega (Firmado por Deivid (2026-11-30)): el panel se cierra y nada queda elegido; el foco, en el botón. Un panel abierto de algo que no se ve no se entiende.</li>
+      <li><b>«Ver las fotos de esta parte»</b> (tarjeta del tope): despliega, elige la parte y el foco va al título de su panel, como hoy.</li>
+      <li><b>Agregar con todo plegado</b> («Agregar» → «Mostrar a la IA»): al agregar, se despliega solo, la referencia nueva queda elegida con su panel, y la línea viva dice lo de hoy («Agregaste una foto de referencia a la parte con IA 1.»). Es la única vez que se despliega sin tocar el botón, porque el dueño acaba de pedir ver eso (Firmado por Deivid (2026-11-30)).</li>
+      <li><b>Quitar la última referencia</b> desde el panel de la parte: el grupo vuelve a la línea fina y la fila «Sin referencias todavía · Agregar» (sin botón: no hay nada que plegar); el foco va a «Agregar» de esa fila.</li>
+    </ul>
+  </div>
+
+  <div class="mk-card" style="margin-top:16px">
+    <h2>¿Se recuerda plegado?</h2>
+    <p class="mk-sub" style="margin:0 0 8px"><b>Firmado por Deivid (2026-11-30): B, mientras edita ese video.</b> Un video nuevo o retomado empieza desplegado, también en el celular. A, C y D quedan como descartadas.</p>
+    <table class="sr-table">
+      <thead><tr><th>Opción</th><th>Qué pasa</th><th>A favor</th><th>En contra</th></tr></thead>
+      <tbody>
+        <tr style="opacity:.6"><td>A · No se recuerda <span class="mk-drop">descartada</span></td><td>Cada vez que la línea se dibuja de nuevo (volver del paso 2, recargar) aparece desplegado.</td><td>Nada que guardar.</td><td>Ir al paso 2 y volver lo despliega: molesta a quien plegó hace un minuto.</td></tr>
+        <tr><td><b>B · Mientras edita ese video</b> <span class="mk-pick">Firmado por Deivid (2026-11-30)</span></td><td>Queda en el estado de la sesión, por video: sigue plegado al ir y volver entre pasos y al abrir y cerrar paneles. Un video nuevo, o uno que se retoma con «Seguir después», empieza desplegado.</td><td>Sin cambiar lo que se guarda del video ni guardar nada en el teléfono (regla de la casa: nada del cliente en el navegador sin su negocio). Al retomar, el dueño vuelve a ver una vez qué le muestra a la IA.</td><td>Quien siempre pliega tiene que plegar una vez por video.</td></tr>
+        <tr style="opacity:.6"><td>C · Con el borrador del video <span class="mk-drop">descartada</span></td><td>Se guarda junto al video; al retomarlo, vuelve como lo dejó.</td><td>Retoma exacto.</td><td>Mete un dato de dibujo en el borrador (y en su contrato) solo por esto.</td></tr>
+        <tr style="opacity:.6"><td>D · Para todos sus videos <span class="mk-drop">descartada</span></td><td>Preferencia del dueño en su cuenta.</td><td>Quien nunca quiere verlas no las ve.</td><td>Necesita dónde guardar preferencias; y quien olvidó que pegó fotos del producto ya no las ve nunca (<b>hipótesis</b>: el dueño no recuerda lo que plegó; §5, pregunta 6 de <code>perfil-cliente-pyme.md</code>).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>

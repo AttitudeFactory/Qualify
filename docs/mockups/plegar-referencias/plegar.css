@@ -1,0 +1,113 @@
+/* Plegar las pistas de referencias (m-25142725). Se suma a editor-unico.css y referencias.css
+   (copias de los mockups firmados). Ningún color nuevo: iris «hecho con IA», ámbar de los
+   avisos, gris slate y el acento. Lo NUEVO va marcado «NUEVO». */
+
+svg.i.xs { width: 12px; height: 12px; vertical-align: -2px; }
+
+/* Copia de assets/qualify.css (.q-avatar-stack, design-system §5.6): 38 px, borde claro de
+   2 px, el degradado del acento detrás de lo que no tiene foto, −13 px de montura. */
+.q-avatar-stack { display: inline-flex; align-items: center; flex: none; }
+.q-av { width: 38px; height: 38px; flex: none; box-sizing: border-box; overflow: hidden; border: 2px solid var(--q-control-hi);
+  border-radius: 50%; display: grid; place-items: center; position: relative;
+  background: linear-gradient(135deg, var(--accent-9), var(--accent-8)); color: var(--accent-contrast); font-size: .8rem; font-weight: 800; }
+.q-av + .q-av { margin-left: -13px; }
+.q-av__play { font-size: .65rem; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.q-av--more { background: var(--gray-5); color: var(--gray-12); }
+/* NUEVO: a bubble the AI does not use («No se usa»): dashed and dimmed, never colour alone */
+.q-av--off { border-style: dashed; border-color: var(--amber-9); opacity: .7; }
+/* the small stack (a part's own references, while dragging or per column) */
+.q-avatar-stack--sm .q-av { width: 26px; height: 26px; border-width: 1.5px; font-size: .62rem; }
+.q-avatar-stack--sm .q-av + .q-av { margin-left: -9px; }
+
+/* ── NUEVO: el interruptor del grupo «Para la IA» ─────────────────────────────── */
+/* One <button> with aria-expanded, 44 px tall, the whole row its touch target. Expanded it
+   is the group's header (the signed thin line grows from 20 to 44 px); folded it is the
+   ONE row that replaces every reference track. Same element in both states: the focus
+   never moves. */
+.q-rf { position: relative; display: block; width: 100%; height: 44px; margin: 0; padding: 0; border: 0; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; background: transparent; border-radius: var(--q-radius-control); }
+.q-rf:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
+.q-rf__in { position: sticky; left: 8px; z-index: 2; display: flex; align-items: center; gap: 8px; height: 100%;
+  width: calc(100cqw - 16px); max-width: 100%; padding: 0 6px 0 4px; box-sizing: border-box; }
+/* expanded header: the separator's words, iris, and «Ver menos» */
+.q-rf--head { border-top: 1px solid var(--iris-a5); border-radius: 0; }
+.q-rf--head:hover { background: var(--iris-a3); }
+.q-rf__sep { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; font-size: 11.5px; font-weight: 650; letter-spacing: .02em; color: var(--iris-11); }
+.q-rf__sep-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* «Ver más» / «Ver menos»: drawn like a soft button, but it is part of the one button */
+.q-rf__more { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px; border-radius: 10px;
+  background: var(--q-control-fill); box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi); color: var(--gray-12); font-size: 12.5px; font-weight: 600; }
+/* folded row: the product row's anatomy — bubbles, a small label over the value, the button */
+.q-rf--folded { border: 1px solid var(--iris-a6); background: var(--gray-a2); }
+.q-rf--folded:hover { background: var(--iris-a3); }
+.q-rf--folded .q-rf__in { background: rgba(24,25,27,.9); border-radius: var(--q-radius-control); }
+.q-rf__txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; line-height: 1.2; }
+.q-rf__k { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--iris-11); }
+.q-rf__v { font-size: 13px; font-weight: 600; color: var(--gray-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-rf__warn { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 650; color: var(--amber-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-rf--warn { border-color: var(--amber-a6); }
+.q-rf__warn-long { display: none; }
+/* phone: «Ver más» keeps only its chevron (the word stays for the screen reader, as the
+   product row's narrow «Cambiar»), and with a warning the warning takes the value's line */
+.q-rf--folded .q-rf__more { width: 32px; padding: 0; justify-content: center; }
+.q-rf--folded .q-rf__more-word,
+.q-rf--warn .q-rf__v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.q-rf__lanes { display: flex; flex-direction: column; gap: 4px; }
+.q-rf__lanes[hidden] { display: none; }
+/* while an AI part is dragged with the group folded: its own references ride under it */
+.q-rf--drag .q-rf__in { opacity: .45; }
+.q-rf__travel { position: absolute; top: 3px; bottom: 3px; z-index: 3; left: calc(var(--b-start) * var(--tl-px)); width: calc(var(--b-len) * var(--tl-px));
+  display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent-a7); border-radius: var(--q-radius-control); background: var(--accent-a3); }
+/* option B: each part's own bubbles in its column */
+.q-rf__parts { background: transparent; }
+.q-rf__col { position: absolute; top: 0; bottom: 0; z-index: 2; left: calc(var(--b-start) * var(--tl-px)); width: calc(var(--b-len) * var(--tl-px)); display: flex; align-items: center; justify-content: center; }
+
+@container q-tl (min-width: 52rem) {
+  .q-rf__in { position: static; width: 100%; padding: 0 6px 0 4px; }
+  .q-rf--folded .q-rf__in { background: transparent; }
+  .q-rf--folded .q-rf__more { width: auto; padding: 0 10px; }
+  .q-rf--folded .q-rf__more-word { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .q-rf__warn-short { display: none; }
+  .q-rf__warn-long { display: inline; }
+  .q-rf--warn .q-rf__v { position: static; width: auto; height: auto; overflow: hidden; clip: auto; }
+  .q-rf--folded .q-rf__txt { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  .q-rf--folded .q-rf__k { flex-basis: 100%; }
+  .q-rf__travel, .q-rf__col { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
+}
+
+/* ── NUEVO (Deivid tras la prueba en vivo, 2026-11-30): una fila corta por parte ─── */
+/* Folded: ONE 44 px lane with a short row under each AI part, as long as the part (the
+   blocks' --b-start/--b-len: px on a phone, % from 52rem), each its own button that
+   unfolds everything. A row narrower than 10rem shows one bubble and «+N». A row over the
+   references under no AI part is dashed amber (reflex-ui-engineer's call). */
+.q-rf__lane { position: relative; height: 44px; }
+.q-rf--part { position: absolute; top: 0; bottom: 0; height: auto; left: calc(var(--b-start) * var(--tl-px)); width: calc(var(--b-len) * var(--tl-px));
+  min-width: 44px; box-sizing: border-box; container: q-rf-part / inline-size; }
+.q-rf--part .q-rf__in { position: static; width: 100%; gap: 6px; padding: 0 4px; background: transparent; }
+.q-rf--part .q-rf__more { width: 32px; padding: 0; justify-content: center; }
+.q-rf--part .q-rf__more-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.q-rf--off { border: 1px dashed var(--amber-9); }
+.q-rf--lifted { z-index: 4; border: 2px solid var(--accent-9); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.q-rf--part .q-tl__balloon { bottom: calc(100% + 4px); }
+.q-av--narrow { display: none; }
+@container q-rf-part (max-width: 10rem) {
+  .q-rf--part .q-rf__in { justify-content: center; }
+  .q-rf--part .q-rf__txt, .q-rf--part .q-rf__more { display: none; }
+  .q-rf--part .q-av:not(:first-child):not(.q-av--narrow) { display: none; }
+  .q-rf--part .q-av--narrow { display: grid; }
+}
+@container q-tl (min-width: 52rem) {
+  .q-rf--part { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
+}
+
+/* ── página del mockup (no es diseño) ─────────────────────────────────────────── */
+.mk-live-hint { font-size: 12px; color: var(--accent-11); margin: 0 0 6px; }
+.sr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sr-table th, .sr-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--gray-a5); }
+.sr-table th { color: var(--gray-11); font-weight: 600; font-size: 12px; }
+.sr-table code, .mk code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--accent-12); background: var(--gray-a3); padding: 1px 4px; border-radius: 4px; }
+.mk-card { background: var(--color-panel-solid); border: 1px solid var(--gray-a5); border-radius: 20px; padding: 16px 18px; max-width: 70rem; }
+.mk-card h2 { margin: 0 0 8px; font-size: 16px; }
+.mk-card ul, .mk-card ol { margin: 0; padding-left: 20px; color: var(--gray-12); font-size: 13.5px; }
+.mk-card li { margin: 4px 0; }
+.hit { outline: 1px dashed var(--grass-9); outline-offset: 0; }
