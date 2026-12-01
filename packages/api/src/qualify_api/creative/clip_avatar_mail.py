@@ -428,6 +428,12 @@ class AiPartsDue:
     #: m-25188613: when EVERY waiting part cannot continue the owner's own video
     #: (`OWN_VIDEO_REASONS`), their codes: the email says why, «Nueva» or «Quitar».
     own_video: frozenset[str] = frozenset()
+    #: m-25188613: the places of the waiting parts that cannot continue the owner's own
+    #: video, whenever at least one does (not only when all of them do): with parts that
+    #: failed for another reason the email names them apart; `own_removable`: «Quitar»
+    #: is offered on every one of them.
+    own_slots: tuple[int, ...] = ()
+    own_removable: bool = True
 
 
 def _removable(clip: ClipView, row: AiPartRow) -> bool:
@@ -475,18 +481,26 @@ def _ai_part_due(
         waiting.append(row)
     if not waiting:
         return "resolved", None
+    from qualify_creative.enums import OWN_VIDEO_REASONS  # noqa: PLC0415
+
     from qualify_api.creative.clip_ai_parts import is_added_part_brief  # noqa: PLC0415
 
     actions: set[str] = set()
+    own_slots: list[int] = []
+    own_removable = True
     for row in waiting:
         _, allowed = failed_part(row.mode, row.failure_reason)
+        own_part = row.failure_reason in OWN_VIDEO_REASONS
+        if own_part:
+            own_slots.append(row.slot)
         for action in allowed:
             if action is PartAction.REMOVE and not _removable(clip, row):
                 continue
             actions.add(str(action))
-    from qualify_creative.enums import OWN_VIDEO_REASONS  # noqa: PLC0415
-
-    # m-25188613: only when EVERY waiting part cannot continue the owner's own video
+        if own_part and not (PartAction.REMOVE in allowed and _removable(clip, row)):
+            own_removable = False
+    # m-25188613: the codes only when EVERY waiting part cannot continue the owner's own
+    # video; the places whenever at least one cannot (the mixed email)
     reasons = {row.failure_reason for row in waiting}
     own_video = frozenset(str(r) for r in reasons) if reasons <= OWN_VIDEO_REASONS else frozenset()
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
@@ -497,6 +511,8 @@ def _ai_part_due(
         wait_until=deadline,
         added=clip.brief is not None and is_added_part_brief(clip.brief),
         own_video=own_video,
+        own_slots=tuple(own_slots),
+        own_removable=own_removable,
     )
 
 
@@ -572,6 +588,8 @@ def send_pending(
                     actions=ai_due.actions,
                     added=ai_due.added,
                     own_video=ai_due.own_video,
+                    own_slots=ai_due.own_slots,
+                    own_removable=ai_due.own_removable,
                 )
             else:
                 outgoing = failure_mail(

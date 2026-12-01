@@ -839,6 +839,15 @@ def test_a_redo_refused_for_its_photos_is_not_sent_again_with_them() -> None:
 _OWN_VIDEO_REASONS = ["extend_own_video_short", "extend_own_video_past_end"]
 
 
+def test_the_own_video_refusal_names_the_screens_control() -> None:
+    """m-25188613 (ux-designer, 2026-12-01): the words pinned. The Clip's screen has no
+    button named after `change_mode`: another mode is chosen in «¿Cómo la hacemos?»."""
+    assert pa.PART_OWN_VIDEO_TEXT == (
+        "Con el video que subiste no saldría. En «¿Cómo la hacemos?» elige «Nueva», o quita "
+        "esta parte."
+    )
+
+
 @pytest.mark.parametrize("reason", _OWN_VIDEO_REASONS)
 def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
     reason: str,

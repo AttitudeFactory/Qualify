@@ -763,14 +763,14 @@ def test_an_own_video_that_cannot_be_continued_fails_the_part_refunded_with_its_
     reason: str,
 ) -> None:
     """m-25188613: the producer's refusal of the owner's video (`_own_extend_source`)
-    fails the part with the contract's code and text, and its vista previa is given back
-    as for any failed part — nothing reaches the vendor."""
-    from qualify_api.creative.video_pipeline.ai_parts import ai_part_text
+    fails the part with the contract's code and its reason without an action
+    (`OWN_VIDEO_FAILED_TEXTS`), and its vista previa is given back as for any failed part
+    — nothing reaches the vendor."""
+    from qualify_creative.enums import OWN_VIDEO_FAILED_TEXTS
 
     seedance = DraftSeedance()
     content, repo, ledger, _dispatcher, tenant, child = _parts_world(seedance)
-    text = ai_part_text(reason)
-    assert text is not None
+    text = OWN_VIDEO_FAILED_TEXTS[reason]
 
     def refuse(**_: object) -> PartWindow:
         raise _MediaFailed(FailureReason(reason).value, text, raw=reason)

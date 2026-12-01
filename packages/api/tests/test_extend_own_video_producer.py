@@ -11,14 +11,12 @@ import json
 from uuid import uuid4
 
 import pytest
+from qualify_creative.enums import OWN_VIDEO_FAILED_TEXTS
 from qualify_creative.schemas import SourceSegment
 
 from qualify_api.creative.media import _MediaFailed, _Saver
 from qualify_api.creative.part_extend import EXTEND_MANIFEST, EXTEND_SWITCH, own_tail_seconds
-from qualify_api.creative.video_pipeline.ai_parts import (
-    CLIP_EXTEND_OWN_VIDEO_SWITCH,
-    ai_part_text,
-)
+from qualify_api.creative.video_pipeline.ai_parts import CLIP_EXTEND_OWN_VIDEO_SWITCH
 
 from .test_clip_avatar import _video_with_sound_bytes
 from .test_content_service import TENANT_ID
@@ -110,7 +108,7 @@ def test_a_stretch_under_two_seconds_fails_before_anything_is_cut(switch_on: Non
     # refused by the tail rule itself, before the file is cut, in the owner's words and
     # with the contract's code (m-25188613): no «Reintentar» for the same video
     assert refused.value.failure == "extend_own_video_short"
-    assert refused.value.detail == ai_part_text("extend_own_video_short")
+    assert refused.value.detail == OWN_VIDEO_FAILED_TEXTS["extend_own_video_short"]
     assert (refused.value.raw or "").startswith("extend_own_video_short")
     assert not any("extend-source-own" in key for key in store.files)
 
@@ -120,7 +118,7 @@ def test_a_stretch_marked_past_the_files_end_fails_with_its_own_code(switch_on: 
     with pytest.raises(_MediaFailed) as refused:
         _call(store, _own(0.0, 6.0))
     assert refused.value.failure == "extend_own_video_past_end"
-    assert refused.value.detail == ai_part_text("extend_own_video_past_end")
+    assert refused.value.detail == OWN_VIDEO_FAILED_TEXTS["extend_own_video_past_end"]
     assert not any("extend-source-own" in key for key in store.files)
 
 

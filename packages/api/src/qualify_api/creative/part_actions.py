@@ -110,7 +110,11 @@ PART_ONLY_NEW_TEXT = "Esta parte no puede quedar igual al original. Puedes hacer
 PART_RETRY_AS_IS_TEXT = "Esta parte se puede intentar de nuevo tal como está."
 #: «Intentar de nuevo» / «Cambiar» on a «Sigue a la anterior» part that cannot continue the
 #: owner's own video (m-25188613): neither its description nor its photos change that video.
-PART_OWN_VIDEO_TEXT = "Con el mismo video no saldría. Puedes cambiar esta parte a «Nueva»."
+#: The way on is the part's «¿Cómo la hacemos?» on the Clip's screen (there is no button
+#: named after `change_mode`: the owner picks «Nueva» there) — ux-designer, 2026-12-01.
+PART_OWN_VIDEO_TEXT = (
+    "Con el video que subiste no saldría. En «¿Cómo la hacemos?» elige «Nueva», o quita esta parte."
+)
 
 
 #: The part states whose part came out («Para revisar», «Lista»).

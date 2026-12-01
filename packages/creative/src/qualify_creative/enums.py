@@ -300,6 +300,20 @@ OWN_VIDEO_REASONS = frozenset(
     {FailureReason.EXTEND_OWN_VIDEO_SHORT, FailureReason.EXTEND_OWN_VIDEO_PAST_END}
 )
 
+#: Why a part of `OWN_VIDEO_REASONS` failed, in the owner's words (ux-designer,
+#: m-25188613) — ONE sentence per reason and no action: the failed part's detail
+#: (`media.MediaProducer`) and the email (`mail.clip_ai_part`) both read it here. The
+#: actions are said where they can be done (the editor's contract texts, the email).
+OWN_VIDEO_FAILED_TEXTS: dict[str, str] = {
+    FailureReason.EXTEND_OWN_VIDEO_SHORT.value: (
+        "El tramo que usas del video que subiste dura menos de 2 segundos y no se puede continuar."
+    ),
+    FailureReason.EXTEND_OWN_VIDEO_PAST_END.value: (
+        "El video que subiste termina antes del final del tramo que marcaste y no se puede "
+        "continuar."
+    ),
+}
+
 #: A part that failed for one of these reasons would fail the same way again: never
 #: «Reintentar» nor «Rehacer» (`part_progress.failed_part`).
 NO_RETRY_REASONS = frozenset({FailureReason.REFUSED_FACE, *OWN_VIDEO_REASONS})

@@ -81,12 +81,13 @@ CONTRACT_TABLE = {
         "Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo."
     ),
     "extend_own_video_short": (
-        "Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva»."
+        "El tramo que usas del video que subiste dura menos de 2 segundos. Alarga el tramo "
+        "o elige «Nueva»."
     ),
     # m-25188613: said by the producer before any spend
     "extend_own_video_past_end": (
-        "No pudimos continuar ese video porque termina un poco antes de lo que se ve aquí. "
-        "Recorta un poco su final o elige «Nueva»."
+        "El video que subiste termina antes del final del tramo que marcaste. Acorta el "
+        "tramo o elige «Nueva»."
     ),
 }
 
