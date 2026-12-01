@@ -5,7 +5,7 @@ preguntas (§4); P5 con un cambio suyo. Mockups en esta carpeta (`index.html` y 
 `01`–`05`, cada una a 375 px y en escritorio; rutas relativas; `editor-unico.css` y `mock.js` se cargan de `../editor-unico/`, idénticos). Base: los
 mockups firmados de `origin/main:docs/mockups/editor-unico/` (copia fiel de `editor-unico.css` y
 `mock.js`) y la vista previa real. Lo nuevo está en `guia.css` (marcado «NUEVO (firmado el 2026-11-30)») y
-`guia.js` (solo dibuja el cuadro desde una especificación corta).
+`guia.js` (solo dibuja el cuadro, con DOM, desde los datos de `guia-data.js` por el `data-pv` de cada elemento).
 
 **No se revisó en el navegador**: el encargo pidió no abrirlo. Todo lo de «cómo es hoy» se leyó
 en el código de `origin/main` (c95b8078; #892 todavía **no** está en `main` a esta hora), con
