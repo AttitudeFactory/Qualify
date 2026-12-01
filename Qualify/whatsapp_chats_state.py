@@ -609,6 +609,8 @@ class WhatsAppChatsState(rx.State):
     _records: list[MessageRecord] = []
     _unsent: list[UnsentItem] = []
     _order_raw: Any = None
+    #: m-25192038: «Pedido listo» already went out for this order → the button resends.
+    order_ready_sent: bool = False
     # m-25018684: the archived orders and the wamids of the carts still on record.
     _previous_orders_raw: Any = ()
     _cart_ids: Any = frozenset()
@@ -769,6 +771,7 @@ class WhatsAppChatsState(rx.State):
         self._records = []
         self._unsent = []
         self._order_raw = None
+        self.order_ready_sent = False
         self._previous_orders_raw = ()
         self._cart_ids = frozenset()
         self._payment_raw = None
@@ -1118,6 +1121,7 @@ class WhatsAppChatsState(rx.State):
                 self.has_more = conv.has_more
             self._unsent = conv.unsent
             self._order_raw = conv.order
+            self.order_ready_sent = conv.order_ready_sent
             self._previous_orders_raw = conv.previous_orders
             self._cart_ids = conv.cart_ids
             self._payment_raw = payment
@@ -1339,11 +1343,13 @@ class WhatsAppChatsState(rx.State):
             self.sending = True  # C2: in the lock that checked it
         gw = gateway()
 
+        resend = self.order_ready_sent  # «Reenviar»: a deliberate second send
+
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
-            return gw.send_order_ready(tenant, connection, thread, user)
+            return gw.send_order_ready(tenant, connection, thread, user, resend=resend)
 
         async for event in self._send(call, clear_composer=False):
-            yield event
+            yield event  # on success the refresh re-reads `order_ready_sent`
 
     async def _send(
         self,

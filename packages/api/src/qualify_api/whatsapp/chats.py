@@ -1069,14 +1069,26 @@ class ChatService:
         thread_id: UUID,
         user_id: UUID,
         body: TextSend | ImageSend | ButtonsSend,
+        *,
+        request_key: str | None = None,
     ) -> UUID:
-        """Queue a person's reply (see `send_prepared`); returns the outbox id."""
+        """Queue a person's reply (see `send_prepared`); returns the outbox id. A
+        `request_key` already queued returns that row instead (one message per key)."""
         require_acting_member(tenant_id)  # also in send_prepared; kept for the static guard
         return self.send_prepared(
             tenant_id,
             thread_id,
             user_id,
             lambda thread: PreparedSend(payload=build_send_payload(body, to=thread.wa_id)),
+            request_key=request_key,
+        )
+
+    def was_queued(self, tenant_id: UUID, request_key: str) -> bool:
+        """Whether a send with this `request_key` is already in the outbox (m-25192038:
+        the chat words «Pedido listo» as «Reenviar» once it went out)."""
+        return (
+            self._outbox.find_by_request_key(tenant_id=tenant_id, request_key=request_key)
+            is not None
         )
 
     def send_prepared(

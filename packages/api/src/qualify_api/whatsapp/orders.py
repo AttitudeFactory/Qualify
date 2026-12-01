@@ -91,6 +91,7 @@ Pure: no I/O, no clock (the caller passes every instant).
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -790,6 +791,18 @@ def read_previous_orders(context: Mapping[str, Any] | None) -> tuple[PreviousOrd
     return tuple(out)
 
 
+def order_ready_request_key(thread_id: UUID, order: OrderSummary) -> str:
+    """The outbox `request_key` of «Pedido listo» for THIS order of THIS chat
+    (m-25192038): repeated taps of the owner queue one message (Bianki, 2026-11-30: three
+    in 20 s). A deliberate «Reenviar» sends without it. The order is named by its
+    provenance (`source_message_id`, else when it was confirmed), hashed to fit."""
+    identity = order.source_message_id or (
+        order.confirmed_at.isoformat() if order.confirmed_at is not None else ""
+    )
+    digest = hashlib.sha256(f"{thread_id}:{identity}".encode()).hexdigest()[:40]
+    return f"order-ready:{digest}"
+
+
 def order_ready_text(order: OrderSummary) -> str:
     """The «Pedido listo» quick reply: headline, one line per product, the total. A cart
     product not in Galería is named by its catalog code; an order in several currencies
@@ -829,6 +842,7 @@ __all__ = [
     "cart_needs_repair",
     "cart_product_ids",
     "cart_record",
+    "order_ready_request_key",
     "order_ready_text",
     "order_total_label",
     "order_totals",

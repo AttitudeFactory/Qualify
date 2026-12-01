@@ -712,7 +712,7 @@ def _order_card_body() -> rx.Component:
                 rx.hstack(
                     rx.button(
                         rx.icon("package-check", size=T.ICON_SM),
-                        "Pedido listo",
+                        rx.cond(S.order_ready_sent, "Reenviar pedido listo", "Pedido listo"),
                         on_click=S.send_order_ready,
                         loading=S.sending,
                         disabled=~S.can_compose,
