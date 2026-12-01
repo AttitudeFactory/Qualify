@@ -425,6 +425,9 @@ class AiPartsDue:
     wait_until: datetime
     #: m-25142982: the part was added to a made Clip — its video stays as it was.
     added: bool = False
+    #: m-25188613: when EVERY waiting part cannot continue the owner's own video
+    #: (`OWN_VIDEO_REASONS`), their codes: the email says why, «Nueva» or «Quitar».
+    own_video: frozenset[str] = frozenset()
 
 
 def _removable(clip: ClipView, row: AiPartRow) -> bool:
@@ -481,6 +484,11 @@ def _ai_part_due(
             if action is PartAction.REMOVE and not _removable(clip, row):
                 continue
             actions.add(str(action))
+    from qualify_creative.enums import OWN_VIDEO_REASONS  # noqa: PLC0415
+
+    # m-25188613: only when EVERY waiting part cannot continue the owner's own video
+    reasons = {row.failure_reason for row in waiting}
+    own_video = frozenset(str(r) for r in reasons) if reasons <= OWN_VIDEO_REASONS else frozenset()
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
     deadline = ai_part_deadline(failed_now) or mail.failed_at + CLIP_AI_PART_OWNER_WAIT
     return None, AiPartsDue(
@@ -488,6 +496,7 @@ def _ai_part_due(
         actions=frozenset(actions),
         wait_until=deadline,
         added=clip.brief is not None and is_added_part_brief(clip.brief),
+        own_video=own_video,
     )
 
 
@@ -562,6 +571,7 @@ def send_pending(
                     slots=ai_due.slots,
                     actions=ai_due.actions,
                     added=ai_due.added,
+                    own_video=ai_due.own_video,
                 )
             else:
                 outgoing = failure_mail(

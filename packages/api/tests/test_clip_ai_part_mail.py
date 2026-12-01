@@ -320,6 +320,79 @@ def test_an_own_video_that_cannot_be_continued_mails_no_retry(reason: str) -> No
     reason_closed, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
     assert reason_closed is None and due is not None
     assert due.actions == frozenset({"remove"})
+    assert due.own_video == frozenset({reason})
+
+
+@pytest.mark.parametrize("reason", ["extend_own_video_short", "extend_own_video_past_end"])
+def test_an_own_video_email_says_why_nueva_or_quitar_and_what_nueva_costs(reason: str) -> None:
+    """m-25188613 (ux-designer 2026-11-30): never «Elige «Quitar».» with «Volver a crearla
+    usa una vista previa…» — the reason, «Nueva» or «Quitar», and that «Nueva» costs one
+    vista previa (never a charge by surprise)."""
+    m = Mailing()
+    m.fail(0, reason=reason)
+    m.run()
+    assert m.send() == 1
+    (mail,) = m.mailer.sent
+    assert f"{template.OWN_VIDEO_WHY[reason]} {template.OWN_VIDEO_NEXT}" in mail.text
+    assert template.OWN_VIDEO_COST in mail.text
+    assert "Elige" not in mail.text and template.COST not in mail.text
+    assert "Volver a crear" not in mail.text
+    (row,) = m.outbox.rows
+    assert row.source_version == template.AI_PART_TEMPLATE_VERSION == "clip-ai-part-failed-v2"
+
+
+def test_a_part_of_another_kind_keeps_the_own_video_words_out() -> None:
+    """Only when EVERY waiting part failed for its own video: a mixed pass keeps the
+    usual list of actions."""
+    m = Mailing()
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    _, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert due is not None and due.own_video == frozenset()
+
+
+def _template_mail(**kwargs: Any) -> OutgoingMail:
+    args: dict[str, Any] = {
+        "to": EMAIL,
+        "business": BUSINESS,
+        "clip_id": uuid4(),
+        "wait_until": cap.datetime.now(cap.UTC),
+        "timezone": "America/Bogota",
+        "base_url": BASE,
+        "idempotency_key": "k",
+        "slots": (1,),
+        "actions": ("remove",),
+    }
+    return template.ai_part_failure_mail(**{**args, **kwargs})
+
+
+def test_own_video_words_with_several_parts_or_none_removable() -> None:
+    many = _template_mail(
+        slots=(1, 2), own_video=("extend_own_video_short", "extend_own_video_past_end")
+    )
+    assert template.OWN_VIDEO_NEXT_MANY in many.text
+    assert template.OWN_VIDEO_COST_MANY in many.text
+    assert not any(why in many.text for why in template.OWN_VIDEO_WHY.values())
+    kept = _template_mail(actions=(), own_video=("extend_own_video_past_end",))
+    assert template.OWN_VIDEO_NEXT_NO_REMOVE in kept.text
+    assert template.OWN_VIDEO_COST_NO_REMOVE in kept.text
+    assert "quít" not in kept.text.casefold() and "Quitar" not in kept.text
+    added = _template_mail(added=True, own_video=("extend_own_video_short",))
+    assert template.OWN_VIDEO_COST_ADDED in added.text
+
+
+def test_an_email_with_no_action_to_name_never_says_elige_alone() -> None:
+    """Nothing the email can name (only another mode, on the screen): it says where to
+    look, never «Elige .»."""
+    for slots in ((1,), (1, 2)):
+        mail = _template_mail(slots=slots, actions=("change_mode",))
+        assert template.NO_CHOICE in mail.text
+        assert "Elige" not in mail.text and "elige qué" not in mail.text
 
 
 # ---------------------------------------------------------------------------
@@ -459,17 +532,7 @@ def test_the_template_words() -> None:
     ]
     assert template.action_words(["change"]) == ["«Cambiar» (su descripción o sus fotos)"]
     with pytest.raises(ValueError):
-        template.ai_part_failure_mail(
-            to=EMAIL,
-            business=BUSINESS,
-            clip_id=uuid4(),
-            wait_until=cap.datetime.now(cap.UTC),
-            timezone="America/Bogota",
-            base_url=BASE,
-            idempotency_key="k",
-            slots=(1,),
-            actions=(),
-        )
+        _template_mail(slots=())
     for words in template.TEXTS:
         for english in ("post", "inbox", "clip", "draft", "retry", "email"):
             assert english not in words.casefold(), words
