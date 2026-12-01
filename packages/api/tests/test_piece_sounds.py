@@ -664,7 +664,7 @@ def test_a_probe_that_fails_outside_the_file_is_never_cached(
 
 
 def test_a_passing_decode_error_inside_the_probe_is_raised_not_silence(
-    tmp_path: Path, videos: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`probe_sound` answers «no sound» only for audio FFmpeg calls invalid data: a
     memory or I/O error while decoding propagates (it is never cached as silence)."""
