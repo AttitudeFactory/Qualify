@@ -313,10 +313,13 @@ def _row(key: str, accounts: Sequence[ac.ComparedAccount], best: Sequence[int]) 
 
 def _reel_fields(account: ac.ComparedAccount, *, now: datetime) -> dict[str, str]:
     """The account's best reel in the screen's reel card keys (`reels_ideas_vm.idea_card`)
-    — its cover plays it in place — without the lift overlay; its views in words."""
+    — its cover plays it in place — without RF-09's overlay (the lift and the badges): «en
+    ascenso» and «Top 10 %» are rows of the comparison already; its views in words."""
+    # RF-09's overlay (`reels_badges_view`) reads these keys: empty, nothing is painted
+    quiet = {"lift": "", "lift_tone": "", "lift_views": "", "rising": "", "top_rubro": ""}
     reel = account.best_reel
     if reel is None:
-        return {"key": "", "has_reel": "", "reel_views": MISSING}
+        return {"key": "", "has_reel": "", "reel_views": MISSING, **quiet}
     card = reels_ideas_vm.idea_card(Idea(rank=0, window_days=0, reel=reel, verdict=None), now=now)
     fields = {
         name: str(card.get(name, ""))
@@ -324,9 +327,8 @@ def _reel_fields(account: ac.ComparedAccount, *, now: datetime) -> dict[str, str
     }
     fields.update(
         has_reel="1",
-        lift="",
-        lift_tone="",
         reel_views=count_of(reel.views, "vistas") if reel.views is not None else MISSING,
+        **quiet,
     )
     return fields
 

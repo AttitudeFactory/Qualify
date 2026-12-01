@@ -149,6 +149,9 @@ def test_screen_marks_mejor_as_a_word_and_keeps_the_order() -> None:
     assert shown.columns[0]["has_reel"] == "1"
     assert shown.columns[0]["reel_views"] == "1.500 vistas"
     assert shown.columns[0]["lift"] == ""
+    # RF-09's overlay stays off the comparison's reel: its badges are rows here
+    for column in shown.columns:
+        assert column["rising"] == column["top_rubro"] == column["lift_views"] == ""
     assert shown.freshness == "Datos de: @uno hace 2 días · @dos hace 2 días · @tres hace 2 días"
 
 
