@@ -193,6 +193,14 @@ Herwin**. Si un día dejan de serlo, el offboarding de esa persona deja de ser r
 verificación se hizo en modo solo lectura, sin imprimir ningún valor: solo usuarios, huellas de
 llaves y metadatos. Se repite en cada offboarding y cuando alguien cambie una de estas piezas.
 
+**Excepción aprobada por el fundador (2026-11-30 · m-25190896):** un desarrollador tiene SSH al usuario
+`deploy`. Las filas «SSH `deploy`» y «`.env.prod` del VPS» se actualizaron ese día; el resto de
+la tabla sigue con la verificación del 2026-10-24. `deploy` está en el grupo `docker`, así que ese
+acceso **equivale a root**: alcanza `.env.prod`, la base de datos, los respaldos, Pedidos y el
+login de GHCR guardado en `/home/deploy/.docker/config.json`. En su offboarding no basta con
+borrar su línea: trátelo como acceso root en §3B (revisar las llaves de `root` y `deploy`, avisar
+al dueño de Pedidos) y aplique §4 a todo lo que pudo leer, incluido el token de GHCR.
+
 ### 7.1 Tabla
 
 | Credencial | Dueño previsto | Dueño verificado (2026-10-24) | ¿Coincide? |
@@ -200,8 +208,8 @@ llaves y metadatos. Se repite en cada offboarding y cuando alguien cambie una de
 | Token GHCR *classic* `read:packages` del VPS (§7.1 paso 4 de `despliegue-hetzner.md`) | Herwin | Usuario `hlrd93` en `/home/deploy/.docker/config.json` (archivo del 2026-10-07). Root no tiene login de GHCR (no hace falta: los deploys tiran las imágenes como `deploy`). | **Sí, por el usuario.** Matiz: el usuario de `docker login` lo escribe quien hace el login; GHCR autentica por el token. Comprobar el dueño real del token pide usarlo contra la API de GitHub, y no se hizo en esta revisión. Pendiente para el fundador: en *GitHub → Settings → Developer settings → Tokens (classic)* debe figurar un token `read:packages` con fecha de vencimiento; si no lo ve, el token es de otra persona → rotarlo (§4.2). |
 | `CLAUDE_CODE_OAUTH_TOKEN` (workflow `review`) | Herwin (su suscripción Claude) | El secreto lo creó `hlrd93` el 2026-10-05 18:14 UTC, desde `gh` en una sesión de Claude Code, y nunca se actualizó (registro de auditoría de la organización). **La cuenta de Claude que lo emitió no se puede ver**: los logs del workflow lo enmascaran y la acción no imprime la cuenta. | **Probable, sin verificar.** Lo subió Herwin; si el `claude setup-token` lo corrió él, es suyo. Para cerrarlo: el fundador lo regenera con `claude setup-token` en su Mac y lo sube con `gh secret set CLAUDE_CODE_OAUTH_TOKEN` (pide el valor por la terminal, nunca como argumento). |
 | SSH root del VPS (`just deploy`, `just env-push`, `just edge-install`; llega también a Pedidos) | Herwin | **Una sola llave** en `/root/.ssh/authorized_keys`: la de `~/.ssh/qualify_hetzner` del Mac del fundador (misma huella; en el servidor la línea no lleva comentario). No hay otros usuarios con llaves fuera de `root` y `deploy`. | **Sí.** |
-| SSH `deploy` | Herwin + CI | La misma llave del fundador, sin restricción, y `qualify-ci-deploy` con `command="/opt/qualify/bin/server-deploy.sh",restrict`. La mitad privada de la de CI está en el Mac del fundador y en el secreto `QUALIFY_DEPLOY_SSH_KEY`, que creó `hlrd93` el 2026-10-07. | **Sí.** |
-| `.env.prod` del VPS | Herwin | Solo se lee o escribe por SSH root o `deploy` (filas de arriba), así que hoy solo lo alcanza Herwin. | **Sí, por SSH.** Ver la discrepancia de abajo. |
+| SSH `deploy` | Herwin + CI + un desarrollador (excepción del 2026-11-30) | **Verificado 2026-11-30:** tres llaves. La del fundador, sin restricción; `qualify-ci-deploy` con `command="/opt/qualify/bin/server-deploy.sh",restrict` (su mitad privada está en el Mac del fundador y en el secreto `QUALIFY_DEPLOY_SSH_KEY`, que creó `hlrd93` el 2026-10-07); y la del desarrollador, sin restricción. `root` sigue con una sola llave, la del fundador. | **Sí, con la excepción.** |
+| `.env.prod` del VPS | Herwin | **2026-11-30:** se lee o escribe por SSH root o `deploy` (filas de arriba), así que lo alcanzan Herwin y el desarrollador de la excepción. | **No por SSH, por la excepción.** Ver también la discrepancia de abajo. |
 | Resto de secretos de Actions (`QUALIFY_DEPLOY_SSH_*`, `DEVOPS_WEBHOOK_*`) | Herwin | Todos creados por `hlrd93` (2026-10-07 y 2026-10-19). | **Sí.** |
 
 **Discrepancias y matices que hay que conocer:**

@@ -13,7 +13,7 @@ transcribed, which ones the product check reads, and the card the screen shows.
   subtitles; VE-04b keeps the timed stretches the same call brings).
 - **What the check reads** (`_candidates`): each window's most viewed, plus every
   account's own top in the widest one.
-- **What the screen says** (`reel_card`, `account_lifts`, `check_failure_reason`).
+- **What the screen says** (`reel_card`, `check_failure_reason`).
 
 The ONLY door that pays is `reel_runs.run`, called by the `reels-worker` (ADR 42 R4/R8);
 it stores everything it paid for in Postgres. Opening the screen only reads that
@@ -430,42 +430,6 @@ def embed_url(reel: dict[str, Any]) -> str:
 
 #: A reel is shown as an outlier of its account from this many times its typical views.
 LIFT_HIGHLIGHT = 2.0
-#: An account needs at least this many reels with views for "its typical" to mean much.
-LIFT_MIN_SAMPLE = 3
-
-
-def account_lifts(reels: Sequence[dict[str, Any]]) -> dict[str, float]:
-    """reel key → its views over the MEDIAN views of its own account's reels in the
-    month read (§ request 2026-10-15, card «C»: «x3.2 sobre su media»). The median, not
-    the mean: one viral reel must not make every other reel of the account look weak.
-    Free — it reads the reels already fetched. A reel without views, or of an account
-    with fewer than `LIFT_MIN_SAMPLE` measured reels, gets no lift."""
-    by_account: dict[tuple[str, str], list[int]] = {}
-    for reel in reels:
-        if reel.get("views"):
-            by_account.setdefault((reel["network"], reel["handle"]), []).append(reel["views"])
-    medians: dict[tuple[str, str], float] = {}
-    for account, views in by_account.items():
-        if len(views) >= LIFT_MIN_SAMPLE:
-            ordered = sorted(views)
-            mid = len(ordered) // 2
-            medians[account] = (
-                ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
-            )
-    return {
-        _reel_key(r): r["views"] / medians[(r["network"], r["handle"])]
-        for r in reels
-        if r.get("views") and medians.get((r["network"], r["handle"]))
-    }
-
-
-def lift_label(lift: float | None) -> tuple[str, str]:
-    """`(label, tone)` of a lift: «x3.2 sobre su media» (ok from `LIFT_HIGHLIGHT`,
-    neutral above 1), "" at or under the account's typical reel."""
-    if lift is None or lift < 1.1:
-        return "", ""
-    figure = f"x{lift:.1f}".replace(".0", "") if lift < 10 else f"x{round(lift)}"
-    return f"{figure} sobre su media", ("ok" if lift >= LIFT_HIGHLIGHT else "neutral")
 
 
 def reel_card(
@@ -474,12 +438,10 @@ def reel_card(
     now: float,
     reason: str = "",
     *,
-    lift: float | None = None,
     review: reels_ai.ReelReview | None = None,
     cover: CoverFn | None = None,
 ) -> dict[str, str]:
     seconds = reel.get("seconds")
-    lift_text, lift_tone = lift_label(lift)
     return {
         "key": _reel_key(reel),
         "rank": str(rank),
@@ -508,8 +470,9 @@ def reel_card(
         # card «C» (§ 2026-10-15): the reel's own MP4 (streamed, just the video), how it
         # does against its account, and what it is
         "video": str(reel.get("video") or ""),
-        "lift": lift_text,
-        "lift_tone": lift_tone,
+        # RF-09 (m-25119466): the only «sobre su media» a card shows is its «En ascenso»
+        # badge's, filled by the screen (`Qualify/reels_badges_vm.py`)
+        "lift": "",
         "format": review.format if review and review.format != "otro" else "",
         "hook": review.hook if review and review.hook != "otro" else "",
         "affinity": review.affinity if review else "",
@@ -567,7 +530,6 @@ __all__ = [
     "Referente",
     "ReviewFn",
     "TranscribeFn",
-    "account_lifts",
     "age_label",
     "brand_competitors",
     "brand_referentes",
@@ -576,7 +538,6 @@ __all__ = [
     "check_failure_reason",
     "default_repository",
     "embed_url",
-    "lift_label",
     "public_url",
     "reel_card",
     "reel_pages",

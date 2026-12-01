@@ -654,7 +654,7 @@ def _public_reel(reel: dict[str, Any], now: datetime) -> PublicReel:
 
 def _reel_dict(reel: PublicReel, ref: reels.Referente | None, caption_url: str) -> dict[str, Any]:
     """A stored reel in the shape the pipeline's helpers read (`reels._candidates`,
-    `reels.transcribe_one`, `reels.account_lifts`)."""
+    `reels.transcribe_one`)."""
     if reel.network == "instagram":
         url = f"https://www.instagram.com/reel/{reel.reel_id}/"
     else:

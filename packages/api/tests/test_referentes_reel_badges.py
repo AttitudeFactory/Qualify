@@ -415,10 +415,14 @@ def test_two_businesses_only_ever_get_badges_for_their_own_reels() -> None:
     w.ok_run(b, reels_b[3], ids_b[3])
     store = rb.MemoryReelBadgeStore([*reels_a, *reels_b])
 
+    def shown(seen: rv.ReviewedReels) -> list[PublicReel]:
+        """What the screen passes: only the reels it shows (ideas + «Más reels revisados»)."""
+        return [idea.reel for idea in seen.ideas] + [item.reel for item in seen.more]
+
     seen_a = rv.reviewed_reels(a[0], a[1], store=w.runs, library=w.library, now=NOW)
-    badges_a = rb.badges_for_reviewed(a[0], seen_a, store=store, now=NOW)
+    badges_a = rb.reel_badges(a[0], shown(seen_a), store=store, now=NOW)
     seen_b = rv.reviewed_reels(b[0], b[1], store=w.runs, library=w.library, now=NOW)
-    badges_b = rb.badges_for_reviewed(b[0], seen_b, store=store, now=NOW)
+    badges_b = rb.reel_badges(b[0], shown(seen_b), store=store, now=NOW)
 
     assert set(badges_a) == {("instagram", "cafea-3")}
     assert set(badges_b) == {("instagram", "cafeb-3")}
@@ -429,4 +433,4 @@ def test_two_businesses_only_ever_get_badges_for_their_own_reels() -> None:
                 assert other not in repr(badge)
                 assert str(a[0]) not in repr(badge) and str(b[0]) not in repr(badge)
     # the badges of a business's reels depend on public data only, never on who asks
-    assert rb.badges_for_reviewed(b[0], seen_a, store=store, now=NOW) == badges_a
+    assert rb.reel_badges(b[0], shown(seen_a), store=store, now=NOW) == badges_a

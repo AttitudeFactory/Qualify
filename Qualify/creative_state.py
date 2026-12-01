@@ -606,7 +606,13 @@ _PICKER_TARGETS: dict[str, tuple[str, bool]] = {
     "slide_style": ("image", False),
     #: round 13: the avatar's references — photos and its one reference video
     "avatar_refs": ("mixed", True),
+    #: m-25143472: «Mostrar a la IA»'s choice (`clip_ref_pending`), photos and videos —
+    #: the reused selectors pick into it, «Agregar N fotos» puts it on the tracks
+    "ref_photo": ("image", True),
+    "ref_video": ("video", True),
 }
+#: m-25143472: the picker targets of the reference tracks (`clip_refs_vm.PICK_TARGETS`).
+REF_PICK_TARGETS = tuple(clip_refs_vm.PICK_TARGETS.values())
 #: A mixed slot's file goes to the single-type slot of its type.
 _MIXED_SLOTS: dict[str, dict[str, str]] = {
     "slide_media": {"image": "slide", "video": "slide_reference"},
@@ -631,6 +637,9 @@ MEDIA_DRAWER_PRODUCT = "product"
 #: The Clip drawer's tabs (the same sources, every kind of file at once).
 CLIP_SOURCE_TABS = ("catalog", "gallery", "upload", "pieces", "inspiration")
 PINTEREST_IMAGE_TARGETS = ("products", "background", "slide", "slide_media", "clip_images")
+#: m-25143472: where a Pin's image can go — the slots, and «Mostrar a la IA»'s photos (a
+#: Pin's image only guides the AI; it never goes into a slot's own list).
+PINTEREST_TARGETS = (*PINTEREST_IMAGE_TARGETS, "ref_photo")
 #: The slots whose picker can search inspiration — every one (§ requests 2026-10-19:
 #: Flyer, Avatar's product photos and reference video too); the licence guard
 #: (`qualify_api.stock.guard`) allows stock in all of them.
@@ -645,6 +654,8 @@ _INSPIRATION_TARGETS = (
     "slide_media",
     "slide_style",
     "avatar_refs",
+    "ref_photo",
+    "ref_video",
 )
 #: The slots with no «Tus productos» tab (the catalog holds products, not places or
 #: motion): they open on «Tu Galería».
@@ -2027,6 +2038,18 @@ class CreativeState(rx.State):
     #: despliegue por parte (Deivid, 2026-11-30): while folded, the parts unfolded again
     #: one by one, by their stable key (`clip_refs_vm.fold_rows`' ``key``)
     _clip_refs_open: list[str] = []
+    #: m-25143472 (P2=B): what is chosen in «Mostrar a la IA», in order — each
+    #: `{key, kind, origin, source_id, name, thumb, source}`; kept across sources, let go
+    #: when the kind changes, put on the tracks by «Agregar N fotos».
+    clip_ref_pending: list[dict[str, str]] = []
+    #: the source open in the list («¿De dónde?», `clip_refs_vm.SOURCES`; "" = none).
+    clip_ref_source: str = ""
+    #: the last source used this session: it opens by itself next time (§2.4).
+    _clip_ref_last_source: str = ""
+    #: «De tus publicaciones»: the carousel opened to choose its photos (its piece id).
+    clip_ref_piece_open: str = ""
+    #: what the tab said last (the kind changed and the choice was let go, a refusal).
+    clip_ref_tab_note: str = ""
     #: ED-06 (m-25026636, PR 7): «Hacer uno parecido» with `QUALIFY_CLIP_AI_PARTS` on — the
     #: reel's plan is on «Arma tu video»'s timeline as blocks (`plan_blocks`), under the
     #: «Video de inspiración» card, instead of «Orden del clip»'s list.
@@ -4240,7 +4263,12 @@ class CreativeState(rx.State):
                 self._settle_stuck_enhance()
             # A part-sheet Back must keep the row mounted for Radix's return focus.
             # All authentication and data reads below still run for this navigation.
-            self.create_loading = not (warm_close or warm_editor)
+            # RF-10 (m-25119468): «Comparar cuentas» on the reels ideas has its own history
+            # step (`?comparar=`); opening, closing or the phone's «atrás» over it is a
+            # `popstate` on the page already loaded — the ideas screen stays mounted (its
+            # side, filters and list), never swapped for «Cargando el generador»
+            warm_ideas = not warm_close and not warm_editor and self._ideas_history_warm()
+            self.create_loading = not (warm_close or warm_editor or warm_ideas)
             self.create_error = ""
             if not warm_editor:
                 # m-25017273: a photo upload the network cut (or a reload) never reached
@@ -4891,6 +4919,27 @@ class CreativeState(rx.State):
             and self.create_entered
             and not self.create_loading
             and self.clip_editor_on_screen
+            and identity[1:] == (self._brand_id, self._create_session_id())
+        )
+
+    def _ideas_history_warm(self) -> bool:
+        """RF-10: this `load_create` is a history step of «Ideas para tus reels» on the page
+        already loaded — the same business, the same socket, the ideas on screen and not
+        loading, and the address still the ideas' (`?modo=ideas`; «Comparar cuentas» keeps
+        it on both of its entries): the workspace stays (like `_clip_editor_history_warm`).
+        Another `modo` of /create loads as before (review)."""
+        identity = self._create_loaded_identity
+        try:
+            params = self.router.url.query_parameters
+        except AttributeError:  # no router outside a request (tests)
+            params = {}
+        return bool(
+            len(identity) == 3
+            and all(identity)
+            and self.create_entered
+            and not self.create_loading
+            and self.gen_mode == "discover"
+            and create_mode_from_query(params) == IDEAS_MODE
             and identity[1:] == (self._brand_id, self._create_session_id())
         )
 
@@ -5978,6 +6027,9 @@ class CreativeState(rx.State):
             "slide_media": [current.get("photo_key", ""), current.get("ref_key", "")],
             "slide_style": [current.get("guide_key", "")],
             "avatar_refs": [*(i["key"] for i in self.ref_items), self.reference_video_key],
+            # m-25143472: what «Mostrar a la IA» has chosen, by kind
+            "ref_photo": [p["key"] for p in self.clip_ref_pending if p.get("kind") == "photo"],
+            "ref_video": [p["key"] for p in self.clip_ref_pending if p.get("kind") == "video"],
         }
 
     @rx.var
@@ -6264,6 +6316,17 @@ class CreativeState(rx.State):
                 return
             if not self._inspiration_allowed(target):
                 return
+            if target in REF_PICK_TARGETS:
+                # m-25143472 (code review): «Mostrar a la IA» refuses BEFORE importing —
+                # no tracks, another kind shown, or the part full (the foot says it)
+                kind = clip_refs_vm.KIND_OF_TARGET[target]
+                if not self._clip_refs_live() or kind != self.clip_ref_kind:
+                    return
+                known_ref = self.inspiration_hit_keys.get(inspiration_hit_ref(media, choice_id), "")
+                chosen = known_ref and known_ref in self._clip_ref_chosen_keys(kind)
+                if not chosen and self._clip_ref_full_line(kind):
+                    self.clip_ref_tab_note = ""
+                    return
             known = self.inspiration_hit_keys.get(inspiration_hit_ref(media, choice_id), "")
             if known and known in self._inspiration_files:
                 self._clip_cap_begin()  # ED-12 review: its own count, never an earlier one
@@ -6492,6 +6555,16 @@ class CreativeState(rx.State):
             return
         name = self._pickable(source, key, spec[0])
         if name is None:
+            return
+        if target in REF_PICK_TARGETS:
+            # m-25143472: «Mostrar a la IA» — into the choice, never into the Clip's media
+            self._clip_ref_toggle(
+                clip_refs_vm.KIND_OF_TARGET[target],
+                key,
+                name=name,
+                source=source,
+                source_id=self._clip_ref_source_id(source, key),
+            )
             return
         if target in ("part_images", "part_videos"):
             if not self.reel_edit_open:
@@ -8116,6 +8189,7 @@ class CreativeState(rx.State):
             ai_block_vm.plans(self.clip_ai_parts, references=True),
             clip_refs_vm.ai_spans(media),
             clip_editor_vm.media_total(media),
+            pins=self.source_pins,  # m-25143472: a Pin's image names its Pin
         )
 
     def _clip_ref_thumbs(self, keys: Sequence[str] = ()) -> dict[str, str]:
@@ -8464,10 +8538,28 @@ class CreativeState(rx.State):
         return clip_refs_vm.NO_PRODUCT_MEDIA.get(self.clip_ref_kind, "")
 
     @rx.event
-    def set_clip_ref_kind(self, value: str | list[str]) -> None:
+    def set_clip_ref_kind(self, value: str | list[str]) -> list[Any]:
+        """«Foto · Video · Audio». m-25143472: what was chosen of another kind is let go
+        and said (§2.5); the source open stays when the new kind offers it, else the
+        first one opens (§2.3)."""
         kind = value[0] if isinstance(value, list) and value else value
-        if kind in clip_refs_vm.KINDS:
-            self.clip_ref_kind = str(kind)
+        if kind not in clip_refs_vm.KINDS or kind == self.clip_ref_kind:
+            return []
+        self.clip_ref_kind = str(kind)
+        self.clip_ref_pending, line = clip_refs_vm.keep_kind(self.clip_ref_pending, str(kind))
+        self.clip_ref_tab_note = line
+        self.clip_ref_piece_open = ""
+        offered = self._clip_ref_sources()
+        if self.clip_ref_source not in offered:
+            return self._clip_ref_open_source(
+                clip_refs_vm.open_source(
+                    str(kind),
+                    self._clip_ref_last_source,
+                    has_catalog=bool(self.catalog_items),
+                    product_videos=self._clip_ref_product_videos(),
+                )
+            )
+        return []
 
     @rx.event
     def open_clip_refs_folded(self) -> list[Any]:
@@ -8485,7 +8577,7 @@ class CreativeState(rx.State):
         """«Agregar → Mostrar a la IA» off without AI parts (its note says why)."""
         return self._clip_ai_on() and not self._clip_ai_tokens()
 
-    def _clip_open_refs(self, target: str = "") -> list[Any]:
+    def _clip_open_refs(self, target: str = "", source: str = "") -> list[Any]:
         """«Agregar → Referencia para la IA» (or the AI part's «Agregar una referencia»):
         the side panel on its tab; the products are read as «Tus productos» reads them."""
         if not self._clip_ai_on():
@@ -8495,6 +8587,16 @@ class CreativeState(rx.State):
         loads = self._tab_loads("catalog") if not self.catalog_items else None
         if loads is not None:
             events += loads if isinstance(loads, list) else [loads]
+        # m-25143472 (§2.4): the last source used opens by itself
+        events += self._clip_ref_open_source(
+            source
+            or clip_refs_vm.open_source(
+                self.clip_ref_kind,
+                self._clip_ref_last_source,
+                has_catalog=bool(self.catalog_items),
+                product_videos=self._clip_ref_product_videos(),
+            )
+        )
         return events
 
     @rx.event
@@ -8564,29 +8666,381 @@ class CreativeState(rx.State):
         }
         if key not in known:
             return []
-        return self._clip_ref_put(kind, [key], source="catalog")
+        # m-25143472 (P2=B): chosen (or let go), with its number; «Agregar» puts them
+        name = next(
+            (
+                str(p.get("name") or "")
+                for p in self.catalog_items
+                if key in str(p.get("photo_keys") or "").split("\n")
+                or key in str(p.get("video_keys") or "").split("\n")
+            ),
+            "",
+        )
+        self._clip_ref_toggle(kind, key, name=name, source="catalog")
+        return []
 
     @rx.event
     async def handle_clip_ref_uploads(self, files: list[rx.UploadFile]) -> list[Any]:
-        """«Subir de tu teléfono»: the file stored as «Subir» stores it (the business's own
+        """«De tu dispositivo»: the file stored as «Subir» stores it (the business's own
         folder) and put under the AI part aimed at — only the types the contract takes
         (`reference_type`); another is said and never stored. Nothing is read nor paid."""
         if not files or not self._clip_ai_on():
             return []
         kind = self.clip_ref_kind
-        kept = [f for f in files if clip_refs_vm.kind_of_key(f.name or "") == kind][:1]
-        if not kept:
+        typed = [f for f in files if clip_refs_vm.kind_of_key(f.name or "") == kind]
+        if not typed:
             self._clip_say(clip_refs_vm.WRONG_TYPE)
             return []
         if self._clip_ref_room(kind) is None:
             return []  # nothing is stored that could not go in
+        # m-25143472 (UX review): several at once, up to what still fits — nothing is
+        # stored past the cap (the foot says it)
+        room = self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind))
+        kept = typed[: max(room, 0)]
+        if not kept:
+            return []
         self.upload_error = ""
         saved = await self._save_uploads(kept)
         if not saved:
             if self.upload_error:
                 self._clip_say(self.upload_error)
             return []
-        return self._clip_ref_put(kind, [saved[0][0]])
+        # m-25143472 (P2=B): each upload is chosen with the rest, «Agregar» puts them
+        for key, name in saved:
+            self._clip_ref_toggle(kind, key, name=name, source="upload")
+        self._clip_ref_used_source(clip_refs_vm.SRC_PHONE)
+        return []
+
+    @rx.var
+    def clip_ref_upload_room(self) -> int:
+        """How many files «De tu dispositivo» still takes (`max_files`, at least 1)."""
+        if not self._clip_refs_live():
+            return 1
+        kind = self.clip_ref_kind
+        return max(self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind)), 1)
+
+    @rx.var
+    def clip_ref_phone_picks(self) -> list[dict[str, str]]:
+        """«De tu dispositivo»: what was uploaded and chosen, shown under its zone with its
+        number (a tap lets it go)."""
+        return [
+            {
+                "key": str(p["key"]),
+                "name": str(p.get("name") or ""),
+                "thumb": str(p.get("thumb") or ""),
+            }
+            for p in clip_refs_vm.pending_of(self.clip_ref_pending, self.clip_ref_kind)
+            if p.get("source") == "upload"
+        ]
+
+    @rx.var
+    def clip_ref_held(self) -> list[str]:
+        """The files of the kind already under the AI part aimed at: their tiles show
+        «Ya está», drawn off."""
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        if span is None:
+            return []
+        return sorted(
+            clip_refs_vm.held_keys(
+                self.clip_refs, span, self.clip_ref_kind, self._clip_refs_total()
+            )
+        )
+
+    @rx.event
+    def drop_clip_ref_pick(self, key: str) -> None:
+        """A chosen tile of «De tu dispositivo» tapped: let go (the numbers close up)."""
+        self.drop_clip_ref_pending(str(key))
+        self.clip_ref_tab_note = ""
+
+    # -- m-25143472 (PR A): the sources of «Mostrar a la IA», several at once -----------
+
+    def _clip_ref_product_videos(self) -> bool:
+        """A product holds a video: «Video» offers «De tus productos» (§2.3)."""
+        return any(str(p.get("video_keys") or "").strip() for p in self.catalog_items)
+
+    def _clip_ref_sources(self) -> list[str]:
+        return clip_refs_vm.sources_for(
+            self.clip_ref_kind, product_videos=self._clip_ref_product_videos()
+        )
+
+    def _clip_ref_span(self) -> Mapping[str, Any] | None:
+        """The AI part what is chosen goes under: the panel's, else the playhead's."""
+        return clip_refs_vm.target_span(
+            self._clip_ai_spans(), self.clip_edit_playhead, self._clip_ref_target
+        )
+
+    def _clip_ref_cap(self, kind: str) -> int:
+        return int(clip_refs_vm.caps().get(kind) or 0)
+
+    def _clip_ref_left(self, kind: str) -> int:
+        """How many files of `kind` still fit under the AI part aimed at: the model's
+        cap less what is under it already, each key once (`clip_refs_vm.room_left`)."""
+        span = self._clip_ref_span()
+        if span is None:
+            return 0
+        return clip_refs_vm.room_left(
+            self.clip_refs, span, kind, self._clip_refs_total(), self._clip_ref_cap(kind)
+        )
+
+    def _clip_ref_chosen_keys(self, kind: str) -> list[str]:
+        return [str(p["key"]) for p in clip_refs_vm.pending_of(self.clip_ref_pending, kind)]
+
+    def _clip_ref_full_line(self, kind: str) -> str:
+        """Why nothing more of `kind` can be chosen ("" = it can): the signed «Llegaste a
+        9 fotos…» once the choice reached the cap, or «La parte con IA 1 ya tiene…» when
+        the part was full before."""
+        span = self._clip_ref_span()
+        if span is None:
+            return clip_refs_vm.NO_AI_PART
+        left = self._clip_ref_left(kind)
+        count = len(self._clip_ref_chosen_keys(kind))
+        if count < left:
+            return ""
+        cap = self._clip_ref_cap(kind) or clip_refs_vm.REFERENCES_MAX
+        if count == 0:
+            return clip_refs_vm.cap_full(kind, int(span["n"]), cap)
+        return clip_refs_vm.cap_reached_line(kind, cap, int(span["n"]))
+
+    def _clip_ref_source_id(self, source: str, key: str) -> str:
+        """What names a picked file's source: a publication's id, else ""."""
+        if source == "pieces":
+            item = next((i for i in self.piece_items if i.get("key") == key), {})
+            return str(item.get("piece") or "")
+        return ""
+
+    def _clip_ref_toggle(
+        self, kind: str, key: str, *, name: str = "", source: str = "", source_id: str = ""
+    ) -> None:
+        """A file tapped in any source: chosen with its number, or let go; refused past
+        the cap or when it is under the part already («Ya está») — the tab says why."""
+        if kind != self.clip_ref_kind or self._clip_ref_span() is None:
+            return
+        origin = clip_refs_vm.ORIGIN_OF_SOURCE.get(source, "owner")
+        thumbs = self._clip_ref_thumbs([key])
+        pick = {
+            "key": key,
+            "kind": kind,
+            "origin": origin,
+            "source_id": source_id,
+            "name": name,
+            "thumb": thumbs.get(key, "") or self.piece_views.get(key, ""),
+            "source": source,
+        }
+        span = self._clip_ref_span()
+        held = (
+            clip_refs_vm.held_keys(self.clip_refs, span, kind, self._clip_refs_total())
+            if span is not None
+            else set()
+        )
+        self.clip_ref_pending, why = clip_refs_vm.toggle_pending(
+            self.clip_ref_pending, pick, room=self._clip_ref_left(kind), held=held
+        )
+        if why == "held":
+            self.clip_ref_tab_note = clip_refs_vm.ALREADY_HERE_LINE[kind].format(
+                n=span["n"] if span is not None else 1
+            )
+        elif why == "cap":
+            # UX review: the cap is said once, in the foot (`clip_ref_foot`)
+            self.clip_ref_tab_note = ""
+        else:
+            self.clip_ref_tab_note = ""
+            self._clip_ref_used_source(self.clip_ref_source)
+
+    def _clip_ref_used_source(self, source: str) -> None:
+        if source in clip_refs_vm.SOURCES:
+            self._clip_ref_last_source = source
+
+    def _clip_ref_open_source(self, source: str) -> list[Any]:
+        """The source `source` opens in the list (one at a time) and what it reads the
+        first time it shows (its publications, the Galería, the banks, the boards)."""
+        if not self._clip_ai_on():
+            return []
+        offered = self._clip_ref_sources()
+        if source not in offered:
+            source = ""
+        if not source and len(offered) == 1:
+            source = offered[0]  # UX review: a kind with one source keeps it open (Audio)
+        self.clip_ref_source = source
+        self.clip_ref_piece_open = ""
+        if source == clip_refs_vm.SRC_PINTEREST:
+            from .pinterest_state import PinterestState  # noqa: PLC0415
+
+            self._pinterest_context_epoch += 1
+            return [PinterestState.open_picker(clip_refs_vm.PICK_TARGETS["photo"])]
+        tab = {
+            clip_refs_vm.SRC_PIECES: "pieces",
+            clip_refs_vm.SRC_GALLERY: "gallery",
+            clip_refs_vm.SRC_STOCK: "inspiration",
+            clip_refs_vm.SRC_PRODUCTS: "catalog",
+        }.get(source, "")
+        loads = self._tab_loads(tab) if tab else None
+        events = [] if loads is None else (loads if isinstance(loads, list) else [loads])
+        if source == clip_refs_vm.SRC_GALLERY and self.clip_ref_kind in clip_refs_vm.PICK_TARGETS:
+            from .gen_gallery_pick_state import GenGalleryPickState  # noqa: PLC0415
+
+            # its tiles show what is chosen, with the numbers of the whole choice
+            events.append(
+                GenGalleryPickState.sync_for(clip_refs_vm.PICK_TARGETS[self.clip_ref_kind])
+            )
+        return events
+
+    @rx.event
+    def set_clip_ref_source(self, value: str | list[str]) -> list[Any]:
+        """A source's header tapped: it opens (the one before closes) or, open, closes.
+        What is chosen stays (§2.5)."""
+        if not self._clip_ai_on():
+            return []
+        source = value[0] if isinstance(value, list) and value else value
+        return self._clip_ref_open_source(str(source or ""))
+
+    @rx.var
+    def clip_ref_sources_offered(self) -> list[str]:
+        """The sources the kind shown offers (§2.3): the others are not drawn."""
+        return self._clip_ref_sources() if self._clip_ai_on() else []
+
+    @rx.var
+    def clip_ref_source_lines(self) -> dict[str, str]:
+        """Each source's line for the kind shown («Las fotos de tu catálogo»…)."""
+        return dict(clip_refs_vm.SOURCE_LINES.get(self.clip_ref_kind, {}))
+
+    @rx.var
+    def clip_ref_pin_numbers(self) -> dict[str, str]:
+        """«De Pinterest»: each chosen Pin's number, by the Pin's id (its tile)."""
+        numbers = clip_refs_vm.pending_numbers(self.clip_ref_pending, "photo")
+        return {
+            str(p["source_id"]): numbers[str(p["key"])]
+            for p in clip_refs_vm.pending_of(self.clip_ref_pending, "photo")
+            if p.get("origin") == "pinterest" and p.get("source_id")
+        }
+
+    @rx.var
+    def clip_ref_numbers(self) -> dict[str, str]:
+        """Each chosen file's number, by its key (the disc of `choice_card_number`)."""
+        return clip_refs_vm.pending_numbers(self.clip_ref_pending, self.clip_ref_kind)
+
+    @rx.var
+    def clip_ref_foot(self) -> dict[str, str]:
+        """The tab's foot: its live line, the button's words, whether it is off, the
+        cap's words above the grid (amber) and «Solo para guiar a la IA…» under the button
+        while something chosen comes from Inspiración or Pinterest."""
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        if span is None:
+            return {
+                "status": "",
+                "button": clip_refs_vm.ADD_NONE,
+                "off": "1",
+                "cap": "",
+                "guide": "",
+            }
+        kind = self.clip_ref_kind
+        chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
+        left = self._clip_ref_left(kind)
+        cap = self._clip_ref_cap(kind) or clip_refs_vm.REFERENCES_MAX
+        full = self._clip_ref_full_line(kind)
+        # code review: by the file's key, as the server judges it
+        pins = self._clip_pin_keys()
+        guide = any(clip_refs_vm.guide_only(str(p.get("key") or ""), pins) for p in chosen)
+        return {
+            "status": clip_refs_vm.foot_line(kind, len(chosen), left, int(span["n"]), cap),
+            "button": clip_refs_vm.foot_button(kind, len(chosen)),
+            "off": "" if chosen else "1",
+            "cap": full if chosen else "",
+            "guide": "1" if guide else "",
+        }
+
+    @rx.var
+    def clip_ref_full(self) -> bool:
+        """Nothing more of the kind fits: the tiles not chosen are drawn off."""
+        if not self._clip_refs_live():
+            return False
+        return bool(self._clip_ref_full_line(self.clip_ref_kind))
+
+    @rx.var
+    def clip_ref_where_many(self) -> str:
+        """The box on top (§3): where what is chosen goes, and that it is not in the video."""
+        span = self._clip_ref_span() if self._clip_ai_on() else None
+        if span is None:
+            return clip_refs_vm.NO_AI_PART if self._clip_ai_on() else ""
+        return clip_refs_vm.WHERE_MANY.format(n=span["n"])
+
+    @rx.var
+    def clip_ref_piece_tiles(self) -> list[dict[str, str]]:
+        """«De tus publicaciones»: one tile per publication with a file of the kind."""
+        if not self._clip_ai_on() or self.clip_ref_kind == "audio":
+            return []
+        return clip_refs_vm.piece_tiles(self.piece_items, self.clip_ref_kind, self.clip_ref_pending)
+
+    @rx.var
+    def clip_ref_piece_files(self) -> list[dict[str, str]]:
+        """The carousel opened (P4=A): its photos, each chosen one by one."""
+        if not self.clip_ref_piece_open:
+            return []
+        return clip_refs_vm.piece_files(
+            self.piece_items, self.clip_ref_piece_open, self.clip_ref_kind
+        )
+
+    @rx.var
+    def clip_ref_piece_title(self) -> str:
+        """«Combo Vecino · carrusel de 4 fotos»."""
+        tile = next(
+            (t for t in self.clip_ref_piece_tiles if t["piece"] == self.clip_ref_piece_open),
+            None,
+        )
+        return clip_refs_vm.carousel_line(tile["label"], int(tile["count"])) if tile else ""
+
+    @rx.event
+    def pick_clip_ref_piece(self, piece: str) -> None:
+        """A publication tapped: a carousel opens (or closes) to choose its photos one by
+        one (P4=A); a publication of one file is chosen (or let go) at once."""
+        files = clip_refs_vm.piece_files(self.piece_items, str(piece), self.clip_ref_kind)
+        if not files:
+            return
+        if len(files) > 1:
+            self.clip_ref_piece_open = "" if self.clip_ref_piece_open == piece else str(piece)
+            return
+        self.clip_ref_piece_open = ""
+        target = clip_refs_vm.PICK_TARGETS.get(self.clip_ref_kind)
+        if target is not None:
+            self._pick(target, "pieces", files[0]["key"])
+
+    @rx.event
+    def pick_clip_ref_piece_file(self, key: str) -> None:
+        """One photo (or video) of a publication, chosen or let go."""
+        target = clip_refs_vm.PICK_TARGETS.get(self.clip_ref_kind)
+        if target is not None:
+            self._pick(target, "pieces", str(key))
+
+    @rx.event
+    def add_clip_ref_pending(self) -> list[Any]:
+        """«Agregar N fotos»: one block per chosen file under the AI part aimed at, as
+        long as it, in the order of their numbers, stacked (§2.5); the panel closes and
+        the first is chosen. Refused past the part's cap or the 40 references."""
+        kind = self.clip_ref_kind
+        chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
+        if not chosen or not self._clip_refs_live():
+            return []
+        span = self._clip_ref_room(kind, len(chosen))
+        if span is None:
+            return []
+        items, uids = clip_refs_vm.add_pending(self.clip_refs, chosen, kind, span)
+        self._clip_notice_done()
+        self._clip_refs_store(items)
+        # m-25142725 (plegar): the part they went under unfolds (they share it)
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(uids[0]))
+        self.clip_ref_pending = [p for p in self.clip_ref_pending if p.get("kind") != kind]
+        self.clip_ref_tab_note = ""
+        self._clip_ref_target = ""
+        self._prune_pinterest_sources()
+        events = list(self._clip_close_flow())
+        events += self._clip_choose(clip_refs_vm.ref_id(uids[0]))
+        self._clip_say(clip_refs_vm.added_many_line(kind, len(uids), int(span["n"])))
+        return events
+
+    def drop_clip_ref_pending(self, key: str) -> bool:
+        """«Tu Galería»: a chosen tile tapped again is let go."""
+        before = len(self.clip_ref_pending)
+        self.clip_ref_pending = [p for p in self.clip_ref_pending if p.get("key") != key]
+        return len(self.clip_ref_pending) != before
 
     def _clip_refs_put_product(self, product_id: str, name: str, keys: list[str]) -> None:
         """Decision 2: the chosen product's photos as ONE block along the whole video,
@@ -8822,7 +9276,11 @@ class CreativeState(rx.State):
         """«Usar también como referencia» in the panel of an own photo or video."""
         if not self._clip_refs_live():
             return False
-        return self.clip_tl_chosen.get("kind", "") in ("photo", "video")
+        chosen = self.clip_tl_chosen
+        # m-25143472: a block that only guides the AI is MOVED («Pasar a referencias»)
+        if chosen.get("nfv"):
+            return False
+        return chosen.get("kind", "") in ("photo", "video")
 
     @rx.event
     def copy_clip_block_to_refs(self) -> list[Any]:
@@ -8874,6 +9332,306 @@ class CreativeState(rx.State):
         )
         self.clip_edit_notice = line if used else f"{line} {clip_refs_vm.COPIED_UNUSED}"
         return events
+
+    # -- m-25143472: what only guides the AI, inside the video (P5, P6, P7, P9) ----------
+
+    def _clip_pin_keys(self) -> set[str]:
+        return {str(s.get("image_key") or "") for s in self.source_pins} - {""}
+
+    def _clip_nfv_keys(self, media: Sequence[Mapping[str, Any]] | None = None) -> dict[str, str]:
+        """The timeline's photos and videos that only guide the AI, by their KEY as the
+        server judges them (`clip_refs_vm.guide_only`: a stock key, a Pin's image) —
+        key → "stock"/"pinterest". Only with the AI parts on."""
+        if not self._clip_ai_on():
+            return {}
+        pins = self._clip_pin_keys()
+        out: dict[str, str] = {}
+        for item in media if media is not None else self._clip_tl_media():
+            if item.get("kind") not in ("photo", "video"):
+                continue
+            key = str(item.get("key") or "")
+            found = clip_refs_vm.guide_only(key, pins)
+            if found:
+                out[key] = found
+        return out
+
+    def _clip_nfv_blocks(self) -> list[dict[str, str]]:
+        """P9=A: each block `j` the server would refuse with `reference_not_for_video`
+        (`segments[j].key`, the contract's own `not_for_video_problems`), as the card
+        under the line names it — «La foto 3 de «Fotos y videos» es de Inspiración…» —
+        with its short words for «Siguiente» and what its buttons do."""
+        if not self._clip_ai_on():
+            return []
+        segments = self._clip_ai_segments()
+        pins = self._clip_pin_keys()
+        bad = clip_refs_vm.not_for_video_blocks(segments, pins)
+        if not bad:
+            return []
+        media = self._clip_tl_media()
+        with_ai = bool(self._clip_ai_tokens())
+        out: list[dict[str, str]] = []
+        # code review: the block is found by `segments[j].key` (never its position), and
+        # one card per file — a video cut in pieces is one file
+        seen: set[str] = set()
+        for at in bad:
+            key = str(segments[at].get("key") or "") if at < len(segments) else ""
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            place = next((n for n, m in enumerate(media) if str(m.get("key")) == key), -1)
+            if place < 0:
+                continue
+            item = media[place]
+            kind = "video" if item.get("kind") == "video" else "photo"
+            source = clip_refs_vm.guide_only(key, pins) or "stock"
+            n = place + 1
+            out.append(
+                {
+                    "id": str(item["id"]),
+                    "kind": kind,
+                    "text": clip_refs_vm.nfv_card(kind, n, source, ai_parts=with_ai),
+                    "foot": clip_refs_vm.nfv_foot(kind, n, source, ai_parts=with_ai),
+                    "see": clip_refs_vm.SEE_BLOCK[kind].format(n=n),
+                    "move": "1" if with_ai else "",
+                }
+            )
+        return out
+
+    @rx.var
+    def clip_nfv_cards(self) -> list[dict[str, str]]:
+        """The card under the line for each block that only guides the AI (P9=A), with
+        «Pasar a referencias» (with AI parts) and «Ver la foto n»."""
+        return self._clip_nfv_blocks()
+
+    @rx.var
+    def clip_nfv_chosen(self) -> dict[str, str]:
+        """The panel of the chosen block of «Fotos y videos» when it only guides the AI:
+        what it is and «Pasar a referencias» with the AI part it lands under; without AI
+        parts only how to fix it (every field "" for any other block)."""
+        none = {"text": "", "hint": "", "move": "", "move_help": ""}
+        block = self.clip_edit_block
+        if not block or not self._clip_ai_on():
+            return none
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at < 0:
+            return none
+        item = media[at]
+        source = self._clip_nfv_keys(media).get(str(item.get("key") or ""), "")
+        if not source:
+            return none
+        rows = timeline_vm.media_blocks([dict(m) for m in media])
+        start = float(rows[at]["start"])
+        span = clip_refs_vm.nearest_span(
+            self._clip_ai_spans(), start, start + float(rows[at]["length"])
+        )
+        kind = "video" if item.get("kind") == "video" else "photo"
+        return clip_refs_vm.nfv_panel(kind, source, n_part=int(span["n"]) if span else 0)
+
+    @rx.event
+    def move_clip_block_to_refs(self, block_id: str = "") -> list[Any]:
+        """P5=A, «Pasar a referencias»: the block of «Fotos y videos» that only guides the
+        AI leaves the video (what came after moves up, as when it is taken out) and goes
+        on «Fotos/Videos de referencia» under the nearest AI part, with its same length.
+        Moved, never copied. Free."""
+        block = str(block_id or self.clip_edit_block)
+        if not self._clip_refs_live():
+            return []
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at < 0:
+            return []
+        item = media[at]
+        key = str(item.get("key") or "")
+        if not self._clip_nfv_keys(media).get(key):
+            return []
+        kind = "video" if item.get("kind") == "video" else "photo"
+        rows = timeline_vm.media_blocks([dict(m) for m in media])
+        start, length = float(rows[at]["start"]), float(rows[at]["length"])
+        span = clip_refs_vm.nearest_span(self._clip_ai_spans(), start, start + length)
+        if span is None:
+            return []
+        # code review: a piece of the own video cut with «Cortar» moves alone (the other
+        # pieces stay); otherwise the file leaves whole — every block it has, said
+        piece = (
+            len(self.clip_cut_pieces) > 1
+            and key == self._clip_edit_key()
+            and block in self._clip_media_ids()
+        )
+        seconds = (
+            length
+            if piece
+            else sum(
+                float(r["length"])
+                for r, m in zip(rows, media, strict=True)
+                if str(m.get("key")) == key
+            )
+        )
+        return self._clip_move_to_refs(
+            key,
+            kind,
+            str(span["id"]),
+            block_n=at + 1,
+            piece_block=block if piece else "",
+            seconds=seconds,
+        )
+
+    @rx.var
+    def clip_media_to_refs(self) -> bool:
+        """P6=A: the Clip has AI parts — «Foto o video» does not offer Inspiración nor
+        Pinterest, and a box at its end leads to «Mostrar a la IA»."""
+        return bool(self._clip_ai_tokens())
+
+    @rx.var
+    def clip_movable_refs(self) -> list[dict[str, str]]:
+        """P7=A: the Clip's Inspiración and Pinterest photos and videos (never drawn on the
+        timeline), each `{key, kind, name, tag, thumb}` — «Pasar a referencias» beside its
+        ✕, while the Clip has AI parts."""
+        if not self._clip_ai_tokens():
+            return []
+        out = []
+        for item in (*self.clip_images, *self.clip_videos):
+            source = str(item.get("source") or "")
+            if source not in ("stock", "inspiration", "pinterest") or not item.get("key"):
+                continue
+            key = str(item["key"])
+            kind = "video" if item in self.clip_videos else "photo"
+            # code review: only what really only guides the AI (by its key) is offered
+            guide = clip_refs_vm.guide_only(key, self._clip_pin_keys())
+            if not guide:
+                continue
+            out.append(
+                {
+                    "key": key,
+                    "kind": kind,
+                    "name": str(item.get("name") or ""),
+                    "tag": clip_refs_vm.TILE_ONLY_AI.format(
+                        source=clip_refs_vm.FOREIGN_WORDS[guide]
+                    ),
+                }
+            )
+        return out
+
+    @rx.event
+    def move_clip_media_to_refs(self, key: str) -> list[Any]:
+        """P7=A: an Inspiración or Pinterest file of «¿Con qué lo armamos?» passes to the
+        reference tracks under the AI part at the playhead (else the nearest), as long as
+        it — it was never a block of the video. Moved, never copied."""
+        if not self._clip_refs_live():
+            return []
+        # code review: only what really only guides the AI moves (by its key)
+        if not clip_refs_vm.guide_only(str(key), self._clip_pin_keys()):
+            return []
+        item = next((i for i in self.clip_images if i.get("key") == key), None)
+        kind = "photo"
+        if item is None:
+            item = next((i for i in self.clip_videos if i.get("key") == key), None)
+            kind = "video"
+        if item is None:
+            return []
+        span = clip_refs_vm.target_span(self._clip_ai_spans(), self.clip_edit_playhead)
+        if span is None:
+            return []
+        return self._clip_move_to_refs(str(key), kind, str(span["id"]), block_n=0)
+
+    def _clip_move_to_refs(
+        self,
+        key: str,
+        kind: str,
+        part_id: str,
+        *,
+        block_n: int,
+        piece_block: str = "",
+        seconds: float = 0.0,
+    ) -> list[Any]:
+        """Out of the Clip's media (a piece of the own video alone: `piece_block`), onto
+        the tracks under the AI part `part_id`, as long as it (P5=A, mockup 03 B), with
+        its origin by its key. Everything that can refuse is asked BEFORE anything is
+        taken out (code review): a refusal leaves the video as it was."""
+        if sum(len(i.get("keys") or ()) for i in self.clip_refs) >= clip_refs_vm.REFERENCES_MAX:
+            self._clip_say(clip_refs_vm.TOO_MANY)
+            return []
+        target = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+        if target is None:
+            return []
+        full = clip_refs_vm.room_for(self._clip_refs_plan(), int(target["entry"]), kind)
+        if full:
+            self._clip_say(full)
+            return []
+        source = clip_refs_vm.guide_only(key, self._clip_pin_keys()) or "stock"
+        held = next((i for i in (*self.clip_images, *self.clip_videos) if i.get("key") == key), {})
+        name = str(held.get("name") or "")
+        origin, source_id = clip_refs_vm.moved_origin(key, self.source_pins)
+        pin = next((dict(s) for s in self.source_pins if s.get("image_key") == key), None)
+        before = self._clip_edit_snapshot()
+        self._clip_ref_change_starts()
+        if piece_block:
+            # only that piece leaves, as the bar's «Quitar» takes it out
+            _key, index = clip_editor_vm.piece_of(piece_block)
+            count = len(self._clip_pieces())
+            pieces = [list(p) for n, p in enumerate(self._clip_pieces()) if n != index]
+            self._clip_store_pieces(pieces)
+            self._clip_fit_overlays()
+            gone = self._clip_effects_follow(clip_editor_vm.removed_mapping(key, count, index))
+        else:
+            # out of the video exactly as the bar's «Quitar» takes it out (the AI parts
+            # after it move up, their references with them; the effects follow)
+            if kind == "photo":
+                CreativeState.remove_clip_image.fn(self, key)
+            else:
+                CreativeState.remove_clip_video.fn(self, key)
+            self.clip_sequence = [k for k in self.clip_sequence if k != key]
+            self._clip_fit_overlays()  # a shorter video: what went past its end comes in
+            gone = self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self._clip_refs_sync()
+        # the part as it is now (a block before it left: it moved up)
+        span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), target)
+        start, end = clip_refs_vm.landing(span)
+        item = clip_refs_vm.new_item(
+            self.clip_refs,
+            kind,
+            [key],
+            start,
+            end,
+            origin=origin,
+            source_id=source_id,
+            name=name,
+        )
+        item["source"] = "pinterest" if origin == "pinterest" else "inspiration"
+        self._clip_refs_store([*self.clip_refs, item])
+        # m-25142725 (plegar): the part it went under unfolds, so the chosen one shows
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
+        if pin is not None and origin == "pinterest":
+            # its Pin goes with it (the ✕ above let it go with the video's file)
+            self.source_pins = [
+                *(s for s in self.source_pins if s.get("image_key") != key),
+                pin,
+            ]
+        events = self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
+        line = (
+            clip_refs_vm.moved_line(kind, block_n, int(span["n"]), seconds)
+            if block_n
+            else clip_refs_vm.MOVED_TILE_LINE[kind].format(
+                source=clip_refs_vm.FOREIGN_WORDS[source], m=span["n"]
+            )
+        )
+        # code review: as «Quitar», an effect that went with the block is said
+        self.clip_edit_notice = self._clip_with_follow(self._clip_with_gone(line, gone))
+        return events
+
+    @rx.event
+    def open_clip_refs_inspiration(self) -> list[Any]:
+        """P6=A, «Ir a «Mostrar a la IA»»: the tab, on «Foto», with «Inspiración gratis»
+        open."""
+        if not self._clip_refs_live():
+            return []
+        if self.clip_ref_kind != "photo":
+            self.clip_ref_kind = "photo"
+            self.clip_ref_pending, self.clip_ref_tab_note = clip_refs_vm.keep_kind(
+                self.clip_ref_pending, "photo"
+            )
+        return self._clip_open_refs(source=clip_refs_vm.SRC_STOCK)
 
     def _clip_ai_span_map(self) -> dict[str, list[float]]:
         return {s["id"]: [s["start"], s["end"]] for s in self._clip_ai_spans()}
@@ -9237,9 +9995,17 @@ class CreativeState(rx.State):
         rows = timeline_vm.media_blocks(media)  # type: ignore[arg-type]
         full = clip_editor_vm.timeline_full(media)
         thumbs = self._clip_block_thumbs()
+        guides = self._clip_nfv_keys(media)
         for row, item in zip(rows, media, strict=True):
             # ED-11: the file's picture (every piece of a file shows the same one)
             row["thumb"] = thumbs.get(str(item["key"]), "")
+            # m-25143472: a file that only guides the AI, judged by its key as the server
+            # does (a stock copy marked as the owner's too): amber, with its panel
+            row["nfv"] = guides.get(str(item["key"]), "")
+            if row["nfv"]:
+                row["warn"] = "1"
+                # UX review: «Foto 3 · Inspiración», and its name says why it is amber
+                row.update(clip_refs_vm.nfv_row(row, row["nfv"]))
             # ED-11b: an uploaded video's frame strip, once the server made it (its cells:
             # `clip_tl_frames`); until then the picture of before
             drawn = self._clip_strip_draw(item)
@@ -10241,6 +11007,10 @@ class CreativeState(rx.State):
         self._clip_ref_spans = {}
         self._clip_ref_target = ""
         self._clip_refs_new_video()
+        # m-25143472: and what was chosen in «Mostrar a la IA»
+        self.clip_ref_pending = []
+        self.clip_ref_piece_open = ""
+        self.clip_ref_tab_note = ""
         # ED-06: and so do the reel's plan laid as blocks and the last idea's provenance
         self.clip_reel_blocks = False
         self.clip_reel_cut = ""
@@ -10310,7 +11080,9 @@ class CreativeState(rx.State):
         timeline (`_clip_local`) the video is made from them only, so «Inspiración» —
         a reference for the AI that would then block «Crear» (`NOT_IN_VIDEO`) — is not
         offered (B6 UX review); an empty timeline is the AI's Clip, which uses it."""
-        if self._clip_local():
+        if self._clip_local() or self._clip_ai_tokens():
+            # m-25143472 (P6=A): with AI parts, Inspiración and Pinterest go to «Mostrar a
+            # la IA» (`clip_media_to_refs`), never into «Fotos y videos»
             return tuple(tab for tab in CLIP_SOURCE_TABS if tab != "inspiration")
         return CLIP_SOURCE_TABS
 
@@ -10354,7 +11126,14 @@ class CreativeState(rx.State):
             ),
             speed_offered=self._clip_fast_allowed(),
             texts_line=self._clip_text_problem(media),
+            # m-25143472 (P7=A): with AI parts those files can pass to «Mostrar a la IA»
+            ai_parts=bool(self._clip_ai_tokens()),
         )
+        if not found[0] and self._clip_ai_on():
+            # m-25143472 (P9=A): the server's `reference_not_for_video`, said first
+            guides = self._clip_nfv_blocks()
+            if guides:
+                return guides[0]["foot"], "warn"
         if found[0] or not self._clip_ai_tokens():
             return found
         # ED-07: what the server would refuse of the AI parts (8 blocks, 6 AI parts, 60 s,
@@ -10412,7 +11191,10 @@ class CreativeState(rx.State):
                 "clip_image_roles": [],
                 "clip_video_keys": [],
                 "clip_audio_keys": [],
-                "source_pins": [],
+                # m-25143472: the Pin behind each Pin's image on the tracks
+                "source_pins": clip_refs_vm.brief_pins(
+                    self.clip_refs, self.source_pins, self._clip_refs_total()
+                ),
             }
         return {
             "clip_reference_mode": "local",
@@ -10665,6 +11447,11 @@ class CreativeState(rx.State):
         says what happens in it — «Falta contar qué pasa en la parte con IA 1.» ("")."""
         if not self.clip_editor_on_screen or not self._clip_ai_tokens():
             return ""
+        # m-25143472 (P9=A): «Siguiente» off while a block of «Fotos y videos» only
+        # guides the AI, with its short words
+        guides = self._clip_nfv_blocks()
+        if guides:
+            return guides[0]["foot"]
         for item in self._clip_tl_media():
             if item.get("kind") != ai_block_vm.TL_KIND:
                 continue
@@ -13094,10 +13881,12 @@ class CreativeState(rx.State):
 
     def _pinterest_intent(self, target: str) -> tuple[str, ...]:
         """A server-held destination, never the slide index after a remote await."""
-        if target not in PINTEREST_IMAGE_TARGETS or self.brief_kind == "creator_script":
+        if target not in PINTEREST_TARGETS or self.brief_kind == "creator_script":
             return ()
-        if target == "clip_images" and self.brief_kind != "clip":
+        if target in ("clip_images", *REF_PICK_TARGETS) and self.brief_kind != "clip":
             return ()
+        if target in REF_PICK_TARGETS and not self._clip_refs_live():
+            return ()  # m-25143472: only while the Clip has AI parts
         slide = {}
         if target in ("slide", "slide_media"):
             index = self._carousel_index()
@@ -13126,6 +13915,9 @@ class CreativeState(rx.State):
         """Protect current media during one import while allowing edits between choices."""
         if target == "clip_images":
             return {"images": [dict(image) for image in self.clip_images]}
+        if target in REF_PICK_TARGETS:
+            # m-25143472: the import goes into the choice of the kind still shown
+            return {"kind": self.clip_ref_kind}
         if target == "products":
             return {
                 "keys": list(self.media_product_keys),
@@ -13142,6 +13934,8 @@ class CreativeState(rx.State):
             return "Elige el tipo de publicación y abre Pinterest en la foto que quieras usar."
         if target == "clip_images" and self.clip_image_room < 1:
             return "Ya tienes 9 imágenes. Quita una referencia antes de agregar otra."
+        if target in REF_PICK_TARGETS:
+            return self._clip_ref_full_line(clip_refs_vm.KIND_OF_TARGET[target])
         if target == "products" and len(self.media_product_keys) >= _MAX_PRODUCTS:
             return "Quita una foto antes de agregar otra referencia."
         return ""
@@ -13154,6 +13948,9 @@ class CreativeState(rx.State):
             self.clip_first_frame_key,
             self.clip_last_frame_key,
             *(slide.get("photo_key", "") for slide in self.carousel_slides),
+            # m-25143472: a Pin's image on the tracks, or chosen to go there
+            *clip_refs_vm.pin_keys_of(self.clip_refs),
+            *(p.get("key", "") for p in self.clip_ref_pending if p.get("origin") == "pinterest"),
         } - {""}
 
     def _prune_pinterest_sources(self) -> None:
@@ -13179,6 +13976,21 @@ class CreativeState(rx.State):
         self._clip_ref_change_starts()  # m-25142725: a new change starts
         if self._pinterest_problem(target) or source.get("image_key") != key:
             return False
+        if target in REF_PICK_TARGETS:
+            # m-25143472: chosen, with the Pin's id as its source; its provenance below
+            self.source_pins = [
+                *(item for item in self.source_pins if item.get("image_key") != key),
+                dict(source),
+            ]
+            self._clip_ref_toggle(
+                "photo",
+                key,
+                name=name,
+                source="pinterest",
+                source_id=str(source.get("pin_id") or ""),
+            )
+            self._prune_pinterest_sources()
+            return any(p.get("key") == key for p in self.clip_ref_pending)
         if target == "clip_images":
             self._clip_cap_begin()  # ED-12 review: its own count, never an earlier one
             self.clip_images = [
@@ -14419,6 +15231,11 @@ class CreativeState(rx.State):
             return (1 if spec in ("image", "mixed") else 0), (
                 1 if spec in ("video", "mixed") else 0
             )
+        if target in REF_PICK_TARGETS:
+            # m-25143472: what still fits under the AI part, less what is chosen already
+            kind = clip_refs_vm.KIND_OF_TARGET[target]
+            left = max(self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind)), 0)
+            return (left, 0) if kind == "photo" else (0, left)
         if target == "part_images":
             return max(9 - len(self.reel_edit_images), 0), 0
         if target == "part_videos":

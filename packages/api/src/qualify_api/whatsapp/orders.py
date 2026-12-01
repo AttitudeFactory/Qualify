@@ -283,6 +283,49 @@ def _uuid_text(value: str) -> str | None:
         return None
 
 
+def _line_totals(items: Sequence[Mapping[str, Any]]) -> dict[str, Decimal]:
+    """One total per currency (`""` = lines without one) over the priced lines."""
+    totals: dict[str, Decimal] = {}
+    for item in items:
+        price = _amount(item.get("unit_price"))
+        qty = _read_qty(item.get("qty"))
+        if price is None or qty is None:
+            continue
+        code = _currency(item.get("currency")) or ""
+        totals[code] = totals.get(code, Decimal("0")) + price * qty
+    return dict(sorted(totals.items()))
+
+
+def _totals_fields(totals: Mapping[str, Decimal]) -> dict[str, Any]:
+    """`total` + `currency` for one currency (or none); `total` "0", `currency` None and
+    `totals` (one decimal string per currency, sorted) for several."""
+    if len(totals) > 1:
+        return {
+            "total": "0",
+            "currency": None,
+            "totals": {code: str(amount) for code, amount in sorted(totals.items())},
+        }
+    if not totals:
+        return {"total": "0", "currency": None}
+    ((code, amount),) = totals.items()
+    return {"total": str(amount), "currency": code or None}
+
+
+def order_totals(order: OrderSummary) -> dict[str, Decimal]:
+    """The order's total per currency (`""` = none): `totals_by_currency` when it mixes
+    currencies, else its single `{currency: total}`. What a payment card prints."""
+    if order.mixed_currency:
+        return dict(order.totals_by_currency)
+    return {order.currency or "": order.total}
+
+
+def order_total_label(order: OrderSummary) -> str:
+    """«COP 58.000 + USD 7» for an order in several currencies, «USD 7» for one."""
+    return " + ".join(
+        format_money(amount, code or None) for code, amount in order_totals(order).items()
+    )
+
+
 # --- the menu record -------------------------------------------------------------------
 
 
@@ -313,17 +356,18 @@ def order_record_from_handoff(
                 "name": str(line.get("name") or ""),
                 "qty": qty,
                 "unit_price": str(price) if price is not None else None,
-                "currency": line.get("currency") or None,
+                "currency": _currency(line.get("currency")),
             }
         )
     if not items:
         return None
-    total = _decimal(summary.get("total")) or Decimal("0")
+    # The totals come from the lines (never from the summary's single `total`): an order
+    # in several currencies is never added up (Bianki, 2026-11-30) — same shape as a cart.
+    totals = _line_totals(items)
     collected = summary.get("collected")
     return {
         "items": items,
-        "total": str(total),
-        "currency": summary.get("currency") or None,
+        **_totals_fields(totals),
         "confirmed_at": confirmed_at.isoformat(),
         "collected": dict(collected) if isinstance(collected, Mapping) else {},
         "source_message_id": source_message_id,
@@ -668,12 +712,22 @@ def _summary_from_record(record: Any) -> OrderSummary | None:
             value = _amount(amount)
             if isinstance(code, str) and value is not None:
                 totals[code] = value
+    total = _amount(record.get("total")) or Decimal("0")
+    currency = record.get("currency") or None
+    if source != SOURCE_CART and not totals:
+        # A menu record written before 2026-11-30 summed every line into one amount
+        # labelled with the first currency («USD 58.007»). Its lines are the truth: when
+        # they carry two or more currencies it reads with one total per currency. The
+        # stored record itself is never rewritten.
+        by_line = _line_totals([i for i in record.get("items") or [] if isinstance(i, Mapping)])
+        if len([code for code in by_line if code]) > 1:
+            totals, total, currency = by_line, Decimal("0"), None
     catalog_id = record.get("catalog_id")
     note = record.get("note")
     return OrderSummary(
         lines=tuple(lines),
-        total=_amount(record.get("total")) or Decimal("0"),
-        currency=record.get("currency") or None,
+        total=total,
+        currency=currency,
         confirmed_at=_when(record.get("confirmed_at")),
         collected=dict(collected) if isinstance(collected, Mapping) else {},
         source_message_id=source_id if isinstance(source_id, str) else None,
@@ -747,15 +801,11 @@ def order_ready_text(order: OrderSummary) -> str:
             name = UNLINKED_PRODUCT_LABEL.format(code=line.retailer_id or line.product_id)
         text = f"{line.qty} x {name}"
         if line.line_total is not None:
-            text += f" — {format_money(line.line_total, line.currency or order.currency)}"
+            # The line's own currency only: never borrowed from the order (a COP line
+            # must not read USD).
+            text += f" — {format_money(line.line_total, line.currency)}"
         out.append(text)
-    if order.mixed_currency:
-        total = " + ".join(
-            format_money(amount, code or None) for code, amount in order.totals_by_currency.items()
-        )
-    else:
-        total = format_money(order.total, order.currency)
-    out += ["", f"Total: {total}", ORDER_READY_CLOSING]
+    out += ["", f"Total: {order_total_label(order)}", ORDER_READY_CLOSING]
     return "\n".join(out)
 
 
@@ -780,6 +830,8 @@ __all__ = [
     "cart_product_ids",
     "cart_record",
     "order_ready_text",
+    "order_total_label",
+    "order_totals",
     "order_record_from_handoff",
     "payment_belongs_to",
     "read_order",

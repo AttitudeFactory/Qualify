@@ -1,0 +1,108 @@
+/* Fuentes nuevas de «Mostrar a la IA» (m-25143472). Se suma a editor-unico.css y
+   referencias.css (copias de los mockups firmados). Ningún color nuevo: gris slate, acento
+   teal, el rol iris «hecho con IA» (§5.10.1) y el ámbar de los avisos. Lo NUEVO para firmar
+   va marcado «NUEVO»; lo demás reproduce algo que ya existe en la app. */
+
+/* NUEVO: la lista de fuentes que se abren de a una (rx.accordion type="single", con el
+   material de control). Cada encabezado es un botón de ≥ 56 px con ícono, nombre y una
+   línea de para qué sirve; la abierta muestra su selector debajo. */
+.src-list { display: flex; flex-direction: column; gap: 8px; }
+.src { border-radius: 16px; background: var(--q-control-fill); box-shadow: inset 0 0 0 1px var(--q-control-edge); overflow: hidden; }
+.src[data-open="1"] { box-shadow: inset 0 0 0 1px var(--accent-a7); }
+.src__head { width: 100%; min-height: 56px; display: grid; grid-template-columns: 36px 1fr 20px; gap: 10px; align-items: center; padding: 8px 12px;
+  border: 0; background: transparent; color: var(--gray-12); font: inherit; text-align: left; cursor: pointer; }
+.src__ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--gray-a3); color: var(--gray-12); }
+.src__ic[data-ai="1"] { background: var(--iris-a3); color: var(--iris-11); }
+.src__ic svg.i { width: 18px; height: 18px; }
+.src__t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.src__name { font-weight: 650; font-size: 14.5px; }
+.src__help { font-size: 12.5px; color: var(--gray-11); }
+.src__chev { color: var(--gray-11); transition: transform .2s; }
+.src[data-open="1"] .src__chev { transform: rotate(90deg); }
+.src__body { padding: 4px 12px 14px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--gray-a4); padding-top: 12px; }
+.src__group { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--iris-11); margin: 6px 2px 0; display: flex; gap: 6px; align-items: center; }
+.src__group svg.i { width: 12px; height: 12px; }
+
+/* the tiles of a source (choice_card / _picker_tile in the app): 3 per row on the phone */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.tile { position: relative; aspect-ratio: 1 / 1; border-radius: 12px; border: 0; padding: 0; cursor: pointer; box-shadow: inset 0 0 0 1px var(--q-control-edge); overflow: hidden; }
+.tile[data-tall="1"] { aspect-ratio: 3 / 4; }
+.tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+.tile__check { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-9); color: #fff; display: grid; place-items: center; }
+.tile__check svg.i { width: 14px; height: 14px; }
+/* the publication's kind in the corner (PIECE_KIND_ICONS, Deivid 2026-11-17) */
+.tile__kind { position: absolute; left: 6px; bottom: 6px; display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border-radius: 999px;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 650; }
+.tile__kind svg.i { width: 12px; height: 12px; }
+.tile__dur { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 650; }
+.tile[data-used="1"] { opacity: .5; }
+.tile[data-used="1"]::after { content: "Ya está"; position: absolute; inset: auto 0 0 0; padding: 2px 0; font-size: 11px; font-weight: 650; color: #fff; background: rgba(0,0,0,.7); text-align: center; }
+
+/* Inspiración: the search field (Radix input with its slot, as _inspiration_search) */
+.search { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.search__box { position: relative; }
+.search__box svg.i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--gray-11); width: 16px; height: 16px; }
+.search__box .field { padding-left: 36px; }
+.credit { font-size: 12px; color: var(--gray-11); display: flex; gap: 6px; align-items: center; }
+.credit a { color: var(--accent-11); text-decoration: underline; }
+.credit svg.i { width: 12px; height: 12px; }
+
+/* Pinterest: the boards, one open at a time (the accordion of pinterest_ui today) */
+.boards { display: flex; flex-direction: column; gap: 6px; }
+.board { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--gray-a5); overflow: hidden; }
+.board__head { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; border: 0;
+  background: transparent; color: var(--gray-12); font: inherit; font-weight: 600; cursor: pointer; }
+.board__head small { color: var(--gray-11); font-weight: 400; }
+.board[data-open="1"] .board__head { background: var(--gray-a3); }
+.board__body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.connect { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px; border-radius: 14px; background: var(--gray-a2); box-shadow: inset 0 0 0 1px var(--gray-a5); }
+.connect p { margin: 0; font-size: 13px; }
+.connect .small { font-size: 12px; color: var(--gray-11); }
+
+/* NUEVO: a block of Inspiración or Pinterest that sits on «Fotos y videos» — amber border and
+   a word, never colour alone (same amber as the cap warning, §5.10.1). */
+.q-tl__block[data-foreign="1"] { border: 2px solid var(--amber-9) !important; }
+.q-tl__foreign { position: absolute; left: 4px; top: 4px; display: inline-flex; gap: 3px; align-items: center; padding: 1px 6px; border-radius: 999px;
+  background: rgba(0,0,0,.8); color: var(--amber-11); font-size: 10.5px; font-weight: 700; white-space: nowrap; z-index: 2; }
+.q-tl__foreign svg.i { width: 11px; height: 11px; }
+.q-tl__refword[data-tone="origin"] { color: var(--iris-11); }
+
+/* the live line with «Deshacer» (edit_preview's undo line, §5.9) */
+.q-tl__status .undo { margin-left: 8px; color: var(--accent-11); font-weight: 650; text-decoration: underline; background: none; border: 0; font: inherit; cursor: pointer; min-height: 44px; }
+
+/* the card under the timeline (D15 of the signed editor) */
+.tl-card { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 16px; background: var(--amber-a3); box-shadow: inset 0 0 0 1px var(--amber-a6); font-size: 13px; }
+.tl-card svg.i { color: var(--amber-11); flex: none; margin-top: 2px; }
+.tl-card .row { margin-top: 8px; }
+.tl-card p { margin: 0; }
+
+/* a flat comparison of copy variants */
+.copy-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0 18px; }
+.copy-table th, .copy-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--gray-a5); }
+.copy-table th { color: var(--gray-11); font-weight: 650; font-size: 12px; }
+.copy-table code { font-size: 12px; }
+
+/* NUEVO (pregunta 2, firmada 2026-11-30): varias a la vez. La elegida lleva su número en el
+   disco de `choice_card_number` (§5.9: `--accent-12` con texto `--accent-1` y halo), el anillo
+   del acento y `aria-pressed="true"`; su nombre accesible dice el número. Al tope, las no
+   elegidas quedan apagadas (`aria-disabled`) y el motivo va arriba, en ámbar. */
+.tile__num { position: absolute; top: 6px; right: 6px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--accent-12); color: var(--accent-1);
+  display: grid; place-items: center; font-size: 12.5px; font-weight: 700; box-shadow: 0 0 0 3px var(--accent-a5); }
+.tile[aria-disabled="true"] { opacity: .35; cursor: not-allowed; }
+.pick-count { margin: 0; font-size: 13px; font-weight: 600; text-align: center; color: var(--gray-12); }
+.pick-count small { display: block; font-weight: 400; color: var(--gray-11); font-size: 12px; }
+
+/* NUEVO (pregunta 3): el sonido de un video ya creado — fila con su cuadro, duración,
+   «Escuchar» y la casilla para elegirlo. */
+.auds { display: flex; flex-direction: column; gap: 8px; }
+.aud { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--q-control-edge); }
+.aud[data-on="1"] { box-shadow: inset 0 0 0 2px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+.aud[data-off="1"] { opacity: .5; }
+.aud__play { width: 56px; height: 56px; border-radius: 10px; border: 0; position: relative; display: grid; place-items: center; color: #fff; cursor: pointer; box-shadow: inset 0 0 0 1px var(--q-control-edge); }
+.aud__play > span.ring { width: 32px; height: 32px; border-radius: 50%; background: rgba(0,0,0,.65); display: grid; place-items: center; }
+.aud__play svg.i { width: 14px; height: 14px; }
+.aud__pick { display: grid; grid-template-columns: 1fr 28px; gap: 8px; align-items: center; min-height: 56px; border: 0; background: transparent; color: var(--gray-12); font: inherit; text-align: left; cursor: pointer; padding: 0 4px 0 0; }
+.aud__pick b { font-weight: 650; font-size: 14px; display: block; }
+.aud__pick small { color: var(--gray-11); font-size: 12px; }
+.aud__box { width: 24px; height: 24px; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--gray-a8); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; }
+.aud[data-on="1"] .aud__box { background: var(--accent-12); color: var(--accent-1); box-shadow: 0 0 0 3px var(--accent-a5); }

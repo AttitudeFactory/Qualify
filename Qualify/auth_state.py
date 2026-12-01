@@ -110,6 +110,7 @@ from .business_vm import (
 )
 from .pending_vm import FORGET_TITLE_BUSINESS_JS
 from .review_links import review_destination
+from .state_keepalive import forget_tab
 
 logger = logging.getLogger(__name__)
 
@@ -270,6 +271,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
 
     Imported here, not at module top: these modules read AuthState, and a top-level
     import would be circular."""
+    from .account_compare_view import AccountCompareState
     from .ad_accounts_state import AdAccountsState
     from .ad_enhancements_state import AdEnhancementsState
     from .ad_forms_state import AdFormsState
@@ -316,6 +318,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .inbox_state import InboxState
     from .investment_profile_state import InvestmentProfileState
     from .leads_state import LeadsState
+    from .message_sound_state import MessageSoundState
     from .monthly_post_state import MonthlyPostState
     from .offer_mark_state import OfferMarkState
     from .part_progress_state import PartProgressState
@@ -378,6 +381,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         LeadsState,
         # m-24842990 «Por responder»: the open tab and the tenant's pending counts
         ResponderState,
+        # m-25192045: the newest customer instant this tab saw (the «new message» sound)
+        MessageSoundState,
         ClarityState,
         InboxState,
         PublishState,
@@ -397,6 +402,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         DiscoverReelsState,
         # RF-07a / RF-07b: the suggested accounts and filters of «Descubrir cuentas nuevas»
         DiscoverAccountsState,
+        # RF-10: «Comparar cuentas» — the compared accounts and their figures
+        AccountCompareState,
         # The Brand Kit wizard's OWN draft fields (request 2026-09-08) — step, chosen
         # plan, staged logo, the connect flow's read profile. None of this lives in
         # `CreativeState`, so it was never covered by the reset above: without these
@@ -1302,8 +1309,11 @@ class AuthState(rx.State):
         if token:
             await asyncio.to_thread(_sign_out_blocking, token)
         async with self:
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # As in `logout`: the saved files go now, not after the write debounce.
+        await asyncio.to_thread(forget_tab, client_token)
         yield rx.call_script(FORGET_TITLE_BUSINESS_JS)
         yield rx.redirect("/login")
 
@@ -1887,8 +1897,12 @@ class AuthState(rx.State):
         async with self:
             # Destroy every business substate so no stale tenant data survives into
             # the next login on this browser (`business_state_classes`).
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # The reset reaches disk only after Reflex's write debounce: delete the tab's
+        # saved files now, so a crash in that window cannot bring the login back.
+        await asyncio.to_thread(forget_tab, client_token)
         # A toast still on screen (e.g. a sync result) must not follow the person out.
         yield rx.toast.dismiss()
         # The redirect is a client-side navigation: the tab title script keeps the

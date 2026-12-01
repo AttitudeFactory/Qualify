@@ -56,7 +56,7 @@ referentes de la marca ──► ScrapeCreators (1 lectura por cuenta, 30 días)
 
 **La tarjeta «C» (2026-10-15, revisada el mismo día).** Cuadrícula de tarjetas de ≥16 rem.
 - **Imagen 4:5**, con:
-  - arriba a la izquierda, cuánto rinde el reel frente a **la mediana de las vistas de su propia cuenta** en el mes leído: «x3.2 sobre su media», en verde desde x2 y neutro entre x1,1 y x2;
+  - arriba a la izquierda, cuánto rinde el reel frente a **la mediana de las vistas de su propia cuenta** en el mes leído: «x3.2 sobre su media», en verde desde x2 y neutro entre x1,1 y x2 (sustituido por RF-09, 2026-11: la pastilla «En ascenso · x2,4 vistas», con la mediana de 90 días de cm-1; ver `docs/epica-filtrado-reels.md`);
   - la red y la duración.
   - Se usa la mediana y no la media para que un viral no hunda al resto de la cuenta. Hacen falta ≥3 reels con vistas. No cuesta nada: sale de los reels ya leídos.
 - **«@cuenta» y la fecha**, y debajo, en grande, **«2.7M vistas · 92K/día · 15%»**: vistas, vistas por día desde la publicación e interacciones sobre vistas.

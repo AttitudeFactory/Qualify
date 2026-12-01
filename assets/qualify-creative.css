@@ -667,8 +667,43 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-dr-play { position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; border-radius: 999px; background: var(--black-a9); color: white; opacity: 0; transition: opacity var(--q-dur) var(--q-ease); }
 .q-dr-cover-button:hover .q-dr-play, .q-dr-cover-button:focus-visible .q-dr-play { opacity: 1; }
 @media (hover: none) { .q-dr-play { opacity: 0.85; } }
-.q-dr-lift { position: absolute; top: 0.45rem; left: 0.45rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--black-a9); color: white; }
-.q-dr-lift--ok { background: var(--grass-9); color: white; }
+/* RF-09 (m-25119466): the reel's badges, one per line in the picture's top-left corner
+   («En ascenso · x2,4 vistas», then «Top 10 % de tu rubro»); the network and the length
+   share the bottom line. Each badge is one line (`nowrap`): the widest, «En ascenso ·
+   x1250 vistas» with its icon, is ~12 rem and the badges get ~13,9 rem of the cover (the
+   grid's 16 rem card minus its 0,6 rem padding a side and the corner's insets; from x10
+   the figure is whole, so «x12,5» never shows).
+   Solid colour pills (Deivid, 2026-11-27): an opaque light step with the family's step 12
+   for text and icon. The view adds Radix's `light` class, which scopes every scale to its
+   light values, so the pill is the same in both themes and over any photo (opaque: the
+   picture never touches the contrast). «En ascenso» grass-7 + grass-12 (~6,7:1),
+   «Top 10 %» amber-9 + amber-12 (~7,2:1) — both AA for 12 px bold. */
+.q-dr-badges { position: absolute; top: 0.45rem; left: 0.45rem; max-width: calc(100% - 0.9rem); display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.q-dr-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.q-dr-badge--ok { background: var(--grass-7); color: var(--grass-12); }
+.q-dr-badge--gold { background: var(--amber-9); color: var(--amber-12); }
+.q-dr-badge-icon { color: currentColor; flex-shrink: 0; }
+/* Large text (UX review, 2026-11-30): the green pill is never cut. The cover is a size
+   container whose font is the pills' (`--font-size-1`, px), so `em` in the query follows
+   the text the browser actually paints: when the widest pill («En ascenso · x1250
+   vistas», ~16,2 em with its icon and padding, plus the corner's 1,2 em) no longer fits,
+   the figure hides and the pill says only «En ascenso» — the figure stays in «Detalles».
+   At the normal size the narrowest cover (14,8 rem) is ~19,7 em, so the figure shows.
+   It fires when the text grows faster than the card: a phone's text scaling (Chrome on
+   Android) or a root font smaller than ~14 px. The browser's own font-size setting grows
+   the card (rem) and not the pill (px), and zoom grows both alike: neither cuts it. */
+.q-dr-cover { container: q-dr-cover / inline-size; font-size: var(--font-size-1); }
+@container q-dr-cover (max-width: 17.5em) { .q-dr-badge-figure { display: none; } }
+/* While the reel plays (Deivid, 2026-11-30): nothing over the player, so the badges and
+   «TikTok · 130 s» sit on a line under the video. The pills are one group that wraps as a
+   whole (never one pill apart on the line with the network); when the two do not fit side
+   by side (a 375 px phone, a 16 rem card) they stack, as on the cover. The line is the
+   same named container as the cover, so large text hides the figure here too. */
+.q-dr-playing-line { container: q-dr-cover / inline-size; font-size: var(--font-size-1); width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.q-dr-playing-badges { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.25rem; max-width: 100%; }
+.q-dr-playing-meta { white-space: nowrap; }
+.q-dr-marks { position: absolute; left: 0.45rem; right: 0.45rem; bottom: 0.45rem; display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
+.q-dr-marks .q-cr-mark { position: static; padding: 0.1rem 0.45rem; }
 .q-dr-tag { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--accent-a3); color: var(--accent-11); }
 .q-dr-tag--muted { background: var(--gray-a3); color: var(--gray-11); }
 .q-dr-more { width: 100%; }
@@ -1829,6 +1864,9 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 /* the bubbles: what the AI does not use, dashed in amber (it also goes first) */
 .radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-off="1"] { border-style: dashed; border-color: var(--amber-9); opacity: 0.7; }
+/* m-25143472: an Inspiración or Pinterest reference — the AI's ring (its row's name says it) */
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="stock"],
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="pinterest"] { border-color: var(--q-ai-ring); }
 .q-tl__ref-stack .q-avatar-more--narrow { display: none; }
 /* a narrow row (under `NARROW_REM` = 10rem: a 2 s part, 88 px on a phone, or one that does
    not fit): ONE bubble and «+N» of the rest, centred; the words go to its name */
@@ -1881,6 +1919,26 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 .q-ref-pick:hover { border-color: var(--q-ai-edge); }
 .q-ref-pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+/* m-25143472: «¿De dónde?», the sources of «Mostrar a la IA» (ux-designer's block; the
+   accordion is `variant="ghost"`, its material is this) */
+.q-ref-sources { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; background: transparent; box-shadow: none; padding: 0; }
+.q-ref-sources .AccordionItem { border-radius: var(--q-radius-card); overflow: hidden; background: var(--q-control-fill); box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionItem[data-state="open"] { box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionHeader { margin: 0; }
+.q-ref-sources .AccordionTrigger { min-height: 56px; width: 100%; padding: var(--space-2) var(--space-3); gap: var(--space-3); color: var(--gray-12); background: transparent; text-align: left; line-height: 1.25; cursor: pointer; }
+@media (hover: hover) { .q-ref-sources .AccordionTrigger:hover { background: var(--gray-a2); } }
+.q-ref-sources .AccordionTrigger:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-ref-sources .AccordionChevron { flex: none; color: var(--gray-11); }
+.q-ref-sources .AccordionContent { color: var(--gray-12); background: transparent; }
+.q-ref-sources .AccordionContent > * { padding: var(--space-3); border-top: 1px solid var(--gray-a4); }
+.q-ref-src-ic { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--q-radius-control); background: var(--gray-a3); color: var(--gray-12); }
+.q-ref-src-ic[data-ai="1"] { background: var(--q-ai-fill); color: var(--q-ai-icon); }
+.q-ref-pick { position: relative; }
+.q-ref-pick[aria-pressed="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+.q-ref-pick[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.q-ref-pick .q-choice-card-number, .q-ref-slide .q-choice-card-number { position: absolute; top: 4px; right: 4px; }
+.q-ref-slide { position: relative; }
+.q-ref-slide[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 @container q-tl (min-width: 52rem) {
   .q-tl__top { justify-content: flex-end; }
@@ -2630,3 +2688,18 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-tl__block[data-tl-block="ai"] .q-tl__pic::after { display: none; }
   .q-tl__state-dot { background: CanvasText; }
 }
+/* RF-10 (m-25119468) «Comparar cuentas»: one card per figure while the view is narrow (a
+   phone: the 2-3 accounts in rows, never a sideways scroll), the system's surface table
+   from 640 px of the VIEW's own width (a size container, like the filter bar). */
+.q-compare { container-type: inline-size; width: 100%; }
+.q-compare .q-compare__table { display: none; }
+.q-compare .q-compare__cards { display: flex; }
+@container (min-width: 640px) {
+  .q-compare .q-compare__table { display: block; }
+  .q-compare .q-compare__cards { display: none; }
+}
+/* An account's row inside a figure's card: its handle (breaking after «.» or «_») and the
+   figure with «Mejor» as one unit on the right — never a word alone on a line. */
+.q-compare__line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; width: 100%; }
+.q-compare__unit { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.q-compare__reel { width: 7rem; max-width: 100%; }

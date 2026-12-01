@@ -4,8 +4,8 @@
 `reel_badges(tenant_id, reels)` takes the reels a screen is about to show (the ideas and
 «Más reels revisados» of `reviewed_reels`, or any list of `PublicReel`) and returns, per
 `(network, reel_id)`, the badges each one earns — each with its provenance. It never
-touches `reviewed_reels` (RF-02b and RF-13 work on that file and on the screen): the
-screen calls it next to `reviewed_reels(...)`, or through `badges_for_reviewed(...)`.
+touches `reviewed_reels`: the screen (`Qualify/reels_badges_provider.py`) calls it with
+only the reels it is about to show.
 
 ## «En ascenso» (`BADGE_RISING`)
 
@@ -13,13 +13,10 @@ The lift of `creators/metrics.py` (formula `cm-1`): the reel's views over the ME
 of its own account's measurable reels. A reel is «En ascenso» when
 
 - its lift is at least `RISING_LIFT` = `reels.LIFT_HIGHLIGHT` = **2.0** — the same bar
-  at which the cards paint «x2 sobre su media» in the strong tone and at which
-  `metrics.standout` counts a reel as standing out. The bar is the same, the median is
-  NOT: today's card figure (`reels.account_lifts`, via `Qualify/reels_ideas_vm.py`) uses
-  the run's ~30-day reels, every reel with views (no maturity, no hidden-count filter),
-  while the badge uses cm-1's 90-day median of measurable reels. So a card may read
-  «x2,4 sobre su media» without «En ascenso», or the reverse. A screen that wants them to
-  agree shows `provenance.value` (the badge's lift) instead of the card figure;
+  at which `metrics.standout` counts a reel as standing out. The card's figure
+  («En ascenso · x2,4 vistas», `Qualify/reels_badges_vm.py`) IS `provenance.value`, the
+  badge's own lift: since RF-09 the card no longer computes a second figure over the
+  run's ~30-day reels, so the pill and the figure never disagree;
 - the account's median comes from at least `metrics.MIN_SAMPLE` = **3** measurable
   reels (cm-1: views > 0, counts not hidden, at least `metrics.MATURITY_DAYS` = 3 days
   old when its counters were read — each reel judged at its own `metrics_at`) taken in
@@ -86,7 +83,6 @@ from qualify_api.creators import metrics
 from qualify_api.creators.region_rubro import account_facts
 from qualify_api.referentes.reel_store import _REEL_COLUMNS, PublicReel, _reel
 from qualify_api.referentes.reels import LIFT_HIGHLIGHT
-from qualify_api.referentes.reviewed_reels import ReviewedReels
 
 #: The badge formula. Bump on any change of a threshold, window or definition below.
 REEL_BADGES_VERSION = "rb-1"
@@ -516,21 +512,6 @@ def reel_badges(
     return out
 
 
-def badges_for_reviewed(
-    tenant_id: UUID,
-    reviewed: ReviewedReels,
-    *,
-    brand_rubros: Collection[str] | None = None,
-    store: ReelBadgeStore | None = None,
-    now: datetime | None = None,
-) -> dict[Key, tuple[Badge, ...]]:
-    """`reel_badges` over what `reviewed_reels.reviewed_reels(...)` returned: its
-    (filtered) ideas and its page of «Más reels revisados» — only the reels the owner is
-    shown, so nothing about another business's reels is ever computed for this one."""
-    reels = [idea.reel for idea in reviewed.ideas] + [item.reel for item in reviewed.more]
-    return reel_badges(tenant_id, reels, brand_rubros=brand_rubros, store=store, now=now)
-
-
 def badge_labels(badges: Iterable[Badge]) -> list[str]:
     """What the screen paints, in order."""
     return [badge.label for badge in badges]
@@ -558,7 +539,6 @@ __all__ = [
     "RubroPool",
     "account_median",
     "badge_labels",
-    "badges_for_reviewed",
     "default_store",
     "is_measurable",
     "percentile_cont",

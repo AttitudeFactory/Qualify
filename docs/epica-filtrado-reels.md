@@ -508,17 +508,142 @@ estado tras la ronda de diseño de Deivid del 2026-11-27.
 **RF-09, backend (2026-11-25, `referentes/reel_badges.py`, fórmula `rb-1`):** sin migración
 ni llamadas pagadas; se recalcula al leer, desde `public_reels` y `creators` (globales).
 «En ascenso»: `lift` de `creators/metrics.py` (cm-1) ≥ 2,0 (el mismo `LIFT_HIGHLIGHT` de
-«x2 sobre su media»), con la mediana de ≥ 3 reels medibles de la cuenta en 90 días. Ojo:
-la cifra «xN sobre su media» de hoy usa otra mediana (reels de la corrida, ~30 días, sin
-madurez), así que puede no coincidir con la insignia; para que coincidan, la pantalla
-muestra `provenance.value`.
+«x2 sobre su media»), con la mediana de ≥ 3 reels medibles de la cuenta en 90 días. Antes
+de RF-09 (pantalla) la cifra «xN sobre su media» usaba otra mediana (reels de la corrida,
+~30 días, sin madurez) y podía no coincidir con la insignia; desde RF-09 la tarjeta muestra
+solo `provenance.value` y `reels.account_lifts` ya no existe.
 «Top 10 % de tu rubro»: vistas ≥ percentil 90 de los reels medibles de 90 días de las
 cuentas del mismo `creators.rubro`; muestra mínima 30 reels de ≥ 3 cuentas; sin rubro (o
 `otro`) nunca hay insignia; la pantalla debe pasar los rubros de la marca
 (`DiscoverySeed.niches`) para que «tu rubro» sea cierto: solo se otorga en esos, y una
 marca sin rubro conocido no recibe ninguna. Cada insignia lleva su procedencia (reel,
 `rb-1`, `cm-1`, ventana, muestra, umbral).
-La pantalla (RF-13) llama `reel_badges.badges_for_reviewed(...)` junto a `reviewed_reels`.
+La pantalla llama `reel_badges.reel_badges(...)` sobre los reels que muestra (ver abajo).
+
+**RF-09, pantalla (2026-11-26, m-25119466):** las tarjetas de «Ideas para tus reels» y de
+«Más reels revisados» (también las páginas de «Ver más») muestran las insignias. Piezas propias
+para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm.py` (puro),
+`Qualify/reels_badges_provider.py` (la puerta: `reel_badges.reel_badges` + `brand_niche`) y
+`Qualify/reels_badges_view.py` (lo que va sobre la imagen); `reels_discovery.load_ideas` y
+`more_reviewed` las llaman, y `_reel_media` pinta `cover_badges` y `cover_marks`.
+- **Rótulo e insignia, unidos:** la pastilla «xN sobre su media» y «En ascenso» eran la misma
+  idea medida con dos medianas distintas, así que podían contradecirse. Ahora son una sola
+  pastilla, «En ascenso · x2,4 vistas» (Deivid, 2026-11-27: la palabra «vistas» dice qué se
+  multiplica; clave `lift_views`), cuya cifra es `provenance.value` de la insignia (cm-1,
+  90 días). Un reel sin la insignia no muestra cifra: la mediana de la corrida (~30 días) ya no
+  se calcula (`idea_lifts` y `StoredIdeas.account_reels` se quitaron, una lectura menos). La
+  cifra se dice de una sola forma, sin «media» (revisión de UX, 2026-11-30): en «Detalles»,
+  «Vistas frente a lo normal de la cuenta: x2,4»; en el `title` y en el lector de pantalla,
+  «2,4 veces las vistas que suele tener esta cuenta» (en el teléfono no hay `title`, por eso
+  va también en «Detalles»). Cifra con coma decimal; desde 10, entera («x25»). Con letra
+  grande, si la pastilla verde no cabe en la tarjeta, se oculta la cifra y queda solo «En
+  ascenso» (solo CSS: la portada es un contenedor y la consulta se mide en `em` de la letra
+  de las pastillas); la cifra sigue en «Detalles». Salta cuando la letra crece más que la
+  tarjeta (el escalado de texto del teléfono, como el de Chrome en Android); el tamaño de
+  letra del navegador agranda la tarjeta y no la pastilla, y el zoom agranda las dos por
+  igual, así que en esos casos tampoco se corta.
+- **Color y lectura (Deivid, 2026-11-27):** pastillas de color sólido, con el texto y el ícono
+  en el paso 12 de la misma familia: «En ascenso» en verde (`grass-7` de fondo, `grass-12` de
+  texto, ~6,7:1) y «Top 10 %» en dorado (`amber-9` de fondo, `amber-12` de texto, ~7,2:1);
+  las dos pasan AA en 12 px. El fondo es opaco, así que la foto no cambia el contraste. La
+  vista les pone la clase `light` de Radix, que fija las escalas en sus valores claros: la
+  pastilla se ve igual en tema claro y oscuro (en oscuro, el paso 7 sería otra pastilla
+  oscura y el paso 12, texto claro). Antes eran pastillas oscuras con texto blanco y el
+  color solo en el ícono. La portada es un botón con
+  `aria-label`, que tapa lo que lleva pintado; por eso su nombre accesible (`cover_label`)
+  dice también las insignias: «Ver el reel aquí. En ascenso: 2,4 veces las vistas que suele
+  tener esta cuenta. Top 10 % de tu rubro.».
+- **«Top 10 % de tu rubro»:** va debajo de la primera y se explica (revisión de UX,
+  2026-11-30): en «Detalles», la fila «Frente a tu rubro: Entre el 10 % con más vistas de los
+  últimos 90 días», solo si el reel tiene la insignia, con las cifras tomadas de
+  `TOP_PERCENTILE` y `TOP_WINDOW_DAYS`; el mismo texto es el `title` de la pastilla. `brand_rubros` sale de
+  `brand_niche`: la clave del Brand Kit (`connect.sector`) o nada. Si la marca solo tiene
+  `rubro_text` o no tiene rubro, el conjunto queda vacío y no aparece ninguna «Top 10 %»;
+  nunca se compara contra «todos los rubros».
+- **Distribución sobre la imagen:** las insignias se apilan una por línea arriba a la izquierda,
+  sin cortes de línea (`nowrap`; la más ancha, «En ascenso · x1250 vistas», mide ~12 rem
+  con el ícono, y las insignias tienen ~13,9 rem en una tarjeta que nunca baja de 16 rem).
+  Una al lado de la otra no caben. La red («TikTok») pasa de arriba a la derecha a la línea de
+  abajo, a la izquierda de la duración, para que arriba no quede una fila partida con un
+  elemento suelto. Arriba va lo que hace destacar al reel; abajo, qué es.
+- **Mientras el reel se reproduce (Deivid, 2026-11-30):** el reproductor reemplaza a la
+  portada. Cuándo cambian de sitio las insignias lo decide el mismo `playing_key` que cambia
+  la portada por el reproductor, y dónde van lo decide la misma condición que elige entre
+  nuestro `<video>` y el `iframe` de la red (`embed_only`: el video falló o el reel no trae
+  MP4), sin estado nuevo:
+  - **nuestro `<video>`** (el MP4 que la tarjeta reproduce en la app, sin el encabezado de
+    la red y con los controles abajo): las insignias se quedan arriba a la izquierda, encima
+    del video, como en la portada; el botón de cerrar va arriba a la derecha. Sin línea de
+    abajo;
+  - **el `iframe` de TikTok o Instagram** (respaldo): encima no va nada, porque taparía el
+    encabezado de TikTok; las insignias bajan a una línea debajo del video, primero las
+    pastillas y después «TikTok · 130 s» (`reels_badges_view.playing_line`).
+  Al cerrar el video, vuelven arriba a la izquierda de la portada. Las pastillas son un grupo que
+  baja entero: si no caben junto a la red, pasan juntas a la línea siguiente, y si no caben
+  una al lado de la otra (a 375 px o en una tarjeta de 16 rem), se apilan como en la
+  portada. Nunca se cortan: con letra grande se oculta la cifra, igual que arriba.
+- Nunca falla: si no se pueden leer las insignias, la tarjeta sale sin insignias y sin cifra.
+  Sin migración, sin llamadas pagadas, sin escrituras. Solo se miden los reels que se muestran,
+  con una sola lectura por carga para las dos listas (una del Brand Kit y hasta tres consultas).
+
+**RF-10 «Comparar cuentas» (2026-11-30, m-25119468, rama `feat/m-25119468-comparar-cuentas`
+sobre RF-07a; diseño de Deivid del 2026-11-30).** Sin migración y sin llamadas pagadas.
+
+- **Entrada, sin botón nuevo en la barra.** En el filtro «Cuenta» (popover en escritorio,
+  sección de la hoja «Filtros» en el teléfono), debajo de la lista: «Elige entre 2 y 3
+  cuentas para compararlas.» y «Comparar cuentas». Con 0–1 o 4+ marcadas el botón queda en
+  `q-button-off` con `aria-disabled` y la línea dice por qué («Marcaste 1. Elige 1 más…»,
+  «Marcaste 4. Quita 1…»). Atajo: con 2–3 en «Cuenta», sobre la lista, el panel suave
+  «Estás viendo N cuentas.» con el mismo botón.
+- **Vista.** Reemplaza la lista, como la de cuentas nuevas de RF-07a: panel suave con el
+  título, «Con sus últimos reels guardados. Marcamos el mejor en las cifras que se pueden
+  comparar; tú decides qué pesa más para tu negocio.» y «Volver a los reels». Cualquier control de la barra la
+  cierra (`_start_refilter`, «Buscar reels nuevos», «Listo» de «Descubrir cuentas nuevas»).
+  Dirección propia `?comparar=red:handle,…` (más `modo=ideas` y, en competidores,
+  `lado=competidores`): abrir agrega un paso al historial, así el «atrás» del teléfono
+  vuelve a la lista; la ✕ (solo con 3, «Quitar a @x de la comparación») reescribe el mismo
+  paso. Al recargar, `load` lee `?comparar=` y la vuelve a abrir.
+- **Datos (`creators/account_compare.py`).** Cada cuenta con SUS últimos 12 reels medibles
+  de `public_reels` (cm-1: vistas > 0, sin conteos ocultos, ≥ 3 días al leerse), no con el
+  N más chico de las otras; bajo el nombre «con N reels» si son menos de 12, «Pocos reels
+  guardados: N» si son menos de 3. Las cifras de cm-1 salen de `metrics.compare()` llamada
+  con una cuenta a la vez (no se usa `service.compare_creators`, que exige lecturas
+  pagadas, ni hay botón «Actualizar»). Seguidores de `creators.followers`.
+- **Cifras, en orden:** vistas por video (mediana), reels que encajan con tus productos
+  («4 de 12», el veredicto más nuevo de la marca por reel en `brand_reel_verdicts`, por
+  `tenant_session`; con menos de 3 revisados, «Sin dato»), reels en ascenso (≥ 2× su
+  mediana), llega a gente que no la sigue (mediana ÷ seguidores), interacción (mediana de
+  (reacciones + comentarios) ÷ vistas), qué tan seguido publica (reels dentro de
+  `reel_accounts.covered_days` hasta su última lectura completa, por semana), duración que
+  mejor le funciona (los 4 tramos del filtro, con ≥ 3 reels), seguidores, su mejor reel (la
+  portada se reproduce en su lugar, con «N vistas») y «Top 10 % de tu rubro» (insignia de
+  RF-09 sobre sus reels; oculta mientras todas estén en «Sin dato»). «🏆 Mejor» —palabra y
+  cifra en negrita— solo en las cinco primeras; «Sin dato» nunca cuenta como 0; sin
+  puntaje total. Al pie, «Datos de: @a hoy · @b hace N días».
+- **Teléfono y escritorio.** Contenedor `.q-compare` con *container query*: por debajo de
+  640 px de ancho de la vista, una tarjeta por cifra con las cuentas en filas (el @ se corta
+  en «.» o «_», cifra y «Mejor» en una sola unidad); desde 640 px, la tabla `rx.table`
+  surface de m-24946132.
+- **Cierre de cada cuenta.** Competidor: «Revisarla cada lunes» (el mismo `toggle_weekly` de
+  «Tus competidores»); con 6 ya marcadas, la línea del límite y «Cambiar competidores»;
+  marcada, «Se revisa cada lunes» (pulsarla la desmarca). Inspiración: «Ver sus reels»
+  («Cuenta» = esa cuenta, gratis).
+- **Datos de prueba (`qualify_rf05_live`, nibbles burger, 2026-11-30):** los 8 competidores
+  no tienen ningún reel en `public_reels` → «Pocos reels guardados: 0» y todo en «Sin dato»
+  salvo seguidores. Ninguna cuenta de `creators` tiene rubro → «Top 10 % de tu rubro»
+  siempre oculta. En inspiraciones, «encajan con tus productos» queda en «Sin dato» para
+  joeburgerchallenge, samys.sc, thezachchoi y upbeateats (menos de 3 reels revisados), y
+  «duración» para smash_hiro; 365sanguchez no tiene reels guardados.
+- **Revisiones.** Código: el «atrás» sobre `?comparar=` volvía a correr el `on_load` de
+  `/create` y remontaba las ideas (se perdía el lado); `CreativeState._ideas_history_warm`
+  lo trata como paso tibio, como hizo ED-04 con el editor. UX: con una cuenta sin reels la
+  nota dice «Aún no tenemos reels suyos», y si ninguna tiene 3 un aviso dice qué hacer
+  («Las que se revisan cada lunes tendrán sus cifras aquí después del lunes.»); los nombres
+  accesibles empiezan con las palabras visibles.
+- **Decidido por Deivid (2026-11-30, revisión en vivo, aprobada):** la frase de arriba pasa
+  a «…Marcamos el mejor en las cifras que se pueden comparar…», porque «Mejor» solo va en
+  las cinco primeras; y «Qué tan seguido publica» sigue en «Sin dato» cuando la lectura
+  completa de la cuenta no tiene reels.
 
 Descartadas: RF-06 «Competencia del sector» (decisión 1), RF-08 «Buscar por producto»
 (decisión 2), RF-03 (fusionada en RF-01).

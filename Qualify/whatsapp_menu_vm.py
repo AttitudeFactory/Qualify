@@ -46,7 +46,7 @@ from qualify_api.whatsapp.menus.engine import (
     SendText,
     ThreadMenuState,
     format_money,
-    order_total,
+    order_total_label,
     step,
 )
 from qualify_api.whatsapp.menus.ids import new_node_id, new_option_id
@@ -2904,10 +2904,9 @@ def handoff_note(action: Handoff) -> str:
     summary = action.summary
     order = summary.get("order") or []
     if order:
-        total, currency = order_total(order)
         lines.append("Pedido:")
         lines += [f"· {int(line.get('qty', 1))} x {line.get('name', '')}" for line in order]
-        lines.append(f"Total: {format_money(total, currency)}")
+        lines.append(f"Total: {order_total_label(order)}")
     for key, value in (summary.get("collected") or {}).items():
         shown = "Sí" if value is True else "No" if value is False else str(value)
         lines.append(f"{key}: {shown}")
@@ -2997,9 +2996,8 @@ def order_lines(state: ThreadMenuState) -> list[str]:
     order = state.order
     if not order:
         return []
-    total, currency = order_total(order)
     lines = [f"{int(line.get('qty', 1))} x {line.get('name', '')}" for line in order]
-    lines.append(f"Total: {format_money(total, currency)}")
+    lines.append(f"Total: {order_total_label(order)}")
     return lines
 
 
