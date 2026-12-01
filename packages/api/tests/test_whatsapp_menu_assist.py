@@ -176,7 +176,7 @@ def test_a_number_after_a_pick_sets_its_quantity_and_says_so() -> None:
     result = step(MENU, _added(SHAWARMA), Inbound.text("2"), catalog=CATALOG)
     assert result.state.context[CTX_ORDER] == [_line(SHAWARMA, 2)]
     (buttons,) = [a for a in result.actions if isinstance(a, SendButtons)]
-    assert buttons.body.startswith("Listo, anoté 2 x Shawarma de pollo.")
+    assert buttons.body == "Listo, ahora tienes 2 x Shawarma de pollo en tu pedido."
     assert result.state.node_id == "agregado"
     summary = step(MENU, result.state, Inbound.button_reply("ver_pedido"))
     assert "2 x Shawarma de pollo — USD 14" in _bodies(summary.actions)
@@ -202,7 +202,10 @@ def test_a_note_is_kept_shown_and_recorded_for_the_owner() -> None:
     # Production: «Sin cebolla» was lost.
     noted = step(MENU, _added(SHAWARMA), Inbound.text("Sin cebolla"), catalog=CATALOG)
     assert noted.state.context[CTX_ORDER_NOTE] == "Sin cebolla"
-    assert "Anoté para tu pedido: «Sin cebolla»." in _bodies(noted.actions)
+    assert (
+        "Anoté esta nota para tu pedido: «Sin cebolla». Para sumar productos, toca «Agregar más»."
+        in _bodies(noted.actions)
+    )
 
     summary = step(MENU, noted.state, Inbound.button_reply("ver_pedido"))
     assert "Nota: Sin cebolla" in _bodies(summary.actions)
@@ -343,3 +346,162 @@ def test_at_the_payment_question_a_method_name_is_a_pick_not_a_request() -> None
     assert asked.state.node_id == PAYMENT_NODE_ID
     picked = step(MENU, asked.state, Inbound.text("Pago móvil"), payment_methods=(PAGO_MOVIL,))
     assert any(type(a).__name__ == "SendPaymentCard" for a in picked.actions)
+
+
+# --- review of m-25192038 / m-25192040 ---------------------------------------------------
+
+#: Venezuelan / Colombian addresses that use the request words as landmarks or courier
+#: instructions. Each must stay the ADDRESS (when in doubt, it is the address).
+ADVERSARIAL_ADDRESSES = (
+    "Av principal, paso por el puente, casa 4",
+    "Calle 5 #10, que me llame al llegar",
+    "Calle 5, al lado del pago movil",
+    "Barrio Obrero, frente al banco, que me llamen al llegar",
+    "Pueblo Nuevo, donde hay alguien vendiendo empanadas",
+    "Carrera 19 con calle 14, edificio Pago Movil, piso 2",
+    "La Concordia, por donde pago la luz",
+    "Urb. Las Lomas, paso a buscar la vía, quinta azul",
+    "Al lado de la panadería, el señor me puede llamar",
+    "Cra 7 # 45-12 apto 301, si no estoy hablar con el portero",
+    "Sector La Guayana, vereda 3, para llevar a la casa del fondo",
+    "Calle 10 # 5-20, lo recojo yo en la puerta",
+)
+
+
+@pytest.mark.parametrize("address", ADVERSARIAL_ADDRESSES)
+def test_an_address_full_of_request_words_stays_the_address(address: str) -> None:
+    result = step(MENU, _at_address(), Inbound.text(address), payment_methods=(PAGO_MOVIL,))
+    assert not any(type(a).__name__ == "SendPaymentCard" for a in result.actions)
+    assert result.state.node_id == PAYMENT_NODE_ID  # moved on as an address, to payment
+    assert result.state.context["collected"] == {"direccion": address, "entrega": "A domicilio"}
+
+
+def test_a_clear_short_request_at_the_address_still_counts() -> None:
+    assert step(MENU, _at_address(), Inbound.text("quiero hablar con alguien")).handed_off
+    asked = step(
+        MENU, _at_address(), Inbound.text("los datos de pago"), payment_methods=(PAGO_MOVIL,)
+    )
+    assert "Pago móvil" in _bodies(asked.actions) and asked.state.node_id == "direccion"
+    assert picks_up("No, yo lo paso buscando")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "eso seria todo",
+        "ok gracias",
+        "listo gracias",
+        "si porfa",
+        "jaja",
+        "jajajaja",
+        "confirmo",
+        "cuanto es el delivery",
+        "tienen delivery",
+        "Listo, eso es todo. Gracias!",
+    ],
+)
+def test_more_small_talk_is_not_a_note(text: str) -> None:
+    assert note_text(text) is None
+    result = step(MENU, _added(SHAWARMA), Inbound.text(text), catalog=CATALOG)
+    assert CTX_ORDER_NOTE not in result.state.context
+
+
+def test_real_notes_still_are() -> None:
+    for text in ("sin cebolla", "con extra salsa de ajo", "la ensalada sin tomate por favor"):
+        assert note_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["kiero ablar con alguien", "hay alguien ahi?", "Hay alguien ahí", "q me llamen porfa"],
+)
+def test_misspelled_or_loose_person_requests_at_a_menu_step(text: str) -> None:
+    assert asks_for_person(text)
+    result = step(MENU, ThreadMenuState(node_id="inicio"), Inbound.text(text))
+    assert result.handed_off
+
+
+@pytest.mark.parametrize("text", ["me pasas los datos pa pagar", "a que cuenta transfiero"])
+def test_more_payment_requests(text: str) -> None:
+    assert asks_for_payment(text)
+    result = step(
+        MENU, ThreadMenuState(node_id="inicio"), Inbound.text(text), payment_methods=(PAGO_MOVIL,)
+    )
+    assert "Pago móvil" in _bodies(result.actions)
+
+
+@pytest.mark.parametrize(
+    "inbound",
+    [
+        Inbound.list_reply("prod:p2"),  # an old product list
+        Inbound.button_reply("agregar_mas"),  # an old «Agregar más»
+        Inbound.button_reply("ver_menu"),
+        Inbound.button_reply("add_more"),
+        Inbound.button_reply("confirm"),
+    ],
+)
+def test_after_confirmar_old_taps_change_nothing(inbound: Inbound) -> None:
+    # Review blocker 1: the order the customer confirmed is frozen.
+    state = _at_address()
+    result = step(MENU, state, inbound, catalog=CATALOG)
+    assert result.state.context[CTX_ORDER] == state.context[CTX_ORDER]
+    assert result.state.context[CTX_ORDER_CONFIRMED] is True
+    assert result.state.node_id == "direccion"
+
+
+@pytest.mark.parametrize("cancel", ["cancelar", "cancel"])
+def test_after_confirmar_an_old_cancel_still_cancels(cancel: str) -> None:
+    result = step(MENU, _at_address(), Inbound.button_reply(cancel), catalog=CATALOG)
+    assert CTX_ORDER not in result.state.context
+    assert CTX_ORDER_CONFIRMED not in result.state.context
+
+
+def test_the_quantity_message_says_the_new_total_not_an_addition() -> None:
+    state = _added(SHAWARMA)
+    state.context[CTX_ORDER][0]["qty"] = 3  # it already had 3
+    result = step(MENU, state, Inbound.text("2"), catalog=CATALOG)
+    assert result.state.context[CTX_ORDER][0]["qty"] == 2
+    assert result.actions[0].body == "Listo, ahora tienes 2 x Shawarma de pollo en tu pedido."
+    assert [b.title for b in result.actions[0].buttons][0] == "Agregar más"  # type: ignore[union-attr]
+
+
+def test_the_starter_text_after_a_pick_tells_what_can_be_typed() -> None:
+    from qualify_api.whatsapp.menus.starter import ADDED_BODY, ADDED_BODY_V1
+
+    picked = step(
+        MENU,
+        ThreadMenuState(node_id="productos"),
+        Inbound.list_reply("prod:p1"),
+        catalog=CATALOG,
+    )
+    assert MENU.nodes["agregado"].body == ADDED_BODY_V1  # type: ignore[union-attr]
+    assert picked.actions[0].body == ADDED_BODY  # a published old default: new text
+    assert len(ADDED_BODY) <= 1024
+
+    data = MENU.model_dump(mode="json")
+    data["nodes"]["agregado"]["body"] = "¡Anotado! ¿Algo más?"
+    own = type(MENU).model_validate(data)
+    again = step(own, ThreadMenuState(node_id="productos"), Inbound.list_reply("prod:p1"),
+                 catalog=CATALOG)  # fmt: skip
+    assert again.actions[0].body == "¡Anotado! ¿Algo más?"  # the owner's text is kept
+
+
+def test_a_note_names_the_add_more_button_the_owner_chose() -> None:
+    data = MENU.model_dump(mode="json")
+    for option in data["nodes"]["agregado"]["options"]:
+        if option["id"] == "agregar_mas":
+            option["label"] = "Pedir otra cosa"
+    own = type(MENU).model_validate(data)
+    noted = step(own, _added(SHAWARMA), Inbound.text("sin cebolla"), catalog=CATALOG)
+    body = noted.actions[0].body
+    assert body.endswith("Para sumar productos, toca «Pedir otra cosa».")
+    assert "Pedir otra cosa" in [b.title for b in noted.actions[0].buttons]  # type: ignore[union-attr]
+
+
+def test_a_pickup_order_ends_with_the_pickup_closing() -> None:
+    result = step(MENU, _at_address(), Inbound.button_reply(PICKUP_ID))
+    assert result.actions[0].body == (
+        "¡Gracias! Una persona del equipo te confirma a qué hora puedes pasar a buscarlo."
+    )
+    delivered = step(MENU, _at_address(), Inbound.text("Calle 5 #12"))
+    assert "tiempo de entrega" in delivered.actions[0].body

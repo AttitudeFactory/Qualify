@@ -944,6 +944,8 @@ class PreviousOrderVM:
 @dataclass(frozen=True)
 class OrderCardVM:
     present: bool
+    #: m-25192038: «Retira en el local» when the customer picks the order up ("" = no).
+    pickup_label: str = ""
     lines: list[OrderLineVM] = field(default_factory=list)
     total_label: str = ""
     items_label: str = ""
@@ -967,6 +969,12 @@ class OrderCardVM:
 
 
 EMPTY_ORDER = OrderCardVM(present=False)
+
+#: The engine's `collected["entrega"]` for a pickup (`menus.engine.DELIVERY_FIELD` /
+#: `DELIVERY_PICKUP`; duplicated so this module stays import-free — a test pins them).
+DELIVERY_FIELD = "entrega"
+DELIVERY_PICKUP = "Pasa a buscarlo"
+PICKUP_LABEL = "Retira en el local"
 
 
 def format_money(amount: Decimal, currency: str | None) -> str:
@@ -1044,10 +1052,13 @@ def build_order_card(
                 price_note=_price_note(line) if mismatch else "",
             )
         )
+    pickup = PICKUP_LABEL if order.collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP else ""
     fields = [
         OrderFieldVM(label=collected_label(str(k)), value=str(v))
         for k, v in order.collected.items()
-        if v not in (None, "") and not str(k).startswith("_")
+        if v not in (None, "")
+        and not str(k).startswith("_")
+        and not (pickup and k == DELIVERY_FIELD)  # said once, at the top
     ]
     # jsonb does not keep insertion order: the address (what the courier needs) first,
     # then the known fields in `_FIELD_ORDER`, then anything else as it came.
@@ -1075,6 +1086,7 @@ def build_order_card(
         collected=collected,
         confirmed_label=confirmed,
         title=ORDER_TITLE_CART if cart else ORDER_TITLE_MENU,
+        pickup_label=pickup,
         is_cart=cart,
         price_notice=price_mismatch_notice(mismatches),
         charge_hint=CART_CHARGE_HINT if cart and not has_payment else "",

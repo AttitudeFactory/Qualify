@@ -1,0 +1,59 @@
+"""m-25192038: the owner's order card says «Retira en el local» near the top when the
+customer picks the order up, and shows the customer's note on a menu order."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from qualify_api.whatsapp.menus import engine
+from qualify_api.whatsapp.orders import read_order
+
+from .whatsapp_chats_vm import (
+    DELIVERY_FIELD,
+    DELIVERY_PICKUP,
+    PICKUP_LABEL,
+    build_order_card,
+)
+
+NOW = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
+ZONE = ZoneInfo("America/Caracas")
+
+
+def _record(collected: dict[str, str], note: str | None = None) -> dict[str, object]:
+    record: dict[str, object] = {
+        "items": [
+            {"product_id": "p1", "name": "Shawarma", "qty": 1, "unit_price": "7",
+             "currency": "USD"},
+        ],
+        "total": "7",
+        "currency": "USD",
+        "confirmed_at": NOW.isoformat(),
+        "collected": collected,
+    }  # fmt: skip
+    if note:
+        record["note"] = note
+    return {"_order": record}
+
+
+def test_the_vm_constants_are_the_engines() -> None:
+    assert (DELIVERY_FIELD, DELIVERY_PICKUP) == (engine.DELIVERY_FIELD, engine.DELIVERY_PICKUP)
+
+
+def test_a_pickup_order_says_so_at_the_top_and_not_twice() -> None:
+    card = build_order_card(read_order(_record({"entrega": DELIVERY_PICKUP})), now=NOW, zone=ZONE)
+    assert card.pickup_label == PICKUP_LABEL == "Retira en el local"
+    assert all(f.value != DELIVERY_PICKUP for f in card.collected)
+
+
+def test_a_delivery_order_has_no_pickup_label() -> None:
+    card = build_order_card(
+        read_order(_record({"direccion": "Calle 5", "entrega": "A domicilio"})), now=NOW, zone=ZONE
+    )
+    assert card.pickup_label == ""
+    assert any(f.value == "Calle 5" for f in card.collected)
+
+
+def test_a_menu_order_shows_the_customers_note() -> None:
+    card = build_order_card(read_order(_record({}, note="Sin cebolla")), now=NOW, zone=ZONE)
+    assert card.note == "Sin cebolla"

@@ -132,7 +132,11 @@ from qualify_api.whatsapp.menus.schema import (
     normalize_keyword,
 )
 from qualify_api.whatsapp.menus.starter import (
+    ADDED_BODY,
+    ADDED_BODY_V1,
+    CONFIRMED_MESSAGE,
     PAYMENT_ANSWER_UNSET,
+    PICKUP_CONFIRMED_MESSAGE,
     composed_payment_text,
     find_gaps,
     is_payment_answer,
@@ -197,9 +201,10 @@ ORDER_EXPIRED_NOTICE: Final = (
 # the note they wrote on the order.
 CTX_LAST_ADDED: Final = "last_added"
 CTX_ORDER_NOTE: Final = "order_note"
-QTY_SET: Final = "Listo, anoté {qty} x {name}."
+QTY_SET: Final = "Listo, ahora tienes {qty} x {name} en tu pedido."
 QTY_OUT_OF_RANGE: Final = "Puedo anotar de 1 a {most} por producto. Escribe cuántos quieres."
-NOTE_TAKEN: Final = "Anoté para tu pedido: «{note}»."
+NOTE_TAKEN: Final = "Anoté esta nota para tu pedido: «{note}»."
+NOTE_ADD_MORE: Final = "Para sumar productos, toca «{label}»."
 NOTE_LINE: Final = "Nota: {note}"
 #: The address step offers picking it up instead (m-25192038).
 PICKUP_ID: Final = "pickup"
@@ -1083,9 +1088,12 @@ def render_node(
             current = node.next
             continue
         if isinstance(node, ButtonsNode):
+            body = node.body
+            if body == ADDED_BODY_V1 and current in _after_pick_nodes(definition):
+                body = ADDED_BODY  # the starter's old default, never the owner's text
             actions.append(
                 SendButtons(
-                    body=_with_help(node.body, help_line),
+                    body=_with_help(body, help_line),
                     buttons=tuple(Button(o.id, o.label) for o in node.options),
                     header=node.header,
                     footer=node.footer,
@@ -1152,7 +1160,15 @@ def render_node(
             else:
                 actions.append(SendText(prompt))
         elif isinstance(node, HandoffNode):
-            actions.append(SendText(_with_help(node.message, help_line)))
+            message = node.message
+            collected = context.get(CTX_COLLECTED)
+            if (
+                message == CONFIRMED_MESSAGE
+                and isinstance(collected, dict)
+                and collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP
+            ):
+                message = PICKUP_CONFIRMED_MESSAGE  # the default text, said for pickup
+            actions.append(SendText(_with_help(message, help_line)))
             paused = replace(state, node_id=None, context=context, paused=True)
             actions.append(Handoff(node.reason, _summary(paused, current)))
             return RenderResult(actions, paused)
@@ -1750,13 +1766,38 @@ def _set_quantity(
     if line is None:
         return None
     if not 1 <= qty <= MAX_LINE_QTY:
-        help_line = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
+        said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
-        line["qty"] = qty
-        help_line = QTY_SET.format(qty=qty, name=line.get("name", ""))
-    return render_node(
-        definition, state.node_id, replace(state, context=context), catalog, help_line=help_line
-    )
+        line["qty"] = qty  # sets how many (it does not add): the message says the total
+        said = QTY_SET.format(qty=qty, name=line.get("name", ""))
+    result = render_node(definition, state.node_id, replace(state, context=context), catalog)
+    return _say_instead(result, said)
+
+
+def _say_instead(result: RenderResult, said: str) -> RenderResult:
+    """The step's buttons with `said` as their text: after «2» or a note the customer
+    reads what happened, not «Listo, lo agregué…» a second time."""
+    if result.actions and isinstance(result.actions[0], SendButtons | SendList):
+        return replace(result, actions=[replace(result.actions[0], body=said), *result.actions[1:]])
+    return result
+
+
+def _add_more_label(definition: MenuDefinition, node_id: str) -> str | None:
+    """The label of the button that goes back to the products on this step, as the
+    customer sees it (an owner may have renamed it), or `None` when there is none."""
+    node = definition.nodes.get(node_id)
+    if isinstance(node, OrderSummaryNode):
+        return node.add_more_label
+    if isinstance(node, ButtonsNode):
+        return next(
+            (
+                o.label
+                for o in node.options
+                if isinstance(definition.nodes.get(o.next), ProductsNode)
+            ),
+            None,
+        )
+    return None
 
 
 def _take_note(
@@ -1780,13 +1821,18 @@ def _take_note(
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
     context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
     assert state.node_id is not None
-    return render_node(
-        definition,
-        state.node_id,
-        replace(state, context=context),
-        catalog,
-        help_line=NOTE_TAKEN.format(note=note),
-    )
+    said = NOTE_TAKEN.format(note=note)
+    label = _add_more_label(definition, state.node_id)
+    if label:
+        said = f"{said} {NOTE_ADD_MORE.format(label=label)}"
+    node = definition.nodes.get(state.node_id)
+    if isinstance(node, OrderSummaryNode):
+        # The summary keeps its lines (now with «Nota: …»), the note said on top.
+        return render_node(
+            definition, state.node_id, replace(state, context=context), catalog, help_line=said
+        )
+    result = render_node(definition, state.node_id, replace(state, context=context), catalog)
+    return _say_instead(result, said)
 
 
 def _unique_option(definition: MenuDefinition, reply_id: str) -> str | None:
@@ -1823,6 +1869,25 @@ def _stale_reply(
     if not inbound.is_reply:
         return None
     value = inbound.value
+    summaries = [k for k, n in definition.nodes.items() if isinstance(n, OrderSummaryNode)]
+    if state.context.get(CTX_ORDER_CONFIRMED):
+        # Review of m-25192038: once «Confirmar» was pressed nothing old changes the
+        # order or moves the customer back (an old list, an old «Agregar más»): only a
+        # cancellation is honoured; anything else is unknown input at the current step.
+        if value == ORDER_CANCEL_ID and len(summaries) == 1:
+            summary = definition.nodes[summaries[0]]
+            assert isinstance(summary, OrderSummaryNode)
+            context = copy.deepcopy(state.context)
+            _clear_order(context)
+            return render_node(
+                definition, summary.cancel_next, replace(state, context=context), catalog
+            )
+        target = _unique_option(definition, value)
+        if target is not None and _cancels_order(definition, value, target):
+            return render_node(
+                definition, target, _maybe_cancel(definition, state, value, target), catalog
+            )
+        return None
     products = [n for n in definition.nodes.items() if isinstance(n[1], ProductsNode)]
     if len(products) == 1:
         products_id, products_node = products[0]
@@ -1849,7 +1914,6 @@ def _stale_reply(
             else:
                 view = _ProductsView(category=value[len(CATEGORY_ROW_PREFIX) :])
             return render_node(definition, products_id, state, catalog, view=view)
-    summaries = [k for k, n in definition.nodes.items() if isinstance(n, OrderSummaryNode)]
     if value in (ORDER_CONFIRM_ID, ORDER_ADD_MORE_ID, ORDER_CANCEL_ID) and len(summaries) == 1:
         summary = definition.nodes[summaries[0]]
         assert isinstance(summary, OrderSummaryNode)

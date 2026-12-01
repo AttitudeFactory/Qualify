@@ -3,12 +3,18 @@
 Bianki's real chats (2026-11-30) showed customers writing instead of tapping: «Puedo
 hablar con alguien», «Me puede enviar los datos de pago móvil», «2» right after a
 product, «Sin cebolla», «No, yo lo paso buscando». Each reader here takes the text
-through `normalize_keyword` (case, accents and spacing do not matter) and answers with a
-plain value; the engine decides what to do with it.
+through `normalize_keyword` (case, accents and spacing do not matter), fixes a few
+common spellings («kiero», «ablar», «pa»), and answers with a plain value; the engine
+decides what to do with it.
+
+**Where free text is the expected answer** (the address, a note) the rules are strict,
+because Venezuelan and Colombian addresses are full of landmarks and verbs: «paso por el
+puente», «que me llame al llegar», «al lado del pago móvil». There a message is a
+request only when it is short, has no digit, and uses an explicit phrase; calling
+phrases and bare payment words never count. When in doubt, it stays the address.
 
 The lists are deliberately short and literal: a phrase that is not here falls through to
-the menu's usual «No entendí», which is the safe outcome. Adding a phrase is a one-line
-change with a test.
+the menu's usual «No entendí», which is the safe outcome.
 """
 
 from __future__ import annotations
@@ -18,9 +24,45 @@ from typing import Final
 
 from qualify_api.whatsapp.menus.schema import normalize_keyword
 
+#: Spellings customers use, mapped to the word the phrases are written with.
+_SPELLINGS: Final[dict[str, str]] = {
+    "kiero": "quiero",
+    "qiero": "quiero",
+    "ablar": "hablar",
+    "habar": "hablar",
+    "pa": "para",
+    "q": "que",
+    "k": "que",
+    "xq": "porque",
+    "ahy": "ahi",
+    "alguein": "alguien",
+    "algien": "alguien",
+    "nro": "numero",
+}
+
+
+def _fold(text: str) -> str:
+    folded = re.sub(r"[^\w ]", " ", normalize_keyword(text))
+    return " ".join(_SPELLINGS.get(w, w) for w in folded.split())
+
+
+def _contains(text: str, phrases: tuple[str, ...]) -> bool:
+    folded = f" {_fold(text)} "
+    return any(f" {p} " in folded for p in phrases)
+
+
+#: Free text: a request is short and has no digit (an address almost always has one).
+MAX_REQUEST_WORDS_IN_FREE_TEXT: Final = 8
+
+
+def _plain_short(text: str) -> bool:
+    folded = _fold(text)
+    return len(folded.split()) <= MAX_REQUEST_WORDS_IN_FREE_TEXT and not re.search(r"\d", folded)
+
+
 # --- asking for a person (m-25192040) ------------------------------------------------
 
-#: Folded fragments that, anywhere in the message, ask for a human.
+#: Explicit: count anywhere (in free text, only in a short message without digits).
 PERSON_PHRASES: Final = (
     "hablar con alguien",
     "hablar con una persona",
@@ -32,21 +74,40 @@ PERSON_PHRASES: Final = (
     "hablar con el dueno",
     "hablar con la duena",
     "hablar con un agente",
-    "hablar con alguno",
     "hablar con ustedes",
     "una persona real",
-    "un humano",
     "atencion humana",
     "atencion personalizada",
     "me atienda alguien",
     "me atienda una persona",
-    "que me llame",
-    "me pueden llamar",
-    "me puede llamar",
     "pasame con alguien",
     "comunicarme con alguien",
     "comunicarme con una persona",
+    "alguien que me atienda",
+    "alguien que me ayude",
 )
+#: «¿Hay alguien ahí?» and asking to be called: a request at a menu step, but in an
+#: address («que me llamen al llegar», «donde hay alguien vendiendo») it is a landmark or
+#: an instruction for the courier — never counted where free text is due.
+PERSON_CALL_PHRASES: Final = (
+    "hay alguien",
+    "alguien ahi",
+    "alguien por ahi",
+    "que me llame",
+    "que me llamen",
+    "me pueden llamar",
+    "me puede llamar",
+    "llamenme",
+    "llameme",
+)
+
+
+def asks_for_person(text: str, *, free_text_expected: bool = False) -> bool:
+    """«Puedo hablar con alguien?», «kiero ablar con alguien», «hay alguien ahí?»."""
+    if free_text_expected:
+        return _plain_short(text) and _contains(text, PERSON_PHRASES)
+    return _contains(text, PERSON_PHRASES + PERSON_CALL_PHRASES)
+
 
 # --- asking for the payment data (m-25192040) ---------------------------------------
 
@@ -55,57 +116,35 @@ PAYMENT_PHRASES: Final = (
     "datos para pagar",
     "datos para el pago",
     "datos del pago",
-    "datos de pago movil",
-    "datos del pago movil",
     "datos bancarios",
     "datos de la cuenta",
     "numero de cuenta",
     "cuenta para transferir",
+    "a que cuenta",
+    "que cuenta transfiero",
+    "a donde transfiero",
+    "donde transfiero",
     "como pago",
     "como puedo pagar",
     "como te pago",
     "como le pago",
     "como les pago",
-    "donde pago",
-    "a donde transfiero",
-    "donde transfiero",
     "formas de pago",
     "forma de pago",
     "metodos de pago",
     "metodo de pago",
     "medios de pago",
-    "pago movil",
 )
-
-#: Where free text is the expected answer (an address, a note) a request must also be
-#: short: «Calle 5, al lado del pago móvil» is an address, not a request.
-MAX_REQUEST_WORDS_IN_FREE_TEXT: Final = 8
-
-
-def _contains(text: str, phrases: tuple[str, ...]) -> bool:
-    folded = f" {normalize_keyword(text)} "
-    folded = re.sub(r"[^\w ]", " ", folded)
-    folded = f" {' '.join(folded.split())} "
-    return any(f" {p} " in folded for p in phrases)
-
-
-def _short(text: str) -> bool:
-    return len(normalize_keyword(text).split()) <= MAX_REQUEST_WORDS_IN_FREE_TEXT
-
-
-def asks_for_person(text: str, *, free_text_expected: bool = False) -> bool:
-    """«Puedo hablar con alguien?», «Quiero hablar con una persona». Where free text is
-    expected, only a short message counts."""
-    if free_text_expected and not _short(text):
-        return False
-    return _contains(text, PERSON_PHRASES)
+#: Only at a menu step: in free text these are landmarks («al lado del pago móvil»).
+PAYMENT_LOOSE_PHRASES: Final = ("pago movil", "donde pago")
 
 
 def asks_for_payment(text: str, *, free_text_expected: bool = False) -> bool:
-    """«Me puede enviar los datos de pago móvil», «¿Cómo pago?»."""
-    if free_text_expected and not _short(text):
-        return False
-    return _contains(text, PAYMENT_PHRASES)
+    """«Me puede enviar los datos de pago móvil», «me pasas los datos pa pagar», «¿a qué
+    cuenta transfiero?»."""
+    if free_text_expected:
+        return _plain_short(text) and _contains(text, PAYMENT_PHRASES)
+    return _contains(text, PAYMENT_PHRASES + PAYMENT_LOOSE_PHRASES)
 
 
 # --- quantity right after a product (m-25192038) -------------------------------------
@@ -134,8 +173,7 @@ _QTY_WORDS: Final[dict[str, int]] = {
 def quantity(text: str) -> int | None:
     """«2», «x3», «3 unidades», «dos» → the number (unbounded: the engine bounds it);
     anything else → `None`."""
-    folded = re.sub(r"[^\w ]", " ", normalize_keyword(text))
-    folded = " ".join(folded.split())
+    folded = " ".join(re.sub(r"[^\w ]", " ", normalize_keyword(text)).split())
     if folded in _QTY_WORDS:
         return _QTY_WORDS[folded]
     match = _QTY_RE.match(folded)
@@ -145,81 +183,150 @@ def quantity(text: str) -> int | None:
 # --- a note on the order (m-25192038) -------------------------------------------------
 
 MAX_NOTE_CHARS: Final = 300
-#: Small talk that is not a note on the order.
-_NOT_A_NOTE: Final = frozenset(
+#: Words that make up small talk: a message made ONLY of these is not a note («ok
+#: gracias», «eso sería todo», «sí porfa», «listo, confirmo»).
+_SMALL_TALK_WORDS: Final = frozenset(
     {
         "hola",
         "buenas",
-        "buenos dias",
-        "buenas tardes",
-        "buenas noches",
+        "buenos",
+        "buen",
+        "dia",
+        "dias",
+        "tardes",
+        "noches",
         "gracias",
-        "muchas gracias",
+        "muchas",
+        "mil",
         "ok",
         "okey",
+        "okay",
+        "oki",
         "vale",
         "listo",
+        "lista",
         "si",
         "no",
         "dale",
         "perfecto",
+        "excelente",
         "bien",
+        "muy",
         "ya",
-        "que",
-        "como",
+        "eso",
+        "seria",
+        "es",
+        "todo",
+        "nada",
+        "mas",
+        "bueno",
+        "porfa",
+        "por",
+        "favor",
+        "pf",
+        "confirmo",
+        "confirmado",
+        "de",
+        "acuerdo",
+        "claro",
+        "chevere",
+        "genial",
         "ah",
         "aja",
+        "oh",
+        "y",
+        "a",
+        "e",
+        "pues",
+        "entonces",
     }
+)
+_LAUGH_RE = re.compile(r"^(?:[jh][aeiou]){2,}[jh]?$")
+#: A message that starts like a question is for the menu or a person, not a note
+#: («cuánto es el delivery», «tienen delivery»), with or without «?».
+_QUESTION_STARTS: Final = (
+    "cuanto",
+    "cuanta",
+    "cuantos",
+    "cuantas",
+    "que",
+    "como",
+    "cuando",
+    "donde",
+    "adonde",
+    "cual",
+    "cuales",
+    "quien",
+    "por que",
+    "porque",
+    "tienen",
+    "tiene",
+    "hay",
+    "hacen",
+    "puedo",
+    "pueden",
+    "puede",
+    "me pueden",
+    "me puede",
+    "a que",
+    "es posible",
+    "se puede",
 )
 
 
 def note_text(text: str) -> str | None:
     """The customer's words as an order note («Sin cebolla», «Bien tostado, por
-    favor»), or `None` for small talk, a question («¿y el domicilio?» is for the menu or
-    a person, not a note), a bare symbol or a number."""
+    favor»), or `None` for small talk, a laugh, a question (with or without «?»), a bare
+    symbol or a number."""
     cleaned = " ".join(text.split())
     if "?" in cleaned or "¿" in cleaned:
         return None
-    folded = re.sub(r"[^\w ]", " ", normalize_keyword(cleaned))
-    folded = " ".join(folded.split())
-    if len(folded) < 3 or folded in _NOT_A_NOTE or folded.isdigit():
+    folded = _fold(cleaned)
+    words = folded.split()
+    if len(folded) < 3 or folded.isdigit() or not words:
+        return None
+    if all(w in _SMALL_TALK_WORDS or _LAUGH_RE.match(w) for w in words):
+        return None
+    if any(folded == q or folded.startswith(f"{q} ") for q in _QUESTION_STARTS):
         return None
     return cleaned[:MAX_NOTE_CHARS]
 
 
 # --- picking it up instead of delivery (m-25192038) ----------------------------------
 
+#: Only clear pickup phrases: «paso por el puente» is a landmark, not a pickup.
 PICKUP_PHRASES: Final = (
-    "paso a buscar",
     "paso a buscarlo",
     "paso a buscarla",
     "paso a buscarlos",
+    "paso a buscar",
     "lo paso buscando",
     "la paso buscando",
     "los paso buscando",
-    "paso buscando",
+    "lo paso a buscar",
     "voy a buscarlo",
     "voy a buscarla",
-    "voy a buscar",
-    "lo busco",
-    "la busco",
-    "lo buscamos",
+    "lo voy a buscar",
     "lo recojo",
     "la recojo",
     "lo retiro",
     "la retiro",
+    "paso a recogerlo",
     "paso a recoger",
+    "paso a retirarlo",
     "paso a retirar",
-    "voy a recoger",
-    "voy a retirar",
+    "voy a recogerlo",
+    "voy a retirarlo",
     "retiro en el local",
     "recojo en el local",
+    "retiro en tienda",
     "para llevar",
-    "paso por el",
-    "paso por ella",
     "pick up",
     "pickup",
 )
+#: At most this many words, and no digit: «No, yo lo paso buscando» is a pickup; «Av
+#: principal, paso por el puente, casa 4» is an address.
+MAX_PICKUP_WORDS: Final = 8
 #: Field names of a `collect` step that asks for the delivery address.
 ADDRESS_FIELDS: Final = frozenset({"direccion", "direccion_de_entrega", "address", "domicilio"})
 
@@ -229,7 +336,11 @@ def is_address_field(field: str) -> bool:
 
 
 def picks_up(text: str) -> bool:
-    """«No, yo lo paso buscando», «Paso a recogerlo» — the customer collects it."""
+    """«No, yo lo paso buscando», «Paso a recogerlo» — the customer collects it. Only a
+    short message without digits using a clear phrase: when in doubt, it is an address."""
+    folded = _fold(text)
+    if len(folded.split()) > MAX_PICKUP_WORDS or re.search(r"\d", folded):
+        return False
     return _contains(text, PICKUP_PHRASES)
 
 
@@ -237,8 +348,11 @@ __all__ = [
     "ADDRESS_FIELDS",
     "MAX_LINE_QTY",
     "MAX_NOTE_CHARS",
+    "MAX_PICKUP_WORDS",
     "MAX_REQUEST_WORDS_IN_FREE_TEXT",
+    "PAYMENT_LOOSE_PHRASES",
     "PAYMENT_PHRASES",
+    "PERSON_CALL_PHRASES",
     "PERSON_PHRASES",
     "PICKUP_PHRASES",
     "asks_for_payment",
