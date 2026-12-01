@@ -126,7 +126,8 @@ def _codes(problems: tuple) -> list[tuple[str, str]]:
 
 def test_the_origins_and_the_code_are_appended() -> None:
     assert REFERENCE_ORIGINS == ("owner", "product", "piece", "gallery", "stock", "pinterest")
-    assert RECIPE_REFUSALS[-1] == "reference_not_for_video"
+    # the sound of a piece (m-25143472, 2026-11-30) appended its three after it
+    assert RECIPE_REFUSALS[-4] == "reference_not_for_video"
     assert reference_text("reference_not_for_video") == NOT_FOR_VIDEO_TEXT
 
 
@@ -143,6 +144,8 @@ ALLOWED: list[tuple[str, str, dict[str, Any]]] = [
     ("photo", _key("p.png"), {"origin": "product", "product_id": PRODUCT}),
     ("photo", _key("pieza.png"), {"origin": "piece", "source_id": str(uuid4())}),
     ("video", _key("pieza.mp4"), {"origin": "piece", "source_id": str(uuid4())}),
+    # m-25143472 (2026-11-30): the sound of a piece's video
+    ("audio", _key("sound.mp3"), {"origin": "piece", "source_id": str(uuid4())}),
     ("photo", _key("g.png"), {"origin": "gallery"}),
     ("video", _key("g.mp4"), {"origin": "gallery", "source_id": str(uuid4())}),
     ("photo", STOCK_PHOTO, {"origin": "stock", "source_id": "pixabay:4021"}),
@@ -168,9 +171,9 @@ REFUSED: list[tuple[str, str, dict[str, Any]]] = [
     ("photo", PIN_PHOTO, {"origin": "pinterest"}),
     ("photo", _key("pieza.png"), {"origin": "piece", "source_id": ""}),
     ("photo", _key("pieza.png"), {"origin": "piece", "source_id": "x" * 501}),
-    # audio is only the owner's; a Pin is a photo
+    # audio is the owner's or a piece's; a Pin is a photo
     ("audio", _key("a.mp3"), {"origin": "gallery"}),
-    ("audio", _key("a.mp3"), {"origin": "piece", "source_id": "1"}),
+    ("audio", _key("a.mp3"), {"origin": "piece"}),  # a piece's sound names its piece
     ("audio", STOCK_PHOTO.replace(".jpg", ".mp3"), {"origin": "stock", "source_id": "1"}),
     ("video", _key("pin.mp4"), {"origin": "pinterest", "source_id": "1"}),
     # a stock origin is a stock key, and a stock key is only a stock origin

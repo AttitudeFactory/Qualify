@@ -60,6 +60,7 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.media import owned_by, parse_tenant_key
+from qualify_api.creative.piece_sound_keys import piece_sound_seconds
 from qualify_api.stock.keys import is_stock_key
 
 logger = logging.getLogger(__name__)
@@ -485,6 +486,23 @@ _TOO_MANY_TEXTS: dict[str, str] = {
         "Quita o acorta alguno para seguir."
     ),
 }
+#: m-25143472: what the owner reads when an audio's seconds do not fit the part's model
+#: (`SeedanceFamily.reference_audio_seconds`): `reference_text` fills `{min}`, `{max}`
+#: and `{total}` with the model's.
+_AUDIO_SECONDS_TEXTS: dict[str, str] = {
+    "reference_audio_too_short": (
+        "Este audio dura menos de {min} segundos y la IA necesita al menos {min} segundos. "
+        "Usa uno más largo para seguir."
+    ),
+    # a piece's sound cut for another model: choosing it again cuts it to this one's
+    "reference_audio_too_long": (
+        "Este audio dura más de {max} segundos. Quítalo y vuelve a elegirlo para seguir."
+    ),
+    # counts each audio's whole file, not its block: shortening the block does not help
+    "reference_audios_too_long": (
+        "Los audios de esta parte con IA suman más de {total} segundos. Quita alguno para seguir."
+    ),
+}
 #: What the owner reads for each notice. `reference_over_scene`'s words are decided
 #: with the character scenes' PR 4 (m-25129408): until then `reference_text` gives None.
 REFERENCE_NOTICE_TEXTS: dict[str, str] = {
@@ -514,6 +532,22 @@ def reference_caps(model: str | None = None) -> Mapping[str, int]:
     same table `references_for_parts` and `too_many_references` read
     (`qualify_creative.reference_caps`). An unknown model raises `ValueError`."""
     return _caps(model).as_mapping()
+
+
+def reference_audio_seconds(model: str | None = None) -> tuple[float, float, float]:
+    """m-25143472: `(min, max, total)` seconds of the reference audios one AI part may
+    take on `model` (the active video model by default): each audio from `min` to `max`,
+    all of a part's together at most `total` — `(2, 15, 15)` on Seedance 2.0, `(2, 30,
+    30)` on 2.5 (`SeedanceFamily.reference_audio_seconds`). An unknown model raises
+    `ValueError`, like `reference_caps`."""
+    from qualify_creative.adapters.byteplus_ark import seedance_family  # noqa: PLC0415
+
+    return seedance_family(model or active_video_model()).reference_audio_seconds
+
+
+def _seconds_text(value: float) -> str:
+    """`15.0` → «15», `2.5` → «2,5» (Spanish decimals)."""
+    return f"{value:g}".replace(".", ",")
 
 
 def not_for_video(media: MediaInputs, key: str) -> bool:
@@ -548,6 +582,11 @@ def reference_text(
         if kind not in _TOO_MANY_TEXTS:
             return None
         return _TOO_MANY_TEXTS[kind].format(cap=_caps(model).of(kind))
+    if code in _AUDIO_SECONDS_TEXTS:
+        low, each, total = reference_audio_seconds(model)
+        return _AUDIO_SECONDS_TEXTS[code].format(
+            min=_seconds_text(low), max=_seconds_text(each), total=_seconds_text(total)
+        )
     return REFERENCE_TEXTS.get(code) or REFERENCE_NOTICE_TEXTS.get(code)
 
 
@@ -756,12 +795,24 @@ def references_switched_off(media: MediaInputs) -> tuple[RecipeProblem, ...]:
     return (RecipeProblem(code="switched_off", part=None, field="clip_references"),)
 
 
+#: m-25143472: float noise allowed on an audio's seconds against the model's limits.
+_AUDIO_SLACK_S = 0.01
+
+
+def _audio_seconds(key: str, measured: Mapping[str, float] | None) -> float | None:
+    """An audio reference's seconds: the caller's measure, else its piece-sound key's."""
+    if measured is not None and key in measured:
+        return float(measured[key])
+    return piece_sound_seconds(key)
+
+
 def reference_problems(
     media: MediaInputs,
     *,
     segments: Sequence[SourceSegment] | None = None,
     model: str | None = None,
     tenant_id: UUID | None = None,
+    audio_seconds: Mapping[str, float] | None = None,
 ) -> tuple[RecipeProblem, ...]:
     """Every refusal of a normal `local` Clip's tracks (`part=None`), in this order:
 
@@ -772,10 +823,18 @@ def reference_problems(
       `reference_not_for_video` (same field) when its file is also an own block of
       `segments` and only guides the AI (`not_for_video`: a stock file or a Pin's image,
       m-25143472), with a `tenant_id` `malformed_key` / `foreign_key` (same field), and
-      `reference_out_of_clip` (`clip_references[i]`) when it ends past the Clip;
-    - `too_many_references` (`plan_references`).
+      `reference_out_of_clip` (`clip_references[i]`) when it ends past the Clip, and for
+      an audio whose seconds are known `reference_audio_too_short` /
+      `reference_audio_too_long` (`clip_references[i].key`) outside the model's
+      `reference_audio_seconds`;
+    - `too_many_references` (`plan_references`);
+    - `reference_audios_too_long` (`ai_parts[n].references.audio`): an AI part whose
+      audios (each counted once) last more than the model's total.
 
-    Any other file may be both a reference and a block of `segments`. Pure."""
+    An audio's seconds are `audio_seconds[key]` when the caller measured it, else what a
+    piece's sound key says (`piece_sound_seconds`, m-25143472); an audio of unknown length
+    is not judged here. Any other file may be both a reference and a block of `segments`.
+    Pure."""
     refs = media.clip_references
     found: list[RecipeProblem] = []
 
@@ -813,8 +872,22 @@ def reference_problems(
                 problem("foreign_key", key_field)
         if ref.end_s > total + _OUT_OF_CLIP_SLACK_S:
             problem("reference_out_of_clip", f"clip_references[{i}]")
+        if ref.kind == "audio":
+            seconds = _audio_seconds(ref.key, audio_seconds)
+            if seconds is not None:
+                low, each, _ = reference_audio_seconds(model)
+                if seconds < low - _AUDIO_SLACK_S:
+                    problem("reference_audio_too_short", key_field)
+                elif seconds > each + _AUDIO_SLACK_S:
+                    problem("reference_audio_too_long", key_field)
     plan = plan_references(media, segments=segments, model=model)
     found.extend(plan.problems)
+    if any(ref.kind == "audio" for ref in refs):
+        _, _, most = reference_audio_seconds(model)
+        for part in plan.parts:
+            known = [_audio_seconds(ref.key, audio_seconds) for ref in part.audios]
+            if sum(s for s in known if s is not None) > most + _AUDIO_SLACK_S:
+                problem("reference_audios_too_long", f"ai_parts[{part.entry_at}].references.audio")
     found.extend(
         RecipeProblem(code=note.code, part=None, field=note.field)  # type: ignore[arg-type]
         for note in plan.notices
@@ -854,6 +927,7 @@ __all__ = [
     "ReferencesPlan",
     "active_video_model",
     "plan_references",
+    "reference_audio_seconds",
     "reference_caps",
     "reference_notices",
     "reference_problems",

@@ -6665,6 +6665,7 @@ class MediaProducer:
                                 brief, part, opening_frame=references and prepared is not None
                             ),
                             extend=extend_source,
+                            sounds=media.clip_audio_keys,
                         ),
                         "logo": logo_laid,
                         # the subtitles laid (founder, 2026-11-03): its final lays the same
@@ -11167,13 +11168,23 @@ def _part_provenance(
     logo: Mapping[str, Any] | None = None,
     prompt_version: int,
     extend: Mapping[str, Any] | None = None,
+    sounds: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Rule 6 / VE-09: what a part was made from — the analysis and its cuts, the
     window of the original it edited, the part prompt's version (`part_prompt_version`,
     chosen by the caller from the part's brief) and the worker's raw file. Empty on any
-    other clip."""
+    other clip.
+
+    m-25143472: each of `sounds` (the part's reference audios) that is a piece's sound
+    adds its provenance under `piece_sounds` — the piece, the sha of its video, `start_s`
+    and seconds, as its `params["sound"]["files"][N]` entry records them."""
     if part is None:
         return {}
+    from qualify_api.creative.piece_sound_keys import (  # noqa: PLC0415
+        piece_sound_provenance,
+    )
+
+    piece_sounds = [p for p in map(piece_sound_provenance, sounds) if p is not None]
     if window is not None:
         cut: dict[str, Any] | None = {
             "key": window.key,
@@ -11206,6 +11217,7 @@ def _part_provenance(
             # VE-13: the previous part's file a «Sigue a la anterior» part continued,
             # what was sent, and what came back (`segment` / `whole`, its lengths)
             **({"extend": dict(extend)} if extend else {}),
+            **({"piece_sounds": piece_sounds} if piece_sounds else {}),
         },
         "part_prompt_version": prompt_version,
     }

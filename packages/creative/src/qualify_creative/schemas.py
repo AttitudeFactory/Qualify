@@ -769,6 +769,10 @@ RecipeRefusal = Literal[
     "references_and_old_fields",  # reference tracks together with the old per-part keys
     # m-25143472 (Deivid, 2026-11-14): appended, never reordered
     "reference_not_for_video",  # a stock file or a Pin's image used as a block of the video
+    # m-25143472 (the sound of a piece, 2026-11-30): appended, never reordered
+    "reference_audio_too_short",  # an audio reference under the model's minimum seconds
+    "reference_audio_too_long",  # an audio reference over the model's seconds for one audio
+    "reference_audios_too_long",  # an AI part's audio references over the model's total
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 
@@ -1517,11 +1521,13 @@ REFERENCE_ORIGINS: tuple[str, ...] = get_args(ReferenceOrigin)
 #: m-25143472: the origins whose `source_id` must be given; `gallery` may carry one.
 _SOURCE_REQUIRED: frozenset[str] = frozenset({"piece", "stock", "pinterest"})
 _SOURCE_ALLOWED: frozenset[str] = _SOURCE_REQUIRED | {"gallery"}
-#: m-25143472: what each origin may be — audio is only the owner's, a Pin is an image.
+#: m-25143472: what each origin may be — audio is the owner's or a piece's (the sound of
+#: one of the business's videos, cut by `qualify_api.creative.piece_sounds`); a Pin is
+#: an image.
 REFERENCE_ORIGIN_KINDS: dict[str, frozenset[str]] = {
     "owner": frozenset({"photo", "video", "audio"}),
     "product": frozenset({"photo"}),
-    "piece": frozenset({"photo", "video"}),
+    "piece": frozenset({"photo", "video", "audio"}),
     "gallery": frozenset({"photo", "video"}),
     "stock": frozenset({"photo", "video"}),
     "pinterest": frozenset({"photo"}),
@@ -1548,7 +1554,8 @@ class ClipReference(BaseModel):
     source (`source_id`, free text as the screen has it: the piece's id, the stock
     file's, the Pin's) and `gallery` may (the Galería file's id); `owner` names neither,
     as every reference stored before. A stock key is only ever `origin` `stock`, so a
-    stock file cannot pass as the owner's. Audio is only the owner's; a Pin is a photo.
+    stock file cannot pass as the owner's. Audio is the owner's or a piece's sound; a Pin
+    is a photo.
     Which part takes it is `video_pipeline.ai_parts.references_for_parts`'."""
 
     model_config = ConfigDict(frozen=True)
