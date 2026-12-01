@@ -225,3 +225,60 @@ def test_the_lazy_measure_is_written_once_and_read_back(tmp_path: Path) -> None:
     assert made.reference.key in store.objects
     label = next(iter(_sound(TENANT, asset_id)["files"]))
     assert _sound(TENANT, asset_id)["files"][label]["key"] == made.reference.key
+
+
+def test_a_problem_is_cached_once_and_replaced_only_by_a_new_recipe() -> None:
+    """A video that could not be measured is written ONCE by the same idempotent merge:
+    a second writer of the same version is refused, a newer recipe replaces it."""
+    brand = _brand(TENANT)
+    _, asset_id = _video_piece(TENANT, brand)
+    records = ps.DbSoundRecords()
+    problem = {
+        "version": ps.PIECE_SOUND_VERSION,
+        "has_audio": False,
+        "problem": "unreadable",
+        "checked_at": "2026-11-30T12:00:00+00:00",
+    }
+    assert records.record_measure(TENANT, asset_id, problem) is True
+    assert records.record_measure(TENANT, asset_id, {**problem, "problem": "missing"}) is False
+    assert _sound(TENANT, asset_id) == problem
+    newer = {
+        "version": "piece-sound-v-next",
+        "has_audio": True,
+        "duration_s": 3.0,
+        "sha16": "3" * 16,
+        "files": {},
+    }
+    assert records.record_measure(TENANT, asset_id, newer) is True
+    assert _sound(TENANT, asset_id) == newer
+
+
+@pytest.mark.parametrize("problem", ["unreadable", "missing"])
+def test_a_video_that_cannot_be_measured_is_read_once_and_cached(problem: str) -> None:
+    brand = _brand(TENANT)
+    key, asset_id = _video_piece(TENANT, brand)
+    store = MemoryObjectStore()
+    if problem == "unreadable":
+        store.objects[key] = b"not a video"
+    gate = CountingGate(store)
+
+    def listed() -> ps.PieceSound:
+        items = ps.piece_sound_files(TENANT, brand, gate=gate)
+        return next(item for item in items if item.file.object_key == key)
+
+    first = listed()
+    assert (first.has_audio, first.problem) == (False, problem)
+    assert gate.read_keys.count(key) == 1
+    cached = _sound(TENANT, asset_id)
+    assert cached is not None
+    assert (cached["version"], cached["has_audio"], cached["problem"]) == (
+        ps.PIECE_SOUND_VERSION,
+        False,
+        problem,
+    )
+    again = listed()
+    assert (again.has_audio, again.problem) == (False, problem)
+    assert gate.read_keys.count(key) == 1  # never downloaded again
+    with pytest.raises(ps.PieceSoundRefused):
+        ps.piece_sound_reference(TENANT, brand, key, model="dreamina-seedance-2-0", gate=gate)
+    assert gate.read_keys.count(key) == 1

@@ -126,7 +126,8 @@ class Records:
 
     def record_measure(self, tenant_id: UUID, asset_id: UUID, sound: Any) -> bool:
         self.measures += 1
-        if asset_id in self.sounds:
+        held = self.sounds.get(asset_id)
+        if held is not None and held.get("version") == sound.get("version"):
             return False
         self.sounds[asset_id] = {**dict(sound), "files": dict(sound.get("files") or {})}
         return True
@@ -425,21 +426,45 @@ def test_a_passing_read_failure_says_try_again_not_unavailable(
     assert all(item.has_audio is None for item in listed)
 
 
-def test_a_video_gone_from_r2_is_unavailable(world: dict[str, Any]) -> None:
+def test_a_video_gone_from_r2_is_unavailable_and_never_read_again(world: dict[str, Any]) -> None:
     del world["store"].objects[world["rows"]["sound"].object_key]
     with pytest.raises(ps.PieceSoundRefused) as refused:
         _make(world, "sound")
     assert refused.value.code == "unavailable"
+    cached = world["records"].sounds[world["rows"]["sound"].asset_id]
+    assert (cached["version"], cached["has_audio"], cached["problem"]) == (
+        ps.PIECE_SOUND_VERSION,
+        False,
+        "missing",
+    )
+    assert cached["checked_at"].endswith("+00:00")
+    # cached: the next pick is refused without touching R2
+    world["files"].rows = [_measured(world, "sound")]
+    world["gate"].calls.clear()
+    with pytest.raises(ps.PieceSoundRefused) as again:
+        _make(world, "sound")
+    assert again.value.code == "unavailable" and world["gate"].calls == []
 
 
-def test_an_unreadable_video_is_never_cached_as_silent(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+def test_an_unreadable_video_is_cached_once_never_as_plain_silence(
+    world: dict[str, Any],
 ) -> None:
     world["store"].objects[world["rows"]["sound"].object_key] = b"not a video"
     with pytest.raises(ps.PieceSoundRefused) as refused:
         _make(world, "sound")
-    assert refused.value.code == "failed"
-    assert world["records"].sounds == {}
+    assert (refused.value.code, refused.value.text) == (
+        "unreadable",
+        "No podemos usar el sonido de este video. Elige otro.",
+    )
+    cached = world["records"].sounds[world["rows"]["sound"].asset_id]
+    assert (cached["has_audio"], cached["problem"]) == (False, "unreadable")
+    assert "duration_s" not in cached and "sha16" not in cached
+    world["files"].rows = [_measured(world, "sound")]
+    world["gate"].calls.clear()
+    with pytest.raises(ps.PieceSoundRefused) as again:
+        _make(world, "sound")
+    assert again.value.code == "unreadable" and world["gate"].calls == []
+    assert world["records"].measures == 1
 
 
 def test_the_cut_fits_the_seconds_left_under_the_part(world: dict[str, Any]) -> None:
@@ -545,16 +570,98 @@ def test_at_most_ten_videos_are_measured_per_call(
     assert world["gate"].calls.count("open_object") == 2
 
 
-def test_a_video_whose_file_is_gone_stays_unmeasured(world: dict[str, Any]) -> None:
-    del world["store"].objects[world["rows"]["sound"].object_key]
-    listed = ps.piece_sound_files(
-        TENANT,
-        BRAND,
-        files=Files([world["rows"]["sound"]]),
-        gate=world["gate"],
-        records=world["records"],
+def _list(world: dict[str, Any], files: Files) -> list[ps.PieceSound]:
+    return ps.piece_sound_files(
+        TENANT, BRAND, files=files, gate=world["gate"], records=world["records"]
     )
-    assert listed[0].has_audio is None and world["records"].measures == 0
+
+
+def _reread(world: dict[str, Any], files: Files) -> None:
+    """`files` as `DbPieceFiles` returns them after the recorded measures."""
+    files.rows = [replace(r, sound=world["records"].sounds.get(r.asset_id)) for r in files.rows]
+
+
+@pytest.mark.parametrize(
+    ("problem", "spoil"),
+    [
+        ("missing", lambda store, key: store.objects.pop(key)),
+        ("unreadable", lambda store, key: store.objects.__setitem__(key, b"not a video")),
+    ],
+)
+def test_a_video_that_cannot_be_measured_is_cached_once_and_never_downloaded_again(
+    world: dict[str, Any], problem: str, spoil: Any
+) -> None:
+    row = world["rows"]["sound"]
+    spoil(world["store"], row.object_key)
+    files = Files([row])
+    listed = _list(world, files)
+    assert (listed[0].has_audio, listed[0].problem) == (False, problem)
+    assert world["records"].measures == 1
+    assert world["records"].sounds[row.asset_id]["problem"] == problem
+    _reread(world, files)
+    world["gate"].calls.clear()
+    for _ in range(3):  # every later opening reads the cache only
+        again = _list(world, files)
+        assert (again[0].has_audio, again[0].problem) == (False, problem)
+    assert world["gate"].calls == [] and world["records"].measures == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionError("R2 down (test)"), TimeoutError("slow (test)"), RuntimeError("503 (test)")],
+)
+def test_a_passing_failure_is_never_cached_and_is_tried_again(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    row = world["rows"]["sound"]
+    files = Files([row])
+    real_open = world["gate"].open_object
+
+    def down(*_a: Any, **_k: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(world["gate"], "open_object", down)
+    listed = _list(world, files)
+    assert (listed[0].has_audio, listed[0].problem) == (None, None)
+    assert world["records"].measures == 0 and world["records"].sounds == {}
+    # R2 back: the next opening measures it for real
+    monkeypatch.setattr(world["gate"], "open_object", real_open)
+    again = _list(world, files)
+    assert again[0].has_audio is True and again[0].problem is None
+
+
+def test_a_probe_that_fails_outside_the_file_is_never_cached(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a decode error marks a video unreadable: anything else PyAV's probe raises
+    (memory, the disk) is a passing failure."""
+    from qualify_creative.video import sound as sound_mod
+
+    def broken(_path: Any) -> Any:
+        raise OSError("disk (test)")
+
+    monkeypatch.setattr(sound_mod, "probe_sound", broken)
+    listed = _list(world, Files([world["rows"]["sound"]]))
+    assert listed[0].has_audio is None and world["records"].sounds == {}
+
+
+def test_a_new_recipe_version_measures_the_cached_problems_again(
+    world: dict[str, Any],
+) -> None:
+    row = world["rows"]["sound"]
+    old = {
+        "version": "piece-sound-v0",
+        "has_audio": False,
+        "problem": "unreadable",
+        "checked_at": "2026-11-01T00:00:00+00:00",
+    }
+    world["records"].sounds[row.asset_id] = {**old, "files": {}}
+    files = Files([replace(row, sound=old)])
+    listed = _list(world, files)
+    assert (listed[0].has_audio, listed[0].problem) == (True, None)
+    assert world["gate"].calls.count("open_object") == 1
+    stored = world["records"].sounds[row.asset_id]
+    assert stored["version"] == ps.PIECE_SOUND_VERSION and "problem" not in stored
 
 
 # -- the tracks: an audio's seconds against the model ------------------------------------
@@ -689,6 +796,7 @@ def test_the_screen_rows_carry_what_the_ui_shows(
         "trimmed": "1",
         "notice": "La IA usa solo los primeros 15 segundos de este sonido.",
         "problem": "",
+        "selectable": "1",
         "duration_label": "0:42",
         "used_label": "15",
     }
@@ -699,6 +807,61 @@ def test_the_screen_rows_carry_what_the_ui_shows(
     assert (rows[2]["measured"], rows[2]["has_audio"], rows[2]["problem"]) == ("", "", "")
     assert rows[2]["duration_label"] == "" and rows[2]["used_label"] == ""
     assert cp.piece_sound_limits(V25) == {"min_s": "2", "max_s": "30", "total_s": "30"}
+
+
+@pytest.mark.parametrize(
+    ("problem", "shown_text", "refusal"),
+    [
+        (
+            "unreadable",
+            "Este sonido no se puede usar.",
+            "No podemos usar el sonido de este video. Elige otro.",
+        ),
+        (
+            "missing",
+            "Este video ya no está disponible.",
+            "Este video ya no está disponible. Elige otro.",
+        ),
+    ],
+)
+def test_a_video_never_checked_shows_why_and_cannot_be_picked(
+    monkeypatch: pytest.MonkeyPatch,
+    world: dict[str, Any],
+    problem: str,
+    shown_text: str,
+    refusal: str,
+) -> None:
+    from Qualify import creative_provider as cp
+
+    cached = {
+        "version": ps.PIECE_SOUND_VERSION,
+        "has_audio": False,
+        "problem": problem,
+        "checked_at": "2026-11-30T12:00:00+00:00",
+    }
+    row = replace(world["rows"]["sound"], sound=cached)
+    world["files"].rows = [row]
+    monkeypatch.setattr(ps, "DbPieceFiles", lambda: world["files"])
+    monkeypatch.setattr(ps, "DbSoundRecords", lambda: world["records"])
+    monkeypatch.setattr(ps, "_default_gate", lambda: world["gate"])
+    monkeypatch.setenv("QUALIFY_SEEDANCE_REFERENCE_MODEL", V20)
+    (shown,) = cp.piece_sounds(TENANT, BRAND)
+    assert {
+        name: shown[name]
+        for name in ("measured", "has_audio", "problem", "selectable", "duration_s", "used_s")
+    } == {
+        "measured": "1",
+        "has_audio": "0",
+        "problem": shown_text,
+        "selectable": "",
+        "duration_s": "",
+        "used_s": "",
+    }
+    import asyncio
+
+    made = asyncio.run(cp.make_piece_sound_reference(TENANT, BRAND, row.object_key, model=V20))
+    assert made == {"error": refusal}
+    assert world["gate"].calls == [] and world["records"].measures == 0
 
 
 def test_the_screen_knows_the_seconds_still_free_under_a_part() -> None:

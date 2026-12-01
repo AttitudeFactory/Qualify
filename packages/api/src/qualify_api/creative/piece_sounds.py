@@ -7,7 +7,11 @@ Two doors, both local and free (no vendor, nothing paid):
   (`image_assets.params["sound"]`): whether it has sound, how long, and the sha of the
   video's bytes. A video not measured yet is measured lazily, at most `MEASURE_PER_CALL`
   per call; the write is idempotent (`WHERE params->'sound' IS NULL`), so two screens
-  measuring the same video at once store it once. The screen runs it off its event loop
+  measuring the same video at once store it once. A video PyAV cannot decode, or one R2
+  answers «no such object» for, is cached once too, with its `problem` («unreadable» /
+  «missing», `SOUND_PROBLEMS`): never downloaded again until `PIECE_SOUND_VERSION`
+  changes. A passing failure (network, R2 5xx, a timeout) caches nothing — a later call
+  tries again. The screen runs it off its event loop
   (`Qualify.creative_provider.load_piece_sounds`).
 - **`piece_sound_reference`** — the chosen video's sound, from second 0 up to the model's
   limit per audio (`ai_parts.reference_audio_seconds`), cut to MP3 (WAV when this PyAV
@@ -36,6 +40,7 @@ import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
@@ -62,8 +67,11 @@ _UPLOAD_WAIT_S = 0.5
 #: Over the cap by more than this, the screen says only the first seconds are used.
 _TRIM_SLACK_S = 0.05
 
+#: Why a video's sound could not be measured, cached once in `params["sound"]["problem"]`
+#: so it is never downloaded again: PyAV cannot decode it / R2 has no object at its key.
+SOUND_PROBLEMS = ("unreadable", "missing")
 #: Why a sound cannot be used (`PieceSoundRefused.code`).
-REFUSAL_CODES = ("unavailable", "no_sound", "too_short", "failed", "no_room")
+REFUSAL_CODES = ("unavailable", "no_sound", "too_short", "failed", "no_room", "unreadable")
 #: What the owner reads for each (`qualify-copy-es`); `too_short` names the model's minimum.
 PIECE_SOUND_TEXTS: dict[str, str] = {
     "no_sound": "Este video no tiene sonido. Elige otro.",
@@ -74,6 +82,13 @@ PIECE_SOUND_TEXTS: dict[str, str] = {
     ),
     "failed": "No pudimos sacar el sonido de este video. Prueba de nuevo.",
     "no_room": "Ya no caben más audios en esta parte con IA.",
+    "unreadable": "No podemos usar el sonido de este video. Elige otro.",
+}
+#: A row whose video could not be measured for good (`SOUND_PROBLEMS`), in the list: a
+#: fixed state, never «try again» (ux-designer, 2026-11-30).
+UNCHECKED_TEXTS: dict[str, str] = {
+    "unreadable": "Este sonido no se puede usar.",
+    "missing": "Este video ya no está disponible.",
 }
 #: The notice when the sound is longer than the model takes (`PieceSoundResult.notice`).
 TRIMMED_NOTICE = "La IA usa solo los primeros {seconds} segundos de este sonido."
@@ -167,11 +182,14 @@ class PieceSoundResult:
 @dataclass(frozen=True)
 class PieceSound:
     """One piece video in «De tus publicaciones»: its file and its measured sound (None
-    while not measured yet — the screen shows it as «sin medir» and asks again)."""
+    while not measured yet — the screen shows it as «sin medir» and asks again).
+    `problem` is one of `SOUND_PROBLEMS` when the video could not be measured for good
+    (`has_audio` False then): it cannot be picked."""
 
     file: PieceFile
     has_audio: bool | None
     duration_s: float | None
+    problem: str | None = None
 
 
 # -- ports -------------------------------------------------------------------------------
@@ -284,19 +302,45 @@ def _download(gate: Objects, tenant_id: UUID, key: str, folder: Path) -> tuple[P
 
 
 class _ReadFailed(Exception):
-    """The video could not be read or measured now (R2 down, a file PyAV cannot open):
+    """The video could not be read or measured NOW (R2 down or slow, a 5xx, the disk):
     nothing is cached, a later call tries again."""
 
 
+class _Unreadable(Exception):
+    """PyAV read the downloaded bytes and could not make sense of them: cached once as
+    `problem: "unreadable"`."""
+
+
+def _problem_measure(problem: str) -> dict[str, Any]:
+    """What is cached in `params["sound"]` for a video that could not be measured for
+    good (`SOUND_PROBLEMS`): no sound to offer, and when it was checked. Replaced only by
+    a measure of another `PIECE_SOUND_VERSION`."""
+    return {
+        "version": PIECE_SOUND_VERSION,
+        "has_audio": False,
+        "problem": problem,
+        "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+
+
 def _measure_file(path: Path, sha: str) -> dict[str, Any]:
-    """What is cached in `params["sound"]` for a video read to `path`. A file PyAV cannot
-    open raises `_ReadFailed` — never cached as «no sound»."""
-    from qualify_creative.video.sound import probe_sound  # noqa: PLC0415
+    """What is cached in `params["sound"]` for a video read to `path`. Bytes PyAV cannot
+    decode raise `_Unreadable` (cached with its problem, never as a plain «no sound»);
+    anything else that fails here (PyAV missing, the disk) raises `_ReadFailed`."""
+    try:
+        import av  # noqa: PLC0415
+        from qualify_creative.video.sound import probe_sound  # noqa: PLC0415
+    except Exception as exc:  # an environment problem, never the video's
+        logger.warning("piece_sound.reader_missing error_type=%s", type(exc).__name__)
+        raise _ReadFailed from exc
 
     try:
         has_audio, seconds = probe_sound(path)
-    except Exception as exc:
+    except av.error.FFmpegError as exc:
         logger.info("piece_sound.unreadable error_type=%s", type(exc).__name__)
+        raise _Unreadable from exc
+    except Exception as exc:
+        logger.warning("piece_sound.probe_failed error_type=%s", type(exc).__name__)
         raise _ReadFailed from exc
     return {
         "version": PIECE_SOUND_VERSION,
@@ -315,6 +359,12 @@ def _sound_of(file: PieceFile) -> dict[str, Any] | None:
     return sound
 
 
+def _problem_of(sound: Mapping[str, Any] | None) -> str | None:
+    """The cached `SOUND_PROBLEMS` entry of a measure, else None."""
+    problem = (sound or {}).get("problem")
+    return problem if problem in SOUND_PROBLEMS else None
+
+
 def piece_sound_files(
     tenant_id: UUID,
     brand_id: UUID,
@@ -326,9 +376,10 @@ def piece_sound_files(
 ) -> list[PieceSound]:
     """The brand's piece videos (newest first, as `DbPieceFiles.files`), each with its
     sound. Up to `measure` videos not measured yet are read from R2 and measured now —
-    the rest stay `None` until a later call. A video that cannot be read now (gone from
-    R2 without its piece being purged, R2 down) stays `None` and still spends one of
-    the `measure`. Blocking: never on the screen's event loop."""
+    the rest stay `None` until a later call. A video gone from R2 (without its piece
+    being purged) or that PyAV cannot decode is cached once with its `problem` and never
+    read again; one that cannot be read NOW (R2 down, a timeout) stays `None` and still
+    spends one of the `measure`. Blocking: never on the screen's event loop."""
     files = files or DbPieceFiles()
     rows = [
         f
@@ -356,6 +407,7 @@ def piece_sound_files(
                 file=file,
                 has_audio=None if sound is None else bool(sound.get("has_audio")),
                 duration_s=None if sound is None else float(sound.get("duration_s") or 0.0),
+                problem=_problem_of(sound),
             )
         )
     return out
@@ -368,22 +420,29 @@ def _measure_now(
     gate: Objects,
     records: SoundRecords,
     folder: Path,
-) -> tuple[dict[str, Any], Path] | None:
+) -> tuple[dict[str, Any], Path | None]:
     """Read one video into `folder`, measure it and cache the measure: the measure and
-    the downloaded file; None when the video is gone from R2; `_ReadFailed` when it
-    could not be read now (tried again on a later call). A failed cache write is logged:
+    the downloaded file. A video R2 has no object for (`ObjectNotFound`: the store's own
+    «no such key», never a 5xx or a timeout) or whose bytes PyAV cannot decode is cached
+    with its `problem` and comes back with no file; `_ReadFailed` when it could not be
+    read NOW (nothing cached, a later call tries again). A failed cache write is logged:
     the measure is still used, and written by a later call."""
     from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
 
+    path: Path | None
     try:
         path, sha = _download(gate, tenant_id, file.object_key, folder)
     except ObjectNotFound:
         logger.info("piece_sound.source_missing")
-        return None
+        sound, path = _problem_measure("missing"), None
     except Exception as exc:  # R2 down: the next call measures it
         logger.warning("piece_sound.measure_failed error_type=%s", type(exc).__name__)
         raise _ReadFailed from exc
-    sound = _measure_file(path, sha)
+    else:
+        try:
+            sound = _measure_file(path, sha)
+        except _Unreadable:
+            sound, path = _problem_measure("unreadable"), None
     if file.asset_id is not None:
         try:
             if not records.record_measure(tenant_id, file.asset_id, sound):
@@ -458,8 +517,6 @@ def piece_sound_reference(
                 measured = _measure_now(tenant_id, file, gate=gate, records=records, folder=folder)
             except _ReadFailed as exc:
                 raise PieceSoundRefused("failed", refusal_text("failed", model)) from exc
-            if measured is None:  # gone from R2
-                raise PieceSoundRefused("unavailable", refusal_text("unavailable", model))
             sound, source = measured
             _usable(sound, limits, model)
         duration = float(sound["duration_s"])
@@ -514,7 +571,14 @@ def piece_sound_reference(
 
 
 def _usable(sound: Mapping[str, Any], limits: Mapping[str, float], model: str | None) -> bool:
-    """Raise when the measured sound cannot be a reference: none, or under the minimum."""
+    """Raise when the measured sound cannot be a reference: a video gone from R2 or that
+    could not be decoded (cached: refused without downloading it again), none, or under
+    the minimum."""
+    problem = _problem_of(sound)
+    if problem == "missing":
+        raise PieceSoundRefused("unavailable", refusal_text("unavailable", model))
+    if problem == "unreadable":
+        raise PieceSoundRefused("unreadable", refusal_text("unreadable", model))
     if not sound.get("has_audio"):
         raise PieceSoundRefused("no_sound", refusal_text("no_sound", model))
     if float(sound.get("duration_s") or 0.0) < limits["min_s"]:
@@ -576,7 +640,9 @@ __all__ = [
     "PIECE_SOUND_TEXTS",
     "PIECE_SOUND_VERSION",
     "REFUSAL_CODES",
+    "SOUND_PROBLEMS",
     "TRIMMED_NOTICE",
+    "UNCHECKED_TEXTS",
     "DbSoundRecords",
     "PieceSound",
     "PieceSoundRefused",
