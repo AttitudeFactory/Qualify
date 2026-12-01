@@ -229,7 +229,10 @@ class DiscoverAccountsState(rx.State):
         self.drawer_open = False
         self.showing = True
         self._load_id += 1  # whatever was in flight no longer paints
-        return DiscoverAccountsState.show_new
+        # RF-10: a bar control — this view takes the place of «Comparar cuentas» too
+        from .account_compare_view import AccountCompareState  # it imports the screen
+
+        return [AccountCompareState.hide, DiscoverAccountsState.show_new]
 
     @rx.event
     def hide(self) -> None:

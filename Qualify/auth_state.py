@@ -270,6 +270,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
 
     Imported here, not at module top: these modules read AuthState, and a top-level
     import would be circular."""
+    from .account_compare_view import AccountCompareState
     from .ad_accounts_state import AdAccountsState
     from .ad_enhancements_state import AdEnhancementsState
     from .ad_forms_state import AdFormsState
@@ -397,6 +398,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         DiscoverReelsState,
         # RF-07a / RF-07b: the suggested accounts and filters of «Descubrir cuentas nuevas»
         DiscoverAccountsState,
+        # RF-10: «Comparar cuentas» — the compared accounts and their figures
+        AccountCompareState,
         # The Brand Kit wizard's OWN draft fields (request 2026-09-08) — step, chosen
         # plan, staged logo, the connect flow's read profile. None of this lives in
         # `CreativeState`, so it was never covered by the reset above: without these

@@ -59,8 +59,9 @@ from qualify_api.referentes.manual_search import SearchNow
 from qualify_api.referentes.reel_reference import ReelReferenceUnavailable
 from qualify_api.referentes.reviewed_reels import KIND_COMPETENCIA, KIND_REFERENTE
 
-from . import discover_accounts_view as accounts_view
+from . import account_compare_view as compare_view
 from . import (
+    account_compare_vm,
     reel_wait_vm,
     reels_badges_view,
     reels_badges_vm,
@@ -70,6 +71,7 @@ from . import (
     reels_ideas_vm,
     reels_search_vm,
 )
+from . import discover_accounts_view as accounts_view
 from .auth_state import AuthState
 from .catalog_vm import IDEAS_RETURN_PATH, brand_referentes_href
 from .creative_provider import default_brand_id
@@ -342,6 +344,30 @@ class DiscoverReelsState(rx.State):
         return len(self.region_options) > 1
 
     @rx.var
+    def compare_line(self) -> str:
+        """RF-10: the line under «Cuenta»'s list — the ticket's words, or why «Comparar
+        cuentas» is off (`account_compare_vm.picker`)."""
+        return account_compare_vm.picker(len(self.filter_accounts)).line
+
+    @rx.var
+    def shortcut_line(self) -> str:
+        """RF-10: «Estás viendo N cuentas.» over the list while «Cuenta» holds 2 or 3
+        ("" otherwise)."""
+        return account_compare_vm.shortcut(len(self.filter_accounts))
+
+    @rx.var
+    def weekly_keys(self) -> list[str]:
+        """RF-05's competitors the Monday run reads (for «Comparar cuentas»' close)."""
+        return account_compare_vm.weekly_keys(self.competitor_rows)
+
+    @rx.var
+    def weekly_full(self) -> bool:
+        """The Monday run already reads 6: one more is refused (`TOO_MANY`)."""
+        from qualify_api.referentes.competitors import MAX_WEEKLY
+
+        return sum(1 for row in self.competitor_rows if row.get("weekly")) >= MAX_WEEKLY
+
+    @rx.var
     def filter_values(self) -> dict[str, str]:
         """axis → what it is set to, in words («Todos», «Instagram», «2 cuentas»).
         The vars are read here, not through `_choice()`: a computed var only tracks the
@@ -586,8 +612,13 @@ class DiscoverReelsState(rx.State):
         # filters over the new ones — `refilter` bumps it again, harmlessly (review)
         self._load_id += 1
         # RF-07a: a bar control used over «Descubrir cuentas nuevas» closes that view
-        # first, and the list comes back with the change applied
-        return [accounts_view.DiscoverAccountsState.hide, DiscoverReelsState.refilter]
+        # first, and the list comes back with the change applied; RF-10: the same for
+        # «Comparar cuentas»
+        return [
+            accounts_view.DiscoverAccountsState.hide,
+            compare_view.AccountCompareState.hide,
+            DiscoverReelsState.refilter,
+        ]
 
     @rx.event(background=True)
     async def refilter(self) -> None:
@@ -708,7 +739,7 @@ class DiscoverReelsState(rx.State):
         self.expanded = [k for k in self.expanded if k in keys]
 
     @rx.event(background=True)
-    async def load(self) -> None:
+    async def load(self) -> Any:
         """Bring what is stored (ADR 42 R7): Postgres only — opening never reads the
         vendor nor asks the model. Marks the brand as opened beside the read, without
         waiting for it. Also «Ver si ya están» and «Intentar de nuevo»: one more read,
@@ -733,6 +764,10 @@ class DiscoverReelsState(rx.State):
                 here = str(self.router.url)
             except Exception:  # noqa: BLE001 — no router outside a request (tests)
                 params, here = {}, ""
+            # RF-10: `?comparar=` (a reload, a shared address) reopens the comparison
+            compare_value = params.get(account_compare_vm.COMPARE_PARAM, "")
+            if not isinstance(compare_value, str):
+                compare_value = ""
             if params.get(SIDE_PARAM) == COMPETITORS_SIDE and here != self._side_arrival:
                 self._side_arrival = here
                 if choice.kind != KIND_COMPETENCIA:
@@ -771,9 +806,11 @@ class DiscoverReelsState(rx.State):
                     self.load_error = reels_ideas_vm.LOAD_ERROR
                     self.filtering = False
             await _settle(opened)
-            return
+            return None
+        painted = False
         async with self:
             if await _still_mine(self, load_id, tenant_id):
+                painted = True
                 # RF-14: another business (or brand) starts with no search on screen
                 if self._cards_tenant_id != str(tenant_id) or self._brand_id != str(brand_id):
                     self.searching = False
@@ -796,6 +833,8 @@ class DiscoverReelsState(rx.State):
             elif self._load_id == load_id:
                 self.filtering = False  # another business logged in meanwhile
         await _settle(opened)
+        # RF-10: what the address says of «Comparar cuentas» (only for the screen painted)
+        return compare_view.AccountCompareState.from_value(compare_value) if painted else None
 
     # -- RF-05: the competitors panel -----------------------------------------------------
 
@@ -1039,7 +1078,12 @@ class DiscoverReelsState(rx.State):
                 return None
             self.searching = outcome.searching
         reload = [DiscoverReelsState.refilter] if outcome.reload else []
-        return [accounts_view.DiscoverAccountsState.hide, *reload, *_search_toast(outcome)]
+        return [
+            accounts_view.DiscoverAccountsState.hide,
+            compare_view.AccountCompareState.hide,
+            *reload,
+            *_search_toast(outcome),
+        ]
 
     @rx.event(background=True)
     async def refresh_search(self, _shown: str = "") -> Any:
@@ -1102,7 +1146,7 @@ class DiscoverReelsState(rx.State):
                 self._show(shown)
 
     @rx.event
-    def leave(self) -> None:
+    def leave(self) -> Any:
         """The view left the page: a read still in flight never paints (and the
         «preparando» clock unmounts with the view). The next visit opens on the inspiring
         side (Deivid, 2026-11-27), whatever side was on screen when the owner left. The
@@ -1118,6 +1162,8 @@ class DiscoverReelsState(rx.State):
         self.sheet = ""
         self.filtering = False
         self.more_loading = False
+        # RF-10: nothing of «Comparar cuentas» stays; a return to `?comparar=` reopens it
+        return compare_view.AccountCompareState.forget
 
     @rx.event
     def play(self, key: str) -> None:
@@ -1850,10 +1896,21 @@ def _single_options(axis: str, *, close: bool) -> rx.Component:
     return _options(*rows, role="radiogroup", label=AXIS_LABELS[axis])
 
 
-def _account_options() -> rx.Component:
-    """«Todas» and every account the brand labelled (one or several, checkboxes)."""
+def _account_options(*, close: bool = False) -> rx.Component:
+    """«Todas» and every account the brand labelled (one or several, checkboxes) and, under
+    them, RF-10's line and «Comparar cuentas» (live with 2 or 3 ticked). `close`: in the
+    desktop dropdown, a live press also closes it; in the phone's sheet, the sheet."""
     S = DiscoverReelsState
-    return _options(
+    picker = compare_view.picker_block(
+        S.filter_accounts.length(),
+        S.filter_accounts,
+        S.filter_kind,
+        S.compare_line,
+    )
+    if close:
+        ready = (S.filter_accounts.length() >= 2) & (S.filter_accounts.length() <= 3)
+        picker = rx.cond(ready, rx.popover.close(rx.box(picker, width="100%")), picker)
+    rows = _options(
         _option_row(
             reels_filters_vm.ALL_LABELS[AXIS_ACCOUNT],
             S.filter_accounts.length() == 0,
@@ -1882,13 +1939,21 @@ def _account_options() -> rx.Component:
         role="group",
         label=AXIS_LABELS[AXIS_ACCOUNT],
     )
+    # with no account to offer there is nothing to compare: no line, no button
+    return rx.vstack(
+        rows,
+        rx.cond(S.account_options.length() > 0, picker),
+        spacing="2",
+        width="100%",
+        align_items="stretch",
+    )
 
 
 def _axis_options(axis: str, *, close: bool) -> rx.Component:
     """An axis' options, in its desktop dropdown (`close`) or its group of the sheet:
     «Cuenta» picks several (of the side on screen)."""
     if axis == AXIS_ACCOUNT:
-        return _account_options()
+        return _account_options(close=close)
     return _single_options(axis, close=close)
 
 
@@ -2515,32 +2580,44 @@ def _ideas() -> rx.Component:
         rx.cond(
             accounts_view.DiscoverAccountsState.showing,
             accounts_view.new_accounts_view(),
-            rx.fragment(
-                rx.cond(S.on_competitors, _change_competitors_line()),
-                rx.box(
-                    # RF-07a (Deivid, 2026-11-27): while the account just followed is
-                    # reviewed and «Cuenta» shows it, its kept reels — never the empty
-                    # «No hay reels con estos filtros» that contradicts the notice
+            rx.cond(
+                # RF-10: «Comparar cuentas» takes the list's place, as RF-07a's view does
+                compare_view.AccountCompareState.showing,
+                compare_view.compare_view(),
+                rx.fragment(
+                    rx.cond(S.on_competitors, _change_competitors_line()),
+                    # RF-10: «Cuenta» holds 2 or 3 accounts — the way to compare them
                     rx.cond(
-                        accounts_view.DiscoverAccountsState.followed_pending & only_followed,
-                        accounts_view.followed_reels_view(),
-                        # an ended review with nothing to show: its notice and the way
-                        # to every account of the side — never the empty state under it
-                        rx.cond(
-                            accounts_view.DiscoverAccountsState.followed_ended
-                            & only_followed
-                            & (S.empty_kind != ""),
-                            _show_all_accounts(),
-                            lists,
+                        S.shortcut_line != "",
+                        compare_view.shortcut_panel(
+                            S.shortcut_line, S.filter_accounts, S.filter_kind
                         ),
                     ),
-                    # a filtered read in flight: the list dims and takes no clicks until
-                    # it lands
-                    opacity=rx.cond(S.filtering, "0.55", "1"),
-                    pointer_events=rx.cond(S.filtering, "none", "auto"),
-                    transition=f"opacity {T.DUR} {T.EASE}",
-                    aria_busy=rx.cond(S.filtering, "true", "false"),
-                    width="100%",
+                    rx.box(
+                        # RF-07a (Deivid, 2026-11-27): while the account just followed is
+                        # reviewed and «Cuenta» shows it, its kept reels — never the empty
+                        # «No hay reels con estos filtros» that contradicts the notice
+                        rx.cond(
+                            accounts_view.DiscoverAccountsState.followed_pending & only_followed,
+                            accounts_view.followed_reels_view(),
+                            # an ended review with nothing to show: its notice and the way
+                            # to every account of the side — never the empty state under it
+                            rx.cond(
+                                accounts_view.DiscoverAccountsState.followed_ended
+                                & only_followed
+                                & (S.empty_kind != ""),
+                                _show_all_accounts(),
+                                lists,
+                            ),
+                        ),
+                        # a filtered read in flight: the list dims and takes no clicks until
+                        # it lands
+                        opacity=rx.cond(S.filtering, "0.55", "1"),
+                        pointer_events=rx.cond(S.filtering, "none", "auto"),
+                        transition=f"opacity {T.DUR} {T.EASE}",
+                        aria_busy=rx.cond(S.filtering, "true", "false"),
+                        width="100%",
+                    ),
                 ),
             ),
         ),
@@ -2742,6 +2819,8 @@ def discover_view() -> rx.Component:
             rx.cond(DiscoverReelsState.waiting & (DiscoverReelsState.load_error == ""), _ticker()),
             # RF-07a / RF-07b: «Descubrir cuentas nuevas» (its entries: `entry_button`)
             accounts_view.discover_accounts_drawers(),
+            # RF-10: the browser's «atrás» / «adelante» over `?comparar=`
+            compare_view.history_listener(),
             spacing="4",
             width="100%",
             flex="1",
