@@ -1,6 +1,6 @@
 # Épica — Sistema visual de la marca: identidad, consistencia y creatividad propia en cada imagen
 
-`[ABIERTA · creada 2026-11-17]` · Feature Meegle **m-25042540** —
+`[ABIERTA · creada 2026-11-17 · historias recortadas el 2026-11-30]` · Feature Meegle **m-25042540** —
 https://project.larksuite.com/5h2wsx/story/detail/25042540 · sigue a la épica de imagen y carrusel
 **m-25017272** (`docs/epica-refactor-imagen-carrusel.md`) y reutiliza su pipeline.
 
@@ -69,8 +69,9 @@ sin él), la regeneración única de la base, el registro de costo por pieza (m-
 para negocios sin sistema **hasta que el fundador responda la pregunta 2** (si se bloquea crear
 hasta elegir un estilo o se usa uno provisional). Para un negocio con sistema, la capa elige una **receta de su marca**
 (fondo, disposición, componentes de firma, tipografía, colores) y llena sus espacios. El ADR que
-cambia el modelo de composición (sistema visual versionado como dato del negocio, recetas en
-Remotion) lo escribe `principal-architect` después del spike; esta épica no lo decide.
+cambia el modelo de composición es **ADR 52** (`docs/adr-52-estilo-de-marca-versionado.md`,
+`principal-architect`, 2026-11-30, `[PROPUESTO]`, rama `docs/m-25042540-adr-52-estilo-de-marca`);
+esta épica no lo decide y su firma es la pregunta D.
 
 ### Historias abiertas de m-25017272
 
@@ -100,7 +101,8 @@ principal (no son de esta épica).
   la que se compuso.
 - Idempotencia: un reintento no vuelve a pedir propuestas ni cobra dos veces.
 - Asistido, nunca autónomo: la IA propone, el dueño elige; nada se publica sin aprobación.
-- Solo Remotion compone; sin proveedor nuevo sin tabla de opciones (recorte del producto: m-25042543).
+- Solo Remotion compone; sin proveedor nuevo sin tabla de opciones. Recorte del producto: decidido
+  por el fundador el 2026-11-30 y el 2026-12-01 (ver «Recorte de historias»).
 - Textos para el cliente en español (`qualify-copy-es`); revisión local de `ux-designer` antes de
   cada PR que toque pantallas. Nombre para el cliente: **«estilo de tu marca»** — **nombre
   pendiente de UX** («sistema visual» es nuestro nombre interno). Todo texto de este documento que
@@ -109,87 +111,164 @@ principal (no son de esta épica).
   (`qualify-measure`).
 - Meegle: Herwin como Reporter y Assignee; se reasigna al tomarla.
 
+## Recorte de historias (2026-11-30)
+
+Rehecho por product-owner con lo aprendido después del plan del 2026-11-17: el resultado del spike
+(SISVIS-001/002, RECORTE-001/002/003, rama `spike/m-25042530-sistema-visual-marca`), el ADR 52
+propuesto (`docs/adr-52-estilo-de-marca-versionado.md`, `[PROPUESTO]`, rama
+`docs/m-25042540-adr-52-estilo-de-marca`), la decisión del recorte
+(`docs/decision-recorte-de-producto.md`, `[FIRMADO]`, misma rama) y las decisiones del fundador del
+2026-11-26, 2026-11-30 y 2026-12-01 (abajo).
+
+**Por qué este corte (lo pidió principal-architect).** El plan del 2026-11-17 juntaba en una
+historia cosas que se construyen, se prueban y se pueden romper por separado. El esquema v1 y su
+validador (m-25042544) son código puro, sin migración, y los necesitan a la vez las tablas, el render
+y la IA; separarlos de las tablas (m-25192165) deja empezar el render sin esperar el esquema de la
+base. El puntero activo y su bitácora son una regla de datos (una sola activa, volver = activación
+nueva, idempotente, concurrente), así que viven con las tablas, y m-25042545 queda como lo que ve el
+dueño. Componentes de firma y recetas por tipo (m-25042547 + m-25042548) son, en la práctica, una
+sola entrega: llevar la plantilla `brand_still` de la rama del spike al servicio de render con su
+contrato, su 422, su `engine_revision`, sus fuentes y la regresión de Bianki; partirla obligaba a
+publicar un render a medias. Que la capa elija `brand_still` y que la pieza recuerde su versión es
+un cambio distinto, en otro paquete y con migración propia, y es el único punto donde producción
+cambia de camino; por eso es una historia sola (m-25192166), detrás de un interruptor, y con
+m-25042550 (Claude llena la receta) **antes** de encenderlo. El recorte del producto dejó de esperar
+una decisión y pasa a ser construible con los requisitos firmados; su confirmación de sombras es
+una medición chica y aparte.
+
+### Decisiones del fundador desde el plan (Herwin Rey)
+
+| Fecha | Decisión |
+|---|---|
+| 2026-11-26 | Al menos una propuesta de la IA para Polette se puede publicar tal cual → **la condición para seguir con la Fase 3 se cumple.** Comentario de la clienta, reenviado por él: elegiría la primera opción (la morada) pero quiere que se regeneren más opciones antes de confirmar. |
+| 2026-11-30 | El recorte del producto se hace con **Seedream 5.0 pro por el camino de las figuritas** (clave de color plana + `cut_out`), con el **contorno de Claude** como respaldo. **Rechazó** montar un modelo propio en el servidor y agrandar el servidor: «¿por qué vamos a implementar un modelo en nuestro server si tenemos un montón de modelos y herramientas?». |
+| 2026-12-01 | El dueño **aprueba cada recorte al lado de su foto original** antes de que se use. |
+
+### Evidencia nueva (es evidencia, no decisión)
+
+- `[V]` SISVIS-002: un negocio con **solo el nombre** no recibe nada publicable; uno con **logo +
+  colores + un producto con precio y fotos de teléfono** recibe propuestas publicables pero simples.
+  La pregunta 1 (datos mínimos) ya tiene evidencia — **logo + 1 producto con foto y precio** — pero
+  sigue siendo del fundador.
+- `[V]` Spike §7.4: con el producto recortado, esas mismas propuestas se acercan al listón de Bianki.
+- `[V]` SISVIS-002: las propuestas restringidas (esquema v1) cuestan **US$0,13–0,56 por ronda de
+  tres** y tardan **1–2 minutos**; **Opus 5.5 ≈ Fable 5.2** en calidad con **~3,5× menos** costo.
+- `[V]` RECORTE-003: Seedream cambió el producto en **1 de 30** fotos reales (un solo juez). Regla de
+  clave: **verde por defecto, magenta si el producto es verde saturado, nunca azul**. El recorte de
+  sombras salió de mirar las mismas fotos: **falta confirmarlo con ~10 fotos nuevas (~US$0,45)**.
+
 ## Fases
 
-P = prioridad, T = tamaño. «Bloqueado por» está cargado en Meegle. **[C]** = condicionada al
-resultado del spike (ver el criterio más abajo). **[F]** = necesita una decisión del fundador antes
-de construir.
+P = prioridad, T = tamaño. «Bloqueado por» está cargado en Meegle. **[F]** = necesita una decisión
+del fundador antes de construir o encender. **Todo lo que sale de ADR 52 espera su firma
+(pregunta D)**; se indica una vez aquí y no en cada fila.
 
-**Por qué este corte.** El camino de Bianki (sistema portado tal cual) no necesita propuestas de
-IA: con el modelo de datos, el volver atrás y las recetas en Remotion (Fases 1–2) Bianki ya publica
-piezas a la altura de su carpeta, y con las plantillas de datos (Fase 4) tiene su kit completo.
-Por eso la Fase 4 depende de la 2 y **no** de la 3: si las propuestas de IA fallan en Polette, el
-valor de Bianki sale igual. La Fase 3 (propuestas automáticas) es la apuesta más incierta y la más
-cara de medir; va sola, condicionada al spike. El arreglo del precio (m-25042541) no espera a nadie y
-arregla un fallo real de producción (CAPA-004 B), por eso es la primera historia construible.
+### Fase 0 — Spike (medido)
 
-### Fase 0 — Spike (en curso)
-
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Estado |
 |---|---|---|---|---|
-| m-25042530 | Spike: el sistema de Bianki portado tal cual a datos + Remotion, y Polette desde cero con propuestas de la IA | creative | P1/M | — (en curso, otro agente; sigue colgado de m-25017272) |
+| m-25042530 | Spike: Bianki portado tal cual + Polette desde cero con propuestas de la IA | creative | P1/M | Medido (SISVIS-001/002, RECORTE-001/002/003); la rama no está en `main` |
 
-### Fase 1 — El sistema como dato del negocio, versionado, con Bianki cargado
+### Fase 1 — El estilo como dato de la marca
 
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
-| m-25042544 | El estilo de mi marca queda guardado como versiones (modelo de datos + procedencia) **[C]** | backend + creative | P1/M | 25042530 |
-| m-25042545 | Volver a una versión anterior del estilo de mi marca | creative + reflex-ui | P1/M | 25042544 |
-| m-25042546 | Bianki usa el estilo que ya tiene, cargado tal cual | creative | P1/S | 25042544, 25042530 |
+| m-25042544 | Esquema v1, biblioteca de recetas, lista de fuentes, validador y control de render | creative | P1/M | firma de ADR 52 |
+| m-25192165 | **Nueva.** Tablas: versiones inmutables, rondas, favoritas, puntero activo y bitácora (RLS) | backend | P1/M | 25042544 |
+| m-25042545 | Volver a un estilo anterior con un toque (la pantalla) | reflex-ui (+backend) | P1/M | 25192165 |
+| m-25042546 | Bianki usa el estilo que ya tiene (comando de carga, versión `ported`) **[F]** solo sus piezas con precio (pregunta 8) | creative | P1/S | 25192165, 25042547 |
 
-### Fase 2 — Recetas y componentes de marca en Remotion (reemplazan los 7 diseños si hay sistema)
+### Fase 2 — `brand_still` en producción, la capa lo elige, y el producto recortado
 
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
-| m-25042547 | Componentes de firma en Remotion, con los colores y letras de cada marca **[C]** **[F]** (precio: pregunta 8) | creative | P1/L | 25042530, 25042544, respuesta a la pregunta 8 |
-| m-25042548 | Recetas por tipo de pieza para negocios con estilo; los demás siguen con los 7 diseños **[F]** (pregunta 2) | creative | P1/L | 25042544, 25042547, 25042541 |
-| m-25042541 | El precio del catálogo aparece en la imagen del pedido normal | creative (+ui texto) | P1/S | — (puede empezar ya) |
-| m-25042572 | La foto no se achica en el diseño de franja (respaldo de 7 diseños) **[F]** (recortar para llenar o franja más baja) | creative | P2/S | — (independiente del spike) |
-| m-25042550 | Claude elige la receta y escribe dentro de sus espacios (capa nueva, medida) | creative (medición datasci) | P1/M | 25042548 |
-| m-25042543 | Tabla de opciones para recortar el producto (proveedor o modelo) **[F]** | datasci (+architect) | P1/S | — |
-| m-25042551 | El producto sale recortado sobre el disco de la receta **[F]** | creative | P2/M | 25042543, 25042547 |
+| m-25042547 | **Llevar `brand_still` a producción** (contrato, `asset://`, 422, `engine_revision`, fuentes, regresión de Bianki, memoria). Absorbe m-25042548 | creative | P1/L | 25042544 |
+| m-25042550 | Claude elige la receta y escribe dentro de sus huecos (medida). **Antes** de encender m-25192166 | creative (medición datasci) | P1/M | 25042544, 25042547 |
+| m-25192166 | **Nueva.** La capa elige `brand_still` cuando hay estilo activo + la pieza recuerda su versión de estilo **[F]** encender primero Bianki y Polette (pregunta C) | creative (+backend) | P1/M | 25192165, 25042547, 25042550 |
+| m-25042551 | El producto sale recortado sobre el disco (Seedream + clave, reintento, contorno de Claude, aprobación del dueño) | creative (+backend, +reflex-ui) | P1/L | 25042547 (para verse en la receta); cerrar: 25192168 |
+| m-25192168 | **Nueva.** Medición: confirmar con 10 fotos nuevas la regla de clave y el recorte de sombras | datasci | P1/S | — |
+| m-25042541 | El precio del catálogo aparece en la imagen del pedido normal (`layer_still`) | creative (+ui texto) | P1/S | — |
+| m-25042572 | La foto no se achica en el diseño de franja (respaldo de 7 diseños) **[F]** (pregunta 10) | creative | P2/S | — |
 
-### Fase 3 — Propuestas de la IA y «¿Cómo se vería tu marca?» **[C]**
+### Fase 3 — Propuestas de la IA y «¿Cómo se vería tu marca?» (la condición del spike se cumplió el 2026-11-26)
 
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
-| m-25042552 | Datos mínimos de «Tu marca» y disparo automático de las propuestas **[F]** | backend + reflex-ui | P1/S | 25042544, 25017300 |
-| m-25042555 | La IA propone estilos distintos para mi marca **[C]** | creative (medición datasci) | P1/L | 25042544, 25042548 |
-| m-25042557 | «¿Cómo se vería tu marca?»: veo las propuestas sobre mi contenido y elijo una | reflex-ui | P1/L | 25042552, 25042555 |
+| m-25042552 | Datos mínimos de «Tu marca» y disparo automático **[F]** (preguntas 1 y 5) | backend + reflex-ui | P1/S | 25192165, 25017300 |
+| m-25042555 | La IA propone estilos distintos (Opus 5.5, esquema v1, ronda idempotente, favoritas sobreviven a una tanda nueva) **[F]** (preguntas 3, 9 y B) | creative (medición datasci) | P1/L | 25192165, 25042544, 25042547 |
+| m-25042557 | «¿Cómo se vería tu marca?»: veo las propuestas sobre mi contenido y elijo una; la favorita sigue a la vista **[F]** (pregunta A) | reflex-ui | P1/L | 25042552, 25042555 |
 | m-25042560 | Cómo llegan a su estilo los negocios que ya usan Qualify **[F]** (pregunta 7) | reflex-ui + backend | P2/M | 25042557 |
-| m-25042558 | Qué pasa con publicaciones aprobadas o programadas al cambiar o volver de estilo **[F]** | creative | P2/S | 25042545 |
+| m-25042558 | Qué pasa con publicaciones aprobadas o programadas al cambiar o volver de estilo **[F]** (pregunta 6) | creative | P2/S | 25042545 |
 
 ### Fase 4 — El kit de inicio es «Plantillas» en «Crear publicación»
 
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
-| m-25042563 | «Plantillas» muestra mi kit y vuelvo a generar cada pieza con sus datos | reflex-ui + creative | P2/L | 25042548, 25042561 |
-| m-25042561 | Plantillas con datos reales: ubicación, horarios, formas de pago, contacto y menú | creative | P2/L | 25042548, 25017300 |
+| m-25042563 | «Plantillas» muestra mi kit y vuelvo a generar cada pieza con sus datos | reflex-ui + creative | P2/L | 25192166, 25042561 |
+| m-25042561 | Plantillas con datos reales: ubicación, horarios, formas de pago, contacto y menú | creative | P2/L | 25192166, 25017300 |
 | m-25042562 | Íconos de destacados y portadas con el estilo de mi marca | creative | P2/M | 25042547, 25017301 |
 
 ### Fase 5 — Mural, historias diarias y ajustes de un toque
 
-| Ticket | Historia | Dueño | P/T | Depende de |
+| Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
-| m-25042564 | Mural del perfil 3×3 con la guía de orden de publicación | creative + reflex-ui | P3/L | 25042548 |
-| m-25042565 | Siete historias diarias sin precio, con espacio para los stickers | creative | P3/M | 25042548 |
-| m-25042566 | Ajustes de un toque que guardan una versión nueva del estilo (también para Bianki, sin la Fase 3) | creative + reflex-ui | P3/M | 25042545, 25042547 |
+| m-25042564 | Mural del perfil 3×3 con la guía de orden de publicación | creative + reflex-ui | P3/L | 25192166 |
+| m-25042565 | Siete historias diarias sin precio, con espacio para los stickers | creative | P3/M | 25192166 |
+| m-25042566 | Ajustes de un toque que guardan una versión nueva del estilo | creative + reflex-ui | P3/M | 25042545, 25042547 |
+
+### Cerradas en este recorte
+
+| Ticket | Por qué |
+|---|---|
+| m-25042543 Tabla de opciones del recorte | **Hecha** por decisión del fundador (2026-11-30, opción 3; 2026-12-01, aprobación del dueño). La construcción sigue en m-25042551. |
+| m-25042548 Recetas por tipo de pieza | **Unida** a m-25042547 (`brand_still` en producción); la elección desde la capa va en m-25192166. |
+
+## Orden de construcción
+
+1. **Ya, sin esperar a nadie:** **m-25042541** (precio en la imagen; arregla un fallo de producción,
+   CAPA-004 B, para todos los negocios) y, en paralelo, **m-25192168** (medición de sombras,
+   ~US$0,45, datasci).
+2. **Con ADR 52 firmado (pregunta D):** m-25042544 → en paralelo m-25192165 y m-25042547 → m-25042545
+   y m-25042546 (horarios, pagos, historias; flyers con precio tras la pregunta 8) → m-25042550 →
+   m-25192166 (encendida primero para Bianki y Polette si el fundador responde la pregunta C).
+   m-25042551 empieza con la firma (trabajo de recorte y pantalla de aprobación) y se ve en la
+   receta cuando m-25042547 está en `main`; se cierra cuando m-25192168 confirmó la regla.
+3. **Fase 3** cuando el fundador responda las preguntas 1, 3, 5, 9, A y B; m-25042555 se puede
+   construir antes que su pantalla.
+4. **Fase 4** sobre m-25192166; **Fase 5** al final.
+
+**La primera historia construible sin una pregunta del fundador delante es m-25042541** (creative,
+P1/S). Del camino nuevo de `brand_still`, ninguna historia es construible hasta que el fundador firme
+ADR 52; la primera, entonces, es m-25042544.
 
 ## Historias (detalle)
 
 Los criterios completos están en cada ticket; aquí lo verificable y el texto exacto que lee el
 cliente.
 
-**m-25042544 — Versiones del estilo.** Como dueña de la heladería, quiero que el estilo de mi marca
-quede guardado, para que todas mis piezas se vean de la misma familia y nada se pierda si lo cambio.
-- Cada negocio tiene 0..N versiones; una sola activa; una versión nunca se edita (cambiar = versión
-  nueva). Guarda: tokens (colores, letras, fondos), componentes y sus variantes, recetas
-  habilitadas, origen (`ported` / `ai_proposal` / `adjustment`) con modelo, versión del prompt y
-  versión del esquema.
-- Cada pieza nueva guarda la versión con la que se compuso.
-- Sin datastore nuevo (tabla en Postgres con RLS); la forma exacta la fija el resultado del spike y
-  el ADR de `principal-architect`.
-- Test de aislamiento: un negocio no lee versiones de otro. `just ci-test` verde.
+**m-25042544 — Esquema v1, validador y control de render.** Como dueña de la heladería, quiero que
+ningún estilo que vea esté roto (letras ilegibles, precio perdido, datos inventados), para elegir sin
+miedo.
+- Esquema `v1` y `ported_v0` (pydantic, desde `model_v1.py` del spike), exportado para que
+  `brand_still` valide lo mismo. Biblioteca `recipe_library.vN.json` y `fonts.vN.json` versionadas;
+  una versión nunca se edita en su lugar.
+- Validador: rangos, listas cerradas, receta de la biblioteca y del formato correcto, contraste en
+  cada par que la receta usa (≥ 4,5:1 texto pequeño, ≥ 3:1 títulos), glifos del español, solo
+  `asset://` de esa marca, y rechazo de etiqueta o cinta con el nombre del negocio, un producto o un
+  lugar (SISVIS-002 mostró la fuga). Precio: solo línea de texto en la moneda del negocio hasta la
+  pregunta 8.
+- `compile_to_v0` determinista. Control de render: descarta la candidata que pierde un precio o
+  achica un bloque bajo el mínimo, con el motivo para `discarded`.
+
+**m-25192165 — Tablas del estilo (nueva).** Como dueña, quiero que cada estilo quede guardado y se
+sepa cuál uso y desde cuándo, para volver atrás sin perder nada.
+- Cinco tablas con `tenant_id` + `brand_id` + RLS en la misma migración (ADR 52 §2.1). Versiones
+  inmutables (sin `UPDATE`, disparador, `UNIQUE` por `doc_sha256`).
+- Puntero activo escrito solo con una fila de la bitácora en la misma transacción y la fila
+  bloqueada; la bitácora solo crece; volver atrás = activación nueva `rollback`; `request_key`
+  `UNIQUE` (idempotente). Favoritas independientes de la ronda.
+- Tests: aislamiento entre marcas, doble activación = una fila, concurrencia coherente, `UPDATE`
+  sobre una versión falla.
 
 **m-25042545 — Volver atrás (requisito duro S4).** Como dueño, quiero volver a un estilo anterior con
 un toque, para probar sin miedo.
@@ -198,31 +277,38 @@ un toque, para probar sin miedo.
 - Confirmación: **«¿Volver a este estilo? Tus próximas publicaciones usarán este estilo. Las que
   ya publicaste no cambian.»** Botones **«Volver»** y **«Cancelar»**. Aviso: **«Listo, volviste a
   tu estilo anterior.»**
-- Volver mueve el puntero de la versión activa, no borra nada: la versión que se deja también queda
-  en la lista.
-- Lo que pasa con aprobadas y programadas lo decide m-25042558; hasta entonces no se recomponen.
+- Usa la activación `rollback` de m-25192165; la versión que se deja también queda en la lista. Lo
+  que pasa con aprobadas y programadas lo decide m-25042558; hasta entonces no se recomponen.
 
 **m-25042546 — Bianki tal cual.** Como dueño de Bianki, quiero que Qualify use el estilo que ya tengo,
-para no perder lo que funciona. Carga de su sistema (tokens y componentes de
-`pipeline-redes-y-seedance.md` §2.1) como versión `ported`; verificación: el flyer de un producto y
-la pieza de horarios renderizados en Remotion lado a lado con `vista-general-flyers.jpg`, aprobados
-por el fundador. Solo el negocio de Bianki.
+para no perder lo que funciona. `just brand-style-load` sube sus assets, valida el `ported_v0` e
+inserta la versión `ported` con una activación `admin_load` (ADR 52 §2.9; no es una migración de
+datos). Verificación: horarios, formas de pago e historia en `brand_still` lado a lado con los
+originales, aprobados por el fundador. **Los flyers con precio esperan la pregunta 8:** el documento
+guarda el banderín y la «REF», pero se dibujan como línea de texto mientras rija la regla del
+2026-11-14. Solo el negocio de Bianki.
 
-**m-25042547 — Componentes de firma.** Como dueño, quiero que mis piezas lleven los detalles que hacen
-reconocible mi marca. Componentes parametrizados por la versión: fondo de marca (rayos, aros,
-liso), disco del producto, etiqueta inclinada, titular en dos colores, componente de precio,
-sello (p. ej. «300 gramos»), cinta inferior con datos. **El componente de precio espera la
-pregunta 8:** hoy rige la regla del 2026-11-14 (línea de texto, nunca pastilla, en la moneda del
-negocio); un banderín propio de la marca o una referencia en otra moneda solo si el fundador decide
-que el estilo de la marca la reemplaza. Contraste ≥ 4,5:1 en texto pequeño y 3:1 en títulos, comprobado por el compositor; sin
-Pillow. Tests de cuadros con tolerancia como m-25026581.
+**m-25042547 — `brand_still` en producción (absorbe m-25042548).** Como dueño, quiero que mis piezas
+lleven los detalles que hacen reconocible mi marca, igual que mis flyers.
+- Plantilla nueva con su `engine_revision`; `layer_still` no se toca. Contrato en
+  `packages/render/CONTRACT.md`, validación con el esquema exportado y **422** con el motivo,
+  informe por pieza. Solo `asset://` por `ObjectGate`. Fuentes empaquetadas, nada por red.
+- Recetas mínimas: flyer de producto, foto protagonista, horario, formas de pago, historia.
+- Regresión de Bianki en CI contra sus originales; memoria y tiempo medidos en el PR (reabre con
+  más de 768 MB de pico o 10 s). Sin Pillow.
 
-**m-25042548 — Recetas por tipo.** Como dueño con estilo, quiero que una «Imagen» de producto salga
-como mis flyers, no como un diseño genérico. Recetas mínimas: flyer de producto (fondo de marca +
-producto en disco + titular + precio según la pregunta 8), pieza con la foto como protagonista
-(ventana de foto dentro del fondo de marca), historia. Un negocio sin estilo activo sigue con los 7
-diseños sin cambios (test) **hasta que el fundador responda la pregunta 2**; si decide bloquear o
-usar un estilo provisional, esta historia cambia. La regla del precio B5, la cola, el reintento y el registro de costo se mantienen.
+**m-25042550 — Claude elige la receta.** La capa recibe las recetas de la versión activa y llena sus
+huecos con el esquema cerrado; los hechos solo por huecos. Medida contra la capa actual en un set de
+Bianki y Polette y documentada en `pruebas.md`. Va antes de encender m-25192166.
+
+**m-25192166 — La capa elige `brand_still` y la pieza recuerda su versión (nueva).** Como dueño de
+Bianki, quiero que una «Imagen» de mi producto salga con mi estilo y que al editarla no cambie de
+estilo por sorpresa.
+- Un solo punto de bifurcación en `creative/image_pipeline/`; sin estilo activo, `layer_still`
+  exactamente como hoy (test). Interruptor `QUALIFY_BRAND_STYLE`, apagado por defecto.
+- `piece_layers` gana `style_version_id`, `recipe_variant_id`, `recipe_library_version`; recomponer
+  usa la versión fijada, nunca la activa (test). Cola, reintento, costo y B5 iguales en los dos
+  caminos. Nada se recompone en masa.
 
 **m-25042541 — Precio en la imagen.** Como dueño del local de comida, quiero que la imagen de mi
 producto muestre su precio, para que el cliente no tenga que preguntar. Con producto del catálogo
@@ -237,47 +323,63 @@ quiero que la foto de mi producto llene la imagen, sin laterales borrosos. Hoy `
 «contener» la foto cuando el sujeto no cabe (CAPA-004 A, 3 de 16 en CAPA-003). El fundador elige:
 **recortar para llenar** (cortar hasta ~15 % del sujeto por el lado opuesto a la franja; recomendada)
 o **franja más baja** (mínimo de `band` en 4:5 al ~26 % con títulos más cortos). Criterio: en el set
-de CAPA-003 ninguna imagen cae en `photo reduced`; medido y anotado en `pruebas.md`. No depende del
-spike: el respaldo de 7 diseños sigue en producción.
+de CAPA-003 ninguna imagen cae en `photo reduced`; medido y anotado en `pruebas.md`.
 
-**m-25042550 — Claude elige la receta.** La capa recibe las recetas de la versión activa y llena sus
-espacios con el esquema cerrado; medida contra la capa actual en un set de Bianki y Polette y
-documentada en `pruebas.md`.
+**m-25042551 — Producto recortado (desbloqueada).** Como dueño del local de comida, quiero que mi
+producto aparezca recortado y grande sobre el color de mi marca, sin que cambie lo que vendo.
+Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`):
+- **Regla de clave:** verde por defecto; magenta si más del 2 % del centro de la foto tiene verde
+  dominante; nunca azul. Corrección de borde según la clave y recorte de sombras pintadas en un tono
+  de la clave.
+- **Rechazo automático con un reintento:** con `halo` sobre el umbral se repite una vez con la otra
+  clave; si vuelve a fallar, respaldo.
+- **Respaldo:** contorno de Claude (Sonnet 5.5, esfuerzo bajo; `product.outline`) cuando el dueño
+  rechaza el recorte o la foto es una escena; si también lo rechaza, **la foto va dentro del disco**.
+- **Procedencia:** modelo, prompt `recorte-foto-v2`, versión del recorte, clave, intento y foto de
+  origen; la original nunca se toca. `product_media_cutouts` con RLS, un aprobado por foto, trabajo
+  `product_cutout` idempotente. Costo `per_product_cutout` US$0,045, en creaciones, como una figurita.
+- **Un recorte sin aprobar nunca entra en una pieza.**
+- **Pantalla de aprobación — texto propuesto, pendiente de UX:** título **«Revisa tu producto
+  recortado»**; imágenes con **«Tu foto»** y **«Recortado»**; texto **«Compara las dos. Si tu
+  producto cambió en algo, no uses el recorte.»**; botones **«Usar este recorte»** y **«Probar de
+  otra forma»**. Respaldo: **«Probemos recortando tu foto tal como es. El borde puede quedar menos
+  fino.»** con **«Usar este recorte»** y **«Usar mi foto completa»**. Mientras se hace: **«Estamos
+  recortando tu producto. Tarda menos de un minuto.»** Si nada sirve: **«No pudimos recortar esta
+  foto. Usaremos tu foto completa dentro del círculo de tu marca.»** En el producto pendiente:
+  **«Recorte por revisar»**.
+- Se cierra cuando m-25192168 confirmó la regla de clave y sombras.
 
-**m-25042543 / m-25042551 — Recorte del producto.** Hoy quitar el fondo está fuera de alcance porque sería
-un proveedor nuevo (épica m-25017272). Primero la tabla de opciones para el fundador (sin recorte
-con ventana de foto, modelo local, servicio externo, Seedream con la foto del producto como
-referencia sobre fondo liso), con costo por pieza, datos del cliente que salen y memoria del
-servidor. Después, si elige, el producto recortado en el disco, guardado en la Galería del negocio.
+**m-25192168 — Confirmar la regla de clave y sombras (nueva).** ~10 fotos reales que no estén en
+RECORTE-002/003, reglas escritas antes, tope US$1; por foto: clave, segundo intento, `halo`, sombra o
+borde de la clave, producto cambiado. Documentada como RECORTE-004 en `pruebas.md` con veredicto.
 
 **m-25042552 — Mínimos y disparo.** Cuando «Tu marca» cumple el mínimo que decida el fundador, se
-encola una sola vez la generación de propuestas (idempotente). Aviso en «Tu marca» mientras falta
-algo: **«Para mostrarte cómo se vería tu marca, falta: {lista}.»** Nunca en el Alta.
+encola una sola vez la ronda de propuestas (`request_key` con la huella de los datos; idempotente).
+Aviso en «Tu marca» mientras falta algo: **«Para mostrarte cómo se vería tu marca, falta:
+{lista}.»** Nunca en el Alta. **Evidencia** `[V]` SISVIS-002: con solo el nombre no sale nada
+publicable; con logo + 1 producto con foto y precio, sí.
 
-**m-25042555 — Propuestas de la IA.** Claude propone N versiones `ai_proposal` a partir del logo, sus
-colores, el rubro y los productos; el fundador debe distinguir las N propuestas entre sí, y cada
-una se renderiza con las recetas de m-25042548. Costo y tiempo por juego de propuestas medidos y
-registrados; el tope por negocio es una pregunta abierta (9). **Evidencia del spike** `[V]`: una
-llamada a `claude-fable-5-2` (US$1,76, 423 s) dio 3 propuestas válidas para Polette, dibujadas sin
-editar el JSON (`docs/spike-sistema-visual-marca.md` §4, rama del spike). **Evidencia de la clienta**
-`[V]` (dueña de Polette, reenviado por el fundador el 2026-11-26): «Elegiría la primera opción, la
-morada, pero pediría que me regenere más opciones antes de continuar, y así asegurarme de elegir la
-primera.» *Lectura nuestra:* pedir más opciones no debe descartar la que ya gustó (ver m-25042557).
+**m-25042555 — Propuestas de la IA.** Claude Opus 5.5 (esfuerzo `high`, esquema v1) propone N
+versiones `ai_proposal` a partir del logo, sus colores, el rubro y los productos; cada candidata
+pasa el validador y el control de render antes de guardarse; ronda idempotente en `creative_jobs`
+con guardia de precio por ronda (pregunta B). **Las favoritas sobreviven a una tanda nueva:** pedir
+otra ronda nunca borra ni oculta una propuesta marcada (test). Costo y tiempo por ronda medidos y
+registrados. **Evidencia** `[V]`: SISVIS-002, US$0,13–0,56 por ronda de tres, 1–2 minutos; Opus 5.5 ≈
+Fable 5.2 con ~3,5× menos costo. **Evidencia de la clienta** `[V]` (dueña de Polette, reenviado por el
+fundador el 2026-11-26): «Elegiría la primera opción, la morada, pero pediría que me regenere más
+opciones antes de continuar, y así asegurarme de elegir la primera.»
 
 **m-25042557 — «¿Cómo se vería tu marca?».** Pantalla con título **«¿Cómo se vería tu marca?»**,
 subtítulo **«Preparamos estas opciones con tu logo, tus colores y tus productos. Elige la que más
 se parezca a tu negocio.»** Cada propuesta se ve sobre el contenido real del dueño: su producto
 estrella con su precio, su horario y una historia (si falta un dato, se omite esa muestra, no se
-inventa). Botones **«Elegir esta»** y **«Ver otras opciones»** (si el fundador elige ese
-formato). Mientras se generan: **«Estamos preparando tus opciones. Te avisamos cuando estén
-listas.»** Al elegir: **«Listo. Tus próximas publicaciones usarán este estilo.»** («estilo»:
-nombre pendiente de UX, igual en m-25042545 y m-25042566). Pensada para el
-teléfono; revisión de `ux-designer` antes del PR. **Evidencia** `[V]`: la dueña de Polette elegiría
-la primera propuesta («la morada») pero quiere ver más opciones antes de confirmar «y así asegurarme
-de elegir la primera» (cita completa en m-25042555). *Lectura nuestra, no decidida:* «Ver otras
-opciones» debe dejar a la vista la propuesta que el dueño ya marcó como favorita, en vez de
-reemplazar todas. Cuántas propuestas, cuántas rondas y si una ronda extra cuesta siguen en la
-pregunta 3.
+inventa). Botones **«Elegir esta»**, **«Me gusta esta»** (marca favorita) y **«Ver otras
+opciones»**. **Las favoritas sobreviven a una tanda nueva:** al pedir más, la marcada sigue a la
+vista junto a las nuevas, con el aviso **«Guardamos tu favorita. La vas a ver junto a las nuevas
+opciones.»** (pendiente de UX y de la pregunta A). Mientras se generan: **«Estamos preparando tus
+opciones. Te avisamos cuando estén listas.»** Al elegir: **«Listo. Tus próximas publicaciones usarán
+este estilo.»** («estilo»: nombre pendiente de UX, igual en m-25042545 y m-25042566). Pensada para el
+teléfono; revisión de `ux-designer` antes del PR.
 
 **m-25042563 / m-25042561 / m-25042562 — Plantillas.** En «Crear publicación», **«Plantillas»** lista el kit con
 tarjetas **«Ubicación»**, **«Horarios»**, **«Formas de pago»**, **«Contacto»**, **«Menú»**,
@@ -295,6 +397,7 @@ abajo y el espacio marcado para el sticker de enlace.
 cada uno crea una versión nueva y avisa **«Guardamos esto como una versión nueva. Puedes volver a
 la anterior cuando quieras.»**
 
+
 ## Criterio para seguir o parar después del spike (m-25042530)
 
 El fundador lo juzga mirando lado a lado; el spike entrega los renders y los números.
@@ -310,6 +413,10 @@ El fundador lo juzga mirando lado a lado; el spike entrega los renders y los nú
 - **Polette:** una sola llamada a `claude-fable-5-2`, US$1,76, dio 3 propuestas válidas,
   dibujadas sin editar. **Veredicto del fundador (2026-11-26):** al menos una se puede publicar tal
   cual → **la condición para seguir con la Fase 3 se cumple.**
+- **Propuestas restringidas y memoria (SISVIS-002):** US$0,13–0,56 por ronda de tres, 1–2 minutos;
+  Opus 5.5 ≈ Fable 5.2 con ~3,5× menos costo; `brand_still` con pico de 327 MB bajo el límite de
+  1536m y 0,8–2,1 s por imagen, medido en local con la imagen de producción (condición 3 en lo
+  medible; falta medirlo en producción, criterio de m-25042547).
 
 **Sigue el camino de Bianki (Fases 1, 2 y 4)** si se cumplen las tres:
 1. Remotion reproduce desde datos 4 piezas de referencia (flyer de un producto, horarios,
@@ -333,32 +440,63 @@ Costo y tiempo del juego de propuestas quedan medidos (no hay tope firmado todav
 
 ## Preguntas abiertas para el fundador (no decididas)
 
+Estado al 2026-11-30. Las preguntas 1 a 10 son las del plan; A a D las agregó ADR 52. **Respondida:**
+la 4.
+
 1. **Datos mínimos de «Tu marca» para disparar las propuestas** (m-25042552). Propuesta que se le hizo:
    obligatorios nombre + rubro, logo, un producto con foto y precio; colores sacados del logo;
    horarios, dirección y pagos opcionales — si falta uno, se omite esa muestra y esa plantilla.
+   **Evidencia nueva** `[V]` (SISVIS-002): con solo el nombre no sale nada publicable; con logo +
+   colores + un producto con precio y fotos de teléfono salen propuestas publicables pero simples;
+   con el producto recortado se acercan al listón de Bianki. Apunta a **logo + 1 producto con foto
+   y precio**; decide el fundador.
 2. **¿Se bloquea crear imágenes, carruseles, historias y plantillas hasta elegir un estilo, o se
-   usa uno provisional?** (preguntado, sin respuesta).
+   usa uno provisional?** (preguntado, sin respuesta). **Evidencia nueva:** ADR 52 §2.6 deja a los
+   negocios sin estilo en `layer_still` sin cambios mientras no se responda; m-25192166 lo cumple
+   con un interruptor, así que la respuesta no bloquea la Fase 2.
 3. **Cuántas propuestas.** Él dijo **cuatro** (S2). Sugerencia del equipo, sin respuesta: tres +
-   «Ver otras opciones». Sigue abierta. **Evidencia** `[V]` (dueña de Polette, reenviado por el
-   fundador el 2026-11-26): «Elegiría la primera opción, la morada, pero pediría que me regenere
-   más opciones antes de continuar, y así asegurarme de elegir la primera.» *Lectura nuestra:* la
-   dueña quiere ver más opciones antes de confirmar sin perder la que ya le gustó, así que «Ver
-   otras opciones» tendría que dejar la favorita a la vista. Quedan para el fundador: tres o cuatro,
-   cuántas rondas y si las rondas extra cuestan.
-4. **Recorte del producto**: qué proveedor o modelo (m-25042543, tabla de opciones).
+   «Ver otras opciones». **Evidencia** `[V]` (dueña de Polette, reenviado por el fundador el
+   2026-11-26): «Elegiría la primera opción, la morada, pero pediría que me regenere más opciones
+   antes de continuar, y así asegurarme de elegir la primera.» **Evidencia nueva** `[V]`
+   (SISVIS-002): una ronda de tres cuesta US$0,13–0,56 y tarda 1–2 minutos; ≈ US$0,17–0,23 por
+   cuatro con Opus 5.5 si escala lineal `[H]`. `requested_n` es un parámetro de la ronda: la
+   respuesta no pide migrar. Quedan para el fundador: tres o cuatro, cuántas rondas y si las rondas
+   extra cuestan.
+4. ~~**Recorte del producto**: qué proveedor o modelo~~ — **respondida.** 2026-11-30: Seedream 5.0
+   pro por el camino de las figuritas, contorno de Claude como respaldo; rechazados el modelo propio
+   en el servidor y agrandar el servidor. 2026-12-01: el dueño aprueba cada recorte al lado de su
+   foto original. m-25042543 cerrada; construye m-25042551.
 5. **¿Generar propuestas y el kit de inicio consume creaciones?**, y el costo de plataforma por
-   marca.
+   marca. **Evidencia nueva:** el recorte ya se decidió cobrar en creaciones como una figurita
+   (US$0,045); las propuestas cuestan ≈ US$0,5–0,7 por negocio el primer mes con una ronda
+   automática y dos a pedido `[H]` (ADR 52 §2.10). `creation_charge_id` queda nulo hasta la respuesta.
 6. **Qué pasa con las publicaciones ya aprobadas o programadas** cuando el dueño cambia de estilo o
-   vuelve a uno anterior (m-25042558).
+   vuelve a uno anterior (m-25042558). **Evidencia nueva:** con m-25192166 cada pieza fija su versión
+   y recomponerla usa la fijada, así que «no cambian» es el comportamiento por defecto mientras no
+   se responda.
 7. **Negocios que ya usan Qualify**: cómo llegan a su estilo (m-25042560; opciones: paso único al
-   entrar, aviso en «Tu marca», carga por el equipo).
+   entrar, aviso en «Tu marca», carga por el equipo). **Evidencia nueva:** el comando de carga de
+   Bianki (ADR 52 §2.9) sirve también para «carga por el equipo».
 8. **«Bianki tal cual» frente a la regla del precio del 2026-11-14** (línea de texto, nunca
    pastilla ni botón, en la moneda del negocio): ¿el componente de precio propio de una marca (el
-   banderín de Bianki) y una referencia en otra moneda (sus «REF 6,50») la reemplazan? Bloquea el
-   componente de precio de m-25042547.
+   banderín de Bianki) y una referencia en otra moneda (sus «REF 6,50») la reemplazan? **Ahora
+   bloquea solo las piezas con precio de m-25042546** (sus flyers): m-25042547 se construye con la
+   línea de texto, y el documento de Bianki guarda el banderín y la «REF» sin borrarlos, así que la
+   respuesta no pide migrar (ADR 52 §2.11).
 9. **Tope de propuestas por negocio** (m-25042555): cuántos juegos de propuestas puede pedir un
-   negocio y si hay tope en dinero, una vez medido el costo.
-10. **Arreglo de «foto reducida»** (m-25042572): recortar para llenar o franja más baja.
+   negocio y si hay tope en dinero. **Evidencia nueva:** el costo ya está medido (pregunta 3).
+10. **Arreglo de «foto reducida»** (m-25042572): recortar para llenar o franja más baja. Sin
+    evidencia nueva.
+
+Nuevas de ADR 52:
+
+- **A.** ¿Se confirma que **«Ver otras opciones» deja la favorita a la vista**? Es nuestra lectura del
+  comentario de la dueña de Polette; las tablas (m-25192165) lo soportan con sí o con no.
+- **B.** **Tope por ronda** para la guardia de precio: propuesta US$0,50 (más del doble del máximo
+  esperado para cuatro).
+- **C.** **Orden de encendido:** `brand_still` primero solo para Bianki y Polette con
+  `QUALIFY_BRAND_STYLE` (m-25192166).
+- **D.** **La firma de ADR 52.** Todo el camino de `brand_still` (m-25042544 en adelante) la espera.
 
 ## Fuera de alcance
 
@@ -367,5 +505,7 @@ Costo y tiempo del juego de propuestas quedan medidos (no hay tope firmado todav
   sistema más adelante.
 - Publicar destacados por API (lo decide m-25017301).
 - Generar el estilo en el Alta (decisión S2).
-- Un proveedor de recorte antes de la decisión de m-25042543.
+- Un modelo propio en el servidor, un servidor más grande o un proveedor nuevo para el recorte
+  (rechazados por el fundador el 2026-11-30).
+- Compartir un estilo entre marcas o negocios (ADR 43: cada marca tiene el suyo).
 - Cambiar precios o planes.

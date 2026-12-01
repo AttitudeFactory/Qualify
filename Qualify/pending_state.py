@@ -29,6 +29,7 @@ from collections.abc import AsyncIterator
 import reflex as rx
 
 from .auth_state import AuthState
+from .message_sound_state import check as message_sound_check
 from .pending_provider import read_attention, read_publications
 from .pending_vm import (
     MenuCounts,
@@ -132,6 +133,7 @@ class PendingState(rx.State):
 
     async def _refresh(self, *, force: bool) -> AsyncIterator[rx.event.EventSpec]:
         """Plain async-generator helper behind the three events above."""
+        chime: rx.event.EventSpec | None = None
         while True:
             async with self:
                 now = time.time()
@@ -161,6 +163,8 @@ class PendingState(rx.State):
                         attention = await asyncio.to_thread(read_attention, tenant_id)
                     except Exception as exc:  # noqa: BLE001 — a hint, keep the last figure
                         logger.warning("pending attention count failed: %s", type(exc).__name__)
+                    # m-25192045: the «new message» sound rides this same beat.
+                    chime = await message_sound_check(self, tenant_id) or chime
                 if read_publications_now:
                     try:
                         publications = await asyncio.to_thread(read_publications, tenant_id)
@@ -197,5 +201,7 @@ class PendingState(rx.State):
                 if again:
                     force = True
                     continue
+            if chime is not None:
+                yield chime
             yield rx.call_script(title_script(total, business))
             return

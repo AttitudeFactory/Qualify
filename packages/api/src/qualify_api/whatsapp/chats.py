@@ -284,6 +284,12 @@ class MessageRecord:
     ad_promotion_id: UUID | None = None
     ad_origin_label: str | None = None
     ad_origin_at: datetime | None = None
+    # Outbound only: the outbox row's `/messages` body and its `attachment` provenance
+    # (0123) — what the customer actually received, so the chat can preview it (the
+    # sticker, the photo with its caption, the buttons or list). `None` for inbound or
+    # for an outbound row with no outbox row behind it.
+    outbound_payload: dict[str, Any] | None = None
+    outbound_attachment: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -474,7 +480,8 @@ SELECT * FROM (
            CASE WHEN m.direction = 'outbound' THEN ob.payload->>'type'
                 ELSE m.media_type END AS media_kind,
            (m.direction = 'inbound' AND m.media_id IS NOT NULL) AS has_media,
-           CASE WHEN m.direction = 'inbound' THEN m.media_mime END AS media_mime
+           CASE WHEN m.direction = 'inbound' THEN m.media_mime END AS media_mime,
+           ob.payload AS outbound_payload, ob.attachment AS outbound_attachment
       FROM messages m
       LEFT JOIN whatsapp_outbox ob
              ON m.direction = 'outbound'
@@ -630,6 +637,8 @@ class PostgresChatRepository:
                 media_kind=r.media_kind,
                 has_media=bool(r.has_media),
                 media_mime=r.media_mime,
+                outbound_payload=_json_object(r.outbound_payload),
+                outbound_attachment=_json_object(r.outbound_attachment),
             )
             for r in rows
         ]
@@ -713,6 +722,9 @@ class MemoryMessage:
     media_mime: str | None = None
     media_object_key: str | None = None
     deleted: bool = False
+    # Outbound: the outbox row's body and `attachment` (`MessageRecord.outbound_*`).
+    outbound_payload: dict[str, Any] | None = None
+    outbound_attachment: dict[str, Any] | None = None
 
 
 @dataclass
@@ -776,6 +788,8 @@ class MemoryChatRepository:
         delivery_status: str | None = None,
         media_id: str | None = None,
         media_mime: str | None = None,
+        outbound_payload: dict[str, Any] | None = None,
+        outbound_attachment: dict[str, Any] | None = None,
     ) -> UUID:
         thread = self.threads[thread_id]
         message = MemoryMessage(
@@ -792,6 +806,8 @@ class MemoryChatRepository:
             connection_id=thread.connection_id,
             media_id=media_id,
             media_mime=media_mime,
+            outbound_payload=outbound_payload,
+            outbound_attachment=outbound_attachment,
         )
         self.messages.append(message)
         if thread.last_message_at is None or posted_at > thread.last_message_at:
@@ -915,6 +931,8 @@ class MemoryChatRepository:
                 media_kind=m.media_kind,
                 has_media=m.direction == "inbound" and m.media_id is not None,
                 media_mime=m.media_mime if m.direction == "inbound" else None,
+                outbound_payload=m.outbound_payload if m.direction == "outbound" else None,
+                outbound_attachment=(m.outbound_attachment if m.direction == "outbound" else None),
             )
             for m in rows[-limit:]
         ]
@@ -994,6 +1012,16 @@ class MemoryChatRepository:
 # ======================================================================================
 # Service
 # ======================================================================================
+
+
+def _json_object(value: Any) -> dict[str, Any] | None:
+    """A jsonb column as a dict (psycopg already decodes it; a text driver may not)."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return dict(value) if isinstance(value, dict) else None
 
 
 def _clamp_limit(limit: int) -> int:
