@@ -467,7 +467,11 @@ async def test_a_menu_version_change_resets_the_cursor_but_keeps_the_context() -
             context={"order": [{"product_id": "p1", "name": "X", "qty": 1}]},
         ),
     )
-    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+    handle = _handler(
+        repo,
+        menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)),
+        catalog=(CatalogItem("p1", "X"),),  # the live catalog still offers the product
+    )
 
     await handle(_event(_value(_text_message("qué?", "wamid.1"))))
 
@@ -749,3 +753,75 @@ def test_attempts_round_trip_through_the_column_and_the_shim_is_read_once() -> N
 def test_menu_state_reads_paused_from_the_timestamp(paused_at: datetime | None) -> None:
     state = menu_state_from_stored(StoredThreadState(paused_at=paused_at))
     assert state.paused is (paused_at is not None)
+
+
+# --- m-25192036 review: the cart's activity and notice around a person's takeover ------
+
+
+async def test_a_paused_chat_keeps_the_customers_cart_alive() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    thread_id = repo.upsert_thread(
+        tenant_id=TENANT, connection_id=CONNECTION, wa_id=WA_ID, inbound_at=NOW
+    ).thread_id
+    order = [{"product_id": "p1", "name": "X", "qty": 1}]
+    repo.save_thread_state(
+        thread_id=thread_id,
+        tenant_id=TENANT,
+        state=StoredThreadState(
+            menu_version_id=MENU_VERSION,
+            context={"order": order, "order_touched_at": "2026-10-13T00:00:00+00:00"},
+            paused_at=NOW,
+        ),
+    )
+    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+
+    await handle(_event(_value(_text_message("¿sigue en pie?", "wamid.p1"))))
+
+    _, state = repo.states[thread_id]
+    assert state.paused_at == NOW and state.context["order"] == order
+    assert state.context["order_touched_at"] == NOW.isoformat()
+
+
+def test_touch_order_activity_needs_a_cart() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    thread_id = repo.upsert_thread(
+        tenant_id=TENANT, connection_id=CONNECTION, wa_id=WA_ID, inbound_at=NOW
+    ).thread_id
+    repo.save_thread_state(
+        thread_id=thread_id, tenant_id=TENANT, state=StoredThreadState(context={"x": 1})
+    )
+    assert not repo.touch_order_activity(tenant_id=TENANT, thread_id=thread_id, at=NOW)
+    assert repo.states[thread_id][1].context == {"x": 1}
+    assert not repo.touch_order_activity(tenant_id=uuid4(), thread_id=thread_id, at=NOW)
+
+
+async def test_a_recorded_order_leaves_no_pending_notice_behind() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    thread_id = repo.upsert_thread(
+        tenant_id=TENANT, connection_id=CONNECTION, wa_id=WA_ID, inbound_at=NOW
+    ).thread_id
+    repo.save_thread_state(
+        thread_id=thread_id,
+        tenant_id=TENANT,
+        state=StoredThreadState(
+            menu_version_id=MENU_VERSION,
+            node_id="direccion",
+            context={
+                "order": [{"product_id": "p1", "name": "X", "qty": 1, "price": "5"}],
+                "order_confirmed": True,
+                "order_notice": {"dropped": ["Y"], "repriced": []},
+            },
+        ),
+    )
+    handle = _handler(
+        repo,
+        menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)),
+        catalog=(CatalogItem("p1", "X", Decimal("5")),),
+    )
+
+    await handle(_event(_value(_text_message("Calle 5 #12", "wamid.a1"))))
+
+    _, state = repo.states[thread_id]
+    assert CTX_ORDER_RECORD in state.context
+    for key in ("order", "order_confirmed", "order_notice", "order_touched_at"):
+        assert key not in state.context

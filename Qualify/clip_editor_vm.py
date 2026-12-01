@@ -508,7 +508,7 @@ def refusal_text(code: str) -> str:
 
 
 LOW_RES_HORIZONTAL = "Si puedes, grábalo en vertical."
-LOW_RES_UPLOAD = "Sube el video original desde tu teléfono."
+LOW_RES_UPLOAD = "Sube el video original desde tu dispositivo."
 
 
 def low_resolution_line(*, horizontal: bool = False) -> str:
@@ -1037,6 +1037,12 @@ NOT_IN_VIDEO = (
     "Tu video se arma solo con tus fotos y videos. En «Agregar», quita las fotos y videos "
     "de Inspiración o Pinterest y la música para poder crearlo."
 )
+#: m-25143472 (P7=A): the same with AI parts — those files can pass to «Mostrar a la IA».
+NOT_IN_VIDEO_AI = (
+    "Tu video se arma solo con tus fotos y videos. En «Agregar», pasa las fotos y videos de "
+    "Inspiración o Pinterest a «Mostrar a la IA» o quítalas, y quita la música, para poder "
+    "crearlo."
+)
 #: The generation queue is off (`local_unavailable`): only the creative worker builds it.
 LOCAL_UNAVAILABLE = (
     "Por ahora no podemos armar tu video. Tus cambios siguen aquí: inténtalo más tarde."
@@ -1083,6 +1089,7 @@ def recipe_problem(
     not_in_video: bool = False,
     speed_offered: bool = True,
     texts_line: str = "",
+    ai_parts: bool = False,
 ) -> tuple[str, str]:
     """B6 (m-25048789): why «Crear» cannot make the editor's video yet — `(words, tone)`,
     ("", "") when it can. Said in the editor before «Crear» and by «Crear» itself, with
@@ -1093,7 +1100,9 @@ def recipe_problem(
     else it cannot (`LENGTH_UNKNOWN`). `not_in_video`: the Clip also holds what only an
     AI reads (a reference image, an audio) — it would not come out. `texts_line`: what
     stops the texts (ED-13, `clip_texts_vm.texts_problem`: two in one place at once, or
-    more than 3) — it stops «Siguiente» too."""
+    more than 3) — it stops «Siguiente» too. `ai_parts` (m-25143472, P7=A): the Clip has
+    AI parts, so its Inspiración and Pinterest files can pass to «Mostrar a la IA»
+    (`NOT_IN_VIDEO_AI`)."""
     has_overlay = bool(recipe.text_layers or recipe.effects)
     if not recipe.segments:
         return (NEEDS_MEDIA, "warn") if has_overlay else ("", "")
@@ -1117,7 +1126,7 @@ def recipe_problem(
     if texts_line:
         return texts_line, "warn"
     if not_in_video:
-        return NOT_IN_VIDEO, "warn"
+        return (NOT_IN_VIDEO_AI if ai_parts else NOT_IN_VIDEO), "warn"
     return "", ""
 
 

@@ -1864,6 +1864,9 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 /* the bubbles: what the AI does not use, dashed in amber (it also goes first) */
 .radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-off="1"] { border-style: dashed; border-color: var(--amber-9); opacity: 0.7; }
+/* m-25143472: an Inspiración or Pinterest reference — the AI's ring (its row's name says it) */
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="stock"],
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="pinterest"] { border-color: var(--q-ai-ring); }
 .q-tl__ref-stack .q-avatar-more--narrow { display: none; }
 /* a narrow row (under `NARROW_REM` = 10rem: a 2 s part, 88 px on a phone, or one that does
    not fit): ONE bubble and «+N» of the rest, centred; the words go to its name */
@@ -1916,6 +1919,26 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 .q-ref-pick:hover { border-color: var(--q-ai-edge); }
 .q-ref-pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+/* m-25143472: «¿De dónde?», the sources of «Mostrar a la IA» (ux-designer's block; the
+   accordion is `variant="ghost"`, its material is this) */
+.q-ref-sources { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; background: transparent; box-shadow: none; padding: 0; }
+.q-ref-sources .AccordionItem { border-radius: var(--q-radius-card); overflow: hidden; background: var(--q-control-fill); box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionItem[data-state="open"] { box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionHeader { margin: 0; }
+.q-ref-sources .AccordionTrigger { min-height: 56px; width: 100%; padding: var(--space-2) var(--space-3); gap: var(--space-3); color: var(--gray-12); background: transparent; text-align: left; line-height: 1.25; cursor: pointer; }
+@media (hover: hover) { .q-ref-sources .AccordionTrigger:hover { background: var(--gray-a2); } }
+.q-ref-sources .AccordionTrigger:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-ref-sources .AccordionChevron { flex: none; color: var(--gray-11); }
+.q-ref-sources .AccordionContent { color: var(--gray-12); background: transparent; }
+.q-ref-sources .AccordionContent > * { padding: var(--space-3); border-top: 1px solid var(--gray-a4); }
+.q-ref-src-ic { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--q-radius-control); background: var(--gray-a3); color: var(--gray-12); }
+.q-ref-src-ic[data-ai="1"] { background: var(--q-ai-fill); color: var(--q-ai-icon); }
+.q-ref-pick { position: relative; }
+.q-ref-pick[aria-pressed="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+.q-ref-pick[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.q-ref-pick .q-choice-card-number, .q-ref-slide .q-choice-card-number { position: absolute; top: 4px; right: 4px; }
+.q-ref-slide { position: relative; }
+.q-ref-slide[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 @container q-tl (min-width: 52rem) {
   .q-tl__top { justify-content: flex-end; }

@@ -95,6 +95,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
+from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
 from .nav_url import (
     close_flow_script,
@@ -518,6 +519,10 @@ class WhatsAppChatsState(rx.State):
 
     # -- media lightbox (an image's fresh URL; "" = closed) -----------------------------
     lightbox_url: str = ""
+    #: Whether the picture in the lightbox is one the business sent (its title says so).
+    lightbox_sent: bool = False
+    #: The menu messages whose options are all shown («Ver las N opciones más»).
+    expanded_options: list[str] = []
 
     # -- approved message from an expired chat (m-24848535) -----------------------------
     tpl_open: bool = False
@@ -616,6 +621,9 @@ class WhatsAppChatsState(rx.State):
     # message id → what the media locator answered (URL + expiry, or the failure code).
     _media: dict[str, MediaResolution] = {}
     _media_loading: list[str] = []
+    # Founder's report 2026-11-30: bubble id → the viewing path of a sent sticker /
+    # photo / video (`ChatsGateway.resolve_sent_media`), never built in the browser.
+    _sent_media: dict[str, SentMedia] = {}
     # The service's options (with each template's components) and the values typed so
     # far; the request key of the «Enviar» intent, reused by a retry so it queues once.
     _tpl_options: list[TemplateOption] = []
@@ -768,6 +776,8 @@ class WhatsAppChatsState(rx.State):
         self.conv_error = ""
         self._records = []
         self._unsent = []
+        self._sent_media = {}
+        self.expanded_options = []
         self._order_raw = None
         self._previous_orders_raw = ()
         self._cart_ids = frozenset()
@@ -853,6 +863,7 @@ class WhatsAppChatsState(rx.State):
             media=self._media,
             loading=self._media_loading,
             carts=cart_details(self._order_raw, previous, self._cart_ids or ()),
+            sent_media=self._sent_media,
         )
         self.order = build_order_card(
             self._order_raw,
@@ -1117,6 +1128,8 @@ class WhatsAppChatsState(rx.State):
             if not silent:
                 self.has_more = conv.has_more
             self._unsent = conv.unsent
+            fresh = getattr(conv, "sent_media", None) or {}
+            self._sent_media = {**self._sent_media, **fresh} if silent else dict(fresh)
             self._order_raw = conv.order
             self._previous_orders_raw = conv.previous_orders
             self._cart_ids = conv.cart_ids
@@ -1162,6 +1175,7 @@ class WhatsAppChatsState(rx.State):
                 return
             seen = {m.id for m in self._records}
             self._records = [m for m in page.messages if m.id not in seen] + self._records
+            self._sent_media = {**(getattr(page, "sent_media", None) or {}), **self._sent_media}
             self.has_more = page.has_more
             self._render_conversation()
 
@@ -1182,6 +1196,7 @@ class WhatsAppChatsState(rx.State):
         """Show a resolved URL: the lightbox for an image, a new tab for a video or a
         document; an audio needs nothing (its player renders in the bubble)."""
         if control == MEDIA_IMAGE:
+            self.lightbox_sent = False
             self.lightbox_url = url
         elif control in (MEDIA_VIDEO, MEDIA_DOCUMENT):
             return rx.redirect(url, is_external=True)
@@ -1244,7 +1259,22 @@ class WhatsAppChatsState(rx.State):
         the browser."""
         if not isinstance(message_id, str):
             return
+        sent = self._sent_media.get(message_id)
+        self.lightbox_sent = sent is not None
+        if sent is not None:  # a photo the business sent (its tenant-bound path)
+            self.lightbox_url = sent.src
+            return
         self.lightbox_url = self._media.get(message_id, MediaResolution()).fresh_url(self._now())
+
+    @rx.event
+    def toggle_options(self, message_id: str) -> None:
+        """«Ver las N opciones más» / «Ver menos» of one sent menu (display only)."""
+        if not isinstance(message_id, str):
+            return
+        if message_id in self.expanded_options:
+            self.expanded_options = [i for i in self.expanded_options if i != message_id]
+        else:
+            self.expanded_options = [*self.expanded_options, message_id][-50:]
 
     @rx.event
     def set_lightbox_open(self, is_open: bool) -> None:
