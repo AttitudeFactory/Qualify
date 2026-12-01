@@ -47,6 +47,19 @@
 		# trust its X-Forwarded-For/-Proto so logs and upstreams see the real client.
 		trusted_proxies static private_ranges
 	}
+	# Caddy's own logs (e.g. a reverse_proxy error) also carry the request: the tab's
+	# client token (query `token`, header `Reflex-Client-Token` on /_upload) is redacted
+	# there too, as in the access log below (same JSON format).
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				replace token REDACTED
+			}
+			request>headers>Reflex-Client-Token replace REDACTED
+		}
+	}
 }
 
 :80 {
@@ -126,8 +139,17 @@
 		-Server
 	}
 
+	# The Reflex WebSocket carries the tab's client token in its query string
+	# (`/_event?token=…`) and uploads in the `Reflex-Client-Token` header; that token is
+	# the tab's only credential: kept out of the access log (logged-in tabs now live up to QUALIFY_SESSION_IDLE_SECONDS, 7 days).
 	log {
 		output stdout
-		format console
+		format filter {
+			wrap console
+			request>uri query {
+				replace token REDACTED
+			}
+			request>headers>Reflex-Client-Token replace REDACTED
+		}
 	}
 }

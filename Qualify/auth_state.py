@@ -110,6 +110,7 @@ from .business_vm import (
 )
 from .pending_vm import FORGET_TITLE_BUSINESS_JS
 from .review_links import review_destination
+from .state_keepalive import forget_tab
 
 logger = logging.getLogger(__name__)
 
@@ -1302,8 +1303,11 @@ class AuthState(rx.State):
         if token:
             await asyncio.to_thread(_sign_out_blocking, token)
         async with self:
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # As in `logout`: the saved files go now, not after the write debounce.
+        await asyncio.to_thread(forget_tab, client_token)
         yield rx.call_script(FORGET_TITLE_BUSINESS_JS)
         yield rx.redirect("/login")
 
@@ -1887,8 +1891,12 @@ class AuthState(rx.State):
         async with self:
             # Destroy every business substate so no stale tenant data survives into
             # the next login on this browser (`business_state_classes`).
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # The reset reaches disk only after Reflex's write debounce: delete the tab's
+        # saved files now, so a crash in that window cannot bring the login back.
+        await asyncio.to_thread(forget_tab, client_token)
         # A toast still on screen (e.g. a sync result) must not follow the person out.
         yield rx.toast.dismiss()
         # The redirect is a client-side navigation: the tab title script keeps the
