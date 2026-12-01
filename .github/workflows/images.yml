@@ -67,14 +67,20 @@ jobs:
           # One cache write per run, from the build that walks every stage `web` also uses
           # (deps, frontend-build); the Caddy stage itself is two COPYs.
           cache-to: type=gha,scope=deploy,mode=max
-      - name: Smoke — the Reflex backend boots and answers /ping
+      - name: Smoke — the Reflex backend boots, answers /ping and keeps saved states
         run: |
+          # m-25142806: the prod command (the launcher) must not wipe .states on start; a
+          # file written before the start has to be there once /ping answers.
           docker run -d --name reflex -e QUALIFY_CALENDAR_WORKER=off \
             -e REFLEX_API_URL=http://localhost:8000 -e GRANIAN_WORKERS=1 \
-            qualify-app:ci reflex run --env prod --backend-only --backend-port 8000
+            qualify-app:ci sh -c 'touch /app/.states/smoke-before-start.pkl \
+              && exec python -m Qualify.serve_backend --env prod --backend-only --backend-port 8000'
           for _ in $(seq 1 60); do
             if docker exec reflex python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping', timeout=2)" 2>/dev/null; then
-              echo "reflex backend: /ping 200"; exit 0
+              echo "reflex backend: /ping 200"
+              docker exec reflex test -f /app/.states/smoke-before-start.pkl \
+                || { echo "the start-up deleted .states"; docker logs reflex; exit 1; }
+              echo "reflex backend: saved states kept across the start"; exit 0
             fi
             sleep 2
           done

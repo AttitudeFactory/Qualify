@@ -74,15 +74,18 @@ def test_a_login_written_long_ago_survives_the_purge_while_its_tab_is_live(
     assert not idle.exists(), "an idle tab must still expire"
 
 
-def test_after_a_restart_the_live_tab_still_finds_its_login(
+def test_a_new_manager_s_boot_purge_keeps_a_refreshed_login(
     manager: StateManagerDisk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Only the state manager's own boot purge. A real restart first goes through the
+    process start-up, which `reflex run` used to begin by deleting every state file
+    (m-25142806): that path is `test_serve_backend.py`'s, not this test's."""
     keepalive.install()
     now = time.time()
     path = _auth_file(manager, "tab", age=2 * HOUR, now=now)
     manager._token_last_touched["tab"] = (now, _tok("tab"))
     manager._purge_expired_states()
-    # the worker dies; a new one builds its manager and purges on start
+    # a new manager over the same directory purges expired files on creation
     restarted = StateManagerDisk(token_expiration=HOUR)
     assert restarted.token_path(BaseStateToken(ident="tab", cls=AuthState)) == path
     assert path.exists()
