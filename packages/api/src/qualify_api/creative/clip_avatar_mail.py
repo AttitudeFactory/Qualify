@@ -507,7 +507,8 @@ def _ai_part_due(
     # actions is the OTHER parts' — the own-video ones are named apart (`own_removable`)
     reasons = {row.failure_reason for row in waiting}
     own_video = frozenset(str(r) for r in reasons) if reasons <= OWN_VIDEO_REASONS else frozenset()
-    if own_slots and not own_video:
+    added = clip.brief is not None and is_added_part_brief(clip.brief)
+    if own_slots and not own_video and not added:
         actions = other_actions
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
     deadline = ai_part_deadline(failed_now) or mail.failed_at + CLIP_AI_PART_OWNER_WAIT
@@ -515,7 +516,7 @@ def _ai_part_due(
         slots=tuple(row.slot for row in waiting),
         actions=frozenset(actions),
         wait_until=deadline,
-        added=clip.brief is not None and is_added_part_brief(clip.brief),
+        added=added,
         own_video=own_video,
         own_slots=tuple(own_slots),
         own_removable=own_removable,

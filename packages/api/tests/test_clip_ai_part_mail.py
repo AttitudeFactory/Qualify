@@ -357,6 +357,25 @@ def test_a_part_of_another_kind_keeps_the_own_video_codes_out_but_its_place_in()
     assert due.slots == (1, 2) and due.own_slots == (1,)
 
 
+def test_a_mixed_due_lists_only_the_other_parts_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the own-video part can be taken out: «Quitar» belongs to it alone (named
+    apart, `own_removable`), never to the others' list."""
+    m = Mailing()
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    monkeypatch.setattr(
+        cm, "_removable", lambda _clip, row: row.failure_reason == "extend_own_video_short"
+    )
+    _, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert due is not None and due.own_slots == (1,) and due.own_removable
+    assert "remove" not in due.actions and due.actions
+
+
 def test_a_mixed_email_names_the_own_video_part_apart_and_prices_nueva() -> None:
     """m-25188613 (ux-designer 2026-12-01): the others' actions, then the own-video part
     apart — it is not tried again — and a cost line that prices «Nueva» too."""
