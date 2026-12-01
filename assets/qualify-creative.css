@@ -1903,6 +1903,29 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-ref-pick[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .q-ref-pick .q-choice-card-number, .q-ref-slide .q-choice-card-number { position: absolute; top: 4px; right: 4px; }
 .q-ref-slide { position: relative; }
+/* m-25143472 (PR B): «Audio» · «De tus publicaciones» — a row per video: ▶ on its cover,
+   and apart the checkbox that chooses it (mockup 01 C, `.aud`) */
+.q-ref-sounds { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; margin: 0; padding: 0; list-style: none; }
+.q-ref-sound { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.q-ref-sound__play { position: relative; flex: none; width: 56px; height: 56px; border-radius: var(--q-radius-control); overflow: hidden; }
+.q-ref-sound__pick { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; min-height: 56px; padding: var(--space-2) var(--space-3); border: 1px solid var(--gray-a6); border-radius: var(--q-radius-control); background: var(--color-panel-solid); color: var(--gray-12); text-align: left; cursor: pointer; }
+.q-ref-sound__pick:hover { border-color: var(--q-ai-edge); }
+.q-ref-sound__pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-ref-sound__pick[aria-checked="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+/* UX review: off, only the picture fades — the reason («Sin sonido», «Ya está», the
+   server's problem) keeps full contrast (gray-11 on the panel, AA) */
+.q-ref-sound__pick[aria-disabled="true"] { cursor: not-allowed; border-style: dashed; }
+.q-ref-sound[data-off="1"] .q-ref-sound__play { opacity: .45; }
+.q-ref-sound[data-off="1"] .q-ref-sound__title { color: var(--gray-11); }
+/* «Escuchar» plays WITH sound (`sound_on`): no sound toggle on this small cover */
+.q-ref-sound__play .q-clip__sound { display: none !important; }
+/* signed «Sonando…»: while its ▶ plays (`data-clip-state`, written by clip-player.js) */
+.q-ref-sound__playing { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__line { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__playing { display: block; }
+.q-ref-sound__box { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--gray-a8); border-radius: 6px; }
+.q-ref-sound__box .q-choice-card-number { position: static; }
+.q-ref-sound__notice { padding-left: calc(56px + var(--space-3)); }
 .q-ref-slide[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 @container q-tl (min-width: 52rem) {
