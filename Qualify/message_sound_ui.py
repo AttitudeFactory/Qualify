@@ -74,6 +74,11 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
   max-width: 360px;
   z-index: 50;
 }}
+/* Floats over the page: the solid panel ground and the overlay elevation. */
+.q-chime-notice .q-card {{
+  background: var(--color-panel-solid);
+  box-shadow: var(--q-elev-overlay);
+}}
 @media (max-width: 640px) {{
   .q-chime-notice {{
     left: var(--q-gap);
@@ -142,8 +147,6 @@ def message_sound_notice() -> rx.Component:
                     margin_top="0.5rem",
                 ),
                 padding="0.75rem 1rem",
-                background=T.SURFACE_BG,
-                box_shadow=T.ELEV_OVERLAY,
             ),
             class_name="q-chime-notice",
             role="status",

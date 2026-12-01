@@ -1301,11 +1301,12 @@ def app_shell(*children: rx.Component, spacing: str = "0", rail: bool = True) ->
     the new model — if you are reverting one of the two, revert both.
     """
     chrome = [rx.cond(NavState.mobile_open, _mobile_nav_backdrop()), sidebar()] if rail else []
+    after: list[rx.Component] = [_bottom_bar()] if rail else []
     if rail:
-        # m-25192045: the «new message» sound (script + «activa el sonido» notice).
+        # m-25192045: the «new message» sound (script + «activa el sonido» notice), last.
         from ..message_sound_ui import message_sound_notice
 
-        chrome.append(
+        after.append(
             rx.cond(AuthState.is_authenticated & ~AuthState.is_guest, message_sound_notice())
         )
     return rx.hstack(
@@ -1336,7 +1337,7 @@ def app_shell(*children: rx.Component, spacing: str = "0", rail: bool = True) ->
             overflow="hidden auto",
         ),
         # After <main>: a screen reader and the keyboard reach the content first.
-        *([_bottom_bar()] if rail else []),
+        *after,
         width="100%",
         spacing="0",
         align_items="start",
