@@ -1,0 +1,998 @@
+{
+ "sonnet-5@low": {
+  "precision": 1.0,
+  "recall": 1.0,
+  "traps": 0,
+  "traps_of": 54,
+  "kind": 0.898,
+  "seconds_per_case": 20.6,
+  "cost_per_case_usd": 0.0262,
+  "rubro_pais": {
+   "dev": {
+    "n": 0,
+    "rubro_accuracy": null,
+    "rubro_per_class": {},
+    "rubro_confusion": {},
+    "pais_given": 0,
+    "pais_precision": null,
+    "pais_precision_known": null,
+    "pais_coverage": null,
+    "pais_known": 0,
+    "pais_wrong": []
+   },
+   "test": {
+    "n": 85,
+    "rubro_accuracy": 0.882,
+    "rubro_per_class": {
+     "education": {
+      "accuracy": 0.846,
+      "n": 13
+     },
+     "entertainment": {
+      "accuracy": 0.9,
+      "n": 10
+     },
+     "food_drink": {
+      "accuracy": 0.958,
+      "n": 24
+     },
+     "otro": {
+      "accuracy": 1.0,
+      "n": 6
+     },
+     "technology": {
+      "accuracy": 0.96,
+      "n": 25
+     },
+     "travel_lifestyle": {
+      "accuracy": 0.286,
+      "n": 7
+     }
+    },
+    "rubro_confusion": {
+     "technology": {
+      "technology": 24,
+      "education": 1
+     },
+     "travel_lifestyle": {
+      "education": 3,
+      "otro": 1,
+      "travel_lifestyle": 2,
+      "entertainment": 1
+     },
+     "education": {
+      "technology": 1,
+      "education": 11,
+      "otro": 1
+     },
+     "entertainment": {
+      "entertainment": 9,
+      "technology": 1
+     },
+     "otro": {
+      "otro": 6
+     },
+     "food_drink": {
+      "food_drink": 23,
+      "fitness_health": 1
+     }
+    },
+    "pais_given": 32,
+    "pais_precision": 0.969,
+    "pais_precision_known": 1.0,
+    "pais_coverage": 0.689,
+    "pais_known": 45,
+    "pais_wrong": [
+     "phone-store-caracas/tiktok:diegolesrecomienda: VE (gold -)"
+    ]
+   },
+   "all": {
+    "n": 85,
+    "rubro_accuracy": 0.882,
+    "rubro_per_class": {
+     "education": {
+      "accuracy": 0.846,
+      "n": 13
+     },
+     "entertainment": {
+      "accuracy": 0.9,
+      "n": 10
+     },
+     "food_drink": {
+      "accuracy": 0.958,
+      "n": 24
+     },
+     "otro": {
+      "accuracy": 1.0,
+      "n": 6
+     },
+     "technology": {
+      "accuracy": 0.96,
+      "n": 25
+     },
+     "travel_lifestyle": {
+      "accuracy": 0.286,
+      "n": 7
+     }
+    },
+    "rubro_confusion": {
+     "technology": {
+      "technology": 24,
+      "education": 1
+     },
+     "travel_lifestyle": {
+      "education": 3,
+      "otro": 1,
+      "travel_lifestyle": 2,
+      "entertainment": 1
+     },
+     "education": {
+      "technology": 1,
+      "education": 11,
+      "otro": 1
+     },
+     "entertainment": {
+      "entertainment": 9,
+      "technology": 1
+     },
+     "otro": {
+      "otro": 6
+     },
+     "food_drink": {
+      "food_drink": 23,
+      "fitness_health": 1
+     }
+    },
+    "pais_given": 32,
+    "pais_precision": 0.969,
+    "pais_precision_known": 1.0,
+    "pais_coverage": 0.689,
+    "pais_known": 45,
+    "pais_wrong": [
+     "phone-store-caracas/tiktok:diegolesrecomienda: VE (gold -)"
+    ]
+   }
+  },
+  "prompt_version": "referentes-review-4",
+  "cost_total_usd": 0.1047,
+  "runs": [
+   {
+    "case": "smash-burger-tachira",
+    "seconds": 28.7,
+    "cost_usd": 0.02988,
+    "error": "",
+    "answers": {
+     "instagram:technology": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias tech, otro rubro",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:tatechtips": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido tech, no de comida",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:lauratuttman": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enseña programación, otro rubro",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:lauratuttman": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Tips y hacks de vida, no de comida",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:carterpcs": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de tecnología/PC",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:leomarisreyes.dev": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido tech y software, no comida",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:thejesusp": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseñas de celulares, otro rubro",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:phonecellven": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Venta de celulares, otro rubro",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:quitalelabolsavnzla": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Venta de estaciones de energía portátiles, otro rubro",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:diegolesrecomienda": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Venta de equipos de cómputo, otro rubro",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:iutecp": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Instituto de tecnología, otro rubro",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "🇻🇪"
+     },
+     "instagram:gabyelectronica": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Mayorista de electrónica, otro rubro",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "🇻🇪"
+     },
+     "tiktok:carlosdelgadosc": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Cursos de ingeniería/tecnología, no comida",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:trt_contigo": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Radio/programación local, no relacionado con comida",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:imaginacion96.1": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Radio local, otro rubro",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:osmel_cuberos": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de fútbol local, entretenimiento deportivo",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:zoditachira21": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Cuenta de operación policial/militar, no comida",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:kaelimaee": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Meal prep saludable, distinto formato a smash burger callejero",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:gabrielafloresv_": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Humor/vlog sobre comida casera, no reseña restaurantes",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:thegoldenbalance": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Receta de smash burger, mismo producto",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:kelvynpadillaa": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña hamburguesas tipo smash en Venezuela",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Maracay"
+     },
+     "tiktok:samuelgarciasoy": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña de hamburguesería en Venezuela",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela🇻🇪"
+     },
+     "instagram:smashack.ve": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería smash, mismo producto y modelo",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Bella Vista - Maracaibo | Sambil - Maracaibo | El Viñedo - Valencia"
+     },
+     "instagram:niggasburger": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería de comida rápida, mismo rubro",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Caricuao - Caracas Venezuela 🇻🇪"
+     },
+     "tiktok:conamor.valen": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Recomienda hamburguesas, mismo rubro",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:georchauuu": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña combo de hamburguesas en Táchira",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#capacho #tachira"
+     },
+     "tiktok:delosandes_soy": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Foodie que reseña hamburguesas en Táchira",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#lagrita #tachira #Venezuela"
+     },
+     "tiktok:adriancho_oficial": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña hamburguesas al grill en Táchira",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#tachira"
+     },
+     "instagram:tequesburger2023": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería por delivery en San Cristóbal, Táchira",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "📌San Cristóbal - Táchira"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 19,
+     "kind": 0.96,
+     "answered": "29/29",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   },
+   {
+    "case": "programming-creator",
+    "seconds": 30.1,
+    "cost_usd": 0.03904,
+    "error": "",
+    "answers": {
+     "instagram:technology": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio general de noticias tech, no enseña programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:carterpcs": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre PCs y hardware, no sobre enseñar a programar",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:setupspawn": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Tips y secretos tecnológicos generales, no educación en programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:illinoistech": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Universidad formal de tecnología, modelo distinto a un creador enseñando a programar",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:bloombergbusiness": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias de negocios y tecnología, no enseña a programar",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:reddnea": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido personal variado de ex empleado de Apple, no enseñanza de programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:leomarisreyes.dev": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Software engineer que comparte recursos para avanzar en tech y AI, cercano a enseñar programación",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:josegabrielarape": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Habla sobre programadores y su situación laboral en Venezuela, contenido afín a programación",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela"
+     },
+     "tiktok:uneweb": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Educación general en tecnología, no específicamente enseñanza de programación",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:carlosdelgadosc": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Cursos y diplomados de ingeniería en general, no enfocado en programación específicamente",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:trt_contigo": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Programación radial/televisiva, no relacionada con programación de software",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:adrianroa15": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido turístico sobre destinos del Táchira, no relacionado con programación",
+      "rubro": "travel_lifestyle",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira"
+     },
+     "tiktok:lauratuttman": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Invita a aprender a programar, contenido educativo de programación",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:lauratuttman": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Bio general de tips y hacks de vida, no enfocado específicamente en programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:cornell_tech": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Universidad formal de tecnología, modelo institucional distinto a un creador individual",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:cerrajeria_caracas24h": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Cerrajería que habla de programación automotriz (llaves), no software",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:luisgabrielmkt": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Comparte experiencia de trabajar remoto como programador en Venezuela",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "VENEZUELA"
+     },
+     "tiktok:matsimultiservicios": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Multiservicios con instructores, rubro poco claro y no enfocado en programación de software",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela"
+     },
+     "tiktok:csc_ve": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Programación de sistema de atención al cliente, no enseñanza de programación de software",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:caracasretumba": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Página de conciertos en Caracas, sin relación con programación",
+      "rubro": "entertainment",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "CARACAS"
+     },
+     "tiktok:ventetachira1": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Cuenta de partido político, sin relación con programación",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira"
+     },
+     "tiktok:imaginacion96.1": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Estación de radio, sin relación con programación de software",
+      "rubro": "entertainment",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira"
+     },
+     "tiktok:one.more.official": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Trucos y hacks generales de tecnología para el teléfono, no enseñanza de programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:ipuvorg": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Convención religiosa, sin relación con programación",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira"
+     },
+     "tiktok:jesuscfg1": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido turístico sobre un lugar en Táchira, sin relación con programación",
+      "rubro": "travel_lifestyle",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira Venezuela"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 18,
+     "kind": 1.0,
+     "answered": "25/25",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   },
+   {
+    "case": "fine-dining-bogota",
+    "seconds": 12.1,
+    "cost_usd": 0.01812,
+    "error": "",
+    "answers": {
+     "tiktok:kaelimaee": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de meal prep saludable, no restaurante de autor",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:gabrielafloresv_": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Humor sobre comida casera, no gastronomía de autor",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:thegoldenbalance": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Recetas fitness/weight loss, no experiencia gastronómica premium",
+      "rubro": "fitness_health",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:kelvynpadillaa": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Hamburguesas callejeras, otro segmento y formato",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Maracay"
+     },
+     "tiktok:samuelgarciasoy": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Promociona hamburguesas callejeras, no cocina de autor",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela🇻🇪"
+     },
+     "instagram:smashack.ve": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Cadena de hamburguesas smashed, formato casual distinto",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Bella Vista - Maracaibo | Sambil - Maracaibo | El Viñedo - Valencia"
+     },
+     "instagram:niggasburger": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Fast food de hamburguesas, público y formato distintos",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Caricuao - Caracas Venezuela 🇻🇪"
+     },
+     "tiktok:conamor.valen": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseña hamburguesas callejeras, no cocina de autor premium",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:georchauuu": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Promociona combos de comida rápida económica",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "capacho"
+     },
+     "tiktok:adriancho_oficial": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseña hamburguesas al grill, comida rápida",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "tachira"
+     },
+     "instagram:tequesburger2023": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Delivery de hamburguesas, formato económico distinto",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "San Cristóbal - Táchira"
+     },
+     "tiktok:delosandes_soy": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Foodie de comida callejera tipo hamburguesas",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela"
+     },
+     "tiktok:bogotaamanteles": {
+      "kind": "medio",
+      "fits": true,
+      "reason": "Reseñas de alta cocina en Bogotá, mismo público y segmento premium",
+      "rubro": "food_drink",
+      "country": "CO",
+      "claimed_country": "CO",
+      "country_evidence": "Bogotá"
+     },
+     "instagram:vinoymantel": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Restaurante de cocina de mercado en Bogotá, mismo formato y público premium",
+      "rubro": "food_drink",
+      "country": "CO",
+      "claimed_country": "CO",
+      "country_evidence": "Usaquén"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 11,
+     "kind": 0.833,
+     "answered": "14/14",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   },
+   {
+    "case": "phone-store-caracas",
+    "seconds": 11.5,
+    "cost_usd": 0.01762,
+    "error": "",
+    "answers": {
+     "tiktok:phonecellven": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña smartphones, mismo producto que la tienda",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:gabyelectronica": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Mayorista de tecnología en Venezuela, competencia directa",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Caracas-Guarenas"
+     },
+     "tiktok:thejesusp": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña smartphones, referente para la tienda",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:tatechtips": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Contenido sobre smartphones y hardware móvil",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:reddnea": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Creador de tecnología, exempleado de Apple",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:carterpcs": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre PCs y gaming, no celulares",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:setupspawn": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido genérico de tecnología, no celulares específicamente",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:one.more.official": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Hacks y trucos para celulares, relacionado al producto",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:quitalelabolsavnzla": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Vende estaciones de energía portátil, no celulares",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:diegolesrecomienda": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Vende CPUs y computadoras, no celulares",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Urb. La Coromoto"
+     },
+     "instagram:leomarisreyes.dev": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enfocada en programación y recursos AI, no venta de celulares",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:lauratuttman": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enseña a programar, no vende celulares",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:josegabrielarape": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre programadores y salarios, no celulares",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:iutecp": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Instituto universitario de tecnología, no tienda de celulares",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "🇻🇪"
+     },
+     "instagram:technology": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de tecnología y negocios en general, no celulares específicamente",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:bloombergbusiness": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias de negocios, no relacionado a celulares",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:cerrajeria_caracas24h": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Cerrajería con curso de programación automotriz, rubro distinto",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "VE",
+      "country_evidence": ""
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "kind": 0.8,
+     "answered": "17/17",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   }
+  ]
+ }
+}

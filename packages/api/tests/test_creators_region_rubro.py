@@ -127,11 +127,17 @@ def test_within_a_source_the_heaviest_country_wins_and_ties_go_to_the_latest() -
     assert (tie[("tiktok", "a")].code, tie[("tiktok", "a")].source_ref) == ("VE", "p2")
 
 
-def test_the_region_comes_only_from_free_sources() -> None:
-    # Deivid, 2026-11-25 (REFERENTES-RUBRO-001): the review's country is never a source
-    assert rr.REGION_SOURCES == ("profile", "tiktok_region", "reel_location", "sightings")
-    assert not hasattr(rr, "SOURCE_AI")
-    assert "country" not in {f.name for f in rr.ReviewInference.__dataclass_fields__.values()}
+def test_the_ai_country_ranks_above_the_searchs_country_only() -> None:
+    # RF-12 (m-25119986), Deivid 2026-11-30: the verified AI country goes above `sightings`
+    # (0.43 / 0.49 in REFERENTES-PAIS-001) and below what the network states about the account
+    assert rr.FREE_SOURCES == ("profile", "tiktok_region", "reel_location", "sightings")
+    assert rr.REGION_SOURCES == ("profile", "tiktok_region", "reel_location", "ai", "sightings")
+    assert rr.ReviewInference("tiktok", "a", "", "m", "v").country == ""
+    ai = rr.RegionClaim("tiktok", "a", "VE", "ai", "review-input:1", version="v4", model="m")
+    sightings = rr.RegionClaim("tiktok", "a", "CO", "sightings")
+    video = rr.RegionClaim("tiktok", "a", "MX", "tiktok_region")
+    assert rr.best_claims([ai, sightings])[("tiktok", "a")].source == "ai"
+    assert rr.best_claims([ai, sightings, video])[("tiktok", "a")].source == "tiktok_region"
 
 
 def test_claims_refuse_what_they_cannot_vouch_for() -> None:
@@ -139,8 +145,12 @@ def test_claims_refuse_what_they_cannot_vouch_for() -> None:
         rr.RegionClaim("tiktok", "a", "Colombia", "sightings")
     with pytest.raises(ValueError):
         rr.RegionClaim("tiktok", "a", "CO", "rumor")
-    with pytest.raises(ValueError):  # a model is never a region source
-        rr.RegionClaim("tiktok", "a", "CO", "ai")
+    with pytest.raises(ValueError):  # an AI country names its model…
+        rr.RegionClaim("tiktok", "a", "CO", "ai", version="referentes-review-4")
+    with pytest.raises(ValueError):  # …and its prompt version
+        rr.RegionClaim("tiktok", "a", "CO", "ai", model="claude-sonnet-5")
+    with pytest.raises(ValueError):  # a free source has no model
+        rr.RegionClaim("tiktok", "a", "CO", "sightings", model="claude-sonnet-5")
     with pytest.raises(ValueError):
         rr.RubroClaim("tiktok", "a", "panaderia", "claude-sonnet-5", "v2")
     with pytest.raises(ValueError):

@@ -6,13 +6,24 @@ GLOBAL `creators` row (0182: public data of the network, no tenant — see that 
 docstring), each value with its provenance: source, source ref, version, time (and the
 model, for the rubro).
 
-## Region — FREE SOURCES ONLY, best first
+## Region — best source first; the AI above the search's country
 
-Deivid, 2026-11-25: the country comes only from free sources. The account review's
-`pais` was measured (REFERENTES-RUBRO-001, `docs/modelos-generativos/pruebas.md`) at a
-precision of 0.815 / 0.827 against the 0.95 bar — the model writes the brand's country,
-the language's or what it already knows — so it is never stored. A country by AI goes to
-a new ticket (prompt `referentes-review-3`, with the evidence checked in code).
+Deivid, 2026-11-25: the country comes from free sources. The account review's `pais` of
+prompt version 3 was measured (REFERENTES-RUBRO-001, `docs/modelos-generativos/pruebas.md`)
+at 0.815 / 0.827 against the 0.95 bar — the model wrote the brand's country, the
+language's or what it already knew. RF-12 (m-25119986, prompt `referentes-review-4`) asks
+for the words that prove it and drops the country when they are not in the account's own
+texts (`referentes.ai.verify_country`); REFERENTES-PAIS-001 measured that at the bar, so
+the AI is back as a source (`ai`, 0194), with its model, prompt version and the digest of
+what it read.
+
+**Order (Deivid, 2026-11-30): `ai` goes ABOVE `sightings`, below the other free
+sources.** REFERENTES-PAIS-001 measured `sightings` at 0.43 / 0.49 and the verified AI
+country at 1.00 / 0.97; with the AI last, almost every account already had a `sightings`
+and the AI never wrote. The three free sources kept above it are facts the NETWORK states
+about the account itself (its own country, TikTok's region on its videos, the place its
+reels were tagged at), not a guess about the account; `sightings` is the country the
+SEARCH ran in. Below, the full order:
 
 1. `profile` — the network's own country already on the row (`creators.country_code`:
    TikTok's `region` on a feed author, an Instagram business address).
@@ -27,9 +38,13 @@ a new ticket (prompt `referentes-review-3`, with the evidence checked in code).
    (`items[].media.location.address_json.country_code` of `/v1/instagram/user/reels`,
    the shape `creator_discovery._ig_location_country` reads). [UNVERIFIED LIVE]: no
    reel list is cached on the local base.
-4. `sightings` — the country of the searches that surfaced the account
+4. `ai` — the review's verified `pais` (`record_inferences_in`); never from the backfill.
+5. `sightings` — the country of the searches that surfaced the account
    (`creator_sightings.country_code`): the search's country, not the account's, so an
-   approximation (RF-00: 58 of 59 labeled accounts have one) — kept last.
+   approximation (RF-00: 58 of 59 labeled accounts have one). REFERENTES-PAIS-001
+   measured it at 0.43 / 0.49 precision on real accounts (it calls US burger chains
+   Venezuelan: the country the search ran in). Last: it fills what nothing else covers,
+   and never replaces an AI country.
 
 Within one source the most frequent country wins (ties: the latest evidence). Nothing
 here calls a vendor or a model: `backfill` only reads what is already stored.
@@ -84,21 +99,30 @@ logger = logging.getLogger(__name__)
 
 NETWORKS = ("tiktok", "instagram")
 
-#: Region sources, best first (the order `apply_region` ranks by). All free: no model
-#: answer is ever a region source (Deivid, 2026-11-25).
+#: Region sources, best first (the order `apply_region` ranks by). The AI review's
+#: verified country (RF-12, m-25119986) goes above the search's country and below what the
+#: network states about the account (Deivid, 2026-11-30; module docstring).
 SOURCE_PROFILE = "profile"
 SOURCE_TIKTOK_REGION = "tiktok_region"
 SOURCE_REEL_LOCATION = "reel_location"
 SOURCE_SIGHTINGS = "sightings"
-REGION_SOURCES: tuple[str, ...] = (
+SOURCE_AI = "ai"
+FREE_SOURCES: tuple[str, ...] = (
     SOURCE_PROFILE,
     SOURCE_TIKTOK_REGION,
     SOURCE_REEL_LOCATION,
     SOURCE_SIGHTINGS,
 )
+REGION_SOURCES: tuple[str, ...] = (
+    SOURCE_PROFILE,
+    SOURCE_TIKTOK_REGION,
+    SOURCE_REEL_LOCATION,
+    SOURCE_AI,
+    SOURCE_SIGHTINGS,
+)
 
 #: The pipeline version of a free value (`creators.region_version`). Bump when what a
-#: free source reads, or the order, changes.
+#: free source reads, or the order of the free sources among themselves, changes.
 FREE_PIPELINE_VERSION = "region-free-1"
 
 #: Cached answers that may carry a country: path → source.
@@ -115,7 +139,8 @@ Key = tuple[str, str]
 
 @dataclass(frozen=True)
 class RegionClaim:
-    """One account's country according to one free source, with its provenance."""
+    """One account's country according to one source (free, or the AI review), with its
+    provenance."""
 
     network: str
     handle: str
@@ -123,10 +148,16 @@ class RegionClaim:
     source: str
     source_ref: str = ""
     version: str = FREE_PIPELINE_VERSION
+    #: The model of an `ai` claim (its prompt version goes in `version`); "" otherwise.
+    model: str = ""
 
     def __post_init__(self) -> None:
         if self.source not in REGION_SOURCES:
             raise ValueError(f"source must be one of {REGION_SOURCES}, got {self.source!r}")
+        if (self.source == SOURCE_AI) != bool(self.model):
+            raise ValueError("an AI country needs its model, and only an AI country has one")
+        if self.source == SOURCE_AI and self.version == FREE_PIPELINE_VERSION:
+            raise ValueError("an AI country needs its prompt version")
         code = normalize_country(self.code)
         if not code:
             raise ValueError(f"not a country code: {self.code!r}")
@@ -377,17 +408,22 @@ def free_claims(
 
 #: A claim lands when the row has no region; when its source ranks better; or when the
 #: same source now says another country (or runs another pipeline version). The same
-#: claim twice is a no-op.
+#: claim twice is a no-op. An AI country is replaced by another AI answer only under a
+#: new prompt version or when the model read other texts (`region_source_ref`, the
+#: digest): two reviews of the same texts never flap the stored value.
 _APPLY_REGION = text(
     """
     UPDATE creators SET region_code = :code, region_source = :source,
-           region_source_ref = :ref, region_version = :version, region_inferred_at = :now
+           region_source_ref = :ref, region_version = :version, region_model = :model,
+           region_inferred_at = :now
      WHERE network = :network AND handle = :handle
        AND (
             region_source = ''
          OR array_position(CAST(:ranks AS text[]), region_source) > :rank
          OR (region_source = :source
-             AND (region_code <> :code OR region_version <> :version))
+             AND (region_code <> :code OR region_version <> :version)
+             AND (:source <> 'ai' OR region_version <> :version
+                  OR region_source_ref <> :ref))
        )
     """
 )
@@ -421,6 +457,7 @@ def apply_region(session: Session, claim: RegionClaim, *, now: datetime | None =
             "source": claim.source,
             "ref": claim.source_ref,
             "version": claim.version,
+            "model": claim.model,
             "now": _now(now),
             "network": claim.network,
             "handle": claim.handle,
@@ -513,8 +550,9 @@ def coverage(session: Session) -> Coverage:
 
 @dataclass(frozen=True)
 class ReviewInference:
-    """What one review answered about one account that is kept: its rubro. The review's
-    `pais` has no field here on purpose — it is never stored (Deivid, 2026-11-25)."""
+    """What one review answered about one account that is kept: its rubro and, since
+    RF-12 (prompt `referentes-review-4`), its country — only the one `verify_country`
+    kept (its evidence is in the account's own texts), ranked by `REGION_SOURCES`."""
 
     network: str
     handle: str
@@ -522,6 +560,8 @@ class ReviewInference:
     model: str
     version: str
     source_ref: str = ""
+    #: ISO-2 verified by `referentes.ai.verify_country`, or "".
+    country: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "handle", normalize_handle(self.handle))
@@ -530,8 +570,11 @@ class ReviewInference:
 def record_inferences_in(
     session: Session, inferences: Sequence[ReviewInference], *, now: datetime | None = None
 ) -> int:
-    """Store the review's rubro, and fill the region of the same accounts from the free
-    sources the pool already has (no payload scan: the backfill does that). Returns rows
+    """Store the review's rubro, fill the region of the same accounts from the free
+    sources the pool already has (no payload scan: the backfill does that), and the
+    review's verified country (`ai`). Both claims go to `apply_region`, which keeps the
+    better-ranked one (`REGION_SOURCES`): the AI replaces `sightings`, never `profile`,
+    `tiktok_region` or `reel_location`; a later `sightings` never replaces it. Returns rows
     written. Accounts outside the pool (other networks, never seen) are skipped."""
     moment = _now(now)
     keep = [i for i in inferences if i.network in NETWORKS and normalize_handle(i.handle)]
@@ -545,6 +588,17 @@ def record_inferences_in(
         changed = False
         if key in free:
             changed |= apply_region(session, free[key], now=moment)
+        if normalize_country(item.country) and item.model and item.version:
+            ai_claim = RegionClaim(
+                item.network,
+                item.handle,
+                item.country,
+                SOURCE_AI,
+                item.source_ref,
+                version=item.version,
+                model=item.model,
+            )
+            changed |= apply_region(session, ai_claim, now=moment)
         if item.rubro in RUBROS:
             rubro = RubroClaim(
                 item.network, item.handle, item.rubro, item.model, item.version, item.source_ref
