@@ -42,6 +42,7 @@ from .chat_settings_vm import (
 )
 from .ice_breakers_panel import ice_breakers_panel
 from .ice_breakers_state import IceBreakersState
+from .message_sound_ui import message_sound_settings
 from .ui import app_shell, callout, card, page_body, page_header, section, skeleton_rows
 from .ui import tokens as T
 
@@ -225,6 +226,7 @@ def chat_settings_index() -> rx.Component:
         page_body(
             rx.vstack(
                 section(ALL_CHATS_TITLE, _all_chats_rows()),
+                message_sound_settings(),  # m-25192045
                 _channels(),
                 rx.hstack(
                     rx.text(CONNECTIONS_NOTE, size="2", color=T.TEXT_MUTED),
