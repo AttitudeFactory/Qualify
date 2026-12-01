@@ -637,21 +637,63 @@ def test_a_passing_failure_is_never_cached_and_is_tried_again(
         av.error.MemoryError(12, "out of memory (test)"),
         av.error.OSError(5, "EIO (test)"),
         av.error.DemuxerNotFoundError(-1, "demuxer missing (test)"),
+        av.error.ExitError(-1, "exit (test)"),
+        av.error.EOFError(-1, "eof (test)"),
     ],
 )
 def test_a_probe_that_fails_outside_the_file_is_never_cached(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     """Only FFmpeg's «invalid data» marks a video unreadable: anything else the probe
-    raises (memory, the disk, a PyAV build without the demuxer) is a passing failure."""
+    raises (memory, the disk, a PyAV build without the demuxer) is a passing failure,
+    and the next opening measures the video for real."""
     from qualify_creative.video import sound as sound_mod
+
+    real_probe = sound_mod.probe_sound
 
     def broken(_path: Any) -> Any:
         raise error
 
+    files = Files([world["rows"]["sound"]])
     monkeypatch.setattr(sound_mod, "probe_sound", broken)
-    listed = _list(world, Files([world["rows"]["sound"]]))
+    listed = _list(world, files)
     assert listed[0].has_audio is None and world["records"].sounds == {}
+    monkeypatch.setattr(sound_mod, "probe_sound", real_probe)
+    again = _list(world, files)
+    assert again[0].has_audio is True and again[0].problem is None
+
+
+def test_a_passing_decode_error_inside_the_probe_is_raised_not_silence(
+    tmp_path: Path, videos: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`probe_sound` answers «no sound» only for audio FFmpeg calls invalid data: a
+    memory or I/O error while decoding propagates (it is never cached as silence)."""
+    from qualify_creative.video.sound import probe_sound
+
+    class Headerless:
+        """A container whose audio stream says no duration: the probe must decode."""
+
+        def __init__(self, error: Exception) -> None:
+            self.error = error
+            self.duration = None
+            self.streams = type("S", (), {"audio": [type("A", (), {"duration": None})()]})()
+
+        def __enter__(self) -> Headerless:
+            return self
+
+        def __exit__(self, *_exc: Any) -> None:
+            return None
+
+        def decode(self, _stream: Any) -> Any:
+            raise self.error
+
+    monkeypatch.setattr(av, "open", lambda *_a, **_k: Headerless(av.error.MemoryError(12, "x")))
+    with pytest.raises(av.error.MemoryError):
+        probe_sound(tmp_path / "any.mp4")
+    monkeypatch.setattr(
+        av, "open", lambda *_a, **_k: Headerless(av.error.InvalidDataError(-1, "x"))
+    )
+    assert probe_sound(tmp_path / "any.mp4") == (False, 0.0)
 
 
 def test_a_new_recipe_version_measures_the_cached_problems_again(
