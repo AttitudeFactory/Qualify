@@ -488,6 +488,15 @@ def world(store: Any, monkeypatch: pytest.MonkeyPatch) -> _World:
 
     monkeypatch.setattr(rd, "business_city", business_city)
     monkeypatch.setattr(rd, "business_country", lambda tenant: world.home)
+    # RF-09: the reel badges over the same stored reels (global tables) and no Brand Kit
+    from qualify_api.referentes import reel_badges
+
+    monkeypatch.setattr(
+        reel_badges,
+        "default_store",
+        lambda: reel_badges.MemoryReelBadgeStore(world.runs.reels.values()),
+    )
+    monkeypatch.setattr(reviewed_reels, "_load_connect", lambda tenant, brand: {})
     # UI-1: the reels' shared analyses (global tables) in memory
     from qualify_api.referentes import reel_analysis
     from qualify_api.referentes.reel_analysis_store import InMemoryAnalysisStore
@@ -1972,3 +1981,37 @@ def test_the_business_place_is_read_through_its_doors(monkeypatch: pytest.Monkey
     assert seen == [(tenant, brand)]
     assert rd.business_city(tenant, brand, connect=lambda t, b: {}) == ""
     assert rd.business_city(tenant, brand, connect=broken) == ""
+
+
+# --------------------------------------------------------------------------------------
+# RF-09 (m-25119466): the badges reach every list of the screen
+# --------------------------------------------------------------------------------------
+
+
+async def test_the_badges_reach_the_ideas_the_reviewed_reels_and_the_next_page(
+    world: _World,
+) -> None:
+    """«En ascenso · x5» on a reviewed reel of the first page and on the same reel read by
+    «Ver más» (`more_reviewed`); every card carries the badge keys (empty when not
+    earned) next to its analysis pill — read from what is stored, never paid."""
+    world.ok_run()
+    _reviewed(world, [("instagram", "foodie", f"F{n}", 12.0) for n in range(4)])
+    star = world.runs.reels[("instagram", "F0")]
+    world.runs.upsert_reels(TENANT, [dataclasses.replace(star, views=5_000, metrics_at=MONDAY)])
+    state, proxy = _screen_state()
+    await _open(proxy)
+    rising = {c["key"]: c["lift_figure"] for c in state.more_reels if c["rising"]}
+    assert rising == {"instagram:F0": "x5"}
+    (f0,) = [c for c in state.more_reels if c["key"] == "instagram:F0"]
+    assert f0["cover_label"] == (
+        "Ver el reel aquí. En ascenso: 5 veces las vistas que suele tener esta cuenta."
+    )
+    # the ideas get theirs too, next to their analysis pill; the figure only with the badge
+    assert state.reels and all("analysis" in card for card in state.reels)
+    assert any(card["lift_figure"] for card in state.reels)  # an idea of `ok_run` rises
+    for card in [*state.reels, *state.more_reels]:
+        assert (card["rising"] != "") == (card["lift_figure"] != "") and card["top_rubro"] == ""
+        assert card["cover_label"].startswith("Ver el reel aquí")
+    cards, _ = rd.more_reviewed(TENANT, world.brand, offset=0)
+    assert [c["lift_figure"] for c in cards if c["key"] == "instagram:F0"] == ["x5"]
+    assert world.paid == []

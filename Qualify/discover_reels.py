@@ -62,6 +62,8 @@ from qualify_api.referentes.reviewed_reels import KIND_COMPETENCIA, KIND_REFEREN
 from . import discover_accounts_view as accounts_view
 from . import (
     reel_wait_vm,
+    reels_badges_view,
+    reels_badges_vm,
     reels_competitors_vm,
     reels_discovery,
     reels_filters_vm,
@@ -1297,7 +1299,7 @@ class _ReelCover(rx.el.Img):
     on_error: rx.EventHandler[rx.event.no_args_event_spec]
 
 
-def _detail(label: str, value: rx.Var[str]) -> rx.Component:
+def _detail(label: str, value: rx.Var[str] | str) -> rx.Component:
     return rx.fragment(
         rx.text(label, size="1", color=T.TEXT_MUTED),
         rx.text(value, size="1", weight="medium"),
@@ -1306,10 +1308,14 @@ def _detail(label: str, value: rx.Var[str]) -> rx.Component:
 
 def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
     """The card's picture, and its player (§ request 2026-10-15): the cover — or, when
-    there is none or it would not load, the film placeholder — with the lift, the network
-    and the length over it; a click plays JUST the video in its place — the reel's own
-    MP4, streamed from the network's CDN, no page around it — or, when the reel has no
-    MP4 or its signed URL already died, the network's own embed."""
+    there is none or it would not load, the film placeholder — with its badges (RF-09),
+    the network and the length over it (`reels_badges_view`); a click plays JUST the
+    video in its place — the reel's own MP4, streamed from the network's CDN, no page
+    around it — or, when the reel has no MP4 or its signed URL already died, the
+    network's own embed. While it plays (RF-09, Deivid 2026-11-30): over our own MP4 the
+    badges stay top-left, as on the cover; the network's embed gets nothing over it (it
+    would cover TikTok's header), so there the badges, the network and the length sit on a
+    line under the video (`reels_badges_view.playing_line`)."""
     key = reel["key"]
     has_cover = (reel["cover"] != "") & ~DiscoverReelsState.failed_covers.contains(key)
     cover = rx.box(
@@ -1339,32 +1345,8 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
                 class_name="q-dr-cover-img q-dr-cover-empty",
             ),
         ),
-        rx.cond(
-            reel["lift"] != "",
-            rx.box(
-                rx.text(reel["lift"], size="1", weight="bold"),
-                class_name=rx.cond(
-                    reel["lift_tone"] == "ok", "q-dr-lift q-dr-lift--ok", "q-dr-lift"
-                ),
-            ),
-        ),
-        rx.box(
-            rx.text(reel["network_label"], size="1", weight="medium"),
-            class_name="q-cr-mark",
-            top="0.45rem",
-            right="0.45rem",
-            padding="0.1rem 0.45rem",
-        ),
-        rx.cond(
-            reel["seconds"] != "",
-            rx.box(
-                rx.text(reel["seconds"], size="1", weight="medium"),
-                class_name="q-cr-mark",
-                bottom="0.45rem",
-                right="0.45rem",
-                padding="0.1rem 0.45rem",
-            ),
-        ),
+        reels_badges_view.cover_badges(reel),
+        reels_badges_view.cover_marks(reel),
         rx.center(rx.icon("play", size=22), class_name="q-dr-play", aria_hidden="true"),
         class_name="q-dr-cover",
     )
@@ -1402,17 +1384,24 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
             on_click=DiscoverReelsState.stop,
             class_name="q-dr-close",
         ),
+        # RF-09 (Deivid, 2026-11-30): our own `<video>` has no header of the network, and
+        # its controls sit at the bottom — the badges stay top-left over it, as on the cover
+        # (the close button is top-right)
+        rx.cond(~embed_only, reels_badges_view.cover_badges(reel)),
         class_name=rx.cond(embed_only, "q-dr-cover q-dr-cover--embed", "q-dr-cover"),
     )
     return rx.cond(
         DiscoverReelsState.playing_key == key,
-        player,
+        # RF-09: nothing over the network's embed (it would cover TikTok's header) — there
+        # the badges, the network and the length go to the line under the video
+        rx.fragment(player, rx.cond(embed_only, reels_badges_view.playing_line(reel))),
         rx.el.button(
             cover,
             type="button",
             on_click=DiscoverReelsState.play(key),
             class_name="q-dr-cover-button",
-            aria_label="Ver el reel aquí",
+            # RF-09: «Ver el reel aquí» plus its badges (the label hides what is painted)
+            aria_label=reel["cover_label"],
         ),
     )
 
@@ -1447,6 +1436,15 @@ def _details_panel(reel: rx.Var[dict[str, str]]) -> rx.Component:
     opens the card downwards — an accordion, by click, the same on a phone — with the
     other figures, the caption, the sound, why it is of the rubro and the transcript."""
     figures = rx.box(
+        # RF-09: the «En ascenso» figure in full words (a phone has no tooltip)
+        rx.cond(
+            reel["lift_figure"] != "",
+            _detail(reels_badges_vm.LIFT_DETAIL, reel["lift_figure"]),
+        ),
+        rx.cond(
+            reel["top_rubro"] != "",
+            _detail(reels_badges_vm.TOP_DETAIL, reels_badges_vm.TOP_WORDS),
+        ),
         _detail("Me gusta", reel["likes"]),
         _detail("Comentarios", reel["comments"]),
         rx.cond(reel["saves"] != "", _detail("Guardados", reel["saves"])),

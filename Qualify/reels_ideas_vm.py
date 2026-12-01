@@ -42,7 +42,7 @@ from qualify_api.referentes.reel_store import (
 from qualify_api.referentes.reviewed_reels import ReviewedReel, ReviewedReels
 from qualify_api.vendors.cdn_media import cover_url_fresh
 
-from . import reels_filters_vm
+from . import reels_badges_vm, reels_filters_vm
 from .avatar_proxy import reel_cover_path, stored_reel_cover_path
 
 # --------------------------------------------------------------------------------------
@@ -214,9 +214,6 @@ class StoredIdeas:
     has_brief: bool
     #: The business's IANA zone (`tenants.timezone`).
     timezone: str = "UTC"
-    #: Every stored reel of the ideas' accounts in the shown run's window — what each
-    #: idea's «x3 sobre su media» is measured against (`reels.account_lifts`).
-    account_reels: Sequence[PublicReel] = ()
     #: RF-02 (m-25119460): the filtered read of RF-01 (`reviewed_reels.reviewed_reels`) —
     #: the ideas to show (`reviewed.ideas`, filtered, never a detractor's) and one page of
     #: the reviewed reels after the ideas (RF-13). None only for a caller that does not
@@ -387,22 +384,12 @@ def cover_path(reel: PublicReel, *, now: datetime) -> str:
     return ""
 
 
-def idea_lifts(account_reels: Sequence[PublicReel]) -> dict[str, float]:
-    """reel key → its views over its account's median (`reels.account_lifts`), measured
-    on what is stored — free."""
-    return reels.account_lifts(
-        [
-            {"id": r.reel_id, "network": r.network, "handle": r.handle, "views": r.views}
-            for r in account_reels
-        ]
-    )
-
-
-def idea_card(idea: Idea, *, now: datetime, lift: float | None = None) -> dict[str, str]:
+def idea_card(idea: Idea, *, now: datetime) -> dict[str, str]:
     """One idea as the card «C» (`reels.reel_card`): its figures as of when they were
     counted (`metrics_at`), its age as of now, and its stored transcript — «Este video no
     tiene voz» when it was transcribed and says nothing; nothing when it never was (the
-    screen never pays for one)."""
+    screen never pays for one). RF-09: no «sobre su media» figure here — the only one a
+    card shows is its «En ascenso» badge's (`reels_badges_vm`, via `reels_discovery`)."""
     reel = idea.reel
     verdict = idea.verdict
     review = (
@@ -417,9 +404,7 @@ def idea_card(idea: Idea, *, now: datetime, lift: float | None = None) -> dict[s
         if verdict is not None
         else None
     )
-    card = reels.reel_card(
-        _reel_dict(reel), idea.rank, reel.metrics_at.timestamp(), lift=lift, review=review
-    )
+    card = reels.reel_card(_reel_dict(reel), idea.rank, reel.metrics_at.timestamp(), review=review)
     card["age"] = reels.age_label(reel.taken_at.timestamp(), now.timestamp())
     card["cover"] = cover_path(reel, now=now)
     if reel.transcript_at is not None and not reel.transcript:
@@ -432,6 +417,9 @@ def idea_card(idea: Idea, *, now: datetime, lift: float | None = None) -> dict[s
     card["video_at"] = reel.video_url_at.isoformat() if reel.video_url_at else ""
     # filled by `with_analysis_badges` once the shared analyses are read ("" = no pill)
     card["analysis"] = ""
+    # RF-09: no badge until `reels_badges_vm.with_reel_badges` reads them (every key
+    # present, so the view never paints an empty pill for a missing one)
+    card.update(reels_badges_vm.NO_BADGES)
     return card
 
 
@@ -443,20 +431,15 @@ def idea_cards(stored: StoredIdeas, *, now: datetime) -> list[dict[str, str]]:
     """The shown run's ideas that the check kept for the product or its category (the
     run stores only those; checked again so another product never reaches the screen).
     RF-02: the filtered ideas of RF-01 (`reviewed.ideas`) when the screen read them."""
-    lifts = idea_lifts(stored.account_reels)
     ideas = stored.reviewed.ideas if stored.reviewed is not None else stored.view.ideas
-    return [
-        idea_card(idea, now=now, lift=lifts.get(f"{idea.reel.network}:{idea.reel.reel_id}"))
-        for idea in ideas
-        if _fits(idea)
-    ]
+    return [idea_card(idea, now=now) for idea in ideas if _fits(idea)]
 
 
 def more_card(item: ReviewedReel, *, now: datetime) -> dict[str, str]:
     """One reviewed reel after the ideas (RF-02/RF-13) in the ideas' card shape: its cover only
     while the CDN link is fresh (`cover_path`: no copy in R2 — the placeholder otherwise),
-    no lift (measured for the ideas only) and never «Hacer uno parecido» (its video was
-    not kept)."""
+    its badges like an idea's (RF-09, filled by `reels_discovery`) and never «Hacer uno
+    parecido» (its video was not kept)."""
     idea = Idea(rank=0, window_days=0, reel=item.reel, verdict=item.verdict)
     card = idea_card(idea, now=now)
     card["rank"] = ""
@@ -712,7 +695,6 @@ __all__ = [
     "header",
     "idea_card",
     "idea_cards",
-    "idea_lifts",
     "more_card",
     "more_cards",
     "ideas_screen",
