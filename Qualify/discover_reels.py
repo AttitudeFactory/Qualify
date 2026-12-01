@@ -1312,8 +1312,10 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
     the network and the length over it (`reels_badges_view`); a click plays JUST the
     video in its place — the reel's own MP4, streamed from the network's CDN, no page
     around it — or, when the reel has no MP4 or its signed URL already died, the
-    network's own embed. While it plays, the badges, the network and the length sit on a
-    line under the video (`reels_badges_view.playing_line`), never over the player."""
+    network's own embed. While it plays (RF-09, Deivid 2026-11-30): over our own MP4 the
+    badges stay top-left, as on the cover; the network's embed gets nothing over it (it
+    would cover TikTok's header), so there the badges, the network and the length sit on a
+    line under the video (`reels_badges_view.playing_line`)."""
     key = reel["key"]
     has_cover = (reel["cover"] != "") & ~DiscoverReelsState.failed_covers.contains(key)
     cover = rx.box(
@@ -1382,13 +1384,17 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
             on_click=DiscoverReelsState.stop,
             class_name="q-dr-close",
         ),
+        # RF-09 (Deivid, 2026-11-30): our own `<video>` has no header of the network, and
+        # its controls sit at the bottom — the badges stay top-left over it, as on the cover
+        # (the close button is top-right)
+        rx.cond(~embed_only, reels_badges_view.cover_badges(reel)),
         class_name=rx.cond(embed_only, "q-dr-cover q-dr-cover--embed", "q-dr-cover"),
     )
     return rx.cond(
         DiscoverReelsState.playing_key == key,
-        # RF-09: nothing over the player (it would cover TikTok's header) — the badges,
-        # the network and the length go to the line under the video while it plays
-        rx.fragment(player, reels_badges_view.playing_line(reel)),
+        # RF-09: nothing over the network's embed (it would cover TikTok's header) — there
+        # the badges, the network and the length go to the line under the video
+        rx.fragment(player, rx.cond(embed_only, reels_badges_view.playing_line(reel))),
         rx.el.button(
             cover,
             type="button",

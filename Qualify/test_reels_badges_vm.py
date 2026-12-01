@@ -271,11 +271,26 @@ def _playing_swap(node: Any) -> dict[str, Any] | None:
     return None
 
 
-def test_while_the_reel_plays_the_badges_go_under_the_video() -> None:
-    """Deivid, 2026-11-30: the player replaces the cover and nothing may sit over it (it
-    would cover TikTok's header). The same `playing_key` that swaps cover for player puts
-    the badges in the overlay when the reel is not playing, and on the line under the
-    video — with the network and the length — when it is."""
+def _conds(node: Any, out: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every `rx.cond` under a rendered node."""
+    if isinstance(node, dict):
+        if "cond_state" in node:
+            out.append(node)
+        for child in node.values():
+            _conds(child, out)
+    elif isinstance(node, list):
+        for child in node:
+            _conds(child, out)
+    return out
+
+
+def test_while_the_reel_plays_the_badges_go_under_the_embed_and_stay_over_our_mp4() -> None:
+    """Deivid, 2026-11-30. The same `playing_key` that swaps cover for player decides when
+    the badges move, and the same `embed_only` (`failed_videos` or no `video`) that picks
+    the network's embed over our own `<video>` decides where: over our MP4 (no network
+    header, controls at the bottom) they stay top-left, as on the cover; nothing may sit
+    over the embed (it would cover TikTok's header), so there they go to the line under
+    the video, with the network and the length."""
     import reflex as rx
 
     from . import discover_reels
@@ -287,8 +302,17 @@ def test_while_the_reel_plays_the_badges_go_under_the_video() -> None:
     plays, rests = str(swap["true_value"]), str(swap["false_value"])
     # not playing: the badges over the cover, no line under it
     assert "q-dr-badges" in rests and "q-dr-playing-line" not in rests
-    # playing: no badge over the player; the pills and «TikTok · 130 s» under the video
-    assert "q-dr-badges" not in plays and "q-dr-playing-line" in plays
+    # playing: one `embed_only` cond picks the player, one puts the badges over it only
+    # when it is NOT the embed, one draws the line under it only when it IS
+    on_embed = [c for c in _conds(swap["true_value"], []) if "failed_videos" in c["cond_state"]]
+    picks = [c for c in on_embed if "iframe" in str(c["true_value"])]
+    over = [c for c in on_embed if "q-dr-badges" in str(c["true_value"])]
+    under = [c for c in on_embed if "q-dr-playing-line" in str(c["true_value"])]
+    assert len(picks) == len(over) == len(under) == 1
+    assert over[0]["cond_state"].startswith("!(")  # our MP4: badges over the video
+    assert not under[0]["cond_state"].startswith("!")  # the embed: the line under it
+    assert picks[0]["cond_state"] == under[0]["cond_state"] == over[0]["cond_state"][2:-1]
+    assert "iframe" not in str(over[0]["true_value"])
     assert "q-dr-badge light q-dr-badge--ok" in plays
     assert "q-dr-badge light q-dr-badge--gold" in plays
     assert "network_label" in plays and "seconds" in plays

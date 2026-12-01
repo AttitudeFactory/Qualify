@@ -566,12 +566,19 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   Una al lado de la otra no caben. La red («TikTok») pasa de arriba a la derecha a la línea de
   abajo, a la izquierda de la duración, para que arriba no quede una fila partida con un
   elemento suelto. Arriba va lo que hace destacar al reel; abajo, qué es.
-- **Mientras el reel se reproduce (Deivid, 2026-11-30):** el reproductor (el `iframe` de
-  TikTok o Instagram, o el MP4) reemplaza a la portada, y encima de él no va nada, porque
-  taparía el encabezado de TikTok. Las insignias bajan a una línea debajo del video, primero
-  las pastillas y después «TikTok · 130 s» (`reels_badges_view.playing_line`). Lo decide el
-  mismo `playing_key` que cambia la portada por el reproductor, sin estado nuevo; al cerrar
-  el video, vuelven arriba a la izquierda de la portada. Las pastillas son un grupo que
+- **Mientras el reel se reproduce (Deivid, 2026-11-30):** el reproductor reemplaza a la
+  portada. Cuándo cambian de sitio las insignias lo decide el mismo `playing_key` que cambia
+  la portada por el reproductor, y dónde van lo decide la misma condición que elige entre
+  nuestro `<video>` y el `iframe` de la red (`embed_only`: el video falló o el reel no trae
+  MP4), sin estado nuevo:
+  - **nuestro `<video>`** (el MP4 que la tarjeta reproduce en la app, sin el encabezado de
+    la red y con los controles abajo): las insignias se quedan arriba a la izquierda, encima
+    del video, como en la portada; el botón de cerrar va arriba a la derecha. Sin línea de
+    abajo;
+  - **el `iframe` de TikTok o Instagram** (respaldo): encima no va nada, porque taparía el
+    encabezado de TikTok; las insignias bajan a una línea debajo del video, primero las
+    pastillas y después «TikTok · 130 s» (`reels_badges_view.playing_line`).
+  Al cerrar el video, vuelven arriba a la izquierda de la portada. Las pastillas son un grupo que
   baja entero: si no caben junto a la red, pasan juntas a la línea siguiente, y si no caben
   una al lado de la otra (a 375 px o en una tarjeta de 16 rem), se apilan como en la
   portada. Nunca se cortan: con letra grande se oculta la cifra, igual que arriba.
