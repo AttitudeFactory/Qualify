@@ -148,7 +148,7 @@ KIND_LABEL: Final = "Qué le mostramos"
 KIND_OPTIONS: Final = (("photo", "Foto"), ("video", "Video"), ("audio", "Audio"))
 #: UX review: the two sources one under the other, never a segmented menu.
 FROM_PRODUCTS: Final = "De tus productos"
-FROM_PHONE: Final = "De tu teléfono"
+FROM_PHONE: Final = "De tu dispositivo"
 PHONE_EXAMPLE: Final = "Ej.: una foto del local o de cómo sirves el plato."
 WHERE_LINE: Final = (
     "Va debajo de la parte con IA {n}, donde está el cabezal, y dura lo mismo. La IA la mira "
@@ -167,9 +167,9 @@ PICK_LABEL: Final[Mapping[str, str]] = {
 }
 #: Proposed (the mockups have no words for it): a kind no product holds.
 NO_PRODUCT_MEDIA: Final[Mapping[str, str]] = {
-    "photo": "Tus productos aún no tienen fotos. Sube una desde tu teléfono.",
-    "video": "Tus productos aún no tienen videos. Sube uno desde tu teléfono.",
-    "audio": "Los audios se suben desde tu teléfono, en MP3 o WAV.",
+    "photo": "Tus productos aún no tienen fotos. Sube una desde tu dispositivo.",
+    "video": "Tus productos aún no tienen videos. Sube uno desde tu dispositivo.",
+    "audio": "Los audios se suben desde tu dispositivo, en MP3 o WAV.",
 }
 WRONG_TYPE: Final = contract_ai.REFERENCE_TEXTS["reference_type"]
 
@@ -2290,14 +2290,14 @@ SOURCES: Final = (SRC_PRODUCTS, SRC_PHONE, SRC_PIECES, SRC_GALLERY, SRC_STOCK, S
 SOURCES_LABEL: Final = "¿De dónde?"
 SOURCE_TITLES: Final[Mapping[str, str]] = {
     SRC_PRODUCTS: "De tus productos",
-    SRC_PHONE: "De tu teléfono",
+    SRC_PHONE: "De tu dispositivo",
     SRC_PIECES: "De tus publicaciones",
     SRC_GALLERY: "De tu Galería",
     SRC_STOCK: "Inspiración gratis",
     SRC_PINTEREST: "De Pinterest",
 }
 #: Each source's line, by kind — a kind without a source's line does not offer it. Audio
-#: offers only «De tu teléfono» in this PR: the sound of the pieces is PR B's.
+#: offers only «De tu dispositivo» in this PR: the sound of the pieces is PR B's.
 SOURCE_LINES: Final[Mapping[str, Mapping[str, str]]] = {
     "photo": {
         SRC_PRODUCTS: "Las fotos de tu catálogo",
@@ -2346,7 +2346,7 @@ ORIGIN_OF_SOURCE: Final[Mapping[str, str]] = {
 def sources_for(kind: str, *, product_videos: bool = True) -> list[str]:
     """§2.3: the sources a kind offers — a photo the six, a video five (no Pinterest:
     a Pin is an image; «De tus productos» only when a product has a video), an audio
-    «De tu teléfono» (PR B adds the sound of the pieces)."""
+    «De tu dispositivo» (PR B adds the sound of the pieces)."""
     lines = SOURCE_LINES.get(kind, {})
     out = [s for s in SOURCES if s in lines]
     if kind == "video" and not product_videos:
@@ -2356,7 +2356,7 @@ def sources_for(kind: str, *, product_videos: bool = True) -> list[str]:
 
 def open_source(kind: str, last: str, *, has_catalog: bool, product_videos: bool = True) -> str:
     """§2.4: the source that opens by itself — the last one used, when the kind offers
-    it; else «De tus productos» (or «De tu teléfono» without a catalog), else the first."""
+    it; else «De tus productos» (or «De tu dispositivo» without a catalog), else the first."""
     offered = sources_for(kind, product_videos=product_videos)
     if last in offered:
         return last
@@ -2405,7 +2405,7 @@ ALREADY_HERE_LINE: Final[Mapping[str, str]] = {
     "video": "Ese video ya está debajo de la parte con IA {n}.",
     "audio": "Ese audio ya está debajo de la parte con IA {n}.",
 }
-#: UX review: «De tu teléfono» takes several files at once.
+#: UX review: «De tu dispositivo» takes several files at once.
 UPLOAD_MANY_LABELS: Final[Mapping[str, str]] = {
     "photo": "Subir fotos",
     "video": "Subir videos",

@@ -56,7 +56,7 @@ def test_each_kind_shows_only_its_sources_in_the_signed_order() -> None:
     assert vm.sources_for("audio") == ["phone"]
     assert [vm.SOURCE_TITLES[s] for s in vm.sources_for("photo")] == [
         "De tus productos",
-        "De tu teléfono",
+        "De tu dispositivo",
         "De tus publicaciones",
         "De tu Galería",
         "Inspiración gratis",

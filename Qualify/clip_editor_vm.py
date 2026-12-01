@@ -508,7 +508,7 @@ def refusal_text(code: str) -> str:
 
 
 LOW_RES_HORIZONTAL = "Si puedes, grábalo en vertical."
-LOW_RES_UPLOAD = "Sube el video original desde tu teléfono."
+LOW_RES_UPLOAD = "Sube el video original desde tu dispositivo."
 
 
 def low_resolution_line(*, horizontal: bool = False) -> str:

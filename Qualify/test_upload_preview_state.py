@@ -24,7 +24,9 @@ COPY = preview_key(TENANT, VIDEO)
 #: The real read, taken before the autouse fixture swaps it for «play the original».
 CHOOSE = ups.choose_play
 
-BLURRY = "Al ponerlo vertical, tu video se vería borroso. Sube el video original desde tu teléfono."
+BLURRY = (
+    "Al ponerlo vertical, tu video se vería borroso. Sube el video original desde tu dispositivo."
+)
 
 
 def _preview(status: str, **fields: Any) -> UploadPreview:

@@ -931,7 +931,7 @@ def _ai_seconds() -> rx.Component:
 
 # -- m-25142725: the reference tracks — the AI part's box, a reference's panel, the tab --
 
-#: «Subir de tu teléfono»'s upload in «Mostrar a la IA» (the business's own folder).
+#: «De tu dispositivo»'s upload in «Mostrar a la IA» (the business's own folder).
 REF_UPLOAD_ID = "clip_ref_upload"
 #: «Pone una copia en «{track}» para que la IA la mire. Gratis.», around its track.
 _AS_REF_HEAD, _, _AS_REF_TAIL = refs_vm.USE_AS_REF_HELP.partition("{track}")
@@ -1274,7 +1274,7 @@ def _ref_pick(item: rx.Var, on_click: Any = None) -> rx.Component:
 
 
 def _ref_upload(kind: str) -> rx.Component:
-    """«De tu teléfono»: several files at once, up to what still fits (UX review)."""
+    """«De tu dispositivo»: several files at once, up to what still fits (UX review)."""
     return dropzone(
         rx.hstack(
             rx.icon("upload", size=T.ICON_SM, aria_hidden="true"),

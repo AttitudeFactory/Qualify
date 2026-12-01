@@ -8655,7 +8655,7 @@ class CreativeState(rx.State):
 
     @rx.event
     async def handle_clip_ref_uploads(self, files: list[rx.UploadFile]) -> list[Any]:
-        """«Subir de tu teléfono»: the file stored as «Subir» stores it (the business's own
+        """«De tu dispositivo»: the file stored as «Subir» stores it (the business's own
         folder) and put under the AI part aimed at — only the types the contract takes
         (`reference_type`); another is said and never stored. Nothing is read nor paid."""
         if not files or not self._clip_ai_on():
@@ -8687,7 +8687,7 @@ class CreativeState(rx.State):
 
     @rx.var
     def clip_ref_upload_room(self) -> int:
-        """How many files «De tu teléfono» still takes (`max_files`, at least 1)."""
+        """How many files «De tu dispositivo» still takes (`max_files`, at least 1)."""
         if not self._clip_refs_live():
             return 1
         kind = self.clip_ref_kind
@@ -8695,7 +8695,7 @@ class CreativeState(rx.State):
 
     @rx.var
     def clip_ref_phone_picks(self) -> list[dict[str, str]]:
-        """«De tu teléfono»: what was uploaded and chosen, shown under its zone with its
+        """«De tu dispositivo»: what was uploaded and chosen, shown under its zone with its
         number (a tap lets it go)."""
         return [
             {
@@ -8722,7 +8722,7 @@ class CreativeState(rx.State):
 
     @rx.event
     def drop_clip_ref_pick(self, key: str) -> None:
-        """A chosen tile of «De tu teléfono» tapped: let go (the numbers close up)."""
+        """A chosen tile of «De tu dispositivo» tapped: let go (the numbers close up)."""
         self.drop_clip_ref_pending(str(key))
         self.clip_ref_tab_note = ""
 

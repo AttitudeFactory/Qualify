@@ -16,7 +16,7 @@ código de la app ni colores nuevos.
 
 | # | Pantalla | Archivo |
 |---|---|---|
-| 1 | La pestaña «Referencia»: Foto (seis fuentes, dos fotos elegidas), Video (cinco, sin Pinterest), Audio (tu teléfono y el sonido de tus publicaciones), y las tres formas comparadas (A firmada) | `01-pestana-referencia.html` |
+| 1 | La pestaña «Referencia»: Foto (seis fuentes, dos fotos elegidas), Video (cinco, sin Pinterest), Audio (tu dispositivo y el sonido de tus publicaciones), y las tres formas comparadas (A firmada) | `01-pestana-referencia.html` |
 | 2 | El selector de cada fuente, eligiendo varias: Publicaciones con un carrusel abierto, Galería, Inspiración con el crédito de Pixabay, Pinterest conectado y sin conectar, **al tope** («Llegaste a 9 fotos…») y **Audio sin videos creados** | `02-selectores.html` |
 | 3 | «Pasar a referencias»: antes, después con su línea viva, y sin partes con IA | `03-pasar-a-referencias.html` |
 | 4 | El aviso `reference_not_for_video` en foto y en video, y su tabla de textos | `04-aviso-solo-ia.html` |
@@ -33,18 +33,18 @@ con «De tus publicaciones» (1 C y 2 G), el carrusel con varias fotos (2 A), el
    línea de para qué sirve; solo una abierta. Es `rx.accordion` (`type="single"`), que ya usa
    Pinterest; el kit todavía no lo viste (deuda §9.3), así que hay que darle el material de
    control. Inspiración y Pinterest llevan su ícono en iris.
-2. **Orden:** De tus productos · De tu teléfono · De tus publicaciones · De tu Galería ·
+2. **Orden:** De tus productos · De tu dispositivo · De tus publicaciones · De tu Galería ·
    Inspiración gratis · De Pinterest.
 3. **Cada tipo muestra solo sus fuentes; las otras desaparecen:**
    - **Foto:** las seis.
    - **Video:** cinco, sin Pinterest (`PINTEREST_IMAGE_TARGETS`: hoy solo imágenes). «De tus
      productos» solo si algún producto tiene video.
-   - **Audio:** «De tu teléfono» y «De tus publicaciones», que es el sonido de cada video creado
+   - **Audio:** «De tu dispositivo» y «De tus publicaciones», que es el sonido de cada video creado
      en Qualify (firmada, pregunta 3).
    Si la fuente abierta no existe en el tipo nuevo, se abre la primera. Una fuente vacía no se
    esconde: al abrirla dice qué hacer.
 4. **Se abre sola** la última fuente usada en la sesión; la primera vez, «De tus productos» (o
-   «De tu teléfono» sin catálogo).
+   «De tu dispositivo» sin catálogo).
 5. **Varias a la vez, hasta el tope** (firmada, pregunta 2; **cambia lo firmado en
    m-25142725**, que elegía una):
    - Cada elegida lleva su **número** (el disco de `choice_card_number`, §5.9) y
@@ -74,8 +74,8 @@ con «De tus publicaciones» (1 C y 2 G), el carrusel con varias fotos (2 A), el
    la duración y una casilla. Escuchar y elegir son botones separados. Un video sin sonido se ve
    apagado con «Sin sonido». Estado vacío: «Aún no tienes videos creados en Qualify.» + «Cuando
    crees uno con sonido, aparece aquí para que la IA lo siga. Mientras, puedes subir un audio
-   desde tu teléfono.» Si hay videos pero ninguno tiene sonido: «Tus videos creados no tienen
-   sonido. Sube un audio desde tu teléfono.»
+   desde tu dispositivo.» Si hay videos pero ninguno tiene sonido: «Tus videos creados no tienen
+   sonido. Sube un audio desde tu dispositivo.»
 7. **Carrusel** (firmada, pregunta 4): se abre debajo y se eligen sus fotos, una o varias; cada
    una cuenta para el tope por separado.
 8. **Cada selector es el que ya existe en el Clip** (`_PICKER_TABS`), con sus textos de hoy
@@ -107,6 +107,12 @@ con «De tus publicaciones» (1 C y 2 G), el carrusel con varias fotos (2 A), el
 
 Ninguno usa «bloque», «timeline», «track» ni «capa».
 
+> **Cambio de Deivid tras la prueba en vivo (2026-11-30):** «De tu teléfono» pasa a ser
+> **«De tu dispositivo»**, porque la app no siempre se usa desde un celular. Igual en los
+> textos hermanos: «Sube una/uno desde tu dispositivo», «Los audios se suben desde tu
+> dispositivo…» y «Sube el video original desde tu dispositivo.» del Clip. «Sube fotos que
+> tengas a mano» queda igual. Las tablas de abajo ya lo dicen así.
+
 **Pestaña «Referencia»**
 
 | Dónde | Texto |
@@ -114,7 +120,7 @@ Ninguno usa «bloque», «timeline», «track» ni «capa».
 | Caja de arriba (varias) | Van debajo de la **parte con IA {n}**, donde está el cabezal, y duran lo mismo. La IA las mira para hacer esa parte; no salen en tu video. |
 | Rótulo de la lista | ¿De dónde? |
 | De tus productos | Foto: Las fotos de tu catálogo · Video: Los videos de tu catálogo |
-| De tu teléfono | Foto: Sube fotos que tengas a mano · Video: Sube videos de 2 a 15 s · Audio: Sube una música o un sonido |
+| De tu dispositivo | Foto: Sube fotos que tengas a mano · Video: Sube videos de 2 a 15 s · Audio: Sube una música o un sonido |
 | De tus publicaciones | Foto: Lo que ya creaste en Qualify · Video: Los videos que ya creaste en Qualify · Audio: El sonido de los videos que ya creaste |
 | De tu Galería | Foto: Las fotos de tu negocio que guardaste · Video: Los videos de tu negocio que guardaste |
 | Inspiración gratis | Foto: Fotos gratis, sin personas. Solo para guiar a la IA · Video: Videos gratis de hasta 15 s. Solo para guiar a la IA |
@@ -136,7 +142,7 @@ Ninguno usa «bloque», «timeline», «track» ni «capa».
 | Carrusel abierto | {nombre} · carrusel de {n} fotos · Toca las que quieras. Cada foto cuenta por separado. |
 | Publicaciones (Video) | La IA mira videos de 2 a 15 s. Los más largos se ven apagados: córtalos primero en tu video. |
 | Publicaciones (Audio) | Escucha antes de elegir. La IA sigue su música o su voz; las imágenes no se usan. · fila: {título} · {0:12} · Con sonido / Sonando… / Sin sonido · botón: Escuchar el sonido de {título} / Pausar el sonido de {título} |
-| Audio vacío | Aún no tienes videos creados en Qualify. · Cuando crees uno con sonido, aparece aquí para que la IA lo siga. Mientras, puedes subir un audio desde tu teléfono. · sin sonido: Tus videos creados no tienen sonido. Sube un audio desde tu teléfono. |
+| Audio vacío | Aún no tienes videos creados en Qualify. · Cuando crees uno con sonido, aparece aquí para que la IA lo siga. Mientras, puedes subir un audio desde tu dispositivo. · sin sonido: Tus videos creados no tienen sonido. Sube un audio desde tu dispositivo. |
 | Ya usada | Ya está |
 | Galería vacía | Tu Galería está vacía. Guarda fotos de tu negocio para usarlas aquí. · Ir a tu Galería |
 | Inspiración | ¿Qué buscas? · Ej.: shawarma, mesa servida, cocina · Buscar · Si lo dejas vacío, buscamos con las palabras de tu marca. Solo fotos sin personas. · Con las palabras de tu marca: «…» · Ver más fotos · Fotos gratis de Pixabay / Videos gratis de Pixabay |
