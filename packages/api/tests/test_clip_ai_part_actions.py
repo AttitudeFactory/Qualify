@@ -27,6 +27,7 @@ from qualify_creative.schemas import EffectUse, SourceSegment, VideoTextLayer
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import part_actions as pa
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import DRAFTING, FAILED, GENERATED
 from qualify_api.creative.local_cap import LocalDailyCapReached, local_daily_cap
@@ -833,6 +834,74 @@ def test_a_redo_refused_for_its_photos_is_not_sent_again_with_them() -> None:
     photo = f"uploads/{TENANT_ID}/otra.jpg"
     _actions(world).redo_part(changes=PartChanges(photo_keys=(photo,)), **args)
     assert world.repo.drafts[part].status == DRAFTING
+
+
+_OWN_VIDEO_REASONS = ["extend_own_video_short", "extend_own_video_past_end"]
+
+
+def test_the_own_video_refusal_names_the_screens_control() -> None:
+    """m-25188613 (ux-designer, 2026-12-01): the words pinned. The Clip's screen has no
+    button named after `change_mode`: another mode is chosen in «¿Cómo la hacemos?»."""
+    assert pa.PART_OWN_VIDEO_TEXT == (
+        "Con el video que subiste no saldría. En «¿Cómo la hacemos?» elige «Nueva», o quita "
+        "esta parte."
+    )
+
+
+@pytest.mark.parametrize("reason", _OWN_VIDEO_REASONS)
+def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
+    reason: str,
+) -> None:
+    """m-25188613: the same own video fails again, whatever its description or photos —
+    another mode («Nueva») or «Quitar», never «Reintentar» nor «Cambiar»."""
+    world = _world()
+    made = _create(world)
+    _fail(world, made.part_ids[0], reason=reason)
+    _made(world, made.part_ids[1])
+    with pytest.raises(ca.ClipBlocksWait):
+        world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert view is not None and view.waiting
+    assert view.parts[0].actions == ("change_mode", "remove")
+    snap = _Snapshot(world)
+    for changes in (None, PartChanges(description="La arepa servida en un plato blanco")):
+        with pytest.raises(cap.ClipAiPartsRefused) as refused:
+            _actions(world).retry_part(
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                clip_id=made.clip_id,
+                part_id=made.part_ids[0],
+                changes=changes,
+            )
+        assert refused.value.code == "part_action_refused"
+        assert refused.value.owner_message == pa.PART_OWN_VIDEO_TEXT
+    assert snap.same(world)
+
+
+@pytest.mark.parametrize("reason", _OWN_VIDEO_REASONS)
+def test_a_made_clips_part_after_an_own_video_it_cannot_continue_offers_no_redo(
+    reason: str,
+) -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    part = made.part_ids[0]
+    args: dict[str, Any] = {
+        "tenant_id": TENANT_ID,
+        "user_id": USER_ID,
+        "clip_id": made.clip_id,
+        "part_id": part,
+    }
+    _actions(world).redo_part(**args)
+    _fail(world, part, reason=reason)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert view is not None and view.parts[0].actions == ("change_mode",)
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _actions(world).redo_part(**args)
+    assert refused.value.code == "part_action_refused"
+    assert refused.value.owner_message == pa.PART_OWN_VIDEO_TEXT
+    assert snap.same(world)
 
 
 def test_a_sigue_a_la_anterior_after_a_redone_part_carries_a_notice(

@@ -260,11 +260,21 @@ class FailureReason(StrEnum):
     # or the drawing is past the 30 days the vendor accepts one for: the owner picks a
     # new drawing of it («Tu personaje necesita un dibujo nuevo») — never retried as is.
     CHARACTER_NEEDS_REDRAW = "character_needs_redraw"
+    # m-25188613: a Clip's «Sigue a la anterior» part cannot continue the owner's own
+    # video — under 2 s, or its marked end runs past the file — kept 1:1 with
+    # `part_extend.OwnTailRefused` codes. The same video fails again: never retried,
+    # never made new (it is the owner's video, not an original reel): change or remove.
+    EXTEND_OWN_VIDEO_SHORT = "extend_own_video_short"
+    EXTEND_OWN_VIDEO_PAST_END = "extend_own_video_past_end"
 
     @property
     def is_part_reason(self) -> bool:
         """Only a part of a video by parts fails for this reason (its screen, UI-7)."""
-        return self in _NEW_PART_REASONS or self is FailureReason.PART_FAILED
+        return (
+            self in _NEW_PART_REASONS
+            or self in OWN_VIDEO_REASONS
+            or self is FailureReason.PART_FAILED
+        )
 
     @property
     def can_make_part_new(self) -> bool:
@@ -282,6 +292,31 @@ _NEW_PART_REASONS = frozenset(
         FailureReason.WINDOW_UNAVAILABLE,
     }
 )
+
+#: The owner's own video a «Sigue a la anterior» part cannot continue (m-25188613):
+#: neither a retry nor «Cambiar» (its description or photos) changes that video — only
+#: «Quitar», or another mode on the Clip's screen («Nueva»).
+OWN_VIDEO_REASONS = frozenset(
+    {FailureReason.EXTEND_OWN_VIDEO_SHORT, FailureReason.EXTEND_OWN_VIDEO_PAST_END}
+)
+
+#: Why a part of `OWN_VIDEO_REASONS` failed, in the owner's words (ux-designer,
+#: m-25188613) — ONE sentence per reason and no action: the failed part's detail
+#: (`media.MediaProducer`) and the email (`mail.clip_ai_part`) both read it here. The
+#: actions are said where they can be done (the editor's contract texts, the email).
+OWN_VIDEO_FAILED_TEXTS: dict[str, str] = {
+    FailureReason.EXTEND_OWN_VIDEO_SHORT.value: (
+        "El tramo que usas del video que subiste dura menos de 2 segundos y no se puede continuar."
+    ),
+    FailureReason.EXTEND_OWN_VIDEO_PAST_END.value: (
+        "El video que subiste termina antes del final del tramo que marcaste y no se puede "
+        "continuar."
+    ),
+}
+
+#: A part that failed for one of these reasons would fail the same way again: never
+#: «Reintentar» nor «Rehacer» (`part_progress.failed_part`).
+NO_RETRY_REASONS = frozenset({FailureReason.REFUSED_FACE, *OWN_VIDEO_REASONS})
 
 
 class VoiceProfileStatus(StrEnum):

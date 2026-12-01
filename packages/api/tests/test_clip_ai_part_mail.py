@@ -306,6 +306,225 @@ def test_due_closes_a_row_of_a_clip_that_is_not_waiting() -> None:
     assert reason is None and due is not None and due.slots == (1,)
 
 
+@pytest.mark.parametrize("reason", ["extend_own_video_short", "extend_own_video_past_end"])
+def test_an_own_video_that_cannot_be_continued_mails_no_retry(reason: str) -> None:
+    """m-25188613: the same own video fails again — the email offers only «Quitar», never
+    «Intentar de nuevo» nor «Cambiar» (`part_progress.failed_part`)."""
+    m = Mailing()
+    m.fail(0, reason=reason)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    reason_closed, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert reason_closed is None and due is not None
+    assert due.actions == frozenset({"remove"})
+    assert due.own_video == frozenset({reason})
+
+
+@pytest.mark.parametrize("reason", ["extend_own_video_short", "extend_own_video_past_end"])
+def test_an_own_video_email_says_why_nueva_or_quitar_and_what_nueva_costs(reason: str) -> None:
+    """m-25188613 (ux-designer 2026-11-30): never «Elige «Quitar».» with «Volver a crearla
+    usa una vista previa…» — the reason, «Nueva» or «Quitar», and that «Nueva» costs one
+    vista previa (never a charge by surprise)."""
+    m = Mailing()
+    m.fail(0, reason=reason)
+    m.run()
+    assert m.send() == 1
+    (mail,) = m.mailer.sent
+    assert f"{template.OWN_VIDEO_WHY[reason]} {template.OWN_VIDEO_NEXT}" in mail.text
+    assert template.OWN_VIDEO_COST in mail.text
+    assert "Elige" not in mail.text and template.COST not in mail.text
+    assert "Volver a crear" not in mail.text
+    (row,) = m.outbox.rows
+    assert row.source_version == template.AI_PART_TEMPLATE_VERSION == "clip-ai-part-failed-v3"
+
+
+def test_a_part_of_another_kind_keeps_the_own_video_codes_out_but_its_place_in() -> None:
+    """The codes only when EVERY waiting part failed for its own video; the places of
+    those that did whenever at least one did (m-25188613, the mixed email)."""
+    m = Mailing()
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    _, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert due is not None and due.own_video == frozenset()
+    assert due.slots == (1, 2) and due.own_slots == (1,)
+
+
+def test_a_mixed_due_lists_only_the_other_parts_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the own-video part can be taken out: «Quitar» belongs to it alone (named
+    apart, `own_removable`), never to the others' list."""
+    m = Mailing()
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    monkeypatch.setattr(
+        cm, "_removable", lambda _clip, row: row.failure_reason == "extend_own_video_short"
+    )
+    _, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert due is not None and due.own_slots == (1,) and due.own_removable
+    assert "remove" not in due.actions and due.actions
+
+
+def test_a_mixed_email_names_the_own_video_part_apart_and_prices_nueva() -> None:
+    """m-25188613 (ux-designer 2026-12-01): the others' actions, then the own-video part
+    apart — it is not tried again — and a cost line that prices «Nueva» too."""
+    m = Mailing()
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1)
+    m.run()
+    assert m.send() == 1
+    (mail,) = m.mailer.sent
+    text = " ".join(mail.text.split())
+    assert "Entra a tu video y elige qué hacer con cada una:" in text
+    assert (
+        "La Parte con IA 1 usa un video que subiste y no se puede continuar. Esa no se "
+        "intenta de nuevo: en «¿Cómo la hacemos?» elige «Nueva», o quítala."
+    ) in text
+    assert template.COST_MANY_MIXED in text and "«Nueva»" in template.COST_MANY_MIXED
+    assert template.COST_MANY not in text
+    (row,) = m.outbox.rows
+    assert row.source_version == "clip-ai-part-failed-v3"
+
+
+def test_mixed_email_words_for_several_own_video_parts_or_none_removable() -> None:
+    many = _template_mail(slots=(1, 2, 3), actions=("retry", "remove"), own_slots=(1, 3))
+    text = " ".join(many.text.split())
+    assert template.MIXED_OWN_VIDEO_MANY.format(numbers="1 y 3") in text
+    assert template.COST_MANY_MIXED in text
+    kept = _template_mail(slots=(1, 2), actions=("retry",), own_slots=(2,), own_removable=False)
+    text = " ".join(kept.text.split())
+    assert template.MIXED_OWN_VIDEO_NO_REMOVE.format(n=2) in text
+    assert template.COST_MANY_MIXED_NO_REMOVE in text
+    assert "quít" not in text.casefold()
+    # only the own-video part can be taken out: «Quitar» is not offered to the others,
+    # the cost line still says it is free; the others with nothing to name: NO_CHOICE
+    only_own = _template_mail(slots=(1, 2), actions=(), own_slots=(1,))
+    text = " ".join(only_own.text.split())
+    assert f"{template.NO_CHOICE} {template.MIXED_OWN_VIDEO.format(n=1)}" in text
+    assert "Elige" not in text and "elige qué" not in text
+    assert template.COST_MANY_MIXED in text
+    # every part failed for its own video: the own-video email, not the mixed one
+    alone = _template_mail(slots=(1, 2), own_video=("extend_own_video_short",), own_slots=(1, 2))
+    assert template.OWN_VIDEO_NEXT_MANY in alone.text
+    assert "usan un video que subiste" not in alone.text
+
+
+def test_the_owner_reads_the_words_of_the_ux_review_pinned() -> None:
+    """m-25188613 (ux-designer, 2026-12-01): every own-video text, pinned. The control
+    the screen offers for another mode is the part's «¿Cómo la hacemos?»."""
+    from qualify_creative.enums import OWN_VIDEO_FAILED_TEXTS
+
+    assert template.OWN_VIDEO_WHY is OWN_VIDEO_FAILED_TEXTS
+    assert dict(OWN_VIDEO_FAILED_TEXTS) == {
+        "extend_own_video_short": (
+            "El tramo que usas del video que subiste dura menos de 2 segundos y no se puede "
+            "continuar."
+        ),
+        "extend_own_video_past_end": (
+            "El video que subiste termina antes del final del tramo que marcaste y no se "
+            "puede continuar."
+        ),
+    }
+    assert template.OWN_VIDEO_NEXT == (
+        "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» elige «Nueva», o quita la parte."
+    )
+    assert template.OWN_VIDEO_NEXT_NO_REMOVE == (
+        "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» elige «Nueva»."
+    )
+    assert template.OWN_VIDEO_NEXT_MANY == (
+        "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» de cada una elige «Nueva», "
+        "o quita las partes."
+    )
+    assert template.OWN_VIDEO_NEXT_MANY_NO_REMOVE == (
+        "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» de cada una elige «Nueva»."
+    )
+    assert template.MIXED_OWN_VIDEO == (
+        "La Parte con IA {n} usa un video que subiste y no se puede continuar. Esa no se "
+        "intenta de nuevo: en «¿Cómo la hacemos?» elige «Nueva», o quítala."
+    )
+    assert template.MIXED_OWN_VIDEO_NO_REMOVE == (
+        "La Parte con IA {n} usa un video que subiste y no se puede continuar. Esa no se "
+        "intenta de nuevo: en «¿Cómo la hacemos?» elige «Nueva»."
+    )
+    assert template.MIXED_OWN_VIDEO_MANY == (
+        "Las Partes con IA {numbers} usan un video que subiste y no se pueden continuar. "
+        "Esas no se intentan de nuevo: en «¿Cómo la hacemos?» de cada una elige «Nueva», o "
+        "quítalas."
+    )
+    assert template.MIXED_OWN_VIDEO_MANY_NO_REMOVE == (
+        "Las Partes con IA {numbers} usan un video que subiste y no se pueden continuar. "
+        "Esas no se intentan de nuevo: en «¿Cómo la hacemos?» de cada una elige «Nueva»."
+    )
+    assert template.COST_MANY_MIXED == (
+        "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan. "
+        "Quitar una parte no cuesta nada: armamos tu video sin ella y tú lo apruebas antes "
+        "de publicar."
+    )
+    assert template.COST_MANY_MIXED_NO_REMOVE == (
+        "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan."
+    )
+    for text in (
+        *OWN_VIDEO_FAILED_TEXTS.values(),
+        template.MIXED_OWN_VIDEO,
+        template.MIXED_OWN_VIDEO_NO_REMOVE,
+        template.MIXED_OWN_VIDEO_MANY,
+        template.MIXED_OWN_VIDEO_MANY_NO_REMOVE,
+        template.COST_MANY_MIXED,
+        template.COST_MANY_MIXED_NO_REMOVE,
+    ):
+        assert text in template.TEXTS
+
+
+def _template_mail(**kwargs: Any) -> OutgoingMail:
+    args: dict[str, Any] = {
+        "to": EMAIL,
+        "business": BUSINESS,
+        "clip_id": uuid4(),
+        "wait_until": cap.datetime.now(cap.UTC),
+        "timezone": "America/Bogota",
+        "base_url": BASE,
+        "idempotency_key": "k",
+        "slots": (1,),
+        "actions": ("remove",),
+    }
+    return template.ai_part_failure_mail(**{**args, **kwargs})
+
+
+def test_own_video_words_with_several_parts_or_none_removable() -> None:
+    many = _template_mail(
+        slots=(1, 2), own_video=("extend_own_video_short", "extend_own_video_past_end")
+    )
+    assert template.OWN_VIDEO_NEXT_MANY in many.text
+    assert template.OWN_VIDEO_COST_MANY in many.text
+    assert not any(why in many.text for why in template.OWN_VIDEO_WHY.values())
+    kept = _template_mail(actions=(), own_video=("extend_own_video_past_end",))
+    assert template.OWN_VIDEO_NEXT_NO_REMOVE in kept.text
+    assert template.OWN_VIDEO_COST_NO_REMOVE in kept.text
+    assert "quít" not in kept.text.casefold() and "Quitar" not in kept.text
+    added = _template_mail(added=True, own_video=("extend_own_video_short",))
+    assert template.OWN_VIDEO_COST_ADDED in added.text
+
+
+def test_an_email_with_no_action_to_name_never_says_elige_alone() -> None:
+    """Nothing the email can name (only another mode, on the screen): it says where to
+    look, never «Elige .»."""
+    for slots in ((1,), (1, 2)):
+        mail = _template_mail(slots=slots, actions=("change_mode",))
+        assert template.NO_CHOICE in mail.text
+        assert "Elige" not in mail.text and "elige qué" not in mail.text
+
+
 # ---------------------------------------------------------------------------
 # the switch
 
@@ -443,17 +662,7 @@ def test_the_template_words() -> None:
     ]
     assert template.action_words(["change"]) == ["«Cambiar» (su descripción o sus fotos)"]
     with pytest.raises(ValueError):
-        template.ai_part_failure_mail(
-            to=EMAIL,
-            business=BUSINESS,
-            clip_id=uuid4(),
-            wait_until=cap.datetime.now(cap.UTC),
-            timezone="America/Bogota",
-            base_url=BASE,
-            idempotency_key="k",
-            slots=(1,),
-            actions=(),
-        )
+        _template_mail(slots=())
     for words in template.TEXTS:
         for english in ("post", "inbox", "clip", "draft", "retry", "email"):
             assert english not in words.casefold(), words

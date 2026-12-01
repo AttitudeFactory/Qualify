@@ -12,13 +12,26 @@ added to a made Clip is named «la parte con IA que agregaste» (its place count
 made before, which the screen no longer shows as AI blocks). The action names are the
 ones the Clip's failed part offers (`clip_ai_part_actions`, `part_progress.failed_part`).
 Reviewed by ux-designer on 2026-11-27 (`qualify-copy-es`).
+
+m-25188613: a «Sigue a la anterior» that cannot continue the owner's own video offers
+only «Quitar» (`qualify_creative.enums.OWN_VIDEO_REASONS`); its way on is another mode
+(«Nueva»), which only the screen offers, in the part's «¿Cómo la hacemos?». Those parts
+get their reason (`OWN_VIDEO_WHY`, shared with the part's detail:
+`qualify_creative.enums.OWN_VIDEO_FAILED_TEXTS`), their own sentence (`OWN_VIDEO_NEXT*`)
+and a cost line that prices «Nueva» (`OWN_VIDEO_COST*`); and an email with no action to
+name never says «Elige» with nothing after it (`NO_CHOICE`). When they fail together
+with parts that failed for another reason, the email names them apart
+(`MIXED_OWN_VIDEO*`, `COST_MANY_MIXED*`). Reviewed by ux-designer on 2026-11-30 and
+2026-12-01.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
+
+from qualify_creative.enums import OWN_VIDEO_FAILED_TEXTS
 
 from qualify_api.mail import OutgoingMail
 from qualify_api.mail.clip_avatar import (
@@ -31,8 +44,10 @@ from qualify_api.mail.clip_avatar import (
 
 #: Provenance of every staged row (`clip_avatar_failure_mails.source_version`): bump it
 #: when a word or the layout changes (v1 = the words after the ux-designer review of
-#: 2026-11-27; none was ever sent before).
-AI_PART_TEMPLATE_VERSION = "clip-ai-part-failed-v1"
+#: 2026-11-27; none was ever sent before. v2 = m-25188613: the own video's sentence and
+#: the email with no action to name. v3 = m-25188613 after the ux-designer's review of
+#: 2026-12-01: «¿Cómo la hacemos?», the shared reasons and the mixed email).
+AI_PART_TEMPLATE_VERSION = "clip-ai-part-failed-v3"
 
 #: The kind of email (`clip_avatar_failure_mails.kind`, migration 0193).
 AI_PART_FAILED = "ai_part_failed"
@@ -53,8 +68,9 @@ SUBJECT = "{business}: una parte con IA de tu video no salió"
 HEADING = "La Parte con IA {n} de tu video no salió"
 LEAD = (
     "Tu video de {business} está esperando en Por aprobar. La Parte con IA {n} no se pudo "
-    "crear y no se descontó su vista previa. Elige {actions}."
+    "crear y no se descontó su vista previa. {next}"
 )
+CHOOSE = "Elige {actions}."
 #: Making a part again charges one vista previa (`clip_ai_part_actions`, all or nothing);
 #: taking it out charges nothing.
 COST = (
@@ -62,6 +78,39 @@ COST = (
     "video sin ella y tú lo apruebas antes de publicar."
 )
 COST_NO_REMOVE = "Volver a crearla usa una vista previa de tu plan."
+# -- m-25188613: parts after an own video they cannot continue (ux-designer 2026-11-30) --
+#: Why, when ONE part failed so (its code, `part_extend.OwnTailRefused`): the same
+#: sentence as the failed part's detail on the screen.
+OWN_VIDEO_WHY: Mapping[str, str] = OWN_VIDEO_FAILED_TEXTS
+#: The way on is the part's «¿Cómo la hacemos?» on the Clip's screen, where the owner
+#: picks «Nueva» (no button is named after `change_mode`).
+OWN_VIDEO_NEXT = (
+    "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» elige «Nueva», o quita la parte."
+)
+OWN_VIDEO_NEXT_NO_REMOVE = "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» elige «Nueva»."
+OWN_VIDEO_NEXT_MANY = (
+    "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» de cada una elige «Nueva», o "
+    "quita las partes."
+)
+OWN_VIDEO_NEXT_MANY_NO_REMOVE = (
+    "Para terminar tu video, ábrelo y en «¿Cómo la hacemos?» de cada una elige «Nueva»."
+)
+#: «Nueva» makes the part again: one vista previa — never a charge by surprise.
+OWN_VIDEO_COST = (
+    "Quitarla no cuesta nada: armamos tu video sin ella y tú lo apruebas antes de publicar. "
+    "Cambiarla a «Nueva» usa una vista previa."
+)
+OWN_VIDEO_COST_MANY = (
+    "Quitarlas no cuesta nada: armamos tu video sin ellas y tú lo apruebas antes de "
+    "publicar. Cada parte que cambies a «Nueva» usa una vista previa."
+)
+OWN_VIDEO_COST_ADDED = (
+    "Quitarla no cuesta nada: tu video queda como estaba. Cambiarla a «Nueva» usa una vista previa."
+)
+OWN_VIDEO_COST_NO_REMOVE = "Cambiarla a «Nueva» usa una vista previa."
+OWN_VIDEO_COST_MANY_NO_REMOVE = "Cada parte que cambies a «Nueva» usa una vista previa."
+#: Nothing the email can name (only another mode, on the screen): never «Elige» alone.
+NO_CHOICE = "Abre tu video en Por aprobar para ver cómo terminarlo."
 WAIT = (
     "Tienes hasta el {deadline} (hora de {business}). Si no eliges antes, el video se "
     "descarta y habría que crearlo de nuevo."
@@ -73,21 +122,48 @@ HEADING_MANY = "Algunas partes con IA de tu video no salieron"
 #: the owner chooses on the screen, part by part.
 LEAD_MANY = (
     "Tu video de {business} está esperando en Por aprobar. Las Partes con IA {numbers} no "
-    "se pudieron crear y no se descontaron sus vistas previas. Entra a tu video y elige "
-    "qué hacer con cada una: {actions}."
+    "se pudieron crear y no se descontaron sus vistas previas. {next}"
+)
+CHOOSE_MANY = "Entra a tu video y elige qué hacer con cada una: {actions}."
+#: m-25188613: some parts cannot continue the owner's own video and others failed for
+#: another reason — after `CHOOSE_MANY` (the others' actions), the own-video ones apart.
+MIXED_OWN_VIDEO = (
+    "La Parte con IA {n} usa un video que subiste y no se puede continuar. Esa no se "
+    "intenta de nuevo: en «¿Cómo la hacemos?» elige «Nueva», o quítala."
+)
+MIXED_OWN_VIDEO_NO_REMOVE = (
+    "La Parte con IA {n} usa un video que subiste y no se puede continuar. Esa no se "
+    "intenta de nuevo: en «¿Cómo la hacemos?» elige «Nueva»."
+)
+MIXED_OWN_VIDEO_MANY = (
+    "Las Partes con IA {numbers} usan un video que subiste y no se pueden continuar. Esas "
+    "no se intentan de nuevo: en «¿Cómo la hacemos?» de cada una elige «Nueva», o quítalas."
+)
+MIXED_OWN_VIDEO_MANY_NO_REMOVE = (
+    "Las Partes con IA {numbers} usan un video que subiste y no se pueden continuar. Esas "
+    "no se intentan de nuevo: en «¿Cómo la hacemos?» de cada una elige «Nueva»."
 )
 COST_MANY = (
     "Volver a crear una parte usa una vista previa de tu plan. Quitar una parte no cuesta "
     "nada: armamos tu video sin ella y tú lo apruebas antes de publicar."
 )
 COST_MANY_NO_REMOVE = "Volver a crear una parte usa una vista previa de tu plan."
+#: The mixed email: «Nueva» is priced too — never a charge by surprise.
+COST_MANY_MIXED = (
+    "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan. "
+    "Quitar una parte no cuesta nada: armamos tu video sin ella y tú lo apruebas antes de "
+    "publicar."
+)
+COST_MANY_MIXED_NO_REMOVE = (
+    "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan."
+)
 # -- m-25142982: a part added to a made Clip. Its owner's time running out never loses
 # the video: it is assembled without the part, as it was (`ai_parts_gate`, `added`).
 SUBJECT_ADDED = "{business}: la parte con IA que agregaste a tu video no salió"
 HEADING_ADDED = "La parte con IA que agregaste no salió"
 LEAD_ADDED = (
     "Tu video de {business} está esperando en Por aprobar. La parte con IA que agregaste "
-    "no se pudo crear y no se descontó su vista previa. Elige {actions}."
+    "no se pudo crear y no se descontó su vista previa. {next}"
 )
 COST_ADDED = (
     "Volver a crearla usa una vista previa de tu plan. Quitarla no cuesta nada: tu video "
@@ -105,14 +181,33 @@ TEXTS = (
     SUBJECT,
     HEADING,
     LEAD,
+    CHOOSE,
     COST,
     COST_NO_REMOVE,
+    *OWN_VIDEO_WHY.values(),
+    OWN_VIDEO_NEXT,
+    OWN_VIDEO_NEXT_NO_REMOVE,
+    OWN_VIDEO_NEXT_MANY,
+    OWN_VIDEO_NEXT_MANY_NO_REMOVE,
+    OWN_VIDEO_COST,
+    OWN_VIDEO_COST_MANY,
+    OWN_VIDEO_COST_ADDED,
+    OWN_VIDEO_COST_NO_REMOVE,
+    OWN_VIDEO_COST_MANY_NO_REMOVE,
+    NO_CHOICE,
     WAIT,
     SUBJECT_MANY,
     HEADING_MANY,
     LEAD_MANY,
+    CHOOSE_MANY,
+    MIXED_OWN_VIDEO,
+    MIXED_OWN_VIDEO_NO_REMOVE,
+    MIXED_OWN_VIDEO_MANY,
+    MIXED_OWN_VIDEO_MANY_NO_REMOVE,
     COST_MANY,
     COST_MANY_NO_REMOVE,
+    COST_MANY_MIXED,
+    COST_MANY_MIXED_NO_REMOVE,
     SUBJECT_ADDED,
     HEADING_ADDED,
     LEAD_ADDED,
@@ -163,39 +258,87 @@ def ai_part_failure_mail(
     slots: Sequence[int],
     actions: Iterable[str],
     added: bool = False,
+    own_video: Iterable[str] = (),
+    own_slots: Sequence[int] = (),
+    own_removable: bool = True,
 ) -> OutgoingMail:
     """The email of `slots` (the failed parts' places, «Parte con IA n») of one Clip;
-    `actions`: what the owner can ask for on them (`ACTION_WORDS` keys); `added`: the part
-    was added to a made Clip (m-25142982), whose video stays as it was."""
+    `actions`: what the owner can ask for on them (`ACTION_WORDS` keys; in a mixed email,
+    on the parts that did NOT fail for their own video); `added`: the part
+    was added to a made Clip (m-25142982), whose video stays as it was; `own_video`: the
+    codes, when every part failed because it cannot continue the owner's own video
+    (m-25188613) — only «Nueva» on the screen or «Quitar» help; `own_slots`: the places
+    of the parts that failed so, whenever at least one did — with others that failed for
+    another reason, the email names them apart (`MIXED_OWN_VIDEO*`); `own_removable`:
+    whether «Quitar» is offered on every one of them."""
     if not slots:
         raise ValueError("an AI part failure email names at least one part")
     numbers = sorted(set(slots))
+    many = len(numbers) > 1 and not added
     wanted = set(actions)
     choices = action_words(wanted)
-    if not choices:
-        raise ValueError("an AI part failure email offers at least one action")
-    removable = "remove" in wanted
+    own = sorted(set(own_video))
+    own_numbers = sorted(set(own_slots) & set(numbers))
+    mixed = many and not own and bool(own_numbers) and own_numbers != numbers
+    # mixed: `actions` are the OTHER parts' — «Quitar» may be offered on the own-video
+    # ones alone (`own_removable`)
+    removable = "remove" in wanted or (mixed and own_removable)
     deadline = spanish_deadline(wait_until, business_zone(timezone))
-    choice = spanish_choice(choices)
+    if mixed:
+        # the others' actions first, then the own-video parts apart (m-25188613)
+        if len(own_numbers) == 1:
+            apart = (MIXED_OWN_VIDEO if own_removable else MIXED_OWN_VIDEO_NO_REMOVE).format(
+                n=own_numbers[0]
+            )
+        else:
+            apart = (
+                MIXED_OWN_VIDEO_MANY if own_removable else MIXED_OWN_VIDEO_MANY_NO_REMOVE
+            ).format(numbers=spanish_list([str(n) for n in own_numbers]))
+        others = CHOOSE_MANY.format(actions=spanish_choice(choices))
+        # the others with nothing to name: where to look, never «Elige» alone
+        next_step = f"{others if choices else NO_CHOICE} {apart}"
+    elif own:
+        why = OWN_VIDEO_WHY.get(own[0]) if len(own) == 1 and not many else None
+        if many:
+            step = OWN_VIDEO_NEXT_MANY if removable else OWN_VIDEO_NEXT_MANY_NO_REMOVE
+        else:
+            step = OWN_VIDEO_NEXT if removable else OWN_VIDEO_NEXT_NO_REMOVE
+        next_step = f"{why} {step}" if why else step
+    elif not choices:
+        next_step = NO_CHOICE
+    else:
+        choice = spanish_choice(choices)
+        next_step = (CHOOSE_MANY if many else CHOOSE).format(actions=choice)
     if added:
         subject = SUBJECT_ADDED.format(business=business)
         heading = HEADING_ADDED
-        lead = LEAD_ADDED.format(business=business, actions=choice)
-        cost = COST_ADDED if removable else COST_NO_REMOVE
+        lead = LEAD_ADDED.format(business=business, next=next_step)
+        if own:
+            cost = OWN_VIDEO_COST_ADDED if removable else OWN_VIDEO_COST_NO_REMOVE
+        else:
+            cost = COST_ADDED if removable else COST_NO_REMOVE
         wait = WAIT_ADDED.format(business=business, deadline=deadline)
-    elif len(numbers) > 1:
+    elif many:
         subject = SUBJECT_MANY.format(business=business)
         heading = HEADING_MANY
         lead = LEAD_MANY.format(
-            business=business, numbers=spanish_list([str(n) for n in numbers]), actions=choice
+            business=business, numbers=spanish_list([str(n) for n in numbers]), next=next_step
         )
-        cost = COST_MANY if removable else COST_MANY_NO_REMOVE
+        if mixed:
+            cost = COST_MANY_MIXED if removable else COST_MANY_MIXED_NO_REMOVE
+        elif own:
+            cost = OWN_VIDEO_COST_MANY if removable else OWN_VIDEO_COST_MANY_NO_REMOVE
+        else:
+            cost = COST_MANY if removable else COST_MANY_NO_REMOVE
         wait = WAIT.format(business=business, deadline=deadline)
     else:
         subject = SUBJECT.format(business=business)
         heading = HEADING.format(n=numbers[0])
-        lead = LEAD.format(business=business, n=numbers[0], actions=choice)
-        cost = COST if removable else COST_NO_REMOVE
+        lead = LEAD.format(business=business, n=numbers[0], next=next_step)
+        if own:
+            cost = OWN_VIDEO_COST if removable else OWN_VIDEO_COST_NO_REMOVE
+        else:
+            cost = COST if removable else COST_NO_REMOVE
         wait = WAIT.format(business=business, deadline=deadline)
     return render_mail(
         to=to,

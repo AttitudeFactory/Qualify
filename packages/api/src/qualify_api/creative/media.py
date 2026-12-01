@@ -111,6 +111,7 @@ from qualify_creative.compose import (
 )
 from qualify_creative.effects import measured_on_model
 from qualify_creative.enums import (
+    OWN_VIDEO_FAILED_TEXTS,
     AdImageMode,
     AvatarSource,
     AwarenessLevel,
@@ -6870,8 +6871,9 @@ class MediaProducer:
         m-25188613: the file is measured FIRST (its video track, `own_video_ends`) and
         the tail, the cut and the quote (`input_seconds`) all come from that one end
         (`part_extend.own_tail`): an `end_s` a few ms past the picture is held to it.
-        Refused before any spend, in the owner's words: an `end_s` further past the file
-        (`extend_own_video_past_end`) or a stretch under 2 s (`extend_own_video_short`).
+        Refused before any spend, in the owner's words and with that code as the part's
+        `failure_reason`: an `end_s` further past the file (`extend_own_video_past_end`)
+        or a stretch under 2 s (`extend_own_video_short`).
         Refused as `part_failed`: the switch off, a file of another business, a file that
         cannot be read or cut."""
         import tempfile  # noqa: PLC0415
@@ -6886,7 +6888,6 @@ class MediaProducer:
             own_video_ends,
         )
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
-            ai_part_text,
             clip_extend_own_video_on,
         )
 
@@ -6920,9 +6921,13 @@ class MediaProducer:
                 )
             except OwnTailRefused as exc:
                 logger.info("part %s: own video refused (%s): %s", draft_id, exc.code, exc)
+                # the contract's code (m-25188613): the same video fails again, so the
+                # part offers no «Reintentar» (`part_progress.failed_part`). Its detail
+                # says why and promises no action: on a failed part the editor's
+                # «Alarga el tramo» is no longer there (ux-designer)
                 raise _MediaFailed(
-                    FailureReason.PART_FAILED.value,
-                    ai_part_text(exc.code) or PART_FAILED_TEXT,
+                    FailureReason(exc.code).value,
+                    OWN_VIDEO_FAILED_TEXTS.get(exc.code) or PART_FAILED_TEXT,
                     raw=f"{exc.code}: {exc}",
                 ) from exc
             except VideoSourceError as exc:

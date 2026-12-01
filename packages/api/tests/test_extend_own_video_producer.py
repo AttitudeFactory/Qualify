@@ -1,6 +1,7 @@
 """m-25129406: the producer's half of «Sigue a la anterior» after the owner's OWN video —
 `MediaProducer._own_extend_source` cuts the last seconds of the stretch into the part's
-own folder for Seedance to continue, or refuses before any spend (`part_failed`). Behind
+own folder for Seedance to continue, or refuses before any spend (`part_failed`, or the
+contract's `extend_own_video_*` code for a stretch it cannot continue). Behind
 `QUALIFY_CLIP_EXTEND_OWN_VIDEO` (off). Offline: no vendor is called, the video is made
 here."""
 
@@ -10,6 +11,7 @@ import json
 from uuid import uuid4
 
 import pytest
+from qualify_creative.enums import OWN_VIDEO_FAILED_TEXTS
 from qualify_creative.schemas import SourceSegment
 
 from qualify_api.creative.media import _MediaFailed, _Saver
@@ -103,10 +105,20 @@ def test_a_stretch_under_two_seconds_fails_before_anything_is_cut(switch_on: Non
     store = ReadingStore({OWN: _video_with_sound_bytes(1.9, 0.5)})
     with pytest.raises(_MediaFailed) as refused:
         _call(store, _own(0.0, 1.9))
-    assert refused.value.failure == "part_failed"
-    # refused by the tail rule itself, before the file is cut, in the owner's words
-    # (m-25188613)
+    # refused by the tail rule itself, before the file is cut, in the owner's words and
+    # with the contract's code (m-25188613): no «Reintentar» for the same video
+    assert refused.value.failure == "extend_own_video_short"
+    assert refused.value.detail == OWN_VIDEO_FAILED_TEXTS["extend_own_video_short"]
     assert (refused.value.raw or "").startswith("extend_own_video_short")
+    assert not any("extend-source-own" in key for key in store.files)
+
+
+def test_a_stretch_marked_past_the_files_end_fails_with_its_own_code(switch_on: None) -> None:
+    store = ReadingStore({OWN: _video_with_sound_bytes(4.0, 0.5)})
+    with pytest.raises(_MediaFailed) as refused:
+        _call(store, _own(0.0, 6.0))
+    assert refused.value.failure == "extend_own_video_past_end"
+    assert refused.value.detail == OWN_VIDEO_FAILED_TEXTS["extend_own_video_past_end"]
     assert not any("extend-source-own" in key for key in store.files)
 
 

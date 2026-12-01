@@ -537,7 +537,12 @@ def test_the_owners_words_after_the_ux_review(monkeypatch: pytest.MonkeyPatch) -
         "Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo."
     )
     assert ap.ai_part_text("extend_own_video_short") == (
-        "Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva»."
+        "El tramo que usas del video que subiste dura menos de 2 segundos. Alarga el tramo "
+        "o elige «Nueva»."
+    )
+    assert ap.ai_part_text("extend_own_video_past_end") == (
+        "El video que subiste termina antes del final del tramo que marcaste. Acorta el "
+        "tramo o elige «Nueva»."
     )
     # with the switch off, the words of PR 1; on, a photo is what is left to refuse
     assert ap.ai_part_text("extend_after_own_media") == ap.AI_PART_TEXTS["extend_after_own_media"]
