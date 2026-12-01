@@ -111,7 +111,7 @@ cambia el modelo de composición es **ADR 52** (`docs/adr-52-estilo-de-marca-ver
 | m-25017308 Tipo «Otros» | **Se queda, aparcada** (P3) | Cuando salga, usa recetas del sistema en vez de los 7 diseños. |
 | m-25017309 Pantalla en cuatro pasos | **Se queda, se re-alcanza** | El paso «tipo» muestra las recetas y las plantillas; espera a la Fase 2 de esta épica para no rediseñar dos veces. |
 | m-25017310 «Repetir este diseño» | **Reemplazada** por esta épica | El sistema visual *es* el estilo del negocio; los ajustes de un toque (m-25042566) cubren «me gustó así». |
-| Arreglo de «foto reducida» (CAPA-004 A) | **Cerrada sin construir (F11, 2026-12-01): m-25042572** | El defecto está en producción para todo negocio sin estilo y el respaldo de 7 diseños sigue, así que se arregla pase lo que pase con el spike. Espera la elección del fundador entre «recortar para llenar» (opción 1, recomendada en CAPA-004) y «franja más baja» (opción 2); no la ha respondido. Para negocios con estilo, lo cubren las recetas. |
+| Arreglo de «foto reducida» (CAPA-004 A) | **Cerrada sin construir (F11, 2026-12-01): m-25042572** | No se arregla (F11); los negocios que sigan en los 7 diseños conservan el defecto. |
 | m-25017286/287/288/292/293/294/295/297/298/299/311/313 | **Se quedan** | Son pipeline y carrusel; funcionan igual con recetas. |
 | m-25019811…m-25019827 | **Se quedan** | Deudas del pipeline, ajenas a esta decisión. |
 
@@ -392,7 +392,7 @@ primera vez que la marca tiene logo (subido o aceptado desde su red, m-25195038)
 ronda automática y gratis (`request_key = hash(brand_id, 'auto_first')`). Sin logo, en «Tu marca»:
 **«Para mostrarte cómo se vería tu marca, falta: tu logo.»** con **«Subir logo»** (pendiente de UX); el negocio no queda
 bloqueado. Sin productos, las muestras usan fotos de Instagram o TikTok según m-25195545. Corre
-también para negocios existentes (F9). Nunca en el Alta. **Evidencia** `[V]` SISVIS-002: con solo el nombre no sale nada
+también para negocios existentes *(nuestro, de F9)*. Nunca en el Alta. **Evidencia** `[V]` SISVIS-002: con solo el nombre no sale nada
 publicable; con logo + 1 producto con foto y precio, sí.
 
 **m-25042555 — Propuestas de la IA.** Claude Opus 5.5 (F7; *(nuestro)* esfuerzo `high`; esquema v1) propone N
