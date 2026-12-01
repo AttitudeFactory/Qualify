@@ -93,6 +93,7 @@ import re
 from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Literal
 
@@ -163,6 +164,17 @@ CTX_CATEGORIES_PAGE: Final = "products_categories_page"
 CTX_PAYMENT: Final = "payment"
 CTX_PAYMENT_HANDOFF: Final = "payment_handoff"
 _PRODUCTS_VIEW_KEYS: Final = (CTX_PRODUCTS_PAGE, CTX_PRODUCTS_CATEGORY, CTX_CATEGORIES_PAGE)
+# The cart's lifecycle (Bianki, 2026-11-30): the last customer step that found a cart
+# (ISO instant, stamped by `touch_order`) and the notice about lines the live catalog
+# dropped or repriced, shown once.
+CTX_ORDER_TOUCHED_AT: Final = "order_touched_at"
+CTX_ORDER_NOTICE: Final = "order_notice"
+#: An unfinished cart is dropped after this long without a customer message.
+CART_IDLE_TTL: Final = timedelta(hours=6)
+ORDER_DROPPED_NOTICE: Final = "Quitamos de tu pedido {names} porque ya no está disponible."
+ORDER_REPRICED_NOTICE: Final = "El precio de {names} cambió; abajo va el precio de hoy."
+#: Option ids that cancel the order wherever they sit (the starter's `cancelar`).
+_CANCEL_OPTION_IDS: Final = frozenset({"cancel", "cancelar", "cancelar_pedido", "cancel_order"})
 
 _YES_WORDS: Final = frozenset({"si", "s", "yes", "y", "claro", "dale", "ok", "confirmo"})
 _NO_WORDS: Final = frozenset({"no", "n", "nop", "nope"})
@@ -393,21 +405,56 @@ def format_money(amount: Decimal, currency: str | None) -> str:
     return f"{currency} {num}" if currency else num
 
 
-def order_total(order: Sequence[dict[str, Any]]) -> tuple[Decimal, str | None]:
-    """Sum of `qty * price` over the lines that carry a price, plus the first currency
-    seen (a menu sells in one currency; mixing is the adapter's bug, not handled here)."""
-    total = Decimal("0")
-    currency: str | None = None
+def _line_currency(line: dict[str, Any]) -> str:
+    """The line's own currency code (`""` when it has none — never borrowed from
+    another line: a COP line must never be labelled USD)."""
+    code = line.get("currency")
+    return code.strip().upper() if isinstance(code, str) else ""
+
+
+def order_totals(order: Sequence[dict[str, Any]]) -> dict[str, Decimal]:
+    """One total per currency (`""` = lines without a currency), currencies sorted, over
+    the lines that carry a readable price. Amounts in different currencies are NEVER
+    added together and never converted (Bianki, 2026-11-30: «USD 58.007» was COP 58.000
+    plus USD 7). An order with no priced line gives `{}`."""
+    totals: dict[str, Decimal] = {}
     for line in order:
-        price = line.get("price")
-        if price is None:
+        if not isinstance(line, dict) or line.get("price") is None:
             continue
         try:
-            total += Decimal(str(price)) * int(line.get("qty", 1))
+            amount = Decimal(str(line["price"])) * int(line.get("qty", 1))
         except (InvalidOperation, ValueError, TypeError):
             continue
-        currency = currency or line.get("currency")
-    return total, currency
+        if not amount.is_finite():
+            continue
+        code = _line_currency(line)
+        totals[code] = totals.get(code, Decimal("0")) + amount
+    return dict(sorted(totals.items()))
+
+
+def format_totals(totals: dict[str, Decimal]) -> str:
+    """«COP 58.000 + USD 7» — one amount per currency, in `order_totals`' order; «0»
+    for an order with no priced line (as before)."""
+    if not totals:
+        return format_money(Decimal("0"), None)
+    return " + ".join(format_money(amount, code or None) for code, amount in totals.items())
+
+
+def order_total_label(order: Sequence[dict[str, Any]]) -> str:
+    """The order's total as the customer reads it (`format_totals(order_totals(…))`)."""
+    return format_totals(order_totals(order))
+
+
+def order_total(order: Sequence[dict[str, Any]]) -> tuple[Decimal, str | None]:
+    """`(total, currency)` of an order in ONE currency. An order in several currencies
+    has no single total: `(Decimal("0"), None)` — use `order_totals` for it."""
+    totals = order_totals(order)
+    if len(totals) > 1:
+        return Decimal("0"), None
+    if not totals:
+        return Decimal("0"), None
+    ((code, amount),) = totals.items()
+    return amount, code or None
 
 
 def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
@@ -417,7 +464,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
         text = f"{qty} x {line['name']}"
         if line.get("price") is not None:
             unit = Decimal(str(line["price"]))
-            text += f" — {format_money(unit * qty, line.get('currency'))}"
+            text += f" — {format_money(unit * qty, _line_currency(line) or None)}"
         lines.append(text)
     return lines
 
@@ -439,13 +486,174 @@ def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
     )
 
 
+# --- The cart's lifecycle (Bianki, 2026-11-30) -------------------------------------
+
+
+def _clear_order(context: dict[str, Any]) -> None:
+    """Empty the working cart: lines, «Confirmar», a payment step in progress, the
+    activity stamp and any pending notice. The recorded order (`_order`) is not touched."""
+    for key in (
+        CTX_ORDER,
+        CTX_ORDER_CONFIRMED,
+        CTX_PAYMENT,
+        CTX_PAYMENT_HANDOFF,
+        CTX_ORDER_TOUCHED_AT,
+        CTX_ORDER_NOTICE,
+    ):
+        context.pop(key, None)
+
+
+def _has_cart(context: dict[str, Any]) -> bool:
+    return bool(context.get(CTX_ORDER)) or bool(context.get(CTX_ORDER_CONFIRMED))
+
+
+def _pop_order_notice(context: dict[str, Any]) -> str | None:
+    notice = context.pop(CTX_ORDER_NOTICE, None)
+    return notice if isinstance(notice, str) and notice else None
+
+
+def _names(names: Sequence[str]) -> str:
+    quoted = [f"«{n}»" for n in dict.fromkeys(n for n in names if n)]
+    if len(quoted) <= 1:
+        return "".join(quoted)
+    return ", ".join(quoted[:-1]) + " y " + quoted[-1]
+
+
+def _same_price(line: dict[str, Any], item: CatalogItem) -> bool:
+    try:
+        old = Decimal(str(line["price"])) if line.get("price") is not None else None
+    except (InvalidOperation, ValueError):
+        old = None
+    return old == item.price_amount and _line_currency(line) == (item.price_currency or "")
+
+
+def refresh_order(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> None:
+    """Re-read every cart line from the LIVE catalog (`context` mutated): name, price and
+    currency come from the product as it is now; a product no longer offered (inactive
+    or deleted — the catalog holds only active ones) leaves the cart. When a price
+    changed or a product left, a notice for the customer is kept under
+    `CTX_ORDER_NOTICE` and shown once, on top of the next order summary (or of «¿Cómo
+    quieres pagar?»). A cart stored in an older shape is read the same way."""
+    order = context.get(CTX_ORDER)
+    if not isinstance(order, list) or not order:
+        return
+    by_id = {item.product_id: item for item in catalog}
+    kept: list[dict[str, Any]] = []
+    dropped: list[str] = []
+    repriced: list[str] = []
+    for line in order:
+        if not isinstance(line, dict):
+            continue
+        item = by_id.get(str(line.get("product_id")))
+        if item is None:
+            dropped.append(str(line.get("name") or "").strip())
+            continue
+        if not _same_price(line, item):
+            repriced.append(item.name)
+        kept.append(
+            {
+                **line,
+                "name": item.name,
+                "price": str(item.price_amount) if item.price_amount is not None else None,
+                "currency": item.price_currency or None,
+            }
+        )
+    if kept == order:
+        return
+    if kept:
+        context[CTX_ORDER] = kept
+    else:
+        context.pop(CTX_ORDER, None)
+    parts: list[str] = []
+    if dropped:
+        parts.append(ORDER_DROPPED_NOTICE.format(names=_names(dropped)))
+    if repriced:
+        parts.append(ORDER_REPRICED_NOTICE.format(names=_names(repriced)))
+    if parts:
+        previous = context.get(CTX_ORDER_NOTICE)
+        text = " ".join(parts)
+        context[CTX_ORDER_NOTICE] = (
+            f"{previous} {text}" if isinstance(previous, str) and previous else text
+        )
+
+
+def _when(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def expire_stale_order(
+    state: ThreadMenuState,
+    *,
+    now: datetime,
+    last_activity: datetime | None = None,
+    idle: timedelta = CART_IDLE_TTL,
+) -> ThreadMenuState:
+    """An unfinished cart (lines, or «Confirmar» pressed and the address never sent) is
+    dropped after `idle` without a customer message: the state comes back with the cart
+    emptied and the thread idle (`node_id=None`), so the next message starts from the
+    menu. The activity instant is `CTX_ORDER_TOUCHED_AT` (stamped by `touch_order` on
+    every customer step); a cart stored before that stamp existed uses `last_activity`
+    (the row's `updated_at`) and, without it, is treated as expired — such a cart is at
+    least as old as this rule. A recorded order (`_order`) is never touched."""
+    if not _has_cart(state.context):
+        return state
+    touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
+    try:
+        fresh = touched is not None and now - touched < idle
+    except TypeError:  # a naive stored instant: not comparable, treat as stale
+        fresh = False
+    if fresh:
+        return state
+    context = copy.deepcopy(state.context)
+    _clear_order(context)
+    _clear_view(context)
+    return replace(state, node_id=None, context=context, attempts=0)
+
+
+def touch_order(context: dict[str, Any], now: datetime) -> None:
+    """Stamp the cart's last customer activity (`context` mutated); no cart, no stamp."""
+    if _has_cart(context):
+        context[CTX_ORDER_TOUCHED_AT] = now.isoformat()
+    else:
+        context.pop(CTX_ORDER_TOUCHED_AT, None)
+
+
+def _cancel_targets(definition: MenuDefinition) -> frozenset[str]:
+    """The nodes an `order_summary` sends «Cancelar» to — whatever the owner named them —
+    except the start node (going back to the menu is not, by itself, a cancellation)."""
+    return frozenset(
+        n.cancel_next
+        for n in definition.nodes.values()
+        if isinstance(n, OrderSummaryNode) and n.cancel_next != definition.start_node
+    )
+
+
+def _cancels_order(definition: MenuDefinition, option_id: str, target: str) -> bool:
+    """A button/list option cancels the order when it leads where an order summary's
+    «Cancelar» leads, or its id says so (`cancel`, `cancelar`, `cancelar_pedido`…)."""
+    norm = normalize_keyword(option_id).replace(" ", "_")
+    return target in _cancel_targets(definition) or norm in _CANCEL_OPTION_IDS
+
+
 def _summary(state: ThreadMenuState, node_id: str) -> dict[str, Any]:
     order = state.order
+    totals = order_totals(order)
     total, currency = order_total(order)
     return {
         "order": order,
+        # One currency: `total` + `currency`, as always. Several: `total` "0", `currency`
+        # None and one decimal string per currency under `totals` — the shape of a
+        # catalog cart's record (`orders.cart_record`).
         "total": str(total),
         "currency": currency,
+        **({"totals": {c: str(a) for c, a in totals.items()}} if len(totals) > 1 else {}),
         "order_confirmed": bool(state.context.get(CTX_ORDER_CONFIRMED, False)),
         "collected": state.collected,
         "node_id": node_id,
@@ -841,9 +1049,11 @@ def render_node(
             actions.append(send)
         elif isinstance(node, OrderSummaryNode):
             order = context.get(CTX_ORDER, [])
-            total, currency = order_total(order)
             lines = _order_lines(order) or [node.empty_line]
-            body = "\n".join(lines) + "\n\n" + node.body.format(total=format_money(total, currency))
+            body = "\n".join(lines) + "\n\n" + node.body.format(total=order_total_label(order))
+            notice = _pop_order_notice(context)
+            if notice:
+                body = f"{notice}\n\n{body}"
             actions.append(
                 SendButtons(
                     body=_with_help(_clip(body, BODY_MAX_LEN), help_line),
@@ -926,18 +1136,28 @@ def payment_card_caption(
     *,
     total: Decimal | None = None,
     order_currency: str | None = None,
+    totals: dict[str, Decimal] | None = None,
     limit: int = MAX_CAPTION_LEN,
 ) -> str:
     """The card's text (spec §3): instructions, «Total: …» (when there is an order),
     «Te confirmamos el monto en …» when the method's currency is not the order's (never
     converted here), then what to do now. Within a caption's 1024 characters: only the
     instructions are ever shortened. `limit`: another channel's budget (Instagram's
-    1000-character message, m-25143229) — the ending is kept, the instructions clipped."""
+    1000-character message, m-25143229) — the ending is kept, the instructions clipped.
+
+    `totals` (one amount per currency, `order_totals`) wins over `total` +
+    `order_currency`. An order in several currencies shows every amount («Total: COP
+    58.000 + USD 7») — the customer sees what they ordered, never a made-up sum — and,
+    when the method has a currency, «Te confirmamos el monto en …»: one method cannot
+    take two currencies at once, so a person settles the amount (nothing is converted)."""
+    if totals is None and total is not None:
+        totals = {(order_currency or "").strip().upper(): total}
     tail: list[str] = []
-    if total is not None:
-        tail.append(PAYMENT_TOTAL_LINE.format(total=format_money(total, order_currency)))
+    if totals:
+        tail.append(PAYMENT_TOTAL_LINE.format(total=format_totals(totals)))
         method_currency = (option.currency or "").strip().upper()
-        if method_currency and method_currency != (order_currency or "").strip().upper():
+        sole = next(iter(totals)) if len(totals) == 1 else None
+        if method_currency and method_currency != sole:
             tail.append(PAYMENT_CURRENCY_LINE.format(currency=currency_words(method_currency)))
     closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
     tail_text = "\n".join(tail)
@@ -950,11 +1170,17 @@ def payment_card_caption(
 
 
 def payment_card(
-    option: PaymentOption, *, total: Decimal | None = None, order_currency: str | None = None
+    option: PaymentOption,
+    *,
+    total: Decimal | None = None,
+    order_currency: str | None = None,
+    totals: dict[str, Decimal] | None = None,
 ) -> SendPaymentCard:
     return SendPaymentCard(
         method_id=option.id,
-        caption=payment_card_caption(option, total=total, order_currency=order_currency),
+        caption=payment_card_caption(
+            option, total=total, order_currency=order_currency, totals=totals
+        ),
         qr_media_key=option.qr_media_key,
         brand_id=option.brand_id,
     )
@@ -970,8 +1196,10 @@ def _payment_description(option: PaymentOption) -> str | None:
 def _payment_question(
     state: ThreadMenuState, options: Sequence[PaymentOption], help_line: str | None = None
 ) -> SendButtons | SendList:
-    total, currency = order_total(state.order)
-    body = _with_help(PAYMENT_QUESTION.format(total=format_money(total, currency)), help_line)
+    body = _with_help(PAYMENT_QUESTION.format(total=order_total_label(state.order)), help_line)
+    notice = state.context.get(CTX_ORDER_NOTICE)
+    if isinstance(notice, str) and notice:
+        body = _clip(f"{notice}\n\n{body}", BODY_MAX_LEN)
     if len(options) <= MAX_PAYMENT_BUTTONS:
         buttons = [Button(f"{PAYMENT_ROW_PREFIX}{o.id}", _clip(o.name, 20)) for o in options]
         if len(options) < MAX_PAYMENT_BUTTONS:
@@ -1023,7 +1251,9 @@ def _hold_for_payment(
     waiting = replace(
         result.state, node_id=PAYMENT_NODE_ID, paused=False, context=context, attempts=0
     )
-    return RenderResult([*result.actions[:-2], _payment_question(waiting, options)], waiting)
+    question = _payment_question(waiting, options)
+    context.pop(CTX_ORDER_NOTICE, None)  # told once, with this question
+    return RenderResult([*result.actions[:-2], question], waiting)
 
 
 def _payment_handoff(
@@ -1072,7 +1302,6 @@ def _at_payment(
             return _payment_handoff(definition, state, catalog, {"choice": PAYMENT_CHOICE_NONE})
         question = _payment_question(state, options, PAYMENT_HELP_LINE)
         return RenderResult([question], replace(state, attempts=state.attempts + 1))
-    total, currency = order_total(state.order)
     choice = {
         "choice": PAYMENT_CHOICE_METHOD,
         "method_id": option.id,
@@ -1080,7 +1309,7 @@ def _at_payment(
         "currency": option.currency,
         "pay_on_delivery": option.pay_on_delivery,
     }
-    card = payment_card(option, total=total, order_currency=currency)
+    card = payment_card(option, totals=order_totals(state.order))
     return _payment_handoff(definition, state, catalog, choice, before=(card,))
 
 
@@ -1165,6 +1394,19 @@ def _validate_collect(node: CollectNode, inbound: Inbound) -> tuple[bool, Any]:
     return (True, answer) if answer else (False, None)
 
 
+def _maybe_cancel(
+    definition: MenuDefinition, state: ThreadMenuState, option_id: str, target: str
+) -> ThreadMenuState:
+    """«Cancelar pedido» empties the cart on EVERY route, not only from the order
+    summary: the starter's «Producto agregado» buttons lead to the same «Pedido
+    cancelado» text, and menus already published keep that shape (Bianki, 2026-11-30)."""
+    if not _cancels_order(definition, option_id, target) or not _has_cart(state.context):
+        return state
+    context = copy.deepcopy(state.context)
+    _clear_order(context)
+    return replace(state, context=context)
+
+
 def _handle_at_node(
     definition: MenuDefinition,
     state: ThreadMenuState,
@@ -1178,6 +1420,7 @@ def _handle_at_node(
         if picked is None:
             return None
         target = next(o.next for o in node.options if o.id == picked)
+        state = _maybe_cancel(definition, state, picked, target)
         return render_node(definition, target, state, catalog)
 
     if isinstance(node, ListNode):
@@ -1186,6 +1429,7 @@ def _handle_at_node(
         if picked is None:
             return None
         target = next(r.next for r in rows if r.id == picked)
+        state = _maybe_cancel(definition, state, picked, target)
         return render_node(definition, target, state, catalog)
 
     if isinstance(node, ProductsNode):
@@ -1255,8 +1499,7 @@ def _handle_at_node(
         elif picked == ORDER_ADD_MORE_ID:
             target = node.add_more_next
         else:
-            context.pop(CTX_ORDER, None)
-            context.pop(CTX_ORDER_CONFIRMED, None)
+            _clear_order(context)
             target = node.cancel_next
         return render_node(definition, target, replace(state, context=context), catalog)
 
@@ -1329,14 +1572,27 @@ def step(
     *,
     catalog: Sequence[CatalogItem] = (),
     payment_methods: Sequence[PaymentOption] = (),
+    live_catalog: bool = False,
 ) -> StepResult:
     """Advance one thread by one inbound event. See the module docstring for the rules.
     `payment_methods` are the business's active methods (m-24955648); empty keeps the
     flow exactly as before the payment step existed. They reach the «Formas de pago»
-    answer's rendering through `_OFFERED` for this call only (no global state left)."""
+    answer's rendering through `_OFFERED` for this call only (no global state left).
+
+    `live_catalog=True` says `catalog` is the business's catalog as it is NOW (the
+    handler's): the cart is re-read from it first (`refresh_order`), so a changed price
+    or a product no longer offered is never shown stale. Left `False` (a test, a
+    preview with a partial catalog) the cart is kept as stored."""
     token = _OFFERED.set(payment_methods)
     try:
-        return _step(definition, state, inbound, catalog=catalog, payment_methods=payment_methods)
+        return _step(
+            definition,
+            state,
+            inbound,
+            catalog=catalog,
+            payment_methods=payment_methods,
+            live_catalog=live_catalog,
+        )
     finally:
         _OFFERED.reset(token)
 
@@ -1348,9 +1604,15 @@ def _step(
     *,
     catalog: Sequence[CatalogItem],
     payment_methods: Sequence[PaymentOption],
+    live_catalog: bool,
 ) -> StepResult:
     if state.paused:
         return StepResult([], state, False)
+    before = state.context
+    if live_catalog and state.context.get(CTX_ORDER):
+        context = copy.deepcopy(state.context)
+        refresh_order(context, catalog)
+        state = replace(state, context=context)
 
     entry = definition.entry
     result: RenderResult
@@ -1390,14 +1652,25 @@ def _step(
     if held is not None:
         result = held
     actions = list(result.actions)
-    if result.state.context != state.context:
+    if result.state.context != before:
         actions.append(SetContext(copy.deepcopy(result.state.context)))
     handed_off = any(isinstance(a, Handoff) for a in actions)
     return StepResult(actions, result.state, handed_off)
 
 
 __all__ = [
+    "CART_IDLE_TTL",
     "CATEGORIES_BACK_LABEL",
+    "CTX_ORDER_NOTICE",
+    "CTX_ORDER_TOUCHED_AT",
+    "ORDER_DROPPED_NOTICE",
+    "ORDER_REPRICED_NOTICE",
+    "expire_stale_order",
+    "format_totals",
+    "order_total_label",
+    "order_totals",
+    "refresh_order",
+    "touch_order",
     "CATEGORIES_BACK_ROW_ID",
     "CATEGORIES_MORE_LABEL",
     "CATEGORIES_MORE_ROW_PREFIX",
