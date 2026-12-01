@@ -8,7 +8,9 @@
 > - Historia m-25042543 («tabla de opciones del recorte»), que desbloquea a m-25042551 («producto
 >   recortado sobre el disco»), épica m-25042540.
 > - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
->   reescribió el 2026-11-30 con RECORTE-002 y le agregó RECORTE-003.
+>   reescribió el 2026-11-30 con RECORTE-002 y le agregó RECORTE-003. Corregida el 2026-12-01
+>   tras una revisión independiente (dónde se midió cada dato del servidor, vara de trabajo,
+>   cobro en creaciones abierto, huecos ya cerrados por RECORTE-003).
 
 ## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
 
@@ -18,13 +20,17 @@
 - **Quedan rechazados**, con la misma fecha:
   - todo modelo propio en nuestro servidor (BiRefNet, IS-Net, U²-Net, opciones A y B);
   - agrandar el servidor para el recorte (ver la sección siguiente).
-- **El control previo (RECORTE-003) se hizo el mismo día y cumple la vara del fundador:** Seedream
-  cambió el producto en **1 de 30 fotos reales**, y la vara era 1 de cada 10. El detalle está en
+- **El control previo (RECORTE-003) se hizo el mismo día y cumple la vara de trabajo propuesta:**
+  Seedream cambió el producto en **1 de 30 fotos reales**, y la vara era 1 de cada 10. Esa vara la
+  propuso data-scientist-fde; el fundador la aceptó de forma implícita al aprobar el control, **no
+  quedó registrada como decisión suya**. El detalle está en
   §1 y en `docs/recorte-producto-medicion.md`, en la rama del spike.
 
 ### Lo que tiene que incluir la historia de construcción m-25042551
 
-1. **Regla de clave de color:**
+1. **Regla de clave de color** — **propuesta [H], no medida como regla:** sale de RECORTE-003
+   (el verde pasó 10 de 10; el magenta pasó 3 de 8 y nunca se probó con las combinaciones de
+   botellas verdes). La confirma la historia de sombras y clave antes de cerrar m-25042551:
    - verde por defecto;
    - magenta si el producto tiene verde saturado (por ejemplo, más del 2 % del centro de la foto
      con verde dominante);
@@ -49,8 +55,8 @@
      marca**, como hoy.
 5. **Procedencia** en cada recorte: modelo, versión del prompt (`recorte-foto-v2`), versión del
    recorte, clave usada y foto de origen. La foto original siempre se guarda.
-6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. Se cobra como una
-   figurita, en creaciones.
+6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. **Si se cobra en
+   creaciones (como una figurita) no está decidido:** es la pregunta abierta 5 de la épica.
 
 ## Decisión del fundador (2026-11-30, primera parte): nada de modelo propio ni de servidor más grande
 
@@ -93,18 +99,20 @@ etiqueta más débil de sus datos.
 - Con 100 negocios estimamos [H] ~5–10 fotos por negocio al darse de alta y ~2–3 al mes después. Eso
   da **~250 recortes al mes** en régimen, más 500–1.000 en el mes en que entran.
 
-**Servidor.** Lo medimos en el servidor el 2026-11-27 a las 05:12 UTC, la hora más tranquila [V]:
+**Servidor.** En el servidor real **no se midió nada corriendo**: solo hubo lecturas de solo
+lectura el 2026-11-27 a las 05:12 UTC, la hora más tranquila. Cada fila dice de dónde sale:
 
-| Dato | Valor |
-|---|---|
-| CPU | **2 vCPU** (`nproc`) |
-| RAM | **3,8 GB** en total, **1,2 GB disponibles** |
-| Swap | 2 GB, con 331 MB ya en uso |
-| Carga | 0,14 |
-| Topes de memoria de los contenedores (`mem_limit`) | Suman **~7,0 GB**. Ese total es una cuenta nuestra sobre `deploy/docker-compose.prod.yml` |
-| Uso real de los contenedores | ~2,0 GB de Qualify y ~0,2 GB de Pedidos y otro producto |
-| Reflex | 356 de 768 MB |
-| render | 48 de 1.536 MB en reposo; pico medido de 327 MB por pieza (spike §7.5) |
+| Dato | Valor | Dónde y cómo |
+|---|---|---|
+| CPU | **2 vCPU** | Lectura en el servidor (`nproc`) [V] |
+| RAM | **3,8 GB** en total, **1,2 GB disponibles** | Lectura en el servidor (`free`) [V] |
+| Swap | 2 GB, con 331 MB ya en uso | Lectura en el servidor (`free`) [V] |
+| Carga | 0,14 | Lectura en el servidor, un solo instante [V] |
+| Topes de memoria de los contenedores (`mem_limit`) | Suman **~7,0 GB** | Cuenta nuestra sobre `deploy/docker-compose.prod.yml`, no una lectura |
+| Uso real de los contenedores | ~2,0 GB de Qualify y ~0,2 GB de Pedidos y otro producto | Lectura en el servidor (`docker stats`), un solo instante [V] |
+| Reflex | 356 de 768 MB | Lectura en el servidor (`docker stats`) [V] |
+| render en reposo | 48 de 1.536 MB | Lectura en el servidor (`docker stats`) [V] |
+| render, pico por pieza | 327 MB | **Medido en local**, en la imagen de render de producción (arm64, `--memory 1536m`), no en el servidor (spike §7.5) |
 
 > **Diferencia con los documentos.** La memoria del repositorio y el encargo llaman a este servidor
 > «CAX21 de 4 GB». Según la lista de Hetzner, 2 vCPU y 4 GB es un **CAX11**. Un **CAX21 tiene
@@ -127,7 +135,7 @@ El detalle está en `docs/modelos-generativos/pruebas.md` § RECORTE-002, en la 
 
 | Ruta | Calidad | Costo y tiempo por foto | Lo que se rompe |
 |---|---|---|---|
-| Seedream 5.0 pro redibuja el producto sobre verde plano + `kawaii.cut_out` (el camino de las figuritas) | A la par del techo en botellas y estudio. **Conserva la etiqueta y su texto**, incluido el teléfono impreso. Quita las manos | US$0,045 · 26–33 s | Halo verde fino: la corrección de borde de `chroma_key` es solo para magenta. Deja bandejas y la máquina del trompo. (Fe de erratas, RECORTE-003: el «producto inventado» ya estaba en la foto, cortado por el borde.) |
+| Seedream 5.0 pro redibuja el producto sobre verde plano + `kawaii.cut_out` (el camino de las figuritas) | A la par del techo en botellas y estudio. **Conserva la etiqueta y su texto**, incluido el teléfono impreso. Quita las manos | US$0,045 · 26–33 s | Halo verde fino con la corrección de borde de entonces, que era solo para magenta (*historia:* RECORTE-003 lo cerró con la corrección que sigue a la clave, halo 0 %). Deja bandejas y la máquina del trompo. (Fe de erratas, RECORTE-003: el «producto inventado» ya estaba en la foto, cortado por el borde.) |
 | Seedream 5.0 lite, igual | Misma forma y colores | US$0,035 · 28–46 s | **Deforma el texto de las etiquetas chicas** |
 | Claude Sonnet 5.5 (esfuerzo bajo) dibuja polígonos y Remotion enmascara la foto real | Píxeles reales, pero el borde es grueso: corta los costados de las botellas y deja restos de fondo | US$0,010–0,025 · 4–11 s | Falla en un primer plano desenfocado. 1 de 11 respuestas no pasó la validación |
 | BytePlus: recorte propio | **No existe** en ModelArk. Lo más cercano es `layer_decomposition` de Seedream 5.0 pro (capa PNG con transparencia, ~US$0,045 por foto con una capa) [V, docs.byteplus.com/en/docs/ModelArk/1541523, 2026-11-30] | — | En las figuritas no mejoró al recorte por color (STICKERS-KAWAII-001). No se probó con fotos de teléfono |
@@ -151,8 +159,7 @@ solo juez, reglas escritas antes]:
 
 | Hueco | Cómo se cierra, al menor costo | Quién |
 |---|---|---|
-| Si el halo verde desaparece | Repetir con fondo magenta (el de las figuritas; las etiquetas moradas quedan adentro del producto) o hacer la corrección de borde según el color de fondo. ~US$0,40 por 9 fotos | data-scientist-fde + creative-engineer |
-| Con qué frecuencia Seedream inventa o agrega algo | Conjunto de oro de ~30 fotos reales de varios negocios, con reglas escritas antes: cuántos objetos hay, si el texto de la etiqueta coincide, qué partes faltan. ~US$1,35 | data-scientist-fde |
+| Si la regla de clave (verde / magenta / nunca azul) y el recorte de sombras sirven con fotos nuevas | ~10 fotos nuevas, con reglas escritas antes. ~US$0,45 | data-scientist-fde + creative-engineer |
 | Si `layer_decomposition` recorta mejor que el color plano en fotos de teléfono | 9 fotos, ~US$0,40 | data-scientist-fde |
 | Si el dueño acepta que su foto se «redibuje» | Mostrarle a 2 o 3 dueños el antes y el después con su propia foto | ux-designer |
 
@@ -171,8 +178,8 @@ hace una vez por foto, no una vez por pieza.
 | ~~C. API pagada nueva (Photoroom, remove.bg)~~ | — | — | US$20 al mes | — | Sí, a un proveedor nuevo | No probada | **Fuera:** no es una herramienta que ya pagamos; pide proveedor nuevo y ADR |
 | ~~E. Recorte en el navegador~~ | — | — | — | — | — | — | Descartada el 2026-11-27 (licencia AGPL / peso) |
 
-Ninguna opción mueve el precio ni el margen del plan: 1 cuesta lo mismo que una figurita y se cobra
-igual, en creaciones.
+Ninguna opción mueve el precio ni el margen del plan: 1 cuesta lo mismo que una figurita. **Si se
+cobra en creaciones sigue abierto** (pregunta 5 de la épica).
 
 ## 4. Tipo de puerta
 
@@ -184,12 +191,11 @@ igual, en creaciones.
 ### Si sale mal (pre-mortem)
 
 1. **Seedream cambia el producto y nadie lo nota.** Una botella de más, una etiqueta con otra letra.
-   - Señal: un dueño lo reclama, o el conjunto de oro muestra más de 1 de cada 10 con cambios.
+   - Señal: un dueño lo reclama, o más de 1 de cada 10 recortes rechazados por producto cambiado.
    - Qué hacemos: se muestra el recorte al lado de la foto original para aprobarlo, se ofrece el
      respaldo 2, y se cuenta cuántos rechazan.
-2. **El halo verde se ve en un volante impreso.**
-   - Qué hacemos: pasar a fondo magenta, como las figuritas, o corregir el borde según el color.
-     Antes de construir.
+2. **El halo verde se ve en un volante impreso.** *(Cerrado en RECORTE-003: halo 0 % con la
+   corrección de borde que sigue a la clave. Queda como señal a vigilar con fotos nuevas.)*
 3. **BytePlus cambia el precio o los términos de datos de 5.0 pro.**
    - Qué hacemos: lo vigila la tabla de precios versionada. La ruta 2 no depende de BytePlus.
 
@@ -203,11 +209,13 @@ como respaldo cuando el dueño rechace el recorte.**
   están en producción.
 - El respaldo garantiza una salida con la foto real cuando Seedream cambia algo.
 
-**Tiene que ser cierto que:**
+**Tiene que ser cierto que** (los puntos 1 y 2 de la versión del 2026-11-30 ya los cerró RECORTE-003:
+halo 0 % con la corrección que sigue a la clave, y 1 de 30 productos cambiados en 30 fotos reales;
+quedan como historia):
 
-1. el fondo magenta o la corrección de borde quiten el halo, medido en las 9 fotos;
-2. en un conjunto de oro de ~30 fotos, Seedream no cambie el producto en más de 1 de cada 10
-   (cantidad de objetos, texto de la etiqueta);
+1. ~~el fondo magenta o la corrección de borde quiten el halo~~ — cerrado (RECORTE-003);
+2. ~~en un conjunto de oro de ~30 fotos, Seedream no cambie el producto en más de 1 de cada 10~~ —
+   cerrado (RECORTE-003, 1 de 30, un solo juez);
 3. la pantalla muestre el recorte junto a la foto original y el dueño lo apruebe, o elija el
    respaldo o el disco;
 4. se guarde la procedencia de cada recorte: modelo, versión del prompt, foto de origen y versión
@@ -216,7 +224,8 @@ como respaldo cuando el dueño rechace el recorte.**
 **La reabrimos si:** más de 1 de cada 10 recortes se rechaza por producto cambiado durante el primer
 mes, o BytePlus publica un recorte propio. Revisión: **2026-12-31**.
 
-**Validación más barata:** repetir la ruta 1 con fondo magenta en las mismas 9 fotos (~US$0,40).
+**Validación más barata (historia; ya hecha en RECORTE-003):** repetir la ruta 1 con otra clave.
+**Lo que falta:** confirmar la regla de clave y de sombras con ~10 fotos nuevas (~US$0,45).
 
 ## 6. Decidido (2026-11-30)
 
@@ -229,7 +238,8 @@ dueño al lado de la original o se aprueba solo con la pieza) **lo cerró el fun
 **¿Cómo hacemos el recorte del producto?**
 
 1. **Opción 3 (recomendada):** Seedream 5.0 pro + recorte por color, con el contorno de Claude como
-   respaldo. Antes se mide el fondo magenta y se arma el conjunto de oro (~US$1,75).
+   respaldo. Antes se mide el fondo magenta y se arma el conjunto de oro (~US$1,75; *historia:* ya
+   hecho en RECORTE-003).
 2. **Opción 1 sola:** Seedream 5.0 pro + recorte por color, sin respaldo; si el dueño rechaza, vuelve
    al disco.
 3. **Dejar como está** hasta la fecha de revisión.
@@ -242,7 +252,8 @@ dueño al lado de la original o se aprueba solo con la pieza) **lo cerró el fun
   - el recorte como versión de la foto del catálogo, con procedencia;
   - la corrección de borde según el color de fondo;
   - el uso de `product.outline` en producción.
-- data-scientist-fde mide el fondo magenta y el conjunto de oro.
+- data-scientist-fde confirma la regla de clave y de sombras con ~10 fotos nuevas (el fondo
+  magenta y el conjunto de oro ya se midieron en RECORTE-003).
 - `LocalBiRefNetSegmenter` queda sin conectar. Se puede borrar en una limpieza, porque el fundador
   descartó el modelo propio.
 
