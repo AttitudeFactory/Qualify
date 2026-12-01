@@ -169,10 +169,20 @@ _PRODUCTS_VIEW_KEYS: Final = (CTX_PRODUCTS_PAGE, CTX_PRODUCTS_CATEGORY, CTX_CATE
 # dropped or repriced, shown once.
 CTX_ORDER_TOUCHED_AT: Final = "order_touched_at"
 CTX_ORDER_NOTICE: Final = "order_notice"
+#: Set by `expire_stale_order`; `step` tells the customer once and drops it.
+CTX_ORDER_EXPIRED: Final = "order_expired"
 #: An unfinished cart is dropped after this long without a customer message.
 CART_IDLE_TTL: Final = timedelta(hours=6)
 ORDER_DROPPED_NOTICE: Final = "Quitamos de tu pedido {names} porque ya no está disponible."
-ORDER_REPRICED_NOTICE: Final = "El precio de {names} cambió; abajo va el precio de hoy."
+ORDER_DROPPED_NOTICE_MANY: Final = "Quitamos de tu pedido {names} porque ya no están disponibles."
+ORDER_REPRICED_NOTICE: Final = "El precio de {names} cambió."
+ORDER_REPRICED_NOTICE_MANY: Final = "Los precios de {names} cambiaron."
+#: Appended only where the message under the notice lists the prices (the summary).
+ORDER_REPRICED_BELOW: Final = "Abajo va el precio de hoy."
+ORDER_REPRICED_BELOW_MANY: Final = "Abajo van los precios de hoy."
+ORDER_EXPIRED_NOTICE: Final = (
+    "Tu pedido anterior se cerró porque pasaron varias horas. Ármalo de nuevo aquí cuando quieras."
+)
 #: Option ids that cancel the order wherever they sit (the starter's `cancelar`).
 _CANCEL_OPTION_IDS: Final = frozenset({"cancel", "cancelar", "cancelar_pedido", "cancel_order"})
 
@@ -507,9 +517,28 @@ def _has_cart(context: dict[str, Any]) -> bool:
     return bool(context.get(CTX_ORDER)) or bool(context.get(CTX_ORDER_CONFIRMED))
 
 
-def _pop_order_notice(context: dict[str, Any]) -> str | None:
-    notice = context.pop(CTX_ORDER_NOTICE, None)
-    return notice if isinstance(notice, str) and notice else None
+def _notice_names(raw: Any, key: str) -> list[str]:
+    value = raw.get(key) if isinstance(raw, dict) else None
+    return [str(n) for n in value if n] if isinstance(value, list) else []
+
+
+def _pop_order_notice(context: dict[str, Any], *, prices_below: bool) -> str | None:
+    """The pending notice as text (and gone from `context`). `prices_below`: the message
+    under it lists the prices, so the reprice line may point at them."""
+    raw = context.pop(CTX_ORDER_NOTICE, None)
+    dropped = list(dict.fromkeys(_notice_names(raw, "dropped")))
+    repriced = list(dict.fromkeys(_notice_names(raw, "repriced")))
+    parts: list[str] = []
+    if dropped:
+        template = ORDER_DROPPED_NOTICE_MANY if len(dropped) > 1 else ORDER_DROPPED_NOTICE
+        parts.append(template.format(names=_names(dropped)))
+    if repriced:
+        many = len(repriced) > 1
+        template = ORDER_REPRICED_NOTICE_MANY if many else ORDER_REPRICED_NOTICE
+        parts.append(template.format(names=_names(repriced)))
+        if prices_below:
+            parts.append(ORDER_REPRICED_BELOW_MANY if many else ORDER_REPRICED_BELOW)
+    return " ".join(parts) or None
 
 
 def _names(names: Sequence[str]) -> str:
@@ -531,9 +560,10 @@ def refresh_order(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> No
     """Re-read every cart line from the LIVE catalog (`context` mutated): name, price and
     currency come from the product as it is now; a product no longer offered (inactive
     or deleted — the catalog holds only active ones) leaves the cart. When a price
-    changed or a product left, a notice for the customer is kept under
-    `CTX_ORDER_NOTICE` and shown once, on top of the next order summary (or of «¿Cómo
-    quieres pagar?»). A cart stored in an older shape is read the same way."""
+    changed or a product left, the names are kept under `CTX_ORDER_NOTICE`
+    (`{"dropped": [...], "repriced": [...]}`) and told once, on top of the next order
+    summary. A cart stored in an older shape is read the same way. Never called once the
+    customer pressed «Confirmar»: what they confirmed is what is recorded."""
     order = context.get(CTX_ORDER)
     if not isinstance(order, list) or not order:
         return
@@ -562,17 +592,12 @@ def refresh_order(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> No
         context[CTX_ORDER] = kept
     else:
         context.pop(CTX_ORDER, None)
-    parts: list[str] = []
-    if dropped:
-        parts.append(ORDER_DROPPED_NOTICE.format(names=_names(dropped)))
-    if repriced:
-        parts.append(ORDER_REPRICED_NOTICE.format(names=_names(repriced)))
-    if parts:
+    if dropped or repriced:
         previous = context.get(CTX_ORDER_NOTICE)
-        text = " ".join(parts)
-        context[CTX_ORDER_NOTICE] = (
-            f"{previous} {text}" if isinstance(previous, str) and previous else text
-        )
+        context[CTX_ORDER_NOTICE] = {
+            "dropped": _notice_names(previous, "dropped") + [n for n in dropped if n],
+            "repriced": _notice_names(previous, "repriced") + repriced,
+        }
 
 
 def _when(value: Any) -> datetime | None:
@@ -600,7 +625,8 @@ def expire_stale_order(
     every customer step); a cart stored before that stamp existed uses `last_activity`
     (the row's `updated_at`, written by every save — in production always set). With
     neither the cart is kept: nothing is dropped that cannot be dated. A recorded order
-    (`_order`) is never touched."""
+    (`_order`) is never touched. `CTX_ORDER_EXPIRED` is set so `step` tells the customer,
+    once, before answering (`ORDER_EXPIRED_NOTICE`)."""
     if not _has_cart(state.context):
         return state
     touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
@@ -613,6 +639,7 @@ def expire_stale_order(
     context = copy.deepcopy(state.context)
     _clear_order(context)
     _clear_view(context)
+    context[CTX_ORDER_EXPIRED] = True
     return replace(state, node_id=None, context=context, attempts=0)
 
 
@@ -626,11 +653,19 @@ def touch_order(context: dict[str, Any], now: datetime) -> None:
 
 def _cancel_targets(definition: MenuDefinition) -> frozenset[str]:
     """The nodes an `order_summary` sends «Cancelar» to — whatever the owner named them —
-    except the start node (going back to the menu is not, by itself, a cancellation)."""
+    that cannot be ordinary navigation: a dead end (a `text` or `handoff` node), not the
+    start node, and not where any summary sends «Confirmar» or «Agregar más». An owner
+    who points «Cancelar» at the products list (the editor allows it) does not make
+    «Agregar más» empty the cart (review of m-25192036)."""
+    summaries = [n for n in definition.nodes.values() if isinstance(n, OrderSummaryNode)]
+    navigation = {definition.start_node}
+    for summary in summaries:
+        navigation.update((summary.confirm_next, summary.add_more_next))
     return frozenset(
-        n.cancel_next
-        for n in definition.nodes.values()
-        if isinstance(n, OrderSummaryNode) and n.cancel_next != definition.start_node
+        s.cancel_next
+        for s in summaries
+        if s.cancel_next not in navigation
+        and isinstance(definition.nodes.get(s.cancel_next), TextNode | HandoffNode)
     )
 
 
@@ -1050,7 +1085,8 @@ def render_node(
             order = context.get(CTX_ORDER, [])
             lines = _order_lines(order) or [node.empty_line]
             body = "\n".join(lines) + "\n\n" + node.body.format(total=order_total_label(order))
-            notice = _pop_order_notice(context)
+            priced = any(isinstance(ln, dict) and ln.get("price") is not None for ln in order)
+            notice = _pop_order_notice(context, prices_below=priced)
             if notice:
                 body = f"{notice}\n\n{body}"
             actions.append(
@@ -1109,6 +1145,12 @@ PAYMENT_CLOSING: Final = (
 PAYMENT_ON_DELIVERY_CLOSING: Final = (
     "Pagas al recibir tu pedido. Una persona del equipo te confirma en un momento."
 )
+#: The closing of a card whose order is in more than one currency (UX review).
+PAYMENT_MIXED_CLOSING: Final = (
+    "Antes de pagar, espera un momento: una persona del equipo te confirma cuánto pagar en "
+    "{currency}."
+)
+PAYMENT_CHOSEN_CURRENCY: Final = "la moneda que elegiste"
 #: The choice recorded when the customer did not pick a method.
 PAYMENT_CHOICE_METHOD: Final = "method"
 PAYMENT_CHOICE_OTHER: Final = "other"
@@ -1146,19 +1188,24 @@ def payment_card_caption(
 
     `totals` (one amount per currency, `order_totals`) wins over `total` +
     `order_currency`. An order in several currencies shows every amount («Total: COP
-    58.000 + USD 7») — the customer sees what they ordered, never a made-up sum — and,
-    when the method has a currency, «Te confirmamos el monto en …»: one method cannot
-    take two currencies at once, so a person settles the amount (nothing is converted)."""
+    58.000 + USD 7») — the customer sees what they ordered, never a made-up sum — and
+    the closing becomes «Antes de pagar, espera un momento: …» (UX review of m-25192036):
+    one method cannot take two currencies at once, so a person tells the customer how
+    much to pay before they pay (nothing is converted)."""
     if totals is None and total is not None:
         totals = {(order_currency or "").strip().upper(): total}
     tail: list[str] = []
+    method_currency = (option.currency or "").strip().upper()
+    closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
     if totals:
         tail.append(PAYMENT_TOTAL_LINE.format(total=format_totals(totals)))
-        method_currency = (option.currency or "").strip().upper()
-        sole = next(iter(totals)) if len(totals) == 1 else None
-        if method_currency and method_currency != sole:
+        if len(totals) > 1:
+            currency = (
+                currency_words(method_currency) if method_currency else PAYMENT_CHOSEN_CURRENCY
+            )
+            closing = PAYMENT_MIXED_CLOSING.format(currency=currency)
+        elif method_currency and method_currency != next(iter(totals)):
             tail.append(PAYMENT_CURRENCY_LINE.format(currency=currency_words(method_currency)))
-    closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
     tail_text = "\n".join(tail)
     end = f"{tail_text}\n\n{closing}" if tail_text else closing
     head = option.instructions.strip()
@@ -1196,9 +1243,6 @@ def _payment_question(
     state: ThreadMenuState, options: Sequence[PaymentOption], help_line: str | None = None
 ) -> SendButtons | SendList:
     body = _with_help(PAYMENT_QUESTION.format(total=order_total_label(state.order)), help_line)
-    notice = state.context.get(CTX_ORDER_NOTICE)
-    if isinstance(notice, str) and notice:
-        body = _clip(f"{notice}\n\n{body}", BODY_MAX_LEN)
     if len(options) <= MAX_PAYMENT_BUTTONS:
         buttons = [Button(f"{PAYMENT_ROW_PREFIX}{o.id}", _clip(o.name, 20)) for o in options]
         if len(options) < MAX_PAYMENT_BUTTONS:
@@ -1251,7 +1295,6 @@ def _hold_for_payment(
         result.state, node_id=PAYMENT_NODE_ID, paused=False, context=context, attempts=0
     )
     question = _payment_question(waiting, options)
-    context.pop(CTX_ORDER_NOTICE, None)  # told once, with this question
     return RenderResult([*result.actions[:-2], question], waiting)
 
 
@@ -1596,6 +1639,22 @@ def step(
         _OFFERED.reset(token)
 
 
+def _confirming(definition: MenuDefinition, state: ThreadMenuState, inbound: Inbound) -> bool:
+    """The cart is frozen once «Confirmar» is pressed — and from the very tap that
+    presses it: what the customer saw and confirmed is what is recorded and charged."""
+    if state.context.get(CTX_ORDER_CONFIRMED):
+        return True
+    node = definition.nodes.get(state.node_id) if state.node_id else None
+    if not isinstance(node, OrderSummaryNode):
+        return False
+    choices = [
+        (ORDER_CONFIRM_ID, node.confirm_label),
+        (ORDER_ADD_MORE_ID, node.add_more_label),
+        (ORDER_CANCEL_ID, node.cancel_label),
+    ]
+    return _pick(inbound, choices) == ORDER_CONFIRM_ID
+
+
 def _step(
     definition: MenuDefinition,
     state: ThreadMenuState,
@@ -1608,7 +1667,13 @@ def _step(
     if state.paused:
         return StepResult([], state, False)
     before = state.context
-    if live_catalog and state.context.get(CTX_ORDER):
+    expired = bool(state.context.get(CTX_ORDER_EXPIRED))
+    if expired:
+        context = copy.deepcopy(state.context)
+        context.pop(CTX_ORDER_EXPIRED, None)
+        state = replace(state, context=context)
+    frozen = _confirming(definition, state, inbound)
+    if live_catalog and state.context.get(CTX_ORDER) and not frozen:
         context = copy.deepcopy(state.context)
         refresh_order(context, catalog)
         state = replace(state, context=context)
@@ -1651,6 +1716,8 @@ def _step(
     if held is not None:
         result = held
     actions = list(result.actions)
+    if expired:  # told once, before the answer (review of m-25192036)
+        actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
     if result.state.context != before:
         actions.append(SetContext(copy.deepcopy(result.state.context)))
     handed_off = any(isinstance(a, Handoff) for a in actions)
@@ -1660,7 +1727,10 @@ def _step(
 __all__ = [
     "CART_IDLE_TTL",
     "CATEGORIES_BACK_LABEL",
+    "CTX_ORDER_EXPIRED",
     "CTX_ORDER_NOTICE",
+    "ORDER_EXPIRED_NOTICE",
+    "PAYMENT_MIXED_CLOSING",
     "CTX_ORDER_TOUCHED_AT",
     "ORDER_DROPPED_NOTICE",
     "ORDER_REPRICED_NOTICE",

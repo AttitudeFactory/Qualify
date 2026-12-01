@@ -17,8 +17,10 @@ from qualify_api.whatsapp.menus.engine import (
     CART_IDLE_TTL,
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
+    CTX_ORDER_EXPIRED,
     CTX_ORDER_NOTICE,
     CTX_ORDER_TOUCHED_AT,
+    ORDER_EXPIRED_NOTICE,
     CatalogItem,
     Handoff,
     Inbound,
@@ -150,7 +152,25 @@ def test_the_payment_question_and_card_show_every_currency() -> None:
     (card,) = [a for a in picked.actions if type(a).__name__ == "SendPaymentCard"]
     assert "Total: COP 58.000 + USD 7" in card.caption
     # One method cannot take two currencies: a person confirms the amount, never converted.
-    assert "Te confirmamos el monto en dólares." in card.caption
+    assert card.caption.endswith(
+        "Antes de pagar, espera un momento: una persona del equipo te confirma cuánto pagar "
+        "en dólares."
+    )
+    assert "Te confirmamos" not in card.caption
+
+
+def test_a_mixed_card_without_method_currency_names_the_chosen_one() -> None:
+    method = PaymentOption(id="m3", name="Efectivo", instructions="En el local")
+    caption = payment_card_caption(method, totals={"COP": Decimal("5"), "USD": Decimal("1")})
+    assert caption.endswith("cuánto pagar en la moneda que elegiste.")
+    on_delivery = PaymentOption(id="m4", name="Al recibir", pay_on_delivery=True)
+    assert "Antes de pagar" in payment_card_caption(
+        on_delivery, totals={"COP": Decimal("5"), "USD": Decimal("1")}
+    )
+    long = PaymentOption(id="m5", name="X", currency="USD", instructions="a" * 2000)
+    mixed = payment_card_caption(long, totals={"COP": Decimal("5"), "USD": Decimal("1")})
+    assert len(mixed) <= 1024 and mixed.endswith("en dólares.")
+    assert len(payment_card_caption(long, totals={"COP": Decimal("5")}, limit=1000)) <= 1000
 
 
 def test_a_single_currency_card_is_unchanged() -> None:
@@ -205,6 +225,20 @@ def _customized() -> MenuDefinition:
 def test_an_owner_customized_cancel_route_is_recognised_by_its_target() -> None:
     result = step(_customized(), _at("agregado", PROD_ORDER), Inbound.button_reply("opt_7f3a"))
     assert CTX_ORDER not in result.state.context
+
+
+def test_cancel_pointing_at_the_products_list_does_not_empty_the_cart_on_agregar_mas() -> None:
+    # Review A, reproduced: the editor lets «Cancelar» lead to the products list.
+    data = BIANKI_DEMO_MENU.model_dump(mode="json")
+    data["nodes"]["resumen"]["cancel_next"] = "productos"
+    definition = MenuDefinition.model_validate(data)
+    state = _at("agregado", PROD_ORDER)
+    result = step(definition, state, Inbound.button_reply("agregar_mas"), catalog=CATALOG)
+    assert result.state.context[CTX_ORDER] == PROD_ORDER
+    # The summary's own «Cancelar» still empties it.
+    summary = step(definition, _at("resumen", PROD_ORDER), Inbound.button_reply("cancel"),
+                   catalog=CATALOG)  # fmt: skip
+    assert CTX_ORDER not in summary.state.context
 
 
 def test_other_buttons_keep_the_cart() -> None:
@@ -267,7 +301,7 @@ def test_the_summary_reads_live_prices_and_says_what_changed() -> None:
     assert "1 x Shawarma de pollo — COP 22.000" in body
     assert "USD" not in body
     assert "Quitamos de tu pedido «Combo Pollo» porque ya no está disponible." in body
-    assert "El precio de «Shawarma de pollo» cambió; abajo va el precio de hoy." in body
+    assert "El precio de «Shawarma de pollo» cambió. Abajo va el precio de hoy." in body
     assert body.index("Quitamos") < body.index("1 x Shawarma")
     assert "Total: COP 22.000" in body
     assert CTX_ORDER_NOTICE not in result.state.context  # told once
@@ -290,15 +324,70 @@ def test_an_unchanged_cart_is_left_as_stored() -> None:
     assert CTX_ORDER_NOTICE not in result.state.context
 
 
-def test_a_notice_pending_at_the_payment_question_is_shown_there() -> None:
-    cheaper = CatalogItem("p-combo", "Combo Pollo", Decimal("25000"), "COP")
+CHEAPER = CatalogItem("p-combo", "Combo Pollo", Decimal("25000"), "COP")
+
+
+def test_after_confirmar_the_cart_is_frozen() -> None:
+    # Review B: what the customer confirmed is what is recorded and charged.
     state = _at("direccion", PROD_ORDER[1:], **{CTX_ORDER_CONFIRMED: True})
-    asked = step(BIANKI_DEMO_MENU, state, Inbound.text("Calle 5"), catalog=(cheaper,),
+    asked = step(BIANKI_DEMO_MENU, state, Inbound.text("Calle 5"), catalog=(CHEAPER,),
                  payment_methods=(PAGO_MOVIL,), live_catalog=True)  # fmt: skip
     body = _body(asked.actions)
-    assert "El precio de «Combo Pollo» cambió" in body
-    assert "Total: COP 50.000" in body
+    assert "cambió" not in body and "Total: COP 58.000" in body
+    assert asked.state.context[CTX_ORDER] == PROD_ORDER[1:]
     assert CTX_ORDER_NOTICE not in asked.state.context
+
+    handed = step(BIANKI_DEMO_MENU, state, Inbound.text("Calle 5"), catalog=(CHEAPER,),
+                  live_catalog=True)  # fmt: skip
+    (handoff,) = [a for a in handed.actions if isinstance(a, Handoff)]
+    assert handoff.summary["order"] == PROD_ORDER[1:] and handoff.summary["total"] == "58000"
+
+
+def test_the_confirmar_tap_itself_freezes_what_the_customer_saw() -> None:
+    state = _at("resumen", PROD_ORDER[1:])
+    result = step(BIANKI_DEMO_MENU, state, Inbound.button_reply("confirm"), catalog=(CHEAPER,),
+                  live_catalog=True)  # fmt: skip
+    assert result.state.context[CTX_ORDER] == PROD_ORDER[1:]
+    assert CTX_ORDER_NOTICE not in result.state.context
+
+
+def test_plural_notices() -> None:
+    state = _at("agregado", PROD_ORDER)
+    gone = step(BIANKI_DEMO_MENU, state, Inbound.button_reply("ver_pedido"), catalog=(),
+                live_catalog=True)  # fmt: skip
+    assert (
+        "Quitamos de tu pedido «Shawarma de pollo» y «Combo Pollo» porque ya no están "
+        "disponibles." in _body(gone.actions)
+    )
+    both = (
+        CatalogItem("p-shawarma", "Shawarma de pollo", Decimal("8"), "USD"),
+        CHEAPER,
+    )
+    repriced = step(BIANKI_DEMO_MENU, state, Inbound.button_reply("ver_pedido"), catalog=both,
+                    live_catalog=True)  # fmt: skip
+    body = _body(repriced.actions)
+    assert "Los precios de «Shawarma de pollo» y «Combo Pollo» cambiaron." in body
+    assert "Abajo van los precios de hoy." in body
+
+
+def test_no_price_pointer_when_nothing_below_has_a_price() -> None:
+    unpriced = CatalogItem("p-combo", "Combo Pollo")
+    state = _at("agregado", PROD_ORDER[1:])
+    result = step(BIANKI_DEMO_MENU, state, Inbound.button_reply("ver_pedido"),
+                  catalog=(unpriced,), live_catalog=True)  # fmt: skip
+    body = _body(result.actions)
+    assert "El precio de «Combo Pollo» cambió." in body and "Abajo" not in body
+
+
+def test_the_first_message_after_expiry_says_so_once() -> None:
+    old = (NOW - CART_IDLE_TTL - timedelta(minutes=1)).isoformat()
+    state = expire_stale_order(_at("agregado", PROD_ORDER, **{CTX_ORDER_TOUCHED_AT: old}), now=NOW)
+    result = step(BIANKI_DEMO_MENU, state, Inbound.text("hola"), catalog=CATALOG)
+    first = result.actions[0]
+    assert isinstance(first, SendText) and first.body == ORDER_EXPIRED_NOTICE
+    assert CTX_ORDER_EXPIRED not in result.state.context
+    again = step(BIANKI_DEMO_MENU, result.state, Inbound.text("hola"), catalog=CATALOG)
+    assert ORDER_EXPIRED_NOTICE not in _body(again.actions)
 
 
 # --- 4. a product's price as the customer reads it --------------------------------------
