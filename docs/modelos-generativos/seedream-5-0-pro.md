@@ -203,3 +203,18 @@ una sola foto de Bianki como referencia, a 1K, por el identificador del modelo. 
 - **Costo:** US$0,045 por foto (US$0,405 en total).
 - **Datos:** el fundador confirmó el 2026-11-12 que este modelo no se queda con los datos.
 - **Detalle:** [pruebas.md § RECORTE-002](pruebas.md#recorte-002).
+
+## RECORTE-003 — Control antes de construir el recorte de producto (2026-11-30)
+
+- **Ajustes:** 1K, una foto de referencia, prompt `recorte-foto-v2` (como v1, más «quitar manos,
+  mesas, paredes y máquinas; el plato solo si se sirve en él»), clave elegida por foto. 30 fotos
+  reales de catálogo y 0 errores de transporte.
+- **Resultado:** producto cambiado en **1 de 30**, que cumple la vara de 1 de cada 10 del fundador.
+  Pasan todo 19 de 30.
+- **Fallas:**
+  - el modelo pinta sombras en un tono oscuro del color de fondo, aunque el prompt lo prohíbe;
+  - con azul y magenta quedan restos en el borde;
+  - en una escena de cocina deja el equipo.
+- **Gasto:** US$1,80, incluido un control de la clave con 10 llamadas.
+- **Detalle:** [pruebas.md § RECORTE-003](pruebas.md#recorte-003) y
+  `docs/recorte-producto-medicion.md`.

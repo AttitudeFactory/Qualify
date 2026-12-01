@@ -1,0 +1,630 @@
+{
+ "prueba": "RECORTE-003",
+ "fecha": "2026-11-30",
+ "modelo": "dola-seedream-5-0-pro-260628",
+ "tamano": "1K",
+ "prompt_version": "recorte-foto-v2",
+ "pipeline_version": "recorte-key-1",
+ "juez": "uno (data-scientist-fde)",
+ "reglas": "docs/recorte-producto-medicion.md",
+ "gasto_usd": "1.80",
+ "fotos": [
+  {
+   "id": "P01",
+   "negocio": "negocio3",
+   "rubro": "comida (cuenta de prueba)",
+   "tipo": "estudio fondo blanco · una unidad",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 33.3,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0011,
+    "magenta": 0.086,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8"
+   ],
+   "clase": [
+    "fondo"
+   ],
+   "nota": "Producto fiel. Seedream pintó una sombra azul oscuro bajo el shawarma; el recorte la deja como franja oscura en el borde de abajo."
+  },
+  {
+   "id": "P02",
+   "negocio": "negocio3",
+   "rubro": "comida (cuenta de prueba)",
+   "tipo": "estudio · una unidad",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 34.8,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0013,
+    "magenta": 0.2286,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Hamburguesa fiel; conserva el plato en que se sirve (permitido)."
+  },
+  {
+   "id": "P03",
+   "negocio": "negocio3",
+   "rubro": "comida (cuenta de prueba)",
+   "tipo": "estudio · una unidad (duplicada de P02)",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 30.4,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0038,
+    "magenta": 0.3533,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Igual que P02 (misma foto): resultado consistente."
+  },
+  {
+   "id": "P04",
+   "negocio": "negocio3",
+   "rubro": "comida (cuenta de prueba)",
+   "tipo": "estudio · una unidad",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 35.6,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0254,
+    "magenta": 0.2332,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C9"
+   ],
+   "clase": [
+    "borde"
+   ],
+   "nota": "Copa fiel, con el pie verde de la original. Queda una mancha azul de la clave junto al borde izquierdo de la copa."
+  },
+  {
+   "id": "P05",
+   "negocio": "negocio1",
+   "rubro": "jugos",
+   "tipo": "teléfono · grupo",
+   "origen": "producción",
+   "clave": "verde",
+   "segundos": 29.5,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0486,
+    "azul": 0.0001
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Seis botellas, tapas y texto de etiqueta idénticos. Borde limpio."
+  },
+  {
+   "id": "P06",
+   "negocio": "negocio1",
+   "rubro": "jugos",
+   "tipo": "teléfono · grupo · cortada por el borde",
+   "origen": "producción",
+   "clave": "verde",
+   "segundos": 29.4,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0499,
+    "azul": 0.0181
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Botellas y texto fieles; la botella cortada por el borde sigue cortada (permitido)."
+  },
+  {
+   "id": "P07",
+   "negocio": "negocio1",
+   "rubro": "jugos",
+   "tipo": "teléfono · grupo",
+   "origen": "producción",
+   "clave": "verde",
+   "segundos": 34.8,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0321,
+    "azul": 0.0121
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Seis botellas y texto fieles. Orla clara apenas visible sobre fondo oscuro, no a tamaño de volante."
+  },
+  {
+   "id": "P08",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · una unidad · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 31.3,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.007,
+    "magenta": 0.1388,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fiel. Completa el extremo del papel que la foto cortaba, con forma creíble (permitido)."
+  },
+  {
+   "id": "P09",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · una unidad · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 33.9,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0055,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fiel."
+  },
+  {
+   "id": "P10",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · una unidad · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 30.1,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0074,
+    "magenta": 0.0649,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fiel; el papel cortado por el borde sigue cortado."
+  },
+  {
+   "id": "P11",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · combo (grupo) · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 34.0,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.006,
+    "magenta": 0.4495,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C9"
+   ],
+   "clase": [
+    "borde"
+   ],
+   "nota": "Combo fiel: shawarma, papas y 3 botellas con sus marcas legibles e iguales. Las papas quedan con puntos del color de la clave en el borde."
+  },
+  {
+   "id": "P12",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · combo (grupo) · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 35.8,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.024,
+    "magenta": 0.2136,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C9"
+   ],
+   "clase": [
+    "borde"
+   ],
+   "nota": "Igual que P11: producto fiel, borde de las papas con restos de la clave."
+  },
+  {
+   "id": "P13",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · combo (grupo) · cortada por el borde",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 31.6,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0266,
+    "magenta": 0.1679,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C9"
+   ],
+   "clase": [
+    "borde"
+   ],
+   "nota": "Combo fiel (marcas legibles e iguales); borde de las papas con restos de la clave, como P11 y P12."
+  },
+  {
+   "id": "P14",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · una unidad",
+   "origen": "producción",
+   "clave": "magenta",
+   "segundos": 30.5,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0052,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8"
+   ],
+   "clase": [
+    "fondo"
+   ],
+   "nota": "Papas fieles. Seedream pintó una sombra de color bajo la pila; el recorte la deja como mancha rosada."
+  },
+  {
+   "id": "P15",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "generada sobre negro · una unidad (duplicada de P14)",
+   "origen": "producción",
+   "clave": "magenta",
+   "segundos": 26.6,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0029,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8"
+   ],
+   "clase": [
+    "fondo"
+   ],
+   "nota": "Igual que P14 (misma foto): misma sombra. Consistente."
+  },
+  {
+   "id": "P16",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "estudio · una unidad",
+   "origen": "producción",
+   "clave": "azul",
+   "segundos": 25.1,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0002,
+    "magenta": 0.0182,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8"
+   ],
+   "clase": [
+    "fondo"
+   ],
+   "nota": "Salchipapa y bandeja de papel fieles. Queda una sombra azul oscura bajo la bandeja."
+  },
+  {
+   "id": "P17",
+   "negocio": "negocio4",
+   "rubro": "videojuegos (cuenta de prueba)",
+   "tipo": "no es producto (portada de video)",
+   "origen": "producción",
+   "clave": "magenta",
+   "segundos": 29.4,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0841,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fuera de rubro (portada de video de una cuenta de prueba). Conserva el título y el personaje igual; quita la cuadrícula del fondo."
+  },
+  {
+   "id": "P18",
+   "negocio": "negocio4",
+   "rubro": "videojuegos (cuenta de prueba)",
+   "tipo": "no es producto (portada de video)",
+   "origen": "producción",
+   "clave": "magenta",
+   "segundos": 30.5,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0777,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fuera de rubro. Conserva los personajes; quita el título y el suelo (no son el sujeto). Incoherente con P17, que conservó el título."
+  },
+  {
+   "id": "P19",
+   "negocio": "negocio4",
+   "rubro": "videojuegos (cuenta de prueba)",
+   "tipo": "no es producto (captura de juego)",
+   "origen": "producción",
+   "clave": "verde",
+   "segundos": 27.5,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0481,
+    "azul": 0.0034
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fuera de rubro (captura de juego). Aísla el personaje igual, sin el escenario."
+  },
+  {
+   "id": "P20",
+   "negocio": "negocio4",
+   "rubro": "videojuegos (cuenta de prueba)",
+   "tipo": "ilustración de personaje sobre negro",
+   "origen": "producción",
+   "clave": "magenta",
+   "segundos": 31.0,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0727,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Fuera de rubro (ilustración). Personaje igual, borde limpio."
+  },
+  {
+   "id": "P21",
+   "negocio": "polette",
+   "rubro": "helados de yogur",
+   "tipo": "estudio · una unidad",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 30.7,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0731,
+    "azul": 0.0073
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Vaso de helado fiel: logo, mascota y «@polette.sc» iguales. Borde limpio."
+  },
+  {
+   "id": "P22",
+   "negocio": "polette",
+   "rubro": "helados de yogur",
+   "tipo": "estudio · una unidad · con mano",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 29.0,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0719,
+    "azul": 0.0026
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Quita la mano y completa el cono con forma creíble; el texto parcial del papel queda igual."
+  },
+  {
+   "id": "P23",
+   "negocio": "polette",
+   "rubro": "helados de yogur",
+   "tipo": "estudio · una unidad · con mano",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 27.8,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.1146,
+    "azul": 0.0012
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Quita la mano; vaso, logo y texto iguales."
+  },
+  {
+   "id": "P24",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · primer plano · cortada por el borde",
+   "origen": "disco local",
+   "clave": "magenta",
+   "segundos": 34.1,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0368,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8"
+   ],
+   "clase": [
+    "fondo"
+   ],
+   "nota": "Shawarma fiel (completa el papel cortado por el borde). Queda una sombra magenta oscura a la derecha."
+  },
+  {
+   "id": "P25",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · grupo",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 24.6,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0797,
+    "azul": 0.0097
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Tres shawarmas, como la original (el tercero ya estaba cortado por el borde izquierdo); bandejas de servir permitidas."
+  },
+  {
+   "id": "P26",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · una unidad · cortada por el borde",
+   "origen": "disco local",
+   "clave": "magenta",
+   "segundos": 28.1,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0769,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C2",
+    "C3"
+   ],
+   "clase": [
+    "cambiado"
+   ],
+   "nota": "Redibuja el bol entero (la foto lo cortaba) y reacomoda las papas: otra disposición, más doradas y ordenadas. No es la misma foto del producto."
+  },
+  {
+   "id": "P27",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · escena con cosas (freidora, bol, mano)",
+   "origen": "disco local",
+   "clave": "magenta",
+   "segundos": 38.6,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0904,
+    "magenta": 0.0,
+    "azul": 0.0
+   },
+   "pasa": false,
+   "fallas": [
+    "C8",
+    "C9"
+   ],
+   "clase": [
+    "fondo",
+    "borde"
+   ],
+   "nota": "Escena de cocina: conserva la canasta de la freidora y el bol (equipo, no producto); la clave magenta queda visible a través de la malla."
+  },
+  {
+   "id": "P28",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · grupo",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 32.9,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0742,
+    "azul": 0.016
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Cuatro shawarmas en sus bandejas, como la original. Borde limpio."
+  },
+  {
+   "id": "P29",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "teléfono · una unidad (bolsa con etiqueta)",
+   "origen": "disco local",
+   "clave": "azul",
+   "segundos": 36.7,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.3089,
+    "azul": 0.0
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Bolsa de papel con la etiqueta del negocio legible e igual; proporciones parecidas."
+  },
+  {
+   "id": "P30",
+   "negocio": "bianki",
+   "rubro": "comida rápida",
+   "tipo": "GoPro · una unidad · con máquina",
+   "origen": "disco local",
+   "clave": "verde",
+   "segundos": 35.1,
+   "usd": "0.045",
+   "halo": {
+    "verde": 0.0,
+    "magenta": 0.0555,
+    "azul": 0.0016
+   },
+   "pasa": true,
+   "fallas": [],
+   "clase": [],
+   "nota": "Trompo sin la máquina (el prompt v2 lo pide): carne, tomate, espada y base. Fiel."
+  }
+ ]
+}

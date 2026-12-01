@@ -9,7 +9,7 @@ export type SheetProps = {
   subtitle?: string;
   cell: {w: number; h: number};
   columns: string[];
-  rows: Array<{label: string; note?: string; cells: Array<{src: string | null; caption?: string; cellH?: number} | null>}>;
+  rows: Array<{label: string; note?: string; cells: Array<{src: string | null; caption?: string; cellH?: number; bg?: string; text?: string; textColor?: string} | null>}>;
 };
 
 const PAD = 28;
@@ -53,7 +53,10 @@ export const ContactSheet: React.FC<SheetProps> = (p) => {
               return (
                 <React.Fragment key={ci}>
                   {c.src ? (
-                    <Img src={asset(c.src)} style={{position: 'absolute', left, top, width: p.cell.w, height: h, objectFit: 'contain', background: '#ddd', boxShadow: '0 4px 14px #0003'}} />
+                    <Img src={asset(c.src)} style={{position: 'absolute', left, top, width: p.cell.w, height: h, objectFit: 'contain', background: c.bg ?? '#ddd', boxShadow: '0 4px 14px #0003'}} />
+                  ) : c.text ? (
+                    // RECORTE-003: a verdict cell (text on a colour), no image
+                    <div style={{position: 'absolute', left, top, width: p.cell.w, height: h, background: c.bg ?? '#fff', color: c.textColor ?? '#1d1d1f', padding: 18, boxSizing: 'border-box', fontSize: 21, lineHeight: 1.3, whiteSpace: 'pre-wrap', overflow: 'hidden'}}>{c.text}</div>
                   ) : (
                     <div style={{position: 'absolute', left, top, width: p.cell.w, height: h, background: '#e5e1d8', display: 'grid', placeItems: 'center', fontSize: 22, color: '#777'}}>sin imagen</div>
                   )}

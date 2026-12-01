@@ -82,6 +82,128 @@ fija el fundador.
 - Producción solo se lee: `SELECT` de las llaves de objeto y `GET` de R2. Nada se escribe ni se
   borra.
 
-## Resultado
+## Resultado (2026-11-30)
 
-_(se completa después de correr RECORTE-003)_
+> **Fe de erratas sobre el ejemplo 2 de §1:** el tercer shawarma **sí está en la foto original**,
+> cortado por el borde izquierdo; se ve al poner la original al lado. El criterio C6 no cambia,
+> pero el veredicto de ese ejemplo en RECORTE-002 estaba mal: era fiel. Se corrigió al juzgar la
+> misma foto en RECORTE-003 (P25). El ejemplo queda como estaba para no reescribir reglas ya
+> commiteadas.
+
+- **Corrida:** 30 fotos, una llamada a Seedream 5.0 pro por foto (`dola-seedream-5-0-pro-260628`,
+  1K, prompt `recorte-foto-v2`, clave elegida por foto con `pick_key`, recorte `recorte-key-1`).
+  - 0 errores de transporte y 0 reintentos.
+  - 24–36 s por foto, US$1,35 en total.
+- **Las fotos:** 20 son todas las fotos de producto de producción (4 negocios: el bar de jugos,
+  Bianki y dos cuentas de prueba, una de ellas con 4 imágenes que no son de comida). Las otras 10
+  son reales, de Polette y Bianki, tomadas del disco local.
+- **Un solo juez:** el agente que escribió las reglas y miró cada original. No hay un segundo
+  evaluador.
+
+| Medida | Las 30 | Solo producto (sin las 4 de la cuenta de prueba que no son comida) |
+|---|---|---|
+| **Pasa todo (C1–C9)** | **19/30 (63 %)** | **15/26 (58 %)** |
+| **Producto cambiado (C1–C7), vara ≤ 1 de 10** | **1/30 (3 %)**: cumple | **1/26 (4 %)**: cumple |
+| Falla de fondo (C8) | 6 | 6 |
+| Falla de borde (C9) | 5 | 5 |
+
+| Tipo de falla | Fotos | Qué pasó |
+|---|---|---|
+| **Sombra pintada en un tono oscuro de la clave** (C8) | 5: P01, P14, P15, P16, P24 | El prompt pide «sin sombra», pero Seedream pinta una sombra azul o magenta oscura. Queda lejos de la clave en distancia RGB y el recorte la deja |
+| **Restos de la clave en el borde** (C9) | 4: P04, P11, P12, P13 | Con clave azul quedan puntos y orla morada en las papas y en el borde de una copa |
+| **Equipo que no es producto** (C8 + C9) | 1: P27 | Escena de cocina: conserva la canasta de la freidora y el bol, y la clave se ve a través de la malla |
+| **Producto cambiado** (C2, C3) | 1: P26 | Foto GoPro de un bol cortado: redibuja el bol entero y reacomoda y dora las papas |
+
+**Por clave de color:**
+
+| Clave | Fotos | Pasan |
+|---|---|---|
+| **verde** | 10 | **10** |
+| azul | 12 | 6 |
+| magenta | 8 | 3 |
+
+**Las fallas de fondo y de borde vienen todas de las claves azul y magenta.** La regla «la clave
+más lejana a la paleta del producto» eligió azul o magenta en 20 de 30 fotos sin necesidad, y fue la
+peor elección.
+
+**Por tipo de foto** (de las 26 de producto; una foto puede tener varios tipos):
+
+| Tipo | Fallas |
+|---|---|
+| Teléfono | 0 de 4 |
+| Con mano | 0 de 2 |
+| Estudio | 3 de 8 |
+| Generada sobre negro | 5 de 8 |
+| GoPro | 3 de 6 |
+| Combo | 3 de 3 |
+| Cortada por el borde | 5 de 9 |
+
+Las fallas de las generadas y del combo son todas de clave (azul o magenta), no de producto.
+
+**Consistencia:** dos fotos estaban duplicadas en producción (P02 y P03, P14 y P15), y cada par dio
+el mismo veredicto.
+
+### Clave de color: la respuesta
+
+1. **Corrección de borde que sigue a la clave** (gratis; sobre 3 recortes verdes de RECORTE-002, sin
+   llamadas nuevas):
+   - los píxeles semitransparentes se separan del color de la clave;
+   - en una franja de 2 px se baja el canal dominante de la clave hasta el canal más fuerte de los
+     otros.
+   - **El halo verde baja del 67–81 % de los píxeles del borde a 0 %**, y los huecos de clave
+     encerrados entre dos botellas también se recortan.
+   - Queda una orla clara apenas visible sobre fondo oscuro.
+   - Es la que usó toda la corrida.
+2. **Regla «la clave más lejana a la paleta del producto»** (`pick_key`), escrita antes de la corrida:
+   - a Polette (rosado y morado) le dio verde, que es lo correcto: 3 de 3 pasan;
+   - pero en 20 de 30 fotos eligió azul o magenta, y **esas claves fallan**: verde 10/10, azul
+     6/12, magenta 3/8.
+3. **Control de la regla, pagado** (US$0,45; las 10 fotos que fallaron por clave, repetidas con verde
+   forzado):
+   - **arregla 4** (P01, P04, P16, P24);
+   - **rompe 3:** el recorte se come la botella verde de 7UP de los combos (P11–P13). El producto
+     queda cambiado por el proceso, no por Seedream;
+   - deja 2 sombras verdes (P14, P15) y 1 escena con verde a través de la malla (P27).
+4. **Sombras de un tono oscuro de la clave** (gratis, *post hoc* sobre las mismas imágenes de la
+   corrida principal):
+   - se agregan a la zona de fondo los píxeles unidos al borde cuyo canal dominante supera a los
+     otros por más de 25 y por más del 45 % de su brillo (`key_cut(shadow=True)`);
+   - **desaparecen 7 de las 10 fallas de fondo y borde** (P01, P11, P12, P13, P14, P16, P24);
+   - quedan P04 (mancha), P15 (sombra) y P27 (escena).
+   - **No es una medición limpia:** se ajustó mirando estas fotos. Hay que confirmarlo con fotos
+     nuevas.
+
+**La regla que se propone para construir** (sale de lo medido; falta confirmarla con fotos nuevas):
+
+- **verde por defecto;**
+- **magenta cuando el producto tiene verde saturado** (la botella de 7UP, un envase verde): por
+  ejemplo, más del 2 % del centro de la foto con verde dominante;
+- **nunca azul;**
+- y siempre la corrección de borde **y** el recorte de sombras del tono de la clave.
+- Un producto rosado o morado (Polette) va con verde.
+
+### Lo que la construcción (m-25042551) tiene que cuidar
+
+- **La regla de clave de arriba**, y un rechazo automático si después del recorte quedan píxeles
+  del tono de la clave en el borde por encima de un umbral (la métrica `halo`). Si salta, se repite
+  con la otra clave (una llamada más) o se usa el respaldo.
+- **El dueño aprueba cada recorte junto a su foto original.** Seedream cambió el producto en 1 de
+  30, pero rearmar las papas de una foto GoPro (P26) no se ve si no se compara con la original.
+- **Fotos de escena** (cocina, freidora, mano con herramientas): Seedream deja el equipo. Se
+  recomienda avisar al dueño o pasar directo al respaldo (el contorno de Claude) cuando la foto no
+  es de producto.
+- **Procedencia** en cada recorte:
+  - modelo (`dola-seedream-5-0-pro-260628`);
+  - versión del prompt (`recorte-foto-v2`);
+  - versión del recorte (`recorte-key-1` más la regla de sombra);
+  - clave usada;
+  - foto de origen.
+- **Costo:** US$0,045 por foto, más una segunda llamada cuando el rechazo automático salta.
+
+### Lo que no se hizo
+
+- **Un solo juez:** no hubo segundo evaluador ni acuerdo entre jueces.
+- La regla de sombras y la regla verde/magenta no se probaron con fotos nuevas.
+- No se probó magenta en los combos con botella verde.
+- 4 de las 20 fotos de producción no son de comida (una cuenta de prueba de videojuegos), y 2 pares
+  de fotos estaban duplicados. Producto real hay en 26 fotos, de 3 rubros de comida.

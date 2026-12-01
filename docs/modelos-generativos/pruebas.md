@@ -22,6 +22,66 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="recorte-003"></a>
+
+## RECORTE-003 — Control antes de construir: Seedream 5.0 pro recorta 30 fotos reales de catálogo (m-25042530, historia m-25042551) — 2026-11-30 · TOPE US$2
+
+- **Decisión del fundador (2026-11-30):** el recorte usa Seedream 5.0 pro por el camino de las
+  figuritas, con el contorno de Claude como respaldo. Esta prueba es el control previo.
+- **Reglas escritas y commiteadas antes de generar** (commit `5a6aae46`):
+  `docs/recorte-producto-medicion.md`. Ahí está todo el resultado; aquí va el resumen.
+- **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia, prompt
+  `recorte-foto-v2`, clave elegida por foto y recorte `recorte-key-1`
+  (`packages/api/evals/sistema_visual/recorte003.py`).
+  - 0 errores de transporte y 0 reintentos.
+  - 24–38 s por llamada.
+  - Llave de la app: no hay llave de evaluaciones en el `.env` local.
+- **Fotos:**
+  - las 20 fotos de producto que hay en producción (`SELECT` de las llaves y `GET` en R2; 4
+    negocios, dos de ellos cuentas de prueba);
+  - 10 fotos reales de Polette y Bianki del disco local.
+  - Solo disco local.
+
+| Gasto | US$ |
+|---|---|
+| Corrida principal: 30 llamadas | 1,35 |
+| Control de la regla de clave: 10 llamadas con verde forzado | 0,45 |
+| **Total** | **1,80 de 2,00** |
+
+**Resultado, juzgado por un solo juez:**
+
+| Medida | Valor |
+|---|---|
+| Pasan todo | **19/30**; 15/26 contando solo las fotos de producto |
+| Producto cambiado | **1/30** (P26: rearma las papas de una foto GoPro) → **cumple la vara de ≤ 1 de cada 10** |
+
+| Tipo de falla | Fotos |
+|---|---|
+| Sombra pintada en un tono oscuro de la clave | 5 |
+| Restos de la clave en el borde | 4 |
+| Escena con equipo | 1 |
+
+**Todas las fallas de fondo y de borde salieron con clave azul o magenta:** verde pasó 10/10, azul
+6/12 y magenta 3/8.
+
+**Hallazgos:**
+
+- **Clave verde forzada:** arregla 4 de 10, pero se come la botella verde de 7UP en los combos.
+- **Recorte de sombras por tono** (`shadow=True`): *post hoc* y sin llamadas, quita 7 de las 10
+  fallas de fondo y borde.
+- **Regla propuesta:** verde por defecto, magenta si el producto es verde, nunca azul, siempre con
+  la corrección de borde y de sombras.
+- **Lo que mejoró el prompt v2:** el trompo sale sin la máquina, pero la canasta de la freidora
+  sigue quedando.
+- **Fe de erratas de RECORTE-002:** el «tercer shawarma inventado» sí estaba en la foto original,
+  cortado por el borde. Seedream fue fiel.
+
+**Hoja de contacto** (solo en disco local; original, recorte sobre color plano y veredicto de las
+30):
+`/Users/herwin/dev/qualify-eval-out/sistema-visual/recorte-003/hoja-recorte-003.jpg`.
+
+---
+
 <a id="recorte-002"></a>
 
 ## RECORTE-002 — Recorte del producto con herramientas que ya pagamos: Seedream redibuja + recorte por color, o Claude dibuja el contorno y Remotion enmascara (m-25042530, historia m-25042543) — 2026-11-30 · TOPE US$2
@@ -67,7 +127,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 |---|---|---|
 | Botellas, teléfono (3) | **Fiel:** 6 de 6 botellas, colores y proporciones; la etiqueta y el teléfono impreso se leen igual que en la foto. Si la foto corta una botella en el borde, la deja cortada | Mismo número de botellas, pero **deforma el texto de las etiquetas chicas** (letras del nombre del negocio cambiadas, teléfonos ilegibles). Para fotos con etiqueta, no sirve |
 | Estudio Polette (3) | Fiel: logo, mascota y «@polette.sc» intactos. **Quita la mano** del cono y del vaso y completa la parte que tapaba | Igual de fiel en el cono |
-| GoPro Bianki (3) | Shawarma de cerca: fiel, con el mismo desenfoque. Dos shawarmas: **inventa un tercero** cortado en el borde y conserva las bandejas negras. Trompo: **conserva toda la máquina** | Parecido: conserva bandejas y máquina |
+| GoPro Bianki (3) | Shawarma de cerca: fiel, con el mismo desenfoque. Dos shawarmas: agrega un tercero cortado en el borde y conserva las bandejas negras (**fe de erratas, RECORTE-003:** ese tercero ya estaba en la foto original, cortado por el borde; fue fiel). Trompo: **conserva toda la máquina** | Parecido: conserva bandejas y máquina |
 
 **Lo que se rompe:**
 
