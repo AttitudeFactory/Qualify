@@ -1,7 +1,10 @@
 # Decisión: ¿cómo quitamos el fondo de la foto del producto?
 
-> **Estado: [FIRMADO] el 2026-11-30.** La decisión del fundador está abajo y manda sobre el
-> análisis.
+> **Estado: [FIRMADO] el 2026-11-30; el punto que quedaba abierto lo cerró el fundador el
+> 2026-12-01** (el dueño aprueba cada recorte al lado de su foto original antes de que se use).
+> La decisión del fundador está abajo y manda sobre el análisis.
+> - Dónde vive el recorte (tabla, versiones, procedencia, estado de aprobación) y cómo lo usan las
+>   recetas: **ADR 52** (`docs/adr-52-estilo-de-marca-versionado.md`, `[PROPUESTO]`).
 > - Historia m-25042543 («tabla de opciones del recorte»), que desbloquea a m-25042551 («producto
 >   recortado sobre el disco»), épica m-25042540.
 > - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
@@ -35,8 +38,9 @@
      se repite una vez con la otra clave.
    - Si vuelve a fallar, se pasa al respaldo.
 3. **El dueño aprueba cada recorte al lado de su foto original** antes de que se use en una pieza.
-   Es **recomendado, todavía no decidido por el fundador.** La única falla de producto de
-   RECORTE-003 (papas reacomodadas) solo se ve comparando con la original.
+   **Decidido por el fundador el 2026-12-01.** La única falla de producto de RECORTE-003 (papas
+   reacomodadas) solo se ve comparando con la original. Un recorte sin aprobar nunca entra en una
+   pieza: la receta usa la foto dentro del disco (ADR 52 §2.8).
 4. **Respaldo con el contorno de Claude** (Sonnet 5.5, esfuerzo bajo, un polígono por objeto;
    `product.outline` en `brand_still`, ya en la rama del spike).
    - Se ofrece cuando el dueño rechaza el recorte, o cuando la foto es una escena y no un producto
@@ -216,8 +220,9 @@ mes, o BytePlus publica un recorte propio. Revisión: **2026-12-31**.
 
 ## 6. Decidido (2026-11-30)
 
-El fundador eligió la opción 3. **Queda abierto un solo punto:** si cada recorte lo aprueba el dueño
-al lado de la original (recomendado) o se aprueba solo con la pieza.
+El fundador eligió la opción 3. El único punto que quedaba abierto (si cada recorte lo aprueba el
+dueño al lado de la original o se aprueba solo con la pieza) **lo cerró el fundador el
+2026-12-01: el dueño aprueba cada recorte al lado de su foto original antes de que se use.**
 
 ### Lo que se le preguntaba
 
