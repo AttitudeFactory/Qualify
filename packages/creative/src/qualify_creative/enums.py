@@ -272,7 +272,7 @@ class FailureReason(StrEnum):
         """Only a part of a video by parts fails for this reason (its screen, UI-7)."""
         return (
             self in _NEW_PART_REASONS
-            or self in NO_RETRY_REASONS
+            or self in OWN_VIDEO_REASONS
             or self is FailureReason.PART_FAILED
         )
 
@@ -293,15 +293,16 @@ _NEW_PART_REASONS = frozenset(
     }
 )
 
-#: A part that failed for one of these reasons would fail the same way again: no
-#: «Reintentar» (`part_progress.failed_part`), only change it or remove it.
-NO_RETRY_REASONS = frozenset(
-    {
-        FailureReason.REFUSED_FACE,
-        FailureReason.EXTEND_OWN_VIDEO_SHORT,
-        FailureReason.EXTEND_OWN_VIDEO_PAST_END,
-    }
+#: The owner's own video a «Sigue a la anterior» part cannot continue (m-25188613):
+#: neither a retry nor «Cambiar» (its description or photos) changes that video — only
+#: «Quitar», or another mode on the Clip's screen («Nueva»).
+OWN_VIDEO_REASONS = frozenset(
+    {FailureReason.EXTEND_OWN_VIDEO_SHORT, FailureReason.EXTEND_OWN_VIDEO_PAST_END}
 )
+
+#: A part that failed for one of these reasons would fail the same way again: never
+#: «Reintentar» nor «Rehacer» (`part_progress.failed_part`).
+NO_RETRY_REASONS = frozenset({FailureReason.REFUSED_FACE, *OWN_VIDEO_REASONS})
 
 
 class VoiceProfileStatus(StrEnum):

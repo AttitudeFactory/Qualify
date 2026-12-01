@@ -166,12 +166,20 @@ def test_a_new_part_refused_for_its_photos_is_not_retried_as_is() -> None:
 
 @pytest.mark.parametrize("mode", ["reference", "extend"])
 @pytest.mark.parametrize(
-    "reason", ["refused_face", "extend_own_video_short", "extend_own_video_past_end"]
+    ("reason", "actions"),
+    [
+        ("refused_face", (PartAction.CHANGE, PartAction.REMOVE)),
+        ("extend_own_video_short", (PartAction.REMOVE,)),
+        ("extend_own_video_past_end", (PartAction.REMOVE,)),
+    ],
 )
-def test_a_part_that_would_fail_the_same_way_offers_no_retry(mode: str, reason: str) -> None:
-    """m-25188613: the same photos, or the same own video a «Sigue a la anterior»
-    cannot continue, fail again — change the part or remove it."""
-    assert failed_part(mode, reason) == (PartState.FAILED, (PartAction.CHANGE, PartAction.REMOVE))
+def test_a_part_that_would_fail_the_same_way_offers_no_retry(
+    mode: str, reason: str, actions: tuple[PartAction, ...]
+) -> None:
+    """m-25188613: the same photos fail again — change them or remove the part; the same
+    own video a «Sigue a la anterior» cannot continue is not changed by a new description
+    or photos either — remove it (or another mode, on the Clip's screen)."""
+    assert failed_part(mode, reason) == (PartState.FAILED, actions)
 
 
 @pytest.mark.parametrize(

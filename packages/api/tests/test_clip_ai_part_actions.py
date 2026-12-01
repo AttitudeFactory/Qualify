@@ -842,8 +842,8 @@ _OWN_VIDEO_REASONS = ["extend_own_video_short", "extend_own_video_past_end"]
 def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
     reason: str,
 ) -> None:
-    """m-25188613: the same own video fails again — «Cambiar», another mode or «Quitar»,
-    never «Reintentar»."""
+    """m-25188613: the same own video fails again, whatever its description or photos —
+    another mode («Nueva») or «Quitar», never «Reintentar» nor «Cambiar»."""
     world = _world()
     made = _create(world)
     _fail(world, made.part_ids[0], reason=reason)
@@ -852,13 +852,18 @@ def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
         world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
     view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
     assert view is not None and view.waiting
-    assert view.parts[0].actions == ("change", "change_mode", "remove")
+    assert view.parts[0].actions == ("change_mode", "remove")
     snap = _Snapshot(world)
-    with pytest.raises(cap.ClipAiPartsRefused) as refused:
-        _actions(world).retry_part(
-            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=made.clip_id, part_id=made.part_ids[0]
-        )
-    assert refused.value.code == "part_action_refused"
+    for changes in (None, PartChanges(description="La arepa servida en un plato blanco")):
+        with pytest.raises(cap.ClipAiPartsRefused) as refused:
+            _actions(world).retry_part(
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                clip_id=made.clip_id,
+                part_id=made.part_ids[0],
+                changes=changes,
+            )
+        assert refused.value.code == "part_action_refused"
     assert snap.same(world)
 
 
