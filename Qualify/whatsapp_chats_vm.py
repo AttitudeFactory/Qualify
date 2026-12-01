@@ -40,6 +40,15 @@ from urllib.parse import urlencode
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
 from .chat_row_vm import letter_initials
+from .chat_sent_preview_vm import (
+    PREVIEW_UNAVAILABLE,
+    OptionVM,
+    SentMedia,
+    missing_line,
+    more_options_label,
+    sent_preview,
+    split_options,
+)
 from .chat_thread_vm import clock_12h, mark_days, window_line
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
 from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
@@ -241,6 +250,9 @@ class UnsentItem:
     text: str
     created_at: datetime
     error_code: str | None = None
+    #: The row's body and `attachment`: the bubble previews what will go out.
+    payload: dict[str, Any] | None = None
+    attachment: dict[str, Any] | None = None
 
 
 # ======================================================================================
@@ -528,6 +540,23 @@ class MessageVM:
     #: m-25027371: «Hoy» / «Ayer» / «12 oct» on the first message of each day (the same
     #: separators as Instagram's thread); the bubble then says only the clock.
     day_label: str = ""
+    #: Founder's report 2026-11-30: what the customer received, from the outbox row
+    #: (`chat_sent_preview_vm`). `preview_kind` is "" (plain bubble) or sticker / image /
+    #: video / options; `preview_src` the tenant-bound viewing path ("" when there is
+    #: none, then `preview_notice` says why); `preview_options` the reply buttons, or the
+    #: list's sections and rows — drawn read-only.
+    preview_kind: str = ""
+    preview_src: str = ""
+    preview_notice: str = ""
+    preview_header: str = ""
+    preview_footer: str = ""
+    preview_list_label: str = ""
+    preview_options: list[OptionVM] = field(default_factory=list)
+    #: The first options (`split_options`) and «Ver las N opciones más» ("" = all shown).
+    preview_options_head: list[OptionVM] = field(default_factory=list)
+    preview_more_label: str = ""
+    #: The sent file's accessible name (the product's when known).
+    preview_alt: str = ""
 
 
 VIEW_ON_MAP = "Ver en el mapa"
@@ -655,6 +684,47 @@ def _media_fields(
     }
 
 
+def _preview_fields(
+    vm_id: str,
+    payload: Mapping[str, Any] | None,
+    attachment: Mapping[str, Any] | None,
+    fallback_text: str,
+    sent_media: Mapping[str, SentMedia],
+) -> tuple[str, dict[str, Any]] | None:
+    """(bubble text, `preview_*` fields) of an outbound message whose outbox body is
+    known; None when there is nothing to preview (a text, no body)."""
+    if not payload:
+        return None
+    preview = sent_preview(payload, attachment, fallback_text=fallback_text)
+    if not preview.kind:
+        return None
+    head, hidden = split_options(list(preview.options))
+    fields: dict[str, Any] = {
+        "preview_kind": preview.kind,
+        "preview_header": preview.header,
+        "preview_footer": preview.footer,
+        "preview_list_label": preview.list_label,
+        "preview_options": list(preview.options),
+        "preview_options_head": head,
+        "preview_more_label": more_options_label(hidden),
+        "preview_alt": preview.alt,
+    }
+    if preview.kind in MISSING_KINDS:
+        found = sent_media.get(vm_id, SentMedia(gone=preview.media is None))
+        fields["preview_src"] = found.src
+        if not found.src:
+            fields["preview_notice"] = (
+                PREVIEW_UNAVAILABLE
+                if found.unavailable
+                else missing_line(preview.kind, ever_kept=preview.media is not None)
+            )
+    return preview.text, fields
+
+
+#: The previews that carry a file (and so a viewing path or a placeholder).
+MISSING_KINDS = frozenset({"sticker", "image", "video"})
+
+
 def build_message_vm(
     message: MessageLike,
     *,
@@ -663,12 +733,28 @@ def build_message_vm(
     media: Mapping[str, MediaResolution] | None = None,
     loading: Collection[str] = (),
     carts: Mapping[str, str] | None = None,
+    sent_media: Mapping[str, SentMedia] | None = None,
 ) -> MessageVM:
     """`carts` maps a cart message's `external_message_id` to its detail («3 productos ·
-    COP 45.000», `cart_details`); a cart message not in it is worded without detail."""
+    COP 45.000», `cart_details`); a cart message not in it is worded without detail.
+    `sent_media` maps an outbound message id to its resolved file (`chat_sent_media`)."""
     outbound = message.direction == "outbound"
     text = (message.text or "").strip()
     placeholder = False
+    preview = (
+        _preview_fields(
+            str(message.id),
+            getattr(message, "outbound_payload", None),
+            getattr(message, "outbound_attachment", None),
+            text,
+            sent_media or {},
+        )
+        if outbound
+        else None
+    )
+    preview_fields: dict[str, Any] = {}
+    if preview is not None:
+        text, preview_fields = preview
     media_fields: dict[str, Any] = {}
     if not outbound and getattr(message, "has_media", False):
         media_fields = _media_fields(message, now=now, media=media or {}, loading=loading)
@@ -678,7 +764,7 @@ def build_message_vm(
         detail = (carts or {}).get(str(getattr(message, "external_message_id", "") or ""), "")
         text = CART_BUBBLE.format(detail=detail) if detail else CART_BUBBLE_NO_DETAIL
         placeholder = True
-    elif not text:
+    elif not text and not preview_fields:
         if outbound:
             from_kind = {
                 "image": "[imagen]",
@@ -710,6 +796,7 @@ def build_message_vm(
         location_href=_pin_href(message) if location else "",
         is_order=is_order,
         **media_fields,
+        **preview_fields,
     )
 
 
@@ -726,21 +813,39 @@ def _pin_href(message: object) -> str:
     return map_href(f"{lat:.6f}", f"{lng:.6f}")
 
 
-def build_unsent_vm(item: UnsentItem, *, now: datetime, zone: tzinfo) -> MessageVM:
+def build_unsent_vm(
+    item: UnsentItem,
+    *,
+    now: datetime,
+    zone: tzinfo,
+    sent_media: Mapping[str, SentMedia] | None = None,
+) -> MessageVM:
     """An outbox row shown as an outbound bubble: «Por enviar» while pending/sending, the
-    `error` tone with Meta's code once failed/dead."""
+    `error` tone with Meta's code once failed/dead. Its body previews like a sent one."""
     failed = item.status in {"failed", "dead"}
     tick = "failed" if failed else "queued"
+    vm_id = unsent_vm_id(item.id)
+    text = item.text or "[mensaje]"
+    preview = _preview_fields(vm_id, item.payload, item.attachment, item.text, sent_media or {})
+    preview_fields: dict[str, Any] = {}
+    if preview is not None:
+        text, preview_fields = preview
     return MessageVM(
-        message_id=f"outbox-{item.id}",
+        message_id=vm_id,
         is_outbound=True,
-        text=item.text or "[mensaje]",
+        text=text,
         is_media_placeholder=False,
         time_label=bubble_clock(item.created_at, zone),
         tick=tick,
         tick_label=_TICK_LABELS[tick],
         error_label=failure_label(item.error_code) if failed else "",
+        **preview_fields,
     )
+
+
+def unsent_vm_id(outbox_id: str) -> str:
+    """The bubble id of a not-yet-sent outbox row (also the key of its `sent_media`)."""
+    return f"outbox-{outbox_id}"
 
 
 def outbox_text(payload: Mapping[str, Any]) -> str:
@@ -790,16 +895,27 @@ def build_conversation(
     media: Mapping[str, MediaResolution] | None = None,
     loading: Collection[str] = (),
     carts: Mapping[str, str] | None = None,
+    sent_media: Mapping[str, SentMedia] | None = None,
 ) -> list[MessageVM]:
     """Messages and not-yet-sent outbox rows, chronological (oldest first). `media` /
-    `loading` decorate the inbound media messages (see `MediaResolution`)."""
+    `loading` decorate the inbound media messages (see `MediaResolution`); `sent_media`
+    the business's stickers, photos and videos (keyed by bubble id)."""
     keyed: list[tuple[datetime, int, MessageVM]] = []
     for m in messages:
         instant = m.posted_at or now
-        vm = build_message_vm(m, now=now, zone=zone, media=media, loading=loading, carts=carts)
+        vm = build_message_vm(
+            m,
+            now=now,
+            zone=zone,
+            media=media,
+            loading=loading,
+            carts=carts,
+            sent_media=sent_media,
+        )
         keyed.append((instant, 0, vm))
     for item in unsent:
-        keyed.append((item.created_at, 1, build_unsent_vm(item, now=now, zone=zone)))
+        unsent_vm = build_unsent_vm(item, now=now, zone=zone, sent_media=sent_media)
+        keyed.append((item.created_at, 1, unsent_vm))
     keyed.sort(key=lambda entry: (entry[0], entry[1]))
     # m-25027371: the day separators of the shared thread («Hoy», «Ayer», «12 oct»).
     return mark_days(
