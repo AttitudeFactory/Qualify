@@ -388,6 +388,13 @@ def test_mixed_email_words_for_several_own_video_parts_or_none_removable() -> No
     assert template.MIXED_OWN_VIDEO_NO_REMOVE.format(n=2) in text
     assert template.COST_MANY_MIXED_NO_REMOVE in text
     assert "quít" not in text.casefold()
+    # only the own-video part can be taken out: «Quitar» is not offered to the others,
+    # the cost line still says it is free; the others with nothing to name: NO_CHOICE
+    only_own = _template_mail(slots=(1, 2), actions=(), own_slots=(1,))
+    text = " ".join(only_own.text.split())
+    assert f"{template.NO_CHOICE} {template.MIXED_OWN_VIDEO.format(n=1)}" in text
+    assert "Elige" not in text and "elige qué" not in text
+    assert template.COST_MANY_MIXED in text
     # every part failed for its own video: the own-video email, not the mixed one
     alone = _template_mail(slots=(1, 2), own_video=("extend_own_video_short",), own_slots=(1, 2))
     assert template.OWN_VIDEO_NEXT_MANY in alone.text

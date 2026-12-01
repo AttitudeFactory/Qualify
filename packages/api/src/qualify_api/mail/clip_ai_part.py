@@ -263,7 +263,8 @@ def ai_part_failure_mail(
     own_removable: bool = True,
 ) -> OutgoingMail:
     """The email of `slots` (the failed parts' places, «Parte con IA n») of one Clip;
-    `actions`: what the owner can ask for on them (`ACTION_WORDS` keys); `added`: the part
+    `actions`: what the owner can ask for on them (`ACTION_WORDS` keys; in a mixed email,
+    on the parts that did NOT fail for their own video); `added`: the part
     was added to a made Clip (m-25142982), whose video stays as it was; `own_video`: the
     codes, when every part failed because it cannot continue the owner's own video
     (m-25188613) — only «Nueva» on the screen or «Quitar» help; `own_slots`: the places
@@ -276,10 +277,12 @@ def ai_part_failure_mail(
     many = len(numbers) > 1 and not added
     wanted = set(actions)
     choices = action_words(wanted)
-    removable = "remove" in wanted
     own = sorted(set(own_video))
     own_numbers = sorted(set(own_slots) & set(numbers))
     mixed = many and not own and bool(own_numbers) and own_numbers != numbers
+    # mixed: `actions` are the OTHER parts' — «Quitar» may be offered on the own-video
+    # ones alone (`own_removable`)
+    removable = "remove" in wanted or (mixed and own_removable)
     deadline = spanish_deadline(wait_until, business_zone(timezone))
     if mixed:
         # the others' actions first, then the own-video parts apart (m-25188613)
@@ -292,7 +295,8 @@ def ai_part_failure_mail(
                 MIXED_OWN_VIDEO_MANY if own_removable else MIXED_OWN_VIDEO_MANY_NO_REMOVE
             ).format(numbers=spanish_list([str(n) for n in own_numbers]))
         others = CHOOSE_MANY.format(actions=spanish_choice(choices))
-        next_step = f"{others} {apart}" if choices else apart
+        # the others with nothing to name: where to look, never «Elige» alone
+        next_step = f"{others if choices else NO_CHOICE} {apart}"
     elif own:
         why = OWN_VIDEO_WHY.get(own[0]) if len(own) == 1 and not many else None
         if many:

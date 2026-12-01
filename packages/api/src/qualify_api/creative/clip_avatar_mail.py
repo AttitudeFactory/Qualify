@@ -486,6 +486,7 @@ def _ai_part_due(
     from qualify_api.creative.clip_ai_parts import is_added_part_brief  # noqa: PLC0415
 
     actions: set[str] = set()
+    other_actions: set[str] = set()
     own_slots: list[int] = []
     own_removable = True
     for row in waiting:
@@ -497,12 +498,17 @@ def _ai_part_due(
             if action is PartAction.REMOVE and not _removable(clip, row):
                 continue
             actions.add(str(action))
+            if not own_part:
+                other_actions.add(str(action))
         if own_part and not (PartAction.REMOVE in allowed and _removable(clip, row)):
             own_removable = False
     # m-25188613: the codes only when EVERY waiting part cannot continue the owner's own
-    # video; the places whenever at least one cannot (the mixed email)
+    # video; the places whenever at least one cannot (the mixed email), whose list of
+    # actions is the OTHER parts' — the own-video ones are named apart (`own_removable`)
     reasons = {row.failure_reason for row in waiting}
     own_video = frozenset(str(r) for r in reasons) if reasons <= OWN_VIDEO_REASONS else frozenset()
+    if own_slots and not own_video:
+        actions = other_actions
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
     deadline = ai_part_deadline(failed_now) or mail.failed_at + CLIP_AI_PART_OWNER_WAIT
     return None, AiPartsDue(
