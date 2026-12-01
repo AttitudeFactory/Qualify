@@ -233,7 +233,7 @@ def test_full_order_through_demo_menu(catalog: list[CatalogItem]) -> None:
         "total": "15000",
         "currency": "COP",
         "order_confirmed": True,
-        "collected": {"direccion": "Calle 10 # 5-20, Centro"},
+        "collected": {"direccion": "Calle 10 # 5-20, Centro", "entrega": "A domicilio"},
         "node_id": "pedido_confirmado",
         "engine_version": ENGINE_VERSION,
     }

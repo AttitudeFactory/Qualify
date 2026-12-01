@@ -23,6 +23,7 @@ from qualify_api.whatsapp.handler import (
     whatsapp_messages_handler,
 )
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.payment_status import CTX_PAYMENT_RECORD, STATUS_AWAITING
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository, StoredThreadState
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
@@ -38,6 +39,27 @@ RESOLVED = PhoneResolution(
     connection_id=CONNECTION,
     phone_row_id=PHONE_ROW,
 )
+
+
+def _two_message_menu() -> MenuDefinition:
+    """The demo menu opening on a text that chains into the start buttons, so the first
+    reply is TWO outbox rows (since m-25192038 the greeting rides on the first message,
+    and the demo's own first reply is a single row)."""
+    data = BIANKI_DEMO_MENU.model_dump(mode="json")
+    data["nodes"]["saludo"] = {
+        "kind": "text",
+        "title": "Saludo",
+        "body": "Estamos atendiendo.",
+        "next": "inicio",
+    }
+    data["start_node"] = "saludo"
+    data["entry"]["keywords"] = {
+        k: ("saludo" if v == "inicio" else v) for k, v in data["entry"]["keywords"].items()
+    }
+    return MenuDefinition.model_validate(data)
+
+
+TWO_MESSAGE_MENU = _two_message_menu()
 
 
 class Crash(RuntimeError):
@@ -85,7 +107,7 @@ def _event(*bodies: str) -> ClaimedEvent:
 
 
 def _handler(repo: MemoryWhatsAppInboxRepository, **kwargs: Any) -> Any:
-    options: dict[str, Any] = {"menu_loader": lambda _row: PublishedMenu(BIANKI_DEMO_MENU)}
+    options: dict[str, Any] = {"menu_loader": lambda _row: PublishedMenu(TWO_MESSAGE_MENU)}
     options.update(kwargs)
     return whatsapp_messages_handler(resolve=lambda _pn: RESOLVED, repo=repo, **options)
 
@@ -199,7 +221,7 @@ async def test_an_error_that_goes_away_on_a_retry_still_gets_the_full_reply_once
         if failures["left"]:
             failures["left"] -= 1
             raise ConnectionError("transient")
-        return PublishedMenu(BIANKI_DEMO_MENU)
+        return PublishedMenu(TWO_MESSAGE_MENU)
 
     repo = MemoryWhatsAppInboxRepository()
     handle = _handler(repo, menu_loader=flaky_menu)
