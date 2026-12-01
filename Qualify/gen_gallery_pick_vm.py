@@ -42,7 +42,7 @@ ADD = "Agregar"
 #: The drawer's live count: «Agregar» is described by it (`aria-describedby`).
 COUNT_ID = "gen-gallery-count"
 EMPTY = (
-    "Todavía no tienes fotos ni videos en tu Galería. Puedes subir uno desde tu teléfono "
+    "Todavía no tienes fotos ni videos en tu Galería. Puedes subir uno desde tu dispositivo "
     "en la pestaña «Subir»."
 )
 LOAD_FAILED = "No pudimos abrir tu Galería. Inténtalo otra vez en un minuto."
