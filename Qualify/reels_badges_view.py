@@ -1,7 +1,9 @@
 """What a reel card paints over its picture (RF-09, m-25119466): the badges in the top-left
 corner and the network and the length on the bottom line. Kept apart from
 `discover_reels.py` (the screen other stories of the epic change at the same time); the
-card calls `cover_badges` and `cover_marks` inside `_reel_media`.
+card calls `cover_badges` and `cover_marks` inside `_reel_media`. While the reel plays,
+`cover_badges` stays over our own `<video>`, and over the network's embed nothing does:
+`playing_line` puts the badges, the network and the length under it.
 
 Card keys read (`reels_badges_vm.badge_fields`, `reels.reel_card`): `rising`,
 `lift_views`, `lift`, `top_rubro`, `network_label`, `seconds`.
