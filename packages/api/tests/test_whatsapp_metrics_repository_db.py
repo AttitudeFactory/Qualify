@@ -245,7 +245,15 @@ def test_metrics_over_postgres(seeded: dict[str, UUID]) -> None:
     order = order_record_from_handoff(
         {
             "order_confirmed": True,
-            "order": [{"product_id": "p1", "name": "Combo", "qty": 2, "price": "17500"}],
+            "order": [
+                {
+                    "product_id": "p1",
+                    "name": "Combo",
+                    "qty": 2,
+                    "price": "17500",
+                    "currency": "COP",
+                }
+            ],
             "total": "35000",
             "currency": "COP",
         },

@@ -86,8 +86,14 @@ def _cart(**overrides: Any) -> dict[str, Any]:
 
 _MENU = {
     "items": [
-        {"product_id": "p1", "name": "Ensalada César", "qty": 1, "unit_price": "18000"},
-        {"product_id": "p2", "name": "Limonada", "qty": 2, "unit_price": "6000"},
+        {
+            "product_id": "p1",
+            "name": "Ensalada César",
+            "qty": 1,
+            "unit_price": "18000",
+            "currency": "COP",
+        },
+        {"product_id": "p2", "name": "Limonada", "qty": 2, "unit_price": "6000", "currency": "COP"},
     ],
     "total": "30000",
     "currency": "COP",

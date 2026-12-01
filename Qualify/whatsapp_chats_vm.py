@@ -1039,7 +1039,7 @@ def build_order_card(
         lines.append(
             OrderLineVM(
                 label=f"{line.qty} × {_line_name(line)}",
-                amount=format_money(total, line.currency or order.currency) if total else "",
+                amount=format_money(total, line.currency) if total else "",
                 code=short_code(line.retailer_id or line.product_id) if _unlinked(line) else "",
                 price_note=_price_note(line) if mismatch else "",
             )
