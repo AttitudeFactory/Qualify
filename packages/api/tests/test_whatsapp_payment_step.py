@@ -165,7 +165,10 @@ def test_after_the_address_the_customer_is_asked_how_to_pay() -> None:
         ("pay:m2", "Binance"),
         ("pay:other", "Otra forma"),
     ]
-    assert result.state.context["collected"] == {"direccion": "Calle 5 #12"}
+    assert result.state.context["collected"] == {
+        "direccion": "Calle 5 #12",
+        "entrega": "A domicilio",
+    }
 
 
 def test_three_methods_are_buttons_without_another_way() -> None:

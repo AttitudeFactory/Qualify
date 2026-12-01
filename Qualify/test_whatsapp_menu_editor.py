@@ -435,8 +435,9 @@ def test_preview_walks_the_demo_menu_to_a_confirmed_order() -> None:
 
     turn(Inbound.text("hola", first_message=True), "hola")
     assert transcript[0].direction == "in" and transcript[0].text == "hola"
+    # m-25192038: greeting and start buttons arrive as one message.
     assert transcript[1].text.startswith("¡Hola! Soy el asistente de Bianki")
-    buttons = transcript[2]
+    buttons = transcript[1]
     assert [c.title for c in buttons.choices] == [
         "Ver menú y pedir",
         "Horario y ubicación",

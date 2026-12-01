@@ -681,6 +681,10 @@ def _order_card_body() -> rx.Component:
                     spacing="2",
                     flex_wrap="wrap",
                 ),
+                rx.cond(
+                    order.pickup_label != "",
+                    tone_badge(order.pickup_label, "info", icon="store"),
+                ),
                 rx.vstack(rx.foreach(order.lines, _order_line), spacing="1", width="100%"),
                 rx.cond(
                     order.truncated_line != "",
@@ -722,7 +726,7 @@ def _order_card_body() -> rx.Component:
                 rx.hstack(
                     rx.button(
                         rx.icon("package-check", size=T.ICON_SM),
-                        "Pedido listo",
+                        rx.cond(S.order_ready_sent, "Avisar de nuevo", "Pedido listo"),
                         on_click=S.send_order_ready,
                         loading=S.sending,
                         disabled=~S.can_compose,
@@ -731,7 +735,11 @@ def _order_card_body() -> rx.Component:
                         min_height=_TAP_MIN,
                     ),
                     rx.text(
-                        "Envía al cliente el resumen y el total de su pedido.",
+                        rx.cond(
+                            S.order_ready_sent,
+                            "Ya le avisaste a este cliente.",
+                            "Envía al cliente el resumen y el total de su pedido.",
+                        ),
                         size="1",
                         color=T.TEXT_MUTED,
                     ),

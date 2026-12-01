@@ -100,6 +100,7 @@ from qualify_api.whatsapp.orders import (
     OrderSummary,
     PreviousOrder,
     cart_message_ids,
+    order_ready_request_key,
     order_ready_text,
     read_order,
     read_previous_orders,
@@ -247,6 +248,8 @@ class Conversation:
     #: Founder's report 2026-11-30: the business's sent stickers, photos and videos of
     #: this page (and of `unsent`), keyed by bubble id (`chat_sent_media.resolve`).
     sent_media: dict[str, SentMedia] = field(default_factory=dict)
+    #: m-25192038: «Pedido listo» already went out for the current `order`.
+    order_ready_sent: bool = False
 
 
 @dataclass(frozen=True)
@@ -453,15 +456,18 @@ class ChatsGateway:
         )
         context = self._store.thread_context(tenant_id, thread_id)
         unsent = self._store.unsent(tenant_id, thread_id, self._clock())
+        order = read_order(context)
         return Conversation(
             summary=summary,
             messages=messages,
             unsent=unsent,
-            order=read_order(context),
+            order=order,
             has_more=len(messages) >= MESSAGES_PAGE,
             previous_orders=read_previous_orders(context),
             cart_ids=cart_message_ids(context),
             sent_media=self.resolve_sent_media(tenant_id, messages, unsent),
+            order_ready_sent=order is not None
+            and self.service.was_queued(tenant_id, order_ready_request_key(thread_id, order)),
         )
 
     def resolve_sent_media(
@@ -536,16 +542,24 @@ class ChatsGateway:
         return self.service.send(tenant_id, thread_id, user_id, body)
 
     def send_order_ready(
-        self, tenant_id: UUID, connection_id: UUID, thread_id: UUID, user_id: UUID
+        self,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        user_id: UUID,
+        *,
+        resend: bool = False,
     ) -> UUID:
         """«Pedido listo»: the text is built server-side from the stored order, never
-        taken from the browser."""
+        taken from the browser. Once per order (m-25192038): a repeated tap returns the
+        row already queued; `resend` («Reenviar», a deliberate choice) sends again."""
         self._owned(tenant_id, connection_id, thread_id)
         order = read_order(self._store.thread_context(tenant_id, thread_id))
         if order is None:
             raise NoOrder(str(thread_id))
+        key = None if resend else order_ready_request_key(thread_id, order)
         return self.service.send(
-            tenant_id, thread_id, user_id, TextSend(text=order_ready_text(order))
+            tenant_id, thread_id, user_id, TextSend(text=order_ready_text(order)), request_key=key
         )
 
     # --- the send panel («+», m-24945888 / m-24955785) -------------------------------

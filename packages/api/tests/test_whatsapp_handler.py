@@ -324,18 +324,21 @@ async def test_a_published_menu_answers_the_first_message_with_built_bodies() ->
     await handle(_event(_value(_text_message("Hola", "wamid.1"))))
 
     thread_id = repo.threads[(CONNECTION, "whatsapp", WA_ID)]["id"]
-    # Welcome text, then the start node's buttons — two outbox rows, in order.
+    # m-25192038: the welcome rides on the start node's buttons — ONE outbox row, so the
+    # greeting can never arrive after the question.
     kinds = [(row["kind"], row["payload"]["type"]) for row in repo.outbox]
-    assert kinds == [("automation", "text"), ("automation", "interactive")]
-    welcome, buttons = repo.outbox
-    for row in (welcome, buttons):
+    assert kinds == [("automation", "interactive")]
+    (buttons,) = repo.outbox
+    for row in (buttons,):
         assert row["tenant_id"] == TENANT
         assert row["connection_id"] == CONNECTION
         assert row["thread_id"] == thread_id
         assert row["status"] == "pending"
         assert row["payload"]["messaging_product"] == "whatsapp"
         assert row["payload"]["to"] == WA_ID
-    assert welcome["payload"]["text"]["body"] == BIANKI_DEMO_MENU.entry.welcome
+    assert buttons["payload"]["interactive"]["body"]["text"].startswith(
+        BIANKI_DEMO_MENU.entry.welcome + "\n\n"
+    )
     assert buttons["payload"]["interactive"]["type"] == "button"
     assert [b["reply"]["id"] for b in buttons["payload"]["interactive"]["action"]["buttons"]] == [
         "ver_menu",
@@ -446,7 +449,7 @@ async def test_the_production_loader_shape_is_accepted_as_is() -> None:
     thread_id = repo.threads[(CONNECTION, "whatsapp", WA_ID)]["id"]
     assert calls == [PHONE_ROW]
     assert repo.states[thread_id][1].menu_version_id == MENU_VERSION
-    assert len(repo.outbox) == 2
+    assert len(repo.outbox) == 1  # greeting + start buttons in one message (m-25192038)
     assert PublishedMenu.coerce(None) is None
     assert PublishedMenu.coerce((BIANKI_DEMO_MENU, MENU_VERSION)) == PublishedMenu(
         BIANKI_DEMO_MENU, MENU_VERSION
@@ -603,7 +606,10 @@ async def test_a_twelve_item_catalog_flows_through_a_full_order_to_a_confirmed_h
     expected_total = second_page_item.price_amount + 2 * first_item.price_amount
     assert Decimal(record["total"]) == expected_total
     assert record["currency"] == "COP"
-    assert record["collected"] == {"direccion": "Calle 10 # 5-20, Centro"}
+    assert record["collected"] == {
+        "direccion": "Calle 10 # 5-20, Centro",
+        "entrega": "A domicilio",
+    }
     assert record["confirmed_at"] == NOW.isoformat()
     assert record["source_message_id"] == "wamid.a.confirm"
 

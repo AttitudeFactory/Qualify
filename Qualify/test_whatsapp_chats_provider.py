@@ -268,6 +268,20 @@ def test_order_ready_uses_the_stored_order(world: World) -> None:
     assert world.outbox.rows[outbox_id].payload["text"]["body"] == expected
 
 
+def test_order_ready_goes_once_per_order_unless_resent_on_purpose(world: World) -> None:
+    # Bianki, 2026-11-30: «¡Tu pedido está listo!» three times in 20 s.
+    thread_id = world.thread(inbound_ago=timedelta(minutes=5))
+    world.store.contexts[thread_id] = ORDER_CONTEXT
+    conv = world.gateway.conversation(TENANT, NUMBER, thread_id)
+    assert conv.order_ready_sent is False
+    first = world.gateway.send_order_ready(TENANT, NUMBER, thread_id, USER)
+    again = world.gateway.send_order_ready(TENANT, NUMBER, thread_id, USER)
+    assert again == first and len(world.outbox.rows) == 1
+    assert world.gateway.conversation(TENANT, NUMBER, thread_id).order_ready_sent is True
+    resent = world.gateway.send_order_ready(TENANT, NUMBER, thread_id, USER, resend=True)
+    assert resent != first and len(world.outbox.rows) == 2
+
+
 def test_actions_assign_close_reopen_takeover_resume(world: World) -> None:
     thread_id = world.thread(inbound_ago=timedelta(minutes=5))
     gw = world.gateway

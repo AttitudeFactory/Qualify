@@ -230,6 +230,22 @@ RESERVATIONS_TEXT: Final = (
     "[cuánto tardas en responder]."
 )
 PERSON_TEXT: Final = "Te paso con una persona del equipo; en un momento te responden."
+#: «Producto agregado» (m-25192038 UX review): says what the customer can type next. A
+#: menu published with the old text (`ADDED_BODY_V1`) shows the new one at runtime; an
+#: owner's own wording is never replaced.
+ADDED_BODY: Final = (
+    "Listo, lo agregué a tu pedido. ¿Quieres más de uno? Escribe cuántos (por ejemplo, "
+    "2). También puedes escribir una nota, como «sin cebolla»."
+)
+ADDED_BODY_V1: Final = "Listo, lo agregué a tu pedido. ¿Qué sigue?"
+#: The confirmed-order handoff's default text, and what it says to a customer who picks
+#: the order up (m-25192038) — swapped only while the text is still this default.
+CONFIRMED_MESSAGE: Final = (
+    "¡Gracias! Una persona del equipo confirma tu pedido y el tiempo de entrega en un momento."
+)
+PICKUP_CONFIRMED_MESSAGE: Final = (
+    "¡Gracias! Una persona del equipo te confirma a qué hora puedes pasar a buscarlo."
+)
 
 
 #: How the «Formas de pago» answer names a currency (UX spec `ux-paso-de-pago.md` §6).
@@ -446,7 +462,7 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
         "agregado": {
             "kind": "buttons",
             "title": "Producto agregado",
-            "body": "Listo, lo agregué a tu pedido. ¿Qué sigue?",
+            "body": ADDED_BODY,
             "options": [
                 {"id": "agregar_mas", "label": "Agregar más", "next": "productos"},
                 {"id": "ver_pedido", "label": "Ver mi pedido", "next": "resumen"},
@@ -473,10 +489,7 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
         "pedido_confirmado": {
             "kind": "handoff",
             "title": "Pedido confirmado",
-            "message": (
-                "¡Gracias! Una persona del equipo confirma tu pedido y el tiempo de "
-                "entrega en un momento."
-            ),
+            "message": CONFIRMED_MESSAGE,
             "reason": "order_confirmed",
         },
         "cancelado": {
