@@ -318,6 +318,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .inbox_state import InboxState
     from .investment_profile_state import InvestmentProfileState
     from .leads_state import LeadsState
+    from .message_sound_state import MessageSoundState
     from .monthly_post_state import MonthlyPostState
     from .offer_mark_state import OfferMarkState
     from .part_progress_state import PartProgressState
@@ -380,6 +381,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         LeadsState,
         # m-24842990 «Por responder»: the open tab and the tenant's pending counts
         ResponderState,
+        # m-25192045: the newest customer instant this tab saw (the «new message» sound)
+        MessageSoundState,
         ClarityState,
         InboxState,
         PublishState,
