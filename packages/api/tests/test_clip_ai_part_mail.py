@@ -306,6 +306,22 @@ def test_due_closes_a_row_of_a_clip_that_is_not_waiting() -> None:
     assert reason is None and due is not None and due.slots == (1,)
 
 
+@pytest.mark.parametrize("reason", ["extend_own_video_short", "extend_own_video_past_end"])
+def test_an_own_video_that_cannot_be_continued_mails_no_retry(reason: str) -> None:
+    """m-25188613: the same own video fails again — the email offers «Cambiar» and
+    «Quitar», never «Intentar otra vez» (`part_progress.failed_part`)."""
+    m = Mailing()
+    m.fail(0, reason=reason)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    reason_closed, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert reason_closed is None and due is not None
+    assert due.actions == frozenset({"change", "remove"})
+
+
 # ---------------------------------------------------------------------------
 # the switch
 

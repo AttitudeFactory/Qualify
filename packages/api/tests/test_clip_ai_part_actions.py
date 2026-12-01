@@ -835,6 +835,53 @@ def test_a_redo_refused_for_its_photos_is_not_sent_again_with_them() -> None:
     assert world.repo.drafts[part].status == DRAFTING
 
 
+_OWN_VIDEO_REASONS = ["extend_own_video_short", "extend_own_video_past_end"]
+
+
+@pytest.mark.parametrize("reason", _OWN_VIDEO_REASONS)
+def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
+    reason: str,
+) -> None:
+    """m-25188613: the same own video fails again — «Cambiar», another mode or «Quitar»,
+    never «Reintentar»."""
+    world = _world()
+    made = _create(world)
+    _fail(world, made.part_ids[0], reason=reason)
+    _made(world, made.part_ids[1])
+    with pytest.raises(ca.ClipBlocksWait):
+        world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert view is not None and view.waiting
+    assert view.parts[0].actions == ("change", "change_mode", "remove")
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _actions(world).retry_part(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=made.clip_id, part_id=made.part_ids[0]
+        )
+    assert refused.value.code == "part_action_refused"
+    assert snap.same(world)
+
+
+@pytest.mark.parametrize("reason", _OWN_VIDEO_REASONS)
+def test_a_made_clips_part_after_an_own_video_it_cannot_continue_offers_no_redo(
+    reason: str,
+) -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    part = made.part_ids[0]
+    args: dict[str, Any] = {
+        "tenant_id": TENANT_ID,
+        "user_id": USER_ID,
+        "clip_id": made.clip_id,
+        "part_id": part,
+    }
+    _actions(world).redo_part(**args)
+    _fail(world, part, reason=reason)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert view is not None and view.parts[0].actions == ("change_mode",)
+
+
 def test_a_sigue_a_la_anterior_after_a_redone_part_carries_a_notice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

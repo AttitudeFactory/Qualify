@@ -260,11 +260,21 @@ class FailureReason(StrEnum):
     # or the drawing is past the 30 days the vendor accepts one for: the owner picks a
     # new drawing of it («Tu personaje necesita un dibujo nuevo») — never retried as is.
     CHARACTER_NEEDS_REDRAW = "character_needs_redraw"
+    # m-25188613: a Clip's «Sigue a la anterior» part cannot continue the owner's own
+    # video — under 2 s, or its marked end runs past the file — kept 1:1 with
+    # `part_extend.OwnTailRefused` codes. The same video fails again: never retried,
+    # never made new (it is the owner's video, not an original reel): change or remove.
+    EXTEND_OWN_VIDEO_SHORT = "extend_own_video_short"
+    EXTEND_OWN_VIDEO_PAST_END = "extend_own_video_past_end"
 
     @property
     def is_part_reason(self) -> bool:
         """Only a part of a video by parts fails for this reason (its screen, UI-7)."""
-        return self in _NEW_PART_REASONS or self is FailureReason.PART_FAILED
+        return (
+            self in _NEW_PART_REASONS
+            or self in NO_RETRY_REASONS
+            or self is FailureReason.PART_FAILED
+        )
 
     @property
     def can_make_part_new(self) -> bool:
@@ -280,6 +290,16 @@ _NEW_PART_REASONS = frozenset(
         FailureReason.NOT_EDIT_ELIGIBLE,
         FailureReason.ANALYSIS_NOT_READY,
         FailureReason.WINDOW_UNAVAILABLE,
+    }
+)
+
+#: A part that failed for one of these reasons would fail the same way again: no
+#: «Reintentar» (`part_progress.failed_part`), only change it or remove it.
+NO_RETRY_REASONS = frozenset(
+    {
+        FailureReason.REFUSED_FACE,
+        FailureReason.EXTEND_OWN_VIDEO_SHORT,
+        FailureReason.EXTEND_OWN_VIDEO_PAST_END,
     }
 )
 

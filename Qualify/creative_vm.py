@@ -193,6 +193,9 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     "analysis_not_ready": ("Todavía estamos mirando el reel", "", ""),
     "window_unavailable": ("No pudimos tomar este momento del reel", "", ""),
     "part_failed": ("No pudimos crear esta parte", "", ""),
+    # m-25188613: a «Sigue a la anterior» part after an own video it cannot continue
+    "extend_own_video_short": ("Tu video dura menos de 2 segundos", "", ""),
+    "extend_own_video_past_end": ("Tu video termina antes de lo que se ve aquí", "", ""),
     # m-25128784 (ADR 50 §12, R7): the saved character needs a new drawing. No route to
     # «tus personajes» yet (lane B): until it exists the action makes the video again
     "character_needs_redraw": (

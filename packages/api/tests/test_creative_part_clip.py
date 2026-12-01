@@ -28,6 +28,7 @@ from qualify_api.creative.media import (
     REFUSED_PHOTO_PART_TEXT,
     PartWindow,
     PartWindowRefused,
+    _MediaFailed,
 )
 from qualify_api.creative.part_windows import SourcePartWindows
 from qualify_api.creative.parts import part_window
@@ -330,6 +331,19 @@ def test_a_window_bug_fails_the_part_with_the_generic_words(code: str) -> None:
     assert not FailureReason.PART_FAILED.can_make_part_new
     assert FailureReason.PART_FAILED.is_part_reason
     assert seedance.requests == []
+
+
+@pytest.mark.parametrize(
+    "reason", [FailureReason.EXTEND_OWN_VIDEO_SHORT, FailureReason.EXTEND_OWN_VIDEO_PAST_END]
+)
+def test_an_own_video_refusal_is_a_part_reason_never_retried_nor_made_new(
+    reason: FailureReason,
+) -> None:
+    """m-25188613: kept 1:1 with `part_extend.OwnTailRefused` codes."""
+    from qualify_creative.enums import NO_RETRY_REASONS
+
+    assert reason.is_part_reason and not reason.can_make_part_new
+    assert reason in NO_RETRY_REASONS
 
 
 def test_without_a_window_cutter_an_original_part_fails_before_any_spend() -> None:
@@ -727,6 +741,35 @@ def test_a_refused_window_fails_the_part_refunded_with_its_code() -> None:
     assert draft.status == "failed" and draft.failure_reason == "source_purged"
     assert draft.failure_detail == PART_WINDOW_TEXTS["source_purged"]
     assert ledger.rows[(child, 1)].status == "refunded"
+    assert seedance.requests == []
+
+
+@pytest.mark.parametrize("reason", ["extend_own_video_short", "extend_own_video_past_end"])
+def test_an_own_video_that_cannot_be_continued_fails_the_part_refunded_with_its_code(
+    reason: str,
+) -> None:
+    """m-25188613: the producer's refusal of the owner's video (`_own_extend_source`)
+    fails the part with the contract's code and text, and its vista previa is given back
+    as for any failed part — nothing reaches the vendor."""
+    from qualify_api.creative.video_pipeline.ai_parts import ai_part_text
+
+    seedance = DraftSeedance()
+    content, repo, ledger, _dispatcher, tenant, child = _parts_world(seedance)
+    text = ai_part_text(reason)
+    assert text is not None
+
+    def refuse(**_: object) -> PartWindow:
+        raise _MediaFailed(FailureReason(reason).value, text, raw=reason)
+
+    content._media._part_windows = refuse
+
+    content.run_generation(tenant_id=tenant, draft_id=child)
+
+    draft = repo.drafts[child]
+    assert draft.status == "failed" and draft.failure_reason == reason
+    assert draft.failure_detail == text
+    row = ledger.rows[(child, 1)]
+    assert row.status == "refunded" and row.reason == reason
     assert seedance.requests == []
 
 

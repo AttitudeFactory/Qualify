@@ -231,7 +231,7 @@ def test_an_end_51_ms_past_the_file_is_refused_in_words_before_cutting(switch_on
     store = ReadingStore({OWN: _video_bytes(4.0)})
     with pytest.raises(_MediaFailed) as refused:
         _call(store, _own(0.0, 4.051))
-    assert refused.value.failure == "part_failed"
+    assert refused.value.failure == "extend_own_video_past_end"  # its own code: no retry
     assert refused.value.detail == AI_PART_TEXTS["extend_own_video_past_end"]
     assert (refused.value.raw or "").startswith("extend_own_video_past_end")
     assert not any("extend-source-own" in key for key in store.files)
@@ -251,7 +251,7 @@ def test_under_two_seconds_is_refused_in_words_before_cutting(switch_on: None) -
     store = ReadingStore({OWN: _video_bytes(1.9)})
     with pytest.raises(_MediaFailed) as refused:
         _call(store, _own(0.0, 1.9))
-    assert refused.value.failure == "part_failed"
+    assert refused.value.failure == "extend_own_video_short"
     assert refused.value.detail == AI_PART_TEXTS["extend_own_video_short"]
     assert not any("extend-source-own" in key for key in store.files)
 
