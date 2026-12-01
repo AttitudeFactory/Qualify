@@ -70,9 +70,9 @@ LeftOutReason = Literal["parts_cap", "split_tail", "not_analyzed"]
 #: screen, whose lane decides). «Tramo» is the reel's, «parte» is the owner's video's.
 #: `parts_cap` stays neutral: it covers «did not fit» and «you took it out».
 LEFT_OUT_REASON_TEXTS: dict[str, str] = {
-    "parts_cap": "No está en tu video.",
-    "split_tail": "Sigue al tramo anterior. Va justo después de él.",
-    "not_analyzed": "Este tramo del reel no lo revisamos, así que no se puede usar.",
+    "parts_cap": "No cupo en tu video, o lo quitaste.",
+    "split_tail": "Es la continuación del tramo anterior: solo puede ir justo después de él.",
+    "not_analyzed": "No revisamos este tramo del reel, así que no se puede usar.",
 }
 
 #: Why `span_entry` refuses (`SpanRefused.reason`). Codes, the words are `SPAN_TEXTS`.

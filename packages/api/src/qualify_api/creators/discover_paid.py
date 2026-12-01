@@ -91,6 +91,7 @@ from qualify_api.creators.discover_accounts import (
     DiscoverPage,
     DiscoverStore,
     MemoryDiscoverStore,
+    city_slug_of,
 )
 from qualify_api.creators.region_rubro import (
     RegionClaim,
@@ -308,10 +309,12 @@ def accounts_from_pages(
     *,
     query: str,
     region_code: str = "",
+    city_slug: str = "",
     seen_at: datetime | None = None,
 ) -> tuple[list[CreatorFacts], list[Sighting]]:
     """The accounts a search's answers show, as the pool keeps them, and one sighting
-    each (kind `keyword`, the query, the region asked). Pure.
+    each (kind `keyword`, the query, the region asked and, when the query names the
+    business's city, that city's slug — what RF-07a's «Locales» reads). Pure.
 
     Follower counts come from each video's `author.follower_count`; TikTok trims it to 0
     on some feeds (measured 2026-09-11), so 0 means unknown, never «no followers». The
@@ -387,6 +390,7 @@ def accounts_from_pages(
                 kind="keyword",
                 term=query,
                 country_code=region_code,
+                city_slug=city_slug,
                 seen_at=moment,
             )
         )
@@ -526,7 +530,15 @@ class MemoryPaidSearchPool:
                 )
             # like `creator_sightings.times + 1` on a repeat: only a sighting counts
             times = self.discover.seen_times.get(account.key, 0) + (account.key in sighted)
-            self.discover.add(account, seen_times=times)
+            mine = [s for s in sightings if (s.network, s.handle) == account.key]
+            # the search terms make it a candidate of the rubro, as `creator_sightings`
+            # does in SQL (round 10: never enough to show it)
+            self.discover.add(
+                account,
+                seen_times=times,
+                cities={s.city_slug for s in mine},
+                terms=" ".join(s.term for s in mine),
+            )
 
 
 # --------------------------------------------------------------------------------------
@@ -605,6 +617,8 @@ def search_more_accounts(
         raise ValueError(f"network must be tiktok or instagram, got {network!r}")
     region = normalize_country(region_code)
     query = build_query(rubro, place_for(city, region))
+    # the query names the city: what it finds is «Locales» for RF-07a
+    city_slug = city_slug_of(city) if " ".join(str(city or "").split()) else ""
 
     free = store.page(tenant_id=tenant_id, brand_id=brand_id, filters=filters, now=now)
     if not free.few_results:
@@ -617,6 +631,7 @@ def search_more_accounts(
             requested_by=requested_by,
             query=query,
             region=region,
+            city_slug=city_slug,
             filters=filters,
             store=store,
             pool=pool,
@@ -634,6 +649,7 @@ def _search(
     requested_by: UUID,
     query: str,
     region: str,
+    city_slug: str,
     filters: DiscoverFilters,
     store: DiscoverStore,
     pool: PaidSearchPool,
@@ -780,7 +796,11 @@ def _search(
     # with an older answer stamped «seen now».
     fresh = [e for e in answered if e.id in paid]
     new_facts, sightings = accounts_from_pages(
-        [e.payload for e in fresh], query=query, region_code=region, seen_at=now
+        [e.payload for e in fresh],
+        query=query,
+        region_code=region,
+        city_slug=city_slug,
+        seen_at=now,
     )
     recorded = True
     if new_facts:

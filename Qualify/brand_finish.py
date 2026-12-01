@@ -41,6 +41,7 @@ from qualify_api.creative.brand_kit_store import (
     BrandKitStore,
     brand_asset_prefix,
 )
+from qualify_api.referentes.discovery_seed import NICHE_LABELS
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState, brand_tenant_id, reload_business_logo
@@ -337,18 +338,24 @@ def save_rubro(
     rubro_text: str,
     pills: list[dict[str, str]],
     *,
+    sector: str = "",
     store: BrandKitStore | None = None,
 ) -> None:
-    """«Tu rubro» in Tu marca (m-25029206): ONLY `connect.rubro_text` and
-    `connect.hashtags` are written — the rest of `connect` and the whole kit stay as they
-    are (`BrandKitStore.update_document_keys`). No search, no AI call: the stored
-    referentes and the searches already run are left alone."""
+    """«Tu rubro» in Tu marca (m-25029206): ONLY `connect.rubro_text`,
+    `connect.hashtags` and — once chosen there (Deivid, 2026-11-27) — the category
+    `connect.sector`, the same key the connect flow writes, are written; the rest of
+    `connect` and the whole kit stay as they are (`BrandKitStore.update_document_keys`).
+    No search, no AI call: the stored referentes and the searches already run are left
+    alone. An unknown category is never written."""
+    values: dict[str, Any] = {"rubro_text": rubro_text, "hashtags": hashtags_document(pills)}
+    if sector in NICHE_LABELS:
+        values["sector"] = sector
     (store or BrandKitStore()).update_document_keys(
         tenant_id=tenant_id,
         brand_id=brand_id,
         user_id=user_id,
         document="connect",
-        values={"rubro_text": rubro_text, "hashtags": hashtags_document(pills)},
+        values=values,
     )
 
 

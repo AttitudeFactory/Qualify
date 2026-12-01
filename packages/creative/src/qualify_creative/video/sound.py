@@ -24,6 +24,7 @@ PyAV and numpy are imported lazily, like the rest of this package.
 
 from __future__ import annotations
 
+import math
 import os
 import secrets
 import wave
@@ -227,6 +228,146 @@ def wav_samples(path: str | os.PathLike[str]) -> int:
         raise SoundError(f"{os.fspath(path)} is not a WAV: {error}") from error
 
 
+#: m-25143472: the bit rate of a sound cut out of a piece for the AI (`extract_audio`).
+MP3_BITRATE = 128_000
+#: m-25143472: an MP3 cut ends this many samples early (50 ms): a player that ignores the
+#: LAME header's gapless numbers reads the encoder's padding as more sound, and the
+#: model's seconds (`SeedanceFamily.reference_audio_seconds`) are a hard ceiling.
+MP3_SAFETY_SAMPLES = SAMPLE_RATE // 20
+#: m-25143472: the encoders `extract_audio` tries for MP3, in order (PyAV's wheels carry
+#: libmp3lame; measured on 19.0.1 on Windows, 2026-11-30).
+_MP3_ENCODERS = ("libmp3lame", "mp3")
+
+
+def probe_sound(path: str | os.PathLike[str]) -> tuple[bool, float]:
+    """m-25143472: whether `path` has sound, and how long its sound lasts in seconds (0.0
+    without one). From the headers (the audio stream's duration, else the container's);
+    decoded only when neither says — a file whose sound cannot be decoded at all is
+    `(False, 0.0)`."""
+    import av  # noqa: PLC0415
+
+    with av.open(os.fspath(path)) as source:
+        if not source.streams.audio:
+            return False, 0.0
+        stream = source.streams.audio[0]
+        if stream.duration is not None and stream.time_base is not None:
+            seconds = float(stream.duration * stream.time_base)
+        elif source.duration is not None:
+            seconds = source.duration / 1_000_000
+        else:
+            seconds = 0.0
+        if seconds <= 0:
+            try:
+                samples = sum(frame.samples for frame in source.decode(stream))
+            except av.error.FFmpegError:
+                return False, 0.0
+            seconds = samples / (stream.codec_context.sample_rate or SAMPLE_RATE)
+        return seconds > 0, max(0.0, seconds)
+
+
+def mp3_encoder() -> str | None:
+    """m-25143472: the name of an MP3 encoder this PyAV carries, or None (then a sound
+    is cut to WAV instead)."""
+    import av  # noqa: PLC0415
+
+    for name in _MP3_ENCODERS:
+        try:
+            codec = av.codec.Codec(name, "w")
+        except Exception:  # noqa: BLE001 — not built into this FFmpeg
+            continue
+        if codec.type == "audio":
+            return name
+    return None
+
+
+def extract_wav(
+    path: str | os.PathLike[str], out: str | os.PathLike[str], *, seconds: float
+) -> None:
+    """m-25143472: the first `seconds` of `path`'s sound as a 16-bit PCM WAV, 48 kHz
+    stereo (`write_wav_window` from second 0). Written beside `out` and renamed."""
+    write_wav_window(
+        path, out, at_s=0.0, samples=round(seconds * SAMPLE_RATE), fallback_first_s=0.0
+    )
+
+
+def _write_mp3(
+    path: str | os.PathLike[str], out: str | os.PathLike[str], *, samples: int, encoder: str
+) -> None:
+    """The first `samples` of `path`'s sound as an MP3 (48 kHz stereo, `MP3_BITRATE`).
+    Written beside `out` and renamed into place."""
+    import av  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+
+    out_path = os.fspath(out)
+    folder, name = os.path.split(out_path)
+    partial = os.path.join(folder, f".{name}.{secrets.token_hex(6)}.part")
+    samples = max(1, samples)
+    try:
+        with av.open(partial, "w", format="mp3") as sink:
+            stream = sink.add_stream(encoder, rate=SAMPLE_RATE)
+            stream.layout = LAYOUT
+            stream.format = "fltp"
+            stream.bit_rate = MP3_BITRATE
+            size = stream.codec_context.frame_size or 1152
+            pending = np.zeros((CHANNELS, 0), dtype=np.float32)
+            stamped = 0
+
+            def encode(block: Any) -> None:
+                nonlocal stamped
+                frame = av.AudioFrame.from_ndarray(
+                    np.ascontiguousarray(block), format="fltp", layout=LAYOUT
+                )
+                frame.sample_rate = SAMPLE_RATE
+                frame.pts = stamped
+                frame.time_base = Fraction(1, SAMPLE_RATE)
+                stamped += block.shape[1]
+                for packet in stream.encode(frame):
+                    sink.mux(packet)
+
+            for chunk in window_chunks(path, at_s=0.0, samples=samples, fallback_first_s=0.0):
+                pending = np.concatenate([pending, chunk.astype(np.float32)], axis=1)
+                while pending.shape[1] >= size:
+                    encode(pending[:, :size])
+                    pending = pending[:, size:]
+            if pending.shape[1]:
+                encode(pending)
+            for packet in stream.encode():
+                sink.mux(packet)
+        os.replace(partial, out_path)
+    except BaseException:
+        if os.path.exists(partial):
+            os.remove(partial)
+        raise
+
+
+def extract_audio(
+    path: str | os.PathLike[str],
+    folder: str | os.PathLike[str],
+    stem: str,
+    *,
+    seconds: float,
+    min_seconds: float = 0.0,
+) -> tuple[str, str]:
+    """m-25143472: the first `seconds` of `path`'s sound, cut for the AI as a reference
+    audio: MP3 when this PyAV carries an encoder (`mp3_encoder`, ~0.5 MB for 30 s), else
+    a WAV (~5.8 MB for 30 s). Returns `(file, content_type)`; the file is
+    `{folder}/{stem}.mp3` or `.wav`. Local, free: nothing leaves the machine.
+
+    An MP3 ends `MP3_SAFETY_SAMPLES` early — unless that would leave it under
+    `min_seconds` (the model's minimum per audio): a sound of 2.0 s stays 2.0 s."""
+    encoder = mp3_encoder()
+    if encoder is not None:
+        out = os.path.join(os.fspath(folder), f"{stem}.mp3")
+        wanted = round(seconds * SAMPLE_RATE)
+        floor = math.ceil(min_seconds * SAMPLE_RATE)
+        samples = wanted - MP3_SAFETY_SAMPLES if wanted - MP3_SAFETY_SAMPLES >= floor else wanted
+        _write_mp3(path, out, samples=samples, encoder=encoder)
+        return out, "audio/mpeg"
+    out = os.path.join(os.fspath(folder), f"{stem}.wav")
+    extract_wav(path, out, seconds=seconds)
+    return out, "audio/wav"
+
+
 def _check_wav(source: Any, path: str | os.PathLike[str]) -> None:
     shape = (source.getnchannels(), source.getsampwidth(), source.getframerate())
     if shape != (CHANNELS, WAV_SAMPLE_WIDTH, SAMPLE_RATE):
@@ -313,13 +454,19 @@ __all__ = [
     "CHANNELS",
     "CROSSFADE_S",
     "LAYOUT",
+    "MP3_BITRATE",
+    "MP3_SAFETY_SAMPLES",
     "SAMPLE_RATE",
     "SOUND_VERSION",
     "AacWriter",
     "SoundError",
+    "extract_audio",
+    "extract_wav",
     "faded",
     "half_fade",
     "has_audio",
+    "mp3_encoder",
+    "probe_sound",
     "read_wav_window",
     "silence",
     "sound_format",

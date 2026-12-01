@@ -177,7 +177,8 @@ def test_the_clip_refuses_the_same_short_videos_as_the_producer() -> None:
 
 def test_the_new_code_is_the_last_refusal_and_has_its_words() -> None:
     at = RECIPE_REFUSALS.index("extend_own_video_past_end")
-    assert RECIPE_REFUSALS[at - 1] == "reference_not_for_video"  # appended after m-25143472
+    # appended after m-25143472's codes (the last, the sound of a piece's)
+    assert RECIPE_REFUSALS[at - 1] == "reference_audios_too_long"
     text = ai_part_text("extend_own_video_past_end")
     assert text == AI_PART_TEXTS["extend_own_video_past_end"] and text != PART_FAILED_TEXT
 
