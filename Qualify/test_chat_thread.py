@@ -411,6 +411,7 @@ async def test_the_first_chat_reads_the_zone_and_draws_in_it(gw, monkeypatch) ->
         order=order,
         previous_orders=(),
         cart_ids=frozenset(),
+        order_ready_sent=False,
     )
     monkeypatch.setattr(WhatsAppChatsState, "_now", lambda self: noon)
     monkeypatch.setattr(gw, "timezone", zone, raising=False)
@@ -476,6 +477,7 @@ async def test_another_business_in_the_same_session_reads_its_own_zone_and_membe
         order=None,
         previous_orders=(),
         cart_ids=frozenset(),
+        order_ready_sent=False,
     )
 
     async def tenant(self: object) -> UUID:
@@ -525,6 +527,7 @@ async def test_a_business_with_no_members_is_not_read_on_every_refresh(
         order=None,
         previous_orders=(),
         cart_ids=frozenset(),
+        order_ready_sent=False,
     )
     monkeypatch.setattr(gw, "timezone", zone, raising=False)
     monkeypatch.setattr(gw, "agents", lambda t: [], raising=False)
