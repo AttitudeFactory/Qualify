@@ -46,6 +46,19 @@ from .chat_plus_picks import (
 )
 from .chat_row import tone_pill as _tone_pill
 from .chat_row_vm import CHANNEL_WHATSAPP
+from .chat_sent_preview_vm import (
+    OPTION_LINK,
+    OPTION_ROW,
+    OPTION_SECTION,
+    OPTIONS_HINT,
+    PREVIEW_OPTIONS,
+    PREVIEW_STICKER,
+    PREVIEW_VIDEO,
+    SENT_IMAGE_ALT,
+    SENT_STICKER_ALT,
+    SENT_VIDEO_LABEL,
+    OptionVM,
+)
 from .chat_thread import (
     TAP_MIN,
     back_button,
@@ -864,6 +877,173 @@ def _media_block(m: MessageVM) -> rx.Component:
     )
 
 
+# --------------------------------------------------------------------------------------
+# What the customer received (founder's report 2026-11-30, `chat_sent_preview_vm`)
+# --------------------------------------------------------------------------------------
+
+
+def _option_line(option: OptionVM) -> rx.Component:
+    """One line of a menu message as the customer saw it: a reply button, a list's
+    section title, a list row (title + description) or a link button. Read-only: plain
+    boxes in a list, no button role, no focus stop, no handler."""
+    return rx.match(
+        option.kind,
+        (
+            OPTION_SECTION,
+            rx.text(
+                option.title,
+                size="1",
+                weight="medium",
+                class_name="q-chat-option-section",
+                role="listitem",
+            ),
+        ),
+        (
+            OPTION_ROW,
+            rx.box(
+                rx.text(option.title, size="2", weight="medium"),
+                rx.cond(
+                    option.description != "",
+                    rx.text(option.description, size="1", class_name="q-chat-options-hint"),
+                    rx.fragment(),
+                ),
+                class_name="q-chat-option q-chat-option--row",
+                role="listitem",
+            ),
+        ),
+        (
+            OPTION_LINK,
+            rx.box(
+                rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
+                rx.text(option.title, size="2", weight="medium"),
+                class_name="q-chat-option q-chat-option--link",
+                role="listitem",
+            ),
+        ),
+        rx.box(
+            rx.icon("corner-up-left", size=T.ICON_SM, aria_hidden="true"),
+            rx.text(option.title, size="2", weight="medium"),
+            class_name="q-chat-option q-chat-option--button",
+            role="listitem",
+        ),
+    )
+
+
+def _sent_options(m: MessageVM) -> rx.Component:
+    """The reply buttons, or the list's button and its sections and rows — named
+    «Opciones que vio tu cliente» so the owner reads them as a copy, not as controls."""
+    return rx.vstack(
+        rx.hstack(
+            rx.icon("eye", size=T.ICON_SM, aria_hidden="true"),
+            rx.text(OPTIONS_HINT, size="1"),
+            spacing="1",
+            align="center",
+            class_name="q-chat-options-hint",
+        ),
+        rx.cond(
+            m.preview_list_label != "",
+            rx.box(
+                rx.icon("list", size=T.ICON_SM, aria_hidden="true"),
+                rx.text(m.preview_list_label, size="2", weight="medium"),
+                class_name="q-chat-option q-chat-option--list",
+            ),
+            rx.fragment(),
+        ),
+        rx.vstack(
+            rx.foreach(m.preview_options, _option_line),
+            spacing="1",
+            width="100%",
+            role="list",
+            aria_label=OPTIONS_HINT,
+        ),
+        spacing="1",
+        width="100%",
+        class_name="q-chat-options",
+    )
+
+
+def _sent_file(m: MessageVM) -> rx.Component:
+    """The sticker (bare, animated when its file is), the photo (tap → lightbox) or the
+    video (a player, muted until the owner plays it); the placeholder line when the copy
+    is gone or could not be checked."""
+    src = BACKEND_BASE + m.preview_src
+    view = rx.match(
+        m.preview_kind,
+        (
+            PREVIEW_STICKER,
+            rx.image(
+                src=src,
+                alt=SENT_STICKER_ALT,
+                class_name="q-chat-sent-sticker",
+                loading="lazy",
+            ),
+        ),
+        (
+            PREVIEW_VIDEO,
+            rx.el.video(
+                src=src,
+                controls=True,
+                muted=True,
+                preload="metadata",
+                plays_inline=True,
+                aria_label=SENT_VIDEO_LABEL,
+                class_name="q-chat-sent-media",
+            ),
+        ),
+        rx.box(
+            rx.image(
+                src=src,
+                alt=SENT_IMAGE_ALT,
+                class_name="q-chat-sent-media",
+                loading="lazy",
+            ),
+            on_click=S.open_lightbox(m.message_id),
+            role="button",
+            tab_index=0,
+            aria_label="Ampliar foto",
+            cursor="zoom-in",
+        ),
+    )
+    return rx.cond(
+        m.preview_src != "",
+        view,
+        rx.hstack(
+            rx.icon("image-off", size=T.ICON_SM, flex_shrink="0", aria_hidden="true"),
+            rx.text(m.preview_notice, size="1"),
+            spacing="2",
+            align="center",
+            class_name="q-chat-options-hint",
+        ),
+    )
+
+
+def _sent_preview(m: MessageVM) -> rx.Component:
+    """Header · the file · the text · the options · footer, in the order WhatsApp
+    draws them."""
+    return rx.vstack(
+        rx.cond(
+            m.preview_header != "",
+            rx.text(m.preview_header, size="2", weight="bold", overflow_wrap="anywhere"),
+            rx.fragment(),
+        ),
+        rx.cond(m.preview_kind != PREVIEW_OPTIONS, _sent_file(m), rx.fragment()),
+        rx.cond(
+            m.text != "",
+            rx.text(m.text, size="2", white_space="pre-wrap", overflow_wrap="anywhere"),
+            rx.fragment(),
+        ),
+        rx.cond(
+            m.preview_footer != "",
+            rx.text(m.preview_footer, size="1", class_name="q-chat-options-hint"),
+            rx.fragment(),
+        ),
+        rx.cond(m.preview_kind == PREVIEW_OPTIONS, _sent_options(m), rx.fragment()),
+        spacing="2",
+        align_items="start",
+        width="100%",
+    )
+
+
 def _bubble_body(m: MessageVM) -> rx.Component:
     text = rx.cond(
         m.is_location,
@@ -917,10 +1097,20 @@ def _bubble_body(m: MessageVM) -> rx.Component:
         ),
     )
     return rx.cond(
-        m.media_control != "",
-        rx.vstack(_media_block(m), text, spacing="2", align_items="start"),
-        text,
+        m.preview_kind != "",
+        _sent_preview(m),
+        rx.cond(
+            m.media_control != "",
+            rx.vstack(_media_block(m), text, spacing="2", align_items="start"),
+            text,
+        ),
     )
+
+
+def _lightbox_src() -> rx.Var[str]:
+    """A sent photo's path is the app's own backend route; an inbound one is already a
+    full public-media URL."""
+    return rx.cond(S.lightbox_sent, BACKEND_BASE + S.lightbox_url, S.lightbox_url)
 
 
 def _lightbox() -> rx.Component:
@@ -930,7 +1120,11 @@ def _lightbox() -> rx.Component:
         rx.dialog.content(
             rx.vstack(
                 rx.hstack(
-                    rx.dialog.title("Imagen recibida", size="3", margin="0"),
+                    rx.dialog.title(
+                        rx.cond(S.lightbox_sent, "Foto que enviaste", "Imagen recibida"),
+                        size="3",
+                        margin="0",
+                    ),
                     rx.spacer(),
                     rx.link(
                         rx.hstack(
@@ -939,7 +1133,7 @@ def _lightbox() -> rx.Component:
                             spacing="1",
                             align="center",
                         ),
-                        href=S.lightbox_url,
+                        href=_lightbox_src(),
                         is_external=True,
                         rel="noopener noreferrer",
                     ),
@@ -957,8 +1151,8 @@ def _lightbox() -> rx.Component:
                     spacing="3",
                 ),
                 rx.image(
-                    src=S.lightbox_url,
-                    alt="Imagen recibida por WhatsApp",
+                    src=_lightbox_src(),
+                    alt=rx.cond(S.lightbox_sent, SENT_IMAGE_ALT, "Imagen recibida por WhatsApp"),
                     width="100%",
                     max_height="75vh",
                     object_fit="contain",
@@ -1011,6 +1205,8 @@ def _message(m: MessageVM) -> rx.Component:
             meta=_bubble_meta(m),
             before=(_ad_origin(m),),
             has_before=m.ad_origin_label != "",
+            # A sent sticker sits without the bubble's fill, as on the customer's phone.
+            bare=(m.preview_kind == PREVIEW_STICKER) & (m.preview_src != ""),
         ),
         spacing="1",
         width="100%",

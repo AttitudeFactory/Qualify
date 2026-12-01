@@ -69,7 +69,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
@@ -109,6 +109,8 @@ from qualify_api.whatsapp.template_reply import TemplateReplyOptions, TemplateRe
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import func, select
 
+from . import chat_sent_media
+from .chat_sent_preview_vm import MediaRef, SentMedia, sent_preview
 from .whatsapp_chats_vm import (
     MESSAGES_PAGE,
     AgentVM,
@@ -120,6 +122,7 @@ from .whatsapp_chats_vm import (
     clean_titles,
     map_href,
     outbox_text,
+    unsent_vm_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -191,6 +194,7 @@ class PostgresChatsStore:
                     WhatsAppOutboxItem.created_at,
                     WhatsAppOutboxItem.error_code,
                     WhatsAppOutboxItem.preview_text,
+                    WhatsAppOutboxItem.attachment,
                 )
                 .where(
                     WhatsAppOutboxItem.thread_id == thread_id,
@@ -208,6 +212,8 @@ class PostgresChatsStore:
                 text=r.preview_text or outbox_text(r.payload or {}),
                 created_at=r.created_at,
                 error_code=r.error_code,
+                payload=dict(r.payload) if isinstance(r.payload, dict) else None,
+                attachment=dict(r.attachment) if isinstance(r.attachment, dict) else None,
             )
             for r in reversed(rows)
         ]
@@ -238,12 +244,16 @@ class Conversation:
     #: on record — from the same `thread_context` read as `order`.
     previous_orders: tuple[PreviousOrder, ...] = ()
     cart_ids: frozenset[str] = frozenset()
+    #: Founder's report 2026-11-30: the business's sent stickers, photos and videos of
+    #: this page (and of `unsent`), keyed by bubble id (`chat_sent_media.resolve`).
+    sent_media: dict[str, SentMedia] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class OlderPage:
     messages: list[MessageRecord]
     has_more: bool
+    sent_media: dict[str, SentMedia] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -305,8 +315,10 @@ class ChatsGateway:
         seasonal: Any = None,
         seasonal_library: Any = None,
         dispatcher: ChatDispatcher | None = None,
+        sent_media: Callable[[UUID, MediaRef], SentMedia] | None = None,
     ) -> None:
         self._dispatcher = dispatcher
+        self._sent_media = sent_media
         self._seasonal = seasonal
         self._seasonal_library = seasonal_library
         self._attachments = attachments
@@ -440,15 +452,41 @@ class ChatsGateway:
             self.service.list_messages(tenant_id, thread_id, before=None, limit=MESSAGES_PAGE)
         )
         context = self._store.thread_context(tenant_id, thread_id)
+        unsent = self._store.unsent(tenant_id, thread_id, self._clock())
         return Conversation(
             summary=summary,
             messages=messages,
-            unsent=self._store.unsent(tenant_id, thread_id, self._clock()),
+            unsent=unsent,
             order=read_order(context),
             has_more=len(messages) >= MESSAGES_PAGE,
             previous_orders=read_previous_orders(context),
             cart_ids=cart_message_ids(context),
+            sent_media=self.resolve_sent_media(tenant_id, messages, unsent),
         )
+
+    def resolve_sent_media(
+        self,
+        tenant_id: UUID,
+        messages: Sequence[MessageRecord],
+        unsent: Sequence[UnsentItem] = (),
+    ) -> dict[str, SentMedia]:
+        """Bubble id → the viewing path of each sent sticker / photo / video on the page
+        (one existence check per file, cached per process; no file → no entry). The rows
+        were read under RLS, and the paths are minted only for keys of THIS tenant
+        (`chat_sent_media`)."""
+        resolve = self._sent_media or chat_sent_media.resolve
+        wanted: list[tuple[str, MediaRef]] = []
+        for m in messages:
+            if m.direction != "outbound" or not m.outbound_payload:
+                continue
+            ref = sent_preview(m.outbound_payload, m.outbound_attachment).media
+            if ref is not None:
+                wanted.append((str(m.id), ref))
+        for item in unsent:
+            ref = sent_preview(item.payload, item.attachment).media if item.payload else None
+            if ref is not None:
+                wanted.append((unsent_vm_id(item.id), ref))
+        return {vm_id: resolve(tenant_id, ref) for vm_id, ref in wanted}
 
     def older(
         self, tenant_id: UUID, connection_id: UUID, thread_id: UUID, before: datetime
@@ -457,7 +495,11 @@ class ChatsGateway:
         messages = list(
             self.service.list_messages(tenant_id, thread_id, before=before, limit=MESSAGES_PAGE)
         )
-        return OlderPage(messages=messages, has_more=len(messages) >= MESSAGES_PAGE)
+        return OlderPage(
+            messages=messages,
+            has_more=len(messages) >= MESSAGES_PAGE,
+            sent_media=self.resolve_sent_media(tenant_id, messages),
+        )
 
     # --- sends (each pauses the automation server-side, WA-10) ------------------------
 
