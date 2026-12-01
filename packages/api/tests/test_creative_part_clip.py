@@ -346,6 +346,19 @@ def test_an_own_video_refusal_is_a_part_reason_never_retried_nor_made_new(
     assert reason in NO_RETRY_REASONS
 
 
+def test_every_own_tail_refusal_is_a_failure_reason_never_retried() -> None:
+    """`media._own_extend_source` stores `FailureReason(exc.code)`: a new refusal code
+    without its reason would break inside the `except` instead of failing the part."""
+    from typing import get_args
+
+    from qualify_creative.enums import NO_RETRY_REASONS
+
+    from qualify_api.creative.part_extend import OwnTailRefusal
+
+    codes = get_args(OwnTailRefusal)
+    assert codes and all(FailureReason(code) in NO_RETRY_REASONS for code in codes)
+
+
 def test_without_a_window_cutter_an_original_part_fails_before_any_spend() -> None:
     producer, _store, seedance, _windows, _links = _setup(wire_windows=False)
     outcome = _produce(producer, _part_brief("edit"), uuid4())
