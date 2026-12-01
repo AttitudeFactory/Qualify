@@ -1,10 +1,11 @@
 # ADR 52 — Estilo de la marca versionado: datos inmutables, propuestas de la IA, `brand_still` y recorte del producto
 
-**Estado:** `[PROPUESTO — pendiente de firma del fundador]` · redactado por principal-architect el
-2026-11-30, actualizado el 2026-12-01 tras una revisión independiente (candado del recorte, llaves
-de idempotencia por negocio, referencias a assets, disparo automático una sola vez, etiquetas de
-evidencia). Las decisiones del fundador que cita (§1.3) ya están tomadas y **no** se reabren aquí;
-lo que este ADR decide es la arquitectura que las sostiene (§2), y eso es lo que falta firmar.
+**Estado:** `[FIRMADO — Herwin Rey (fundador), 2026-12-01]` («sí, lo firmo») · redactado por
+principal-architect el 2026-11-30, actualizado el 2026-12-01 tras una revisión independiente
+(candado del recorte, llaves de idempotencia por negocio, referencias a assets, disparo automático
+una sola vez, etiquetas de evidencia). **Lo firmado es la arquitectura de §2.** Las respuestas que
+dio el mismo día a las preguntas abiertas están en «Decisiones del fundador (2026-12-01)», justo
+abajo, y mandan sobre cualquier texto de este documento que diga «pregunta abierta».
 **Épica:** m-25042540 (`docs/epica-sistema-visual-marca.md`) · **Spike:** m-25042530 (rama
 `spike/m-25042530-sistema-visual-marca`) · **Recorte:** m-25042543 / m-25042551
 (`docs/decision-recorte-de-producto.md`, `[FIRMADO]`).
@@ -14,6 +15,28 @@ m-25042548, m-25042550, m-25042551, m-25042552, m-25042555, m-25042557.
 ni filas 51/52 en §6 de `docs/arquitectura.md` en `main` ni en ninguna rama remota reciente. El
 **51** está reservado por nombre en `docs/diseno-referencias-rubro.md` (referencias por rubro de
 anuncios) y en `docs/index.md`. Esta decisión es la **52**.
+
+## Decisiones del fundador (2026-12-01)
+
+Herwin Rey firmó este ADR el 2026-12-01 y ese día respondió, una por una, las preguntas abiertas.
+Se registran en sus términos; lo marcado *(nuestro)* son límites que le propusimos con la opción y
+que no objetó, no decisiones suyas.
+
+| # | Pregunta | Decisión del fundador (2026-12-01) |
+|---|---|---|
+| F0 | D · Firma | **Firmado** («sí, lo firmo»): la arquitectura de §2. |
+| F1 | 8 · Componente de precio | El estilo de una marca **puede traer su propio componente de precio** (banderín, etiqueta, sello), como el de Bianki. La regla del 2026-11-14 (el precio como línea de texto, nunca pastilla ni botón) **sigue para los 7 diseños genéricos de `layer_still`**. El precio **siempre sale del catálogo**, nunca lo escribe el modelo; una pieza con precio nunca sale sin él. |
+| F2 | 8 · Segunda moneda | La imagen puede mostrar el precio en una segunda moneda (la «REF 6,50» de Bianki) **solo si el negocio la tiene cargada**, mostrada como el dueño la escribió; **nunca convertida con una tasa** ni escrita por el modelo. Hecho del código [V, 2026-12-01]: el catálogo guarda **un solo precio** por producto (`price_amount` + `price_currency`, `packages/api/src/qualify_api/catalog/models.py`), así que los flyers de Bianki salen **sin la línea «REF»** hasta que exista el segundo precio de referencia (historia nueva de la épica). |
+| F3 | 1 · Datos mínimos | «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo que el dueño debe tener es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Si el negocio no tiene productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»); la pieza con precio aparece cuando exista un producto con precio. **Sin probar:** nunca se generaron propuestas con fotos de las redes en vez de fotos del catálogo (medición previa en la épica). Ticket relacionado del mismo día: m-25195038 (el logo propuesto desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se le pide al dueño que suba su logo; corre también para los negocios que ya existen; Facebook queda fuera por ahora *(nuestra lectura de «Instagram o TikTok», no una respuesta directa)*. |
+| F4 | 2 · Bloquear o provisional | **Crear queda bloqueado hasta que el dueño elige su estilo**: antes de su primera imagen, carrusel, historia o plantilla elige en «¿Cómo se vería tu marca?»; **sin estilo provisional**. *(Nuestro, no objetado:)* el bloqueo no aplica a guiones, videos ni a subir a la Galería; tampoco a un negocio que todavía no tiene propuestas (por ejemplo, sin logo), que sigue con los 7 diseños y se le dice qué le falta. |
+| F5 | 3 y A · Cuántas y favoritas | **Cuatro** propuestas por ronda. Con «Ver otras opciones», las propuestas que el dueño marcó como favoritas **se quedan a la vista**, llegan cuatro nuevas, y las no marcadas salen de la pantalla pero **quedan guardadas**. |
+| F6 | 3 y 9 · Rondas y tope | La primera ronda es **automática y gratis**; el dueño puede pedir **dos rondas más sin costo** (hasta 12 propuestas, sin creaciones); **después, cada ronda extra consume una creación**. |
+| F7 | B y E · Modelo y guardia | Las propuestas las genera **Opus 5.5 (esfuerzo alto)** con una **guardia dura de US$0,50 por ronda**. Límites de la evidencia como ya dice §2.10 (dos negocios, una corrida cada uno, un juez; sin comparación formal de calidad). El modelo es un ajuste que puede cambiar. |
+| F8 | 5 · Creaciones | **Ni el recorte del producto ni las plantillas del kit consumen creaciones**; las creaciones son para piezas que generan una imagen o un video nuevos (la misma lógica que «Usar mi foto»). Diferencia a propósito con las figuritas de producto, que sí consumen. |
+| F9 | 7 · Negocios que ya usan Qualify | Llegan a su estilo **igual que los nuevos**; nada de lo ya publicado o programado cambia. *(Nuestro, no objetado:)* Bianki no pasa por la pantalla (su estilo se carga tal cual); un negocio sin logo no queda bloqueado. |
+| F10 | C · Encendido | El estilo de la marca se enciende **para todos los negocios a la vez** cuando esté construido (en contra de nuestra recomendación: Bianki → piloto → todos). Hecho: Polette no tiene negocio en producción desde el 2026-10-24, así que no hay piloto de Polette dentro de la aplicación. Consecuencia: sin encendido gradual, el peso lo lleva la verificación antes de encender (corridas de punta a punta con negocios reales, la pantalla «¿Cómo se vería tu marca?» revisada por UX y en un teléfono, memoria del render medida). |
+| F11 | 10 · «Foto reducida» | **No se arregla** («No arreglarla», en contra de nuestra recomendación) porque ese camino se reemplaza; m-25042572 no se construye. |
+| — | 6 · Aprobadas y programadas | La responde la firma: cada pieza fija su versión de estilo y su recorte (§2.7) y nada se recompone solo. Cerrada. |
 
 Etiquetas: **[V]** medido o leído (código, producción, prueba con id) · **[F]** decisión del
 fundador · **[H]** estimación nuestra. Una cifra calculada hereda la etiqueta más débil.
@@ -61,7 +84,8 @@ alcanza la vara, y siempre con tabla de opciones para el fundador.
 una sola Postgres con RLS (ADR 31); nada de proveedor ni runtime nuevo sin tabla de opciones y su
 decisión; procedencia; asistido, nunca autónomo; **regla del precio del 2026-11-14** (el precio va
 como una línea de texto en la moneda del negocio, nunca pastilla ni botón). Su choque con el
-banderín de precio de Bianki y su línea «REF» **sigue abierto** (pregunta 8 de la épica).
+banderín de precio de Bianki y su línea «REF» lo resolvió el fundador el 2026-12-01 (F1, F2): la
+regla sigue para `layer_still` y un estilo de marca puede traer su propio componente de precio.
 
 ### 1.4 La revisión de arquitectura del 2026-11-26
 
@@ -97,7 +121,7 @@ claves foráneas entre estas tablas son compuestas `(tenant_id, id)`, como en `c
 | Tabla | Qué guarda | Reglas |
 |---|---|---|
 | **`brand_style_versions`** | Una versión del estilo. Columnas: `id`, `tenant_id`, `brand_id`, `origin` (`ported` · `ai_proposal` · `adjustment`), `parent_version_id`, `round_id` (si es `ai_proposal`), `schema_version` (`v1` o `ported_v0`, §2.2), `library_version` (la biblioteca de recetas con la que se valida y compila; `NULL` en `ported_v0`), `name` (en español, para el dueño), `style_family`, `doc` (`jsonb`), `doc_sha256`, `font_families text[]` (los assets del documento van en `brand_style_asset_refs`, §2.4), `model_id`, `prompt_version`, `pipeline_version`, `validator_version`, `gate_report` (`jsonb`, lo que dijo el render, §2.3), `created_by`, `created_at` | **Inmutable:** el rol de la app no tiene `UPDATE` sobre la tabla y un disparador rechaza cualquier `UPDATE`. Cambiar = insertar una versión nueva con `parent_version_id`. Solo se inserta una versión que ya pasó el validador **y** el render (§2.3): no hay estado «pendiente» en una fila inmutable. `UNIQUE (tenant_id, brand_id, schema_version, library_version, doc_sha256)` (con `NULLS NOT DISTINCT` para `library_version`): el mismo documento contra la misma biblioteca no se guarda dos veces; la ronda inserta con `ON CONFLICT … DO NOTHING` y devuelve el id existente. Solo se borra en cascada con la marca. |
-| **`brand_style_rounds`** | Una ronda de propuestas de la IA. `tenant_id`, `brand_id`, `request_key` (`UNIQUE (tenant_id, request_key)`), `trigger` (`auto_minimum_data` · `owner_more_options` · `admin`), `requested_n`, `status` (`pending` → `running` → `ready` · `failed`), `input_fingerprint` (hash de los datos de «Tu marca» que recibió el modelo), `model_id`, `prompt_version`, `pricing_table_version`, `quoted_usd`, `cost_usd`, `vendor_request_started_at`, `raw_response_key` (la respuesta cruda en R2, para volver a validar sin pagar), `valid_count`, `discarded` (`jsonb`: cada candidata descartada y por qué), `creation_charge_id` (nulo hasta que el fundador responda la pregunta 5) | Idempotente: un reintento con la misma `request_key` devuelve la ronda existente y nunca paga dos veces (`vendor_request_started_at` escrito **antes** de la llamada pagada, como en 0155). La ronda es un trabajo nuevo de `creative_jobs` (`kind = brand_style_round`), nunca en la ruta de la petición. |
+| **`brand_style_rounds`** | Una ronda de propuestas de la IA. `tenant_id`, `brand_id`, `request_key` (`UNIQUE (tenant_id, request_key)`), `trigger` (`auto_minimum_data` · `owner_more_options` · `admin`), `requested_n`, `status` (`pending` → `running` → `ready` · `failed`), `input_fingerprint` (hash de los datos de «Tu marca» que recibió el modelo), `model_id`, `prompt_version`, `pricing_table_version`, `quoted_usd`, `cost_usd`, `vendor_request_started_at`, `raw_response_key` (la respuesta cruda en R2, para volver a validar sin pagar), `valid_count`, `discarded` (`jsonb`: cada candidata descartada y por qué), `creation_charge_id` (nulo en la ronda automática y en las dos siguientes; desde la cuarta, la creación que consumió: F6) | Idempotente: un reintento con la misma `request_key` devuelve la ronda existente y nunca paga dos veces (`vendor_request_started_at` escrito **antes** de la llamada pagada, como en 0155). La ronda es un trabajo nuevo de `creative_jobs` (`kind = brand_style_round`), nunca en la ruta de la petición. |
 | **`brand_style_favorites`** | `(tenant_id, brand_id, version_id)` como clave, `created_by`, `created_at` | Marcar y desmarcar insertan y borran filas; las favoritas **no** dependen de la ronda, así que pedir otra ronda no las toca. Soporta la lectura nuestra del 2026-11-26 sin decidirla: si el fundador no la confirma, la pantalla simplemente no las muestra. |
 | **`brand_style_active`** | Una fila por marca: `(tenant_id, brand_id)` como clave, `version_id`, `activation_id`, `updated_at` | El único puntero. Se escribe solo junto con una fila de `brand_style_activations`, en la misma transacción, con la fila bloqueada (`SELECT … FOR UPDATE`). |
 | **`brand_style_activations`** | Bitácora: `id`, `tenant_id`, `brand_id`, `version_id`, `previous_version_id`, `kind` (`choose` · `rollback` · `adjustment` · `admin_load`), `request_key` (`UNIQUE (tenant_id, request_key)`), `actor_user_id`, `created_at` | **Solo crece:** el rol de la app tiene `INSERT` y `SELECT`, nada más. **Volver atrás = una activación nueva** de `kind = rollback` que apunta a una versión vieja; nada se borra ni se edita (S4). La lista «Versiones anteriores» con «Usada desde el {fecha}» se lee de aquí. |
@@ -208,10 +232,12 @@ comprueba que cada `asset://` existe antes de validar.
   reintento de 10 minutos, la revisión de lo compuesto, el registro de costo y la regla B5 (una
   pieza con precio nunca se publica sin él) valen igual en los dos caminos.
 - `QUALIFY_IMAGE_LAYER` sigue siendo el interruptor de la capa. Un interruptor nuevo,
-  `QUALIFY_BRAND_STYLE` (`off` · lista de negocios · `on`), deja encender `brand_still` primero solo
-  para Bianki y Polette. Es una variable de entorno, no un servicio nuevo.
-- **Un negocio sin estilo activo sigue en `layer_still`** hasta que el fundador responda la
-  pregunta 2 (bloquear o usar un estilo provisional). Este ADR no lo decide.
+  `QUALIFY_BRAND_STYLE` (`off` · `on`), deja apagar `brand_still` si algo falla. Es una variable de
+  entorno, no un servicio nuevo. **Se enciende para todos los negocios a la vez** (F10); la lista de
+  negocios queda solo para pruebas.
+- **Sin estilo provisional (F4):** un negocio con propuestas no crea su primera imagen, carrusel,
+  historia o plantilla hasta elegir un estilo. Un negocio que todavía no tiene propuestas (sin logo)
+  sigue en `layer_still` con los 7 diseños y se le dice qué le falta *(nuestro, no objetado)*.
 - Nada se recompone en masa al encender: las piezas ya compuestas se quedan como están.
 - Carrusel: un trabajo de `brand_still` por diapositiva, como `layer_still` (ADR 49 §2.2).
 
@@ -224,8 +250,8 @@ la foto en el disco; FK compuesta `(tenant_id, cutout_id)` → `product_media_cu
 `engine_revision`. **Recomponer una pieza** (editar un texto, la revisión de lo compuesto, un
 reintento) **usa la versión y el recorte fijados, nunca los activos ni «el aprobado de ahora»**:
 el producto de una pieza no puede cambiar ni volver al disco sin que nadie lo pida.
-Qué pasa con las piezas aprobadas o programadas cuando el dueño cambia o vuelve de estilo es la
-pregunta 6 (m-25042558): hasta que se responda, no se recomponen.
+Por eso las piezas aprobadas o programadas **no cambian** cuando el dueño cambia o vuelve de
+estilo: la pregunta 6 queda cerrada con la firma (2026-12-01).
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 
@@ -264,6 +290,8 @@ pregunta 6 (m-25042558): hasta que se responda, no se recomponen.
   distinga recortes de figuritas). El segundo intento se cotiza y se cobra aparte; el contorno se
   cotiza por tokens de `claude-sonnet-5-5`, ya en la tabla. Costo [V+H]: ~US$0,45 al mes hoy y ~US$11
   con 100 negocios (`docs/decision-recorte-de-producto.md` §3).
+  Es costo nuestro registrado: **el recorte no consume creaciones del dueño** (F8; las figuritas sí)
+  y su `creation_charge_id` queda nulo.
 
 ### 2.9 Bianki se carga con un comando de administración
 
@@ -276,38 +304,43 @@ equipo» si la Fase 3 se aparca.
 
 ### 2.10 El modelo de las propuestas, la guardia de precio y la tabla de precios
 
-- **Modelo (recomendado; lo elige el fundador, pregunta E):** `claude-opus-5-5`, esfuerzo `high`,
+- **Modelo (decidido por el fundador el 2026-12-01, F7; es un ajuste que puede cambiar):**
+  `claude-opus-5-5`, esfuerzo `high`,
   esquema `v1`, prompt `estilo-marca-v1`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
-- **`requested_n` es un parámetro de la ronda.** Por defecto 4, porque el fundador dijo cuatro
-  (S2); la pregunta 3 (tres o cuatro, cuántas rondas, si las extra cuestan) sigue abierta y se
-  responde sin migrar.
+- **`requested_n` es un parámetro de la ronda: 4** (S2 y F5). Rondas por marca (F6): la primera
+  automática y gratis, dos más a pedido sin costo, y desde la cuarta cada ronda consume una
+  creación (`creation_charge_id`).
 - **Costo por ronda [V+H]:** US$0,13–0,17 por 3 propuestas medido; ≈ US$0,17–0,23 por 4 si escala
   lineal (sin medir). Por negocio al mes, con una ronda automática y dos más a pedido: ≈ US$0,5–0,7
   el primer mes y casi nada después.
 - **Guardia de precio:** antes de la llamada se cotiza con la tabla vigente (precio por token de
-  Opus 5.5 × el máximo de tokens permitido) y se rechaza si pasa el **tope por ronda**. Propuesta
-  [H]: US$0,50 (más del doble del máximo esperado para 4). La tabla de precios **v11**
-  agrega la entrada `brand_style_round` con ese tope y su fuente; el tope por negocio es la
-  pregunta 9.
+  Opus 5.5 × el máximo de tokens permitido) y se rechaza si pasa el **tope por ronda: US$0,50,
+  guardia dura** (F7). La tabla de precios **v11** agrega la entrada `brand_style_round` con ese tope
+  y su fuente.
 - **Disparo automático, una sola vez por marca:** la **primera** vez que «Tu marca» cumple el
-  mínimo que decida el fundador (pregunta 1), se encola una ronda con
+  mínimo (F3: **el logo**), se encola una ronda con
   `request_key = hash(brand_id, 'auto_first')`; nunca en el Alta. Cambiar después el logo o el
   producto **no** vuelve a disparar una ronda pagada: toda ronda posterior es una acción del dueño
-  («Ver otras opciones», `trigger = owner_more_options`, con su propia `request_key` por toque). El
-  tope de rondas por marca sigue siendo la pregunta 9 del fundador.
+  («Ver otras opciones», `trigger = owner_more_options`, con su propia `request_key` por toque),
+  con el conteo de F6.
 - **Asistido:** la IA propone, el dueño elige (`kind = choose`); nada se activa ni se publica solo.
 
-### 2.11 El precio y la pregunta 8 (abierta)
+### 2.11 El precio (pregunta 8, respondida el 2026-12-01)
 
-Hasta que el fundador responda la pregunta 8, **el validador solo admite la variante de precio
-«línea de texto en la moneda del negocio»** (regla del 2026-11-14). El documento portado de Bianki
-guarda su banderín y su línea «REF» tal como son (S5), pero al compilar se dibuja con la variante
-de línea mientras rija esa regla; nada se borra del documento, así que la respuesta no pide migrar.
-**Bloquea** el componente de precio de **m-25042547** y, con él, la comparación lado a lado de los
-flyers con precio de **m-25042546** (Bianki tal cual); horarios, pagos e historias no esperan.
+- **`layer_still`:** sigue la regla del 2026-11-14 (línea de texto en la moneda del negocio, nunca
+  pastilla ni botón).
+- **`brand_still`:** el validador admite el **componente de precio propio del estilo** (banderín,
+  etiqueta, sello) además de la línea (F1). El documento portado de Bianki se dibuja con su banderín.
+- **El valor del precio siempre sale del catálogo** por un hueco; el modelo nunca lo escribe, y la
+  regla B5 sigue (una pieza con precio nunca sale sin él).
+- **Segunda moneda (F2):** solo si el negocio la cargó, mostrada como el dueño la escribió, nunca
+  convertida con una tasa ni escrita por el modelo. Como el catálogo guarda un solo precio por
+  producto [V], la línea «REF» de Bianki **no se dibuja** hasta que exista el segundo precio de
+  referencia por producto (historia nueva de la épica); el hueco queda vacío y el componente se
+  dibuja sin ella.
 
 ## 3. Fuera de alcance
 
@@ -316,12 +349,12 @@ flyers con precio de **m-25042546** (Bianki tal cual); horarios, pagos e histori
 - Publicar destacados por API (m-25017301).
 - Generar el estilo en el Alta (S2).
 - Compartir un estilo entre marcas o negocios (ADR 43: cada marca tiene el suyo).
-- Recomponer piezas aprobadas o programadas al cambiar de estilo (pregunta 6).
+- Recomponer piezas aprobadas o programadas al cambiar de estilo (no cambian: §2.7).
 - Cualquier proveedor, modelo propio en el servidor o servidor más grande para el recorte
   (rechazado el 2026-11-30).
-- Precios, planes y si las propuestas consumen creaciones (pregunta 5).
-- El arreglo de «foto reducida» de `layer_still` (m-25042572, pregunta 10): es del respaldo de 7
-  diseños y no depende de este ADR.
+- Precios y planes. Qué consume creaciones lo decidió el fundador el 2026-12-01 (F6, F8).
+- El arreglo de «foto reducida» de `layer_still` (m-25042572): el fundador decidió no hacerlo el
+  2026-12-01 (F11), porque ese camino se reemplaza.
 
 ## 4. Opciones consideradas
 
@@ -358,29 +391,20 @@ flyers con precio de **m-25042546** (Bianki tal cual); horarios, pagos e histori
   validación 422, su informe por pieza y las fuentes empaquetadas; una prueba de regresión compara
   los renders de Bianki con los originales (hoy es un script del spike). Ese PR dispara `render` /
   `node-render` + `docker-render` en CI.
+- Una columna nueva en el catálogo para el segundo precio de referencia por producto (F2), con su
+  migración (`qualify-migration`); historia propia en la épica.
 - `pricing_data/v11.json` (`main` está en v10): `per_product_cutout` y `brand_style_round` (con su
   tope).
 - Lo que se mide antes de encender para todos se documenta en `docs/modelos-generativos/pruebas.md`
   (`qualify-measure`): 4 propuestas por ronda con Opus 5.5; la regla de clave con ~10 fotos nuevas
   (~US$0,45) antes de cerrar m-25042551.
 
-## 7. Preguntas para el fundador (no decididas)
+## 7. Preguntas para el fundador
 
-De la épica, todavía abiertas: **1** datos mínimos (la evidencia dice al menos 1 producto con foto y
-precio; el logo es [H]); **2** bloquear crear sin estilo o estilo provisional; **3** tres o cuatro, cuántas rondas,
-si las extra cuestan; **5** si las propuestas consumen creaciones; **6** piezas aprobadas o
-programadas al cambiar de estilo; **7** cómo llegan a su estilo los negocios que ya usan Qualify;
-**8** banderín y «REF» de Bianki frente a la regla del precio; **9** tope de propuestas por negocio.
-
-Nuevas de este ADR:
-- **A.** ¿Se confirma que «Ver otras opciones» deja las favoritas a la vista? (el esquema lo soporta
-  igual con sí o con no).
-- **B.** Tope por ronda de US$0,50 para la guardia de precio.
-- **C.** Encender `brand_still` primero solo para Bianki y Polette con `QUALIFY_BRAND_STYLE`.
-- **D.** La firma de este ADR.
-- **E.** Qué modelo genera las propuestas: Opus 5.5 (US$0,13–0,17 y 48–68 s por ronda de 3; 1
-  propuesta descartada en el render) o Fable 5.2 (US$0,46–0,56 y 103–136 s; ninguna descartada);
-  calidad parecida a ojo de un solo juez, en dos negocios (SISVIS-002).
+**Todas respondidas el 2026-12-01** (ver «Decisiones del fundador (2026-12-01)»): 1, 2, 3, 5, 6, 7,
+8, 9 de la épica y A, B, C, D, E de este ADR. Lo que sigue abierto vive en la épica
+(`docs/epica-sistema-visual-marca.md`): el tope de gasto para medir propuestas con fotos de las
+redes, y si Facebook entra como red de origen.
 
 ## 8. Qué lo reabriría
 
@@ -390,6 +414,7 @@ Nuevas de este ADR:
   publica un recorte propio (fecha de revisión del recorte: 2026-12-31).
 - Una segunda marca portada necesita geometría que la biblioteca no expresa y no es Bianki: la
   biblioteca crece (`vN+1`) en vez de abrir más estilos con geometría propia.
-- La respuesta a la pregunta 8 cambia la variante de precio permitida.
-- La respuesta a la pregunta 2 hace obligatorio un estilo para todos: entonces `layer_still` deja de
-  ser la ruta por defecto y se revisa §2.6.
+- Las propuestas con fotos de las redes (sin catálogo) no salen publicables en la medición previa
+  (F3): se revisa el mínimo con el fundador.
+- El encendido para todos a la vez (F10) muestra en su primera semana fallas que la verificación
+  previa no vio: se revisa §2.6 con el fundador.

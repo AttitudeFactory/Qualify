@@ -10,7 +10,8 @@
 > - La primera versión la preparó principal-architect el 2026-11-27. data-scientist-fde la
 >   reescribió el 2026-11-30 con RECORTE-002 y le agregó RECORTE-003. Corregida el 2026-12-01
 >   tras una revisión independiente (dónde se midió cada dato del servidor, vara de trabajo,
->   cobro en creaciones abierto, huecos ya cerrados por RECORTE-003).
+>   cobro en creaciones abierto, huecos ya cerrados por RECORTE-003). El 2026-12-01 el fundador
+>   decidió que el recorte no consume creaciones.
 
 ## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
 
@@ -55,8 +56,10 @@
      marca**, como hoy.
 5. **Procedencia** en cada recorte: modelo, versión del prompt (`recorte-foto-v2`), versión del
    recorte, clave usada y foto de origen. La foto original siempre se guarda.
-6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. **Si se cobra en
-   creaciones (como una figurita) no está decidido:** es la pregunta abierta 5 de la épica.
+6. **Costo:** US$0,045 por foto, más una segunda llamada si salta el rechazo. **El recorte no
+   consume creaciones del dueño** (decisión del fundador del 2026-12-01: las creaciones son para
+   piezas que generan una imagen o un video nuevos, como «Usar mi foto»; a diferencia de las
+   figuritas, que sí consumen). Es costo nuestro, registrado.
 
 ## Decisión del fundador (2026-11-30, primera parte): nada de modelo propio ni de servidor más grande
 
@@ -178,8 +181,8 @@ hace una vez por foto, no una vez por pieza.
 | ~~C. API pagada nueva (Photoroom, remove.bg)~~ | — | — | US$20 al mes | — | Sí, a un proveedor nuevo | No probada | **Fuera:** no es una herramienta que ya pagamos; pide proveedor nuevo y ADR |
 | ~~E. Recorte en el navegador~~ | — | — | — | — | — | — | Descartada el 2026-11-27 (licencia AGPL / peso) |
 
-Ninguna opción mueve el precio ni el margen del plan: 1 cuesta lo mismo que una figurita. **Si se
-cobra en creaciones sigue abierto** (pregunta 5 de la épica).
+Ninguna opción mueve el precio ni el margen del plan: 1 cuesta lo mismo que una figurita. **No se
+cobra en creaciones** (fundador, 2026-12-01).
 
 ## 4. Tipo de puerta
 
