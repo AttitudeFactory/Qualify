@@ -467,7 +467,11 @@ async def test_a_menu_version_change_resets_the_cursor_but_keeps_the_context() -
             context={"order": [{"product_id": "p1", "name": "X", "qty": 1}]},
         ),
     )
-    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+    handle = _handler(
+        repo,
+        menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)),
+        catalog=(CatalogItem("p1", "X"),),  # the live catalog still offers the product
+    )
 
     await handle(_event(_value(_text_message("qué?", "wamid.1"))))
 

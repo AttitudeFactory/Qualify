@@ -548,16 +548,14 @@ def refresh_order(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> No
         if item is None:
             dropped.append(str(line.get("name") or "").strip())
             continue
+        fresh = dict(line)
+        if line.get("name") != item.name:
+            fresh["name"] = item.name  # a rename is not news to the customer
         if not _same_price(line, item):
             repriced.append(item.name)
-        kept.append(
-            {
-                **line,
-                "name": item.name,
-                "price": str(item.price_amount) if item.price_amount is not None else None,
-                "currency": item.price_currency or None,
-            }
-        )
+            fresh["price"] = str(item.price_amount) if item.price_amount is not None else None
+            fresh["currency"] = item.price_currency or None
+        kept.append(fresh)
     if kept == order:
         return
     if kept:
@@ -600,13 +598,14 @@ def expire_stale_order(
     emptied and the thread idle (`node_id=None`), so the next message starts from the
     menu. The activity instant is `CTX_ORDER_TOUCHED_AT` (stamped by `touch_order` on
     every customer step); a cart stored before that stamp existed uses `last_activity`
-    (the row's `updated_at`) and, without it, is treated as expired — such a cart is at
-    least as old as this rule. A recorded order (`_order`) is never touched."""
+    (the row's `updated_at`, written by every save — in production always set). With
+    neither the cart is kept: nothing is dropped that cannot be dated. A recorded order
+    (`_order`) is never touched."""
     if not _has_cart(state.context):
         return state
     touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
     try:
-        fresh = touched is not None and now - touched < idle
+        fresh = touched is None or now - touched < idle
     except TypeError:  # a naive stored instant: not comparable, treat as stale
         fresh = False
     if fresh:

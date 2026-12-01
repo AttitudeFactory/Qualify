@@ -94,6 +94,9 @@ class StoredThreadState:
     paused_at: datetime | None = None
     # 0058: the engine's consecutive-unknown-input counter, its own column.
     attempts: int = 0
+    #: When the row was last saved (read only; every save sets it). Dates a cart stored
+    #: before the engine stamped its own activity (`engine.expire_stale_order`).
+    updated_at: datetime | None = field(default=None, compare=False)
 
 
 class WhatsAppInboxRepository(Protocol):
@@ -243,7 +246,7 @@ _APPLY_STATUS = text(
 
 _GET_STATE = text(
     """
-    SELECT menu_version_id, node_id, context, attempts, automation_paused_at
+    SELECT menu_version_id, node_id, context, attempts, automation_paused_at, updated_at
       FROM whatsapp_thread_state
      WHERE thread_id = :thread_id
     """
@@ -452,6 +455,7 @@ class PostgresWhatsAppInboxRepository:
             context=dict(row.context or {}),
             paused_at=row.automation_paused_at,
             attempts=int(row.attempts),
+            updated_at=row.updated_at,
         )
 
     def save_thread_state(

@@ -35,6 +35,7 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER_CONFIRMED,
     CTX_PAYMENT,
     PAYMENT_NODE_ID,
+    CatalogItem,
     Handoff,
     Inbound,
     PaymentOption,
@@ -389,6 +390,10 @@ class Handler:
             ),
             repo=self.repo,
             menu_loader=lambda row: PublishedMenu(BIANKI_DEMO_MENU, version_id=None),
+            # The live catalog still sells what `ORDER` holds, at the same price.
+            catalog_loader=lambda row: (
+                CatalogItem("p1", "Shawarma mixto", Decimal("9"), "USD", "Shawarmas"),
+            ),
             payment_loader=payments,
             clock=lambda: NOW,
         )

@@ -191,6 +191,8 @@ from qualify_api.whatsapp.client import (
 from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
+    CTX_ORDER_NOTICE,
+    CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
     CatalogItem,
@@ -203,9 +205,11 @@ from qualify_api.whatsapp.menus.engine import (
     SendText,
     SetContext,
     ThreadMenuState,
+    expire_stale_order,
     inbound_from_message,
     is_menu_entry,
     step,
+    touch_order,
 )
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.models import DELIVERY_STATUSES, MEDIA_TYPE_OTHER, MEDIA_TYPES
@@ -256,6 +260,15 @@ CTX_ATTEMPTS: Final = "_attempts"
 #: m-25018684: the inbound type of a catalog cart, and the `_handoff` reason it leaves.
 ORDER_MESSAGE_TYPE: Final = "order"
 CART_HANDOFF_REASON: Final = "catalog_cart"
+#: The engine's working-cart keys a catalog cart closes (it supersedes the menu's cart).
+_CART_KEYS: Final = (
+    CTX_ORDER,
+    CTX_ORDER_CONFIRMED,
+    CTX_ORDER_NOTICE,
+    CTX_ORDER_TOUCHED_AT,
+    CTX_PAYMENT,
+    CTX_PAYMENT_HANDOFF,
+)
 #: m-25017846: the `_handoff` reason when the automation failed on the change's last
 #: attempt and the message was stored without it (see the module docs).
 AUTOMATION_ERROR_REASON: Final = "automation_error"
@@ -611,6 +624,14 @@ def whatsapp_messages_handler(
         state = menu_state_from_stored(stored)
         if stored is not None and stored.menu_version_id != menu.version_id:
             state = replace(state, node_id=None, attempts=0)
+        # Bianki, 2026-11-30: a cart left unfinished for `CART_IDLE_TTL` is dropped, and
+        # what is left is re-read from the live catalog (`live_catalog`) by the step.
+        stepped_at = clock()
+        state = expire_stale_order(
+            state,
+            now=stepped_at,
+            last_activity=stored.updated_at if stored is not None else None,
+        )
         inbound = inbound_from_message(message, first_message=first)
         result = step(
             menu.definition,
@@ -618,6 +639,7 @@ def whatsapp_messages_handler(
             inbound,
             catalog=ctx.catalog(),
             payment_methods=ctx.payment_methods(),
+            live_catalog=True,
         )
 
         context = stored_context(result.state)
@@ -669,6 +691,7 @@ def whatsapp_messages_handler(
         if archived and not new_payment_record:
             # The previous order's payment is archived with it, never carried over.
             context.pop(CTX_PAYMENT_RECORD, None)
+        touch_order(context, stepped_at)  # after the handoff closed (or kept) the cart
         tx.save_thread_state(
             thread_id=thread_id,
             tenant_id=ctx.tenant_id,
@@ -768,7 +791,7 @@ def whatsapp_messages_handler(
             },
             "at": now.isoformat(),
         }
-        for key in (CTX_ORDER, CTX_ORDER_CONFIRMED, CTX_PAYMENT, CTX_PAYMENT_HANDOFF, CTX_ATTEMPTS):
+        for key in (*_CART_KEYS, CTX_ATTEMPTS):
             context.pop(key, None)
         tx.save_thread_state(
             thread_id=thread_id,
