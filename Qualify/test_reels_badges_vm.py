@@ -252,3 +252,52 @@ def test_the_overlay_stacks_the_badges_and_moves_the_network_down() -> None:
 
     details = inspect.getsource(discover_reels._details_panel)
     assert 'reel["top_rubro"] != ""' in details and "reels_badges_vm.TOP_WORDS" in details
+
+
+def _playing_swap(node: Any) -> dict[str, Any] | None:
+    """The `rx.cond` on `playing_key` that swaps the cover for the player."""
+    if isinstance(node, dict):
+        if "playing_key" in str(node.get("cond_state", "")):
+            return node
+        children: Any = node.values()
+    elif isinstance(node, list):
+        children = node
+    else:
+        return None
+    for child in children:
+        found = _playing_swap(child)
+        if found is not None:
+            return found
+    return None
+
+
+def test_while_the_reel_plays_the_badges_go_under_the_video() -> None:
+    """Deivid, 2026-11-30: the player replaces the cover and nothing may sit over it (it
+    would cover TikTok's header). The same `playing_key` that swaps cover for player puts
+    the badges in the overlay when the reel is not playing, and on the line under the
+    video — with the network and the length — when it is."""
+    import reflex as rx
+
+    from . import discover_reels
+
+    keys = ("key", "cover", "video", "embed", "rising", "top_rubro", "lift_views", "lift")
+    reel = rx.Var.create({k: "" for k in (*keys, "cover_label", "network_label", "seconds")})
+    swap = _playing_swap(discover_reels._reel_media(reel).render())
+    assert swap is not None
+    plays, rests = str(swap["true_value"]), str(swap["false_value"])
+    # not playing: the badges over the cover, no line under it
+    assert "q-dr-badges" in rests and "q-dr-playing-line" not in rests
+    # playing: no badge over the player; the pills and «TikTok · 130 s» under the video
+    assert "q-dr-badges" not in plays and "q-dr-playing-line" in plays
+    assert "q-dr-badge light q-dr-badge--ok" in plays
+    assert "q-dr-badge light q-dr-badge--gold" in plays
+    assert "network_label" in plays and "seconds" in plays
+    line = str(view.playing_line(reel).render())
+    assert line.index("q-dr-playing-badges") < line.index("q-dr-playing-meta")  # pills first
+    css = Path(__file__).resolve().parent.parent / "assets" / "qualify-creative.css"
+    rules = css.read_text(encoding="utf-8")
+    # the pills wrap as one group; the line is the cover's container (large text hides
+    # the figure here too); the network and the length never break
+    assert ".q-dr-playing-line { container: q-dr-cover / inline-size;" in rules
+    assert ".q-dr-playing-badges { display: flex; flex-wrap: wrap;" in rules
+    assert ".q-dr-playing-meta { white-space: nowrap; }" in rules

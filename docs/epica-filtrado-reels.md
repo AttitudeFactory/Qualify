@@ -561,11 +561,20 @@ para no chocar con RF-02b/RF-07 en `discover_reels.py`: `Qualify/reels_badges_vm
   `rubro_text` o no tiene rubro, el conjunto queda vacío y no aparece ninguna «Top 10 %»;
   nunca se compara contra «todos los rubros».
 - **Distribución sobre la imagen:** las insignias se apilan una por línea arriba a la izquierda,
-  sin cortes de línea (`nowrap`; la más ancha, «En ascenso · x125 vistas», mide ~12 rem
-  con el ícono, y las insignias tienen 15,1 rem en una tarjeta que nunca baja de 16 rem).
+  sin cortes de línea (`nowrap`; la más ancha, «En ascenso · x1250 vistas», mide ~12 rem
+  con el ícono, y las insignias tienen ~13,9 rem en una tarjeta que nunca baja de 16 rem).
   Una al lado de la otra no caben. La red («TikTok») pasa de arriba a la derecha a la línea de
   abajo, a la izquierda de la duración, para que arriba no quede una fila partida con un
   elemento suelto. Arriba va lo que hace destacar al reel; abajo, qué es.
+- **Mientras el reel se reproduce (Deivid, 2026-11-30):** el reproductor (el `iframe` de
+  TikTok o Instagram, o el MP4) reemplaza a la portada, y encima de él no va nada, porque
+  taparía el encabezado de TikTok. Las insignias bajan a una línea debajo del video, primero
+  las pastillas y después «TikTok · 130 s» (`reels_badges_view.playing_line`). Lo decide el
+  mismo `playing_key` que cambia la portada por el reproductor, sin estado nuevo; al cerrar
+  el video, vuelven arriba a la izquierda de la portada. Las pastillas son un grupo que
+  baja entero: si no caben junto a la red, pasan juntas a la línea siguiente, y si no caben
+  una al lado de la otra (a 375 px o en una tarjeta de 16 rem), se apilan como en la
+  portada. Nunca se cortan: con letra grande se oculta la cifra, igual que arriba.
 - Nunca falla: si no se pueden leer las insignias, la tarjeta sale sin insignias y sin cifra.
   Sin migración, sin llamadas pagadas, sin escrituras. Solo se miden los reels que se muestran,
   con una sola lectura por carga para las dos listas (una del Brand Kit y hasta tres consultas).

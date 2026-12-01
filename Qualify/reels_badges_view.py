@@ -18,6 +18,7 @@ from __future__ import annotations
 import reflex as rx
 
 from . import reels_badges_vm
+from .ui import tokens as T
 
 #: The pills are solid colour (Deivid, 2026-11-27): an opaque light step of the family with
 #: its step 12 for text and icon, the same in both themes. Radix scopes its scales by the
@@ -90,4 +91,34 @@ def cover_marks(reel: rx.Var[dict[str, str]]) -> rx.Component:
     )
 
 
-__all__ = ["cover_badges", "cover_marks"]
+def playing_line(reel: rx.Var[dict[str, str]]) -> rx.Component:
+    """While the reel plays in its place (Deivid, 2026-11-30): the player replaces the
+    cover, and nothing may sit over it (it would cover TikTok's header), so the badges and
+    the network and the length move to a line under the video — the pills first, as one
+    group (they wrap together, never one pill apart from the other), then «TikTok · 130 s».
+    Closing the video brings the cover, and the badges, back."""
+    return rx.box(
+        rx.cond(
+            (reel["rising"] != "") | (reel["top_rubro"] != ""),
+            rx.box(
+                rx.cond(reel["rising"] != "", _rising(reel)),
+                rx.cond(reel["top_rubro"] != "", _top_rubro(reel)),
+                class_name="q-dr-playing-badges",
+            ),
+        ),
+        rx.text(
+            reel["network_label"],
+            rx.cond(
+                reel["seconds"] != "",
+                rx.el.span(rx.el.span(" · ", aria_hidden="true"), reel["seconds"]),
+            ),
+            size="1",
+            weight="medium",
+            color=T.TEXT_MUTED,
+            class_name="q-dr-playing-meta",
+        ),
+        class_name="q-dr-playing-line",
+    )
+
+
+__all__ = ["cover_badges", "cover_marks", "playing_line"]
