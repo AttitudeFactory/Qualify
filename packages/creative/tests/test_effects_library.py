@@ -169,6 +169,8 @@ def test_recipe_refusals_are_pinned() -> None:
         "reference_audio_too_short",
         "reference_audio_too_long",
         "reference_audios_too_long",
+        # m-25188613: appended, never reordered
+        "extend_own_video_past_end",
     )
 
 

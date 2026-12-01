@@ -773,6 +773,8 @@ RecipeRefusal = Literal[
     "reference_audio_too_short",  # an audio reference under the model's minimum seconds
     "reference_audio_too_long",  # an audio reference over the model's seconds for one audio
     "reference_audios_too_long",  # an AI part's audio references over the model's total
+    # m-25188613: appended, never reordered — said by the producer before any spend
+    "extend_own_video_past_end",  # «Sigue a la anterior» after an own video marked past its end
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 

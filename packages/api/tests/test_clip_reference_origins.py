@@ -126,8 +126,15 @@ def _codes(problems: tuple) -> list[tuple[str, str]]:
 
 def test_the_origins_and_the_code_are_appended() -> None:
     assert REFERENCE_ORIGINS == ("owner", "product", "piece", "gallery", "stock", "pinterest")
-    # the sound of a piece (m-25143472, 2026-11-30) appended its three after it
-    assert RECIPE_REFUSALS[-4] == "reference_not_for_video"
+    # appended after m-25142725's reference codes; the sound of a piece (m-25143472)
+    # appended its three after it, and later codes may follow
+    at = RECIPE_REFUSALS.index("reference_not_for_video")
+    assert RECIPE_REFUSALS[at - 1] == "references_and_old_fields"
+    assert RECIPE_REFUSALS[at + 1 : at + 4] == (
+        "reference_audio_too_short",
+        "reference_audio_too_long",
+        "reference_audios_too_long",
+    )
     assert reference_text("reference_not_for_video") == NOT_FOR_VIDEO_TEXT
 
 

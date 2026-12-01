@@ -63,6 +63,38 @@ EXTEND_SOURCE_MAX_S = 30.0
 #: m-25129406: what of the owner's OWN video an «extend» part of a Clip continues — its
 #: last seconds, at most these (the input video is billed too: fewer tokens, same idea).
 EXTEND_OWN_SOURCE_MAX_S = 10.0
+#: m-25188613: the only slack on the 2 s minimum — a float error, never a frame: Seedance
+#: takes no reference video under 2 s, so 1.95 s is never read as 2.
+EXTEND_SOURCE_MIN_SLACK_S = 1e-3
+#: m-25188613: how far the editor's `end_s` may sit past the end of the owner's video
+#: track and be held to it (a phone's AAC audio runs 20-46 ms past the picture; further
+#: is `extend_own_video_past_end`, refused before any spend).
+EXTEND_OWN_END_SLACK_S = 0.05
+#: m-25188613: at most this much of a file reading longer than its picture (its audio past
+#: the last frame) is credited on top of `EXTEND_OWN_END_SLACK_S` — a phone's 20-300 ms,
+#: never a long audio track or a broken header hiding a stretch marked past the picture.
+EXTEND_OWN_AUDIO_TAIL_MAX_S = 0.5
+
+OwnTailRefusal = Literal["extend_own_video_short", "extend_own_video_past_end"]
+
+
+class OwnTailRefused(ValueError):
+    """The owner's stretch cannot be continued (m-25188613): `code` is the contract's
+    refusal (`ai_parts.AI_PART_TEXTS`) the owner reads — never `part_failed`."""
+
+    def __init__(self, code: OwnTailRefusal, detail: str) -> None:
+        super().__init__(detail)
+        self.code: OwnTailRefusal = code
+
+
+@dataclass(frozen=True)
+class OwnTail:
+    """What of the owner's stretch an «extend» part sends: `[start_s, end_s)` of the file,
+    `seconds` whole seconds — what is cut and what is quoted, from ONE measured end."""
+
+    start_s: float
+    end_s: float
+    seconds: int
 
 
 def own_tail_seconds(stretch_seconds: float) -> int:
@@ -70,14 +102,74 @@ def own_tail_seconds(stretch_seconds: float) -> int:
     its length rounded DOWN (a 4.71 s phone video gives 4 s, never 5 s the file does not
     have), at most `EXTEND_OWN_SOURCE_MAX_S`. What `cut_window(..., rounding="down")`
     cuts and what the quote is made with: one rule for both. A stretch under
-    `EXTEND_SOURCE_MIN_S` is a `ValueError` (the Clip refuses it first as
-    `extend_own_video_short`). Pure."""
+    `EXTEND_SOURCE_MIN_S` (less `EXTEND_SOURCE_MIN_SLACK_S`, a float error) is a
+    `ValueError` (the Clip refuses it first as `extend_own_video_short`). Pure."""
     import math  # noqa: PLC0415
 
-    if not stretch_seconds >= EXTEND_SOURCE_MIN_S:
+    if not stretch_seconds >= EXTEND_SOURCE_MIN_S - EXTEND_SOURCE_MIN_SLACK_S:
         raise ValueError(f"own stretch of {stretch_seconds} s under {EXTEND_SOURCE_MIN_S:g} s")
-    # a millisecond of slack: 4.9999 s read from a container is 5 s, not 4
-    return min(math.floor(stretch_seconds + 1e-3), int(EXTEND_OWN_SOURCE_MAX_S))
+    # a millisecond of slack: 4.9999 s read from a container is 5 s, not 4 (and 1.9995 s
+    # is the 2 s minimum, never 1)
+    whole = math.floor(stretch_seconds + EXTEND_SOURCE_MIN_SLACK_S)
+    return max(int(EXTEND_SOURCE_MIN_S), min(whole, int(EXTEND_OWN_SOURCE_MAX_S)))
+
+
+def own_end_slack(video_end_s: float, container_s: float | None = None) -> float:
+    """m-25188613: how far past the video track's end (`video_end_s`, `probe`) the
+    editor's `end_s` may sit and be held to it: `EXTEND_OWN_END_SLACK_S`, plus whatever
+    the file itself reads longer than its picture (`container_s`, its header's length —
+    the audio running past the last frame): a stretch the owner picked inside the file is
+    never refused for the picture ending first. That credit is at most
+    `EXTEND_OWN_AUDIO_TAIL_MAX_S`. Pure."""
+    over = (container_s - video_end_s) if container_s is not None else 0.0
+    return EXTEND_OWN_END_SLACK_S + min(max(0.0, over), EXTEND_OWN_AUDIO_TAIL_MAX_S)
+
+
+def own_tail(
+    start_s: float, end_s: float, *, video_end_s: float, container_s: float | None = None
+) -> OwnTail:
+    """m-25188613: the tail of the owner's stretch `[start_s, end_s)` an «extend» part
+    sends, measured against the file's VIDEO TRACK (`video_end_s`, `probe`: last frame +
+    1/fps — never the container's or the audio's length). `end_s` past it by at most
+    `own_end_slack` is held to it (`cut.clamp_end`); the tail is `own_tail_seconds` of
+    what is left, ending there. The producer and the bench cut and quote from this one
+    result. Raises `OwnTailRefused` (`extend_own_video_past_end`,
+    `extend_own_video_short`): when holding the end took off more than
+    `EXTEND_OWN_END_SLACK_S` and what is left is under 2 s (or nothing), the reason is the
+    end, not the length the owner sees marked. Pure."""
+    from qualify_creative.video.cut import WindowUnavailable, clamp_end  # noqa: PLC0415
+
+    try:
+        end = clamp_end(end_s, video_end_s, own_end_slack(video_end_s, container_s))
+    except WindowUnavailable as exc:
+        raise OwnTailRefused("extend_own_video_past_end", str(exc)) from exc
+    start = max(0.0, start_s)
+    try:
+        seconds = own_tail_seconds(end - start)
+    except ValueError as exc:
+        # marked long enough, short only once held to the picture: the end is the reason
+        held_off = end_s - end > EXTEND_OWN_END_SLACK_S
+        code: OwnTailRefusal = "extend_own_video_past_end" if held_off else "extend_own_video_short"
+        raise OwnTailRefused(code, str(exc)) from exc
+    return OwnTail(start_s=round(max(start, end - seconds), 4), end_s=end, seconds=seconds)
+
+
+def own_video_ends(path: str | os.PathLike[str]) -> tuple[float, float | None]:
+    """The owner's video file measured (m-25188613): its video track's end from its first
+    frame (`probe`) and its header's length (`container_s`, None when it has none).
+    Raises `VideoSourceError` for a file that cannot be read."""
+    from qualify_creative.video._source import (  # noqa: PLC0415
+        VideoSourceError,
+        open_video,
+        probe,
+    )
+
+    with open_video(path) as (container, stream):
+        container_s = container.duration / 1_000_000 if container.duration is not None else None
+        end = probe(container, stream).end_s
+    if end is None:  # never with `need_end` (the default): a file read without its end
+        raise VideoSourceError("unreadable", "the video's end could not be measured")
+    return end, container_s
 
 
 #: The child's own record of what it continued, next to its copied source video
@@ -360,13 +452,19 @@ def release_next_extend(session: Session, child_id: UUID) -> None:
 __all__ = [
     "EXTEND_MANIFEST",
     "EXTEND_OUTPUT_SWITCH",
+    "EXTEND_OWN_AUDIO_TAIL_MAX_S",
+    "EXTEND_OWN_END_SLACK_S",
     "EXTEND_OWN_SOURCE_MAX_S",
     "EXTEND_SOURCE_MAX_S",
     "EXTEND_SOURCE_MIN_S",
+    "EXTEND_SOURCE_MIN_SLACK_S",
     "EXTEND_SWITCH",
     "SEGMENT",
     "WHOLE",
     "DbPreviousParts",
+    "OwnTail",
+    "OwnTailRefusal",
+    "OwnTailRefused",
     "PreviousLookup",
     "PreviousPart",
     "SiblingPart",
@@ -375,7 +473,10 @@ __all__ = [
     "extend_is_stale",
     "extend_offset",
     "extend_output",
+    "own_end_slack",
+    "own_tail",
     "own_tail_seconds",
+    "own_video_ends",
     "pick_previous",
     "release_next_extend",
     "source_key",

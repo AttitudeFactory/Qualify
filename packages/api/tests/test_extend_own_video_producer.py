@@ -104,8 +104,9 @@ def test_a_stretch_under_two_seconds_fails_before_anything_is_cut(switch_on: Non
     with pytest.raises(_MediaFailed) as refused:
         _call(store, _own(0.0, 1.9))
     assert refused.value.failure == "part_failed"
-    # refused by the tail rule itself, before the file is cut
-    assert (refused.value.raw or "").startswith("own video short")
+    # refused by the tail rule itself, before the file is cut, in the owner's words
+    # (m-25188613)
+    assert (refused.value.raw or "").startswith("extend_own_video_short")
     assert not any("extend-source-own" in key for key in store.files)
 
 

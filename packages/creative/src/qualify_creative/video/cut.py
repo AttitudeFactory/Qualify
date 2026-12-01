@@ -45,6 +45,9 @@ WINDOW_X264 = {"crf": "18", "preset": "veryfast"}
 #: How far before the window each new seek goes when the previous one landed after it;
 #: `None` = decode from the very start.
 SEEK_BACKOFF_SECONDS: tuple[float | None, ...] = (0.0, 2.0, 6.0, None)
+#: How far past the source's end a window's `end_s` may ask by default: a float error,
+#: never a frame (`plan_window`'s `end_slack_s`).
+END_SLACK_S = 1e-3
 #: The frame rates BytePlus's edit (CreateAsset) takes a video at (m-24973444): a window is
 #: always written inside them. `reel_reference.REFERENCE_FPS` is the same range for «Hacer
 #: uno parecido».
@@ -81,17 +84,21 @@ def plan_window(
     min_seconds: int = MIN_WINDOW_SECONDS,
     max_seconds: int = MAX_WINDOW_SECONDS,
     rounding: Literal["up", "down"] = "up",
+    end_slack_s: float = END_SLACK_S,
 ) -> tuple[float, float]:
     """The `[start, end)` actually cut for the shot `[start_s, end_s)`: its length rounded
     to whole seconds — UP (a shot of a reel: the part covers all of it) or DOWN (m-25129406:
     the tail of the owner's own video, which must never ask for more than the file has) —
     at least `min_seconds`; grown toward `toward` and slid back inside `[0, source_seconds]`
-    when it would cross an end. Raises `WindowUnavailable`."""
+    when it would cross an end. An `end_s` at most `end_slack_s` past the source's end is
+    that end (`clamp_end`, m-25188613); further is `out_of_source`. Raises
+    `WindowUnavailable`."""
     if end_s <= start_s or start_s < 0:
         raise WindowUnavailable("bad_interval", f"not an interval: {start_s}..{end_s}")
-    if end_s > source_seconds + 1e-3:
+    end_s = clamp_end(end_s, source_seconds, end_slack_s)
+    if end_s <= start_s:
         raise WindowUnavailable(
-            "out_of_source", f"{start_s}..{end_s} ends past the source ({source_seconds} s)"
+            "out_of_source", f"{start_s}..{end_s} starts at or past the source's end"
         )
     # 4.0001 s of shot must not become 5 s (nor 3.9999 s become 3) for a float error: a
     # millisecond of slack
@@ -121,6 +128,19 @@ def plan_window(
     return max(0.0, round(start, 4)), round(min(end, source_seconds), 4)
 
 
+def clamp_end(end_s: float, source_seconds: float, slack_s: float = END_SLACK_S) -> float:
+    """`end_s` held to the source's end: past it by at most `slack_s` it IS the end
+    (m-25188613: a phone's audio a few ms longer than its picture makes the file read
+    longer than its video track), further it is `out_of_source`. Pure."""
+    if end_s > source_seconds + slack_s:
+        raise WindowUnavailable(
+            "out_of_source",
+            f"ends at {end_s} s, past the source ({source_seconds} s) by more than "
+            f"{slack_s * 1000:g} ms",
+        )
+    return min(end_s, source_seconds)
+
+
 def cut_window(
     source: str | os.PathLike[str],
     start_s: float,
@@ -132,13 +152,15 @@ def cut_window(
     max_seconds: int = MAX_WINDOW_SECONDS,
     fps_range: tuple[int, int] | None = EDIT_FPS_RANGE,
     rounding: Literal["up", "down"] = "up",
+    end_slack_s: float = END_SLACK_S,
 ) -> CutWindow:
     """Cut the shot `[start_s, end_s)` of `source` (seconds from its first frame, as
     `detect_shots` gives them) into `out` as a whole-seconds window (`plan_window`, its
     `rounding`), at
     the source's own size made even (turned upright), no audio, at the source's own frame
     rate when it is inside `fps_range` — else at the nearest end of it (`window_rate`);
-    `fps_range=None` always keeps the source's own."""
+    `fps_range=None` always keeps the source's own. `end_slack_s`: how far past the video
+    track's end `end_s` may ask and be held to it (`clamp_end`)."""
     with open_video(source) as (container, stream):
         timeline = probe(container, stream)
     assert timeline.end_s is not None  # probed with its end
@@ -150,6 +172,7 @@ def cut_window(
         min_seconds=min_seconds,
         max_seconds=max_seconds,
         rounding=rounding,
+        end_slack_s=end_slack_s,
     )
     seconds = round(window_end - window_start)
     rate = window_rate(timeline.rate, fps_range)
@@ -445,10 +468,12 @@ def _seek(container: Any, stream: Any, seconds: float | None) -> None:
 
 __all__ = [
     "EDIT_FPS_RANGE",
+    "END_SLACK_S",
     "MAX_WINDOW_SECONDS",
     "MIN_WINDOW_SECONDS",
     "CutWindow",
     "WindowUnavailable",
+    "clamp_end",
     "cut_window",
     "plan_window",
     "window_rate",
