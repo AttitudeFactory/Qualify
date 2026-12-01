@@ -499,7 +499,9 @@ def _ref_bubble(bubble: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
         "radius": "full",
         "aria_hidden": "true",
         "class_name": "q-avatar-thumb",
-        "custom_attrs": {"data-off": bubble["off"]},
+        # m-25143472: an Inspiración or Pinterest reference wears the AI's ring
+        # (`data-origin`; the row's name says it in words)
+        "custom_attrs": {"data-off": bubble["off"], "data-origin": bubble["origin"]},
     }
 
     def mark(glyph: str) -> rx.Component:

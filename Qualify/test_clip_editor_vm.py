@@ -136,7 +136,8 @@ def test_refusals_and_low_resolution() -> None:
     )
     assert vm.refusal_text("anything_new") == vm.REFUSAL_GENERIC
     assert vm.low_resolution_line() == (
-        "Al ponerlo vertical, tu video se vería borroso. Sube el video original desde tu teléfono."
+        "Al ponerlo vertical, tu video se vería borroso. "
+        "Sube el video original desde tu dispositivo."
     )
     assert vm.low_resolution_line(horizontal=True) == (
         "Al ponerlo vertical, tu video se vería borroso. Si puedes, grábalo en vertical."
@@ -168,7 +169,7 @@ def test_cortar_is_judged_by_ef03s_plan_prepare() -> None:
     assert warning == vm.low_resolution_line(horizontal=True)
     assert warning.endswith("Si puedes, grábalo en vertical.")
     # a vertical but small video: the advice is to upload the original
-    assert check(width=360, height=640)[1].endswith("Sube el video original desde tu teléfono.")
+    assert check(width=360, height=640)[1].endswith("Sube el video original desde tu dispositivo.")
     # turned a quarter: 1920×1080 becomes 1080×1920 upright, no warning
     assert check(width=1920, height=1080, rotate=90) == ("", "")
 

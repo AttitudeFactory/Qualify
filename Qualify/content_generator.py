@@ -18,12 +18,15 @@ Same `CreativeState` and the same service underneath: every piece is also a draf
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from . import (
     ai_block_vm,
     clip_editor_vm,
     clip_gallery_vm,
+    clip_refs_vm,
     editor_idea_vm,
     left_out_vm,
     part_editor_vm,
@@ -51,6 +54,7 @@ from .creative_state import (
     REEL_PART_CARD_ID,
     REEL_PART_UNDO_ID,
     REEL_WAIT_HEARTBEAT_MS,
+    REF_PICK_TARGETS,
     SLIDE_SECONDS,
     CreativeState,
     _own_key,
@@ -95,6 +99,7 @@ from .ui import (
     card,
     choice_card,
     choice_card_check,
+    choice_card_number,
     drawer,
     dropzone,
     empty_state,
@@ -743,11 +748,14 @@ def _picker_tile(
     video: bool = False,
     kind: rx.Var[str] | None = None,
     count: rx.Var[str] | None = None,
+    number: rx.Var[str] | None = None,
+    **props: Any,
 ) -> rx.Component:
     """One file of a slot's gallery; a video file shows its first frame as the preview
     (§ request 2026-10-15) instead of a film glyph. A publication's file (`kind`) wears
     its kind — video, gallery or image — in a corner and in its name; a whole gallery
-    (`count`, ED-10) also how many files it brings."""
+    (`count`, ED-10) also how many files it brings. m-25143472: `number` — «Mostrar a la
+    IA»'s place in its order ("" = none), drawn with `choice_card_number` instead of ✓."""
     name: rx.Var[str] | str = label
     if kind is not None:
         many = (
@@ -756,10 +764,18 @@ def _picker_tile(
             else ""
         )
         name = _piece_kind_name(kind).to(str) + many + ": " + label
+    mark = rx.cond(selected, rx.box(choice_card_check(), class_name="q-cr-ghost-check"))
+    if number is not None:
+        mark = rx.cond(
+            number != "",
+            choice_card_number(number),
+            rx.cond(selected, rx.box(choice_card_check(), class_name="q-cr-ghost-check")),
+        )
+        name = rx.cond(number != "", name + ", número " + number, name).to(str)
     return choice_card(
         rx.box(
             _video_thumb(src) if video else media_thumb(src, size="4.5rem", icon=icon, has=has),
-            rx.cond(selected, rx.box(choice_card_check(), class_name="q-cr-ghost-check")),
+            mark,
             _piece_kind_mark(kind, count) if kind is not None else rx.fragment(),
             position="relative",
         ),
@@ -768,8 +784,9 @@ def _picker_tile(
         on_select=on_select,
         padding="0.3rem",
         width="auto",
-        aria_label=name,
+        aria_label=props.pop("aria_label", name),
         title=name,
+        **props,
     )
 
 
@@ -848,14 +865,22 @@ def _picker_video_tile(
     sound: bool = False,
     busy: rx.Var[bool] | None = None,
     checked: rx.Var[bool] | None = None,
+    mark: rx.Component | None = None,
 ) -> rx.Component:
     """A video in a slot's picker: its poster (`poster` — a stock video's, or a bank's
     thumbnail) or its first frame, with the round play in the centre. Play shows it
     moving in the SAME frame — the picker never grows or shifts (§ request 2026-10-19);
     a click on it picks it, the pause shown on hover stops it. `sound`: a bank's preview,
     which may be heard (an imported file has no audio). `checked`: what `aria-checked`
-    and the check say when the ring is also on for a wait (`busy`); None = `selected`."""
+    and the check say when the ring is also on for a wait (`busy`); None = `selected`.
+    m-25143472 `mark`: what marks it chosen instead of ✓ (its number in «Mostrar a la
+    IA»); None = ✓ as always."""
     chosen = selected if checked is None else checked
+    check = (
+        mark
+        if mark is not None
+        else rx.cond(chosen, rx.box(choice_card_check(), class_name="q-cr-ghost-check"))
+    )
     thumb = (
         media_thumb(
             poster,
@@ -870,7 +895,7 @@ def _picker_video_tile(
     tile = choice_card(
         rx.box(
             thumb,
-            rx.cond(chosen, rx.box(choice_card_check(), class_name="q-cr-ghost-check")),
+            check,
             *(
                 [rx.cond(busy, rx.center(loading_spinner("sm"), class_name="q-cr-stock-busy"))]
                 if busy is not None
@@ -899,7 +924,7 @@ def _picker_video_tile(
             class_name="q-cr-pick-video",
         ),
         _pick_hit(on_select, chosen, label),
-        rx.cond(chosen, rx.box(choice_card_check(), class_name="q-cr-ghost-check")),
+        check,
         _pause_button(small=True),
         *([_sound_button(small=True)] if sound else []),
         class_name=rx.cond(selected, "q-cr-pick-player q-cr-pick-player--on", "q-cr-pick-player"),
@@ -969,6 +994,14 @@ def _inspiration_hit_tile(tile: rx.Var[dict[str, str]], target: str, image: bool
     held = CreativeState.inspiration_held_hits[target].to(list[str]).contains(ref)
     marked = busy | held
     on_select = CreativeState.use_inspiration_hit(target, tile["id"], media)
+    check = rx.cond(held, rx.box(choice_card_check(), class_name="q-cr-ghost-check"))
+    if target in REF_PICK_TARGETS:
+        # m-25143472 (UX review): «Mostrar a la IA» numbers what it chose, never ✓
+        key = CreativeState.inspiration_hit_keys[ref].to(str)
+        numbers = CreativeState.clip_ref_numbers
+        check = rx.cond(
+            held & numbers.contains(key), choice_card_number(numbers[key].to(str)), check
+        )
     if image:
         return choice_card(
             rx.box(
@@ -979,7 +1012,7 @@ def _inspiration_hit_tile(tile: rx.Var[dict[str, str]], target: str, image: bool
                     custom_attrs={"referrerpolicy": "no-referrer"},
                 ),
                 rx.cond(busy, rx.center(loading_spinner("sm"), class_name="q-cr-stock-busy")),
-                rx.cond(held, rx.box(choice_card_check(), class_name="q-cr-ghost-check")),
+                check,
                 position="relative",
             ),
             selected=marked,
@@ -1003,6 +1036,8 @@ def _inspiration_hit_tile(tile: rx.Var[dict[str, str]], target: str, image: bool
         sound=True,
         busy=busy,
         checked=held,
+        # m-25143472: a video of «Mostrar a la IA» wears its number too
+        mark=check if target in REF_PICK_TARGETS else None,
     )
 
 
@@ -1021,7 +1056,8 @@ def _inspiration_search(target: str, image: bool | None) -> rx.Component:
     (§ request 2026-10-19). The background keeps its search open. `image=None`: a mixed
     slot, its images and its videos under one search box (§ request 2026-10-20)."""
     search = _inspiration_search_body(target, image)
-    if target == "background":
+    if target == "background" or target in REF_PICK_TARGETS:
+        # m-25143472: «Mostrar a la IA» chooses several: its search never folds
         return search
     # live test 2026-11-03: a slot of several folds only once it is full — a new search
     # could not add anything, so it says how to make room instead of «Buscar otra»
@@ -2197,11 +2233,17 @@ def _clip_upload_tab() -> rx.Component:
     )
 
 
-def _clip_pieces_tab() -> rx.Component:
+def _clip_pieces_tab(*, refs: bool = False) -> rx.Component:
     """The Clip drawer's «Publicaciones»: the brand's pieces, ONE tile per publication
     (ED-10, Deivid 2026-11-17: «cuando selecciona una galería solo trae una imagen, no
     todo su contenido») — a gallery shows its cover and its number of files, and a tap
-    puts all of them in the Clip's media in their order (or, all in, takes them out)."""
+    puts all of them in the Clip's media in their order (or, all in, takes them out).
+
+    m-25143472 `refs`: «Mostrar a la IA»'s «De tus publicaciones» — only the kind shown,
+    and a carousel OPENS under its tile to choose its photos one by one (P4=A), each with
+    its number."""
+    if refs:
+        return _clip_ref_pieces()
     tiles = CreativeState.clip_piece_tiles
 
     def tile(item: rx.Var[dict[str, str]]) -> rx.Component:
@@ -2228,6 +2270,103 @@ def _clip_pieces_tab() -> rx.Component:
                 width="100%",
             ),
             _picker_note("Aún no tienes publicaciones con fotos o videos."),
+        ),
+    )
+
+
+def _clip_ref_pieces() -> rx.Component:
+    """m-25143472: «De tus publicaciones» in «Mostrar a la IA» (P4=A): a publication of
+    one file is chosen on the tap; a carousel opens below to choose its photos."""
+    tiles = CreativeState.clip_ref_piece_tiles
+    numbers = CreativeState.clip_ref_numbers
+    photo = CreativeState.clip_ref_kind == "photo"
+
+    def tile(item: rx.Var[dict[str, str]]) -> rx.Component:
+        carousel = item["carousel"] == "1"
+        # a single file wears its number; a carousel is chosen only when it holds one
+        number = rx.cond(
+            ~carousel & numbers.contains(item["key"]), numbers[item["key"]].to(str), ""
+        ).to(str)
+        return _picker_tile(
+            BACKEND_BASE + item["view"],
+            item["view"] != "",
+            item["chosen"] != "0",
+            CreativeState.pick_clip_ref_piece(item["piece"]),
+            "image",
+            item["label"],
+            kind=rx.cond(carousel, "gallery", rx.cond(photo, "image", "video")).to(str),
+            count=rx.cond(carousel, item["count"], "").to(str),
+            number=number,
+            # UX review: a carousel opens under its tile
+            aria_expanded=rx.cond(
+                carousel,
+                rx.cond(CreativeState.clip_ref_piece_open == item["piece"], "true", "false"),
+                None,
+            ),
+        )
+
+    def slide(item: rx.Var[dict[str, str]]) -> rx.Component:
+        chosen = numbers.contains(item["key"])
+        held = CreativeState.clip_ref_held.contains(item["key"])
+        return rx.el.button(
+            media_thumb(BACKEND_BASE + item["view"], size="4.5rem", alt=""),
+            rx.cond(chosen, choice_card_number(numbers[item["key"]].to(str))),
+            rx.cond(held, rx.text(clip_refs_vm.ALREADY_HERE, size="1", color=T.TEXT_MUTED)),
+            type="button",
+            class_name=rx.cond(
+                chosen, "q-ref-slide q-choice-card q-choice-card--on", "q-ref-slide q-choice-card"
+            ),
+            padding="0.3rem",
+            aria_pressed=rx.cond(chosen, "true", "false"),
+            aria_disabled=rx.cond((~chosen & CreativeState.clip_ref_full) | held, "true", "false"),
+            aria_label=rx.cond(
+                chosen,
+                "Foto " + item["n"].to(str) + ", elegida, número " + numbers[item["key"]].to(str),
+                "Foto " + item["n"].to(str) + rx.cond(held, clip_refs_vm.ALREADY_HERE_NAME, ""),
+            ),
+            on_click=CreativeState.pick_clip_ref_piece_file(item["key"]),
+        )
+
+    carousel = rx.cond(
+        CreativeState.clip_ref_piece_files.length() > 0,
+        rx.vstack(
+            rx.text(CreativeState.clip_ref_piece_title, size="2", weight="medium"),
+            _picker_note(clip_refs_vm.CAROUSEL_HELP),
+            rx.flex(
+                rx.foreach(CreativeState.clip_ref_piece_files, slide),
+                wrap="wrap",
+                spacing="2",
+                width="100%",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+    )
+    return rx.cond(
+        CreativeState.pieces_loading,
+        _picker_note("Cargando tus publicaciones…"),
+        rx.cond(
+            tiles.length() > 0,
+            rx.vstack(
+                _picker_note(
+                    rx.cond(
+                        photo,
+                        clip_refs_vm.PIECES_NOTES["photo"],
+                        clip_refs_vm.PIECES_NOTES["video"],
+                    )
+                ),
+                rx.flex(rx.foreach(tiles, tile), wrap="wrap", spacing="2", width="100%"),
+                carousel,
+                spacing="2",
+                width="100%",
+                align_items="start",
+            ),
+            _picker_note(
+                rx.cond(
+                    photo, clip_refs_vm.PIECES_EMPTY["photo"], clip_refs_vm.PIECES_EMPTY["video"]
+                )
+            ),
         ),
     )
 
@@ -2292,8 +2431,9 @@ def _clip_drawer_body(*, inline: bool = False) -> rx.Component:
     return rx.vstack(
         # B6 UX review: with the owner's photos or videos on the timeline the video is
         # made from them only — «Inspiración» is not offered (it would block «Crear»)
+        # m-25143472 (P6=A): with AI parts neither — they go to «Mostrar a la IA»
         rx.cond(
-            CreativeState.clip_edit_local,
+            CreativeState.clip_edit_local | CreativeState.clip_media_to_refs,
             tabs([tab for tab in CLIP_SOURCE_TABS if tab != "inspiration"]),
             tabs(list(CLIP_SOURCE_TABS)),
         ),
@@ -2314,10 +2454,37 @@ def _clip_drawer_body(*, inline: bool = False) -> rx.Component:
             ("pieces", _clip_pieces_tab()),
             _clip_inspiration_tab(),
         ),
+        # m-25143472 (P6=A): the box at the end that leads to «Mostrar a la IA»
+        *([_clip_media_to_refs()] if inline else []),
         spacing="4",
         width="100%",
         align_items="start",
         padding_bottom="1rem",
+    )
+
+
+def _clip_media_to_refs() -> rx.Component:
+    """P6=A: with AI parts, Inspiración and Pinterest are not offered in «Foto o video»;
+    this box says where they are and opens «Mostrar a la IA» on «Foto» with «Inspiración
+    gratis» open."""
+    return rx.cond(
+        CreativeState.clip_media_to_refs,
+        card(
+            rx.vstack(
+                rx.text(clip_refs_vm.MEDIA_TO_REFS, size="2"),
+                rx.button(
+                    rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                    clip_refs_vm.MEDIA_TO_REFS_BUTTON,
+                    type="button",
+                    variant="surface",
+                    min_height="44px",
+                    on_click=CreativeState.open_clip_refs_inspiration,
+                ),
+                spacing="2",
+                align_items="start",
+            ),
+            width="100%",
+        ),
     )
 
 
@@ -5941,6 +6108,34 @@ def _reel_wait_view() -> rx.Component:
     )
 
 
+def _movable_ref(item: rx.Var[dict[str, str]]) -> rx.Component:
+    """P7=A: «Inspiración: solo para la IA · Pasar a referencias» for one of the Clip's
+    files that only guides the AI (its tile above keeps its ✕)."""
+    return rx.hstack(
+        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+        rx.vstack(
+            rx.text(item["name"], size="1", class_name="q-truncate"),
+            rx.text(item["tag"], size="1", color=T.TEXT_MUTED),
+            spacing="0",
+            min_width="0",
+            flex="1",
+        ),
+        rx.button(
+            clip_refs_vm.MOVE_LABEL,
+            type="button",
+            variant="soft",
+            size="1",
+            min_height="44px",
+            on_click=CreativeState.move_clip_media_to_refs(item["key"]),
+            aria_label=clip_refs_vm.MOVE_LABEL + ": " + item["name"],
+        ),
+        spacing="2",
+        align="center",
+        width="100%",
+        role="listitem",
+    )
+
+
 def _clip_editor_media() -> rx.Component:
     """«¿Con qué lo armamos?», the first tab of «Arma tu video»'s ONE side panel (Deivid
     2026-11-17): what the Clip already uses (its tiles, each with its ✕ — an
@@ -5957,6 +6152,16 @@ def _clip_editor_media() -> rx.Component:
                 gap="0.75rem",
                 wrap="wrap",
                 width="100%",
+            ),
+        ),
+        # m-25143472 (P7=A): an Inspiración or Pinterest file can pass to the AI's tracks
+        rx.cond(
+            CreativeState.clip_movable_refs.length() > 0,
+            rx.vstack(
+                rx.foreach(CreativeState.clip_movable_refs, _movable_ref),
+                spacing="2",
+                width="100%",
+                role="list",
             ),
         ),
         _ref_note(CreativeState.clip_notes_line),

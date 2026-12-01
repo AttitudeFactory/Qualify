@@ -13,7 +13,7 @@ import reflex as rx
 
 from .catalog_choose_page import choice_grid, product_choice_group
 from .catalog_choose_vm import GROUP_BUSINESS, GROUP_PRODUCTS
-from .creative_state import MEDIA_DRAWER_CLIP
+from .creative_state import MEDIA_DRAWER_CLIP, REF_PICK_TARGETS
 from .gen_gallery_pick_state import GenGalleryPickState
 from .gen_gallery_pick_vm import COUNT_ID, EMPTY
 from .ui import callout, section, skeleton_rows
@@ -32,6 +32,8 @@ def gallery_tab(*, inline: str = "") -> rx.Component:
     def pick(token: rx.Var[str]) -> object:
         return S.pick(token, inline)
 
+    # m-25143472: «Mostrar a la IA» — each chosen tile wears its number in the order
+    numbers = S.held_numbers if inline in REF_PICK_TARGETS else None
     body = rx.cond(
         S.loading & ~S.loaded,
         skeleton_rows(rows=3, height="6.5rem"),
@@ -40,14 +42,14 @@ def gallery_tab(*, inline: str = "") -> rx.Component:
             rx.cond(S.empty, rx.text(EMPTY, size="2", color=T.TEXT_MUTED)),
             rx.cond(
                 S.business.length() > 0,
-                section(GROUP_BUSINESS, choice_grid(S.business, pick)),
+                section(GROUP_BUSINESS, choice_grid(S.business, pick, numbers)),
             ),
             rx.cond(
                 S.products.length() > 0,
                 section(
                     GROUP_PRODUCTS,
                     rx.vstack(
-                        rx.foreach(S.products, lambda g: product_choice_group(g, pick)),
+                        rx.foreach(S.products, lambda g: product_choice_group(g, pick, numbers)),
                         spacing="4",
                         width="100%",
                     ),
@@ -59,9 +61,9 @@ def gallery_tab(*, inline: str = "") -> rx.Component:
     )
     if not inline:
         return body
-    if inline == MEDIA_DRAWER_CLIP:
+    if inline == MEDIA_DRAWER_CLIP or inline in REF_PICK_TARGETS:
         # ED-03: the Clip editor's panel adds on the tap — no «Agregar»; what went wrong
-        # still shows
+        # still shows. m-25143472: «Mostrar a la IA» chooses on the tap (its foot adds)
         return rx.vstack(
             body,
             rx.cond(S.error != "", rx.box(callout(S.error, "warn"), role="alert", width="100%")),

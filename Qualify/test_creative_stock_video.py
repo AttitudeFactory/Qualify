@@ -145,6 +145,9 @@ def test_inspiration_search_is_in_every_slot() -> None:
             "slide_media",
             "slide_style",
             "avatar_refs",
+            # m-25143472: «Mostrar a la IA»'s «Inspiración gratis», photos and videos
+            "ref_photo",
+            "ref_video",
         ]
     )
     assert state.set_picker_tab("reference", "inspiration") is not None  # kit searches
