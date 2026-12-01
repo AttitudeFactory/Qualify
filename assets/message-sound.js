@@ -1,7 +1,7 @@
 /* The «new message» sound (m-25192045, épica m-25192035 nivel 1).
  *
  * One global helper, `window.qualifyChime`, loaded once per document by the app shell
- * (`Qualify/ui/message_sound.py`). The sound is synthesised with WebAudio (two short
+ * (`Qualify/message_sound_ui.py`). The sound is synthesised with WebAudio (two short
  * sine notes) — no audio file, no library.
  *
  * - `ring({t, at, now})` — called by the server (`PendingState` heartbeat) when a
@@ -9,12 +9,13 @@
  *   (a reload never replays), or when another tab of this browser already sounded
  *   that instant for that business (localStorage, namespaced by tenant).
  * - `enable()` / `mute()` / `test()` — the buttons of the notice and of
- *   «Ajustes de chats».
+ *   «Ajustes de chats»; `later()` — the notice's «Ahora no»: hides the notice for this
+ *   tab (sessionStorage), the sound stays on.
  *
  * Browsers start audio «suspended» until the person touches the page (autoplay policy;
  * iPhone Safari is the strictest). Every tap or key anywhere tries to unlock it, so the
  * first ordinary tap is enough; until then <html data-chime-audio="locked"> shows the
- * notice. The preference is per browser (`qualify:chime-muted`, no business data).
+ * notice. A browser that cannot create the audio player at all is `none` (no notice). The preference is per browser (`qualify:chime-muted`, no business data).
  * Every storage access is wrapped: a private window or blocked storage only loses the
  * preference, never breaks the page.
  */
@@ -23,10 +24,13 @@
   if (window.qualifyChime) return;
 
   var PREF_KEY = "qualify:chime-muted";
+  var LATER_KEY = "qualify:chime-later";
   var HEARD_PREFIX = "qualify:";
   var HEARD_SUFFIX = ":chime-heard";
   var loadedAt = Date.now();
   var ctx = null;
+  var broken = false; // the browser refused to create the audio player
+  var laterHere = false; // «Ahora no» when sessionStorage is blocked
   var AudioCtor = window.AudioContext || window.webkitAudioContext;
 
   function storage(fn, fallback) {
@@ -42,7 +46,7 @@
   }
 
   function audioState() {
-    if (!AudioCtor) return "none";
+    if (!AudioCtor || broken) return "none";
     return ctx && ctx.state === "running" ? "ready" : "locked";
   }
 
@@ -50,15 +54,20 @@
     var root = document.documentElement;
     root.setAttribute("data-chime-pref", isMuted() ? "off" : "on");
     root.setAttribute("data-chime-audio", audioState());
+    var later = false;
+    try { later = window.sessionStorage.getItem(LATER_KEY) === "1"; } catch (e) { /* none */ }
+    if (later || laterHere) root.setAttribute("data-chime-later", "1");
+    else root.removeAttribute("data-chime-later");
   }
 
   function context() {
-    if (ctx || !AudioCtor) return ctx;
+    if (ctx || !AudioCtor || broken) return ctx;
     try {
       ctx = new AudioCtor();
       ctx.onstatechange = sync;
     } catch (e) {
       ctx = null;
+      broken = true;
     }
     return ctx;
   }
@@ -137,6 +146,11 @@
     ring: ring,
     enable: function () { setMuted(false); unlock().then(play); },
     mute: function () { setMuted(true); },
+    later: function () {
+      laterHere = true;
+      try { window.sessionStorage.setItem(LATER_KEY, "1"); } catch (e) { /* this page only */ }
+      sync();
+    },
     test: function () { unlock().then(play); },
     state: function () { return { pref: isMuted() ? "off" : "on", audio: audioState() }; },
   };

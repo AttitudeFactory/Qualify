@@ -4,16 +4,20 @@ Two pieces, both built from the design system (`card`, `signal_pill`, `section`,
 buttons) and both driven by the browser alone — no state var, no round trip:
 
 - `message_sound_notice()` — in every page of the app shell. A small card, fixed at the
-  bottom, shown only while the sound is on and the browser has not yet allowed audio
-  («Para oír cuando un cliente te escribe, activa el sonido.» + «Activar sonido»). Any
-  tap on the page unlocks audio, so it usually disappears with the first touch.
+  bottom right (on a phone at the top, so it never covers a chat's reply box), shown
+  only while the sound is on and the browser has not yet allowed audio («Para oír cuando
+  un cliente te escribe, activa el sonido.» + «Activar sonido» / «Ahora no», which only
+  hides the card for this tab — muting lives in «Ajustes de chats»). Any tap on the page
+  unlocks audio, so it usually disappears with the first touch. Not a live region: it is
+  an invitation, not news, and it would be read on every page load.
   It also loads `assets/message-sound.js` once per document.
 - `message_sound_settings()` — the section of «Ajustes de chats»: what the sound does,
   its state («Activado», «Silenciado», «Falta tu permiso»), «Probar sonido»,
   «Silenciar» / «Activar sonido».
 
 What is visible is decided by CSS on the attributes the script keeps on `<html>`
-(`data-chime-pref` on|off, `data-chime-audio` ready|locked|none); before the script runs
+(`data-chime-pref` on|off, `data-chime-audio` ready|locked|none, `data-chime-later`);
+before the script runs
 neither attribute exists and nothing here shows, so the prerendered page never flashes.
 """
 
@@ -28,6 +32,8 @@ from .message_sound_vm import (
     HINT_LOCKED,
     HINT_NONE,
     HINT_OFF,
+    LATER_LABEL,
+    LATER_SCRIPT,
     MUTE_LABEL,
     MUTE_SCRIPT,
     NOTICE_TEXT,
@@ -57,7 +63,7 @@ _SUPPORTED = ':not([data-chime-audio="none"])'
 CHIME_CSS = f"""
 .q-chime-notice, .q-chime-if-ready, .q-chime-if-locked, .q-chime-if-off, .q-chime-if-none,
 .q-chime-if-mute, .q-chime-if-enable, .q-chime-if-test {{ display: none; }}
-html{_ON}{_LOCKED} .q-chime-notice {{ display: flex; }}
+html{_ON}{_LOCKED}:not([data-chime-later]) .q-chime-notice {{ display: flex; }}
 html{_ON}{_READY} .q-chime-if-ready,
 html{_ON}{_LOCKED} .q-chime-if-locked,
 html{_OFF}{_SUPPORTED} .q-chime-if-off,
@@ -84,8 +90,9 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
     left: var(--q-gap);
     right: var(--q-gap);
     max-width: none;
-    bottom: calc(var(--q-bottom-bar-h, 66px) + 2 * var(--q-gap)
-                 + env(safe-area-inset-bottom, 0px));
+    /* At the top: the bottom belongs to the bar and to a chat's reply box. */
+    bottom: auto;
+    top: calc(var(--q-gap) + env(safe-area-inset-top, 0px));
   }}
 }}
 """
@@ -132,8 +139,8 @@ def message_sound_notice() -> rx.Component:
                 rx.hstack(
                     _button(ENABLE_LABEL, ENABLE_SCRIPT, solid=True),
                     rx.button(
-                        MUTE_LABEL,
-                        on_click=rx.call_script(MUTE_SCRIPT),
+                        LATER_LABEL,
+                        on_click=rx.call_script(LATER_SCRIPT),
                         variant="ghost",
                         color_scheme="gray",
                         size="2",
@@ -149,8 +156,6 @@ def message_sound_notice() -> rx.Component:
                 padding="0.75rem 1rem",
             ),
             class_name="q-chime-notice",
-            role="status",
-            aria_live="polite",
         ),
     )
 

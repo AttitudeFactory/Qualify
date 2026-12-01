@@ -4,14 +4,13 @@ with `asyncio.to_thread`."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
-from qualify_api.attention.latest_inbound import latest_inbound_at
+from qualify_api.attention.latest_inbound import InboundMark, latest_inbound
 
 
-def read_latest_inbound(tenant_id: UUID) -> datetime | None:
-    return latest_inbound_at(tenant_id)
+def read_latest_inbound(tenant_id: UUID) -> InboundMark | None:
+    return latest_inbound(tenant_id)
 
 
 __all__ = ["read_latest_inbound"]
