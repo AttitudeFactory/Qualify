@@ -310,9 +310,15 @@ def outbound_key(tenant_id: UUID, connection_id: UUID, copy_id: UUID, content_ty
 
 
 def product_price_label(amount: Decimal | None, currency: str | None) -> str:
-    from qualify_api.catalog.read import price_label  # noqa: PLC0415
+    """A product's price as a CUSTOMER reads it in a chat (WhatsApp and Instagram «Tus
+    productos», a product sent as text): «COP 22.000» / «USD 7» — the menu's own
+    `format_money`, so pesos and dollars never both read «$» (Bianki, 2026-11-30).
+    `catalog.read.price_label` stays the format printed on pieces."""
+    from qualify_api.whatsapp.menus.engine import format_money  # noqa: PLC0415
 
-    return price_label(amount, currency or "")
+    if amount is None:
+        return ""
+    return format_money(amount, (currency or "").strip().upper() or None)
 
 
 def product_text(name: str, price: str, description: str, caption: str) -> str:
@@ -976,16 +982,15 @@ class ChatAttachmentService:
 
     def _payment_caption(self, tenant_id: UUID, thread_id: UUID, method: Any) -> tuple[str, Any]:
         from qualify_api.whatsapp.menus.engine import payment_card_caption  # noqa: PLC0415
-        from qualify_api.whatsapp.orders import read_order  # noqa: PLC0415
+        from qualify_api.whatsapp.orders import order_totals, read_order  # noqa: PLC0415
         from qualify_api.whatsapp.payments import as_option  # noqa: PLC0415
 
         order = read_order(self._payments_store().context(tenant_id, thread_id))
-        # m-25018684: an order in several currencies has no single total to print.
-        priced = order is not None and not order.mixed_currency
+        # Same card as the menu's: an order in several currencies prints one amount per
+        # currency («COP 58.000 + USD 7») and «Te confirmamos el monto en …» — never a sum,
+        # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
-            as_option(method),
-            total=order.total if priced and order is not None else None,
-            order_currency=order.currency if order is not None else None,
+            as_option(method), totals=order_totals(order) if order is not None else None
         )
         return caption, order
 

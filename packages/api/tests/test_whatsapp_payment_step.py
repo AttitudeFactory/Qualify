@@ -1155,7 +1155,7 @@ def test_the_picker_card_of_a_cart_order_carries_its_total_and_ties_the_payment(
     assert state.context[CTX_PAYMENT_RECORD]["order_message_id"] == "wamid.cart"
 
 
-def test_the_picker_card_of_a_mixed_currency_cart_prints_no_single_total() -> None:
+def test_the_picker_card_of_a_mixed_currency_cart_prints_one_total_per_currency() -> None:
     from qualify_api.whatsapp.orders import record_cart_order
 
     pago = _method()
@@ -1184,5 +1184,8 @@ def test_the_picker_card_of_a_mixed_currency_cart_prints_no_single_total() -> No
             instructions=pago.instructions,
             qr_media_key=QR_KEY,
         ),
-        total=None,
+        totals={"COP": Decimal("15000"), "USD": Decimal("9")},
     )
+    caption = row.payload["image"]["caption"]
+    assert "Total: COP 15.000 + USD 9" in caption  # never a sum, never converted
+    assert "Te confirmamos el monto en bolívares." in caption

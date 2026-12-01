@@ -177,7 +177,7 @@ def test_a_product_without_a_usable_photo_is_whatsapps_text_alone(world, photo) 
     row = world.outbox.rows[only]
     assert row.media is None
     assert row.payload["message"]["text"] == product_text(
-        "Shawarma mixto", "$25.000", "Con papas y salsa de ajo", ""
+        "Shawarma mixto", "COP 25.000", "Con papas y salsa de ajo", ""
     )
 
 
@@ -272,7 +272,7 @@ async def test_a_product_review_has_whatsapps_text_and_one_tap_sends_once(monkey
     await InstagramPickState.load_products.fn(pick)
     assert [c.name for c in pick.pick_products] == ["Shawarma mixto"]
     pick.choose_product(str(product.id))
-    assert pick.pick_reviewing and pick.pick_caption.startswith("Shawarma mixto — $25.000")
+    assert pick.pick_reviewing and pick.pick_caption.startswith("Shawarma mixto — COP 25.000")
     assert pick.pick_media_src == "/r2media/image/a.jpg"
     assert pick.pick_preview_text == pick.pick_caption.strip()
     plan = pick._begin_send()
