@@ -27,6 +27,7 @@ from qualify_creative.schemas import EffectUse, SourceSegment, VideoTextLayer
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import part_actions as pa
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import DRAFTING, FAILED, GENERATED
 from qualify_api.creative.local_cap import LocalDailyCapReached, local_daily_cap
@@ -864,6 +865,7 @@ def test_a_waiting_part_after_an_own_video_it_cannot_continue_offers_no_retry(
                 changes=changes,
             )
         assert refused.value.code == "part_action_refused"
+        assert refused.value.owner_message == pa.PART_OWN_VIDEO_TEXT
     assert snap.same(world)
 
 
@@ -885,6 +887,12 @@ def test_a_made_clips_part_after_an_own_video_it_cannot_continue_offers_no_redo(
     world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
     view = _actions(world).parts_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
     assert view is not None and view.parts[0].actions == ("change_mode",)
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _actions(world).redo_part(**args)
+    assert refused.value.code == "part_action_refused"
+    assert refused.value.owner_message == pa.PART_OWN_VIDEO_TEXT
+    assert snap.same(world)
 
 
 def test_a_sigue_a_la_anterior_after_a_redone_part_carries_a_notice(
