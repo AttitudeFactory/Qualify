@@ -360,12 +360,13 @@ def test_menu_that_does_not_greet_ignores_unsolicited_first_messages() -> None:
     r = step(quiet, ThreadMenuState(), Inbound.text("hola", first_message=True))
     assert _kinds(r.actions) == ["SendButtons"]
     # A later unrecognized message re-enters at the start node.
-    r = step(quiet, ThreadMenuState(), Inbound.text("hay alguien?"))
+    r = step(quiet, ThreadMenuState(), Inbound.text("qué tal?"))
     assert _kinds(r.actions) == ["SendButtons"] and r.state.node_id == "inicio"
 
 
 def test_idle_thread_reenters_at_start_without_welcome() -> None:
-    r = step(MENU, ThreadMenuState(), Inbound.text("hay alguien?"))
+    # «hay alguien?» asks for a person since m-25192040 (test_whatsapp_menu_assist.py).
+    r = step(MENU, ThreadMenuState(), Inbound.text("qué tal?"))
     assert _kinds(r.actions) == ["SendButtons"] and r.state.node_id == "inicio"
     r = step(MENU, ThreadMenuState(), Inbound.unsupported("audio"))
     assert _kinds(r.actions) == ["SendButtons"]
