@@ -48,6 +48,22 @@ En las pantallas 1, 2, 3 A, 4 y 6 el botón pliega y despliega de verdad (ratón
    especificada). Al plegar, el foco va a la fila de la parte con el cabezal (o la primera); al
    desplegar, a la cabecera. La A firmada antes (una sola fila para todo el video) queda
    reemplazada; las columnas iris siguen detrás, tenues.
+
+**Despliegue por parte (Deivid, 2026-11-30).** Tocar la fila corta de una parte despliega solo
+las referencias de esa parte; las demás siguen plegadas en su fila corta. Lo desplegado se
+guarda por una clave estable de la parte (su id de bloque, nunca su número; lo que no está
+debajo de ninguna parte es una parte más, `sin-parte`), en la sesión, mientras edita ese video,
+con las mismas reglas de reinicio. Mientras haya alguna parte plegada queda la pista de filas
+cortas: plegada, su fila con burbujas; desplegada, una fila «Ver menos» del mismo largo («Ver
+menos de la parte con IA 2» / «Ver menos de lo que no está debajo de ninguna parte») que la
+vuelve a plegar. Las filas de abajo (`#q-tl-refs`) muestran solo las referencias de las partes
+desplegadas (`hidden` si ninguna). La cabecera queda siempre arriba: con todas desplegadas dice
+«Ver menos» y pliega todo; con alguna plegada dice «Ver más» y despliega todo. Agregar una
+referencia, «Usar también como referencia» y «Ver las fotos de esta parte» despliegan solo la
+parte donde caen. Al desplegar una parte, el foco va a su primera referencia (la de más arriba y
+más a la izquierda) o a su «Ver menos»; al plegarla, se cierra el panel si la elegida era suya y
+el foco vuelve a su fila corta. Decisión de reflex-ui-engineer: la cabecera no se esconde
+plegado; plegado del todo el grupo mide 88 px (cabecera + pista) en vez de 44.
 5. **El botón existe solo si hay al menos una referencia.** Sin ninguna, queda lo de hoy: la
    línea fina y «Sin referencias todavía · Agregar». Desplegado, la fila «Sin videos ni audios
    de referencia · Agregar» sigue como hoy; plegado, se va con las demás.

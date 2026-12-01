@@ -1688,6 +1688,15 @@ TOGGLE_OFF_NAME: Final = "Para la IA, debajo de ninguna parte con IA: {summary}.
 #: (no user data). Folding asks the focus on the row of the part at the playhead.
 ROW_ID: Final = "q-tl-refs-part-{n}"
 OFF_ROW_ID: Final = "q-tl-refs-off-{n}"
+#: Despliegue por parte (Deivid, 2026-11-30): what is unfolded is kept by a stable key of
+#: the part — its block id (never its number) — and the rows under no part are one more
+#: «part» with this fixed key.
+OFF_KEY: Final = "sin-parte"
+#: An unfolded part's short row: «Ver menos», which folds that part again.
+LESS_PART_NAME: Final = "Ver menos de la parte con IA {n}"
+LESS_OFF_NAME: Final = "Ver menos de lo que no está debajo de ninguna parte"
+#: The header while some part is folded: it unfolds them all.
+TOGGLE_MORE_NAME: Final = timeline_vm.REF_TOGGLE_MORE_NAME
 TOGGLE_ONE_WARN: Final = "Aviso: {warn}. "
 TOGGLE_WARNS: Final = "{warn}. "
 #: The warnings in the folded row (§3): short on a phone, whole from 52rem up.
@@ -1933,8 +1942,58 @@ def _fold_row(
         "name": name,
         "off": "" if span is not None else "1",
         "balloon": TRAVEL_BALLOON if span is not None else "",
+        # despliegue por parte: its stable key, its «Ver menos» name, whether it is
+        # unfolded (filled by the screen) and the references it holds
+        "key": str(span["id"]) if span is not None else OFF_KEY,
+        "less_name": LESS_PART_NAME.format(n=n) if span is not None else LESS_OFF_NAME,
+        "open": "",
+        "uids": "\n".join(dict.fromkeys(str(i["uid"]) for i in mine)),
     }
     return row, bubbles
+
+
+def open_uids(rows: Sequence[Mapping[str, str]], keys: Set[str] | Sequence[str]) -> set[str]:
+    """The references of the parts unfolded (`keys`): what the unfolded rows show."""
+    wanted = set(keys)
+    return {u for r in rows if r.get("key") in wanted for u in str(r.get("uids") or "").split()}
+
+
+def keys_of(rows: Sequence[Mapping[str, str]], uid: str) -> list[str]:
+    """The parts (keys) a reference is folded into."""
+    return list(dict.fromkeys(r["key"] for r in rows if uid in str(r.get("uids") or "").split()))
+
+
+def first_ref(ref_rows: Sequence[Mapping[str, str]], uids: Set[str]) -> str:
+    """The first reference of an unfolded part — the top-most row (photos, videos, audios
+    and each kind's rows in order), then the left-most — or "" when it has none shown."""
+    order = {kind: n for n, kind in enumerate(TL_KINDS.values())}
+    mine = [r for r in ref_rows if uid_of(str(r["id"])) in uids]
+    if not mine:
+        return ""
+    best = min(
+        mine,
+        key=lambda r: (
+            order.get(str(r.get("kind")), 9),
+            int(r.get("lane") or 0),
+            float(r.get("start") or 0),
+        ),
+    )
+    return str(best["id"])
+
+
+def focus_ref_script(block_id: str, fallback_id: str) -> str:
+    """The focus on a reference block (`data-tl-id`) once it is drawn, else on
+    `fallback_id` (an unfolded part's «Ver menos»)."""
+    selector = json.dumps(f'[data-tl-block][data-tl-id="{block_id}"]')
+    fallback = json.dumps(fallback_id)
+    return (
+        "(function go(left) {"
+        f" var el = document.querySelector({selector});"
+        " if (el) { el.focus({preventScroll: true}); return; }"
+        " if (left > 0) { window.requestAnimationFrame(function () { go(left - 1); }); return; }"
+        f" var f = document.getElementById({fallback}); if (f) f.focus({{preventScroll: true}});"
+        " })(60);"
+    )
 
 
 def fold_rows(

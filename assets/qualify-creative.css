@@ -1659,7 +1659,8 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__ref-lanes { display: flex; flex-direction: column; gap: 4px; }
 .q-tl__ref-lanes[hidden] { display: none; }
 .q-tl__refs[data-has-refs="1"] .q-tl__ref-cols { inset: 48px 0 0 0; }
-.q-tl__refs[data-folded="1"] .q-tl__ref-cols { inset: 0; }
+/* despliegue por parte (Deivid 2026-11-30): the header stays on top while some part is
+   folded too, so the columns always start under it */
 .q-tl__refs[data-folded="1"] .q-tl__ref-col { opacity: 0.6; }
 .q-tl__refs[data-folded="1"] .q-tl__ref-cap { display: none; }
 .q-tl__ref-toggle {
@@ -1761,6 +1762,22 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__ref-fold-row:hover { background: linear-gradient(var(--iris-a3), var(--iris-a3)), var(--color-panel-solid); }
 .q-tl__ref-fold-row[data-warn="1"] { border-color: var(--amber-a8); }
 .q-tl__ref-fold-row[data-off="1"] { border: 1px dashed var(--amber-9); }
+/* an unfolded part's short row: «Ver menos», which folds it again (its references show
+   in the rows below) */
+.q-tl__ref-fold-row[data-open="1"] { background: var(--gray-a2); border-style: dashed; }
+.q-tl__ref-fold-row[data-open="1"] .q-tl__ref-toggle-in { justify-content: center; }
+.q-tl__ref-toggle-less {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--gray-12);
+  white-space: nowrap;
+}
+@container q-tl-fold (max-width: 6rem) {
+  .q-tl__ref-toggle-less-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
 .q-tl__ref-fold-row .q-tl__ref-toggle-in { position: static; width: 100%; gap: 6px; padding: 0 4px; }
 /* «Ver más» keeps only its chevron and, with a warning, the warning takes the total's
    line — the words stay for a screen reader (the row's name says them all) */

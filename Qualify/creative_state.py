@@ -2023,6 +2023,9 @@ class CreativeState(rx.State):
     #: also on a phone, question 7).
     _clip_video_key: str = ""
     _clip_refs_folded_for: str = ""
+    #: despliegue por parte (Deivid, 2026-11-30): while folded, the parts unfolded again
+    #: one by one, by their stable key (`clip_refs_vm.fold_rows`' ``key``)
+    _clip_refs_open: list[str] = []
     #: ED-06 (m-25026636, PR 7): «Hacer uno parecido» with `QUALIFY_CLIP_AI_PARTS` on — the
     #: reel's plan is on «Arma tu video»'s timeline as blocks (`plan_blocks`), under the
     #: «Video de inspiración» card, instead of «Orden del clip»'s list.
@@ -8185,18 +8188,28 @@ class CreativeState(rx.State):
         """The group «✦ Para la IA · no sale en tu video» is drawn."""
         return self._clip_refs_live()
 
+    def _clip_ref_rows_shown(self) -> list[dict[str, str]]:
+        """The references the unfolded rows show: all of them, or — with some part folded
+        (despliegue por parte, Deivid 2026-11-30) — only those of the parts unfolded."""
+        rows = self._clip_ref_rows()
+        if not self._clip_refs_folded():
+            return rows
+        keep = clip_refs_vm.open_uids(self._clip_refs_fold_view()[0], self._clip_refs_open)
+        return [r for r in rows if clip_refs_vm.uid_of(str(r["id"])) in keep]
+
     @rx.var
     def clip_ref_lanes(self) -> list[list[dict[str, str]]]:
-        return clip_refs_vm.lanes(self._clip_ref_rows())[0]
+        return clip_refs_vm.lanes(self._clip_ref_rows_shown())[0]
 
     @rx.var
     def clip_ref_lane_names(self) -> list[dict[str, str]]:
-        return clip_refs_vm.lanes(self._clip_ref_rows())[1]
+        return clip_refs_vm.lanes(self._clip_ref_rows_shown())[1]
 
     @rx.var
     def clip_ref_folded(self) -> str:
-        """The one row for the kinds with nothing («Sin videos ni audios de referencia»)."""
-        if not self._clip_refs_live():
+        """The one row for the kinds with nothing («Sin videos ni audios de referencia»);
+        only with every part unfolded (it belongs to none)."""
+        if not self._clip_refs_live() or self._clip_refs_folded():
             return ""
         return clip_refs_vm.lanes(self._clip_ref_rows())[2]
 
@@ -8220,7 +8233,7 @@ class CreativeState(rx.State):
     def _clip_refs_new_video(self) -> None:
         """Another video: a new key when it is first needed, so it starts unfolded."""
         self._clip_video_key = ""
-        self._clip_refs_folded_for = ""
+        self._clip_refs_unfold()
 
     def _clip_video_id(self) -> str:
         if not self._clip_video_key:
@@ -8228,12 +8241,29 @@ class CreativeState(rx.State):
         return self._clip_video_key
 
     def _clip_refs_unfold(self) -> None:
+        """Every part unfolded (the start: a new video, entering, no reference left)."""
         self._clip_refs_folded_for = ""
+        self._clip_refs_open = []
 
     def _clip_refs_folded(self) -> bool:
+        """Some part of THIS video is folded (the lane of short rows shows)."""
         return bool(self._clip_refs_folded_for) and (
             self._clip_refs_folded_for == self._clip_video_key
         )
+
+    def _clip_refs_open_keys(self, keys: Sequence[str]) -> None:
+        """Those parts unfolded; once none is folded any more, everything is unfolded."""
+        if not self._clip_refs_folded():
+            return
+        self._clip_refs_open = list(dict.fromkeys([*self._clip_refs_open, *keys]))
+        rows = self._clip_refs_fold_view()[0]
+        if rows and all(r["key"] in self._clip_refs_open for r in rows):
+            self._clip_refs_unfold()
+
+    def _clip_refs_unfold_for(self, block_id: str) -> None:
+        """A reference just put: only the part(s) it falls in unfold (question 4)."""
+        keys = clip_refs_vm.keys_of(self._clip_refs_fold_view()[0], clip_refs_vm.uid_of(block_id))
+        self._clip_refs_open_keys(keys)
 
     def _clip_refs_fold_view(
         self,
@@ -8255,15 +8285,33 @@ class CreativeState(rx.State):
 
     @rx.var
     def clip_refs_collapsed(self) -> bool:
-        """The group «Para la IA» is folded (session state, per video — question 3)."""
+        """Some part is folded: the lane of short rows shows and the header says «Ver
+        más» (session state, per video — question 3)."""
         return self._clip_refs_folded() and bool(self._clip_ref_rows())
+
+    @rx.var
+    def clip_refs_open_parts(self) -> list[str]:
+        """Despliegue por parte (Deivid, 2026-11-30): the parts unfolded, by their stable
+        key (`clip_refs_vm.OFF_KEY` for the rows under no part); every part when none is
+        folded."""
+        rows = self._clip_refs_fold_view()[0]
+        if not self._clip_refs_folded():
+            return [r["key"] for r in rows]
+        return [r["key"] for r in rows if r["key"] in self._clip_refs_open]
+
+    @rx.var
+    def clip_refs_lanes_hidden(self) -> bool:
+        """`#q-tl-refs` hidden: some part folded and none unfolded."""
+        return self.clip_refs_collapsed and not self._clip_ref_rows_shown()
 
     @rx.var
     def clip_ref_fold_rows(self) -> list[dict[str, str]]:
         """Folded (Deivid after the live test, 2026-11-30): one short row under each AI
         part, as long as the part, and one over the references under no part
-        (`clip_refs_vm.fold_rows`)."""
-        return self._clip_refs_fold_view()[0]
+        (`clip_refs_vm.fold_rows`) — an unfolded part's row is its «Ver menos»."""
+        rows = self._clip_refs_fold_view()[0]
+        open_keys = set(self._clip_refs_open) if self._clip_refs_folded() else set()
+        return [{**r, "open": "1" if r["key"] in open_keys else ""} for r in rows]
 
     @rx.var
     def clip_ref_fold_bubbles(self) -> list[list[dict[str, str]]]:
@@ -8272,10 +8320,10 @@ class CreativeState(rx.State):
 
     @rx.event
     def toggle_clip_refs(self) -> list[Any]:
-        """«Ver menos» / «Ver más»: folds or unfolds the group. Folding closes the chosen
-        reference's panel (nothing stays chosen, question 5) and says so on the live line,
-        and the focus goes to the short row of the part at the playhead (else the first);
-        unfolding puts it on the header — each asked by its fixed id."""
+        """The header: with every part unfolded, «Ver menos» folds them all — the chosen
+        reference's panel closes (question 5), the live line says so and the focus goes to
+        the short row of the part at the playhead (else the first); with some part folded,
+        «Ver más» unfolds them all and the focus stays on the header."""
         if not self._clip_refs_live() or not self._clip_ref_rows():
             return []
         if self._clip_refs_folded():
@@ -8287,20 +8335,51 @@ class CreativeState(rx.State):
         if clip_refs_vm.is_ref(self.clip_edit_block):
             events += self._clip_choose("")
         self._clip_refs_folded_for = self._clip_video_id()
+        self._clip_refs_open = []
         self.clip_edit_notice = clip_refs_vm.FOLD_LINE
         target = clip_refs_vm.fold_focus_id(self._clip_refs_fold_view()[0], self.clip_edit_playhead)
         events.append(rx.call_script(clip_refs_vm.focus_script(target)))
         return events
 
     @rx.event
+    def toggle_clip_ref_part(self, key: str) -> list[Any]:
+        """A part's short row (despliegue por parte, Deivid 2026-11-30): folded, it unfolds
+        only that part — the focus on its first reference (top-most, then left-most), else
+        its «Ver menos»; unfolded («Ver menos»), it folds it again — its chosen reference's
+        panel closes and the focus goes back to its short row."""
+        if not self._clip_refs_live() or not self._clip_refs_folded():
+            return []
+        rows = self._clip_refs_fold_view()[0]
+        mine = [r for r in rows if r["key"] == key]
+        if not mine:
+            return []
+        row_id = mine[0]["id"]
+        uids = clip_refs_vm.open_uids(rows, [key])
+        if key in self._clip_refs_open:
+            self._clip_refs_open = [k for k in self._clip_refs_open if k != key]
+            events: list[Any] = []
+            block = self.clip_edit_block
+            if clip_refs_vm.is_ref(block) and clip_refs_vm.uid_of(block) in uids:
+                still = clip_refs_vm.open_uids(rows, self._clip_refs_open)
+                if clip_refs_vm.uid_of(block) not in still:
+                    events += self._clip_choose("")
+            events.append(rx.call_script(clip_refs_vm.focus_script(row_id)))
+            return events
+        first = clip_refs_vm.first_ref(self._clip_ref_rows(), uids)
+        self._clip_refs_open_keys([key])
+        if first:
+            return [rx.call_script(clip_refs_vm.focus_ref_script(first, row_id))]
+        return [rx.call_script(clip_refs_vm.focus_script(row_id))]
+
+    @rx.event
     def show_clip_ref_part(self, block_id: str) -> list[Any]:
-        """The cap card's «Ver las fotos de esta parte»: the group unfolds (the owner asked
-        for it) and that AI part is chosen, with «Lo que la IA mira aquí»."""
+        """The cap card's «Ver las fotos de esta parte»: that part unfolds (the owner asked
+        for it) and it is chosen, with «Lo que la IA mira aquí»."""
         if not self._clip_refs_live() or not ai_block_vm.is_token(block_id):
             return []
         if not any(s["id"] == block_id for s in self._clip_ai_spans()):
             return []
-        self._clip_refs_unfold()
+        self._clip_refs_open_keys([block_id])
         return self._clip_choose(block_id)
 
     @rx.var
@@ -8441,10 +8520,10 @@ class CreativeState(rx.State):
         item["source"] = source
         self._clip_refs_store([*self.clip_refs, item])
         self._clip_ref_target = ""
-        # m-25142725 (plegar, question 4 = A): adding one unfolds the group, the new one
-        # chosen with its panel — the only time it unfolds without its toggle, with «Ver
-        # las fotos de esta parte»
-        self._clip_refs_unfold()
+        # m-25142725 (plegar, question 4 = A; despliegue por parte): adding one unfolds the
+        # part it falls in, the new one chosen with its panel — the only time a part
+        # unfolds without its row, with «Ver las fotos de esta parte»
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
         events = list(self._clip_close_flow())
         events += self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
         self._clip_say(clip_refs_vm.added_line(kind, int(span["n"])))
@@ -8780,10 +8859,11 @@ class CreativeState(rx.State):
         self._clip_notice_done()
         self._clip_refs_store([*self.clip_refs, item])
         # m-25142725 (plegar, question 4 = A): adding a reference — whatever the way —
-        # unfolds the group with the new one chosen, its panel open
+        # unfolds the part it falls in (despliegue por parte), the new one chosen with its
+        # panel open
         events: list[Any] = []
         if self._clip_refs_folded():
-            self._clip_refs_unfold()
+            self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
             events = self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
         used = (self._clip_refs_plan().get("used_by") or {}).get(item["uid"], [])
         article = "la" if row["kind"] == "photo" else "el"
@@ -13316,7 +13396,7 @@ class CreativeState(rx.State):
         self.create_entered = True
         self.create_resume_pending = False
         # m-25142725 (question 7): entering — a resumed video too — starts unfolded
-        self._clip_refs_folded_for = ""
+        self._clip_refs_unfold()
         settle = rx.call_script(
             step_entry_script(
                 self._CREATE_ROUTE, self.create_step_n, self.create_entry_epoch, raw or None

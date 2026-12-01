@@ -1856,6 +1856,9 @@ def _tracks() -> rx.Component:
             "fold_rows": S.clip_ref_fold_rows,
             "fold_bubbles": S.clip_ref_fold_bubbles,
             "on_toggle": S.toggle_clip_refs,
+            # despliegue por parte (Deivid 2026-11-30): each short row unfolds / folds its part
+            "on_part": S.toggle_clip_ref_part,
+            "lanes_hidden": S.clip_refs_lanes_hidden,
         },
     )
 

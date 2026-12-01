@@ -1254,6 +1254,15 @@ al menos una referencia; sin ninguna queda la línea fina y «Sin referencias to
 - **Memoria:** mientras se edita ese video (estado de la sesión, por una clave del video, nunca
   por su posición). Un video nuevo, o uno retomado con «Seguir después», empieza desplegado. No
   se guarda en el borrador, en el navegador ni en la cuenta.
+- **Despliegue por parte (Deivid, 2026-11-30):** tocar la fila corta de una parte despliega
+  solo esa parte (por la clave estable de la parte, nunca su número; `sin-parte` para lo que no
+  está debajo de ninguna). Mientras alguna siga plegada queda la pista: plegada, la fila con
+  burbujas (`aria-expanded="false"`); desplegada, una fila «Ver menos» del mismo largo
+  (`aria-expanded="true"`, «Ver menos de la parte con IA {n}»). `#q-tl-refs` muestra solo las
+  referencias de las partes desplegadas. La cabecera queda siempre arriba: «Ver menos» con todas
+  desplegadas (pliega todo), «Ver más» con alguna plegada (despliega todo); plegado del todo, el
+  grupo mide 88 px. Al desplegar una parte el foco va a su primera referencia (o a su «Ver
+  menos»); al plegarla, a su fila corta, cerrando el panel si la elegida era suya.
 - **Arrastrar plegado** (`timeline-drag.js`): la fila corta de la parte levantada viaja con ella
   (`data-tl-follow`, como las referencias desplegadas), y su globo dice «0:07 · sus referencias
   van con ella». Nunca se despliega sola. Si al soltar algo se quedó: «Una referencia no se movió

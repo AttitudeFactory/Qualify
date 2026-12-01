@@ -325,7 +325,9 @@ def test_use_also_as_reference_unfolds_with_the_new_one_chosen() -> None:
     state.clip_edit_block = photo
     assert state.clip_refs_collapsed
     CreativeState.copy_clip_block_to_refs.fn(state)
-    assert not state.clip_refs_collapsed
+    # despliegue por parte: the copy lands under no AI part — only that row unfolds
+    assert state.clip_refs_collapsed
+    assert state.clip_refs_open_parts == [vm.OFF_KEY]
     assert vm.is_ref(state.clip_edit_block) and state.clip_ref_chosen
     assert len(state.clip_refs) == 2
 
@@ -468,6 +470,137 @@ def test_a_reference_left_by_a_moved_part_says_where_to_tap_when_folded() -> Non
     assert state.clip_refs_collapsed  # it never unfolds by itself
 
 
+# -- despliegue por parte (Deivid, 2026-11-30) ------------------------------------------------
+
+
+def _two_parts() -> tuple[CreativeState, dict[str, Any], dict[str, Any]]:
+    """Two AI parts, a photo under each and a video under none, all folded."""
+    state = _state()
+    first = _add_part(state, 0.5)
+    second = _add_part(state, 7.5)
+    spans = {s["id"]: s for s in state._clip_ai_spans()}
+    a, b = spans[first], spans[second]
+    items: list[dict[str, Any]] = []
+    items.append(vm.new_item(items, "photo", [_REF2], float(a["start"]), float(a["end"])))
+    items.append(
+        vm.new_item(
+            items, "photo", [f"uploads/{_TENANT}/ref/b.png"], float(b["start"]), float(b["end"])
+        )  # fmt: skip
+    )
+    gap = (float(a["end"]), float(b["start"]))
+    items.append(vm.new_item(items, "video", [_REF_VIDEO], *gap))  # under no part
+    state._clip_refs_store(items)
+    state.clip_edit_block = ""
+    state.clip_edit_playhead = 0.0
+    _fold(state)
+    return state, a, b
+
+
+def _shown_uids(state: CreativeState) -> set[str]:
+    return {vm.uid_of(r["id"]) for lane in state.clip_ref_lanes for r in lane}
+
+
+def _row(state: CreativeState, key: str) -> dict[str, str]:
+    return next(r for r in state.clip_ref_fold_rows if r["key"] == key)
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_unfolding_one_part_leaves_the_others_folded_and_shows_only_its_references() -> None:
+    state, a, b = _two_parts()
+    assert state.clip_refs_lanes_hidden and state.clip_ref_lanes == []
+    assert [r["open"] for r in state.clip_ref_fold_rows] == ["", "", ""]
+    CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    assert state.clip_refs_collapsed  # the others stay folded: the lane stays
+    assert state.clip_refs_open_parts == [a["id"]]
+    assert _row(state, a["id"])["open"] == "1" and _row(state, b["id"])["open"] == ""
+    assert not state.clip_refs_lanes_hidden
+    first_uid = str(state.clip_refs[0]["uid"])
+    assert _shown_uids(state) == {first_uid}  # only part 1's photo
+    assert state.clip_ref_folded == ""  # «Sin … de referencia» belongs to no part
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_ver_menos_folds_that_part_closes_its_panel_and_focuses_its_row() -> None:
+    state, a, _b = _two_parts()
+    CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    block = vm.ref_id(str(state.clip_refs[0]["uid"]))
+    state.clip_edit_block = block  # its reference chosen
+    row = _row(state, a["id"])
+    assert row["less_name"] == "Ver menos de la parte con IA 1"
+    events = CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    assert state.clip_refs_open_parts == []
+    assert state.clip_edit_block == ""  # its panel closed
+    assert any(vm.focus_script(row["id"]) in str(e) for e in events)  # back to its row
+    assert state.clip_refs_lanes_hidden
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_unfolding_a_part_focuses_its_first_reference() -> None:
+    state, a, _b = _two_parts()
+    events = CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    first = vm.ref_id(str(state.clip_refs[0]["uid"]))
+    said = " ".join(str(e) for e in events)
+    # its first reference (the event's text escapes the script's quotes)
+    assert "[data-tl-block][data-tl-id=" in said and first in said
+    assert _row(state, a["id"])["id"] in said  # else its «Ver menos»
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_the_row_under_no_part_unfolds_on_its_own() -> None:
+    state, _a, _b = _two_parts()
+    off = _row(state, vm.OFF_KEY)
+    assert off["off"] == "1"
+    assert off["less_name"] == "Ver menos de lo que no está debajo de ninguna parte"
+    CreativeState.toggle_clip_ref_part.fn(state, vm.OFF_KEY)
+    assert state.clip_refs_open_parts == [vm.OFF_KEY]
+    assert _shown_uids(state) == {str(state.clip_refs[2]["uid"])}
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_the_header_unfolds_and_folds_everything() -> None:
+    state, a, _b = _two_parts()
+    CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    assert state.clip_refs_collapsed  # some part folded: the header says «Ver más»
+    events = CreativeState.toggle_clip_refs.fn(state)
+    assert not state.clip_refs_collapsed and not state.clip_refs_lanes_hidden
+    assert len(_shown_uids(state)) == 3
+    assert any(vm.focus_script(vm.TOGGLE_ID) in str(e) for e in events)
+    CreativeState.toggle_clip_refs.fn(state)  # «Ver menos»: every part folded
+    assert state.clip_refs_collapsed and state.clip_refs_open_parts == []
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_unfolding_the_last_folded_part_unfolds_everything() -> None:
+    state, a, b = _two_parts()
+    for key in (a["id"], b["id"], vm.OFF_KEY):
+        CreativeState.toggle_clip_ref_part.fn(state, key)
+    assert not state.clip_refs_collapsed  # nothing folded any more: as unfolded
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_adding_a_reference_unfolds_only_its_part() -> None:
+    state, a, b = _two_parts()
+    state.clip_edit_playhead = float(b["start"]) + 0.5  # under «Parte con IA 2»
+    block = _add_ref(state, f"uploads/{_TENANT}/ref/nueva.png")
+    assert state.clip_refs_open_parts == [b["id"]]  # part 1 stays folded
+    assert state.clip_edit_block == block and state.clip_ref_chosen
+    assert vm.uid_of(block) in _shown_uids(state)
+    # «Ver las fotos de esta parte» unfolds that part only
+    CreativeState.show_clip_ref_part.fn(state, a["id"])
+    assert set(state.clip_refs_open_parts) == {a["id"], b["id"]}
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_the_parts_unfolded_are_remembered_on_step_2_and_a_new_video_starts_unfolded() -> None:
+    state, a, _b = _two_parts()
+    CreativeState.toggle_clip_ref_part.fn(state, a["id"])
+    CreativeState.next_view.fn(state)
+    CreativeState.prev_view.fn(state)
+    assert state.clip_refs_collapsed and state.clip_refs_open_parts == [a["id"]]
+    state._reset_clip_editor()
+    assert not state.clip_refs_collapsed and state._clip_refs_open == []
+
+
 # -- the component ----------------------------------------------------------------------------
 
 
@@ -486,6 +619,10 @@ _ROW = {
     "off": "",
     "balloon": vm.TRAVEL_BALLOON,
     "room": "9",
+    "key": "ai:p1",
+    "less_name": "Ver menos de la parte con IA 1",
+    "open": "",
+    "uids": "r1",
 }
 
 
@@ -512,6 +649,10 @@ class _FoldState(rx.State):
     def add(self) -> None:
         pass
 
+    @rx.event
+    def part(self, key: str) -> None:
+        pass
+
 
 def _refs() -> dict[str, Any]:
     S = _FoldState
@@ -527,6 +668,8 @@ def _refs() -> dict[str, Any]:
         "fold_rows": S.fold_rows,
         "fold_bubbles": S.fold_bubbles,
         "on_toggle": S.toggle,
+        "on_part": S.part,
+        "lanes_hidden": S.collapsed,
     }
 
 
@@ -541,17 +684,20 @@ def test_the_header_is_a_button_with_aria_expanded_and_controls() -> None:
     rendered = str(button.render())
     assert f'id:"{vm.TOGGLE_ID}"' in rendered
     assert f'"aria-controls":"{vm.LANES_ID}"' in rendered
-    assert '"aria-expanded":"true"' in rendered and 'type:"button"' in rendered
+    assert '"aria-expanded"' in rendered and 'type:"button"' in rendered
+    assert '"true"' in rendered and '"false"' in rendered  # by the state
+    # every part unfolded: «Ver menos»; some folded: «Ver más», which unfolds them all
     assert _has(rendered, LESS_LABEL) and _has(rendered, vm.TOGGLE_OPEN_NAME)
+    assert _has(rendered, MORE_LABEL) and _has(rendered, vm.TOGGLE_MORE_NAME)
 
 
 def test_each_short_row_is_a_button_that_unfolds_and_follows_its_part() -> None:
-    row = tl._ref_fold_row(
-        _FoldState.fold_rows[0], _FoldState.fold_bubbles[0], _FoldState.toggle, ""
-    )
+    row = tl._ref_fold_row(_FoldState.fold_rows[0], _FoldState.fold_bubbles[0], _FoldState.part, "")
     assert row.tag == "button"
     rendered = str(row.render())
-    assert '"aria-expanded":"false"' in rendered
+    # aria-expanded per row: folded «false», unfolded («Ver menos») «true»
+    assert '"aria-expanded"' in rendered and '"true"' in rendered and '"false"' in rendered
+    assert "less_name" in rendered and _has(rendered, LESS_LABEL)
     assert f'"aria-controls":"{vm.LANES_ID}"' in rendered
     assert '"data-tl-follow"' in rendered and '"data-tl-balloon"' in rendered
     # as long as its part: the blocks' variables
