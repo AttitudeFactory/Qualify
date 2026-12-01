@@ -30,9 +30,12 @@ calls on every read:
   (`BUDGET_SECONDS`) through a gate with short timeouts and a single attempt
   (`R2Settings.bounded`, the reel-cover route's posture); what is not answered in time is
   `unavailable` and is asked again on a later refresh;
-- the first R2 / Redis failure opens a short breaker (`BACKOFF_SECONDS`): until it closes
-  every unknown file is `unavailable` at once, with no I/O at all. Failures are never
-  cached as "gone".
+- the first R2 / Redis failure, OR a budget that runs out with checks still pending,
+  opens a short block (`BACKOFF_SECONDS`): until it closes every unknown file is
+  `unavailable` at once, with no I/O at all, while a file already known to exist keeps
+  its still-valid path (`PATH_TTL_SECONDS`). Failures are never cached as "gone";
+- at most `MAX_INFLIGHT` checks run in the whole process: a check that hangs keeps its
+  permit until it returns, so stuck threads can never pile up past that bound.
 
 Blocking (boto3 + Redis): callers run it in `asyncio.to_thread`.
 """
@@ -66,11 +69,25 @@ BACKOFF_SECONDS: Final = 30.0
 #: The bounded gate's timeouts (seconds) and attempts.
 CONNECT_SECONDS: Final = 1.0
 READ_SECONDS: Final = 1.5
+#: Checks in flight in the whole process, at most. A check that hangs (R2 dropping
+#: packets, a Redis call with no answer) keeps its permit until it returns, so hung
+#: threads can never pile up past this: once all permits are held, new checks are not
+#: started and their files read as `unavailable`.
+MAX_INFLIGHT: Final = 8
+#: How long a minted viewing path is reused while the block is open. `r2_media` /
+#: `seasonal_media` hand out a path only with more than 15 min of token life left, so
+#: anything under that is still valid.
+PATH_TTL_SECONDS: Final = 10 * 60
 _SEASONAL_ROOT: Final = "seasonal/"
 
 _exists: OrderedDict[tuple[UUID, str], tuple[bool, float]] = OrderedDict()
+#: (tenant, business named by the row, key) → minted path: a path is reused only for the
+#: very binding it was minted under, so a cached seasonal path never skips the
+#: business check for a row that names another business.
+_paths: OrderedDict[tuple[UUID, str, str], tuple[str, float]] = OrderedDict()
 _lock = threading.Lock()
 _down_until = 0.0
+_inflight = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 
 class _Unavailable(Exception):
@@ -91,6 +108,20 @@ def _remember(tenant_id: UUID, key: str, found: bool, now: float) -> None:
         _exists.move_to_end((tenant_id, key))
         while len(_exists) > EXISTS_MAX:
             _exists.popitem(last=False)
+
+
+def _remember_path(tenant_id: UUID, brand: str, key: str, path: str, now: float) -> None:
+    with _lock:
+        _paths[(tenant_id, brand, key)] = (path, now)
+        _paths.move_to_end((tenant_id, brand, key))
+        while len(_paths) > EXISTS_MAX:
+            _paths.popitem(last=False)
+
+
+def _cached_path(tenant_id: UUID, brand: str, key: str, now: float) -> str:
+    with _lock:
+        hit = _paths.get((tenant_id, brand, key))
+    return hit[0] if hit is not None and now - hit[1] < PATH_TTL_SECONDS else ""
 
 
 def _breaker_open(now: float) -> bool:
@@ -180,6 +211,7 @@ def resolve(
         else:
             continue
         if path:
+            _remember_path(tenant_id, ref.brand_id, key, path, time.monotonic())
             return SentMedia(src=path)
     return SentMedia(gone=True)
 
@@ -197,34 +229,60 @@ def resolve_many(
     docstring). Never raises."""
     if not refs:
         return {}
-    if _breaker_open(time.monotonic()) and not _all_known(tenant_id, refs):
-        # Answer what the cache knows; the rest waits for the breaker to close.
-        return {i: _from_cache(tenant_id, r) for i, r in refs.items()}
+    out: dict[str, SentMedia] = {}
+    unknown: dict[str, MediaRef] = {}
+    for vm_id, ref in refs.items():
+        known = _from_cache(tenant_id, ref)
+        if known.unavailable:
+            unknown[vm_id] = ref
+        else:
+            out[vm_id] = known  # a fresh path or "gone": no I/O at all
+    if not unknown:
+        return out
+    if _breaker_open(time.monotonic()):
+        # The block is open: what the cache knows stays on screen, the rest waits.
+        return {**out, **{i: SentMedia(unavailable=True) for i in unknown}}
     try:
         store_gate = gate or _bounded_gate()
     except Exception as exc:  # noqa: BLE001 — no R2 configured: no previews, the text stays
         logger.warning("sent media gate not built: %s", type(exc).__name__)
         _trip(time.monotonic())
-        return {i: SentMedia(unavailable=True) for i in refs}
-    out: dict[str, SentMedia] = {}
-    pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="sent-media")
-    try:
-        futures = {
-            pool.submit(
-                resolve,
+        return {**out, **{i: SentMedia(unavailable=True) for i in unknown}}
+
+    def check(ref: MediaRef) -> SentMedia:
+        try:
+            return resolve(
                 tenant_id,
                 ref,
                 gate=store_gate,
                 issue_view=issue_view,
                 issue_seasonal=issue_seasonal,
-            ): vm_id
-            for vm_id, ref in refs.items()
-        }
+            )
+        finally:
+            _inflight.release()
+
+    pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="sent-media")
+    futures: dict[Any, str] = {}
+    try:
+        for vm_id, ref in unknown.items():
+            if not _inflight.acquire(blocking=False):
+                # Every permit is held by checks that have not returned: R2 / Redis is
+                # hanging. Start nothing more and block for a while.
+                _trip(time.monotonic())
+                break
+            try:
+                futures[pool.submit(check, ref)] = vm_id
+            except RuntimeError:
+                _inflight.release()
+                break
         deadline = time.monotonic() + budget_seconds
         pending = set(futures)
         while pending:
             left = deadline - time.monotonic()
             if left <= 0:
+                # The budget ran out with checks still pending: R2 / Redis is too slow
+                # to wait on; block the next refreshes instead of starting more checks.
+                _trip(time.monotonic())
                 break
             done, pending = wait(pending, timeout=left, return_when=FIRST_EXCEPTION)
             failed = False
@@ -242,32 +300,37 @@ def resolve_many(
                 _trip(time.monotonic())
                 break
     finally:
-        # Never wait for a slow HEAD: its thread finishes on its own (bounded timeouts).
-        pool.shutdown(wait=False, cancel_futures=True)
+        # Never wait for a slow check: it keeps its permit until it returns, and
+        # `MAX_INFLIGHT` bounds how many can be stuck at once.
+        for future in futures:
+            if future.cancel():  # never started: its `check` will not release the permit
+                _inflight.release()
+        pool.shutdown(wait=False)
     for vm_id in refs:
         out.setdefault(vm_id, SentMedia(unavailable=True))
     return out
 
 
-def _all_known(tenant_id: UUID, refs: Mapping[str, MediaRef]) -> bool:
-    return all(not _from_cache(tenant_id, r).unavailable for r in refs.values())
-
-
 def _from_cache(tenant_id: UUID, ref: MediaRef) -> SentMedia:
-    """What the cache alone can say: only "gone" (every candidate known missing); a file
-    known to exist still needs its token minted, so it reads as `unavailable` here."""
+    """What the caches alone can say, in candidate order: the first file known to exist
+    with a still-valid path → `src`; every candidate known missing → `gone`; otherwise
+    `unavailable` (a check is needed)."""
     now = time.monotonic()
-    answers = [_known(tenant_id, k, now) for k in ref.candidates]
-    if answers and all(a is False for a in answers):
-        return SentMedia(gone=True)
-    return SentMedia(unavailable=True)
+    for key in ref.candidates:
+        known = _known(tenant_id, key, now)
+        if known is False:
+            continue
+        path = _cached_path(tenant_id, ref.brand_id, key, now) if known else ""
+        return SentMedia(src=path) if path else SentMedia(unavailable=True)
+    return SentMedia(gone=True)
 
 
 def clear_cache() -> None:
-    """Tests only: forget every existence answer and close the breaker."""
+    """Tests only: forget every answer and path, and close the block."""
     global _down_until
     with _lock:
         _exists.clear()
+        _paths.clear()
         _down_until = 0.0
 
 
@@ -276,6 +339,8 @@ __all__ = [
     "BUDGET_SECONDS",
     "EXISTS_MAX",
     "EXISTS_TTL_SECONDS",
+    "MAX_INFLIGHT",
+    "PATH_TTL_SECONDS",
     "SentMedia",
     "clear_cache",
     "resolve",

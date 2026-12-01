@@ -8,6 +8,7 @@ are fakes; nothing reaches R2 or Redis.
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -467,6 +468,60 @@ def test_the_first_failure_stops_the_page() -> None:
     gate.has_object = lambda tenant_id, key: calls.append(key) or True  # type: ignore[method-assign]
     _resolve_many(refs, gate)
     assert calls == []  # the breaker holds: no I/O while it is open
+
+
+class HungGate(FakeGate):
+    """Every HEAD hangs until the test releases it (R2 dropping packets)."""
+
+    def __init__(self) -> None:
+        super().__init__({COPY_KEY})
+        self.release = threading.Event()
+        self.calls = 0
+        self._count = threading.Lock()
+
+    def has_object(self, tenant_id: UUID, key: str) -> bool:
+        with self._count:
+            self.calls += 1
+        self.release.wait(10)
+        return True
+
+
+def test_checks_that_never_return_trip_the_block_and_cannot_pile_up() -> None:
+    gate = HungGate()
+    refs = {
+        f"m{i}": _ref(f"t/{TENANT}/x/{UUID(int=400 + i)}.jpg")
+        for i in range(chat_sent_media.MAX_INFLIGHT + 4)
+    }
+    try:
+        started = time.monotonic()
+        out = _resolve_many(refs, gate, budget=0.2)
+        assert time.monotonic() - started < 0.8
+        assert all(v == SentMedia(unavailable=True) for v in out.values())
+        # the budget ran out with checks pending: the next refresh asks nothing
+        calls = gate.calls
+        _resolve_many(refs, gate, budget=0.2)
+        assert gate.calls == calls
+        # even once the block closes, the hung checks still hold their permits:
+        # refresh after refresh, no more than MAX_INFLIGHT checks are ever stuck
+        for _ in range(3):
+            chat_sent_media.clear_cache()
+            _resolve_many(refs, gate, budget=0.1)
+        time.sleep(0.2)
+        assert gate.calls <= chat_sent_media.MAX_INFLIGHT
+    finally:
+        gate.release.set()
+        time.sleep(0.3)  # let the released threads return their permits
+
+
+def test_a_known_file_keeps_showing_while_the_block_is_open() -> None:
+    shown = _resolve(_ref(COPY_KEY), FakeGate({COPY_KEY}))
+    assert shown.src != ""
+    other = _ref(f"t/{TENANT}/x/{UUID(int=500)}.jpg")
+    assert _resolve(other, FakeGate(set(), broken=True)).unavailable  # block opens
+    again = FakeGate({COPY_KEY})
+    assert _resolve(_ref(COPY_KEY), again) == shown
+    assert again.heads == []
+    assert _resolve(other, again).unavailable
 
 
 def test_the_existence_cache_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
