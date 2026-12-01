@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -780,6 +780,144 @@ def test_failed_proposal_image_ledger_is_durable_and_expires(fresh_brands: Any) 
     assert cleanup_brand(tenant, brand, gate=Gate(), now=NOW) == 1
     assert deleted == [key]
     assert cleanup_brand(tenant, brand, gate=Gate(), now=NOW) == 0
+
+
+def _fresh_prefill_tenant(*, claimed: bool) -> tuple[UUID, UUID]:
+    """A new tenant + brand (+ a Brand Kit draft, claimed or not) through the admin door,
+    the way `auth.drafts` provisions them: `run_cleanup(None)` must discover it."""
+    from uuid import uuid4
+
+    from qualify_shared.db.admin import admin_session
+
+    from qualify_api.tenancy.models import Brand, BrandKitDraft, Tenant
+
+    with admin_session() as session:
+        tenant = Tenant(
+            name=f"prefill-cleanup-{uuid4()}",
+            country="CO",
+            timezone="America/Bogota",
+            currency="COP",
+        )
+        session.add(tenant)
+        session.flush()
+        brand = Brand(tenant_id=tenant.id, name=f"prefill-cleanup-{uuid4()}")
+        session.add(brand)
+        email = f"prefill-cleanup-{uuid4()}@example.test"
+        session.add(
+            BrandKitDraft(
+                tenant_id=tenant.id,
+                email=email,
+                email_key=email,
+                claimed_at=NOW - timedelta(days=40) if claimed else None,
+            )
+        )
+        session.flush()
+        return tenant.id, brand.id
+
+
+@pytest.mark.db
+def test_run_cleanup_discovers_tenants_with_the_real_roles(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """m-25195638: production calls `run_cleanup(None)`. Discovery reads tenant ids through
+    the admin door (qualify_admin, which has no grant on brand_kit_details); every brand is
+    then read and cleaned under its own tenant (qualify_app). Other tests leave rows in
+    the test database, so the assertions only look at this test's own tenants."""
+    from qualify_shared.db.admin import admin_session
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    from qualify_api.creative import brand_prefill_media
+    from qualify_api.creative.brand_kit_store import BrandKitStore
+    from qualify_api.creative.models import BrandKitDetails as DetailsRow
+
+    # The doors connect as the production roles, never as the owner.
+    with admin_session() as session:
+        assert session.scalar(text("SELECT current_user")) == "qualify_admin"
+    with tenant_session(DB_TENANT_A) as session:
+        assert session.scalar(text("SELECT current_user")) == "qualify_app"
+
+    expired_tenant, expired_brand = _fresh_prefill_tenant(claimed=False)
+    claimed_tenant, claimed_brand = _fresh_prefill_tenant(claimed=True)
+    store = BrandKitStore()
+    keys: dict[UUID, set[str]] = {}
+    for tenant, brand in ((expired_tenant, expired_brand), (claimed_tenant, claimed_brand)):
+        profile = kept_pictures.kept_key(tenant, brand, "profile", b"profile", ".png")
+        thumb = kept_pictures.kept_key(tenant, brand, "post", b"thumbnail", ".jpg")
+        proposal = _proposal()
+        proposal["profile"]["pic_key"] = profile
+        proposal["observed"]["recent_media"] = [{"id": "post", "thumb_r2_key": thumb}]
+        document = _document(proposal=proposal)
+        document["created_at"] = (NOW - timedelta(days=31)).isoformat()
+        store.set_document_key(
+            tenant_id=tenant, brand_id=brand, document="connect", key=PREFILL_KEY, value=document
+        )
+        keys[tenant] = {profile, thumb}
+
+    def snapshot() -> dict[UUID, Any]:
+        out = {}
+        for tenant, brand in ((expired_tenant, expired_brand), (claimed_tenant, claimed_brand)):
+            with tenant_session(tenant) as session:
+                row = session.get(DetailsRow, brand)
+                out[tenant] = (dict(row.connect), dict(row.profile or {}))
+        return out
+
+    counted: dict[tuple[UUID, UUID], int] = {}
+    original = brand_prefill_media.cleanup_brand
+
+    def recording_cleanup(tenant_id: UUID, brand_id: UUID, **kw: Any) -> int:
+        result = original(tenant_id, brand_id, **kw)
+        counted[(tenant_id, brand_id)] = result
+        return result
+
+    monkeypatch.setattr(brand_prefill_media, "cleanup_brand", recording_cleanup)
+
+    # (b) dry run: counts what would go, builds no gate, changes nothing.
+    def no_gate() -> Any:
+        raise AssertionError("a dry run must never build the object gate")
+
+    monkeypatch.setattr(brand_prefill_media.kept_pictures, "_default_gate", no_gate)
+    before = snapshot()
+    caplog.set_level("INFO", logger=brand_prefill_media.__name__)
+    total = brand_prefill_media.run_cleanup(None, execute=False, now=NOW)
+    summary = [r.getMessage() for r in caplog.records if r.name == brand_prefill_media.__name__]
+    assert any(
+        "execute=False" in line and f"objects_would_delete={total}" in line for line in summary
+    )
+    # (a) discovery reached both new tenants
+    assert counted[(expired_tenant, expired_brand)] == 2
+    assert counted[(claimed_tenant, claimed_brand)] == 0
+    assert total >= 2
+    assert snapshot() == before
+
+    # (c) execute: the expired, unclaimed proposal's pictures go, each call scoped.
+    calls: list[tuple[UUID, UUID, list[str]]] = []
+
+    class Gate:
+        def delete_brand_prefill_objects(
+            self, tenant: UUID, brand: UUID, objects: list[str]
+        ) -> None:
+            assert all(kept_pictures.is_kept_key(tenant, brand, key) for key in objects)
+            calls.append((tenant, brand, list(objects)))
+
+    monkeypatch.setattr(brand_prefill_media.kept_pictures, "_default_gate", lambda: Gate())
+    counted.clear()
+    total = brand_prefill_media.run_cleanup(None, execute=True, now=NOW)
+    assert counted[(expired_tenant, expired_brand)] == 2
+    assert total >= 2
+    mine = [call for call in calls if call[0] in keys]
+    assert [(t, b, set(objs)) for t, b, objs in mine] == [
+        (expired_tenant, expired_brand, keys[expired_tenant])
+    ]
+    with tenant_session(expired_tenant) as session:
+        row = session.get(DetailsRow, expired_brand)
+        cleaned = row.connect[PREFILL_KEY]
+        assert cleaned["cleanup_keys"] == [] and cleaned["media_expired"] is True
+        assert "pic_key" not in cleaned["proposal"]["profile"]
+
+    # (d) the claimed draft's pending proposal is kept, pictures and all.
+    assert counted[(claimed_tenant, claimed_brand)] == 0
+    assert snapshot()[claimed_tenant] == before[claimed_tenant]
 
 
 def test_immediate_cleanup_keeps_fresh_registration_lease_for_racing_put() -> None:

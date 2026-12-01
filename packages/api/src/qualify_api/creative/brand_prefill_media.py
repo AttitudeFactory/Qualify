@@ -159,12 +159,19 @@ def cleanup_brand(
 def run_cleanup(
     tenant_ids: list[UUID] | None, *, execute: bool, now: datetime | None = None
 ) -> int:
-    """Daily worker wiring: production discovery reads ids only, then tenant-scoped work."""
+    """Daily worker wiring: production discovery reads ids only, then tenant-scoped work.
+
+    Discovery reads `brands`, which the admin role may SELECT (0001); `brand_kit_details`
+    is granted to the app role only (0033), so it is read under each tenant (m-25195638).
+    Returns the objects deleted (execute) or that would be deleted (dry run); a brand
+    whose delete was deferred counts 0 until a later pass succeeds."""
     if tenant_ids is None:
         from qualify_shared.db.admin import admin_session
 
+        from qualify_api.tenancy.models import Brand
+
         with admin_session() as session:
-            tenant_ids = list(session.scalars(select(BrandKitDetails.tenant_id).distinct()).all())
+            tenant_ids = list(session.scalars(select(Brand.tenant_id).distinct()).all())
     total = 0
     for tenant_id in tenant_ids:
         with tenant_session(tenant_id) as session:
@@ -174,4 +181,12 @@ def run_cleanup(
                 total += cleanup_brand(tenant_id, brand_id, execute=execute, now=now)
             except Exception as exc:  # noqa: BLE001 — one brand never stops retention
                 logger.warning("prefill media cleanup failed: %s", type(exc).__name__)
+    logger.info(
+        "prefill media cleanup: execute=%s tenants=%d objects_%s=%d "
+        "(a deferred delete counts 0 and retries next pass)",
+        execute,
+        len(tenant_ids),
+        "deleted" if execute else "would_delete",
+        total,
+    )
     return total
