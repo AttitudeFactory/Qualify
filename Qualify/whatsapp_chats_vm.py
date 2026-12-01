@@ -1056,7 +1056,8 @@ def build_order_card(
         key=lambda f: _FIELD_ORDER.index(f.label) if f.label in _FIELD_ORDER else len(_FIELD_ORDER),
     )
     # The customer's own words, as text (the page never interprets them).
-    note = (order.note or "").strip() if cart else ""
+    # m-25192038: a menu order carries the customer's note too («Sin cebolla»).
+    note = (order.note or "").strip()
     if note and order.note_truncated:
         note += "…"  # the backend kept only the first part of a very long note
     note_shown, note_rest = split_note(note) if note else ("", "")

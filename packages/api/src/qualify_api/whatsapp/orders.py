@@ -373,6 +373,12 @@ def order_record_from_handoff(
         "collected": dict(collected) if isinstance(collected, Mapping) else {},
         "source_message_id": source_message_id,
         "engine_version": summary.get("engine_version"),
+        # m-25192038: the customer's note on the order («Sin cebolla»), for the owner.
+        **(
+            {"note": note[:MAX_NOTE_CHARS]}
+            if isinstance(note := summary.get("note"), str) and note.strip()
+            else {}
+        ),
     }
 
 

@@ -110,13 +110,13 @@ def test_full_order_through_demo_menu(catalog: list[CatalogItem]) -> None:
         state = result.state
         return result
 
-    # 1. First message, unknown text: welcome + start node.
+    # 1. First message, unknown text: welcome + start node, ONE message (m-25192038:
+    #    the greeting can never arrive after the question).
     r = run(Inbound.text("Buenas noches", first_message=True))
-    assert _kinds(r.actions) == ["SendText", "SendButtons"]
-    assert isinstance(r.actions[0], SendText)
-    assert r.actions[0].body == MENU.entry.welcome
-    assert isinstance(r.actions[1], SendButtons)
-    assert [b.id for b in r.actions[1].buttons] == ["ver_menu", "info", "persona"]
+    assert _kinds(r.actions) == ["SendButtons"]
+    assert isinstance(r.actions[0], SendButtons)
+    assert r.actions[0].body.startswith(MENU.entry.welcome + "\n\n")
+    assert [b.id for b in r.actions[0].buttons] == ["ver_menu", "info", "persona"]
     assert state.node_id == "inicio" and not r.handed_off
 
     # 2. Tap "Ver menú y pedir": 12 products in 3 categories overflow one list, so the
@@ -197,8 +197,12 @@ def test_full_order_through_demo_menu(catalog: list[CatalogItem]) -> None:
 
     # 9. Confirm: order marked, counter reset, address collected next.
     r = run(Inbound.button_reply("confirm"))
+    # m-25192038: the address step offers «Paso a buscarlo» instead of typing.
     assert _messages(r.actions) == [
-        SendText("¿A qué dirección te lo llevamos? Escríbela completa, con barrio.")
+        SendButtons(
+            "¿A qué dirección te lo llevamos? Escríbela completa, con barrio.",
+            (Button("pickup", "Paso a buscarlo"),),
+        )
     ]
     assert state.node_id == "direccion" and state.attempts == 0
     assert state.context["order_confirmed"] is True
@@ -336,14 +340,16 @@ def test_command_handoff_pauses_with_its_reason() -> None:
 
 def test_welcome_request_greets_and_shows_start_node() -> None:
     r = step(MENU, ThreadMenuState(), Inbound.welcome())
-    assert _kinds(r.actions) == ["SendText", "SendButtons"]
-    assert isinstance(r.actions[0], SendText) and r.actions[0].body == MENU.entry.welcome
+    assert _kinds(r.actions) == ["SendButtons"]
+    assert isinstance(r.actions[0], SendButtons)
+    assert r.actions[0].body.startswith(MENU.entry.welcome)
 
 
 def test_first_message_keyword_still_gets_the_welcome() -> None:
     r = step(MENU, ThreadMenuState(), Inbound.text("horario", first_message=True))
-    assert _kinds(r.actions) == ["SendText", "SendText"]
-    assert isinstance(r.actions[0], SendText) and r.actions[0].body == MENU.entry.welcome
+    assert _kinds(r.actions) == ["SendText"]
+    assert isinstance(r.actions[0], SendText)
+    assert r.actions[0].body.startswith(MENU.entry.welcome + "\n\n")
 
 
 def test_menu_that_does_not_greet_ignores_unsolicited_first_messages() -> None:
@@ -402,8 +408,15 @@ def test_recognized_answer_resets_the_counter() -> None:
 
 
 def test_wrong_reply_id_counts_as_unknown() -> None:
-    r = step(MENU, ThreadMenuState(node_id="inicio"), Inbound.button_reply("confirm"))
+    r = step(MENU, ThreadMenuState(node_id="inicio"), Inbound.button_reply("no_such_option"))
     assert r.state.attempts == 1 and r.state.node_id == "inicio"
+
+
+def test_an_old_confirmar_shows_the_summary_as_it_is_now() -> None:
+    # m-25192038: never confirms what the customer did not see.
+    r = step(MENU, ThreadMenuState(node_id="inicio"), Inbound.button_reply("confirm"))
+    assert r.state.node_id == "resumen" and r.state.attempts == 0
+    assert not r.state.context.get("order_confirmed")
 
 
 # --- collect -------------------------------------------------------------------------

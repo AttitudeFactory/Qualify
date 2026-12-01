@@ -100,6 +100,16 @@ from typing import Any, Final, Literal
 from qualify_shared.social.wa_shapes import WAMessage
 
 from qualify_api.catalog.order import FALLBACK_CATEGORY, category_key
+from qualify_api.whatsapp.menus.phrases import (
+    MAX_LINE_QTY,
+    MAX_NOTE_CHARS,
+    asks_for_payment,
+    asks_for_person,
+    is_address_field,
+    note_text,
+    picks_up,
+    quantity,
+)
 from qualify_api.whatsapp.menus.schema import (
     BODY_MAX_LEN,
     LIST_ROW_TITLE_MAX_LEN,
@@ -183,6 +193,23 @@ ORDER_REPRICED_BELOW_MANY: Final = "Abajo van los precios de hoy."
 ORDER_EXPIRED_NOTICE: Final = (
     "Tu pedido anterior se cerró porque pasaron varias horas. Ármalo de nuevo aquí cuando quieras."
 )
+# m-25192038: the product a customer just added (a typed number sets its quantity) and
+# the note they wrote on the order.
+CTX_LAST_ADDED: Final = "last_added"
+CTX_ORDER_NOTE: Final = "order_note"
+QTY_SET: Final = "Listo, anoté {qty} x {name}."
+QTY_OUT_OF_RANGE: Final = "Puedo anotar de 1 a {most} por producto. Escribe cuántos quieres."
+NOTE_TAKEN: Final = "Anoté para tu pedido: «{note}»."
+NOTE_LINE: Final = "Nota: {note}"
+#: The address step offers picking it up instead (m-25192038).
+PICKUP_ID: Final = "pickup"
+PICKUP_LABEL: Final = "Paso a buscarlo"
+DELIVERY_FIELD: Final = "entrega"
+DELIVERY_PICKUP: Final = "Pasa a buscarlo"
+DELIVERY_HOME: Final = "A domicilio"
+# m-25192040: a typed request for a person, when the menu has no handoff of its own.
+PERSON_REQUEST_MESSAGE: Final = "Te paso con una persona del equipo; en un momento te responden."
+PERSON_REQUEST_REASON: Final = "customer_request"
 #: Option ids that cancel the order wherever they sit (the starter's `cancelar`).
 _CANCEL_OPTION_IDS: Final = frozenset({"cancel", "cancelar", "cancelar_pedido", "cancel_order"})
 
@@ -481,6 +508,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
 
 def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
     order: list[dict[str, Any]] = context.setdefault(CTX_ORDER, [])
+    context[CTX_LAST_ADDED] = item.product_id
     for line in order:
         if line["product_id"] == item.product_id:
             line["qty"] = int(line.get("qty", 1)) + 1
@@ -509,6 +537,8 @@ def _clear_order(context: dict[str, Any]) -> None:
         CTX_PAYMENT_HANDOFF,
         CTX_ORDER_TOUCHED_AT,
         CTX_ORDER_NOTICE,
+        CTX_LAST_ADDED,
+        CTX_ORDER_NOTE,
     ):
         context.pop(key, None)
 
@@ -689,6 +719,11 @@ def _summary(state: ThreadMenuState, node_id: str) -> dict[str, Any]:
         "currency": currency,
         **({"totals": {c: str(a) for c, a in totals.items()}} if len(totals) > 1 else {}),
         "order_confirmed": bool(state.context.get(CTX_ORDER_CONFIRMED, False)),
+        **(
+            {"note": state.context[CTX_ORDER_NOTE]}
+            if isinstance(state.context.get(CTX_ORDER_NOTE), str)
+            else {}
+        ),
         "collected": state.collected,
         "node_id": node_id,
         "engine_version": ENGINE_VERSION,
@@ -1084,6 +1119,9 @@ def render_node(
         elif isinstance(node, OrderSummaryNode):
             order = context.get(CTX_ORDER, [])
             lines = _order_lines(order) or [node.empty_line]
+            note = context.get(CTX_ORDER_NOTE)
+            if order and isinstance(note, str) and note:
+                lines.append(NOTE_LINE.format(note=note))
             body = "\n".join(lines) + "\n\n" + node.body.format(total=order_total_label(order))
             priced = any(isinstance(ln, dict) and ln.get("price") is not None for ln in order)
             notice = _pop_order_notice(context, prices_below=priced)
@@ -1108,6 +1146,9 @@ def render_node(
                         buttons=(Button(YES_ID, node.yes_label), Button(NO_ID, node.no_label)),
                     )
                 )
+            elif node.validation == "text" and is_address_field(node.field):
+                # m-25192038: «Paso a buscarlo» instead of typing an address.
+                actions.append(SendButtons(body=prompt, buttons=(Button(PICKUP_ID, PICKUP_LABEL),)))
             else:
                 actions.append(SendText(prompt))
         elif isinstance(node, HandoffNode):
@@ -1546,11 +1587,22 @@ def _handle_at_node(
         return render_node(definition, target, replace(state, context=context), catalog)
 
     if isinstance(node, CollectNode):
+        address = node.validation == "text" and is_address_field(node.field)
+        if address and (
+            (inbound.is_reply and inbound.value == PICKUP_ID)
+            or (inbound.kind == "text" and picks_up(inbound.value))
+        ):
+            context = copy.deepcopy(state.context)
+            context.setdefault(CTX_COLLECTED, {})[DELIVERY_FIELD] = DELIVERY_PICKUP
+            return render_node(definition, node.next, replace(state, context=context), catalog)
         ok, value = _validate_collect(node, inbound)
         if not ok:
             return None
         context = copy.deepcopy(state.context)
-        context.setdefault(CTX_COLLECTED, {})[node.field] = value
+        collected = context.setdefault(CTX_COLLECTED, {})
+        collected[node.field] = value
+        if address:
+            collected[DELIVERY_FIELD] = DELIVERY_HOME
         return render_node(definition, node.next, replace(state, context=context), catalog)
 
     # `text` and `handoff` never remain current (render_node leaves `None`), so an
@@ -1600,11 +1652,235 @@ def _enter(
     """Fresh entry into `target`: welcome first when this is a first message and the
     menu greets, unknown-input counter reset."""
     entry = definition.entry
-    actions: list[OutboundAction] = []
-    if inbound.first_message and entry.on_first_message and entry.welcome:
-        actions.append(SendText(entry.welcome))
     result = render_node(definition, target, state, catalog)
-    return RenderResult(actions + result.actions, replace(result.state, attempts=0))
+    actions = list(result.actions)
+    if inbound.first_message and entry.on_first_message and entry.welcome:
+        actions = _merge_welcome(entry.welcome, actions)
+    return RenderResult(actions, replace(result.state, attempts=0))
+
+
+# --- What customers type and tap out of turn (m-25192038, m-25192040) --------------
+
+
+def _after_pick_nodes(definition: MenuDefinition) -> frozenset[str]:
+    return frozenset(
+        n.next_after_pick for n in definition.nodes.values() if isinstance(n, ProductsNode)
+    )
+
+
+def _order_nodes(definition: MenuDefinition) -> frozenset[str]:
+    """Where a short free text is a note on the order: «Producto agregado» and the
+    summary — the steps of a cart that is being built."""
+    summaries = {k for k, n in definition.nodes.items() if isinstance(n, OrderSummaryNode)}
+    return _after_pick_nodes(definition) | summaries
+
+
+def _free_text_expected(definition: MenuDefinition, node_id: str | None) -> bool:
+    node = definition.nodes.get(node_id) if node_id else None
+    if isinstance(node, CollectNode):
+        return node.validation != "yes_no"
+    return node_id in _order_nodes(definition)
+
+
+def _person_handoff(
+    definition: MenuDefinition, state: ThreadMenuState, catalog: Sequence[CatalogItem]
+) -> RenderResult:
+    """The menu's own «Hablar con alguien» (the starter's `persona`, else the declared
+    fallback when it is a handoff), else a built-in one. Pauses the menu."""
+    for target in ("persona", definition.entry.fallback_node):
+        if target is not None and isinstance(definition.nodes.get(target), HandoffNode):
+            return render_node(definition, target, replace(state, attempts=0), catalog)
+    paused = replace(state, node_id=None, paused=True, attempts=0)
+    return RenderResult(
+        [SendText(PERSON_REQUEST_MESSAGE), Handoff(PERSON_REQUEST_REASON, _summary(paused, ""))],
+        paused,
+    )
+
+
+def _assisted(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    catalog: Sequence[CatalogItem],
+    payment_methods: Sequence[PaymentOption],
+) -> RenderResult | None:
+    """m-25192040: a typed request for a person hands the chat to the team; a request for
+    the payment data answers with the methods offered now (or hands over when none is).
+    Where free text is the expected answer (an address, a note) only a short message
+    counts. `None` when the text is neither."""
+    if inbound.kind != "text":
+        return None
+    at_payment = state.node_id == PAYMENT_NODE_ID
+    free = at_payment or _free_text_expected(definition, state.node_id)
+    if asks_for_person(inbound.value, free_text_expected=free):
+        return _person_handoff(definition, state, catalog)
+    if at_payment or not asks_for_payment(inbound.value, free_text_expected=free):
+        return None
+    if not payment_methods:
+        return _person_handoff(definition, state, catalog)
+    # The answer only: the customer stays where they were (their buttons still work).
+    return RenderResult(
+        [SendText(composed_payment_text(payment_methods))], replace(state, attempts=0)
+    )
+
+
+def _set_quantity(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    catalog: Sequence[CatalogItem],
+) -> RenderResult | None:
+    """m-25192038: a number typed right after a product was added («2») is how many of
+    it, confirmed back on top of the same step. Bounded to `MAX_LINE_QTY`."""
+    if inbound.kind != "text" or state.node_id not in _after_pick_nodes(definition):
+        return None
+    product_id = state.context.get(CTX_LAST_ADDED)
+    qty = quantity(inbound.value)
+    if qty is None or not isinstance(product_id, str):
+        return None
+    context = copy.deepcopy(state.context)
+    line = next(
+        (
+            ln
+            for ln in context.get(CTX_ORDER, [])
+            if isinstance(ln, dict) and ln.get("product_id") == product_id
+        ),
+        None,
+    )
+    if line is None:
+        return None
+    if not 1 <= qty <= MAX_LINE_QTY:
+        help_line = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
+    else:
+        line["qty"] = qty
+        help_line = QTY_SET.format(qty=qty, name=line.get("name", ""))
+    return render_node(
+        definition, state.node_id, replace(state, context=context), catalog, help_line=help_line
+    )
+
+
+def _take_note(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    catalog: Sequence[CatalogItem],
+) -> RenderResult | None:
+    """m-25192038: free text while the cart is being built («Sin cebolla») is a note on
+    the order: kept, confirmed on top of the same step, shown in the summary, recorded
+    with the order for the owner."""
+    if inbound.kind != "text" or state.node_id not in _order_nodes(definition):
+        return None
+    if not state.context.get(CTX_ORDER):
+        return None
+    note = note_text(inbound.value)
+    if note is None:
+        return None
+    context = copy.deepcopy(state.context)
+    previous = context.get(CTX_ORDER_NOTE)
+    joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
+    context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    assert state.node_id is not None
+    return render_node(
+        definition,
+        state.node_id,
+        replace(state, context=context),
+        catalog,
+        help_line=NOTE_TAKEN.format(note=note),
+    )
+
+
+def _unique_option(definition: MenuDefinition, reply_id: str) -> str | None:
+    """The `next` of the ONE button/list option with this id in the whole menu (an id
+    used twice is ambiguous: not followed)."""
+    targets = [
+        o.next
+        for n in definition.nodes.values()
+        if isinstance(n, ButtonsNode)
+        for o in n.options
+        if o.id == reply_id
+    ] + [
+        r.next
+        for n in definition.nodes.values()
+        if isinstance(n, ListNode)
+        for s in n.sections
+        for r in s.rows
+        if r.id == reply_id
+    ]
+    return targets[0] if len(targets) == 1 else None
+
+
+def _stale_reply(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    catalog: Sequence[CatalogItem],
+) -> RenderResult | None:
+    """m-25192038: a tap on an EARLIER message whose option is still valid works, instead
+    of «No entendí» (replies take seconds to arrive; customers tap again, or tap the
+    previous list). A product goes into the order; a category opens; a menu button leads
+    where it always leads. «Confirmar» from an old summary shows the summary as it is
+    now (never confirms what the customer did not see)."""
+    if not inbound.is_reply:
+        return None
+    value = inbound.value
+    products = [n for n in definition.nodes.items() if isinstance(n[1], ProductsNode)]
+    if len(products) == 1:
+        products_id, products_node = products[0]
+        assert isinstance(products_node, ProductsNode)
+        if value.startswith(PRODUCT_ROW_PREFIX):
+            item = next(
+                (i for i in catalog if i.product_id == value[len(PRODUCT_ROW_PREFIX) :]), None
+            )
+            if item is None:
+                return None
+            context = copy.deepcopy(state.context)
+            _add_to_order(context, item)
+            _clear_view(context)
+            return render_node(
+                definition, products_node.next_after_pick, replace(state, context=context), catalog
+            )
+        if catalog and _is_category_nav(value):
+            if value == CATEGORIES_BACK_ROW_ID:
+                view = _ProductsView()
+            elif value.startswith(CATEGORIES_MORE_ROW_PREFIX):
+                view = _ProductsView(
+                    categories_page=_as_int(value[len(CATEGORIES_MORE_ROW_PREFIX) :])
+                )
+            else:
+                view = _ProductsView(category=value[len(CATEGORY_ROW_PREFIX) :])
+            return render_node(definition, products_id, state, catalog, view=view)
+    summaries = [k for k, n in definition.nodes.items() if isinstance(n, OrderSummaryNode)]
+    if value in (ORDER_CONFIRM_ID, ORDER_ADD_MORE_ID, ORDER_CANCEL_ID) and len(summaries) == 1:
+        summary = definition.nodes[summaries[0]]
+        assert isinstance(summary, OrderSummaryNode)
+        if value == ORDER_ADD_MORE_ID:
+            return render_node(definition, summary.add_more_next, state, catalog)
+        if value == ORDER_CANCEL_ID:
+            context = copy.deepcopy(state.context)
+            _clear_order(context)
+            return render_node(
+                definition, summary.cancel_next, replace(state, context=context), catalog
+            )
+        return render_node(definition, summaries[0], state, catalog)
+    target = _unique_option(definition, value)
+    if target is None:
+        return None
+    state = _maybe_cancel(definition, state, value, target)
+    return render_node(definition, target, state, catalog)
+
+
+def _merge_welcome(welcome: str, actions: list[OutboundAction]) -> list[OutboundAction]:
+    """m-25192038: the greeting rides on the first message of the node (one message, so
+    it can never arrive after «¿En qué te ayudamos?»); sent apart only when it would not
+    fit."""
+    if not actions:
+        return [SendText(welcome)]
+    first = actions[0]
+    if isinstance(first, SendText | SendButtons | SendList):
+        body = f"{welcome}\n\n{first.body}"
+        if len(body) <= BODY_MAX_LEN:
+            return [replace(first, body=body), *actions[1:]]
+    return [SendText(welcome), *actions]
 
 
 def step(
@@ -1680,23 +1956,34 @@ def _step(
 
     entry = definition.entry
     result: RenderResult
+    hold = True
     if inbound.kind == "welcome":
         if not entry.on_first_message:
             return StepResult([], state, False)
         result = _enter(definition, state, definition.start_node, inbound, catalog)
     else:
         target = _global_route(definition, inbound)
+        assisted = (
+            None
+            if target is not None
+            else _assisted(definition, state, inbound, catalog, payment_methods)
+        )
         if target is not None:
             result = _enter(definition, state, target, inbound, catalog)
+        elif assisted is not None:
+            result = assisted
+            hold = False  # a request for a person is never held for the payment step
         elif state.node_id == PAYMENT_NODE_ID:
             result = _at_payment(definition, state, inbound, catalog, payment_methods)
         else:
             node = definition.nodes.get(state.node_id) if state.node_id else None
-            local = (
-                _handle_at_node(definition, state, node, inbound, catalog)
-                if node is not None
-                else None
-            )
+            local = _set_quantity(definition, state, inbound, catalog)
+            if local is None and node is not None:
+                local = _handle_at_node(definition, state, node, inbound, catalog)
+            if local is None:
+                local = _stale_reply(definition, state, inbound, catalog)
+            if local is None and node is not None:
+                local = _take_note(definition, state, inbound, catalog)
             if local is not None:
                 result = RenderResult(local.actions, replace(local.state, attempts=0))
             elif node is not None and not isinstance(node, TextNode | HandoffNode):
@@ -1712,9 +1999,16 @@ def _step(
                     catalog,
                 )
 
-    held = _hold_for_payment(result, payment_methods)
+    held = _hold_for_payment(result, payment_methods) if hold else None
     if held is not None:
         result = held
+    if result.state.node_id not in _after_pick_nodes(definition) and (
+        CTX_LAST_ADDED in result.state.context
+    ):
+        # A number counts as a quantity only right after the pick.
+        context = copy.deepcopy(result.state.context)
+        context.pop(CTX_LAST_ADDED, None)
+        result = replace(result, state=replace(result.state, context=context))
     actions = list(result.actions)
     if expired:  # told once, before the answer (review of m-25192036)
         actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
