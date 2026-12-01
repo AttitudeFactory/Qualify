@@ -62,7 +62,12 @@ from .parts_start_view import parts_start_card
 from .r2_media import BACKEND_BASE
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
-from .ui.clip_player import SOUND_LABEL
+from .ui.clip_player import (
+    SOUND_LABEL,
+    clip_player,
+    clip_player_notice,
+    clip_player_script,
+)
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
 from .ui.primitives import (
     ai_mode_tag,
@@ -1293,6 +1298,179 @@ def _ref_upload(kind: str) -> rx.Component:
     )
 
 
+def _ref_sound_picture(row: rx.Var) -> rx.Component:
+    """The video's cover (decorative: the row names it), else the film glyph."""
+    return rx.cond(
+        row["view"] != "",
+        rx.image(
+            src=BACKEND_BASE + row["view"],
+            alt="",
+            width="56px",
+            height="56px",
+            object_fit="cover",
+            border_radius=T.RADIUS_CONTROL,
+            flex="none",
+        ),
+        rx.box(
+            rx.icon("film", size=T.ICON_MD, aria_hidden="true"),
+            class_name="q-ref-thumb",
+            width="56px",
+            height="56px",
+        ),
+    )
+
+
+def _ref_sound_row(row: rx.Var, index: rx.Var) -> rx.Component:
+    """One video of «De tus publicaciones» in «Audio» (§2.6, mockup 01 C): its cover with
+    ▶ «Escuchar el sonido de …» (`clip_player`, small, WITH sound — its sound toggle is
+    hidden; one sound at a time) and, apart, the checkbox that chooses it — name,
+    «0:12 · Con sonido» («Sonando…» while it plays, by CSS) and the box with its number.
+    One without sound, with a problem or already under the part is drawn off
+    (`aria-disabled`, still focusable: its line says why, at full contrast). The
+    server's notice («La IA usa solo los primeros 15 segundos…») goes under the row,
+    tied to the checkbox (`aria-describedby`)."""
+    chosen = row["number"] != ""
+    note_id = "q-ref-sound-note-" + index.to(str)
+    return rx.el.li(
+        rx.hstack(
+            rx.box(
+                rx.cond(
+                    row["src"] != "",
+                    clip_player(
+                        _ref_sound_picture(row),
+                        src=BACKEND_BASE + row["src"],
+                        label=row["play"],
+                        pause_label=row["pause"],
+                        small=True,
+                        sound_on=True,
+                        key=row["key"],
+                        width="56px",
+                        height="56px",
+                    ),
+                    _ref_sound_picture(row),
+                ),
+                class_name="q-ref-sound__play",
+            ),
+            rx.el.button(
+                rx.vstack(
+                    rx.text(
+                        row["label"],
+                        size="2",
+                        weight="medium",
+                        class_name="q-truncate q-ref-sound__title",
+                    ),
+                    rx.text(
+                        row["line"],
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-nums q-ref-sound__line",
+                    ),
+                    # signed «Sonando…»: shown by CSS while its ▶ plays
+                    rx.text(
+                        refs_vm.SOUND_PLAYING,
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-ref-sound__playing",
+                    ),
+                    spacing="0",
+                    align_items="start",
+                    min_width="0",
+                    flex="1",
+                ),
+                rx.box(
+                    rx.cond(chosen, choice_card_number(row["number"])),
+                    class_name="q-ref-sound__box",
+                    aria_hidden="true",
+                ),
+                type="button",
+                role="checkbox",
+                aria_checked=rx.cond(chosen, "true", "false"),
+                aria_disabled=rx.cond(row["off"] == "1", "true", "false"),
+                aria_label=row["name"],
+                aria_describedby=rx.cond(row["notice"] != "", note_id, ""),
+                on_click=S.pick_clip_ref_sound(row["key"]),
+                class_name="q-ref-sound__pick",
+            ),
+            spacing="3",
+            align="center",
+            width="100%",
+        ),
+        rx.cond(
+            row["notice"] != "",
+            rx.text(
+                row["notice"],
+                id=note_id,
+                size="1",
+                color=T.TEXT_MUTED,
+                class_name="q-ref-sound__notice",
+            ),
+        ),
+        class_name="q-ref-sound",
+        custom_attrs={"data-off": row["off"]},
+    )
+
+
+def _ref_sounds() -> rx.Component:
+    """«Audio» · «De tus publicaciones» (m-25143472 PR B, signed P3=B): the videos
+    created in Qualify with their sound. While the first list is read it says so; once
+    every video was measured, the empty state (screen 2 G); a list that cannot be read
+    offers «Probar de nuevo». «De tu dispositivo» stays one tap above."""
+    empty = S.clip_ref_sounds_empty
+    return rx.vstack(
+        clip_player_script(),
+        rx.match(
+            S.clip_ref_sounds_state,
+            (
+                "failed",
+                rx.vstack(
+                    rx.text(refs_vm.SOUNDS_FAILED, size="2", role="status"),
+                    rx.button(
+                        rx.icon("rotate-ccw", size=T.ICON_SM, aria_hidden="true"),
+                        refs_vm.SOUNDS_RETRY,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=S.retry_clip_ref_sounds,
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+            (
+                "ready",
+                rx.cond(
+                    empty["line"] != "",
+                    rx.vstack(
+                        rx.text(empty["line"], size="2"),
+                        rx.cond(
+                            empty["help"] != "",
+                            rx.text(empty["help"], size="1", color=T.TEXT_MUTED),
+                        ),
+                        spacing="1",
+                        align_items="start",
+                    ),
+                    rx.vstack(
+                        rx.el.ul(
+                            rx.foreach(S.clip_ref_sound_rows, _ref_sound_row),
+                            class_name="q-ref-sounds",
+                            aria_label=refs_vm.SOURCE_TITLES[refs_vm.SRC_PIECES],
+                        ),
+                        clip_player_notice(),
+                        rx.text(refs_vm.SOUNDS_NOTE, size="1", color=T.TEXT_MUTED),
+                        spacing="2",
+                        width="100%",
+                        align_items="start",
+                    ),
+                ),
+            ),
+            rx.text(refs_vm.SOUNDS_LOADING, size="1", color=T.TEXT_MUTED, role="status"),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _ref_source_body(source: str) -> rx.Component:
     """One source's selector (m-25143472, §5): the Clip's own — «De tus publicaciones»
     (`_clip_pieces_tab`, a carousel opens), «Tu Galería» (`gallery_tab`), «Inspiración»
@@ -1342,7 +1520,8 @@ def _ref_source_body(source: str) -> rx.Component:
             align_items="start",
         )
     if source == refs_vm.SRC_PIECES:
-        return _clip_pieces_tab(refs=True)
+        # m-25143472 (PR B): in «Audio», the sound of each video created in Qualify
+        return rx.cond(S.clip_ref_kind == "audio", _ref_sounds(), _clip_pieces_tab(refs=True))
     if source == refs_vm.SRC_GALLERY:
         return rx.cond(
             S.clip_ref_kind == "video",
@@ -1428,6 +1607,12 @@ def _ref_foot() -> rx.Component:
             role="status",
             aria_live="polite",
             class_name="q-nums",
+        ),
+        # m-25143472 (PR B, UX review option A): an audio's seconds of sound still free
+        # («Quedan 7,5 segundos de sonido.»); the status line above is what is read aloud
+        rx.cond(
+            foot["seconds"] != "",
+            rx.text(foot["seconds"], size="1", color=T.TEXT_MUTED, class_name="q-nums"),
         ),
         rx.button(
             rx.icon("plus", size=T.ICON_SM, aria_hidden="true"),
