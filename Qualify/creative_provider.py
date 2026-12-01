@@ -943,6 +943,11 @@ def piece_sounds(
     - `problem` the words when it cannot be used («Este video no tiene sonido. Elige
       otro.», the 2-second minimum), else «» — a row shows its short state («Sin
       sonido»), the sentence is for when the owner picks it anyway;
+    - `selectable` «1» when the row can be picked, «» for a video whose sound could
+      never be checked (gone from storage, or a file that cannot be read): `measured`
+      «1», `has_audio` «0» and `problem` «Este sonido no se puede usar.» («Este video
+      ya no está disponible.» when it is gone) — it is never
+      read again, and `make_piece_sound_reference` refuses it without downloading it;
     - `duration_label` «0:12» and `used_label` «10,6» already in Spanish (the numbers
       above keep a dot for the screen's arithmetic).
 
@@ -950,6 +955,7 @@ def piece_sounds(
     the screen asks again while any row says `measured` «»."""
     from qualify_api.creative.piece_sound_keys import sound_seconds_label, used_seconds
     from qualify_api.creative.piece_sounds import (
+        UNCHECKED_TEXTS,
         piece_sound_files,
         refusal_text,
         sound_limits,
@@ -965,12 +971,15 @@ def piece_sounds(
         except Exception as exc:  # noqa: BLE001 — a thumbnail is not worth failing the list
             logger.warning("piece sound view not issued: %s", type(exc).__name__)
             view = ""
-        measured = item.has_audio is not None
-        seconds = item.duration_s or 0.0
-        usable = bool(item.has_audio) and seconds >= limits["min_s"]
+        unchecked = item.problem is not None
+        measured = unchecked or item.has_audio is not None
+        seconds = 0.0 if unchecked else (item.duration_s or 0.0)
+        usable = not unchecked and bool(item.has_audio) and seconds >= limits["min_s"]
         used = used_seconds(seconds, limits["max_s"]) if usable else 0.0
         trimmed = usable and seconds > limits["max_s"] + 0.05
-        if not measured or usable:
+        if unchecked:
+            problem = UNCHECKED_TEXTS[item.problem]
+        elif not measured or usable:
             problem = ""
         elif not item.has_audio:
             problem = refusal_text("no_sound", model)
@@ -984,13 +993,14 @@ def piece_sounds(
                 "view": view,
                 "measured": "1" if measured else "",
                 "has_audio": "" if not measured else ("1" if item.has_audio else "0"),
-                "duration_s": f"{seconds:.1f}" if measured else "",
+                "duration_s": f"{seconds:.1f}" if measured and not unchecked else "",
                 "used_s": sound_seconds_label(used) if usable else "",
                 "max_s": sound_seconds_label(limits["max_s"]),
                 "trimmed": "1" if trimmed else "",
                 "notice": trimmed_notice(used) if trimmed else "",
                 "problem": problem,
-                "duration_label": _clock(seconds) if measured else "",
+                "selectable": "" if unchecked else "1",
+                "duration_label": _clock(seconds) if measured and not unchecked else "",
                 "used_label": sound_seconds_label(used).replace(".", ",") if usable else "",
             }
         )

@@ -242,8 +242,10 @@ _MP3_ENCODERS = ("libmp3lame", "mp3")
 def probe_sound(path: str | os.PathLike[str]) -> tuple[bool, float]:
     """m-25143472: whether `path` has sound, and how long its sound lasts in seconds (0.0
     without one). From the headers (the audio stream's duration, else the container's);
-    decoded only when neither says — a file whose sound cannot be decoded at all is
-    `(False, 0.0)`."""
+    decoded only when neither says — a file whose sound cannot be decoded at all
+    (FFmpeg's «invalid data») is `(False, 0.0)`. Any other PyAV error while decoding
+    (memory, EIO, a decoder missing from this build) propagates: it says nothing about
+    the file, and a caller that caches the answer must not cache it."""
     import av  # noqa: PLC0415
 
     with av.open(os.fspath(path)) as source:
@@ -259,7 +261,7 @@ def probe_sound(path: str | os.PathLike[str]) -> tuple[bool, float]:
         if seconds <= 0:
             try:
                 samples = sum(frame.samples for frame in source.decode(stream))
-            except av.error.FFmpegError:
+            except av.error.InvalidDataError:
                 return False, 0.0
             seconds = samples / (stream.codec_context.sample_rate or SAMPLE_RATE)
         return seconds > 0, max(0.0, seconds)
