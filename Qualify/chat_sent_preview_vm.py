@@ -45,12 +45,21 @@ PREVIEW_OPTIONS: Final = "options"
 #: The file the customer received is no longer kept: say what was sent, and that it cannot
 #: be seen here (nothing for the owner to fix).
 MISSING_LINES: Final[dict[str, str]] = {
-    PREVIEW_STICKER: "Sticker enviado. Ya no hay una copia para verlo aquí.",
-    PREVIEW_IMAGE: "Foto enviada. Ya no hay una copia para verla aquí.",
-    PREVIEW_VIDEO: "Video enviado. Ya no hay una copia para verlo aquí.",
+    PREVIEW_STICKER: "Sticker enviado. Ya no lo guardamos para verlo aquí.",
+    PREVIEW_IMAGE: "Foto enviada. Ya no la guardamos para verla aquí.",
+    PREVIEW_VIDEO: "Video enviado. Ya no lo guardamos para verlo aquí.",
+}
+#: An older send that never had a copy here (a `link` body with no attachment): we never
+#: kept it, so we do not say we stopped keeping it.
+NO_COPY_LINES: Final[dict[str, str]] = {
+    PREVIEW_STICKER: "Sticker enviado. No guardamos una copia para verlo aquí.",
+    PREVIEW_IMAGE: "Foto enviada. No guardamos una copia para verla aquí.",
+    PREVIEW_VIDEO: "Video enviado. No guardamos una copia para verlo aquí.",
 }
 #: The check of the file failed (R2 or Redis down): the next refresh tries again.
-PREVIEW_UNAVAILABLE: Final = "No se pudo cargar la vista previa. Se intentará de nuevo."
+PREVIEW_UNAVAILABLE: Final = (
+    "No pudimos mostrar lo que enviaste. Lo intentamos de nuevo en unos segundos."
+)
 #: Above the buttons / list of a menu message: they are what the customer saw, not
 #: controls for the owner.
 OPTIONS_HINT: Final = "Opciones que vio tu cliente"
@@ -58,6 +67,11 @@ OPTIONS_HINT: Final = "Opciones que vio tu cliente"
 SENT_IMAGE_ALT: Final = "Foto que enviaste"
 SENT_STICKER_ALT: Final = "Sticker que enviaste"
 SENT_VIDEO_LABEL: Final = "Video que enviaste"
+#: The alt of a product's photo, when the send recorded the product's name.
+SENT_PRODUCT_ALT: Final = "Foto de {name} que enviaste"
+#: How many options a menu message shows before «Ver las N opciones más».
+OPTIONS_SHOWN: Final = 3
+LESS_OPTIONS: Final = "Ver menos"
 
 OPTION_BUTTON: Final = "button"
 OPTION_SECTION: Final = "section"
@@ -117,6 +131,8 @@ class SentPreview:
     list_label: str = ""
     options: list[OptionVM] = field(default_factory=list)
     media: MediaRef | None = None
+    #: The file's accessible name (the product's, when the send recorded it).
+    alt: str = ""
 
 
 def _map(value: Any) -> Mapping[str, Any]:
@@ -127,10 +143,15 @@ def _str(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+#: The only types a preview is served as (never SVG or HTML, whatever a row claims).
+_IMAGE_TYPES: Final = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+_VIDEO_TYPES: Final = frozenset({"video/mp4"})
+
+
 def _content_type(kind: str, attachment: Mapping[str, Any]) -> str:
-    declared = _str(attachment.get("content_type")).lower()
-    wanted = "video/" if kind == PREVIEW_VIDEO else "image/"
-    return declared if declared.startswith(wanted) else _DEFAULT_TYPES[kind]
+    declared = _str(attachment.get("content_type")).split(";", 1)[0].strip().lower()
+    allowed = _VIDEO_TYPES if kind == PREVIEW_VIDEO else _IMAGE_TYPES
+    return declared if declared in allowed else _DEFAULT_TYPES[kind]
 
 
 def _media_ref(kind: str, attachment: Mapping[str, Any]) -> MediaRef | None:
@@ -201,13 +222,14 @@ def sent_preview(
     kind = payload.get("type")
     if kind == "sticker":
         media = _media_ref(PREVIEW_STICKER, attachment)
-        return SentPreview(kind=PREVIEW_STICKER, media=media)
+        return SentPreview(kind=PREVIEW_STICKER, media=media, alt=SENT_STICKER_ALT)
     if kind in (PREVIEW_IMAGE, PREVIEW_VIDEO):
         body = _map(payload.get(kind))
         return SentPreview(
             kind=str(kind),
             text=_str(body.get("caption")),
             media=_media_ref(str(kind), attachment),
+            alt=_alt(str(kind), attachment),
         )
     if kind == "interactive":
         interactive = _map(payload.get("interactive"))
@@ -224,13 +246,55 @@ def sent_preview(
     return SentPreview()
 
 
-def missing_line(kind: str) -> str:
-    """The placeholder of a sent file that is no longer kept ("" for other kinds)."""
-    return MISSING_LINES.get(kind, "")
+def _alt(kind: str, attachment: Mapping[str, Any]) -> str:
+    """A product photo says which product (`attachment.filename` is the product's name
+    for a product send, `attachments.send_product`); a phone photo's filename is not a
+    name, so it is never used."""
+    if kind == PREVIEW_VIDEO:
+        return SENT_VIDEO_LABEL
+    name = _str(attachment.get("filename")) if attachment.get("kind") == "product" else ""
+    return SENT_PRODUCT_ALT.format(name=name) if name else SENT_IMAGE_ALT
+
+
+def missing_line(kind: str, *, ever_kept: bool = True) -> str:
+    """The placeholder of a sent file that cannot be shown ("" for other kinds):
+    `ever_kept` = the send recorded a copy that is gone now."""
+    return (MISSING_LINES if ever_kept else NO_COPY_LINES).get(kind, "")
+
+
+def _counts(option: OptionVM) -> bool:
+    return option.kind != OPTION_SECTION
+
+
+def split_options(options: list[OptionVM]) -> tuple[list[OptionVM], int]:
+    """(the lines shown first, how many options stay folded): the first `OPTIONS_SHOWN`
+    options with their section titles; a section title is never left alone at the end."""
+    head: list[OptionVM] = []
+    shown = 0
+    for option in options:
+        if _counts(option):
+            if shown == OPTIONS_SHOWN:
+                break
+            shown += 1
+        head.append(option)
+    while head and not _counts(head[-1]):
+        head.pop()
+    hidden = sum(1 for o in options if _counts(o)) - shown
+    return head, hidden
+
+
+def more_options_label(hidden: int) -> str:
+    """«Ver 1 opción más» / «Ver las 4 opciones más» ("" when nothing is folded)."""
+    if hidden <= 0:
+        return ""
+    return "Ver 1 opción más" if hidden == 1 else f"Ver las {hidden} opciones más"
 
 
 __all__ = [
+    "LESS_OPTIONS",
     "MISSING_LINES",
+    "NO_COPY_LINES",
+    "OPTIONS_SHOWN",
     "OPTIONS_HINT",
     "OPTION_BUTTON",
     "OPTION_LINK",
@@ -248,6 +312,8 @@ __all__ = [
     "OptionVM",
     "SentMedia",
     "SentPreview",
+    "more_options_label",
+    "split_options",
     "missing_line",
     "sent_preview",
 ]

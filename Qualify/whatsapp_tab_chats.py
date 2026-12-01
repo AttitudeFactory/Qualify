@@ -47,16 +47,13 @@ from .chat_plus_picks import (
 from .chat_row import tone_pill as _tone_pill
 from .chat_row_vm import CHANNEL_WHATSAPP
 from .chat_sent_preview_vm import (
-    OPTION_LINK,
-    OPTION_ROW,
+    LESS_OPTIONS,
     OPTION_SECTION,
     OPTIONS_HINT,
     PREVIEW_OPTIONS,
     PREVIEW_STICKER,
     PREVIEW_VIDEO,
     SENT_IMAGE_ALT,
-    SENT_STICKER_ALT,
-    SENT_VIDEO_LABEL,
     OptionVM,
 )
 from .chat_thread import (
@@ -883,9 +880,9 @@ def _media_block(m: MessageVM) -> rx.Component:
 
 
 def _option_line(option: OptionVM) -> rx.Component:
-    """One line of a menu message as the customer saw it: a reply button, a list's
-    section title, a list row (title + description) or a link button. Read-only: plain
-    boxes in a list, no button role, no focus stop, no handler."""
+    """One line of a menu message as the customer saw it — UX review of 72e5c85c: a plain
+    line «· Mixto» in the hint grey (no box, no accent), the row's description under it,
+    a section's title as a quiet heading. Nothing here is a control."""
     return rx.match(
         option.kind,
         (
@@ -898,40 +895,24 @@ def _option_line(option: OptionVM) -> rx.Component:
                 role="listitem",
             ),
         ),
-        (
-            OPTION_ROW,
-            rx.box(
-                rx.text(option.title, size="2", weight="medium"),
-                rx.cond(
-                    option.description != "",
-                    rx.text(option.description, size="1", class_name="q-chat-options-hint"),
-                    rx.fragment(),
-                ),
-                class_name="q-chat-option q-chat-option--row",
-                role="listitem",
-            ),
-        ),
-        (
-            OPTION_LINK,
-            rx.box(
-                rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
-                rx.text(option.title, size="2", weight="medium"),
-                class_name="q-chat-option q-chat-option--link",
-                role="listitem",
-            ),
-        ),
         rx.box(
-            rx.icon("corner-up-left", size=T.ICON_SM, aria_hidden="true"),
-            rx.text(option.title, size="2", weight="medium"),
-            class_name="q-chat-option q-chat-option--button",
+            rx.text("· " + option.title, size="2"),
+            rx.cond(
+                option.description != "",
+                rx.text(option.description, size="1", class_name="q-chat-option-detail"),
+                rx.fragment(),
+            ),
+            class_name="q-chat-option",
             role="listitem",
         ),
     )
 
 
 def _sent_options(m: MessageVM) -> rx.Component:
-    """The reply buttons, or the list's button and its sections and rows — named
-    «Opciones que vio tu cliente» so the owner reads them as a copy, not as controls."""
+    """The list's button and its sections and rows, or the reply buttons — named
+    «Opciones que vio tu cliente» so the owner reads them as a copy, not as controls. The
+    first three show; «Ver las N opciones más» unfolds the rest (display only)."""
+    expanded = S.expanded_options.contains(m.message_id)
     return rx.vstack(
         rx.hstack(
             rx.icon("eye", size=T.ICON_SM, aria_hidden="true"),
@@ -942,19 +923,33 @@ def _sent_options(m: MessageVM) -> rx.Component:
         ),
         rx.cond(
             m.preview_list_label != "",
-            rx.box(
-                rx.icon("list", size=T.ICON_SM, aria_hidden="true"),
-                rx.text(m.preview_list_label, size="2", weight="medium"),
-                class_name="q-chat-option q-chat-option--list",
-            ),
+            rx.text("· " + m.preview_list_label, size="2", class_name="q-chat-option"),
             rx.fragment(),
         ),
         rx.vstack(
-            rx.foreach(m.preview_options, _option_line),
+            rx.cond(
+                expanded,
+                rx.foreach(m.preview_options, _option_line),
+                rx.foreach(m.preview_options_head, _option_line),
+            ),
             spacing="1",
             width="100%",
             role="list",
             aria_label=OPTIONS_HINT,
+        ),
+        rx.cond(
+            m.preview_more_label != "",
+            rx.button(
+                rx.cond(expanded, LESS_OPTIONS, m.preview_more_label),
+                on_click=S.toggle_options(m.message_id),
+                variant="ghost",
+                size="1",
+                type="button",
+                min_height=TAP_MIN,
+                aria_expanded=rx.cond(expanded, "true", "false"),
+                **T.tone_scheme("neutral"),
+            ),
+            rx.fragment(),
         ),
         spacing="1",
         width="100%",
@@ -963,9 +958,9 @@ def _sent_options(m: MessageVM) -> rx.Component:
 
 
 def _sent_file(m: MessageVM) -> rx.Component:
-    """The sticker (bare, animated when its file is), the photo (tap → lightbox) or the
-    video (a player, muted until the owner plays it); the placeholder line when the copy
-    is gone or could not be checked."""
+    """The sticker (bare, animated when its file is), the photo (a real button → the
+    lightbox, so Enter and Space work) or the video (a player, muted until the owner plays
+    it); the placeholder line when the copy is gone or could not be checked."""
     src = BACKEND_BASE + m.preview_src
     view = rx.match(
         m.preview_kind,
@@ -973,7 +968,7 @@ def _sent_file(m: MessageVM) -> rx.Component:
             PREVIEW_STICKER,
             rx.image(
                 src=src,
-                alt=SENT_STICKER_ALT,
+                alt=m.preview_alt,
                 class_name="q-chat-sent-sticker",
                 loading="lazy",
             ),
@@ -986,22 +981,21 @@ def _sent_file(m: MessageVM) -> rx.Component:
                 muted=True,
                 preload="metadata",
                 plays_inline=True,
-                aria_label=SENT_VIDEO_LABEL,
+                aria_label=m.preview_alt,
                 class_name="q-chat-sent-media",
             ),
         ),
-        rx.box(
+        rx.el.button(
             rx.image(
                 src=src,
-                alt=SENT_IMAGE_ALT,
+                alt=m.preview_alt,
                 class_name="q-chat-sent-media",
                 loading="lazy",
             ),
+            type="button",
             on_click=S.open_lightbox(m.message_id),
-            role="button",
-            tab_index=0,
-            aria_label="Ampliar foto",
-            cursor="zoom-in",
+            title="Ampliar foto",
+            class_name="q-chat-sent-open",
         ),
     )
     return rx.cond(

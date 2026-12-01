@@ -521,6 +521,8 @@ class WhatsAppChatsState(rx.State):
     lightbox_url: str = ""
     #: Whether the picture in the lightbox is one the business sent (its title says so).
     lightbox_sent: bool = False
+    #: The menu messages whose options are all shown («Ver las N opciones más»).
+    expanded_options: list[str] = []
 
     # -- approved message from an expired chat (m-24848535) -----------------------------
     tpl_open: bool = False
@@ -775,6 +777,7 @@ class WhatsAppChatsState(rx.State):
         self._records = []
         self._unsent = []
         self._sent_media = {}
+        self.expanded_options = []
         self._order_raw = None
         self._previous_orders_raw = ()
         self._cart_ids = frozenset()
@@ -1262,6 +1265,16 @@ class WhatsAppChatsState(rx.State):
             self.lightbox_url = sent.src
             return
         self.lightbox_url = self._media.get(message_id, MediaResolution()).fresh_url(self._now())
+
+    @rx.event
+    def toggle_options(self, message_id: str) -> None:
+        """«Ver las N opciones más» / «Ver menos» of one sent menu (display only)."""
+        if not isinstance(message_id, str):
+            return
+        if message_id in self.expanded_options:
+            self.expanded_options = [i for i in self.expanded_options if i != message_id]
+        else:
+            self.expanded_options = [*self.expanded_options, message_id][-50:]
 
     @rx.event
     def set_lightbox_open(self, is_open: bool) -> None:

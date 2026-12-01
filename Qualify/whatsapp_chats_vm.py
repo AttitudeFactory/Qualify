@@ -45,7 +45,9 @@ from .chat_sent_preview_vm import (
     OptionVM,
     SentMedia,
     missing_line,
+    more_options_label,
     sent_preview,
+    split_options,
 )
 from .chat_thread_vm import clock_12h, mark_days, window_line
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
@@ -550,6 +552,11 @@ class MessageVM:
     preview_footer: str = ""
     preview_list_label: str = ""
     preview_options: list[OptionVM] = field(default_factory=list)
+    #: The first options (`split_options`) and «Ver las N opciones más» ("" = all shown).
+    preview_options_head: list[OptionVM] = field(default_factory=list)
+    preview_more_label: str = ""
+    #: The sent file's accessible name (the product's when known).
+    preview_alt: str = ""
 
 
 VIEW_ON_MAP = "Ver en el mapa"
@@ -691,19 +698,25 @@ def _preview_fields(
     preview = sent_preview(payload, attachment, fallback_text=fallback_text)
     if not preview.kind:
         return None
+    head, hidden = split_options(list(preview.options))
     fields: dict[str, Any] = {
         "preview_kind": preview.kind,
         "preview_header": preview.header,
         "preview_footer": preview.footer,
         "preview_list_label": preview.list_label,
         "preview_options": list(preview.options),
+        "preview_options_head": head,
+        "preview_more_label": more_options_label(hidden),
+        "preview_alt": preview.alt,
     }
     if preview.kind in MISSING_KINDS:
         found = sent_media.get(vm_id, SentMedia(gone=preview.media is None))
         fields["preview_src"] = found.src
         if not found.src:
             fields["preview_notice"] = (
-                PREVIEW_UNAVAILABLE if found.unavailable else missing_line(preview.kind)
+                PREVIEW_UNAVAILABLE
+                if found.unavailable
+                else missing_line(preview.kind, ever_kept=preview.media is not None)
             )
     return preview.text, fields
 

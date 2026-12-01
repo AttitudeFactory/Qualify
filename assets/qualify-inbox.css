@@ -511,37 +511,38 @@
   border-radius: var(--q-radius-control);
   background: var(--q-control-fill);
 }
-/* The menu's options as the customer saw them: read-only lines (no hover, no pointer,
-   no focus stop), on the control material so they read as options and not as text. */
+/* A sent photo opens the lightbox: a real button (Enter / Space), drawn as the picture. */
+.q-chat-sent-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: var(--q-radius-control);
+  cursor: zoom-in;
+}
+.q-chat-sent-open:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+/* The menu's options as the customer saw them (UX review of 72e5c85c): plain lines
+   «· Mixto» in the hint grey — no box, no accent, no pointer — so none reads as tappable. */
 .q-chat-options {
   width: 100%;
-  min-width: min(14rem, 60vw);
+}
+.q-chat-option,
+.q-chat-option-detail,
+.q-chat-option-section,
+.q-chat-options-hint {
+  color: var(--q-chat-out-meta);
 }
 .q-chat-option {
-  width: 100%;
-  padding: 0.45rem 0.65rem;
-  border-radius: var(--q-radius-control);
-  background: var(--q-control-fill);
-  box-shadow: inset 0 0 0 1px var(--q-control-edge);
-  color: var(--gray-12);
   cursor: default;
 }
-.q-chat-option--button,
-.q-chat-option--list,
-.q-chat-option--link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  text-align: center;
-  color: var(--accent-12);
+.q-chat-option-detail {
+  padding-left: 0.7rem;
 }
 .q-chat-option-section {
   padding-top: 0.25rem;
-  color: var(--q-chat-out-meta);
-}
-.q-chat-options-hint {
-  color: var(--q-chat-out-meta);
 }
 /* The order strip (WhatsApp): a folded card, today's card inside. */
 .q-chat-order {

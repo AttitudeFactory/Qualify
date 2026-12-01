@@ -8,6 +8,7 @@ are fakes; nothing reaches R2 or Redis.
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,7 @@ from qualify_api.whatsapp.outbox import MemoryOutboxRepository
 from . import chat_sent_media
 from .chat_sent_preview_vm import (
     MISSING_LINES,
+    NO_COPY_LINES,
     OPTION_BUTTON,
     OPTION_LINK,
     OPTION_ROW,
@@ -32,7 +34,9 @@ from .chat_sent_preview_vm import (
     MediaRef,
     OptionVM,
     SentMedia,
+    more_options_label,
     sent_preview,
+    split_options,
 )
 from .whatsapp_chats_provider import ChatsGateway
 from .whatsapp_chats_vm import (
@@ -135,12 +139,57 @@ def test_photo_tries_the_sent_copy_then_its_source_and_keeps_the_caption() -> No
     assert preview.media.content_type == "image/jpeg"
 
 
-def test_old_linked_photo_has_no_file_to_show() -> None:
+def test_old_linked_photo_has_no_file_to_show_and_never_claims_one() -> None:
     payload = {"type": "image", "image": {"link": "https://x.test/a.jpg", "caption": "Hola"}}
     preview = sent_preview(payload, None)
     assert preview.kind == PREVIEW_IMAGE
     assert preview.text == "Hola"
     assert preview.media is None
+    vm = build_message_vm(Record(text="Hola", outbound_payload=payload), now=NOW, zone=ZONE)
+    assert vm.preview_notice == NO_COPY_LINES[PREVIEW_IMAGE]
+    assert "Ya no" not in vm.preview_notice
+
+
+def test_alt_names_the_product_and_types_are_allowlisted() -> None:
+    product = {**PRODUCT_ATTACHMENT, "filename": "Shawarma mixto"}
+    assert sent_preview(PHOTO_PAYLOAD, product).alt == "Foto de Shawarma mixto que enviaste"
+    phone = {"kind": "photo", "object_key": COPY_KEY, "filename": "IMG_2231.jpg"}
+    assert sent_preview(PHOTO_PAYLOAD, phone).alt == "Foto que enviaste"
+    svg = {**PRODUCT_ATTACHMENT, "content_type": "image/svg+xml"}
+    media = sent_preview(PHOTO_PAYLOAD, svg).media
+    assert media is not None and media.content_type == "image/jpeg"
+
+
+def test_three_options_show_then_the_rest_fold() -> None:
+    long_list = {
+        "type": "interactive",
+        "interactive": {
+            "type": "list",
+            "body": {"text": "Menú"},
+            "action": {
+                "button": "Ver",
+                "sections": [
+                    {"title": "Shawarmas", "rows": [{"title": "Mixto"}, {"title": "Pollo"}]},
+                    {
+                        "title": "Ensaladas",
+                        "rows": [{"title": "César"}, {"title": "Griega"}],
+                    },
+                    {"title": "Bebidas", "rows": [{"title": "Limonada"}]},
+                ],
+            },
+        },
+    }
+    head, hidden = split_options(sent_preview(long_list, None).options)
+    assert [o.title for o in head] == ["Shawarmas", "Mixto", "Pollo", "Ensaladas", "César"]
+    assert hidden == 2
+    assert more_options_label(hidden) == "Ver las 2 opciones más"
+    assert more_options_label(1) == "Ver 1 opción más"
+    assert more_options_label(0) == ""
+    vm = build_message_vm(Record(outbound_payload=long_list), now=NOW, zone=ZONE)
+    assert vm.preview_more_label == "Ver las 2 opciones más"
+    assert len(vm.preview_options_head) == 5 and len(vm.preview_options) == 8
+    buttons = build_message_vm(Record(outbound_payload=BUTTONS_PAYLOAD), now=NOW, zone=ZONE)
+    assert buttons.preview_more_label == ""
 
 
 def test_video_keeps_a_video_content_type_whatever_the_row_claims() -> None:
@@ -320,8 +369,19 @@ def _fresh_cache() -> None:
 
 
 def _resolve(ref: MediaRef, gate: FakeGate, tenant: UUID = TENANT) -> SentMedia:
-    return chat_sent_media.resolve(
-        tenant, ref, gate=gate, issue_view=_issue_view, issue_seasonal=_issue_seasonal
+    return _resolve_many({"m": ref}, gate, tenant)["m"]
+
+
+def _resolve_many(
+    refs: dict[str, MediaRef], gate: Any, tenant: UUID = TENANT, budget: float = 2.5
+) -> dict[str, SentMedia]:
+    return chat_sent_media.resolve_many(
+        tenant,
+        refs,
+        gate=gate,
+        budget_seconds=budget,
+        issue_view=_issue_view,
+        issue_seasonal=_issue_seasonal,
     )
 
 
@@ -366,9 +426,55 @@ def test_another_tenants_key_or_a_foreign_shape_is_never_shown() -> None:
     assert gate.heads == []
 
 
-def test_a_bucket_failure_is_unavailable_and_not_cached() -> None:
+def test_a_bucket_failure_is_unavailable_opens_the_breaker_and_is_not_cached() -> None:
     assert _resolve(_ref(COPY_KEY), FakeGate(set(), broken=True)) == SentMedia(unavailable=True)
-    assert _resolve(_ref(COPY_KEY), FakeGate({COPY_KEY})).src != ""
+    # breaker open: the next refresh asks R2 nothing at all
+    healthy = FakeGate({COPY_KEY})
+    assert _resolve(_ref(COPY_KEY), healthy) == SentMedia(unavailable=True)
+    assert healthy.heads == []
+    chat_sent_media.clear_cache()  # the backoff is over (and nothing was cached as gone)
+    assert _resolve(_ref(COPY_KEY), healthy).src != ""
+
+
+class SlowGate(FakeGate):
+    def __init__(self, delay: float) -> None:
+        super().__init__({COPY_KEY})
+        self.delay = delay
+
+    def has_object(self, tenant_id: UUID, key: str) -> bool:
+        time.sleep(self.delay)
+        return super().has_object(tenant_id, key)
+
+
+def test_a_slow_bucket_never_holds_the_text_past_the_budget() -> None:
+    refs = {
+        f"m{i}": _ref(f"t/{TENANT}/whatsapp/outbound/{NUMBER}/{UUID(int=100 + i)}.jpg")
+        for i in range(12)
+    }
+    started = time.monotonic()
+    out = _resolve_many(refs, SlowGate(1.0), budget=0.3)
+    assert time.monotonic() - started < 0.9
+    assert set(out) == set(refs)
+    assert all(v == SentMedia(unavailable=True) for v in out.values())
+
+
+def test_the_first_failure_stops_the_page() -> None:
+    gate = FakeGate(set(), broken=True)
+    refs = {f"m{i}": _ref(f"t/{TENANT}/x/{UUID(int=200 + i)}.jpg") for i in range(20)}
+    out = _resolve_many(refs, gate)
+    assert all(v.unavailable for v in out.values())
+    calls: list[str] = []
+    gate.has_object = lambda tenant_id, key: calls.append(key) or True  # type: ignore[method-assign]
+    _resolve_many(refs, gate)
+    assert calls == []  # the breaker holds: no I/O while it is open
+
+
+def test_the_existence_cache_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(chat_sent_media, "EXISTS_MAX", 3)
+    gate = FakeGate(set())
+    for i in range(6):
+        _resolve(_ref(f"t/{TENANT}/x/{UUID(int=300 + i)}.jpg"), gate)
+    assert len(chat_sent_media._exists) == 3
 
 
 # ======================================================================================
@@ -420,9 +526,9 @@ def test_conversation_resolves_the_sent_files_of_the_page() -> None:
     )
     asked: list[tuple[UUID, MediaRef]] = []
 
-    def fake_resolve(tenant_id: UUID, ref: MediaRef) -> SentMedia:
-        asked.append((tenant_id, ref))
-        return SentMedia(src=f"/r2media/{len(asked)}")
+    def fake_resolve(tenant_id: UUID, refs: dict[str, MediaRef]) -> dict[str, SentMedia]:
+        asked.extend((tenant_id, ref) for ref in refs.values())
+        return {vm_id: SentMedia(src=f"/r2media/{vm_id}") for vm_id in refs}
 
     gateway = ChatsGateway(
         service=service,

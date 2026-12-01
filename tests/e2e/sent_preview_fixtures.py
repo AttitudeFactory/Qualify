@@ -53,7 +53,10 @@ def _list_payload() -> dict[str, Any]:
                             {"id": "b", "title": "Pollo", "description": "Con salsa de ajo"},
                         ],
                     },
-                    {"title": "Ensaladas", "rows": [{"id": "c", "title": "César"}]},
+                    {
+                        "title": "Ensaladas",
+                        "rows": [{"id": "c", "title": "César"}, {"id": "d", "title": "Griega"}],
+                    },
                 ],
             },
         },
@@ -140,6 +143,7 @@ def seed_sent_previews(
                     "source_key": source_key,
                     "content_type": "image/jpeg",
                     "product_id": "e2e-p1",
+                    "filename": "Shawarma mixto",
                 },
             ),
             (

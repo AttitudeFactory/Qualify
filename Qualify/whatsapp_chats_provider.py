@@ -315,7 +315,7 @@ class ChatsGateway:
         seasonal: Any = None,
         seasonal_library: Any = None,
         dispatcher: ChatDispatcher | None = None,
-        sent_media: Callable[[UUID, MediaRef], SentMedia] | None = None,
+        sent_media: Callable[[UUID, dict[str, MediaRef]], dict[str, SentMedia]] | None = None,
     ) -> None:
         self._dispatcher = dispatcher
         self._sent_media = sent_media
@@ -471,22 +471,23 @@ class ChatsGateway:
         unsent: Sequence[UnsentItem] = (),
     ) -> dict[str, SentMedia]:
         """Bubble id → the viewing path of each sent sticker / photo / video on the page
-        (one existence check per file, cached per process; no file → no entry). The rows
+        (`chat_sent_media.resolve_many`: cached, parallel, under one short time budget,
+        and nothing at all while R2 is failing — the text never waits on R2). The rows
         were read under RLS, and the paths are minted only for keys of THIS tenant
         (`chat_sent_media`)."""
-        resolve = self._sent_media or chat_sent_media.resolve
-        wanted: list[tuple[str, MediaRef]] = []
+        resolve = self._sent_media or chat_sent_media.resolve_many
+        wanted: dict[str, MediaRef] = {}
         for m in messages:
             if m.direction != "outbound" or not m.outbound_payload:
                 continue
             ref = sent_preview(m.outbound_payload, m.outbound_attachment).media
             if ref is not None:
-                wanted.append((str(m.id), ref))
+                wanted[str(m.id)] = ref
         for item in unsent:
             ref = sent_preview(item.payload, item.attachment).media if item.payload else None
             if ref is not None:
-                wanted.append((unsent_vm_id(item.id), ref))
-        return {vm_id: resolve(tenant_id, ref) for vm_id, ref in wanted}
+                wanted[unsent_vm_id(item.id)] = ref
+        return resolve(tenant_id, wanted) if wanted else {}
 
     def older(
         self, tenant_id: UUID, connection_id: UUID, thread_id: UUID, before: datetime

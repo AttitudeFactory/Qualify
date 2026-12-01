@@ -49,7 +49,7 @@ def test_sent_sticker_photo_and_menu_are_previewed(chats_page, width: int) -> No
     expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
     log = page.get_by_role("log", name="Mensajes")
     expect(log.get_by_role("img", name="Sticker que enviaste")).to_be_visible(timeout=60_000)
-    sent_photo = log.get_by_role("img", name="Foto que enviaste")
+    sent_photo = log.get_by_role("img", name="Foto de Shawarma mixto que enviaste")
     expect(sent_photo).to_have_count(1)
     expect(sent_photo).to_be_visible()
     assert page.evaluate(
@@ -57,7 +57,7 @@ def test_sent_sticker_photo_and_menu_are_previewed(chats_page, width: int) -> No
         ".every(i => i.complete && i.naturalWidth > 0)"
     )
     expect(log.get_by_text("Así quedó tu shawarma")).to_be_visible()
-    expect(log.get_by_text("Foto enviada. Ya no hay una copia para verla aquí.")).to_be_visible()
+    expect(log.get_by_text("Foto enviada. Ya no la guardamos para verla aquí.")).to_be_visible()
     options = log.get_by_role("list", name="Opciones que vio tu cliente")
     expect(options).to_have_count(2)
     expect(log.get_by_text("Ver el menú")).to_be_visible()
@@ -66,6 +66,15 @@ def test_sent_sticker_photo_and_menu_are_previewed(chats_page, width: int) -> No
     expect(log.get_by_text("Transferencia")).to_be_visible()
     # read-only: no option is a button or a focus stop
     assert options.first.get_by_role("button").count() == 0
+    expect(log.get_by_text("Griega")).to_have_count(0)
+    log.get_by_role("button", name="Ver 1 opción más").click()
+    expect(log.get_by_text("Griega")).to_be_visible()
+    expect(log.get_by_role("button", name="Ver menos")).to_be_visible()
+    # the sent photo opens with the keyboard (a real button)
+    log.get_by_role("button", name=re.compile("Shawarma mixto")).focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("dialog").get_by_text("Foto que enviaste")).to_be_visible()
+    page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     for name, label in (("arriba", "Sticker que enviaste"), ("menu", "Transferencia")):
         log.get_by_text(label).or_(
