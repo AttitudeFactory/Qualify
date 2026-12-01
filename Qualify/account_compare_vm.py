@@ -55,10 +55,11 @@ PICK_ONE_MORE = "Marcaste 1. Elige 1 más para compararlas."
 PICK_TOO_MANY = "Marcaste {n}. Quita {extra} para compararlas: son 3 como máximo."
 #: The soft panel over the list while «Cuenta» holds 2 or 3 accounts.
 SHORTCUT = "Estás viendo {n} cuentas."
-#: The comparison's head (Deivid, 2026-11-30).
+#: The comparison's head (Deivid, 2026-11-30, after the live review: «Mejor» only goes on
+#: the figures that can be compared, so the sentence no longer says «de cada fila»).
 INTRO = (
-    "Con sus últimos reels guardados. Marcamos el mejor de cada fila; tú decides qué pesa "
-    "más para tu negocio."
+    "Con sus últimos reels guardados. Marcamos el mejor en las cifras que se pueden "
+    "comparar; tú decides qué pesa más para tu negocio."
 )
 BACK = "Volver a los reels"
 LOAD_FAILED = COMPARE_LOAD_FAILED

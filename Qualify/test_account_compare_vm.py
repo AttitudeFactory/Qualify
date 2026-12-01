@@ -21,6 +21,11 @@ NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
 def test_the_tickets_exact_words() -> None:
     assert vm.TITLE == "Comparar cuentas"
     assert vm.PICK_HINT == "Elige entre 2 y 3 cuentas para compararlas."
+    # Deivid, 2026-11-30 (live review): «Mejor» only on the figures that can be compared
+    assert vm.INTRO == (
+        "Con sus últimos reels guardados. Marcamos el mejor en las cifras que se pueden "
+        "comparar; tú decides qué pesa más para tu negocio."
+    )
 
 
 @pytest.mark.parametrize(

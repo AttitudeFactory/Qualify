@@ -596,8 +596,8 @@ sobre RF-07a; diseño de Deivid del 2026-11-30).** Sin migración y sin llamadas
   «Marcaste 4. Quita 1…»). Atajo: con 2–3 en «Cuenta», sobre la lista, el panel suave
   «Estás viendo N cuentas.» con el mismo botón.
 - **Vista.** Reemplaza la lista, como la de cuentas nuevas de RF-07a: panel suave con el
-  título, «Con sus últimos reels guardados. Marcamos el mejor de cada fila; tú decides qué
-  pesa más para tu negocio.» y «Volver a los reels». Cualquier control de la barra la
+  título, «Con sus últimos reels guardados. Marcamos el mejor en las cifras que se pueden
+  comparar; tú decides qué pesa más para tu negocio.» y «Volver a los reels». Cualquier control de la barra la
   cierra (`_start_refilter`, «Buscar reels nuevos», «Listo» de «Descubrir cuentas nuevas»).
   Dirección propia `?comparar=red:handle,…` (más `modo=ideas` y, en competidores,
   `lado=competidores`): abrir agrega un paso al historial, así el «atrás» del teléfono
@@ -638,10 +638,12 @@ sobre RF-07a; diseño de Deivid del 2026-11-30).** Sin migración y sin llamadas
   `/create` y remontaba las ideas (se perdía el lado); `CreativeState._ideas_history_warm`
   lo trata como paso tibio, como hizo ED-04 con el editor. UX: con una cuenta sin reels la
   nota dice «Aún no tenemos reels suyos», y si ninguna tiene 3 un aviso dice qué hacer
-  («Las que se revisan cada lunes tendrán sus cifras aquí después del lunes.»); los nombres accesibles empiezan con las palabras
-  visibles. Pendiente de Deivid: si la frase de arriba («Marcamos el mejor de cada fila»)
-  debe decir que «Mejor» va solo en las cinco primeras cifras, y si «Qué tan seguido
-  publica» debe decir «0» cuando su lectura completa no tiene reels (hoy, «Sin dato»).
+  («Las que se revisan cada lunes tendrán sus cifras aquí después del lunes.»); los nombres
+  accesibles empiezan con las palabras visibles.
+- **Decidido por Deivid (2026-11-30, revisión en vivo, aprobada):** la frase de arriba pasa
+  a «…Marcamos el mejor en las cifras que se pueden comparar…», porque «Mejor» solo va en
+  las cinco primeras; y «Qué tan seguido publica» sigue en «Sin dato» cuando la lectura
+  completa de la cuenta no tiene reels.
 
 Descartadas: RF-06 «Competencia del sector» (decisión 1), RF-08 «Buscar por producto»
 (decisión 2), RF-03 (fusionada en RF-01).
