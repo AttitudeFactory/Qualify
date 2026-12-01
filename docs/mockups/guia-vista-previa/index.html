@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="../editor-unico/editor-unico.css">
 <link rel="stylesheet" href="guia.css">
 <script src="../editor-unico/mock.js"></script>
+<script src="guia-data.js"></script>
 <script src="guia.js"></script>
 <style>
   .ix { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
@@ -30,10 +31,10 @@
       <div class="pv"><span class="pv__base" style="background:var(--accent-a4)"></span><span class="pv__marks"><span class="q-ai-mark" role="img" aria-label="Parte con IA 1 · se crea al tocar «Crear»"><span class="q-ai-mark__t">✦ Parte con IA 1<span class="wide"> · se crea al tocar «Crear»</span></span></span></span></div>
       <span class="mk-moment__c">Sin foto del producto: fondo liso (<code>.q-edit-seq__card</code>). Con foto: esa misma foto en todas las partes.</span></div>
     <div class="mk-moment"><span class="mk-moment__t">Propuesta · con reel</span>
-      <script type="application/json" data-pv>{"mode":"guide","n":1,"base":"pic-reel"}</script>
+      <span data-pv="ix-1"></span>
       <span class="mk-moment__c">Su tramo del reel, atenuado y mudo.</span></div>
     <div class="mk-moment"><span class="mk-moment__t">Propuesta · sin reel</span>
-      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span data-pv="ix-2"></span>
       <span class="mk-moment__c">Lo que contó el dueño, sobre su primera referencia.</span></div>
   </div>
 
