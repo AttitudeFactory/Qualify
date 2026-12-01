@@ -39,25 +39,37 @@ Qué hace:
 - El dueño puede silenciarlo y volver a activarlo en «Ajustes de chats» › «Sonido de
   mensajes nuevos», donde también puede probarlo. La preferencia queda en ese navegador.
 - Los navegadores no dejan sonar nada hasta que la persona toca la página (en iPhone es
-  más estricto). Mientras tanto aparece abajo «Para oír cuando un cliente te escribe,
-  activa el sonido.» con el botón «Activar sonido»; cualquier toque en la página lo activa.
+  más estricto). Mientras tanto aparece «Para oír cuando un cliente te escribe, activa el
+  sonido.» con «Activar sonido» y «Ahora no» (solo oculta el aviso en esa pestaña; para
+  silenciar está «Ajustes de chats»). En la computadora va abajo a la derecha; en el
+  celular arriba, para no tapar el cuadro de respuesta del chat. Cualquier toque en la
+  página activa el sonido.
+- Puede tardar hasta medio minuto en sonar (el latido es de 30 s).
 
 Cómo funciona y cuánto carga el servidor:
 
 - No agrega un ciclo nuevo: usa el latido que ya cuenta lo pendiente del menú
   (`PendingState`, cada 30 s en cada pantalla, como máximo una lectura cada 20 s por
-  pestaña). En ese mismo latido se agrega **una consulta** que lee el instante del
-  mensaje de cliente más reciente (`qualify_api.attention.latest_inbound`):
-  `max(threads.last_inbound_at)` de los chats de WhatsApp e Instagram con actividad en los
-  últimos 3 minutos, por el índice `ix_thread_inbox_order (tenant_id, last_message_at)`
-  y con RLS por negocio (`tenant_session`). Lee solo los chats tocados en esos minutos.
+  pestaña). En ese mismo latido se agrega **una consulta**
+  (`qualify_api.attention.latest_inbound`) que busca el último mensaje de cliente que
+  Qualify **guardó** en un chat de WhatsApp o Instagram: se ordena por cuándo se guardó
+  (`messages.ingested_at`, y el id para desempatar), no por cuándo se envió. Así suena
+  también un mensaje que llega tarde (la revisión de respaldo de Instagram cada 5 minutos,
+  una cola atrasada, un reintento de Meta después de un despliegue). Solo cuentan los
+  guardados en los últimos 3 minutos y enviados en la última hora: una carga de historial
+  o una cuenta recién conectada no suena. RLS por negocio (`tenant_session`).
+- Plan medido el 2026-12-01 en la base de pruebas local, como `qualify_app`, con un
+  negocio de 3.000 chats y 180.000 mensajes (datos de prueba, borrados después): usa
+  `ix_thread_inbox_order (tenant_id, last_message_at)` para los chats con actividad en la
+  última hora y `ix_message_thread (thread_id, posted_at)` para sus mensajes; 0,04 ms de
+  ejecución, 13 bloques de memoria. No necesita índice nuevo.
 - Carga añadida en producción: una consulta indexada de menos de un milisegundo por cada
   pestaña abierta con sesión cada 30 s (con 20 pestañas abiertas, unas 40 por minuto).
   Sin tablas, índices, rutas, servicios ni dependencias nuevas. El aviso al navegador es
   un mensaje pequeño por el canal que ya está abierto, solo cuando llega un mensaje.
 - El sonido se genera en el navegador (WebAudio, dos notas cortas): no hay archivo de audio.
-- Un mensaje más viejo que 3 minutos ya no suena, para que una pestaña que vuelve tras
-  una desconexión larga no repita mensajes viejos. Dos pestañas del mismo navegador suenan
+- Un mensaje guardado hace más de 3 minutos ya no suena, para que una pestaña que vuelve
+  tras una desconexión larga no repita mensajes viejos. Dos pestañas del mismo navegador suenan
   una sola vez por mensaje.
 
 Lo que falta verificar: el comportamiento en un iPhone real (Safari) y en Android con la

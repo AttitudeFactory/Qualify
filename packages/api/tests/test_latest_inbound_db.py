@@ -140,11 +140,11 @@ def test_replies_comments_and_backfills_never_count() -> None:
     assert _at(tenant_id) is None
 
 
-def test_unknown_send_instant_is_judged_by_storage() -> None:
+def test_unknown_send_instant_does_not_sound() -> None:
     tenant_id, connection_id = _tenant()
     stored = NOW - timedelta(seconds=20)
-    (message_id,) = _chat(tenant_id, connection_id, [("inbound", None, stored)])
-    assert _at(tenant_id) == InboundMark(stored, message_id)
+    _chat(tenant_id, connection_id, [("inbound", None, stored)])
+    assert _at(tenant_id) is None
 
 
 def test_another_tenants_chat_is_invisible() -> None:

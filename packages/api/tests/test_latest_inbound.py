@@ -97,7 +97,7 @@ def test_query_reads_storage_time_bounded_by_send_time() -> None:
     # the range column of `ix_thread_inbox_order (tenant_id, last_message_at)`
     assert "t.last_message_at >= :sent_since" in sql
     assert "m.ingested_at >= :stored_since" in sql
-    assert "(m.posted_at >= :sent_since OR m.posted_at IS NULL)" in sql
+    assert "m.posted_at >= :sent_since" in sql
     assert "m.direction = 'inbound'" in sql
     assert "ORDER BY m.ingested_at DESC, m.id DESC LIMIT 1" in sql
     # RLS scopes the tenant: no hand-written tenant filter

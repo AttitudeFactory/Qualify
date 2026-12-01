@@ -16,9 +16,11 @@ What counts:
 - chats only (`threads.channel` in `SOUND_CHANNELS`), never public comments;
 - stored in the last `FRESH_WINDOW` (a tab back from a long disconnection does not
   replay), and **sent** in the last `SENT_WINDOW`: a history backfill or a first
-  connection stores old conversations «now», and those never sound. A message whose
-  send instant is unknown (`posted_at` NULL, the re-sync path when Meta gives no
-  `created_time`) is judged by its storage instant.
+  connection stores old conversations «now», and those never sound. A message with no
+  send instant (`posted_at` NULL: only when Meta's `created_time` fails to parse — the
+  Instagram reads always ask for it, WhatsApp always sends a timestamp) does not sound:
+  with the send bound inside the index condition the query stays on
+  `ix_message_thread`.
 
 **Cost.** The send bound is what makes it cheap: a chat that got a message sent in the
 last hour has `threads.last_message_at` inside that hour too (both ingestions keep it
@@ -62,7 +64,7 @@ SELECT m.ingested_at AS stored_at, m.id AS message_id
    AND t.channel IN :channels
    AND m.direction = 'inbound'
    AND m.ingested_at >= :stored_since
-   AND (m.posted_at >= :sent_since OR m.posted_at IS NULL)
+   AND m.posted_at >= :sent_since
  ORDER BY m.ingested_at DESC, m.id DESC
  LIMIT 1
 """

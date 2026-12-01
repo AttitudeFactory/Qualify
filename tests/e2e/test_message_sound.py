@@ -37,25 +37,53 @@ def _shot(page, name: str) -> None:  # noqa: ANN001 — a Playwright Page
         page.screenshot(path=str(Path(_SHOTS) / f"{name}.png"), full_page=False)
 
 
+#: An audio player that never leaves «suspended» (a browser that has not allowed audio).
+_LOCKED_AUDIO = """
+(() => {
+  class LockedAudio {
+    constructor() { this.state = "suspended"; this.currentTime = 0; this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    createBuffer() { return {}; }
+    createBufferSource() { return { connect() {}, start() {} }; }
+  }
+  window.AudioContext = LockedAudio;
+  window.webkitAudioContext = LockedAudio;
+})();
+"""
+
+
 def _count(page) -> int:  # noqa: ANN001
     return int(page.evaluate("window.__qualifyChimeCount || 0"))
 
 
-def _bump(tenant_id: uuid.UUID, thread_id: str, *, inbound: bool) -> None:
-    """What an ingestion does to the chat row when a message arrives."""
+def _bump(
+    tenant_id: uuid.UUID, thread_id: str, *, inbound: bool, sent_ago: timedelta = timedelta(0)
+) -> None:
+    """What an ingestion does when a message arrives: the message row (stored NOW, by the
+    database clock) and the chat row's `GREATEST` of the send instants. `sent_ago` makes
+    a late arrival (the fallback sync, a backlog)."""
+    from qualify_api.inbox.models import Message, Thread
     from qualify_shared.db.session import tenant_session
-    from sqlalchemy import text
 
-    now = datetime.now(UTC)
+    sent = datetime.now(UTC) - sent_ago
     with tenant_session(tenant_id) as session:
-        session.execute(
-            text(
-                "UPDATE threads SET last_message_at = :now"
-                + (", last_inbound_at = :now" if inbound else "")
-                + " WHERE id = :id"
-            ),
-            {"now": now, "id": uuid.UUID(thread_id)},
+        thread = session.get(Thread, uuid.UUID(thread_id))
+        assert thread is not None
+        session.add(
+            Message(
+                tenant_id=tenant_id,
+                thread_id=thread.id,
+                connection_id=thread.connection_id,
+                external_message_id=f"e2e-sound-{uuid.uuid4().hex[:10]}",
+                direction="inbound" if inbound else "outbound",
+                text="¿Tienen domicilio?" if inbound else "Sí, hasta las 9",
+                posted_at=sent,
+                shape_version="e2e-sound",
+            )
         )
+        thread.last_message_at = max(thread.last_message_at or sent, sent)
+        if inbound:
+            thread.last_inbound_at = max(thread.last_inbound_at or sent, sent)
 
 
 def _wait_for_count(page, want: int, timeout_ms: int = _BEAT_MS) -> None:  # noqa: ANN001
@@ -101,14 +129,15 @@ def test_customer_messages_sound_once_and_replies_do_not(chats_page) -> None:  #
     page.wait_for_timeout(35_000)  # the next beat sees the same instant: no repeat
     assert _count(page) == played + 1
 
-    # Instagram too, while the owner is on another screen (navigation keeps one beat).
+    # Instagram too, while the owner is on another screen (navigation keeps one beat),
+    # and the message arrives late: sent 10 min ago, stored now (the fallback sync).
     page.goto(f"{base}/planner")
     page.wait_for_function("!!window.qualifyChime", timeout=60_000)
     played = _count(page)
     page.mouse.click(5, 5)  # a fresh document needs its own tap
     expect(page.locator("html")).to_have_attribute("data-chime-audio", "ready")
     page.evaluate("window.qualifyChime.test()")
-    _bump(tenant_id, chats["instagram_open"], inbound=True)
+    _bump(tenant_id, chats["instagram_open"], inbound=True, sent_ago=timedelta(minutes=10))
     _wait_for_count(page, played + 2)
 
 
@@ -144,4 +173,38 @@ def test_settings_show_the_state_and_mute(chats_page) -> None:  # noqa: ANN001
     page.evaluate("at => window.qualifyChime.ring({t: 'x', at: at, now: Date.now()})", future)
     assert _count(page) == played
     main.get_by_role("button", name="Activar sonido").click()
+    expect(page.locator("html")).to_have_attribute("data-chime-pref", "on")
+
+
+def test_notice_on_a_phone_chat_leaves_the_reply_box_free(chats_page) -> None:  # noqa: ANN001
+    """UX review (c): at 375 px the «activa el sonido» card must not cover the chat's
+    reply box. Test Chrome allows audio by itself, so the page gets an audio player that
+    stays «suspended» whatever the taps — the iPhone-like locked browser."""
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.add_init_script(_LOCKED_AUDIO)
+    page.goto(
+        f"{base}/whatsapp?tab=chats&cuenta={ids['whatsapp_connection']}"
+        f"&chat={ids['whatsapp_open']}&filtro=por-responder&desde=por-responder"
+    )
+    expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
+    page.wait_for_function("!!window.qualifyChime", timeout=60_000)
+    expect(page.locator("html")).to_have_attribute("data-chime-audio", "locked")
+    notice = page.locator(".q-chime-notice")
+    expect(notice).to_be_visible()
+    expect(notice).not_to_have_attribute("role", "status")
+    expect(notice).not_to_have_attribute("aria-live", "polite")
+    composer = page.locator(".q-chat-thread .q-reply-box").first
+    expect(composer).to_be_visible()
+    card, box = notice.bounding_box(), composer.bounding_box()
+    assert card and box
+    assert card["y"] + card["height"] <= box["y"], (card, box)
+    _shot(page, "sonido-aviso-chat-375")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    notice.get_by_role("button", name="Ahora no").click()
+    expect(notice).to_be_hidden()
+    expect(page.locator("html")).to_have_attribute("data-chime-later", "1")
+    # «Ahora no» only hides the card: the sound stays on.
     expect(page.locator("html")).to_have_attribute("data-chime-pref", "on")
