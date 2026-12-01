@@ -55,7 +55,10 @@ BACK_ID = "reels-compare-back"
 def _query_script(keys_value: str, kind: str, *, push: bool) -> str:
     """JS that writes `?comparar=` (and `modo=ideas`, so a reload opens the ideas; and
     `lado=competidores` on the competitors' side) — a new history step when `push`, the
-    same step otherwise (✕)."""
+    same step otherwise (✕). Before a push, the list's own entry is rewritten to the same
+    address without `comparar` (so it says `modo=ideas` too): «atrás» lands on an
+    address of the ideas, which `/create`'s on_load treats as warm
+    (`CreativeState._ideas_history_warm`), and «Volver a los reels» finds it to go back to."""
     value = json.dumps(keys_value)
     side = (
         "u.searchParams.set('lado','competidores');"
@@ -63,7 +66,8 @@ def _query_script(keys_value: str, kind: str, *, push: bool) -> str:
         else ("u.searchParams.delete('lado');")
     )
     method = (
-        "window.history.pushState({...window.history.state, qPrevHref: here}, '', t);"
+        "if (here !== list) window.history.replaceState(window.history.state, '', list);"
+        " window.history.pushState({...window.history.state, qPrevHref: list}, '', t);"
         if push
         else "window.history.replaceState(window.history.state, '', t);"
     )
@@ -71,8 +75,8 @@ def _query_script(keys_value: str, kind: str, *, push: bool) -> str:
         "(() => { const here = window.location.pathname + window.location.search;"
         " const u = new URL(window.location.href); u.searchParams.delete('comparar');"
         f" u.searchParams.set('modo','ideas'); {side}"
-        " const q = u.searchParams.toString();"
-        f" const t = u.pathname + '?' + (q ? q + '&' : '') + 'comparar=' + {value};"
+        " const q = u.searchParams.toString(); const list = u.pathname + '?' + q;"
+        f" const t = list + (q ? '&' : '') + 'comparar=' + {value};"
         f" if (here !== t) {{ {method} }} }})();"
     )
 
@@ -116,6 +120,9 @@ class AccountCompareState(rx.State):
     keys: list[str] = []
     kind: str = ""
     columns: list[dict[str, str]] = []
+    #: The same columns for the phone cards, each best reel under its own play key
+    #: (`vm.phone_columns`): the table and the cards are both mounted.
+    phone_columns: list[dict[str, str]] = []
     rows: list[vm.CompareRow] = []
     tail_rows: list[vm.CompareRow] = []
     freshness: str = ""
@@ -129,6 +136,7 @@ class AccountCompareState(rx.State):
         self.load_error = ""
         self.keys = []
         self.columns = []
+        self.phone_columns = []
         self.rows = []
         self.tail_rows = []
         self.freshness = ""
@@ -143,6 +151,7 @@ class AccountCompareState(rx.State):
         self.keys = list(keys)
         self.kind = kind
         self.columns = []
+        self.phone_columns = []
         self.rows = []
         self.tail_rows = []
         self.notice = ""
@@ -279,6 +288,7 @@ class AccountCompareState(rx.State):
             self.notice = shown.notice
             self.kind = shown.kind
             self.columns = shown.columns
+            self.phone_columns = vm.phone_columns(shown.columns)
             self.rows = shown.rows
             self.tail_rows = shown.tail_rows
             self.freshness = shown.freshness
@@ -649,8 +659,9 @@ def _cards() -> rx.Component:
     reels = card(
         rx.vstack(
             rx.text(vm.BEST_REEL, size="2", weight="medium"),
+            # its own play keys: a press here never starts the hidden table's player too
             rx.foreach(
-                S.columns,
+                S.phone_columns,
                 lambda c: rx.box(_handle(c["handle_wrap"]), _reel(c), class_name="q-compare__line"),
             ),
             spacing="2",

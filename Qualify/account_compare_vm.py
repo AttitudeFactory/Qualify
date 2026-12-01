@@ -31,7 +31,7 @@ from qualify_api.referentes.reel_store import Idea
 from qualify_api.referentes.reels import NETWORK_LABELS
 from qualify_api.referentes.reviewed_reels import KIND_COMPETENCIA
 
-from . import reels_ideas_vm
+from . import reels_badges_vm, reels_ideas_vm
 from .creators_vm import (
     BEST,
     COMPARE_LOAD_FAILED,
@@ -315,8 +315,9 @@ def _reel_fields(account: ac.ComparedAccount, *, now: datetime) -> dict[str, str
     """The account's best reel in the screen's reel card keys (`reels_ideas_vm.idea_card`)
     — its cover plays it in place — without RF-09's overlay (the lift and the badges): «en
     ascenso» and «Top 10 %» are rows of the comparison already; its views in words."""
-    # RF-09's overlay (`reels_badges_view`) reads these keys: empty, nothing is painted
-    quiet = {"lift": "", "lift_tone": "", "lift_views": "", "rising": "", "top_rubro": ""}
+    # RF-09's overlay (`reels_badges_view`) reads these keys: «no badge», nothing painted,
+    # and the cover button keeps its accessible name («Ver el reel aquí»)
+    quiet = dict(reels_badges_vm.NO_BADGES)
     reel = account.best_reel
     if reel is None:
         return {"key": "", "has_reel": "", "reel_views": MISSING, **quiet}
@@ -378,6 +379,20 @@ def screen(
     return CompareScreen(
         columns=columns, rows=rows, tail_rows=tail, freshness=freshness, kind=kind, notice=notice
     )
+
+
+#: The phone cards' copy of each best reel plays under its own key: the table and the
+#: cards are both mounted (CSS shows one), and one key would start two players at once.
+PHONE_KEY = "m:"
+
+
+def phone_columns(columns: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """`columns` for the phone cards: the best reel's `key` prefixed (`PHONE_KEY`), so a
+    press there plays only that copy — never the hidden table's too."""
+    return [
+        {**column, "key": f"{PHONE_KEY}{column['key']}" if column.get("key") else ""}
+        for column in columns
+    ]
 
 
 def is_competitors(kind: str) -> bool:

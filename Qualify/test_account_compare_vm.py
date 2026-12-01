@@ -152,6 +152,8 @@ def test_screen_marks_mejor_as_a_word_and_keeps_the_order() -> None:
     # RF-09's overlay stays off the comparison's reel: its badges are rows here
     for column in shown.columns:
         assert column["rising"] == column["top_rubro"] == column["lift_views"] == ""
+        # …and its cover button keeps its accessible name
+        assert column["cover_label"] == "Ver el reel aquí"
     assert shown.freshness == "Datos de: @uno hace 2 días · @dos hace 2 días · @tres hace 2 días"
 
 

@@ -137,6 +137,8 @@ def test_two_open_it_with_its_own_address() -> None:
     assert state.keys == ["instagram:uno", "instagram:dos"]
     script = str(events[1])
     assert "pushState" in script and "comparar=" in script
+    # the list's entry is rewritten first, so «atrás» lands on `?modo=ideas`
+    assert script.index("replaceState") < script.index("pushState")
     assert "instagram:uno,instagram:dos" in script
 
 
@@ -166,6 +168,12 @@ async def test_the_comparison_reads_what_is_stored(world: ac.MemoryCompareStore)
     assert [c.best for c in views.cells] == [True, False, False]
     assert state.tail_rows == []  # «Top 10 %» hidden: nobody has it
     assert "labels" in world.calls and "verdicts" in world.calls
+    # the phone cards' copy of each best reel plays under its own key: a press never
+    # starts the hidden table's player too (review, RF-09 rebase)
+    table = [c["key"] for c in state.columns]
+    phone = [c["key"] for c in state.phone_columns]
+    assert all(table) and phone == [f"{vm.PHONE_KEY}{k}" for k in table]
+    assert not set(table) & set(phone)
 
 
 async def test_another_business_never_sees_the_first_ones(world: ac.MemoryCompareStore) -> None:
@@ -353,6 +361,9 @@ def test_the_ideas_history_step_keeps_the_workspace() -> None:
     the ideas for «Cargando el generador» (it would remount the screen and lose its side)."""
     from .creative_state import CreativeState
 
+    def at(params: dict[str, str]) -> Any:
+        return SimpleNamespace(url=SimpleNamespace(query_parameters=params))
+
     warm = SimpleNamespace(
         _create_loaded_identity=("t", "b", "s"),
         create_entered=True,
@@ -360,13 +371,21 @@ def test_the_ideas_history_step_keeps_the_workspace() -> None:
         gen_mode="discover",
         _brand_id="b",
         _create_session_id=lambda: "s",
+        router=at({"modo": "ideas", "comparar": "instagram:a,instagram:b"}),
     )
     assert CreativeState._ideas_history_warm(warm)
+    # back on the list (`?modo=ideas` without `comparar`): warm too
+    assert CreativeState._ideas_history_warm(
+        SimpleNamespace(**{**vars(warm), "router": at({"modo": "ideas"})})
+    )
     for change in (
         {"gen_mode": "create"},
         {"create_loading": True},
         {"_create_session_id": lambda: "otro"},
         {"_create_loaded_identity": ()},
+        # another mode of /create, or an address that is not the ideas': loads as before
+        {"router": at({"modo": "variaciones"})},
+        {"router": at({})},
     ):
         cold = SimpleNamespace(**{**vars(warm), **change})
         assert not CreativeState._ideas_history_warm(cold)

@@ -4891,14 +4891,21 @@ class CreativeState(rx.State):
     def _ideas_history_warm(self) -> bool:
         """RF-10: this `load_create` is a history step of «Ideas para tus reels» on the page
         already loaded — the same business, the same socket, the ideas on screen and not
-        loading: the workspace stays (like `_clip_editor_history_warm`)."""
+        loading, and the address still the ideas' (`?modo=ideas`; «Comparar cuentas» keeps
+        it on both of its entries): the workspace stays (like `_clip_editor_history_warm`).
+        Another `modo` of /create loads as before (review)."""
         identity = self._create_loaded_identity
+        try:
+            params = self.router.url.query_parameters
+        except AttributeError:  # no router outside a request (tests)
+            params = {}
         return bool(
             len(identity) == 3
             and all(identity)
             and self.create_entered
             and not self.create_loading
             and self.gen_mode == "discover"
+            and create_mode_from_query(params) == IDEAS_MODE
             and identity[1:] == (self._brand_id, self._create_session_id())
         )
 
