@@ -184,6 +184,12 @@ class WhatsAppInboxRepository(Protocol):
         second message or a payment already confirmed changes nothing. True if moved."""
         ...
 
+    def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
+        """m-25192036: stamp the working cart's `order_touched_at` while a person has the
+        chat (the engine does not step then), so the customer who keeps writing does not
+        lose the cart on resume. Only that key; no cart, no change. True if stamped."""
+        ...
+
 
 def _check_status(status: str) -> None:
     if status not in DELIVERY_STATUSES:
@@ -332,6 +338,18 @@ _MARK_PAYMENT_REVIEW = text(
            updated_at = now()
      WHERE thread_id = :thread_id AND tenant_id = :tenant_id
        AND context->'_payment'->>'status' = 'awaiting'
+    """
+)
+
+# m-25192036: only the cart's activity stamp, and only when there is a working cart.
+_TOUCH_ORDER_ACTIVITY = text(
+    """
+    UPDATE whatsapp_thread_state
+       SET context = jsonb_set(context, '{order_touched_at}', to_jsonb(CAST(:at AS text)))
+     WHERE thread_id = :thread_id AND tenant_id = :tenant_id
+       AND (jsonb_typeof(context->'order') = 'array'
+            AND jsonb_array_length(context->'order') > 0
+            OR context->'order_confirmed' = 'true'::jsonb)
     """
 )
 
@@ -528,6 +546,14 @@ class PostgresWhatsAppInboxRepository:
                     "message_id": message_id,
                     "at": at.isoformat(),
                 },
+            )
+        return bool(result.rowcount)
+
+    def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
+        with self._session() as session:
+            result = session.execute(
+                _TOUCH_ORDER_ACTIVITY,
+                {"thread_id": thread_id, "tenant_id": tenant_id, "at": at.isoformat()},
             )
         return bool(result.rowcount)
 
@@ -769,6 +795,16 @@ class MemoryWhatsAppInboxRepository:
         if not isinstance(payment, dict) or payment.get("status") != "awaiting":
             return False
         payment.update(status="review", review_message_id=message_id, review_at=at.isoformat())
+        return True
+
+    def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
+        entry = self.states.get(thread_id)
+        if entry is None or entry[0] != tenant_id:
+            return False
+        context = entry[1].context
+        if not (context.get("order") or context.get("order_confirmed") is True):
+            return False
+        context["order_touched_at"] = at.isoformat()
         return True
 
 

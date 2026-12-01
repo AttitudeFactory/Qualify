@@ -617,6 +617,8 @@ def whatsapp_messages_handler(
                         "review_at": at.isoformat(),
                     }
         if stored is not None and stored.paused_at is not None:
+            # A person has the chat; the customer still writes: the cart stays alive.
+            tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=thread_id, at=clock())
             return
         menu = ctx.menu()
         if menu is None:
@@ -669,6 +671,7 @@ def whatsapp_messages_handler(
                     archived = archived or (written and had_order)
                     context.pop(CTX_ORDER, None)
                     context.pop(CTX_ORDER_CONFIRMED, None)
+                    context.pop(CTX_ORDER_NOTICE, None)
                 choice = action.summary.get("payment")
                 if isinstance(choice, dict):
                     # m-24955648: the choice becomes the payment record a person follows.
@@ -972,6 +975,7 @@ def whatsapp_messages_handler(
                     at=now,
                 )
         if stored is not None and stored.paused_at is not None:
+            tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=upsert.thread_id, at=now)
             return upsert.thread_id
         context = dict(stored.context) if stored is not None else {}
         context[CTX_HANDOFF] = {

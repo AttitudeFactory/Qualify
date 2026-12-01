@@ -1188,4 +1188,5 @@ def test_the_picker_card_of_a_mixed_currency_cart_prints_one_total_per_currency(
     )
     caption = row.payload["image"]["caption"]
     assert "Total: COP 15.000 + USD 9" in caption  # never a sum, never converted
-    assert "Te confirmamos el monto en bolívares." in caption
+    assert caption.endswith("te confirma cuánto pagar en bolívares.")
+    assert "Te confirmamos" not in caption
