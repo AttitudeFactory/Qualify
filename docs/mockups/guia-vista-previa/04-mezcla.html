@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4 · Partes creadas y sin crear</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="guia.css">
+<script src="../editor-unico/mock.js"></script>
+<script src="guia.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-reproduccion.html">1 · Reproducción</a> · <a href="02-sin-reel.html">2 · Sin reel</a> · <a href="03-pausa.html">3 · Pausa</a> · <b>4 · Mezcla</b> · <a href="05-accesibilidad.html">5 · Accesibilidad</a></nav>
+  <h1 class="mk-title">4 · Mezcla: una parte creada, una guía del reel y una descripción</h1>
+  <p class="mk-sub">El dueño probó la parte con IA 1 («Probar esta parte»): ya está <b>Lista</b> y se ve su vista previa, a todo color, sin cápsulas ni borde punteado. La parte con IA 2 sigue sin crear y viene del reel: <b>guía del reel</b>. La parte con IA 3 la agregó él y no viene del reel: <b>lo que contó</b>. Así el dueño ve de un vistazo qué ya es suyo y qué todavía es una guía.</p>
+
+  <h2 class="mk-h3">La secuencia</h2>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">0:02 · Parte con IA 1 · Lista</span>
+      <script type="application/json" data-pv>{"mode":"own","base":"pic-c"}</script>
+      <span class="mk-moment__c">Su vista previa, como la dibuja 05-resultado (firmado). Nada encima: ya es lo que vas a recibir.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">0:06 · Parte con IA 2 · sin crear</span>
+      <script type="application/json" data-pv>{"mode":"guide","n":2,"base":"pic-reel"}</script>
+      <span class="mk-moment__c">Guía del reel: atenuada, muda, punteada.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">0:10 · Parte con IA 3 · sin crear</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":3,"base":"pic-a","brief":"Primer plano del vaso con granola, la mano lo levanta y lo acerca a la cámara."}</script>
+      <span class="mk-moment__c">Lo que contaste, sobre su primera referencia (una foto), quieta y atenuada.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">0:13 · Foto 1</span>
+      <script type="application/json" data-pv>{"mode":"own","base":"pic-a","text":"Solo los martes"}</script>
+      <span class="mk-moment__c">Tuya.</span></div>
+  </div>
+
+  <p class="mk-signed"><b>Firmado por Deivid (2026-11-30):</b> P1 · B (opacidad 0,6 y poco color), P2 · B, P3 · A, P4 · A, P6 · A, y P5 · A con su cambio: detrás de la descripción va primero la <b>primera referencia de la parte</b> (foto o primer cuadro de un video; los audios se saltan), si no la <b>foto del producto</b>, si no el <b>recuadro oscuro de hoy</b>, siempre atenuado y quieto. <s>Descartada en P5: B, solo el fondo liso.</s></p>
+
+  <h2 class="mk-h3">El fondo de las partes sin reel en esta mezcla: los cuatro casos</h2>
+  <p class="mk-p">El mismo video con otras partes sin reel, para ver la regla firmada junto a una parte lista y una guía. Debajo de cada cuadro, lo que hay en las pistas de referencia bajo esa parte.</p>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">Referencia foto</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":3,"base":"pic-a","brief":"Primer plano del vaso con granola, la mano lo levanta y lo acerca a la cámara."}</script>
+      <span class="mk-refs"><span class="pick">✓ Foto de referencia 2 · 0:08–0:12</span></span>
+      <span class="mk-moment__c">La foto, quieta y atenuada.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Referencia video</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":3,"base":"pic-b","brief":"Primer plano del vaso con granola, la mano lo levanta y lo acerca a la cámara."}</script>
+      <span class="mk-refs"><span class="pick">✓ Video de referencia 1 · 0:08–0:12</span></span>
+      <span class="mk-moment__c">Su primer cuadro, quieto.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Audio que se salta</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":3,"base":"pic-a","brief":"Primer plano del vaso con granola, la mano lo levanta y lo acerca a la cámara."}</script>
+      <span class="mk-refs"><span class="skip">Audio de referencia 1 · 0:08–0:12</span><span class="pick">✓ Foto de referencia 2 · 0:09–0:12</span></span>
+      <span class="mk-moment__c">El audio no se ve: va la foto siguiente.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Sin referencias</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":3,"base":"pic-c","brief":"Primer plano del vaso con granola, la mano lo levanta y lo acerca a la cámara."}</script>
+      <span class="mk-refs"><span>(ninguna)</span><span class="pick">✓ Foto del producto</span></span>
+      <span class="mk-moment__c">Sin producto tampoco: el recuadro oscuro (pantalla 2, caso e).</span></div>
+  </div>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · El reloj en la parte con IA 2 (guía), con la 1 ya lista</h2>
+    <template id="s4a">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Ideas para tus reels</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body">
+        <div class="ed">
+          <div class="ed__top">
+            <div class="preview"><script type="application/json" data-pv>{"mode":"guide","n":2,"base":"pic-reel","sound":false}</script></div>
+            <div class="ed__side"></div>
+          </div>
+          <script type="application/json" data-tl>
+          {"total":15,"t":6,"chosen":"",
+           "media":[{"id":"a1","kind":"ai","name":"Parte con IA 1","mode":"same","start":0,"len":4,"state":"ready","pic":"pic-c"},
+            {"id":"a2","kind":"ai","name":"Parte con IA 2","mode":"same","start":4,"len":4},
+            {"id":"a3","kind":"ai","name":"Parte con IA 3","mode":"new","start":8,"len":4,"pic":"pic-c"},
+            {"id":"f1","kind":"photo","name":"Foto 1","start":12,"len":3,"pic":"pic-a"}],
+           "joins":[{"at":4,"kind":"corte","label":"Corte"},{"at":8,"kind":"corte","label":"Corte"},{"at":12,"kind":"corte","label":"Corte"}],
+           "texts":[{"id":"t1","name":"«Solo los martes»","start":12,"len":3}],
+           "status":""}
+          </script>
+        </div>
+      </div>
+      <footer class="step-foot"><div class="step-foot__row"><button class="btn solid" type="button">Siguiente</button></div></footer>
+    </template>
+    <div class="mk-row" data-pair="s4a"
+      data-note-phone="La pista ya dice el estado de cada parte (Lista · sin crear con su punteado); el cuadro de arriba lo repite con la misma lógica: punteado = todavía no es tuyo."
+      data-note-desk="Una parte que se está creando («En fila», «Creando») sigue mostrando su guía (o su descripción) hasta que su vista previa esté lista; «No salió» o «Venció» también, con su tarjeta de hoy debajo de la pista (D15)."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>B · La copia del reel ya no está (más de 30 días) o no carga</h2>
+    <template id="s4b">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Ideas para tus reels</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body">
+        <div class="ed">
+          <div class="ed__top">
+            <div class="preview"><script type="application/json" data-pv>{"mode":"brief","n":2,"base":"pic-c","brief":"Una mano sirve el yogur en el vaso, en primer plano.","sound":false}</script></div>
+            <div class="ed__side"></div>
+          </div>
+          <script type="application/json" data-tl>
+          {"total":15,"t":6,"chosen":"",
+           "media":[{"id":"a1","kind":"ai","name":"Parte con IA 1","mode":"same","start":0,"len":4,"state":"ready","pic":"pic-c"},
+            {"id":"a2","kind":"ai","name":"Parte con IA 2","mode":"same","start":4,"len":4},
+            {"id":"a3","kind":"ai","name":"Parte con IA 3","mode":"new","start":8,"len":4,"pic":"pic-c"},
+            {"id":"f1","kind":"photo","name":"Foto 1","start":12,"len":3,"pic":"pic-a"}],
+           "joins":[{"at":4,"kind":"corte","label":"Corte"},{"at":8,"kind":"corte","label":"Corte"},{"at":12,"kind":"corte","label":"Corte"}],
+           "status":""}
+          </script>
+        </div>
+      </div>
+      <footer class="step-foot"><div class="step-foot__row"><button class="btn solid" type="button">Siguiente</button></div></footer>
+    </template>
+    <div class="mk-row" data-pair="s4b"
+      data-note-phone="Sin aviso de error: si el servidor ya no tiene la copia del reel (se borra a los 30 días) o el video no carga en ~15 s, la parte cae a su descripción, con el fondo de la regla firmada (aquí, la foto del producto), en silencio. Lo que importa (qué hará la IA) sigue ahí."
+      data-note-desk="Orden de lo que se muestra en una parte con IA sin crear: 1) su tramo del reel; 2) lo que contó el dueño, sobre su primera referencia, la foto del producto o el recuadro oscuro; 3) «Falta contar qué pasa en la parte con IA n.». Nunca el aviso «No pudimos mostrar…» de un video propio roto: no es suyo ni se puede arreglar."></div>
+  </section>
+  </div>
+</div>
+</body>
+</html>

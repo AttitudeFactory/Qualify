@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2 · Parte con IA sin reel</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="guia.css">
+<script src="../editor-unico/mock.js"></script>
+<script src="guia.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-reproduccion.html">1 · Reproducción</a> · <b>2 · Sin reel</b> · <a href="03-pausa.html">3 · Pausa</a> · <a href="04-mezcla.html">4 · Mezcla</a> · <a href="05-accesibilidad.html">5 · Accesibilidad</a></nav>
+  <h1 class="mk-title">2 · Una parte con IA que no viene de un reel: se ve lo que contaste</h1>
+  <p class="mk-sub">Un video armado por el dueño (sin reel): Video 1 suyo, la parte con IA 1 («Nueva, con tu producto», agregada con «Agregar → Parte con IA») y la Foto 1. Mientras el reloj está en la parte con IA, el cuadro muestra lo que el dueño escribió en <b>«¿Qué pasa en esta parte?»</b> durante todos sus segundos. La letra es la del sistema, blanca sobre negro, nunca la de su marca, para que no se confunda con un texto que va en el video.</p>
+
+  <p class="mk-signed"><b>Firmado por Deivid (2026-11-30) · P5, opción A con un cambio suyo.</b> Detrás de la descripción va lo primero que exista: (1) <b>la primera referencia de esa parte</b>, la primera de sus pistas de referencia ordenada por inicio y fila; si es un video, su primer cuadro; los audios se saltan y se toma la siguiente foto o video. (2) Si la parte no tiene referencias, <b>la foto del producto</b>. (3) Si tampoco hay producto, <b>el recuadro oscuro de hoy</b>. Lo que vaya, siempre <b>atenuado y quieto</b>. <s>Descartada: B, solo el fondo liso con el velo.</s></p>
+
+  <h2 class="mk-h3">De dónde sale el fondo: los casos firmados</h2>
+  <p class="mk-p">Debajo de cada cuadro se ve qué hay en las pistas de referencia bajo la parte con IA 1 (de 0:03 a 0:08) y cuál se elige. «Bajo la parte» = las referencias que el contrato le asigna a esa parte (<code>references_for_parts</code>: más de medio segundo encima; videos y audios solo en las partes «Nueva»).</p>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">a · Referencia foto</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-refs"><span class="pick">✓ Foto de referencia 1 · 0:03–0:06 · fila 1</span><span>Video de referencia 1 · 0:05–0:08</span></span>
+      <span class="mk-moment__c">La foto empieza antes: va ella.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">b · Referencia video</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-b","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-refs"><span class="pick">✓ Video de referencia 1 · 0:03–0:08</span><span>Foto de referencia 1 · 0:04–0:06</span></span>
+      <span class="mk-moment__c">El video empieza antes: va su <b>primer cuadro</b>, quieto. No se reproduce.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">c · Un audio, que se salta</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-refs"><span class="skip">Audio de referencia 1 · 0:03–0:08</span><span class="pick">✓ Foto de referencia 1 · 0:05–0:07</span></span>
+      <span class="mk-moment__c">El audio es el primero, pero no se ve: va la siguiente foto o video. Tampoco suena.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">d · Sin referencias</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-c","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-refs"><span>(ninguna bajo esta parte)</span><span class="pick">✓ Foto del producto</span></span>
+      <span class="mk-moment__c">La foto del producto, como el póster de hoy.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">e · Ni referencias ni producto</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-refs"><span>(ninguna)</span><span class="pick">✓ Recuadro oscuro de hoy</span></span>
+      <span class="mk-moment__c">La tarjeta lisa de hoy (<code>.q-edit-seq__card</code>).</span></div>
+  </div>
+  <p class="mk-p"><b>Empate:</b> si una foto y un video de referencia empiezan en el mismo segundo, va el de la fila más alta de su pista. Si también empatan en fila, va la foto, porque su pista va primero en la pantalla. Un audio solo, sin foto ni video bajo la parte, cuenta como «sin referencias» (caso d).</p>
+
+  <h2 class="mk-h3">La descripción misma</h2>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">Descripción larga</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano, le pone granola y fresas picadas, y al final la cámara sube hasta el letrero del local con la luz de la tarde."}</script>
+      <span class="mk-moment__c">Hasta 4 renglones y «…». El lector de pantalla y el panel tienen la frase entera.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Sin descripción</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":""}</script>
+      <span class="mk-moment__c">La frase que «Siguiente» ya usa (<code>MISSING_DESCRIPTION</code>) y el paso siguiente. El fondo sigue la misma regla.</span></div>
+    <div class="mk-moment is-narrow"><span class="mk-moment__t">Celular angosto</span>
+      <script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano."}</script>
+      <span class="mk-moment__c">Menos de 9rem: sin el renglón «Así lo hará la IA…», 3 renglones.</span></div>
+  </div>
+  <p class="mk-p"><b>Duración:</b> la descripción y su fondo quedan fijos durante los segundos de la parte (1 a 10 s); el reloj y el cabezal siguen avanzando, como en una foto. Si la referencia elegida empieza a mitad de la parte (casos a y c), el fondo es el mismo desde el primer segundo: no cambia a mitad de la parte. No hay barra de tiempo propia: el reloj de la línea de tiempo es el único (ED-10).</p>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · Reproduciendo, el reloj en la parte con IA 1 (caso a: referencia foto)</h2>
+    <template id="s2a">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Crear</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body">
+        <div class="ed">
+          <div class="ed__top">
+            <div class="preview"><script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-a","brief":"Una mano sirve el yogur en el vaso, en primer plano.","sound":false}</script></div>
+            <div class="ed__side"></div>
+          </div>
+          <script type="application/json" data-tl>
+          {"total":10,"t":5,"chosen":"",
+           "media":[{"id":"v1","kind":"video","name":"Video 1","start":0,"len":3,"pic":"pic-b"},
+            {"id":"a1","kind":"ai","name":"Parte con IA 1","mode":"new","start":3,"len":5,"pic":"pic-c"},
+            {"id":"f1","kind":"photo","name":"Foto 1","start":8,"len":2,"pic":"pic-a"}],
+           "joins":[{"at":3,"kind":"corte","label":"Corte"},{"at":8,"kind":"corte","label":"Corte"}],
+           "texts":[{"id":"t1","name":"«2x1 hoy»","start":8,"len":2}],
+           "status":""}
+          </script>
+          <p class="muted" style="font-size:12px;margin:0">Debajo van las pistas de referencia, ya firmadas en <code>docs/mockups/referencias/</code>: en «Fotos de referencia», la Foto de referencia 1, de 0:03 a 0:06. No se dibujan aquí porque no cambian.</p>
+          <p class="muted" style="font-size:12px;text-align:center;margin:0">Esta vista previa es gratis.</p>
+        </div>
+      </div>
+      <footer class="step-foot"><div class="step-foot__row"><button class="btn solid" type="button">Siguiente</button></div></footer>
+    </template>
+    <div class="mk-row" data-pair="s2a"
+      data-note-phone="La descripción va en la mitad de abajo, donde hoy va la tarjeta (.q-edit-seq__card): el ▶ queda libre en el centro. El renglón chico «Así lo hará la IA (lo que contaste)» repite la idea de la etiqueta del reel, para que las dos guías se lean igual."
+      data-note-desk="Si el dueño cambia la descripción o mueve una referencia, el cuadro se actualiza al instante y gratis. Si el texto del dueño («2x1 hoy») cae en esta parte, se dibuja encima en su letra: es suyo y va en el video."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>B · Sin descripción todavía (caso d: sin referencias, con producto)</h2>
+    <template id="s2b">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Crear</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body">
+        <div class="ed">
+          <div class="ed__top">
+            <div class="preview"><script type="application/json" data-pv>{"mode":"brief","n":1,"base":"pic-c","brief":"","sound":false}</script></div>
+            <div class="ed__side"></div>
+          </div>
+          <script type="application/json" data-tl>
+          {"total":10,"t":5,"chosen":"",
+           "media":[{"id":"v1","kind":"video","name":"Video 1","start":0,"len":3,"pic":"pic-b"},
+            {"id":"a1","kind":"ai","name":"Parte con IA 1","mode":"new","start":3,"len":5,"pic":"pic-c"},
+            {"id":"f1","kind":"photo","name":"Foto 1","start":8,"len":2,"pic":"pic-a"}],
+           "joins":[{"at":3,"kind":"corte","label":"Corte"},{"at":8,"kind":"corte","label":"Corte"}],
+           "status":""}
+          </script>
+        </div>
+      </div>
+      <footer class="step-foot"><p class="step-foot__why">Falta contar qué pasa en la parte con IA 1.</p><div class="step-foot__row"><button class="btn solid off" aria-disabled="true" type="button">Siguiente</button></div></footer>
+    </template>
+    <div class="mk-row" data-pair="s2b"
+      data-note-phone="La misma frase que ya dice el pie del paso (MISSING_DESCRIPTION), más «Tócala en la pista para contarlo.»: el cuadro no es un botón (el ▶ está en el centro), así que dice dónde se hace."
+      data-note-desk="Gris (gray-11) sobre negro: se lee (≥ 6,5:1 aun sobre una foto clara) y se distingue de una descripción escrita, que va en blanco. Nunca queda un cuadro vacío."></div>
+  </section>
+  </div>
+</div>
+</body>
+</html>

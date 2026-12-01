@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 · Accesibilidad de la guía</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="guia.css">
+<script src="../editor-unico/mock.js"></script>
+<script src="guia.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-reproduccion.html">1 · Reproducción</a> · <a href="02-sin-reel.html">2 · Sin reel</a> · <a href="03-pausa.html">3 · Pausa</a> · <a href="04-mezcla.html">4 · Mezcla</a> · <b>5 · Accesibilidad</b></nav>
+  <h1 class="mk-title">5 · Lector de pantalla, contraste, sonido y «reducir movimiento»</h1>
+  <p class="mk-sub">Las cápsulas son texto real con su frase entera en <code>aria-label</code> (como la marca de hoy, <code>role="img"</code>). El video de la guía, como cualquier video del cuadro, es <code>aria-hidden</code>: lo que importa se dice con palabras.</p>
+
+  <p class="mk-signed"><b>Firmado por Deivid (2026-11-30):</b> P4 · A, con el sonido activado la cápsula lleva el ícono de sin sonido y el lector dice «sin sonido» <s>(descartada: B, silencio sin aviso)</s>. P6 · A, «No es tu video final.» solo en pausa <s>(descartadas: B siempre; C nunca)</s>.</p>
+
+  <h2 class="mk-h3">Con el sonido activado: la etiqueta avisa que esta parte va muda</h2>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">Sonido desactivado (lo normal)</span>
+      <script type="application/json" data-pv>{"mode":"guide","n":1,"base":"pic-reel","sound":false}</script>
+      <span class="mk-moment__c">No hace falta decir nada: todo está mudo.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Sonido activado</span>
+      <script type="application/json" data-pv>{"mode":"guide","n":1,"base":"pic-reel","sound":true}</script>
+      <span class="mk-moment__c">El ícono de sin sonido delante de la etiqueta y «sin sonido» para el lector (P4 · Firmado por Deivid, 2026-11-30: A; descartada B, sin aviso).</span></div>
+    <div class="mk-moment is-narrow"><span class="mk-moment__t">Angosto, sonido activado</span>
+      <script type="application/json" data-pv>{"mode":"guide","n":1,"base":"pic-reel","sound":true,"paused":true}</script>
+      <span class="mk-moment__c">«Guía del reel» + «No es tu video final.» en pausa.</span></div>
+  </div>
+
+  <h2 class="mk-h3">Qué dice el lector de pantalla</h2>
+  <table class="mk-table">
+    <tr><th>Momento</th><th>Qué se dice</th><th>Cómo</th></tr>
+    <tr><td>Reproduciendo, entra en una parte guía</td><td>Nada nuevo en voz alta (como hoy: la marca no se anuncia mientras corre el video; si se anunciara cada parte, el lector hablaría encima del video).</td><td>Las dos cápsulas quedan con su <code>aria-label</code> para quien las recorra.</td></tr>
+    <tr><td>Pausa (o mover «Momento del video») sobre una parte guía</td><td>«Parte con IA 1 · se crea al tocar «Crear». Así lo hará la IA (guía del reel). No es tu video final.»</td><td>Una sola vez, en la región <code>aria-live="polite"</code> que ya existe para el aviso de video roto (<code>.q-edit-seq__live</code>). No se repite si el cabezal se mueve dentro de la misma parte.</td></tr>
+    <tr><td>Fondo de la descripción (primera referencia, producto o recuadro)</td><td>Nada: es imagen de fondo, quieta.</td><td><code>alt=""</code> / <code>aria-hidden</code>, como el póster de hoy.</td></tr>
+    <tr><td>Pausa sobre una parte sin reel</td><td>«Parte con IA 2 · se crea al tocar «Crear». Así lo hará la IA (lo que contaste): Una mano sirve el yogur en el vaso, en primer plano.»</td><td>Igual. La frase entera, aunque en el cuadro se corte con «…».</td></tr>
+    <tr><td>Pausa sobre una parte sin descripción</td><td>«Parte con IA 2 · se crea al tocar «Crear». Falta contar qué pasa en la parte con IA 2. Tócala en la pista para contarlo.»</td><td>Igual.</td></tr>
+    <tr><td>Sonido activado, en una parte guía</td><td>Se suma «, sin sonido» a la etiqueta.</td><td>El ícono es <code>aria-hidden</code>; la palabra va en el <code>aria-label</code>.</td></tr>
+    <tr><td>El control «Momento del video»</td><td>Sin cambio: «0:02 de 0:15».</td><td><code>aria-valuetext</code> de hoy.</td></tr>
+  </table>
+
+  <h2 class="mk-h3">Contraste</h2>
+  <table class="mk-table">
+    <tr><th>Elemento</th><th>Letra</th><th>Fondo</th><th>Relación (peor caso)</th><th>Pide AA</th></tr>
+    <tr><td>Cápsulas (marca y etiqueta)</td><td><code>white-a12</code></td><td><code>black-a10</code> sobre un cuadro blanco</td><td>≈ 11:1</td><td>4,5:1 ✓</td></tr>
+    <tr><td>Descripción</td><td><code>white-a12</code></td><td><code>black-a8</code> sobre foto atenuada y velo iris</td><td>≈ 12:1</td><td>4,5:1 ✓</td></tr>
+    <tr><td>«Así lo hará la IA (lo que contaste)» y la frase sin descripción</td><td><code>gray-11</code></td><td><code>black-a8</code> sobre foto atenuada</td><td>≥ 6,5:1</td><td>4,5:1 ✓</td></tr>
+    <tr><td>El reel atenuado</td><td colspan="4">No lleva texto encima que dependa de él: es imagen. El atenuado (saturate .4 + opacidad .6 + velo iris) <b>no</b> es lo único que dice «guía»: también lo dicen la palabra de la etiqueta y el borde punteado (2 px <code>--q-ai-edge-plan</code>, ≥ 3:1 contra el fondo del panel, como el bloque «sin crear» de la pista).</td></tr>
+    <tr><td>Tema claro</td><td colspan="4">Cápsulas y descripción son siempre negras con letra blanca (regla «Letras sobre la imagen» de §5.10.1): se leen igual en los dos temas.</td></tr>
+  </table>
+
+  <h2 class="mk-h3">Sonido: el reel nunca suena</h2>
+  <ul class="mk-p">
+    <li>El audio del reel <b>no se reproduce nunca</b>, ni con el sonido activado: no es del dueño, y la parte que hará la IA no lleva ese audio.</li>
+    <li>Hoy la vista previa tiene <b>un solo sonido</b>: el del video propio que está en el cuadro (<code>edit-preview.js</code>, «ONE sound»). No hay pista de música ni de voz aparte en «Arma tu video». Por eso, en una parte guía, hoy hay silencio.</li>
+    <li>Si un día llega una pista de música o la voz del dueño a «Arma tu video», <b>sigue sonando</b> sobre la guía: es suya. Lo único que se calla es el reel (nota para quien construya ese ticket).</li>
+    <li>Un video propio que entra con un fundido sobre la guía empieza a sonar cuando el reloj está en él, como hoy.</li>
+  </ul>
+
+  <h2 class="mk-h3">«Reducir movimiento» (<code>prefers-reduced-motion</code>)</h2>
+  <ul class="mk-p">
+    <li>La guía <b>se reproduce</b> igual cuando el dueño toca ▶: es el contenido que pidió ver, como un video suyo. Nunca arranca sola.</li>
+    <li>Las cápsulas y la descripción aparecen y se van <b>sin desvanecerse</b> (cambio inmediato).</li>
+    <li>El fondo de la descripción es siempre <b>quieto</b> (una foto o el primer cuadro de un video de referencia): no se mueve nunca, con o sin «reducir movimiento».</li>
+    <li>Los fundidos y barridos del plan se ven como hoy en la vista previa (son parte del video, no un adorno de la pantalla). Si Deivid prefiere, se pueden mostrar como corte con «reducir movimiento»: no es parte de este ticket.</li>
+  </ul>
+
+  <h2 class="mk-h3">Teclado y toque</h2>
+  <ul class="mk-p">
+    <li>El cuadro no gana botones nuevos: ▶/❚❚ y el sonido siguen siendo los únicos (44 px en el celular). Las cápsulas no se tocan (<code>pointer-events: none</code>, como la marca de hoy).</li>
+    <li>Para escribir o cambiar la descripción, el camino sigue siendo tocar la parte en la pista → panel → «¿Qué pasa en esta parte?».</li>
+  </ul>
+</div>
+</body>
+</html>

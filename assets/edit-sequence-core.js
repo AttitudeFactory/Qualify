@@ -427,7 +427,73 @@
     return String(block.label || "");
   }
 
+  /* m-25188444: what an AI part not made yet shows under its mark at final time `t`
+     (design signed 2026-11-30, docs/mockups/guia-vista-previa): "guide" — its reel's
+     stretch, from `guide_start` (s of the reel) as its seconds go by, held on its last
+     frame once the stretch is shorter than the part (`hold`, D8) — or, without one or
+     once it failed to load (`failed`, D12), "brief": the owner's description over its
+     still backdrop. `muted` is always true: the reel never sounds (D7). mode "" on any
+     other block, and on an AI block without the guide's fields (switch off). */
+  var GUIDE_END_SLACK = 0.04; // the stretch's last frame, a frame or so before its end
+  var GUIDE_WAIT_MS = 15000; // D12: a guide with no frame after ~15 s falls back
+
+  function aiShows(block, t, failed) {
+    var none = { mode: "", at: 0, hold: false, muted: true };
+    if (!block || block.kind !== "ai" || !block.brief) return none;
+    var span = Number(block.guide_end) - Number(block.guide_start);
+    if (block.guide_url && span > 0 && !failed) {
+      var into = Math.max(Number(t) - Number(block.out_start), 0);
+      var last = Math.max(span - GUIDE_END_SLACK, 0);
+      return {
+        mode: "guide",
+        at: Number(block.guide_start) + Math.min(into, last),
+        hold: into >= last,
+        muted: true,
+      };
+    }
+    return { mode: "brief", at: 0, hold: false, muted: true };
+  }
+
+  /* The guide capsule's accessible name: its words, «…, sin sonido» with the sound on
+     (P4-A), and «No es tu video final.» while paused (P6-A) — all the block's own words
+     (`edit_sequence.py`), never written here. */
+  function guideName(block, sound, paused) {
+    if (!block || !block.guide_label) return "";
+    var name = String(sound ? block.guide_quiet || block.guide_label : block.guide_label);
+    return paused && block.guide_stop ? name + ". " + block.guide_stop : name;
+  }
+
+  /* What a pause on that AI part says once (design 05): the block's `guide_said` (its
+     `guide_said_quiet`, «…, sin sonido», with the sound on: O4) or `brief_said` for what
+     it shows; "" otherwise. */
+  function aiSaid(block, mode, sound) {
+    if (!block) return "";
+    if (mode === "guide") {
+      return String((sound && block.guide_said_quiet) || block.guide_said || "");
+    }
+    if (mode === "brief") return String(block.brief_said || "");
+    return "";
+  }
+
+  /* D12 review: the guide's wait for a frame, one `GUIDE_WAIT_MS` round at a time and
+     ONLY while the sequence plays (paused, some phones never fetch: no verdict) —
+     «ready» (it has a frame), «idle» (paused: stop waiting), «wait» (the network is still
+     bringing it: another round, as `waitVerdict`) or «late» (fall back to the
+     description for THIS visit only — never marked bad: only an `error` does that). */
+  function guideWait(opts) {
+    if (!opts || opts.ready) return "ready";
+    if (!opts.playing) return "idle";
+    return waitVerdict({ ready: false, loading: opts.loading, rounds: opts.rounds }) === "wait"
+      ? "wait"
+      : "late";
+  }
+
   var api = {
+    aiShows: aiShows,
+    guideName: guideName,
+    aiSaid: aiSaid,
+    guideWait: guideWait,
+    GUIDE_WAIT_MS: GUIDE_WAIT_MS,
     aiMark: aiMark,
     aiMarkParts: aiMarkParts,
     cardLabel: cardLabel,
