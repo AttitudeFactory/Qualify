@@ -16,6 +16,8 @@ the task. The main thread keeps only conclusions.
 
 | Work | Send to | Model |
 |---|---|---|
+| **Any decided code change** (code, tests, docs it touches) — the default for writing code (founder, 2026-12-03) | `programador` | sonnet |
+| **Any read beyond a short read of a file you are about to edit**: where/how/who calls, several files, docs, long logs | `lector` | haiku |
 | Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` | opus |
 | Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` | opus |
 | Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` | opus |
@@ -28,8 +30,12 @@ the task. The main thread keeps only conclusions.
 | Run the test suite / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
 | Find where something is across many files | `Explore` | — |
 
+The area agents (opus) above take code only when the change still needs design decisions;
+once it is decided, `programador` writes it. `lector` replaces `Explore` for searches.
+
 Small things stay in the main thread: answering from what is already loaded, a one-line config
-or doc edit, reading one known file.
+or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about
+to edit or review — delegating that costs more tokens than it saves.
 
 ## 2. Writing the brief
 

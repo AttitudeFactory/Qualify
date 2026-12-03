@@ -60,7 +60,7 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 
 **Regla del fundador (2026-10-22): el código y las tareas con muchos logs van a un subagente** cuando el cliente lo admite. La selección de modelo corresponde al cliente y a las preferencias de la sesión. El hilo principal coordina, decide y resume (`qualify-lead`).
 
-## Subagentes (9)
+## Subagentes (11)
 
 | Agente | Modelo en Claude | Dueño de (rutas) | Skills requeridas (abreviadas) |
 |---|---|---|---|
@@ -73,8 +73,12 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 | `market-analyst` | sonnet | Oferta: `docs/*research*`, `*alternativas*`, `ingenieria-inversa-*`, `dolores-*`, `apis-*`, `costos-*`, `comparativa-*` · Vector: `docs/oportunidades-mercado-*.md` · Demanda: `docs/demanda-ventas-*.md` | context |
 | `product-owner` | opus | `docs/backlog-*.md`, `docs/epica-*.md`, tickets de Meegle (Features, Issues, Altas) | context, backlog, business-decisions, copy-es, meegle-ticket, meegle, meegle-altas, lark-admin |
 | `ux-designer` | opus | `docs/perfil-cliente-pyme.md`, `docs/ux-*.md`, skill `qualify-ux`; revisión de experiencia local antes de abrir cada PR que toca lo que ve el cliente; sus sugerencias van a la sección «Sugerencias de UX» del PR (solo sugiere, no escribe código de la app) | context, ux, copy-es, design:user-research, design:design-critique, design:ux-copy, design:accessibility-review |
+| `programador` | sonnet | Ninguna fija: escribe cualquier cambio de código ya decidido (código, pruebas y la documentación que toca); el hilo principal planea, revisa y abre el PR | context, dev-env, migration, copy-es |
+| `lector` | haiku | Ninguna: solo lee. Búsquedas, «dónde está / cómo funciona / quién llama», varios archivos, docs o logs largos; responde con `ruta:línea` | — |
 
-Todos precargan además `durable-findings`. `product-owner` es dueño de los tickets de Meegle y de `docs/backlog-*.md` / `docs/epica-*.md` (vía `qualify-backlog`); el hilo principal le delega y corre el desafío del arquitecto y datasci.
+**Pareja para ahorrar tokens (fundador, 2026-12-03).** El hilo principal no escribe código ni hace lecturas amplias: el código ya decidido va a `programador` (Sonnet) y toda lectura que no sea corta va a `lector` (Haiku). Los agentes de área en Opus reciben código solo cuando el cambio todavía necesita decisiones de diseño. **Única excepción:** una lectura corta y puntual (una ruta conocida, solo las partes necesarias, menos de unas 200 líneas) de un archivo que el hilo principal va a editar o revisar la sigue haciendo él, porque delegarla cuesta más de lo que ahorra. Regla completa en `CLAUDE.md` y `qualify-lead`.
+
+Los nueve agentes de área precargan además `durable-findings`. `product-owner` es dueño de los tickets de Meegle y de `docs/backlog-*.md` / `docs/epica-*.md` (vía `qualify-backlog`); el hilo principal le delega y corre el desafío del arquitecto y datasci.
 
 ## Skills propias de Qualify
 
