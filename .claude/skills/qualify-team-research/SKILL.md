@@ -17,6 +17,8 @@ ADR, a vendor choice) — research without one gets parked.
   `vector` where it is heading, `demanda` what buyers require). Most questions need one or two.
 - `principal-architect` — buy-vs-build, vendor, schema or Meta-platform questions.
 - `data-scientist-fde` — model, prompt or vendor-quality questions (measures on real data).
+- `lector` (Haiku) — what the repo already has or does (code, docs, past decisions); never the
+  main thread reading widely itself.
 
 ## 2. Investigate (parallel)
 
