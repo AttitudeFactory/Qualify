@@ -19,8 +19,8 @@ PHOTO_ACCEPT: dict[str, list[str]] = {
 
 TOO_HEAVY_TEXT = f"pesa más de {PHOTO_MAX_MB} MB. Elige una foto más liviana."
 TOO_HEAVY_MANY_TEXT = f"pesan más de {PHOTO_MAX_MB} MB. Elige fotos más livianas."
-WRONG_TYPE_TEXT = "no es una foto que podamos usar. Elige una foto de tu galería del teléfono."
-WRONG_TYPE_MANY_TEXT = "no son fotos que podamos usar. Elige fotos de tu galería del teléfono."
+WRONG_TYPE_TEXT = "no es una foto que podamos usar. Elige una foto de tu dispositivo."
+WRONG_TYPE_MANY_TEXT = "no son fotos que podamos usar. Elige fotos de tu dispositivo."
 TOO_MANY_TEXT = "Elegiste más fotos de las que caben aquí. Elige menos y vuelve a intentarlo."
 #: A photo that arrived but cannot be opened (damaged, or another kind of file renamed).
 UNREADABLE_TEXT = "No pudimos abrir «{name}». Prueba con otra foto."

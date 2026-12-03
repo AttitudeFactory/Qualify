@@ -98,6 +98,7 @@ def clip_player(
     framed: bool = False,
     small: bool = False,
     renew: bool = False,
+    sound_on: bool = False,
     **props: object,
 ) -> rx.Component:
     """A picture that plays `src` in place.
@@ -110,7 +111,9 @@ def clip_player(
     `broken_text`: said once when the file cannot be played ("" = silent). `framed`:
     the system's `.q-thumb` frame (else it fills its parent). `small`: the 2rem ▶ of a
     narrow picture. `renew`: a failed play asks for fresh addresses first (see the
-    module docstring). Other props size the root."""
+    module docstring). `sound_on`: the sound toggle starts pressed, so ▶ plays WITH
+    sound (m-25143472: «Escuchar» a piece's sound; the script reads `aria-pressed`).
+    Other props size the root."""
     host_attrs: dict[str, object] = {
         "data-clip": "",
         "data-clip-src": src,
@@ -161,7 +164,7 @@ def clip_player(
             type="button",
             aria_label=SOUND_LABEL,
             title=SOUND_LABEL,
-            aria_pressed="false",
+            aria_pressed="true" if sound_on else "false",
             custom_attrs={"data-clip-sound": ""},
             class_name="q-clip__btn q-clip__sound",
         ),

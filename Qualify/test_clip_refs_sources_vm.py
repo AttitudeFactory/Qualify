@@ -52,8 +52,8 @@ def test_each_kind_shows_only_its_sources_in_the_signed_order() -> None:
     ]
     assert vm.sources_for("video") == ["products", "phone", "pieces", "gallery", "stock"]
     assert vm.sources_for("video", product_videos=False) == ["phone", "pieces", "gallery", "stock"]
-    # PR A: the sound of the pieces is PR B's
-    assert vm.sources_for("audio") == ["phone"]
+    # PR B: «De tus publicaciones» is the sound of the pieces
+    assert vm.sources_for("audio") == ["phone", "pieces"]
     assert [vm.SOURCE_TITLES[s] for s in vm.sources_for("photo")] == [
         "De tus productos",
         "De tu dispositivo",
