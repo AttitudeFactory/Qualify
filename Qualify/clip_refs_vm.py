@@ -2297,7 +2297,8 @@ SOURCE_TITLES: Final[Mapping[str, str]] = {
     SRC_PINTEREST: "De Pinterest",
 }
 #: Each source's line, by kind — a kind without a source's line does not offer it. Audio
-#: offers only «De tu dispositivo» in this PR: the sound of the pieces is PR B's.
+#: offers «De tu dispositivo» and, PR B (P3=B), «De tus publicaciones»: the sound of the
+#: videos already created in Qualify.
 SOURCE_LINES: Final[Mapping[str, Mapping[str, str]]] = {
     "photo": {
         SRC_PRODUCTS: "Las fotos de tu catálogo",
@@ -2314,7 +2315,10 @@ SOURCE_LINES: Final[Mapping[str, Mapping[str, str]]] = {
         SRC_GALLERY: "Los videos de tu negocio que guardaste",
         SRC_STOCK: "Videos gratis de hasta 15 s. Solo para guiar a la IA",
     },
-    "audio": {SRC_PHONE: "Sube una música o un sonido"},
+    "audio": {
+        SRC_PHONE: "Sube una música o un sonido",
+        SRC_PIECES: "El sonido de los videos que ya creaste",
+    },
 }
 SOURCE_ICONS: Final[Mapping[str, str]] = {
     SRC_PRODUCTS: "package",
@@ -2346,7 +2350,7 @@ ORIGIN_OF_SOURCE: Final[Mapping[str, str]] = {
 def sources_for(kind: str, *, product_videos: bool = True) -> list[str]:
     """§2.3: the sources a kind offers — a photo the six, a video five (no Pinterest:
     a Pin is an image; «De tus productos» only when a product has a video), an audio
-    «De tu dispositivo» (PR B adds the sound of the pieces)."""
+    «De tu dispositivo» and «De tus publicaciones» (the sound of the pieces, PR B)."""
     lines = SOURCE_LINES.get(kind, {})
     out = [s for s in SOURCES if s in lines]
     if kind == "video" and not product_videos:
@@ -2892,6 +2896,289 @@ def moved_origin(key: str, pins: Sequence[Mapping[str, Any]] = ()) -> tuple[str,
 
 def moved_line(kind: str, n: int, m: int, seconds: float) -> str:
     return MOVED_LINE[_media_kind(kind)].format(n=n, m=m, s=timeline_vm.amount(seconds))
+
+
+# ---------------------------------------------------------------------------------------
+# m-25143472 (PR B, P3=B): «Audio» · «De tus publicaciones» — the sound of each video the
+# owner already created in Qualify. The rows are the server's (`creative_provider.
+# load_piece_sounds`, every value text); this only turns them into what a row shows and
+# says. Words: docs/mockups/fuentes-referencias/notas.md §2.6 and §3.
+# ---------------------------------------------------------------------------------------
+
+#: §3, «Publicaciones (Audio)»: under the list.
+SOUNDS_NOTE: Final = (
+    "Escucha antes de elegir. La IA sigue su música o su voz; las imágenes no se usan."
+)
+#: §3, «Audio vacío»: no video created yet (screen 2 G).
+SOUNDS_EMPTY: Final = "Aún no tienes videos creados en Qualify."
+SOUNDS_EMPTY_HELP: Final = (
+    "Cuando crees uno con sonido, aparece aquí para que la IA lo siga. Mientras, puedes "
+    "subir un audio desde tu dispositivo."
+)
+#: Proposed (#913): every video measured, none can be chosen, and not all for lack of
+#: sound (some could not be checked, or are too short).
+SOUNDS_NONE_USABLE: Final = (
+    "Ninguno de tus videos creados tiene un sonido que la IA pueda usar. Sube un audio "
+    "desde tu dispositivo."
+)
+#: Proposed: a row off because the part is full — its accessible name says it.
+FULL_NAME: Final = ", ya no caben más audios en esta parte"
+#: §2.6 / §3: videos, every one measured, none with sound.
+SOUNDS_SILENT: Final = "Tus videos creados no tienen sonido. Sube un audio desde tu dispositivo."
+#: A row's short state (§3: «Con sonido / Sonando… / Sin sonido»; the brief of PR B:
+#: «Revisando su sonido…» while the server has not measured it yet).
+SOUND_ON: Final = "Con sonido"
+SOUND_OFF: Final = "Sin sonido"
+SOUND_CHECKING: Final = "Revisando su sonido…"
+#: Signed (§3): while its ▶ plays (shown by CSS, `.q-ref-sound__playing`).
+SOUND_PLAYING: Final = "Sonando…"
+#: Proposed (code review 11): a video still unmeasured after the list stopped changing.
+SOUND_UNREADABLE: Final = "No pudimos revisar su sonido"
+#: ▶'s names (§3).
+SOUND_PLAY: Final = "Escuchar el sonido de {title}"
+SOUND_PAUSE: Final = "Pausar el sonido de {title}"
+#: Proposed: while the first list is read, and when it cannot be read.
+SOUNDS_LOADING: Final = "Buscando tus videos…"
+SOUNDS_FAILED: Final = (
+    "No pudimos traer tus videos. Prueba de nuevo o sube un audio desde tu dispositivo."
+)
+SOUNDS_RETRY: Final = "Probar de nuevo"
+#: UX review, option A (Deivid to confirm): the foot's second line, the seconds of sound
+#: still free under the part (the status line above says how many audios fit).
+SECONDS_LEFT: Final = "Quedan {s} segundos de sonido."
+#: Proposed: «Agregar» while the sounds are being cut (it takes a few seconds).
+ADDING_SOUNDS: Final = "Preparando el sonido…"
+#: Proposed: a sound refused at «Agregar» (and, with several added, a shortened one)
+#: names its video.
+SOUND_REFUSED: Final = "{title}: {why}"
+#: UX review: the AI part went away while the sounds were being cut.
+SOUNDS_PART_GONE: Final = (
+    "La parte con IA cambió mientras preparábamos el sonido. No agregamos nada; toca "
+    "«Agregar» otra vez."
+)
+#: The waits between two readings while a row is not measured yet: 4, 8, 16 and then
+#: 30 s each (code review 11), at most `SOUNDS_POLL_ROUNDS` readings; the asking stops
+#: sooner when the rows not measured stay the same for `SOUNDS_STALE_ROUNDS` readings.
+SOUNDS_POLL_S: Final = 4.0
+SOUNDS_POLL_MAX_S: Final = 30.0
+SOUNDS_POLL_ROUNDS: Final = 12
+SOUNDS_STALE_ROUNDS: Final = 3
+
+
+def _sound_no_room() -> str:
+    """The server's own words when no more seconds fit («Ya no caben más audios en esta
+    parte con IA.»)."""
+    from qualify_api.creative.piece_sounds import PIECE_SOUND_TEXTS  # noqa: PLC0415
+
+    return PIECE_SOUND_TEXTS["no_room"]
+
+
+def sound_failed() -> str:
+    """The server's words when a sound could not be cut («No pudimos sacar el sonido de
+    este video. Prueba de nuevo.»)."""
+    from qualify_api.creative.piece_sounds import PIECE_SOUND_TEXTS  # noqa: PLC0415
+
+    return PIECE_SOUND_TEXTS["failed"]
+
+
+def trimmed_line(seconds: float) -> str:
+    """The server's «La IA usa solo los primeros 15 segundos de este sonido.» (when an
+    answer says `trimmed` without its `notice`)."""
+    from qualify_api.creative.piece_sounds import trimmed_notice  # noqa: PLC0415
+
+    return trimmed_notice(seconds)
+
+
+def sound_no_room() -> str:
+    """«Ya no caben más audios en esta parte con IA.» (the server's `no_room`)."""
+    return _sound_no_room()
+
+
+def sound_room_gone(left: float, minimum: float) -> bool:
+    """Less than the model's shortest audio is free under the part."""
+    return left < minimum - _EPS
+
+
+def poll_wait(rounds: int) -> float:
+    """The wait before reading again after `rounds` readings: 4, 8, 16, 30, 30… s."""
+    return min(SOUNDS_POLL_S * (2 ** max(rounds, 0)), SOUNDS_POLL_MAX_S)
+
+
+def unmeasured_keys(rows: Sequence[Mapping[str, Any]]) -> frozenset[str]:
+    """The keys of the rows not measured yet."""
+    return frozenset(str(r.get("key") or "") for r in rows if not str(r.get("measured") or ""))
+
+
+def mark_unreadable(rows: Sequence[Mapping[str, Any]], keys: Set[str]) -> list[dict[str, str]]:
+    """The rows still not measured once the asking stopped: «No pudimos revisar su
+    sonido», not chosen (`problem`)."""
+    return [
+        {**r, "problem": SOUND_UNREADABLE} if str(r.get("key") or "") in keys else dict(r)
+        for r in rows
+    ]
+
+
+def trimmed_named(title: str, notice: str) -> str:
+    """With several audios added, a shortened one is named: «Promo: la IA usa solo los
+    primeros 15 segundos de este sonido.»"""
+    if not notice:
+        return ""
+    return SOUND_REFUSED.format(title=title or "Publicación", why=notice[:1].lower() + notice[1:])
+
+
+def seconds_label(seconds: float) -> str:
+    """«4,5» / «15»: seconds as a piece's sound key writes them, with a comma."""
+    from qualify_api.creative.piece_sound_keys import sound_seconds_label  # noqa: PLC0415
+
+    return sound_seconds_label(max(float(seconds), 0.0)).replace(".", ",")
+
+
+def sounds_unmeasured(rows: Sequence[Mapping[str, Any]]) -> bool:
+    """Some row is not measured yet: the screen asks for the list again."""
+    return any(not str(r.get("measured") or "") for r in rows)
+
+
+def sound_unchecked(row: Mapping[str, Any]) -> bool:
+    """#913: the server could never check this video's sound (gone, or a file it cannot
+    read) — `selectable` «»; it says why in `problem` and never reads it again. A row
+    from a server without the field is not one."""
+    return "selectable" in row and str(row.get("selectable") or "") != "1"
+
+
+def sounds_empty(rows: Sequence[Mapping[str, Any]]) -> tuple[str, str]:
+    """The empty state (§2.6, screen 2 G) as `(line, help)`, ("", "") when the list
+    shows. No video at all → «Aún no tienes videos creados en Qualify.»; once every
+    video is measured and NONE can be chosen (#913): all without sound → «Tus videos
+    creados no tienen sonido…», else (some could not be checked, or are too short) the
+    proposed «Ninguno de tus videos creados tiene un sonido que la IA pueda usar…».
+    Never while a row is still being measured (it may turn out to have sound)."""
+    if not rows:
+        return SOUNDS_EMPTY, SOUNDS_EMPTY_HELP
+    if sounds_unmeasured(rows) or any(sound_pickable(r) for r in rows):
+        return "", ""
+    if all(str(r.get("has_audio") or "") == "0" and not sound_unchecked(r) for r in rows):
+        return SOUNDS_SILENT, ""
+    return SOUNDS_NONE_USABLE, ""
+
+
+def sound_pickable(row: Mapping[str, Any]) -> bool:
+    """A row can be chosen: the server says it is (`selectable`, #913), it has sound
+    and no problem (one not measured yet can — the server measures it when added)."""
+    return (
+        not sound_unchecked(row)
+        and str(row.get("has_audio") or "") != "0"
+        and not str(row.get("problem") or "")
+    )
+
+
+def sound_rows(
+    rows: Sequence[Mapping[str, Any]],
+    pending: Sequence[Mapping[str, Any]],
+    *,
+    held_pieces: Set[str] = frozenset(),
+    full: bool = False,
+) -> list[dict[str, str]]:
+    """What each row of «De tus publicaciones» shows: `line` («0:12 · Con sonido»,
+    «0:10 · Sin sonido», «Revisando su sonido…» or the server's problem), `notice` under
+    it (the server's «La IA usa solo los primeros 15 segundos…»), `off` "1" when it
+    cannot be chosen (no sound, a problem, already under the part, or the part full and
+    it is not chosen), its number when chosen, ▶'s names and the checkbox's name."""
+    numbers = pending_numbers(pending, "audio")
+    out: list[dict[str, str]] = []
+    for row in rows:
+        key = str(row.get("key") or "")
+        title = str(row.get("label") or "Publicación")
+        clock = str(row.get("duration_label") or "")
+        problem = str(row.get("problem") or "")
+        unchecked = sound_unchecked(row)
+        silent = str(row.get("has_audio") or "") == "0" and not unchecked
+        held = str(row.get("piece") or "") in held_pieces
+        if unchecked:
+            state = problem or SOUND_UNREADABLE  # #913: why it could not be checked
+        elif silent:
+            state = SOUND_OFF
+        elif problem:
+            state = problem
+        elif not str(row.get("measured") or ""):
+            state = SOUND_CHECKING
+        else:
+            state = SOUND_ON
+        line = f"{clock} · {state}" if clock and state in (SOUND_ON, SOUND_OFF) else state
+        if held:
+            line = f"{line} · {ALREADY_HERE}"
+        number = numbers.get(key, "")
+        off = not sound_pickable(row) or held or (full and not number)
+        # an off row stays in the reading order (`aria-disabled`) and its name says why
+        if number:
+            name = chosen_label("audio", f"{title}, {clock}" if clock else title, int(number))
+        elif silent:
+            name = f"{title}, {SOUND_OFF.lower()}"
+        elif unchecked:
+            name = f"{title}, {state}"
+        else:
+            name = ", ".join(p for p in (title, clock, problem) if p)
+            if held:
+                name += ALREADY_HERE_NAME
+            elif off and not problem:
+                name += FULL_NAME
+        out.append(
+            {
+                "key": key,
+                "piece": str(row.get("piece") or ""),
+                "label": title,
+                "view": str(row.get("view") or ""),
+                "src": str(row.get("src") or ""),
+                "line": line,
+                "notice": str(row.get("notice") or "") if sound_pickable(row) else "",
+                "off": "1" if off else "",
+                "number": number,
+                "name": name,
+                "play": SOUND_PLAY.format(title=title),
+                "pause": SOUND_PAUSE.format(title=title),
+            }
+        )
+    return out
+
+
+def sound_measures(
+    rows: Sequence[Mapping[str, Any]], pending: Sequence[Mapping[str, Any]]
+) -> dict[str, float]:
+    """The seconds the AI would use of each chosen piece's sound, by its VIDEO key (what
+    is chosen until «Agregar» cuts it): `used_s` once measured; not measured → absent
+    (it counts 0 until then, as the server counts an audio it cannot measure)."""
+    used = {str(r.get("key") or ""): str(r.get("used_s") or "") for r in rows}
+    out: dict[str, float] = {}
+    for pick in pending_of(pending, "audio"):
+        value = used.get(str(pick.get("key") or ""), "")
+        if value:
+            out[str(pick["key"])] = _f(value)
+    return out
+
+
+def seconds_line(left: float) -> str:
+    """The foot's second line (UX review, option A): «Quedan 7,5 segundos de sonido.»
+    (the caller shows only the cap's line when less than the minimum is free)."""
+    return SECONDS_LEFT.format(s=seconds_label(left))
+
+
+def sound_key_seconds(key: str) -> float:
+    """The seconds a piece's sound key says its file holds (0 for any other key)."""
+    from qualify_api.creative.piece_sound_keys import piece_sound_seconds  # noqa: PLC0415
+
+    return float(piece_sound_seconds(key) or 0.0)
+
+
+def piece_of_sound_key(key: str) -> str:
+    """The piece a piece's sound key was cut from ("" for any other key)."""
+    from qualify_api.creative.piece_sound_keys import piece_sound_provenance  # noqa: PLC0415
+
+    found = piece_sound_provenance(key)
+    return str(found["piece"]) if found else ""
+
+
+def sound_refused(title: str, why: str) -> str:
+    """«Promo del martes: Este video no tiene sonido. Elige otro.»"""
+    return SOUND_REFUSED.format(title=title or "Publicación", why=why)
 
 
 __all__ = [

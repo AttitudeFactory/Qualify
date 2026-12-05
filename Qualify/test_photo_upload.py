@@ -155,10 +155,10 @@ def test_browser_rejections_are_said_in_spanish() -> None:
         "«grande.heic» pesa más de 50 MB. Elige una foto más liviana."
     )
     assert vm.rejection_text([gif]) == (
-        "«animada.gif» no es una foto que podamos usar. Elige una foto de tu galería del teléfono."
+        "«animada.gif» no es una foto que podamos usar. Elige una foto de tu dispositivo."
     )
     assert vm.rejection_text([gif, gif]).endswith(
-        "no son fotos que podamos usar. Elige fotos de tu galería del teléfono."
+        "no son fotos que podamos usar. Elige fotos de tu dispositivo."
     )
     assert vm.rejection_text([big, big]).startswith("«grande.heic» y «grande.heic» pesan")
     many = {"file": {"path": "a.jpg"}, "errors": [{"code": "too-many-files"}]}
