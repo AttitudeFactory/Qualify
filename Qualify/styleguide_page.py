@@ -22,6 +22,7 @@ from .ui import (
     OrbitItem,
     ai_mode_tag,
     app_shell,
+    asset_script,
     brand_mark,
     callout,
     card,
@@ -536,7 +537,7 @@ def _tone_row(tone: str) -> rx.Component:
 
 
 def _colour_section() -> rx.Component:
-    return section(
+    return _gallery_section(
         "Color",
         rx.text(
             "Todo color sale de una escala Radix. El acento y el gris se fijan una vez en "
@@ -589,7 +590,7 @@ def _colour_section() -> rx.Component:
 
 def _type_section() -> rx.Component:
     sample = "Qué dicen de tu negocio, y qué haces ahora"
-    return section(
+    return _gallery_section(
         "Tipografía",
         card(
             rx.vstack(
@@ -667,7 +668,7 @@ def _type_section() -> rx.Component:
 
 def _space_section() -> rx.Component:
     steps = [("1", "4"), ("2", "8"), ("3", "12"), ("4", "16"), ("5", "24"), ("6", "32")]
-    return section(
+    return _gallery_section(
         "Espacio y forma",
         card(
             rx.vstack(
@@ -779,7 +780,7 @@ def _material_section() -> rx.Component:
         align="center",
         wrap="wrap",
     )
-    return section(
+    return _gallery_section(
         "Material (Glass Lab)",
         rx.text(
             "El material lo definen los diales del Glass Lab del kit, uno por token "
@@ -884,14 +885,6 @@ def _motion_demo() -> rx.Component:
                             ("out", "¡Sí! Llegamos en 30 minutos."),
                         )
                     ),
-                    rx.text(
-                        "empty_state — el icono aparece con muelle", size="1", color=T.TEXT_MUTED
-                    ),
-                    empty_state(
-                        "inbox",
-                        "Aún no hay mensajes",
-                        "Cuando un cliente te escriba, lo verás aquí.",
-                    ),
                     rx.hstack(
                         rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
                         rx.text(
@@ -921,7 +914,7 @@ def _motion_demo() -> rx.Component:
 
 
 def _motion_section() -> rx.Component:
-    return section(
+    return _gallery_section(
         "Movimiento y elevación",
         rx.text(
             "Dos curvas y tres duraciones, no más. El muelle es para lo que cambia de "
@@ -1879,6 +1872,11 @@ def _bottom_bar_sample(*, creating: bool = False) -> rx.Component:
     return rx.box(bottom_bar_frame(*cells, demo=True), width="100%")
 
 
+def _gallery_section(*args: Any, **kwargs: Any) -> rx.Component:
+    """A gallery section: h3, because each group title above it is the h2."""
+    return section(*args, heading_as="h3", **kwargs)
+
+
 def _cap(name: str, what: str) -> rx.Component:
     """A sample's caption: its code name in mono and one line of what it is for."""
     return rx.vstack(
@@ -1964,6 +1962,7 @@ def _sort_sample() -> rx.Component:
         "sort_handle · DragCard",
         "Una fila que se reordena: el asa de 44 px (arrastrar, o Espacio y ↑/↓) dentro de "
         "una DragCard.",
+        rx.box(display="none", on_mount=rx.call_script(asset_script("rank-drag.js"))),
         DragCard.create(
             rx.hstack(
                 sort_handle("Mover «Shawarmas», posición 1 de 3", lambda _key: rx.noop(), key="a"),
@@ -2144,7 +2143,7 @@ _GROUP_TITLES: list[tuple[str, str]] = [
     ("formularios", "Formularios"),
     ("tarjetas", "Tarjetas"),
     ("navegacion", "Navegación"),
-    ("asistente", "Sugerencias"),
+    ("sugerencias", "Sugerencias"),
     ("estados", "Estados"),
     ("conversacion", "Conversación"),
 ]
@@ -2177,29 +2176,30 @@ def _scroll_js(anchor: str) -> str:
 
 def _index_nav() -> rx.Component:
     """The in-page index: sticky on the left; on a phone it sits on top and wraps."""
-    return rx.flex(
-        rx.text("Componentes", size="2", weight="bold", width="100%"),
-        *(
-            rx.link(
-                title,
-                href=f"#{anchor}",
-                # The page scrolls inside the shell panel, so the hash alone does not move it.
-                on_click=rx.call_script(_scroll_js(anchor)).prevent_default,
-                underline="none",
-                size="2",
-                color=T.TEXT_MUTED,
-                min_height="40px",
-                display="flex",
-                align_items="center",
-                padding_x="0.6rem",
-            )
-            for anchor, title in _GROUP_TITLES
+    return rx.el.nav(
+        rx.flex(
+            rx.text("Componentes", size="2", weight="bold", width="100%"),
+            *(
+                rx.link(
+                    title,
+                    href=f"#{anchor}",
+                    # The page scrolls inside the shell panel, so the hash alone does not move it.
+                    on_click=rx.call_script(_scroll_js(anchor)).prevent_default,
+                    underline="none",
+                    size="2",
+                    color=T.TEXT_MUTED,
+                    min_height="44px",
+                    display="flex",
+                    align_items="center",
+                    padding_x="0.6rem",
+                )
+                for anchor, title in _GROUP_TITLES
+            ),
+            direction=rx.breakpoints(initial="row", md="column"),
+            wrap="wrap",
+            gap="1",
         ),
-        as_="nav",
         aria_label="Índice de componentes",
-        direction=rx.breakpoints(initial="row", md="column"),
-        wrap="wrap",
-        gap="1",
         position=rx.breakpoints(initial="static", md="sticky"),
         top="1rem",
         align_self="start",
@@ -2216,7 +2216,7 @@ def _timeline_section() -> rx.Component:
     or a handle, «− ½ s / + ½ s» in the panel. Nothing is cut or rendered for real."""
     s = TimelineDemoState
     return rx.el.div(
-        section(
+        _gallery_section(
             "Línea de tiempo",
             rx.text(
                 "Patrón de «Arma tu video» (ED-00b; lo usa ED-10). Datos de ejemplo, sin "
@@ -2525,7 +2525,7 @@ def _ai_part_section() -> rx.Component:
         _ai_sample(_own_block("photo", "Foto 1"), 2, "Tu foto (gris)"),
     ]
     return rx.el.div(
-        section(
+        _gallery_section(
             "Parte con IA en la línea de tiempo",
             rx.text(
                 "Patrón firmado por Deivid el 2026-11-26 (m-25026602; §5.10.1 de "
@@ -2540,19 +2540,19 @@ def _ai_part_section() -> rx.Component:
             ),
             card(
                 rx.vstack(
-                    rx.heading("Estados", size="3", as_="h3"),
+                    rx.heading("Estados", size="3", as_="h4"),
                     rx.el.div(*states, class_name="q-ai-samples"),
-                    rx.heading("Anchos", size="3", as_="h3"),
+                    rx.heading("Anchos", size="3", as_="h4"),
                     rx.el.div(*widths, class_name="q-ai-samples"),
-                    rx.heading("Junto a tus bloques", size="3", as_="h3"),
+                    rx.heading("Junto a tus bloques", size="3", as_="h4"),
                     rx.el.div(*compare, class_name="q-ai-samples"),
-                    rx.heading("Insignia completa, en el panel", size="3", as_="h3"),
+                    rx.heading("Insignia completa, en el panel", size="3", as_="h4"),
                     rx.flex(
                         *[ai_mode_tag(full, AI_MODE_SHORT[mode][0]) for mode, full in AI_MODE_FULL],
                         wrap="wrap",
                         gap="2",
                     ),
-                    rx.heading("Marca en la vista previa", size="3", as_="h3"),
+                    rx.heading("Marca en la vista previa", size="3", as_="h4"),
                     rx.el.span(
                         rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
                         AI_PREVIEW_MARK.format(name=AI_PART_NAME.format(n=1)),

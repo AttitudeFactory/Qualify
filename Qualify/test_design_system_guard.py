@@ -157,7 +157,6 @@ _NO_SAMPLE_NEEDED: dict[str, str] = {
     "NAV_BUSINESS": "constant: the business zone's menu data",
     "NAV_ITEMS": "constant: the menu's rows, rendered by `sidebar` on every page",
     "NAV_ZONES": "constant: the menu's zones, rendered by `sidebar` on every page",
-    "asset_script": "helper that injects a static script tag, draws nothing",
     "logout_action": "needs a session; it is the sidebar's footer, shown by `app_shell`",
     "tenant_block": "needs tenant data; it is the sidebar's header, shown by `app_shell`",
     "sidebar": "the whole /design page is drawn inside `app_shell`, which renders it",
@@ -171,6 +170,11 @@ _NO_SAMPLE_NEEDED: dict[str, str] = {
 def _ui_exports() -> list[str]:
     tree = ast.parse((_APP_ROOT / "ui" / "__init__.py").read_text(encoding="utf-8"))
     for node in tree.body:
+        assert not (
+            isinstance(node, ast.AugAssign | ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "__all__"
+        ), "write ui/__all__ as a plain `__all__ = [...]`: this guard cannot read += or annotated"
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
         ):
@@ -191,6 +195,8 @@ def _names_imported_from_ui(path: Path) -> set[str]:
 
 
 def test_every_ui_component_has_a_sample_on_design() -> None:
+    # Limit: this checks the name is imported/used in styleguide_page.py, not that the
+    # sample is reachable from the rendered page.
     shown = _names_imported_from_ui(_APP_ROOT / "styleguide_page.py")
     for name in _ui_exports():
         assert name in shown or name in _NO_SAMPLE_NEEDED, (

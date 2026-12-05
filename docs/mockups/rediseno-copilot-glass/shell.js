@@ -93,6 +93,7 @@
   document.querySelectorAll("[data-close-assist]").forEach((b) => b.addEventListener("click", () => setPanel(false, true)));
   panel && panel.addEventListener("keydown", (e) => { if (e.key === "Escape") setPanel(false, true); });
   document.addEventListener("keydown", (e) => {
+    if (!panel) return;
     if ((e.metaKey || e.ctrlKey) && e.key === "/") { e.preventDefault(); setPanel(panel.hidden, true); }
     if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); userZen = !userZen; setZen(userZen || autoZen()); }
   });
