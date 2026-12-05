@@ -147,3 +147,67 @@ def test_guard_sees_the_app() -> None:
     modules = _page_modules()
     assert any(m.name == "inbox_page.py" for m in modules)
     assert all(_SANCTIONED_DIR not in m.parents for m in modules)
+
+
+# Non-visual or already-shown exports of `Qualify/ui/__init__.py` that need no sample of
+# their own on /design (one reason each). Everything else must be imported (so, used) by
+# `styleguide_page.py`; a new component without a sample fails the test below.
+_NO_SAMPLE_NEEDED: dict[str, str] = {
+    "LANDING_URL": "constant (a URL), not a component",
+    "NAV_BUSINESS": "constant: the business zone's menu data",
+    "NAV_ITEMS": "constant: the menu's rows, rendered by `sidebar` on every page",
+    "NAV_ZONES": "constant: the menu's zones, rendered by `sidebar` on every page",
+    "logout_action": "needs a session; it is the sidebar's footer, shown by `app_shell`",
+    "tenant_block": "needs tenant data; it is the sidebar's header, shown by `app_shell`",
+    "sidebar": "the whole /design page is drawn inside `app_shell`, which renders it",
+    "session_badge": "deprecated no-op kept for imports: renders an empty fragment",
+    "step_sync": "script helper that keeps the browser's step in sync, draws nothing",
+    "SortHandle": "trigger class behind `sort_handle`, which has its sample",
+    "tokens": "the module of design tokens (imported as `T` in the page)",
+}
+
+
+def _ui_exports() -> list[str]:
+    tree = ast.parse((_APP_ROOT / "ui" / "__init__.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        assert not (
+            isinstance(node, ast.AugAssign | ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "__all__"
+        ), "write ui/__all__ as a plain `__all__ = [...]`: this guard cannot read += or annotated"
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
+        ):
+            return [elt.value for elt in node.value.elts]  # type: ignore[attr-defined]
+    raise AssertionError("Qualify/ui/__init__.py has no __all__")
+
+
+def _names_imported_from_ui(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 1
+        and (node.module or "").split(".")[0] == "ui"
+        for alias in node.names
+    }
+
+
+def test_every_ui_component_has_a_sample_on_design() -> None:
+    # Limit: this checks the name is imported/used in styleguide_page.py, not that the
+    # sample is reachable from the rendered page.
+    shown = _names_imported_from_ui(_APP_ROOT / "styleguide_page.py")
+    for name in _ui_exports():
+        assert name in shown or name in _NO_SAMPLE_NEEDED, (
+            f"New Qualify/ui component {name} has no sample on /design "
+            "(styleguide_page.py) — add one in the same PR."
+        )
+
+
+def test_no_sample_allowlist_is_honest() -> None:
+    """An allowlisted name must still be exported and still need no sample."""
+    exports = set(_ui_exports())
+    shown = _names_imported_from_ui(_APP_ROOT / "styleguide_page.py")
+    assert not sorted(set(_NO_SAMPLE_NEEDED) - exports), "allowlist names a removed export"
+    assert not sorted(set(_NO_SAMPLE_NEEDED) & shown), "already shown on /design: drop it"

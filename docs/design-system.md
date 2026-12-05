@@ -2,7 +2,7 @@
 
 `[v3 — 2026-10-08]` · Aplica a la app Reflex en `Qualify/` · Código: `Qualify/ui/` (`tokens.py`, `layout.py`, `primitives.py`), `assets/qualify.css` (+ una hoja por dominio: `qualify-planner.css`, `qualify-brand.css`, `qualify-publish.css`, `qualify-inbox.css`), `assets/glass-nav.js`, `rxconfig.py`, `Qualify/test_design_system_guard.py` · Guía viva: ruta `/design` · Plan de la migración: `docs/plan-migracion-liquid-glass.md`
 
-> **Regla de la casa:** el sistema vive en el código, no en este documento. Este doc explica *por qué* y *cuándo*; `Qualify/ui/` dice *cómo*, `/design` lo demuestra renderizado con el tema real y `test_design_system_guard.py` lo hace cumplir en CI. Si algo aquí contradice a `Qualify/ui/` o a `assets/qualify.css`, gana el código y hay que corregir el doc.
+> **Regla de la casa:** el sistema vive en el código, no en este documento. Este doc explica *por qué* y *cuándo*; `Qualify/ui/` dice *cómo*, `/design` lo demuestra renderizado con el tema real y `test_design_system_guard.py` lo hace cumplir en CI. Si algo aquí contradice a `Qualify/ui/` o a `assets/qualify.css`, gana el código y hay que corregir el doc. Todo componente nuevo de `Qualify/ui/` se muestra en `/design` en el mismo PR; `test_design_system_guard.py` lo exige.
 
 > **v3 (2026-10-08):** el sistema adopta el **material** del kit Liquid Glass (LiquidOS Studio 3.0) conservando nuestra paleta, nuestra tipografía y nuestras primitivas. Lo que cambia está en §3.4 (material y diales), §4.2 (el menú de vidrio), §5 (skin de Radix, regla de espera), §9 (guard, hojas por dominio) y §10.8–10.17 (decisiones D1–D14 del plan). Lo que no se menciona sigue igual que en v2.
 
@@ -20,7 +20,7 @@ De ahí las tres preguntas que toda pantalla debe responder, en este orden y sin
 
 **La premisa Liquid Glass (fundador, 2026-10-08).** El kit comprado (`reference/liquid-glass/`, vendorizado, no se edita) aporta **el material**: vidrio con refracción, relieve translúcido, brillo en el borde, su movimiento. Todo lo demás es nuestro y no se negocia: la **paleta** (acento teal, gris slate, tonos grass/amber/tomato — `rxconfig.py` sigue siendo el único sitio donde se cambia un color), la **tipografía** (IBM Plex Sans + Plex Mono, no la Inter del kit), las **primitivas** (`Qualify/ui/`) y el comportamiento (Radix). El tema arranca **en oscuro** (`appearance="dark"`), porque el material se definió en el Glass Lab del kit, que es dark-first; el claro sigue a un toggle de distancia con su propio material. Y una regla operativa que gobierna toda la migración: **no se crean componentes nuevos** — lo que una pantalla ya usa sin regla se trae al sistema (eso es migrar), lo que no existe ni en nuestras pantallas ni en el kit no se inventa (§9.1).
 
-Este documento cubre: principios (§1), auditoría (§2), fundamentos/tokens y material (§3), layout (§4), componentes (§5), patrones (§6), escritura UX (§7), accesibilidad (§8), cómo extender (§9) y decisiones con su justificación (§10).
+Este documento cubre: principios (§1), auditoría (§2), fundamentos/tokens y material (§3), layout (§4), componentes (§5), patrones (§6), escritura UX (§7), accesibilidad (§8), cómo extender (§9), decisiones con su justificación (§10) y el rediseño por paneles con vidrio (§11, propuesta).
 
 ---
 
@@ -1502,3 +1502,313 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 - **Por qué no es un componente inventado:** reusa la anatomía del `drawer` (cabeza y pie fijos), la isla opaca de la barra inferior y `.q-page-header`. No trae colores, curvas ni materiales nuevos.
 - **Por qué el pie reemplaza la barra inferior en el celular, en vez de apilarse:** dos islas abajo le quitan alto al contenido justo en el celular y ponen dos botones grandes al alcance del pulgar que hacen cosas distintas. Mientras dura un asistente, lo que importa es seguir o salir, y la salida está en la cabeza.
 - **Por qué «Seguir después» lleva a Inicio:** una sola regla en todos los asistentes (N2). Inicio es donde aparece lo que quedó a medias.
+
+---
+
+## 11. Rediseño: organizar la app como una consola de paneles, sin perder el vidrio (m-25240445)
+
+> **Estado:** propuesta de la historia 1 de la épica m-25249764 «Rediseño de la interfaz al
+> estilo de Copilot Studio», **pendiente de aprobación del fundador**. La construye la historia 2
+> (m-25249765). Decisión del fundador (2026-12-05): **se queda el vidrio líquido** (§3.4, §10.8)
+> y se **organiza la app** como Copilot Studio — navegación fija a la izquierda, un área de trabajo
+> limpia hecha de tarjetas, el asistente en un panel de conversación al lado de lo que se edita,
+> tipografía y espacios sobrios. Copilot Studio es **referencia de organización y nada más**: ni
+> su marca, ni sus logos, ni sus nombres, ni sus iconos entran a la app ni a los textos.
+>
+> Maquetas (estáticas, no son código de la app):
+> [índice](mockups/rediseno-copilot-glass/index.html) ·
+> escritorio 1440 px: [Crear publicación, panel abierto](mockups/rediseno-copilot-glass/escritorio-crear.html?panel=abierto) ·
+> [panel cerrado](mockups/rediseno-copilot-glass/escritorio-crear.html?panel=cerrado) ·
+> [menú contraído](mockups/rediseno-copilot-glass/escritorio-crear.html?menu=contraido) ·
+> [Por responder › Mensajes](mockups/rediseno-copilot-glass/escritorio-por-responder.html) ·
+> celular 375 px: [Crear publicación](mockups/rediseno-copilot-glass/celular-crear.html) ·
+> [Por responder › Mensajes](mockups/rediseno-copilot-glass/celular-por-responder.html) ·
+> **[todos los componentes en sus estados](mockups/rediseno-copilot-glass/componentes.html)** (claro y oscuro).
+
+**Qué extiende y qué no toca.** Todo lo de §1–§10 sigue vigente: P1–P11, el material por rol
+(§3.4), el panel de página opaco (§10.12), la barra inferior del celular (§4.4), el marco de paso
+a paso (§4.5), el presupuesto de ≤ 8 superficies con `backdrop-filter` (§4.3-6) y los nombres del
+menú (N1). Esta sección **añade tres cosas**: una tercera columna (el panel de sugerencias), una
+regla de cómo se ordena el área de trabajo, y la lista de componentes que cada patrón necesita.
+
+**Regla nueva sobre componentes (fundador, 2026-12-05, encargo de m-25240445):** lo que en las
+pantallas se arma a mano y debería ser un componente, **se vuelve componente**. Amplía §9.1-8: la
+condición (a) «≥ 2 pantallas repiten la receta» basta; la condición (b) «el kit la trae» deja de
+ser obligatoria cuando el componente solo reúne piezas que ya existen (tokens, materiales,
+primitivas). Lo que siga sin existir ni en las pantallas ni en el kit sigue sin inventarse. Cada
+patrón de abajo dice **qué componente lo lleva**: existente (`Qualify/ui/…`) o **NUEVO** (nombre
+propuesto; el nombre final lo fija `reflex-ui-engineer`).
+
+**Regla de la galería (fundador, 2026-12-05):** Todo componente nuevo de `Qualify/ui/` se muestra en `/design` en el mismo PR; `test_design_system_guard.py` lo exige. `/design` es la página que muestra todos los componentes, ordenada como la galería estática: Fundamentos, Botones y señales, Formularios, Tarjetas, Navegación, Sugerencias, Estados y Conversación. [`componentes.html`](mockups/rediseno-copilot-glass/componentes.html) es el objetivo de los componentes nuevos de esta sección: cada uno pasa a `/design` cuando la historia 2 (m-25249765) lo construye.
+
+### 11.1 Las tres columnas
+
+```
+  escritorio ≥ 1280 px (maqueta a 1440)
+  ┌──────────┐ ┌──────────────────────────────────────┐ ┌───────────────────┐
+  │ menú     │ │ Título de la página      [acción][✦] │ │ ✦ Qualify te      │
+  │ (vidrio, │ │ subtítulo                            │ │   sugiere      [×]│
+  │  fijo)   │ ├──────────────────────────────────────┤ ├───────────────────┤
+  │          │ │ ┌────────┐ ┌────────┐ ┌────────┐     │ │ tarjetas de       │
+  │          │ │ │ tarjeta│ │ tarjeta│ │ tarjeta│     │ │ sugerencia        │
+  │          │ │ └────────┘ └────────┘ └────────┘     │ │ (se desplazan     │
+  │          │ │ área de trabajo (panel opaco)        │ │  solas)           │
+  └──────────┘ └──────────────────────────────────────┘ └───────────────────┘
+     232 px            el resto (≥ 560 px)                    360 px
+```
+
+| Ancho de ventana | Menú | Trabajo | Panel de sugerencias |
+|---|---|---|---|
+| ≥ 1280 px | 232 px, o 72 px contraído (zen, §4.2) | el resto, tope `T.CONTENT_MAX` | columna fija de 360 px a la derecha |
+| 900–1279 px | **se contrae solo a 72 px mientras el panel está abierto** (vuelve como estaba al cerrarlo; no cambia `NavState.zen`) | el resto (≈ 560 px a 1024) | columna de 360 px |
+| 641–899 px | 72 px | todo el ancho | hoja desde abajo, como en el celular |
+| ≤ 640 px | barra inferior + «Más» (§4.4) | todo el ancho | hoja desde abajo que **no tapa** el trabajo (§11.4) |
+
+Las tres columnas son **hermanas** dentro de `.q-ground`, separadas por `T.GAP`: el panel de
+sugerencias nunca flota encima del trabajo en escritorio, lo empuja.
+
+### 11.2 Navegación lateral
+
+- **Escritorio, abierta (232 px) y contraída (72 px):** la de §4.2 sin cambios de nombres, orden,
+  zonas ni comportamiento (cápsula, etiqueta zen, ⌘ .). Fija: el menú no se desplaza con la página.
+- **Cambio propuesto — una sola isla en vez de seis.** Hoy el menú son 6 islas con vidrio, y eso
+  gasta 6 de las 8 superficies con `backdrop-filter` (§9.3-2). Copilot Studio ordena su menú como
+  **una sola columna** con grupos separados por aire. Propuesta: **una isla de vidrio** que
+  contiene los mismos grupos; el aire entre grupos sigue separando (P4) y las zonas «Atiende» y
+  «Publica» conservan su lavado alfa 3 como banda interna redondeada (`T.RADIUS_CONTROL`) con su
+  línea alfa 6 (§4.2, regla 1). La cápsula pasa a ser **una** que recorre todo el menú. Resultado:
+  el shell baja de 7 a **2** superficies con blur (menú + header), y caben el panel, un overlay y
+  margen. Alternativa si el fundador prefiere las seis islas: se quedan, y el panel de
+  sugerencias **no** lleva blur (ver §11.4); el presupuesto queda en 7 + overlay = 8, al límite.
+- **Celular:** sin cambios (§4.4 barra inferior de 4 accesos + «Más», que abre el cajón).
+- **Exactamente una entrada encendida** (`qualify-ux` §5c): `aria-current="page"` + acento + peso
+  600. `/conversations` redirige a `/responder?tab=mensajes`: se enciende **«Por responder»** y el
+  título es «Por responder» (N1), nunca «Conversaciones».
+
+| Componente | Estado |
+|---|---|
+| `sidebar()` (`Qualify/ui/layout.py`) | existente; **cambia** si se aprueba la isla única: `_island` deja de repetirse por zona y pasa a `_nav_group` (bandas internas) |
+| `_bottom_bar()`, cajón móvil (`NavState`) | existentes, sin cambios |
+| `glass-nav.js` | existente; **cambia**: una cápsula por menú, no por isla |
+
+### 11.3 Área de trabajo con tarjetas
+
+- El trabajo es el **panel de página opaco** de siempre (§10.12) con `page_header` (vidrio sticky)
+  arriba. Dentro, **todo bloque es una tarjeta** (`card`, material *card*, sin blur) sobre el
+  panel; nunca texto suelto sobre el panel salvo el encabezado y los títulos de sección.
+- **Orden fijo de arriba abajo:** (1) aviso persistente si lo hay (`callout`, §6.1); (2) lo que el
+  dueño tiene que hacer ahora (la tarjeta con la acción `solid`); (3) lo demás, agrupado en
+  `section` con `h2`. Una sola acción `solid` por pantalla (P3) — **contando el panel de
+  sugerencias**: el panel nunca tiene botón `solid` (§11.6).
+- **Cuadrícula de tarjetas:** columnas de mínimo 18 rem (`repeat(auto-fill, minmax(18rem, 1fr))`),
+  separación `spacing="4"` (16 px); una columna en ≤ 640 px. Nunca vidrio dentro de la cuadrícula
+  (§3.4). Las tarjetas que se pulsan son `card(interactive=True)` o `choice_card`; las demás no
+  suben.
+- **Ancho de lectura:** un formulario o un paso de asistente no pasa de **45 rem** (720 px) aunque
+  el panel sea más ancho: las líneas largas cansan y el botón principal queda lejos del campo.
+  Las cuadrículas sí usan todo el ancho.
+
+| Componente | Estado |
+|---|---|
+| `app_shell`, `page_header`, `page_body`, `section`, `card`, `choice_card`, `stat_card` | existentes |
+| `card_grid(*cards, min_col="18rem")` | **NUEVO** (`primitives.py`): la cuadrícula que hoy cada pantalla arma con `rx.grid` + `rx.breakpoints` a mano |
+| `page_body(..., width="read")` | existente; **cambia**: opción de ancho de lectura (45 rem) |
+
+### 11.4 Panel de sugerencias («Qualify te sugiere»)
+
+> **Pendiente de aprobación del fundador: el alcance.** El panel es **solo interfaz**: un lugar
+> fijo y plegable que **reúne la ayuda con IA que cada pantalla ya tiene** — «Sugerir respuesta»
+> en los mensajes (`reply_box_vm.SUGGEST_LABEL`), las ideas y versiones de «Crear publicación»
+> (Motor de Ángulos, ADR 32), y el aviso de «Pedir más a Qualify» cuando se acaban las creaciones
+> (`ask_more_ui.py`). **No es un chat libre con la IA**: no hay cuadro para escribirle. Si el
+> fundador quiere un chat libre, es otra historia con su propio costo y medición (`qualify-measure`).
+
+**Nombre en pantalla.** Título «Qualify te sugiere»; el botón que lo abre, «Sugerencias». Dice lo
+que el dueño recibe (ideas que él decide usar) y no insinúa que Qualify actúa solo (N13). Nunca
+«asistente», «copiloto», «IA» como nombre, ni «chat con la IA».
+
+**Qué hay dentro.** Solo lo de la pantalla abierta, en tarjetas de sugerencia. Cada una: el ✦ y
+la escala iris del rol «hecho con IA» (`T.AI_SCALE`, §3.1) en la etiqueta, el texto sugerido, y
+**un botón `soft`** que lo **lleva al trabajo** («Usar esta respuesta», «Usar esta idea») más
+«Otra sugerencia» (`ghost`). Usar nunca envía ni publica: llena el cuadro o el paso, y el dueño
+revisa y toca el botón principal de la pantalla. Una pantalla sin ayuda con IA **no muestra ni el
+panel ni el botón** «Sugerencias».
+
+**Abrir y cerrar.**
+
+- El botón «Sugerencias» (icono `sparkles` + palabra, con contador si hay sugerencias nuevas) va
+  en las acciones de `page_header`, a la izquierda del toggle de modo; en un asistente, en la
+  cabeza del paso (`step_head`), junto a «Paso N de M». **En el celular no hay botón en el
+  encabezado: el botón es la franja plegada de la hoja** (abajo, al alcance del pulgar). `aria-expanded` y
+  `aria-controls` hacia el panel. Atajo de teclado `⌘ /` (como `⌘ .` del menú).
+- El panel tiene su ✕ «Cerrar sugerencias» arriba a la derecha (44 × 44). Esc lo cierra **si el
+  foco está dentro**. Al cerrar, el foco vuelve a «Sugerencias».
+- **Abierto o cerrado se recuerda por sesión en el servidor** (como `NavState.zen`, §4.2): nada en
+  el navegador. **Por defecto** (pendiente del fundador): abierto en escritorio en las pantallas
+  que tienen sugerencias; en el celular siempre empieza plegado.
+- Abrir no roba el foco: el panel **no es modal** (es un `<aside aria-label="Sugerencias de
+  Qualify">`, landmark complementario), el trabajo sigue usable al lado. Por eso **no** es el
+  `drawer` (modal, con fondo y focus trap).
+
+**Escritorio (≥ 900 px): columna lateral.** 360 px a la derecha, alto completo, mismo radio
+(`T.RADIUS_ISLAND`) y sombra (`T.ELEV_ISLAND`) que el panel de página. **Material: opaco**
+(`--color-panel-solid`, como el panel de página y la barra inferior, §10.12 y §10.18): adentro hay
+texto largo que se lee —respuestas, ideas— y sobre vidrio un mensaje largo es ruido; además no
+gasta presupuesto de blur. Para que se lea como pieza del vidrio y no como otra página: su
+cabecera lleva el **lavado iris alfa 3 con línea alfa 6** (el mismo recurso que las zonas del
+menú, §4.2), y el borde es `--q-glass-edge`. Abre con muelle (`T.SPRING`, `T.DUR_SLOW`) creciendo
+de 0 a 360 px mientras el trabajo se estrecha; con movimiento reducido, cambio seco.
+
+**Celular y ventanas < 900 px: hoja que no tapa el trabajo.** No es el `drawer(side="bottom")`
+(§5.8), que es modal y oscurece la página. Es una hoja **acoplada** encima de la barra inferior
+(o del pie del paso a paso, §4.5), con tres alturas:
+
+1. **Plegada (por defecto):** una franja de 52 px que es el botón «✦ Qualify te sugiere · 2»
+   (toda la franja es el objetivo, ≥ 44 px). Se lee siempre; no tapa nada porque el panel de
+   página reserva su alto (como `--q-bottom-bar-h`).
+2. **Media:** hasta el **45 % del alto** (`45dvh`). El trabajo de arriba **se achica, no se
+   tapa**: el panel de página reserva el alto de la hoja y se desplaza solo para dejar a la vista
+   el campo con el foco (o el cuadro de respuesta). Es la altura con la que abre.
+3. **Sin altura completa:** a propósito. Si la sugerencia necesita más lugar, se desplaza por
+   dentro. Así siempre se ve lo que se está editando y el botón principal.
+
+Material opaco, radio 32 px arriba, asa visible de 36 × 4 px (decorativa) y el ✕. Abrir y cerrar:
+tocar la franja, el ✕, Esc o el «atrás» del celular (que cierra la hoja antes de salir, N5). Con el
+teclado del celular abierto, la hoja se pliega sola. Usar una sugerencia pliega la hoja y lleva el
+foco al campo que se llenó.
+
+**Estados del panel** (ciclo de §6.1, dentro del panel): cargando → `skeleton_card(lines=3)`;
+generando una sugerencia nueva → `loading_spinner("sm")` + «Pensando una respuesta…»; sin nada que
+sugerir → `empty_state` compacto (§11.8); error → `callout(…, "warn")` con «Reintentar» (el
+trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
+
+| Componente | Estado |
+|---|---|
+| `assistant_panel(*children, title="Qualify te sugiere", open=, on_close=)` | **NUEVO** (`layout.py`, lo renderiza `app_shell(assistant=…)`): columna en escritorio y hoja acoplada en el celular, el mismo árbol, cambia por CSS |
+| `assistant_toggle(count=)` | **NUEVO** (`primitives.py`): el botón «Sugerencias» del header |
+| `suggestion_card(label, *body, use_label=, on_use=, on_other=)` | **NUEVO** (`primitives.py`): tarjeta con ✦ iris, cuerpo y la fila «Usar… · Otra sugerencia» |
+| `AssistantState` (`open`, por sesión, como `NavState.zen`) | **NUEVO** (`Qualify/ui/state.py`) |
+| `app_shell(..., assistant=None)` | existente; **cambia**: tercera columna opcional |
+| `chat_bubble(direction="out")` | existente: el cuerpo de una respuesta sugerida |
+| `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
+
+### 11.5 Formularios
+
+- **Una decisión por paso** (`qualify-ux` §4): un formulario de más de ~3 campos o de dominios
+  mezclados va en el marco de paso a paso (§4.5). Lo opcional, detrás de «Más opciones».
+- Cada campo dentro de una tarjeta, con **etiqueta visible encima** (size 2, 500), **ayuda con un
+  ejemplo debajo** (size 1, `TEXT_MUTED`: «Por ejemplo: 2x1 en shawarmas los martes») y el error
+  debajo de la ayuda, en `tomato-11`, con icono y palabra (P1). Placeholder = ejemplo, nunca
+  etiqueta (§5.6).
+- **Texto de 16 px dentro de los campos en el celular** (size 3): con menos, el Safari del iPhone
+  amplía la página al tocar el campo y el dueño pierde el botón de vista.
+- Valores ya llenos con lo que Qualify sabe (tu marca, el último producto, el último horario).
+- Material: el pozo hundido `lq-field` de siempre (§5.6). Nada cambia en el skin.
+
+| Componente | Estado |
+|---|---|
+| `form_field(label, control, help=, error=)` | **NUEVO** (`primitives.py`): la receta etiqueta · control · ayuda · error que hoy cada pantalla repite con `rx.text` sueltos; pone `id`/`aria-describedby` |
+| `step_frame`, `step_head`, `step_foot` | existentes (§4.5) |
+| `more_options(*children)` | **NUEVO** (`primitives.py`): el plegable «Más opciones» que hoy arma cada asistente con `rx.accordion` a mano |
+
+### 11.6 Botones
+
+- Los de §5.5, sin cambios de skin. **Una `solid` por pantalla, y vive en el trabajo** (header,
+  tarjeta principal o pie del paso), nunca en el panel de sugerencias ni en el menú.
+- En el panel: «Usar …» `soft` (acento), «Otra sugerencia» `ghost`. En el celular, a lo ancho de
+  la tarjeta, ≥ 44 px.
+- Verbos que dicen quién actúa (N13): «Usar esta respuesta» (la pone en tu cuadro), «Enviar» (lo
+  haces tú). Nunca «Responder por mí», «Publicar automáticamente».
+
+| Componente | Estado |
+|---|---|
+| `rx.button` con el skin del kit | existente; sin primitiva nueva (§10.4) |
+
+### 11.7 Estados vacíos
+
+- `empty_state` de siempre (§7.4): título = el hecho, cuerpo ≤ 2 frases, y **el** botón `solid`
+  que lo resuelve. Vive en una tarjeta del área de trabajo, no suelto.
+- **En el panel de sugerencias**, versión compacta (icono `ICON_MD`, título size 3, sin botón
+  `solid`): «Elige una conversación y aquí verás una respuesta sugerida.» Nunca un panel en blanco.
+
+| Componente | Estado |
+|---|---|
+| `empty_state(..., compact=False)` | existente; **cambia**: variante `compact` para el panel |
+
+### 11.8 Color
+
+- **Ningún color nuevo** (P10, `rxconfig.py`). Teal = acción principal y lugar activo; slate =
+  todo lo neutro; grass/amber/tomato/blue = estados (P1).
+- **Iris = lo que propone la IA** (`T.AI_SCALE`, §3.1): la etiqueta ✦ de cada sugerencia, el
+  icono del botón «Sugerencias» y el lavado de la cabecera del panel. Siempre con ✦ **y** palabra.
+  Es el mismo iris de la zona «Publica»; se distinguen porque la zona no lleva ✦.
+- Lo sobrio es la **cantidad**: en el área de trabajo el color va en la acción principal, los
+  estados y las identidades de canal; los títulos, las tarjetas y el menú son grises.
+
+### 11.9 Tipografía
+
+- IBM Plex Sans y Mono (§10.11). La sobriedad sale de **menos tamaños**, no de otra fuente:
+  - h1 de página: size 6 (24 px) en escritorio, size 5 (20 px) en el celular.
+  - h2 de sección: size 4. Título de tarjeta: size 3, peso 600.
+  - Cuerpo: size 2 (14 px) en escritorio; **size 3 (16 px) en el celular** para lo que el dueño
+    lee de corrido (mensajes, sugerencias, textos de la publicación).
+  - Ayuda y meta: size 1, `TEXT_MUTED`.
+- Sin mayúsculas fuera de las cabeceras de tabla (§3.2). Sentence case siempre (§7.1).
+
+| Componente | Estado |
+|---|---|
+| `page_header` | existente; **cambia**: h1 size 5 en ≤ 640 px |
+| `--q-text-read` (CSS) | **NUEVO token**: 14 px escritorio / 16 px celular, lo leen `chat_bubble`, `suggestion_card` y los campos |
+
+### 11.10 Espaciado
+
+- Escala Radix de 4 px (§3.3), con tres usos fijos:
+  - **dentro de una tarjeta:** `spacing="3"` (12 px), relleno 1.25 rem (1 rem en el celular);
+  - **entre tarjetas:** `spacing="4"` (16 px);
+  - **entre secciones:** `spacing="6"` (32 px), con el `h2` pegado a lo suyo.
+- Gutter `T.PAGE_X` y aire entre columnas `T.GAP`, sin cambios. El panel de sugerencias usa los
+  mismos rellenos que una tarjeta.
+
+### 11.11 Cómo sigue siendo vidrio (resumen)
+
+| Pieza | Material | `backdrop-filter` |
+|---|---|---|
+| Menú (isla única propuesta) | *island* (§3.4) | 1 |
+| `page_header` sticky | *island* | 1 |
+| Panel de página (trabajo) | opaco | 0 |
+| Tarjetas del trabajo y del panel | *card* (relieve, sin blur) | 0 |
+| Panel de sugerencias (columna u hoja) | opaco con cabecera de lavado iris y borde `--q-glass-edge` | 0 |
+| Barra inferior / pie del paso | opaco (§4.4, §4.5) | 0 |
+| Popover, diálogo, `drawer`, toast | *island* | +1 mientras está abierto |
+| **Total** con un overlay abierto | | **3** (hoy 8) |
+
+### 11.12 Lo que la historia 2 (m-25249765) tiene que cambiar
+
+- **Tokens / CSS** (`assets/qualify.css`, bloque del shell): `--q-assist-w` (360 px),
+  `--q-assist-peek-h` (52 px), `--q-assist-sheet-max` (45dvh), `--q-text-read`; expuestos en
+  `Qualify/ui/tokens.py` como `T.ASSIST_W`, `T.ASSIST_PEEK_H`, `T.TEXT_READ`. La reserva inferior
+  del panel de página suma la franja de la hoja a `--q-bottom-bar-h`.
+- **Componentes existentes que cambian:** `app_shell` (slot `assistant`, contracción automática
+  del menú entre 900 y 1279 px), `sidebar` + `glass-nav.js` (isla única, si se aprueba),
+  `page_header` (h1 size 5 en el celular; sitio para `assistant_toggle`), `page_body` (ancho de
+  lectura), `empty_state` (`compact`).
+- **Componentes NUEVOS:** `assistant_panel`, `assistant_toggle`, `suggestion_card`,
+  `AssistantState`, `card_grid`, `form_field`, `more_options`.
+- `/design` muestra cada uno; `test_design_system_guard.py` gana una regla: ninguna página arma a
+  mano su panel de sugerencias ni su etiqueta ✦.
+
+### 11.13 Preguntas abiertas para el fundador
+
+1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
+   con la IA (otra historia, con costo por mensaje)?
+2. **«Pedir más a Qualify» no es ayuda de la IA:** es un pedido al equipo de más creaciones (con
+   enlace de pago). Propuesta: aparece en el panel **solo** cuando se acabaron las creaciones,
+   como última tarjeta y sin ✦. ¿O se queda donde está, en Crear y Configuración?
+3. **Menú: una isla o seis** (§11.2). La isla única libera 5 superficies con blur y se parece más
+   a la referencia; cambia el aspecto del menú.
+4. **Panel abierto por defecto en escritorio** en las pantallas con sugerencias, ¿sí o no?
+5. **Contraste sobre vidrio claro** (§9.3-5) sigue sin medirse ruta a ruta; esta propuesta no
+   pone texto largo sobre vidrio (panel y hoja opacos), pero el menú y el header sí. ¿Se mide en
+   la historia 2 o en otra?
+6. **Presupuesto de `backdrop-filter`** (§9.3-2): con la isla única baja de 7 a 2 en el shell;
+   ¿se mide en un celular de gama media de los clientes (Android) antes de cerrar la historia 2?

@@ -1355,13 +1355,15 @@ def section(
     description: str | rx.Var | None = None,
     actions: Sequence[rx.Component] = (),
     spacing: str = "3",
+    heading_as: str = "h2",
 ) -> rx.Component:
-    """A titled block inside ``page_body``: h2 + optional description + actions on the
-    right, then its content. Use it instead of ad-hoc ``rx.heading(size="4")`` rows."""
+    """A titled block inside ``page_body``: h2 (``heading_as``) + optional description +
+    actions on the right, then its content. Use it instead of ad-hoc ``rx.heading(size="4")``
+    rows."""
     return rx.vstack(
         rx.hstack(
             rx.vstack(
-                rx.heading(title, size="4", as_="h2"),
+                rx.heading(title, size="4", as_=heading_as),
                 *(
                     [rx.text(description, size="2", color=T.TEXT_MUTED)]
                     if description is not None

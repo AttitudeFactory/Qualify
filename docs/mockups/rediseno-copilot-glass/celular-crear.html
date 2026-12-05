@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qualify · Crear publicación</title>
+<!-- Maqueta estática, celular 375 px (docs/design-system.md §11.4). NO es código de la app.
+     Dos estados de la misma pantalla: hoja plegada y hoja abierta a media altura. Toca la franja
+     «Qualify te sugiere» para plegar o abrir. Textos y personas de ejemplo. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="phones">
+  <div class="phone-wrap"><div class="phone"><div class="ground">
+      <main class="work" aria-labelledby="h1-a">
+        <header class="head" style="flex-direction:column; gap:6px">
+          <div class="step-top" style="width:100%"><a class="back" href="#"><span data-i="left"></span>Inicio</a><span class="muted">Paso 2 de 4</span></div>
+          <div class="progress" style="width:100%" aria-hidden="true"><i style="width:50%"></i></div>
+          <h1 id="h1-a">Qué decir</h1>
+        </header>
+        <div class="body">
+          <div class="card" style="padding:16px; flex-direction:row; align-items:center"><span class="thumb" aria-hidden="true">🥙</span><div style="flex:1"><strong>Combo Vecino</strong><div class="muted small">de tu Galería</div></div><a class="btn ghost" href="#">Cambiar</a></div>
+          <div class="card" style="padding:16px" role="radiogroup" aria-labelledby="goal-a">
+            <h3 id="goal-a">¿Qué quieres lograr?</h3>
+            <button class="choice" role="radio" aria-checked="true"><span class="dot" style="color:var(--accent-11)"></span><strong>Que vengan hoy</strong></button>
+            <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><strong>Que te conozcan</strong></button>
+            <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><strong>Contar algo nuevo</strong></button>
+          </div>
+          <div class="card" style="padding:16px"><div class="field"><label for="must-a">Lo que no puede faltar <span class="muted small">(opcional)</span></label><textarea id="must-a" class="input">2x1 los martes</textarea><span class="help">Por ejemplo: el precio o el horario.</span></div></div>
+        </div>
+      </main><footer class="step-foot"><div class="btns"><button class="btn surface">Atrás</button><button class="btn solid">Siguiente</button></div><a class="btn ghost" href="#" style="min-height:36px">Seguir después</a></footer><section class="sheet" style="bottom:118px" aria-label="Sugerencias de Qualify">
+        <div class="grab" aria-hidden="true"></div>
+        <button class="peek" aria-expanded="false"><span class="spark" data-i="spark"></span>Qualify te sugiere · 3 ideas<span class="chev" data-i="up"></span></button>
+        <div class="assist-body"><div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 1</span><p><strong>El almuerzo resuelto.</strong> Hoy el Combo Vecino te espera, y los martes es 2x1.</p><button class="btn soft wide">Usar esta idea</button></div>
+          <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 2</span><p><strong>Trae a tu vecino.</strong> Martes de 2x1: uno para ti y otro para quien te acompañe.</p><button class="btn soft wide">Usar esta idea</button></div>
+          <button class="btn ghost">Ver otras ideas</button></div>
+      </section>
+    </div></div><p class="phone-cap">Hoja plegada: una franja de 52 px sobre el pie del paso. El pie reemplaza a la barra inferior (§4.5).</p></div>
+  <div class="phone-wrap"><div class="phone"><div class="ground">
+      <main class="work" aria-labelledby="h1-b">
+        <header class="head" style="flex-direction:column; gap:6px">
+          <div class="step-top" style="width:100%"><a class="back" href="#"><span data-i="left"></span>Inicio</a><span class="muted">Paso 2 de 4</span></div>
+          <div class="progress" style="width:100%" aria-hidden="true"><i style="width:50%"></i></div>
+          <h1 id="h1-b">Qué decir</h1>
+        </header>
+        <div class="body">
+          <div class="card" style="padding:16px; flex-direction:row; align-items:center"><span class="thumb" aria-hidden="true">🥙</span><div style="flex:1"><strong>Combo Vecino</strong><div class="muted small">de tu Galería</div></div><a class="btn ghost" href="#">Cambiar</a></div>
+          <div class="card" style="padding:16px" role="radiogroup" aria-labelledby="goal-b">
+            <h3 id="goal-b">¿Qué quieres lograr?</h3>
+            <button class="choice" role="radio" aria-checked="true"><span class="dot" style="color:var(--accent-11)"></span><strong>Que vengan hoy</strong></button>
+            <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><strong>Que te conozcan</strong></button>
+            <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><strong>Contar algo nuevo</strong></button>
+          </div>
+          <div class="card" style="padding:16px"><div class="field"><label for="must-b">Lo que no puede faltar <span class="muted small">(opcional)</span></label><textarea id="must-b" class="input">2x1 los martes</textarea><span class="help">Por ejemplo: el precio o el horario.</span></div></div>
+        </div>
+      </main><footer class="step-foot"><div class="btns"><button class="btn surface">Atrás</button><button class="btn solid">Siguiente</button></div><a class="btn ghost" href="#" style="min-height:36px">Seguir después</a></footer><section class="sheet open" style="bottom:118px" aria-label="Sugerencias de Qualify">
+        <div class="grab" aria-hidden="true"></div>
+        <button class="peek" aria-expanded="false"><span class="spark" data-i="spark"></span>Qualify te sugiere · 3 ideas<span class="chev" data-i="up"></span></button>
+        <div class="assist-body"><div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 1</span><p><strong>El almuerzo resuelto.</strong> Hoy el Combo Vecino te espera, y los martes es 2x1.</p><button class="btn soft wide">Usar esta idea</button></div>
+          <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 2</span><p><strong>Trae a tu vecino.</strong> Martes de 2x1: uno para ti y otro para quien te acompañe.</p><button class="btn soft wide">Usar esta idea</button></div>
+          <button class="btn ghost">Ver otras ideas</button></div>
+      </section>
+    </div></div><p class="phone-cap">Hoja abierta (45 % del alto): el paso sigue a la vista arriba y el pie sigue al alcance. Usar una idea pliega la hoja.</p></div>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>

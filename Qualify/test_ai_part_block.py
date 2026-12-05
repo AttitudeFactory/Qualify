@@ -255,7 +255,7 @@ def test_design_mounts_the_static_sample() -> None:
 
 
 def test_design_page_includes_the_section_after_the_timeline() -> None:
-    source = inspect.getsource(page.styleguide_index)
+    source = inspect.getsource(page._group_tarjetas)
     assert source.index("_timeline_section()") < source.index("_ai_part_section()")
 
 

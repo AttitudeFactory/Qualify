@@ -18,27 +18,36 @@ from . import edit_sequence
 from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ui import (
+    DragCard,
+    OrbitItem,
     ai_mode_tag,
     app_shell,
+    asset_script,
+    brand_mark,
     callout,
     card,
     chat_bubble,
     choice_card,
     choice_card_check,
+    choice_card_number,
     demo_notice,
     drawer,
     dropzone,
     empty_state,
+    expandable_text,
     go_to_step,
     kv,
     loading_spinner,
     media_thumb,
     mono,
+    orbit_menu,
     page_body,
     page_header,
     pill_editor,
     platform_badge,
     progress_panel,
+    progress_step_row,
+    qualify_mark,
     removable_pill,
     section,
     sentiment_badge,
@@ -46,7 +55,9 @@ from .ui import (
     signal_pill,
     skeleton_card,
     skeleton_rows,
+    sort_handle,
     stat_card,
+    status_dot,
     step_foot,
     step_frame,
     step_head,
@@ -99,10 +110,16 @@ class DrawerDemoState(rx.State):
     #: the option chosen in it.
     sheet_open: bool = False
     sheet_pick: str = "Todos"
+    #: `expandable_text`'s sample: open or cut.
+    expanded: bool = False
 
     @rx.event
     def set_open(self, value: bool) -> None:
         self.open = value
+
+    @rx.event
+    def toggle_expanded(self) -> None:
+        self.expanded = not self.expanded
 
     @rx.event
     def set_sheet_open(self, value: bool) -> None:
@@ -520,7 +537,7 @@ def _tone_row(tone: str) -> rx.Component:
 
 
 def _colour_section() -> rx.Component:
-    return section(
+    return _gallery_section(
         "Color",
         rx.text(
             "Todo color sale de una escala Radix. El acento y el gris se fijan una vez en "
@@ -573,7 +590,7 @@ def _colour_section() -> rx.Component:
 
 def _type_section() -> rx.Component:
     sample = "Qué dicen de tu negocio, y qué haces ahora"
-    return section(
+    return _gallery_section(
         "Tipografía",
         card(
             rx.vstack(
@@ -651,7 +668,7 @@ def _type_section() -> rx.Component:
 
 def _space_section() -> rx.Component:
     steps = [("1", "4"), ("2", "8"), ("3", "12"), ("4", "16"), ("5", "24"), ("6", "32")]
-    return section(
+    return _gallery_section(
         "Espacio y forma",
         card(
             rx.vstack(
@@ -763,7 +780,7 @@ def _material_section() -> rx.Component:
         align="center",
         wrap="wrap",
     )
-    return section(
+    return _gallery_section(
         "Material (Glass Lab)",
         rx.text(
             "El material lo definen los diales del Glass Lab del kit, uno por token "
@@ -868,14 +885,6 @@ def _motion_demo() -> rx.Component:
                             ("out", "¡Sí! Llegamos en 30 minutos."),
                         )
                     ),
-                    rx.text(
-                        "empty_state — el icono aparece con muelle", size="1", color=T.TEXT_MUTED
-                    ),
-                    empty_state(
-                        "inbox",
-                        "Aún no hay mensajes",
-                        "Cuando un cliente te escriba, lo verás aquí.",
-                    ),
                     rx.hstack(
                         rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
                         rx.text(
@@ -905,7 +914,7 @@ def _motion_demo() -> rx.Component:
 
 
 def _motion_section() -> rx.Component:
-    return section(
+    return _gallery_section(
         "Movimiento y elevación",
         rx.text(
             "Dos curvas y tres duraciones, no más. El muelle es para lo que cambia de "
@@ -1347,10 +1356,10 @@ def _pills() -> rx.Component:
 _DEMO_STEPS = ["Publicación", "Fecha y hora", "Cuentas", "Confirmar"]
 
 
-def _four() -> rx.Component:
+def _four_cards() -> list[rx.Component]:
     """The four recipes promoted to primitives on 2026-10-09 (plan §0: repeated on ≥ 2
     screens and present in the kit): choosing, uploading, showing, conversing."""
-    return rx.grid(
+    return [
         card(
             rx.vstack(
                 rx.text("Elegir — choice_card", size="2", weight="medium"),
@@ -1482,10 +1491,7 @@ def _four() -> rx.Component:
                 align_items="start",
             )
         ),
-        columns=rx.breakpoints(initial="1", lg="2"),
-        spacing="3",
-        width="100%",
-    )
+    ]
 
 
 def _flow() -> rx.Component:
@@ -1866,84 +1872,337 @@ def _bottom_bar_sample(*, creating: bool = False) -> rx.Component:
     return rx.box(bottom_bar_frame(*cells, demo=True), width="100%")
 
 
-def _components_section() -> rx.Component:
-    return section(
-        "Componentes",
-        _buttons(),
-        _forms(),
-        card(_feedback()),
-        rx.text(
-            "Elegir, subir, mostrar, conversar (choice_card · dropzone · media_thumb · "
-            "chat_bubble — 2026-10-09)",
-            size="2",
-            weight="medium",
-        ),
-        _four(),
-        rx.text(
-            "Barra inferior del celular (solo ≤ 640 px — NAV-7, §4.4). "
-            "«Más» cuenta solo lo que no está ya en la barra.",
-            size="2",
-            weight="medium",
-        ),
-        _bottom_bar_sample(),
-        rx.text(
-            "Mientras se crea una publicación (m-24973458): el cargador ocupa el lugar del "
-            "icono de «Crear publicación» en el menú y de «Crear» en la barra, en todas las "
-            "pantallas, hasta que la publicación termina o falla.",
-            size="2",
-            weight="medium",
-        ),
-        rx.flex(
-            nav_entry_sample("Crear publicación", "wand-sparkles", busy=False),
-            nav_entry_sample("Crear publicación", "wand-sparkles", busy=True),
-            gap="3",
+def _gallery_section(*args: Any, **kwargs: Any) -> rx.Component:
+    """A gallery section: h3, because each group title above it is the h2."""
+    return section(*args, heading_as="h3", **kwargs)
+
+
+def _cap(name: str, what: str) -> rx.Component:
+    """A sample's caption: its code name in mono and one line of what it is for."""
+    return rx.vstack(
+        mono(name),
+        rx.text(what, size="2", color=T.TEXT_MUTED),
+        spacing="1",
+        align_items="start",
+    )
+
+
+def _sample(name: str, what: str, *children: rx.Component) -> rx.Component:
+    return card(
+        rx.vstack(_cap(name, what), *children, spacing="3", width="100%", align_items="start")
+    )
+
+
+def _signals_sample() -> rx.Component:
+    return _sample(
+        "status_dot",
+        "El punto de un estado, en el tono de su rol. Nunca solo: va con una palabra "
+        "(signal_pill).",
+        rx.hstack(
+            *(
+                rx.hstack(status_dot(tone), rx.text(tone, size="1"), spacing="2", align="center")
+                for tone in _TONES
+            ),
+            spacing="4",
             wrap="wrap",
         ),
-        _bottom_bar_sample(creating=True),
-        rx.text(
-            "Flujo por pasos (marco de paso a paso — PASOS-2, §4.5)", size="2", weight="medium"
+    )
+
+
+def _marks_sample() -> rx.Component:
+    return _sample(
+        "brand_mark · qualify_mark",
+        "La marca: el isotipo Q-radar solo, o con la palabra «Qualify». Igual en todas partes.",
+        rx.hstack(
+            brand_mark(),
+            qualify_mark(32),
+            qualify_mark(18),
+            spacing="5",
+            align="center",
+            wrap="wrap",
         ),
-        _step_frame_sample(),
+    )
+
+
+def _expandable_sample() -> rx.Component:
+    return _sample(
+        "expandable_text",
+        "Un texto largo cortado a pocas líneas, con «Ver más» y «Ver menos».",
+        rx.box(
+            expandable_text(
+                "Hoy 2x1 en shawarma de pollo, con salsa de ajo y papas. Pasa por el local "
+                "o escríbenos por WhatsApp y te lo dejamos listo en 10 minutos.",
+                expanded=DrawerDemoState.expanded,
+                on_toggle=DrawerDemoState.toggle_expanded,
+                id="design-expandable",
+            ),
+            max_width="16rem",
+        ),
+    )
+
+
+def _orbit_sample() -> rx.Component:
+    return _sample(
+        "orbit_menu · OrbitItem",
+        "El «+» que abre una columna de opciones con icono y texto; cada una abre un "
+        "flujo, nunca envía.",
+        orbit_menu(
+            "Agregar",
+            [
+                OrbitItem("foto", "image", "Foto o video", rx.noop()),
+                OrbitItem("texto", "type", "Texto", rx.noop()),
+                OrbitItem("efecto", "sparkles", "Efecto", rx.noop()),
+            ],
+        ),
+    )
+
+
+def _sort_sample() -> rx.Component:
+    return _sample(
+        "sort_handle · DragCard",
+        "Una fila que se reordena: el asa de 44 px (arrastrar, o Espacio y ↑/↓) dentro de "
+        "una DragCard.",
+        rx.box(display="none", on_mount=rx.call_script(asset_script("rank-drag.js"))),
+        DragCard.create(
+            rx.hstack(
+                sort_handle("Mover «Shawarmas», posición 1 de 3", lambda _key: rx.noop(), key="a"),
+                rx.text("Shawarmas", size="2"),
+                align="center",
+                spacing="2",
+            ),
+            class_name="q-rank-card",
+            custom_attrs={"data-rank-group": "design", "data-rank-key": "a"},
+            on_drag_start=rx.noop(),
+            on_drop=rx.noop(),
+            width="100%",
+        ),
+    )
+
+
+def _choice_number_sample() -> rx.Component:
+    return _sample(
+        "choice_card_number",
+        "El lugar (1, 2, 3…) de una tarjeta elegida en un orden, sobre su foto.",
+        rx.box(
+            media_thumb("", size="5rem", icon="image"),
+            rx.box(choice_card_number("2"), position="absolute", top="0.25rem", left="0.25rem"),
+            position="relative",
+            width="5rem",
+        ),
+    )
+
+
+def _progress_row_sample() -> rx.Component:
+    return _sample(
+        "progress_step_row",
+        "La etapa que se está haciendo, como comentario sobre la barra de un progress_panel.",
+        progress_step_row(rx.Var.create({"title": "Leemos tu tono", "status": "running"})),
+    )
+
+
+def _plain_sample(name: str, what: str, content: rx.Component) -> rx.Component:
+    """An existing sample under its caption (the sample is already a card or a grid)."""
+    return rx.vstack(_cap(name, what), content, spacing="2", width="100%", align_items="start")
+
+
+def _group_fundamentos() -> list[rx.Component]:
+    return [
+        _colour_section(),
+        _type_section(),
+        _space_section(),
+        _material_section(),
+        _motion_section(),
+    ]
+
+
+def _group_botones() -> list[rx.Component]:
+    return [
+        _buttons(),
+        _signals_sample(),
+        _plain_sample(
+            "sentiment_badge",
+            "POS, NEG, NEU y sin analizar (QUA-92): «En revisión», nunca neutral.",
+            _sentiment_badges(),
+        ),
+    ]
+
+
+def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
+    return [
+        _forms(),
+        _plain_sample(
+            "removable_pill · pill_editor",
+            "Valores que el operador arma: palabras vetadas, etiquetas, archivos.",
+            _pills(),
+        ),
+        cards[0],
+        cards[1],
+        _choice_number_sample(),
+        _sort_sample(),
+    ]
+
+
+def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
+    return [
+        _plain_sample("stat_card", "Una cifra con su rol: total, positivas, negativas.", _stats()),
+        _plain_sample(
+            "card · platform_badge · tone_badge · tag · kv",
+            "La tarjeta de una entidad: lo que es, su estado y sus datos.",
+            _card_sample(),
+        ),
+        _plain_sample(
+            "rx.table (surface)", "Tabla de cifras tabulares e identificadores mono.", _table()
+        ),
+        cards[2],
+        _expandable_sample(),
+        _timeline_section(),
+        _ai_part_section(),
+    ]
+
+
+def _group_navegacion() -> list[rx.Component]:
+    return [
+        _marks_sample(),
+        _plain_sample(
+            "bottom_bar_frame · bottom_bar_link · bottom_bar_more",
+            "Barra inferior del celular (solo ≤ 640 px — NAV-7, §4.4). «Más» cuenta solo "
+            "lo que no está ya en la barra.",
+            _bottom_bar_sample(),
+        ),
+        _plain_sample(
+            "nav_entry_sample (busy)",
+            "Mientras se crea una publicación (m-24973458): el cargador ocupa el lugar del "
+            "icono de «Crear publicación» en el menú y de «Crear» en la barra.",
+            rx.vstack(
+                rx.flex(
+                    nav_entry_sample("Crear publicación", "wand-sparkles", busy=False),
+                    nav_entry_sample("Crear publicación", "wand-sparkles", busy=True),
+                    gap="3",
+                    wrap="wrap",
+                ),
+                _bottom_bar_sample(creating=True),
+                spacing="3",
+                width="100%",
+            ),
+        ),
+        _plain_sample(
+            "step_frame · step_head · step_foot",
+            "Flujo por pasos a página completa (PASOS-2, §4.5).",
+            _step_frame_sample(),
+        ),
+        _plain_sample(
+            "stepper · drawer",
+            "Flujo por pasos en un cajón al borde derecho (QUA-118).",
+            _flow(),
+        ),
+        _plain_sample(
+            'drawer(side="bottom")',
+            "Hoja desde abajo para un filtro en el celular (RF-02/RF-13).",
+            _bottom_sheet_sample(),
+        ),
+        _orbit_sample(),
+    ]
+
+
+def _group_sugerencias() -> list[rx.Component]:
+    return [
         rx.text(
-            "Flujo por pasos en un cajón (stepper + drawer — QUA-118; contador y pie del marco)",
+            "El panel del asistente llega con m-25249765 y m-25249766; sus muestras "
+            "entrarán aquí cuando se construyan.",
             size="2",
-            weight="medium",
+            color=T.TEXT_MUTED,
+        )
+    ]
+
+
+def _group_estados() -> list[rx.Component]:
+    return [
+        _plain_sample(
+            "callout · demo_notice",
+            "Aviso en línea: error, atención, información, éxito y datos de demostración.",
+            card(_feedback()),
         ),
-        _flow(),
-        rx.text(
-            "Hoja desde abajo (drawer side=bottom — RF-02/RF-13; filas de opción de 44 px)",
-            size="2",
-            weight="medium",
+        _plain_sample(
+            "skeleton_card · loading_spinner · progress_panel · empty_state",
+            "Cargando contenido, trabajo en curso, espera con progreso y pantalla vacía.",
+            _states(),
         ),
-        _bottom_sheet_sample(),
-        rx.text(
-            "Pills (removable_pill / pill_editor — listas que el operador arma)",
-            size="2",
-            weight="medium",
+        _progress_row_sample(),
+    ]
+
+
+def _group_conversacion(cards: list[rx.Component]) -> list[rx.Component]:
+    return [cards[3]]
+
+
+# (anchor, title, builder) in the order of the gallery (docs/mockups/rediseno-copilot-glass/
+# componentes.html); the index on the left links to these anchors.
+_GROUP_TITLES: list[tuple[str, str]] = [
+    ("fundamentos", "Fundamentos"),
+    ("botones", "Botones y señales"),
+    ("formularios", "Formularios"),
+    ("tarjetas", "Tarjetas"),
+    ("navegacion", "Navegación"),
+    ("sugerencias", "Sugerencias"),
+    ("estados", "Estados"),
+    ("conversacion", "Conversación"),
+]
+
+
+def _group(anchor: str, title: str, children: list[rx.Component]) -> rx.Component:
+    return rx.el.div(
+        rx.vstack(
+            rx.heading(title, size="6", as_="h2"),
+            *children,
+            spacing="5",
+            width="100%",
+            align_items="start",
         ),
-        _pills(),
-        rx.text("Cifras", size="2", weight="medium"),
-        _stats(),
-        rx.text(
-            "Sentimiento (sentiment_badge — POS/NEG/NEU + sin analizar, QUA-92)",
-            size="2",
-            weight="medium",
+        id=anchor,
+        width="100%",
+        min_width="0",
+        scroll_margin_top="1rem",
+    )
+
+
+def _scroll_js(anchor: str) -> str:
+    return (
+        "(() => { const el = document.getElementById('" + anchor + "'); if (!el) return;"
+        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
+        " el.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});"
+        " history.replaceState(null, '', '#" + anchor + "'); })()"
+    )
+
+
+def _index_nav() -> rx.Component:
+    """The in-page index: sticky on the left; on a phone it sits on top and wraps."""
+    return rx.el.nav(
+        rx.flex(
+            rx.text("Componentes", size="2", weight="bold", width="100%"),
+            *(
+                rx.link(
+                    title,
+                    href=f"#{anchor}",
+                    # The page scrolls inside the shell panel, so the hash alone does not move it.
+                    on_click=rx.call_script(_scroll_js(anchor)).prevent_default,
+                    underline="none",
+                    size="2",
+                    color=T.TEXT_MUTED,
+                    min_height="44px",
+                    display="flex",
+                    align_items="center",
+                    padding_x="0.6rem",
+                )
+                for anchor, title in _GROUP_TITLES
+            ),
+            direction=rx.breakpoints(initial="row", md="column"),
+            wrap="wrap",
+            gap="1",
         ),
-        _sentiment_badges(),
-        rx.text(
-            "Tarjeta de entidad (card + platform_badge + tone_badge + tag + kv)",
-            size="2",
-            weight="medium",
-        ),
-        _card_sample(),
-        rx.text(
-            "Tabla (surface, cifras tabulares, identificadores mono)", size="2", weight="medium"
-        ),
-        _table(),
-        rx.text("Estados de pantalla", size="2", weight="medium"),
-        _states(),
-        description="Cada bloque es una primitiva de Qualify/ui o una composición documentada.",
-        spacing="4",
+        aria_label="Índice de componentes",
+        position=rx.breakpoints(initial="static", md="sticky"),
+        top="1rem",
+        align_self="start",
     )
 
 
@@ -1957,7 +2216,7 @@ def _timeline_section() -> rx.Component:
     or a handle, «− ½ s / + ½ s» in the panel. Nothing is cut or rendered for real."""
     s = TimelineDemoState
     return rx.el.div(
-        section(
+        _gallery_section(
             "Línea de tiempo",
             rx.text(
                 "Patrón de «Arma tu video» (ED-00b; lo usa ED-10). Datos de ejemplo, sin "
@@ -2266,7 +2525,7 @@ def _ai_part_section() -> rx.Component:
         _ai_sample(_own_block("photo", "Foto 1"), 2, "Tu foto (gris)"),
     ]
     return rx.el.div(
-        section(
+        _gallery_section(
             "Parte con IA en la línea de tiempo",
             rx.text(
                 "Patrón firmado por Deivid el 2026-11-26 (m-25026602; §5.10.1 de "
@@ -2281,19 +2540,19 @@ def _ai_part_section() -> rx.Component:
             ),
             card(
                 rx.vstack(
-                    rx.heading("Estados", size="3", as_="h3"),
+                    rx.heading("Estados", size="3", as_="h4"),
                     rx.el.div(*states, class_name="q-ai-samples"),
-                    rx.heading("Anchos", size="3", as_="h3"),
+                    rx.heading("Anchos", size="3", as_="h4"),
                     rx.el.div(*widths, class_name="q-ai-samples"),
-                    rx.heading("Junto a tus bloques", size="3", as_="h3"),
+                    rx.heading("Junto a tus bloques", size="3", as_="h4"),
                     rx.el.div(*compare, class_name="q-ai-samples"),
-                    rx.heading("Insignia completa, en el panel", size="3", as_="h3"),
+                    rx.heading("Insignia completa, en el panel", size="3", as_="h4"),
                     rx.flex(
                         *[ai_mode_tag(full, AI_MODE_SHORT[mode][0]) for mode, full in AI_MODE_FULL],
                         wrap="wrap",
                         gap="2",
                     ),
-                    rx.heading("Marca en la vista previa", size="3", as_="h3"),
+                    rx.heading("Marca en la vista previa", size="3", as_="h4"),
                     rx.el.span(
                         rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
                         AI_PREVIEW_MARK.format(name=AI_PART_NAME.format(n=1)),
@@ -2314,22 +2573,40 @@ def _ai_part_section() -> rx.Component:
 
 
 def styleguide_index() -> rx.Component:
+    cards = _four_cards()
+    groups = [
+        _group_fundamentos(),
+        _group_botones(),
+        _group_formularios(cards),
+        _group_tarjetas(cards),
+        _group_navegacion(),
+        _group_sugerencias(),
+        _group_estados(),
+        _group_conversacion(cards),
+    ]
     return app_shell(
         page_header(
             "Design system",
-            "Tokens y primitivas de Qualify/ui, renderizados con el tema real. "
+            "Todos los componentes de Qualify/ui, renderizados con el tema real. "
             "Reglas escritas: docs/design-system.md",
             badge=rx.badge("interno", variant="soft", color_scheme="gray", size="1"),
         ),
         page_body(
-            _colour_section(),
-            _type_section(),
-            _space_section(),
-            _material_section(),
-            _motion_section(),
-            _components_section(),
-            _timeline_section(),
-            _ai_part_section(),
+            rx.grid(
+                _index_nav(),
+                rx.vstack(
+                    *(
+                        _group(anchor, title, children)
+                        for (anchor, title), children in zip(_GROUP_TITLES, groups, strict=True)
+                    ),
+                    spacing="8",
+                    width="100%",
+                    min_width="0",
+                ),
+                columns=rx.breakpoints(initial="1", md="12rem minmax(0, 1fr)"),
+                spacing="6",
+                width="100%",
+            ),
             spacing="6",
         ),
     )

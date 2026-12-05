@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Qualify · Por responder</title>
+<!-- Maqueta estática, escritorio 1440 px (docs/design-system.md §11). NO es código de la app.
+     /conversations redirige a /responder?tab=mensajes: el menú enciende «Por responder» y el h1 dice
+     «Por responder» (N1). Prueba ?panel=cerrado y ?menu=contraido. Personas y mensajes de ejemplo. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="glass.css">
+<style>
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--field); border-radius: 15px; align-self: flex-start; }
+  .tabs a { min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border-radius: 11px; text-decoration: none; color: var(--muted); font-weight: 500; }
+  .tabs a[aria-current="page"] { background: rgba(255,255,255,.08); color: var(--text); font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+  .split { display: grid; grid-template-columns: 17rem 1fr; gap: 16px; align-items: start; }
+  .conv { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--r-control); padding: 10px; cursor: pointer; min-height: 56px; }
+  .conv[aria-current="true"] { background: var(--accent-a3); box-shadow: inset 0 0 0 1px var(--accent-a6); }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: #2a2b2f; display: grid; place-items: center; font-weight: 600; flex: 0 0 auto; }
+  .thread { display: flex; flex-direction: column; gap: 10px; min-height: 26rem; }
+</style>
+</head>
+<body>
+<div class="ground">
+  <nav id="nav" class="nav" aria-label="Secciones" data-current="Por responder"></nav>
+
+  <main class="work" aria-labelledby="h1">
+    <header class="head">
+      <div class="titles">
+        <h1 id="h1">Por responder <span class="badge warn" style="vertical-align:middle">3</span></h1>
+        <p class="sub">Nadie se queda sin respuesta: tus mensajes y comentarios en un solo lugar.</p>
+      </div>
+      <div class="actions">
+        <button id="assist-toggle" class="btn surface" aria-controls="assist" aria-expanded="true"><span data-i="spark"></span>Sugerencias</button>
+        <button class="icon-btn" aria-label="Cambiar a modo claro"><span data-i="sun"></span></button>
+      </div>
+    </header>
+
+    <div class="body">
+      <nav class="tabs" aria-label="Estás viendo">
+        <a href="#" aria-current="page">Mensajes</a><a href="#">Quieren comprar</a><a href="#">Comentarios</a><a href="#">Interesados</a>
+      </nav>
+
+      <div class="split">
+        <div class="card" style="padding:8px; gap:2px">
+          <button class="conv" aria-current="true"><span class="avatar">LM</span><span style="flex:1; min-width:0"><strong>Laura M.</strong> <span class="badge ig">Instagram</span><br><span class="muted small">¿Hasta qué hora atienden hoy?</span></span></button>
+          <button class="conv"><span class="avatar">JR</span><span style="flex:1"><strong>José R.</strong> <span class="badge wa">WhatsApp</span><br><span class="muted small">Quiero 3 combos para llevar</span></span></button>
+          <button class="conv"><span class="avatar">AP</span><span style="flex:1"><strong>Ana P.</strong> <span class="badge ig">Instagram</span><br><span class="muted small">¿Tienen opción sin carne?</span></span></button>
+        </div>
+
+        <div class="card thread">
+          <div style="display:flex; align-items:center; gap:10px"><span class="avatar">LM</span><div style="flex:1"><h3>Laura M.</h3><span class="muted small">Te escribió hace 12 min</span></div><span class="badge warn"><span class="dot"></span>Espera tu respuesta</span></div>
+          <div class="bubble in">Hola! ¿Hasta qué hora atienden hoy? ¿Sigue el 2x1?</div>
+          <div style="flex:1"></div>
+          <div class="field">
+            <label for="reply">Tu respuesta</label>
+            <div class="replybox">
+              <textarea id="reply" class="input" placeholder="Por ejemplo: ¡Hola! Hoy atendemos hasta las 10 p. m."></textarea>
+              <button class="btn solid" style="min-height:44px"><span data-i="send" data-s="16"></span>Enviar</button>
+            </div>
+            <span class="help">Lo que escribas sale cuando tocas «Enviar». Nada se envía solo.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside id="assist" class="assist" aria-labelledby="assist-title">
+    <div class="assist-head">
+      <h2 id="assist-title" tabindex="-1"><span class="spark" data-i="spark"></span>Qualify te sugiere</h2>
+      <button class="icon-btn" aria-label="Cerrar sugerencias" data-close-assist><span data-i="x"></span></button>
+    </div>
+    <div class="assist-body">
+      <p class="assist-note">Para tu conversación con Laura M.</p>
+
+      <div class="sugg">
+        <span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Respuesta sugerida</span>
+        <div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m. y sí, el 2x1 sigue todos los martes. ¿Te guardamos un Combo Vecino?</div>
+        <div class="row-btns"><button class="btn soft">Usar esta respuesta</button><button class="btn ghost">Otra sugerencia</button></div>
+        <span class="muted small">Se pone en tu cuadro de respuesta. La revisas y la envías tú.</span>
+      </div>
+
+      <div class="sugg">
+        <span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Lo que notamos</span>
+        <p>Laura pregunta por el 2x1: puede querer comprar hoy. Respóndele pronto.</p>
+      </div>
+
+      <p class="annot">Solo ayuda que ya existe: «Sugerir respuesta» del cuadro (reply_box_vm.SUGGEST_LABEL) y la señal de quien quiere comprar. No hay chat libre con la IA (pendiente de aprobación del fundador).</p>
+    </div>
+  </aside>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>
