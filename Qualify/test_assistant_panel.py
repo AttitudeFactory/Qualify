@@ -5,6 +5,7 @@ Pure component construction and plain state calls: offline."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import reflex as rx
 
@@ -34,7 +35,22 @@ def test_toggle_is_a_real_button_wired_to_the_panel() -> None:
     assert f'id:"{ASSIST_TOGGLE_ID}"' in out and 'type:"button"' in out
     assert f'"aria-controls":"{ASSIST_ID}"' in out and "aria-expanded" in out
     assert "toggle_assist" in out and "q-assist-toggle" in out
-    assert "Alt+S" in out
+    assert "Alt+S" in out and '"aria-keyshortcuts":"Alt+S"' in out
+    assert '"data-mac-title"' in out and _has(out, "Sugerencias (⌥ S)")  # on a Mac
+
+
+def test_rail_logo_closes_the_panel_in_the_forced_rail_whatever_zen() -> None:
+    # Re-review 1: no early return on `.q-zen`; the forced-rail query decides, and it is
+    # the CSS block's own query (hover devices only, N1).
+    keys = layout._ASSIST_KEYS
+    assert "q-zen')" not in keys and "classList.contains" not in keys
+    query = "(min-width: 900px) and (max-width: 1279px) and (hover: hover)"
+    assert f"'{query}'" in keys
+    # A closed column's × stays in the layout (visibility: hidden): it must not eat the
+    # logo's click that expands the owner's zen.
+    assert """#q-assist[data-open="true"] .q-assist-close""" in keys
+    css = (Path(__file__).parents[1] / "assets" / "qualify.css").read_text(encoding="utf-8")
+    assert f"@media {query} {{" in css
 
 
 def test_count_tag_draws_nothing_for_zero_or_empty() -> None:

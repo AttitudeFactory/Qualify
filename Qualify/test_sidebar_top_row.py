@@ -25,8 +25,9 @@ def test_toggle_labels_and_tooltips_carry_the_shortcut() -> None:
     assert vm.COLLAPSE_LABEL == "Contraer el menú"
     assert vm.EXPAND_LABEL == "Expandir el menú"
     assert vm.CLOSE_DRAWER_LABEL == "Cerrar el menú"
-    assert vm.rail_toggle_title(vm.COLLAPSE_LABEL) == "Contraer el menú (⌘ .)"
-    assert vm.rail_toggle_title(vm.EXPAND_LABEL) == "Expandir el menú (⌘ .)"
+    assert vm.rail_toggle_title(vm.COLLAPSE_LABEL) == "Contraer el menú (Ctrl .)"
+    assert vm.rail_toggle_title(vm.EXPAND_LABEL) == "Expandir el menú (Ctrl .)"
+    assert vm.rail_toggle_title(vm.EXPAND_LABEL, mac=True) == "Expandir el menú (⌘ .)"
 
 
 def test_credit_line_conveys_trust() -> None:
