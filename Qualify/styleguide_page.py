@@ -17,6 +17,7 @@ from qualify_api.creative.part_progress import PartState
 from . import edit_sequence
 from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
+from .ask_more_vm import ASK_MORE_BUTTON
 from .ui import (
     DragCard,
     OrbitItem,
@@ -2247,7 +2248,7 @@ def _sample_suggestions() -> list[rx.Component]:
         suggestion_card(
             "Se acabaron tus creaciones del mes",
             rx.text("Pide más al equipo de Qualify y te enviamos el enlace de pago."),
-            use_label="Pedir más a Qualify",
+            use_label=ASK_MORE_BUTTON,
             on_use=rx.toast.info("Muestra: aquí se pide más al equipo."),
             ai=False,
         ),
@@ -2268,7 +2269,7 @@ def _group_sugerencias() -> list[rx.Component]:
             "suggestion_card",
             "Una sugerencia: ✦ e iris de «hecho con IA», el texto, «Usar…» (soft) y «Otra "
             "sugerencia» (ghost). Usar llena el trabajo; nunca envía ni publica. Con "
-            "ai=False, sin ✦: «Pedir más a Qualify», solo cuando se acaban las creaciones.",
+            f"ai=False, sin ✦: «{ASK_MORE_BUTTON}», solo cuando se acaban las creaciones.",
             rx.vstack(*_sample_suggestions()[1:], spacing="3", width="100%", max_width="22rem"),
         ),
     ]
