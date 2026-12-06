@@ -3060,8 +3060,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 
 /* A header with «Sugerencias» keeps its actions on the title's row, at the right: the
    column opening narrows the header, and the subtitle wraps instead of the actions
-   falling to a second row (UX review, m-25249766). */
-@media (min-width: 641px) {
+   falling to a second row (UX review, m-25249766). Same query as the column: the
+   toggle only shows there. */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
   .q-page-head-bar:has(.q-assist-toggle) { flex-wrap: nowrap; align-items: flex-start; }
   .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; }
   .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
@@ -3159,7 +3160,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-assist-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
 .q-assist-toggle { display: none !important; }
 
-/* The sheet (< 900 px). */
+/* The sheet (< 900 px, and a touch tablet up to 1279 px — see the column). */
 .q-assist[data-sheet="true"] {
   height: 45vh; /* fallback for browsers without dynamic units */
   height: var(--q-assist-sheet-max);
@@ -3184,8 +3185,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus) .q-assist-grab { display: none; }
 }
 
-/* The column (≥ 900 px). */
-@media (min-width: 900px) {
+/* The column (≥ 900 px with a pointer that hovers; ≥ 1280 px on any device). A touch
+   tablet at 900–1279 px gets the sheet: the column would fold its menu to a rail of
+   icons with no hover to name them (UX re-check N1, m-25249766). */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
   .q-work { flex-direction: row; }
   .q-assist,
   .q-assist[data-sheet="true"] {
@@ -3217,8 +3220,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* 900–1279 px with the column open: the menu folds to its 72 px rail — the zen rules
    above, keyed on the open panel instead of `.q-zen`, so NavState.zen is untouched and
    the menu comes back as it was when the panel closes. Its logo (`#q-zen-expand`)
-   closes the panel there (`layout._ASSIST_KEYS`). */
-@media (min-width: 900px) and (max-width: 1279px) {
+   closes the panel there (`layout._ASSIST_KEYS`, same query as `RAIL_MQ`). */
+@media (min-width: 900px) and (max-width: 1279px) and (hover: hover) {
   .q-ground:has(.q-assist[data-open="true"]) .q-sidebar {
     width: var(--q-sidebar-zen-w);
     min-width: var(--q-sidebar-zen-w);
@@ -3229,6 +3232,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     opacity: 0;
   }
   .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-island {
+    border-radius: var(--q-radius-island-zen);
     padding-left: 0.35rem;
     padding-right: 0.35rem;
   }
@@ -3247,6 +3251,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* A 72 px rail on a short window scrolls, but a scrollbar would eat 15 of its 52 px and
    clip the icons: it scrolls without one (wheel, touch, keyboard focus). */
 .q-sidebar.q-zen { scrollbar-width: none; }
+/* Desktop menu rows are 32 px; under a finger they keep the 44 px target (N12). */
+@media (pointer: coarse) {
+  .q-sidebar .q-nav-item { min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .q-assist,
   .q-assist[data-sheet="true"],

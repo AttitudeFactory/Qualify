@@ -47,11 +47,13 @@ def opening_label(business: str) -> str:
 
 #: The menu entry of the business already open (S4, block B of the sidebar 2026-11-08).
 HERE_LABEL = "Aquí estás"
-#: The sidebar's open/close control (alternative B, m-24976899). `⌘ .` is the shortcut.
+#: The sidebar's open/close control (alternative B, m-24976899). `Ctrl .` is the shortcut
+#: (`⌘ .` on a Mac: the page swaps the tooltip there, `data-mac-title`).
 COLLAPSE_LABEL = "Contraer el menú"
 EXPAND_LABEL = "Expandir el menú"
 CLOSE_DRAWER_LABEL = "Cerrar el menú"
-SHORTCUT_HINT = "⌘ ."
+SHORTCUT_HINT = "Ctrl ."
+SHORTCUT_HINT_MAC = "⌘ ."
 #: Under the sidebar's top row, before «◎ Qualify»: who stands behind the business's
 #: screen. It must convey trust (founder, 2026-11-08); one constant so the alternative
 #: «Acompañados por» is a one-line change.
@@ -78,9 +80,9 @@ def credit_aria() -> str:
     return f"{CREDIT_LABEL} Qualify. Ir al sitio de Qualify"
 
 
-def rail_toggle_title(label: str) -> str:
+def rail_toggle_title(label: str, *, mac: bool = False) -> str:
     """Tooltip of the open/close control: its name plus the shortcut."""
-    return f"{label} ({SHORTCUT_HINT})"
+    return f"{label} ({SHORTCUT_HINT_MAC if mac else SHORTCUT_HINT})"
 
 
 def logo_needs_refresh(*, tenant: str, logo_tenant: str, fetched_at: float, now: float) -> bool:

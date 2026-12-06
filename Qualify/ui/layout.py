@@ -269,10 +269,12 @@ NAV_BOTTOM: list[tuple[str, str, str, str]] = [
     for label, icon, route, _enabled in map(_menu_entry, BOTTOM_BAR_SOURCE)
 ]
 
-# `⌘ .` / `Ctrl .` toggles zen. Registered once per document: the sidebar mounts on every
-# page, so the guard is what keeps it from stacking listeners. Two controls do it
-# (m-24976899): «Contraer el menú» while expanded, the logo while collapsed — the key
-# presses whichever one is on screen.
+# `⌘ .` / `Ctrl .` toggles zen. On a Mac, a tooltip with a `data-mac-title` (the Mac
+# spelling of its shortcut) takes it as the pointer or focus reaches it — after
+# hydration, so the server's «Ctrl .» never mismatches. Registered once per document:
+# the sidebar mounts on every page, so the guard is what keeps it from stacking
+# listeners. Two controls do it (m-24976899): «Contraer el menú» while expanded, the
+# logo while collapsed — the key presses whichever one is on screen.
 _ZEN_SHORTCUT = """
 if (!window.__qZenKey) {
   window.__qZenKey = true;
@@ -285,6 +287,14 @@ if (!window.__qZenKey) {
       }
     }
   });
+  if (/Mac|iPhone|iPad/.test(navigator.platform || '')) {
+    var mac = function (e) {
+      var el = e.target.closest ? e.target.closest('[data-mac-title]') : null;
+      if (el) el.title = el.getAttribute('data-mac-title');
+    };
+    document.addEventListener('mouseover', mac, true);
+    document.addEventListener('focusin', mac, true);
+  }
 }
 """
 
@@ -752,6 +762,7 @@ def _rail_icon_button(icon: str, label: str, *, shortcut: bool = True, **props) 
         type="button",
         aria_label=label,
         title=rail_toggle_title(label) if shortcut else label,
+        custom_attrs={"data-mac-title": rail_toggle_title(label, mac=True)} if shortcut else {},
         **props,
     )
 
@@ -802,6 +813,7 @@ def tenant_block() -> rx.Component:
         class_name="q-rail-expand",
         aria_label=EXPAND_LABEL,
         title=rail_toggle_title(EXPAND_LABEL),
+        custom_attrs={"data-mac-title": rail_toggle_title(EXPAND_LABEL, mac=True)},
         on_click=NavState.toggle_zen,
     )
     made_with = rx.link(
@@ -1317,8 +1329,9 @@ ASSIST_BODY_ID = "q-assist-body"
 # · Alt+S opens and closes it from anywhere except while typing — not Ctrl+/, which on a
 #   Spanish keyboard is Ctrl+Shift+7. It presses whichever control is on screen.
 # · 900–1279 px: the open column collapses the menu to its 72 px rail (§11.1) without
-#   touching `NavState.zen`. There the rail's logo («Expandir el menú») would toggle a
-#   zen nobody can see, so it closes the panel instead, and the menu comes back.
+#   touching `NavState.zen`. There the rail's logo («Expandir el menú», or Ctrl .) would
+#   toggle a zen nobody can see — whether the owner's own zen is on or off — so it
+#   closes the panel instead, and the menu comes back as it was.
 # The browser never needs the layout: it reads what is on screen.
 _ASSIST_KEYS = """
 if (!window.__qAssistKeys) {
@@ -1327,6 +1340,7 @@ if (!window.__qAssistKeys) {
     var el = document.querySelector(sel);
     return el && el.offsetParent !== null ? el : null;
   };
+  var RAIL_MQ = '(min-width: 900px) and (max-width: 1279px) and (hover: hover)';
   var typing = function (el) {
     return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   };
@@ -1348,9 +1362,9 @@ if (!window.__qAssistKeys) {
   });
   document.addEventListener('click', function (e) {
     var expand = e.target.closest ? e.target.closest('#q-zen-expand') : null;
-    var nav = document.getElementById('q-sidebar');
-    if (!expand || !nav || nav.classList.contains('q-zen')) return;
-    var close = shown('#q-assist .q-assist-close');
+    if (!expand || !window.matchMedia(RAIL_MQ).matches) return;
+    // A closed column keeps its × in the layout (visibility: hidden): ask data-open.
+    var close = shown('#q-assist[data-open="true"] .q-assist-close');
     if (close) { e.preventDefault(); e.stopPropagation(); close.click(); }
   }, true);
 }
@@ -1367,8 +1381,8 @@ def assistant_panel(
     with `suggestion_card`s inside, and put `assistant_toggle()` in the header's
     actions. No free chat, no new model call (founder, 2026-12-06, decision 1).
 
-    One tree, two layouts by CSS (`.q-assist`, assets/qualify.css): from 900 px a 360 px
-    column that pushes the work — open unless the owner closed it
+    One tree, two layouts by CSS (`.q-assist`, assets/qualify.css): from 900 px (1280 px
+    on a touch tablet) a 360 px column that pushes the work — open unless the owner closed it
     (`NavState.assist_closed`, remembered for the session), and up to 1279 px it folds
     the menu to its 72 px rail while open; narrower, a sheet docked UNDER the work,
     never over it: folded to its 52 px strip on every page, opened to at most 45 % of

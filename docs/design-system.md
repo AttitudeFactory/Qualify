@@ -1828,11 +1828,17 @@ las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`
   no deja guardar nada en el navegador.
 - **Anchos (§11.1, fundador 2026-12-06, decisión A):** desde **900 px** el panel es la columna de
   360 px; entre 900 y 1279 px, abierta, contrae el menú a 72 px sin tocar `NavState.zen` (al
-  cerrarla vuelve como estaba; el logo del menú contraído cierra el panel). Por debajo de 900 px
+  cerrarla vuelve como estaba; el logo del menú contraído, o Ctrl ., cierra el panel, también si
+  el dueño ya tenía el menú contraído). En una tableta táctil (sin puntero que pase por encima)
+  la columna empieza en 1280 px: entre 900 y 1279 px tendría un menú de iconos sin nombres, así
+  que ahí usa la hoja y el menú conserva sus etiquetas. Bajo el dedo (`pointer: coarse`) las filas
+  del menú siguen midiendo 44 px. Por debajo de 900 px
   es la hoja acoplada **debajo** del trabajo, en la misma caja: el trabajo se achica y sigue
   desplazándose, nunca queda tapado. Una columna cerrada llega plegada a la hoja.
 - **Teclado:** Esc cierra el panel si el foco está dentro; **Alt+S** lo abre y lo cierra (no
-  mientras se escribe en un campo; no Ctrl+/, que en un teclado español es Ctrl+Mayús+7); al
+  mientras se escribe en un campo; no Ctrl+/, que en un teclado español es Ctrl+Mayús+7;
+  `aria-keyshortcuts`, y en Mac la ayuda dice «⌥ S», como la del menú dice «⌘ .» en vez de
+  «Ctrl .»); al
   cerrarlo el foco vuelve a «Sugerencias». El menú «Más» del celular lleva el foco a «Cerrar el
   menú» al abrirse y lo devuelve a «Más» (`#q-more`) al cerrarse con ✕.
 - **Pantallas:** todavía ninguna pantalla de clientes pasa su ayuda al panel (solo `/design`

@@ -1569,6 +1569,9 @@ def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
         aria_controls=ASSIST_ID,
         aria_expanded=rx.cond(NavState.assist_closed, "false", "true"),
         title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
+        aria_keyshortcuts="Alt+S",
+        # On a Mac the page swaps the tooltip (layout._ZEN_SHORTCUT).
+        custom_attrs={"data-mac-title": f"{ASSIST_TOGGLE_LABEL} (⌥ S)"},
         on_click=NavState.toggle_assist,
     )
 

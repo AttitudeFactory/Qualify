@@ -994,7 +994,7 @@ def _motion_section() -> rx.Component:
                         size="2",
                         margin_top="0.25rem",
                     ),
-                    rx.text("Atajo: ⌘ .", size="1", color=T.TEXT_FAINT),
+                    rx.text("Atajo: Ctrl . (⌘ . en Mac)", size="1", color=T.TEXT_FAINT),
                     spacing="1",
                     align_items="start",
                 )
