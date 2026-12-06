@@ -72,8 +72,7 @@ from .whatsapp_payments_vm import (
 from .whatsapp_state import WhatsAppState
 
 P = WhatsAppPaymentsState
-_TOUCH = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH}
+_BIG = {"size": "3", "min_height": T.TAP}
 _QR_UPLOAD_ID = "q-payment-qr"
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
@@ -92,8 +91,8 @@ def _row_menu(row: rx.Var[PaymentRowVM]) -> rx.Component:
                 size="3",
                 type="button",
                 aria_label=row.more_label,
-                min_width=_TOUCH,
-                min_height=_TOUCH,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -170,7 +169,7 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
                             rx.text(OFFERED, size="2"),
                             spacing="2",
                             align="center",
-                            min_height=_TOUCH,
+                            min_height=T.TAP,
                         ),
                     ),
                     width="100%",
@@ -296,7 +295,7 @@ def _shortcut(key: str, name: str) -> rx.Component:
         selected=selected,
         on_select=P.pick_shortcut(key),
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH,
+        min_height=T.TAP,
         width="100%",
     )
 
@@ -336,7 +335,7 @@ def _step_name() -> rx.Component:
         ),
         _label(CURRENCY_LABEL, "q-pay-currency"),
         rx.select.root(
-            rx.select.trigger(id="q-pay-currency", width="100%", min_height=_TOUCH),
+            rx.select.trigger(id="q-pay-currency", width="100%", min_height=T.TAP),
             rx.select.content(*[rx.select.item(name, value=code) for code, name in CURRENCIES]),
             value=P.f_currency,
             on_change=P.set_f_currency,
@@ -349,7 +348,7 @@ def _step_name() -> rx.Component:
                 selected=~P.f_on_delivery,
                 on_select=P.set_f_on_delivery("antes"),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width="100%",
             ),
             choice_card(
@@ -357,7 +356,7 @@ def _step_name() -> rx.Component:
                 selected=P.f_on_delivery,
                 on_select=P.set_f_on_delivery("entrega"),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width="100%",
             ),
             spacing="2",
@@ -451,7 +450,7 @@ def _change(step: int, label: str) -> rx.Component:
         on_click=P.go_step(step),
         variant="ghost",
         size="2",
-        min_height=_TOUCH,
+        min_height=T.TAP,
         type="button",
         aria_label=f"{CHANGE}: {label}",
     )
@@ -510,7 +509,7 @@ def _step_preview() -> rx.Component:
                 rx.text(OFFER_NOW, size="2"),
                 spacing="2",
                 align="center",
-                min_height=_TOUCH,
+                min_height=T.TAP,
             ),
         ),
         spacing="3",
@@ -627,7 +626,7 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
                 as_child=True,
                 variant="ghost",
                 size="2",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),

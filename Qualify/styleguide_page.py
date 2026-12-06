@@ -26,6 +26,7 @@ from .ui import (
     brand_mark,
     callout,
     card,
+    card_grid,
     chat_bubble,
     choice_card,
     choice_card_check,
@@ -35,16 +36,22 @@ from .ui import (
     dropzone,
     empty_state,
     expandable_text,
+    fold,
+    form_field,
     go_to_step,
     kv,
     loading_spinner,
     media_thumb,
+    media_tile,
+    menu_item,
     mono,
+    more_menu,
     orbit_menu,
     page_body,
     page_header,
     pill_editor,
     platform_badge,
+    product_tile,
     progress_panel,
     progress_step_row,
     qualify_mark,
@@ -54,6 +61,7 @@ from .ui import (
     settle_step,
     signal_pill,
     skeleton_card,
+    skeleton_grid,
     skeleton_rows,
     sort_handle,
     stat_card,
@@ -2005,6 +2013,99 @@ def _plain_sample(name: str, what: str, content: rx.Component) -> rx.Component:
     return rx.vstack(_cap(name, what), content, spacing="2", width="100%", align_items="start")
 
 
+def _form_field_sample() -> rx.Component:
+    return _sample(
+        "form_field",
+        "Un campo (§11.5): etiqueta visible arriba, el control, la ayuda con un ejemplo y "
+        "el error con icono y palabras. La etiqueta es un <label> de verdad.",
+        form_field(
+            "Nombre del producto",
+            rx.input(placeholder="Shawarma mixto", size="3", width="100%"),
+            "Por ejemplo: Shawarma mixto",
+            counter="14/60",
+        ),
+        form_field(
+            "Precio",
+            rx.input(id="q-design-price", placeholder="15000", size="3", width="100%"),
+            "Sin puntos ni símbolo de moneda.",
+            error="Escribe solo números.",
+            html_for="q-design-price",
+        ),
+    )
+
+
+def _fold_sample() -> rx.Component:
+    return _sample(
+        "fold",
+        "Lo opcional, plegado hasta que el dueño lo abre. La cabecera mide 44 px.",
+        fold(
+            "Más opciones",
+            rx.text("Aquí va lo que casi nunca se cambia.", size="2", color=T.TEXT_MUTED),
+        ),
+    )
+
+
+def _more_menu_sample() -> rx.Component:
+    return _sample(
+        "more_menu · menu_item",
+        "«⋯»: lo que se usa poco, en palabras. Botón de 44 px con su nombre.",
+        more_menu(
+            menu_item("Cerrar", "archive"),
+            rx.menu.separator(),
+            menu_item("Ajustes de este canal", "settings"),
+        ),
+    )
+
+
+def _tiles_sample() -> rx.Component:
+    empty = rx.Var.create("")
+    return _sample(
+        "media_tile · product_tile",
+        "La foto, si no el primer cuadro del video, si no el marco con su icono; y el "
+        "producto para elegir: foto, nombre en dos líneas y precio.",
+        rx.grid(
+            media_tile(empty, empty, height="6.5rem"),
+            media_tile(empty, empty, height="6.5rem", icon="film"),
+            product_tile(
+                media_thumb("", size=None, width="100%", height="5.5rem", icon="package"),
+                "Shawarma mixto con papas",
+                "$ 15.000",
+                selected=True,
+                on_select=None,
+                corner=choice_card_check(),
+            ),
+            product_tile(
+                media_thumb("", size=None, width="100%", height="5.5rem", icon="package"),
+                "Ensalada de la casa",
+                "$ 12.000",
+                selected=False,
+                on_select=None,
+            ),
+            grid_template_columns="repeat(auto-fill, minmax(8.5rem, 1fr))",
+            gap="3",
+            width="100%",
+        ),
+    )
+
+
+def _grid_sample() -> rx.Component:
+    return _plain_sample(
+        "card_grid · skeleton_grid",
+        "La cuadrícula de tarjetas del área de trabajo (§11.3): columnas de 18 rem o más, "
+        "una sola en el celular; y la misma cuadrícula mientras carga.",
+        rx.vstack(
+            card_grid(
+                card(rx.text("Tarjeta", size="2")),
+                card(rx.text("Tarjeta", size="2")),
+                card(rx.text("Tarjeta", size="2")),
+            ),
+            skeleton_grid(3, lines=2),
+            spacing="3",
+            width="100%",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2030,6 +2131,8 @@ def _group_botones() -> list[rx.Component]:
 def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _forms(),
+        _form_field_sample(),
+        _fold_sample(),
         _plain_sample(
             "removable_pill · pill_editor",
             "Valores que el operador arma: palabras vetadas, etiquetas, archivos.",
@@ -2054,6 +2157,8 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
             "rx.table (surface)", "Tabla de cifras tabulares e identificadores mono.", _table()
         ),
         cards[2],
+        _grid_sample(),
+        _tiles_sample(),
         _expandable_sample(),
         _timeline_section(),
         _ai_part_section(),
@@ -2101,6 +2206,7 @@ def _group_navegacion() -> list[rx.Component]:
             _bottom_sheet_sample(),
         ),
         _orbit_sample(),
+        _more_menu_sample(),
     ]
 
 

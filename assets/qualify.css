@@ -25,6 +25,8 @@
   --q-sidebar-zen-w: 72px;    /* sidebar, zen (icons only) */
   --q-gap: 10px;              /* air between the floating blocks */
   --q-content-max: 1440px;
+  --q-tap: 44px;              /* smallest thumb target (N12), T.TAP */
+  --q-text-read: var(--font-size-2); /* text read through: 14px desktop, 16px phone (§11.9) */
 
   /* Shape. An island is the product's surface unit; a control is anything inside it.
      Since the Liquid Glass migration (2026-10-08) the three radii are the kit's:
@@ -66,6 +68,12 @@
   .radix-themes {
     --q-page-x: 1rem;
     --q-gap: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .radix-themes {
+    --q-text-read: var(--font-size-3);
   }
 }
 

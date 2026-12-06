@@ -48,9 +48,6 @@ from .tiktok_vm import (
 from .ui import callout, card, loading_spinner, platform_badge, signal_pill, tone_badge
 from .ui import tokens as T
 
-_TAP = "44px"
-
-
 # --- «Tus redes» ----------------------------------------------------------------------
 
 
@@ -81,14 +78,14 @@ def tiktok_connected_panel() -> rx.Component:
                     ConnectionsState.continue_label,
                     on_click=ConnectionsState.continue_after_connect,
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                 ),
                 rx.button(
                     SEE_ACCOUNT_ACTION,
                     on_click=TikTokConnectionsState.dismiss_connected,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 gap="3",
@@ -129,7 +126,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                 "Desconectar",
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 loading=TikTokConnectionsState.busy_ids.contains(account.id),
                 **T.tone_scheme("neutral"),
             ),
@@ -145,7 +142,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                         "Cancelar",
                         variant="soft",
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                 ),
@@ -154,7 +151,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                         "Desconectar",
                         on_click=TikTokConnectionsState.disconnect(account.id),
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("error"),
                     ),
                 ),
@@ -180,7 +177,7 @@ def _problem(account: TikTokAccountVM) -> rx.Component:
                 disabled=~TikTokConnectionsState.available,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             direction="column",
@@ -271,7 +268,7 @@ def _invite_card() -> rx.Component:
                 loading=TikTokConnectionsState.connecting,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             spacing="3",
             align_items="start",
@@ -366,7 +363,7 @@ def _send_button() -> rx.Component:
                 disabled=~TikTokDraftState.can_send,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             rx.button(
                 rx.icon("send", size=16),
@@ -375,7 +372,7 @@ def _send_button() -> rx.Component:
                 loading=TikTokDraftState.sending,
                 disabled=~TikTokDraftState.can_send,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
         ),
     )
@@ -401,7 +398,7 @@ def _final_wait() -> rx.Component:
                     FINAL_WAIT_CONFIRM_ACTION,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                 ),
                 href=TikTokDraftState.review_href,
             ),
@@ -424,7 +421,7 @@ def _go_connect(hint: str, label: str, icon: str) -> rx.Component:
             loading=TikTokConnectionsState.connecting,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         rx.cond(
             TikTokConnectionsState.action_error != "",

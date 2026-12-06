@@ -18,7 +18,6 @@ from typing import Any
 
 import reflex as rx
 
-from .chat_thread import TAP_MIN
 from .ui import (
     callout,
     chat_bubble,
@@ -71,7 +70,7 @@ def link_button(label: str, icon: str, href: str | rx.Var[str]) -> rx.Component:
             label,
             variant="soft",
             size="3",
-            min_height=TAP_MIN,
+            min_height=T.TAP,
             width="100%",
         ),
         href=href,
@@ -97,7 +96,7 @@ def pick_load_error(S: Any) -> rx.Component:  # noqa: N803 — the screen's stat
             on_click=S.retry_pick_list,
             variant="soft",
             size="3",
-            min_height=TAP_MIN,
+            min_height=T.TAP,
             **T.tone_scheme("neutral"),
         ),
         spacing="2",
@@ -145,7 +144,7 @@ def payment_card(S: Any, card_vm: PaymentCardVM) -> rx.Component:  # noqa: N803
         on_select=S.choose_payment(card_vm.id),
         padding="0.5rem 0.75rem",
         width="100%",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -292,7 +291,7 @@ def product_card(S: Any, card: ProductCardVM) -> rx.Component:  # noqa: N803
         on_select=S.choose_product(card.id),
         padding="0.5rem",
         width="100%",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -344,7 +343,7 @@ def pick_products(S: Any, *, search_id: str) -> rx.Component:  # noqa: N803
                     on_click=S.clear_pick_query,
                     variant="soft",
                     size="3",
-                    min_height=TAP_MIN,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 spacing="3",

@@ -22,7 +22,6 @@ from .ui import tokens as T
 __all__ = ["gallery_add_bar", "gallery_tab"]
 
 S = GenGalleryPickState
-_TOUCH_MIN = "44px"
 
 
 def gallery_tab(*, inline: str = "") -> rx.Component:
@@ -108,7 +107,7 @@ def gallery_add_bar(summary: rx.Var[str], *, target: str = "") -> rx.Component:
                 S.add_text,
                 size="3",
                 type="button",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 loading=S.adding,
                 on_click=S.finish(target),
                 custom_attrs={"aria-describedby": count_id},

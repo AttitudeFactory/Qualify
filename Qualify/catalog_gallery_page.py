@@ -65,7 +65,6 @@ from .ui import tokens as T
 __all__ = ["gallery_dialogs", "gallery_section", "picked_files"]
 
 G = CatalogGalleryState
-_TOUCH_MIN = "44px"
 _THUMB_H = "var(--q-catalog-thumb-h, 8rem)"
 
 
@@ -96,7 +95,7 @@ def _add_button() -> rx.Component:
             ADD_LABEL,
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             disabled=G.uploading | G.busy,
         ),
@@ -176,7 +175,7 @@ def _status() -> rx.Component:
                     color_scheme=T.tone_scale("neutral"),
                     size="2",
                     type="button",
-                    min_height=_TOUCH_MIN,
+                    min_height=T.TAP,
                     width=rx.breakpoints(initial="100%", sm="auto"),
                     on_click=G.dismiss_trimmed,
                     disabled=G.busy,
@@ -202,7 +201,7 @@ def _dismiss_cut(cut: rx.Var[CutCardVM], **props: object) -> rx.Component:
         color_scheme=T.tone_scale("neutral"),
         size="2",
         type="button",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width=rx.breakpoints(initial="100%", sm="auto"),
         on_click=G.dismiss_cut(cut.job_id),
         **props,
@@ -250,7 +249,7 @@ def _cut_card(cut: rx.Var[CutCardVM]) -> rx.Component:
                 CUT_RETRY,
                 size="2",
                 type="button",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 width="100%",
                 on_click=G.retry_cut(cut.job_id),
                 disabled=G.retrying,
@@ -375,7 +374,7 @@ def _tile(item: rx.Var[GalleryItemVM]) -> rx.Component:
         variant="soft",
         size="2",
         type="button",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width="100%",
         on_click=rx.cond(
             item.state == "failed", G.dismiss(item.job_id), G.ask_remove(item.media_id)
@@ -411,7 +410,7 @@ def _tile(item: rx.Var[GalleryItemVM]) -> rx.Component:
                         variant="soft",
                         size="2",
                         type="button",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                         width="100%",
                         on_click=CatalogCutState.open_cut(item.media_id),
                         disabled=G.busy | ~item.cuttable,
@@ -463,7 +462,7 @@ def _more_button() -> rx.Component:
             color_scheme=T.tone_scale("neutral"),
             size="2",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             aria_expanded=rx.cond(G.show_all, "true", "false"),
             on_click=G.toggle_show_all,
@@ -513,7 +512,7 @@ def _remove_dialog() -> rx.Component:
     """«¿Quitar este video de tu Galería? Las publicaciones que ya hiciste no
     cambian.»: «Volver» first and on Esc, «Sí, quitar» as the destructive verb; stacked
     full width on a phone."""
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(G.remove_title_text),

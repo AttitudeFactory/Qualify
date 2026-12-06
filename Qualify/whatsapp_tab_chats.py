@@ -44,7 +44,6 @@ from .chat_plus_picks import (
     product_src,
     video_mark,
 )
-from .chat_row import tone_pill as _tone_pill
 from .chat_row_vm import CHANNEL_WHATSAPP
 from .chat_sent_preview_vm import (
     LESS_OPTIONS,
@@ -57,14 +56,11 @@ from .chat_sent_preview_vm import (
     OptionVM,
 )
 from .chat_thread import (
-    TAP_MIN,
     back_button,
     bubble_meta,
     close_button,
     day_separator,
-    menu_item,
     message_row,
-    more_menu,
     order_strip,
     state_pill,
     thread_body,
@@ -77,6 +73,7 @@ from .chat_thread_vm import (
     ASSIGN_LABEL,
     BUBBLE_LINK_HIGH_CONTRAST,
     CLOSE_LABEL,
+    MORE_ACTIONS_LABEL,
     REOPEN_LABEL,
     SETTINGS_LABEL,
     UNASSIGNED_LABEL,
@@ -109,7 +106,9 @@ from .ui import (
     dropzone,
     empty_state,
     media_thumb,
+    menu_item,
     mono,
+    more_menu,
     signal_pill,
     skeleton_rows,
     tone_badge,
@@ -224,8 +223,7 @@ _TONES = ("ok", "warn", "error", "info", "neutral")
 
 #: Live chats refresh faster than /inbox's 45 s: 15 s, client-side, unmounted with the tab.
 _REFRESH_MS = 15_000
-#: N12: every tap target on this tab is at least 44 px tall.
-_TAP_MIN = TAP_MIN
+T.TAP = T.TAP
 #: WhatsApp gives no profile picture: the header shows the initials or the person icon.
 _NO_PICTURE: rx.Var[str] = rx.Var.create("")
 
@@ -290,7 +288,7 @@ def _assign_menu() -> rx.Component:
                         spacing="2",
                         align="center",
                     ),
-                    min_height=TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 rx.menu.sub_content(
                     menu_item(
@@ -339,6 +337,7 @@ def _more_menu() -> rx.Component:
             "settings",
             on_click=rx.redirect(WHATSAPP_SETTINGS_HREF),
         ),
+        label=MORE_ACTIONS_LABEL,
     )
 
 
@@ -353,7 +352,7 @@ def _action_button(
         disabled=(S.acting != "") & (S.acting != action),
         variant="soft",
         size="2",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
 
@@ -443,7 +442,7 @@ def _previous_order(entry: PreviousOrderVM) -> rx.Component:
             rx.text(entry.summary_label, size="1", class_name="q-nums"),
             rx.cond(
                 entry.payment_label != "",
-                _tone_pill(entry.payment_label, entry.payment_tone),
+                signal_pill(entry.payment_label, entry.payment_tone),
             ),
             spacing="2",
             align="center",
@@ -537,7 +536,7 @@ def _payment_block() -> rx.Component:
             rx.hstack(
                 rx.icon("wallet", size=T.ICON_SM, color=T.TEXT_MUTED),
                 rx.text(pay.method_line, size="2", weight="medium"),
-                rx.cond(pay.label != "", _tone_pill(pay.label, pay.tone), rx.fragment()),
+                rx.cond(pay.label != "", signal_pill(pay.label, pay.tone), rx.fragment()),
                 spacing="2",
                 align="center",
                 flex_wrap="wrap",
@@ -550,7 +549,7 @@ def _payment_block() -> rx.Component:
                         PAYMENT_RECEIVED_BUTTON,
                         on_click=S.open_payment_confirm,
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                     ),
                     rx.button(
                         PAYMENT_NOT_FOUND_BUTTON,
@@ -558,7 +557,7 @@ def _payment_block() -> rx.Component:
                         disabled=~S.can_compose,
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     spacing="2",
@@ -618,7 +617,7 @@ def _payment_confirm_dialog() -> rx.Component:
                         on_click=S.set_payment_confirm_open(False),
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         disabled=S.pay_busy,
                         **T.tone_scheme("neutral"),
                     ),
@@ -629,7 +628,7 @@ def _payment_confirm_dialog() -> rx.Component:
                             on_click=S.mark_paid_silent,
                             loading=S.pay_busy,
                             size="3",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                         ),
                         rx.button(
                             rx.icon("send", size=T.ICON_SM),
@@ -637,7 +636,7 @@ def _payment_confirm_dialog() -> rx.Component:
                             on_click=S.confirm_payment,
                             loading=S.pay_busy,
                             size="3",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                         ),
                     ),
                     spacing="2",
@@ -704,7 +703,7 @@ def _order_card_body() -> rx.Component:
                             PRICE_MISMATCH_LINK,
                             href=PRICE_MISMATCH_HREF,
                             size="2",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                             display="inline-flex",
                             align_items="center",
                         ),
@@ -732,7 +731,7 @@ def _order_card_body() -> rx.Component:
                         disabled=~S.can_compose,
                         variant="soft",
                         size="2",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                     ),
                     rx.text(
                         rx.cond(
@@ -953,7 +952,7 @@ def _sent_options(m: MessageVM) -> rx.Component:
                 variant="ghost",
                 size="1",
                 type="button",
-                min_height=TAP_MIN,
+                min_height=T.TAP,
                 aria_expanded=rx.cond(expanded, "true", "false"),
                 **T.tone_scheme("neutral"),
             ),
@@ -1227,7 +1226,7 @@ def _messages() -> rx.Component:
                 loading=S.loading_older,
                 variant="ghost",
                 size="1",
-                min_height=TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             width="100%",
@@ -1289,7 +1288,7 @@ def _expired_composer() -> rx.Component:
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
             size="3",
-            min_height=_TAP_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
         ),
     )
@@ -1302,7 +1301,7 @@ def _template_choice(choice: TemplateChoiceVM) -> rx.Component:
             rx.hstack(
                 rx.text(choice.title, weight="medium", size="2"),
                 rx.spacer(),
-                _tone_pill(choice.kind_label, choice.kind_tone),
+                signal_pill(choice.kind_label, choice.kind_tone),
                 rx.cond(selected, choice_card_check()),
                 width="100%",
                 align="center",
@@ -1323,7 +1322,7 @@ def _template_choice(choice: TemplateChoiceVM) -> rx.Component:
         on_select=S.choose_template(choice.template_id),
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -1363,7 +1362,7 @@ def _promotions_notice() -> rx.Component:
                     on_click=S.ask_consent,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width=rx.breakpoints(initial="100%", sm="auto"),
                 ),
             ),
@@ -1384,7 +1383,7 @@ def _no_followups() -> rx.Component:
                     CREATE_APPROVED_LABEL,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                 ),
                 href=CREATE_APPROVED_ROUTE,
@@ -1463,7 +1462,7 @@ def _templates_footer() -> rx.Component:
                     on_click=S.back_to_templates,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 rx.spacer(),
@@ -1474,7 +1473,7 @@ def _templates_footer() -> rx.Component:
                     loading=S.tpl_sending,
                     disabled=~S.can_send_template,
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 width="100%",
                 align="center",
@@ -1484,7 +1483,7 @@ def _templates_footer() -> rx.Component:
                     rx.cond(S.tpl_no_permission, "Cerrar", "Cancelar"),
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                     **T.tone_scheme("neutral"),
                 ),
@@ -1588,7 +1587,7 @@ def _piece_card(card: PieceCardVM) -> rx.Component:
         rx.vstack(
             _piece_thumb(card, "7.5rem"),
             rx.flex(
-                _tone_pill(card.status_label, card.status_tone),
+                signal_pill(card.status_label, card.status_tone),
                 rx.cond(card.is_offer, tone_badge(OFFER_BADGE, "info", icon="tag")),
                 rx.cond(card.is_video, tone_badge(VIDEO_BADGE, "neutral", icon="film")),
                 rx.cond(card.too_large, signal_pill(VIDEO_HEAVY_PILL, "warn")),
@@ -1612,7 +1611,7 @@ def _piece_card(card: PieceCardVM) -> rx.Component:
         on_select=S.choose_piece(card.id),
         padding="0.5rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -1639,7 +1638,7 @@ def _pieces_empty() -> rx.Component:
                         on_click=S.show_unapproved,
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     create(),
@@ -1755,7 +1754,7 @@ def _pick_photo_drop() -> rx.Component:
                     PHOTO_PICK_LABEL,
                     type="button",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 rx.text(PHOTO_HELP, size="2", color=T.TEXT_MUTED, text_align="center"),
                 spacing="3",
@@ -1856,7 +1855,7 @@ def _pick_review() -> rx.Component:
                 on_click=S.pick_back,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -1914,7 +1913,7 @@ def _media_source_card(
         on_select=S.choose_media_source(key),
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
         **props,
     )
 
@@ -1949,7 +1948,7 @@ def _pick_seasonal_failed() -> rx.Component:
             on_click=S.retry_pick_list,
             variant="soft",
             size="3",
-            min_height=_TAP_MIN,
+            min_height=T.TAP,
             **T.tone_scheme("neutral"),
         ),
         spacing="2",
@@ -2013,7 +2012,7 @@ def _seasonal_tile(pick: SeasonalPickVM) -> rx.Component:
         on_select=S.choose_seasonal(pick.id),
         padding="0.35rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
         aria_label=pick.alt,
     )
 
@@ -2194,7 +2193,7 @@ def _pick_footer() -> rx.Component:
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                 ),
                 spacing="2",
@@ -2213,7 +2212,7 @@ def _pick_footer() -> rx.Component:
                 on_click=S.pick_back,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             rx.spacer(),
@@ -2228,7 +2227,7 @@ def _pick_footer() -> rx.Component:
                     disabled=~S.pick_can_send,
                     aria_busy=rx.cond(S.pick_sending, "true", "false"),
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
             ),
             width="100%",
@@ -2249,7 +2248,7 @@ def _picker_drawer() -> rx.Component:
         step=rx.vstack(
             # «Paso N de M» only with more than one step (no «Paso 1 de 1», N6)
             rx.cond(S.pick_show_progress, step_progress(S.pick_step, S.pick_total)),
-            rx.cond(S.pick_closing_soon, _tone_pill(S.open_thread.window_label, "warn")),
+            rx.cond(S.pick_closing_soon, signal_pill(S.open_thread.window_label, "warn")),
             spacing="2",
             width="100%",
         ),

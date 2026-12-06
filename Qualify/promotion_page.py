@@ -47,7 +47,9 @@ from .ui import (
     app_shell,
     callout,
     card,
+    chat_bubble,
     choice_card,
+    form_field,
     loading_spinner,
     page_body,
     page_header,
@@ -64,8 +66,8 @@ from .ui import tokens as T
 
 def _field(label: str, name: str, value: rx.Var[str], **props: object) -> rx.Component:
     field_id = "promotion-" + name
-    return rx.vstack(
-        rx.el.label(label, html_for=field_id, font_weight="500"),
+    return form_field(
+        label,
         rx.input(
             id=field_id,
             value=value,
@@ -76,8 +78,7 @@ def _field(label: str, name: str, value: rx.Var[str], **props: object) -> rx.Com
             width="100%",
             **props,
         ),
-        spacing="2",
-        width="100%",
+        html_for=field_id,
     )
 
 
@@ -403,12 +404,10 @@ def _question_field(index: int) -> rx.Component:
 
 
 def _chat_bubble(text: rx.Var[str], *, mine: bool = False) -> rx.Component:
-    return rx.box(
+    return chat_bubble(
         rx.text(text, size="2", white_space="pre-wrap", overflow_wrap="anywhere"),
-        background=T.tone_color("accent", 3) if mine else T.SURFACE_BG,
-        border=T.BORDER,
-        border_radius="14px",
-        padding="8px 12px",
+        direction="out" if mine else "in",
+        width="auto",
         max_width="85%",
         align_self="end" if mine else "start",
     )

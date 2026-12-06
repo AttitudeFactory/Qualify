@@ -24,6 +24,7 @@ from .ui import (
     choice_card_check,
     choice_card_number,
     media_thumb,
+    product_tile,
     signal_pill,
 )
 from .ui import tokens as T
@@ -143,42 +144,17 @@ def unpublished_images() -> rx.Component:
 
 def _product_card(product: rx.Var[CarouselProductVM]) -> rx.Component:
     chosen = product.order > 0
-    return choice_card(
-        rx.vstack(
-            rx.box(
-                media_thumb(
-                    viewable_src(product.photo_key), size=None, width="100%", height="7rem"
-                ),
-                rx.cond(
-                    chosen,
-                    rx.box(
-                        # Its place in the carousel, readable over any photo.
-                        choice_card_number(product.order.to_string()),
-                        position="absolute",
-                        top="0.35rem",
-                        left="0.35rem",
-                    ),
-                ),
-                position="relative",
-                width="100%",
-            ),
-            rx.text(product.name, size="2", weight="medium", class_name="q-clamp-2"),
-            rx.text(product.price_label, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            spacing="1",
-            width="100%",
-        ),
+    return product_tile(
+        media_thumb(viewable_src(product.photo_key), size=None, width="100%", height="7rem"),
+        product.name,
+        product.price_label,
         selected=chosen,
         on_select=S.toggle_product(product.id),
+        # Its place in the carousel, readable over any photo.
+        corner=rx.cond(chosen, choice_card_number(product.order.to_string())),
+        corner_side="left",
         role="checkbox",
         disabled=S.busy,
-        padding="0.4rem",
-        min_width="0",
-        text_align="left",
-        # a <button> centers its content: pin it to the top so the photos of a row
-        # line up when one name wraps to two lines
-        display="flex",
-        flex_direction="column",
-        justify_content="flex-start",
         aria_label=rx.cond(
             chosen,
             product.name + ", puesto " + product.order.to_string() + " en el carrusel",

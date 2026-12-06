@@ -39,15 +39,6 @@ from .ui.primitives import callout, card, signal_pill
 _TONES = ("ok", "warn", "error", "info", "neutral")
 
 
-def _pill(word: rx.Var, tone: rx.Var) -> rx.Component:
-    """`signal_pill` takes its tone at build time: one branch per tone."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(word, t)) for t in _TONES if t != "neutral"],
-        signal_pill(word, "neutral"),
-    )
-
-
 #: Visually hidden, still read (the usual «sr-only» rules, inline: no new primitive).
 _SR_ONLY = {
     "position": "absolute",
@@ -219,7 +210,7 @@ def _row_body(row: rx.Var) -> rx.Component:
     return rx.vstack(
         rx.flex(
             rx.text(row.label, size="3", weight="medium"),
-            _pill(row.word, row.tone),
+            signal_pill(row.word, row.tone),
             justify="between",
             align="center",
             gap="2",

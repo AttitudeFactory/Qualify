@@ -11,8 +11,6 @@ from .connections_vm import ConnectionVM
 from .ui import callout, loading_spinner, tone_badge
 from .ui import tokens as T
 
-_TAP = "44px"
-
 
 def _account_status(account: AdAccountVM) -> rx.Component:
     return rx.match(
@@ -46,7 +44,7 @@ def _account_choice(account: AdAccountVM, connection_id: rx.Var[str]) -> rx.Comp
                     disabled=AdAccountsState.busy_ids.contains(connection_id),
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
             ),
@@ -63,7 +61,7 @@ def _account_choice(account: AdAccountVM, connection_id: rx.Var[str]) -> rx.Comp
             disabled=AdAccountsState.busy_ids.contains(connection_id),
             variant="outline",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
             aria_label="Actualizar el estado de " + account.name,
         ),
         width="100%",
@@ -81,7 +79,7 @@ def _brand_choice(brand: AdBrandVM, connection_id: rx.Var[str]) -> rx.Component:
             disabled=AdAccountsState.busy_ids.contains(connection_id),
             variant="soft",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
             **T.tone_scheme("neutral"),
         ),
         gap="2",
@@ -120,7 +118,7 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
                     rx.link(
                         "Prepara tu marca para continuar",
                         href="/brand",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         display="inline-flex",
                         align_items="center",
                     ),
@@ -182,7 +180,7 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
                         on_click=AdAccountsState.connect(conn.id),
                         disabled=busy,
                         variant="soft",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         size="2",
                         **T.tone_scheme("neutral"),
                     ),
@@ -194,7 +192,7 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
                     on_click=AdAccountsState.refresh(conn.id),
                     disabled=busy,
                     variant="outline",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     size="2",
                     **T.tone_scheme("neutral"),
                 ),

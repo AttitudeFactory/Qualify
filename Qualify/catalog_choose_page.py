@@ -30,13 +30,12 @@ from .catalog_choose_vm import (
 from .catalog_gallery_state import CatalogGalleryState
 from .catalog_state import CatalogState
 from .post_card import viewable_src
-from .ui import choice_card_number, media_thumb, section, tone_badge
+from .ui import choice_card_number, media_tile, section, tone_badge
 from .ui import tokens as T
 
 __all__ = ["choice_grid", "choose_button", "choose_view", "product_choice_group"]
 
 S = CatalogChooseState
-_TOUCH_MIN = "44px"
 _THUMB_H = "6.5rem"
 _NOTHING = "Todavía no hay fotos ni videos para elegir. Sube algunos y vuelve aquí."
 
@@ -55,7 +54,7 @@ def choose_button() -> rx.Component:
             variant="soft",
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             on_click=S.start,
         ),
@@ -63,35 +62,12 @@ def choose_button() -> rx.Component:
 
 
 def _picture(c: rx.Var[ChoiceVM]) -> rx.Component:
-    return rx.cond(
-        c.thumb != "",
-        media_thumb(viewable_src(c.thumb), size=None, width="100%", height=_THUMB_H),
-        rx.cond(
-            c.video != "",
-            rx.box(
-                rx.el.video(
-                    # the first frame stands in for a poster (a product video has none)
-                    src=viewable_src(c.video) + "#t=0.1",
-                    preload="metadata",
-                    muted=True,
-                    plays_inline=True,
-                    aria_hidden="true",
-                    width="100%",
-                    height="100%",
-                ),
-                class_name="q-catalog-video",
-                height=_THUMB_H,
-                width="100%",
-            ),
-            media_thumb(
-                "",
-                has=rx.Var.create(False),
-                size=None,
-                width="100%",
-                height=_THUMB_H,
-                icon=rx.cond(c.media_type == "video", "film", "image"),
-            ),
-        ),
+    return media_tile(
+        c.thumb,
+        c.video,
+        height=_THUMB_H,
+        icon=rx.cond(c.media_type == "video", "film", "image"),
+        resolve=viewable_src,
     )
 
 
@@ -222,7 +198,7 @@ def _bar() -> rx.Component:
                 color_scheme=T.tone_scale("neutral"),
                 size="3",
                 type="button",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=S.cancel,
             ),
             align="center",
@@ -237,7 +213,7 @@ def _bar() -> rx.Component:
             CREATE_WITH,
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width="100%",
             disabled=~S.has_chosen,
             on_click=S.create,

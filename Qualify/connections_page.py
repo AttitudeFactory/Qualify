@@ -49,9 +49,6 @@ from .ui import (
 )
 from .ui import tokens as T
 
-#: m-24842969: a tap target is at least 44 px (N12); a Radix size-3 button is 40 px.
-_TAP = "44px"
-
 
 def status_badge(status: rx.Var[str]) -> rx.Component:
     """Conectada | Desconectada — icon + words, never colour
@@ -95,7 +92,7 @@ def verify_now_button(conn: ConnectionVM) -> rx.Component:
         variant="soft",
         **T.tone_scheme("neutral"),
         size="3",
-        min_height=_TAP,
+        min_height=T.TAP,
     )
 
 
@@ -138,7 +135,7 @@ def _whatsapp_reconnect_hint() -> rx.Component:
                 on_click=ConnectionsState.open_support,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             spacing="3",
@@ -178,7 +175,7 @@ def _instagram_degraded_banner() -> rx.Component:
                 on_click=ConnectionsState.open_support,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             rx.spacer(),
             rx.button(
@@ -187,7 +184,7 @@ def _instagram_degraded_banner() -> rx.Component:
                 on_click=ConnectionsState.start_connect_flow,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             width="100%",
@@ -219,7 +216,7 @@ def _instagram_revoked_banner() -> rx.Component:
                 on_click=ConnectionsState.open_support,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             rx.spacer(),
             rx.button(
@@ -228,7 +225,7 @@ def _instagram_revoked_banner() -> rx.Component:
                 on_click=ConnectionsState.start_connect_flow,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             width="100%",
@@ -254,7 +251,7 @@ def _hint_row(hint: ConnectionHintVM) -> rx.Component:
             on_click=ConnectionsState.show_guide_step(hint.step_key),
             variant="ghost",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
             color_scheme="gray",
         ),
         spacing="1",
@@ -278,7 +275,7 @@ def _hints_callout(conn: ConnectionVM) -> rx.Component:
                 on_click=ConnectionsState.reconnect_for_permissions,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             rx.button(
@@ -286,7 +283,7 @@ def _hints_callout(conn: ConnectionVM) -> rx.Component:
                 on_click=ConnectionsState.open_support,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             spacing="3",
             align_items="start",
@@ -307,7 +304,7 @@ def disconnect_action(conn: ConnectionVM) -> rx.Component:
                 variant="soft",
                 **T.tone_scheme("neutral"),
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
         ),
         rx.alert_dialog.content(
@@ -319,7 +316,7 @@ def disconnect_action(conn: ConnectionVM) -> rx.Component:
                         "Cancelar",
                         variant="soft",
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                 ),
@@ -330,7 +327,7 @@ def disconnect_action(conn: ConnectionVM) -> rx.Component:
                         "Desconectar",
                         on_click=ConnectionsState.disconnect_connection(conn.id),
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("error"),
                     ),
                 ),
@@ -387,7 +384,7 @@ def _how_to_enable(conn: ConnectionVM) -> rx.Component:
             on_click=ConnectionsState.show_guide_step(conn.cannot_step_key),
             variant="ghost",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
             color_scheme="gray",
         ),
         help_button("3"),
@@ -500,7 +497,7 @@ def _details_toggle(conn: ConnectionVM) -> rx.Component:
         on_click=ConnectionsState.toggle_details(conn.id),
         variant="ghost",
         size="2",
-        min_height=_TAP,
+        min_height=T.TAP,
         color_scheme="gray",
         aria_expanded=is_open,
     )
@@ -605,7 +602,7 @@ def _instagram_invite_card() -> rx.Component:
                 "Conectar cuenta",
                 on_click=ConnectionsState.start_connect_flow,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             rx.divider(),
             rx.button(
@@ -614,7 +611,7 @@ def _instagram_invite_card() -> rx.Component:
                 on_click=ConnectionsState.toggle_checklist,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 color_scheme="gray",
                 aria_expanded=is_open,
                 aria_controls=GUIDE_STEPS_ELEMENT_ID,
@@ -651,7 +648,7 @@ def help_button(size: str = "2") -> rx.Component:
         on_click=ConnectionsState.open_support,
         variant="soft",
         size=size,
-        min_height=_TAP,
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
 
@@ -694,14 +691,14 @@ def connected_panel() -> rx.Component:
                     ConnectionsState.continue_label,
                     on_click=ConnectionsState.continue_after_connect,
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                 ),
                 rx.button(
                     "Ver mis redes",
                     on_click=ConnectionsState.dismiss_connected,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 gap="3",
@@ -780,7 +777,7 @@ def connect_guidance_panel() -> rx.Component:
                     on_click=ConnectionsState.retry_connect,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("warn"),
                 ),
                 help_button(),
@@ -831,7 +828,7 @@ def _requirement_row(requirement: ConnectRequirementVM, number: int) -> rx.Compo
                     on_click=ConnectionsState.toggle_requirement(requirement.key),
                     variant="ghost",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     color_scheme="gray",
                     aria_expanded=is_open,
                     margin_top="0.375rem",
@@ -903,7 +900,7 @@ def connect_requirements_card() -> rx.Component:
                     on_click=ConnectionsState.toggle_checklist,
                     variant="ghost",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     color_scheme="gray",
                 ),
                 spacing="3",
@@ -919,7 +916,7 @@ def connect_requirements_card() -> rx.Component:
                 on_click=ConnectionsState.reconnect_for_permissions,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             _guide_help_line(),
             spacing="3",
@@ -1018,7 +1015,7 @@ def support_drawer() -> rx.Component:
                 on_click=ConnectionsState.set_support_open(False),
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             rx.spacer(),
@@ -1028,7 +1025,7 @@ def support_drawer() -> rx.Component:
                 on_click=ConnectionsState.submit_support,
                 loading=ConnectionsState.support_sending,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             width="100%",
             align="center",

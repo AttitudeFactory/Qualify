@@ -21,7 +21,6 @@ from .chat_plus_picks import (
     pick_products,
     video_mark,
 )
-from .chat_thread import TAP_MIN
 from .conversations_pick_state import IG_PICK_FLOW
 from .conversations_pick_state import InstagramPickState as P
 from .conversations_state import ConversationsState
@@ -181,7 +180,7 @@ def _footer() -> rx.Component:
                 on_click=P.pick_back,
                 variant="soft",
                 size="3",
-                min_height=TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             rx.spacer(),
@@ -196,7 +195,7 @@ def _footer() -> rx.Component:
                     disabled=~P.pick_can_send,
                     aria_busy=rx.cond(P.pick_sending, "true", "false"),
                     size="3",
-                    min_height=TAP_MIN,
+                    min_height=T.TAP,
                 ),
             ),
             width="100%",

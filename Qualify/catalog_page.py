@@ -110,12 +110,13 @@ from .ui import (
     drawer,
     dropzone,
     empty_state,
+    form_field,
     media_thumb,
     page_body,
     page_header,
     progress_panel,
     section,
-    skeleton_card,
+    skeleton_grid,
     skeleton_rows,
     sort_handle,
     stepper,
@@ -127,28 +128,13 @@ from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
 from .ui.steps import step_progress
 
-#: N12: every control of the «Agregar producto» flow is at least this tall on a phone.
-_TOUCH_MIN = "44px"
-
-
-def _field(label: str, control: rx.Component, hint: str | None = None) -> rx.Component:
-    """§5.6: visible label above, help below in size 1 muted."""
-    return rx.vstack(
-        rx.text(label, size="2", weight="medium"),
-        control,
-        rx.text(hint, size="1", color=T.TEXT_MUTED) if hint else rx.fragment(),
-        spacing="1",
-        width="100%",
-        align_items="start",
-    )
-
 
 def _currency_select(currency: rx.Var[str], on_currency: object) -> rx.Component:
     """m-24842974: the currency reads by its name («Pesos colombianos (COP)»), starts on
     the business's own, and the four of our markets come first; the rest sit under
     «Otra moneda». «Sin moneda» stays a real choice (the price prints bare)."""
     return rx.select.root(
-        rx.select.trigger(aria_label="Moneda", min_height=_TOUCH_MIN, width="100%"),
+        rx.select.trigger(aria_label="Moneda", min_height=T.TAP, width="100%"),
         rx.select.content(
             rx.select.group(
                 *[rx.select.item(name, value=code) for code, name in MAIN_CURRENCIES],
@@ -175,7 +161,7 @@ def _price_field(
     """The optional price (m-24803289). It is what «Variaciones» prints on the piece,
     so the help text says both halves out loud: leaving it empty is a valid answer, and
     what is written here is what the piece shows, exactly."""
-    return _field(
+    return form_field(
         "Precio",
         rx.hstack(
             rx.input(
@@ -184,7 +170,8 @@ def _price_field(
                 placeholder="Ej.: 89990",
                 input_mode="decimal",
                 size="3",
-                min_height=_TOUCH_MIN,
+                aria_label="Precio",
+                min_height=T.TAP,
                 flex="1 1 8rem",
                 min_width="0",
             ),
@@ -219,7 +206,7 @@ def _product_fields(
         # name and category share a row from `md` (request 2026-10-22: the form read as
         # a plain stack of full-width fields); the description keeps the whole width
         rx.grid(
-            _field(
+            form_field(
                 "Nombre",
                 rx.input(
                     value=name,
@@ -230,7 +217,7 @@ def _product_fields(
                 ),
                 "Es lo único obligatorio.",
             ),
-            _field(
+            form_field(
                 "Categoría",
                 rx.input(
                     value=category,
@@ -244,7 +231,7 @@ def _product_fields(
             spacing="3",
             width="100%",
         ),
-        _field(
+        form_field(
             "Descripción",
             rx.text_area(
                 value=description,
@@ -330,14 +317,14 @@ def _name_step() -> rx.Component:
     description wait behind «Más detalles». Every field keeps what was typed when the
     owner goes back to the photo (N6)."""
     return rx.vstack(
-        _field(
+        form_field(
             "Nombre",
             rx.input(
                 value=CatalogState.new_name,
                 on_change=CatalogState.set_new_name,
                 placeholder="Ej.: Shawarma mixto",
                 size="3",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 width="100%",
                 auto_focus=True,
             ),
@@ -360,26 +347,26 @@ def _name_step() -> rx.Component:
             color_scheme="gray",
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             on_click=CatalogState.toggle_new_details,
             aria_expanded=rx.cond(CatalogState.new_details_open, "true", "false"),
         ),
         rx.cond(
             CatalogState.new_details_open,
             rx.vstack(
-                _field(
+                form_field(
                     "Categoría",
                     rx.input(
                         value=CatalogState.new_category,
                         on_change=CatalogState.set_new_category,
                         placeholder="Ej.: shawarmas, helados, combos",
                         size="3",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                         width="100%",
                     ),
                     "Agrupa productos parecidos.",
                 ),
-                _field(
+                form_field(
                     "Descripción",
                     rx.text_area(
                         value=CatalogState.new_description,
@@ -462,7 +449,7 @@ def _photo_step_next(big: dict[str, str]) -> rx.Component:
 
 def _new_product_footer() -> rx.Component:
     """One column of full-width buttons on a phone, the verb last (§7)."""
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.box(
         rx.match(
             CatalogState.new_step,
@@ -644,8 +631,8 @@ def _new_file_tile(row: rx.Var[dict[str, str]], index: rx.Var[int]) -> rx.Compon
                 color_scheme="gray",
                 size="3",
                 type="button",
-                min_width=_TOUCH_MIN,
-                min_height=_TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 on_click=CatalogState.remove_new_file(index),
                 aria_label="Quitar " + row["name"],
             ),
@@ -725,7 +712,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
                     variant="soft",
                     size="2",
                     type="button",
-                    min_height=_TOUCH_MIN,
+                    min_height=T.TAP,
                     width="100%",
                     # «Hacer principal» may wrap to two lines on a narrow tile at 360 px.
                     white_space="normal",
@@ -741,7 +728,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
                 variant="soft",
                 size="2",
                 type="button",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 width="100%",
                 on_click=CatalogState.ask_remove_media(item.media_id),
                 disabled=CatalogState.media_busy,
@@ -887,7 +874,7 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     publicación» and goes back there with this product chosen (N4)."""
     label = rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación con este producto")
     icon = rx.icon(rx.cond(CatalogState.returning, "arrow-left", "sparkles"), size=T.ICON_SM)
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.vstack(
         rx.cond(
             product.photo_count > 0,
@@ -1001,7 +988,7 @@ def _editor_body() -> rx.Component:
 def _editor_footer() -> rx.Component:
     """«Crear publicación con este producto» across the top (m-24842972), then
     «Eliminar» first and the verb last (§7); one full-width column on a phone (N12)."""
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.box(
         rx.cond(
             CatalogState.editor_open,
@@ -1054,7 +1041,7 @@ def _leave_dialog() -> rx.Component:
     """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer («Volver») first
     and on Esc, «Guardar y salir» as the verb, and leaving without the changes as the
     destructive one. Stacked full-width on a phone (N12)."""
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(LEAVE_TITLE),
@@ -1119,7 +1106,7 @@ def _delete_product_dialog() -> rx.Component:
                         variant="soft",
                         color_scheme="gray",
                         size="3",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                     ),
                 ),
                 rx.alert_dialog.action(
@@ -1127,7 +1114,7 @@ def _delete_product_dialog() -> rx.Component:
                         rx.icon("trash-2", size=15),
                         "Sí, eliminar",
                         size="3",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                         on_click=CatalogState.confirm_delete_product,
                         **T.tone_scheme("error"),
                     ),
@@ -1147,7 +1134,7 @@ def _delete_product_dialog() -> rx.Component:
 def _remove_media_dialog() -> rx.Component:
     """«¿Quitar esta foto?» (m-24842977): «Volver» first and on Esc, «Sí, quitar» as
     the destructive verb. Stacked full-width on a phone (N12)."""
-    big = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(CatalogState.remove_media_title_text),
@@ -1303,7 +1290,7 @@ def _missing_photo_filter() -> rx.Component:
             variant="soft",
             size="2",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             on_click=CatalogState.toggle_missing_photo,
             color_scheme=rx.cond(
@@ -1329,13 +1316,7 @@ def _empty() -> rx.Component:
 
 
 def _loading() -> rx.Component:
-    return rx.grid(
-        *[skeleton_card(lines=3) for _ in range(4)],
-        columns=rx.breakpoints(initial="1", sm="2", md="3", lg="4"),
-        spacing="3",
-        width="100%",
-        aria_busy="true",
-    )
+    return skeleton_grid(4, columns=rx.breakpoints(initial="1", sm="2", md="3", lg="4"))
 
 
 # -- «Ordenar tu menú» (m-24955643, docs/ux-orden-de-productos.md) -------------------------
@@ -1373,8 +1354,8 @@ def _order_menu(
                 size="3",
                 type="button",
                 aria_label=label,
-                min_width=_TOUCH_MIN,
-                min_height=_TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 # where the focus comes back after a move (`focus_more_script`)
                 custom_attrs={"data-order-more": rank_key},
                 **T.tone_scheme("neutral"),
@@ -1427,7 +1408,7 @@ def _order_row(
             align="center",
             spacing="1",
             width="100%",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
         ),
         class_name="q-rank-card q-order-row",
         custom_attrs={
@@ -1584,7 +1565,7 @@ def _order_lists() -> rx.Component:
                 rx.icon("layers", size=T.ICON_SM),
                 ONLY_OTROS_BUTTON,
                 size="3",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 type="button",
                 on_click=CatalogGroupState.open_flow,
             ),
@@ -1622,7 +1603,7 @@ def _order_back() -> rx.Component:
     look = {
         "variant": "ghost",
         "size": "2",
-        "min_height": _TOUCH_MIN,
+        "min_height": T.TAP,
         **T.tone_scheme("neutral"),
     }
     return rx.cond(
@@ -1663,7 +1644,7 @@ def _order_panel() -> rx.Component:
                             rx.icon("plus", size=T.ICON_SM),
                             ADD_PRODUCT_LABEL,
                             size="3",
-                            min_height=_TOUCH_MIN,
+                            min_height=T.TAP,
                             on_click=[_O.close_order, CatalogState.open_form],
                         ),
                     ),
@@ -1677,7 +1658,7 @@ def _order_panel() -> rx.Component:
                     ORDER_DONE,
                     on_click=_O.finish_order,
                     size="3",
-                    min_height=_TOUCH_MIN,
+                    min_height=T.TAP,
                     type="button",
                 ),
                 width="100%",
@@ -1697,7 +1678,7 @@ def _order_button() -> rx.Component:
         variant="soft",
         size="2",
         type="button",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width=rx.breakpoints(initial="100%", sm="auto"),
         on_click=_O.open_order,
     )
@@ -1766,7 +1747,7 @@ def catalog_index() -> rx.Component:
                         variant="soft",
                         color_scheme=T.tone_scale("neutral"),
                         size="3",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                     ),
                     href=CatalogState.return_to,
                 ),

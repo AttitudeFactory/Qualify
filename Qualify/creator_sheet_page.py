@@ -25,7 +25,6 @@ import reflex as rx
 
 from .creators_access import CreatorsAccessState
 from .creators_page import (
-    TOUCH_MIN,
     action_callout,
     back_link,
     creator_avatar,
@@ -76,7 +75,7 @@ from .ui import (
     page_body,
     page_header,
     section,
-    skeleton_card,
+    skeleton_grid,
     skeleton_rows,
     stat_card,
     tag,
@@ -141,7 +140,7 @@ def _reel_row(r: rx.Var[ReelVM]) -> rx.Component:
             spacing="3",
             align="center",
             width="100%",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
         ),
         href=r.url,
         is_external=True,
@@ -214,7 +213,7 @@ def _update_button() -> rx.Component:
         S.update_label,
         variant="soft",
         size="3",
-        min_height=TOUCH_MIN,
+        min_height=T.TAP,
         loading=S.refreshing,
         on_click=S.refresh,
     )
@@ -346,13 +345,13 @@ def _foot() -> rx.Component:
         rx.cond(
             S.primary_compare,
             rx.link(
-                rx.button(COMPARE_WITH_OTHER, size="3", min_height=TOUCH_MIN, width="100%"),
+                rx.button(COMPARE_WITH_OTHER, size="3", min_height=T.TAP, width="100%"),
                 href=S.compare_href,
                 width="100%",
                 max_width="26rem",
             ),
             rx.link(
-                rx.button(REVIEW_ANOTHER, size="3", min_height=TOUCH_MIN, width="100%"),
+                rx.button(REVIEW_ANOTHER, size="3", min_height=T.TAP, width="100%"),
                 href="/creadores?flujo=agregar&paso=1",
                 width="100%",
                 max_width="26rem",
@@ -363,7 +362,7 @@ def _foot() -> rx.Component:
             variant="ghost",
             color_scheme="gray",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.ask_archive,
         ),
         spacing="3",
@@ -372,7 +371,7 @@ def _foot() -> rx.Component:
 
 
 def _archive_dialog() -> rx.Component:
-    big = {"size": "3", "min_height": TOUCH_MIN}
+    big = {"size": "3", "min_height": T.TAP}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(ARCHIVE),
@@ -439,7 +438,7 @@ def _rate_section() -> rx.Component:
             rx.cond(rate.has_rate, RATE_CHANGE, RATE_ADD),
             variant="soft",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.open_rate,
         ),
     )
@@ -478,7 +477,7 @@ def _rate_form() -> rx.Component:
                     placeholder=RATE_AMOUNT_PLACEHOLDER,
                     input_mode="decimal",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     flex="1 1 9rem",
                     min_width="0",
                     custom_attrs={
@@ -491,7 +490,7 @@ def _rate_form() -> rx.Component:
                     rx.select.trigger(
                         id=_CURRENCY_ID,
                         aria_label=RATE_CURRENCY_LABEL,
-                        min_height=TOUCH_MIN,
+                        min_height=T.TAP,
                         width="100%",
                     ),
                     rx.select.content(
@@ -547,13 +546,13 @@ def _rate_footer() -> rx.Component:
             variant="soft",
             color_scheme="gray",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.close_rate,
         ),
         rx.button(
             RATE_SAVE,
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             loading=S.rate_saving,
             on_click=S.save_rate,
         ),
@@ -622,7 +621,7 @@ def _not_read_yet() -> rx.Component:
             action=rx.button(
                 rx.cond(S.refreshing, "Revisando…", "Revisar ahora"),
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 loading=S.refreshing,
                 on_click=S.refresh,
             ),
@@ -638,15 +637,7 @@ def _not_read_yet() -> rx.Component:
 def _loading() -> rx.Component:
     return rx.vstack(
         skeleton_rows(1, height="4rem"),
-        rx.grid(
-            skeleton_card(2),
-            skeleton_card(2),
-            skeleton_card(2),
-            skeleton_card(2),
-            columns=rx.breakpoints(initial="2", lg="4"),
-            spacing="3",
-            width="100%",
-        ),
+        skeleton_grid(4, lines=2, columns=rx.breakpoints(initial="2", lg="4")),
         skeleton_rows(3),
         spacing="4",
         width="100%",
@@ -664,7 +655,7 @@ def _module_body() -> rx.Component:
                 rx.vstack(
                     callout(S.load_error, "error"),
                     rx.link(
-                        rx.button("Ir a tus creadores", size="3", min_height=TOUCH_MIN),
+                        rx.button("Ir a tus creadores", size="3", min_height=T.TAP),
                         href="/creadores",
                     ),
                     spacing="3",

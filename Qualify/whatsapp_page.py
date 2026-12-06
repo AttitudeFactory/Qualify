@@ -51,6 +51,7 @@ from .ui import (
     card,
     dropzone,
     empty_state,
+    form_field,
     kv,
     media_thumb,
     mono,
@@ -121,7 +122,7 @@ from .whatsapp_vm import (
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
 # N12: every target of the strips and the no-number state is at least 44 px tall.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 _DESKTOP_ONLY = rx.breakpoints(initial="none", md="flex")
 _PHONE_ONLY = rx.breakpoints(initial="grid", md="none")
 _PHOTO_UPLOAD_ID = "whatsapp_profile_photo"
@@ -131,15 +132,6 @@ _PHOTO_ACCEPT = {"image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"]}
 # ======================================================================================
 # Tone helpers — the VM ships the tone as data, the system needs it at build time.
 # ======================================================================================
-
-
-def tone_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """`signal_pill` for a tone that is a Var (the VM decides it per row)."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES[:-1]],
-        signal_pill(label, "neutral"),
-    )
 
 
 def banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
@@ -670,7 +662,7 @@ def verify_button(number: WhatsAppNumberVM) -> rx.Component:
 def _kv_pill(label: str, value: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     return rx.hstack(
         rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        tone_pill(value, tone),
+        signal_pill(value, tone),
         align="center",
         spacing="3",
         width="100%",
@@ -873,17 +865,6 @@ def number_card_activity_link(connection_id: rx.Var[str]) -> rx.Component:
 # ======================================================================================
 
 
-def _field(label: str, control: rx.Component, hint: str | None = None) -> rx.Component:
-    return rx.vstack(
-        rx.text(label, size="2", weight="medium"),
-        control,
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint else []),
-        spacing="1",
-        width="100%",
-        align_items="start",
-    )
-
-
 def _text_input(field: str, value: rx.Var[str], max_length: int, **props: object) -> rx.Component:
     return rx.input(
         value=value,
@@ -936,7 +917,7 @@ def _photo_block() -> rx.Component:
 
 def _vertical_select() -> rx.Component:
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige una categoría", width="100%"),
+        rx.select.trigger(placeholder="Elige una categoría", width="100%", aria_label="Categoría"),
         rx.select.content(*[rx.select.item(label, value=key) for key, label in VERTICALS]),
         value=WhatsAppState.form_vertical,
         on_change=lambda v: WhatsAppState.set_profile_field("vertical", v),
@@ -949,22 +930,22 @@ def profile_form() -> rx.Component:
             _photo_block(),
             rx.divider(),
             rx.grid(
-                _field(
+                form_field(
                     "Descripción corta",
                     _text_input("about", WhatsAppState.form_about, MAX_ABOUT_CHARS),
                     f"Lo primero que ve el cliente bajo tu nombre. Hasta {MAX_ABOUT_CHARS} "
                     "caracteres.",
                 ),
-                _field("Categoría", _vertical_select()),
-                _field(
+                form_field("Categoría", _vertical_select()),
+                form_field(
                     "Correo",
                     _text_input("email", WhatsAppState.form_email, MAX_EMAIL_CHARS, type="email"),
                 ),
-                _field(
+                form_field(
                     "Dirección",
                     _text_input("address", WhatsAppState.form_address, MAX_ADDRESS_CHARS),
                 ),
-                _field(
+                form_field(
                     "Web",
                     _text_input(
                         "website_1",
@@ -973,7 +954,7 @@ def profile_form() -> rx.Component:
                         placeholder="https://",
                     ),
                 ),
-                _field(
+                form_field(
                     "Otra web (opcional)",
                     _text_input(
                         "website_2",
@@ -990,7 +971,7 @@ def profile_form() -> rx.Component:
             rx.divider(),
             map_point_block(),
             rx.divider(),
-            _field(
+            form_field(
                 "Descripción",
                 rx.text_area(
                     value=WhatsAppState.form_description,
@@ -1074,10 +1055,10 @@ def _qr_create_card() -> rx.Component:
                 color=T.TEXT_MUTED,
             ),
             rx.grid(
-                _field(
+                form_field(
                     "Canal",
                     rx.select.root(
-                        rx.select.trigger(width="100%"),
+                        rx.select.trigger(width="100%", aria_label="Canal"),
                         rx.select.content(
                             *[rx.select.item(label, value=key) for key, label, _ in QR_CHANNELS]
                         ),
@@ -1085,7 +1066,7 @@ def _qr_create_card() -> rx.Component:
                         on_change=WhatsAppState.set_qr_channel,
                     ),
                 ),
-                _field(
+                form_field(
                     "Mensaje (opcional)",
                     rx.input(
                         value=WhatsAppState.qr_text,

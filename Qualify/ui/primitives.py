@@ -118,9 +118,21 @@ def status_dot(tone: str = "neutral", size: str = "8px") -> rx.Component:
     )
 
 
-def signal_pill(label: str | rx.Var, tone: str = "neutral", size: str = "1") -> rx.Component:
+def signal_pill(
+    label: str | rx.Var, tone: str | rx.Var[str] = "neutral", size: str = "1"
+) -> rx.Component:
     """The product's status unit: dot + word in a soft badge. Used for connection
-    health, publish attempts, sentiment, sync state — anything with a lifecycle."""
+    health, publish attempts, sentiment, sync state — anything with a lifecycle.
+
+    ``tone`` may be a Var (a VM decides it per row): the pill is then matched over the
+    known tones at build time, anything else neutral (m-25249765 — it replaced six
+    private `tone_pill`/`_pill` copies)."""
+    if isinstance(tone, rx.Var):
+        return rx.match(
+            tone,
+            *[(t, signal_pill(label, t, size)) for t in T.TONE_SCALE if t != "neutral"],
+            signal_pill(label, "neutral", size),
+        )
     return rx.badge(
         status_dot(tone),
         label,
@@ -238,7 +250,6 @@ def removable_pill(
         *children,
         size=size,
         radius="full",
-        gap="1",
         align_items="center",
         max_width="100%",
         **look,
@@ -265,7 +276,7 @@ def pill_editor(
     pills = rx.flex(
         rx.foreach(items, lambda item, index: removable_pill(item, on_remove(index))),
         wrap="wrap",
-        gap="2",
+        spacing="2",
         width="100%",
     )
     listed = rx.cond(
@@ -1033,6 +1044,284 @@ def chat_bubble(
 
 
 # ---------------------------------------------------------------------------------------
+# Recipes the screens rebuilt by hand (m-25249765, docs/design-system.md §11: «lo que
+# debería ser un componente, se vuelve componente»). Each one only gathers pieces that
+# already exist — tokens, materials, Radix.
+# ---------------------------------------------------------------------------------------
+
+
+#: Reflex classes of a single control a wrapping ``<label>`` names (`form_field`).
+#: Not a select: a label click cannot open a Radix select and wrapping would rename its
+#: combobox (name it with ``aria_label``).
+_LABELLED_ONE = frozenset({"TextFieldRoot", "TextArea", "Input", "Textarea"})
+
+
+def form_field(
+    label: str | rx.Var,
+    control: rx.Component,
+    hint: str | rx.Var | None = None,
+    *,
+    error: str | rx.Var | None = None,
+    counter: str | rx.Var | None = None,
+    html_for: str | None = None,
+) -> rx.Component:
+    """One field (§11.5): its visible label above (size 2, 500), the control, the help
+    below (size 1, muted) and the error under the help (tomato 11, icon and words — P1).
+    ``counter`` («12/60») sits at the right of the label.
+
+    The label is a real ``<label>``. With ``html_for`` (the control's own ``id``) it
+    points at it, and when ``control`` is the element with that id it also gets
+    ``aria-describedby`` towards the help and the error. Without ``html_for`` the label
+    wraps the control when it is ONE text field, text area or select — the association
+    needs no id, so it also holds inside ``rx.foreach``. A group (radios, a segmented
+    control, a row of several controls) is never wrapped: a click on its label would
+    pick its first option. It keeps a plain title; name the group itself
+    (``aria_label`` / ``role="radiogroup"``)."""
+    name = rx.text(label, as_="span", size="2", weight="medium")
+    # aria-hidden: wherever a <label> contains the counter it would join the control's name
+    count = (
+        rx.text(counter, size="1", color=T.TEXT_MUTED, class_name="q-nums", aria_hidden="true")
+        if counter is not None
+        else None
+    )
+    head = (
+        rx.hstack(name, rx.spacer(), count, width="100%", align="center")
+        if count is not None
+        else name
+    )
+    below: list[rx.Component] = []
+    described: list[str] = []
+    if hint is not None:
+        hint_id = f"{html_for}-hint" if html_for else None
+        below.append(
+            rx.text(hint, size="1", color=T.TEXT_MUTED, **({"id": hint_id} if hint_id else {}))
+        )
+        if hint_id:
+            described.append(hint_id)
+    if error is not None:
+        error_id = f"{html_for}-error" if html_for else None
+        line = rx.hstack(
+            rx.icon("circle-alert", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+            rx.text(error, size="1"),
+            spacing="1",
+            align="center",
+            color=T.tone_color("error", 11),
+            **({"id": error_id} if error_id else {}),
+        )
+        below.append(rx.cond(error != "", line) if isinstance(error, rx.Var) else line)
+        if error_id:
+            described.append(error_id)
+    column = {"spacing": "1", "width": "100%", "align_items": "start", "min_width": "0"}
+    if html_for is None and type(control).__name__ not in _LABELLED_ONE:
+        return rx.vstack(head, control, *below, **column)
+    if html_for is None:
+        return rx.vstack(
+            rx.el.label(
+                head,
+                control,
+                display="flex",
+                flex_direction="column",
+                align_items="start",
+                gap="var(--space-1)",
+                width="100%",
+                min_width="0",
+            ),
+            *below,
+            **column,
+        )
+    if described and getattr(control, "id", None) == html_for:
+        control.custom_attrs.setdefault("aria-describedby", " ".join(described))
+    label_el = rx.el.label(name, html_for=html_for)  # the counter stays outside the name
+    top = (
+        rx.hstack(label_el, rx.spacer(), count, width="100%", align="center")
+        if count is not None
+        else label_el
+    )
+    return rx.vstack(top, control, *below, **column)
+
+
+MORE_ACTIONS_LABEL = "Más acciones"
+
+
+def more_menu(*items: rx.Component, label: str | rx.Var[str] = MORE_ACTIONS_LABEL) -> rx.Component:
+    """«⋯»: what is used seldom. A 44 px ghost icon button named ``label`` for the
+    keyboard and the screen reader; Radix's dropdown brings the arrows, Esc and the
+    focus return. Opens aligned to its end and does not lock the page (``modal=False``).
+    Entries are `menu_item`s. Moved from `chat_thread.py` (m-25249765): the
+    `.q-chat-more`/`.q-chat-menu` classes stay so the chat's own rules keep applying."""
+    return rx.menu.root(
+        rx.menu.trigger(
+            rx.icon_button(
+                rx.icon("ellipsis", size=T.ICON_MD),
+                variant="ghost",
+                size="3",
+                type="button",
+                aria_label=label,
+                title=label,
+                min_width=T.TAP,
+                min_height=T.TAP,
+                class_name="q-chat-more",
+                **T.tone_scheme("neutral"),
+            ),
+        ),
+        rx.menu.content(*items, align="end", class_name="q-chat-menu"),
+        modal=False,
+    )
+
+
+def menu_item(label: rx.Var[str] | str, icon: str | rx.Component, **props: Any) -> rx.Component:
+    """One «⋯» entry: its icon and its words, at least 44 px tall (N12)."""
+    glyph = rx.icon(icon, size=T.ICON_SM) if isinstance(icon, str) else icon
+    return rx.menu.item(
+        rx.hstack(glyph, rx.text(label), spacing="2", align="center"),
+        min_height=T.TAP,
+        **props,
+    )
+
+
+def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold") -> rx.Component:
+    """A section folded until the owner opens it: a Radix accordion of one item, ghost,
+    closed by default, its header a full-width 44 px target (N12). Radix brings the
+    button, `aria-expanded` and the keyboard."""
+    return rx.accordion.root(
+        rx.accordion.item(
+            header=title,
+            content=content,
+            value=value,
+            style={"& button": {"min_height": T.TAP, "width": "100%"}},
+        ),
+        collapsible=True,
+        variant="ghost",
+        width="100%",
+    )
+
+
+def media_tile(
+    src: rx.Var[str],
+    video: rx.Var[str],
+    *,
+    height: str,
+    icon: str | rx.Var[str] = "image",
+    resolve: Callable[[rx.Var[str]], rx.Var[str]] | None = None,
+) -> rx.Component:
+    """A piece of media at the top of a tile, full width and ``height`` tall: the
+    picture (``src``) if there is one, else the video's first frame standing in for a
+    poster (a product video has none), else `media_thumb`'s frame with ``icon``. ``src``
+    and ``video`` are the raw keys (``""`` = none); ``resolve`` turns one into a URL the
+    browser loads (the screens' `post_card.viewable_src`). A `media_thumb` with a video
+    branch rather than a variant of it: a `<video>` is not an `<img>`."""
+    url = resolve or (lambda key: key)
+    return rx.cond(
+        src != "",
+        media_thumb(url(src), size=None, width="100%", height=height),
+        rx.cond(
+            video != "",
+            rx.box(
+                rx.el.video(
+                    src=url(video) + "#t=0.1",
+                    preload="metadata",
+                    muted=True,
+                    plays_inline=True,
+                    aria_hidden="true",
+                    width="100%",
+                    height="100%",
+                ),
+                class_name="q-catalog-video",
+                height=height,
+                width="100%",
+            ),
+            media_thumb(
+                "",
+                has=rx.Var.create(False),
+                size=None,
+                width="100%",
+                height=height,
+                icon=icon,
+            ),
+        ),
+    )
+
+
+def product_tile(
+    picture: rx.Component,
+    title: str | rx.Var[str],
+    detail: str | rx.Var[str] | None = None,
+    *,
+    selected: rx.Var[bool] | bool,
+    on_select: Any,
+    corner: rx.Component | None = None,
+    corner_side: Literal["left", "right"] = "right",
+    **props: Any,
+) -> rx.Component:
+    """A product to pick: its picture on top (a `media_thumb`, full width), the name in
+    two lines at most and an optional ``detail`` (price, counts) under it, on a
+    `choice_card`. ``corner`` sits over the picture — `choice_card_check()` or
+    `choice_card_number(...)` under an ``rx.cond``. The content is pinned to the top so a
+    row's pictures line up when one name wraps. ``props`` reach the `choice_card`
+    (``role``, ``disabled``, ``aria_label``, ``padding``…)."""
+    props.setdefault("padding", "0.4rem")
+    return choice_card(
+        rx.vstack(
+            rx.box(
+                picture,
+                *(
+                    [rx.box(corner, position="absolute", top="0.35rem", **{corner_side: "0.35rem"})]
+                    if corner is not None
+                    else []
+                ),
+                position="relative",
+                width="100%",
+            ),
+            rx.text(title, size="2", weight="medium", **T.CLAMP_2),
+            *(
+                [rx.text(detail, size="1", color=T.TEXT_MUTED, class_name="q-nums")]
+                if detail is not None
+                else []
+            ),
+            spacing="1",
+            width="100%",
+            align_items="start",
+        ),
+        selected=selected,
+        on_select=on_select,
+        min_width="0",
+        text_align="left",
+        display="flex",
+        flex_direction="column",
+        justify_content="flex-start",
+        **props,
+    )
+
+
+def card_grid(*children: rx.Component, min_col: str = "18rem", **props: Any) -> rx.Component:
+    """The work area's grid of cards (§11.3): as many columns of at least ``min_col``
+    as fit, 16 px apart, one column when the panel is narrower than ``min_col``."""
+    return rx.grid(
+        *children,
+        grid_template_columns=f"repeat(auto-fill, minmax(min({min_col}, 100%), 1fr))",
+        spacing="4",
+        width="100%",
+        **props,
+    )
+
+
+def skeleton_grid(
+    count: int = 3,
+    *,
+    lines: int = 3,
+    columns: Any = None,
+    spacing: str = "3",
+) -> rx.Component:
+    """A grid of cards still loading: ``count`` `skeleton_card`s of ``lines`` lines.
+    ``columns`` is the real grid's own (``rx.breakpoints(...)``) so the placeholder has
+    the shape of what is coming; without it, `card_grid`'s columns."""
+    cards = [skeleton_card(lines) for _ in range(count)]
+    if columns is None:
+        return card_grid(*cards, aria_busy="true")
+    return rx.grid(*cards, columns=columns, spacing=spacing, width="100%", aria_busy="true")
+
+
+# ---------------------------------------------------------------------------------------
 # Overlays and multi-step flows (QUA-118)
 # ---------------------------------------------------------------------------------------
 
@@ -1124,7 +1413,12 @@ def drawer(
             width="100%",
         ),
         *(
-            [rx.dialog.description(description, size="2", color=T.TEXT_MUTED, margin="0")]
+            # DialogDescription declares no Text props either: `size` would become CSS
+            [
+                rx.dialog.description(
+                    description, color=T.TEXT_MUTED, margin="0", custom_attrs={"size": "2"}
+                )
+            ]
             if description is not None
             else []
         ),
@@ -1138,7 +1432,7 @@ def drawer(
         parts.append(rx.box(footer, class_name="q-drawer-foot", width="100%"))
     return rx.dialog.root(
         rx.dialog.content(
-            rx.flex(*parts, direction="column", height="100%", width="100%", gap="0"),
+            rx.flex(*parts, direction="column", height="100%", width="100%", spacing="0"),
             class_name="q-drawer q-drawer--bottom" if side == "bottom" else "q-drawer",
             style={"--q-drawer-w": width},
             **(

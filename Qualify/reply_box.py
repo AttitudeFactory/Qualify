@@ -27,7 +27,6 @@ from typing import Any
 
 import reflex as rx
 
-from .chat_thread import TAP_MIN
 from .reply_box_vm import (
     FIELD_LABEL,
     FIELD_PLACEHOLDER,
@@ -59,7 +58,7 @@ def reply_tool(
         variant="soft",
         size="2",
         type="button",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
         class_name="q-reply-tool",
         **extra,
         **T.tone_scheme(tone),
@@ -77,8 +76,8 @@ def reply_icon_tool(icon: str, label: str, *, tone: str = "neutral", **props: An
             size="3",
             type="button",
             aria_label=label,
-            min_width=TAP_MIN,
-            min_height=TAP_MIN,
+            min_width=T.TAP,
+            min_height=T.TAP,
             class_name="q-reply-tool",
             **T.tone_scheme(tone),
             **props,
@@ -121,7 +120,7 @@ def send_button(on_click: Any, *, loading: rx.Var[bool], disabled: rx.Var[bool])
         disabled=disabled,
         size="3",
         type="button",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
         class_name="q-reply-send",
     )
 

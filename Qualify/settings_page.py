@@ -15,7 +15,7 @@ import reflex as rx
 
 from . import clarity_vm as W
 from .ask_more_ui import ask_more_block
-from .auth_pages import _TAP, country_select, labeled_field, password_field
+from .auth_pages import country_select, labeled_field, password_field
 from .auth_state import AuthState
 from .clarity_state import ClarityState
 from .settings_state import SettingsState
@@ -73,7 +73,7 @@ def _locale_card() -> rx.Component:
                             placeholder="Elige la moneda",
                             id="settings-currency",
                             width="100%",
-                            height=_TAP,
+                            height=T.TAP,
                         ),
                         rx.select.content(
                             rx.foreach(
@@ -92,7 +92,7 @@ def _locale_card() -> rx.Component:
                     "Guardar país y moneda",
                     size="3",
                     width="100%",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=SettingsState.locale_saving,
                     disabled=SettingsState.country == "",
                     on_click=SettingsState.save_locale,
@@ -223,7 +223,7 @@ def _team_fields() -> rx.Component:
                     loading=ClarityState.is_saving,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                 ),
                 spacing="3",
                 align_items="start",
@@ -253,7 +253,7 @@ def _ask_team() -> rx.Component:
                 on_click=ClarityState.request_team,
                 loading=ClarityState.is_requesting_team,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
         ),
         spacing="2",
@@ -271,7 +271,7 @@ def _website_question() -> rx.Component:
                 on_click=ClarityState.answer_has_website,
                 variant=rx.cond(ClarityState.website_view == "ask_team", "solid", "soft"),
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 min_width="5rem",
             ),
             rx.button(
@@ -279,7 +279,7 @@ def _website_question() -> rx.Component:
                 on_click=ClarityState.answer_no_website,
                 variant=rx.cond(ClarityState.website_view == "no_site", "solid", "soft"),
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 min_width="5rem",
             ),
             spacing="2",
@@ -327,7 +327,7 @@ def _website_content() -> rx.Component:
                 signal_pill("Conectada", "ok"),
                 rx.text(W.CONNECTED, size="2", color=T.TEXT_MUTED),
                 rx.link(
-                    rx.button("Ver tu página web", size="3", min_height=_TAP),
+                    rx.button("Ver tu página web", size="3", min_height=T.TAP),
                     href="/resultados?tab=web",
                 ),
                 spacing="2",

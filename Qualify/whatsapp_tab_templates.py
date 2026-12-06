@@ -20,6 +20,9 @@ from .ui import (
     choice_card_check,
     drawer,
     empty_state,
+    fold,
+    form_field,
+    signal_pill,
     skeleton_rows,
     stepper,
     tag,
@@ -30,13 +33,11 @@ from .ui.steps import step_progress
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
     retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
 from .whatsapp_templates_state import WhatsAppTemplatesState as S
 from .whatsapp_templates_vm import (
@@ -76,7 +77,7 @@ from .whatsapp_templates_vm import (
 )
 
 # N12: every target is thumb-sized at 360 px.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 
 # ======================================================================================
 # The list
@@ -130,8 +131,8 @@ def _template_row(t: TemplateVM) -> rx.Component:
         ),
         rx.table.cell(rx.text(t.language_label, size="2")),
         rx.table.cell(tag(t.category_label)),
-        rx.table.cell(tone_pill(t.status_label, t.status_tone)),
-        rx.table.cell(tone_pill(t.quality_label, t.quality_tone)),
+        rx.table.cell(signal_pill(t.status_label, t.status_tone)),
+        rx.table.cell(signal_pill(t.quality_label, t.quality_tone)),
         rx.table.cell(rx.text(t.updated_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(rx.cond(t.can_delete, _delete_action(t), rx.fragment())),
         align="center",
@@ -143,7 +144,7 @@ def _template_card(t: TemplateVM) -> rx.Component:
     return card(
         rx.vstack(
             rx.text(t.display_name, size="3", weight="medium"),
-            card_line(tone_pill(t.status_label, t.status_tone), tag(t.category_label)),
+            card_line(signal_pill(t.status_label, t.status_tone), tag(t.category_label)),
             rx.text(t.body_preview, size="2", color=T.TEXT_MUTED),
             rx.cond(
                 t.rejected_reason != "",
@@ -226,20 +227,6 @@ def _list() -> rx.Component:
 # ======================================================================================
 
 
-def _fold(title: str, value: str, content: rx.Component) -> rx.Component:
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=title,
-            content=content,
-            value=value,
-            style={"& button": {"min_height": "44px", "width": "100%"}},
-        ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
-    )
-
-
 def _step_heading(step: int, hint: str) -> rx.Component:
     return rx.vstack(
         rx.heading(STEP_TITLES[step], size="4", as_="h3"),
@@ -295,7 +282,7 @@ def _more_options() -> rx.Component:
     """«Más opciones»: the name to recognise it by, the language and the extras — all
     filled in already, so the owner can skip them."""
     return rx.vstack(
-        field(
+        form_field(
             "Nombre para reconocerlo",
             rx.input(
                 value=S.form_label,
@@ -308,17 +295,17 @@ def _more_options() -> rx.Component:
             "Solo lo ves tú, en la lista de mensajes. Si no escribes nada, usamos el que "
             "aparece en gris.",
         ),
-        field(
+        form_field(
             "Idioma",
             rx.select.root(
-                rx.select.trigger(width="100%", **_TAP),
+                rx.select.trigger(width="100%", aria_label="Idioma", **_TAP),
                 rx.select.content(*[rx.select.item(label, value=key) for key, label in LANGUAGES]),
                 value=S.form_language,
                 on_change=S.set_language,
                 size="3",
             ),
         ),
-        field(
+        form_field(
             "Título en negrita (opcional)",
             rx.input(
                 value=S.form_header,
@@ -330,7 +317,7 @@ def _more_options() -> rx.Component:
             ),
             f"Va arriba del mensaje. Hasta {MAX_HEADER_CHARS} caracteres.",
         ),
-        field(
+        form_field(
             "Texto pequeño al final (opcional)",
             rx.input(
                 value=S.form_footer,
@@ -387,7 +374,7 @@ def _step_message() -> rx.Component:
             size="1",
             color=T.TEXT_MUTED,
         ),
-        _fold("Más opciones", "more", _more_options()),
+        fold("Más opciones", _more_options(), value="more"),
         spacing="3",
         width="100%",
         align_items="start",
@@ -431,7 +418,7 @@ def _step_buttons() -> rx.Component:
             S.form_button_kind,
             (
                 BUTTONS_QUICK,
-                field(
+                form_field(
                     "Respuestas que puede tocar tu cliente",
                     rx.vstack(
                         *[
@@ -459,7 +446,7 @@ def _step_buttons() -> rx.Component:
             (
                 BUTTONS_URL,
                 rx.vstack(
-                    field(
+                    form_field(
                         "Texto del botón",
                         rx.input(
                             value=S.form_url_text,
@@ -470,7 +457,7 @@ def _step_buttons() -> rx.Component:
                             size="3",
                         ),
                     ),
-                    field(
+                    form_field(
                         "Enlace que abre",
                         rx.input(
                             value=S.form_url,

@@ -37,7 +37,6 @@ FILTER_EMPTY_ACTION = "Ver todos"
 RETRY = "Reintentar"
 
 _KIND_ID = "approved-posts-kind"
-_TAP = "44px"
 
 
 def _kind_filter() -> rx.Component:
@@ -50,7 +49,7 @@ def _kind_filter() -> rx.Component:
             html_for=_KIND_ID,
         ),
         rx.select.root(
-            rx.select.trigger(id=_KIND_ID, min_height=_TAP, min_width="12rem"),
+            rx.select.trigger(id=_KIND_ID, min_height=T.TAP, min_width="12rem"),
             rx.select.content(
                 rx.select.item(ALL_KINDS, value=GALLERY_FILTER_ALL),
                 rx.foreach(
@@ -120,7 +119,7 @@ def _posts() -> rx.Component:
                     RETRY,
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     on_click=GalleryState.reload,
                 ),
                 spacing="2",
@@ -225,7 +224,7 @@ def approved_index() -> rx.Component:
                 UPLOAD_STORY_ENTRY,
                 variant="soft",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
             ),
         ),

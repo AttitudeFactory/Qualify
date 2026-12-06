@@ -9,8 +9,7 @@ import reflex as rx
 
 from .ask_more_state import AskMoreState
 from .ui import callout
-
-_TAP = "44px"
+from .ui import tokens as T
 
 
 def ask_more_block(exhausted: str) -> rx.Component:
@@ -25,7 +24,7 @@ def ask_more_block(exhausted: str) -> rx.Component:
             loading=AskMoreState.requesting,
             disabled=AskMoreState.sent,
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             max_width="100%",
             white_space="normal",
             class_name="q-ask-more",

@@ -55,7 +55,6 @@ from .post_card import (
     card_media,
     destination_badge,
     destination_icon,
-    pill,
     post_card,
     readiness_note,
     temperature_badge,
@@ -70,6 +69,7 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    signal_pill,
     skeleton_rows,
     tag,
 )
@@ -81,15 +81,6 @@ _GRID_COLUMNS = "4.5rem repeat(7, minmax(0, 1fr))"
 # Lucide ships no brand logos, so each platform gets a generic glyph in its identity
 # colour (T.PLATFORM_SCALE); the list view and the detail spell the name out.
 _PLATFORM_ICON = {"instagram": "camera", "facebook": "users", "tiktok": "music-2"}
-_CLAMP_2 = {
-    "display": "-webkit-box",
-    "-webkit-line-clamp": "2",
-    "-webkit-box-orient": "vertical",
-    "overflow": "hidden",
-}
-_ONE_LINE = {"overflow": "hidden", "text_overflow": "ellipsis", "white_space": "nowrap"}
-# N12: a target a thumb can hit on a phone.
-_TOUCH_MIN = "44px"
 
 
 # ---------------------------------------------------------------------------
@@ -105,8 +96,8 @@ def _card_menu(event) -> rx.Component:
                 variant="ghost",
                 color_scheme="gray",
                 aria_label="Acciones de la publicación",
-                min_width=_TOUCH_MIN,
-                min_height=_TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 id=MENU_ID_PREFIX + event.event_id,
             ),
         ),
@@ -208,7 +199,7 @@ def _chip_detail(event) -> rx.Component:
         rx.hstack(
             card_media(event.thumbnail_url, event.video_url, "3.25rem"),
             rx.vstack(
-                rx.text(event.title, size="2", weight="bold", style=_CLAMP_2),
+                rx.text(event.title, size="2", weight="bold", style=T.CLAMP_2),
                 rx.text(
                     event.date_label + " · " + event.time_label,
                     size="1",
@@ -224,7 +215,7 @@ def _chip_detail(event) -> rx.Component:
         ),
         rx.cond(
             event.caption_excerpt != "",
-            rx.text(event.caption_excerpt, size="1", color=T.TEXT_MUTED, style=_CLAMP_2),
+            rx.text(event.caption_excerpt, size="1", color=T.TEXT_MUTED, style=T.CLAMP_2),
         ),
         rx.flex(
             rx.hstack(
@@ -240,8 +231,8 @@ def _chip_detail(event) -> rx.Component:
             align="center",
         ),
         rx.flex(
-            pill(event.approval_label, event.approval_tone),
-            pill(event.status_label, event.status_tone),
+            signal_pill(event.approval_label, event.approval_tone),
+            signal_pill(event.status_label, event.status_tone),
             wrap="wrap",
             gap="0.3rem",
         ),
@@ -650,14 +641,14 @@ def _list_item(event) -> rx.Component:
             rx.hstack(
                 card_media(event.thumbnail_url, event.video_url, "3.5rem"),
                 rx.vstack(
-                    rx.text(event.title, size="3", weight="bold", style=_ONE_LINE, width="100%"),
+                    rx.text(event.title, size="3", weight="bold", style=T.ONE_LINE, width="100%"),
                     rx.cond(
                         event.caption_excerpt != "",
                         rx.text(
                             event.caption_excerpt,
                             size="2",
                             color=T.TEXT_MUTED,
-                            style=_ONE_LINE,
+                            style=T.ONE_LINE,
                             width="100%",
                         ),
                     ),
@@ -686,8 +677,8 @@ def _list_item(event) -> rx.Component:
                     flex="1",
                 ),
                 rx.flex(
-                    pill(event.approval_label, event.approval_tone),
-                    pill(event.status_label, event.status_tone),
+                    signal_pill(event.approval_label, event.approval_tone),
+                    signal_pill(event.status_label, event.status_tone),
                     direction="column",
                     align="end",
                     gap="0.3rem",
@@ -768,14 +759,14 @@ def _list_group(entry) -> rx.Component:
             ),
             rx.hstack(
                 rx.text(entry.count.to_string() + " publicaciones", size="3", weight="bold"),
-                pill(first.status_label, first.status_tone),
+                signal_pill(first.status_label, first.status_tone),
                 align="center",
                 spacing="2",
                 wrap="wrap",
             ),
             rx.hstack(
                 platform_badge(first.platform),
-                rx.text(first.account_label, size="1", color=T.TEXT_MUTED, style=_ONE_LINE),
+                rx.text(first.account_label, size="1", color=T.TEXT_MUTED, style=T.ONE_LINE),
                 align="center",
                 spacing="2",
                 min_width="0",
@@ -790,7 +781,7 @@ def _list_group(entry) -> rx.Component:
         aria_expanded=rx.cond(is_open, "true", "false"),
         on_click=PlannerState.toggle_group(entry.key),
         class_name="q-plist-card q-lift q-plist-group",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
     )
     return rx.vstack(
         rx.hstack(
@@ -844,7 +835,7 @@ def _list_day(day) -> rx.Component:
                         "Elegir día y hora",
                         size="3",
                         variant="ghost",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                         on_click=PlannerState.open_assign_for_day(day.iso),
                     ),
                 ),
@@ -866,7 +857,7 @@ def _program_waiting_button() -> rx.Component:
         PlannerState.waiting_action,
         size="3",
         variant="solid",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         on_click=PlannerState.open_assign_waiting,
         disabled=~PlannerState.has_connections,
     )
@@ -898,7 +889,7 @@ def _waiting_line() -> rx.Component:
 
 
 def _create_link() -> rx.Component:
-    return rx.link(rx.button(CREATE_ACTION, size="3", min_height=_TOUCH_MIN), href="/create")
+    return rx.link(rx.button(CREATE_ACTION, size="3", min_height=T.TAP), href="/create")
 
 
 def _empty_week() -> rx.Component:
@@ -943,7 +934,7 @@ def _post_option(post) -> rx.Component:
                         "Ver publicación",
                         size="2",
                         variant="ghost",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                     ),
                     href=post.detail_href + PlannerState.week_return_query,
                 ),
@@ -954,7 +945,7 @@ def _post_option(post) -> rx.Component:
                 "Elegir día y hora",
                 size="3",
                 variant="soft",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.open_assign_for_post(post.post_id),
                 disabled=~PlannerState.has_connections,
             ),
@@ -986,8 +977,8 @@ def _unscheduled_panel() -> rx.Component:
                 variant="ghost",
                 color_scheme="gray",
                 aria_label="Cerrar panel",
-                min_width=_TOUCH_MIN,
-                min_height=_TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 on_click=PlannerState.close_unscheduled,
             ),
             align="center",
@@ -1009,7 +1000,7 @@ def _unscheduled_panel() -> rx.Component:
             rx.vstack(
                 rx.text(NO_APPROVED_BODY, size="2", color=T.TEXT_MUTED),
                 rx.link(
-                    rx.button(CREATE_ACTION, size="2", variant="soft", min_height=_TOUCH_MIN),
+                    rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
                     href="/create",
                 ),
                 spacing="2",
@@ -1080,7 +1071,7 @@ def _assign_button() -> rx.Component:
 
 def _connection_filter() -> rx.Component:
     return rx.select.root(
-        rx.select.trigger(placeholder="Todas las cuentas", width="100%", min_height=_TOUCH_MIN),
+        rx.select.trigger(placeholder="Todas las cuentas", width="100%", min_height=T.TAP),
         rx.select.content(
             rx.select.item("Todas las cuentas", value="all"),
             rx.foreach(
@@ -1109,7 +1100,7 @@ def _unscheduled_button(is_open: rx.Var[bool]) -> rx.Component:
         size="2",
         variant=rx.cond(is_open, "soft", "ghost"),
         color_scheme="gray",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         aria_pressed=is_open,
         on_click=PlannerState.toggle_unscheduled(is_open),
     )
@@ -1134,7 +1125,7 @@ def _filters_button() -> rx.Component:
         size="2",
         variant=rx.cond(PlannerState.filters_active_count > 0, "soft", "ghost"),
         color_scheme="gray",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         on_click=PlannerState.open_filters,
     )
 
@@ -1146,8 +1137,8 @@ def _week_arrow(icon: str, label: str, on_click: rx.event.EventHandler) -> rx.Co
         variant="ghost",
         color_scheme="gray",
         aria_label=label,
-        min_width=_TOUCH_MIN,
-        min_height=_TOUCH_MIN,
+        min_width=T.TAP,
+        min_height=T.TAP,
         on_click=on_click,
     )
 
@@ -1169,7 +1160,7 @@ def _week_bar() -> rx.Component:
             size="2",
             variant=rx.cond(PlannerState.is_current_week, "soft", "outline"),
             color_scheme="gray",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             on_click=PlannerState.go_to_today,
         ),
         # One button per width: the panel's automatic default differs between a
@@ -1256,14 +1247,14 @@ def _tag_filter_row(tag) -> rx.Component:
                 rx.icon("square", size=T.ICON_SM),
             ),
             tag_dot(tag),
-            rx.text(tag.name, size="2", style=_ONE_LINE),
+            rx.text(tag.name, size="2", style=T.ONE_LINE),
             variant="ghost",
             color_scheme="gray",
             size="2",
             flex="1",
             min_width="0",
             justify="start",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             aria_pressed=selected,
             on_click=PlannerState.toggle_tag_filter(tag.id),
         ),
@@ -1273,14 +1264,14 @@ def _tag_filter_row(tag) -> rx.Component:
             variant="ghost",
             color_scheme="gray",
             aria_label="Eliminar etiqueta",
-            min_width=_TOUCH_MIN,
-            min_height=_TOUCH_MIN,
+            min_width=T.TAP,
+            min_height=T.TAP,
             on_click=PlannerState.ask_delete_tag(tag.id, tag.name),
         ),
         align="center",
         spacing="2",
         width="100%",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         padding="0 0 0 0.5rem",
         border_radius=T.RADIUS_CONTROL,
         background=rx.cond(selected, T.SURFACE_BG_RAISED, "transparent"),
@@ -1296,14 +1287,14 @@ def _tag_filter_row(tag) -> rx.Component:
                 size="2",
                 variant="soft",
                 color_scheme="gray",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.cancel_delete_tag,
             ),
             rx.button(
                 "Eliminar",
                 size="2",
                 color_scheme="red",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.confirm_delete_tag,
             ),
             spacing="2",
@@ -1346,7 +1337,7 @@ def _tags_filter() -> rx.Component:
                 size="2",
                 width="100%",
                 justify="start",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.create_tag_from_filter,
             ),
         ),
@@ -1366,7 +1357,7 @@ def _tags_filter() -> rx.Component:
                 variant="ghost",
                 color_scheme="gray",
                 size="2",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.clear_tag_filter,
             ),
         ),
@@ -1386,7 +1377,7 @@ def _tz_row(option) -> rx.Component:
             option.city + rx.cond(option.country != "", ", " + option.country, ""),
             size="2",
             weight=rx.cond(selected, "bold", "regular"),
-            style=_ONE_LINE,
+            style=T.ONE_LINE,
         ),
         rx.spacer(),
         rx.text("(" + option.offset_label + ")", size="1", color=T.TEXT_MUTED, flex_shrink="0"),
@@ -1397,7 +1388,7 @@ def _tz_row(option) -> rx.Component:
         aria_pressed=selected,
         justify="start",
         width="100%",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         padding="0 0.5rem",
         border_radius=T.RADIUS_CONTROL,
         background=rx.cond(selected, T.SURFACE_BG_RAISED, "transparent"),
@@ -1454,7 +1445,7 @@ def _filters_drawer() -> rx.Component:
             rx.button(
                 "Ver mi semana",
                 size="3",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=PlannerState.set_filters_open(False),
             ),
             width="100%",
