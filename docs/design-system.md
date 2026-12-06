@@ -1797,6 +1797,37 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 - `/design` muestra cada uno; `test_design_system_guard.py` gana una regla: ninguna página arma a
   mano su panel de sugerencias ni su etiqueta ✦.
 
+### 11.12-b Lo que construyó la historia 3 (m-25249766)
+
+Decisiones del fundador (2026-12-06): (1) el panel solo reúne la ayuda con IA que ya existe, sin
+chat libre ni llamadas nuevas; (2) «Pedir más a Qualify» va en el panel solo cuando se acabaron
+las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`); (3) el menú es
+**una sola isla**; (4) en escritorio el panel empieza abierto y se recuerda si el dueño lo cierra.
+
+- **Menú:** `sidebar()` es una isla (`.q-rail-island`); cada grupo es `_nav_group` y las zonas
+  «Atiende» y «Publica» son bandas internas con su lavado alfa 3 y línea alfa 6. Superficies con
+  `backdrop-filter` del shell, medidas en `/design` a 1440 px: **7 → 2** (menú + encabezado), más
+  la cápsula mientras se usa el menú. La etiqueta de zona pasa al paso 12 de su escala.
+- **Contraste sobre el vidrio** (WCAG 4.5:1, calculado con los colores de Radix slate/teal/iris y
+  el material de §3.4): etiquetas del menú (gray-11) ≥ 5,4:1 claro y ≥ 5,2:1 oscuro; texto del
+  encabezado (gray-12) ≥ 15:1. Fallaban el texto tenue (gray-10, `TEXT_MUTED`: 2,5–3,8:1) y la
+  etiqueta de zona teal-11 en claro (≈ 4,1:1): dentro de `.q-sidebar` y `.q-page-header`
+  `--gray-10` vale `--gray-11`, y `zone_ink` usa el paso 12.
+- **Panel:** `assistant_panel` (lo recibe `app_shell(assistant=…)`), `assistant_toggle` en las
+  acciones de `page_header`, `suggestion_card`. Abierto/cerrado vive en `NavState`
+  (`assist_closed`, `assist_sheet`) por sesión: la regla de higiene del cierre de sesión
+  (`test_no_client_persistence_without_tenant_namespace`) no deja guardar nada en el navegador.
+  Recordarlo entre sesiones necesitaría una clave por negocio y borrarla al salir.
+- **Cambio frente a §11.1:** la columna aparece desde **1280 px**; por debajo es la hoja acoplada
+  (sin la contracción automática del menú entre 900 y 1279 px). La hoja va **debajo** del trabajo,
+  en la misma caja: el trabajo se achica y sigue desplazándose, nunca queda tapado.
+- **Teclado:** Esc cierra el panel si el foco está dentro; Ctrl / (⌘ /) lo abre y lo cierra; al
+  cerrar con ✕ el foco vuelve a «Sugerencias». El menú «Más» del celular lleva el foco a «Cerrar
+  el menú» al abrirse y lo devuelve a «Más» al cerrarse con ✕.
+- **Pantallas:** todavía ninguna pantalla de clientes pasa su ayuda al panel (solo `/design`
+  muestra el panel vivo): la ayuda de hoy está metida en el flujo de cada pantalla y moverla es
+  trabajo de la historia 4 (m-25249767).
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

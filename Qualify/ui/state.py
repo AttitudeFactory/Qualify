@@ -19,21 +19,54 @@ from __future__ import annotations
 
 import reflex as rx
 
+#: Where focus goes when the phone's «Más» drawer opens: its own «Cerrar el menú».
+FOCUS_DRAWER_CLOSE = (
+    "setTimeout(function(){var b=document.querySelector('#q-sidebar .q-rail-close');"
+    "if(b)b.focus();},60)"
+)
+#: Where focus goes back when the drawer closes from its ×: the «Más» that opened it.
+#: The last «Más» in the document is the bar's: `/design`'s samples sit inside <main>,
+#: before the real bar, which `app_shell` renders after it.
+FOCUS_MORE = "var m=document.querySelectorAll('.q-bottom-more');var b=m[m.length-1];if(b)b.focus();"
+#: Where focus goes back when the suggestions column closes from its ×.
+FOCUS_ASSIST_TOGGLE = "var b=document.getElementById('q-assist-toggle');if(b)b.focus();"
+
 
 class NavState(rx.State):
     """Whether the sidebar is collapsed to icons (``zen``) or, on a phone-width
-    viewport, open as an overlay drawer (``mobile_open``)."""
+    viewport, open as an overlay drawer (``mobile_open``); and the «Qualify te sugiere»
+    panel (m-25249766): ``assist_closed`` is the desktop column (open unless the owner
+    closed it — founder, 2026-12-06, decision 4), ``assist_sheet`` the docked sheet of a
+    narrower window, which always starts folded. Both are session memory, like ``zen``:
+    the logout-hygiene guard keeps the browser's storage empty (test_auth_state)."""
 
     zen: bool = False
     mobile_open: bool = False
+    assist_closed: bool = False
+    assist_sheet: bool = False
 
     @rx.event
     def toggle_zen(self) -> None:
         self.zen = not self.zen
 
     @rx.event
-    def toggle_mobile_nav(self) -> None:
+    def toggle_mobile_nav(self) -> rx.event.EventSpec | None:
         self.mobile_open = not self.mobile_open
+        # The drawer is a dialog in all but name: opening it moves the focus inside.
+        return rx.call_script(FOCUS_DRAWER_CLOSE) if self.mobile_open else None
+
+    @rx.event
+    def toggle_assist(self) -> None:
+        self.assist_closed = not self.assist_closed
+
+    @rx.event
+    def close_assist(self) -> rx.event.EventSpec:
+        self.assist_closed = True
+        return rx.call_script(FOCUS_ASSIST_TOGGLE)
+
+    @rx.event
+    def toggle_assist_sheet(self) -> None:
+        self.assist_sheet = not self.assist_sheet
 
     @rx.event
     def close_mobile_nav(self) -> None:

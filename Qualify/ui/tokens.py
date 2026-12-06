@@ -63,6 +63,12 @@ TAP = "var(--q-tap)"
 on a button or row a phone taps. The one value the screens' old ``_TAP``/``TAP_MIN``/
 ``_TOUCH_MIN`` copies held (m-25249765)."""
 
+ASSIST_W = "var(--q-assist-w)"
+"""Width of the «Qualify te sugiere» column on a wide desktop (360 px, §11.1)."""
+
+ASSIST_PEEK_H = "var(--q-assist-peek-h)"
+"""Height of the folded suggestions sheet — the strip that opens it (52 px, §11.4)."""
+
 # ---------------------------------------------------------------------------------------
 # Text
 # ---------------------------------------------------------------------------------------
@@ -207,8 +213,9 @@ def zone_line(zone: str) -> rx.Var:
 
 
 def zone_ink(zone: str) -> rx.Var:
-    """The zone's eyebrow label — step 11 so it stays readable on its own tint."""
-    return rx.color(ZONE_SCALE.get(zone, "gray"), 11)
+    """The zone's eyebrow label — step 12: on the light glass with its own tint, teal
+    step 11 measured 4.1:1, under the 4.5:1 a 12 px label needs (m-25249766)."""
+    return rx.color(ZONE_SCALE.get(zone, "gray"), 12)
 
 
 # ---------------------------------------------------------------------------------------

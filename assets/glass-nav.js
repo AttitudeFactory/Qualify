@@ -6,7 +6,8 @@
  * `Qualify/ui/layout.py`'s vertical islands. The styles live in assets/qualify.css,
  * "Liquid glass menu"; this file only measures rows and moves two elements:
  *
- *   - `.q-glass-blob`, ONE PER ISLAND, appended to the island itself. It has to be a
+ *   - `.q-glass-blob`, ONE PER ISLAND, appended to the island itself. Since m-25249766
+ *     the menu is a single island, so in practice one capsule per menu. It has to be a
  *     child of its island: `backdrop-filter` makes every island a stacking context, so
  *     a capsule outside could only paint over a whole island or under it, never
  *     between the island's fill and its rows. Crossing islands hands over: the old

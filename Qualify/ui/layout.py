@@ -48,6 +48,7 @@ from ..r2_media import BACKEND_BASE
 from . import tokens as T
 from .nav_vm import FROM_APPROVED, FROM_WEEK, HOME_ROUTE, URL_FROM, is_current
 from .primitives import (
+    ASSIST_ID,
     MARK_Q,
     MARK_WAVES,
     loading_spinner,
@@ -55,7 +56,7 @@ from .primitives import (
     theme_toggle,
     tone_badge,
 )
-from .state import NavState
+from .state import FOCUS_MORE, NavState
 
 LANDING_URL = "https://qualify.la"
 
@@ -571,7 +572,9 @@ def _gated_nav_item(item: Item) -> rx.Component:
 
 
 def _island(*children: rx.Component, tint: str | None = None, **props) -> rx.Component:
-    """A floating block of the sidebar. `tint` names a zone; without one it is neutral.
+    """A floating block of glass. `tint` names a zone; without one it is neutral. Since
+    m-25249766 the menu is ONE island (`sidebar`, founder 2026-12-06, decision 3); the
+    zones inside it are `_nav_group` bands, not islands of their own.
 
     The material (translucent fill, backdrop blur, inset highlight, hairline) is CSS —
     `.q-island` in `assets/qualify.css`, "Liquid glass menu" — so light and dark are
@@ -582,8 +585,22 @@ def _island(*children: rx.Component, tint: str | None = None, **props) -> rx.Com
         "padding": "0.4rem 0.35rem 0.5rem",
         "width": "100%",
         "class_name": "q-island",
+        "spacing": "1",
+        "align_items": "stretch",
     }
     if tint:
+        style["style"] = {"--q-zone-tint": T.zone_tint(tint), "--q-zone-line": T.zone_line(tint)}
+    style.update(props)
+    return rx.vstack(*children, **style)
+
+
+def _nav_group(*children: rx.Component, tint: str | None = None, **props) -> rx.Component:
+    """A group of the menu's one island, separated from the next by air (P4). A zone
+    («Atiende», «Publica») keeps its alpha-3 wash and alpha-6 line as a rounded band
+    inside the island (§11.2) — a surface, no glass of its own, so no backdrop-filter."""
+    style: dict = {"width": "100%", "class_name": "q-nav-group"}
+    if tint:
+        style["class_name"] = "q-nav-group q-nav-group--zone"
         style["style"] = {"--q-zone-tint": T.zone_tint(tint), "--q-zone-line": T.zone_line(tint)}
     style.update(props)
     return rx.vstack(*children, spacing="1", align_items="stretch", **style)
@@ -761,7 +778,8 @@ def tenant_block() -> rx.Component:
             CLOSE_DRAWER_LABEL,
             shortcut=False,
             class_name="q-rail-btn q-rail-close",
-            on_click=NavState.close_mobile_nav,
+            # Back to the «Más» that opened the drawer (keyboard and screen readers).
+            on_click=[NavState.close_mobile_nav, rx.call_script(FOCUS_MORE)],
         ),
         align="center",
         spacing="0",
@@ -798,7 +816,7 @@ def tenant_block() -> rx.Component:
         class_name="q-label q-credit",
         aria_label=credit_aria(),
     )
-    return _island(row, expand, made_with, padding="0.4rem 0.3rem 0.5rem")
+    return _nav_group(row, expand, made_with)
 
 
 def logout_action() -> rx.Component:
@@ -825,7 +843,7 @@ def _guest_islands() -> rx.Component:
     # entry (m-24842958, N1: one name per place), so a pointer to it holds for a guest
     # too. "Crea tu marca" is the creation entry (/brand), same words as its header.
     return rx.fragment(
-        _island(
+        _nav_group(
             _nav_item("Crea tu marca", "palette", "/brand", True, GUEST_ROUTES),
             rx.text(
                 "Guardando en ",
@@ -837,8 +855,7 @@ def _guest_islands() -> rx.Component:
                 overflow_wrap="anywhere",
             ),
         ),
-        rx.spacer(),
-        _island(
+        _nav_group(
             _zone_head(BUSINESS_ZONE_LABEL, "business"),
             _nav_item("Tu marca", "swatch-book", "/brand/kit", True, GUEST_ROUTES),
             rx.divider(margin="0.15rem 0"),
@@ -856,6 +873,7 @@ def _guest_islands() -> rx.Component:
                 text_align="left",
                 font="inherit",
             ),
+            class_name="q-nav-group q-nav-foot",
         ),
     )
 
@@ -882,25 +900,35 @@ def sidebar() -> rx.Component:
             on_change=lambda _tick: PendingState.tick,
             display="none",
         ),
-        tenant_block(),
-        rx.cond(
-            AuthState.is_guest,
-            _guest_islands(),
-            rx.fragment(
-                _island(*[_nav_item(*item) for item in NAV_HOME]),
-                *[
-                    _island(_zone_head(label, zone), *[_nav_item(*i) for i in items], tint=zone)
-                    for zone, label, items in NAV_ZONES
-                ],
-                _island(*[_gated_nav_item(item) for item in NAV_RESULTS]),
-                rx.spacer(),
-                _island(
-                    _zone_head(BUSINESS_ZONE_LABEL, "business"),
-                    *[_nav_item(*item) for item in NAV_BUSINESS],
-                    rx.divider(margin="0.15rem 0"),
-                    logout_action(),
+        # m-25249766: ONE island of glass for the whole menu (founder, 2026-12-06,
+        # decision 3): the groups inside are bands, the capsule one per menu. The shell
+        # went from 7 surfaces with backdrop-filter (6 islands + header) to 2.
+        _island(
+            tenant_block(),
+            rx.cond(
+                AuthState.is_guest,
+                _guest_islands(),
+                rx.fragment(
+                    _nav_group(*[_nav_item(*item) for item in NAV_HOME]),
+                    *[
+                        _nav_group(
+                            _zone_head(label, zone), *[_nav_item(*i) for i in items], tint=zone
+                        )
+                        for zone, label, items in NAV_ZONES
+                    ],
+                    _nav_group(*[_gated_nav_item(item) for item in NAV_RESULTS]),
+                    _nav_group(
+                        _zone_head(BUSINESS_ZONE_LABEL, "business"),
+                        *[_nav_item(*item) for item in NAV_BUSINESS],
+                        rx.divider(margin="0.15rem 0"),
+                        logout_action(),
+                        class_name="q-nav-group q-nav-foot",
+                    ),
                 ),
             ),
+            spacing="4",
+            padding="0.4rem 0.35rem 0.5rem",
+            class_name="q-island q-rail-island",
         ),
         aria_label="Secciones",
         # The bottom bar's «Más» names the drawer it opens (`aria-controls`).
@@ -1274,7 +1302,108 @@ def _refraction_filter() -> rx.Component:
     )
 
 
-def app_shell(*children: rx.Component, spacing: str = "0", rail: bool = True) -> rx.Component:
+ASSIST_TITLE = "Qualify te sugiere"
+ASSIST_LANDMARK = "Sugerencias de Qualify"
+ASSIST_CLOSE_LABEL = "Cerrar sugerencias"
+ASSIST_BODY_ID = "q-assist-body"
+
+# Esc closes the panel when the focus is inside it; Ctrl / (⌘ / on a Mac) opens and
+# closes it from anywhere (§11.4, like ⌘ . for the menu). Each presses whichever control
+# is on screen — the column's × or «Sugerencias» on a wide desktop, the sheet's strip
+# narrower — so the browser never needs to know the layout. Registered once.
+_ASSIST_KEYS = """
+if (!window.__qAssistKeys) {
+  window.__qAssistKeys = true;
+  var shown = function (sel) {
+    var el = document.querySelector(sel);
+    return el && el.offsetParent !== null ? el : null;
+  };
+  document.addEventListener('keydown', function (e) {
+    var panel = document.getElementById('q-assist');
+    if (!panel) return;
+    if (e.key === 'Escape' && panel.contains(document.activeElement)) {
+      var close = shown('#q-assist .q-assist-close') ||
+        (panel.getAttribute('data-sheet') === 'true' ? shown('#q-assist .q-assist-peek') : null);
+      if (close) { e.preventDefault(); close.click(); close.focus(); }
+    } else if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+      var t = shown('#q-assist-toggle') || shown('#q-assist .q-assist-peek');
+      if (t) { e.preventDefault(); t.click(); }
+    }
+  });
+}
+"""
+
+
+def assistant_panel(
+    *children: rx.Component,
+    title: str = ASSIST_TITLE,
+    count: rx.Var | str | None = None,
+) -> rx.Component:
+    """«Qualify te sugiere» (m-25249766, docs/design-system.md §11.4): the AI help a
+    screen already has, gathered beside the work. Hand it to ``app_shell(assistant=…)``
+    with `suggestion_card`s inside, and put `assistant_toggle()` in the header's
+    actions. No free chat, no new model call (founder, 2026-12-06, decision 1).
+
+    One tree, two layouts by CSS (`.q-assist`, assets/qualify.css): on a wide desktop
+    (≥ 1280 px) a 360 px column that pushes the work — open unless the owner closed it
+    (`NavState.assist_closed`, remembered for the session); narrower, a sheet docked
+    UNDER the work, never over it: folded to its 52 px strip, opened to at most 45 % of
+    the screen (`NavState.assist_sheet`), and the work above shrinks and keeps
+    scrolling. Not a dialog: an `<aside>` landmark, so opening it never takes the focus
+    and the work stays usable. Opaque material (no backdrop-filter): long text is read
+    inside it."""
+    open_attr = rx.cond(NavState.assist_closed, "false", "true")
+    sheet_attr = rx.cond(NavState.assist_sheet, "true", "false")
+    count_tag = tone_badge(count, "neutral") if count is not None else None
+    peek = rx.el.button(
+        rx.icon("sparkles", size=T.ICON_SM, class_name="q-assist-spark", aria_hidden="true"),
+        rx.el.span(title),
+        *([count_tag] if count_tag is not None else []),
+        rx.icon("chevron-up", size=T.ICON_SM, class_name="q-assist-chev", aria_hidden="true"),
+        type="button",
+        class_name="q-assist-peek",
+        aria_expanded=sheet_attr,
+        aria_controls=ASSIST_BODY_ID,
+        on_click=NavState.toggle_assist_sheet,
+    )
+    head = rx.box(
+        rx.heading(
+            rx.icon("sparkles", size=T.ICON_SM, class_name="q-assist-spark", aria_hidden="true"),
+            title,
+            as_="h2",
+            size="3",
+            weight="medium",
+            class_name="q-assist-title",
+        ),
+        rx.el.button(
+            rx.icon("x", size=T.ICON_SM),
+            type="button",
+            class_name="q-rail-btn q-assist-close",
+            aria_label=ASSIST_CLOSE_LABEL,
+            title=ASSIST_CLOSE_LABEL,
+            on_click=NavState.close_assist,
+        ),
+        class_name="q-assist-head",
+    )
+    return rx.el.aside(
+        rx.script(_ASSIST_KEYS),
+        rx.box(class_name="q-assist-grab", aria_hidden="true"),
+        peek,
+        head,
+        rx.box(*children, id=ASSIST_BODY_ID, class_name="q-assist-body"),
+        id=ASSIST_ID,
+        aria_label=ASSIST_LANDMARK,
+        class_name="q-assist",
+        custom_attrs={"data-open": open_attr, "data-sheet": sheet_attr},
+    )
+
+
+def app_shell(
+    *children: rx.Component,
+    spacing: str = "0",
+    rail: bool = True,
+    assistant: rx.Component | None = None,
+) -> rx.Component:
     """Sidebar + page panel, floating on the app ground. Pass ``page_header`` first,
     then the body blocks. ``rail=False`` drops the sidebar (and the phone's bottom bar): the
     panel alone, for a flow that is only its views — the Brand Kit wizard (§ request
@@ -1299,6 +1428,10 @@ def app_shell(*children: rx.Component, spacing: str = "0", rail: bool = True) ->
     layout visibly breaks. That exact mismatch happened on 2026-09-03 when
     `creative_wizard_pages.py` was restored from another worktree while this file kept
     the new model — if you are reverting one of the two, revert both.
+
+    ``assistant`` (m-25249766) is an `assistant_panel`: the panel and the work then share
+    a `.q-work` box that takes the panel's place in the ground — side by side on a wide
+    desktop, the sheet under the work narrower. Without it the tree is the one above.
     """
     chrome = [rx.cond(NavState.mobile_open, _mobile_nav_backdrop()), sidebar()] if rail else []
     after: list[rx.Component] = [_bottom_bar()] if rail else []
@@ -1309,33 +1442,52 @@ def app_shell(*children: rx.Component, spacing: str = "0", rail: bool = True) ->
         after.append(
             rx.cond(AuthState.is_authenticated & ~AuthState.is_guest, message_sound_notice())
         )
+    panel = rx.el.main(
+        rx.vstack(
+            *children,
+            width="100%",
+            # Fills the panel when the page is short (so a page can hand its own
+            # children a real height to grow into) and grows past it when the page
+            # is long (so the panel scrolls instead of clipping).
+            min_height="100%",
+            spacing=spacing,
+            align_items="start",
+            # Without the rail the panel spans the whole window while `page_body`
+            # stops at CONTENT_MAX: cap the header+body column to that width and
+            # centre it, so a wide screen does not leave the wizard hugging the left.
+            **({} if rail else {"max_width": T.CONTENT_MAX, "margin_x": "auto"}),
+        ),
+        background=T.SURFACE_BG,
+        border=T.BORDER,
+        class_name="q-panel",
+        flex="1",
+        min_width="0",
+        overflow="hidden auto",
+        **(
+            # Inside `.q-work`, which owns the height and the air around both.
+            {"height": "100%", "min_height": "0"}
+            if assistant is not None
+            else {
+                "height": f"calc(100vh - 2 * {T.GAP})",
+                "margin": f"{T.GAP} {T.GAP} {T.GAP} 0" if rail else T.GAP,
+            }
+        ),
+    )
+    work = (
+        panel
+        if assistant is None
+        else rx.box(
+            panel,
+            assistant,
+            class_name="q-work",
+            height=f"calc(100vh - 2 * {T.GAP})",
+            margin=f"{T.GAP} {T.GAP} {T.GAP} 0" if rail else T.GAP,
+        )
+    )
     return rx.hstack(
         _refraction_filter(),
         *chrome,
-        rx.el.main(
-            rx.vstack(
-                *children,
-                width="100%",
-                # Fills the panel when the page is short (so a page can hand its own
-                # children a real height to grow into) and grows past it when the page
-                # is long (so the panel scrolls instead of clipping).
-                min_height="100%",
-                spacing=spacing,
-                align_items="start",
-                # Without the rail the panel spans the whole window while `page_body`
-                # stops at CONTENT_MAX: cap the header+body column to that width and
-                # centre it, so a wide screen does not leave the wizard hugging the left.
-                **({} if rail else {"max_width": T.CONTENT_MAX, "margin_x": "auto"}),
-            ),
-            background=T.SURFACE_BG,
-            border=T.BORDER,
-            class_name="q-panel",
-            flex="1",
-            min_width="0",
-            height=f"calc(100vh - 2 * {T.GAP})",
-            margin=f"{T.GAP} {T.GAP} {T.GAP} 0" if rail else T.GAP,
-            overflow="hidden auto",
-        ),
+        work,
         # After <main>: a screen reader and the keyboard reach the content first.
         *after,
         width="100%",

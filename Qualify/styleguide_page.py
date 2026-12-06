@@ -23,6 +23,8 @@ from .ui import (
     ai_mode_tag,
     app_shell,
     asset_script,
+    assistant_panel,
+    assistant_toggle,
     brand_mark,
     callout,
     card,
@@ -71,6 +73,7 @@ from .ui import (
     step_head,
     step_progress,
     stepper,
+    suggestion_card,
     tag,
     tone_badge,
 )
@@ -2210,14 +2213,60 @@ def _group_navegacion() -> list[rx.Component]:
     ]
 
 
-def _group_sugerencias() -> list[rx.Component]:
+def _sample_suggestions() -> list[rx.Component]:
+    """The cards the /design panel holds: two AI ideas and the «Pedir más» card that
+    shows only when the creations ran out (no ✦: it is a request to the team)."""
     return [
         rx.text(
-            "El panel del asistente llega con m-25249765 y m-25249766; sus muestras "
-            "entrarán aquí cuando se construyan.",
-            size="2",
+            "Ideas de muestra, pensadas con tu marca. Tú eliges; nada se publica sin tu "
+            "aprobación.",
+            size="1",
             color=T.TEXT_MUTED,
-        )
+        ),
+        suggestion_card(
+            "Idea 1",
+            rx.text(
+                rx.text.strong("El almuerzo resuelto. "),
+                "Hoy el combo te espera con papas y bebida, y los martes es 2x1.",
+            ),
+            on_use=rx.toast.info("Muestra: la idea iría al paso «Qué decir»."),
+            on_other=rx.toast.info("Muestra: aquí llegaría otra idea."),
+        ),
+        suggestion_card(
+            "Idea 2",
+            rx.text(
+                rx.text.strong("Trae a tu vecino. "),
+                "Martes de 2x1: uno para ti y otro para quien te acompañe.",
+            ),
+            on_use=rx.toast.info("Muestra: la idea iría al paso «Qué decir»."),
+        ),
+        suggestion_card(
+            "Se acabaron tus creaciones del mes",
+            rx.text("Pide más al equipo de Qualify y te enviamos el enlace de pago."),
+            use_label="Pedir más a Qualify",
+            on_use=rx.toast.info("Muestra: aquí se pide más al equipo."),
+            ai=False,
+        ),
+    ]
+
+
+def _group_sugerencias() -> list[rx.Component]:
+    return [
+        _sample(
+            "assistant_panel · assistant_toggle",
+            "«Qualify te sugiere» junto al trabajo: la ayuda con IA que la pantalla ya tiene, "
+            "sin chat libre. En escritorio ancho (≥ 1280 px) es la columna de la derecha de "
+            "esta página y «Sugerencias» del encabezado la abre y la cierra; más angosto, es "
+            "una hoja bajo el trabajo que se abre desde su franja y nunca lo tapa.",
+            assistant_toggle(),
+        ),
+        _sample(
+            "suggestion_card",
+            "Una sugerencia: ✦ e iris de «hecho con IA», el texto, «Usar…» (soft) y «Otra "
+            "sugerencia» (ghost). Usar llena el trabajo; nunca envía ni publica. Con "
+            "ai=False, sin ✦: «Pedir más a Qualify», solo cuando se acaban las creaciones.",
+            rx.vstack(*_sample_suggestions()[1:], spacing="3", width="100%", max_width="22rem"),
+        ),
     ]
 
 
@@ -2695,6 +2744,7 @@ def styleguide_index() -> rx.Component:
             "Design system",
             "Todos los componentes de Qualify/ui, renderizados con el tema real. "
             "Reglas escritas: docs/design-system.md",
+            assistant_toggle(),
             badge=rx.badge("interno", variant="soft", color_scheme="gray", size="1"),
         ),
         page_body(
@@ -2715,4 +2765,5 @@ def styleguide_index() -> rx.Component:
             ),
             spacing="6",
         ),
+        assistant=assistant_panel(*_sample_suggestions(), count="3"),
     )
