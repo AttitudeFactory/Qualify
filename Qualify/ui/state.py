@@ -25,10 +25,9 @@ FOCUS_DRAWER_CLOSE = (
     "if(b)b.focus();},60)"
 )
 #: Where focus goes back when the drawer closes from its ×: the «Más» that opened it.
-#: The last «Más» in the document is the bar's: `/design`'s samples sit inside <main>,
-#: before the real bar, which `app_shell` renders after it.
-FOCUS_MORE = "var m=document.querySelectorAll('.q-bottom-more');var b=m[m.length-1];if(b)b.focus();"
-#: Where focus goes back when the suggestions column closes from its ×.
+MORE_ID = "q-more"
+FOCUS_MORE = f"var b=document.getElementById('{MORE_ID}');if(b)b.focus();"
+#: Where focus goes back when the suggestions column closes (its ×, or Alt+S).
 FOCUS_ASSIST_TOGGLE = "var b=document.getElementById('q-assist-toggle');if(b)b.focus();"
 
 
@@ -56,17 +55,30 @@ class NavState(rx.State):
         return rx.call_script(FOCUS_DRAWER_CLOSE) if self.mobile_open else None
 
     @rx.event
-    def toggle_assist(self) -> None:
-        self.assist_closed = not self.assist_closed
+    def toggle_assist(self) -> rx.event.EventSpec | None:
+        if self.assist_closed:
+            self.assist_closed = False
+            return None
+        # Closing from «Sugerencias» or Alt+S: same as the ×, focus back on the toggle.
+        self.assist_closed = True
+        self.assist_sheet = False
+        return rx.call_script(FOCUS_ASSIST_TOGGLE)
 
     @rx.event
     def close_assist(self) -> rx.event.EventSpec:
+        # A column closed on a desktop stays folded if the window narrows to the sheet.
         self.assist_closed = True
+        self.assist_sheet = False
         return rx.call_script(FOCUS_ASSIST_TOGGLE)
 
     @rx.event
     def toggle_assist_sheet(self) -> None:
         self.assist_sheet = not self.assist_sheet
+
+    @rx.event
+    def fold_assist_sheet(self) -> None:
+        """Every page opens with the sheet folded (§11.4): the panel calls it on mount."""
+        self.assist_sheet = False
 
     @rx.event
     def close_mobile_nav(self) -> None:

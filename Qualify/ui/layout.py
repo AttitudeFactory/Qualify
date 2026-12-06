@@ -51,12 +51,13 @@ from .primitives import (
     ASSIST_ID,
     MARK_Q,
     MARK_WAVES,
+    _count_tag,
     loading_spinner,
     media_thumb,
     theme_toggle,
     tone_badge,
 )
-from .state import FOCUS_MORE, NavState
+from .state import FOCUS_MORE, MORE_ID, NavState
 
 LANDING_URL = "https://qualify.la"
 
@@ -430,7 +431,9 @@ def _nav_row(
         align="center" if below is None else "start",
         width="100%",
         gap="0.6rem",
-        padding="0.5rem 0.6rem",
+        # 32 px on a desktop (m-25249766: the whole menu fits a 900 px window); a phone's
+        # drawer keeps 44 px rows (`.q-sidebar .q-nav-item`, assets/qualify.css).
+        padding="0.25rem 0.6rem",
         border_radius=T.RADIUS_CONTROL,
         # No fill of its own: the active/hover surface is the glass capsule that
         # `assets/glass-nav.js` moves between rows (one per island). The flat fallback
@@ -603,7 +606,7 @@ def _nav_group(*children: rx.Component, tint: str | None = None, **props) -> rx.
         style["class_name"] = "q-nav-group q-nav-group--zone"
         style["style"] = {"--q-zone-tint": T.zone_tint(tint), "--q-zone-line": T.zone_line(tint)}
     style.update(props)
-    return rx.vstack(*children, spacing="1", align_items="stretch", **style)
+    return rx.vstack(*children, spacing="0", align_items="stretch", **style)
 
 
 def _zone_head(label: str, zone: str) -> rx.Component:
@@ -926,7 +929,7 @@ def sidebar() -> rx.Component:
                     ),
                 ),
             ),
-            spacing="4",
+            spacing="2",
             padding="0.4rem 0.35rem 0.5rem",
             class_name="q-island q-rail-island",
         ),
@@ -1204,7 +1207,8 @@ def bottom_bar_more(
         aria_label=aria_label,
         aria_expanded=rx.cond(expanded, "true", "false"),
         aria_controls=SIDEBAR_ID,
-        **({"on_click": NavState.toggle_mobile_nav} if interactive else {}),
+        # The real bar's «Más» has the id the drawer's × sends the focus back to.
+        **({"id": MORE_ID, "on_click": NavState.toggle_mobile_nav} if interactive else {}),
     )
 
 
@@ -1307,10 +1311,15 @@ ASSIST_LANDMARK = "Sugerencias de Qualify"
 ASSIST_CLOSE_LABEL = "Cerrar sugerencias"
 ASSIST_BODY_ID = "q-assist-body"
 
-# Esc closes the panel when the focus is inside it; Ctrl / (⌘ / on a Mac) opens and
-# closes it from anywhere (§11.4, like ⌘ . for the menu). Each presses whichever control
-# is on screen — the column's × or «Sugerencias» on a wide desktop, the sheet's strip
-# narrower — so the browser never needs to know the layout. Registered once.
+# Keys and clicks of the panel, registered once per document:
+# · Esc closes it when the focus is inside: the column's × (which sends the focus back
+#   to «Sugerencias»), or, for an open sheet, its strip (the focus stays on the strip).
+# · Alt+S opens and closes it from anywhere except while typing — not Ctrl+/, which on a
+#   Spanish keyboard is Ctrl+Shift+7. It presses whichever control is on screen.
+# · 900–1279 px: the open column collapses the menu to its 72 px rail (§11.1) without
+#   touching `NavState.zen`. There the rail's logo («Expandir el menú») would toggle a
+#   zen nobody can see, so it closes the panel instead, and the menu comes back.
+# The browser never needs the layout: it reads what is on screen.
 _ASSIST_KEYS = """
 if (!window.__qAssistKeys) {
   window.__qAssistKeys = true;
@@ -1318,18 +1327,32 @@ if (!window.__qAssistKeys) {
     var el = document.querySelector(sel);
     return el && el.offsetParent !== null ? el : null;
   };
+  var typing = function (el) {
+    return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  };
   document.addEventListener('keydown', function (e) {
     var panel = document.getElementById('q-assist');
     if (!panel) return;
     if (e.key === 'Escape' && panel.contains(document.activeElement)) {
-      var close = shown('#q-assist .q-assist-close') ||
-        (panel.getAttribute('data-sheet') === 'true' ? shown('#q-assist .q-assist-peek') : null);
-      if (close) { e.preventDefault(); close.click(); close.focus(); }
-    } else if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+      var close = shown('#q-assist .q-assist-close');
+      if (close) { e.preventDefault(); close.click(); return; }
+      var peek = shown('#q-assist .q-assist-peek');
+      if (peek && panel.getAttribute('data-sheet') === 'true') {
+        e.preventDefault(); peek.click(); peek.focus();
+      }
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS' &&
+               !typing(document.activeElement)) {
       var t = shown('#q-assist-toggle') || shown('#q-assist .q-assist-peek');
       if (t) { e.preventDefault(); t.click(); }
     }
   });
+  document.addEventListener('click', function (e) {
+    var expand = e.target.closest ? e.target.closest('#q-zen-expand') : null;
+    var nav = document.getElementById('q-sidebar');
+    if (!expand || !nav || nav.classList.contains('q-zen')) return;
+    var close = shown('#q-assist .q-assist-close');
+    if (close) { e.preventDefault(); e.stopPropagation(); close.click(); }
+  }, true);
 }
 """
 
@@ -1344,21 +1367,21 @@ def assistant_panel(
     with `suggestion_card`s inside, and put `assistant_toggle()` in the header's
     actions. No free chat, no new model call (founder, 2026-12-06, decision 1).
 
-    One tree, two layouts by CSS (`.q-assist`, assets/qualify.css): on a wide desktop
-    (≥ 1280 px) a 360 px column that pushes the work — open unless the owner closed it
-    (`NavState.assist_closed`, remembered for the session); narrower, a sheet docked
-    UNDER the work, never over it: folded to its 52 px strip, opened to at most 45 % of
+    One tree, two layouts by CSS (`.q-assist`, assets/qualify.css): from 900 px a 360 px
+    column that pushes the work — open unless the owner closed it
+    (`NavState.assist_closed`, remembered for the session), and up to 1279 px it folds
+    the menu to its 72 px rail while open; narrower, a sheet docked UNDER the work,
+    never over it: folded to its 52 px strip on every page, opened to at most 45 % of
     the screen (`NavState.assist_sheet`), and the work above shrinks and keeps
     scrolling. Not a dialog: an `<aside>` landmark, so opening it never takes the focus
     and the work stays usable. Opaque material (no backdrop-filter): long text is read
     inside it."""
     open_attr = rx.cond(NavState.assist_closed, "false", "true")
     sheet_attr = rx.cond(NavState.assist_sheet, "true", "false")
-    count_tag = tone_badge(count, "neutral") if count is not None else None
     peek = rx.el.button(
         rx.icon("sparkles", size=T.ICON_SM, class_name="q-assist-spark", aria_hidden="true"),
         rx.el.span(title),
-        *([count_tag] if count_tag is not None else []),
+        *_count_tag(count),
         rx.icon("chevron-up", size=T.ICON_SM, class_name="q-assist-chev", aria_hidden="true"),
         type="button",
         class_name="q-assist-peek",
@@ -1395,6 +1418,8 @@ def assistant_panel(
         aria_label=ASSIST_LANDMARK,
         class_name="q-assist",
         custom_attrs={"data-open": open_attr, "data-sheet": sheet_attr},
+        # The panel mounts with each page: the sheet always starts folded (§11.4).
+        on_mount=NavState.fold_assist_sheet,
     )
 
 

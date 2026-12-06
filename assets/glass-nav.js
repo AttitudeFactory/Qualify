@@ -171,7 +171,9 @@
   function showLabel(row, token) {
     if (token !== sequence) return;
     var nav = navOf(row);
-    if (!nav || !nav.classList.contains('q-zen') || coarsePointer) return;
+    // Collapsed = zen, or the 72 px rail an open suggestions column forces at 900–1279 px
+    // (m-25249766, no `.q-zen` class then): read the width, not the class.
+    if (!nav || !(nav.classList.contains('q-zen') || nav.offsetWidth < 120) || coarsePointer) return;
     var text = row.getAttribute('data-label') || row.textContent.trim();
     if (!text) return;
     var el = ensureLabel();

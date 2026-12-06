@@ -1110,7 +1110,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
      it hides and shows. The `100vh` inline heights from `app_shell` stay as the fallback
      for browsers without dynamic units; the marker class confines this to this screen. */
   .q-ground:has(.q-create-frame) { height: 100dvh !important; }
-  .q-ground:has(.q-create-frame) main.q-panel {
+  /* `>`: with a suggestions panel the page panel lives in `.q-work`, which owns the
+     height (m-25249766); this rule would otherwise pin it to the full screen. */
+  .q-ground:has(.q-create-frame) > main.q-panel {
     height: calc(100dvh - 2 * var(--q-gap)) !important;
   }
 }
@@ -3028,15 +3030,27 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    spends 2 backdrop-filters (menu + page header) instead of 7. The island fills the
    rail's height and grows past it on a short window (the nav scrolls); the groups are
    separated by air and «Tu negocio» sits at the foot. A zone keeps its wash and line
-   as a band inside the island, with no glass of its own. */
+   as a band inside the island, with no glass of its own.
+   The band is mostly opaque (the page panel's colour at 70 %, then the zone wash):
+   in one tall island the glass's pointer light, sheen and depth layer all fall on the
+   bands, and over the teal glow of the dark ground gray-11 measured ≈ 1:1 there.
+   `position: relative` paints it above the island's depth layer (`::before`, z 0)
+   and still under the capsule (z 1) and the rows (z 2). */
 .q-rail-island { flex: 1 0 auto; }
 .q-nav-foot { margin-top: auto; }
 .q-nav-group--zone {
+  position: relative;
   padding: 0.15rem 0;
   border: 1px solid var(--q-zone-line);
   border-radius: var(--q-radius-control);
-  background: var(--q-zone-tint);
+  background:
+    linear-gradient(var(--q-zone-tint), var(--q-zone-tint)),
+    color-mix(in srgb, var(--color-panel-solid) 70%, transparent);
 }
+/* Dark: the rows in a band read at gray-12 (≥ 6.1:1 on the band at the lightest point
+   of the ground; gray-11 stays under 4.5:1 there). */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-nav-group--zone,
+.radix-themes:is(.dark, .dark-theme) .q-nav-group--zone { --gray-11: var(--gray-12); }
 
 /* Muted words on the shell's glass (the credit line, the header's subtitle) read at
    gray step 11: step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1
@@ -3044,15 +3058,26 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-sidebar,
 .q-page-header { --gray-10: var(--gray-11); }
 
+/* A header with «Sugerencias» keeps its actions on the title's row, at the right: the
+   column opening narrows the header, and the subtitle wraps instead of the actions
+   falling to a second row (UX review, m-25249766). */
+@media (min-width: 641px) {
+  .q-page-head-bar:has(.q-assist-toggle) { flex-wrap: nowrap; align-items: flex-start; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
+}
+
 /* ── «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4) ───────────
    `app_shell(assistant=…)` puts the page panel and `assistant_panel` in `.q-work`.
    One tree, two layouts:
-   · ≥ 1280 px — a 360 px column beside the work, which it pushes (never floats over
+   · ≥ 900 px — a 360 px column beside the work, which it pushes (never floats over
      it); `data-open` (NavState.assist_closed) shows or hides it, «Sugerencias» in the
-     header is its control.
+     header is its control. From 900 to 1279 px the open column folds the menu to its
+     72 px rail (below), without touching NavState.zen.
    · narrower — a sheet docked under the work: the strip (52 px) folded, at most 45 %
-     of the screen open (`data-sheet`). The work above shrinks and keeps scrolling, so
-     nothing is ever covered.
+     of the screen open (`data-sheet`, folded again on every page). The work above
+     shrinks and keeps scrolling, so nothing is ever covered. A column closed on a
+     desktop arrives here folded (`close_assist` folds the sheet too).
    Opaque material, like the page panel: long text is read in it, and it spends no
    backdrop-filter. The head carries the iris wash of «hecho con IA» (§11.8). */
 .q-work {
@@ -3134,7 +3159,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-assist-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
 .q-assist-toggle { display: none !important; }
 
-/* The sheet (< 1280 px). */
+/* The sheet (< 900 px). */
 .q-assist[data-sheet="true"] {
   height: 45vh; /* fallback for browsers without dynamic units */
   height: var(--q-assist-sheet-max);
@@ -3144,8 +3169,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-assist[data-sheet="true"] .q-assist-body { display: flex; }
 
 @media (max-width: 640px) {
-  /* The bottom bar is fixed under everything: the work box keeps its height free, so
-     the sheet sits just above the bar (the page body's own reserve is the panel's). */
+  /* The bottom bar is `position: fixed` over the foot of the screen. Without a panel,
+     `.q-page-body` reserves its height inside the page panel; with one, the page panel
+     sits in `.q-work` (that rule no longer matches), so `.q-work` reserves it instead
+     and the sheet ends just above the bar. */
   .q-sidebar ~ .q-work {
     padding-bottom: calc(var(--q-bottom-bar-h) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px));
   }
@@ -3157,8 +3184,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus) .q-assist-grab { display: none; }
 }
 
-/* The column (≥ 1280 px). */
-@media (min-width: 1280px) {
+/* The column (≥ 900 px). */
+@media (min-width: 900px) {
   .q-work { flex-direction: row; }
   .q-assist,
   .q-assist[data-sheet="true"] {
@@ -3186,6 +3213,40 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     margin-left: calc(-1 * var(--q-gap));
   }
 }
+
+/* 900–1279 px with the column open: the menu folds to its 72 px rail — the zen rules
+   above, keyed on the open panel instead of `.q-zen`, so NavState.zen is untouched and
+   the menu comes back as it was when the panel closes. Its logo (`#q-zen-expand`)
+   closes the panel there (`layout._ASSIST_KEYS`). */
+@media (min-width: 900px) and (max-width: 1279px) {
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar {
+    width: var(--q-sidebar-zen-w);
+    min-width: var(--q-sidebar-zen-w);
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-label {
+    max-width: 0;
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-island {
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-nav-item {
+    gap: 0;
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar :is(.q-soon, .q-biz-row, .q-credit) { display: none; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-dot { position: absolute; top: 7px; right: 12px; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-rail-expand { display: grid; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-zone-head { justify-content: center; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar { scrollbar-width: none; }
+}
+/* A 72 px rail on a short window scrolls, but a scrollbar would eat 15 of its 52 px and
+   clip the icons: it scrolls without one (wheel, touch, keyboard focus). */
+.q-sidebar.q-zen { scrollbar-width: none; }
 @media (prefers-reduced-motion: reduce) {
   .q-assist,
   .q-assist[data-sheet="true"],

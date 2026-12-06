@@ -2213,6 +2213,10 @@ def _group_navegacion() -> list[rx.Component]:
     ]
 
 
+#: The /design panel's count: the same on «Sugerencias» and on the sheet's strip.
+_SAMPLE_COUNT = "3"
+
+
 def _sample_suggestions() -> list[rx.Component]:
     """The cards the /design panel holds: two AI ideas and the «Pedir más» card that
     shows only when the creations ran out (no ✦: it is a request to the team)."""
@@ -2255,10 +2259,10 @@ def _group_sugerencias() -> list[rx.Component]:
         _sample(
             "assistant_panel · assistant_toggle",
             "«Qualify te sugiere» junto al trabajo: la ayuda con IA que la pantalla ya tiene, "
-            "sin chat libre. En escritorio ancho (≥ 1280 px) es la columna de la derecha de "
-            "esta página y «Sugerencias» del encabezado la abre y la cierra; más angosto, es "
-            "una hoja bajo el trabajo que se abre desde su franja y nunca lo tapa.",
-            assistant_toggle(),
+            "sin chat libre. Desde 900 px es la columna de la derecha de esta página (hasta "
+            "1279 px contrae el menú a iconos) y «Sugerencias», en el encabezado, la abre y "
+            "la cierra (Alt+S); más angosto, es una hoja bajo el trabajo que se abre desde "
+            "su franja y nunca lo tapa.",
         ),
         _sample(
             "suggestion_card",
@@ -2744,7 +2748,7 @@ def styleguide_index() -> rx.Component:
             "Design system",
             "Todos los componentes de Qualify/ui, renderizados con el tema real. "
             "Reglas escritas: docs/design-system.md",
-            assistant_toggle(),
+            assistant_toggle(count=_SAMPLE_COUNT),
             badge=rx.badge("interno", variant="soft", color_scheme="gray", size="1"),
         ),
         page_body(
@@ -2765,5 +2769,5 @@ def styleguide_index() -> rx.Component:
             ),
             spacing="6",
         ),
-        assistant=assistant_panel(*_sample_suggestions(), count="3"),
+        assistant=assistant_panel(*_sample_suggestions(), count=_SAMPLE_COUNT),
     )

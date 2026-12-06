@@ -1568,7 +1568,7 @@ def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
         class_name="q-assist-toggle",
         aria_controls=ASSIST_ID,
         aria_expanded=rx.cond(NavState.assist_closed, "false", "true"),
-        title=f"{ASSIST_TOGGLE_LABEL} (Ctrl /)",
+        title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
         on_click=NavState.toggle_assist,
     )
 
