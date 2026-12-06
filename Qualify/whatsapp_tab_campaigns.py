@@ -461,7 +461,7 @@ def _more_filters() -> rx.Component:
         form_field(
             "Marca",
             rx.select.root(
-                rx.select.trigger(width="100%"),
+                rx.select.trigger(width="100%", aria_label="Marca"),
                 rx.select.content(rx.foreach(S.brand_options, _brand_item)),
                 value=S.w_brand,
                 on_change=S.set_brand,

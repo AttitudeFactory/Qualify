@@ -1051,9 +1051,9 @@ def chat_bubble(
 
 
 #: Reflex classes of a single control a wrapping ``<label>`` names (`form_field`).
-_LABELLED_ONE = frozenset(
-    {"TextFieldRoot", "TextArea", "SelectRoot", "Input", "Textarea", "Select"}
-)
+#: Not a select: a label click cannot open a Radix select and wrapping would rename its
+#: combobox (name it with ``aria_label``).
+_LABELLED_ONE = frozenset({"TextFieldRoot", "TextArea", "Input", "Textarea"})
 
 
 def form_field(
@@ -1078,15 +1078,15 @@ def form_field(
     pick its first option. It keeps a plain title; name the group itself
     (``aria_label`` / ``role="radiogroup"``)."""
     name = rx.text(label, as_="span", size="2", weight="medium")
-    head = (
-        rx.hstack(
-            name,
-            rx.spacer(),
-            rx.text(counter, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            width="100%",
-            align="center",
-        )
+    # aria-hidden: wherever a <label> contains the counter it would join the control's name
+    count = (
+        rx.text(counter, size="1", color=T.TEXT_MUTED, class_name="q-nums", aria_hidden="true")
         if counter is not None
+        else None
+    )
+    head = (
+        rx.hstack(name, rx.spacer(), count, width="100%", align="center")
+        if count is not None
         else name
     )
     below: list[rx.Component] = []
@@ -1131,7 +1131,13 @@ def form_field(
         )
     if described and getattr(control, "id", None) == html_for:
         control.custom_attrs.setdefault("aria-describedby", " ".join(described))
-    return rx.vstack(rx.el.label(head, html_for=html_for, width="100%"), control, *below, **column)
+    label_el = rx.el.label(name, html_for=html_for)  # the counter stays outside the name
+    top = (
+        rx.hstack(label_el, rx.spacer(), count, width="100%", align="center")
+        if count is not None
+        else label_el
+    )
+    return rx.vstack(top, control, *below, **column)
 
 
 MORE_ACTIONS_LABEL = "Más acciones"

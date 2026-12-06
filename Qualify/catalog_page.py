@@ -170,6 +170,7 @@ def _price_field(
                 placeholder="Ej.: 89990",
                 input_mode="decimal",
                 size="3",
+                aria_label="Precio",
                 min_height=T.TAP,
                 flex="1 1 8rem",
                 min_width="0",

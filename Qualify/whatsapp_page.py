@@ -917,7 +917,7 @@ def _photo_block() -> rx.Component:
 
 def _vertical_select() -> rx.Component:
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige una categoría", width="100%"),
+        rx.select.trigger(placeholder="Elige una categoría", width="100%", aria_label="Categoría"),
         rx.select.content(*[rx.select.item(label, value=key) for key, label in VERTICALS]),
         value=WhatsAppState.form_vertical,
         on_change=lambda v: WhatsAppState.set_profile_field("vertical", v),
@@ -1058,7 +1058,7 @@ def _qr_create_card() -> rx.Component:
                 form_field(
                     "Canal",
                     rx.select.root(
-                        rx.select.trigger(width="100%"),
+                        rx.select.trigger(width="100%", aria_label="Canal"),
                         rx.select.content(
                             *[rx.select.item(label, value=key) for key, label, _ in QR_CHANNELS]
                         ),

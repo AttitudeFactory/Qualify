@@ -298,7 +298,7 @@ def _more_options() -> rx.Component:
         form_field(
             "Idioma",
             rx.select.root(
-                rx.select.trigger(width="100%", **_TAP),
+                rx.select.trigger(width="100%", aria_label="Idioma", **_TAP),
                 rx.select.content(*[rx.select.item(label, value=key) for key, label in LANGUAGES]),
                 value=S.form_language,
                 on_change=S.set_language,

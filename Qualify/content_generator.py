@@ -4781,7 +4781,7 @@ def _section_channel() -> rx.Component:
         form_field(
             "Tipo de publicación",
             rx.select.root(
-                rx.select.trigger(width="100%"),
+                rx.select.trigger(width="100%", aria_label="Tipo de publicación"),
                 rx.select.content(
                     rx.foreach(
                         CreativeState.content_type_choices,
@@ -4819,6 +4819,7 @@ def _section_channel() -> rx.Component:
                     value=CreativeState.media_duration,
                     on_change=CreativeState.set_media_duration,
                     size="2",
+                    aria_label="Duración",
                     class_name="q-seg-fit q-seg-fit--nowrap",
                 ),
             ),
@@ -4839,6 +4840,7 @@ def _section_channel() -> rx.Component:
                         value=CreativeState.clip_duration,
                         on_change=CreativeState.set_clip_duration,
                         size="2",
+                        aria_label="Duración",
                         class_name="q-seg-fit q-seg-fit--nowrap",
                     ),
                     # VE-21 U1: the seconds this length will use, before creating it
