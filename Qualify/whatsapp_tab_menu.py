@@ -230,14 +230,6 @@ TARGET_MIN = "44px"
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
 
-def _tone_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES[:-1]],
-        signal_pill(label, "neutral"),
-    )
-
-
 def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     return rx.cond(
         message != "",
@@ -520,7 +512,7 @@ def _picker_select() -> rx.Component:
                     rx.text(rx.cond(S.pick_pending != "", "Abriendo…", p.trigger_label)),
                     rx.cond(
                         p.is_live_version & (S.pick_pending == ""),
-                        _tone_pill(p.status_label, p.status_tone),
+                        signal_pill(p.status_label, p.status_tone),
                         rx.fragment(),
                     ),
                     spacing="2",
@@ -2326,7 +2318,7 @@ def _answer_row(answer: AnswerVM) -> rx.Component:
                         min_width="0",
                     ),
                     rx.spacer(),
-                    _tone_pill(answer.status_label, answer.status_tone),
+                    signal_pill(answer.status_label, answer.status_tone),
                     width="100%",
                     align="center",
                     spacing="2",
@@ -3497,7 +3489,7 @@ def _fact_row(fact: ImportFactVM) -> rx.Component:
             rx.spacer(),
             rx.cond(
                 fact.status_label != "",
-                _tone_pill(fact.status_label, fact.status_tone),
+                signal_pill(fact.status_label, fact.status_tone),
                 rx.fragment(),
             ),
             width="100%",

@@ -28,7 +28,6 @@ from .whatsapp_location_vm import (
 )
 
 L = WhatsAppLocationState
-_TAP = "44px"
 _LINK_ID = "wa-map-link"
 _LINK_HELP_ID = "wa-map-link-help"
 
@@ -50,7 +49,7 @@ def back_to_chat_link() -> rx.Component:
                 as_child=True,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -71,7 +70,7 @@ def _on_map() -> rx.Component:
                     VIEW_ON_MAP,
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 href=L.map_href,
@@ -84,7 +83,7 @@ def _on_map() -> rx.Component:
                 disabled=L.busy,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             gap="2",
@@ -106,7 +105,7 @@ def _ways_in() -> rx.Component:
             disabled=L.busy | L.locating,
             variant="soft",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         rx.text(GEO_EXPLAIN, size="1", color=T.TEXT_MUTED),
         rx.el.label(
@@ -130,7 +129,7 @@ def _ways_in() -> rx.Component:
                 disabled=L.busy | L.reading | (L.link_text == ""),
                 aria_busy=rx.cond(L.reading | L.busy, "true", "false"),
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             gap="2",
             wrap="wrap",

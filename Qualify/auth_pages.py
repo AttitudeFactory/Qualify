@@ -20,9 +20,6 @@ from .settings_vm import country_options
 from .ui import brand_mark, callout, card, loading_spinner
 from .ui import tokens as T
 
-# N12 (m-24842967): every control on the access screens is at least 44 px tall.
-_TAP = "2.75rem"
-
 
 def _auth_card(*children: rx.Component) -> rx.Component:
     """The one surface of an auth screen: `ui.card` (card material, plan D5) centred on
@@ -63,7 +60,7 @@ def email_field(placeholder: str = "Correo", **props) -> rx.Component:
         required=True,
         width="100%",
         size="3",
-        height=_TAP,
+        height=T.TAP,
         **props,
     )
 
@@ -105,7 +102,7 @@ def password_field(
         required=True,
         width="100%",
         size="3",
-        height=_TAP,
+        height=T.TAP,
         **props,
     )
 
@@ -145,7 +142,7 @@ def country_select(field_id: str, **props) -> rx.Component:
     """«¿En qué país está tu negocio?»: the three markets, posted as `country` (ISO code).
     Zone and currency are deduced from it (`qualify_api.tenancy.locale`)."""
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige tu país", id=field_id, width="100%", height=_TAP),
+        rx.select.trigger(placeholder="Elige tu país", id=field_id, width="100%", height=T.TAP),
         rx.select.content(
             *[
                 rx.select.item(option["label"], value=option["value"])
@@ -167,7 +164,7 @@ def _footer_link(prompt: str, label: str, href: str) -> rx.Component:
             href=href,
             display="inline-flex",
             align_items="center",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         size="2",
         color=T.TEXT_MUTED,
@@ -206,7 +203,7 @@ def login_index() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -224,7 +221,7 @@ def login_index() -> rx.Component:
                 variant="soft",
                 width="100%",
                 size="3",
-                height=_TAP,
+                height=T.TAP,
             ),
             href="/brand/start",
             width="100%",
@@ -276,7 +273,7 @@ def forgot_index() -> rx.Component:
                         variant="soft",
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                     ),
                     href="/login",
                     width="100%",
@@ -300,7 +297,7 @@ def forgot_index() -> rx.Component:
                             type="submit",
                             width="100%",
                             size="3",
-                            height=_TAP,
+                            height=T.TAP,
                             loading=AuthState.is_authenticating,
                         ),
                         spacing="3",
@@ -342,7 +339,7 @@ def reset_index() -> rx.Component:
                                 type="submit",
                                 width="100%",
                                 size="3",
-                                height=_TAP,
+                                height=T.TAP,
                                 loading=AuthState.is_authenticating,
                             ),
                             spacing="3",
@@ -360,7 +357,7 @@ def reset_index() -> rx.Component:
                 rx.vstack(
                     _error_banner(),
                     rx.link(
-                        rx.button("Pedir un enlace nuevo", width="100%", size="3", height=_TAP),
+                        rx.button("Pedir un enlace nuevo", width="100%", size="3", height=T.TAP),
                         href="/forgot",
                         width="100%",
                     ),
@@ -401,7 +398,7 @@ def _code_form(next_step: str) -> rx.Component:
                         required=True,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={
                             "autoComplete": "off",
                             "autoCapitalize": "none",
@@ -417,7 +414,7 @@ def _code_form(next_step: str) -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -432,7 +429,7 @@ def _code_form(next_step: str) -> rx.Component:
             variant="soft",
             width="100%",
             size="3",
-            height=_TAP,
+            height=T.TAP,
             on_click=AccessInterestState.open_form,
         ),
         spacing="3",
@@ -480,7 +477,7 @@ def _interest_form() -> rx.Component:
                         max_length=120,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "name"},
                     ),
                 ),
@@ -495,7 +492,7 @@ def _interest_form() -> rx.Component:
                         max_length=120,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "organization"},
                     ),
                 ),
@@ -511,7 +508,7 @@ def _interest_form() -> rx.Component:
                         max_length=32,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "tel", "inputMode": "tel"},
                     ),
                     hint="Con el código de tu país: +57 Colombia, +58 Venezuela, +598 Uruguay.",
@@ -531,7 +528,7 @@ def _interest_form() -> rx.Component:
                         CONSENT_LABEL,
                         spacing="2",
                         align="center",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                     ),
                     as_="label",
                     size="2",
@@ -548,7 +545,7 @@ def _interest_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AccessInterestState.sending,
                 ),
                 spacing="3",
@@ -564,7 +561,7 @@ def _interest_form() -> rx.Component:
             variant="ghost",
             width="100%",
             size="3",
-            height=_TAP,
+            height=T.TAP,
             on_click=AccessInterestState.back_to_code,
         ),
         spacing="3",
@@ -588,7 +585,7 @@ def access_gate(next_step: str) -> rx.Component:
                     variant="soft",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     on_click=AccessInterestState.back_to_code,
                 ),
                 spacing="3",
@@ -627,14 +624,14 @@ def _brand_start_email_form() -> rx.Component:
                     auto_focus=True,
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                 ),
                 rx.button(
                     "Empezar",
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -763,7 +760,7 @@ def _signup_form() -> rx.Component:
                         required=True,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "organization"},
                         # Remount when the invite resolves (see the email field below).
                         key=AuthState.invite_business,
@@ -810,7 +807,7 @@ def _signup_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -859,7 +856,7 @@ def _add_business_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -872,7 +869,7 @@ def _add_business_form() -> rx.Component:
         _footer_link("¿Olvidaste tu contraseña?", "Recupérala", "/forgot"),
         rx.cond(
             AuthState.is_authenticated,
-            rx.button("Cerrar sesión", on_click=AuthState.logout, variant="ghost", height=_TAP),
+            rx.button("Cerrar sesión", on_click=AuthState.logout, variant="ghost", height=T.TAP),
         ),
         spacing="4",
         width="100%",
@@ -895,7 +892,7 @@ def _added_business() -> rx.Component:
             icon="check",
         ),
         rx.link(
-            rx.button("Continuar", width="100%", size="3", height=_TAP),
+            rx.button("Continuar", width="100%", size="3", height=T.TAP),
             # ADR 43 S3: a login with 2+ businesses chooses one first
             href=AuthState.added_business_next,
             width="100%",
@@ -947,7 +944,7 @@ def _business_button(option: rx.Var) -> rx.Component:
         variant="soft",
         size="3",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
         justify_content="start",
     )
 
@@ -984,7 +981,7 @@ def choose_business_index() -> rx.Component:
             variant="ghost",
             color_scheme="gray",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             align_self="center",
         ),
     )

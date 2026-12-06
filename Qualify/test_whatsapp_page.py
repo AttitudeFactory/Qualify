@@ -680,7 +680,7 @@ def test_the_strips_fit_a_phone() -> None:
     block = source[start : source.index("\n\n\n", start)]
     assert "_PHONE_ONLY" in block and "_DESKTOP_ONLY" in block
     assert "def tab_strip(" not in source  # m-25029799: one section, no section strip
-    assert '_TAP = {"min_height": "44px"}' in source
+    assert '_TAP = {"min_height": T.TAP}' in source
 
 
 @pytest.mark.parametrize(

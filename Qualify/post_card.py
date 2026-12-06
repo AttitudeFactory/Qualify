@@ -43,15 +43,6 @@ class DropBox(rx.el.Div):
     on_drop: rx.EventHandler[rx.event.no_args_event_spec]
 
 
-def pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """`signal_pill` for a tone that is only known at runtime."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES],
-        signal_pill(label, "neutral"),
-    )
-
-
 def tone_edge(tone: rx.Var[str]) -> rx.Var:
     """The card's left edge in the tone's colour — the line of «colour + line + word»."""
     return rx.match(
@@ -146,7 +137,7 @@ def readiness_note(note: rx.Var[str]) -> rx.Component:
 def output_chip(chip: rx.Var) -> rx.Component:
     """«Feed · lun 12 · 12:00 p. m. · @bianki» — one output's planning state, by tone."""
     return rx.box(
-        pill(chip.word + " · " + chip.state_label, chip.tone),
+        signal_pill(chip.word + " · " + chip.state_label, chip.tone),
         title=rx.cond(chip.note != "", chip.note, chip.label),
     )
 
@@ -351,7 +342,7 @@ def post_card(
         rx.vstack(
             rx.text(post.title, size="2", weight="medium", class_name="q-clamp-2"),
             rx.flex(
-                pill(post.gallery_label, post.gallery_tone),
+                signal_pill(post.gallery_label, post.gallery_tone),
                 # The gallery prints «Video · Reel 9:16» — medium and format in one tag,
                 # the category word included — instead of «Reel» + «Video · Reel 9:16».
                 rx.cond(

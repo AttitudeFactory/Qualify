@@ -26,7 +26,6 @@ import reflex as rx
 
 from .creators_access import CreatorsAccessState
 from .creators_page import (
-    TOUCH_MIN,
     action_callout,
     back_link,
     creator_avatar,
@@ -110,7 +109,7 @@ def _add_rate_link(href: rx.Var[str], label: rx.Var[str]) -> rx.Component:
         display="inline-flex",
         align_items="center",
         gap="0.25rem",
-        min_height=TOUCH_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -130,7 +129,7 @@ def _notes_value(text: rx.Var[str], missing: rx.Var[bool], long: rx.Var[bool]) -
             long,
             rx.popover.root(
                 rx.popover.trigger(
-                    rx.button(SEE_MORE, variant="ghost", size="2", min_height=TOUCH_MIN),
+                    rx.button(SEE_MORE, variant="ghost", size="2", min_height=T.TAP),
                 ),
                 rx.popover.content(
                     rx.text(text, size="2", white_space="pre-line", overflow_wrap="anywhere"),
@@ -191,8 +190,8 @@ def _column_head(c: rx.Var[ColumnVM], *, wide: bool = True) -> rx.Component:
                         color_scheme="gray",
                         size="2",
                         aria_label=c.remove_label,
-                        min_width=TOUCH_MIN,
-                        min_height=TOUCH_MIN,
+                        min_width=T.TAP,
+                        min_height=T.TAP,
                     ),
                     href=c.remove_href,
                 ),
@@ -344,7 +343,7 @@ def _mobile() -> rx.Component:
                     COMPARE_PREV,
                     variant="soft",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     disabled=~S.has_prev,
                     on_click=S.prev_page,
                 ),
@@ -354,7 +353,7 @@ def _mobile() -> rx.Component:
                     rx.icon("chevron-right", size=T.ICON_MD),
                     variant="soft",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     disabled=~S.has_next,
                     on_click=S.next_page,
                 ),
@@ -381,7 +380,7 @@ def _warnings() -> rx.Component:
                     comparison.stale_button,
                     variant="soft",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     loading=S.is_updating,
                     on_click=S.update_stale,
                 ),
@@ -410,7 +409,7 @@ def _comparison_view() -> rx.Component:
                     COMPARE_ADD,
                     variant="outline",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                 ),
                 href=comparison.add_href,
             ),

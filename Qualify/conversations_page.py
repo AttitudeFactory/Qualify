@@ -59,9 +59,7 @@ from .chat_thread import (
     bubble_meta,
     close_button,
     day_separator,
-    menu_item,
     message_row,
-    more_menu,
     no_chat_open,
     state_pill,
     thread_body,
@@ -74,6 +72,7 @@ from .chat_thread_vm import (
     BUBBLE_LINK_HIGH_CONTRAST,
     CLOSE_LABEL,
     INSTAGRAM_SETTINGS_PREFIX,
+    MORE_ACTIONS_LABEL,
     REOPEN_LABEL,
     SETTINGS_LABEL,
 )
@@ -149,6 +148,9 @@ from .ui import (
     drawer,
     dropzone,
     empty_state,
+    form_field,
+    menu_item,
+    more_menu,
     platform_badge,
     removable_pill,
     skeleton_rows,
@@ -338,6 +340,7 @@ def _more_menu() -> rx.Component:
             "settings",
             on_click=rx.redirect(f"{INSTAGRAM_SETTINGS_PREFIX}{S.selected_connection_id}"),
         ),
+        label=MORE_ACTIONS_LABEL,
     )
 
 
@@ -961,21 +964,6 @@ def _template_fill_notice() -> rx.Component:
     )
 
 
-def _field(label: str, control: rx.Component, counter: rx.Var[str]) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(
-            rx.text(label, size="2", weight="medium"),
-            rx.spacer(),
-            rx.text(counter, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            width="100%",
-            align="center",
-        ),
-        control,
-        spacing="1",
-        width="100%",
-    )
-
-
 def _form_button_row(b: ButtonVM, i: rx.Var[int]) -> rx.Component:
     """One button of the template being written: what it does, its text (≤ 20) and,
     for «Abrir una página», the https page it opens."""
@@ -1002,7 +990,7 @@ def _form_button_row(b: ButtonVM, i: rx.Var[int]) -> rx.Component:
                 width="100%",
                 align="end",
             ),
-            _field(
+            form_field(
                 "Texto del botón",
                 rx.input(
                     value=b.title,
@@ -1012,7 +1000,7 @@ def _form_button_row(b: ButtonVM, i: rx.Var[int]) -> rx.Component:
                     width="100%",
                     aria_label="Texto del botón",
                 ),
-                b.title.length().to(str) + f"/{MAX_BUTTON_TITLE_CHARS}",
+                counter=b.title.length().to(str) + f"/{MAX_BUTTON_TITLE_CHARS}",
             ),
             rx.cond(
                 b.kind == BUTTON_LINK,
@@ -1088,7 +1076,7 @@ def _template_form() -> rx.Component:
         card(
             rx.vstack(
                 rx.text(S.template_form_heading, size="3", weight="bold"),
-                _field(
+                form_field(
                     "Nombre",
                     rx.input(
                         value=S.template_form_title,
@@ -1098,9 +1086,9 @@ def _template_form() -> rx.Component:
                         width="100%",
                         aria_label="Nombre de la plantilla",
                     ),
-                    S.template_title_counter,
+                    counter=S.template_title_counter,
                 ),
-                _field(
+                form_field(
                     "Mensaje",
                     rx.text_area(
                         value=S.template_form_body,
@@ -1112,7 +1100,7 @@ def _template_form() -> rx.Component:
                         width="100%",
                         aria_label="Mensaje de la plantilla",
                     ),
-                    S.template_body_counter,
+                    counter=S.template_body_counter,
                 ),
                 rx.cond(
                     S.template_form_body_error != "",

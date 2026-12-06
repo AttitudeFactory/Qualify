@@ -17,9 +17,12 @@ from .ui import (
     choice_card_check,
     drawer,
     empty_state,
+    fold,
+    form_field,
     kv,
     loading_spinner,
     mono,
+    signal_pill,
     skeleton_card,
     skeleton_rows,
     stat_card,
@@ -54,13 +57,11 @@ from .whatsapp_contacts_vm import SOURCES
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
     retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
 from .whatsapp_templates_vm import TemplateVM
 
@@ -85,7 +86,7 @@ def _campaign_row(c: CampaignRowVM) -> rx.Component:
                 align_items="start",
             )
         ),
-        rx.table.cell(tone_pill(c.status_label, c.status_tone)),
+        rx.table.cell(signal_pill(c.status_label, c.status_tone)),
         _num_cell(c.sent),
         _num_cell(c.delivered),
         _num_cell(c.read),
@@ -119,7 +120,7 @@ def _campaign_card(c: CampaignRowVM) -> rx.Component:
         rx.vstack(
             rx.text(c.name, size="3", weight="medium"),
             card_line(
-                tone_pill(c.status_label, c.status_tone),
+                signal_pill(c.status_label, c.status_tone),
                 rx.cond(
                     c.reach_label != "",
                     rx.text(c.reach_label, size="2", class_name="q-nums"),
@@ -216,7 +217,7 @@ def _list() -> rx.Component:
 # ======================================================================================
 
 # N12: every target of the wizard is at least 44 px tall on a phone.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 
 
 def _estimate_block(e: EstimateVM, duration: rx.Var[str] | None = None) -> rx.Component:
@@ -323,7 +324,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
 
 
 def _variable_input(v: VariableFieldVM) -> rx.Component:
-    return field(
+    return form_field(
         v.label,
         rx.input(
             value=v.value,
@@ -401,7 +402,7 @@ def _step_message() -> rx.Component:
         ),
         rx.cond(
             S.w_template_id != "",
-            field(
+            form_field(
                 "Nombre para reconocerla (opcional)",
                 rx.input(
                     value=S.w_name,
@@ -457,7 +458,7 @@ def _source_check(key: str, label: str) -> rx.Component:
 def _more_filters() -> rx.Component:
     """«Más filtros»: brand, where they joined from, until when, country prefixes."""
     return rx.vstack(
-        field(
+        form_field(
             "Marca",
             rx.select.root(
                 rx.select.trigger(width="100%"),
@@ -467,7 +468,7 @@ def _more_filters() -> rx.Component:
                 size="3",
             ),
         ),
-        field(
+        form_field(
             "Cómo se sumaron",
             rx.flex(
                 *[_source_check(key, label) for key, label in SOURCES],
@@ -476,11 +477,11 @@ def _more_filters() -> rx.Component:
             ),
             "Sin marcar ninguno, entran todos.",
         ),
-        field(
+        form_field(
             "Se sumaron hasta",
             rx.input(type="date", value=S.w_to, on_change=S.set_w_to, width="100%", size="3"),
         ),
-        field(
+        form_field(
             "Solo números de estos países",
             rx.input(
                 value=S.w_prefixes,
@@ -538,21 +539,6 @@ def _more_options() -> rx.Component:
     )
 
 
-def _fold(title: rx.Var[str] | str, value: str, content: rx.Component) -> rx.Component:
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=title,
-            content=content,
-            value=value,
-            # N12: the fold's header is a thumb-sized target at 360 px.
-            style={"& button": {"min_height": "44px", "width": "100%"}},
-        ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
-    )
-
-
 def _step_audience() -> rx.Component:
     """② ¿A quién? — everyone who accepted by default; the rest folded away."""
     return rx.vstack(
@@ -572,7 +558,7 @@ def _step_audience() -> rx.Component:
         ),
         rx.cond(
             S.w_scope == SCOPE_SINCE,
-            field(
+            form_field(
                 "Se sumaron desde",
                 rx.input(
                     type="date", value=S.w_from, on_change=S.set_w_from, width="100%", size="3"
@@ -580,12 +566,12 @@ def _step_audience() -> rx.Component:
             ),
             rx.fragment(),
         ),
-        _fold(
+        fold(
             rx.cond(S.has_more_filters, "Más filtros (en uso)", "Más filtros"),
-            "filters",
             _more_filters(),
+            value="filters",
         ),
-        _fold("Más opciones", "options", _more_options()),
+        fold("Más opciones", _more_options(), value="options"),
         card(
             rx.hstack(
                 rx.cond(S.counting, loading_spinner("sm"), rx.icon("users", size=T.ICON_MD)),
@@ -746,7 +732,7 @@ def campaign_wizard() -> rx.Component:
 def _send_row(s: SendVM) -> rx.Component:
     return rx.table.row(
         rx.table.cell(mono(s.phone, size="2")),
-        rx.table.cell(tone_pill(s.status_label, s.status_tone)),
+        rx.table.cell(signal_pill(s.status_label, s.status_tone)),
         rx.table.cell(
             rx.vstack(
                 rx.text(s.note, size="1"),
@@ -783,7 +769,7 @@ def _detail_body() -> rx.Component:
             rx.fragment(),
         ),
         rx.hstack(
-            tone_pill(row.status_label, row.status_tone),
+            signal_pill(row.status_label, row.status_tone),
             mono(row.template_label, size="1", color=T.TEXT_MUTED),
             rx.text("Creada " + row.created_at, size="1", color=T.TEXT_MUTED),
             spacing="3",
@@ -837,7 +823,7 @@ def _send_card(s: SendVM) -> rx.Component:
     """Phone: one send per card — number, state, the note and the cost."""
     return card(
         rx.vstack(
-            card_line(mono(s.phone, size="2"), tone_pill(s.status_label, s.status_tone)),
+            card_line(mono(s.phone, size="2"), signal_pill(s.status_label, s.status_tone)),
             rx.cond(s.note != "", rx.text(s.note, size="1"), rx.fragment()),
             rx.cond(
                 s.retry_after != "",

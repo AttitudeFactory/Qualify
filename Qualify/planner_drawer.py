@@ -100,7 +100,6 @@ from .post_card import (
     destination_icon,
     kind_chip,
     media_fill,
-    pill,
     temperature_badge,
     viewable_src,
 )
@@ -121,6 +120,7 @@ from .ui import (
     dropzone,
     loading_spinner,
     media_thumb,
+    signal_pill,
     skeleton_card,
     stepper,
     tone_badge,
@@ -133,13 +133,6 @@ from .ui.steps import step_progress
 MORE_OPTIONS = "Más opciones"
 MORE_OPTIONS_GOALS = "Más opciones: metas de esta planificación"
 
-_ONE_LINE = {"overflow": "hidden", "text_overflow": "ellipsis", "white_space": "nowrap"}
-_CLAMP_2 = {
-    "display": "-webkit-box",
-    "-webkit-line-clamp": "2",
-    "-webkit-box-orient": "vertical",
-    "overflow": "hidden",
-}
 # Lucide ships no brand logos, so each platform gets a generic glyph in its identity
 # colour (T.PLATFORM_SCALE); the list view and the panel spell the name out.
 _PLATFORM_ICON = {"instagram": "camera", "facebook": "users", "tiktok": "music-2"}
@@ -308,7 +301,7 @@ def _tile(post) -> rx.Component:
             class_name="q-tile-media",
         ),
         rx.box(
-            rx.text(post.title, size="1", weight="bold", style=_CLAMP_2, text_align="left"),
+            rx.text(post.title, size="1", weight="bold", style=T.CLAMP_2, text_align="left"),
             rx.cond(
                 post.schedulable,
                 rx.hstack(
@@ -332,7 +325,7 @@ def _tile(post) -> rx.Component:
                     rx.cond(post.readiness_note != "", post.readiness_note, post.approval_label),
                     size="1",
                     color=T.tone_color("warn", 11),
-                    style=_ONE_LINE,
+                    style=T.ONE_LINE,
                 ),
             ),
             class_name="q-tile-body",
@@ -542,7 +535,7 @@ def _own_upload_preview() -> rx.Component:
                 size=14,
                 color=T.TEXT_MUTED,
             ),
-            rx.text(PlannerState.own_upload_name, size="1", color=T.TEXT_MUTED, style=_ONE_LINE),
+            rx.text(PlannerState.own_upload_name, size="1", color=T.TEXT_MUTED, style=T.ONE_LINE),
             align="center",
             spacing="2",
             min_width="0",
@@ -1401,7 +1394,7 @@ def _plan_card(row) -> rx.Component:
                     wrap="wrap",
                     class_name="q-plan-badges",
                 ),
-                rx.text(row.title, size="2", weight="bold", style=_CLAMP_2),
+                rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 spacing="1",
                 min_width="0",
                 flex="1",
@@ -1533,7 +1526,7 @@ def _story_mock(row) -> rx.Component:
         ),
         rx.hstack(
             _avatar(),
-            rx.text(row.first_account, class_name="q-mock-handle", style=_ONE_LINE),
+            rx.text(row.first_account, class_name="q-mock-handle", style=T.ONE_LINE),
             rx.text(row.time_label, class_name="q-mock-meta"),
             align="center",
             spacing="1",
@@ -1565,11 +1558,11 @@ def _reel_mock(row) -> rx.Component:
         rx.box(
             rx.hstack(
                 _avatar(),
-                rx.text(row.first_account, class_name="q-mock-handle", style=_ONE_LINE),
+                rx.text(row.first_account, class_name="q-mock-handle", style=T.ONE_LINE),
                 align="center",
                 spacing="1",
             ),
-            rx.text(row.title, class_name="q-mock-caption", style=_ONE_LINE),
+            rx.text(row.title, class_name="q-mock-caption", style=T.ONE_LINE),
             class_name="q-mock-reel-foot",
         ),
         rx.center(rx.icon("play", size=16, fill="white"), class_name="q-mock-play"),
@@ -1622,7 +1615,7 @@ def _feed_mock(row) -> rx.Component:
             " ",
             row.title,
             class_name="q-mock-feed-caption",
-            style=_CLAMP_2,
+            style=T.CLAMP_2,
         ),
         class_name="q-mock q-mock--feed",
     )
@@ -1681,7 +1674,7 @@ def _timeline_item(row) -> rx.Component:
                     spacing="1",
                     width="100%",
                 ),
-                rx.text(row.title, size="2", weight="bold", style=_CLAMP_2),
+                rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 # m-25026481: which story is too long (the plan note counts several); on its
                 # own line, so the badge row above never overflows
                 rx.cond(
@@ -1871,7 +1864,7 @@ def _assign_footer() -> rx.Component:
                         PlannerState.form_step_error,
                         size="1",
                         color=T.tone_color("warn", 11),
-                        style=_CLAMP_2,
+                        style=T.CLAMP_2,
                     ),
                 ),
             ),
@@ -2143,7 +2136,7 @@ def _detail_body() -> rx.Component:
             "Canal",
             rx.hstack(
                 channel_mark(d.platform),
-                rx.text(d.account_label, size="2", weight="bold", style=_ONE_LINE),
+                rx.text(d.account_label, size="2", weight="bold", style=T.ONE_LINE),
                 align="center",
                 spacing="2",
                 min_width="0",
@@ -2301,8 +2294,8 @@ def _detail_body() -> rx.Component:
         rx.vstack(
             rx.text(d.title, size="5", weight="bold", line_height="1.25"),
             rx.flex(
-                pill(d.approval_label, d.approval_tone),
-                pill(d.status_label, d.status_tone),
+                signal_pill(d.approval_label, d.approval_tone),
+                signal_pill(d.status_label, d.status_tone),
                 wrap="wrap",
                 gap="0.35rem",
             ),

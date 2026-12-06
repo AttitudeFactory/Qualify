@@ -18,6 +18,7 @@ from .ui import (
     card,
     choice_card,
     empty_state,
+    form_field,
     page_body,
     page_header,
     signal_pill,
@@ -32,8 +33,8 @@ from .ui import tokens as T
 
 def _field(label: str, name: str, value: rx.Var[str], **props: object) -> rx.Component:
     field_id = "ad-form-" + name
-    return rx.vstack(
-        rx.el.label(label, html_for=field_id, font_weight="500"),
+    return form_field(
+        label,
         rx.input(
             id=field_id,
             value=value,
@@ -44,8 +45,7 @@ def _field(label: str, name: str, value: rx.Var[str], **props: object) -> rx.Com
             width="100%",
             **props,
         ),
-        spacing="2",
-        width="100%",
+        html_for=field_id,
     )
 
 

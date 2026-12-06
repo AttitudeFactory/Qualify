@@ -26,9 +26,6 @@ from .planner_vm import (
 from .ui import tokens as T
 from .ui.nav_vm import DRAFTS_ROUTE
 
-# N12: a target a thumb can hit on a phone.
-_TOUCH_MIN = "44px"
-
 
 class WeekBackState(rx.State):
     """Where «‹ Tu semana» goes on the current ficha; "" when it was not opened from there."""
@@ -56,7 +53,7 @@ def _back_link(label: str, href: rx.Var | str) -> rx.Component:
             label,
             variant="ghost",
             size="3",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
         ),
         href=href,
     )

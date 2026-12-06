@@ -58,6 +58,34 @@ PAD_BODY = f"1.25rem {PAGE_X} 2rem {PAGE_X}"
 PAD_EMPTY = f"4rem {PAGE_X}"
 """Empty states sit lower and centred; the extra top space is deliberate."""
 
+TAP = "var(--q-tap)"
+"""The smallest target a thumb can hit (44 px, N12 / WCAG 2.5.5): ``min_height=T.TAP``
+on a button or row a phone taps. The one value the screens' old ``_TAP``/``TAP_MIN``/
+``_TOUCH_MIN`` copies held (m-25249765)."""
+
+# ---------------------------------------------------------------------------------------
+# Text
+# ---------------------------------------------------------------------------------------
+
+TEXT_READ = "var(--q-text-read)"
+"""Font size of text the owner reads through (messages, suggestions, a piece's copy):
+14 px on a desktop, 16 px on a phone (docs/design-system.md §11.9)."""
+
+ONE_LINE: dict[str, str] = {
+    "overflow": "hidden",
+    "text_overflow": "ellipsis",
+    "white_space": "nowrap",
+}
+"""Style props that cut a text to one line with «…». Spread it: ``**T.ONE_LINE``."""
+
+CLAMP_2: dict[str, str] = {
+    "display": "-webkit-box",
+    "-webkit-line-clamp": "2",
+    "-webkit-box-orient": "vertical",
+    "overflow": "hidden",
+}
+"""Style props that cut a text to two lines with «…». Spread it: ``**T.CLAMP_2``."""
+
 # ---------------------------------------------------------------------------------------
 # Shape and elevation
 # ---------------------------------------------------------------------------------------

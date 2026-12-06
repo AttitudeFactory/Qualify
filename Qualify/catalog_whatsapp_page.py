@@ -31,8 +31,7 @@ from .catalog_whatsapp_state import CatalogWhatsAppState as W
 from .ui import callout, card, loading_spinner, progress_panel, tone_badge
 from .ui import tokens as T
 
-_TOUCH_MIN = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH_MIN}
+_BIG = {"size": "3", "min_height": T.TAP}
 #: A button whose label may wrap at 360 px («Actualizar mi catálogo de WhatsApp»): it
 #: grows with the text instead of squeezing two lines into 44 px (UX review).
 _GROWS = {
@@ -322,7 +321,7 @@ def problems_filter() -> rx.Component:
             variant="soft",
             size="2",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             on_click=W.toggle_problems,
             color_scheme=rx.cond(on, T.tone_scale("neutral"), T.tone_scale("warn")),

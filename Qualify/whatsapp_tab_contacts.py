@@ -10,20 +10,28 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import callout, card, drawer, empty_state, mono, skeleton_rows, tag
+from .ui import (
+    callout,
+    card,
+    drawer,
+    empty_state,
+    form_field,
+    mono,
+    signal_pill,
+    skeleton_rows,
+    tag,
+)
 from .ui import tokens as T
 from .whatsapp_contacts_state import WhatsAppContactsState as S
 from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
     retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
 
 
@@ -66,7 +74,7 @@ def _row(o: OptInVM) -> rx.Component:
         rx.table.cell(rx.text(o.captured_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(
             rx.vstack(
-                tone_pill(o.status_label, o.status_tone),
+                signal_pill(o.status_label, o.status_tone),
                 rx.cond(
                     o.revoked_detail != "",
                     rx.text(o.revoked_detail, size="1", color=T.TEXT_MUTED),
@@ -96,7 +104,7 @@ def _contact_card(o: OptInVM) -> rx.Component:
     person accepted, in full (no tooltip: nothing only on hover, N12)."""
     return card(
         rx.vstack(
-            card_line(mono(o.phone, weight="medium"), tone_pill(o.status_label, o.status_tone)),
+            card_line(mono(o.phone, weight="medium"), signal_pill(o.status_label, o.status_tone)),
             rx.cond(o.brand != "", rx.text(o.brand, size="1", color=T.TEXT_MUTED), rx.fragment()),
             card_line(
                 tag(o.source_label),
@@ -233,7 +241,7 @@ def _add_drawer() -> rx.Component:
                 "negocio, nombrándolo. Guarda aquí el texto exacto que aceptó.",
                 "info",
             ),
-            field(
+            form_field(
                 "Número de WhatsApp",
                 rx.input(
                     value=S.add_phone,
@@ -244,7 +252,7 @@ def _add_drawer() -> rx.Component:
                 ),
                 "Con el indicativo del país.",
             ),
-            field(
+            form_field(
                 "Texto que aceptó",
                 rx.text_area(
                     value=S.add_consent,

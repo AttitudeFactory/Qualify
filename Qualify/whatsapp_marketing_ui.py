@@ -13,19 +13,10 @@ from typing import Any
 
 import reflex as rx
 
-from .ui import callout, signal_pill, tone_badge
+from .ui import callout, tone_badge
 from .ui import tokens as T
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
-
-
-def tone_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """`signal_pill` for a tone that is a Var (the VM decides it per row)."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES[:-1]],
-        signal_pill(label, "neutral"),
-    )
 
 
 def tone_tag(label: rx.Var[str], tone: rx.Var[str], icon: str | None = None) -> rx.Component:
@@ -47,18 +38,6 @@ def tone_banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
             callout(message, "neutral"),
         ),
         rx.fragment(),
-    )
-
-
-def field(label: str, control: rx.Component, hint: str | rx.Var | None = None) -> rx.Component:
-    """Visible label above, help below (docs/design-system.md §5.6)."""
-    return rx.vstack(
-        rx.text(label, size="2", weight="medium"),
-        control,
-        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
-        spacing="1",
-        width="100%",
-        align_items="start",
     )
 
 

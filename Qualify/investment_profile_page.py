@@ -14,6 +14,7 @@ from .ui import (
     callout,
     card,
     choice_card,
+    form_field,
     page_body,
     page_header,
     skeleton_card,
@@ -59,8 +60,8 @@ def _field(
     echo: rx.Var[str] | None = None,
 ) -> rx.Component:
     field_id = "perfil-" + name
-    return rx.vstack(
-        rx.el.label(label, html_for=field_id, font_weight="500"),
+    shown = form_field(
+        label,
         rx.input(
             id=field_id,
             value=value,
@@ -73,9 +74,12 @@ def _field(
             min_height="44px",
             width="100%",
         ),
-        *([rx.cond(echo != "", rx.text(echo, weight="medium"))] if echo is not None else []),
-        spacing="2",
-        width="100%",
+        html_for=field_id,
+    )
+    if echo is None:
+        return shown
+    return rx.vstack(
+        shown, rx.cond(echo != "", rx.text(echo, weight="medium")), spacing="2", width="100%"
     )
 
 

@@ -46,8 +46,7 @@ from .ui import tokens as T
 from .ui.steps import step_progress
 
 _G = CatalogGroupState
-_TOUCH_MIN = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH_MIN}
+_BIG = {"size": "3", "min_height": T.TAP}
 
 
 def group_notice() -> rx.Component:
@@ -113,7 +112,7 @@ def _name_field(
 
 
 def _group_card(group: rx.Var[GroupCardVM]) -> rx.Component:
-    ghost = {"variant": "ghost", "size": "2", "min_height": _TOUCH_MIN, "type": "button"}
+    ghost = {"variant": "ghost", "size": "2", "min_height": T.TAP, "type": "button"}
     return card(
         rx.vstack(
             rx.hstack(
@@ -152,7 +151,7 @@ def _group_card(group: rx.Var[GroupCardVM]) -> rx.Component:
                             on_click=_G.save_rename,
                             size="2",
                             type="button",
-                            min_height=_TOUCH_MIN,
+                            min_height=T.TAP,
                         ),
                         justify="end",
                         width="100%",
@@ -234,7 +233,7 @@ def _leftover_row(row: rx.Var[LeftoverVM]) -> rx.Component:
         on_select=_G.toggle_leftover(row.product_id),
         role="checkbox",
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width="100%",
         key=row.product_id,
     )
@@ -250,7 +249,7 @@ def _step_leftovers() -> rx.Component:
                 on_click=_G.back_to_groups,
                 variant="ghost",
                 size="2",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 type="button",
                 **T.tone_scheme("neutral"),
             ),
@@ -293,7 +292,7 @@ def _category_choice(name: rx.Var[str]) -> rx.Component:
         selected=selected,
         on_select=_G.set_sheet_choice(name),
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width="100%",
     )
 
@@ -316,7 +315,7 @@ def _put_sheet() -> rx.Component:
                 selected=new_selected,
                 on_select=_G.set_sheet_choice(NEW_CHOICE),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 width="100%",
             ),
             spacing="2",

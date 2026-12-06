@@ -1145,7 +1145,7 @@ def test_the_tile_actions_are_words_at_44_px_and_quitar_opens_the_dialog() -> No
     tile = source[source.index("def _media_tile") : source.index("def _upload_zone")]
     assert "MAKE_PRIMARY" in tile and "REMOVE_MEDIA" in tile
     assert "icon_button" not in tile and "tooltip" not in tile
-    assert tile.count("min_height=_TOUCH_MIN") >= 2
+    assert tile.count("min_height=T.TAP") >= 2
     assert "CatalogState.ask_remove_media(item.media_id)" in tile
     assert "CatalogState.delete_media(" not in tile  # never a removal on the first tap
     rendered = str(catalog_page.catalog_index())

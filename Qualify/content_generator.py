@@ -104,6 +104,7 @@ from .ui import (
     dropzone,
     empty_state,
     expandable_text,
+    form_field,
     loading_spinner,
     media_thumb,
     page_header,
@@ -4410,16 +4411,6 @@ def _duration_select() -> rx.Component:
     )
 
 
-def _field(label: str, control: rx.Component, hint: str | None = None) -> rx.Component:
-    return rx.vstack(
-        _field_label(label, hint),
-        control,
-        spacing="2",
-        width="100%",
-        align_items="start",
-    )
-
-
 # -- the sections (§ request 2026-10-08: one view with numbered sections replaced the
 # step-by-step wizard). Which sections a kind shows: `creative_state.generator_sections`.
 
@@ -4787,7 +4778,7 @@ def _section_channel() -> rx.Component:
         "channel",
         "¿Cómo la quieres?",
         "El formato en que sale. Ya elegimos uno por ti; cámbialo si quieres.",
-        _field(
+        form_field(
             "Tipo de publicación",
             rx.select.root(
                 rx.select.trigger(width="100%"),
@@ -4803,7 +4794,7 @@ def _section_channel() -> rx.Component:
         ),
         # UX review (N12): one option per line, so a long name such as «Reel (video
         # corto) 9:16» never pushes the screen sideways at 360 px
-        _field(
+        form_field(
             "Formato",
             rx.radio_group.root(
                 rx.foreach(
@@ -4821,7 +4812,7 @@ def _section_channel() -> rx.Component:
         # § request 2026-10-14: the script's length is asked here, with the format
         rx.cond(
             CreativeState.brief_kind == "creator_script",
-            _field(
+            form_field(
                 "Duración",
                 rx.segmented_control.root(
                     *_seconds_items(DURATIONS),
@@ -4836,7 +4827,7 @@ def _section_channel() -> rx.Component:
         # editor's video made here lasts what its timeline lasts — no «Duración»
         rx.cond(
             (CreativeState.brief_kind == "clip") & ~CreativeState.clip_edit_local,
-            _field(
+            form_field(
                 "Duración",
                 # CREAR-5 v2: only the lengths the month can pay for
                 rx.vstack(
@@ -5420,7 +5411,7 @@ def _campaign_view() -> rx.Component:
             spacing="0",
             align_items="start",
         ),
-        _field(
+        form_field(
             "Campaña",
             rx.vstack(
                 picker,

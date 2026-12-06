@@ -93,7 +93,6 @@ from .ui.route_history import route_history
 from .ui.steps import step_progress
 
 S = SeasonalState
-_TAP = "44px"
 _OTHER_ID = "seasonal-other-name"
 _OTHER_COUNT_ID = "seasonal-other-count"
 _KIND_ID = "approved-kind-filter"
@@ -107,7 +106,7 @@ def fold_summary(label: str | rx.Var[str]) -> rx.Component:
         rx.icon("chevron-right", size=T.ICON_SM, class_name="q-fold-chevron", aria_hidden="true"),
         rx.text(label, size="2", weight="medium", as_="span"),
         cursor="pointer",
-        min_height=_TAP,
+        min_height=T.TAP,
         display="flex",
         align_items="center",
         gap="0.35rem",
@@ -122,7 +121,7 @@ def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **
         on_click=on_click,
         variant="solid" if solid else "soft",
         size="2",
-        min_height=_TAP,
+        min_height=T.TAP,
         **({} if solid else T.tone_scheme("neutral")),
         **props,
     )
@@ -154,7 +153,7 @@ def _season_row(season: SeasonVM) -> rx.Component:
                     on_click=S.archive(season.key),
                     variant="ghost",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
             ),
@@ -286,7 +285,7 @@ def _occasion_card(occasion: OccasionVM) -> rx.Component:
         on_select=S.choose_occasion(occasion.key),
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
     )
 
 
@@ -344,7 +343,7 @@ def _mode_card(mode: str, title, line: str, *, disabled=False) -> rx.Component:
         disabled=disabled,
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
     )
 
 
@@ -443,7 +442,7 @@ def _flow_footer() -> rx.Component:
                     as_child=True,
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 gap="2",
@@ -594,7 +593,7 @@ def _delete_action(item: SeasonalItemVM, busy: rx.Var[bool]) -> rx.Component:
                 DELETE_LABEL,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 disabled=busy,
                 aria_label=DELETE_LABEL + " " + item.alt,
                 **T.tone_scheme("neutral"),
@@ -611,7 +610,7 @@ def _delete_action(item: SeasonalItemVM, busy: rx.Var[bool]) -> rx.Component:
                         on_click=S.delete(item.id),
                         variant="solid",
                         size="2",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("error"),
                     ),
                 ),
@@ -813,7 +812,7 @@ def _create_link() -> rx.Component:
         ),
         as_child=True,
         size="2",
-        min_height=_TAP,
+        min_height=T.TAP,
     )
 
 
@@ -830,7 +829,7 @@ def _kind_filter() -> rx.Component:
             html_for=_KIND_ID,
         ),
         rx.select.root(
-            rx.select.trigger(id=_KIND_ID, min_height=_TAP, min_width="10rem"),
+            rx.select.trigger(id=_KIND_ID, min_height=T.TAP, min_width="10rem"),
             rx.select.content(
                 rx.select.item(KIND_ALL_LABEL, value=KIND_ALL),
                 rx.select.item(KIND_STICKERS_LABEL, value=STICKER),
@@ -863,7 +862,7 @@ def _approved_group(season: SeasonVM) -> rx.Component:
                     on_click=S.archive_from_approved(season.key),
                     variant="ghost",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
             ),

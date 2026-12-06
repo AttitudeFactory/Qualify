@@ -307,7 +307,7 @@ def test_the_rendered_row_anatomy() -> None:
     rendered = _rendered(_row(payment_review=True, agent_initials="YR", agent_name="Yesika"))
     assert "q-chat-channel--whatsapp" in rendered and "q-chat-channel--instagram" in rendered
     assert "q-conv-unread" in rendered  # the waiting dot
-    assert '["minHeight"] : "2.75rem"' in rendered  # one 44 px target
+    assert '["minHeight"] : "var(--q-tap)"' in rendered  # one 44 px target (T.TAP)
     assert 'role:"button"' in rendered and "tabIndex:0" in rendered
     assert '"aria-label"' in rendered and '"aria-current"' in rendered
     assert "LucideUserRound" in rendered  # the person icon when there is no letter

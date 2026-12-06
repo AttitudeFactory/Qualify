@@ -61,14 +61,13 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
-    skeleton_card,
+    skeleton_grid,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
 
-TOUCH_MIN = "44px"
 _FIELD_ID = "q-creator-handle"
 
 # The «Pronto» screen of before (founder decision 4, NAV-1 m-24842957), unchanged for a
@@ -95,7 +94,7 @@ def back_link(label: str = BACK_TO_LIST, href: str | rx.Var = "/creadores") -> r
             label,
             variant="ghost",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
         ),
         href=href,
     )
@@ -124,8 +123,8 @@ def help_popover(label: rx.Var[str] | str, text: rx.Var[str] | str) -> rx.Compon
                 color_scheme="gray",
                 size="2",
                 aria_label="Qué quiere decir " + label,
-                min_width=TOUCH_MIN,
-                min_height=TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
             ),
         ),
         rx.popover.content(
@@ -226,10 +225,10 @@ def _ready_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
             role="checkbox",
             position="relative",
             width="100%",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
         ),
         rx.link(
-            card(_card_body(c), interactive=True, min_height=TOUCH_MIN),
+            card(_card_body(c), interactive=True, min_height=T.TAP),
             href=c.href,
             underline="none",
             width="100%",
@@ -274,7 +273,7 @@ def _problem_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
                 rx.cond(c.state == "pending", "Revisar ahora", TRY_AGAIN),
                 variant="soft",
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.retry_card(c.tracked_id),
             ),
             spacing="3",
@@ -338,13 +337,13 @@ def _pick_foot() -> rx.Component:
                     variant="soft",
                     color_scheme="gray",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.cancel_pick,
                 ),
                 rx.button(
                     CreatorsState.pick_label,
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     disabled=~CreatorsState.pick_ready,
                     on_click=CreatorsState.go_compare,
                 ),
@@ -391,7 +390,7 @@ def _list_view() -> rx.Component:
                     BACK_TO_LIST,
                     variant="ghost",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.cancel_pick,
                 ),
                 rx.text(PICK_HEAD, size="3", weight="medium"),
@@ -422,7 +421,7 @@ def _empty() -> rx.Component:
             EMPTY_TITLE,
             EMPTY_BODY,
             action=rx.button(
-                REVIEW_ONE, size="3", min_height=TOUCH_MIN, on_click=CreatorsState.open_drawer
+                REVIEW_ONE, size="3", min_height=T.TAP, on_click=CreatorsState.open_drawer
             ),
         ),
         rx.text(EMPTY_HELP, size="2", color=T.TEXT_MUTED, text_align="center", width="100%"),
@@ -441,7 +440,7 @@ def _notice() -> rx.Component:
             rx.cond(
                 CreatorsState.notice_href != "",
                 rx.link(
-                    rx.button(SEE_RESULTS, variant="soft", size="3", min_height=TOUCH_MIN),
+                    rx.button(SEE_RESULTS, variant="soft", size="3", min_height=T.TAP),
                     href=CreatorsState.notice_href,
                 ),
             ),
@@ -462,11 +461,7 @@ def _notice() -> rx.Component:
 
 
 def _loading() -> rx.Component:
-    return rx.box(
-        _grid(skeleton_card(3), skeleton_card(3), skeleton_card(3)),
-        aria_busy="true",
-        width="100%",
-    )
+    return skeleton_grid(3, columns=rx.breakpoints(initial="1", sm="2", lg="3"))
 
 
 def _module_body() -> rx.Component:
@@ -504,7 +499,7 @@ def _header_actions() -> rx.Component:
                     COMPARE_ENTER,
                     variant="outline",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.start_pick,
                 ),
             ),
@@ -512,7 +507,7 @@ def _header_actions() -> rx.Component:
                 rx.icon("user-search", size=T.ICON_MD),
                 REVIEW_ONE,
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.open_drawer,
             ),
             spacing="2",
@@ -554,7 +549,7 @@ def _drawer_form() -> rx.Component:
                     rx.cond(
                         CreatorsState.existing_href != "",
                         rx.link(
-                            rx.button(SEE_RESULTS, size="3", min_height=TOUCH_MIN),
+                            rx.button(SEE_RESULTS, size="3", min_height=T.TAP),
                             href=CreatorsState.existing_href,
                         ),
                     ),
@@ -564,7 +559,7 @@ def _drawer_form() -> rx.Component:
                             CreatorsState.action_label,
                             variant="soft",
                             size="3",
-                            min_height=TOUCH_MIN,
+                            min_height=T.TAP,
                             on_click=CreatorsState.on_action,
                         ),
                     ),
@@ -611,13 +606,13 @@ def _drawer_footer() -> rx.Component:
                 variant="soft",
                 color_scheme="gray",
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.close_drawer,
             ),
             rx.button(
                 DRAWER_SUBMIT,
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 loading=CreatorsState.adding,
                 disabled=CreatorsState.submit_disabled,
                 on_click=CreatorsState.submit,

@@ -590,7 +590,7 @@ def test_the_review_screen_swaps_the_decision_for_the_approved_card() -> None:
         # the compiled JSX escapes non-ASCII («í» → «í»)
         assert json.dumps(text)[1:-1] in rendered, text
     # N12: ≥ 44 px tap targets on a phone — both card buttons and the three decisions
-    assert rendered.count("2.75rem") >= 5
+    assert rendered.count("var(--q-tap)") >= 5
 
 
 def test_the_gallery_card_offers_the_same_name_as_the_approved_card() -> None:

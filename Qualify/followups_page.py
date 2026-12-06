@@ -55,7 +55,7 @@ from .ui.steps import step_progress
 F = FollowupsState
 
 #: N12: every target on the card is at least 44 px tall.
-_TAP: dict[str, str] = {"min_height": "44px"}
+_TAP: dict[str, str] = {"min_height": T.TAP}
 
 
 def _intent_chip(chip: FollowupIntentVM) -> rx.Component:

@@ -98,14 +98,6 @@ from .ui import tokens as T
 # Shared scaffolding
 
 
-_CLAMP_2 = {
-    "display": "-webkit-box",
-    "-webkit-line-clamp": "2",
-    "-webkit-box-orient": "vertical",
-    "overflow": "hidden",
-}
-
-
 def _screen(topbar_title: str, topbar_subtitle: str, *body: rx.Component) -> rx.Component:
     return app_shell(page_header(topbar_title, topbar_subtitle), *body)
 
@@ -1117,7 +1109,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             class_name="q-gcard-media",
         ),
         rx.box(
-            rx.text(post.title, class_name="q-gcard-title", style=_CLAMP_2),
+            rx.text(post.title, class_name="q-gcard-title", style=T.CLAMP_2),
             # m-25120706: why a «Publicación del mes» is here — «Te la preparamos para …»
             rx.cond(
                 post.occasion_label != "",
@@ -1752,16 +1744,14 @@ def _video_draft_notice() -> rx.Component:
                         "Intentar de nuevo",
                         variant="soft",
                         size="2",
-                        min_height=_TAP_MIN_HEIGHT,
+                        min_height=T.TAP,
                         on_click=CreativeState.retry_final_render,
                     ),
                 ),
                 rx.cond(
                     video.can_review_final,
                     rx.link(
-                        rx.button(
-                            "Revisar video", variant="soft", size="2", min_height=_TAP_MIN_HEIGHT
-                        ),
+                        rx.button("Revisar video", variant="soft", size="2", min_height=T.TAP),
                         href="/planner?revisar=videos&pieza=" + CreativeState.draft.draft_id,
                     ),
                 ),
@@ -1773,7 +1763,7 @@ def _video_draft_notice() -> rx.Component:
                         RECREATE_LABEL,
                         variant="soft",
                         size="2",
-                        min_height=_TAP_MIN_HEIGHT,
+                        min_height=T.TAP,
                         on_click=CreativeState.recreate_expired,
                     ),
                 ),
@@ -2876,9 +2866,6 @@ APPROVED_TIKTOK_GO = "Ir a enviar a TikTok"
 #: m-24945954: …while its video final is not ready yet — nothing to go and press below.
 APPROVED_TIKTOK_WAIT_TITLE = "Aprobada. Podrás enviarla a TikTok cuando tu video final esté listo."
 
-# N12: every tap target at least 44 px tall on a phone.
-_TAP_MIN_HEIGHT = "2.75rem"
-
 
 def _approved_next() -> rx.Component:
     """After approving (m-24842978, N3): say plainly that it is not out yet and take the
@@ -2920,7 +2907,7 @@ def _approved_tiktok_next() -> rx.Component:
                         APPROVED_TIKTOK_GO,
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN_HEIGHT,
+                        min_height=T.TAP,
                     ),
                     href="#tiktok-borrador",
                 ),
@@ -2930,7 +2917,7 @@ def _approved_tiktok_next() -> rx.Component:
                 APPROVED_CREATE_ANOTHER,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN_HEIGHT,
+                min_height=T.TAP,
                 on_click=CreativeState.go_create_another,
             ),
             gap="0.75rem",
@@ -2965,7 +2952,7 @@ def _approved_schedule_next() -> rx.Component:
                     rx.icon("calendar-clock", size=16),
                     APPROVED_SCHEDULE,
                     size="3",
-                    min_height=_TAP_MIN_HEIGHT,
+                    min_height=T.TAP,
                     on_click=CreativeState.go_schedule,
                 ),
             ),
@@ -2978,7 +2965,7 @@ def _approved_schedule_next() -> rx.Component:
                     APPROVED_PUBLISH_NOW,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN_HEIGHT,
+                    min_height=T.TAP,
                     on_click=CreativeState.go_publish_now,
                 ),
             ),
@@ -2987,7 +2974,7 @@ def _approved_schedule_next() -> rx.Component:
                 APPROVED_CREATE_ANOTHER,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN_HEIGHT,
+                min_height=T.TAP,
                 on_click=CreativeState.go_create_another,
             ),
             gap="0.75rem",
@@ -3058,7 +3045,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                         variant="outline",
                         size="2",
                         width="100%",
-                        min_height=_TAP_MIN_HEIGHT,
+                        min_height=T.TAP,
                         disabled=~draft.can_reject,
                         **T.tone_scheme("error"),
                         on_click=CreativeState.ask_reject(False),
@@ -3076,7 +3063,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                         variant="soft",
                         size="2",
                         width="100%",
-                        min_height=_TAP_MIN_HEIGHT,
+                        min_height=T.TAP,
                         disabled=~draft.can_regenerate,
                         **T.tone_scheme("warn"),
                         on_click=CreativeState.ask_reject(True),
@@ -3113,7 +3100,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                             CreativeState.approve_label,
                             size="2",
                             width="100%",
-                            min_height=_TAP_MIN_HEIGHT,
+                            min_height=T.TAP,
                             disabled=~CreativeState.can_approve_now,
                             on_click=CreativeState.approve_selected,
                         ),

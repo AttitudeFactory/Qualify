@@ -54,7 +54,7 @@ def _enclosing_conditions(js: str, pos: int) -> list[str]:
 
 def _back_link_positions(js: str, label: str) -> list[int]:
     """Where the ficha's way back (a 44 px button with ``label``) is drawn."""
-    return [m.start() for m in re.finditer(r'"minHeight"\] : "44px".{0,200}?"' + label, js)]
+    return [m.start() for m in re.finditer(r'"minHeight"\] : "var\(--q-tap\)".{0,200}?"' + label, js)]
 
 
 @pytest.mark.parametrize("label", [BACK_TO_DRAFTS, BACK_TO_WEEK])
@@ -75,7 +75,7 @@ def test_both_forms_say_where_they_go_and_are_thumb_sized() -> None:
     assert f"to:reflex___state____state__qualify___planner_back____{_WEEK_BACK_VAR}" in link
     # m-24986801: a third form, «‹ Aprobados», for a ficha opened from there
     assert 'to:"/aprobados"' in link
-    assert link.count('"minHeight"] : "44px"') == 3
+    assert link.count('"minHeight"] : "var(--q-tap)"') == 3
     assert link.count("LucideChevronLeft") == 3
     assert f'"{BACK_TO_DRAFTS}"' in link and f'"{BACK_TO_WEEK}"' in link
     assert '"Aprobados"' in link
