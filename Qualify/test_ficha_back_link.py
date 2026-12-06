@@ -54,7 +54,8 @@ def _enclosing_conditions(js: str, pos: int) -> list[str]:
 
 def _back_link_positions(js: str, label: str) -> list[int]:
     """Where the ficha's way back (a 44 px button with ``label``) is drawn."""
-    return [m.start() for m in re.finditer(r'"minHeight"\] : "var\(--q-tap\)".{0,200}?"' + label, js)]
+    pattern = r'"minHeight"\] : "var\(--q-tap\)".{0,200}?"' + label
+    return [m.start() for m in re.finditer(pattern, js)]
 
 
 @pytest.mark.parametrize("label", [BACK_TO_DRAFTS, BACK_TO_WEEK])
