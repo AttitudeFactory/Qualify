@@ -1,0 +1,112 @@
+"""m-25249766 (docs/design-system.md §11.4): «Qualify te sugiere» — the panel, its
+header toggle, the suggestion card, the shell slot and the NavState handlers behind them.
+Pure component construction and plain state calls: offline."""
+
+from __future__ import annotations
+
+import json
+
+import reflex as rx
+
+from Qualify.ui import app_shell, assistant_panel, assistant_toggle, layout, suggestion_card
+from Qualify.ui.primitives import ASSIST_ID, ASSIST_TOGGLE_ID, _count_tag
+from Qualify.ui.state import FOCUS_ASSIST_TOGGLE, FOCUS_MORE, MORE_ID, NavState
+
+
+def _has(rendered: str, text: str) -> bool:
+    escaped = json.dumps(text)[1:-1]
+    return any(form in rendered for form in (text, escaped, escaped.replace("\\", "\\\\")))
+
+
+def test_panel_is_a_labelled_aside_with_both_layouts() -> None:
+    out = str(assistant_panel(rx.text("idea"), count="2"))
+    assert '"aside"' in out and f'id:"{ASSIST_ID}"' in out
+    assert _has(out, "Sugerencias de Qualify")  # the landmark's name
+    assert "q-assist-peek" in out and "q-assist-head" in out and "q-assist-body" in out
+    assert _has(out, "Cerrar sugerencias")
+    assert "data-open" in out and "data-sheet" in out
+    # Folded again on every page: the panel mounts with each page.
+    assert "on_mount" in assistant_panel(rx.text("idea")).event_triggers
+
+
+def test_toggle_is_a_real_button_wired_to_the_panel() -> None:
+    out = str(assistant_toggle(count="3"))
+    assert f'id:"{ASSIST_TOGGLE_ID}"' in out and 'type:"button"' in out
+    assert f'"aria-controls":"{ASSIST_ID}"' in out and "aria-expanded" in out
+    assert "toggle_assist" in out and "q-assist-toggle" in out
+    assert "Alt+S" in out
+
+
+def test_count_tag_draws_nothing_for_zero_or_empty() -> None:
+    assert _count_tag(None) == []
+    assert _count_tag("") == []
+    assert _count_tag("0") == []
+    assert len(_count_tag("2")) == 1
+    # A Var count is guarded in the browser, never drawn at 0 or empty.
+    guarded = str(_count_tag(rx.Var.create("0"))[0])
+    assert '=== ""?.valueOf' in guarded and '=== "0"?.valueOf' in guarded
+
+
+def test_peek_strip_uses_the_guarded_count() -> None:
+    assert "rt-Badge" not in str(assistant_panel(rx.text("x"), count="0"))
+
+
+def test_suggestion_card_ai_mark_and_buttons() -> None:
+    ai = str(suggestion_card("Idea 1", rx.text("x"), on_use=rx.toast("a"), on_other=rx.toast("b")))
+    assert "LucideSparkles" in ai and 'color:"iris"' in ai
+    assert _has(ai, "Usar esta idea") and _has(ai, "Otra sugerencia")
+
+    plain = str(
+        suggestion_card(
+            "Se acabaron", rx.text("x"), use_label="Pedir más", on_use=rx.toast("a"), ai=False
+        )
+    )
+    assert "LucideSparkles" not in plain and 'color:"iris"' not in plain  # no ✦
+    assert not _has(plain, "Otra sugerencia")
+
+    bare = str(suggestion_card("Idea", rx.text("x")))
+    assert "rt-Button" not in bare  # no on_use / on_other → no button row
+
+
+def test_shell_without_assistant_keeps_the_old_tree() -> None:
+    without = str(app_shell(rx.text("x")).render())
+    assert "q-work" not in without and "q-assist" not in without
+    with_panel = str(app_shell(rx.text("x"), assistant=assistant_panel(rx.text("y"))).render())
+    assert "q-work" in with_panel and with_panel.index("q-panel") < with_panel.index("q-assist")
+
+
+def test_more_has_the_id_the_drawer_focus_goes_back_to() -> None:
+    real = str(layout.bottom_bar_more(active=False))
+    demo = str(layout.bottom_bar_more(active=False, interactive=False))
+    assert f'id:"{MORE_ID}"' in real and f'id:"{MORE_ID}"' not in demo
+    assert MORE_ID in FOCUS_MORE
+
+
+def test_nav_state_assist_handlers() -> None:
+    state = NavState()
+    assert state.assist_closed is False and state.assist_sheet is False  # desktop: open
+
+    state.assist_sheet = True
+    spec = NavState.toggle_assist.fn(state)  # closing from «Sugerencias» / Alt+S
+    assert state.assist_closed is True and state.assist_sheet is False
+    assert spec is not None and FOCUS_ASSIST_TOGGLE in str(spec)
+
+    assert NavState.toggle_assist.fn(state) is None  # opening keeps the focus where it is
+    assert state.assist_closed is False
+
+    state.assist_sheet = True
+    spec = NavState.close_assist.fn(state)
+    assert state.assist_closed is True and state.assist_sheet is False
+    assert FOCUS_ASSIST_TOGGLE in str(spec)
+
+    NavState.toggle_assist_sheet.fn(state)
+    assert state.assist_sheet is True
+    NavState.fold_assist_sheet.fn(state)
+    assert state.assist_sheet is False
+    assert state.assist_closed is True  # the desktop choice is not touched
+
+
+def test_nav_state_drawer_moves_focus_in_on_open_only() -> None:
+    state = NavState()
+    assert NavState.toggle_mobile_nav.fn(state) is not None and state.mobile_open is True
+    assert NavState.toggle_mobile_nav.fn(state) is None and state.mobile_open is False
