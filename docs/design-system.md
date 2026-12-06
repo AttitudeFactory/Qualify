@@ -1797,6 +1797,59 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 - `/design` muestra cada uno; `test_design_system_guard.py` gana una regla: ninguna página arma a
   mano su panel de sugerencias ni su etiqueta ✦.
 
+### 11.12-b Lo que construyó la historia 3 (m-25249766)
+
+Decisiones del fundador (2026-12-06): (1) el panel solo reúne la ayuda con IA que ya existe, sin
+chat libre ni llamadas nuevas; (2) «Pedir más a Qualify» va en el panel solo cuando se acabaron
+las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`); (3) el menú es
+**una sola isla**; (4) en escritorio el panel empieza abierto y se recuerda si el dueño lo cierra.
+
+- **Menú:** `sidebar()` es una isla (`.q-rail-island`); cada grupo es `_nav_group` y las zonas
+  «Atiende» y «Publica» son bandas internas con su lavado alfa 3 y línea alfa 6 sobre el color
+  del panel al 70 % (una banda casi opaca: en una isla alta la luz del puntero, el brillo y la
+  capa de profundidad del vidrio caen sobre las bandas). Superficies con `backdrop-filter` del
+  shell, medidas en `/design` a 1440 px: **7 → 2** (menú + encabezado), más la cápsula mientras
+  se usa el menú. Filas de 32 px en escritorio (44 px en el cajón del celular) y 8 px entre
+  grupos: el menú mide 845 px de contenido; cabe entero en una ventana de 900 px de alto y en
+  una de 768 px se desplaza 77 px (cabría solo cambiando el tamaño de letra o la línea «Pronto»).
+- **Contraste sobre el vidrio** (WCAG 4.5:1, calculado con los colores de Radix slate/teal/iris y
+  el material de §3.4, en el punto más claro del fondo con todas las luces del vidrio sumadas):
+  etiquetas del menú fuera de banda (gray-11) ≥ 5,4:1 claro y ≥ 5,2:1 oscuro; texto del
+  encabezado (gray-12) ≥ 15:1; filas dentro de una banda: claro gray-11 ≥ 4,8:1, oscuro gray-12
+  ≥ 6,1:1 (con gray-11 daba ≈ 1:1 sobre la mancha verde del fondo). Fallaban también el texto
+  tenue (gray-10, `TEXT_MUTED`: 2,5–3,8:1) y la etiqueta de zona teal-11 en claro (≈ 4,1:1):
+  dentro de `.q-sidebar` y `.q-page-header` `--gray-10` vale `--gray-11`, y `zone_ink` usa el
+  paso 12.
+- **Panel:** `assistant_panel` (lo recibe `app_shell(assistant=…)`), `assistant_toggle` en las
+  acciones de `page_header` (fijas a la derecha de la primera fila; el subtítulo se parte),
+  `suggestion_card`. Abierto/cerrado vive en `NavState` por sesión (fundador, 2026-12-06,
+  decisión B): `assist_closed` se recuerda; `assist_sheet` vuelve a plegada en cada página. La
+  regla de higiene del cierre de sesión (`test_no_client_persistence_without_tenant_namespace`)
+  no deja guardar nada en el navegador.
+- **Anchos (§11.1, fundador 2026-12-06, decisión A):** desde **900 px** el panel es la columna de
+  360 px; entre 900 y 1279 px, abierta, contrae el menú a 72 px sin tocar `NavState.zen` (al
+  cerrarla vuelve como estaba; el logo del menú contraído, o Ctrl ., cierra el panel, también si
+  el dueño ya tenía el menú contraído). En una tableta táctil (sin puntero que pase por encima)
+  la columna empieza en 1280 px: entre 900 y 1279 px tendría un menú de iconos sin nombres, así
+  que ahí usa la hoja y el menú conserva sus etiquetas. Bajo el dedo (`pointer: coarse`) las filas
+  del menú siguen midiendo 44 px. Por debajo de 900 px
+  es la hoja acoplada **debajo** del trabajo, en la misma caja: el trabajo se achica y sigue
+  desplazándose, nunca queda tapado. Una columna cerrada llega plegada a la hoja.
+- **Teclado:** Esc cierra el panel si el foco está dentro; **Alt+S** lo abre y lo cierra (no
+  mientras se escribe en un campo; no Ctrl+/, que en un teclado español es Ctrl+Mayús+7;
+  `aria-keyshortcuts`, y en Mac la ayuda dice «⌥ S», como la del menú dice «⌘ .» en vez de
+  «Ctrl .»); al
+  cerrarlo el foco vuelve a «Sugerencias». El menú «Más» del celular lleva el foco a «Cerrar el
+  menú» al abrirse y lo devuelve a «Más» (`#q-more`) al cerrarse con ✕.
+- **Pantallas:** todavía ninguna pantalla de clientes pasa su ayuda al panel (solo `/design`
+  muestra el panel vivo): la ayuda de hoy está metida en el flujo de cada pantalla y moverla es
+  trabajo de la historia 4 (m-25249767).
+- **Criterios de aceptación de la historia 4 (m-25249767)**, que esta historia no puede probar
+  sin una pantalla real: el «atrás» del celular cierra la hoja antes de salir de la página;
+  «Usar…» pliega la hoja y lleva el foco al campo que se llenó; y la regla de
+  `test_design_system_guard.py` de §11.12 («ninguna página arma a mano su panel de sugerencias
+  ni su etiqueta ✦») se escribe cuando las pantallas pasen su ayuda al panel.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

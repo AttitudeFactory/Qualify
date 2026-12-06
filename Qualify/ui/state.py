@@ -19,21 +19,66 @@ from __future__ import annotations
 
 import reflex as rx
 
+#: Where focus goes when the phone's «Más» drawer opens: its own «Cerrar el menú».
+FOCUS_DRAWER_CLOSE = (
+    "setTimeout(function(){var b=document.querySelector('#q-sidebar .q-rail-close');"
+    "if(b)b.focus();},60)"
+)
+#: Where focus goes back when the drawer closes from its ×: the «Más» that opened it.
+MORE_ID = "q-more"
+FOCUS_MORE = f"var b=document.getElementById('{MORE_ID}');if(b)b.focus();"
+#: Where focus goes back when the suggestions column closes (its ×, or Alt+S).
+FOCUS_ASSIST_TOGGLE = "var b=document.getElementById('q-assist-toggle');if(b)b.focus();"
+
 
 class NavState(rx.State):
     """Whether the sidebar is collapsed to icons (``zen``) or, on a phone-width
-    viewport, open as an overlay drawer (``mobile_open``)."""
+    viewport, open as an overlay drawer (``mobile_open``); and the «Qualify te sugiere»
+    panel (m-25249766): ``assist_closed`` is the desktop column (open unless the owner
+    closed it — founder, 2026-12-06, decision 4), ``assist_sheet`` the docked sheet of a
+    narrower window, which always starts folded. Both are session memory, like ``zen``:
+    the logout-hygiene guard keeps the browser's storage empty (test_auth_state)."""
 
     zen: bool = False
     mobile_open: bool = False
+    assist_closed: bool = False
+    assist_sheet: bool = False
 
     @rx.event
     def toggle_zen(self) -> None:
         self.zen = not self.zen
 
     @rx.event
-    def toggle_mobile_nav(self) -> None:
+    def toggle_mobile_nav(self) -> rx.event.EventSpec | None:
         self.mobile_open = not self.mobile_open
+        # The drawer is a dialog in all but name: opening it moves the focus inside.
+        return rx.call_script(FOCUS_DRAWER_CLOSE) if self.mobile_open else None
+
+    @rx.event
+    def toggle_assist(self) -> rx.event.EventSpec | None:
+        if self.assist_closed:
+            self.assist_closed = False
+            return None
+        # Closing from «Sugerencias» or Alt+S: same as the ×, focus back on the toggle.
+        self.assist_closed = True
+        self.assist_sheet = False
+        return rx.call_script(FOCUS_ASSIST_TOGGLE)
+
+    @rx.event
+    def close_assist(self) -> rx.event.EventSpec:
+        # A column closed on a desktop stays folded if the window narrows to the sheet.
+        self.assist_closed = True
+        self.assist_sheet = False
+        return rx.call_script(FOCUS_ASSIST_TOGGLE)
+
+    @rx.event
+    def toggle_assist_sheet(self) -> None:
+        self.assist_sheet = not self.assist_sheet
+
+    @rx.event
+    def fold_assist_sheet(self) -> None:
+        """Every page opens with the sheet folded (§11.4): the panel calls it on mount."""
+        self.assist_sheet = False
 
     @rx.event
     def close_mobile_nav(self) -> None:

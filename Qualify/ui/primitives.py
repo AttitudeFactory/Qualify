@@ -22,6 +22,7 @@ from typing import Any, Literal
 import reflex as rx
 
 from . import tokens as T
+from .state import NavState
 
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
 
@@ -1522,4 +1523,113 @@ def stepper(
         role="list",
         aria_label="Pasos",
         width="100%",
+    )
+
+
+# ---------------------------------------------------------------------------------------
+# «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4): the header's toggle and
+# the card each suggestion sits on. The panel itself is `layout.assistant_panel`.
+# ---------------------------------------------------------------------------------------
+
+#: The panel's landmark id (the toggle's `aria-controls`) and the toggle's own id (where
+#: the focus goes back when the panel's × closes it).
+ASSIST_ID = "q-assist"
+ASSIST_TOGGLE_ID = "q-assist-toggle"
+ASSIST_TOGGLE_LABEL = "Sugerencias"
+USE_IDEA_LABEL = "Usar esta idea"
+OTHER_SUGGESTION_LABEL = "Otra sugerencia"
+
+
+def _count_tag(count: rx.Var | str | None) -> list[rx.Component]:
+    """A small neutral count, never drawn at 0 or empty."""
+    if count is None:
+        return []
+    if isinstance(count, str):
+        return [tone_badge(count, "neutral")] if count not in ("", "0") else []
+    return [rx.cond((count != "") & (count != "0"), tone_badge(count, "neutral"))]
+
+
+def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
+    """«Sugerencias»: opens and closes the desktop column of `assistant_panel`. Goes in
+    `page_header`'s actions; only a screen that passes `app_shell(assistant=…)` draws
+    it. Shown on a wide desktop only (`.q-assist-toggle`): narrower, the sheet's own
+    strip is the control. Never `solid` — the screen's one main action lives in the work
+    area (P3, §11.6)."""
+    return rx.button(
+        rx.icon("sparkles", size=T.ICON_SM, color=rx.color(T.AI_SCALE, 11)),
+        ASSIST_TOGGLE_LABEL,
+        *_count_tag(count),
+        id=ASSIST_TOGGLE_ID,
+        type="button",
+        variant="surface",
+        color_scheme="gray",
+        size="2",
+        min_height=T.TAP,
+        class_name="q-assist-toggle",
+        aria_controls=ASSIST_ID,
+        aria_expanded=rx.cond(NavState.assist_closed, "false", "true"),
+        title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
+        aria_keyshortcuts="Alt+S",
+        # On a Mac the page swaps the tooltip (layout._ZEN_SHORTCUT).
+        custom_attrs={"data-mac-title": f"{ASSIST_TOGGLE_LABEL} (⌥ S)"},
+        on_click=NavState.toggle_assist,
+    )
+
+
+def suggestion_card(
+    label: str | rx.Var,
+    *body: rx.Component,
+    use_label: str | rx.Var = USE_IDEA_LABEL,
+    on_use: Any = None,
+    on_other: Any = None,
+    other_label: str = OTHER_SUGGESTION_LABEL,
+    ai: bool = True,
+) -> rx.Component:
+    """One suggestion of the panel: its label (with ✦ and the iris of «hecho con IA»
+    when ``ai``), the suggested text, «Usar …» (`soft`, accent) and «Otra sugerencia»
+    (`ghost`). Using never sends or publishes: it fills the work, and the owner still
+    presses the screen's own button (N13). ``ai=False`` is for a card that is not a
+    proposal of the AI — «Pedir más a Qualify» (founder, 2026-12-06, decision 2): no ✦,
+    a neutral label. Without ``on_use``/``on_other`` the row is not drawn."""
+    tag = (
+        rx.badge(
+            rx.icon("sparkles", size=12),
+            label,
+            variant="soft",
+            size="1",
+            color_scheme=T.AI_SCALE,
+        )
+        if ai
+        else tone_badge(label, "neutral")
+    )
+    buttons: list[rx.Component] = []
+    if on_use is not None:
+        buttons.append(
+            rx.button(use_label, variant="soft", size="2", min_height=T.TAP, on_click=on_use)
+        )
+    if on_other is not None:
+        buttons.append(
+            rx.button(
+                other_label,
+                variant="ghost",
+                color_scheme="gray",
+                size="2",
+                min_height=T.TAP,
+                # Radix trims a ghost button's padding with negative margins; beside
+                # «Usar…» that glued the two labels together.
+                margin="0",
+                on_click=on_other,
+            )
+        )
+    return card(
+        rx.vstack(
+            rx.box(tag),
+            rx.box(*body, font_size=T.TEXT_READ, width="100%"),
+            *([rx.flex(*buttons, gap="2", wrap="wrap", width="100%")] if buttons else []),
+            spacing="3",
+            align_items="start",
+            width="100%",
+        ),
+        padding="1rem",
+        class_name="q-card q-suggestion",
     )
