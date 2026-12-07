@@ -126,3 +126,68 @@ def test_nav_state_drawer_moves_focus_in_on_open_only() -> None:
     state = NavState()
     assert NavState.toggle_mobile_nav.fn(state) is not None and state.mobile_open is True
     assert NavState.toggle_mobile_nav.fn(state) is None and state.mobile_open is False
+
+
+# -- m-25249767: the first real screen (Crear) ------------------------------------------
+
+
+def test_using_a_suggestion_folds_the_sheet_and_focuses_the_field() -> None:
+    out = str(suggestion_card("Idea", rx.text("x"), on_use=rx.toast("a"), fills="q-field"))
+    assert "fold_assist_sheet" in out and "q-field" in out and ".focus(" in out
+    # Without `fills` «Usar…» does only what the screen asked.
+    assert "fold_assist_sheet" not in str(
+        suggestion_card("Idea", rx.text("x"), on_use=rx.toast("a"))
+    )
+
+
+def test_back_folds_an_open_sheet_before_leaving() -> None:
+    keys = layout._ASSIST_KEYS
+    assert "popstate" in keys and "pushState" in keys and "history.back()" in keys
+    # Keyed to the address: a step's own pushState copies the state and must not count.
+    assert "qAssistSheet === window.location.href" in keys
+    assert "attributeFilter: ['data-sheet']" in keys
+
+
+def test_compact_empty_state_and_more_options() -> None:
+    from Qualify.ui import empty_state, more_options
+
+    compact = str(empty_state("pen-line", "Vacío", "Algo", compact=True))
+    assert '"h3"' in compact and "4rem" not in compact
+    folded = str(
+        more_options(
+            rx.text("dentro"), is_open=rx.Var.create(False), on_toggle=rx.toast("t"), hint="pista"
+        )
+    )
+    assert "opciones" in folded  # «Más opciones», escaped or not
+    assert "aria-expanded" in folded and "pista" in folded
+
+
+def test_step_head_carries_the_toggle() -> None:
+    from Qualify.ui.steps import step_head
+
+    head = str(
+        step_head(
+            "Qué decir",
+            step=1,
+            total=3,
+            back_label="Inicio",
+            back_href="/",
+            tools=assistant_toggle(),
+        )
+    )
+    assert ASSIST_TOGGLE_ID in head
+
+
+def test_crear_hands_its_help_to_the_panel() -> None:
+    from Qualify import content_generator as cg
+
+    page = str(cg.generator_page())
+    assert ASSIST_ID in page and page.count(ASSIST_TOGGLE_ID) >= 2  # step head + page header
+    panel = str(cg._create_assistant())
+    # the same handlers as before: no new model call
+    assert "enhance_context" in panel and "choose_context_version" in panel
+    assert "q-context-field" in panel and "fold_assist_sheet" in panel
+    # the field keeps only the way back
+    topic = str(cg._section_topic())
+    assert "enhance_context(" not in topic.replace("undo_enhance_context", "")
+    assert ".enhance_context" not in topic and "undo_enhance_context" in topic

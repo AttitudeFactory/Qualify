@@ -1360,6 +1360,32 @@ if (!window.__qAssistKeys) {
       if (t) { e.preventDefault(); t.click(); }
     }
   });
+  // The phone's «atrás» folds an open sheet before it leaves the page (§11.4, N5): an
+  // opened sheet pushes one entry on the same address; «atrás» pops it and folds the
+  // sheet; a sheet folded any other way (strip, ×, Esc, «Usar…») takes its entry back.
+  var popping = false;
+  new MutationObserver(function (records) {
+    records.forEach(function (r) {
+      var el = r.target;
+      if (el.id !== 'q-assist') return;
+      var open = el.getAttribute('data-sheet') === 'true';
+      var st = window.history.state || {};
+      // The mark is the address: a step's own pushState copies the state, never it.
+      var mine = st.qAssistSheet === window.location.href;
+      if (open && !mine && shown('#q-assist .q-assist-peek')) {
+        window.history.pushState(
+          Object.assign({}, st, {qAssistSheet: window.location.href}), '');
+      } else if (!open) {
+        if (popping) popping = false;
+        else if (mine) window.history.back();
+      }
+    });
+  }).observe(document.documentElement,
+             {subtree: true, attributes: true, attributeFilter: ['data-sheet']});
+  window.addEventListener('popstate', function () {
+    var peek = shown('#q-assist[data-sheet="true"] .q-assist-peek');
+    if (peek) { popping = true; peek.click(); }
+  });
   document.addEventListener('click', function (e) {
     var expand = e.target.closest ? e.target.closest('#q-zen-expand') : null;
     if (!expand || !window.matchMedia(RAIL_MQ).matches) return;

@@ -46,6 +46,8 @@ GAP = "var(--q-gap)"
 SIDEBAR_W = "var(--q-sidebar-w)"
 SIDEBAR_ZEN_W = "var(--q-sidebar-zen-w)"
 CONTENT_MAX = "var(--q-content-max)"
+#: §11.3: a form or a wizard step never reads wider than this, however wide the panel.
+READ_MAX = "45rem"
 
 PAD_HEADER = f"1.5rem {PAGE_X} 1rem {PAGE_X}"
 """Page header block: title row + subtitle."""

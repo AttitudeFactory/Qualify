@@ -16,6 +16,9 @@ Rules (founder, 2026-10-08; docs/plan-migracion-liquid-glass.md §3 D9):
   that are *data* (a palette read from a logo, a campaign's colour) are not style.
 * **Elevation and material.** `box_shadow=`, `backdrop_filter=` and `text_shadow=` are
   the system's to set (`ui.card`, `.q-*` classes, the Radix skin), never a page's.
+* **Suggestions** (§11.12, m-25249767). «Qualify te sugiere» is `ui.assistant_panel` +
+  `ui.suggestion_card`: no page builds its own panel (`rx.el.aside`, a `q-assist` /
+  `q-suggestion` class), its ✦ label or the iris of «hecho con IA» (`T.AI_SCALE`).
 * **Uploads.** `rx.upload(...)` / `rx.upload.root(...)` only through `ui.dropzone` (the
   styled widget paints an inline dashed border no class can override).
 
@@ -211,3 +214,56 @@ def test_no_sample_allowlist_is_honest() -> None:
     shown = _names_imported_from_ui(_APP_ROOT / "styleguide_page.py")
     assert not sorted(set(_NO_SAMPLE_NEEDED) - exports), "allowlist names a removed export"
     assert not sorted(set(_NO_SAMPLE_NEEDED) & shown), "already shown on /design: drop it"
+
+
+# §11.12 (m-25249767): «Qualify te sugiere» is drawn by `Qualify/ui` only — a page hands
+# its suggestions to `assistant_panel` / `suggestion_card`, never builds the panel, the
+# card or the ✦ label of «hecho con IA» itself.
+_ASSIST_CLASSES = re.compile(r"\bq-(?:assist|suggestion)")
+
+
+def _assist_offences(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    where = path.relative_to(_APP_ROOT.parent) if _APP_ROOT in path.parents else path.name
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "AI_SCALE":
+            found.append(f"{where}:{node.lineno} T.AI_SCALE -> suggestion_card / assistant_toggle")
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "aside"
+            and isinstance(func.value, ast.Attribute)
+            and func.value.attr == "el"
+        ):
+            found.append(f"{where}:{node.lineno} rx.el.aside(...) -> ui.assistant_panel")
+        args = [*node.args, *(keyword.value for keyword in node.keywords)]
+        for arg in args:
+            if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                continue
+            if "✦" in arg.value:
+                found.append(f"{where}:{node.lineno} a ✦ label by hand -> ui.suggestion_card")
+            if _ASSIST_CLASSES.search(arg.value):
+                found.append(f"{where}:{node.lineno} {arg.value!r} -> ui.assistant_panel")
+    return found
+
+
+def test_no_page_builds_its_own_suggestions_panel() -> None:
+    offenders = [line for path in _page_modules() for line in _assist_offences(path)]
+    assert not offenders, "Suggestions panel outside Qualify/ui:\n" + "\n".join(offenders)
+
+
+def test_assist_guard_catches_a_hand_made_panel(tmp_path: Path) -> None:
+    """The rule is only as good as its matcher: a page that builds the panel by hand
+    must fail it."""
+    page = tmp_path / "probe_page.py"
+    page.write_text(
+        "import reflex as rx\n"
+        "from .ui import tokens as T\n"
+        "x = rx.el.aside(rx.badge('✦ Idea', color_scheme=T.AI_SCALE), class_name='q-assist')\n",
+        encoding="utf-8",
+    )
+    found = _assist_offences(page)
+    assert len(found) == 4, found

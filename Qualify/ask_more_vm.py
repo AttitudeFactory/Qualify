@@ -18,6 +18,9 @@ ASK_MORE_BUTTON = "Pedir más a Qualify"
 ASK_MORE_SENT_BUTTON = "Pedido enviado"
 ASK_MORE_BY_WHATSAPP = "Listo. Te escribimos por WhatsApp con el enlace de pago."
 ASK_MORE_BY_EMAIL = "Listo. Te escribimos a tu correo con el enlace de pago."
+#: Crear's card in «Qualify te sugiere» (m-25249767): why it is there, in the owner's words.
+ASK_MORE_CARD_LABEL = "Se acabó lo de este mes"
+ASK_MORE_CARD_TEXT = "Pide más al equipo de Qualify y te enviamos el enlace de pago."
 ASK_MORE_FAILED = "No pudimos enviar tu pedido. Vuelve a intentarlo en un rato."
 
 CREATIONS = "creations"

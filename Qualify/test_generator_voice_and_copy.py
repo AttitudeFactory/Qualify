@@ -2314,19 +2314,18 @@ def test_the_version_cards_read_in_spanish_on_one_column() -> None:
         ENHANCE_LABEL,
         ENHANCE_PICK_TITLE,
         ENHANCE_RESTORE_LABEL,
+        ENHANCE_USE_LABEL,
         _context_ai_tools,
+        _context_suggestions,
     )
 
-    rendered = str(_context_ai_tools())
-    for text in (
-        ENHANCE_LABEL,
-        ENHANCE_HINT,
-        ENHANCE_PICK_TITLE,
-        ENHANCE_AGAIN_LABEL,
-        ENHANCE_RESTORE_LABEL,
-    ):
+    # m-25249767: the versions live in «Qualify te sugiere»; the field keeps the way back
+    rendered = str(_context_suggestions())
+    for text in (ENHANCE_LABEL, ENHANCE_HINT, ENHANCE_PICK_TITLE, ENHANCE_AGAIN_LABEL):
         assert text in rendered or json.dumps(text) in rendered, text
-    assert "radiogroup" in rendered and "No gasta creaciones" in ENHANCE_HINT
+    assert ENHANCE_USE_LABEL in rendered or json.dumps(ENHANCE_USE_LABEL) in rendered
+    assert ENHANCE_RESTORE_LABEL in str(_context_ai_tools())
+    assert "No gasta creaciones" in ENHANCE_HINT
     # UX review: no promised count, the new button name, a polite live region
     assert "tres" not in ENHANCE_HINT and ENHANCE_AGAIN_LABEL == "Ver otras versiones"
     assert "polite" in rendered and "context_text_edited" in rendered
@@ -2490,13 +2489,15 @@ def test_the_way_back_outlives_the_cards_and_the_notice_does_not() -> None:
     """Re-review: «Volver a mi texto» hangs on the original alone (it stays after an
     edit hides the cards); the added-data notice names «estas versiones», so it hides
     with them."""
-    from .content_generator import _context_ai_tools, _context_versions
+    from .content_generator import _context_ai_tools, _context_suggestions
 
-    assert "Volver a mi texto" not in str(_context_versions())
+    panel = str(_context_suggestions())
+    assert "Volver a mi texto" not in panel
     rendered = str(_context_ai_tools())
     assert "Volver a mi texto" in rendered and "context_before_enhance" in rendered
-    note = rendered.index("context_enhance_note")
-    assert "context_text_edited" in rendered[max(0, note - 600) : note + 600]
+    # the note sits among the cards, which hide once the text is edited
+    note = panel.index("context_enhance_note")
+    assert "context_text_edited" in panel[:note]
 
 
 def test_the_scene_field_says_the_image_carries_no_writing() -> None:
@@ -2514,12 +2515,14 @@ def test_the_scene_field_says_the_image_carries_no_writing() -> None:
     assert "sosteniendo el vaso a la altura del pecho, de frente, con el local" in rendered
 
 
-def test_volver_a_mi_texto_sits_above_the_cards() -> None:
-    """UX review: right under the field, so it is in view after a card is chosen."""
-    from .content_generator import ENHANCE_RESTORE_LABEL, _context_ai_tools
+def test_volver_a_mi_texto_sits_under_the_field() -> None:
+    """UX review: right under the field, so it is in view after a card is chosen; the
+    cards themselves are in the panel since m-25249767."""
+    from .content_generator import ENHANCE_RESTORE_LABEL, _section_topic
 
-    rendered = str(_context_ai_tools())
-    assert rendered.index(ENHANCE_RESTORE_LABEL) < rendered.index("radiogroup")
+    rendered = str(_section_topic())
+    assert rendered.index("q-context-field") < rendered.index(ENHANCE_RESTORE_LABEL)
+    assert "choose_context_version" not in rendered
 
 
 async def test_no_surviving_version_keeps_the_text_and_remembers_the_rejected(
