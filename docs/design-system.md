@@ -1850,6 +1850,38 @@ las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`
   `test_design_system_guard.py` de §11.12 («ninguna página arma a mano su panel de sugerencias
   ni su etiqueta ✦») se escribe cuando las pantallas pasen su ayuda al panel.
 
+### 11.12-c Historia 4: Crear pieza (m-25249767)
+
+Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y después, a
+1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/crear-pieza/`](mockups/rediseno-copilot-glass/capturas/crear-pieza/).
+
+- **Lo que pasó al panel** («Qualify te sugiere», `content_generator._create_assistant`):
+  - **«Mejorar mi texto»** y sus versiones (m-25017274). Antes vivían debajo del campo «¿Qué
+    quieres en…?» como tarjetas de radio; ahora cada versión es un `suggestion_card` con su
+    enfoque como etiqueta y «Usar esta versión» («Ya está en tu texto» si es la que está en el
+    campo), y debajo «Ver otras versiones». Sin versiones todavía, un `empty_state(compact)`
+    con el botón «Mejorar mi texto» (soft). Pensando: `loading_spinner` + «Pensando otras
+    formas de decirlo…». Error: `callout(warn)` + «Reintentar». Mismos manejadores de siempre
+    (`enhance_context`, `choose_context_version`): ninguna llamada nueva al modelo, no gasta
+    creaciones. Solo aparece donde está el campo (paso «Qué decir», o el panel general de
+    «Arma tu video»); en los demás pasos, un vacío compacto que dice qué va a aparecer.
+  - **«Pedir más a Qualify»**, solo cuando un contador está en 0 (el del resumen o el de las
+    partes), como **última** tarjeta y sin ✦ (`ask_more_card`, `suggestion_card(ai=False)`).
+    Salió del resumen y del motivo de las partes; en el trabajo queda el aviso de por qué
+    «Crear» está apagado. Configuración conserva su `ask_more_block`.
+- **Lo que se quedó en el trabajo:** «Volver a mi texto» (edita el trabajo, no es una
+  sugerencia), el aviso de creaciones del mes y «Usar el video de 15 segundos».
+- **Botón «Sugerencias»:** en la cabeza del paso (`step_head(tools=assistant_toggle())`) y en el
+  `page_header` de los modos sin pasos.
+- **Criterios de §11.12-b cumplidos:** «Usar…» pliega la hoja y lleva el foco al campo
+  (`suggestion_card(fills=<id del campo>)`); el «atrás» del celular pliega la hoja abierta
+  antes de salir (una entrada de historial marcada con la dirección, en `_ASSIST_KEYS`);
+  `test_design_system_guard.py` prohíbe a las páginas `rx.el.aside`, las clases `q-assist` /
+  `q-suggestion`, el ✦ escrito a mano y `T.AI_SCALE`.
+- **Componentes:** `empty_state(compact=True)`, `more_options` (antes `_more_options` de
+  `content_generator.py`) y `T.READ_MAX` (45 rem, el ancho de lectura de cada paso, antes
+  52 rem); los tres con su muestra en `/design` cuando son visibles.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
