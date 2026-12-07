@@ -14,10 +14,13 @@ _APP = Path(__file__).parent
 # state on the same screen, so a button inside it would duplicate it.
 #   - stock search: the search box above IS the action («Busca una imagen…»);
 #   - QR codes: the «Crear código» form sits directly above the empty list;
-#   - the design guide (`styleguide_page.py`) and the primitive itself.
+#   - the design guide (`styleguide_page.py`) and the primitive itself;
+#   - «Qualify te sugiere» on a Crear step without the text field (m-25249767): a compact
+#     empty state that only says what will appear (§11.7); the work beside it is the way.
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("whatsapp_page.py", "Aún no tienes códigos QR"),
+        ("content_generator.py", "ENHANCE_IDLE_TITLE"),
     }
 )
 _SKIP_FILES = frozenset({"styleguide_page.py"})
