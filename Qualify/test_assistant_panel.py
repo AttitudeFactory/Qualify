@@ -134,6 +134,8 @@ def test_nav_state_drawer_moves_focus_in_on_open_only() -> None:
 def test_using_a_suggestion_folds_the_sheet_and_focuses_the_field() -> None:
     out = str(suggestion_card("Idea", rx.text("x"), on_use=rx.toast("a"), fills="q-field"))
     assert "fold_assist_sheet" in out and "q-field" in out and ".focus(" in out
+    # touch screens: scroll and light the field, never focus it (the keyboard stays shut)
+    assert "pointer: coarse" in out and "scrollIntoView" in out and "q-filled-flash" in out
     # Without `fills` «Usar…» does only what the screen asked.
     assert "fold_assist_sheet" not in str(
         suggestion_card("Idea", rx.text("x"), on_use=rx.toast("a"))
@@ -183,6 +185,14 @@ def test_crear_hands_its_help_to_the_panel() -> None:
 
     page = str(cg.generator_page())
     assert ASSIST_ID in page and page.count(ASSIST_TOGGLE_ID) >= 2  # step head + page header
+    # §11.12-c: panel and toggle only on the wizard's steps (or with a counter at 0), never
+    # in Galería, Variaciones or Descubrir ideas
+    shown = str(cg._assist_shown())
+    assert "gen_mode" in shown and "create_gallery_state" in shown and "gen_exhausted" in shown
+    source = (Path(cg.__file__)).read_text(encoding="utf-8")
+    assert "assistant=rx.cond(_assist_shown(), _create_assistant())" in source
+    assert source.count("rx.cond(_assist_shown(), assistant_toggle())") == 2  # page header + head
+    assert "tools=rx.cond(_assist_shown(), assistant_toggle())" in source
     panel = str(cg._create_assistant())
     # the same handlers as before: no new model call
     assert "enhance_context" in panel and "choose_context_version" in panel
@@ -191,3 +201,11 @@ def test_crear_hands_its_help_to_the_panel() -> None:
     topic = str(cg._section_topic())
     assert "enhance_context(" not in topic.replace("undo_enhance_context", "")
     assert ".enhance_context" not in topic and "undo_enhance_context" in topic
+
+
+def test_phone_css_gaps_of_the_step_frame() -> None:
+    css = (Path(__file__).parent.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    css = " ".join(css.split())
+    # the keyboard hides the step's foot AND its reserve; the head is opaque like the foot
+    assert ") .q-sidebar ~ .q-work { padding-bottom: calc(var(--q-gap)" in css
+    assert ".q-step-head.q-page-header" in css and ".q-filled-flash" in css

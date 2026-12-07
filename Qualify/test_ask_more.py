@@ -164,7 +164,11 @@ def test_crear_disables_its_button_and_offers_pedir_mas() -> None:
 
     page = (_HERE / "content_generator.py").read_text(encoding="utf-8")
     assert 'CreativeState.gen_exhausted != ""' in page
-    assert "ask_more_block(" not in page
+    # below the column the panel is a folded sheet: the work keeps its own button there
+    assert page.count("_ask_more_phone(") == 3  # def + summary + parts' reason
+    assert 'class_name="q-ask-more-phone"' in page
+    css = (_HERE.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    assert ".q-ask-more-phone { display: none; }" in css
     panel = str(_create_assistant())
     assert "gen_exhausted" in panel and "reel_exhausted" in panel
     assert panel.rindex("ask_more_state.request") > panel.rindex("choose_context_version")

@@ -1674,8 +1674,10 @@ de 0 a 360 px mientras el trabajo se estrecha; con movimiento reducido, cambio s
 
 Material opaco, radio 32 px arriba, asa visible de 36 × 4 px (decorativa) y el ✕. Abrir y cerrar:
 tocar la franja, el ✕, Esc o el «atrás» del celular (que cierra la hoja antes de salir, N5). Con el
-teclado del celular abierto, la hoja se pliega sola. Usar una sugerencia pliega la hoja y lleva el
-foco al campo que se llenó.
+teclado del celular abierto, la hoja se pliega sola. Usar una sugerencia pliega la hoja y deja a la
+vista el campo que se llenó: en escritorio (puntero fino) con el foco en él; en pantalla táctil
+(`pointer: coarse`) **sin foco** —abriría el teclado sobre el texto elegido y escondería el pie
+del paso—: se desplaza el campo al centro y se resalta un instante (`.q-filled-flash`).
 
 **Estados del panel** (ciclo de §6.1, dentro del panel): cargando → `skeleton_card(lines=3)`;
 generando una sugerencia nueva → `loading_spinner("sm")` + «Pensando una respuesta…»; sin nada que
@@ -1864,17 +1866,29 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
     formas de decirlo…». Error: `callout(warn)` + «Reintentar». Mismos manejadores de siempre
     (`enhance_context`, `choose_context_version`): ninguna llamada nueva al modelo, no gasta
     creaciones. Solo aparece donde está el campo (paso «Qué decir», o el panel general de
-    «Arma tu video»); en los demás pasos, un vacío compacto que dice qué va a aparecer.
+    «Arma tu video»); en los demás pasos del asistente, un vacío compacto que dice qué va a
+    aparecer.
+  - **Dónde no hay panel:** Galería, Variaciones y Descubrir ideas no tienen ayuda con IA, así
+    que no dibujan ni el panel ni el botón «Sugerencias» (§11.4). **Excepción:** con un contador
+    en 0 el panel se muestra igual, para «Pedir más a Qualify» (`_assist_shown`). Por eso el
+    panel abre por defecto en escritorio solo donde hay algo que sugerir, y si el dueño lo cerró
+    (`NavState.assist_closed`) se queda cerrado.
   - **«Pedir más a Qualify»**, solo cuando un contador está en 0 (el del resumen o el de las
     partes), como **última** tarjeta y sin ✦ (`ask_more_card`, `suggestion_card(ai=False)`).
-    Salió del resumen y del motivo de las partes; en el trabajo queda el aviso de por qué
-    «Crear» está apagado. Configuración conserva su `ask_more_block`.
+    En el trabajo queda el aviso de por qué «Crear» está apagado y, **solo donde el panel
+    es una hoja plegada** (por debajo de la columna; `.q-ask-more-phone`), también el
+    `ask_more_block` bajo el aviso del resumen y del motivo de las partes: así el celular no
+    queda sin salida (N4). En escritorio, con el panel a la vista, queda solo la tarjeta.
+    Configuración conserva su `ask_more_block`.
 - **Lo que se quedó en el trabajo:** «Volver a mi texto» (edita el trabajo, no es una
   sugerencia), el aviso de creaciones del mes y «Usar el video de 15 segundos».
+- **Celular, cabeza y pie del paso:** la cabeza del paso es opaca (como el pie) para que el
+  contenido que se desplaza no se transparente; y con el teclado abierto, que esconde el pie, se
+  anula también la reserva que `.q-work` le dejaba (sin hueco vacío al final).
 - **Botón «Sugerencias»:** en la cabeza del paso (`step_head(tools=assistant_toggle())`) y en el
   `page_header` de los modos sin pasos.
-- **Criterios de §11.12-b cumplidos:** «Usar…» pliega la hoja y lleva el foco al campo
-  (`suggestion_card(fills=<id del campo>)`); el «atrás» del celular pliega la hoja abierta
+- **Criterios de §11.12-b cumplidos:** «Usar…» pliega la hoja y deja a la vista el campo
+  (`suggestion_card(fills=<id del campo>)`: foco en escritorio; desplazar y resaltar en táctil); el «atrás» del celular pliega la hoja abierta
   antes de salir (una entrada de historial marcada con la dirección, en `_ASSIST_KEYS`);
   `test_design_system_guard.py` prohíbe a las páginas `rx.el.aside`, las clases `q-assist` /
   `q-suggestion`, el ✦ escrito a mano y `T.AI_SCALE`.

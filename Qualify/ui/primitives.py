@@ -1582,12 +1582,21 @@ OTHER_SUGGESTION_LABEL = "Otra sugerencia"
 
 
 def focus_field_script(field_id: str) -> str:
-    """JS that focuses ``field_id`` once the folded sheet and the new text have painted
-    (two frames). No scroll of its own: the screen's handler places the field."""
+    """JS that, once the folded sheet and the new text have painted (two frames), puts the
+    owner on ``field_id``. A fine pointer (desktop): focus it, no scroll of its own (the
+    screen's handler places the field). A touch screen: focusing opens the keyboard over
+    the chosen text and hides the step's foot, so scroll the field to the middle and
+    light it for a moment instead (§11.4)."""
     return (
         "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
         f" const f = document.getElementById({json.dumps(field_id)});"
-        " if (f) f.focus({preventScroll: true}); }));"
+        " if (!f) return;"
+        " if (window.matchMedia('(pointer: coarse)').matches) {"
+        " f.scrollIntoView({block: 'center', behavior: 'smooth'});"
+        " f.classList.remove('q-filled-flash'); void f.offsetWidth;"
+        " f.classList.add('q-filled-flash');"
+        " setTimeout(() => f.classList.remove('q-filled-flash'), 1500);"
+        " } else { f.focus({preventScroll: true}); } }));"
     )
 
 

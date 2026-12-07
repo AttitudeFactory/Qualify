@@ -33,7 +33,7 @@ from . import (
     reel_parts_vm,
     reel_wait_vm,
 )
-from .ask_more_ui import ask_more_card
+from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
@@ -4622,7 +4622,9 @@ ENHANCE_HINT = (
     "promociones. No gasta creaciones."
 )
 ENHANCE_PICK_TITLE = "Elige una versión"
-ENHANCE_PICK_HINT = "Al tocarla, la copiamos arriba en tu texto. Puedes cambiarla antes de crear."
+ENHANCE_PICK_HINT = (
+    "Con «Usar esta versión» la pasamos a tu texto. Puedes cambiarla antes de crear."
+)
 ENHANCE_AGAIN_LABEL = "Ver otras versiones"
 ENHANCE_RESTORE_LABEL = "Volver a mi texto"
 
@@ -4792,12 +4794,28 @@ def _context_suggestions() -> rx.Component:
     )
 
 
+def _any_exhausted() -> rx.Var[str]:
+    """Which counter is at 0 on the summary or the parts' review ("" = none)."""
+    return rx.cond(
+        CreativeState.gen_exhausted != "", CreativeState.gen_exhausted, CreativeState.reel_exhausted
+    )
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """Crear draws the panel and its toggle only where it has something to suggest:
+    the wizard's steps (Galería's own screen, Variaciones and Descubrir ideas have no AI
+    help), or whenever a counter is at 0 («Pedir más a Qualify», §11.12-c)."""
+    from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
+
+    return ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
+        _any_exhausted() != ""
+    )
+
+
 def _create_assistant() -> rx.Component:
     """Crear's `assistant_panel`: the text help where the context field is, a compact
     empty state elsewhere, and «Pedir más a Qualify» last when a counter is at 0."""
-    exhausted = rx.cond(
-        CreativeState.gen_exhausted != "", CreativeState.gen_exhausted, CreativeState.reel_exhausted
-    )
+    exhausted = _any_exhausted()
     count = rx.cond(
         _context_field_shown() & _context_cards_on(),
         CreativeState.context_versions.length().to_string(),
@@ -6539,7 +6557,9 @@ def _summary_view() -> rx.Component:
             callout(CreativeState.gen_problem, "warn"),
         ),
         # m-24852129: a counter at 0 — Crear is disabled; «Pedir más a Qualify» is the
-        # last card of «Qualify te sugiere» (m-25249767, founder 2026-12-06, decision 2)
+        # last card of «Qualify te sugiere» (m-25249767, founder 2026-12-06, decision 2),
+        # and, where the panel is only a folded sheet (below the column), here too
+        _ask_more_phone(CreativeState.gen_exhausted),
         rx.cond(CreativeState.reel_plan_shown, _parts_review_text()),
         rx.vstack(
             rx.foreach(CreativeState.gen_summary, _summary_row),
@@ -6573,6 +6593,16 @@ def _ai_parts_review() -> rx.Component:
         width="100%",
         align_items="start",
         custom_attrs={"data-ai-review": ""},
+    )
+
+
+def _ask_more_phone(exhausted: rx.Var[str]) -> rx.Component:
+    """«Pedir más a Qualify» in the work area, drawn only where the panel is a folded
+    sheet (`.q-ask-more-phone`, hidden once the column shows): the owner whose counter is
+    at 0 never meets a dead end (UX review m-25249767, N4)."""
+    return rx.cond(
+        exhausted != "",
+        rx.box(ask_more_block(exhausted), class_name="q-ask-more-phone", width="100%"),
     )
 
 
@@ -6768,6 +6798,7 @@ def _parts_reason() -> rx.Component:
                 id=REEL_CREATE_REASON_ID,
                 width="100%",
             ),
+            _ask_more_phone(CreativeState.reel_exhausted),
             rx.cond(
                 CreativeState.reel_missing_description,
                 rx.button(
@@ -7444,12 +7475,12 @@ def _generator_frame() -> rx.Component:
                 back_label=CreativeState.create_back_label,
                 on_exit=CreativeState.exit_create,
                 below=rx.cond(CreativeState.generator_view != "result", _view_steps()),
-                tools=assistant_toggle(),
+                tools=rx.cond(_assist_shown(), assistant_toggle()),
             ),
             page_header(
                 "Crear publicación",
                 "Elige qué quieres crear.",
-                assistant_toggle(),
+                rx.cond(_assist_shown(), assistant_toggle()),
                 kicker=rx.cond(
                     (CreativeState.gen_mode == "variations") & VariationsState.has_set,
                     rx.button(
@@ -7515,7 +7546,7 @@ def generator_page() -> rx.Component:
 
     return app_shell(
         rx.cond(CreateGalleryState.active, create_gallery_view(), _generator_frame()),
-        assistant=_create_assistant(),
+        assistant=rx.cond(_assist_shown(), _create_assistant()),
     )
 
 
