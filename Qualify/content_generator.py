@@ -4653,7 +4653,7 @@ def _context_ai_tools() -> rx.Component:
 #
 # Crear's AI help, gathered in the panel beside the work: «Mejorar mi texto» and its
 # versions (m-25017274) — the same handlers, no new model call (founder, 2026-12-06,
-# decision 1) — and, last and without ✦, «Pedir más a Qualify» when the month ran out
+# decision 1) — and, last and without ✦, «Pedir más» when the month ran out
 # (decision 2). The field keeps only «Volver a mi texto»: it edits the work.
 
 ENHANCE_USE_LABEL = "Usar esta versión"
@@ -4805,7 +4805,7 @@ def _any_exhausted() -> rx.Var[str]:
 def _assist_shown() -> rx.Var[bool]:
     """Crear draws the panel and its toggle only where it has something to suggest:
     the wizard's steps (Galería's own screen, Variaciones and Descubrir ideas have no AI
-    help), or whenever a counter is at 0 («Pedir más a Qualify», §11.12-c)."""
+    help), or whenever a counter is at 0 («Pedir más», §11.12-c)."""
     from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
 
     return ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
@@ -4815,7 +4815,7 @@ def _assist_shown() -> rx.Var[bool]:
 
 def _create_assistant() -> rx.Component:
     """Crear's `assistant_panel`: the text help where the context field is, a compact
-    empty state elsewhere, and «Pedir más a Qualify» last when a counter is at 0."""
+    empty state elsewhere, and «Pedir más» last when a counter is at 0."""
     exhausted = _any_exhausted()
     count = rx.cond(
         _context_field_shown() & _context_cards_on(),
@@ -6557,7 +6557,7 @@ def _summary_view() -> rx.Component:
             CreativeState.gen_problem != "",
             callout(CreativeState.gen_problem, "warn"),
         ),
-        # m-24852129: a counter at 0 — Crear is disabled; «Pedir más a Qualify» is the
+        # m-24852129: a counter at 0 — Crear is disabled; «Pedir más» is the
         # last card of «Qualify te sugiere» (m-25249767, founder 2026-12-06, decision 2),
         # and, where the panel is only a folded sheet (below the column), here too
         _ask_more_phone(CreativeState.gen_exhausted),
@@ -6598,7 +6598,7 @@ def _ai_parts_review() -> rx.Component:
 
 
 def _ask_more_phone(exhausted: rx.Var[str]) -> rx.Component:
-    """«Pedir más a Qualify» in the work area, drawn only where the panel is a folded
+    """«Pedir más» in the work area, drawn only where the panel is a folded
     sheet (`.q-ask-more-phone`, hidden once the column shows, unless the owner closed it):
     the owner whose counter is at 0 never meets a dead end (UX review m-25249767, N4)."""
     return rx.cond(
