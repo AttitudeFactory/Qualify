@@ -166,7 +166,7 @@ def test_crear_disables_its_button_and_offers_pedir_mas() -> None:
     assert 'CreativeState.gen_exhausted != ""' in page
     # below the column the panel is a folded sheet: the work keeps its own button there
     assert page.count("_ask_more_phone(") == 3  # def + summary + parts' reason
-    assert 'class_name="q-ask-more-phone"' in page
+    assert '"q-ask-more-phone"' in page and "NavState.assist_closed" in page
     css = (_HERE.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
     assert ".q-ask-more-phone { display: none; }" in css
     panel = str(_create_assistant())
@@ -183,6 +183,9 @@ def test_crear_card_has_no_ai_mark() -> None:
     card = str(ask_more_card(rx.Var.create("creations")))
     assert "LucideSparkles" not in card and 'color:"iris"' not in card
     assert "equipo de Qualify" in card  # ASK_MORE_CARD_TEXT
+    # same lock as ask_more_block, and one load on mount (the block's), not two
+    assert "requesting" in card and "sent" in card and "disabled" in card
+    assert "onMount" not in card
 
 
 def test_configuracion_always_has_pedir_mas() -> None:

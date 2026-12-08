@@ -94,6 +94,7 @@ from .post_card import color_swatches
 from .r2_media import BACKEND_BASE
 from .reels_ideas_vm import IDEAS_BACK_LABEL
 from .ui import (
+    NavState,
     app_shell,
     assistant_panel,
     assistant_toggle,
@@ -4616,7 +4617,6 @@ def _carried_text_notice() -> rx.Component:
 
 #: m-25017274: what «Mejorar mi texto» says around its three cards.
 ENHANCE_LABEL = "Mejorar mi texto"
-ENHANCE_BUSY_LABEL = "Mejorando…"
 ENHANCE_HINT = (
     "Te proponemos versiones con lo que sabemos de tu marca, sin inventar precios ni "
     "promociones. No gasta creaciones."
@@ -4703,6 +4703,7 @@ def _context_suggestion(version: rx.Var[dict[str, str]], index: rx.Var[int]) -> 
         ),
         on_use=CreativeState.choose_context_version(index),
         fills=CONTEXT_FIELD_ID,
+        disabled=CreativeState.context_enhancing,
     )
 
 
@@ -6598,11 +6599,16 @@ def _ai_parts_review() -> rx.Component:
 
 def _ask_more_phone(exhausted: rx.Var[str]) -> rx.Component:
     """«Pedir más a Qualify» in the work area, drawn only where the panel is a folded
-    sheet (`.q-ask-more-phone`, hidden once the column shows): the owner whose counter is
-    at 0 never meets a dead end (UX review m-25249767, N4)."""
+    sheet (`.q-ask-more-phone`, hidden once the column shows, unless the owner closed it):
+    the owner whose counter is at 0 never meets a dead end (UX review m-25249767, N4)."""
     return rx.cond(
         exhausted != "",
-        rx.box(ask_more_block(exhausted), class_name="q-ask-more-phone", width="100%"),
+        rx.box(
+            ask_more_block(exhausted),
+            # Wide screens hide it (CSS) unless the owner closed the column.
+            class_name=rx.cond(NavState.assist_closed, "", "q-ask-more-phone"),
+            width="100%",
+        ),
     )
 
 

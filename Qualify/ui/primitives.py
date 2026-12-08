@@ -1585,14 +1585,13 @@ def focus_field_script(field_id: str) -> str:
     """JS that, once the folded sheet and the new text have painted (two frames), puts the
     owner on ``field_id``. A fine pointer (desktop): focus it, no scroll of its own (the
     screen's handler places the field). A touch screen: focusing opens the keyboard over
-    the chosen text and hides the step's foot, so scroll the field to the middle and
-    light it for a moment instead (§11.4)."""
+    the chosen text and hides the step's foot, so only light the field for a moment
+    (the screen's handler already placed it, §11.4)."""
     return (
         "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
         f" const f = document.getElementById({json.dumps(field_id)});"
         " if (!f) return;"
         " if (window.matchMedia('(pointer: coarse)').matches) {"
-        " f.scrollIntoView({block: 'center', behavior: 'smooth'});"
         " f.classList.remove('q-filled-flash'); void f.offsetWidth;"
         " f.classList.add('q-filled-flash');"
         " setTimeout(() => f.classList.remove('q-filled-flash'), 1500);"
@@ -1645,6 +1644,8 @@ def suggestion_card(
     other_label: str = OTHER_SUGGESTION_LABEL,
     ai: bool = True,
     fills: str | None = None,
+    disabled: Any = False,
+    loading: Any = False,
 ) -> rx.Component:
     """One suggestion of the panel: its label (with ✦ and the iris of «hecho con IA»
     when ``ai``), the suggested text, «Usar …» (`soft`, accent) and «Otra sugerencia»
@@ -1655,7 +1656,8 @@ def suggestion_card(
 
     ``fills`` is the ``id`` of the field «Usar…» fills (§11.4): after ``on_use`` the
     phone's sheet folds and the focus moves to that field, so the owner sees what
-    changed and keeps editing."""
+    changed and keeps editing. ``disabled`` / ``loading`` (Vars welcome) lock «Usar…», so
+    the ``fills`` chain never runs while the handler would ignore the press."""
     tag = (
         rx.badge(
             rx.icon("sparkles", size=12),
@@ -1676,7 +1678,15 @@ def suggestion_card(
                 rx.call_script(focus_field_script(fills)),
             ]
         buttons.append(
-            rx.button(use_label, variant="soft", size="2", min_height=T.TAP, on_click=on_use)
+            rx.button(
+                use_label,
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=on_use,
+                disabled=disabled,
+                loading=loading,
+            )
         )
     if on_other is not None:
         buttons.append(

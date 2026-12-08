@@ -1363,6 +1363,9 @@ if (!window.__qAssistKeys) {
   // The phone's «atrás» folds an open sheet before it leaves the page (§11.4, N5): an
   // opened sheet pushes one entry on the same address; «atrás» pops it and folds the
   // sheet; a sheet folded any other way (strip, ×, Esc, «Usar…») takes its entry back.
+  // shortcut: if the page unmounts or the route changes with the sheet open, its extra
+  // same-address entry stays (one «atrás» that looks like nothing); clean up with a
+  // route-change hook when this shows up in real use.
   var popping = false;
   new MutationObserver(function (records) {
     records.forEach(function (r) {

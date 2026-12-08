@@ -1888,7 +1888,7 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
 - **Botón «Sugerencias»:** en la cabeza del paso (`step_head(tools=assistant_toggle())`) y en el
   `page_header` de los modos sin pasos.
 - **Criterios de §11.12-b cumplidos:** «Usar…» pliega la hoja y deja a la vista el campo
-  (`suggestion_card(fills=<id del campo>)`: foco en escritorio; desplazar y resaltar en táctil); el «atrás» del celular pliega la hoja abierta
+  (`suggestion_card(fills=<id del campo>)`: foco en escritorio; solo resaltar en táctil, el manejador de la pantalla ya coloca el campo; la tarjeta se bloquea con `disabled`/`loading` mientras el manejador ignoraría el toque); el «atrás» del celular pliega la hoja abierta
   antes de salir (una entrada de historial marcada con la dirección, en `_ASSIST_KEYS`);
   `test_design_system_guard.py` prohíbe a las páginas `rx.el.aside`, las clases `q-assist` /
   `q-suggestion`, el ✦ escrito a mano y `T.AI_SCALE`.

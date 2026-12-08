@@ -56,9 +56,10 @@ def ask_more_card(exhausted: rx.Var[str]) -> rx.Component:
             use_label=AskMoreState.button_label,
             on_use=AskMoreState.request(exhausted),
             ai=False,
+            loading=AskMoreState.requesting,
+            disabled=AskMoreState.sent,
         ),
         width="100%",
-        on_mount=AskMoreState.load,
     )
 
 
