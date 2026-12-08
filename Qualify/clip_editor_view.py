@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import reflex as rx
 
+from . import clip_avatar_vm as avatar_vm
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
 from . import clip_photos_vm as photos_vm
@@ -64,6 +65,7 @@ from .ui.primitives import (
     choice_card_check,
     drawer,
     dropzone,
+    removable_pill,
     tone_badge,
 )
 from .ui.text_panel import text_panel
@@ -561,12 +563,295 @@ def _photo_block() -> rx.Component:
     )
 
 
+def _avatar_block() -> rx.Component:
+    """m-25112921: an avatar's panel — it plays at its own pace (no «Velocidad» nor
+    «Recortar»); «Editar avatar» on the bar opens its tab."""
+    return rx.vstack(
+        rx.text(S.clip_avatar_block_use, size="2", weight="medium", class_name="q-nums"),
+        rx.text(avatar_vm.BLOCK_NOTE, size="2", color=T.TEXT_MUTED),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
+#: The animated avatar's own image (`handle_clip_avatar_upload`).
+AVATAR_UPLOAD_ID = "clip_avatar_image"
+
+
+def _avatar_kind(row: rx.Var) -> rx.Component:
+    """«Presentador» / «Avatar animado» as a card; one whose switch is off says
+    «Próximamente» and cannot be chosen."""
+    off = row["off"] == "1"
+    return choice_card(
+        rx.hstack(
+            rx.icon(row["icon"], size=T.ICON_MD, aria_hidden="true"),
+            rx.vstack(
+                rx.hstack(
+                    rx.text(row["label"], size="2", weight="medium"),
+                    rx.cond(off, tone_badge(row["soon"], "neutral")),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.text(row["help"], size="1", color=T.TEXT_MUTED),
+                spacing="1",
+                align_items="start",
+            ),
+            spacing="3",
+            align="start",
+        ),
+        choice_card_check(),
+        selected=row["chosen"] == "1",
+        disabled=off,
+        on_select=S.set_clip_avatar_kind(row["kind"]),
+        padding="0.75rem 1rem",
+        width="100%",
+    )
+
+
+def _avatar_animated() -> rx.Component:
+    """«Avatar animado»: the brand's own avatar when it is ready, else the owner's image
+    with the rights box (the same words as the avatar video's)."""
+    current = S.clip_avatar_current
+    own = rx.vstack(
+        rx.cond(
+            current["image_key"] != "",
+            removable_pill(
+                current["image_name"],
+                S.clear_clip_avatar_image,
+                icon="image",
+                remove_label="Quitar imagen",
+            ),
+            dropzone(
+                rx.icon("image-up", size=T.ICON_MD, color=T.TEXT_FAINT),
+                rx.text(avatar_vm.OWN_IMAGE_LABEL, size="2", color=T.TEXT_MUTED),
+                upload_id=AVATAR_UPLOAD_ID,
+                on_drop=S.handle_clip_avatar_upload(  # type: ignore[call-arg]
+                    rx.upload_files(upload_id=AVATAR_UPLOAD_ID)
+                ),
+                accept={"image/png": [".png"], "image/jpeg": [".jpg", ".jpeg"]},
+                variant="compact",
+            ),
+        ),
+        rx.checkbox(
+            "Tengo derecho a animar esta imagen (no es la foto de una persona real "
+            "sin su permiso).",
+            checked=current["rights"] == "1",
+            on_change=S.set_clip_avatar_rights,
+            size="2",
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+    return rx.vstack(
+        rx.cond(
+            S.clip_avatar_brand_ready,
+            rx.checkbox(
+                avatar_vm.BRAND_AVATAR_LABEL,
+                checked=current["brand"] == "1",
+                on_change=S.set_clip_avatar_brand,
+                size="2",
+            ),
+        ),
+        rx.cond(current["brand"] != "1", own),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_step_1() -> rx.Component:
+    """Step 1, who speaks: «Presentador» (described) or «Avatar animado» (the brand's own
+    avatar, or the owner's image with its rights box)."""
+    current = S.clip_avatar_current
+    return rx.vstack(
+        rx.vstack(
+            rx.foreach(S.clip_avatar_kind_rows, _avatar_kind),
+            spacing="2",
+            width="100%",
+            role="radiogroup",
+            aria_label="Tipo de avatar",
+            id=avatar_vm.STEP_FIELD_IDS[1],
+            tab_index=-1,
+        ),
+        rx.cond(
+            current["kind"] == avatar_vm.PRESENTER,
+            rx.vstack(
+                rx.text(avatar_vm.PROMPT_LABEL, size="2", weight="medium"),
+                rx.text_area(
+                    value=current["prompt"],
+                    on_change=S.set_clip_avatar_prompt,
+                    placeholder=avatar_vm.PROMPT_HELP,
+                    rows="2",
+                    width="100%",
+                    max_length=600,
+                    aria_label=avatar_vm.PROMPT_LABEL,
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            _avatar_animated(),
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_step_2() -> rx.Component:
+    """Step 2, what it says: the script with its counter («≈ 18 de 30 segundos», the
+    server's own estimate), the ticket's line for THIS avatar and the long-script warning."""
+    current = S.clip_avatar_current
+    return rx.vstack(
+        rx.text(avatar_vm.SCRIPT_LABEL, size="2", weight="medium"),
+        rx.text_area(
+            value=current["script"],
+            on_change=S.set_clip_avatar_script,
+            placeholder=avatar_vm.SCRIPT_EXAMPLE,
+            rows="5",
+            width="100%",
+            aria_label=avatar_vm.SCRIPT_LABEL,
+            aria_describedby="q-avatar-seconds",
+            id=avatar_vm.STEP_FIELD_IDS[2],
+        ),
+        rx.text(
+            S.clip_avatar_seconds_line,
+            size="1",
+            color=rx.cond(S.clip_avatar_too_long != "", T.tone_color("warn", 11), T.TEXT_MUTED),
+            class_name="q-nums",
+            id="q-avatar-seconds",
+            aria_live="polite",
+        ),
+        rx.cond(
+            S.clip_avatar_block_use != "",
+            rx.text(S.clip_avatar_block_use, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(S.clip_avatar_too_long != "", callout(S.clip_avatar_too_long, "warn")),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_step_3() -> rx.Component:
+    """Step 3, «Elige la voz»: the recommended one, the brand's own when it is ready, the
+    public ones."""
+    return rx.select.root(
+        rx.select.trigger(
+            aria_label=avatar_vm.VOICE_LABEL, width="100%", id=avatar_vm.STEP_FIELD_IDS[3]
+        ),
+        rx.select.content(
+            rx.foreach(S.clip_avatar_voices, lambda v: rx.select.item(v["name"], value=v["id"])),
+        ),
+        value=S.clip_avatar_voice_value,
+        on_change=S.set_clip_avatar_voice,
+        size="2",
+    )
+
+
+def _avatar_form() -> rx.Component:
+    """The open avatar in 3 steps (Deivid): «Paso N de 3», the step's heading, its fields
+    and «Atrás» / «Siguiente» («Listo» on the last). «Siguiente» does not go on while the
+    step lacks something: its why shows over the buttons. One step at a time on a phone
+    and on a desktop alike (the panel is narrow on both: the simplest)."""
+    step = S.clip_avatar_step
+    return rx.vstack(
+        rx.text(S.clip_avatar_step_label, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+        rx.heading(S.clip_avatar_step_title, as_="h4", size="3"),
+        rx.match(
+            step,
+            (1, _avatar_step_1()),
+            (2, _avatar_step_2()),
+            _avatar_step_3(),
+        ),
+        rx.cond(
+            S.clip_avatar_step_error != "",
+            rx.text(
+                S.clip_avatar_step_error, size="2", role="alert", color=T.tone_color("warn", 11)
+            ),
+        ),
+        # «Crear» was refused about this avatar: the server's words, here too
+        rx.cond(S.clip_avatar_marked, callout(S.create_error, "warn")),
+        rx.flex(
+            rx.cond(
+                step > 1,
+                rx.button(
+                    rx.icon("arrow-left", size=15),
+                    avatar_vm.BACK,
+                    variant="soft",
+                    color_scheme="gray",
+                    size="2",
+                    min_height="44px",
+                    on_click=S.back_clip_avatar_step,
+                ),
+            ),
+            # ux review: editing an avatar already made, «Listo» is on every step
+            rx.cond(
+                S.clip_avatar_editing & (step < avatar_vm.STEPS),
+                rx.button(
+                    avatar_vm.DONE,
+                    variant="soft",
+                    size="2",
+                    min_height="44px",
+                    on_click=S.done_clip_block,
+                ),
+            ),
+            rx.cond(
+                step < avatar_vm.STEPS,
+                rx.button(
+                    avatar_vm.NEXT,
+                    rx.icon("arrow-right", size=15),
+                    size="2",
+                    min_height="44px",
+                    on_click=S.next_clip_avatar_step,
+                ),
+                rx.button(
+                    avatar_vm.DONE,
+                    size="2",
+                    min_height="44px",
+                    on_click=S.done_clip_block,
+                ),
+            ),
+            gap="0.5rem",
+            justify="end",
+            width="100%",
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_tab() -> rx.Component:
+    """m-25112921 «+ Avatar»: today's cap once, over step 1 (as the server counts it);
+    with no room (3 on the video, today's cap), why; else the open avatar's steps. The
+    month's use of all the avatars is said under the timeline and on the summary — here
+    only the ticket's line for this avatar (ux review)."""
+    return rx.vstack(
+        rx.cond(
+            (S.clip_avatar_daily_line != "") & (S.clip_avatar_step == 1),
+            rx.text(S.clip_avatar_daily_line, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
+            S.clip_avatar_current.length() > 0,  # type: ignore[attr-defined]
+            _avatar_form(),
+            callout(S.clip_avatar_add_note, "info"),
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _block_extra() -> rx.Component:
     """The chosen block's own fields, by what it is."""
     row = S.clip_tl_chosen
     return rx.match(
         row["kind"],
         ("photo", _photo_block()),
+        (avatar_vm.KIND, _avatar_block()),
         (
             "video",
             rx.cond(
@@ -702,6 +987,7 @@ def _flow_drawer(media_body: rx.Component) -> rx.Component:
                     (vm.FLOW_MEDIA, media_body),
                     (vm.FLOW_TEXT, _text_tab()),
                     (vm.FLOW_EFFECT, _effects()),
+                    (vm.FLOW_AVATAR, _avatar_tab()),
                     (vm.FLOW_IDEA, _idea()),
                     rx.fragment(),
                 ),
@@ -786,7 +1072,10 @@ def _timeline_body() -> rx.Component:
     # due: once per Clip, `load_clip_placement`), so «+ Texto» already knows where the
     # product shows and puts the new text where it does not cover it
     reader = rx.box(display="none", key=S.clip_placement_videos, on_mount=S.load_clip_placement)
-    return rx.fragment(_timeline_layout(), reader)
+    # m-25112921: the free reads before «Crear» (switches, today's cap, the month's room),
+    # so «Agregar» already knows whether «Avatar» has room
+    avatars = rx.box(display="none", on_mount=S.load_clip_avatar_reads)
+    return rx.fragment(_timeline_layout(), reader, avatars)
 
 
 def _timeline_layout() -> rx.Component:
@@ -812,17 +1101,30 @@ def _timeline_layout() -> rx.Component:
             joins=S.clip_tl_joins,
             on_join=S.open_clip_join,
         ),
-        timeline_actions(
-            S.clip_tl_chosen_kind,
-            on_add=S.open_clip_flow,
-            on_action=S.clip_block_action,
-            label=S.clip_tl_chosen_label,
-            actions=vm.EDITOR_ACTIONS,
-            # ED-13 (criterion 2): «Texto» off with 3 texts, said above the «+»
-            add_off={"media": S.clip_tl_full, "text": S.clip_text_full},
-            add_note=S.clip_tl_add_note,
-        ),
+        # m-25112921 (criterion 9): with both avatar kinds off, «Avatar» reads
+        # «Próximamente» and is disabled — the orbit's labels are fixed strings, so the bar
+        # is built for each case
+        rx.cond(S.clip_avatar_all_soon, _actions(vm.ADD_OPTIONS_SOON), _actions(vm.ADD_OPTIONS)),
         bar_below=True,
+    )
+
+
+def _actions(options: tuple[tuple[str, str, str], ...]) -> rx.Component:
+    return timeline_actions(
+        S.clip_tl_chosen_kind,
+        on_add=S.open_clip_flow,
+        on_action=S.clip_block_action,
+        label=S.clip_tl_chosen_label,
+        actions=vm.EDITOR_ACTIONS,
+        # ED-13 (criterion 2): «Texto» off with 3 texts, said above the «+»;
+        # m-25112921: «Avatar» off while «Próximamente», with 3 on the video or today's cap
+        add_off={
+            "media": S.clip_tl_full,
+            "text": S.clip_text_full,
+            vm.FLOW_AVATAR: S.clip_avatar_add_off,
+        },
+        add_note=S.clip_tl_add_note,
+        add_options=options,
     )
 
 
@@ -856,6 +1158,12 @@ def arma_tu_video(media_body: rx.Component) -> rx.Component:
             rx.cond(S.clip_join_open != "", _join_panel()),
             _problem(),
             rx.text(vm.PREVIEW_FREE, size="1", color=T.TEXT_MUTED),
+            # m-25112921: what the avatars use of the plan, and what others already hold
+            rx.cond(
+                (S.clip_avatar_cost_line != "")
+                & (S.clip_edit_problem[0] != S.clip_avatar_cost_line),
+                rx.text(S.clip_avatar_cost_line, size="1", color=T.TEXT_MUTED),
+            ),
             # m-25114465 (ux review): how to find the joins, until the first one; and,
             # with any join that is not «Corte», that the video takes longer — the line
             # nearest «Crear» on this step (its button is the step frame's)

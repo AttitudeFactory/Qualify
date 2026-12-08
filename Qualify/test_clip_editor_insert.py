@@ -112,8 +112,8 @@ def test_new_files_go_to_the_gap_never_between_two_pieces() -> None:
 
 def test_the_live_line_and_the_drop_words() -> None:
     media = _media()
-    assert vm.added_line(media, [0]) == "Agregaste la foto 1."
-    assert vm.added_line(media, [3]) == "Agregaste el video 4."
+    assert vm.added_line(media, [0]) == "Agregaste Foto 1."
+    assert vm.added_line(media, [3]) == "Agregaste Video 4."
     assert vm.added_line(media, [1, 3]) == "Agregaste 2 fotos o videos."
     assert vm.added_line(media, []) == ""
     wrong = [{"file": {"path": "menu.pdf"}, "errors": [{"code": "file-invalid-type"}]}]
@@ -135,7 +135,7 @@ def test_video_three_held_and_dropped_before_one_changes_the_segments(editor_on:
     CreativeState.drop_clip_block.fn(state, _SECOND, "move", 0.0)
     assert _ids(state) == [_SECOND, _PHOTO, _KEY]
     assert _segment_keys(state) == [_SECOND, _PHOTO, _KEY]
-    assert state.clip_edit_notice == "Moviste el video 1."
+    assert state.clip_edit_notice == "Moviste Video 1."
 
 
 def test_the_arrow_moves_a_block_and_says_so(editor_on: None) -> None:
@@ -143,7 +143,7 @@ def test_the_arrow_moves_a_block_and_says_so(editor_on: None) -> None:
     state = _timeline_state()
     CreativeState.clip_block_key.fn(state, _KEY, "", "ArrowRight")
     assert _ids(state) == [_PHOTO, _SECOND, _KEY]
-    assert state.clip_edit_notice == "Moviste el video 3."
+    assert state.clip_edit_notice == "Moviste Video 3."
     rows = state.clip_tl_media_rows
     assert {row["help"] for row in rows} == {"Usa las flechas para cambiarlo de lugar."}
 
@@ -160,7 +160,7 @@ def test_what_is_chosen_goes_after_the_block_under_the_marker(editor_on: None) -
     # in the order chosen, right after the own video
     assert _ids(state) == [_PHOTO, _KEY, _CAT, _CAT2, _SECOND]
     assert _segment_keys(state) == [_PHOTO, _KEY, _CAT, _CAT2, _SECOND]
-    assert state.clip_edit_notice == "Agregaste la foto 4."
+    assert state.clip_edit_notice == "Agregaste Foto 4."
     # the panel closes: the preview jumps to the first one added (17 s)
     events = CreativeState.done_clip_block.fn(state)
     assert "jump_clip_preview" in str(events)
@@ -212,7 +212,7 @@ def test_a_video_dropped_from_the_computer_lands_where_dropped(
     new = "uploads/t/clip/nuevo.mp4"
     assert _ids(state) == [_PHOTO, new, _KEY]
     assert any(v["key"] == new and v["source"] == "upload" for v in state.clip_videos)
-    assert state.clip_edit_notice == "Agregaste el video 2."
+    assert state.clip_edit_notice == "Agregaste Video 2."
     assert "goTo" in str(events)
     assert state._clip_insert_at == -1
 
@@ -246,7 +246,7 @@ def test_the_refused_file_line_goes_with_the_next_action(editor_on: None) -> Non
     # a move says its own words in its place
     CreativeState.clip_timeline_files_rejected.fn(state, _BAD)
     CreativeState.drop_clip_block.fn(state, _SECOND, "move", 0.0)
-    assert state.clip_edit_notice == "Moviste el video 1."
+    assert state.clip_edit_notice == "Moviste Video 1."
     # …and the next drop starts clean
     CreativeState.clip_timeline_files_rejected.fn(state, _BAD)
     CreativeState.drop_clip_block.fn(state, "", "place", 1.0)
@@ -257,7 +257,7 @@ def test_other_lines_still_last_until_the_next_change(editor_on: None) -> None:
     state = _timeline_state()
     CreativeState.drop_clip_block.fn(state, _SECOND, "move", 0.0)
     CreativeState.select_clip_block.fn(state, _PHOTO)
-    assert state.clip_edit_notice == "Moviste el video 1."
+    assert state.clip_edit_notice == "Moviste Video 1."
 
 
 def test_a_mixed_drop_says_both_once(editor_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -271,7 +271,7 @@ def test_a_mixed_drop_says_both_once(editor_on: None, monkeypatch: pytest.Monkey
         CreativeState.handle_clip_timeline_uploads.fn(state, [_File("nuevo.mp4")])  # type: ignore[arg-type]
     )
     assert state.clip_edit_notice == (
-        "Agregaste el video 2. Ese archivo no es una foto ni un video. Prueba con otro."
+        "Agregaste Video 2. Ese archivo no es una foto ni un video. Prueba con otro."
     )
     CreativeState.select_clip_block.fn(state, _PHOTO)
     assert state.clip_edit_notice == ""

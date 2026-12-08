@@ -179,6 +179,8 @@ def _block(
         row["kind"],
         ("video", media_thumb("", icon="film", **thumb)),
         ("photo", media_thumb("", icon="image", **thumb)),
+        # m-25112921: an avatar block has no picture yet — its person icon and name
+        (vm.AVATAR, media_thumb("", icon="user-round", **thumb)),
         ("text", rx.el.span("Aa", class_name="q-tl__aa")),
         rx.icon("sparkles", size=T.ICON_SM),
     )
@@ -556,7 +558,7 @@ def timeline(
     clicked (or Enter). ``on_key(id, edge, key)``: ←/→/Escape on a block (``edge`` "":
     ←/→ move it, Escape lets it go — §3.7) or on a handle (``edge`` "start"/"end": ←/→ =
     ½ s).
-    ``status``: the live line («Moviste el video 2.»), a polite `role="status"`;
+    ``status``: the live line («Moviste Video 2.»), a polite `role="status"`;
     ``status_action`` sits beside it (the editor's hint). ``on_drag(id, what,
     value)``: a block dropped (ED-10, `assets/timeline-drag.js`) — «move» with the new
     index of a video or photo, «time» with the new start of a text or effect, and
@@ -693,6 +695,7 @@ def timeline_add(
     *,
     off: Mapping[str, Any] | None = None,
     note: rx.Var[str] | str = "",
+    options: Sequence[tuple[str, str, str]] | None = None,
 ) -> rx.Component:
     """«Agregar» with nothing chosen: the kit's `orbit_menu` — «+» turns into «×» and
     opens «Foto o video · Texto · Efecto · Idea» to its right. ``on_add(key)`` OPENS the
@@ -700,8 +703,11 @@ def timeline_add(
     itself. ``off``: an option's key → a `Var[bool]` that turns it off; ``note``: why,
     said on its own line ABOVE the «+» while it is not "" — never beside it, where the
     options open over it (ED-12: «Tu video ya tiene 8 fotos o videos. Quita una para
-    agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`)."""
+    agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`).
+    ``options``: a screen's own options (default `vm.ADD_OPTIONS`; m-25112921: the Clip
+    editor adds «Avatar»)."""
     shut = dict(off or {})
+    offered = vm.ADD_OPTIONS if options is None else tuple(options)
     saying = rx.Var.create(note) != ""
     return rx.el.div(
         rx.cond(
@@ -715,7 +721,7 @@ def timeline_add(
                 vm.ADD_LABEL,
                 [
                     OrbitItem(key, icon, text, on_add(key), disabled=shut.get(key, False))
-                    for key, icon, text in vm.ADD_OPTIONS
+                    for key, icon, text in offered
                 ],
                 # Deivid, 2026-11-16: the options open to the right of the «+», not above it
                 direction="right",
@@ -737,6 +743,7 @@ def timeline_actions(
     actions: dict[str, tuple[tuple[str, str], ...]] | None = None,
     add_off: Mapping[str, Any] | None = None,
     add_note: rx.Var[str] | str = "",
+    add_options: Sequence[tuple[str, str, str]] | None = None,
 ) -> rx.Component:
     """What the owner can do now (§2): with nothing chosen (``kind`` ""), «Agregar»
     (`timeline_add`); with a video, a photo, a text or an effect chosen, its up-to-4
@@ -765,8 +772,8 @@ def timeline_actions(
 
     return rx.match(
         kind,
-        *((key, bar(key)) for key in ("video", "photo", "text", "effect")),
-        timeline_add(on_add, off=add_off, note=add_note),
+        *((key, bar(key)) for key in ("video", "photo", "text", "effect", vm.AVATAR)),
+        timeline_add(on_add, off=add_off, note=add_note, options=add_options),
     )
 
 

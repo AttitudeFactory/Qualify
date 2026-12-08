@@ -66,7 +66,8 @@ FADE = "fundido"
 WIPE = "barrido"
 #: In the order the join offers them.
 KINDS: tuple[str, ...] = (CUT, FADE, WIPE)
-#: A block kind whose joins stay «Corte» (the avatar is not on main yet: the rule waits).
+#: A block kind whose joins stay «Corte» (m-25112921: `clip_avatar_vm.KIND`; the server
+#: refuses anything else beside it, `avatar_join_cut_only`).
 AVATAR_KIND = "avatar"
 #: Frames per second of the Clip's blocks (the speed step's; the server counts in them).
 _FPS_FALLBACK = 30
@@ -506,7 +507,7 @@ def has_length(item: Mapping[str, object]) -> bool:
         if item.get("kind") == "photo":
             return round(float(item.get("dur") or 0.0), 2) > 0  # type: ignore[arg-type]
         if item.get("kind") == AVATAR_KIND:
-            return True  # not on main yet: kept, so the joins beside it stay «Corte»
+            return True  # its estimate is a stretch: the joins beside it stay «Corte»
         start = round(float(item.get("src_start") or 0.0), 2)  # type: ignore[arg-type]
         return round(float(item.get("src_end") or 0.0), 2) > start  # type: ignore[arg-type]
     except (TypeError, ValueError):

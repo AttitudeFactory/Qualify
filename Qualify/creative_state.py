@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 import logging
 import math
@@ -98,6 +99,7 @@ from qualify_creative.schemas import (
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import (
+    clip_avatar_vm,
     clip_editor_vm,
     clip_gallery_vm,
     clip_joins_vm,
@@ -146,6 +148,7 @@ from .creative_provider import (
     approve_draft,
     approve_draft_version,
     approve_voice,
+    avatar_plan_seconds,
     brand_character,
     brand_cta_patterns,
     brand_media,
@@ -154,6 +157,8 @@ from .creative_provider import (
     business_kind,
     cancel_draft_queue,
     catalog_products,
+    clip_avatar_kinds,
+    clip_avatar_reads,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -180,6 +185,7 @@ from .creative_provider import (
     route_options_for,
     save_kit,
     submit_brief,
+    submit_clip_with_avatars,
     submit_parts_brief,
     template_blocker,
     voice_options,
@@ -1915,6 +1921,34 @@ class CreativeState(rx.State):
     clip_join_open: str = ""
     #: The owner already chose a join once: the line on how to find them goes (ux review).
     clip_join_used: bool = False
+    #: m-25112921 «+ Avatar» (`clip_avatar_vm`): up to 3 avatars chosen before «Crear»,
+    #: each `{uid, kind, script, voice, prompt, image_key, image_name, rights, brand, at}`
+    #: (strings; `at` = before which of the owner's blocks). Once its script is written it
+    #: is a block of «Fotos y videos». Always a new list.
+    clip_avatars: list[dict[str, str]] = []
+    #: The avatar whose tab is open ("" = none).
+    clip_avatar_uid: str = ""
+    #: Its tab's step (Deivid: 1 who speaks, 2 what it says, 3 the voice) and why
+    #: «Siguiente» did not go on ("" = nothing).
+    clip_avatar_step: int = 1
+    clip_avatar_step_error: str = ""
+    #: The open avatar was reopened with «Editar avatar» (ux review: it starts at «¿Qué
+    #: dice?», «Listo» on every step, no daily line).
+    clip_avatar_editing: bool = False
+    #: The free reads before «Crear» (`creative_provider.clip_avatar_reads`): each kind's
+    #: switch, today's avatars and the cap, the brand's own avatar, the month's room.
+    clip_avatar_enabled: dict[str, bool] = {}
+    clip_avatar_used: int = 0
+    clip_avatar_cap: int = 0
+    clip_avatar_counts_read: bool = False
+    clip_avatar_brand_ready: bool = False
+    #: `AvatarQuota` as plain numbers ({} = no monthly limit or not read).
+    clip_avatar_quota: dict[str, int] = {}
+    #: The avatar a refusal of «Crear» is about (`block`), marked in its tab.
+    clip_avatar_error_uid: str = ""
+    #: The same «Crear»'s `request_key` (a second tap returns the same Clip); a new one
+    #: once a Clip was made.
+    _clip_avatar_request: str = ""
     #: ED-10's one text (legacy, see `clip_text_start`).
     clip_overlay_text: str = ""
     clip_text_place: str = "bottom"
@@ -4232,7 +4266,9 @@ class CreativeState(rx.State):
             self._back_to_form()
         self.gen_category = category
         self.gen_step = 0
-        return _with_scroll(self._set_kind(_CATEGORY_KIND[category]))
+        events = self._set_kind(_CATEGORY_KIND[category])
+        self._clip_avatar_drop_hidden()  # m-25112921: avatars live on «Arma tu video» only
+        return _with_scroll(events)
 
     @rx.event
     def choose_video_type(self, video_type: str) -> _Events:
@@ -4241,7 +4277,9 @@ class CreativeState(rx.State):
             return None
         self.gen_mode = "create"
         self.gen_category = "video"
-        return self._set_kind(video_type)
+        events = self._set_kind(video_type)
+        self._clip_avatar_drop_hidden()  # m-25112921: avatars live on «Arma tu video» only
+        return events
 
     @rx.event
     def open_create_options(self) -> rx.event.EventSpec | None:
@@ -4347,6 +4385,9 @@ class CreativeState(rx.State):
         self.reel_parts_notice = ""
         if self.reel_edit_open and not self.reel_edit_new and self.reel_edit_key not in keys:
             self._clear_reel_edit()
+        # m-25112921: a video by parts (from a reel or not) has no avatars — last, once
+        # everything the editor's switch reads is in place
+        self._clip_avatar_drop_hidden()
 
     def _refresh_part_rows(self) -> None:
         """The parts list's rows — a new part says «con tu marca» without a product."""
@@ -6767,6 +6808,11 @@ class CreativeState(rx.State):
         media = clip_photos_vm.apply_photo_settings(
             media, self.clip_photo_seconds, self.clip_photo_turns
         )
+        # m-25112921: each written avatar, before the owner's block at its `at` — at its
+        # estimate, so the rows, the preview, the recipe the editor checks and the joins
+        # (only «Corte» beside it) all see the video the server will make
+        if self.clip_avatars and self.clip_editor_shown:
+            media = clip_avatar_vm.with_avatars(media, self.clip_avatars)
         # m-25114465: each join's choice, on the block after it (and its overlap on the
         # block before): every reader then lays the blocks as the video comes out
         return clip_joins_vm.apply_joins(
@@ -7757,6 +7803,11 @@ class CreativeState(rx.State):
         self.clip_join_dirs = {}
         self.clip_join_used = False
         self.clip_join_open = ""
+        # m-25112921: a new piece starts with no avatar
+        self.clip_avatars = []
+        self.clip_avatar_uid = ""
+        self.clip_avatar_error_uid = ""
+        self._clip_avatar_request = ""
         self.clip_effect_ids = []
         self.clip_effect_uses = []
         self.clip_effect_parts = []
@@ -7854,8 +7905,9 @@ class CreativeState(rx.State):
             and not (broken and key == own)
             for key in unmeasured
         )
-        return clip_editor_vm.recipe_problem(
-            self._clip_edit_recipe(),
+        recipe = self._clip_edit_recipe()
+        found = clip_editor_vm.recipe_problem(
+            recipe,
             unmeasured=unmeasured,
             waiting=waiting,
             not_in_video=clip_editor_vm.ai_only(
@@ -7864,6 +7916,14 @@ class CreativeState(rx.State):
             speed_offered=self._clip_fast_allowed(),
             texts_line=self._clip_text_problem(media),
         )
+        if found[0] or not self.clip_avatars:
+            return found
+        # m-25112921: what the server would refuse in the avatars, said before «Crear»
+        words, _uid = self._clip_avatar_problem(recipe)
+        if words:
+            return words, "warn"
+        cost, short = self._clip_avatar_cost()
+        return (cost, "warn") if short else ("", "")
 
     @rx.var
     def clip_edit_problem(self) -> list[str]:
@@ -7890,7 +7950,11 @@ class CreativeState(rx.State):
         with it still reads (`MediaInputs` ignores unknown keys)."""
         if not self._clip_local():
             return {}
-        data = editor_contract.to_dict(self._clip_edit_recipe())
+        recipe = self._clip_edit_recipe()
+        # m-25112921: the avatars go apart (`_clip_avatar_placements`); the brief keeps
+        # the owner's stretches, its texts and effects on the timeline the owner saw
+        owner, _places = clip_avatar_vm.split_segments(recipe.segments)
+        data = editor_contract.to_dict(dataclasses.replace(recipe, segments=owner))
         return {
             "clip_reference_mode": "local",
             "segments": data["segments"],
@@ -7899,6 +7963,502 @@ class CreativeState(rx.State):
             "clip_audio": False,
             "clip_subtitles": False,
         }
+
+    # -- m-25112921 «+ Avatar»: an avatar chosen before the Clip's first «Crear» --------
+    # (`clip_avatar_vm`; the contract is `docs/contrato-avatar-primer-crear.md` §1)
+
+    def _clip_avatar_entry(self, uid: str) -> dict[str, str] | None:
+        return next((e for e in self.clip_avatars if uid and e.get("uid") == uid), None)
+
+    def _clip_avatar_put(self, uid: str, **fields: str) -> None:
+        """One avatar's fields changed (always a new list: Reflex sees it)."""
+        self.clip_avatars = [
+            {**e, **fields} if e.get("uid") == uid else e for e in self.clip_avatars
+        ]
+        if self.clip_avatar_error_uid == uid:
+            self.clip_avatar_error_uid = ""
+        self.create_error = ""
+
+    def _clip_avatar_off(self) -> str:
+        """Why «+ Avatar» adds nothing now ("" = it does): both kinds «Próximamente», 3 on
+        this video, or today's cap — the server's own numbers (`avatar_daily_left`)."""
+        return clip_avatar_vm.add_reason(
+            self._clip_avatar_kinds_now(),
+            count=len(clip_avatar_vm.shown(self.clip_avatars)),
+            used=self.clip_avatar_used,
+            cap=self.clip_avatar_cap,
+            read=self.clip_avatar_counts_read,
+        )
+
+    def _clip_avatar_blocked(self) -> bool:
+        """«Avatar» is off in «Agregar»: both kinds off (the ticket: «Avatar» completo sale
+        «Próximamente», disabled — the option's own label says it, nothing opens), 3 on
+        the video or today's cap."""
+        if not self.clip_editor_shown:
+            return False
+        return bool(self._clip_avatar_off())
+
+    def _clip_avatar_note(self) -> str:
+        """Why «Avatar» is off, said above «Agregar» — never for «Próximamente», which its
+        own label says."""
+        if not any(self._clip_avatar_kinds_now().values()):
+            return ""
+        return self._clip_avatar_off() if self._clip_avatar_blocked() else ""
+
+    def _clip_avatar_kinds_now(self) -> dict[str, bool]:
+        """Each kind's switch: as last read, else read now (free, no network)."""
+        if self.clip_avatar_enabled:
+            return dict(self.clip_avatar_enabled)
+        return clip_avatar_kinds()
+
+    def _clip_avatar_new(self) -> str:
+        """A new avatar, of the first kind on, AFTER the block under the marker (as «+ Foto
+        o video» puts one: `index_after_playhead`) — measured on the track as it is drawn,
+        avatars included, and counted in the owner's blocks only (`anchor_at`). Its block
+        shows once its script is written. Its uid ("" = none put)."""
+        kind = clip_avatar_vm.first_enabled(self._clip_avatar_kinds_now())
+        if not kind:
+            return ""
+        media = self._clip_tl_media()
+        place = clip_avatar_vm.anchor_at(
+            media, clip_editor_vm.index_after_playhead(media, self.clip_edit_playhead)
+        )
+        uid = uuid4().hex[:8]
+        entry = {
+            "uid": uid,
+            "kind": kind,
+            "script": "",
+            "voice": clip_avatar_vm.VOICE_DEFAULT_ID,
+            "prompt": "",
+            "image_key": "",
+            "image_name": "",
+            "rights": "",
+            "brand": "1"
+            if kind == clip_avatar_vm.ANIMATED and self.clip_avatar_brand_ready
+            else "",
+            **place,
+            "new": "1",
+            "step": "1",
+        }
+        self.clip_avatars = [*self.clip_avatars, entry]
+        self.clip_avatar_uid = uid
+        self.clip_avatar_editing = False
+        self.clip_avatar_step = 1
+        self.clip_avatar_step_error = ""
+        return uid
+
+    def _clip_avatar_tidy(self) -> None:
+        """The avatar's tab closes («Listo», ✕, Escape, the backdrop). An avatar with
+        nothing written goes; one with something but no script yet stays as a draft (not
+        a block: «+ Avatar» reopens it, ux review), and the live line says so; a NEW one
+        with its script is in the video: «Pusiste Avatar 1 en tu video.»."""
+        if clip_editor_vm.flow_of(self.clip_edit_block) != clip_editor_vm.FLOW_AVATAR:
+            return
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        uid = str((current or {}).get("uid") or "")
+        written = bool(current) and bool(str(current.get("script") or "").strip())  # type: ignore[union-attr]
+        was_new = bool(current) and current.get("new") == "1" and not self.clip_avatar_editing  # type: ignore[union-attr]
+        self.clip_avatars = [
+            {k: v for k, v in e.items() if k != "new"} if e.get("uid") == uid and written else e
+            for e in clip_avatar_vm.kept(self.clip_avatars)
+        ]
+        if current is not None and not written and clip_avatar_vm.has_content(current):
+            self._clip_notice_done()
+            self.clip_edit_notice = clip_avatar_vm.DRAFT_KEPT_LINE
+        elif written and was_new:
+            number = next(
+                (
+                    int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
+                    for m in self._clip_tl_media()
+                    if m.get("id") == clip_avatar_vm.block_id(uid)
+                ),
+                0,
+            )
+            if number:
+                self._clip_notice_done()
+                self.clip_edit_notice = clip_avatar_vm.put_line(number)
+        self.clip_avatar_uid = ""
+        self.clip_avatar_editing = False
+
+    def _clip_avatar_action(self, label: str, uid: str) -> list[rx.event.EventSpec]:
+        """An avatar's bar: «Editar avatar» opens its tab; «Quitar» takes it off the video
+        (nothing was created or charged: it only lived on this screen)."""
+        if label == clip_avatar_vm.EDIT:
+            # ux review: back in at «¿Qué dice?» (what is most often changed), everything
+            # filled; «Atrás» changes who speaks, «Listo» on every step
+            self.clip_avatar_uid = uid
+            self.clip_avatar_editing = True
+            self.clip_avatar_step = 2
+            self.clip_avatar_step_error = ""
+            return [
+                *self._clip_open_flow(clip_editor_vm.FLOW_AVATAR),
+                rx.call_script(clip_avatar_vm.focus_script(2)),
+            ]
+        if label != clip_editor_vm.REMOVE:
+            return []
+        track, place = self._clip_track_place(self.clip_edit_block)
+        media = self._clip_tl_media()
+        # Deivid (option A): «Quitaste Avatar 1.» — its number among the avatars
+        number = next(
+            (
+                int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
+                for m in media
+                if m["id"] == clip_avatar_vm.block_id(uid)
+            ),
+            0,
+        )
+        self.clip_avatars = [e for e in self.clip_avatars if e.get("uid") != uid]
+        if self.clip_avatar_uid == uid:
+            self.clip_avatar_uid = ""
+        if self.clip_avatar_error_uid == uid:
+            self.clip_avatar_error_uid = ""
+        self.create_error = ""
+        self._clip_notice_done()
+        self.clip_edit_notice = (
+            clip_editor_vm.removed_line(clip_avatar_vm.KIND, number) if number else ""
+        )
+        return self._clip_removed(track, place)
+
+    def _clip_avatar_problem(
+        self, recipe: editor_contract.PartRecipe | None = None
+    ) -> tuple[str, str]:
+        """What the server would refuse in the avatars (`clip_avatar_vm.plan_problem`),
+        on the recipe the editor checks — `(words, uid)`."""
+        recipe = recipe if recipe is not None else self._clip_edit_recipe()
+        return clip_avatar_vm.plan_problem(
+            self.clip_avatars,
+            recipe.segments,
+            recipe.effects,
+            enabled=self._clip_avatar_kinds_now(),
+            brand_ready=self.clip_avatar_brand_ready,
+            used=self.clip_avatar_used,
+            cap=self.clip_avatar_cap,
+            read=self.clip_avatar_counts_read,
+        )
+
+    def _clip_avatar_requests(self) -> list[dict[str, Any]]:
+        return [clip_avatar_vm.request_fields(e) for e in clip_avatar_vm.shown(self.clip_avatars)]
+
+    def _clip_avatar_cost(self) -> tuple[str, bool]:
+        """What the avatars use of the month (`avatar_quota`, `plan_seconds`)."""
+        quota = self.clip_avatar_quota
+        written = clip_avatar_vm.shown(self.clip_avatars)
+        if not written or not quota:
+            return "", False
+        left, free = int(quota.get("left", -1)), int(quota.get("free", -1))
+        return clip_avatar_vm.cost_line(
+            seconds=avatar_plan_seconds(self._clip_avatar_requests()),
+            blocks=len(written),
+            video_in_seconds=bool(quota.get("in_seconds")),
+            left=None if left < 0 else left,
+            free=None if free < 0 else free,
+            pending_seconds=int(quota.get("pending_seconds", 0)),
+            pending_blocks=int(quota.get("pending_blocks", 0)),
+        )
+
+    def _clip_avatar_placements(self) -> list[dict[str, Any]]:
+        """«Crear»'s avatars: each `{"block": …, "at": …}` in the timeline's order, `at`
+        read from the recipe the editor checked (`split_segments`)."""
+        if not self._clip_local() or not clip_avatar_vm.shown(self.clip_avatars):
+            return []
+        _owner, places = clip_avatar_vm.split_segments(self._clip_edit_recipe().segments)
+        return clip_avatar_vm.placements(self.clip_avatars, places)
+
+    @rx.var
+    def clip_avatar_add_note(self) -> str:
+        """Why «+ Avatar» is off ("" = on), said above «Agregar» and in its tab."""
+        if not self.clip_editor_shown:
+            return ""
+        return self._clip_avatar_off()
+
+    @rx.var
+    def clip_avatar_add_off(self) -> bool:
+        """«Avatar» in «Agregar» cannot be chosen (`_clip_avatar_blocked`)."""
+        return self._clip_avatar_blocked()
+
+    @rx.var
+    def clip_avatar_all_soon(self) -> bool:
+        """Both kinds off: «Avatar» itself is «Próximamente»."""
+        return not any(self._clip_avatar_kinds_now().values())
+
+    @rx.var
+    def clip_avatar_current(self) -> dict[str, str]:
+        """The avatar whose tab is open ({} = none)."""
+        return dict(self._clip_avatar_entry(self.clip_avatar_uid) or {})
+
+    @rx.var
+    def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
+        """«Presentador» / «Avatar animado», each «Próximamente» while its switch is off."""
+        current = self._clip_avatar_entry(self.clip_avatar_uid) or {}
+        return clip_avatar_vm.kind_rows(self._clip_avatar_kinds_now(), current.get("kind", ""))
+
+    @rx.var
+    def clip_avatar_seconds_line(self) -> str:
+        """The script's counter while it is written: «≈ 18 de 30 segundos»."""
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        if current is None:
+            return ""
+        return clip_avatar_vm.seconds_line(clip_avatar_vm.script_seconds(current.get("script", "")))
+
+    @rx.var
+    def clip_avatar_too_long(self) -> str:
+        """Over 30 s read aloud, before «Crear»: the ticket's words (`TOO_LONG_LINE`; a
+        `too_long` refusal of «Crear» shows the server's `owner_message`)."""
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        if current is None or not clip_avatar_vm.too_long(current.get("script", "")):
+            return ""
+        return clip_avatar_vm.TOO_LONG_LINE
+
+    @rx.var
+    def clip_avatar_block_use(self) -> str:
+        """«Este bloque usa 18 segundos de tu cupo de video» — the open avatar's, or the
+        chosen avatar block's ("" with nothing written)."""
+        uid = self.clip_avatar_uid
+        if clip_editor_vm.flow_of(self.clip_edit_block) != clip_editor_vm.FLOW_AVATAR:
+            uid = clip_avatar_vm.uid_of(self.clip_edit_block)
+        current = self._clip_avatar_entry(uid)
+        if current is None or not str(current.get("script") or "").strip():
+            return ""
+        if self.clip_avatar_quota and not self.clip_avatar_quota.get("in_seconds"):
+            return ""  # a plan that counts videos: seconds would say nothing (ux review)
+        return clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(current))
+
+    @rx.var
+    def clip_avatar_entry_problem(self) -> str:
+        """What the open avatar still lacks ("" = nothing; once something is written)."""
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        if current is None or not str(current.get("script") or "").strip():
+            return ""
+        problem = clip_avatar_vm.entry_problem(
+            current,
+            enabled=self._clip_avatar_kinds_now(),
+            brand_ready=self.clip_avatar_brand_ready,
+        )
+        return "" if problem == clip_avatar_vm.TOO_LONG_LINE else problem
+
+    @rx.var
+    def clip_avatar_marked(self) -> bool:
+        """«Crear» was refused about the open avatar (`block`)."""
+        return bool(self.clip_avatar_uid) and self.clip_avatar_error_uid == self.clip_avatar_uid
+
+    @rx.var
+    def clip_avatar_daily_line(self) -> str:
+        """«Hoy puedes crear 2 avatares más.» — today's cap read from the server ("" while
+        unread or with both kinds off). ux review: only for a NEW avatar still without its
+        script — never while one is edited."""
+        if not self.clip_avatar_counts_read or not any(self._clip_avatar_kinds_now().values()):
+            return ""
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        if current is not None and (
+            self.clip_avatar_editing or str(current.get("script") or "").strip()
+        ):
+            return ""
+        return clip_avatar_vm.daily_left_line(
+            self.clip_avatar_used,
+            self.clip_avatar_cap,
+            len(clip_avatar_vm.shown(self.clip_avatars)),
+        )
+
+    @rx.var
+    def clip_avatar_cost_line(self) -> str:
+        """What the avatars use of the plan and what others already hold (beside the
+        editor's cost line), "" with no avatar or a month with no limit."""
+        return self._clip_avatar_cost()[0]
+
+    @rx.var(cache=False)
+    def clip_avatar_summary_cost(self) -> str:
+        """On the summary, before «Crear», beside `gen_creations_notice`: the avatars' use
+        of the plan ("" when it does not reach: the problem above «Crear» says so)."""
+        if not self.clip_avatars or self.brief_kind != "clip":
+            return ""  # the usual case, before anything else is read
+        if not self._on_summary() or not self._clip_local():
+            return ""
+        words, short = self._clip_avatar_cost()
+        return "" if short else words
+
+    @rx.var
+    def clip_avatar_voices(self) -> list[dict[str, str]]:
+        """«Voz»: the default one, the brand's own when it is ready, the public ones."""
+        return [
+            {
+                "id": clip_avatar_vm.VOICE_DEFAULT_ID or "default",
+                "name": clip_avatar_vm.VOICE_DEFAULT_NAME,
+            },
+            *({"id": v["id"], "name": v["name"]} for v in self.voice_options),
+        ]
+
+    @rx.var
+    def clip_avatar_voice_value(self) -> str:
+        current = self._clip_avatar_entry(self.clip_avatar_uid) or {}
+        return str(current.get("voice") or "") or "default"
+
+    @rx.event(background=True)
+    async def load_clip_avatar_reads(self) -> None:
+        """The free reads before «Crear» (`clip_avatar_reads`): switches, today's cap, the
+        brand's own avatar, the month's room. A failed read leaves the counts unknown."""
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        tenant_id, brand_id, _user = ids
+        try:
+            reads = await asyncio.to_thread(clip_avatar_reads, tenant_id, brand_id)
+        except Exception as exc:  # noqa: BLE001 — «Crear» still checks on the server
+            logger.warning("clip avatar reads failed: %s", type(exc).__name__)
+            return
+        quota = reads.quota
+        async with self:
+            self.clip_avatar_enabled = dict(reads.enabled)
+            self.clip_avatar_used = int(reads.used)
+            self.clip_avatar_cap = int(reads.cap)
+            self.clip_avatar_counts_read = bool(reads.read) and any(reads.enabled.values())
+            self.clip_avatar_brand_ready = bool(reads.brand_ready)
+            self.clip_avatar_quota = (
+                {}
+                if quota is None
+                else {
+                    "pending_blocks": int(quota.pending_blocks),
+                    "pending_seconds": int(quota.pending_seconds),
+                    "in_seconds": 1 if quota.video_in_seconds else 0,
+                    "left": -1 if quota.left is None else int(quota.left),
+                    "free": -1 if quota.free is None else int(quota.free),
+                }
+            )
+
+    @rx.event
+    def set_clip_avatar_kind(self, kind: str | list[str]) -> None:
+        """«Presentador» / «Avatar animado» — never one «Próximamente»."""
+        value = kind[0] if isinstance(kind, list) and kind else kind
+        if not isinstance(value, str) or not self._clip_avatar_entry(self.clip_avatar_uid):
+            return
+        if not self._clip_avatar_kinds_now().get(value):
+            return
+        fields = {"kind": value}
+        if value == clip_avatar_vm.ANIMATED and self.clip_avatar_brand_ready:
+            current = self._clip_avatar_entry(self.clip_avatar_uid) or {}
+            if not current.get("image_key"):
+                fields["brand"] = "1"
+        self._clip_avatar_put(self.clip_avatar_uid, **fields)
+
+    @rx.event
+    def set_clip_avatar_script(self, text: str) -> None:
+        """What the avatar says — its block and its counter follow as it is written."""
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        self._clip_avatar_put(
+            self.clip_avatar_uid, script=str(text or "")[: clip_avatar_vm.server.SCRIPT_MAX]
+        )
+
+    @rx.event
+    def set_clip_avatar_prompt(self, text: str) -> None:
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        self._clip_avatar_put(self.clip_avatar_uid, prompt=str(text or ""))
+
+    @rx.event
+    def set_clip_avatar_voice(self, value: str | list[str]) -> None:
+        """«Voz»: the default one (None), the brand's (`"brand"`) or a public one — only
+        what the list offers."""
+        voice = value[0] if isinstance(value, list) and value else value
+        if not isinstance(voice, str) or self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        known = {v["id"] for v in self.voice_options}
+        chosen = "" if voice == "default" else voice
+        if chosen and chosen not in known:
+            return
+        self._clip_avatar_put(self.clip_avatar_uid, voice=chosen)
+
+    @rx.event
+    def set_clip_avatar_brand(self, value: bool) -> None:
+        """«Usar el avatar de tu marca» (only once it is ready)."""
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        on = bool(value) and self.clip_avatar_brand_ready
+        self._clip_avatar_put(self.clip_avatar_uid, brand="1" if on else "")
+
+    @rx.event
+    def set_clip_avatar_rights(self, value: bool) -> None:
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        self._clip_avatar_put(self.clip_avatar_uid, rights="1" if value else "")
+
+    @rx.event
+    async def handle_clip_avatar_upload(self, files: list[rx.UploadFile]) -> None:
+        """The animated avatar's own image (CM-9 `save_upload`, the business's own
+        prefix): the server checks it is the business's before anything is written."""
+        uid = self.clip_avatar_uid
+        if self._clip_avatar_entry(uid) is None:
+            return
+        saved = await self._save_uploads(files[:1])
+        if saved:
+            key, name = saved[0]
+            self._clip_avatar_put(uid, image_key=key, image_name=name, brand="")
+
+    @rx.event
+    def clear_clip_avatar_image(self) -> None:
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None:
+            return
+        self._clip_avatar_put(self.clip_avatar_uid, image_key="", image_name="", rights="")
+
+    # -- the avatar's tab in 3 steps (Deivid): who speaks · what it says · the voice ----
+
+    @rx.var
+    def clip_avatar_step_label(self) -> str:
+        """«Paso 2 de 3»."""
+        return clip_avatar_vm.step_label(self.clip_avatar_step)
+
+    @rx.var
+    def clip_avatar_step_title(self) -> str:
+        """The step's heading («¿Quién habla?», «¿Qué dice?», «Elige la voz»)."""
+        return clip_avatar_vm.STEP_TITLES.get(self.clip_avatar_step, "")
+
+    @rx.event
+    def next_clip_avatar_step(self) -> list[rx.event.EventSpec]:
+        """«Siguiente»: on only when the step has what it needs, else it says why (and
+        stays); on the last step it is «Listo» (`done_clip_block`)."""
+        current = self._clip_avatar_entry(self.clip_avatar_uid)
+        if current is None:
+            return []
+        problem = clip_avatar_vm.step_problem(
+            current,
+            self.clip_avatar_step,
+            enabled=self._clip_avatar_kinds_now(),
+            brand_ready=self.clip_avatar_brand_ready,
+        )
+        if problem:
+            self.clip_avatar_step_error = problem
+            return []
+        self.clip_avatar_step_error = ""
+        self.clip_avatar_step = min(self.clip_avatar_step + 1, clip_avatar_vm.STEPS)
+        self._clip_avatar_keep_step()
+        return [rx.call_script(clip_avatar_vm.focus_script(self.clip_avatar_step))]
+
+    def _clip_avatar_keep_step(self) -> None:
+        """Where the open avatar's steps are: a draft reopens there."""
+        uid = self.clip_avatar_uid
+        self.clip_avatars = [
+            {**e, "step": str(self.clip_avatar_step)} if e.get("uid") == uid else e
+            for e in self.clip_avatars
+        ]
+
+    @rx.event
+    def back_clip_avatar_step(self) -> list[rx.event.EventSpec]:
+        """«Atrás»: the step before; what was written stays."""
+        if self._clip_avatar_entry(self.clip_avatar_uid) is None or self.clip_avatar_step <= 1:
+            return []
+        self.clip_avatar_step_error = ""
+        self.clip_avatar_step -= 1
+        self._clip_avatar_keep_step()
+        return [rx.call_script(clip_avatar_vm.focus_script(self.clip_avatar_step))]
+
+    def _clip_avatar_drop_hidden(self) -> None:
+        """The editor went away (another kind of piece, a reel's replica, a video by
+        parts) with avatars written: they only exist on «Arma tu video», so they go — and
+        the live line says so; never lost in silence."""
+        if self.clip_avatars and not self.clip_editor_shown:
+            self.clip_avatars = []
+            self.clip_avatar_uid = ""
+            self.clip_avatar_error_uid = ""
+            self.clip_edit_notice = clip_avatar_vm.DROPPED_LINE
 
     async def _clip_preview_tenant(self) -> UUID | None:
         """The session's own business — never one the browser names."""
@@ -8800,6 +9360,8 @@ class CreativeState(rx.State):
         from .gen_gallery_pick_state import GenGalleryPickState  # noqa: PLC0415
 
         media = clip_editor_vm.flow_of(self.clip_edit_block) == clip_editor_vm.FLOW_MEDIA
+        # m-25112921: an avatar left with nothing to say is not a block: it goes
+        self._clip_avatar_tidy()
         events: list[Any] = list(self._clip_choose("", keep_aim=True))
         if media:
             self._stop_playing()
@@ -8881,7 +9443,8 @@ class CreativeState(rx.State):
         events: list[Any] = list(self._clip_choose(clip_editor_vm.FLOW_MARK + flow))
         if flow == clip_editor_vm.FLOW_EFFECT and not already:
             # ED-04: «¿En qué partes va?» opens on the block that was chosen, else on all
-            ids = self._clip_media_ids()
+            # (m-25112921: the owner's blocks — never an avatar)
+            ids = clip_avatar_vm.owner_ids(self._clip_tl_media())
             self.clip_effect_parts = [before] if before in ids else ids
             self.clip_effect_error = ""
             if not self.clip_effect_category_read:
@@ -8909,6 +9472,14 @@ class CreativeState(rx.State):
                         rx.call_script(clip_editor_vm.jump_script(self.clip_edit_playhead))
                     )
                 events.append(rx.call_script(clip_texts_vm.focus_field_script()))
+        if flow == clip_editor_vm.FLOW_AVATAR:
+            # m-25112921: «+ Avatar» puts a new avatar before the block under the marker
+            # (none while it is off: the tab says why); «Editar avatar» opens the one chosen
+            if not self._clip_avatar_entry(self.clip_avatar_uid) and not self._clip_avatar_off():
+                self._clip_avatar_new()
+            events.append(CreativeState.load_clip_avatar_reads)
+            if not self.voice_options:
+                events.append(CreativeState.load_voice_options)
         return events
 
     @rx.event
@@ -8925,6 +9496,16 @@ class CreativeState(rx.State):
             return []
         if flow == clip_editor_vm.FLOW_TEXT and self.clip_text_full:
             return []
+        if flow == clip_editor_vm.FLOW_AVATAR:
+            if self._clip_avatar_blocked():
+                return []  # «Próximamente», 3 on the video or today's cap: nothing opens
+            # «+ Avatar» reopens the draft left half done (ux review: at its step, filled),
+            # else it is a new one
+            draft = clip_avatar_vm.draft_of(self.clip_avatars)
+            self.clip_avatar_uid = str(draft.get("uid") or "") if draft else ""
+            self.clip_avatar_editing = False
+            self.clip_avatar_step = clip_avatar_vm.step_of(draft) if draft else 1
+            self.clip_avatar_step_error = ""
         return self._clip_open_flow(flow)
 
     @rx.event
@@ -8953,11 +9534,16 @@ class CreativeState(rx.State):
     def _clip_move_media(self, block_id: str, index: int) -> None:
         """A video or a photo to its new place on the timeline: the Clip's order of
         files follows (the AI's opening and closing frames too, as in «Orden de tu
-        video»), with «Moviste el video 2.»."""
+        video»), with «Moviste Video 2.»."""
         media = self._clip_tl_media()
-        moved = timeline_vm.move_to(media, block_id, index)  # type: ignore[arg-type]
-        if [item["id"] for item in moved] == [item["id"] for item in media]:
+        moved_all = timeline_vm.move_to(media, block_id, index)  # type: ignore[arg-type]
+        if [item["id"] for item in moved_all] == [item["id"] for item in media]:
             return
+        # m-25112921: an avatar's place is `at` — how many of the owner's blocks go before
+        # it —, so moving it (or a block past it) changes it; the owner's own order is the
+        # rest, as before
+        places = clip_avatar_vm.places_after_move(moved_all)  # type: ignore[arg-type]
+        moved = clip_avatar_vm.owner_media(moved_all)  # type: ignore[arg-type]
         # the pieces «Cortar» made of the own video stay side by side (the recipe is
         # the own video's pieces in order; the other files are references): a move
         # that would split them up is not taken
@@ -8965,6 +9551,23 @@ class CreativeState(rx.State):
         at = [i for i, item in enumerate(moved) if own and item["key"] == own]
         if at and at[-1] - at[0] + 1 != len(at):
             return
+        if places:
+            # each avatar's place as the new order lays it (`at`, and its neighbours)
+            now = clip_avatar_vm.anchored(self.clip_avatars, media)  # type: ignore[arg-type]
+            after = clip_avatar_vm.anchored(self.clip_avatars, moved_all)  # type: ignore[arg-type]
+            if clip_avatar_vm.uid_of(block_id):
+                if after == now:
+                    return  # it lands where it was: nothing changed, nothing said
+                before = self._clip_edit_snapshot()
+                self.clip_avatars = after
+                self._clip_edit_changed(before)
+                # said from the track as it is NOW (its number among the avatars, new)
+                self.clip_edit_notice = timeline_vm.moved_text(
+                    self._clip_tl_media(),  # type: ignore[arg-type]
+                    block_id,
+                )
+                return
+            self.clip_avatars = after
         before = self._clip_edit_snapshot()
         mapping: dict[str, list[str]] = {}
         if len(self.clip_cut_pieces) > 1:
@@ -8980,7 +9583,7 @@ class CreativeState(rx.State):
         self._clip_effects_follow(mapping)
         self._clip_edit_changed(before)
         if self.clip_edit_notice:
-            self.clip_edit_notice = timeline_vm.moved_text(moved, block_id)  # type: ignore[arg-type]
+            self.clip_edit_notice = timeline_vm.moved_text(moved_all, block_id)  # type: ignore[arg-type]
         pieces_now = [str(moved[i]["id"]) for i in at]
         if self.clip_edit_block in pieces_now:
             # a piece's id is its place: the chosen piece keeps being the chosen one
@@ -9001,7 +9604,7 @@ class CreativeState(rx.State):
         """Files the Clip did not hold before (`clip_sequence` does not know them yet)
         go to the block aimed at, in the order they came; the next ones go after them.
         The preview jumps to the first one (`_clip_jump_s`) and the live line says it
-        («Agregaste la foto 2.»). Nothing aimed (-1): they go where `_clip_strip` puts
+        («Agregaste Foto 2.»). Nothing aimed (-1): they go where `_clip_strip` puts
         them, as before."""
         at = self._clip_insert_at
         if at < 0:
@@ -9013,6 +9616,16 @@ class CreativeState(rx.State):
             return
         media = self._clip_tl_media()
         keys = [item["key"] for item in strip]
+        if self.clip_avatars:
+            # m-25112921: the avatars' neighbours are read again on the track with what
+            # is new already at its place — a photo put right after an avatar (the marker
+            # on it) stays after it, never jumps before it
+            new = set(fresh)
+            base = [m for m in media if str(m.get("key")) not in new]
+            going = [m for m in media if str(m.get("key")) in new]
+            spot = min(max(int(at), 0), len(base))
+            layout = [*base[:spot], *going, *base[spot:]]
+            self.clip_avatars = clip_avatar_vm.anchored(self.clip_avatars, layout)
         self.clip_sequence = clip_editor_vm.insert_order(keys, media, fresh, at)
         placed = self._clip_tl_media()
         spots = [i for i, item in enumerate(placed) if item["key"] in fresh]
@@ -9120,6 +9733,10 @@ class CreativeState(rx.State):
         tab_says = self._clip_text_flow() and not self._clip_text_current()
         if len(self.clip_text_uses) >= clip_texts_vm.TEXTS_MAX and not tab_says:
             lines.append(clip_texts_vm.TEXTS_FULL)
+        # m-25112921: «Avatar» off for 3 on the video or today's cap (its «Próximamente»
+        # is its own tab's: the option still opens it)
+        if self._clip_avatar_note():
+            lines.append(self._clip_avatar_note())
         return " ".join(lines)
 
     @rx.event
@@ -9505,6 +10122,9 @@ class CreativeState(rx.State):
                     number, clip_photos_vm.turn_of(self.clip_photo_turns, block)
                 )
             return []
+        avatar = clip_avatar_vm.uid_of(block)
+        if avatar and self._clip_avatar_entry(avatar):
+            return self._clip_avatar_action(label, avatar)
         if label != clip_editor_vm.REMOVE:
             return []
         key, index = clip_editor_vm.piece_of(block)
@@ -9921,6 +10541,10 @@ class CreativeState(rx.State):
         The names of the effects that went (for the live line). ED-13: the texts follow
         too, with the same `mapping` (`_clip_texts_follow`), and the written ones
         that went are named first."""
+        if mapping and self.clip_avatars:
+            # m-25112921: an avatar stays beside the same content (a piece cut in two,
+            # gone or moved keeps its neighbours' new names)
+            self.clip_avatars = clip_avatar_vm.remap(self.clip_avatars, mapping)
         texts_gone = self._clip_texts_follow(mapping)
         uses = [dict(u) for u in self.clip_effect_uses]
         if mapping:
@@ -10093,8 +10717,9 @@ class CreativeState(rx.State):
 
     def _clip_effect_marked(self, media: list[dict[str, object]]) -> list[str]:
         """«¿En qué partes va?»'s marks in «+ Efecto» (round 6: a chosen effect's panel
-        no longer asks — it stays stuck to its blocks)."""
-        ids = [str(item["id"]) for item in media]
+        no longer asks — it stays stuck to its blocks). m-25112921: never an avatar
+        («Textos sí, efectos no»)."""
+        ids = clip_avatar_vm.owner_ids(media)
         if clip_editor_vm.flow_of(self.clip_edit_block) == clip_editor_vm.FLOW_EFFECT:
             return [b for b in self.clip_effect_parts if b in ids]
         return []
@@ -10108,6 +10733,8 @@ class CreativeState(rx.State):
         spans = clip_editor_vm.block_spans(media)
         rows: list[dict[str, str]] = []
         for row in timeline_vm.media_blocks(media):  # type: ignore[arg-type]
+            if row["kind"] == clip_avatar_vm.KIND:
+                continue  # m-25112921: «Textos sí, efectos no» — never a part of an effect
             start, end = spans.get(row["id"], (0.0, 0.0))
             time = f"de {timeline_vm.clock(start)} a {timeline_vm.clock(end)}"
             rows.append(
@@ -10252,6 +10879,8 @@ class CreativeState(rx.State):
         what passes the timeline's 8 blocks was left out (`_clip_cap_trim`), which the
         live line then says."""
         shown = self.clip_edit_notice
+        # m-25112921: a reel's video put in hides the editor: its avatars go, said
+        self._clip_avatar_drop_hidden()
         left_out = self._clip_cap_trim()
         self._clip_place_fresh()
         if left_out:  # ED-12 review: only what THIS sync left out is said
@@ -14095,6 +14724,26 @@ class CreativeState(rx.State):
             price_edit = self._price_edit_snapshot()
             template_form = self._template_form() if self.brief_kind == "template" else None
             campaign = (self.gen_campaign, self.gen_campaign_new_name, self.gen_campaign_new_color)
+            # m-25112921: a Clip with avatars is `create_clip_with_blocks`, with the same
+            # «Crear»'s key (a second tap returns the same Clip); without, nothing changes
+            avatars = self._clip_avatar_placements() if self.brief_kind == "clip" else []
+            if not avatars and clip_avatar_vm.shown(self.clip_avatars):
+                # written avatars that this video cannot take: never dropped in silence
+                self.clip_avatars = []
+                self.clip_avatar_uid = ""
+                self.is_submitting = False
+                self.create_error = clip_avatar_vm.DROPPED_AT_CREATE
+                return
+            if avatars and not self._clip_avatar_request:
+                self._clip_avatar_request = str(uuid4())
+            avatar_options = (
+                {"avatars": avatars, "request_key": self._clip_avatar_request} if avatars else {}
+            )
+            avatar_uids = (
+                [str(e.get("uid")) for e in clip_avatar_vm.shown(self.clip_avatars)]
+                if avatars
+                else []
+            )
         # A template the router cannot make from what the piece has is said here, before
         # anything is created (it used to be checked on «¿Todo listo?»).
         if template_form is not None:
@@ -14111,12 +14760,39 @@ class CreativeState(rx.State):
         # m-24971284: «Crear» stays busy until the result shows — `_create_draft` keeps
         # the flag on success, and every exit below clears it (a refusal already did).
         try:
-            draft_id = await self._create_draft(form, keep_submitting=True)
+            if avatar_options:
+                draft_id = await self._create_draft(
+                    form,
+                    keep_submitting=True,
+                    submit=submit_clip_with_avatars,
+                    submit_options=avatar_options,
+                    avatar_uids=avatar_uids,
+                )
+            else:
+                draft_id = await self._create_draft(form, keep_submitting=True)
             if draft_id is None:
+                if avatar_options:
+                    yield CreativeState.load_clip_avatar_reads  # what was refused, read again
                 return
             campaign_notice = await self._assign_gen_campaign(draft_id, campaign)
             if campaign_notice is not None:
                 yield campaign_notice
+            if avatar_options:
+                # Deivid: after «Crear», the owner goes to «Por aprobar» — the Clip waits
+                # for its avatars there (`clip_wait`), no waiting screen in the editor
+                # (the next visit of «Crear publicación» starts clean: this one is made)
+                async with self:
+                    clean = list(self._start_clean())
+                    self._clip_avatar_request = ""
+                    self.clip_avatars = []
+                    self.clip_avatar_uid = ""
+                    self.clip_avatar_error_uid = ""
+                    self.is_submitting = False
+                for event in clean:
+                    yield event
+                yield rx.toast.success(clip_avatar_vm.CREATED_TOAST, duration=8000)
+                yield rx.redirect(clip_avatar_vm.AFTER_CREATE_ROUTE)
+                return
             # The piece shows below the form, on the same page (§ request 2026-10-08).
             async with self:
                 self.generator_view = "result"
@@ -14206,6 +14882,7 @@ class CreativeState(rx.State):
         keep_submitting: bool = False,
         submit: Callable[..., UUID] | None = None,
         submit_options: dict[str, Any] | None = None,
+        avatar_uids: Sequence[str] = (),
     ) -> UUID | None:
         """Create the draft from a form — shared by both forms. Must be called outside
         the state lock, with `is_submitting` already set; clears it either way and
@@ -14213,7 +14890,8 @@ class CreativeState(rx.State):
         ``keep_submitting`` leaves it set on success, for a caller that still has work
         before the result shows and clears it itself (m-24971284). `submit` is the
         provider that creates it — `submit_parts_brief` for a video by parts (UI-6),
-        with `submit_options`."""
+        with `submit_options`; m-25112921: `submit_clip_with_avatars` for a Clip with
+        avatars, `avatar_uids` the avatars in the order sent (a refusal's `block`)."""
         options = submit_options or {}
         submit = submit or submit_brief  # looked up now: tests replace `submit_brief`
         ids = await self._session_ids()
@@ -14223,6 +14901,7 @@ class CreativeState(rx.State):
                 self.create_error = _NO_SESSION
             return None
         tenant_id, brand_id, user_id = ids
+        from qualify_api.creative.clip_avatar import ClipAvatarRefused
         from qualify_api.creative.local_cap import LocalDailyCapReached
         from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 
@@ -14230,6 +14909,19 @@ class CreativeState(rx.State):
             draft_id = await asyncio.to_thread(
                 lambda: submit(tenant_id, brand_id, user_id, **options, **form)
             )
+        except ClipAvatarRefused as exc:
+            # m-25112921: the server refused the avatars before writing or paying anything
+            # — its own words (`owner_message`), decided by `code`; one about an avatar
+            # (`block`) marks it in its tab. `AvatarDailyCapReached` is one of these.
+            logger.warning("clip avatars refused: %s", exc.code)
+            words, uid = clip_avatar_vm.refusal(
+                exc.code, exc.owner_message, getattr(exc, "block", None), list(avatar_uids)
+            )
+            async with self:
+                self.is_submitting = False
+                self.create_error = words
+                self.clip_avatar_error_uid = uid
+            return None
         except PartsPreviewsShort as exc:
             # UI-6: the vistas previas read just before do not reach — nothing created.
             # The refreshed counters put the reason (and «Volver al paso 2») beside the

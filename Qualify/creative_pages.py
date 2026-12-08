@@ -18,6 +18,7 @@ from qualify_creative.ad_destination import AD_CTA_LABELS
 from . import contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
+from .clip_wait_ui import clip_wait_box, clip_wait_watcher
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import GENERATION_STAGES, CreativeState
@@ -1138,6 +1139,9 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
         ),
         rx.box(
             rx.text(post.title, class_name="q-gcard-title", style=_CLAMP_2),
+            # m-25112921: a Clip waiting for its avatars — how they go and, when one
+            # failed, «Intentar de nuevo» / «Quitar avatar» (nothing on any other card)
+            *([] if approved else [clip_wait_box(post.post_id)]),
             # founder 2026-11-16: a historia says so, glyph and word (never colour alone)
             rx.cond(post.is_story, destination_badge("story", STORY_BADGE)),
             rx.cond(
@@ -1436,6 +1440,9 @@ def _pending_posts() -> rx.Component:
     return list_panel(
         VIEW_POSTS,
         rx.cond(GalleryState.error != "", _error_callout(GalleryState.error)),
+        # m-25112921: the Clips waiting for their avatars, read every 3 s while one is
+        # being made and only while this list is on screen
+        clip_wait_watcher(),
         _gallery_toolbar(),
         rx.cond(
             GalleryState.loading,

@@ -1,0 +1,256 @@
+"""«Por aprobar»: a Clip waiting for its avatars (m-25112921, `docs/contrato-avatar-primer-crear.md`
+§1.2 and §1.6). Deivid: after «Crear» the owner comes here; the Clip's card says how its
+avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one failed, with
+«Intentar de nuevo» (`retry_block`) and «Quitar avatar» (`remove_block`).
+
+- ONE poll (`watch`, background), only while the list is on screen: mounted with the
+  publications' grid, stopped by `leave` (unmount) — a token keeps a single loop per
+  client, an older one exits at its next tick. Reads run off the event loop
+  (`asyncio.to_thread`); they are free (`clip_wait` reads rows through `tenant_session`).
+- **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
+  `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
+  it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
+  `POLL_MAX_FAILURES` failed reads in a row, or when the business changed.
+- When a Clip leaves the wait (ready or failed) the screen says so as a piece that lands
+  in the generator does (`creative_state._generation_done_events`: the toast, the
+  browser's notification when the tab is behind) and the grid is read again.
+- The ids are the grid's own drafting videos (`GalleryState.posts`), never one the
+  browser names; the server answers None for a Clip of another business (RLS).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any
+from uuid import UUID, uuid4
+
+import reflex as rx
+
+from . import clip_avatar_vm
+from .auth_state import AuthState
+from .creative_provider import (
+    acting_user_id,
+    clip_avatar_day,
+    clip_waits,
+    remove_clip_avatar,
+    retry_clip_avatar,
+)
+from .tenant import tenant_uuid
+
+logger = logging.getLogger(__name__)
+
+POLL_SECONDS = clip_avatar_vm.POLL_SECONDS
+#: The screen stays open this long at most before the poll lets go (it starts again on
+#: the next visit or tap).
+POLL_MAX_SECONDS = 2 * 60 * 60
+POLL_MAX_FAILURES = 5
+#: A card that came back unreadable this many times in a row is no longer read again.
+POLL_MAX_UNREAD = 5
+#: The cards of «Por aprobar» that may be a Clip waiting for its avatars.
+_WAITING_CARD = "drafting"
+
+
+def waiting_ids(posts: list[Any]) -> list[str]:
+    """The grid's videos still being made: the only cards that may wait for avatars."""
+    return [
+        str(getattr(p, "post_id", "") or "")
+        for p in posts
+        if getattr(p, "card_state", "") == _WAITING_CARD and getattr(p, "kind", "") == "video"
+    ]
+
+
+def landed(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    """The Clips that were waiting (`waiting_blocks` / `assembling`) and now are `ready`
+    or `failed` — said once."""
+    return [
+        clip
+        for clip, state in after.items()
+        if state in ("ready", "failed") and before.get(clip) in clip_avatar_vm.POLLING_STATES
+    ]
+
+
+class ClipWaitState(rx.State):
+    #: By Clip id: `clip_avatar_vm.wait_card` (state, label, tone, text, attention, until).
+    cards: dict[str, dict[str, str]] = {}
+    #: Every avatar of those Clips (`clip_avatar_vm.block_row`), with its `clip_id`.
+    blocks: list[dict[str, str]] = []
+    #: The avatar whose action runs («Un momento…»).
+    busy_block: str = ""
+    #: The ONE polite live region: the last change.
+    announcement: str = ""
+    #: Today's avatars, read with the cards (`avatar_daily_left`): «Intentar de nuevo»
+    #: counts as one (P1) and is off once none is left. -1 = not read.
+    day_left: int = -1
+    day_cap: int = clip_avatar_vm.server.AVATAR_DAILY_CAP
+    #: One loop per client: a new `watch` (or `leave`) writes a new token — a uuid, never
+    #: a counter that a fresh state would start again at the same number.
+    _token: str = ""
+    _states: dict[str, str] = {}
+    #: Clips whose last read failed: the poll keeps going for them — until one fails
+    #: `POLL_MAX_UNREAD` times in a row (`_misses`).
+    _unread: list[str] = []
+    _misses: dict[str, int] = {}
+
+    async def _ids(self) -> tuple[UUID | None, list[str]]:
+        """The session's business and the grid's waiting videos (caller holds the lock)."""
+        from .gallery_state import GalleryState  # noqa: PLC0415 — it renders this state
+
+        auth = await self.get_state(AuthState)
+        gallery = await self.get_state(GalleryState)
+        return tenant_uuid(auth.session_tenant_id), waiting_ids(list(gallery.posts))
+
+    def _show(self, read: dict[str, dict[str, Any]]) -> list[str]:
+        """Write the cards read — one that could not be read now (`{}`) keeps the card
+        and the avatars it had; the Clips that just landed."""
+        fresh = {clip: item for clip, item in read.items() if item}
+        misses = {clip: self._misses.get(clip, 0) + 1 for clip, item in read.items() if not item}
+        self._misses = misses
+        # kept as it was; read again until it failed `POLL_MAX_UNREAD` times in a row
+        self._unread = [clip for clip, count in misses.items() if count < POLL_MAX_UNREAD]
+        kept = set(misses)
+        states = {clip: str(item["card"]["state"]) for clip, item in fresh.items()}
+        done = landed(self._states, states)
+        self._states = {**self._states, **states}
+        self.cards = {
+            **{clip: card for clip, card in self.cards.items() if clip in kept},
+            **{clip: dict(item["card"]) for clip, item in fresh.items()},
+        }
+        self.blocks = [
+            *(b for b in self.blocks if b["clip_id"] in kept),
+            *(dict(b) for item in fresh.values() for b in item["blocks"]),
+        ]
+        return done
+
+    def _polling(self) -> bool:
+        if self._unread:
+            return True  # a card that could not be read is read again
+        return any(card.get("polls") == "1" for card in self.cards.values())
+
+    @rx.var
+    def retry_note(self) -> str:
+        """Under «Intentar de nuevo»: it counts for today's cap — or, none left, why the
+        button is off and what the owner can do."""
+        if self.day_left == 0:
+            return clip_avatar_vm.retry_spent(self.day_cap)
+        return clip_avatar_vm.retry_note(self.day_cap)
+
+    @rx.event(background=True)
+    async def watch(self):
+        """Read the waiting Clips now, then every 3 s while one is being made (§1.2)."""
+        async with self:
+            self._token = token = str(uuid4())
+            tenant_id, ids = await self._ids()
+        if tenant_id is None:
+            return
+        if ids:
+            day = await asyncio.to_thread(clip_avatar_day, tenant_id)
+            if day is not None:
+                async with self:
+                    self.day_left, self.day_cap = max(day[1] - day[0], 0), day[1]
+        started = time.monotonic()
+        failures = 0
+        while True:
+            async with self:
+                if self._token != token:
+                    return
+                now_tenant, ids = await self._ids()
+            if now_tenant != tenant_id:
+                return
+            try:
+                read = await asyncio.to_thread(clip_waits, tenant_id, ids) if ids else {}
+                failures = 0
+            except Exception as exc:  # noqa: BLE001 — the cards stay as they were
+                logger.warning("clip waits unreadable: %s", type(exc).__name__)
+                read = None
+                failures += 1
+            done: list[str] = []
+            async with self:
+                if self._token != token:
+                    return
+                if read is not None:
+                    done = [self._states.get(clip, "") for clip in self._show(read)]
+                polling = self._polling()
+            for state in done:
+                for event in _landed_events(state):
+                    yield event
+            if done:
+                from .gallery_state import GalleryState  # noqa: PLC0415
+
+                yield GalleryState.reload
+            if not polling or failures >= POLL_MAX_FAILURES:
+                return
+            if time.monotonic() - started > POLL_MAX_SECONDS:
+                return
+            await asyncio.sleep(POLL_SECONDS)
+
+    @rx.event
+    def leave(self) -> None:
+        """The list left the screen: the poll stops at its next tick."""
+        self._token = str(uuid4())
+
+    async def _act(self, clip_id: str, block_id: str, retry: bool):
+        async with self:
+            if self.busy_block:
+                return
+            row = next(
+                (b for b in self.blocks if b["clip_id"] == clip_id and b["block_id"] == block_id),
+                None,
+            )
+            # only what the card on screen offers (the server checks again)
+            if row is None or row["retry" if retry else "remove"] != "1":
+                return
+            if retry and self.day_left == 0:
+                return  # today's cap is spent: the button is off and says why
+            self.busy_block = block_id
+            auth = await self.get_state(AuthState)
+            tenant_id = tenant_uuid(auth.session_tenant_id)
+        try:
+            if tenant_id is None:
+                raise LookupError("no tenant")
+            user_id = await asyncio.to_thread(acting_user_id, tenant_id)
+            if user_id is None:
+                raise LookupError("no user")
+            action = retry_clip_avatar if retry else remove_clip_avatar
+            await asyncio.to_thread(action, tenant_id, user_id, UUID(clip_id), UUID(block_id))
+        except Exception as exc:  # noqa: BLE001 — the server's words, else a plain line
+            logger.warning(
+                "clip avatar action refused: %s", getattr(exc, "code", type(exc).__name__)
+            )
+            async with self:
+                self.busy_block = ""
+                self.announcement = clip_avatar_vm.action_refusal_text(exc)
+            yield rx.toast.warning(clip_avatar_vm.action_refusal_text(exc))
+            yield ClipWaitState.watch
+            return
+        async with self:
+            self.busy_block = ""
+            self.announcement = (
+                clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.REMOVED_LINE
+            )
+        yield ClipWaitState.watch
+
+    @rx.event(background=True)
+    async def retry(self, clip_id: str, block_id: str):
+        """«Intentar de nuevo»: the same avatar made again (it counts for today's cap)."""
+        async for event in self._act(clip_id, block_id, retry=True):
+            yield event
+
+    @rx.event(background=True)
+    async def remove(self, clip_id: str, block_id: str):
+        """«Quitar avatar»: the video is made with the rest; nothing is charged for it."""
+        async for event in self._act(clip_id, block_id, retry=False):
+            yield event
+
+
+def _landed_events(state: str) -> list[Any]:
+    """What the app says when a Clip with avatars lands — as a piece of the generator
+    does (`creative_state._generation_done_events`): a toast, and the browser's own
+    notification when the tab is behind (only if the owner allowed it)."""
+    from .creative_state import _notify_js  # noqa: PLC0415
+
+    ready = state == "ready"
+    text = clip_avatar_vm.LANDED_READY if ready else clip_avatar_vm.LANDED_FAILED
+    toast = rx.toast.success if ready else rx.toast.error
+    return [toast(text, duration=8000), rx.call_script(_notify_js("Qualify", text))]

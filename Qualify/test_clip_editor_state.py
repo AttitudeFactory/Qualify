@@ -144,14 +144,14 @@ def test_a_handle_trims_and_says_why_it_stops(editor_on: None) -> None:
     CreativeState.drop_clip_block.fn(state, _KEY, "end", 12.0)
     assert (state.clip_cut_start, state.clip_cut_end) == (4.0, 12.0)
     assert state.clip_cut_range_text == "Desde 0:04 · Hasta 0:12"
-    assert state.clip_edit_notice == "Recortaste el video 1."
+    assert state.clip_edit_notice == "Recortaste Video 1."
     CreativeState.drop_clip_block.fn(state, _KEY, "end", 4.5)  # under 1 s: stops at 5
     assert state.clip_cut_error == TOO_SHORT
     assert (state.clip_cut_start, state.clip_cut_end) == (4.0, 5.0)
     CreativeState.drop_clip_block.fn(state, _KEY, "end", 5.5)
     assert state.clip_cut_error == ""
     assert state.clip_cut_end == 5.5
-    assert state.clip_edit_notice == "Alargaste el video 1."
+    assert state.clip_edit_notice == "Alargaste Video 1."
 
 
 def test_a_video_that_cannot_play_stops_waiting(editor_on: None) -> None:
@@ -903,7 +903,7 @@ def test_dragging_a_block_reorders_the_clip(editor_on: None) -> None:
     CreativeState.drop_clip_block.fn(state, _PHOTO, "move", 2.0)
     assert [r["id"] for r in state.clip_tl_media_rows] == [_KEY, _SECOND, _PHOTO]
     assert state.clip_sequence == [_KEY, _SECOND, _PHOTO]
-    assert state.clip_edit_notice == "Moviste la foto 3."
+    assert state.clip_edit_notice == "Moviste Foto 3."
     # the AI's opening and closing frames follow the order, as the strip did
     assert (state.clip_first_frame_key, state.clip_last_frame_key) == (_KEY, _PHOTO)
     # B6: the recipe follows the timeline's order, as the preview plays it
@@ -915,7 +915,7 @@ def test_the_keyboard_moves_a_block_one_place(editor_on: None) -> None:
     state = _timeline_state()
     CreativeState.clip_block_key.fn(state, _SECOND, "", "ArrowLeft")
     assert [r["id"] for r in state.clip_tl_media_rows] == [_PHOTO, _SECOND, _KEY]
-    assert state.clip_edit_notice == "Moviste el video 2."
+    assert state.clip_edit_notice == "Moviste Video 2."
     CreativeState.clip_block_key.fn(state, _PHOTO, "", "ArrowLeft")  # already first
     assert [r["id"] for r in state.clip_tl_media_rows] == [_PHOTO, _SECOND, _KEY]
 
@@ -1025,7 +1025,7 @@ def test_the_own_video_has_no_desde_hasta_and_its_handles_take_the_arrows(
     assert CreativeState.nudge_clip_block.fn(state, _KEY, "start", 0.5) is None
     CreativeState.clip_block_key.fn(state, _KEY, "end", "ArrowLeft")
     assert (state.clip_cut_start, state.clip_cut_end) == (0.0, 14.5)
-    assert state.clip_edit_notice == "Recortaste el video 2."
+    assert state.clip_edit_notice == "Recortaste Video 2."
     CreativeState.clip_block_key.fn(state, _KEY, "start", "ArrowRight")
     assert (state.clip_cut_start, state.clip_cut_end) == (0.5, 14.5)
     assert CreativeState.nudge_clip_block.fn(state, _PHOTO, "end", 0.5) is None
@@ -1049,7 +1049,7 @@ def test_cortar_in_the_middle_splits_the_video_in_two_blocks(editor_on: None) ->
     assert rows[1]["name"] == "Video 2 de 4, usas de 0:00 a 0:05, dura 5 s"
     assert rows[2]["name"] == "Video 3 de 4, usas de 0:05 a 0:15, dura 10 s"
     assert state.clip_tl_total == "25"  # nothing lost: two blocks, the same seconds
-    assert state.clip_edit_notice == "Cortaste el video 2 en dos."
+    assert state.clip_edit_notice == "Cortaste Video 2 en dos."
     # the marker rests where the halves meet: the piece that starts there is chosen
     assert state.clip_edit_block == second
     # the recipe: two stretches of the same video, in order (contract v2's segments)
@@ -1067,7 +1067,7 @@ def test_cortar_in_the_middle_splits_the_video_in_two_blocks(editor_on: None) ->
     CreativeState.clip_block_action.fn(state, "Quitar")
     assert [r["id"] for r in state.clip_tl_media_rows] == [_PHOTO, _KEY, _SECOND]
     assert (state.clip_cut_start, state.clip_cut_end, state.clip_cut_pieces) == (0.0, 5.0, [])
-    assert state.clip_edit_notice == "Quitaste el video 3."
+    assert state.clip_edit_notice == "Quitaste Video 3."
     assert state.clip_videos[0]["key"] == _KEY  # the file itself stays
 
 
@@ -1128,7 +1128,7 @@ def test_cortar_works_again_after_a_cut(editor_on: None) -> None:
         [9.0, 15.0, 1.0],
     ]
     assert state.clip_edit_block == second
-    assert state.clip_edit_notice == "Cortaste el video 2 en dos."
+    assert state.clip_edit_notice == "Cortaste Video 2 en dos."
 
 
 def test_the_pieces_move_together(editor_on: None) -> None:
@@ -1162,7 +1162,7 @@ def test_velocidad_is_the_pieces_own(editor_on: None) -> None:
     assert state.clip_edit_notice == "Pusiste tu video ×3: usamos todo tu video."
     CreativeState.set_clip_block_speed.fn(state, _KEY, "5")  # only the speed
     assert (state.clip_cut_end, state.clip_speed) == (20.0, 5)
-    assert state.clip_edit_notice == "Pusiste el video 2 ×5."
+    assert state.clip_edit_notice == "Pusiste Video 2 ×5."
     assert state.clip_tl_total == "14"  # 2 + 4 + 8
     CreativeState.set_clip_block_speed.fn(state, _KEY, "1")
     assert state.clip_effect_ids == [] and state.clip_tl_speed == "1"
@@ -1467,7 +1467,7 @@ def test_the_start_handle_dragged_to_three_point_two_leaves_three(editor_on: Non
     assert rows[1]["name"] == "Video 2 de 3, usas de 0:03 a 0:15, dura 12 s"
     assert [r["start"] for r in rows] == ["0", "2", "14"]  # the second video moved up 3 s
     assert state.clip_tl_total == "22"
-    assert state.clip_edit_notice == "Recortaste el video 2."
+    assert state.clip_edit_notice == "Recortaste Video 2."
     segments = state._clip_edit_media()["segments"]
     assert [(s["key"], s["start_s"], s["end_s"]) for s in segments] == [  # type: ignore[index]
         (_PHOTO, 0.0, 2.0),
@@ -1519,7 +1519,7 @@ def test_a_shorter_video_cuts_a_text_past_its_end_and_says_so(editor_on: None) -
     CreativeState.drop_clip_block.fn(state, _KEY, "end", 8.0)
     (use,) = state.clip_text_uses
     assert (use["start"], use["end"]) == (5.0, -1.0)  # to the new end
-    assert state.clip_edit_notice == ("Recortaste el video 1. El texto ahora termina con tu video.")
+    assert state.clip_edit_notice == ("Recortaste Video 1. El texto ahora termina con tu video.")
     # kept so: lengthening the video again does not bring the old end back
     CreativeState.drop_clip_block.fn(state, _KEY, "end", 15.0)
     (use,) = state.clip_text_uses
@@ -1559,11 +1559,11 @@ def test_quitar_a_whole_video_or_photo_closes_up_and_says_it(editor_on: None) ->
     CreativeState.clip_block_action.fn(state, "Quitar")
     assert [r["id"] for r in state.clip_tl_media_rows] == [_PHOTO, _KEY]
     assert state.clip_tl_total == "17"  # no gap: the track is the sum of its blocks
-    assert state.clip_edit_notice == "Quitaste el video 3."
+    assert state.clip_edit_notice == "Quitaste Video 3."
     # a photo too: the video after it moves up to 0:00
     CreativeState.select_clip_block.fn(state, _PHOTO)
     CreativeState.clip_block_action.fn(state, "Quitar")
-    assert state.clip_edit_notice == "Quitaste la foto 1."
+    assert state.clip_edit_notice == "Quitaste Foto 1."
     assert [(r["id"], r["start"]) for r in state.clip_tl_media_rows] == [(_KEY, "0")]
 
 
@@ -1580,7 +1580,7 @@ def test_speed_by_piece_changes_only_that_segment(editor_on: None) -> None:
     assert state.clip_cut_pieces == [[0.0, 10.0, 1.0], [10.0, 40.0, 10.0]]
     assert state.clip_effect_ids == []  # each piece says its speed
     assert state.clip_tl_speed == "10"
-    assert state.clip_edit_notice == "Pusiste el video 2 ×10."
+    assert state.clip_edit_notice == "Pusiste Video 2 ×10."
     segments = state._clip_edit_media()["segments"]
     assert [(s["start_s"], s["end_s"], s["speed"]) for s in segments] == [  # type: ignore[index]
         (0.0, 10.0, 1.0),
@@ -1594,7 +1594,7 @@ def test_speed_by_piece_changes_only_that_segment(editor_on: None) -> None:
     assert state.clip_tl_speed == "1"
     CreativeState.set_clip_block_speed.fn(state, second, "1")
     assert state.clip_cut_pieces == [[0.0, 10.0, 1.0], [10.0, 40.0, 1.0]]
-    assert state.clip_edit_notice == "Volviste el video 2 a la velocidad normal."
+    assert state.clip_edit_notice == "Volviste Video 2 a la velocidad normal."
 
 
 def test_a_speed_is_on_for_the_whole_videos_three_to_sixty_seconds(editor_on: None) -> None:

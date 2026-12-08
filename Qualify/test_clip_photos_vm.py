@@ -216,10 +216,10 @@ def test_texts_use_the_decimal_comma() -> None:
     assert vm.changed_line(1, 1.5) == "La foto 1 ahora se ve 1,5 segundos."
     assert vm.changed_line(1, 1) == "La foto 1 ahora se ve 1 segundo."
     # «Girar» says how the photo stands now, so a screen reader knows whether to tap again
-    assert vm.turned_line(2, 90) == "Giraste la foto 2: ahora está de lado, girada a la derecha."
-    assert vm.turned_line(2, 180) == "Giraste la foto 2: ahora está al revés."
-    assert vm.turned_line(2, 270) == "Giraste la foto 2: ahora está de lado, girada a la izquierda."
-    assert vm.turned_line(2, 0) == "Giraste la foto 2: volvió a quedar derecha."
+    assert vm.turned_line(2, 90) == "Giraste Foto 2: ahora está de lado, girada a la derecha."
+    assert vm.turned_line(2, 180) == "Giraste Foto 2: ahora está al revés."
+    assert vm.turned_line(2, 270) == "Giraste Foto 2: ahora está de lado, girada a la izquierda."
+    assert vm.turned_line(2, 0) == "Giraste Foto 2: volvió a quedar derecha."
     assert vm.turned_line(2) != clip_editor_vm.change_message({"rotate": 0}, {"rotate": 90})
 
 
@@ -401,7 +401,7 @@ def test_a_photo_put_in_comes_at_2_s_and_the_others_keep_theirs() -> None:
         ("b.jpg", 4.0, 270),
     ]
     # the place in the live line counts every block, as the panel's title
-    assert clip_editor_vm.added_line(placed, [1]) == "Agregaste la foto 2."
+    assert clip_editor_vm.added_line(placed, [1]) == "Agregaste Foto 2."
     assert vm.photo_place(placed, "b.jpg") == 4
 
 

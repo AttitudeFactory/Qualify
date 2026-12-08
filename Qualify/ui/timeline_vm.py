@@ -184,10 +184,16 @@ def speed_of(item: dict[str, Any]) -> float:
     return float(item.get("speed", 1) or 1)
 
 
+#: m-25112921: an avatar block of «Fotos y videos» (`clip_avatar_vm.KIND`) — its estimated
+#: seconds in `dur`, like a photo, at ×1, with no handles.
+AVATAR = "avatar"
+
+
 def media_length(item: dict[str, Any]) -> float:
-    """Seconds the block lasts in the final video: a photo its duration, a video its
-    stretch of the source divided by its speed (the block gets shorter at ×10)."""
-    if item["kind"] == "photo":
+    """Seconds the block lasts in the final video: a photo its duration (an avatar its
+    estimate), a video its stretch of the source divided by its speed (the block gets
+    shorter at ×10)."""
+    if item["kind"] in ("photo", AVATAR):
         return float(item["dur"])
     return (float(item["src_end"]) - float(item["src_start"])) / speed_of(item)
 
@@ -215,13 +221,20 @@ def total_seconds(media: list[dict[str, Any]]) -> float:
 
 def media_label(item: Mapping[str, Any], n: int) -> str:
     """A «Fotos y videos» block's short name, as the track shows it: «Foto 2», «Video 1»
-    (`n`: its place on the track, from 1). The joins' words name blocks with it."""
+    (`n`: its place on the track, from 1). The joins' words name blocks with it.
+    m-25112921 (Deivid, option A): an avatar is numbered among the avatars only
+    (`avatar_n`, «Avatar 1» whatever its place); photos and videos keep their place."""
+    if item.get("kind") == AVATAR:
+        return f"Avatar {item.get('avatar_n') or n}"
     return f"Foto {n}" if item.get("kind") == "photo" else f"Video {n}"
 
 
 def _media_name(item: dict[str, Any], n: int, m: int) -> tuple[str, str, str]:
     """(short label, full accessible name, panel title)."""
     length = amount(media_length(item))
+    if item["kind"] == AVATAR:
+        name = media_label(item, n)
+        return (name, f"{name}, dura unos {length} s", f"{name} · unos {length} s")
     if item["kind"] == "photo":
         return (
             f"Foto {n}",
@@ -253,7 +266,24 @@ def media_blocks(media: list[dict[str, Any]]) -> list[dict[str, str]]:
         # may be one of no length, skipped by the recipe — review)
         join_in = max(float(item.get("join_s") or 0.0), 0.0) if item.get("join") else 0.0
         label, name, panel = _media_name(item, n, m)
-        if item["kind"] == "photo":
+        if item["kind"] == AVATAR:
+            # m-25112921: at ×1, never cut nor trimmed — no handle, no «Velocidad»
+            handles = {
+                "has_start": "",
+                "start_label": "",
+                "end_label": "",
+                "start_text": "",
+                "end_text": "",
+                "start_value": "",
+                "end_value": "",
+                "start_now": "0",
+                "start_min": "0",
+                "start_max": "0",
+                "end_now": num(length),
+                "end_min": num(length),
+                "end_max": num(length),
+            }
+        elif item["kind"] == "photo":
             handles = {
                 "has_start": "",
                 "start_label": "",
@@ -563,12 +593,12 @@ def move(media: list[dict[str, Any]], block_id: str, step: int) -> list[dict[str
 
 
 def moved_text(media: list[dict[str, Any]], block_id: str) -> str:
-    """The live line after a move (§4): «Moviste el video {n}.» / «Moviste la foto {n}.»,
+    """The live line after a move (§4): «Moviste Video {n}.» / «Moviste Foto {n}.»,
     with ``n`` its new place."""
     for n, item in enumerate(media, start=1):
         if item["id"] == block_id:
-            noun = "la foto" if item["kind"] == "photo" else "el video"
-            return f"Moviste {noun} {n}."
+            # Deivid (#811): the block named as the track names it («Video 2»)
+            return f"Moviste {media_label(item, n)}."
     return ""
 
 

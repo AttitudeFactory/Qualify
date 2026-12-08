@@ -193,6 +193,16 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     "analysis_not_ready": ("Todavía estamos mirando el reel", "", ""),
     "window_unavailable": ("No pudimos tomar este momento del reel", "", ""),
     "part_failed": ("No pudimos crear esta parte", "", ""),
+    # m-25112921 (contract §1.4): a Clip whose avatar failed and waited 72 h for the owner.
+    # The server writes it as `failure_reason` without a `FailureReason` value yet (#813);
+    # the full sentence is the draft's `failure_detail`. The video is made again from the
+    # editor, never «Crearla otra vez» (`avatar_clip_from_editor`).
+    "avatar_block_failed": (
+        "Tu video no se armó porque uno de tus avatares no se pudo crear y no elegiste qué "
+        "hacer en 3 días. No se cobró nada de los avatares.",
+        "Crear el video de nuevo",
+        "/create",
+    ),
 }
 
 

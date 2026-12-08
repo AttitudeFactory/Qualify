@@ -178,7 +178,7 @@ def test_removing_the_only_block_of_an_effect_removes_it_and_says_so(editor_on: 
     CreativeState.clip_block_action.fn(state, vm.REMOVE)
     assert state.clip_effect_uses == []
     assert state.clip_edit_notice == (
-        "Quitaste la foto 1. También quitamos Vapor, que iba solo en esa parte."
+        "Quitaste Foto 1. También quitamos Vapor, que iba solo en esa parte."
     )
 
 

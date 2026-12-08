@@ -120,8 +120,8 @@ def test_shorter_video_cuts_overlays_to_the_new_end() -> None:
 def test_keyboard_move_and_shift() -> None:
     moved = vm.move(_MEDIA, "v2", -1)
     assert [m["id"] for m in moved] == ["v2", "v1", "p3"]
-    assert vm.moved_text(moved, "v2") == "Moviste el video 1."
-    assert vm.moved_text(vm.move(_MEDIA, "p3", -1), "p3") == "Moviste la foto 2."
+    assert vm.moved_text(moved, "v2") == "Moviste Video 1."
+    assert vm.moved_text(vm.move(_MEDIA, "p3", -1), "p3") == "Moviste Foto 2."
     assert [m["id"] for m in vm.move(_MEDIA, "v1", -1)] == ["v1", "v2", "p3"]
     shifted = vm.shift(_OVERLAYS, "e1", 0.5, 11)
     assert (shifted[1]["start"], shifted[1]["end"]) == (2.5, 9.5)

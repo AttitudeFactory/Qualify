@@ -6200,6 +6200,12 @@ def _creations_notice() -> rx.Component:
             CreativeState.gen_creations_notice != "",
             callout(CreativeState.gen_creations_notice, "info", icon="sparkles"),
         ),
+        # m-25112921: the Clip's avatars — what they use of the plan once approved, and
+        # what other videos' avatars already hold (`avatar_quota`, `plan_seconds`)
+        rx.cond(
+            CreativeState.clip_avatar_summary_cost != "",
+            callout(CreativeState.clip_avatar_summary_cost, "info", icon="sparkles"),
+        ),
         rx.cond(
             CreativeState.gen_presenter_fallback != "",
             rx.vstack(

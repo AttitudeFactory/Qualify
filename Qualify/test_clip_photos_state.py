@@ -153,7 +153,7 @@ def test_girar_turns_only_the_chosen_photo_and_reaches_the_recipe() -> None:
     CreativeState.select_clip_block.fn(state, _PHOTO_B)
     CreativeState.clip_block_action.fn(state, "Girar")
     assert state.clip_photo_turns == {_PHOTO_B: 90}
-    assert state.clip_edit_notice == "Giraste la foto 3: ahora está de lado, girada a la derecha."
+    assert state.clip_edit_notice == "Giraste Foto 3: ahora está de lado, girada a la derecha."
     assert _photo_segments(state) == [(_PHOTO, 2.0, 0), (_PHOTO_B, 2.0, 90)]
     # the preview turns it too
     assert '"rotate": 90' in state.clip_seq_json or '"rotate":90' in state.clip_seq_json

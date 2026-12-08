@@ -39,6 +39,9 @@ from . import editor_preview_contract as contract
 
 _PHOTO = "photo"
 _VIDEO = "video"
+#: m-25112921: an avatar not made yet — a card with its name for its estimated seconds
+#: (no file: its `url` is ""), never clamped to a photo's 5 s.
+_AVATAR = "avatar"
 _DECIMALS = 3
 
 
@@ -184,11 +187,14 @@ def _lay_out(raw: Sequence[dict[str, Any]]) -> tuple[PreviewBlock, ...]:
                 "join_s": _r(float(item["join_s"])),
                 "join_dir": str(item.get("join_dir") or ""),
             }
-        if item["kind"] == _PHOTO:
+        if item["kind"] == _AVATAR:
+            length = max(float(item["dur"]), 0.0)
+            extra: dict[str, Any] = {"dur": _r(length)}
+        elif item["kind"] == _PHOTO:
             dur = float(item["dur"])
             dur = min(max(dur, contract.PHOTO_SECONDS_MIN), contract.PHOTO_SECONDS_MAX)
             length = dur
-            extra: dict[str, Any] = {"dur": _r(dur), "rotate": int(item.get("rotate") or 0)}
+            extra = {"dur": _r(dur), "rotate": int(item.get("rotate") or 0)}
         else:
             speed = float(item.get("speed") or 1.0)
             length = max(float(item["src_end"]) - float(item["src_start"]), 0.0) / speed
@@ -333,19 +339,25 @@ def from_timeline(
     for n, item in enumerate(media, start=1):
         key = str(item.get("key") or item["id"])
         noun = "Foto" if item["kind"] == _PHOTO else "Video"
+        number = n
+        if item["kind"] == _AVATAR:
+            # Deivid (option A): numbered among the avatars only
+            noun, number = "Avatar", int(item.get("avatar_n") or n)
         row: dict[str, Any] = {
             "key": key,
             "kind": item["kind"],
-            "url": _url(key, sources),
+            "url": "" if item["kind"] == _AVATAR else _url(key, sources),
             "poster": str(item.get("thumb") or ""),
-            "label": f"{noun} {n}",
+            "label": f"{noun} {number}",
             # m-25114465: its transition in, and the one into the next block
             "tail_s": item.get("tail_s", 0.0),
             "join": item.get("join_drawn", ""),
             "join_s": item.get("join_s", 0.0),
             "join_dir": item.get("join_dir", ""),
         }
-        if item["kind"] == _PHOTO:
+        if item["kind"] == _AVATAR:
+            row.update(dur=item["dur"])
+        elif item["kind"] == _PHOTO:
             row.update(dur=item["dur"], rotate=item.get("rotate", 0))
         else:
             row.update(

@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from urllib.parse import quote
 
-from . import clip_gallery_vm, clip_joins_vm
+from . import clip_avatar_vm, clip_gallery_vm, clip_joins_vm
 from . import editor_preview_contract as contract
 from .ui import timeline_vm
 
@@ -77,7 +77,9 @@ FLOW_MEDIA = "media"
 FLOW_TEXT = "text"
 FLOW_EFFECT = "effect"
 FLOW_IDEA = "idea"
-FLOWS: tuple[str, ...] = (FLOW_MEDIA, FLOW_TEXT, FLOW_EFFECT, FLOW_IDEA)
+#: m-25112921: «+ Avatar» (`clip_avatar_vm`), between «Efecto» and «Pedir una idea».
+FLOW_AVATAR = clip_avatar_vm.FLOW
+FLOWS: tuple[str, ...] = (FLOW_MEDIA, FLOW_TEXT, FLOW_EFFECT, FLOW_AVATAR, FLOW_IDEA)
 #: A flow open in the panel is held where a chosen block's id would be, with this mark
 #: (`+media`): one thing at a time under the timeline.
 FLOW_MARK = "+"
@@ -85,6 +87,7 @@ FLOW_QUESTIONS = {
     FLOW_MEDIA: "¿Con qué lo armamos?",
     FLOW_TEXT: "¿Qué dice tu video?",
     FLOW_EFFECT: "¿Qué le pones a tu video?",
+    FLOW_AVATAR: clip_avatar_vm.QUESTION,
     FLOW_IDEA: "¿De qué trata tu video?",
 }
 #: Deivid 2026-11-17 («que se junten todo en un solo slide panel»): every flow is a tab of
@@ -94,7 +97,21 @@ FLOW_TABS: tuple[tuple[str, str, str], ...] = (
     (FLOW_MEDIA, "image-plus", "¿Con qué lo armamos?"),
     (FLOW_TEXT, "type", "Texto en pantalla"),
     (FLOW_EFFECT, "sparkles", "Efecto"),
+    (FLOW_AVATAR, clip_avatar_vm.TAB_ICON, clip_avatar_vm.TAB_NAME),
     (FLOW_IDEA, "lightbulb", "Pedir una idea"),
+)
+#: m-25112921: «Agregar»'s orbit in the editor — the timeline's own options and «Avatar»
+#: (≤ 16 characters, as the others), before «Pedir una idea».
+ADD_OPTIONS: tuple[tuple[str, str, str], ...] = (
+    *timeline_vm.ADD_OPTIONS[:3],
+    (FLOW_AVATAR, clip_avatar_vm.TAB_ICON, clip_avatar_vm.TAB_NAME),
+    *timeline_vm.ADD_OPTIONS[3:],
+)
+#: …with both avatar kinds switched off: «Avatar» itself reads «Próximamente» (disabled,
+#: nothing opens — the ticket's criterion 9).
+ADD_OPTIONS_SOON: tuple[tuple[str, str, str], ...] = tuple(
+    (key, icon, clip_avatar_vm.SOON if key == FLOW_AVATAR else text)
+    for key, icon, text in ADD_OPTIONS
 )
 #: The side panel's title (the tab's question goes under it, over its fields).
 FLOW_PANEL_TITLE = "Agregar a tu video"
@@ -229,11 +246,13 @@ def piece_too_short_line(speed: int, seconds: float) -> str:
 
 
 def speed_changed_line(n: int, speed: float) -> str:
-    """The live line when «Velocidad» changes a piece: «Pusiste el video 2 ×10.» or
-    «Volviste el video 2 a la velocidad normal.»."""
+    """The live line when «Velocidad» changes a piece: «Pusiste Video 2 ×10.» or
+    «Volviste Video 2 a la velocidad normal.» — the block named as the track names it
+    (`timeline_vm.media_label`, Deivid #811)."""
+    name = timeline_vm.media_label({"kind": "video"}, int(n))
     if float(speed) > 1.0 + 1e-6:
-        return f"Pusiste el video {int(n)} ×{int(speed)}."
-    return f"Volviste el video {int(n)} a la velocidad normal."
+        return f"Pusiste {name} ×{int(speed)}."
+    return f"Volviste {name} a la velocidad normal."
 
 
 def piece_speed_reasons(
@@ -376,20 +395,21 @@ TRIM_HINT = "Arrastra las barras de color: hacia adentro recortas, hacia afuera 
 
 
 def cut_line(n: int) -> str:
-    """ED-03: «Cortaste el video {n} en dos.» (`n`: its place on the timeline)."""
-    return f"Cortaste el video {int(n)} en dos."
+    """ED-03: «Cortaste Video {n} en dos.» (`n`: its place on the timeline; the name the
+    track shows, Deivid #811)."""
+    return f"Cortaste {timeline_vm.media_label({'kind': 'video'}, int(n))} en dos."
 
 
 def removed_line(kind: str, n: int) -> str:
-    """ED-03: «Quitaste el video {n}.» / «Quitaste la foto {n}.»."""
-    noun = "la foto" if kind == "photo" else "el video"
-    return f"Quitaste {noun} {int(n)}."
+    """ED-03: «Quitaste Video {n}.» / «Quitaste Foto {n}.» (m-25112921: «Avatar {n}»)."""
+    return f"Quitaste {timeline_vm.media_label({'kind': kind}, int(n))}."
 
 
 def trim_line(n: int, *, longer: bool) -> str:
-    """ED-03: a handle released — «Recortaste el video {n}.» or, when the piece now takes
-    more of the video, «Alargaste el video {n}.»."""
-    return f"{'Alargaste' if longer else 'Recortaste'} el video {int(n)}."
+    """ED-03: a handle released — «Recortaste Video {n}.» or, when the piece now takes
+    more of the video, «Alargaste Video {n}.»."""
+    name = timeline_vm.media_label({"kind": "video"}, int(n))
+    return f"{'Alargaste' if longer else 'Recortaste'} {name}."
 
 
 def fitted_line(names: Sequence[str]) -> str:
@@ -921,6 +941,13 @@ def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.S
         key = str(item.get("key") or "")
         if not key:
             continue
+        if clip_avatar_vm.is_avatar(item):
+            # m-25112921: an avatar at its estimate, at ×1 and with a cut on both sides —
+            # the timeline the server checks; «Crear» takes it out again
+            # (`clip_avatar_vm.split_segments`)
+            if float(item.get("dur") or 0.0) > 0:  # type: ignore[arg-type]
+                out.append(clip_avatar_vm.timeline_segment(item))
+            continue
         if item.get("kind") == "photo":
             seconds = round(float(item.get("dur") or 0.0), 2)  # type: ignore[arg-type]
             try:
@@ -1173,6 +1200,8 @@ EDITOR_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "photo": ((ROTATE, "rotate-cw"), (REMOVE, "trash-2")),
     "text": ((TEXT_EDIT, "pencil"), (REMOVE, "trash-2")),
     "effect": ((REMOVE, "trash-2"),),
+    # m-25112921: an avatar is edited in its tab («Editar avatar») and has no «Velocidad»
+    clip_avatar_vm.KIND: ((clip_avatar_vm.EDIT, "pencil"), (REMOVE, "trash-2")),
 }
 #: «Velocidad» of the editor's video: «Normal» or one of «Cámara rápida»'s speeds.
 SPEED_NORMAL = "1"
@@ -1213,7 +1242,7 @@ def _shown_length(item: Mapping[str, object]) -> float:
     m-25114465: less what the next block's transition overlaps its end (`tail_s`), so
     the next block starts where the server starts it."""
     tail = clip_joins_vm.tail_of(item)
-    if item.get("kind") == "photo":
+    if item.get("kind") in ("photo", clip_avatar_vm.KIND):
         return max(float(item.get("dur") or 0.0) - tail, 0.0)  # type: ignore[arg-type]
     speed = float(item.get("speed") or 1.0) or 1.0  # type: ignore[arg-type]
     src_start = float(item.get("src_start") or 0.0)  # type: ignore[arg-type]
@@ -1417,14 +1446,14 @@ def insert_order(
 
 
 def added_line(media: Sequence[Mapping[str, object]], spots: Sequence[int]) -> str:
-    """The live line once files went in (§4): one — «Agregaste la foto 2.» / «Agregaste
-    el video 2.» (its place) —, several — «Agregaste 3 fotos o videos.» ("" = none)."""
+    """The live line once files went in (§4): one — «Agregaste Foto 2.» / «Agregaste
+    Video 2.» (its place, named as the track) —, several — «Agregaste 3 fotos o videos.»
+    ("" = none)."""
     places = [i for i in spots if 0 <= i < len(media)]
     if not places:
         return ""
     if len(places) == 1:
-        noun = "la foto" if media[places[0]].get("kind") == "photo" else "el video"
-        return f"Agregaste {noun} {places[0] + 1}."
+        return f"Agregaste {timeline_vm.media_label(media[places[0]], places[0] + 1)}."
     return f"Agregaste {len(places)} fotos o videos."
 
 
@@ -1595,7 +1624,7 @@ def media_total(media: Sequence[Mapping[str, object]]) -> float:
     total = 0.0
     for item in media:
         total -= clip_joins_vm.tail_of(item)
-        if item.get("kind") == "photo":
+        if item.get("kind") in ("photo", clip_avatar_vm.KIND):
             total += float(item.get("dur") or 0.0)  # type: ignore[arg-type]
             continue
         start = float(item.get("src_start") or 0.0)  # type: ignore[arg-type]
@@ -1659,6 +1688,8 @@ def block_slug(
     kind and its number as the owner reads it («Video 2 de 3» is `video-2`)."""
     for n, item in enumerate(media, start=1):
         if item.get("id") == block_id:
+            if clip_avatar_vm.is_avatar(item):
+                return f"avatar-{item.get('avatar_n') or n}"
             return f"{'foto' if item.get('kind') == 'photo' else 'video'}-{n}"
     counts = {"text": 0, "effect": 0}
     for item in overlays:

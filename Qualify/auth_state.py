@@ -293,6 +293,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .catalog_whatsapp_state import CatalogWhatsAppState
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
+    from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
     from .conversations_state import ConversationsState
@@ -467,6 +468,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-25017861: «Ajustes de chats» — whether there is a number, the Instagram
         # accounts and the business's time zone
         ChatSettingsState,
+        # m-25112921: «Por aprobar»'s Clips waiting for their avatars (ids, words, buttons)
+        ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block

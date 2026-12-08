@@ -172,9 +172,9 @@ TURN_WORDS: dict[int, str] = {
 def turned_line(n: int, turn: int = 90) -> str:
     """The live line after «Girar» (its own words: the snapshot's «Giraste tu video.» is
     the owner's video), with how the photo stands now, so a screen reader knows whether
-    to tap again: «Giraste la foto 2: ahora está de lado.»"""
+    to tap again: «Giraste Foto 2: ahora está de lado.» (named as the track, Deivid #811)"""
     words = TURN_WORDS.get(int(turn) % 360, TURN_WORDS[90])
-    return f"Giraste la foto {n}: {words}."
+    return f"Giraste Foto {n}: {words}."
 
 
 def photo_place(media: Sequence[Mapping[str, object]], block_id: str) -> int:

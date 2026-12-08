@@ -63,6 +63,7 @@ def test_fixed_words() -> None:
         "¿Con qué lo armamos?",
         "¿Qué dice tu video?",
         "¿Qué le pones a tu video?",
+        "¿Quién habla en tu video?",  # m-25112921 «+ Avatar»
         "¿De qué trata tu video?",
     ]
     assert vm.NO_EFFECTS_YET == (
@@ -74,6 +75,7 @@ def test_fixed_words() -> None:
         "¿Con qué lo armamos?",
         "Texto en pantalla",  # ED-13 (Deivid): the tab's name
         "Efecto",
+        "Avatar",  # m-25112921
         "Pedir una idea",
     ]
     assert vm.FLOW_PANEL_TITLE == "Agregar a tu video"
@@ -674,11 +676,11 @@ def test_the_waiting_and_the_refusals_say_what_to_do() -> None:
 
 
 def test_ed03_lines() -> None:
-    assert vm.cut_line(2) == "Cortaste el video 2 en dos."
-    assert vm.removed_line("video", 3) == "Quitaste el video 3."
-    assert vm.removed_line("photo", 1) == "Quitaste la foto 1."
-    assert vm.trim_line(2, longer=False) == "Recortaste el video 2."
-    assert vm.trim_line(2, longer=True) == "Alargaste el video 2."
+    assert vm.cut_line(2) == "Cortaste Video 2 en dos."
+    assert vm.removed_line("video", 3) == "Quitaste Video 3."
+    assert vm.removed_line("photo", 1) == "Quitaste Foto 1."
+    assert vm.trim_line(2, longer=False) == "Recortaste Video 2."
+    assert vm.trim_line(2, longer=True) == "Alargaste Video 2."
     assert vm.fitted_line([]) == ""
     assert vm.fitted_line(["el texto"]) == "El texto ahora termina con tu video."
     assert vm.fitted_line(["el texto", "Vapor"]) == (
@@ -696,8 +698,8 @@ def test_ed03_lines() -> None:
     )
     assert vm.SOURCE_TOO_LONG.endswith("pártelo en dos con «Cortar».")
     assert vm.SOURCE_TOO_LONG_REFUSED.endswith("y vuelve a crear el video.")
-    assert vm.speed_changed_line(2, 10) == "Pusiste el video 2 ×10."
-    assert vm.speed_changed_line(2, 1) == "Volviste el video 2 a la velocidad normal."
+    assert vm.speed_changed_line(2, 10) == "Pusiste Video 2 ×10."
+    assert vm.speed_changed_line(2, 1) == "Volviste Video 2 a la velocidad normal."
     assert vm.piece_too_short_line(20, 0.1) == (
         "Con ×20 este bloque duraría 0,1 s: es muy poco. Alárgalo o elige una velocidad menor."
     )
