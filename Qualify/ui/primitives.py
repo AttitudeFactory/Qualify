@@ -14,6 +14,7 @@ it. The rules, in short (full text in docs/design-system.md §5):
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -382,13 +383,17 @@ def empty_state(
     title: str,
     description: str,
     action: rx.Component | None = None,
+    *,
+    compact: bool = False,
 ) -> rx.Component:
     """Centred invitation to act: what is missing, why, and (optionally) the one button
-    that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step."""
+    that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step.
+    ``compact`` (§11.7) is the suggestions panel's: smaller icon and title (an h3 under
+    the panel's h2), little padding, and never a `solid` action (§11.6)."""
     return rx.center(
         rx.vstack(
-            rx.icon(icon, size=T.ICON_LG, color=T.TEXT_FAINT),
-            rx.heading(title, size="5", as_="h2"),
+            rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
+            rx.heading(title, size="3" if compact else "5", as_="h3" if compact else "h2"),
             rx.text(
                 description,
                 size="2",
@@ -397,10 +402,10 @@ def empty_state(
                 max_width="440px",
             ),
             *([action] if action is not None else []),
-            spacing="3",
+            spacing="2" if compact else "3",
             align="center",
         ),
-        padding=T.PAD_EMPTY,
+        padding="1.5rem 1rem" if compact else T.PAD_EMPTY,
         width="100%",
         class_name="q-empty",  # the icon pops in (assets/qualify.css)
     )
@@ -1294,6 +1299,42 @@ def product_tile(
     )
 
 
+MORE_OPTIONS_LABEL = "Más opciones"
+
+
+def more_options(
+    *children: rx.Component,
+    is_open: rx.Var[bool],
+    on_toggle: Any,
+    hint: str | rx.Var | None = None,
+    label: str | rx.Var = MORE_OPTIONS_LABEL,
+) -> rx.Component:
+    """«Más opciones» (§11.5, N6): a step's optional fields, folded until the owner opens
+    them, with ``hint`` — what is inside — while closed. The screen owns the open state
+    (``is_open`` / ``on_toggle``), so a handler can open it, e.g. to show an error."""
+    return rx.vstack(
+        rx.button(
+            rx.icon(rx.cond(is_open, "chevron-up", "chevron-down"), size=T.ICON_SM),
+            label,
+            variant="ghost",
+            color_scheme="gray",
+            size="3",
+            min_height=T.TAP,
+            on_click=on_toggle,
+            aria_expanded=rx.cond(is_open, "true", "false"),
+        ),
+        *(
+            [rx.cond(~is_open, rx.text(hint, size="1", color=T.TEXT_MUTED))]
+            if hint is not None
+            else []
+        ),
+        rx.cond(is_open, rx.fragment(*children)),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
 def card_grid(*children: rx.Component, min_col: str = "18rem", **props: Any) -> rx.Component:
     """The work area's grid of cards (§11.3): as many columns of at least ``min_col``
     as fit, 16 px apart, one column when the panel is narrower than ``min_col``."""
@@ -1540,6 +1581,24 @@ USE_IDEA_LABEL = "Usar esta idea"
 OTHER_SUGGESTION_LABEL = "Otra sugerencia"
 
 
+def focus_field_script(field_id: str) -> str:
+    """JS that, once the folded sheet and the new text have painted (two frames), puts the
+    owner on ``field_id``. A fine pointer (desktop): focus it, no scroll of its own (the
+    screen's handler places the field). A touch screen: focusing opens the keyboard over
+    the chosen text and hides the step's foot, so only light the field for a moment
+    (the screen's handler already placed it, §11.4)."""
+    return (
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
+        f" const f = document.getElementById({json.dumps(field_id)});"
+        " if (!f) return;"
+        " if (window.matchMedia('(pointer: coarse)').matches) {"
+        " f.classList.remove('q-filled-flash'); void f.offsetWidth;"
+        " f.classList.add('q-filled-flash');"
+        " setTimeout(() => f.classList.remove('q-filled-flash'), 1500);"
+        " } else { f.focus({preventScroll: true}); } }));"
+    )
+
+
 def _count_tag(count: rx.Var | str | None) -> list[rx.Component]:
     """A small neutral count, never drawn at 0 or empty."""
     if count is None:
@@ -1584,13 +1643,21 @@ def suggestion_card(
     on_other: Any = None,
     other_label: str = OTHER_SUGGESTION_LABEL,
     ai: bool = True,
+    fills: str | None = None,
+    disabled: Any = False,
+    loading: Any = False,
 ) -> rx.Component:
     """One suggestion of the panel: its label (with ✦ and the iris of «hecho con IA»
     when ``ai``), the suggested text, «Usar …» (`soft`, accent) and «Otra sugerencia»
     (`ghost`). Using never sends or publishes: it fills the work, and the owner still
     presses the screen's own button (N13). ``ai=False`` is for a card that is not a
     proposal of the AI — «Pedir más a Qualify» (founder, 2026-12-06, decision 2): no ✦,
-    a neutral label. Without ``on_use``/``on_other`` the row is not drawn."""
+    a neutral label. Without ``on_use``/``on_other`` the row is not drawn.
+
+    ``fills`` is the ``id`` of the field «Usar…» fills (§11.4): after ``on_use`` the
+    phone's sheet folds and the focus moves to that field, so the owner sees what
+    changed and keeps editing. ``disabled`` / ``loading`` (Vars welcome) lock «Usar…», so
+    the ``fills`` chain never runs while the handler would ignore the press."""
     tag = (
         rx.badge(
             rx.icon("sparkles", size=12),
@@ -1604,8 +1671,22 @@ def suggestion_card(
     )
     buttons: list[rx.Component] = []
     if on_use is not None:
+        if fills is not None:
+            on_use = [
+                *(on_use if isinstance(on_use, list) else [on_use]),
+                NavState.fold_assist_sheet,
+                rx.call_script(focus_field_script(fills)),
+            ]
         buttons.append(
-            rx.button(use_label, variant="soft", size="2", min_height=T.TAP, on_click=on_use)
+            rx.button(
+                use_label,
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=on_use,
+                disabled=disabled,
+                loading=loading,
+            )
         )
     if on_other is not None:
         buttons.append(

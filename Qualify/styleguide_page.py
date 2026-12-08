@@ -49,6 +49,7 @@ from .ui import (
     menu_item,
     mono,
     more_menu,
+    more_options,
     orbit_menu,
     page_body,
     page_header,
@@ -2137,6 +2138,17 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _forms(),
         _form_field_sample(),
         _fold_sample(),
+        _sample(
+            "more_options",
+            "Lo opcional de un paso, plegado, con lo que hay dentro dicho debajo. La pantalla "
+            "guarda si está abierto (un error puede abrirlo).",
+            more_options(
+                rx.text("Campos opcionales"),
+                is_open=rx.Var.create(False),
+                on_toggle=rx.toast.info("Muestra: aquí se abre."),
+                hint="El precio o una promoción. Puedes crear sin tocarlos.",
+            ),
+        ),
         _plain_sample(
             "removable_pill · pill_editor",
             "Valores que el operador arma: palabras vetadas, etiquetas, archivos.",
@@ -2271,6 +2283,22 @@ def _group_sugerencias() -> list[rx.Component]:
             "sugerencia» (ghost). Usar llena el trabajo; nunca envía ni publica. Con "
             f"ai=False, sin ✦: «{ASK_MORE_BUTTON}», solo cuando se acaban las creaciones.",
             rx.vstack(*_sample_suggestions()[1:], spacing="3", width="100%", max_width="22rem"),
+        ),
+        _sample(
+            "empty_state(compact=True)",
+            "Dentro del panel nunca queda en blanco: el vacío compacto dice qué va a aparecer "
+            "y, si hace falta, ofrece el botón soft que lo pide.",
+            rx.box(
+                empty_state(
+                    "pen-line",
+                    "Aquí verás versiones de tu texto",
+                    "Cuando escribas de qué trata tu publicación, aquí te proponemos otras "
+                    "formas de decirlo.",
+                    compact=True,
+                ),
+                width="100%",
+                max_width="22rem",
+            ),
         ),
     ]
 

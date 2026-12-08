@@ -33,7 +33,7 @@ from . import (
     reel_parts_vm,
     reel_wait_vm,
 )
-from .ask_more_ui import ask_more_block
+from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
@@ -94,7 +94,10 @@ from .post_card import color_swatches
 from .r2_media import BACKEND_BASE
 from .reels_ideas_vm import IDEAS_BACK_LABEL
 from .ui import (
+    NavState,
     app_shell,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
     choice_card,
@@ -107,14 +110,17 @@ from .ui import (
     form_field,
     loading_spinner,
     media_thumb,
+    more_options,
     page_header,
     progress_panel,
     removable_pill,
     skeleton_card,
+    suggestion_card,
     tag,
 )
 from .ui import tokens as T
 from .ui.clip_player import clip_player, clip_player_notice, clip_player_script
+from .ui.primitives import MORE_OPTIONS_LABEL
 from .ui.steps import step_foot, step_frame, step_head, step_sync
 from .upload_images import PHOTO_MAX_BYTES
 from .variations_state import VariationsState
@@ -4611,163 +4617,219 @@ def _carried_text_notice() -> rx.Component:
 
 #: m-25017274: what «Mejorar mi texto» says around its three cards.
 ENHANCE_LABEL = "Mejorar mi texto"
-ENHANCE_BUSY_LABEL = "Mejorando…"
 ENHANCE_HINT = (
     "Te proponemos versiones con lo que sabemos de tu marca, sin inventar precios ni "
     "promociones. No gasta creaciones."
 )
 ENHANCE_PICK_TITLE = "Elige una versión"
-ENHANCE_PICK_HINT = "Al tocarla, la copiamos arriba en tu texto. Puedes cambiarla antes de crear."
+ENHANCE_PICK_HINT = (
+    "Con «Usar esta versión» la pasamos a tu texto. Puedes cambiarla antes de crear."
+)
 ENHANCE_AGAIN_LABEL = "Ver otras versiones"
 ENHANCE_RESTORE_LABEL = "Volver a mi texto"
 
 
-def _context_version_card(version: rx.Var[dict[str, str]], index: rx.Var[int]) -> rx.Component:
-    """One version: its approach in small letters over the whole text, a radio card (the
-    design system's `choice_card`) that fills the field when tapped."""
-    selected = CreativeState.context_chosen == index
-    return choice_card(
-        rx.vstack(
-            rx.hstack(
-                rx.text(version["label"], size="1", weight="medium", color=T.TEXT_MUTED),
-                rx.cond(selected, choice_card_check()),
-                spacing="2",
-                align="center",
-                justify="between",
-                width="100%",
-            ),
-            rx.text(version["text"], size="2", text_align="left", white_space="normal"),
-            spacing="1",
-            align_items="start",
-            width="100%",
+def _context_ai_tools() -> rx.Component:
+    """What stays under the context field: «Volver a mi texto» — it edits the work, so it
+    is not a suggestion. «Mejorar mi texto» and its versions moved to «Qualify te
+    sugiere» (m-25249767, `_context_suggestions`)."""
+    return rx.cond(
+        (CreativeState.context_before_enhance != "")
+        & ~CreativeState.context_is_original
+        & ~CreativeState.context_enhancing,
+        rx.button(
+            rx.icon("undo-2", size=T.ICON_SM),
+            ENHANCE_RESTORE_LABEL,
+            variant="ghost",
+            color_scheme="gray",
+            size="2",
+            min_height=T.TAP,
+            on_click=CreativeState.undo_enhance_context,
         ),
-        selected=selected,
-        role="radio",
+    )
+
+
+# -- «Qualify te sugiere» (m-25249767, docs/design-system.md §11.4) -----------------------
+#
+# Crear's AI help, gathered in the panel beside the work: «Mejorar mi texto» and its
+# versions (m-25017274) — the same handlers, no new model call (founder, 2026-12-06,
+# decision 1) — and, last and without ✦, «Pedir más» when the month ran out
+# (decision 2). The field keeps only «Volver a mi texto»: it edits the work.
+
+ENHANCE_USE_LABEL = "Usar esta versión"
+ENHANCE_USED_LABEL = "Ya está en tu texto"
+ENHANCE_THINKING = "Pensando otras formas de decirlo…"
+ENHANCE_RETRY_LABEL = "Reintentar"
+ENHANCE_ASK_TITLE = "¿Otra forma de decirlo?"
+ENHANCE_IDLE_TITLE = "Aquí verás versiones de tu texto"
+ENHANCE_IDLE_TEXT = (
+    "Cuando escribas de qué trata tu publicación, aquí te proponemos otras formas de "
+    "decirlo con lo que sabemos de tu marca."
+)
+ENHANCE_VERSION_FALLBACK = "Versión"
+
+
+def _context_field_shown() -> rx.Var[bool]:
+    """The context field is on screen: «Qué decir» with its topic, or the Clip editor's
+    general panel (its topic moved there, ED-06). Not in the ideas, the groups, the
+    result or the photos chosen in Galería."""
+    from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
+
+    on_step = (
+        (CreativeState.gen_step_key == "say") & CreativeState.gen_sections.contains("topic")
+    ) | (CreativeState.clip_editor_shown & (CreativeState.gen_step_key == "show"))
+    return (
+        (CreativeState.gen_mode == "create")
+        & (CreativeState.generator_view != "result")
+        & ~CreateGalleryState.active
+        & on_step
+    )
+
+
+def _context_cards_on() -> rx.Var[bool]:
+    """The cards of the last press, until the owner edits the text (UX review)."""
+    return (CreativeState.context_versions.length() > 0) & ~CreativeState.context_text_edited
+
+
+def _context_suggestion(version: rx.Var[dict[str, str]], index: rx.Var[int]) -> rx.Component:
+    """One version: its approach as the label, the whole text, «Usar esta versión» —
+    fills the field (`choose_context_version`), folds the phone's sheet and puts the
+    focus there."""
+    return suggestion_card(
+        rx.cond(version["label"] != "", version["label"], ENHANCE_VERSION_FALLBACK),
+        rx.text(version["text"], white_space="pre-wrap"),
+        use_label=rx.cond(
+            CreativeState.context_chosen == index, ENHANCE_USED_LABEL, ENHANCE_USE_LABEL
+        ),
+        on_use=CreativeState.choose_context_version(index),
+        fills=CONTEXT_FIELD_ID,
         disabled=CreativeState.context_enhancing,
-        on_select=CreativeState.choose_context_version(index),
-        padding="0.75rem 1rem",
-        min_height="44px",
-        width="100%",
-        text_align="left",
     )
 
 
-def _context_versions() -> rx.Component:
-    """The cards of the last press (up to three), «Ver otras versiones» and the way back to the
-    operator's own words (m-25017274). One column: they read whole on a phone. Once the
-    owner edits the text they go (UX review): only «Mejorar mi texto» stays, from the
-    new words. A polite live region, so a screen reader hears the cards arrive."""
+def _context_suggestions() -> rx.Component:
+    """«Mejorar mi texto» in the panel (§11.4 states): working → spinner and words;
+    cards → «Elige una versión», the cards and «Ver otras versiones»; nothing yet → a
+    compact empty state whose one button asks; a failure → `warn` with «Reintentar»."""
     enhancing = CreativeState.context_enhancing
-    return rx.el.div(
-        rx.cond(
-            (CreativeState.context_versions.length() > 0) & ~CreativeState.context_text_edited,
-            _context_versions_block(enhancing),
+    ask = empty_state(
+        "pen-line",
+        ENHANCE_ASK_TITLE,
+        ENHANCE_HINT,
+        rx.button(
+            rx.icon("sparkles", size=T.ICON_SM),
+            ENHANCE_LABEL,
+            variant="soft",
+            size="2",
+            min_height=T.TAP,
+            on_click=CreativeState.enhance_context(False),
         ),
-        aria_live="polite",
-        width="100%",
+        compact=True,
     )
-
-
-def _context_versions_block(enhancing: rx.Var[bool]) -> rx.Component:
-    return rx.vstack(
+    cards = rx.vstack(
         rx.text(ENHANCE_PICK_TITLE, size="2", weight="medium"),
         rx.text(ENHANCE_PICK_HINT, size="1", color=T.TEXT_MUTED),
-        rx.el.div(
-            rx.foreach(CreativeState.context_versions, _context_version_card),
-            role="radiogroup",
-            aria_label=ENHANCE_PICK_TITLE,
-            style={"display": "flex", "flexDirection": "column", "gap": "0.5rem"},
-            width="100%",
+        rx.foreach(CreativeState.context_versions, _context_suggestion),
+        rx.cond(
+            CreativeState.context_enhance_note != "",
+            callout(CreativeState.context_enhance_note, "warn"),
         ),
-        rx.hstack(
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                ENHANCE_AGAIN_LABEL,
-                variant="soft",
-                size="2",
-                radius=_CONTROL_RADIUS,
-                min_height="44px",
-                loading=enhancing,
-                on_click=CreativeState.enhance_context(True),
-            ),
-            spacing="3",
-            align="center",
-            wrap="wrap",
-            width="100%",
+        rx.button(
+            rx.icon("refresh-cw", size=T.ICON_SM),
+            ENHANCE_AGAIN_LABEL,
+            variant="ghost",
+            color_scheme="gray",
+            size="2",
+            min_height=T.TAP,
+            margin="0",
+            loading=enhancing,
+            on_click=CreativeState.enhance_context(True),
         ),
-        spacing="2",
+        spacing="3",
         width="100%",
         align_items="start",
     )
-
-
-def _context_ai_tools() -> rx.Component:
-    """«Mejorar mi texto» (§ request 2026-10-20; three versions since m-25017274): the
-    text above rewritten three ways with the Brand Kit and the «Datos clave» — no invented
-    facts — before anything is generated. The operator's text stays until a card is
-    chosen, and «Volver a mi texto» brings it back."""
-    enhancing = CreativeState.context_enhancing
-    return rx.vstack(
-        # right under the text field (UX review): after a card is chosen on a phone the
-        # field is in view, and the way back sits next to it; it stays after an edit
+    return rx.el.div(
         rx.cond(
-            (CreativeState.context_before_enhance != "")
-            & ~CreativeState.context_is_original
-            & ~enhancing,
-            rx.button(
-                rx.icon("undo-2", size=T.ICON_SM),
-                ENHANCE_RESTORE_LABEL,
-                variant="ghost",
-                color_scheme="gray",
-                size="2",
-                min_height="44px",
-                on_click=CreativeState.undo_enhance_context,
+            enhancing & ~_context_cards_on(),
+            rx.hstack(
+                loading_spinner("sm"),
+                rx.text(ENHANCE_THINKING, size="2", color=T.TEXT_MUTED),
+                spacing="2",
+                align="center",
+                role="status",
+            ),
+            # a failure offers «Reintentar» below instead of a second «Mejorar mi texto»
+            rx.cond(
+                _context_cards_on(),
+                cards,
+                rx.cond(CreativeState.context_enhance_error == "", ask),
             ),
         ),
         rx.cond(
-            # with cards on screen it comes back only once the text was edited: a press
-            # then starts from the new words (otherwise «Ver otras versiones» is the way)
-            (CreativeState.context_versions.length() > 0) & ~CreativeState.context_text_edited,
-            rx.fragment(),
-            rx.hstack(
+            CreativeState.context_enhance_error != "",
+            rx.vstack(
+                callout(CreativeState.context_enhance_error, "warn"),
                 rx.button(
-                    rx.icon("sparkles", size=T.ICON_SM),
-                    rx.cond(enhancing, ENHANCE_BUSY_LABEL, ENHANCE_LABEL),
-                    variant="soft",
+                    rx.icon("rotate-ccw", size=T.ICON_SM),
+                    ENHANCE_RETRY_LABEL,
+                    variant="ghost",
+                    color_scheme="gray",
                     size="2",
-                    radius=_CONTROL_RADIUS,
-                    min_height="44px",
+                    min_height=T.TAP,
+                    margin="0",
                     loading=enhancing,
                     on_click=CreativeState.enhance_context(False),
                 ),
-                rx.text(
-                    ENHANCE_HINT,
-                    size="1",
-                    color=T.TEXT_MUTED,
-                    flex="1",
-                    min_width="12rem",
-                ),
-                spacing="3",
-                align="center",
-                wrap="wrap",
+                spacing="2",
                 width="100%",
+                align_items="start",
             ),
         ),
-        _context_versions(),
-        rx.cond(
-            CreativeState.context_enhance_error != "",
-            callout(CreativeState.context_enhance_error, "warn"),
-        ),
-        rx.cond(
-            # it names «estas versiones»: it goes with the cards
-            (CreativeState.context_enhance_note != "")
-            & (CreativeState.context_versions.length() > 0)
-            & ~CreativeState.context_text_edited,
-            callout(CreativeState.context_enhance_note, "warn"),
-        ),
-        spacing="2",
+        # polite: a screen reader hears the cards arrive (m-25017274)
+        aria_live="polite",
         width="100%",
-        align_items="start",
+        display="flex",
+        flex_direction="column",
+        gap="var(--space-3)",
+    )
+
+
+def _any_exhausted() -> rx.Var[str]:
+    """Which counter is at 0 on the summary or the parts' review ("" = none)."""
+    return rx.cond(
+        CreativeState.gen_exhausted != "", CreativeState.gen_exhausted, CreativeState.reel_exhausted
+    )
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """Crear draws the panel and its toggle only where it has something to suggest:
+    the wizard's steps (Galería's own screen, Variaciones and Descubrir ideas have no AI
+    help), or whenever a counter is at 0 («Pedir más», §11.12-c)."""
+    from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
+
+    return ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
+        _any_exhausted() != ""
+    )
+
+
+def _create_assistant() -> rx.Component:
+    """Crear's `assistant_panel`: the text help where the context field is, a compact
+    empty state elsewhere, and «Pedir más» last when a counter is at 0."""
+    exhausted = _any_exhausted()
+    count = rx.cond(
+        _context_field_shown() & _context_cards_on(),
+        CreativeState.context_versions.length().to_string(),
+        rx.cond(exhausted != "", "1", ""),
+    )
+    return assistant_panel(
+        rx.cond(
+            _context_field_shown(),
+            _context_suggestions(),
+            empty_state("pen-line", ENHANCE_IDLE_TITLE, ENHANCE_IDLE_TEXT, compact=True),
+        ),
+        rx.cond(exhausted != "", ask_more_card(exhausted)),
+        count=count,
     )
 
 
@@ -6369,28 +6431,11 @@ def _more_options(
     toggle: rx.event.EventHandler,
     hint: str | rx.Var[str],
     body: rx.Component,
-    label: str = "Más opciones",
+    label: str = MORE_OPTIONS_LABEL,
 ) -> rx.Component:
-    """«Más opciones» (N6): a step's optional fields, folded until the owner opens them,
-    with a hint of what is inside while it is closed. `label`: ED-06's general panel
-    names what it folds."""
-    return rx.vstack(
-        rx.button(
-            rx.icon(rx.cond(is_open, "chevron-up", "chevron-down"), size=T.ICON_SM),
-            label,
-            variant="ghost",
-            color_scheme="gray",
-            size="3",
-            min_height="44px",
-            on_click=toggle,
-            aria_expanded=rx.cond(is_open, "true", "false"),
-        ),
-        rx.cond(~is_open, rx.text(hint, size="1", color=T.TEXT_MUTED)),
-        rx.cond(is_open, body),
-        spacing="3",
-        width="100%",
-        align_items="start",
-    )
+    """«Más opciones» (N6) in this file's argument order: the design system's
+    `more_options`. `label`: ED-06's general panel names what it folds."""
+    return more_options(body, is_open=is_open, on_toggle=toggle, hint=hint, label=label)
 
 
 def _step_how() -> rx.Component:
@@ -6512,14 +6557,10 @@ def _summary_view() -> rx.Component:
             CreativeState.gen_problem != "",
             callout(CreativeState.gen_problem, "warn"),
         ),
-        # m-24852129: a counter at 0 — Crear is disabled; the one way out is to ask
-        rx.match(
-            CreativeState.gen_exhausted,
-            ("videos", ask_more_block("videos")),
-            ("previews", ask_more_block("previews")),
-            ("creations", ask_more_block("creations")),
-            rx.fragment(),
-        ),
+        # m-24852129: a counter at 0 — Crear is disabled; «Pedir más» is the
+        # last card of «Qualify te sugiere» (m-25249767, founder 2026-12-06, decision 2),
+        # and, where the panel is only a folded sheet (below the column), here too
+        _ask_more_phone(CreativeState.gen_exhausted),
         rx.cond(CreativeState.reel_plan_shown, _parts_review_text()),
         rx.vstack(
             rx.foreach(CreativeState.gen_summary, _summary_row),
@@ -6553,6 +6594,21 @@ def _ai_parts_review() -> rx.Component:
         width="100%",
         align_items="start",
         custom_attrs={"data-ai-review": ""},
+    )
+
+
+def _ask_more_phone(exhausted: rx.Var[str]) -> rx.Component:
+    """«Pedir más» in the work area, drawn only where the panel is a folded
+    sheet (`.q-ask-more-phone`, hidden once the column shows, unless the owner closed it):
+    the owner whose counter is at 0 never meets a dead end (UX review m-25249767, N4)."""
+    return rx.cond(
+        exhausted != "",
+        rx.box(
+            ask_more_block(exhausted),
+            # Wide screens hide it (CSS) unless the owner closed the column.
+            class_name=rx.cond(NavState.assist_closed, "", "q-ask-more-phone"),
+            width="100%",
+        ),
     )
 
 
@@ -6748,12 +6804,7 @@ def _parts_reason() -> rx.Component:
                 id=REEL_CREATE_REASON_ID,
                 width="100%",
             ),
-            rx.match(
-                CreativeState.reel_exhausted,
-                ("videos", ask_more_block("videos")),
-                ("previews", ask_more_block("previews")),
-                rx.fragment(),
-            ),
+            _ask_more_phone(CreativeState.reel_exhausted),
             rx.cond(
                 CreativeState.reel_missing_description,
                 rx.button(
@@ -6824,11 +6875,12 @@ def _create_view() -> rx.Component:
                     _summary_view(),
                 ),
                 width="100%",
-                # the Clip's timeline editor gets a wider step; the other steps stay at 52rem
+                # the Clip's timeline editor gets a wider step; the others read at §11.3's
+                # width
                 max_width=rx.cond(
                     CreativeState.clip_editor_shown & (CreativeState.gen_step_key == "show"),
                     "72rem",
-                    "52rem",
+                    T.READ_MAX,
                 ),
                 margin_x="auto",
                 class_name="q-settle",
@@ -7429,10 +7481,12 @@ def _generator_frame() -> rx.Component:
                 back_label=CreativeState.create_back_label,
                 on_exit=CreativeState.exit_create,
                 below=rx.cond(CreativeState.generator_view != "result", _view_steps()),
+                tools=rx.cond(_assist_shown(), assistant_toggle()),
             ),
             page_header(
                 "Crear publicación",
                 "Elige qué quieres crear.",
+                rx.cond(_assist_shown(), assistant_toggle()),
                 kicker=rx.cond(
                     (CreativeState.gen_mode == "variations") & VariationsState.has_set,
                     rx.button(
@@ -7496,7 +7550,10 @@ def generator_page() -> rx.Component:
     from .create_gallery_page import create_gallery_view  # noqa: PLC0415
     from .create_gallery_state import CreateGalleryState  # noqa: PLC0415
 
-    return app_shell(rx.cond(CreateGalleryState.active, create_gallery_view(), _generator_frame()))
+    return app_shell(
+        rx.cond(CreateGalleryState.active, create_gallery_view(), _generator_frame()),
+        assistant=rx.cond(_assist_shown(), _create_assistant()),
+    )
 
 
 def _join_not_ready() -> rx.Var:

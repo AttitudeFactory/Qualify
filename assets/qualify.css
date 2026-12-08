@@ -1079,6 +1079,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; min-height: 40px; }
   .q-step-head-below { display: none; }
+  /* The step's head is as opaque as its foot: the page scrolls under it and the words
+     that pass there must not show through the glass (UX review m-25249767). */
+  .q-step-head.q-page-header {
+    background: var(--color-panel-solid);
+  }
   /* While a frame is mounted the foot IS the bottom island: the accesses bar hides
      (never two islands at the bottom), the foot takes its slot and its safe area, and
      `--q-bottom-bar-h` becomes the foot's two-row height, so the panel's reserve
@@ -3159,6 +3164,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-assist-peek:focus-visible,
 .q-assist-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
 .q-assist-toggle { display: none !important; }
+/* «Pedir más a Qualify» in the work area (m-25249767): only while the panel is a folded
+   sheet; the column carries the card. */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
+  .q-ask-more-phone { display: none; }
+}
+/* The field «Usar esta versión» just filled, on a touch screen: scrolled into view and
+   lit for a moment instead of focused (no keyboard, the step's foot stays). */
+@keyframes q-filled-flash {
+  from { box-shadow: 0 0 0 3px var(--accent-8); }
+  to { box-shadow: 0 0 0 3px transparent; }
+}
+.q-filled-flash { animation: q-filled-flash 1.4s var(--q-ease) 1; }
+@media (prefers-reduced-motion: reduce) {
+  .q-filled-flash { animation: none; box-shadow: 0 0 0 3px var(--accent-8); }
+}
 
 /* The sheet (< 900 px, and a touch tablet up to 1279 px — see the column). */
 .q-assist[data-sheet="true"] {
@@ -3176,6 +3196,17 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
      and the sheet ends just above the bar. */
   .q-sidebar ~ .q-work {
     padding-bottom: calc(var(--q-bottom-bar-h) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px));
+  }
+  /* The keyboard rule above hides the step's foot while a text field has the focus:
+     its reserve goes with it (no empty gap under the work). Same condition. */
+  .q-ground:has(
+      input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
+        [type="reset"], [type="range"], [type="file"], [type="color"]):focus,
+      textarea:focus,
+      [contenteditable="true"]:focus
+    )
+    .q-sidebar ~ .q-work {
+    padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
   }
   .q-ground:has(.q-work) { height: 100dvh !important; }
   .q-work { height: calc(100dvh - 2 * var(--q-gap)) !important; }
