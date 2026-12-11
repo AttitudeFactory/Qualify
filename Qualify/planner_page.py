@@ -61,7 +61,10 @@ from .post_card import (
     thumbnail,
 )
 from .ui import (
+    NavState,
     app_shell,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
     drawer,
@@ -71,9 +74,11 @@ from .ui import (
     platform_badge,
     signal_pill,
     skeleton_rows,
+    suggestion_card,
     tag,
 )
 from .ui import tokens as T
+from .ui.primitives import assist_shown_closed
 from .ui.route_history import route_history
 
 _TONES = ("ok", "warn", "error", "info", "neutral", "accent")
@@ -1019,7 +1024,8 @@ def _unscheduled_slot() -> rx.Component:
     (`q-wide-only`, ≥ 64em, where it sits beside the week); once the owner opens or
     closes it, that holds everywhere."""
     return rx.cond(
-        PlannerState.unscheduled_open_wide | PlannerState.unscheduled_open_narrow,
+        (PlannerState.unscheduled_open_wide & ~_auto_unscheduled_yields())
+        | PlannerState.unscheduled_open_narrow,
         rx.el.div(
             _unscheduled_panel(),
             class_name=rx.cond(
@@ -1166,13 +1172,15 @@ def _week_bar() -> rx.Component:
         # One button per width: the panel's automatic default differs between a
         # phone and a wide screen, so each one toggles what is on its own screen.
         rx.el.div(
-            _unscheduled_button(PlannerState.unscheduled_open_wide),
+            _unscheduled_button(PlannerState.unscheduled_open_wide & ~_auto_unscheduled_yields()),
             class_name="q-wide-only",
         ),
         rx.el.div(
             _unscheduled_button(PlannerState.unscheduled_open_narrow),
             class_name="q-narrow-only",
         ),
+        # Lista / Calendario: desktop only (`q-planner-desktop`), so the phone's bar is untouched.
+        _view_toggle(),
         align="center",
         spacing="2",
         wrap="nowrap",
@@ -1489,39 +1497,90 @@ def _loading() -> rx.Component:
 
 def _season_notice() -> rx.Component:
     """m-24976896: «Navidad está cerca: crea tus stickers y videos.» → Tu marca with that
-    season chosen, or «Ahora no» (it does not come back for that season)."""
+    season chosen, or «Ahora no» (it does not come back for that season). A card of
+    «Qualify te sugiere» since m-25249767 (§11.12-e): a date on the calendar, not a
+    proposal of the AI, so no ✦."""
     notice = PlannerState.season_notice
     return rx.cond(
         notice.season_key != "",
-        rx.vstack(
-            callout(notice.text, "info"),
-            rx.flex(
-                rx.button(
-                    rx.link(
-                        rx.icon("sticker", size=T.ICON_SM),
-                        notice.action_label,
-                        href=notice.action_href,
-                        underline="none",
-                    ),
-                    as_child=True,
-                    size="2",
-                    min_height="44px",
-                ),
-                rx.button(
-                    notice.dismiss_label,
-                    on_click=PlannerState.dismiss_season_notice,
-                    variant="ghost",
-                    size="2",
-                    min_height="44px",
-                    **T.tone_scheme("neutral"),
-                ),
-                gap="2",
-                wrap="wrap",
-            ),
-            spacing="2",
-            width="100%",
+        suggestion_card(
+            "Fecha especial",
+            rx.text(notice.text),
+            use_label=notice.action_label,
+            on_use=[NavState.fold_assist_sheet, rx.redirect(notice.action_href)],
+            on_other=PlannerState.dismiss_season_notice,
+            other_label=notice.dismiss_label,
+            ai=False,
         ),
     )
+
+
+def _waiting_suggestion() -> rx.Component:
+    """The approved publications with no date: «Programar mis {n} publicaciones» opens
+    the drawer with all of them picked. Nothing is scheduled until the owner confirms
+    there (assisted, never autonomous)."""
+    return rx.cond(
+        PlannerState.has_waiting,
+        suggestion_card(
+            "Por programar",
+            rx.text(PlannerState.waiting_body),
+            rx.cond(
+                ~PlannerState.has_connections,
+                rx.text(
+                    "Conecta una cuenta en ",
+                    rx.link("Tus redes", href="/connections"),
+                    " para ",
+                    rx.cond(PlannerState.waiting_count == 1, "programarla.", "programarlas."),
+                    size="2",
+                    color=T.TEXT_MUTED,
+                ),
+            ),
+            use_label=PlannerState.waiting_action,
+            on_use=[NavState.fold_assist_sheet, PlannerState.open_assign_waiting],
+            disabled=~PlannerState.has_connections,
+            ai=False,
+        ),
+    )
+
+
+def planner_assistant() -> rx.Component:
+    """«Qualify te sugiere» on Tu semana (§11.12-e): what is waiting for a date and the
+    season notice — data the week already reads, no new call. Idle (column starts
+    closed) when neither is there."""
+    return assistant_panel(
+        rx.vstack(
+            _waiting_suggestion(),
+            _season_notice(),
+            # Nothing while the first load runs or after a failed one: «Nada pendiente»
+            # would be a claim the page cannot back yet.
+            rx.cond(
+                PlannerState.assist_idle & (PlannerState.load_error == ""),
+                empty_state(
+                    "calendar-check",
+                    "Nada pendiente por ahora",
+                    "Aquí te avisamos cuando tengas publicaciones aprobadas sin fecha o "
+                    "se acerque una fecha especial.",
+                    rx.link(
+                        rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
+                        href="/create",
+                    ),
+                    compact=True,
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        count=PlannerState.assist_count,
+        idle=PlannerState.assist_idle,
+    )
+
+
+def _auto_unscheduled_yields() -> rx.Var[bool]:
+    """With the suggestions column open, the automatic «Por programar» card does not
+    also open beside the week: the panel carries the same publications, and three
+    columns beside a seven-day grid leave each day ~50 px at 1440 px. The owner's own
+    choice in the toolbar still wins."""
+    return PlannerState.unscheduled_auto & ~assist_shown_closed(PlannerState.assist_idle)
 
 
 def planner_index() -> rx.Component:
@@ -1534,13 +1593,12 @@ def planner_index() -> rx.Component:
         page_header(
             "Tu semana",
             "Tus publicaciones de la semana, listas para aprobar y programar.",
-            _view_toggle(),
             _assign_button(),
+            assistant_toggle(count=PlannerState.assist_count, idle=PlannerState.assist_idle),
         ),
         page_body(
             planner_back_link(),  # m-24986801: «‹ Aprobados» when opened from there
             rx.cond(PlannerState.load_error != "", callout(PlannerState.load_error, "error")),
-            _season_notice(),
             rx.cond(
                 ~PlannerState.has_connections & ~PlannerState.loading,
                 callout(
@@ -1578,4 +1636,5 @@ def planner_index() -> rx.Component:
             on_change=[PlannerState.refresh_week, FinalReviewState.refresh],
             display="none",
         ),
+        assistant=planner_assistant(),
     )

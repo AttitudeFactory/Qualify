@@ -1969,6 +1969,50 @@ Segunda pantalla de clientes que pasa su ayuda con IA al panel.
      WhatsApp (en escritorio el trabajo se ensancha). La revisión de UX recomienda dejar el
      panel con un vacío que lo explique. Sin decidir.
 
+### 11.12-e Historia 4: Tu semana / Planificador (m-25249767)
+
+Tercera pantalla que pasa al panel. El Planificador **no tiene ayuda con IA**: lo que se le
+sugiere al dueño ya lo leía la semana, así que el panel reúne eso y nada más (ninguna llamada
+nueva, ninguna creación gastada). Las dos tarjetas van **sin ✦** (`suggestion_card(ai=False)`),
+como «Pedir más a Qualify»: no son propuestas de la IA.
+
+- **Lo que hay en el panel** (`planner_page.planner_assistant`, con `app_shell(assistant=…)` y
+  `assistant_toggle` en el `page_header`):
+  - **«Por programar»**: «Tienes N publicaciones aprobadas esperando día y hora.» con
+    «Programar mis N publicaciones» (`soft`), que abre el panel de programar con todas ya
+    elegidas (`open_assign_waiting`). Nada se programa hasta que el dueño confirma ahí. Sin
+    cuentas conectadas el botón se apaga y la tarjeta dice por qué. Una tarjeta, no una por
+    publicación: la lista con arrastrar al calendario sigue siendo la tarjeta «Por programar»
+    del trabajo.
+  - **«Fecha especial»** (m-24976896): el aviso de temporada salió del trabajo (era un
+    `callout` arriba de la semana). «Crear para …» lleva a Tu marca con esa fecha elegida;
+    «Ahora no» lo descarta para esa temporada (`dismiss_season_notice`), como antes.
+  - **Sin nada que sugerir:** `empty_state(compact)` «Nada pendiente por ahora» con «Crear una
+    publicación» (`soft`): no es un callejón sin salida, no necesita excepción en
+    `test_no_dead_ends.py`.
+- **Abre por defecto solo con algo que sugerir** (`idle=PlannerState.assist_idle`, §11.12-c);
+  el contador de «Sugerencias» y de la franja es el número de tarjetas
+  (`PlannerState.assist_count`).
+- **La semana no se aprieta.** Con la columna abierta, la tarjeta «Por programar» que se abría
+  sola al lado de la semana (desde 64em) ya no se abre sola: menú + semana + «Por programar» +
+  panel dejaban unos 50 px por día a 1440 px, y el panel ya trae esas publicaciones. Si el
+  dueño la abre desde la barra, se abre (`_auto_unscheduled_yields`); el botón de la barra dice
+  lo que se ve.
+- **Lo que se quedó en el trabajo:** la semana vacía con su botón principal (`solid`), la línea
+  de «Por programar» del celular, «Publicación del mes» (es un ajuste con costo, no una
+  sugerencia), filtros, aprobar, el detalle, subir lo tuyo y la vuelta a la semana.
+- **Celular:** la hoja de siempre (§11.4). «Programar mis N…» y «Crear para …» pliegan la hoja
+  antes de abrir el panel de programar o de salir.
+- **Tabletas táctiles de 1024 a 1279 px:** la tarjeta «Por programar» automática se queda
+  cerrada mientras el panel es una hoja plegada (conocido y aceptado; el dueño la abre desde la
+  barra).
+- **Cabecera y barra:** «Lista / Calendario» vive ahora en la barra de la semana (junto a
+  «Hoy» y «Por programar»; en una ventana angosta baja a su propia línea), no en el
+  `page_header`; las acciones de la cabecera pasan a una segunda fila en vez de recortarse.
+- **Sin pasar al panel (para el fundador):** el plan de anuncios del mes (`month_plan_card`)
+  vive en Anuncios y su lectura no corre en el Planificador; traerlo sumaría una lectura de
+  anuncios a cada visita de la semana.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
