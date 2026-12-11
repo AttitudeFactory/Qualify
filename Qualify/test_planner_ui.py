@@ -1940,6 +1940,7 @@ def test_the_suggestions_panel_counts_waiting_posts_and_the_season_notice() -> N
     from .planner_vm import SeasonNoticeVM
 
     state = _state()
+    state.loading = False  # the first load is over
     assert state.assist_count == "" and state.assist_idle  # nothing: column starts closed
     state.unscheduled = [_ready_post("p1"), _ready_post("p2")]
     assert state.assist_count == "1" and not state.assist_idle  # one card, not one per post
@@ -1974,3 +1975,24 @@ def test_the_automatic_por_programar_card_yields_to_an_open_suggestions_column()
     assert "~_auto_unscheduled_yields()" in slot
     bar = source[source.index("def _week_bar") : source.index("def _toolbar")]
     assert "~_auto_unscheduled_yields()" in bar  # the button says what is on screen
+
+
+def test_the_suggestions_panel_copy_agrees_and_waits_for_the_load() -> None:
+    from .planner_page import _season_notice, _waiting_suggestion
+    from .planner_vm import SeasonNoticeVM
+
+    waiting = str(_waiting_suggestion())
+    assert "/connections" in waiting and "programarla." in waiting and "programarlas." in waiting
+    assert "dismiss_label" in str(_season_notice())  # the backend's label, not a literal
+    source = (Path(__file__).parent / "planner_page.py").read_text(encoding="utf-8")
+    assert 'other_label="Ahora no"' not in source
+    assert "assist_idle & (" in source and "load_error" in source  # no «Nada pendiente» on error
+    # The view toggle sits in the week bar, not in the header.
+    assert "_view_toggle()" in source[source.index("def _week_bar") : source.index("def _toolbar")]
+    assert "_view_toggle()" not in source[source.index("def planner_index") :]
+    state = _state()
+    state.loading, state.rows = True, []
+    assert not state.assist_idle  # the first load: the column must not open late
+    state.loading = False
+    assert state.assist_idle
+    assert SeasonNoticeVM().dismiss_label == "Ahora no"

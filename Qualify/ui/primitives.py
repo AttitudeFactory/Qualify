@@ -1653,7 +1653,7 @@ def suggestion_card(
     use_label: str | rx.Var = USE_IDEA_LABEL,
     on_use: Any = None,
     on_other: Any = None,
-    other_label: str = OTHER_SUGGESTION_LABEL,
+    other_label: str | rx.Var = OTHER_SUGGESTION_LABEL,
     ai: bool = True,
     fills: str | None = None,
     disabled: Any = False,

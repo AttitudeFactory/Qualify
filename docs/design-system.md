@@ -2003,6 +2003,12 @@ como «Pedir más a Qualify»: no son propuestas de la IA.
   sugerencia), filtros, aprobar, el detalle, subir lo tuyo y la vuelta a la semana.
 - **Celular:** la hoja de siempre (§11.4). «Programar mis N…» y «Crear para …» pliegan la hoja
   antes de abrir el panel de programar o de salir.
+- **Tabletas táctiles de 1024 a 1279 px:** la tarjeta «Por programar» automática se queda
+  cerrada mientras el panel es una hoja plegada (conocido y aceptado; el dueño la abre desde la
+  barra).
+- **Cabecera y barra:** «Lista / Calendario» vive ahora en la barra de la semana (junto a
+  «Hoy», «Por programar» y «Filtros»), no en el `page_header`; las acciones de la cabecera
+  pasan a una segunda fila en vez de recortarse.
 - **Sin pasar al panel (para el fundador):** el plan de anuncios del mes (`month_plan_card`)
   vive en Anuncios y su lectura no corre en el Planificador; traerlo sumaría una lectura de
   anuncios a cada visita de la semana.

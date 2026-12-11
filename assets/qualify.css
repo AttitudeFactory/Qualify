@@ -3071,7 +3071,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    toggle only shows there. */
 @media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
   .q-page-head-bar:has(.q-assist-toggle) { flex-wrap: nowrap; align-items: flex-start; }
-  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; min-width: 16rem; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-width: 0;
+  }
   .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
 }
 

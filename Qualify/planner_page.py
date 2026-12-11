@@ -1179,6 +1179,8 @@ def _week_bar() -> rx.Component:
             _unscheduled_button(PlannerState.unscheduled_open_narrow),
             class_name="q-narrow-only",
         ),
+        # Lista / Calendario: desktop only (`q-planner-desktop`), so the phone's bar is untouched.
+        _view_toggle(),
         align="center",
         spacing="2",
         wrap="nowrap",
@@ -1507,7 +1509,7 @@ def _season_notice() -> rx.Component:
             use_label=notice.action_label,
             on_use=[NavState.fold_assist_sheet, rx.redirect(notice.action_href)],
             on_other=PlannerState.dismiss_season_notice,
-            other_label="Ahora no",
+            other_label=notice.dismiss_label,
             ai=False,
         ),
     )
@@ -1525,7 +1527,10 @@ def _waiting_suggestion() -> rx.Component:
             rx.cond(
                 ~PlannerState.has_connections,
                 rx.text(
-                    "Conecta una cuenta en Tus redes para programarlas.",
+                    "Conecta una cuenta en ",
+                    rx.link("Tus redes", href="/connections"),
+                    " para ",
+                    rx.cond(PlannerState.waiting_count == 1, "programarla.", "programarlas."),
                     size="2",
                     color=T.TEXT_MUTED,
                 ),
@@ -1546,8 +1551,10 @@ def planner_assistant() -> rx.Component:
         rx.vstack(
             _waiting_suggestion(),
             _season_notice(),
+            # Nothing while the first load runs or after a failed one: «Nada pendiente»
+            # would be a claim the page cannot back yet.
             rx.cond(
-                PlannerState.assist_idle,
+                PlannerState.assist_idle & (PlannerState.load_error == ""),
                 empty_state(
                     "calendar-check",
                     "Nada pendiente por ahora",
@@ -1586,7 +1593,6 @@ def planner_index() -> rx.Component:
         page_header(
             "Tu semana",
             "Tus publicaciones de la semana, listas para aprobar y programar.",
-            _view_toggle(),
             _assign_button(),
             assistant_toggle(count=PlannerState.assist_count, idle=PlannerState.assist_idle),
         ),

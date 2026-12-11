@@ -628,7 +628,10 @@ class PlannerState(rx.State):
 
     @rx.var
     def assist_idle(self) -> bool:
-        """Nothing to suggest: the desktop column starts closed (§11.12-c)."""
+        """Nothing to suggest: the desktop column starts closed (§11.12-c). Never during
+        the first load: it would open late and shove the week."""
+        if self.loading and not self.rows:
+            return False
         return self.assist_count == ""
 
     @rx.var
