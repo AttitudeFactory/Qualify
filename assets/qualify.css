@@ -2620,6 +2620,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
   }
   /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
   .q-page-head-actions:empty { display: none; }
@@ -3076,7 +3077,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-    min-width: 0;
   }
   .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
 }
