@@ -100,6 +100,19 @@
 .q-wa-composer {
   border-top: 1px solid var(--gray-a5);
 }
+/* m-25249767 (founder, 2026-12-11): an open chat beside the open suggestions column,
+   under 1440 px, would leave the chat a sliver (115 px at 1024, 297 px at 1366). The
+   list then hides, as on a phone; the chat's «‹ Por responder» goes back to it. Only
+   where the panel is a column (900 px with a pointer that hovers, 1280 px on touch). */
+@media (min-width: 900px) and (max-width: 1439px) and (hover: hover),
+       (min-width: 1280px) and (max-width: 1439px) {
+  .q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open .q-wa-chats__list {
+    display: none;
+  }
+}
 @media (max-width: 767px) {
   .q-wa-chats {
     grid-template-columns: minmax(0, 1fr);

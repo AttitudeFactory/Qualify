@@ -1896,6 +1896,79 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
   `content_generator.py`) y `T.READ_MAX` (45 rem, el ancho de lectura de cada paso, antes
   52 rem); los tres con su muestra en `/design` cuando son visibles.
 
+### 11.12-d Historia 4: Por responder (m-25249767)
+
+Segunda pantalla de clientes que pasa su ayuda con IA al panel.
+
+- **El chat no se aprieta (fundador, 2026-12-11).** Con el panel abierto al lado de un chat, la
+  revisión de UX midió la columna del chat en 115 px a 1024 px (el campo de respuesta, 14 px) y
+  297 px a 1366 px (587 px con el panel cerrado). Regla: **por debajo de 1440 px, con un chat
+  abierto y la columna de sugerencias abierta, la lista de chats se esconde** como en el
+  celular; el «‹ Por responder» del chat vuelve a ella. Es CSS puro, sin ir al servidor
+  (`assets/qualify-inbox.css`: `.q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open`,
+  solo donde el panel es columna: desde 900 px con puntero, desde 1280 px en táctil). Medido
+  después, con el panel abierto: a 1024 px el chat mide 491 px y el campo 298 px; a 1366 px,
+  673 px y 480 px.
+- **Abre por defecto solo con algo que sugerir** (§11.12-c): sin chat abierto la columna empieza
+  cerrada (`assistant_panel(idle=…)`, `assistant_toggle(idle=…)`); al abrir un chat de
+  Instagram se abre. Lo que el dueño elige gana: si la abrió a mano sigue abierta
+  (`NavState.assist_opened`), si la cerró sigue cerrada (`NavState.assist_closed`).
+
+- **Lo que pasó al panel** (`conversations_page.messages_assistant`, lo dibuja `responder_page`
+  con `app_shell(assistant=…)` y `assistant_toggle` en el `page_header`):
+  - **«Sugerir respuesta»** de los chats de Instagram (E4). Antes era una herramienta del cuadro
+    de respuesta y el borrador del modelo **entraba directo al cuadro**. Ahora el botón vive en
+    el panel (`empty_state(compact)` «¿No sabes qué responder?» con el botón `soft`) y el
+    borrador llega como `suggestion_card` «Respuesta sugerida»: la burbuja con el texto, «Revísala:
+    tiene datos que no pudimos confirmar.» (`warn`) cuando el generador no pudo respaldar algo y
+    «Por confirmar: …», o «Nada sale hasta que la envíes tú.». **«Usar esta respuesta»**
+    (`use_suggestion`, `fills="ig-reply-field"`) la pone en el cuadro —reemplaza lo escrito, como
+    hacía antes el botón— y dice «Ya está en tu respuesta» si es la que está. **Sin «Otra
+    sugerencia»:** el servicio devuelve el borrador ya pendiente para el mismo mensaje
+    (`ConversationDraftService.suggest`), así que traería el mismo texto. Ninguna llamada nueva
+    al modelo; nada se envía sin «Enviar».
+  - Estados: sin chat abierto, «Elige una conversación» (compacto); abriendo el chat,
+    `loading_spinner` + «Abriendo la conversación…» (no salta entre estados); pensando,
+    «Pensando una respuesta…»; con el chat sin poder responder, «Por ahora no puedes
+    responder» con **la razón que ya da el chat** (cuenta desconectada o sin permiso, o la
+    ventana de 24 h); la misma razón reemplaza «Nada sale hasta que la envíes tú.» en la
+    tarjeta. Si hay que revisarla y el generador no dijo qué dato falta: «Revísala antes de
+    enviarla: puede tener datos de tu negocio que no están confirmados.» El contador de
+    «Sugerencias» es el mismo de la franja (`messages_assist_count`). Los rechazos y fallas
+    siguen siendo los avisos (toast) del manejador, no un `callout` dentro del panel.
+  - **Registro del borrador:** la sugerencia del panel es `ConversationsState.offer`; al usarla
+    pasa a `suggestion` (la del cuadro) y «Enviar» la decide `accepted`/`edited` como antes. Si
+    el dueño responde sin usarla, se marca `discarded` al enviar (antes, al estar ya en el
+    cuadro, quedaba como `edited`): cuenta **cualquier envío que salga bien**, sea texto propio,
+    solo un adjunto o con el panel que nunca se abrió. El ❤ y la nota de voz **no** la tocan:
+    queda pendiente y vuelve la próxima visita. Una sugerencia pendiente de otra visita vuelve
+    al panel, no al cuadro. Una plantilla o «Descartar» sobre el cuadro se llevan también la
+    tarjeta, para no «Usar» un borrador ya descartado.
+- **Lo que se quedó en el trabajo:** el aviso sobre el cuadro «Sugerencia de IA · revísala…» con
+  «Descartar» (aparece solo después de «Usar»: edita el cuadro, como «Volver a mi texto» en
+  Crear), Botones, Mensajes guardados, adjuntos, ❤ y «Enviar».
+- **Dónde no hay panel:** las pestañas «Quieren comprar», «Comentarios» e «Interesados», y
+  «Mensajes» con un chat de WhatsApp abierto (WhatsApp no sugiere respuestas,
+  `reply_box_vm.draws(…, TOOL_SUGGEST)`): ni panel ni botón «Sugerencias» (§11.4).
+- **Preguntas abiertas para el fundador:**
+  1. **Borradores de «Comentarios»** (QUA-22, `inbox_page`): cada comentario trae su respuesta
+     ya escrita, con «Aprobar y responder» (envía), «Editar», «Regenerar» y por qué hay que
+     revisarla, todo en la tarjeta del comentario. No hay un cuadro que «Usar» llene: la
+     sugerencia **es** el trabajo y el botón que envía va con ella. Pasarla al panel separa la
+     respuesta de su comentario en una lista de muchos. Se quedó donde está.
+  2. **«Quieren comprar»** (`followups_page`): el mensaje propuesto **ya viene escrito** en el
+     cuadro de cada tarjeta (se llena solo) y «Otra idea» lo reemplaza; sin borrador, «Sugerir un mensaje» lo
+     escribe ahí mismo, en un paso del asistente de la tarjeta. Moverlo cambia ese llenado
+     automático por un «Usar…» por tarjeta, en una lista. Se quedó donde está.
+  3. **Las etiquetas de intención** (comentarios, «Quieren comprar») clasifican, no se usan en un
+     campo: no son sugerencias del panel. Se quedaron.
+  4. **Un toque más en el celular:** antes «Sugerir respuesta» era un toque en el cuadro; ahora
+     es abrir la franja, pedir y «Usar» (tres). La revisión de UX recomienda que la hoja se
+     abra sola cuando llega una sugerencia recién pedida. Sin decidir.
+  5. **Chat de WhatsApp abierto:** el panel desaparece al pasar de un chat de Instagram a uno de
+     WhatsApp (en escritorio el trabajo se ensancha). La revisión de UX recomienda dejar el
+     panel con un vacío que lo explique. Sin decidir.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

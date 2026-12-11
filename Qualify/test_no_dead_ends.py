@@ -17,10 +17,14 @@ _APP = Path(__file__).parent
 #   - the design guide (`styleguide_page.py`) and the primitive itself;
 #   - «Qualify te sugiere» on a Crear step without the text field (m-25249767): a compact
 #     empty state that only says what will appear (§11.7); the work beside it is the way.
+#     Same in Por responder: with no chat open the chat list beside it is the way; when the
+#     chat can't be answered, the chat's own notice («Volver a conectar») is (§11.12-d).
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("whatsapp_page.py", "Aún no tienes códigos QR"),
         ("content_generator.py", "ENHANCE_IDLE_TITLE"),
+        ("conversations_page.py", "SUGGEST_PICK_TITLE"),
+        ("conversations_page.py", "SUGGEST_LOCKED_TITLE"),
     }
 )
 _SKIP_FILES = frozenset({"styleguide_page.py"})

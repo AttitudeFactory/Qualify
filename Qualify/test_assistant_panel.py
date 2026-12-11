@@ -225,3 +225,29 @@ def test_enhance_card_is_locked_while_versions_load() -> None:
 
     out = str(_context_suggestion(rx.Var.create({"label": "a", "text": "b"}), rx.Var.create(0)))
     assert "context_enhancing" in out and "disabled" in out
+
+
+def test_an_idle_page_starts_closed_unless_the_owner_opened_it() -> None:
+    """m-25249767 (founder, 2026-12-11): with nothing to suggest the column starts
+    closed; «Sugerencias» flips what the owner sees, and that choice wins after."""
+    import reflex as rx
+
+    from .ui import assistant_panel, assistant_toggle
+    from .ui.primitives import assist_shown_closed
+
+    idle = rx.Var.create(True)
+    assert "assist_opened" in str(assist_shown_closed(idle))
+    assert str(assist_shown_closed()) == str(NavState.assist_closed)
+    assert "assist_opened" in str(assistant_panel(idle=idle))
+    assert "toggle_assist_shown" in str(assistant_toggle(idle=idle))
+    assert "toggle_assist_shown" not in str(assistant_toggle())
+
+    state = NavState()
+    assert NavState.toggle_assist_shown.fn(state, True) is None  # shown closed → open
+    assert state.assist_opened is True and state.assist_closed is False
+    spec = NavState.toggle_assist_shown.fn(state, False)  # shown open → close
+    assert state.assist_closed is True and state.assist_opened is False
+    assert FOCUS_ASSIST_TOGGLE in str(spec)
+    NavState.toggle_assist_shown.fn(state, True)
+    NavState.close_assist.fn(state)  # the × also forgets the explicit open
+    assert state.assist_opened is False
