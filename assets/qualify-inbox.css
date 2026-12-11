@@ -72,6 +72,9 @@
   max-height: 70vh;
   padding: 2px;
 }
+/* Rows keep their height and the list scrolls: a flex column with a max-height
+   otherwise squeezes each row down to its 44 px tap floor and the rows overlap. */
+.q-wa-scroll--list > * { flex-shrink: 0; }
 /* column-reverse anchors the scroll at the newest message without any script. */
 .q-wa-scroll--messages {
   display: flex;
