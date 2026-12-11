@@ -36,13 +36,16 @@ class NavState(rx.State):
     viewport, open as an overlay drawer (``mobile_open``); and the «Qualify te sugiere»
     panel (m-25249766): ``assist_closed`` is the desktop column (open unless the owner
     closed it — founder, 2026-12-06, decision 4), ``assist_sheet`` the docked sheet of a
-    narrower window, which always starts folded. Both are session memory, like ``zen``:
+    narrower window, which always starts folded. ``assist_opened``: the owner opened it
+    on purpose, so a page whose panel starts closed while it has nothing to suggest
+    (``assistant_panel(idle=…)``, m-25249767) keeps it open. Session memory, like ``zen``:
     the logout-hygiene guard keeps the browser's storage empty (test_auth_state)."""
 
     zen: bool = False
     mobile_open: bool = False
     assist_closed: bool = False
     assist_sheet: bool = False
+    assist_opened: bool = False
 
     @rx.event
     def toggle_zen(self) -> None:
@@ -61,6 +64,20 @@ class NavState(rx.State):
             return None
         # Closing from «Sugerencias» or Alt+S: same as the ×, focus back on the toggle.
         self.assist_closed = True
+        self.assist_opened = False
+        self.assist_sheet = False
+        return rx.call_script(FOCUS_ASSIST_TOGGLE)
+
+    @rx.event
+    def toggle_assist_shown(self, shown_closed: bool) -> rx.event.EventSpec | None:
+        """«Sugerencias» on a page whose column may start closed while idle: it flips
+        what the owner SEES (``shown_closed``), not just ``assist_closed``."""
+        if shown_closed:
+            self.assist_closed = False
+            self.assist_opened = True
+            return None
+        self.assist_closed = True
+        self.assist_opened = False
         self.assist_sheet = False
         return rx.call_script(FOCUS_ASSIST_TOGGLE)
 
@@ -68,6 +85,7 @@ class NavState(rx.State):
     def close_assist(self) -> rx.event.EventSpec:
         # A column closed on a desktop stays folded if the window narrows to the sheet.
         self.assist_closed = True
+        self.assist_opened = False
         self.assist_sheet = False
         return rx.call_script(FOCUS_ASSIST_TOGGLE)
 

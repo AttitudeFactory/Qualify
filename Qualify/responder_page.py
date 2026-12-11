@@ -27,6 +27,8 @@ import reflex as rx
 
 from .conversations_page import (
     chat_is_open,
+    messages_assist_count,
+    messages_assist_idle,
     messages_assist_shown,
     messages_assistant,
     messages_tab,
@@ -261,7 +263,10 @@ def responder_header() -> rx.Component:
     return page_header(
         "Por responder",
         "Las personas que te escribieron o comentaron y todavía esperan tu respuesta.",
-        rx.cond(_assist_shown(), assistant_toggle()),
+        rx.cond(
+            _assist_shown(),
+            assistant_toggle(count=messages_assist_count(), idle=messages_assist_idle()),
+        ),
     )
 
 

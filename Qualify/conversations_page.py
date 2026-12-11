@@ -1660,7 +1660,12 @@ SUGGEST_CARD_LABEL = "Respuesta sugerida"
 SUGGEST_USE_LABEL = "Usar esta respuesta"
 SUGGEST_USED_LABEL = "Ya está en tu respuesta"
 SUGGEST_THINKING = "Pensando una respuesta…"
+SUGGEST_OPENING = "Abriendo la conversación…"
 SUGGEST_REVIEW = "Revísala: tiene datos que no pudimos confirmar."
+#: UX review (m-25249767, 5): needs review, and the generator named no claim.
+SUGGEST_REVIEW_UNNAMED = (
+    "Revísala antes de enviarla: puede tener datos de tu negocio que no están confirmados."
+)
 SUGGEST_SAFE = "Nada sale hasta que la envíes tú."
 SUGGEST_ASK_TITLE = "¿No sabes qué responder?"
 SUGGEST_ASK_TEXT = (
@@ -1674,16 +1679,33 @@ SUGGEST_LOCKED_TEXT = "Cuando puedas responder este chat, aquí te propondremos 
 _REPLY_FIELD_ID = "ig-reply-field"
 
 
+def _locked_reason() -> rx.Var[str]:
+    """Why the chat cannot be answered now, in the words the chat already uses (UX
+    review, 2): the account's problem first, then the closed 24 h window."""
+    return rx.cond(
+        S.account_blocked_notice != "",
+        S.account_blocked_notice,
+        rx.cond(S.window_closed_notice != "", S.window_closed_notice, SUGGEST_LOCKED_TEXT),
+    )
+
+
 def _offer_card() -> rx.Component:
     d = S.offer
     return suggestion_card(
         SUGGEST_CARD_LABEL,
         chat_bubble(rx.text(d.text, white_space="pre-wrap"), direction="out"),
-        rx.cond(d.needs_review, callout(SUGGEST_REVIEW, "warn")),
         rx.cond(
-            d.claims != "",
-            rx.text("Por confirmar: " + d.claims, size="1", color=T.TEXT_MUTED),
-            rx.text(SUGGEST_SAFE, size="1", color=T.TEXT_MUTED),
+            d.needs_review,
+            callout(rx.cond(d.claims != "", SUGGEST_REVIEW, SUGGEST_REVIEW_UNNAMED), "warn"),
+        ),
+        rx.cond(
+            ~S.can_compose,
+            rx.text(_locked_reason(), size="1", color=T.tone_color("warn", 11)),
+            rx.cond(
+                d.claims != "",
+                rx.text("Por confirmar: " + d.claims, size="1", color=T.TEXT_MUTED),
+                rx.text(SUGGEST_SAFE, size="1", color=T.TEXT_MUTED),
+            ),
         ),
         use_label=rx.cond(S.offer_in_box, SUGGEST_USED_LABEL, SUGGEST_USE_LABEL),
         on_use=S.use_suggestion,
@@ -1713,34 +1735,54 @@ def _suggest_ask() -> rx.Component:
     )
 
 
+def _working(text: str) -> rx.Component:
+    return rx.hstack(
+        loading_spinner("sm"),
+        rx.text(text, size="2", color=T.TEXT_MUTED),
+        spacing="2",
+        align="center",
+        role="status",
+    )
+
+
+def messages_assist_idle() -> rx.Var[bool]:
+    """Nothing to suggest yet (no chat open): the desktop column starts closed then,
+    unless the owner opened it (§11.12-c, founder 2026-12-11)."""
+    return ~S.has_open_thread
+
+
+def messages_assist_count() -> rx.Var[str]:
+    """One count for the strip and «Sugerencias»: a suggestion not yet in the box."""
+    return rx.cond(S.has_offer & ~S.offer_in_box, "1", "")
+
+
 def messages_assistant() -> rx.Component:
     """The panel of «Mensajes» with an Instagram chat (or none) open: pick a chat →
-    ask → thinking → the card. Refusals and failures stay the handler's toasts."""
+    (opening) → ask → thinking → the card. Refusals and failures stay the handler's
+    toasts."""
     return assistant_panel(
         rx.el.div(
             rx.cond(
                 ~S.has_open_thread,
                 empty_state("messages-square", SUGGEST_PICK_TITLE, SUGGEST_PICK_TEXT, compact=True),
                 rx.cond(
-                    S.has_offer,
-                    _offer_card(),
+                    S.conv_loading_for != "",
+                    _working(SUGGEST_OPENING),
                     rx.cond(
-                        S.suggesting,
-                        rx.hstack(
-                            loading_spinner("sm"),
-                            rx.text(SUGGEST_THINKING, size="2", color=T.TEXT_MUTED),
-                            spacing="2",
-                            align="center",
-                            role="status",
-                        ),
+                        S.has_offer,
+                        _offer_card(),
                         rx.cond(
-                            S.can_compose,
-                            _suggest_ask(),
-                            empty_state(
-                                "message-circle-off",
-                                SUGGEST_LOCKED_TITLE,
-                                SUGGEST_LOCKED_TEXT,
-                                compact=True,
+                            S.suggesting,
+                            _working(SUGGEST_THINKING),
+                            rx.cond(
+                                S.can_compose,
+                                _suggest_ask(),
+                                empty_state(
+                                    "message-circle-off",
+                                    SUGGEST_LOCKED_TITLE,
+                                    _locked_reason(),
+                                    compact=True,
+                                ),
                             ),
                         ),
                     ),
@@ -1750,7 +1792,8 @@ def messages_assistant() -> rx.Component:
             aria_live="polite",
             width="100%",
         ),
-        count=rx.cond(S.has_offer & ~S.offer_in_box, "1", ""),
+        count=messages_assist_count(),
+        idle=messages_assist_idle(),
     )
 
 

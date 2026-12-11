@@ -1608,7 +1608,15 @@ def _count_tag(count: rx.Var | str | None) -> list[rx.Component]:
     return [rx.cond((count != "") & (count != "0"), tone_badge(count, "neutral"))]
 
 
-def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
+def assist_shown_closed(idle: rx.Var | None = None) -> rx.Var:
+    """The column as the owner sees it: closed by the owner, or — with ``idle`` (the
+    page has nothing to suggest yet, m-25249767) — never opened on purpose."""
+    if idle is None:
+        return NavState.assist_closed
+    return NavState.assist_closed | (idle & ~NavState.assist_opened)
+
+
+def assistant_toggle(count: rx.Var | str | None = None, idle: rx.Var | None = None) -> rx.Component:
     """«Sugerencias»: opens and closes the desktop column of `assistant_panel`. Goes in
     `page_header`'s actions; only a screen that passes `app_shell(assistant=…)` draws
     it. Shown on a wide desktop only (`.q-assist-toggle`): narrower, the sheet's own
@@ -1626,12 +1634,16 @@ def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
         min_height=T.TAP,
         class_name="q-assist-toggle",
         aria_controls=ASSIST_ID,
-        aria_expanded=rx.cond(NavState.assist_closed, "false", "true"),
+        aria_expanded=rx.cond(assist_shown_closed(idle), "false", "true"),
         title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
         aria_keyshortcuts="Alt+S",
         # On a Mac the page swaps the tooltip (layout._ZEN_SHORTCUT).
         custom_attrs={"data-mac-title": f"{ASSIST_TOGGLE_LABEL} (⌥ S)"},
-        on_click=NavState.toggle_assist,
+        on_click=(
+            NavState.toggle_assist
+            if idle is None
+            else NavState.toggle_assist_shown(assist_shown_closed(idle))
+        ),
     )
 
 

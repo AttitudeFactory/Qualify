@@ -334,3 +334,23 @@ def test_the_dm_send_button_says_enviar_like_whatsapp() -> None:
     # m-25249767: «Sugerir respuesta» moved from the box's tools to the panel
     assert "SUGGEST_LABEL" not in source
     assert "SUGGEST_LABEL" in inspect.getsource(conversations_page._suggest_ask)
+
+
+def test_the_suggestions_panel_branches_m25249767() -> None:
+    """UX review of m-25249767: the locked reason in the card and the empty state, the
+    opening state, the unnamed-claims review line, one count for strip and toggle, and
+    the column closed while no chat is open."""
+    import inspect
+
+    from . import conversations_page as page
+    from . import responder_page
+
+    rendered = str(page.messages_assistant())
+    for text in (page.SUGGEST_OPENING, page.SUGGEST_REVIEW_UNNAMED, page.SUGGEST_LOCKED_TEXT):
+        assert json.dumps(text)[1:-1] in rendered or text in rendered, text
+    assert "account_blocked_notice" in rendered and "window_closed_notice" in rendered
+    assert "conv_loading_for" in rendered and "assist_opened" in rendered
+    header = inspect.getsource(responder_page.responder_header)
+    assert "messages_assist_count()" in header and "messages_assist_idle()" in header
+    css = (Path(__file__).parent.parent / "assets" / "qualify-inbox.css").read_text("utf-8")
+    assert '.q-assist[data-open="true"]) .q-wa-chats--open .q-wa-chats__list' in css

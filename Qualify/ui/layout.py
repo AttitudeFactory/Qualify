@@ -52,6 +52,7 @@ from .primitives import (
     MARK_Q,
     MARK_WAVES,
     _count_tag,
+    assist_shown_closed,
     loading_spinner,
     media_thumb,
     theme_toggle,
@@ -1404,6 +1405,7 @@ def assistant_panel(
     *children: rx.Component,
     title: str = ASSIST_TITLE,
     count: rx.Var | str | None = None,
+    idle: rx.Var | None = None,
 ) -> rx.Component:
     """«Qualify te sugiere» (m-25249766, docs/design-system.md §11.4): the AI help a
     screen already has, gathered beside the work. Hand it to ``app_shell(assistant=…)``
@@ -1418,8 +1420,12 @@ def assistant_panel(
     the screen (`NavState.assist_sheet`), and the work above shrinks and keeps
     scrolling. Not a dialog: an `<aside>` landmark, so opening it never takes the focus
     and the work stays usable. Opaque material (no backdrop-filter): long text is read
-    inside it."""
-    open_attr = rx.cond(NavState.assist_closed, "false", "true")
+    inside it.
+
+    ``idle`` (a Var): the page has nothing to suggest yet, so the desktop column starts
+    closed then (§11.12-c) unless the owner opened it (`NavState.assist_opened`); pass
+    the same Var to `assistant_toggle(idle=…)`."""
+    open_attr = rx.cond(assist_shown_closed(idle), "false", "true")
     sheet_attr = rx.cond(NavState.assist_sheet, "true", "false")
     peek = rx.el.button(
         rx.icon("sparkles", size=T.ICON_SM, class_name="q-assist-spark", aria_hidden="true"),
