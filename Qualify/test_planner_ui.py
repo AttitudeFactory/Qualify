@@ -1930,3 +1930,47 @@ def test_approved_line_names_the_owner_long_date_and_hour() -> None:
     )
     assert EventDetailVM().approved_line == ""
     assert dataclasses.replace(detail, local_time="13:00").approved_line.endswith("a la 1:00 p. m.")
+
+
+# ---------------------------------------------------------------------------
+# «Qualify te sugiere» on Tu semana (m-25249767, docs/design-system.md §11.12-e)
+
+
+def test_the_suggestions_panel_counts_waiting_posts_and_the_season_notice() -> None:
+    from .planner_vm import SeasonNoticeVM
+
+    state = _state()
+    assert state.assist_count == "" and state.assist_idle  # nothing: column starts closed
+    state.unscheduled = [_ready_post("p1"), _ready_post("p2")]
+    assert state.assist_count == "1" and not state.assist_idle  # one card, not one per post
+    state.season_notice = SeasonNoticeVM(season_key="navidad-2026", text="Navidad está cerca.")
+    assert state.assist_count == "2"
+    state.unscheduled = []
+    assert state.assist_count == "1" and not state.assist_idle
+
+
+def test_the_planner_hands_its_suggestions_to_the_shell_panel() -> None:
+    from .planner_page import _season_notice, planner_assistant
+
+    panel = str(planner_assistant())
+    assert "open_assign_waiting" in panel and "dismiss_season_notice" in panel
+    assert "assist_idle" in panel  # idle → the desktop column starts closed
+    source = (Path(__file__).parent / "planner_page.py").read_text(encoding="utf-8")
+    body = source[source.index("def planner_index") :]
+    assert "assistant=planner_assistant()" in body and "assistant_toggle(" in body
+    assert "_season_notice()," not in body  # moved out of the work into the panel
+    assert "action_href" in str(_season_notice())
+
+
+def test_the_automatic_por_programar_card_yields_to_an_open_suggestions_column() -> None:
+    # Three columns beside the seven-day grid leave no room for the days; the owner's own
+    # «Por programar» choice still opens it.
+    from .planner_page import _auto_unscheduled_yields
+
+    rule = str(_auto_unscheduled_yields())
+    assert "unscheduled_auto" in rule and "assist_closed" in rule and "assist_opened" in rule
+    source = (Path(__file__).parent / "planner_page.py").read_text(encoding="utf-8")
+    slot = source[source.index("def _unscheduled_slot") : source.index("def _view_toggle")]
+    assert "~_auto_unscheduled_yields()" in slot
+    bar = source[source.index("def _week_bar") : source.index("def _toolbar")]
+    assert "~_auto_unscheduled_yields()" in bar  # the button says what is on screen
