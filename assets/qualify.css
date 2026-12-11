@@ -319,7 +319,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-zen .q-credit { display: none; }
 /* The header's «Estás en {negocio}»: only where the rail is a closed drawer. */
 .q-business-chip { display: none; }
-.q-zen .q-zone-head { justify-content: center; }
+.q-zen .q-zone-head { display: none; }
 
 /* Name on hover only while collapsed — expanded, the label is already there. It is the
    glass label of the "Liquid glass menu" below (`.q-glass-label`, placed by
@@ -764,7 +764,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-sidebar.q-zen .q-rail-expand { display: none; }
   .q-sidebar .q-rail-collapse { display: none; }
   .q-sidebar .q-rail-close { display: grid; }
-  .q-sidebar.q-zen .q-credit { display: flex; }
+  .q-sidebar.q-zen .q-credit,
+  .q-sidebar.q-zen .q-zone-head { display: flex; }
   /* A rail collapsed on a desktop and then narrowed stays readable as a drawer. */
   .q-sidebar.q-zen .q-label {
     max-width: none;
@@ -3052,10 +3053,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     linear-gradient(var(--q-zone-tint), var(--q-zone-tint)),
     color-mix(in srgb, var(--color-panel-solid) 70%, transparent);
 }
-/* Dark: the rows in a band read at gray-12 (≥ 6.1:1 on the band at the lightest point
-   of the ground; gray-11 stays under 4.5:1 there). */
-:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-nav-group--zone,
-.radix-themes:is(.dark, .dark-theme) .q-nav-group--zone { --gray-11: var(--gray-12); }
+/* Dark: every menu row reads at gray-12 (≥ 6.1:1 on the band at the lightest point of the
+   ground; gray-11 stays under 4.5:1 there). Founder 2026-12-10: Inicio read faded on the
+   glass's top sheen. */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-nav-group,
+.radix-themes:is(.dark, .dark-theme) .q-sidebar .q-nav-group { --gray-11: var(--gray-12); }
 
 /* Muted words on the shell's glass (the credit line, the header's subtitle) read at
    gray step 11: step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1
@@ -3276,12 +3278,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-ground:has(.q-assist[data-open="true"]) .q-sidebar :is(.q-soon, .q-biz-row, .q-credit) { display: none; }
   .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-dot { position: absolute; top: 7px; right: 12px; }
   .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-rail-expand { display: grid; }
-  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-zone-head { justify-content: center; }
-  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar { scrollbar-width: none; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-zone-head { display: none; }
 }
-/* A 72 px rail on a short window scrolls, but a scrollbar would eat 15 of its 52 px and
-   clip the icons: it scrolls without one (wheel, touch, keyboard focus). */
-.q-sidebar.q-zen { scrollbar-width: none; }
+/* The menu scrolls without a visible bar (wheel, touch, keyboard focus); on the 72 px rail
+   a bar would also eat 15 of its 52 px and clip the icons. */
+.q-sidebar { scrollbar-width: none; }
+.q-sidebar::-webkit-scrollbar { display: none; }
 /* Desktop menu rows are 32 px; under a finger they keep the 44 px target (N12). */
 @media (pointer: coarse) {
   .q-sidebar .q-nav-item { min-height: 44px; }
