@@ -1911,18 +1911,22 @@ navegador (escritorio y 375 px) antes de cerrar la historia.
     tiene datos que no pudimos confirmar.» (`warn`) cuando el generador no pudo respaldar algo y
     «Por confirmar: …», o «Nada sale hasta que la envíes tú.». **«Usar esta respuesta»**
     (`use_suggestion`, `fills="ig-reply-field"`) la pone en el cuadro —reemplaza lo escrito, como
-    hacía antes el botón— y dice «Ya está en tu respuesta» si es la que está; **«Otra
-    sugerencia»** es el mismo `suggest_reply` de siempre. Ninguna llamada nueva al modelo; nada
-    se envía sin «Enviar».
+    hacía antes el botón— y dice «Ya está en tu respuesta» si es la que está. **Sin «Otra
+    sugerencia»:** el servicio devuelve el borrador ya pendiente para el mismo mensaje
+    (`ConversationDraftService.suggest`), así que traería el mismo texto. Ninguna llamada nueva
+    al modelo; nada se envía sin «Enviar».
   - Estados: sin chat abierto, «Elige una conversación» (compacto); pensando, `loading_spinner`
     + «Pensando una respuesta…»; con el chat sin poder responder (ventana de 24 h cerrada,
     cuenta sin permiso), «Por ahora no puedes responder». Los rechazos y fallas siguen siendo
     los avisos (toast) del manejador, no un `callout` dentro del panel.
   - **Registro del borrador:** la sugerencia del panel es `ConversationsState.offer`; al usarla
     pasa a `suggestion` (la del cuadro) y «Enviar» la decide `accepted`/`edited` como antes. Si
-    el dueño responde con sus palabras sin usarla, se marca `discarded` al enviar (antes, al
-    estar ya en el cuadro, quedaba como `edited`). Una sugerencia pendiente de otra visita vuelve
-    al panel, no al cuadro.
+    el dueño responde sin usarla, se marca `discarded` al enviar (antes, al estar ya en el
+    cuadro, quedaba como `edited`): cuenta **cualquier envío que salga bien**, sea texto propio,
+    solo un adjunto o con el panel que nunca se abrió. El ❤ y la nota de voz **no** la tocan:
+    queda pendiente y vuelve la próxima visita. Una sugerencia pendiente de otra visita vuelve
+    al panel, no al cuadro. Una plantilla o «Descartar» sobre el cuadro se llevan también la
+    tarjeta, para no «Usar» un borrador ya descartado.
 - **Lo que se quedó en el trabajo:** el aviso sobre el cuadro «Sugerencia de IA · revísala…» con
   «Descartar» (aparece solo después de «Usar»: edita el cuadro, como «Volver a mi texto» en
   Crear), Botones, Mensajes guardados, adjuntos, ❤ y «Enviar».

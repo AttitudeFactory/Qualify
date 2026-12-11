@@ -1687,7 +1687,8 @@ def _offer_card() -> rx.Component:
         ),
         use_label=rx.cond(S.offer_in_box, SUGGEST_USED_LABEL, SUGGEST_USE_LABEL),
         on_use=S.use_suggestion,
-        on_other=S.suggest_reply,
+        # no «Otra sugerencia»: the service hands back the draft already pending for
+        # this message, so a second press would show the same text (review of 60ff3f87)
         fills=_REPLY_FIELD_ID,
         disabled=~S.can_compose | S.busy | S.recording,
         loading=S.suggesting,

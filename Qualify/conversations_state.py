@@ -2155,6 +2155,8 @@ class ConversationsState(rx.State):
             if self.open_thread_id != thread_id:
                 return  # another conversation was opened meanwhile
             # A suggestion in the box is set aside: the text is no longer the model's.
+            if self.offer.draft_id == self.suggestion.draft_id:
+                self.offer = EMPTY_DRAFT  # it is `discarded` below: never «Usar» it again
             self.suggestion = EMPTY_DRAFT
             self.draft_text = rendered.text
             self.applied_unresolved = list(rendered.unresolved)
