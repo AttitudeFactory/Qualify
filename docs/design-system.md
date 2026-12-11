@@ -1896,6 +1896,58 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
   `content_generator.py`) y `T.READ_MAX` (45 rem, el ancho de lectura de cada paso, antes
   52 rem); los tres con su muestra en `/design` cuando son visibles.
 
+### 11.12-d Historia 4: Por responder (m-25249767)
+
+Segunda pantalla de clientes que pasa su ayuda con IA al panel. Sin capturas: las pantallas con
+sesión necesitan Postgres local y no se pudieron abrir en esta entrega; falta revisarla en el
+navegador (escritorio y 375 px) antes de cerrar la historia.
+
+- **Lo que pasó al panel** (`conversations_page.messages_assistant`, lo dibuja `responder_page`
+  con `app_shell(assistant=…)` y `assistant_toggle` en el `page_header`):
+  - **«Sugerir respuesta»** de los chats de Instagram (E4). Antes era una herramienta del cuadro
+    de respuesta y el borrador del modelo **entraba directo al cuadro**. Ahora el botón vive en
+    el panel (`empty_state(compact)` «¿No sabes qué responder?» con el botón `soft`) y el
+    borrador llega como `suggestion_card` «Respuesta sugerida»: la burbuja con el texto, «Revísala:
+    tiene datos que no pudimos confirmar.» (`warn`) cuando el generador no pudo respaldar algo y
+    «Por confirmar: …», o «Nada sale hasta que la envíes tú.». **«Usar esta respuesta»**
+    (`use_suggestion`, `fills="ig-reply-field"`) la pone en el cuadro —reemplaza lo escrito, como
+    hacía antes el botón— y dice «Ya está en tu respuesta» si es la que está; **«Otra
+    sugerencia»** es el mismo `suggest_reply` de siempre. Ninguna llamada nueva al modelo; nada
+    se envía sin «Enviar».
+  - Estados: sin chat abierto, «Elige una conversación» (compacto); pensando, `loading_spinner`
+    + «Pensando una respuesta…»; con el chat sin poder responder (ventana de 24 h cerrada,
+    cuenta sin permiso), «Por ahora no puedes responder». Los rechazos y fallas siguen siendo
+    los avisos (toast) del manejador, no un `callout` dentro del panel.
+  - **Registro del borrador:** la sugerencia del panel es `ConversationsState.offer`; al usarla
+    pasa a `suggestion` (la del cuadro) y «Enviar» la decide `accepted`/`edited` como antes. Si
+    el dueño responde con sus palabras sin usarla, se marca `discarded` al enviar (antes, al
+    estar ya en el cuadro, quedaba como `edited`). Una sugerencia pendiente de otra visita vuelve
+    al panel, no al cuadro.
+- **Lo que se quedó en el trabajo:** el aviso sobre el cuadro «Sugerencia de IA · revísala…» con
+  «Descartar» (aparece solo después de «Usar»: edita el cuadro, como «Volver a mi texto» en
+  Crear), Botones, Mensajes guardados, adjuntos, ❤ y «Enviar».
+- **Dónde no hay panel:** las pestañas «Quieren comprar», «Comentarios» e «Interesados», y
+  «Mensajes» con un chat de WhatsApp abierto (WhatsApp no sugiere respuestas,
+  `reply_box_vm.draws(…, TOOL_SUGGEST)`): ni panel ni botón «Sugerencias» (§11.4).
+- **Preguntas abiertas para el fundador:**
+  1. **Borradores de «Comentarios»** (QUA-22, `inbox_page`): cada comentario trae su respuesta
+     ya escrita, con «Aprobar y responder» (envía), «Editar», «Regenerar» y por qué hay que
+     revisarla, todo en la tarjeta del comentario. No hay un cuadro que «Usar» llene: la
+     sugerencia **es** el trabajo y el botón que envía va con ella. Pasarla al panel separa la
+     respuesta de su comentario en una lista de muchos. Se quedó donde está.
+  2. **«Quieren comprar»** (`followups_page`): el mensaje propuesto **ya viene escrito** en el
+     cuadro de cada tarjeta (se llena solo) y «Otra idea» lo reemplaza; sin borrador, «Sugerir un mensaje» lo
+     escribe ahí mismo, en un paso del asistente de la tarjeta. Moverlo cambia ese llenado
+     automático por un «Usar…» por tarjeta, en una lista. Se quedó donde está.
+  3. **Las etiquetas de intención** (comentarios, «Quieren comprar») clasifican, no se usan en un
+     campo: no son sugerencias del panel. Se quedaron.
+  4. **Un toque más en el celular:** antes «Sugerir respuesta» era un toque en el cuadro; ahora
+     es abrir la franja, pedir y «Usar» (tres). ¿Se acepta, o en el celular la franja debería
+     abrirse sola cuando llega la sugerencia?
+  5. **Chat de WhatsApp abierto:** el panel desaparece al pasar de un chat de Instagram a uno de
+     WhatsApp (en escritorio el trabajo se ensancha). ¿Se prefiere dejar el panel con un vacío
+     que lo explique?
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

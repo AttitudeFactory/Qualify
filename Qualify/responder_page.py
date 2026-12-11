@@ -25,7 +25,12 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .conversations_page import chat_is_open, messages_tab
+from .conversations_page import (
+    chat_is_open,
+    messages_assist_shown,
+    messages_assistant,
+    messages_tab,
+)
 from .followups_page import followups_panel
 from .inbox_page import comments_tab
 from .leads_page import leads_tab
@@ -45,6 +50,7 @@ from .responder_vm import (
 )
 from .ui import (
     app_shell,
+    assistant_toggle,
     callout,
     card,
     empty_state,
@@ -242,6 +248,12 @@ def _tab_body() -> rx.Component:
 # ======================================================================================
 
 
+def _assist_shown() -> rx.Var[bool]:
+    """«Qualify te sugiere» (m-25249767, §11.12-d) only on «Mensajes», the one tab with
+    AI help the owner can take into a field (Instagram's «Sugerir respuesta»)."""
+    return (R.active_tab == TAB_MESSAGES) & messages_assist_shown()
+
+
 def responder_header() -> rx.Component:
     """No back button of its own (m-25029798): the open chat's header carries the one
     «‹ Por responder», on every size and for both channels (it used to repeat here on a
@@ -249,6 +261,7 @@ def responder_header() -> rx.Component:
     return page_header(
         "Por responder",
         "Las personas que te escribieron o comentaron y todavía esperan tu respuesta.",
+        rx.cond(_assist_shown(), assistant_toggle()),
     )
 
 
@@ -281,6 +294,7 @@ def responder_index() -> rx.Component:
             _who_is_waiting(),
             rx.vstack(_tab_strip(), _tab_body(), spacing="4", width="100%"),
         ),
+        assistant=rx.cond(_assist_shown(), messages_assistant()),
     )
 
 

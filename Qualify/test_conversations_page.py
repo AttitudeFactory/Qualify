@@ -52,9 +52,12 @@ def test_the_page_talks_to_the_state_only() -> None:
 
 
 def test_the_page_renders_list_conversation_composer_and_access_states() -> None:
-    from .conversations_page import messages_tab
+    import reflex as rx
 
-    rendered = str(messages_tab().render())
+    from .conversations_page import messages_assistant, messages_tab
+
+    # m-25249767: «Sugerir respuesta» lives in the page's «Qualify te sugiere» panel
+    rendered = str(rx.fragment(messages_tab(), messages_assistant()).render())
 
     def present(text: str) -> bool:
         escaped = json.dumps(text)[1:-1].replace("\\", "\\\\")
@@ -328,4 +331,6 @@ def test_the_dm_send_button_says_enviar_like_whatsapp() -> None:
 
     assert BOX_SEND_LABEL == "Enviar"
     assert "send_button(" in source and '"Responder"' not in source
-    assert "SUGGEST_LABEL" in source
+    # m-25249767: «Sugerir respuesta» moved from the box's tools to the panel
+    assert "SUGGEST_LABEL" not in source
+    assert "SUGGEST_LABEL" in inspect.getsource(conversations_page._suggest_ask)

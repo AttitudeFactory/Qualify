@@ -35,10 +35,13 @@ takes one body per message). A **voice note** is recorded by `assets/qualify-voi
 other audio.
 
 **Assisted replies (E4).** «Sugerir respuesta» asks the gateway for ONE draft of the
-last inbound; its text lands in the box with a chip that says it is a suggestion (and
-«requiere revisión» when the generator could not ground something). The person edits or
-not; on «Enviar» the draft is decided (`accepted` / `edited`) and its id travels in
-the approval. «Descartar» decides `discarded`. A gate refusal is a toast, never an error.
+last inbound. Since m-25249767 it lands in «Qualify te sugiere» (`offer`), not in the
+box: «Usar esta respuesta» (`use_suggestion`) puts its text in the box, with a chip that
+says it is a suggestion (and «requiere revisión» when the generator could not ground
+something). The person edits or not; on «Enviar» the draft in the box is decided
+(`accepted` / `edited`) and its id travels in the approval; an offer never used is
+`discarded` once the person answers with their own words. «Descartar» decides
+`discarded`. A gate refusal is a toast, never an error.
 
 **Message templates (m-24789472, PR 1).** «Plantillas», beside the tools, opens the
 account's library (loaded once per account, the four defaults seeded on first use).
@@ -355,6 +358,8 @@ class ConversationsState(rx.State):
     banner_tone: str = "info"
     # E4: the suggestion the box holds, if any.
     suggestion: DraftVM = EMPTY_DRAFT
+    # m-25249767: the suggestion «Qualify te sugiere» offers; «Usar» moves it to the box.
+    offer: DraftVM = EMPTY_DRAFT
     suggesting: bool = False
     # Voice note: recording / receiving its parts.
     recording: bool = False
@@ -487,6 +492,15 @@ class ConversationsState(rx.State):
     @rx.var
     def has_suggestion(self) -> bool:
         return self.suggestion.draft_id != ""
+
+    @rx.var
+    def has_offer(self) -> bool:
+        return self.offer.draft_id != ""
+
+    @rx.var
+    def offer_in_box(self) -> bool:
+        """The panel's suggestion is the one already in the box («Ya está en tu respuesta»)."""
+        return self.offer.draft_id != "" and self.offer.draft_id == self.suggestion.draft_id
 
     @rx.var
     def busy(self) -> bool:
@@ -725,6 +739,7 @@ class ConversationsState(rx.State):
         self.attachment = EMPTY_ATTACHMENT
         self.attaching = False
         self.suggestion = EMPTY_DRAFT
+        self.offer = EMPTY_DRAFT
         self.suggesting = False
         self.recording = False
         self.receiving_voice = False
@@ -1242,10 +1257,9 @@ class ConversationsState(rx.State):
             self.conv_error = ""
             if mark_read:
                 self._mark_row_read(thread_id)
-                # A suggestion left pending on a previous visit comes back into the box.
-                if conv.pending_draft is not None and not self.draft_text.strip():
-                    self.suggestion = build_draft_vm(conv.pending_draft)
-                    self.draft_text = self.suggestion.text
+                # A suggestion left pending on a previous visit comes back to the panel.
+                if conv.pending_draft is not None:
+                    self.offer = build_draft_vm(conv.pending_draft)
         if mark_read and conv.view.thread.last_inbound_at is not None:
             # The counterpart sees «Visto» on Instagram. Best-effort, after the screen.
             await gw.signal(tenant_id, connection, thread, ACTION_MARK_SEEN)
@@ -1680,17 +1694,27 @@ class ConversationsState(rx.State):
             self.suggesting = False
             if self.open_thread_id != thread_id:
                 return
-            self.suggestion = build_draft_vm(draft)
-            self.draft_text = self.suggestion.text
-            self.applied_unresolved = []
-            self.applied_blanks = []
-            self.applied_buttons = []  # the template's buttons left with its text
+            self.offer = build_draft_vm(draft)
         yield rx.toast.success(_SUGGEST_READY, duration=_TOAST_MS)
+
+    @rx.event
+    def use_suggestion(self) -> None:
+        """«Usar esta respuesta» (m-25249767): the offer goes into the box, replacing what
+        was there — what «Sugerir respuesta» did before the panel. Never sends."""
+        if not self.offer.draft_id or not self.can_compose or self.busy:
+            return
+        self.suggestion = self.offer
+        self.draft_text = self.offer.text
+        self.applied_unresolved = []
+        self.applied_blanks = []
+        self.applied_buttons = []  # the template's buttons left with its text
 
     @rx.event(background=True)
     async def discard_suggestion(self) -> None:
         async with self:
             draft_id = _uuid(self.suggestion.draft_id)
+            if self.offer.draft_id == self.suggestion.draft_id:
+                self.offer = EMPTY_DRAFT
             self.suggestion = EMPTY_DRAFT
             self.draft_text = ""
             tenant_id = await self._tenant()
@@ -1998,9 +2022,14 @@ class ConversationsState(rx.State):
                 self.sending = False
                 self._set_banner(_ACTION_FAILED, "error")
             return
+        unused_offer: UUID | None = None
         async with self:
             self.sending = False
             if self.open_thread_id == thread_id:
+                # m-25249767: an offer the person answered without is set aside.
+                if self.offer.draft_id != suggestion.draft_id:
+                    unused_offer = _uuid(self.offer.draft_id)
+                self.offer = EMPTY_DRAFT
                 self.draft_text = ""
                 self.attachment = EMPTY_ATTACHMENT
                 self.suggestion = EMPTY_DRAFT
@@ -2014,6 +2043,8 @@ class ConversationsState(rx.State):
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
         yield ConversationsState.refresh
         yield _inbox_list_refresh()  # m-25017859: the single list and its chips too
+        if unused_offer is not None:
+            await self._discard_draft(tenant_id, unused_offer)
         await gw.signal(tenant_id, connection, thread, ACTION_TYPING_OFF)
 
     # ==================================================================================
