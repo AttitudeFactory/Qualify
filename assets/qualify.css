@@ -2620,7 +2620,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
-    min-width: 0;
   }
   /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
   .q-page-head-actions:empty { display: none; }
@@ -3071,7 +3070,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    toggle only shows there. */
 @media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
   .q-page-head-bar:has(.q-assist-toggle) { flex-wrap: nowrap; align-items: flex-start; }
-  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; min-width: 16rem; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; min-width: min(16rem, 40%); }
   .q-page-head-bar:has(.q-assist-toggle) .q-page-head-actions {
     display: flex;
     flex-wrap: wrap;

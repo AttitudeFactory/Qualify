@@ -2007,8 +2007,8 @@ como «Pedir más a Qualify»: no son propuestas de la IA.
   cerrada mientras el panel es una hoja plegada (conocido y aceptado; el dueño la abre desde la
   barra).
 - **Cabecera y barra:** «Lista / Calendario» vive ahora en la barra de la semana (junto a
-  «Hoy», «Por programar» y «Filtros»), no en el `page_header`; las acciones de la cabecera
-  pasan a una segunda fila en vez de recortarse.
+  «Hoy» y «Por programar»; en una ventana angosta baja a su propia línea), no en el
+  `page_header`; las acciones de la cabecera pasan a una segunda fila en vez de recortarse.
 - **Sin pasar al panel (para el fundador):** el plan de anuncios del mes (`month_plan_card`)
   vive en Anuncios y su lectura no corre en el Planificador; traerlo sumaría una lectura de
   anuncios a cada visita de la semana.
