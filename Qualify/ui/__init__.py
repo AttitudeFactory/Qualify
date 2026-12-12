@@ -73,6 +73,7 @@ from .primitives import (
     suggestion_card,
     tag,
     tone_badge,
+    unsaved_dialog,
 )
 from .state import NavState
 from .steps import (
@@ -146,6 +147,7 @@ __all__ = [
     "status_dot",
     "stepper",
     "suggestion_card",
+    "unsaved_dialog",
     "go_to_step",
     "settle_step",
     "step_foot",

@@ -2058,9 +2058,8 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
   `assistant_toggle` en el `page_header`, después de «Editar mi marca»; los dos botones miden 44 px):
   - **«Mejora tu marca (opcional)»** mientras falte preparar la voz (`needs_voice`): «Preparar mi
     voz» abre «Voz y tono» y «Ahora no» la oculta en esta visita. Se oculta mientras «Voz y tono»
-    está abierta; con otra sección abierta, «Preparar mi voz» queda deshabilitado con «Primero guarda
-    o cancela lo que estás cambiando.» (abrir otra sección descartaría lo que no se guardó). El
-    generador manda aquí con `/brand/kit?seccion=voz&volver=/create`. Antes era una fila en el
+    está abierta; con otra sección abierta y con cambios, preguntar es lo mismo que en cualquier otro
+    camino (ver abajo). El generador manda aquí con `/brand/kit?seccion=voz&volver=/create`. Antes era una fila en el
     trabajo (`_voice_row`). Sin ✦: no es una propuesta de la IA.
   - **«Tu letra»** mientras esa sección esté abierta y haya un logo: «Detectar desde tu logo»
     (con ✦, es la propuesta de la IA).
@@ -2076,6 +2075,11 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
   sección: son parte de su trabajo, no una sugerencia. También el avatar animado, los stickers y
   videos, los permisos de anuncios y los negocios parecidos (contenido y ajustes con sus propios
   estados), los avisos y el camino de vuelta.
+- **Abrir otra sección con cambios sin guardar** (`BrandEditState._open`, la única puerta: «Cambiar»,
+  «Editar mi marca», «Preparar mi voz», «Subir mi logo»): pregunta «¿Abrir otra sección sin
+  guardar?» (`ui.unsaved_dialog`, el mismo de Galería): «Seguir editando», «Descartar cambios» y
+  «Guardar y seguir», que guarda la sección abierta y luego abre la pedida; si no se puede guardar, se
+  queda en su sección con el error. Sin cambios no pregunta; con un guardado en curso no pregunta ni descarta: el toque espera y la sección se abre al terminar (si falla, se queda en la suya); «Cancelar» no hace nada hasta entonces.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
 
 ### 11.13 Preguntas abiertas para el fundador

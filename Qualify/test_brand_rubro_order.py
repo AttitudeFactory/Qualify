@@ -244,6 +244,7 @@ class _Editor:
         ):
             setattr(self, name, getattr(source, name))
         self._before: dict = {}
+        self._saving, self._visit, self._after_save = False, 0, ""
 
     async def __aenter__(self) -> _Editor:
         return self
@@ -256,6 +257,14 @@ class _Editor:
 
     def _clear_rubro_drafts(self) -> None:
         self.rubro_draft, self.tags_draft, self.tag_input = "", [], ""
+
+    _close_saved = BrandEditState._close_saved
+    _open = BrandEditState._open
+    _dirty = BrandEditState._dirty
+    _put_back = BrandEditState._put_back
+    _opened_specs = BrandEditState._opened_specs
+    _tags = BrandEditState._tags
+    pending_section = ""
 
 
 def test_input_to_state_to_save_to_reload_keeps_one_order(

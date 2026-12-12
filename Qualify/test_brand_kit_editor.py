@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import brand_finish
+from . import brand_rubro_vm as rubro_vm
 from . import creative_wizard_pages as wiz
 from .brand_kit_editor import SECTIONS, BrandEditState, brand_edit_index, needs_voice
 from .creative_state import CreativeState
@@ -184,7 +185,7 @@ def test_the_panel_is_wired_with_its_handlers_and_the_work_loses_the_detection()
 
 def test_the_panel_conditions_follow_the_page_state() -> None:
     """The panel waits for the details, the lettering card needs «Tu letra» open and a logo,
-    the voice card hides in «voz» and locks with another section open."""
+    the voice card hides in «voz»."""
     from . import brand_kit_editor as editor
 
     shown = str(editor._assist_shown())
@@ -197,12 +198,10 @@ def test_the_panel_conditions_follow_the_page_state() -> None:
     count = str(editor._ASSIST["count"])
     assert "logo_versions" in count and "voice_configured" in count and '"voz"' in count
     panel = str(editor.brand_assistant()).encode().decode("unicode_escape")
-    assert "detecting_fonts" in panel and "Primero guarda o cancela" in panel
-    # «Preparar mi voz» is disabled while any section is open (it would drop its edits)
-    assert "disabled:!((reflex___state____state__qualify___brand_kit_editor" in panel
-    assert 'open_section_rx_state_?.valueOf?.() === ""' in panel
-    detect = panel[panel.index("Detectar desde tu logo") - 900 :]
-    assert "detecting_fonts" in detect.split("Detectar desde tu logo")[0]
+    # the detect button is locked (and spins) while the reading runs
+    assert "detecting_fonts" in panel
+    # the voice card no longer locks: tapping it asks like every other way in
+    assert "Primero guarda" not in panel and not hasattr(editor, "VOICE_BUSY_HINT")
 
 
 def test_tu_letra_says_where_the_detection_is_without_touching_the_wizards() -> None:
@@ -252,7 +251,9 @@ def test_cancel_puts_back_what_the_section_had(monkeypatch) -> None:
     assert editor.open_section == ""
 
 
-def test_opening_another_section_drops_the_unsaved_changes_of_the_first(monkeypatch) -> None:
+def test_opening_another_section_with_changes_asks_first(monkeypatch) -> None:
+    """The one door (`_open`): a changed section is never dropped silently — the asked one
+    waits in `pending_section` and the edits stay."""
     states = _states()
     editor = _bind(states, monkeypatch)
     creative = states[CreativeState]
@@ -260,9 +261,292 @@ def test_opening_another_section_drops_the_unsaved_changes_of_the_first(monkeypa
     asyncio.run(BrandEditState.open.fn(editor, "paleta"))
     creative.kit_palette = "#111111,#222222"
     asyncio.run(BrandEditState.open.fn(editor, "tipografia"))
-    assert creative.kit_palette == "#111111" and editor.open_section == "tipografia"
+    assert editor.pending_section == "tipografia" and editor.open_section == "paleta"
+    assert creative.kit_palette == "#111111,#222222"
     asyncio.run(BrandEditState.open.fn(editor, "nope"))
-    assert editor.open_section == "tipografia"
+    assert editor.pending_section == "tipografia"  # an unknown key changes nothing
+    BrandEditState.set_leave_open.fn(editor, False)  # «Seguir editando»
+    assert editor.pending_section == "" and editor.open_section == "paleta"
+    assert creative.kit_palette == "#111111,#222222"
+
+
+def test_every_way_in_goes_through_the_same_question(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    creative = states[CreativeState]
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+    creative.kit_palette = "#333333"
+
+    async def run(handler: Any, *args: Any) -> list[Any]:
+        return [spec async for spec in handler.fn(editor, *args)]
+
+    assert asyncio.run(run(BrandEditState.open_and_show, "marca")) == []  # nothing to scroll to
+    assert editor.pending_section == "marca"
+    assert asyncio.run(run(BrandEditState.open_voice)) == []
+    assert editor.pending_section == "voz" and editor.open_section == "paleta"
+
+
+def test_opening_with_no_changes_asks_nothing_and_scrolls(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.open_voice.fn(editor)]
+
+    fired = asyncio.run(run())
+    assert editor.open_section == "voz" and editor.pending_section == ""
+    assert "seccion-voz" in str(fired)
+
+
+def test_a_save_in_flight_is_never_put_back(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    creative = states[CreativeState]
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+    creative.kit_palette = "#444444"
+    creative.kit_saving = True
+    asyncio.run(BrandEditState.open.fn(editor, "marca"))
+    assert editor.open_section == "paleta" and editor.pending_section == ""
+    assert creative.kit_palette == "#444444"
+
+
+def test_the_brandboard_files_count_as_changes(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    wizard = states[wiz.BrandWizardState]
+    asyncio.run(BrandEditState.open.fn(editor, "brandboard"))
+    wizard.logo_versions = {**wizard.logo_versions, "principal": "t/logo.png"}
+    asyncio.run(BrandEditState.open.fn(editor, "marca"))
+    assert editor.pending_section == "marca" and editor.open_section == "brandboard"
+
+
+def test_discard_puts_back_and_opens_the_asked_section(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    creative = states[CreativeState]
+    creative.kit_palette = "#111111"
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+    creative.kit_palette = "#111111,#222222"
+    asyncio.run(BrandEditState.open.fn(editor, "tipografia"))
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.discard_and_open.fn(editor)]
+
+    fired = asyncio.run(run())
+    assert creative.kit_palette == "#111111"
+    assert editor.open_section == "tipografia" and editor.pending_section == ""
+    assert "seccion-tipografia" in str(fired)
+
+
+def test_cancel_and_restart_clear_the_question(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    editor.pending_section = "marca"
+    asyncio.run(BrandEditState.cancel.fn(editor))
+    assert editor.pending_section == ""
+    editor.pending_section = "marca"
+    asyncio.run(BrandEditState.restart.fn(editor))
+    assert editor.pending_section == ""
+
+
+def test_save_and_open_picks_each_sections_own_save(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    editor.open_section, editor.pending_section = "paleta", "marca"
+    assert BrandEditState.save_and_open.fn(editor) is BrandEditState.save_section
+    assert editor._after_save == "marca" and editor.pending_section == ""  # the dialog closes
+    editor.open_section, editor.pending_section = rubro_vm.RUBRO_SECTION, "marca"
+    assert BrandEditState.save_and_open.fn(editor) is BrandEditState.save_rubro
+
+
+class _SavingEditor:
+    """A background handler's `self` for `save_section`, with the state's own opening."""
+
+    _open = BrandEditState._open
+    _dirty = BrandEditState._dirty
+    _put_back = BrandEditState._put_back
+    _opened_specs = BrandEditState._opened_specs
+    _close_saved = BrandEditState._close_saved
+
+    def _clear_rubro_drafts(self) -> None:
+        pass
+
+    def __init__(self, creative: CreativeState, after: str) -> None:
+        self.creative, self.connect = creative, wiz.BrandConnectState()
+        self.wizard = wiz.BrandWizardState()
+        self.open_section, self._before = "paleta", {}
+        self.pending_section, self._after_save = "", after
+        self._saving, self._visit = False, 0
+        self.rubro_saving, self.sector_draft = False, ""
+
+    async def __aenter__(self) -> _SavingEditor:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        pass
+
+    async def get_state(self, cls: type) -> Any:
+        return {CreativeState: self.creative, wiz.BrandWizardState: self.wizard}.get(
+            cls, self.connect
+        )
+
+
+def _save_and_follow(monkeypatch, ok: bool) -> tuple[_SavingEditor, list[Any]]:
+    creative = CreativeState()
+    editor = _SavingEditor(creative, "marca")
+
+    async def save(_state: Any, **_kw: Any) -> bool:
+        return ok
+
+    monkeypatch.setattr(brand_finish, "save_brand_kit", save)
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.save_section.fn(editor, {})]
+
+    return editor, asyncio.run(run())
+
+
+def test_save_and_open_opens_the_asked_section_after_the_save(monkeypatch) -> None:
+    editor, fired = _save_and_follow(monkeypatch, ok=True)
+    assert editor.open_section == "marca" and editor._after_save == ""
+    assert "seccion-marca" in str(fired)
+
+
+def test_save_and_open_stays_when_the_save_fails(monkeypatch) -> None:
+    editor, fired = _save_and_follow(monkeypatch, ok=False)
+    assert editor.open_section == "paleta" and editor._after_save == ""
+    assert fired == []
+
+
+def _tap_during_save(monkeypatch, ok: bool | Exception, *taps: str) -> tuple[Any, list[Any]]:
+    """`save_section` with the owner tapping other sections while the kit is being saved."""
+    creative = CreativeState()
+    editor = _SavingEditor(creative, "")
+    seen: dict[str, Any] = {}
+
+    async def save(_state: Any, **_kw: Any) -> bool:
+        for key in taps:
+            await editor._open(key)
+        seen["saving"], seen["pending"] = editor._saving, editor.pending_section
+        await BrandEditState.cancel.fn(editor)  # «Cancelar» mid-save does nothing
+        seen["open"] = editor.open_section
+        if isinstance(ok, Exception):
+            raise ok
+        return ok
+
+    monkeypatch.setattr(brand_finish, "save_brand_kit", save)
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.save_section.fn(editor, {})]
+
+    try:
+        fired = asyncio.run(run())
+    except RuntimeError:
+        fired = []
+    editor.seen = seen
+    return editor, fired
+
+
+def test_a_tap_during_the_save_waits_and_opens_after_it(monkeypatch) -> None:
+    editor, fired = _tap_during_save(monkeypatch, True, "tipografia", "marca")
+    assert editor.seen["saving"] and editor.seen["pending"] == ""  # queued, no dialog
+    assert editor.seen["open"] == "paleta"  # «Cancelar» did nothing
+    assert editor.open_section == "marca"  # the last tap won
+    assert not editor._saving and editor._after_save == "" and "seccion-marca" in str(fired)
+
+
+def test_a_tap_on_the_saved_section_cancels_the_wait(monkeypatch) -> None:
+    editor, _fired = _tap_during_save(monkeypatch, True, "marca", "paleta")
+    assert editor.open_section == "" and not editor._saving
+
+
+def test_a_failed_save_drops_the_tap_and_stays(monkeypatch) -> None:
+    editor, fired = _tap_during_save(monkeypatch, False, "marca")
+    assert editor.open_section == "paleta" and editor._after_save == "" and fired == []
+    assert not editor._saving and editor.pending_section == ""
+
+
+def test_saving_is_released_after_an_exception(monkeypatch) -> None:
+    editor, _fired = _tap_during_save(monkeypatch, RuntimeError("boom"), "marca")
+    assert editor.open_section == "paleta" and editor._after_save == "" and not editor._saving
+
+
+def test_a_save_that_outlives_its_visit_changes_nothing_in_the_new_one(monkeypatch) -> None:
+    creative = CreativeState()
+    editor = _SavingEditor(creative, "")
+
+    async def save(_state: Any, **_kw: Any) -> bool:
+        editor._visit, editor._after_save = editor._visit + 1, ""  # `restart`
+        editor.open_section = "marca"  # the new visit's own section
+        return True
+
+    monkeypatch.setattr(brand_finish, "save_brand_kit", save)
+
+    async def run() -> None:
+        async for _ in BrandEditState.save_section.fn(editor, {}):
+            pass
+
+    asyncio.run(run())
+    assert editor.open_section == "marca" and not editor._saving
+
+
+def test_a_second_save_while_one_runs_does_nothing(monkeypatch) -> None:
+    editor = _SavingEditor(CreativeState(), "")
+    editor._saving = True
+
+    async def save(*_a: Any, **_k: Any) -> bool:
+        raise AssertionError("saved twice")
+
+    monkeypatch.setattr(brand_finish, "save_brand_kit", save)
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.save_section.fn(editor, {})]
+
+    assert asyncio.run(run()) == [] and editor._saving  # the first save still owns it
+
+
+def test_save_and_open_stays_when_the_ad_link_is_refused(monkeypatch) -> None:
+    creative = CreativeState()
+    creative.kit_ads_destination_url = "http://no-es-https.example"
+    editor = _SavingEditor(creative, "marca")
+    editor.open_section = "anuncios"
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.save_section.fn(editor, {})]
+
+    assert asyncio.run(run()) == []
+    assert editor.open_section == "anuncios" and editor._after_save == ""
+    assert creative.kit_error  # the owner sees why, in their own section
+
+
+def test_the_dialog_is_wired_in_the_page_and_the_ad_link_is_known_to_the_state() -> None:
+    from . import brand_kit_editor as editor
+
+    page = str(brand_edit_index())
+    for words in (
+        editor.OPEN_TITLE,
+        "Seguir editando",
+        "Descartar cambios",
+        "Guardar y seguir",
+        "open_section_title",
+        "pending_section",
+        "discard_and_open",
+        "save_and_open",
+    ):
+        assert json.dumps(words)[1:-1] in page, words
+    assert "set_kit_ads_destination_url" in str(editor._editor("anuncios"))
+    state = BrandEditState()
+    state.open_section = "tipografia"
+    assert BrandEditState.open_section_title.fget(state) == "Tu letra"
+
+
+def test_the_logo_summary_is_singular_with_one() -> None:
+    from . import brand_kit_editor as editor
+
+    summary = str(editor._summary("brandboard")).encode().decode("unicode_escape")
+    for words in ("versión del logo", "versiones del logo", "otro elemento", "otros elementos"):
+        assert words in summary, words
 
 
 def test_the_voice_mark_is_saved_with_the_connect_answers() -> None:
@@ -333,6 +617,14 @@ def test_ad_section_saves_submitted_url_after_invalid_value_and_can_clear(monkey
     class Editor:
         open_section = "anuncios"
         _before: dict = {}
+        _after_save = ""
+        _saving = False
+        _visit = 0
+        pending_section = ""
+        _close_saved = BrandEditState._close_saved
+
+        def _clear_rubro_drafts(self) -> None:
+            pass
 
         async def __aenter__(self) -> Editor:
             return self

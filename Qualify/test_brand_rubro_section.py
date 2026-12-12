@@ -13,6 +13,7 @@ from uuid import UUID
 import pytest
 import reflex as rx
 from qualify_api.hashtags.weekly import readable_tag
+from qualify_api.referentes.discovery_seed import NICHE_LABELS
 
 from . import brand_finish
 from . import brand_kit_editor as editor_module
@@ -181,6 +182,16 @@ class _Editor:
         self.rubro_error = ""
         self.rubro_saving = False
         self.invalid_tags: list[str] = []
+        self.pending_section = ""
+        self._saving, self._visit, self._after_save = False, 0, ""
+
+    # what «Guardar y seguir» opens afterwards runs the state's own methods on this fake
+    _open = BrandEditState._open
+    _close_saved = BrandEditState._close_saved
+    _dirty = BrandEditState._dirty
+    _put_back = BrandEditState._put_back
+    _opened_specs = BrandEditState._opened_specs
+    _tags = BrandEditState._tags
 
     async def __aenter__(self) -> _Editor:
         return self
@@ -431,6 +442,132 @@ def test_a_failed_save_keeps_the_drafts_and_says_what_to_do(
     assert editor.rubro_error == RUBRO_SAVE_FAILED and not editor.rubro_saving
     assert editor.open_section == vm.RUBRO_SECTION and editor.rubro_draft == "panadería"
     assert states[wiz.BrandConnectState].rubro_text == "hamburguesería"
+
+
+def _dirty(editor: BrandEditState) -> bool:
+    return asyncio.run(BrandEditState._dirty(editor))
+
+
+def test_the_rubro_is_dirty_for_text_category_order_and_a_typed_etiqueta(monkeypatch) -> None:
+    states = _states()
+    states[wiz.BrandConnectState].rubro_hashtags = [
+        {"tag": "uno", "origin": "manual", "reason": "", "model": ""},
+        {"tag": "dos", "origin": "manual", "reason": "", "model": ""},
+    ]
+    editor = _bind(states, monkeypatch)
+    asyncio.run(BrandEditState.open.fn(editor, vm.RUBRO_SECTION))
+    assert not _dirty(editor)
+    BrandEditState.set_rubro_draft.fn(editor, "otra cosa")
+    assert _dirty(editor)
+    BrandEditState.set_rubro_draft.fn(editor, "hamburguesería")
+    assert not _dirty(editor)
+    BrandEditState.set_sector_draft.fn(editor, next(iter(NICHE_LABELS)))
+    assert _dirty(editor)
+    BrandEditState.set_sector_draft.fn(editor, "")  # refused: «sin categoría» is not a pick
+    editor.sector_draft = ""
+    assert not _dirty(editor)
+    BrandEditState.move_tag.fn(editor, "dos", "0")  # only the order changes
+    assert _dirty(editor)
+    BrandEditState.move_tag.fn(editor, "dos", "1")
+    assert not _dirty(editor)
+    _type(editor, "tres")
+    assert _dirty(editor)
+    BrandEditState.remove_tag.fn(editor, "tres")
+    assert not _dirty(editor)
+    BrandEditState.open_tag_input.fn(editor)
+    BrandEditState.set_tag_input.fn(editor, "   ")
+    assert not _dirty(editor)  # a blank input is nothing
+    BrandEditState.set_tag_input.fn(editor, "medio escrita")
+    assert _dirty(editor)
+
+
+def test_save_and_open_from_the_rubro_opens_the_asked_section_only_after_saving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = _states()
+    editor = _Editor(states)
+    editor.rubro_draft = "panadería"
+    editor._after_save = "marca"
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        return TENANT, BRAND, USER
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "save_rubro", lambda *a, **k: None)
+    events = _save(editor)
+    assert editor.open_section == "marca" and editor._after_save == ""
+    assert "seccion-marca" in str(events)
+
+
+def test_save_and_open_from_the_rubro_stays_when_it_does_not_save(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = _states()
+    for draft, text in (("", "no rubro"), ("panadería", "broken")):
+        editor = _Editor(states)
+        editor.rubro_draft = draft
+        editor._after_save = "marca"
+
+        async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+            return TENANT, BRAND, USER
+
+        def broken(*_a: Any, **_k: Any) -> None:
+            raise RuntimeError(text)
+
+        monkeypatch.setattr(brand_finish, "session_ids", ids)
+        monkeypatch.setattr(brand_finish, "save_rubro", broken)
+        assert _save(editor) == []
+        assert editor.open_section == vm.RUBRO_SECTION and editor._after_save == ""
+    # a validation stop (an old etiqueta that no longer passes) is an early return too
+    editor = _Editor(states)
+    editor.rubro_draft = "panadería"
+    editor.tags_draft = [{"tag": "c++", "origin": "manual", "reason": "", "model": ""}]
+    editor._after_save = "marca"
+    assert _save(editor) == []
+    assert editor.open_section == vm.RUBRO_SECTION and editor._after_save == ""
+
+
+def test_a_tap_during_the_rubro_save_waits_and_opens_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = _states()
+    editor = _Editor(states)
+    editor.rubro_draft = "panadería"
+    seen: dict[str, Any] = {}
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        await editor._open("marca")  # the owner taps another section mid-save
+        await BrandEditState.cancel.fn(editor)  # and «Cancelar» does nothing
+        seen["pending"], seen["open"] = editor.pending_section, editor.open_section
+        return TENANT, BRAND, USER
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "save_rubro", lambda *a, **k: None)
+    events = _save(editor)
+    assert seen == {"pending": "", "open": vm.RUBRO_SECTION}  # queued, no dialog
+    assert editor.open_section == "marca" and not editor._saving
+    assert "seccion-marca" in str(events)
+
+
+def test_a_failed_rubro_save_drops_the_tap_and_releases_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = _states()
+    editor = _Editor(states)
+    editor.rubro_draft = "panadería"
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        await editor._open("marca")
+        return TENANT, BRAND, USER
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "save_rubro", broken)
+    assert _save(editor) == []
+    assert editor.open_section == vm.RUBRO_SECTION and editor.rubro_draft == "panadería"
+    assert editor._after_save == "" and not editor._saving
 
 
 # -- the screen -----------------------------------------------------------------------

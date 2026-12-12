@@ -245,6 +245,16 @@ def test_the_editor_saves_the_perks_only_from_their_section(
     class Editor:
         open_section = section
         _before: dict = {}
+        _after_save = ""
+        _saving = False
+        _visit = 0
+        pending_section = ""
+        rubro_saving = False
+
+        _close_saved = BrandEditState._close_saved
+
+        def _clear_rubro_drafts(self) -> None:
+            pass
 
         async def __aenter__(self) -> Editor:
             return self

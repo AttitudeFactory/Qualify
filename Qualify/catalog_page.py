@@ -128,6 +128,7 @@ from .ui import (
     suggestion_card,
     tag,
     tone_badge,
+    unsaved_dialog,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
@@ -1029,51 +1030,17 @@ def _editor_drawer() -> rx.Component:
 def _leave_dialog() -> rx.Component:
     """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer («Volver») first
     and on Esc, «Guardar y salir» as the verb, and leaving without the changes as the
-    destructive one. Stacked full-width on a phone (N12)."""
-    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(LEAVE_TITLE),
-            rx.alert_dialog.description(CatalogState.leave_text, size="2"),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        LEAVE_STAY,
-                        variant="soft",
-                        color_scheme="gray",
-                        type="button",
-                        **big,
-                    ),
-                ),
-                rx.button(
-                    rx.icon("trash-2", size=T.ICON_SM),
-                    LEAVE_DISCARD,
-                    variant="soft",
-                    type="button",
-                    on_click=CatalogState.discard_and_leave,
-                    **T.tone_scheme("error"),
-                    **big,
-                ),
-                rx.button(
-                    rx.icon("save", size=T.ICON_SM),
-                    LEAVE_SAVE,
-                    type="button",
-                    on_click=CatalogState.save_and_leave,
-                    **big,
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(3, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="34rem",
-        ),
+    destructive one (`ui.unsaved_dialog`)."""
+    return unsaved_dialog(
+        LEAVE_TITLE,
+        CatalogState.leave_text,
+        stay=LEAVE_STAY,
+        discard=LEAVE_DISCARD,
+        save=LEAVE_SAVE,
         open=CatalogState.leave_open,
         on_open_change=CatalogState.set_leave_open,
+        on_discard=CatalogState.discard_and_leave,
+        on_save=CatalogState.save_and_leave,
     )
 
 
