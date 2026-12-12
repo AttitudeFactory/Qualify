@@ -151,7 +151,12 @@ def test_the_flag_shows_on_the_form_and_sends_to_the_brand_kit() -> None:
     assert "kit_voice_missing" in str(generator_page())
     flag = str(_voice_flag())
     assert "Preparar mi voz" in flag and "no tiene su voz" in flag
-    assert CreativeState.configure_voice.fn(CreativeState()) is not None  # rx.redirect
+    from .brand_kit_editor import VOICE_SECTION
+    from .catalog_vm import return_path_from_query
+
+    redirect = str(CreativeState.configure_voice.fn(CreativeState()))
+    assert f"/brand/kit?seccion={VOICE_SECTION}&volver=/create" in redirect
+    assert return_path_from_query({"volver": "/create"}) == "/create"  # survives the check
 
 
 # --------------------------------------------------------------------------------------

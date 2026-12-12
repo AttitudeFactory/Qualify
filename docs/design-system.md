@@ -2057,13 +2057,18 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
 - **Lo que hay en el panel** (`brand_kit_editor.brand_assistant`, con `app_shell(assistant=…)` y
   `assistant_toggle` en el `page_header`, después de «Editar mi marca»; los dos botones miden 44 px):
   - **«Mejora tu marca (opcional)»** mientras falte preparar la voz (`needs_voice`): «Preparar mi
-    voz» abre «Voz y tono» y «Ahora no» la oculta en esta visita. Antes era una fila en el
+    voz» abre «Voz y tono» y «Ahora no» la oculta en esta visita. Se oculta mientras «Voz y tono»
+    está abierta; con otra sección abierta, «Preparar mi voz» queda deshabilitado con «Primero guarda
+    o cancela lo que estás cambiando.» (abrir otra sección descartaría lo que no se guardó). El
+    generador manda aquí con `/brand/kit?seccion=voz&volver=/create`. Antes era una fila en el
     trabajo (`_voice_row`). Sin ✦: no es una propuesta de la IA.
   - **«Tu letra»** mientras esa sección esté abierta y haya un logo: «Detectar desde tu logo»
     (con ✦, es la propuesta de la IA).
     Va primero: es lo que el dueño está editando, y en la hoja del celular se ve una tarjeta. No usa `fills`: la lectura es lenta y el nombre llega
     después, con un aviso; enfocar el campo antes no diría nada. La hoja solo se pliega.
     El botón salió de `_typography_editor(with_detect=False)`; los asistentes lo siguen dibujando.
+    Con «Tu letra» abierta, una línea apagada lo dice: «¿No sabes cuál es? En las
+    sugerencias la buscamos en tu logo.», o sin logo «Sube tu logo y te ayudamos a encontrar tu letra.»
 - **Sin tarjeta no hay panel ni botón** (tampoco mientras cargan los datos): sin estado vacío ni
   `idle`. El contador es el número de tarjetas.
 - **Lo que se quedó en el trabajo:** el documento de marca («¿Tienes un documento de tu marca?»)

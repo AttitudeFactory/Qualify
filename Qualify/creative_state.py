@@ -4370,9 +4370,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def configure_voice(self) -> rx.event.EventSpec:
-        """The flag's "Configurar voz": «Tu marca» shows «Mejora tu marca (opcional)»
-        first while the voice is still to prepare (`brand_kit_editor.needs_voice`)."""
-        return rx.redirect("/brand/kit")
+        """The flag's "Configurar voz": «Tu marca» with «Voz y tono» offered
+        (`?seccion=voz`, «Ir a «Voz y tono»») and the way back to the generator."""
+        return rx.redirect("/brand/kit?seccion=voz&volver=/create")
 
     def _select_default_route(self) -> None:
         """Preset the accordion on the content type's default route (§6.4: the first

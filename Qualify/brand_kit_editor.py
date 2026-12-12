@@ -135,6 +135,10 @@ SECTION_KEYS = frozenset(key for key, *_ in SECTIONS)
 SECTION_PARAM = "seccion"
 RETURN_PARAM = "volver"
 VOICE_SECTION = "voz"
+#: «Tu letra» open: where the detection is (the panel's card), or what it needs.
+FONTS_HINT_LOGO = "¿No sabes cuál es? En las sugerencias la buscamos en tu logo."
+FONTS_HINT_NO_LOGO = "Sube tu logo y te ayudamos a encontrar tu letra."
+VOICE_BUSY_HINT = "Primero guarda o cancela lo que estás cambiando."
 #: «Lo que ofrece tu negocio» (0166): the only section whose «Guardar» writes the perks.
 PERKS_SECTION = "ofrece"
 #: Its closed summary while the owner has written none.
@@ -293,7 +297,7 @@ class BrandEditState(rx.State):
     @rx.event
     async def open_and_show(self, key: str) -> AsyncIterator[rx.event.EventSpec | None]:
         """«Editar mi marca»: open a section and bring it into view — on a phone it sits
-        below the voice row and the avatar, so the result of the tap must be seen (N12)."""
+        below the avatar, so the result of the tap must be seen (N12)."""
         await self._open(key)
         if self.open_section == key:
             yield rx.scroll_to(f"seccion-{key}")
@@ -307,7 +311,7 @@ class BrandEditState(rx.State):
 
     @rx.event
     async def open_voice(self) -> AsyncIterator[rx.event.EventSpec | None]:
-        """«Preparar mi voz» on the optional row: Voz y tono opens in place and comes into
+        """«Preparar mi voz» on the panel's card: Voz y tono opens in place and comes into
         view — the same section «Cambiar» opens."""
         await self._open(VOICE_SECTION)
         yield rx.scroll_to(f"seccion-{VOICE_SECTION}")
@@ -1064,8 +1068,15 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
             _brand_extras(),
         )
     if key == "tipografia":
-        # «Detectar desde tu logo» is a card of the panel (`brand_assistant`)
-        return (_typography_editor(with_detect=False),)
+        # «Detectar desde tu logo» is a card of the panel (`brand_assistant`); say so here
+        return (
+            rx.cond(
+                BrandWizardState.logo_versions.length() > 0,
+                rx.text(FONTS_HINT_LOGO, size="2", color=T.TEXT_MUTED),
+                rx.text(FONTS_HINT_NO_LOGO, size="2", color=T.TEXT_MUTED),
+            ),
+            _typography_editor(with_detect=False),
+        )
     if key == "paleta":
         return _palette_editor()
     if key == VOICE_SECTION:
@@ -1525,13 +1536,21 @@ def _fonts_card_shown() -> rx.Var[bool]:
     )
 
 
+def _voice_card_shown() -> rx.Var[bool]:
+    """The voice is still to prepare and Voz y tono is not the section open (its own editor
+    is what the card would open)."""
+    return needs_voice() & (BrandEditState.open_section != VOICE_SECTION)
+
+
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle are drawn only with a card to show, and not while the details load —
     no card, no empty state (§11.12-g)."""
-    return ~_loading() & (needs_voice() | _fonts_card_shown())
+    return ~_loading() & (_voice_card_shown() | _fonts_card_shown())
 
 
-_ASSIST = {"count": (rx.cond(needs_voice(), 1, 0) + rx.cond(_fonts_card_shown(), 1, 0)).to_string()}
+_ASSIST = {
+    "count": (rx.cond(_voice_card_shown(), 1, 0) + rx.cond(_fonts_card_shown(), 1, 0)).to_string()
+}
 
 
 def brand_assistant() -> rx.Component:
@@ -1556,14 +1575,20 @@ def brand_assistant() -> rx.Component:
                 ),
             ),
             rx.cond(
-                needs_voice(),
+                _voice_card_shown(),
                 suggestion_card(
                     "Mejora tu marca (opcional)",
                     rx.text(
                         "Prepara tu voz y cómo suena tu marca. La usamos en tus videos y en "
                         "tus textos."
                     ),
+                    # another section open: opening this one would drop its unsaved edits
+                    rx.cond(
+                        BrandEditState.open_section != "",
+                        rx.text(VOICE_BUSY_HINT, size="2", color=T.TEXT_MUTED, margin_top="0.5rem"),
+                    ),
                     use_label="Preparar mi voz",
+                    disabled=BrandEditState.open_section != "",
                     on_use=[NavState.fold_assist_sheet, BrandEditState.open_voice],
                     on_other=BrandEditState.skip_voice,
                     other_label="Ahora no",

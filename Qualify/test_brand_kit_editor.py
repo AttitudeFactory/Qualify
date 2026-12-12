@@ -137,8 +137,8 @@ def test_the_referentes_section_folds_and_unfolds() -> None:
 
 
 def test_editar_mi_marca_opens_marca_and_scrolls_to_it(monkeypatch) -> None:
-    """UX review: on a phone «Marca» sits below the voice row and the avatar, so the
-    header button must bring the opened section into view."""
+    """UX review: on a phone «Marca» sits below the avatar, so the header button must
+    bring the opened section into view."""
     states = _states()
     editor = _bind(states, monkeypatch)
 
@@ -180,6 +180,40 @@ def test_the_panel_is_wired_with_its_handlers_and_the_work_loses_the_detection()
     assert "Tu letra" in panel and "Detectar desde tu logo" in panel and "Ahora no" in panel
     assert "Detectar desde tu logo" not in str(editor._editor("tipografia"))
     assert "Detectar desde tu logo" in str(wiz._step_typography())
+
+
+def test_the_panel_conditions_follow_the_page_state() -> None:
+    """The panel waits for the details, the lettering card needs «Tu letra» open and a logo,
+    the voice card hides in «voz» and locks with another section open."""
+    from . import brand_kit_editor as editor
+
+    shown = str(editor._assist_shown())
+    assert "kit_loading" in shown and "details_loaded" in shown
+    fonts = str(editor._fonts_card_shown())
+    assert "tipografia" in fonts and "logo_versions" in fonts and "open_section" in fonts
+    voice = str(editor._voice_card_shown())
+    assert "open_section" in voice and '"voz"' in voice and "voice_configured" in voice
+    assert "open_section" in shown and "logo_versions" in shown
+    count = str(editor._ASSIST["count"])
+    assert "logo_versions" in count and "voice_configured" in count and '"voz"' in count
+    panel = str(editor.brand_assistant()).encode().decode("unicode_escape")
+    assert "detecting_fonts" in panel and "Primero guarda o cancela" in panel
+    # «Preparar mi voz» is disabled while any section is open (it would drop its edits)
+    assert "disabled:!((reflex___state____state__qualify___brand_kit_editor" in panel
+    assert 'open_section_rx_state_?.valueOf?.() === ""' in panel
+    detect = panel[panel.index("Detectar desde tu logo") - 900 :]
+    assert "detecting_fonts" in detect.split("Detectar desde tu logo")[0]
+
+
+def test_tu_letra_says_where_the_detection_is_without_touching_the_wizards() -> None:
+    from . import brand_kit_editor as editor
+
+    def esc(text: str) -> str:
+        return json.dumps(text)[1:-1]
+
+    work = "".join(str(part) for part in editor._editor("tipografia"))
+    assert esc(editor.FONTS_HINT_LOGO) in work and esc(editor.FONTS_HINT_NO_LOGO) in work
+    assert esc(editor.FONTS_HINT_LOGO) not in str(wiz._step_typography())
 
 
 def test_the_voice_comes_first_until_it_is_saved_or_cloned() -> None:
