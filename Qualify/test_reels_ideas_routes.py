@@ -49,6 +49,7 @@ def _brand_page(query: str, monkeypatch: pytest.MonkeyPatch) -> BrandEditState:
     states: dict[type, Any] = {
         BrandEditState: BrandEditState(),
         editor.BrandConnectState: editor.BrandConnectState(),
+        editor.BrandWizardState: editor.BrandWizardState(),
     }
 
     async def get_state(_self: Any, cls: type) -> Any:

@@ -2048,6 +2048,50 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   abierto el trabajo es más angosto y las columnas por ancho de la ventana apretaban las tarjetas.
 - «Más detalles» del paso del nombre usa `more_options`.
 
+### 11.12-g Historia 4: Tu marca (m-25249767)
+
+Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera vez (`/brand`,
+`/brand/connect`, `/brand/manual`) se dibujan igual que antes. Capturas antes y después, a
+1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/tu-marca/`](mockups/rediseno-copilot-glass/capturas/tu-marca/).
+
+- **Lo que hay en el panel** (`brand_kit_editor.brand_assistant`, con `app_shell(assistant=…)` y
+  `assistant_toggle` en el `page_header`, después de «Editar mi marca»; los dos botones miden 44 px):
+  - **«Mejora tu marca (opcional)»** mientras falte preparar la voz (`needs_voice`): «Preparar mi
+    voz» abre «Voz y tono» y «Ahora no» la oculta en esta visita. Se oculta mientras «Voz y tono»
+    está abierta; con otra sección abierta y con cambios, preguntar es lo mismo que en cualquier otro
+    camino (ver abajo). El generador manda aquí con `/brand/kit?seccion=voz&volver=/create`. Antes era una fila en el
+    trabajo (`_voice_row`). Sin ✦: no es una propuesta de la IA.
+  - **«Tu letra»** mientras esa sección esté abierta y haya un logo: «Detectar desde tu logo»
+    (con ✦, es la propuesta de la IA).
+    Va primero: es lo que el dueño está editando, y en la hoja del celular se ve una tarjeta. No usa `fills`: la lectura es lenta y el nombre llega
+    después, con un aviso; enfocar el campo antes no diría nada. La hoja solo se pliega.
+    El botón salió de `_typography_editor(with_detect=False)`; los asistentes lo siguen dibujando.
+    Con «Tu letra» abierta, una línea apagada lo dice: «¿No sabes cuál es? En las
+    sugerencias la buscamos en tu logo.», o sin logo «Sube tu logo y te ayudamos a encontrar tu letra.»
+- **Sin tarjeta no hay panel ni botón** (tampoco mientras cargan los datos): sin estado vacío ni
+  `idle`. El contador es el número de tarjetas.
+- **Lo que se quedó en el trabajo:** el documento de marca («¿Tienes un documento de tu marca?»)
+  y «Analizar mi voz» también usan la IA, pero el dueño sube un archivo o graba dentro de la
+  sección: son parte de su trabajo, no una sugerencia. También el avatar animado, los stickers y
+  videos, los permisos de anuncios y los negocios parecidos (contenido y ajustes con sus propios
+  estados), los avisos y el camino de vuelta.
+- **Abrir otra sección con cambios sin guardar** (`BrandEditState._open`, la única puerta: «Cambiar»,
+  «Editar mi marca», «Preparar mi voz», «Subir mi logo»): pregunta «¿Abrir otra sección sin
+  guardar?» (`ui.unsaved_dialog`, el mismo de Galería): «Seguir editando», «Descartar cambios» y
+  «Guardar y seguir», que guarda la sección abierta y luego abre la pedida. Dice «Tienes cambios sin
+  guardar en «Marca».» y, mientras se lee un audio o un documento, que hay que esperar. Si no se puede
+  guardar, se queda en su sección (se baja hasta ella) con el aviso «No pudimos guardar «Marca». Tus
+  cambios siguen aquí.»; «Seguir editando» también vuelve a ella. Sin cambios no pregunta. Con un
+  guardado en curso no pregunta ni descarta: el toque espera y la sección se abre al terminar;
+  «Cancelar» no hace nada hasta entonces. Lo que se escribe mientras se guarda no se guarda: la
+  sección sigue abierta y, si había un toque esperando, pregunta como cualquier otro. La página espera
+  también a que se lean los archivos del logo (`BrandWizardState.assets_loaded`) para no tomar una
+  foto vacía de la sección.
+- **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
+  La barra y la hoja siguen apartadas mientras el foco esté dentro de la sección abierta
+  (`.q-kit-section--open:focus-within`): si volvían al soltar el campo, se quedaban con el toque
+  de «Cancelar» o «Guardar».
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

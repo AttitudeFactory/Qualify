@@ -1726,3 +1726,68 @@ def suggestion_card(
         padding="1rem",
         class_name="q-card q-suggestion",
     )
+
+
+def unsaved_dialog(
+    title: str,
+    description: str | rx.Var,
+    *,
+    stay: str,
+    discard: str,
+    save: str,
+    open: rx.Var | bool,  # noqa: A002 — Radix's own prop name
+    on_open_change: Any,
+    on_discard: Any,
+    on_save: Any,
+    save_disabled: Any = None,
+) -> rx.Component:
+    """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
+    save as the verb, leaving the changes as the destructive one. Stacked full-width on a
+    phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
+    save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(title),
+            rx.alert_dialog.description(description, size="2"),
+            rx.box(
+                rx.alert_dialog.cancel(
+                    rx.button(
+                        rx.icon("arrow-left", size=T.ICON_SM),
+                        stay,
+                        variant="soft",
+                        color_scheme="gray",
+                        type="button",
+                        **big,
+                    ),
+                ),
+                rx.button(
+                    rx.icon("trash-2", size=T.ICON_SM),
+                    discard,
+                    variant="soft",
+                    type="button",
+                    on_click=on_discard,
+                    **T.tone_scheme("error"),
+                    **big,
+                ),
+                rx.button(
+                    rx.icon("save", size=T.ICON_SM),
+                    save,
+                    type="button",
+                    on_click=on_save,
+                    **save_extra,
+                    **big,
+                ),
+                display="grid",
+                grid_template_columns=rx.breakpoints(
+                    initial="minmax(0, 1fr)", sm="repeat(3, minmax(0, 1fr))"
+                ),
+                gap="0.75rem",
+                margin_top="1.25rem",
+                width="100%",
+            ),
+            max_width="42rem",
+        ),
+        open=open,
+        on_open_change=on_open_change,
+    )

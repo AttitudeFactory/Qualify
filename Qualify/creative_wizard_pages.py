@@ -397,9 +397,14 @@ class BrandWizardState(rx.State):
     asset_views: dict[str, str] = {}
     #: Save-as-you-go in flight (`brand_finish.save_progress`), shared by both flows.
     _progress_saving: bool = False
+    #: The process that set it (`process_token.PROCESS`): from another one it is lost work.
+    _progress_process: str = ""
     #: `load_saved_assets` finished: until then a save would drop the stored brandboard
     #: (the save replaces the whole stored set), so save-as-you-go waits for it.
     _assets_loaded: bool = False
+    #: The same, for the page «Tu marca» that waits for it (`brand_kit_editor._loading`):
+    #: a section opened before it would snapshot an empty brandboard. Always ends true.
+    assets_loaded: bool = False
 
     @rx.event(background=True)
     async def persist_progress(self) -> None:
@@ -599,53 +604,58 @@ class BrandWizardState(rx.State):
         set, so everything stored has to be here for it not to be dropped."""
         from .brand_finish import load_saved, session_ids
 
-        ids = await session_ids(self)
-        if ids is None:
-            return
         try:
-            saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
-        except SQLAlchemyError as exc:
-            logger.warning("brand kit assets unreadable: %s", type(exc).__name__)
-            return
-        async with self:
-            versions = dict(self.logo_versions)
-            contexts = dict(self.logo_version_context)
-            extras = list(self.brand_extras)
-            fonts = dict(self.font_files)
-            known_extras = {extra["id"] for extra in extras}
-            for file in saved.files:
-                if file.kind == "logo" and not self.logo_key:
-                    self.logo_key, self.logo_name = file.key, file.name
-                elif file.kind == "logo_version" and file.slot not in versions:
-                    versions[file.slot] = file.key
-                    if file.context:
-                        contexts.setdefault(file.slot, file.context)
-                elif file.kind == "font" and file.slot not in fonts:
-                    fonts[file.slot] = file.key
-                elif file.kind == "extra" and file.slot not in known_extras:
-                    extras.append(
-                        {
-                            "id": file.slot,
-                            "key": file.key,
-                            "name": file.name,
-                            "label": file.label,
-                            "context": file.context,
-                        }
-                    )
-            self.logo_versions = versions
-            self.logo_version_context = contexts
-            self.brand_extras = extras
-            self.font_files = fonts
-            self.asset_views = {**self.asset_views, **saved.views}
-            if saved.files and not self.has_logo:
-                self.has_logo = "si"
-            brief = saved.details.logo_brief
-            if not (self.logo_brief_1 or self.logo_brief_2 or self.logo_brief_3):
-                self.logo_brief_1 = str(brief.get("style", ""))
-                self.logo_brief_2 = str(brief.get("feeling", ""))
-                self.logo_brief_3 = str(brief.get("references", ""))
-            # save-as-you-go may write the brandboard from now on: what was stored is here
-            self._assets_loaded = True
+            ids = await session_ids(self)
+            if ids is None:
+                return
+            try:
+                saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
+            except SQLAlchemyError as exc:
+                logger.warning("brand kit assets unreadable: %s", type(exc).__name__)
+                return
+            async with self:
+                versions = dict(self.logo_versions)
+                contexts = dict(self.logo_version_context)
+                extras = list(self.brand_extras)
+                fonts = dict(self.font_files)
+                known_extras = {extra["id"] for extra in extras}
+                for file in saved.files:
+                    if file.kind == "logo" and not self.logo_key:
+                        self.logo_key, self.logo_name = file.key, file.name
+                    elif file.kind == "logo_version" and file.slot not in versions:
+                        versions[file.slot] = file.key
+                        if file.context:
+                            contexts.setdefault(file.slot, file.context)
+                    elif file.kind == "font" and file.slot not in fonts:
+                        fonts[file.slot] = file.key
+                    elif file.kind == "extra" and file.slot not in known_extras:
+                        extras.append(
+                            {
+                                "id": file.slot,
+                                "key": file.key,
+                                "name": file.name,
+                                "label": file.label,
+                                "context": file.context,
+                            }
+                        )
+                self.logo_versions = versions
+                self.logo_version_context = contexts
+                self.brand_extras = extras
+                self.font_files = fonts
+                self.asset_views = {**self.asset_views, **saved.views}
+                if saved.files and not self.has_logo:
+                    self.has_logo = "si"
+                brief = saved.details.logo_brief
+                if not (self.logo_brief_1 or self.logo_brief_2 or self.logo_brief_3):
+                    self.logo_brief_1 = str(brief.get("style", ""))
+                    self.logo_brief_2 = str(brief.get("feeling", ""))
+                    self.logo_brief_3 = str(brief.get("references", ""))
+                # save-as-you-go may write the brandboard from now on: what was stored is here
+                self._assets_loaded = True
+        finally:
+            # the editor waits on it: it must end true, also when nothing could be read
+            async with self:
+                self.assets_loaded = True
 
     @rx.event(background=True)
     async def finish(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -2152,10 +2162,11 @@ def _detect_fonts_button() -> rx.Component:
     )
 
 
-def _typography_editor() -> rx.Component:
+def _typography_editor(*, with_detect: bool = True) -> rx.Component:
     """Tipografía's content (§ request 2026-10-05): what to do, \"Detectar desde tu
     logo\" and the one tile (`FONT_SLOTS`) — what the detection found is a toast, not a
-    note here. Shared by the three flows through `_step_typography`."""
+    note here. Shared by the three flows through `_step_typography`; «Tu marca» passes
+    ``with_detect=False``: its panel «Qualify te sugiere» carries that button."""
     return rx.vstack(
         rx.hstack(
             rx.text(
@@ -2166,7 +2177,7 @@ def _typography_editor() -> rx.Component:
                 flex="1",
                 min_width="0",
             ),
-            _detect_fonts_button(),
+            *([_detect_fonts_button()] if with_detect else []),
             align="center",
             spacing="3",
             width="100%",

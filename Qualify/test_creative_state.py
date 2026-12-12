@@ -30,6 +30,7 @@ from . import creative_state as creative_state_module
 from .creative_state import CreativeState
 from .creative_vm import CopyVariantVM, DraftVM, GapVM, KitFormVM, ReadinessVM
 from .pending_state import PendingState
+from .process_token import PROCESS
 
 _TENANT_ID = UUID("a0000000-0000-4000-8000-000000000001")
 _BRAND_ID = UUID("b0000000-0000-4000-8000-000000000001")
@@ -92,7 +93,9 @@ def _state(monkeypatch) -> CreativeState:
     such restriction. Every test wires its own `brand_readiness`/`load_kit_form`
     stand-ins via monkeypatch too; this only removes the `get_state(AuthState)` step."""
     monkeypatch.setattr(CreativeState, "_session_ids", _fake_session_ids)
-    return CreativeState()
+    state = CreativeState()
+    state._process = PROCESS  # not a new process: the busy flags of other states stay
+    return state
 
 
 def _stub_provider(monkeypatch, *, form: KitFormVM | None, readiness: ReadinessVM = _READY):
