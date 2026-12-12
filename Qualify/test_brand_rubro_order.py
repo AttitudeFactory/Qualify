@@ -20,6 +20,7 @@ from . import brand_rubro_vm as vm
 from . import creative_wizard_pages as wiz
 from .brand_kit_editor import BrandEditState
 from .creative_state import CreativeState
+from .test_brand_kit_editor import FakeEditor
 
 TENANT = UUID("c0000000-0000-4000-8000-00000000e207")
 BRAND = UUID("b0000000-0000-4000-8000-00000000e207")
@@ -226,45 +227,8 @@ class _Store:
         return type("D", (), {"connect": json.loads(json.dumps(self.connect))})()
 
 
-class _Editor:
-    def __init__(self, states: dict[type, Any]) -> None:
-        self._states = states
-        source = states[BrandEditState]
-        for name in (
-            "open_section",
-            "rubro_draft",
-            "sector_draft",
-            "tags_draft",
-            "tag_input",
-            "adding_tag",
-            "tag_note",
-            "rubro_error",
-            "rubro_saving",
-            "invalid_tags",
-        ):
-            setattr(self, name, getattr(source, name))
-        self._before: dict = {}
-        self._saving, self._visit, self._after_save = False, 0, ""
-
-    async def __aenter__(self) -> _Editor:
-        return self
-
-    async def __aexit__(self, *a: Any) -> None:
-        return None
-
-    async def get_state(self, cls: type) -> Any:
-        return self._states[cls]
-
-    def _clear_rubro_drafts(self) -> None:
-        self.rubro_draft, self.tags_draft, self.tag_input = "", [], ""
-
-    _close_saved = BrandEditState._close_saved
-    _open = BrandEditState._open
-    _dirty = BrandEditState._dirty
-    _put_back = BrandEditState._put_back
-    _opened_specs = BrandEditState._opened_specs
-    _tags = BrandEditState._tags
-    pending_section = ""
+def _Editor(states: dict[type, Any]) -> FakeEditor:  # noqa: N802 — a fake of the state
+    return FakeEditor(states)
 
 
 def test_input_to_state_to_save_to_reload_keeps_one_order(

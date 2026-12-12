@@ -27,6 +27,7 @@ from .brand_kit_editor import (
     BrandEditState,
 )
 from .creative_state import CreativeState
+from .test_brand_kit_editor import FakeEditor
 
 TENANT = UUID("c0000000-0000-4000-8000-00000000e206")
 BRAND = UUID("b0000000-0000-4000-8000-00000000e206")
@@ -165,48 +166,11 @@ def test_cambiar_edits_drafts_and_cancelar_saves_nothing(monkeypatch: pytest.Mon
     assert [p["tag"] for p in connect.rubro_hashtags] == ["smashburger"]
 
 
-class _Editor:
-    """A background handler's `self`: the state's attributes and `async with`."""
-
-    def __init__(self, states: dict[type, Any]) -> None:
-        self._states = states
-        source = states[BrandEditState]
-        self.open_section = vm.RUBRO_SECTION
-        self._before: dict = {}
-        self.rubro_draft = source.rubro_draft
-        self.sector_draft = source.sector_draft
-        self.tags_draft = source.tags_draft
-        self.tag_input = ""
-        self.adding_tag = False
-        self.tag_note = ""
-        self.rubro_error = ""
-        self.rubro_saving = False
-        self.invalid_tags: list[str] = []
-        self.pending_section = ""
-        self._saving, self._visit, self._after_save = False, 0, ""
-
-    # what «Guardar y seguir» opens afterwards runs the state's own methods on this fake
-    _open = BrandEditState._open
-    _close_saved = BrandEditState._close_saved
-    _dirty = BrandEditState._dirty
-    _put_back = BrandEditState._put_back
-    _opened_specs = BrandEditState._opened_specs
-    _tags = BrandEditState._tags
-
-    async def __aenter__(self) -> _Editor:
-        return self
-
-    async def __aexit__(self, *args: Any) -> None:
-        pass
-
-    async def get_state(self, cls: type) -> Any:
-        return self._states[cls]
-
-    def _clear_rubro_drafts(self) -> None:
-        BrandEditState._clear_rubro_drafts(self)  # type: ignore[arg-type]
+def _Editor(states: dict[type, Any]) -> FakeEditor:  # noqa: N802 — a fake of the state
+    return FakeEditor(states, open_section=vm.RUBRO_SECTION)
 
 
-def _save(editor: _Editor) -> list[Any]:
+def _save(editor: FakeEditor) -> list[Any]:
     async def run() -> list[Any]:
         return [event async for event in BrandEditState.save_rubro.fn(editor)]
 
@@ -516,14 +480,16 @@ def test_save_and_open_from_the_rubro_stays_when_it_does_not_save(
 
         monkeypatch.setattr(brand_finish, "session_ids", ids)
         monkeypatch.setattr(brand_finish, "save_rubro", broken)
-        assert _save(editor) == []
+        fired = str(_save(editor))
+        assert "Tus cambios siguen" in fired and "seccion-" + vm.RUBRO_SECTION in fired
         assert editor.open_section == vm.RUBRO_SECTION and editor._after_save == ""
     # a validation stop (an old etiqueta that no longer passes) is an early return too
     editor = _Editor(states)
     editor.rubro_draft = "panadería"
     editor.tags_draft = [{"tag": "c++", "origin": "manual", "reason": "", "model": ""}]
     editor._after_save = "marca"
-    assert _save(editor) == []
+    fired = str(_save(editor))
+    assert "Tus cambios siguen" in fired and "seccion-" + vm.RUBRO_SECTION in fired
     assert editor.open_section == vm.RUBRO_SECTION and editor._after_save == ""
 
 
@@ -536,8 +502,8 @@ def test_a_tap_during_the_rubro_save_waits_and_opens_after_it(
     seen: dict[str, Any] = {}
 
     async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        await BrandEditState.cancel.fn(editor)  # «Cancelar» mid-save does nothing
         await editor._open("marca")  # the owner taps another section mid-save
-        await BrandEditState.cancel.fn(editor)  # and «Cancelar» does nothing
         seen["pending"], seen["open"] = editor.pending_section, editor.open_section
         return TENANT, BRAND, USER
 
@@ -565,9 +531,33 @@ def test_a_failed_rubro_save_drops_the_tap_and_releases_the_lock(
 
     monkeypatch.setattr(brand_finish, "session_ids", ids)
     monkeypatch.setattr(brand_finish, "save_rubro", broken)
-    assert _save(editor) == []
+    fired = str(_save(editor))
     assert editor.open_section == vm.RUBRO_SECTION and editor.rubro_draft == "panadería"
     assert editor._after_save == "" and not editor._saving
+    assert "seccion-" + vm.RUBRO_SECTION in fired and "Tus cambios siguen" in fired
+
+
+def test_etiquetas_typed_while_the_rubro_saves_are_kept_and_asked_about(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = _states()
+    editor = _Editor(states)
+    editor.rubro_draft = "panadería"
+    editor._after_save = "marca"
+
+    async def ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        editor.rubro_draft = "panadería y pastelería"  # typed while it saves
+        return TENANT, BRAND, USER
+
+    monkeypatch.setattr(brand_finish, "session_ids", ids)
+    monkeypatch.setattr(brand_finish, "save_rubro", lambda *a, **k: None)
+    events = _save(editor)
+    assert editor.open_section == vm.RUBRO_SECTION and not editor._saving
+    assert editor.rubro_draft == "panadería y pastelería"  # not erased
+    assert editor._before["rubro"]["text"] == "panadería"  # what was saved is the baseline
+    assert editor.pending_section == "marca"  # the waiting tap asks
+    assert states[wiz.BrandConnectState].rubro_text == "panadería"
+    assert "seccion-marca" not in str(events)
 
 
 # -- the screen -----------------------------------------------------------------------

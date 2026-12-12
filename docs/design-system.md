@@ -2078,8 +2078,15 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
 - **Abrir otra sección con cambios sin guardar** (`BrandEditState._open`, la única puerta: «Cambiar»,
   «Editar mi marca», «Preparar mi voz», «Subir mi logo»): pregunta «¿Abrir otra sección sin
   guardar?» (`ui.unsaved_dialog`, el mismo de Galería): «Seguir editando», «Descartar cambios» y
-  «Guardar y seguir», que guarda la sección abierta y luego abre la pedida; si no se puede guardar, se
-  queda en su sección con el error. Sin cambios no pregunta; con un guardado en curso no pregunta ni descarta: el toque espera y la sección se abre al terminar (si falla, se queda en la suya); «Cancelar» no hace nada hasta entonces.
+  «Guardar y seguir», que guarda la sección abierta y luego abre la pedida. Dice «Tienes cambios sin
+  guardar en «Marca».» y, mientras se lee un audio o un documento, que hay que esperar. Si no se puede
+  guardar, se queda en su sección (se baja hasta ella) con el aviso «No pudimos guardar «Marca». Tus
+  cambios siguen aquí.»; «Seguir editando» también vuelve a ella. Sin cambios no pregunta. Con un
+  guardado en curso no pregunta ni descarta: el toque espera y la sección se abre al terminar;
+  «Cancelar» no hace nada hasta entonces. Lo que se escribe mientras se guarda no se guarda: la
+  sección sigue abierta y, si había un toque esperando, pregunta como cualquier otro. La página espera
+  también a que se lean los archivos del logo (`BrandWizardState.assets_loaded`) para no tomar una
+  foto vacía de la sección.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
 
 ### 11.13 Preguntas abiertas para el fundador

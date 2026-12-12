@@ -28,6 +28,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import reflex as rx
 from qualify_api.referentes.discovery_seed import NICHE_LABELS
@@ -138,6 +139,7 @@ SECTION_PARAM = "seccion"
 RETURN_PARAM = "volver"
 VOICE_SECTION = "voz"
 OPEN_TITLE = "¿Abrir otra sección sin guardar?"
+BUSY_NOTE = " Estamos leyendo tu audio o documento. Espera un momento para guardar."
 #: «Tu letra» open: where the detection is (the panel's card), or what it needs.
 FONTS_HINT_LOGO = "¿No sabes cuál es? En las sugerencias la buscamos en tu logo."
 FONTS_HINT_NO_LOGO = "Sube tu logo y te ayudamos a encontrar tu letra."
@@ -205,8 +207,8 @@ class BrandEditState(rx.State):
     #: The section to open once that save succeeds: «Guardar y seguir», or a tap on another
     #: section while it ran (the last tap wins). A failed or stopped save drops it.
     _after_save: str = ""
-    #: Counts the visits (`restart`): a save that outlives its visit leaves the new one alone.
-    _visit: int = 0
+    #: A token per visit (`restart`): a save that outlives its visit leaves the new one alone.
+    _visit: str = ""
     #: m-24820842: `?seccion=` — the section another screen sent the owner to ("" none),
     #: and its title; opened by a tap («Ir a …»), never on load: the kit form is still
     #: loading then, and «Cancelar» would put back an empty snapshot.
@@ -265,13 +267,15 @@ class BrandEditState(rx.State):
         self._before = {}
         self.pending_section = ""
         self._after_save = ""
-        self._visit += 1  # a save still running closes and opens nothing in this visit
+        # a save still running (or lost with a dead process) closes and opens nothing here
+        self._visit, self._saving = uuid4().hex, False
         self._clear_rubro_drafts()
         self.rubro_saving = False
         self._read_return_query()
         self.scroll_to_referentes = self.referentes_open
         connect = await self.get_state(BrandConnectState)
         connect.details_loaded = False
+        (await self.get_state(BrandWizardState)).assets_loaded = False
         return None
 
     def _read_return_query(self) -> None:
@@ -346,8 +350,24 @@ class BrandEditState(rx.State):
 
     @rx.event
     async def open(self, key: str) -> None:
-        """Open one section; another one left open puts back its unsaved changes first."""
+        """Open one section; with unsaved changes in the open one, ask first (`_open`)."""
         await self._open(key)
+
+    async def _snapshot(self, key: str) -> dict[str, Any]:
+        """What section `key` holds right now — the shape of `_before`."""
+        creative = await self.get_state(CreativeState)
+        wizard = await self.get_state(BrandWizardState)
+        snap: dict[str, Any] = {
+            "form": dataclasses.asdict(creative._kit_form()),
+            **{field: _copy(getattr(wizard, field)) for field in _ASSET_FIELDS},
+        }
+        if key == rubro_vm.RUBRO_SECTION:
+            snap["rubro"] = {
+                "text": self.rubro_draft,
+                "sector": self.sector_draft,
+                "tags": self._tags(),
+            }
+        return snap
 
     async def _dirty(self) -> bool:
         """The open section differs from what it had when it opened: the kit's form and the
@@ -355,16 +375,9 @@ class BrandEditState(rx.State):
         order, one still being typed)."""
         if not self.open_section or not self._before:
             return False
-        creative = await self.get_state(CreativeState)
-        wizard = await self.get_state(BrandWizardState)
-        if dataclasses.asdict(creative._kit_form()) != self._before["form"]:
+        if await self._snapshot(self.open_section) != self._before:
             return True
-        if any(getattr(wizard, f) != self._before[f] for f in _ASSET_FIELDS):
-            return True
-        if self.open_section != rubro_vm.RUBRO_SECTION:
-            return False
-        opened = {"text": self.rubro_draft, "sector": self.sector_draft, "tags": self._tags()}
-        return opened != self._before.get("rubro") or bool(self.tag_input.strip())
+        return self.open_section == rubro_vm.RUBRO_SECTION and bool(self.tag_input.strip())
 
     async def _open(self, key: str) -> None:
         """Open a section — the one door every way in goes through. Unsaved changes in the
@@ -386,12 +399,6 @@ class BrandEditState(rx.State):
             self.pending_section = key
             return
         await self._put_back()
-        creative = await self.get_state(CreativeState)
-        wizard = await self.get_state(BrandWizardState)
-        self._before = {
-            "form": dataclasses.asdict(creative._kit_form()),
-            **{field: _copy(getattr(wizard, field)) for field in _ASSET_FIELDS},
-        }
         if key == rubro_vm.RUBRO_SECTION:
             connect = await self.get_state(BrandConnectState)
             self.rubro_draft = connect.rubro_text
@@ -402,27 +409,24 @@ class BrandEditState(rx.State):
             self.can_search_again = rubro_vm.can_search_again(
                 connect.profile_username, connect.username, connect.network
             )
-            self._before = {
-                **self._before,
-                "rubro": {
-                    "text": self.rubro_draft,
-                    "sector": self.sector_draft,
-                    "tags": self._tags(),
-                },
-            }
+        self._before = await self._snapshot(key)
         self.open_section = key
 
     @rx.event
     async def cancel(self) -> None:
-        self.pending_section = ""
+        self.pending_section, self._after_save = "", ""
         if not self._saving:  # what is being saved must not be put back over the store
             await self._put_back()
 
     @rx.event
-    def set_leave_open(self, value: bool) -> None:
-        """The dialog's own close (Esc, «Seguir editando»): stay in the open section."""
-        if not value:
-            self.pending_section = ""
+    def set_leave_open(self, value: bool) -> rx.event.EventSpec | None:
+        """The dialog's own close (Esc, «Seguir editando»): stay in the open section, and
+        bring it back into view — only when a question was really pending (not after a
+        discard or a save, which already cleared it)."""
+        if value or not self.pending_section:
+            return None
+        self.pending_section = ""
+        return rx.scroll_to(f"seccion-{self.open_section}") if self.open_section else None
 
     @rx.event
     async def discard_and_open(self) -> AsyncIterator[rx.event.EventSpec | None]:
@@ -573,7 +577,7 @@ class BrandEditState(rx.State):
     @rx.var
     def open_section_title(self) -> str:
         """The open section's title, for «¿Abrir otra sección sin guardar?»."""
-        return next((title for key, title, *_ in SECTIONS if key == self.open_section), "")
+        return _section_title(self.open_section)
 
     @rx.var
     def tag_rows(self) -> list[dict[str, str]]:
@@ -656,74 +660,77 @@ class BrandEditState(rx.State):
         `connect.hashtags` are written (`brand_finish.save_rubro`) — never the whole kit,
         no search and no AI call. The session's copy follows, so a later save of another
         section writes the new ones and not the old."""
-        from .brand_finish import save_rubro, session_ids
-
         async with self:
             if self._saving or self.open_section != rubro_vm.RUBRO_SECTION or self.rubro_saving:
                 return
             self._saving, visit = True, self._visit
         saved, specs = False, []
         try:
-            async with self:
-                # an etiqueta still in its input counts, as leaving the input would add it
-                if self.tag_input.strip() and not _take_typed_tag(self):
-                    return
-                connect = await self.get_state(BrandConnectState)
-                rubro = rubro_vm.clean_rubro(self.rubro_draft)
-                # written only when the owner changed it here (review of 2026-11-27)
-                sector = (
-                    self.sector_draft
-                    if self.sector_draft in NICHE_LABELS
-                    and self.sector_draft != getattr(self, "_sector_opened", "")
-                    else ""
-                )
-                if not rubro and not (sector or connect.sector):
-                    self.rubro_error = rubro_vm.RUBRO_MISSING
-                    return
-                if rubro_vm.invalid_tags(self.tags_draft):
-                    # an old etiqueta that no longer passes never vanishes unseen (U6)
-                    self.invalid_tags = rubro_vm.invalid_tags(self.tags_draft)
-                    self.rubro_error = rubro_vm.NOTE_INVALID_STORED
-                    return
-                pills = rubro_vm.pills_for_save(self.tags_draft)
-                self.rubro_saving = True
-                self.rubro_error = ""
-            failed = RUBRO_SAVE_FAILED
-            try:
-                ids = await session_ids(self)
-                if ids is None:
-                    failed = RUBRO_NO_SESSION
-                else:
-                    await asyncio.to_thread(save_rubro, *ids, rubro, pills, sector=sector)
-                    failed = ""
-            except Exception as exc:  # the database: the drafts stay, to try again
-                logger.warning("rubro not saved: %s", type(exc).__name__)
-            finally:
-                async with self:
-                    self.rubro_saving = False
-            async with self:
-                if failed:
-                    self.rubro_error = failed
-                    return
-                connect = await self.get_state(BrandConnectState)
-                connect.rubro_text = rubro
-                connect.rubro_hashtags = pills
-                # the session's category follows the stored one — assigned, never through
-                # `set_sector` (no etiquetas asked for)
-                if sector in NICHE_LABELS:
-                    connect.sector = sector
-                # the etiquetas of this rubro are the owner's: walking the wizard later does
-                # not ask Claude for others just because the text is new to the session
-                connect.hashtags_rubro = rubro
-                saved = True
-                specs = await self._close_saved(visit)
+            saved, specs = await self._write_rubro(visit)
         finally:
             async with self:
-                self._saving, self._after_save = False, ""
-        if saved:
-            yield brand_documents.notify("Sección guardada.", "ok")
-            for spec in specs:
-                yield spec
+                stay = self._release(visit)
+        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+            yield spec
+
+    async def _write_rubro(self, visit: str) -> tuple[bool, list[rx.event.EventSpec]]:
+        """The work of `save_rubro` once it has the lock: (saved, what follows)."""
+        from .brand_finish import save_rubro, session_ids
+
+        async with self:
+            # an etiqueta still in its input counts, as leaving the input would add it
+            if self.tag_input.strip() and not _take_typed_tag(self):
+                return False, []
+            connect = await self.get_state(BrandConnectState)
+            rubro = rubro_vm.clean_rubro(self.rubro_draft)
+            # written only when the owner changed it here (review of 2026-11-27)
+            sector = (
+                self.sector_draft
+                if self.sector_draft in NICHE_LABELS
+                and self.sector_draft != getattr(self, "_sector_opened", "")
+                else ""
+            )
+            if not rubro and not (sector or connect.sector):
+                self.rubro_error = rubro_vm.RUBRO_MISSING
+                return False, []
+            if rubro_vm.invalid_tags(self.tags_draft):
+                # an old etiqueta that no longer passes never vanishes unseen (U6)
+                self.invalid_tags = rubro_vm.invalid_tags(self.tags_draft)
+                self.rubro_error = rubro_vm.NOTE_INVALID_STORED
+                return False, []
+            pills = rubro_vm.pills_for_save(self.tags_draft)
+            self.rubro_saving = True
+            self.rubro_error = ""
+            # what is being saved: edits typed from here on are not in the store
+            sent = await self._snapshot(rubro_vm.RUBRO_SECTION)
+        failed = RUBRO_SAVE_FAILED
+        try:
+            ids = await session_ids(self)
+            if ids is None:
+                failed = RUBRO_NO_SESSION
+            else:
+                await asyncio.to_thread(save_rubro, *ids, rubro, pills, sector=sector)
+                failed = ""
+        except Exception as exc:  # the database: the drafts stay, to try again
+            logger.warning("rubro not saved: %s", type(exc).__name__)
+        finally:
+            async with self:
+                self.rubro_saving = False
+        async with self:
+            if failed:
+                self.rubro_error = failed
+                return False, []
+            connect = await self.get_state(BrandConnectState)
+            connect.rubro_text = rubro
+            connect.rubro_hashtags = pills
+            # the session's category follows the stored one — assigned, never through
+            # `set_sector` (no etiquetas asked for)
+            if sector in NICHE_LABELS:
+                connect.sector = sector
+            # the etiquetas of this rubro are the owner's: walking the wizard later does
+            # not ask Claude for others just because the text is new to the session
+            connect.hashtags_rubro = rubro
+            return True, await self._close_saved(visit, sent)
 
     @rx.event(background=True)
     async def save_section(
@@ -732,60 +739,94 @@ class BrandEditState(rx.State):
         """A section's "Guardar": the whole kit is written (`save_brand_kit`); on success
         the section closes with its changes kept, and says so with a toast — not the
         callout the wizards leave on the page (§ 2026-10-05, no inline notices)."""
-        from .brand_finish import save_brand_kit
-
         async with self:
             if self._saving:
                 return
             self._saving, visit = True, self._visit
         saved, specs = False, []
         try:
-            async with self:
-                creative = await self.get_state(CreativeState)
-                if self.open_section == "anuncios":
-                    if "ads_destination_url" in form_data:
-                        creative.kit_ads_destination_url = form_data["ads_destination_url"]
-                    try:
-                        validate_ad_destination_url(
-                            creative.kit_ads_destination_url.strip() or None
-                        )
-                    except ValueError:
-                        creative.kit_error = (
-                            "Escribe un enlace completo que empiece por https://, sin espacios."
-                        )
-                        return
-                with_perks = self.open_section == PERKS_SECTION
-                connect = await self.get_state(BrandConnectState)
-                was = connect.voice_configured
-                if self.open_section == VOICE_SECTION:
-                    # saving Voz y tono IS configuring it, cloned voice or not
-                    connect.voice_configured = True
-            saved = await save_brand_kit(self, with_perks=with_perks)
-            async with self:
-                if not saved:
-                    # nothing was stored: Voz y tono is as configured as it was before
-                    (await self.get_state(BrandConnectState)).voice_configured = was
-                else:
-                    creative = await self.get_state(CreativeState)
-                    creative.kit_notice = ""
-                    creative.tone_saved_custom = creative.tone_is_custom()
-                    specs = await self._close_saved(visit)
+            saved, specs = await self._write_section(form_data, visit)
         finally:
             async with self:
-                self._saving, self._after_save = False, ""
-        if saved:
-            yield brand_documents.notify("Sección guardada.", "ok")
-            for spec in specs:
-                yield spec
+                stay = self._release(visit)
+        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+            yield spec
 
-    async def _close_saved(self, visit: int) -> list[rx.event.EventSpec]:
+    async def _write_section(
+        self, form_data: dict[str, Any], visit: str
+    ) -> tuple[bool, list[rx.event.EventSpec]]:
+        """The work of `save_section` once it has the lock: (saved, what follows)."""
+        from .brand_finish import save_brand_kit
+
+        async with self:
+            creative = await self.get_state(CreativeState)
+            if self.open_section == "anuncios":
+                if "ads_destination_url" in form_data:
+                    creative.kit_ads_destination_url = form_data["ads_destination_url"]
+                try:
+                    validate_ad_destination_url(creative.kit_ads_destination_url.strip() or None)
+                except ValueError:
+                    creative.kit_error = (
+                        "Escribe un enlace completo que empiece por https://, sin espacios."
+                    )
+                    return False, []
+            with_perks = self.open_section == PERKS_SECTION
+            connect = await self.get_state(BrandConnectState)
+            was = connect.voice_configured
+            if self.open_section == VOICE_SECTION:
+                # saving Voz y tono IS configuring it, cloned voice or not
+                connect.voice_configured = True
+            # what is being saved: edits typed from here on are not in the store
+            sent = await self._snapshot(self.open_section)
+        if not await save_brand_kit(self, with_perks=with_perks):
+            async with self:
+                # nothing was stored: Voz y tono is as configured as it was before
+                (await self.get_state(BrandConnectState)).voice_configured = was
+            return False, []
+        async with self:
+            creative = await self.get_state(CreativeState)
+            creative.kit_notice = ""
+            creative.tone_saved_custom = creative.tone_is_custom()
+            return True, await self._close_saved(visit, sent)
+
+    def _release(self, visit: str) -> list[rx.event.EventSpec]:
+        """A save handler is done (caller holds the lock): the lock goes back if it is this
+        visit's, and a section that was waiting for a save that did not happen is dropped
+        — the owner is taken back to their own section with what to expect."""
+        if visit != self._visit:
+            return []
+        self._saving = False
+        queued, self._after_save = self._after_save, ""
+        if not queued or not self.open_section:
+            return []
+        title = _section_title(self.open_section)
+        return [
+            rx.scroll_to(f"seccion-{self.open_section}"),
+            brand_documents.notify(
+                f"No pudimos guardar «{title}». Tus cambios siguen aquí.", "error"
+            ),
+        ]
+
+    async def _close_saved(self, visit: str, sent: dict[str, Any]) -> list[rx.event.EventSpec]:
         """A save succeeded: the section closes with its changes kept and the section tapped
         meanwhile (or chosen with «Guardar y seguir») opens — in one step, so nothing in
-        between is seen. A save that outlived its visit changes nothing. The caller's
-        `finally` still clears the wait."""
+        between is seen. A save that outlived its visit changes nothing. Edits typed while it
+        ran were not saved: the section then stays open with what was saved as its baseline,
+        and the waiting tap asks as any other (`_open`)."""
         follow, self._after_save = self._after_save, ""
-        self._saving = False  # the door is open again for the section about to open
         if visit != self._visit:
+            return []
+        self._saving = False  # the door is open again for the section about to open
+        key = self.open_section
+        now = await self._snapshot(key)
+        if _shape(now) != _shape(sent) or (
+            key == rubro_vm.RUBRO_SECTION and self.tag_input.strip()
+        ):
+            self._before = _adopted(sent, now)
+            if key == rubro_vm.RUBRO_SECTION:
+                self._sector_opened = sent["rubro"]["sector"]
+            if follow:
+                await self._open(follow)
             return []
         self.open_section = ""
         self._before = {}
@@ -828,6 +869,35 @@ def _take_typed_tag(editor: Any) -> bool:
     if not left:
         editor.adding_tag = False
     return not left
+
+
+def _section_title(key: str) -> str:
+    return next((title for k, title, *_ in SECTIONS if k == key), "")
+
+
+def _shape(snap: dict[str, Any]) -> dict[str, Any]:
+    """A snapshot as far as a save can tell: the brandboard's slots and items, not the keys
+    — a save swaps every staged file's key for its stored one (`_adopt_uploaded`)."""
+    return {
+        **snap,
+        "logo_versions": sorted(snap["logo_versions"]),
+        "font_files": sorted(snap["font_files"]),
+        "brand_extras": [{k: v for k, v in e.items() if k != "key"} for e in snap["brand_extras"]],
+    }
+
+
+def _adopted(sent: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """What was saved, with each file under the key the save gave it (the one `now` holds),
+    so «Cancelar» never puts back a key that no longer exists."""
+    extras = {e["id"]: e["key"] for e in now["brand_extras"]}
+    return {
+        **sent,
+        "logo_versions": {
+            s: now["logo_versions"].get(s, k) for s, k in sent["logo_versions"].items()
+        },
+        "font_files": {s: now["font_files"].get(s, k) for s, k in sent["font_files"].items()},
+        "brand_extras": [{**e, "key": extras.get(e["id"], e["key"])} for e in sent["brand_extras"]],
+    }
 
 
 def _copy(value: Any) -> Any:
@@ -1677,7 +1747,11 @@ def _summary_view() -> rx.Component:
 
 
 def _loading() -> rx.Var[bool]:
-    return CreativeState.kit_loading | ~BrandConnectState.details_loaded
+    return (
+        CreativeState.kit_loading
+        | ~BrandConnectState.details_loaded
+        | ~BrandWizardState.assets_loaded
+    )
 
 
 def _fonts_card_shown() -> rx.Var[bool]:
@@ -1747,12 +1821,19 @@ def brand_assistant() -> rx.Component:
     )
 
 
+_OPEN_BODY = "Tienes cambios sin guardar en «" + BrandEditState.open_section_title + "»."
+
+
 def _open_dialog() -> rx.Component:
     """«¿Abrir otra sección sin guardar?»: asked before the open section's changes would be
     dropped (`BrandEditState._open`, the one door every way in goes through)."""
     return unsaved_dialog(
         OPEN_TITLE,
-        "Cambiaste «" + BrandEditState.open_section_title + "» y todavía no lo guardas.",
+        rx.cond(
+            _busy(),
+            _OPEN_BODY + BUSY_NOTE,
+            _OPEN_BODY,
+        ),
         stay="Seguir editando",
         discard="Descartar cambios",
         save="Guardar y seguir",
