@@ -397,6 +397,8 @@ class BrandWizardState(rx.State):
     asset_views: dict[str, str] = {}
     #: Save-as-you-go in flight (`brand_finish.save_progress`), shared by both flows.
     _progress_saving: bool = False
+    #: The process that set it (`process_token.PROCESS`): from another one it is lost work.
+    _progress_process: str = ""
     #: `load_saved_assets` finished: until then a save would drop the stored brandboard
     #: (the save replaces the whole stored set), so save-as-you-go waits for it.
     _assets_loaded: bool = False

@@ -299,6 +299,7 @@ from .pending_state import PendingState
 from .pinterest_vm import selected_sources
 from .planner_provider import load_gallery, times_published
 from .planner_vm import history_help, history_word
+from .process_token import PROCESS
 from .r2_media import VIEW_TTL_SECONDS, is_r2_key, issue_view_path
 from .reel_replication import (
     REPLICA_TEXT_OFF,
@@ -1445,6 +1446,12 @@ class CreativeState(rx.State):
     #: lists themselves stay the newline-joined `kit_*` strings above.
     #: The whole Brand Kit is being saved (`brand_finish.save_brand_kit`).
     kit_saving: bool = False
+    #: The process that set `kit_saving` (`process_token.PROCESS`): a flag from another
+    #: process is a save that died with it, and `load_brand` clears it.
+    _kit_saving_process: str = ""
+    #: The process that last ran `load_brand` for this session: a different one means every
+    #: job this session had running (`_forget_dead_jobs`) died with its process.
+    _process: str = ""
     kit_pill_drafts: dict[str, str] = {key: "" for key in _KIT_PILL_FIELDS}
     #: The one pill being edited in place on ¿Todo correcto? (§ request 2026-09-30):
     #: its list (`_KIT_PILL_FIELDS` key, "" = none), its index and the text so far.
@@ -4102,6 +4109,13 @@ class CreativeState(rx.State):
         loaded" with nothing actually in state.
         """
         async with self:
+            if self.kit_saving and self._kit_saving_process != PROCESS:
+                self.kit_saving = False  # a save lost with its process; a live one stays
+            if self._process != PROCESS:
+                # Only the brand pages' buttons start these jobs, and every one of those
+                # pages runs this event first: none can be live and unseen here.
+                await self._forget_dead_jobs()
+                self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
             self.kit_notice = ""
@@ -4134,6 +4148,26 @@ class CreativeState(rx.State):
                 self._kit_draft_loaded = True
             self.tone_saved_custom = self.tone_is_custom()
             self.kit_loading = False
+
+    async def _forget_dead_jobs(self) -> None:
+        """A new process: what this session had «busy» (voice analysis, the brief and
+        brandboard reads, the account analysis, the etiquetas' suggestion) died with the
+        old one — and would keep «Guardar» and «Siguiente» disabled for good."""
+        from .brand_avatar_panel import BrandAvatarState
+        from .brand_documents import BrandDocumentState
+        from .creative_wizard_pages import BrandConnectState, BrandWizardState
+        from .voice_lab import VoiceLabState
+
+        # Resetting only returns the screen to idle: nothing here starts or repeats a job.
+        voice = await self.get_state(VoiceLabState)
+        voice.analyzing, voice.analysis_stage, voice.cloning = False, "", False
+        (await self.get_state(BrandWizardState)).detecting_fonts = False
+        (await self.get_state(BrandAvatarState)).working = False
+        docs = await self.get_state(BrandDocumentState)
+        docs.brief_busy, docs.brief_stage, docs.brandboard_busy = False, "", False
+        connect = await self.get_state(BrandConnectState)
+        connect.analyzing = connect.suggesting_hashtags = connect.adding_manual = False
+        connect.discovering, connect.discovery_running = False, ""
 
     @rx.event(background=True)
     async def save_kit_form(self) -> None:
