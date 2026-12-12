@@ -117,10 +117,13 @@ def _states() -> dict[type, Any]:
     connect.rubro_hashtags = [
         {"tag": "smashburger", "origin": "ai", "reason": "Lo usan", "model": "haiku"}
     ]
+    wizard = wiz.BrandWizardState()
+    wizard.assets_loaded = True  # the page has loaded: `_open` waits for it
+    connect.details_loaded = True
     return {
         BrandEditState: BrandEditState(),
         CreativeState: CreativeState(),
-        wiz.BrandWizardState: wiz.BrandWizardState(),
+        wiz.BrandWizardState: wizard,
         wiz.BrandConnectState: connect,
     }
 

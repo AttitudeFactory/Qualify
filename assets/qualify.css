@@ -906,9 +906,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
   /* The phone's keyboard already takes half the screen: while a text field has the
      focus the bar steps aside, and comes back when the focus leaves. */
-  /* Keep the ad form's actions clear while focus moves from its input to Save/Cancel.
-     Restoring the bar between pointerdown and pointerup would intercept the action. */
-  .q-ground:has(.q-ad-destination-editor:focus-within)
+  /* Keep the actions of the ad form and of Tu marca's open section clear while focus
+     moves from a field to Save/Cancel. Restoring the bar between pointerdown and
+     pointerup would intercept the action. */
+  .q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open):focus-within)
     :is(.q-bottom-bar, .q-step-slot),
   .q-ground:has(
       input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
@@ -3211,7 +3212,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
         [type="reset"], [type="range"], [type="file"], [type="color"]):focus,
       textarea:focus,
-      [contenteditable="true"]:focus
+      [contenteditable="true"]:focus,
+      .q-kit-section--open:focus-within
     )
     .q-sidebar ~ .q-work {
     padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
@@ -3219,9 +3221,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-ground:has(.q-work) { height: 100dvh !important; }
   .q-work { height: calc(100dvh - 2 * var(--q-gap)) !important; }
   /* With the phone's keyboard up, the sheet folds back to its strip. */
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus) .q-assist { height: auto; }
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus) .q-assist-body,
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus) .q-assist-grab { display: none; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist { height: auto; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist-body,
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist-grab { display: none; }
 }
 
 /* The column (≥ 900 px with a pointer that hovers; ≥ 1280 px on any device). A touch

@@ -2088,6 +2088,9 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
   también a que se lean los archivos del logo (`BrandWizardState.assets_loaded`) para no tomar una
   foto vacía de la sección.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
+  La barra y la hoja siguen apartadas mientras el foco esté dentro de la sección abierta
+  (`.q-kit-section--open:focus-within`): si volvían al soltar el campo, se quedaban con el toque
+  de «Cancelar» o «Guardar».
 
 ### 11.13 Preguntas abiertas para el fundador
 

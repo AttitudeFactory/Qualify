@@ -383,17 +383,19 @@ class BrandEditState(rx.State):
         """Open a section — the one door every way in goes through. Unsaved changes in the
         open one are never dropped silently: the owner is asked first (`pending_section`).
         While a save of ours runs the tap waits for it (`_after_save`, the last one wins; a
-        tap on the section already open cancels the wait); another save in flight is
-        ignored."""
+        tap on the section already open cancels the wait). Nothing opens while the page is
+        loading: the snapshot «Cancelar» puts back would be empty."""
         if key not in SECTION_KEYS:
+            return
+        creative = await self.get_state(CreativeState)
+        connect = await self.get_state(BrandConnectState)
+        wizard = await self.get_state(BrandWizardState)
+        if creative.kit_loading or not connect.details_loaded or not wizard.assets_loaded:
             return
         if self._saving:
             self._after_save = "" if key == self.open_section else key
             return
         if key == self.open_section:
-            return
-        creative = await self.get_state(CreativeState)
-        if creative.kit_saving:
             return
         if await self._dirty():
             self.pending_section = key
@@ -433,8 +435,7 @@ class BrandEditState(rx.State):
         """«Descartar cambios»: the open section puts back what it had and the asked one
         opens."""
         key, self.pending_section = self.pending_section, ""
-        creative = await self.get_state(CreativeState)
-        if not key or creative.kit_saving or self._saving:
+        if not key or self._saving:
             return
         await self._put_back()
         await self._open(key)
@@ -1709,6 +1710,7 @@ def _return_banner() -> rx.Component:
                         variant="soft",
                         size="3",
                         min_height="44px",
+                        disabled=_loading(),
                         on_click=BrandEditState.open_and_show(BrandEditState.focus_section),
                     ),
                 ),
@@ -1858,6 +1860,7 @@ def brand_edit_index() -> rx.Component:
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
+                disabled=_loading(),
                 on_click=BrandEditState.open_and_show("marca"),
             ),
             rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),

@@ -33,11 +33,13 @@ def test_marca_is_not_in_the_session_rail() -> None:
 
 
 def _states() -> dict[type, Any]:
+    connect, wizard = wiz.BrandConnectState(), wiz.BrandWizardState()
+    connect.details_loaded = wizard.assets_loaded = True  # the page has loaded
     return {
         BrandEditState: BrandEditState(),
         CreativeState: CreativeState(),
-        wiz.BrandWizardState: wiz.BrandWizardState(),
-        wiz.BrandConnectState: wiz.BrandConnectState(),
+        wiz.BrandWizardState: wizard,
+        wiz.BrandConnectState: connect,
     }
 
 
@@ -301,16 +303,38 @@ def test_opening_with_no_changes_asks_nothing_and_scrolls(monkeypatch) -> None:
     assert "seccion-voz" in str(fired)
 
 
-def test_a_save_in_flight_is_never_put_back(monkeypatch) -> None:
+def test_a_kit_saving_left_true_by_a_dead_process_does_not_lock_the_page(monkeypatch) -> None:
     states = _states()
     editor = _bind(states, monkeypatch)
-    creative = states[CreativeState]
+    states[CreativeState].kit_saving = True
     asyncio.run(BrandEditState.open.fn(editor, "paleta"))
-    creative.kit_palette = "#444444"
-    creative.kit_saving = True
-    asyncio.run(BrandEditState.open.fn(editor, "marca"))
-    assert editor.open_section == "paleta" and editor.pending_section == ""
-    assert creative.kit_palette == "#444444"
+    assert editor.open_section == "paleta"
+
+
+@pytest.mark.parametrize("flag", ["kit_loading", "details_loaded", "assets_loaded"])
+def test_nothing_opens_while_the_page_is_loading(monkeypatch, flag: str) -> None:
+    """Opened earlier, `_before` would be empty and «Cancelar» would restore an empty kit."""
+    states = _states()
+    editor = _bind(states, monkeypatch)
+    owner = {
+        "kit_loading": CreativeState,
+        "details_loaded": wiz.BrandConnectState,
+        "assets_loaded": wiz.BrandWizardState,
+    }[flag]
+    loaded = flag != "kit_loading"
+    setattr(states[owner], flag, not loaded)
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+    assert editor.open_section == "" and editor.pending_section == ""
+    setattr(states[owner], flag, loaded)
+    asyncio.run(BrandEditState.open.fn(editor, "paleta"))
+    assert editor.open_section == "paleta"
+
+
+def test_the_buttons_over_the_skeletons_carry_the_loading_condition() -> None:
+    page = str(brand_edit_index())
+    for label in ("Editar mi marca", "Ir a "):
+        head = page[page.index(label) - 700 : page.index(label) + 700]
+        assert "kit_loading" in head and "assets_loaded" in head, label
 
 
 def test_the_brandboard_files_count_as_changes(monkeypatch) -> None:
@@ -765,3 +789,14 @@ def test_voz_y_tono_is_never_pending_while_editing() -> None:
 
     summary = str(editor._voice_summary())
     assert "Pendiente" not in summary and "Sin voz clonada" in summary
+
+
+def test_the_phone_bar_stays_away_while_the_open_section_has_the_focus() -> None:
+    """The bar coming back between press and release took the tap on «Cancelar» / «Guardar»:
+    the same class the page puts on the open section keeps the bar and the sheet away."""
+    css = " ".join((Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8").split())
+    assert (
+        ".q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open):focus-within) "
+        ":is(.q-bottom-bar, .q-step-slot)" in css
+    )
+    assert "q-kit-section--open" in str(brand_edit_index())
