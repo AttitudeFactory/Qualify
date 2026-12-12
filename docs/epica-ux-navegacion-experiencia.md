@@ -485,7 +485,7 @@ Evidencia: `docs/ux-auditoria-2026-10/m1 hallazgos 6 y 10, historias C1-C2`
 
 Criterios de aceptación:
 - `/brand/kit` abre en el resumen; la sección de referentes se llama «Negocios parecidos al tuyo».
-- Sin voz configurada, la página se usa igual y muestra la fila opcional.
+- Sin voz configurada, la página se usa igual y muestra la tarjeta opcional en «Qualify te sugiere» (docs/design-system.md §11.12-g).
 - Textos del editor: «Tu marca», «Editar mi marca», «Logo», «promesas que no puedes hacer».
 
 Evidencia: `docs/ux-auditoria-2026-10/m1 hallazgo 12`

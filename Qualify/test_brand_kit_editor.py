@@ -2,7 +2,7 @@
 Since 2026-10-02 it is the ONLY Brand Kit inside a session ("Marca" is the pre-login
 entry). Since m-24842970 it opens on the summary of the brand by sections, each with
 «Cambiar» and saved on its own; the referentes are one more section («Negocios parecidos
-al tuyo») and a pending voice is an optional row, not a notice over the page."""
+al tuyo») and a pending voice is a card of «Qualify te sugiere», not a notice over the page."""
 
 from __future__ import annotations
 
@@ -99,15 +99,15 @@ def test_the_kit_sections_use_the_owner_words() -> None:
     assert "promesas que no puedes hacer" in blurbs
 
 
-def test_a_pending_voice_is_an_optional_row_not_a_notice_over_the_page() -> None:
-    """m-24842970: without a voice the page works the same — every section is there —
-    and «Mejora tu marca (opcional)» is one row above them."""
+def test_a_pending_voice_is_a_panel_card_not_a_notice_over_the_page() -> None:
+    """m-24842970 / m-25249767: without a voice the page works the same — every section is
+    there — and «Mejora tu marca (opcional)» is a card of the panel, not of the work."""
     from . import brand_kit_editor as editor
 
     rendered = str(editor._summary_view())
-    row = str(editor._voice_row())
-    assert json.dumps("Mejora tu marca (opcional)")[1:-1] in row
-    assert "open_voice" in row and "skip_voice" in row
+    panel = str(editor.brand_assistant()).encode().decode("unicode_escape")
+    assert "Mejora tu marca (opcional)" in panel and "Preparar mi voz" in panel
+    assert "Mejora tu marca" not in rendered and not hasattr(editor, "_voice_row")
     for _key, title, _icon, _blurb in SECTIONS:
         assert json.dumps(title)[1:-1] in rendered
     assert "Te falta preparar tu voz" not in str(brand_edit_index())
@@ -164,6 +164,22 @@ def test_the_folded_referentes_count_follows_the_same_rule_as_the_body() -> None
 
     summary = str(editor._referentes_summary())
     assert "has_sorted" in summary and "account_buckets" in summary
+
+
+def test_the_panel_is_wired_with_its_handlers_and_the_work_loses_the_detection() -> None:
+    """m-25249767 §11.12-g: panel and toggle only with a card; a dead button fails here; the
+    wizards keep «Detectar desde tu logo» and «Tu marca»'s work area does not."""
+    from . import brand_kit_editor as editor
+
+    page = Path(editor.__file__).read_text(encoding="utf-8")
+    assert "assistant=rx.cond(_assist_shown(), brand_assistant())" in page
+    assert "rx.cond(_assist_shown(), assistant_toggle(**_ASSIST))" in page
+    panel = str(editor.brand_assistant()).encode().decode("unicode_escape")
+    for handler in ("open_voice", "skip_voice", "detect_fonts", "fold_assist_sheet"):
+        assert handler in panel, handler
+    assert "Tu letra" in panel and "Detectar desde tu logo" in panel and "Ahora no" in panel
+    assert "Detectar desde tu logo" not in str(editor._editor("tipografia"))
+    assert "Detectar desde tu logo" in str(wiz._step_typography())
 
 
 def test_the_voice_comes_first_until_it_is_saved_or_cloned() -> None:

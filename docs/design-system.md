@@ -2048,6 +2048,31 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   abierto el trabajo es más angosto y las columnas por ancho de la ventana apretaban las tarjetas.
 - «Más detalles» del paso del nombre usa `more_options`.
 
+### 11.12-g Historia 4: Tu marca (m-25249767)
+
+Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera vez (`/brand`,
+`/brand/connect`, `/brand/manual`) se dibujan igual que antes. Capturas antes y después, a
+1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/tu-marca/`](mockups/rediseno-copilot-glass/capturas/tu-marca/).
+
+- **Lo que hay en el panel** (`brand_kit_editor.brand_assistant`, con `app_shell(assistant=…)` y
+  `assistant_toggle` en el `page_header`, después de «Editar mi marca»; los dos botones miden 44 px):
+  - **«Mejora tu marca (opcional)»** mientras falte preparar la voz (`needs_voice`): «Preparar mi
+    voz» abre «Voz y tono» y «Ahora no» la oculta en esta visita. Antes era una fila en el
+    trabajo (`_voice_row`). Sin ✦: no es una propuesta de la IA.
+  - **«Tu letra»** mientras esa sección esté abierta y haya un logo: «Detectar desde tu logo»
+    (con ✦, es la propuesta de la IA).
+    Va primero: es lo que el dueño está editando, y en la hoja del celular se ve una tarjeta. No usa `fills`: la lectura es lenta y el nombre llega
+    después, con un aviso; enfocar el campo antes no diría nada. La hoja solo se pliega.
+    El botón salió de `_typography_editor(with_detect=False)`; los asistentes lo siguen dibujando.
+- **Sin tarjeta no hay panel ni botón** (tampoco mientras cargan los datos): sin estado vacío ni
+  `idle`. El contador es el número de tarjetas.
+- **Lo que se quedó en el trabajo:** el documento de marca («¿Tienes un documento de tu marca?»)
+  y «Analizar mi voz» también usan la IA, pero el dueño sube un archivo o graba dentro de la
+  sección: son parte de su trabajo, no una sugerencia. También el avatar animado, los stickers y
+  videos, los permisos de anuncios y los negocios parecidos (contenido y ajustes con sus propios
+  estados), los avisos y el camino de vuelta.
+- **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

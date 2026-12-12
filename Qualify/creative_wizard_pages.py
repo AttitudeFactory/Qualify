@@ -2152,10 +2152,11 @@ def _detect_fonts_button() -> rx.Component:
     )
 
 
-def _typography_editor() -> rx.Component:
+def _typography_editor(*, with_detect: bool = True) -> rx.Component:
     """Tipografía's content (§ request 2026-10-05): what to do, \"Detectar desde tu
     logo\" and the one tile (`FONT_SLOTS`) — what the detection found is a toast, not a
-    note here. Shared by the three flows through `_step_typography`."""
+    note here. Shared by the three flows through `_step_typography`; «Tu marca» passes
+    ``with_detect=False``: its panel «Qualify te sugiere» carries that button."""
     return rx.vstack(
         rx.hstack(
             rx.text(
@@ -2166,7 +2167,7 @@ def _typography_editor() -> rx.Component:
                 flex="1",
                 min_width="0",
             ),
-            _detect_fonts_button(),
+            *([_detect_fonts_button()] if with_detect else []),
             align="center",
             spacing="3",
             width="100%",

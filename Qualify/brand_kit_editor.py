@@ -9,9 +9,11 @@ muestra cuentas de otros») it opens on the brand itself:
 - **The referentes are one more section**, «Negocios parecidos al tuyo», folded by
   default — the stored ranking (`BrandConnectState.load_saved_referentes`) and the form
   to add one by hand, which save on their own.
-- **Tu voz y tono still to prepare is an optional row**, «Mejora tu marca (opcional)»,
-  with «Ahora no» (asked again on the next visit) and «Preparar mi voz» (opens Voz y
-  tono) — never a notice that takes over the page.
+- **Help lives in «Qualify te sugiere»** (m-25249767, `brand_assistant`): Voz y tono still
+  to prepare is the card «Mejora tu marca (opcional)», with «Ahora no» (asked again on the
+  next visit) and «Preparar mi voz» (opens Voz y tono); with «Tu letra» open and a logo
+  staged, «Detectar desde tu logo». No card, no panel — never a notice that takes over
+  the page.
 
 Every control is the wizard's own renderer on the same `CreativeState` /
 `BrandWizardState`, so the two can never drift; only the page's mode is this module's
@@ -66,8 +68,11 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
 )
 from .ui import (
     DragCard,
+    NavState,
     app_shell,
     asset_script,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
     page_body,
@@ -76,6 +81,7 @@ from .ui import (
     removable_pill,
     skeleton_card,
     sort_handle,
+    suggestion_card,
     tag,
     tone_badge,
 )
@@ -1058,7 +1064,8 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
             _brand_extras(),
         )
     if key == "tipografia":
-        return (_typography_editor(),)
+        # «Detectar desde tu logo» is a card of the panel (`brand_assistant`)
+        return (_typography_editor(with_detect=False),)
     if key == "paleta":
         return _palette_editor()
     if key == VOICE_SECTION:
@@ -1210,59 +1217,6 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
         # the open section wears the accent edge (`.q-kit-section--open`) over the card
         class_name=rx.cond(is_open, "q-card q-kit-section--open", "q-card"),
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
-    )
-
-
-def _voice_row() -> rx.Component:
-    """«Mejora tu marca (opcional)» — Voz y tono still to prepare is one optional row
-    above the summary, never a notice that covers the page (m-24842970)."""
-    return card(
-        rx.flex(
-            rx.hstack(
-                _section_icon("mic"),
-                rx.vstack(
-                    rx.text("Mejora tu marca (opcional)", size="3", weight="bold"),
-                    rx.text(
-                        "Prepara tu voz y cómo suena tu marca. La usamos en tus videos y en "
-                        "tus textos.",
-                        size="2",
-                        color=T.TEXT_MUTED,
-                    ),
-                    spacing="1",
-                    align_items="start",
-                    min_width="0",
-                    flex="1",
-                ),
-                spacing="3",
-                align="center",
-                flex="1",
-                min_width="0",
-            ),
-            rx.hstack(
-                rx.button(
-                    "Ahora no",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    on_click=BrandEditState.skip_voice,
-                ),
-                rx.button(
-                    rx.icon("mic", size=T.ICON_SM),
-                    "Preparar mi voz",
-                    variant="soft",
-                    size="3",
-                    on_click=BrandEditState.open_voice,
-                ),
-                spacing="2",
-                justify="end",
-                flex_shrink="0",
-            ),
-            direction={"initial": "column", "sm": "row"},
-            gap="3",
-            align={"initial": "stretch", "sm": "center"},
-            width="100%",
-        ),
-        id="mejora-tu-marca",
     )
 
 
@@ -1540,13 +1494,12 @@ def _return_banner() -> rx.Component:
 
 def _summary_view() -> rx.Component:
     """The page by default (m-24842970): the brand by sections, one column, centred
-    (§ request 2026-10-05: no side index) — the optional voice row first while it is
-    pending, «Tu avatar animado» (§ request 2026-10-19 — generated, so it has no
-    «Cambiar»), the kit's sections and, last, «Negocios parecidos al tuyo»."""
+    (§ request 2026-10-05: no side index) — «Tu avatar animado» first (§ request
+    2026-10-19 — generated, so it has no «Cambiar»), the kit's sections and, last,
+    «Negocios parecidos al tuyo». The voice to prepare is a card of the panel."""
     from .seasonal_ui import brand_section  # noqa: PLC0415
 
     return rx.vstack(
-        rx.cond(needs_voice(), _voice_row()),
         brand_avatar_card(),
         *(_section(*spec) for spec in SECTIONS),
         ad_enhancement_permissions(),
@@ -1561,8 +1514,71 @@ def _summary_view() -> rx.Component:
     )
 
 
+def _loading() -> rx.Var[bool]:
+    return CreativeState.kit_loading | ~BrandConnectState.details_loaded
+
+
+def _fonts_card_shown() -> rx.Var[bool]:
+    """«Tu letra» is open and there is a logo to read the lettering from."""
+    return (BrandEditState.open_section == "tipografia") & (
+        BrandWizardState.logo_versions.length() > 0
+    )
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """Panel and toggle are drawn only with a card to show, and not while the details load —
+    no card, no empty state (§11.12-g)."""
+    return ~_loading() & (needs_voice() | _fonts_card_shown())
+
+
+_ASSIST = {"count": (rx.cond(needs_voice(), 1, 0) + rx.cond(_fonts_card_shown(), 1, 0)).to_string()}
+
+
+def brand_assistant() -> rx.Component:
+    """«Qualify te sugiere» on «Tu marca» (§11.12-g): the voice still to prepare and, with
+    «Tu letra» open, the detection from the logo. Neither fills a field the owner then edits
+    right away: the font name lands when the reading ends (a toast says so), so no `fills`
+    — the sheet just folds."""
+    return assistant_panel(
+        rx.vstack(
+            # what the owner is editing comes first: the phone's sheet shows one card
+            rx.cond(
+                _fonts_card_shown(),
+                suggestion_card(
+                    "Tu letra",
+                    rx.text(
+                        "Miramos las letras de tu logo y proponemos la letra que más se le parece."
+                    ),
+                    use_label="Detectar desde tu logo",
+                    on_use=[NavState.fold_assist_sheet, BrandWizardState.detect_fonts],
+                    loading=BrandWizardState.detecting_fonts,
+                    disabled=BrandWizardState.detecting_fonts,
+                ),
+            ),
+            rx.cond(
+                needs_voice(),
+                suggestion_card(
+                    "Mejora tu marca (opcional)",
+                    rx.text(
+                        "Prepara tu voz y cómo suena tu marca. La usamos en tus videos y en "
+                        "tus textos."
+                    ),
+                    use_label="Preparar mi voz",
+                    on_use=[NavState.fold_assist_sheet, BrandEditState.open_voice],
+                    on_other=BrandEditState.skip_voice,
+                    other_label="Ahora no",
+                    ai=False,
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        **_ASSIST,
+    )
+
+
 def brand_edit_index() -> rx.Component:
-    loading = CreativeState.kit_loading | ~BrandConnectState.details_loaded
+    loading = _loading()
     return app_shell(
         page_header(
             "Tu marca",
@@ -1573,8 +1589,10 @@ def brand_edit_index() -> rx.Component:
                 "Editar mi marca",
                 variant="soft",
                 size="3",
+                min_height=T.TAP,
                 on_click=BrandEditState.open_and_show("marca"),
             ),
+            rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
             title_size="7",
         ),
         page_body(
@@ -1605,4 +1623,5 @@ def brand_edit_index() -> rx.Component:
                 width="100%",
             ),
         ),
+        assistant=rx.cond(_assist_shown(), brand_assistant()),
     )
