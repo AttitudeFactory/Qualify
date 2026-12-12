@@ -371,6 +371,17 @@ def test_missing_photo_filter_label() -> None:
     assert missing_photo_filter_label(2, active=True) == "Ver todos los productos"
 
 
+def test_missing_photo_suggestion_text_agrees_in_number() -> None:
+    from .catalog_vm import missing_photo_suggestion_text
+
+    assert missing_photo_suggestion_text(1) == (
+        "1 producto no tiene foto. Súbele una para poder crear publicaciones con él."
+    )
+    assert missing_photo_suggestion_text(3) == (
+        "3 productos no tienen foto. Súbeles una para poder crear publicaciones con ellos."
+    )
+
+
 def test_remove_media_words() -> None:
     from .catalog_vm import remove_media_description, remove_media_title
 

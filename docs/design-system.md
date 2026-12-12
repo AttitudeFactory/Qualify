@@ -2013,6 +2013,40 @@ como «Pedir más a Qualify»: no son propuestas de la IA.
   vive en Anuncios y su lectura no corre en el Planificador; traerlo sumaría una lectura de
   anuncios a cada visita de la semana.
 
+### 11.12-f Historia 4: Galería / Catálogo (m-25249767)
+
+Cuarta pantalla que pasa al panel. Galería **no tiene ayuda con IA**: el panel reúne dos avisos
+que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦**
+(`suggestion_card(ai=False)`): no son propuestas de la IA. Capturas antes y después, a
+1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/catalogo/`](mockups/rediseno-copilot-glass/capturas/catalogo/).
+
+- **Lo que hay en el panel** (`catalog_page.catalog_assistant`, con `app_shell(assistant=…)` y
+  `assistant_toggle` en el `page_header`):
+  - **«Fotos que faltan»** (mientras algún producto no tenga foto): «3 productos no tienen foto.
+    Súbeles una para poder crear publicaciones con ellos.» (singular y plural en
+    `catalog_vm.missing_photo_suggestion_text`). Si hay productos con foto y sin ella, el botón es
+    «Ver los 3 sin foto»: filtra la lista y lleva a «Productos»; la tarjeta se queda mientras el
+    filtro está puesto, con «Ver todos los productos», para que la columna no se mueva bajo el
+    dedo del dueño. Si ninguno tiene foto (o el filtro de problemas de WhatsApp manda), filtrar no
+    diría nada: la misma tarjeta sale sin botón, para no decir «al día» con fotos pendientes.
+  - **«Agrupar tu menú»**: el aviso «Tienes N productos sin categoría…» salió del trabajo (era un
+    `callout` arriba de «Productos»); «Agruparlos» abre el mismo flujo de antes.
+  - **Sin nada que sugerir:** `empty_state(compact)` «Tu galería está al día» con «Crear una
+    publicación» (`soft`).
+- **Abre por defecto solo con algo que sugerir** (`idle=CatalogState.assist_idle`, §11.12-c); el
+  contador es el número de tarjetas (`CatalogState.assist_count`).
+- **Lo que se quedó en el trabajo:** el filtro «Ver todos los productos», que ahora solo aparece
+  mientras el filtro está puesto (la lista filtrada siempre tiene su camino de vuelta, aunque el
+  panel esté cerrado); el bloque de WhatsApp (`bulk_block`) y el filtro de problemas de WhatsApp
+  son configuración con sus propios estados, no una sugerencia sobre los productos; «Ordenar tu
+  menú», Pinterest y las fotos y videos del negocio.
+- **Sin panel (ni botón):** ordenando, eligiendo para una publicación y con el catálogo vacío
+  (§11.4): ahí no hay ayuda que dar.
+- **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
+- **Cuadrícula:** `card_grid(min_col="12rem")` y el esqueleto con la misma forma; con el panel
+  abierto el trabajo es más angosto y las columnas por ancho de la ventana apretaban las tarjetas.
+- «Más detalles» del paso del nombre usa `more_options`.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

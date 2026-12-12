@@ -6,7 +6,7 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
 - `editor_block()`: the editor's «En WhatsApp» panel — badge, what it means and the one
   verb («Subir a WhatsApp», «Guardar y subir a WhatsApp», «Actualizar en WhatsApp»,
   «Intentar de nuevo»), 44 px, full width on a phone.
-- `bulk_block()`: under `group_notice()` in «Productos» — the callout and «Subir mis
+- `bulk_block()`: at the top of «Productos» — the callout and «Subir mis
   productos a WhatsApp» / «Actualizar mi catálogo de WhatsApp», the progress card, the
   closing summary, or the way to ask the team (no catalog, lost permission).
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.

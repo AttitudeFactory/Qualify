@@ -32,9 +32,9 @@ from .catalog_choose_state import CatalogChooseState
 from .catalog_cut_state import CatalogCutState
 from .catalog_gallery_page import gallery_dialogs, gallery_section, picked_files
 from .catalog_gallery_state import CatalogGalleryState
-from .catalog_group_page import group_drawer, group_notice
+from .catalog_group_page import group_drawer
 from .catalog_group_state import CatalogGroupState
-from .catalog_group_vm import ONLY_OTROS_BUTTON, ONLY_OTROS_TEXT
+from .catalog_group_vm import GROUP_BUTTON, ONLY_OTROS_BUTTON, ONLY_OTROS_TEXT
 from .catalog_order_state import CatalogOrderState
 from .catalog_order_vm import (
     BACK_TO_GALLERY,
@@ -103,23 +103,29 @@ from .catalog_whatsapp_state import CatalogWhatsAppState
 from .pinterest_ui import pinterest_section
 from .ui import (
     DragCard,
+    NavState,
     app_shell,
     asset_script,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
+    card_grid,
     drawer,
     dropzone,
     empty_state,
     form_field,
     media_thumb,
+    more_options,
     page_body,
     page_header,
     progress_panel,
     section,
-    skeleton_grid,
+    skeleton_card,
     skeleton_rows,
     sort_handle,
     stepper,
+    suggestion_card,
     tag,
     tone_badge,
 )
@@ -336,51 +342,34 @@ def _name_step() -> rx.Component:
             CatalogState.new_currency,
             CatalogState.set_new_currency,
         ),
-        rx.button(
-            rx.cond(
-                CatalogState.new_details_open,
-                rx.icon("chevron-up", size=T.ICON_SM),
-                rx.icon("chevron-down", size=T.ICON_SM),
-            ),
-            "Más detalles",
-            variant="ghost",
-            color_scheme="gray",
-            size="3",
-            type="button",
-            min_height=T.TAP,
-            on_click=CatalogState.toggle_new_details,
-            aria_expanded=rx.cond(CatalogState.new_details_open, "true", "false"),
-        ),
-        rx.cond(
-            CatalogState.new_details_open,
-            rx.vstack(
-                form_field(
-                    "Categoría",
-                    rx.input(
-                        value=CatalogState.new_category,
-                        on_change=CatalogState.set_new_category,
-                        placeholder="Ej.: shawarmas, helados, combos",
-                        size="3",
-                        min_height=T.TAP,
-                        width="100%",
-                    ),
-                    "Agrupa productos parecidos.",
+        more_options(
+            form_field(
+                "Categoría",
+                rx.input(
+                    value=CatalogState.new_category,
+                    on_change=CatalogState.set_new_category,
+                    placeholder="Ej.: shawarmas, helados, combos",
+                    size="3",
+                    min_height=T.TAP,
+                    width="100%",
                 ),
-                form_field(
-                    "Descripción",
-                    rx.text_area(
-                        value=CatalogState.new_description,
-                        on_change=CatalogState.set_new_description,
-                        placeholder="Qué lleva, para quién es, qué lo hace distinto.",
-                        rows="3",
-                        size="3",
-                        width="100%",
-                    ),
-                    "Nos ayuda a escribir el texto de la publicación. No se copia tal cual.",
-                ),
-                spacing="3",
-                width="100%",
+                "Agrupa productos parecidos.",
             ),
+            form_field(
+                "Descripción",
+                rx.text_area(
+                    value=CatalogState.new_description,
+                    on_change=CatalogState.set_new_description,
+                    placeholder="Qué lleva, para quién es, qué lo hace distinto.",
+                    rows="3",
+                    size="3",
+                    width="100%",
+                ),
+                "Nos ayuda a escribir el texto de la publicación. No se copia tal cual.",
+            ),
+            label="Más detalles",
+            is_open=CatalogState.new_details_open,
+            on_toggle=CatalogState.toggle_new_details,
         ),
         rx.cond(
             CatalogState.form_error != "",
@@ -1260,32 +1249,26 @@ def _product_card(product: rx.Var[ProductVM]) -> rx.Component:
         class_name=rx.cond(selected, "q-choice-card q-choice-card--on", "q-choice-card"),
         padding="0.75rem",
         min_width="0",
+        # a stretched <button> centres its content: top-aligned so the photos of a row line up
+        display="flex",
+        align_items="flex-start",
         key=product.product_id,
     )
 
 
 def _grid() -> rx.Component:
-    return rx.grid(
-        rx.foreach(CatalogState.visible_products, _product_card),
-        columns=rx.breakpoints(initial="1", sm="2", md="3", lg="4"),
-        spacing="3",
-        width="100%",
-    )
+    # The work area is narrower with the panel open: columns by width, not by viewport.
+    return card_grid(rx.foreach(CatalogState.visible_products, _product_card), min_col="12rem")
 
 
 def _missing_photo_filter() -> rx.Component:
-    """«Ver los 2 sin foto» narrows the list to what still needs a photo; «Ver todos
-    los productos» brings it back (m-24842977). 44 px, full width on a phone. The label
-    already says what a tap does, so no `aria-pressed`; the warn tone only while it
-    invites the owner to finish, neutral once the filter is on."""
+    """«Ver todos los productos» (m-24842977), only while the missing-photo filter is on:
+    the way back stays in the work even with the suggestions panel closed. Turning it on
+    is the «Fotos que faltan» card (`catalog_assistant`). 44 px, full width on a phone."""
     return rx.cond(
-        CatalogState.show_missing_filter,
+        CatalogState.missing_filter_on,
         rx.button(
-            rx.cond(
-                CatalogState.missing_filter_on,
-                rx.icon("list", size=T.ICON_SM),
-                rx.icon("camera", size=T.ICON_SM),
-            ),
+            rx.icon("list", size=T.ICON_SM),
             CatalogState.missing_filter_label,
             variant="soft",
             size="2",
@@ -1293,9 +1276,7 @@ def _missing_photo_filter() -> rx.Component:
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             on_click=CatalogState.toggle_missing_photo,
-            color_scheme=rx.cond(
-                CatalogState.missing_filter_on, T.tone_scale("neutral"), T.tone_scale("warn")
-            ),
+            color_scheme=T.tone_scale("neutral"),
         ),
     )
 
@@ -1316,7 +1297,7 @@ def _empty() -> rx.Component:
 
 
 def _loading() -> rx.Component:
-    return skeleton_grid(4, columns=rx.breakpoints(initial="1", sm="2", md="3", lg="4"))
+    return card_grid(*[skeleton_card(3) for _ in range(4)], min_col="12rem", aria_busy="true")
 
 
 # -- «Ordenar tu menú» (m-24955643, docs/ux-orden-de-productos.md) -------------------------
@@ -1684,6 +1665,85 @@ def _order_button() -> rx.Component:
     )
 
 
+#: «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-f).
+PRODUCTS_ID = "q-catalog-products"
+_UNDER_HEADER = "calc(var(--q-sticky-header-height, 0px) + 1rem)"
+_SCROLL_TO_PRODUCTS = (
+    f"(() => {{ const el = document.getElementById('{PRODUCTS_ID}'); if (!el) return;"
+    " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
+    " el.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'}); })()"
+)
+_ASSIST = {"count": CatalogState.assist_count, "idle": CatalogState.assist_idle}
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """The panel and its toggle are drawn only where the screen has help to give: not while
+    ordering or choosing, nor with an empty catalog (§11.4)."""
+    return (
+        (CatalogState.loading | CatalogState.has_products)
+        & ~CatalogOrderState.ordering
+        & ~CatalogChooseState.choosing
+    )
+
+
+def catalog_assistant() -> rx.Component:
+    """«Qualify te sugiere» on Galería (§11.12-f): the products without a photo and the
+    menu waiting to be grouped — data the screen already reads, no new call. Neither is a
+    proposal of the AI, so no ✦. Idle (column starts closed) when neither is there."""
+    missing = ("Fotos que faltan", rx.text(CatalogState.missing_photo_text))
+    return assistant_panel(
+        rx.vstack(
+            rx.cond(
+                CatalogState.show_missing_filter,
+                suggestion_card(
+                    *missing,
+                    use_label=CatalogState.missing_filter_label,
+                    on_use=[
+                        NavState.fold_assist_sheet,
+                        CatalogState.toggle_missing_photo,
+                        rx.call_script(_SCROLL_TO_PRODUCTS),
+                    ],
+                    ai=False,
+                ),
+                # all without photo, or the WhatsApp filter in charge: narrowing would mean
+                # nothing, so the same card says it and has no button
+                rx.cond(CatalogState.missing_photo_count > 0, suggestion_card(*missing, ai=False)),
+            ),
+            rx.cond(
+                CatalogState.group_notice_count > 0,
+                suggestion_card(
+                    "Agrupar tu menú",
+                    rx.text(CatalogState.group_notice_text),
+                    use_label=GROUP_BUTTON,
+                    on_use=[NavState.fold_assist_sheet, CatalogGroupState.open_flow],
+                    ai=False,
+                ),
+            ),
+            # Nothing while the first load runs or after a failed one: «al día» would be
+            # a claim the page cannot back yet.
+            rx.cond(
+                CatalogState.assist_idle & (CatalogState.error == ""),
+                empty_state(
+                    "package-check",
+                    "Tu galería está al día",
+                    "Aquí te avisamos cuando a un producto le falte la foto o haga falta "
+                    "agrupar tu menú.",
+                    rx.link(
+                        rx.button(
+                            "Crear una publicación", size="2", variant="soft", min_height=T.TAP
+                        ),
+                        href="/create",
+                    ),
+                    compact=True,
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        **_ASSIST,
+    )
+
+
 def catalog_index() -> rx.Component:
     return app_shell(
         route_history(
@@ -1701,9 +1761,11 @@ def catalog_index() -> rx.Component:
                     rx.icon("plus", size=T.ICON_SM),
                     "Agregar producto",
                     size="2",
+                    min_height=T.TAP,
                     on_click=CatalogState.open_form,
                 ),
             ),
+            rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
             badge=rx.cond(
                 CatalogState.has_products,
                 tone_badge(CatalogState.product_count_label, "neutral"),
@@ -1797,20 +1859,24 @@ def catalog_index() -> rx.Component:
                             _loading(),
                             rx.cond(
                                 CatalogState.has_products,
-                                section(
-                                    "Productos",
-                                    group_notice(),
-                                    bulk_block(),
-                                    rx.flex(
-                                        _missing_photo_filter(),
-                                        problems_filter(),
-                                        _order_button(),
-                                        spacing="2",
-                                        wrap="wrap",
-                                        width="100%",
+                                rx.box(
+                                    section(
+                                        "Productos",
+                                        bulk_block(),
+                                        rx.flex(
+                                            _missing_photo_filter(),
+                                            problems_filter(),
+                                            _order_button(),
+                                            spacing="2",
+                                            wrap="wrap",
+                                            width="100%",
+                                        ),
+                                        _grid(),
+                                        description="Toca uno para editarlo y subirle fotos.",
                                     ),
-                                    _grid(),
-                                    description="Toca uno para editarlo y subirle fotos.",
+                                    id=PRODUCTS_ID,
+                                    width="100%",
+                                    scroll_margin_top=_UNDER_HEADER,
                                 ),
                                 _empty(),
                             ),
@@ -1820,4 +1886,5 @@ def catalog_index() -> rx.Component:
                 ),
             ),
         ),
+        assistant=rx.cond(_assist_shown(), catalog_assistant()),
     )
