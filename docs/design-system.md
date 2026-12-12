@@ -2028,8 +2028,9 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
     «Ver los 3 sin foto»: filtra la lista y lleva a «Productos»; la tarjeta se queda mientras el
     filtro está puesto, con «Ver todos los productos», para que la columna no se mueva bajo el
     dedo del dueño. Si ninguno tiene foto (o el filtro de problemas de WhatsApp manda), filtrar no
-    diría nada: la misma tarjeta sale sin botón, para no decir «al día» con fotos pendientes.
-  - **«Agrupar tu menú»**: el aviso «Tienes N productos sin categoría…» salió del trabajo (era un
+    diría nada: la misma tarjeta sale con «Ir a mis productos» (solo lleva a la lista, sin
+    filtrar), para no decir «al día» con fotos pendientes.
+  - **«Agrupar tus productos»**: el aviso «Tienes N productos sin categoría…» salió del trabajo (era un
     `callout` arriba de «Productos»); «Agruparlos» abre el mismo flujo de antes.
   - **Sin nada que sugerir:** `empty_state(compact)` «Tu galería está al día» con «Crear una
     publicación» (`soft`).

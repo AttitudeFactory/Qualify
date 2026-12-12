@@ -1706,13 +1706,21 @@ def catalog_assistant() -> rx.Component:
                     ai=False,
                 ),
                 # all without photo, or the WhatsApp filter in charge: narrowing would mean
-                # nothing, so the same card says it and has no button
-                rx.cond(CatalogState.missing_photo_count > 0, suggestion_card(*missing, ai=False)),
+                # nothing, so the button only goes to the products
+                rx.cond(
+                    CatalogState.missing_photo_count > 0,
+                    suggestion_card(
+                        *missing,
+                        use_label="Ir a mis productos",
+                        on_use=[NavState.fold_assist_sheet, rx.call_script(_SCROLL_TO_PRODUCTS)],
+                        ai=False,
+                    ),
+                ),
             ),
             rx.cond(
                 CatalogState.group_notice_count > 0,
                 suggestion_card(
-                    "Agrupar tu menú",
+                    "Agrupar tus productos",
                     rx.text(CatalogState.group_notice_text),
                     use_label=GROUP_BUTTON,
                     on_use=[NavState.fold_assist_sheet, CatalogGroupState.open_flow],
@@ -1726,8 +1734,8 @@ def catalog_assistant() -> rx.Component:
                 empty_state(
                     "package-check",
                     "Tu galería está al día",
-                    "Aquí te avisamos cuando a un producto le falte la foto o haga falta "
-                    "agrupar tu menú.",
+                    "Aquí te avisamos cuando a un producto le falte la foto o convenga "
+                    "agrupar tus productos.",
                     rx.link(
                         rx.button(
                             "Crear una publicación", size="2", variant="soft", min_height=T.TAP

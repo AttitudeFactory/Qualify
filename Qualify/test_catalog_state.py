@@ -1224,8 +1224,8 @@ def test_a_product_drop_over_the_request_cap_is_refused_in_words() -> None:
 
 
 def test_the_suggestions_panel_counts_its_cards_and_idles_when_empty() -> None:
-    """m-25249767: one card for the missing photos (while the filter shows), one for the
-    grouping notice; idle = nothing to suggest, and never during the first load."""
+    """m-25249767: one card for the missing photos (with or without the filter), one
+    for the grouping notice; idle = nothing to suggest, and never during the first load."""
     state = CatalogState()
     assert state.assist_count == "" and state.assist_idle
     state.loading = True
@@ -1265,11 +1265,14 @@ def test_the_panel_is_wired_and_the_work_no_longer_draws_the_notice() -> None:
     page = Path(catalog_page.__file__).read_text(encoding="utf-8")
     assert "assistant=rx.cond(_assist_shown(), catalog_assistant())" in page
     assert "rx.cond(_assist_shown(), assistant_toggle(**_ASSIST))" in page
+    # a dead button fails here; the render escapes accents as \uXXXX
+    panel = str(catalog_page.catalog_assistant()).encode().decode("unicode_escape")
+    for handler in ("toggle_missing_photo", "open_flow", "fold_assist_sheet", "q-catalog-products"):
+        assert handler in panel, handler
+    assert "Ir a mis productos" in panel and "Agrupar tus productos" in panel
     assert not hasattr(catalog_group_page, "group_notice")
     assert "group_notice()" not in page
     work = page[page.index("def _missing_photo_filter") : page.index("def _empty")]
     assert "CatalogState.missing_filter_on," in work  # only the way back stays in the work
-    assistant = page[page.index("def catalog_assistant") : page.index("def catalog_index")]
-    for words in ("Fotos que faltan", "Agrupar tu menú", "Tu galería está al día"):
-        assert words in assistant
-    assert "q-catalog-products" in page
+    for words in ("Fotos que faltan", "Tu galería está al día"):
+        assert words in panel

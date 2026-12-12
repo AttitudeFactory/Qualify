@@ -310,8 +310,8 @@ def bulk_block() -> rx.Component:
 
 
 def problems_filter() -> rx.Component:
-    """Beside «Ver los N sin foto», the same component; warn while it invites, neutral
-    once it narrows."""
+    """«Ver los N con problemas» in the work, next to «Ver todos los productos» (while that
+    filter is on); warn while it invites, neutral once it narrows."""
     on = CatalogState.wa_filter_on
     return rx.cond(
         W.shows_products & (W.problem_count > 0),
