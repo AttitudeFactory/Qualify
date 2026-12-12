@@ -1221,3 +1221,58 @@ def test_a_product_drop_over_the_request_cap_is_refused_in_words() -> None:
     fresh = CatalogState()
     assert fresh.check_upload_size(clips[:2], MEDIA_UPLOAD_ID) is None
     assert fresh.upload_error == ""
+
+
+def test_the_suggestions_panel_counts_its_cards_and_idles_when_empty() -> None:
+    """m-25249767: one card for the missing photos (with or without the filter), one
+    for the grouping notice; idle = nothing to suggest, and never during the first load."""
+    state = CatalogState()
+    assert state.assist_count == "" and state.assist_idle
+    state.loading = True
+    assert not state.assist_idle  # the first load: the column must not open late
+    state.products = [_product("p1", photo_count=1), _product("p2", photo_count=1)]
+    assert state.assist_idle  # the products are there and nothing is missing
+    state.loading = False
+    state.products = [_product("p1", photo_count=1), _product("p2", photo_count=0)]
+    assert state.assist_count == "1" and not state.assist_idle
+    assert state.missing_photo_text.startswith("1 producto no tiene foto.")
+    state.products = [
+        _product("p1", category="", photo_count=1),
+        _product("p2", category="", photo_count=1),
+    ]
+    state.notice_show = True
+    assert state.group_notice_count == 2 and state.assist_count == "1"
+    state.products = [_product("p1", category="", photo_count=1), _product("p2", category="")]
+    assert state.assist_count == "2" and not state.assist_idle
+    # every product without a photo: no filter to offer, but the card must say so
+    state.products = [_product("p1"), _product("p2")]
+    state.notice_show = False
+    assert not state.show_missing_filter and state.assist_count == "1" and not state.assist_idle
+    # the WhatsApp filter in charge hides the button, not the card
+    state.products = [_product("p1", photo_count=1), _product("p2")]
+    state.wa_hides_photo_filter = True
+    assert not state.show_missing_filter and state.assist_count == "1" and not state.assist_idle
+    state.wa_hides_photo_filter = False
+    state.notice_show = True
+    state.products = [_product("p1", category="", photo_count=1), _product("p2", category="")]
+    state.toggle_missing_photo()  # the card stays while the filter is on
+    assert state.missing_filter_on and state.assist_count == "2"
+
+
+def test_the_panel_is_wired_and_the_work_no_longer_draws_the_notice() -> None:
+    from . import catalog_group_page, catalog_page
+
+    page = Path(catalog_page.__file__).read_text(encoding="utf-8")
+    assert "assistant=rx.cond(_assist_shown(), catalog_assistant())" in page
+    assert "rx.cond(_assist_shown(), assistant_toggle(**_ASSIST))" in page
+    # a dead button fails here; the render escapes accents as \uXXXX
+    panel = str(catalog_page.catalog_assistant()).encode().decode("unicode_escape")
+    for handler in ("toggle_missing_photo", "open_flow", "fold_assist_sheet", "q-catalog-products"):
+        assert handler in panel, handler
+    assert "Ir a mis productos" in panel and "Agrupar tus productos" in panel
+    assert not hasattr(catalog_group_page, "group_notice")
+    assert "group_notice()" not in page
+    work = page[page.index("def _missing_photo_filter") : page.index("def _empty")]
+    assert "CatalogState.missing_filter_on," in work  # only the way back stays in the work
+    for words in ("Fotos que faltan", "Tu galería está al día"):
+        assert words in panel

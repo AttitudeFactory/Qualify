@@ -61,6 +61,7 @@ from .catalog_vm import (
     editor_is_dirty,
     leave_description,
     missing_photo_filter_label,
+    missing_photo_suggestion_text,
     opens_new_product_form,
     parse_price_input,
     product_count_label,
@@ -334,6 +335,27 @@ class CatalogState(rx.State):
             return False
         n = self.missing_photo_count
         return self.missing_filter_on or 0 < n < len(self.products)
+
+    @rx.var
+    def missing_photo_text(self) -> str:
+        return missing_photo_suggestion_text(self.missing_photo_count)
+
+    # -- «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-f) -----------
+
+    @rx.var
+    def assist_count(self) -> str:
+        """Cards in the panel: the missing photos (even when the filter is not offered) and
+        the grouping notice ("" when none, so no badge shows)."""
+        count = int(self.missing_photo_count > 0) + int(self.group_notice_count > 0)
+        return str(count) if count else ""
+
+    @rx.var
+    def assist_idle(self) -> bool:
+        """Nothing to suggest: the desktop column starts closed (§11.12-c). Never during
+        the first load: it would open late and shove the list."""
+        if self.loading and not self.products:
+            return False
+        return self.assist_count == ""
 
     @rx.var
     def remove_media_open(self) -> bool:

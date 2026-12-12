@@ -6,7 +6,7 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
 - `editor_block()`: the editor's «En WhatsApp» panel — badge, what it means and the one
   verb («Subir a WhatsApp», «Guardar y subir a WhatsApp», «Actualizar en WhatsApp»,
   «Intentar de nuevo»), 44 px, full width on a phone.
-- `bulk_block()`: under `group_notice()` in «Productos» — the callout and «Subir mis
+- `bulk_block()`: at the top of «Productos» — the callout and «Subir mis
   productos a WhatsApp» / «Actualizar mi catálogo de WhatsApp», the progress card, the
   closing summary, or the way to ask the team (no catalog, lost permission).
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.
@@ -310,8 +310,8 @@ def bulk_block() -> rx.Component:
 
 
 def problems_filter() -> rx.Component:
-    """Beside «Ver los N sin foto», the same component; warn while it invites, neutral
-    once it narrows."""
+    """«Ver los N con problemas» in the work, next to «Ver todos los productos» (while that
+    filter is on); warn while it invites, neutral once it narrows."""
     on = CatalogState.wa_filter_on
     return rx.cond(
         W.shows_products & (W.problem_count > 0),
