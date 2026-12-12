@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía en la vista previa (m-25188444)</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="guia.css">
+<script src="../editor-unico/mock.js"></script>
+<script src="guia-data.js"></script>
+<script src="guia.js"></script>
+<style>
+  .ix { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
+  .ix a.card { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 6px; }
+  .ix a.card:hover { box-shadow: inset 0 0 0 1px var(--accent-a8), var(--lq-shadow); }
+  .ix .n { font-size: 12px; color: var(--accent-11); font-weight: 700; letter-spacing: .05em; }
+  .ix h2 { margin: 0; font-size: 17px; }
+  .ix p { font-size: 13px; color: var(--gray-11); margin: 0; }
+</style>
+</head>
+<body>
+<div class="mk">
+  <h1 class="mk-title">Partes con IA sin crear: qué se ve en la vista previa</h1>
+  <p class="mk-sub">Mockups firmados del ticket <b>m-25188444</b>. Hoy, en «Arma tu video», una parte con IA que todavía no se creó deja el cuadro de la vista previa en un fondo liso (o en la primera foto del producto, la misma para todas las partes) con la marca «✦ Parte con IA n · se crea al tocar «Crear»»; en un video de «Hacer uno parecido» el cuadro queda así de punta a punta. La propuesta: si la parte viene de un reel, se ve <b>su tramo del reel, atenuado y sin sonido</b>, con la etiqueta <b>«Así lo hará la IA (guía del reel)»</b>; si no, se ve <b>lo que el dueño contó</b> en «¿Qué pasa en esta parte?». Es gratis, solo cambia la vista previa y va detrás de <code>QUALIFY_CLIP_AI_PARTS</code>.</p>
+  <p class="mk-sub" style="font-size:12.5px">Base: los mockups firmados de <code>docs/mockups/editor-unico/</code> (copia fiel de <code>editor-unico.css</code> y <code>mock.js</code>) y la vista previa real (<code>Qualify/ui/edit_preview.py</code>, <code>assets/edit-preview.js</code>, <code>.q-ai-mark</code> de <code>assets/qualify-creative.css</code>). Ningún color nuevo: iris y negros de Radix que ya se cargan, con los tokens firmados <code>--q-ai-*</code>. Lo nuevo está en <code>guia.css</code> marcado «NUEVO (firmado el 2026-11-30)». Cada pantalla va en un celular de 375 px y en escritorio. Las imágenes son degradados; nada se reproduce. Decisiones, textos, preguntas y lo que necesita el servidor: <code>notas.md</code>.</p>
+
+  <p class="mk-signed"><b>Firmado por Deivid (2026-11-30)</b>: P1 · B, opacidad 0,6 y poco color. P2 · B, «Idea del reel: la IA la hará nueva» en las partes «Nueva, inspirada en el original». P3 · A, la forma corta fija «Guía del reel» / «Idea del reel». P4 · A, ícono de sin sonido y «sin sonido» para el lector. P5 · A con un cambio: detrás de la descripción, la primera referencia de la parte (foto o primer cuadro de video; se saltan los audios); si no hay, la foto del producto; si no, el recuadro oscuro de hoy, siempre atenuado y quieto. P6 · A, «No es tu video final.» solo en pausa. <s>Lo descartado queda tachado en cada pantalla y en <code>notas.md</code> §4.</s></p>
+
+  <div class="mk-moments" style="margin-top:12px">
+    <div class="mk-moment"><span class="mk-moment__t">Hoy</span>
+      <div class="pv"><span class="pv__base" style="background:var(--accent-a4)"></span><span class="pv__marks"><span class="q-ai-mark" role="img" aria-label="Parte con IA 1 · se crea al tocar «Crear»"><span class="q-ai-mark__t">✦ Parte con IA 1<span class="wide"> · se crea al tocar «Crear»</span></span></span></span></div>
+      <span class="mk-moment__c">Sin foto del producto: fondo liso (<code>.q-edit-seq__card</code>). Con foto: esa misma foto en todas las partes.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Propuesta · con reel</span>
+      <span data-pv="ix-1"></span>
+      <span class="mk-moment__c">Su tramo del reel, atenuado y mudo.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Propuesta · sin reel</span>
+      <span data-pv="ix-2"></span>
+      <span class="mk-moment__c">Lo que contó el dueño, sobre su primera referencia.</span></div>
+  </div>
+
+  <div class="ix">
+    <a class="card" href="01-reproduccion.html"><span class="n">1</span><h2>Reproducción de «Hacer uno parecido»</h2><p>Tres partes con IA sin crear con su guía del reel, el fundido entre dos guías y el corte hacia la foto del dueño, a todo color.</p></a>
+    <a class="card" href="02-sin-reel.html"><span class="n">2</span><h2>Parte con IA sin reel</h2><p>La descripción y su fondo firmado: referencia foto, referencia video, audio que se salta, sin referencias y sin producto. Larga y sin descripción.</p></a>
+    <a class="card" href="03-pausa.html"><span class="n">3</span><h2>Pausa y moviendo el cabezal</h2><p>«No es tu video final.» solo en pausa; qué pasa al mover «Momento del video» de a 0,5 s.</p></a>
+    <a class="card" href="04-mezcla.html"><span class="n">4</span><h2>Mezcla</h2><p>Una parte creada, una guía del reel y una descripción, con los cuatro casos del fondo. Qué pasa si la copia del reel ya no está.</p></a>
+    <a class="card" href="05-accesibilidad.html"><span class="n">5</span><h2>Accesibilidad</h2><p>Lector de pantalla, contraste, sonido (el reel nunca suena) y «reducir movimiento».</p></a>
+  </div>
+</div>
+</body>
+</html>

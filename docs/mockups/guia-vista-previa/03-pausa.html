@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3 · Pausa sobre la guía</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="guia.css">
+<script src="../editor-unico/mock.js"></script>
+<script src="guia-data.js"></script>
+<script src="guia.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-reproduccion.html">1 · Reproducción</a> · <a href="02-sin-reel.html">2 · Sin reel</a> · <b>3 · Pausa</b> · <a href="04-mezcla.html">4 · Mezcla</a> · <a href="05-accesibilidad.html">5 · Accesibilidad</a></nav>
+  <h1 class="mk-title">3 · En pausa y moviendo el cabezal sobre una parte guía</h1>
+  <p class="mk-sub">Un cuadro quieto del reel es lo que más se puede confundir con «mi video ya quedó así». Por eso, <b>solo en pausa</b>, la etiqueta suma un segundo renglón: <b>«No es tu video final.»</b> (P6 · Firmado por Deivid, 2026-11-30: A, solo en pausa; descartadas B, siempre, y C, nunca) Reproduciendo no se agrega (el movimiento atenuado y el borde punteado ya lo dicen, y dos renglones de más tapan el reel). <b>Hecho del código:</b> el editor de hoy no avanza de a un cuadro; el «avance» más fino es el control del cabezal, «Momento del video» (<code>.q-tl__scrub</code>, pasos de 0,5 s con ←/→ del teclado, <code>STEP_S</code>), y en el celular se desliza la pista bajo el cabezal fijo o se toca la regla. Esta pantalla cubre esos gestos: en todos el cuadro queda en pausa y se comporta igual.</p>
+
+  <h2 class="mk-h3">Pausa · arrastrando · soltando en lo tuyo</h2>
+  <div class="mk-moments">
+    <div class="mk-moment"><span class="mk-moment__t">Pausa en 0:02</span>
+      <span data-pv="03-1"></span>
+      <span class="mk-moment__c">▶ en el centro (como hoy) y el renglón «No es tu video final.».</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Moviendo el cabezal (0:02 → 0:06, de a 0,5 s)</span>
+      <span data-pv="03-2"></span>
+      <span class="mk-moment__c">El cuadro sigue al cabezal y muestra el cuadro del reel de ese momento; las cápsulas cambian de parte al cruzar la unión.</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Pausa en una parte sin reel</span>
+      <span data-pv="03-3"></span>
+      <span class="mk-moment__c">Sin renglón extra: una frase escrita no se confunde con un video terminado. Detrás, su primera referencia, quieta y atenuada (P5, pantalla 2).</span></div>
+    <div class="mk-moment"><span class="mk-moment__t">Pausa en lo tuyo (0:12)</span>
+      <span data-pv="03-4"></span>
+      <span class="mk-moment__c">Como hoy: nada encima.</span></div>
+  </div>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · En pausa sobre la parte con IA 1, con su panel abierto</h2>
+    <template id="s3a">
+      <header class="step-head"><div class="step-head__row"><a class="step-back" href="#"><span data-i="left"></span>Ideas para tus reels</a><span class="step-count">Paso 1 de 3</span></div><div class="step-bar"><i style="width:33%"></i></div><h1 class="step-h1">Arma tu video</h1></header>
+      <div class="step-body">
+        <div class="ed">
+          <div class="ed__top">
+            <div class="preview"><span data-pv="03-5"></span></div>
+            <div class="ed__side"></div>
+          </div>
+          <script type="application/json" data-tl>
+          {"total":15.5,"t":2,"chosen":"a1",
+           "media":[{"id":"a1","kind":"ai","name":"Parte con IA 1","mode":"same","start":0,"len":4},
+            {"id":"a2","kind":"ai","name":"Parte con IA 2","mode":"new","start":3.5,"len":5,"in":0.5,"pic":"pic-c"},
+            {"id":"a3","kind":"ai","name":"Parte con IA 3","mode":"follow","start":8.5,"len":3,"pic":"pic-d"},
+            {"id":"f1","kind":"photo","name":"Foto 1","start":11.5,"len":2,"pic":"pic-a"},
+            {"id":"v1","kind":"video","name":"Video 1","start":13.5,"len":2,"pic":"pic-b"}],
+           "joins":[{"at":8.5,"kind":"corte","label":"Corte"},{"at":11.5,"kind":"corte","label":"Corte"},{"at":13.5,"kind":"corte","label":"Corte"}],
+           "texts":[{"id":"t1","name":"«Solo los martes»","start":11.5,"len":4}],
+           "status":"Elegiste la parte con IA 1."}
+          </script>
+          <section class="q-tl-panel">
+            <div class="q-tl-panel__head"><h2 class="q-tl-panel__title"><span data-i="sparkles"></span>Parte con IA 1 <span class="muted" style="font-weight:400">· de 0:00 a 0:04</span></h2><span class="pill" data-tone="neutral">Sin crear · gratis hasta «Crear»</span></div>
+            <div class="stack">
+              <label class="field-label" for="d3a">¿Qué pasa en esta parte?</label>
+              <textarea class="field" id="d3a" rows="2">Una mano sirve el yogur en el vaso, en primer plano.</textarea>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer class="step-foot"><div class="step-foot__row"><button class="btn solid" type="button">Siguiente</button></div></footer>
+    </template>
+    <div class="mk-row" data-pair="s3a"
+      data-note-phone="Con el panel abierto ya no hace falta el cuadro chico del reel del diseño 06-B («Ver la parte 1 del original»): la vista previa grande lo muestra en su lugar. Se mantiene igual para no tocar el panel firmado (pregunta abierta para otro ticket, no aquí)."
+      data-note-desk="La etiqueta y su renglón extra son texto real (role=img con su frase entera), no una imagen; el renglón se dice una sola vez al pausar (pantalla 5)."></div>
+  </section>
+  </div>
+</div>
+</body>
+</html>

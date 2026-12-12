@@ -2096,6 +2096,13 @@ class CreativeState(rx.State):
     #: mounts (`remember_clip_tenant`), so the contract also checks that every AI part's
     #: files are this business's (`malformed_key` / `foreign_key`). Backend-only.
     _clip_session_tenant: str = ""
+    #: m-25188444: what the preview knows of each reel an AI part comes from, by
+    #: `analysis_id` (`reel_wait_provider.guide_entry`: its stored copy's signed path and
+    #: its cuts) — read once per analysis, off the render (`load_clip_ai_guides`), for
+    #: the business in `_clip_ai_guides_tenant`. Backend-only; emptied with the Clip's
+    #: media, so a draft opened again reads its reels again.
+    _clip_ai_guides: dict[str, dict[str, Any]] = {}
+    _clip_ai_guides_tenant: str = ""
     #: ED-10's one text (legacy, see `clip_text_start`).
     clip_overlay_text: str = ""
     clip_text_place: str = "bottom"
@@ -7100,10 +7107,17 @@ class CreativeState(rx.State):
             i.get("source") == "catalog" for i in self.clip_images
         )
 
-    def _clip_ai_poster(self, plan: Mapping[str, Any], entry: int = -1) -> str:
+    def _clip_ai_poster(
+        self,
+        plan: Mapping[str, Any],
+        entry: int = -1,
+        *,
+        blocks: Mapping[str, str] | None = None,
+    ) -> str:
         """The AI part's poster before it is made (design §2): the first photo under it on
         «Fotos de referencia» (m-25142725), else the Clip's first — a backend path the
-        screen already holds ("" = the block's icon)."""
+        screen already holds ("" = the block's icon). `blocks`: `_clip_block_thumbs()`
+        when the caller already has it (m-25188444 review: one read per sequence)."""
         keys = [str(k) for k in plan.get("clip_image_keys") or ()]
         if entry >= 0 and self.clip_refs:
             plan_now = self._clip_refs_plan()
@@ -7115,7 +7129,8 @@ class CreativeState(rx.State):
         if not keys:
             return ""
         key = keys[0]
-        shown = self._clip_block_thumbs().get(key) or self.piece_views.get(key, "")
+        thumbs = self._clip_block_thumbs() if blocks is None else blocks
+        shown = thumbs.get(key) or self.piece_views.get(key, "")
         if shown:
             return str(shown)
         return clip_editor_vm.upload_path(key) if upload_served(key) else ""
@@ -7147,6 +7162,137 @@ class CreativeState(rx.State):
         auth = await self.get_state(AuthState)
         tenant = tenant_uuid(auth.session_tenant_id)
         self._clip_session_tenant = str(tenant) if tenant is not None else ""
+
+    # -- m-25188444: what an AI part not made yet shows in the preview -------------------
+
+    def _clip_ai_reels(self) -> list[dict[str, Any]]:
+        """The AI parts' plans when they are on the timeline ([] off the switches)."""
+        if not self._clip_ai_tokens():
+            return []
+        return [dict(p.get("plan") or {}) for p in self.clip_ai_parts]
+
+    @rx.var
+    def clip_ai_guide_key(self) -> str:
+        """m-25188444: the hidden guide reader's React key — the reels the AI parts come
+        from — so laying a reel's plan, opening the editor again or a part that now
+        comes from another reel mounts it again (`load_clip_ai_guides`). "" = none."""
+        ids = {
+            str(plan.get("analysis_id") or "")
+            for plan in self._clip_ai_reels()
+            if plan.get("shot_indexes")
+        }
+        return "|".join(sorted(ids - {""}))
+
+    @rx.event
+    async def load_clip_ai_guides(self) -> None:
+        """m-25188444: reads, on the server and off the render, each reel an AI part
+        comes from that the preview does not know yet (`reel_wait_provider
+        .ai_part_guides`: one `get_analysis` per analysis, in a thread) for the session's
+        own business. The preview reads only what is kept here (`_clip_ai_guide`).
+
+        A read that fails is NOT retried here: the parts show their description until
+        the reader mounts again (`clip_ai_guide_key` changes, or the editor opens
+        again) — never a loop against a database that is down."""
+        plans = self._clip_ai_reels()
+        wanted = {
+            str(plan.get("analysis_id") or "") for plan in plans if plan.get("shot_indexes")
+        } - {""}
+        if not wanted:
+            return
+        try:
+            tenant_id = await self._clip_preview_tenant()
+        except Exception as exc:  # noqa: BLE001 — a guide is not worth failing the step
+            logger.warning("ai part guides tenant not read: %s", type(exc).__name__)
+            return
+        if tenant_id is None:
+            self._clip_ai_guides, self._clip_ai_guides_tenant = {}, ""
+            return
+        same = self._clip_ai_guides_tenant == str(tenant_id)
+        cache = dict(self._clip_ai_guides) if same else {}
+        try:
+            _guides, kept = await asyncio.to_thread(
+                reel_wait_provider.ai_part_guides, tenant_id, plans, cache
+            )
+        except Exception as exc:  # noqa: BLE001 — no guide: the preview shows the description
+            logger.warning("ai part guides not read: %s", type(exc).__name__)
+            return
+        self._clip_ai_guides = {k: v for k, v in kept.items() if k in wanted}
+        self._clip_ai_guides_tenant = str(tenant_id)
+
+    def _clip_ai_guide(self, plan: Mapping[str, Any]) -> tuple[str, float, float]:
+        """The reel's stretch of an AI part as already read (`("", 0, 0)` = none) —
+        only what was read for the session's own business (review)."""
+        tenant = self._clip_ai_guides_tenant
+        if not tenant or tenant != self._clip_session_tenant:
+            return ("", 0.0, 0.0)
+        entry = self._clip_ai_guides.get(str(plan.get("analysis_id") or ""))
+        if not entry:
+            return ("", 0.0, 0.0)
+        return reel_wait_provider.guide_of(entry, [int(i) for i in plan.get("shot_indexes") or ()])
+
+    def _clip_picture(self, key: str, blocks: Mapping[str, str]) -> str:
+        """A picture of `key` the screen already holds (`blocks` =
+        `_clip_block_thumbs()`), a backend path ("" = none) — never a new read."""
+        shown = blocks.get(key) or self.piece_views.get(key, "") or self._clip_posters.get(key, "")
+        if shown:
+            return str(shown)
+        if clip_refs_vm.kind_of_key(key) == "photo" and upload_served(key):
+            return clip_editor_vm.upload_path(key)
+        return ""
+
+    def _clip_backdrop_ctx(self, blocks: Mapping[str, str]) -> dict[str, Any]:
+        """What every AI part's backdrop reads, computed ONCE per sequence (review): the
+        blocks' pictures, the references, each one's first picture, those without one,
+        the contract's plan and the video's length."""
+        refs = [dict(i) for i in self.clip_refs]
+        first_pic = {
+            str(i.get("uid")): self._clip_picture(str((i.get("keys") or [""])[0]), blocks)
+            for i in refs
+            if i.get("keys")
+        }
+        return {
+            "blocks": blocks,
+            "refs": refs,
+            "first_pic": first_pic,
+            "skip": {uid for uid, pic in first_pic.items() if not pic},
+            "plan": self._clip_refs_plan() if refs else {},
+            "total": self._clip_refs_total() if refs else 0.0,
+        }
+
+    def _clip_ai_backdrop(
+        self, plan: Mapping[str, Any], entry: int, ctx: Mapping[str, Any] | None = None
+    ) -> str:
+        """m-25188444 D9 (Deivid, 2026-11-30): what sits, dimmed and still, behind an AI
+        part's description — the picture of its first reference
+        (`clip_refs_vm.first_reference`: a photo, or a video's poster; a video the screen
+        has no picture for is passed over like an audio), else the product's photo (its
+        block «De tu producto», else the plan's or the Clip's photos, as the poster of
+        today), else "" (the dark card). `ctx` is `_clip_backdrop_ctx` (built here when
+        not given). `_clip_ai_poster` stays as it is."""
+        if ctx is None:
+            ctx = self._clip_backdrop_ctx(self._clip_block_thumbs())
+        blocks = ctx["blocks"]
+        refs = ctx["refs"]
+        if refs:
+            first_pic = ctx["first_pic"]
+            uid = clip_refs_vm.first_reference(
+                ctx["plan"], refs, entry, ctx["total"], skip=ctx["skip"]
+            )
+            if uid:
+                return first_pic[uid]
+            for item in refs:
+                if item.get("origin") == "product":
+                    for key in item.get("keys") or ():
+                        pic = self._clip_picture(str(key), blocks)
+                        if pic:
+                            return pic
+        keys = [str(k) for k in plan.get("clip_image_keys") or ()]
+        keys += [str(i["key"]) for i in self.clip_images]
+        for key in keys:
+            pic = self._clip_picture(key, blocks)
+            if pic:
+                return pic
+        return ""
 
     def _clip_ai_number(self, block_id: str) -> int:
         """«Parte con IA n»'s n of `block_id` on the timeline now (0 = not there)."""
@@ -10588,20 +10734,38 @@ class CreativeState(rx.State):
                 keys.append(key)
         return keys
 
-    def _clip_sequence(self) -> edit_sequence.PreviewSequence:
+    def _clip_sequence(self, *, guides: bool = True) -> edit_sequence.PreviewSequence:
+        """The preview's sequence. `guides` False (the texts, effects and «slower»
+        vars, which never read them): the AI parts' guides and backdrops are skipped."""
         media, overlays, _total = self._clip_tl()
         # a video's poster: the same picture its timeline block shows (ED-11)
         thumbs = self._clip_block_thumbs()
+        ctx: dict[str, Any] | None = None  # m-25188444: built once, on the first AI part
         for item in media:
             if item["kind"] == "video" and thumbs.get(str(item["key"])):
                 item["thumb"] = clip_editor_vm.SEQ_BASE + thumbs[str(item["key"])]
             elif item["kind"] == ai_block_vm.TL_KIND:
                 # ED-07: an AI part not made yet shows its poster (design 01)
-                poster = self._clip_ai_poster(
-                    self._clip_ai_plan(str(item["id"])),
-                    int(item.get("entry") or 0),  # type: ignore[call-overload]
-                )
+                plan = self._clip_ai_plan(str(item["id"]))
+                entry = int(item.get("entry") or 0)  # type: ignore[call-overload]
+                poster = self._clip_ai_poster(plan, entry, blocks=thumbs)
                 item["thumb"] = clip_editor_vm.SEQ_BASE + poster if poster else ""
+                if not guides:
+                    continue
+                # m-25188444: its reel's stretch as a guide, else its description over
+                # the picture of D9 (also where the stretch does not load: D12)
+                if ctx is None:
+                    ctx = self._clip_backdrop_ctx(thumbs)
+                source, start, end = self._clip_ai_guide(plan)
+                backdrop = self._clip_ai_backdrop(plan, entry, ctx)
+                item["ai_guide"] = {
+                    "mode": str(plan.get("mode") or "reference"),
+                    "description": str(plan.get("description") or ""),
+                    "guide_url": clip_editor_vm.SEQ_BASE + source if source else "",
+                    "guide_start": start,
+                    "guide_end": end,
+                    "backdrop": clip_editor_vm.SEQ_BASE + backdrop if backdrop else "",
+                }
         urls = {}
         for effect_id in self._clip_used_effect_ids():
             effect = editor_contract.effect_of(effect_id)
@@ -10612,7 +10776,11 @@ class CreativeState(rx.State):
                     url = clip_editor_vm.SEQ_BASE + url
                 urls[effect_id] = url
         return edit_sequence.from_timeline(
-            media, overlays, self._clip_seq_sources(), effect_urls=urls
+            media,
+            overlays,
+            self._clip_seq_sources(),
+            effect_urls=urls,
+            missing_text=ai_block_vm.MISSING_DESCRIPTION,
         )
 
     @rx.var
@@ -10635,7 +10803,7 @@ class CreativeState(rx.State):
                 text_color=o.text_color,
                 size=o.size,
             )
-            for i, o in enumerate(self._clip_sequence().texts)
+            for i, o in enumerate(self._clip_sequence(guides=False).texts)
         ]
 
     @rx.var
@@ -10658,12 +10826,12 @@ class CreativeState(rx.State):
         # ED-04: each layer at the library's default intensity (the final video's)
         return [
             {"url": o.url, "index": str(i), "opacity": f"{o.opacity:g}"}
-            for i, o in enumerate(self._clip_sequence().effects)
+            for i, o in enumerate(self._clip_sequence(guides=False).effects)
         ]
 
     @rx.var
     def clip_seq_slower(self) -> bool:
-        return self._clip_sequence().slower
+        return self._clip_sequence(guides=False).slower
 
     @rx.var
     def clip_seq_resolve(self) -> bool:
@@ -17472,6 +17640,9 @@ class CreativeState(rx.State):
         self._pinterest_context_epoch += 1
         self.gallery_pick_note = ""
         self._clip_posters = {}
+        # m-25188444: the reels' guides are read again (a stored copy may be purged)
+        self._clip_ai_guides = {}
+        self._clip_ai_guides_tenant = ""
         self._clip_frame_strips = {}
         self._clip_strip_watch = ""  # a reader still running stops
         self._clip_strip_beat = 0.0
