@@ -178,8 +178,12 @@ from .creative_provider import (
     finish_gallery,
     list_drafts,
     load_kit_form,
+    load_piece_sounds,
     load_voice_screen,
+    make_piece_sound_reference,
     parts_queue_on,
+    piece_sound_limits,
+    piece_sound_seconds_left,
     preview_brief_prompt,
     preview_draft_version,
     propose_voice,
@@ -1386,6 +1390,65 @@ def _parts_start_reset() -> rx.event.EventHandler:
     return PartsStartState.reset_start
 
 
+def _upload_audio_seconds(file: Any) -> float | None:
+    """m-25143472 (PR B): an uploaded audio's seconds, from its header (PyAV reads only
+    the header), and the file back at its start for the upload; None when it cannot
+    tell. Blocking: run it in a worker thread."""
+    if file is None:
+        return None
+    try:
+        import av  # noqa: PLC0415 — the media extra, where the app runs
+
+        file.seek(0)
+        with av.open(file) as container:
+            seconds = container.duration / 1_000_000 if container.duration else None
+    except Exception:  # noqa: BLE001 — a length is a nicety; the upload goes on
+        seconds = None
+    try:
+        file.seek(0)
+    except Exception:  # noqa: BLE001
+        return None
+    return round(float(seconds), 2) if seconds and seconds > 0 else None
+
+
+#: m-25143472 (code review): the most a header read may take before it is given up.
+_AUDIO_SECONDS_TIMEOUT_S = 5.0
+
+
+async def _measure_upload_audio(file: Any) -> float | None:
+    """`_upload_audio_seconds` in a worker thread, given up after 5 s (None)."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_upload_audio_seconds, file), timeout=_AUDIO_SECONDS_TIMEOUT_S
+        )
+    except TimeoutError:
+        return None
+
+
+async def _clip_sound_pause(seconds: float) -> None:
+    """m-25143472 (PR B): the wait between two readings of the sounds (tests skip it)."""
+    await asyncio.sleep(seconds)
+
+
+async def _mint_sound_srcs(
+    tenant_id: UUID, rows: Sequence[Mapping[str, Any]], known: Mapping[str, str]
+) -> dict[str, str]:
+    """m-25143472 (PR B): the `/r2media` path ▶ plays for each piece video not minted yet
+    (`issue_view_path`, server-side with the session's business, off the event loop);
+    a video without sound gets none, one that cannot be minted "" (no ▶)."""
+    out: dict[str, str] = {}
+    for row in rows:
+        key = str(row.get("key") or "")
+        if not key or key in known or str(row.get("has_audio") or "") == "0":
+            continue
+        try:
+            out[key] = await asyncio.to_thread(issue_view_path, tenant_id, key, "video")
+        except Exception as exc:  # noqa: BLE001 — the row stays, without ▶
+            logger.warning("piece sound path not issued: %s", type(exc).__name__)
+            out[key] = ""
+    return out
+
+
 class CreativeState(rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
@@ -2050,6 +2113,22 @@ class CreativeState(rx.State):
     clip_ref_piece_open: str = ""
     #: what the tab said last (the kind changed and the choice was let go, a refusal).
     clip_ref_tab_note: str = ""
+    #: m-25143472 (PR B): «Audio» · «De tus publicaciones» — the server's rows
+    #: (`load_piece_sounds`, every value text) with `src`, the video's `/r2media` path ▶
+    #: plays; how the list is (`""` never read, "loading", "ready", "failed"); the
+    #: watch's epoch (a newer watch, or the source closed, stops the asking again);
+    #: the paths already minted, by the video's key.
+    clip_ref_sounds: list[dict[str, str]] = []
+    clip_ref_sounds_state: str = ""
+    _clip_ref_sounds_epoch: int = 0
+    _clip_ref_sound_srcs: dict[str, str] = {}
+    #: the business the sounds were read for (code review: another one drops them).
+    _clip_ref_sounds_tenant: str = ""
+    #: the seconds of each owner's own audio uploaded in «De tu dispositivo», by its key,
+    #: when the file said them (the seconds still free under a part count them).
+    _clip_ref_audio_seconds: dict[str, float] = {}
+    #: «Agregar» is cutting the chosen sounds (the button waits).
+    clip_ref_adding: bool = False
     #: ED-06 (m-25026636, PR 7): «Hacer uno parecido» with `QUALIFY_CLIP_AI_PARTS` on — the
     #: reel's plan is on «Arma tu video»'s timeline as blocks (`plan_blocks`), under the
     #: «Video de inspiración» card, instead of «Orden del clip»'s list.
@@ -8559,6 +8638,10 @@ class CreativeState(rx.State):
                     product_videos=self._clip_ref_product_videos(),
                 )
             )
+        # m-25143472 (PR B): «De tus publicaciones» kept open reads what the new kind shows
+        # in it (the sounds in «Audio», the publications' files elsewhere)
+        if self.clip_ref_source == clip_refs_vm.SRC_PIECES:
+            return self._clip_ref_open_source(self.clip_ref_source)
         return []
 
     @rx.event
@@ -8705,6 +8788,17 @@ class CreativeState(rx.State):
             if self.upload_error:
                 self._clip_say(self.upload_error)
             return []
+        if kind == "audio":
+            # m-25143472 (PR B): each stored audio's seconds, from its header, paired with
+            # its file by position (None when it does not say them, or takes over 5 s) —
+            # the seconds still free under a part count them
+            known: dict[str, float] = {}
+            for (key, _name), upload in zip(saved, kept, strict=False):
+                seconds = await _measure_upload_audio(getattr(upload, "file", None))
+                if seconds is not None:
+                    known[key] = seconds
+            if known:
+                self._clip_ref_audio_seconds = {**self._clip_ref_audio_seconds, **known}
         # m-25143472 (P2=B): each upload is chosen with the rest, «Agregar» puts them
         for key, name in saved:
             self._clip_ref_toggle(kind, key, name=name, source="upload")
@@ -8809,7 +8903,14 @@ class CreativeState(rx.State):
         return ""
 
     def _clip_ref_toggle(
-        self, kind: str, key: str, *, name: str = "", source: str = "", source_id: str = ""
+        self,
+        kind: str,
+        key: str,
+        *,
+        name: str = "",
+        source: str = "",
+        source_id: str = "",
+        thumb: str = "",
     ) -> None:
         """A file tapped in any source: chosen with its number, or let go; refused past
         the cap or when it is under the part already («Ya está») — the tab says why."""
@@ -8823,7 +8924,7 @@ class CreativeState(rx.State):
             "origin": origin,
             "source_id": source_id,
             "name": name,
-            "thumb": thumbs.get(key, "") or self.piece_views.get(key, ""),
+            "thumb": thumb or thumbs.get(key, "") or self.piece_views.get(key, ""),
             "source": source,
         }
         span = self._clip_ref_span()
@@ -8859,9 +8960,13 @@ class CreativeState(rx.State):
         if source not in offered:
             source = ""
         if not source and len(offered) == 1:
-            source = offered[0]  # UX review: a kind with one source keeps it open (Audio)
+            source = offered[0]  # UX review: a kind with one source keeps it open
         self.clip_ref_source = source
         self.clip_ref_piece_open = ""
+        if source == clip_refs_vm.SRC_PIECES and self.clip_ref_kind == "audio":
+            # m-25143472 (PR B): the sound of the videos — read now, and again while a
+            # video is still being measured (`watch_clip_ref_sounds`)
+            return self._clip_sounds_watch()
         if source == clip_refs_vm.SRC_PINTEREST:
             from .pinterest_state import PinterestState  # noqa: PLC0415
 
@@ -8931,6 +9036,7 @@ class CreativeState(rx.State):
                 "off": "1",
                 "cap": "",
                 "guide": "",
+                "seconds": "",
             }
         kind = self.clip_ref_kind
         chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
@@ -8940,12 +9046,26 @@ class CreativeState(rx.State):
         # code review: by the file's key, as the server judges it
         pins = self._clip_pin_keys()
         guide = any(clip_refs_vm.guide_only(str(p.get("key") or ""), pins) for p in chosen)
+        status = clip_refs_vm.foot_line(kind, len(chosen), left, int(span["n"]), cap)
+        seconds = ""
+        if kind == "audio":
+            # m-25143472 (PR B, UX review option A): the seconds of sound still free on a
+            # second line; with less than the model's minimum, only the cap's line
+            free = self._clip_sound_seconds_left(span)
+            if clip_refs_vm.sound_room_gone(free, self._clip_sound_min_s()):
+                status, seconds = clip_refs_vm.sound_no_room(), ""
+            else:
+                seconds = clip_refs_vm.seconds_line(free)
+        adding = self.clip_ref_adding and kind == "audio"
         return {
-            "status": clip_refs_vm.foot_line(kind, len(chosen), left, int(span["n"]), cap),
-            "button": clip_refs_vm.foot_button(kind, len(chosen)),
-            "off": "" if chosen else "1",
+            "status": status,
+            "button": clip_refs_vm.ADDING_SOUNDS
+            if adding
+            else clip_refs_vm.foot_button(kind, len(chosen)),
+            "off": "" if chosen and not adding else "1",
             "cap": full if chosen else "",
             "guide": "1" if guide else "",
+            "seconds": seconds,
         }
 
     @rx.var
@@ -9019,9 +9139,16 @@ class CreativeState(rx.State):
         chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
         if not chosen or not self._clip_refs_live():
             return []
+        if self.clip_ref_adding:
+            return []  # PR B: the sounds of the last «Agregar» are still being cut
         span = self._clip_ref_room(kind, len(chosen))
         if span is None:
             return []
+        if kind == "audio" and any(p.get("source") == "pieces" for p in chosen):
+            # m-25143472 (PR B): a piece's sound is cut first, off the event loop
+            self.clip_ref_adding = True
+            self.clip_ref_tab_note = ""
+            return [CreativeState.add_clip_ref_sounds(str(span["id"]))]
         items, uids = clip_refs_vm.add_pending(self.clip_refs, chosen, kind, span)
         self._clip_notice_done()
         self._clip_refs_store(items)
@@ -9041,6 +9168,387 @@ class CreativeState(rx.State):
         before = len(self.clip_ref_pending)
         self.clip_ref_pending = [p for p in self.clip_ref_pending if p.get("key") != key]
         return len(self.clip_ref_pending) != before
+
+    # -- m-25143472 (PR B): «Audio» · «De tus publicaciones», the sound of the pieces ----
+
+    def _clip_sounds_watching(self) -> bool:
+        """The sounds are on screen: «Mostrar a la IA» open, on «Audio», with «De tus
+        publicaciones» open — while it is, an unmeasured row asks for the list again."""
+        return (
+            self._clip_ai_on()
+            and clip_editor_vm.flow_of(self.clip_edit_block) == clip_editor_vm.FLOW_REF
+            and self.clip_ref_kind == "audio"
+            and self.clip_ref_source == clip_refs_vm.SRC_PIECES
+        )
+
+    def _clip_sounds_watch(self) -> list[Any]:
+        """A new watch of the sounds (an older one stops at its next turn)."""
+        self._clip_ref_sounds_epoch += 1
+        if not self.clip_ref_sounds or self.clip_ref_sounds_state == "failed":
+            self.clip_ref_sounds_state = "loading"
+        return [CreativeState.watch_clip_ref_sounds(self._clip_ref_sounds_epoch)]
+
+    @rx.event
+    def retry_clip_ref_sounds(self) -> list[Any]:
+        """«Probar de nuevo» after the list could not be read."""
+        if not self._clip_sounds_watching():
+            return []
+        return self._clip_sounds_watch()
+
+    async def _clip_sound_ids(self) -> tuple[UUID, UUID] | None:
+        """The session's business and brand, read on the server from `AuthState` —
+        never what the browser names. None without a session or a brand."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            tenant = auth.session_tenant_id
+            cached = self._brand_id
+        tenant_id = tenant_uuid(tenant) if tenant else None
+        if tenant_id is None:
+            return None
+        if cached:
+            return tenant_id, UUID(cached)
+        brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
+        if brand_id is None:
+            return None
+        async with self:
+            self._brand_id = str(brand_id)
+        return tenant_id, brand_id
+
+    @rx.event(background=True)
+    async def watch_clip_ref_sounds(self, epoch: int) -> None:
+        """«De tus publicaciones» in «Audio»: the sound of each video created in Qualify
+        (`load_piece_sounds`, off the event loop), with the path ▶ plays. While a row is
+        not measured yet («Revisando su sonido…») it asks again, waiting 4, 8, 16 and then
+        30 s; it stops when every row is measured, when the source, the kind or the panel
+        is closed, when a newer watch started — and, code review, when the rows not
+        measured stay the same for `SOUNDS_STALE_ROUNDS` readings or after
+        `SOUNDS_POLL_ROUNDS`: those then say «No pudimos revisar su sonido». A failure
+        anywhere ends in «failed» («Probar de nuevo»), never «loading». Without a brand
+        the list is empty (the empty state), never an error. A list read for another
+        business is dropped."""
+        rounds = 0
+        stale = 0
+        last: frozenset[str] = frozenset()
+        while True:
+            try:
+                ids = await self._clip_sound_ids()
+                rows: list[dict[str, str]] = []
+                if ids is not None:
+                    rows = [dict(r) for r in await load_piece_sounds(ids[0], ids[1])]
+                async with self:
+                    if self._clip_ref_sounds_epoch != epoch:
+                        return
+                    tenant = str(ids[0]) if ids is not None else ""
+                    if tenant != self._clip_ref_sounds_tenant:
+                        # another business: nothing of the last one stays
+                        self._clip_ref_sounds_tenant = tenant
+                        self._clip_ref_sound_srcs = {}
+                        self.clip_ref_sounds = []
+                    # each watch mints its paths again once (a token lives an hour)
+                    known = dict(self._clip_ref_sound_srcs) if rounds else {}
+                srcs = (
+                    await _mint_sound_srcs(ids[0], rows, known) if ids is not None and rows else {}
+                )
+            except Exception as exc:  # noqa: BLE001 — the phone stays a source
+                logger.warning("piece sounds unreadable: %s", type(exc).__name__)
+                async with self:
+                    if self._clip_ref_sounds_epoch == epoch:
+                        self.clip_ref_sounds_state = "failed"
+                return
+            waiting = clip_refs_vm.unmeasured_keys(rows)
+            stale = stale + 1 if waiting and waiting == last else (1 if waiting else 0)
+            last = waiting
+            stuck = bool(waiting) and (
+                stale >= clip_refs_vm.SOUNDS_STALE_ROUNDS
+                or rounds >= clip_refs_vm.SOUNDS_POLL_ROUNDS - 1
+            )
+            async with self:
+                if self._clip_ref_sounds_epoch != epoch:
+                    return
+                self._clip_ref_sound_srcs = {**known, **srcs}
+                shown = clip_refs_vm.mark_unreadable(rows, waiting) if stuck else rows
+                self.clip_ref_sounds = [
+                    {**r, "src": self._clip_ref_sound_srcs.get(str(r.get("key") or ""), "")}
+                    for r in shown
+                ]
+                self.clip_ref_sounds_state = "ready"
+                again = self._clip_sounds_watching() and bool(waiting) and not stuck
+            if not again:
+                return
+            await _clip_sound_pause(clip_refs_vm.poll_wait(rounds))
+            rounds += 1
+            async with self:
+                if self._clip_ref_sounds_epoch != epoch or not self._clip_sounds_watching():
+                    return
+
+    def _clip_sound_min_s(self) -> float:
+        """The active model's shortest reference audio, in seconds."""
+        try:
+            return float(piece_sound_limits()["min_s"])
+        except (KeyError, ValueError):
+            return 0.0
+
+    def _clip_sound_under(self, span: Mapping[str, Any]) -> list[str]:
+        """The audios already under the AI part `span`, each key once."""
+        return sorted(
+            clip_refs_vm.held_keys(self.clip_refs, span, "audio", self._clip_refs_total())
+        )
+
+    def _clip_sound_seconds_left(self, span: Mapping[str, Any]) -> float:
+        """The seconds of sound still free under `span` (`piece_sound_seconds_left`):
+        what is under it plus what is chosen — a piece's sound by its key, or by the
+        seconds its row says while chosen; an owner's audio by the seconds its file said
+        at upload (`_clip_ref_audio_seconds`), else 0, as the server counts it."""
+        chosen = [str(p["key"]) for p in clip_refs_vm.pending_of(self.clip_ref_pending, "audio")]
+        measured = {
+            **self._clip_ref_audio_seconds,
+            **clip_refs_vm.sound_measures(self.clip_ref_sounds, self.clip_ref_pending),
+        }
+        return float(
+            piece_sound_seconds_left([*self._clip_sound_under(span), *chosen], None, measured)
+        )
+
+    def _clip_sound_held_pieces(self, span: Mapping[str, Any]) -> set[str]:
+        """The pieces whose sound is already under `span` («Ya está»)."""
+        return {clip_refs_vm.piece_of_sound_key(k) for k in self._clip_sound_under(span)} - {""}
+
+    @rx.var
+    def clip_ref_sound_rows(self) -> list[dict[str, str]]:
+        """«De tus publicaciones» in «Audio»: each video's row (`clip_refs_vm.sound_rows`)
+        — the ones that cannot be chosen drawn off: no sound, a problem, already under
+        the part, or the part full (3 audios, or no seconds of sound left)."""
+        if not self._clip_ai_on() or self.clip_ref_kind != "audio":
+            return []
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        held: set[str] = set()
+        full = True
+        if span is not None:
+            held = self._clip_sound_held_pieces(span)
+            full = bool(self._clip_ref_full_line("audio")) or (
+                self._clip_sound_seconds_left(span) < self._clip_sound_min_s() - 0.05
+            )
+        return clip_refs_vm.sound_rows(
+            self.clip_ref_sounds, self.clip_ref_pending, held_pieces=held, full=full
+        )
+
+    @rx.var
+    def clip_ref_sounds_empty(self) -> dict[str, str]:
+        """The empty state (screen 2 G), only once the list was read and every video
+        measured: `{"line", "help"}` ("" while the list shows)."""
+        if self.clip_ref_sounds_state != "ready":
+            return {"line": "", "help": ""}
+        line, help_text = clip_refs_vm.sounds_empty(self.clip_ref_sounds)
+        return {"line": line, "help": help_text}
+
+    @rx.event
+    def pick_clip_ref_sound(self, key: str) -> None:
+        """A row's checkbox: the video's sound chosen with its number, or let go. One
+        that cannot be used says why; past the 3 audios or the seconds of the part, the
+        foot says it."""
+        if self.clip_ref_kind != "audio" or self.clip_ref_adding:
+            return
+        row = next((r for r in self.clip_ref_sounds if r.get("key") == key), None)
+        if row is None:
+            return
+        if str(key) not in self._clip_ref_chosen_keys("audio"):
+            if not clip_refs_vm.sound_pickable(row):
+                self.clip_ref_tab_note = str(row.get("problem") or "")
+                return
+            span = self._clip_ref_span() if self._clip_refs_live() else None
+            if span is None:
+                return
+            if str(row.get("piece") or "") in self._clip_sound_held_pieces(span):
+                self.clip_ref_tab_note = clip_refs_vm.ALREADY_HERE_LINE["audio"].format(n=span["n"])
+                return
+            if self._clip_sound_seconds_left(span) < self._clip_sound_min_s() - 0.05:
+                self.clip_ref_tab_note = ""  # the foot says it
+                return
+        self._clip_ref_toggle(
+            "audio",
+            str(key),
+            name=str(row.get("label") or ""),
+            source="pieces",
+            source_id=str(row.get("piece") or ""),
+            thumb=str(row.get("view") or ""),
+        )
+
+    @rx.event(background=True)
+    async def add_clip_ref_sounds(self, part_id: str) -> AsyncIterator[Any]:
+        """«Agregar N audios» with a piece's sound among them: each one is cut by the
+        server (`make_piece_sound_reference`: local, free; at most the seconds still free
+        under the part, on the first free row) and lands as its own block under the AI
+        part, in the order of their numbers, with the reference the server made
+        (`origin="piece"`, `source_id` the piece). A refused one is not added: its words
+        are said; a shortened one adds the server's notice to the live line. Code
+        review: whatever fails on the way says the server's «failed» words, and the
+        button never stays waiting (`clip_ref_adding` is let go in `finally`)."""
+        events: list[Any] = []
+        try:
+            async with self:
+                chosen = clip_refs_vm.pending_of(self.clip_ref_pending, "audio")
+                span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+                if not chosen or span is None or not self._clip_refs_live():
+                    return
+                start, end = clip_refs_vm.landing(span)
+                taken = self._clip_sound_under(span)
+                measured = dict(self._clip_ref_audio_seconds)
+                laid = [dict(i) for i in self.clip_refs]
+            ids = await self._clip_sound_ids()
+            results: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            for pick in chosen:
+                key = str(pick.get("key") or "")
+                if pick.get("source") != "pieces":
+                    results.append((pick, {"phone": True}))
+                    taken.append(key)
+                    laid.append(clip_refs_vm.new_item(laid, "audio", [key], start, end))
+                    continue
+                result: dict[str, Any]
+                if ids is None:
+                    result = {"error": clip_refs_vm.sound_failed()}
+                else:
+                    row = clip_refs_vm.new_item(laid, "audio", [key], start, end)["row"]
+                    try:
+                        result = dict(
+                            await make_piece_sound_reference(
+                                ids[0],
+                                ids[1],
+                                key,
+                                start_s=start,
+                                end_s=end,
+                                row=int(row),
+                                model=None,
+                                max_seconds=piece_sound_seconds_left(taken, None, measured),
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001 — said as the server's «failed»
+                        logger.warning("piece sound not cut: %s", type(exc).__name__)
+                        result = {"error": clip_refs_vm.sound_failed()}
+                reference = result.get("reference") if not result.get("error") else None
+                if isinstance(reference, Mapping) and reference.get("key"):
+                    taken.append(str(reference["key"]))
+                    laid.append(
+                        clip_refs_vm.new_item(laid, "audio", [str(reference["key"])], start, end)
+                    )
+                elif not result.get("error"):
+                    result = {"error": clip_refs_vm.sound_failed()}
+                results.append((pick, result))
+            async with self:
+                events = self._clip_sounds_land(part_id, results)
+        except Exception as exc:  # noqa: BLE001 — the owner reads the server's «failed»
+            logger.warning("piece sounds not added: %s", type(exc).__name__)
+            async with self:
+                self.clip_ref_tab_note = clip_refs_vm.sound_failed()
+        finally:
+            async with self:
+                self.clip_ref_adding = False
+        for event in events:
+            yield event
+
+    def _clip_sounds_land(
+        self, part_id: str, results: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]]
+    ) -> list[Any]:
+        """What `add_clip_ref_sounds` cut, on the tracks: one block per audio under the
+        AI part `part_id`, as long as it, stacked in their order; the panel closes on the
+        first. Code review: judged again against the tracks as they are NOW — one let go
+        meanwhile is skipped, and one past the cap of audios or the seconds still free is
+        not added («Ya no caben más audios en esta parte con IA.»). The live line:
+        «Agregaste 2 audios de referencia…» plus the server's notices (named by their
+        video when several were added) and the refusals; nothing added → the tab says
+        why."""
+        done = {str(pick.get("key") or "") for pick, _result in results}
+        still = {
+            str(p.get("key") or "") for p in clip_refs_vm.pending_of(self.clip_ref_pending, "audio")
+        }
+        span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+        if span is None or not self._clip_refs_live():
+            self.clip_ref_tab_note = clip_refs_vm.SOUNDS_PART_GONE
+            return []
+        start, end = clip_refs_vm.landing(span)
+        total = self._clip_refs_total()
+        cap = self._clip_ref_cap("audio")
+        known = dict(self._clip_ref_audio_seconds)
+        items = [dict(i) for i in self.clip_refs]
+        uids: list[str] = []
+        notices: list[tuple[str, str]] = []
+        refused: list[str] = []
+        for pick, result in results:
+            name = str(pick.get("name") or "")
+            if str(pick.get("key") or "") not in still:
+                continue  # let go while it was being cut
+            if result.get("error"):
+                refused.append(clip_refs_vm.sound_refused(name, str(result["error"])))
+                continue
+            phone = bool(result.get("phone"))
+            key = str(pick["key"]) if phone else str(result["reference"]["key"])
+            seconds = (
+                float(known.get(key) or 0.0)
+                if phone
+                else float(result.get("used_seconds") or clip_refs_vm.sound_key_seconds(key))
+            )
+            under = sorted(clip_refs_vm.held_keys(items, span, "audio", total))
+            free = float(piece_sound_seconds_left(under, None, known))
+            if (
+                clip_refs_vm.room_left(items, span, "audio", total, cap) < 1
+                or seconds > free + 0.05
+            ):
+                refused.append(clip_refs_vm.sound_refused(name, clip_refs_vm.sound_no_room()))
+                continue
+            if phone:
+                item = clip_refs_vm.new_item(
+                    items,
+                    "audio",
+                    [key],
+                    start,
+                    end,
+                    origin=str(pick.get("origin") or "owner"),
+                    source_id=str(pick.get("source_id") or ""),
+                    name=name,
+                )
+                item["source"] = str(pick.get("source") or "upload")
+            else:
+                reference = result["reference"]
+                item = clip_refs_vm.new_item(
+                    items,
+                    "audio",
+                    [key],
+                    start,
+                    end,
+                    origin=str(reference.get("origin") or "piece"),
+                    source_id=str(reference.get("source_id") or pick.get("source_id") or ""),
+                    name=name,
+                )
+                item["source"] = "pieces"
+                notice = str(result.get("notice") or "")
+                if not notice and result.get("trimmed"):
+                    notice = clip_refs_vm.trimmed_line(float(result.get("used_seconds") or 0))
+                if notice:
+                    notices.append((name, notice))
+            items.append(item)
+            uids.append(str(item["uid"]))
+        # what this «Agregar» took is let go: added, or refused (its words say why)
+        self.clip_ref_pending = [
+            p
+            for p in self.clip_ref_pending
+            if not (p.get("kind") == "audio" and str(p.get("key") or "") in done)
+        ]
+        if not uids:
+            self.clip_ref_tab_note = " ".join(refused)
+            return []
+        self._clip_notice_done()
+        self._clip_refs_store(items)
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(uids[0]))
+        self.clip_ref_tab_note = ""
+        self._clip_ref_target = ""
+        events = list(self._clip_close_flow())
+        events += self._clip_choose(clip_refs_vm.ref_id(uids[0]))
+        line = clip_refs_vm.added_many_line("audio", len(uids), int(span["n"]))
+        said = (
+            [clip_refs_vm.trimmed_named(title, notice) for title, notice in notices]
+            if len(uids) > 1
+            else list(dict.fromkeys(notice for _title, notice in notices))
+        )
+        self._clip_say(" ".join([line, *said, *refused]))
+        return events
 
     def _clip_refs_put_product(self, product_id: str, name: str, keys: list[str]) -> None:
         """Decision 2: the chosen product's photos as ONE block along the whole video,
@@ -11011,6 +11519,11 @@ class CreativeState(rx.State):
         self.clip_ref_pending = []
         self.clip_ref_piece_open = ""
         self.clip_ref_tab_note = ""
+        # m-25143472 (PR B): the seconds of the owner's audios go with them; a watch of
+        # the sounds stops at its next turn (the list itself is the business's, kept)
+        self._clip_ref_audio_seconds = {}
+        self._clip_ref_sounds_epoch += 1
+        self.clip_ref_adding = False
         # ED-06: and so do the reel's plan laid as blocks and the last idea's provenance
         self.clip_reel_blocks = False
         self.clip_reel_cut = ""
