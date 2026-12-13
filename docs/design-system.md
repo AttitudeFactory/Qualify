@@ -2127,6 +2127,19 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
   si volvían al soltar el campo, se quedaban con el toque. Sin un campo enfocado, el toque en esos
   botones no mueve el foco (`_KEEP_BAR_STILL`, también en Tu marca): el menú no se esconde bajo el dedo.
 
+### 11.12-i Historia 4: Promocionar una publicación (m-25249767)
+
+`/drafts/<id>/promote` ya usa el marco de paso a paso, las tarjetas y los campos del estilo nuevo.
+
+- **Sin panel ni botón «Sugerencias».** La «Sugerencia» de monto (`promotion_page._suggestion`) se
+  queda encima del campo: sale de una tabla y de reglas, no de la IA (`BudgetSuggestion`), y en el
+  celular la hoja empieza plegada: el dueño no la vería justo cuando escribe cuánto invertir.
+- **«Usar $140.000 COP»** sigue la regla de §11.4: en pantalla táctil el campo se resalta sin
+  foco (`focus_field_script`). Con el foco, el teclado se abría y desaparecían «Atrás» y «Revisar
+  resumen».
+- **Casillas:** la caja queda a la altura de su texto (clase `q-check-tall`,
+  para las casillas con `min_height` de 44 px).
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

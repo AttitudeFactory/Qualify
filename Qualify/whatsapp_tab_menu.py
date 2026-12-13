@@ -3565,6 +3565,7 @@ def _import_product_row(product: ImportProductVM) -> rx.Component:
             on_change=lambda value: S.toggle_import_product(product.index, value),
             size="3",
             min_height=TARGET_MIN,
+            class_name="q-check-tall",
             align_items="center",
         ),
         rx.cond(

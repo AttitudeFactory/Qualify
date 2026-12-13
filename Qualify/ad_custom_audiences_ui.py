@@ -143,6 +143,7 @@ def _create_form() -> rx.Component:
                 on_change=S.confirm_custom_creation,
                 disabled=S.busy | S.custom_working,
                 min_height="44px",
+                class_name="q-check-tall",
             ),
             rx.button(
                 "Crear público",

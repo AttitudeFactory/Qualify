@@ -452,6 +452,7 @@ def _source_check(key: str, label: str) -> rx.Component:
         on_change=lambda _checked: S.toggle_source(key),
         size="3",
         min_height="44px",
+        class_name="q-check-tall",
     )
 
 
