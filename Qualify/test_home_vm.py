@@ -46,6 +46,8 @@ def test_zero_data_is_never_empty_first_steps_show() -> None:
     assert vm.first_steps_progress == "Llevas 0 de 2"
     assert not vm.all_clear
     assert vm.week_needs_connection
+    # Its card has no button: the pending connect step is the way out.
+    assert any(x.key == "connect" and not x.done for x in vm.first_steps)
     assert not vm.week_quiet
 
 
@@ -320,3 +322,18 @@ def test_por_aprobar_sorted_by_expiry_puts_the_soonest_first_then_the_usual_orde
         "ready",
     ]
     assert all(c.key != "expiring" for c in build_home_vm(HomeCounts(**_SET_UP)).today)
+
+
+def test_full_width_button_is_one_link_element() -> None:
+    from .home_page import _full_width_button
+
+    html = str(_full_width_button("Seguir", "arrow-right", "/publish"))
+    assert html.startswith("jsx(RadixThemesButton,{asChild:true")
+    assert html.count("RadixThemesButton") == 1 and "var(--accent-contrast)" in html
+
+
+def test_quiet_week_gives_its_button_up_when_all_clear_has_it() -> None:
+    from .home_page import _week
+
+    html = str(_week())
+    assert "nadie te escrib" in html and "(!(" in html and "all_clear" in html.split("nadie")[1]
