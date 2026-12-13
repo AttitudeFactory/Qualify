@@ -28,6 +28,7 @@ from .home_vm import CREATE_URL, FirstStepVM, TodayCardVM, WeekStatVM
 from .publish_hub_state import PublishHubState
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     empty_state,
@@ -141,16 +142,10 @@ def _first_steps() -> rx.Component:
 
 def _full_width_button(label: str, icon: str, href: rx.Var[str] | str) -> rx.Component:
     # One element (`as_child`): a button inside a link is two tab stops and invalid HTML.
-    return rx.button(
-        rx.link(
-            rx.icon(icon, size=T.ICON_MD),
-            label,
-            href=href,
-            underline="none",
-            # rx.link's own hover colour is for text links: unreadable on a solid button.
-            _hover={"color": "var(--accent-contrast)"},
-        ),
-        as_child=True,
+    return button_link(
+        rx.icon(icon, size=T.ICON_MD),
+        label,
+        href=href,
         size="3",
         width="100%",
         max_width="20rem",

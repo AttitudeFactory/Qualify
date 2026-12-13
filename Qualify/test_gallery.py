@@ -877,6 +877,38 @@ def test_both_screens_reuse_the_one_card_and_say_the_specs_words() -> None:
         assert says(approved, text), text
 
 
+def test_a_failed_load_never_says_al_dia_and_the_filters_wait_for_posts() -> None:
+    import inspect
+
+    from . import creative_pages as cp
+
+    pending = inspect.getsource(cp._pending_posts)
+    assert "load_error()" in pending and "GalleryState.error" in pending
+    assert "GalleryState.pending_count > 0, _gallery_toolbar()" in pending
+    assert "Reintentar" in inspect.getsource(cp.load_error)
+    assert "pending_count > 0" in inspect.getsource(cp._gallery_empty)
+
+
+def test_the_list_has_no_link_wrapping_a_button_and_only_a_worded_glow() -> None:
+    import inspect
+
+    from . import creative_pages as cp
+
+    for fn in (cp._gallery_toolbar, cp._gallery_empty, cp._card_main_button, cp._gallery_card):
+        source = "".join(inspect.getsource(fn).split())
+        assert "rx.link(rx.button(" not in source and "rx.link(rx.cond(" not in source
+    assert 'rx.cond(post.history_word != "", " q-chip-temp' in inspect.getsource(cp._gallery_card)
+
+
+def test_seasonal_ui_has_no_unitless_gap() -> None:
+    import re
+    from pathlib import Path
+
+    from . import seasonal_ui
+
+    assert not re.search(r'gap="\d+"', Path(seasonal_ui.__file__).read_text(encoding="utf-8"))
+
+
 def test_the_discarded_fold_shows_its_arrow() -> None:
     from .creative_pages import drafts_index
 

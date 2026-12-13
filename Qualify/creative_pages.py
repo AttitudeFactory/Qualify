@@ -80,6 +80,7 @@ from .ui import (
     app_shell,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     choice_card,
@@ -976,21 +977,24 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                     spacing="1",
                     width="100%",
                 ),
-                rx.link(
-                    rx.cond(
-                        post.card_action == CARD_ACTION_REVIEW,
-                        rx.button(icon(), post.card_action_label, size="2", width="100%"),
-                        rx.button(
-                            icon(),
-                            post.card_action_label,
-                            variant="soft",
-                            color_scheme="gray",
-                            size="2",
-                            width="100%",
-                        ),
+                rx.cond(
+                    post.card_action == CARD_ACTION_REVIEW,
+                    button_link(
+                        icon(),
+                        post.card_action_label,
+                        href=post.detail_href,
+                        size="2",
+                        width="100%",
                     ),
-                    href=post.detail_href,
-                    width="100%",
+                    button_link(
+                        icon(),
+                        post.card_action_label,
+                        href=post.detail_href,
+                        variant="soft",
+                        color_scheme="gray",
+                        size="2",
+                        width="100%",
+                    ),
                 ),
             ),
         ),
@@ -1054,16 +1058,13 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
         # keyboard and screen readers).
         rx.cond(
             (post.card_action == CARD_ACTION_SCHEDULE) | (post.card_action == CARD_ACTION_WAIT),
-            rx.link(
-                rx.button(
-                    rx.icon("eye", size=15),
-                    "Ver publicación",
-                    variant="ghost",
-                    color_scheme="gray",
-                    size="2",
-                    width="100%",
-                ),
+            button_link(
+                rx.icon("eye", size=15),
+                "Ver publicación",
                 href=post.detail_href,
+                variant="ghost",
+                color_scheme="gray",
+                size="2",
                 width="100%",
             ),
         ),
@@ -1178,10 +1179,11 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             class_name="q-gcard-body",
         ),
         actions,
+        # The hot/cold glow only where its word («Por probar» / «Ya probada») is shown.
         class_name="q-gcard q-gcard--"
         + post.gallery_state
-        + " q-chip-temp q-chip-temp--"
-        + post.temperature,
+        + " q-chip-temp"
+        + rx.cond(post.history_word != "", " q-chip-temp--" + post.temperature, ""),
     )
 
 
@@ -1326,9 +1328,15 @@ def _gallery_toolbar() -> rx.Component:
             align="center",
         ),
         rx.spacer(),
-        rx.link(
-            rx.button(rx.icon("sparkles", size=15), "Crear publicación", size="2"),
+        # soft: the cards' «Revisar» is the screen's one solid button
+        button_link(
+            rx.icon("sparkles", size=15),
+            "Crear publicación",
             href="/create",
+            variant="soft",
+            size="2",
+            # hidden on a phone: the bottom bar already has «Crear»
+            class_name="q-gfilter q-list-create",
         ),
         wrap="wrap",
         gap="0.75rem",
@@ -1339,7 +1347,7 @@ def _gallery_toolbar() -> rx.Component:
 
 def _gallery_empty() -> rx.Component:
     return rx.cond(
-        GalleryState.is_filtered,
+        GalleryState.is_filtered & (GalleryState.pending_count > 0),
         empty_state(
             "filter",
             "Nada con esos filtros",
@@ -1354,13 +1362,20 @@ def _gallery_empty() -> rx.Component:
             "¡Al día! Nada espera tu aprobación",
             "Cuando crees una publicación, llega aquí para que la revises.",
             action=rx.flex(
-                rx.link(
-                    rx.button(rx.icon("sparkles", size=16), "Crear publicación", size="3"),
+                button_link(
+                    rx.icon("sparkles", size=16),
+                    "Crear publicación",
                     href="/create",
+                    size="3",
+                    min_height=T.TAP,
                 ),
-                rx.link(
-                    rx.button("Ver aprobadas", variant="soft", color_scheme="gray", size="3"),
+                button_link(
+                    "Ver aprobadas",
                     href="/aprobados",
+                    variant="soft",
+                    color_scheme="gray",
+                    size="3",
+                    min_height=T.TAP,
                 ),
                 gap="0.5rem",
                 wrap="wrap",
@@ -1381,6 +1396,7 @@ def list_tabs(posts_label: rx.Var[str], stickers_label: rx.Var[str]) -> rx.Compo
         size="2",
         aria_label="Qué ver",
         max_width="100%",
+        class_name="q-list-tabs",
     )
 
 
@@ -1414,16 +1430,38 @@ def _discarded_fold() -> rx.Component:
     )
 
 
+def load_error(retry_label: str = "Reintentar") -> rx.Component:
+    """The list failed to load (or to reload): say so, with a way to try again —
+    never an empty state that claims there is nothing (shared by both lists)."""
+    return rx.cond(
+        GalleryState.error != "",
+        rx.vstack(
+            callout(GalleryState.error, "error"),
+            rx.button(
+                rx.icon("refresh-cw", size=15),
+                retry_label,
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=GalleryState.reload,
+            ),
+            spacing="2",
+            width="100%",
+        ),
+    )
+
+
 def _pending_posts() -> rx.Component:
     return list_panel(
         VIEW_POSTS,
-        rx.cond(GalleryState.error != "", _error_callout(GalleryState.error)),
-        _gallery_toolbar(),
+        load_error(),
+        # With nothing pending, filters are noise and «Crear publicación» is in the empty state.
+        rx.cond(GalleryState.pending_count > 0, _gallery_toolbar()),
         rx.cond(
             GalleryState.loading,
             rx.box(
-                *[skeleton_rows(1, height="7rem", radius=T.RADIUS_CARD) for _ in range(6)],
-                class_name="q-gallery",
+                *[skeleton_rows(1, height="20rem", radius=T.RADIUS_CARD) for _ in range(6)],
+                class_name="q-gallery q-gallery--cards",
             ),
             rx.vstack(
                 rx.cond(
@@ -1438,7 +1476,8 @@ def _pending_posts() -> rx.Component:
                         width="100%",
                         align_items="start",
                     ),
-                    _gallery_empty(),
+                    # A failed load says so above: never «¡Al día!» over it.
+                    rx.cond(GalleryState.error != "", rx.fragment(), _gallery_empty()),
                 ),
                 _discarded_fold(),
                 spacing="3",

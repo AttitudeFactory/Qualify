@@ -11,7 +11,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .creative_pages import _gallery_card, _gallery_reject_dialog, list_panel, list_tabs
+from .creative_pages import (
+    _gallery_card,
+    _gallery_reject_dialog,
+    list_panel,
+    list_tabs,
+    load_error,
+)
 from .gallery_state import GalleryState
 from .planner_drawer import own_upload_pick, own_upload_preview
 from .planner_state import PlannerState
@@ -110,22 +116,7 @@ def _approved_card(post) -> rx.Component:
 def _posts() -> rx.Component:
     return list_panel(
         VIEW_POSTS,
-        rx.cond(
-            GalleryState.error != "",
-            rx.vstack(
-                callout(GalleryState.error, "error"),
-                rx.button(
-                    rx.icon("refresh-cw", size=15),
-                    RETRY,
-                    variant="soft",
-                    size="2",
-                    min_height=T.TAP,
-                    on_click=GalleryState.reload,
-                ),
-                spacing="2",
-                width="100%",
-            ),
-        ),
+        load_error(RETRY),
         rx.cond(
             GalleryState.approved_count > 0,
             _kind_filter(),
@@ -133,8 +124,8 @@ def _posts() -> rx.Component:
         rx.cond(
             GalleryState.loading,
             rx.box(
-                *[skeleton_rows(1, height="7rem", radius=T.RADIUS_CARD) for _ in range(6)],
-                class_name="q-gallery",
+                *[skeleton_rows(1, height="20rem", radius=T.RADIUS_CARD) for _ in range(6)],
+                class_name="q-gallery q-gallery--cards",
             ),
             rx.cond(
                 GalleryState.error != "",

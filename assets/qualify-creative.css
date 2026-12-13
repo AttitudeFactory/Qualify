@@ -265,9 +265,8 @@
 }
 .q-gstate--schedulable { background: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
 .q-gstate--needs_action { color: var(--amber-9); }
-.q-gstate--draft { color: var(--gray-5); }
-.q-gstate--used { color: var(--blue-8); }
-.q-gstate--discarded { color: var(--tomato-8); }
+.q-gstate--used { color: var(--blue-9); }
+.q-gstate--discarded { color: var(--tomato-9); }
 .q-gcard .q-kind-chip--glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -275,6 +274,10 @@
 }
 
 .q-gcard-body { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.8rem 0.9rem 0.4rem; flex: 1; }
+/* A badge keeps its own width instead of stretching across the column. */
+.q-gcard-body > :is(.rt-Badge, .q-dest-badge, .q-campaign-badge, .q-gcard-occasion) {
+  align-self: flex-start; max-width: 100%;
+}
 .q-gcard-title { font-size: 0.95rem; font-weight: 700; line-height: 1.3; color: var(--gray-12); }
 .q-gmeta {
   display: inline-flex; align-items: center; gap: 0.25rem;
@@ -286,6 +289,7 @@
 /* m-25120706: the date label may be long («Para el Día de los Enamorados (14 de febrero)»):
    it wraps on a narrow card instead of overflowing. */
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
+.q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
 .q-gcard-note { color: var(--amber-11); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
@@ -297,7 +301,10 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
+  .rt-SegmentedControlRoot.q-list-tabs { height: 44px; }
 }
+/* Same width as `.q-bottom-bar`, which already has «Crear». */
+@media (max-width: 640px) { .q-list-create.rt-Button { display: none; } }
 
 
 /* The file bar under the review media. */

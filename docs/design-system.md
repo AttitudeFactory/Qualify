@@ -2150,11 +2150,27 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - **Un botón por acción:** la semana tranquila cede «Crear publicación» cuando «Todo al día» ya lo
   ofrece (`~HomeState.all_clear`), y «Conecta tu Instagram para ver esto» va sin botón porque el
   paso pendiente de arriba ya lleva a «Tus redes».
-- **En Inicio, un enlace que parece botón es un solo elemento** (`rx.button(rx.link(...), as_child=True)`):
-  una sola parada de teclado y HTML válido. Lleva `_hover` con `--accent-contrast`: el color de
-  enlace de `rx.link` no se lee sobre el botón.
+- **Un enlace que parece botón es un solo elemento:** `button_link` (`ui/primitives.py`) =
+  `rx.button(<enlace de react-router>, as_child=True)`: una sola parada de teclado, HTML válido y
+  sin el color ni el subrayado de `rx.link` sobre el botón, sea cual sea su variante.
 - **Los títulos de `empty_state` van centrados** en todas las pantallas, también si ocupan dos
   líneas en el celular.
+
+### 11.12-k Historia 4: Por aprobar (m-25249767)
+
+`/drafts` ya usa los botones, las tarjetas y los estados del estilo nuevo.
+
+- **Sin panel ni botón «Sugerencias».** La lista no tiene ayuda de IA.
+- **Si la carga falla, lo dice** con «Reintentar» (`load_error`, el mismo aviso de «Aprobados»):
+  nunca «¡Al día!» encima de un error. Si falla una recarga, las tarjetas siguen a la vista.
+- **Los filtros solo aparecen si hay algo por aprobar** (`pending_count > 0`); «Nada con esos
+  filtros» también. Su «Crear publicación» es `soft` («Revisar» es la `solid`) y no sale en el
+  celular: la barra de abajo ya tiene «Crear».
+- **«Aprobar los listos (n)»** va junto al avance de la temporada, antes de las tarjetas.
+- **`button_link` es la pieza de la casa** para un enlace que parece botón; en esta lista ya no hay
+  `rx.link` envolviendo `rx.button` (en otras pantallas todavía, se cambian al pasarlas).
+- **Las etiquetas de la tarjeta conservan su ancho** (no se estiran por la columna), y el
+  resplandor «caliente/frío» solo sale junto a su palabra («Por probar» / «Ya probada»).
 
 ### 11.13 Preguntas abiertas para el fundador
 
