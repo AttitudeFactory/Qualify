@@ -329,7 +329,7 @@ def test_full_width_button_is_one_link_element() -> None:
 
     html = str(_full_width_button("Seguir", "arrow-right", "/publish"))
     assert html.startswith("jsx(RadixThemesButton,{asChild:true")
-    assert html.count("RadixThemesButton") == 1 and "var(--accent-contrast)" in html
+    assert html.count("RadixThemesButton") == 1 and "RadixThemesLink" not in html
 
 
 def test_quiet_week_gives_its_button_up_when_all_clear_has_it() -> None:

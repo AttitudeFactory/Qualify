@@ -21,11 +21,20 @@ from pathlib import Path
 from typing import Any, Literal
 
 import reflex as rx
+from reflex_components_core.react_router.dom import ReactRouterLink
 
 from . import tokens as T
 from .state import NavState
 
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
+
+
+def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -> rx.Component:
+    """A link that looks like a button, as ONE element: a button inside a link is two tab
+    stops and invalid HTML. Uses react-router's own link (client-side navigation) rather
+    than `rx.link`, so no Radix link colour, underline or hover leaks into the button."""
+    return rx.button(ReactRouterLink.create(*children, to=href), as_child=True, **button_props)
+
 
 # ---------------------------------------------------------------------------------------
 # Surfaces
