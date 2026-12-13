@@ -54,6 +54,26 @@
    gigante que tapa todo»): a 4:5 picture never spans a desktop page. */
 .q-rv-stage { width: 100%; max-width: 30rem; margin-inline: auto; }
 @media (min-width: 768px) { .q-rv-stage { max-width: none; margin-inline: 0; } }
+/* Piece review: the columns follow the room the work has, not the window — the assistant
+   column eats 360 px at 900–1279 px. One column under 42rem; media 20rem + 2rem gap from
+   there; 24rem + 2.5rem from 60rem. The stage's own viewport rules (sticky, uncapped) switch
+   at the same point, only inside this screen (the video card and the generator keep theirs). */
+.q-rv-review { container-type: inline-size; width: 100%; }
+.q-rv-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; align-items: start; width: 100%; }
+.q-rv-review .q-rv-stage { position: static; max-width: 30rem; margin-inline: auto; }
+@container (min-width: 42rem) {
+  .q-rv-review-grid { grid-template-columns: 20rem minmax(0, 1fr); column-gap: 2rem; }
+  .q-rv-review .q-rv-stage { position: sticky; top: 1rem; max-width: none; margin-inline: 0; }
+}
+@container (min-width: 60rem) {
+  .q-rv-review-grid { grid-template-columns: 24rem minmax(0, 1fr); column-gap: 2.5rem; }
+}
+/* «Cancelar» and «Guardar cambios» share one row on a phone, labels intact. */
+@media (max-width: 480px) {
+  .q-rv-save-actions { width: 100%; flex-wrap: nowrap; }
+  .q-rv-save-actions > button { flex: 1 1 auto; min-width: 0; padding-inline: 0.5rem; white-space: nowrap; }
+  .q-rv-save-icon { display: none; }
+}
 .q-rv-media {
   display: block;
   width: 100%;
@@ -151,14 +171,6 @@
 .q-rv-chip-why::after { content: ""; position: absolute; inset: -0.5rem -0.35rem -0.5rem 0; }
 .q-rv-chip-why:hover, .q-rv-chip-why[data-state="open"] { color: var(--accent-11); background: var(--accent-a3); }
 .q-rv-chip-why:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
-.q-rv-suggest {
-  display: flex; flex-direction: column; gap: 0.5rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: var(--q-radius-control);
-  background: linear-gradient(135deg, var(--accent-a2), transparent 70%);
-  border: 1px dashed var(--accent-a6);
-}
-.q-rv-suggest-head { color: var(--accent-11); }
 .q-rv-pill {
   display: inline-flex; align-items: center; gap: 0.35rem;
   min-height: 1.75rem;

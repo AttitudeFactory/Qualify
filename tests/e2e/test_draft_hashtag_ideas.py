@@ -1,4 +1,4 @@
-"""m-25032581 (UX review): the draft editor's «Sugeridas para tu texto» on a phone and a
+"""m-25032581 (UX review): the draft editor's «Etiquetas para tu texto» (the panel) on a phone and a
 computer — «Mejor» only where the rule puts it, each idea's reason opened by touch and by
 keyboard, the chip's tap still adding the etiqueta, nothing wider than the screen.
 
@@ -35,14 +35,16 @@ def _chip(page: Any, tag: str) -> Any:
 @pytest.mark.parametrize("width", [360, 1280], ids=["telefono", "computador"])
 def test_best_marks_and_reasons_of_ai_ideas(app_server: str, context: Any, width: int) -> None:
     if os.environ.get("QUALIFY_E2E_BASE_URL"):
-        pytest.skip("needs the harness's own app (the stubbed «Sugerir con IA»)")
+        pytest.skip("needs the harness's own app (the stubbed «Sugerir etiquetas»)")
     page, tenant, user, _email = _business(app_server, context)
     page.set_viewport_size({"width": width, "height": 800})
     draft, _variant = _seed_piece(tenant, user)  # caption: «Ven por un café recién hecho.»
 
     page.goto(f"{app_server}/drafts/{draft}")
     page.get_by_role("button", name="Editar texto", exact=True).click()
-    page.get_by_role("button", name="Sugerir con IA", exact=True).click()
+    if width < 900:  # the phone's sheet starts folded: the ideas arrive in it
+        page.locator(".q-assist-peek").click()
+    page.get_by_role("button", name="Sugerir etiquetas", exact=True).click()
     expect(page.get_by_text("De tu tipo de negocio", exact=True)).to_be_visible()
     expect(page.get_by_text("De nicho", exact=True)).to_have_count(0)
     expect(page.get_by_text("De tu zona y tu marca", exact=True)).to_be_visible()
@@ -62,7 +64,7 @@ def test_best_marks_and_reasons_of_ai_ideas(app_server: str, context: Any, width
     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     assert overflow <= 0, f"horizontal overflow of {overflow}px at {width}px"
     layout = page.evaluate(
-        """() => ({panel: document.querySelector('.q-rv-suggest').clientWidth,
+        """() => ({panel: document.querySelector('.q-suggestion').clientWidth,
         rows: new Set([...document.querySelectorAll('.q-rv-idea')]
             .map(e => Math.round(e.getBoundingClientRect().top))).size})"""
     )

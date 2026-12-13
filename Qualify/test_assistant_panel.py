@@ -153,7 +153,7 @@ def test_using_a_suggestion_folds_the_sheet_and_focuses_the_field() -> None:
 
 def test_back_folds_an_open_sheet_before_leaving() -> None:
     keys = layout._ASSIST_KEYS
-    assert "popstate" in keys and "pushState" in keys and "history.back()" in keys
+    assert "__qAssistPop" in keys and "pushState" in keys and "leaveOurs()" in keys
     # Keyed to the address: a step's own pushState copies the state and must not count.
     assert "qAssistSheet === window.location.href" in keys
     assert "attributeFilter: ['data-sheet']" in keys
@@ -251,3 +251,206 @@ def test_an_idle_page_starts_closed_unless_the_owner_opened_it() -> None:
     NavState.toggle_assist_shown.fn(state, True)
     NavState.close_assist.fn(state)  # the × also forgets the explicit open
     assert state.assist_opened is False
+
+
+def test_revisar_publicacion_has_the_panel_only_while_editing_a_generated_piece() -> None:
+    """§11.12-h: «Etiquetas para tu texto» beside the work, never elsewhere."""
+    from Qualify import creative_pages as cp
+
+    shown = str(cp._assist_shown())
+    for needle in ("edit_mode", "detail_loading", "is_own_media", "kind"):
+        assert needle in shown
+    source = Path(cp.__file__).read_text(encoding="utf-8")
+    assert "assistant=rx.cond(_assist_shown(), draft_assistant())" in source
+    assert 'rx.cond(_assist_shown(), assistant_toggle(count="1"))' in source
+
+
+def test_etiquetas_card_wires_each_button_to_its_handler() -> None:
+    from Qualify import creative_pages as cp
+
+    panel = str(cp.draft_assistant())
+    assert _has(panel, "Etiquetas para tu texto") and _has(panel, "Sugerir etiquetas")
+    assert _has(panel, "Sugerir otra vez") and _has(panel, "Buscando etiquetas para tu texto")
+    # the three buttons call the same handlers as before: no new model call
+    assert panel.count("suggest_hashtags_ai") >= 2  # first ask and «Sugerir otra vez»
+    assert "add_all_ai_hashtags" in panel and "ai_best_button_label" in panel
+    assert cp.HASHTAG_INPUT_ID in panel and "fold_assist_sheet" in panel  # only «las mejores»
+    assert "ai_hashtags_note" in panel and "hashtag_count_label" in panel
+    # the owner's own tag field carries the id the card focuses; the CTA row does not
+    assert f'id:"{cp.HASHTAG_INPUT_ID}"' in str(cp._hashtags_field())
+    assert cp.HASHTAG_INPUT_ID not in str(cp._cta_field())
+
+
+def test_the_ai_block_left_the_work_but_palabras_de_tu_texto_stayed() -> None:
+    from Qualify import creative_pages as cp
+
+    work = str(cp._hashtags_field())
+    assert "suggest_hashtags_ai" not in work and "add_all_ai_hashtags" not in work
+    assert "Sugeridas para tu texto" not in work and "q-rv-suggest" not in work
+    assert _has(work, "Palabras de tu texto") and "hashtag_suggestions" in work
+    assert _has(work, "¿No sabes cuáles poner? Te las proponemos en «Qualify te sugiere».")
+
+
+def test_the_review_columns_follow_the_container_not_the_window() -> None:
+    from Qualify import creative_pages as cp
+
+    panel = str(cp._review_panel())
+    assert "q-rv-review-grid" in panel and "q-rv-review" in panel and "20rem" not in panel
+    css = (Path(cp.__file__).parent.parent / "assets" / "qualify-creative.css").read_text(
+        encoding="utf-8"
+    )
+    assert "container-type: inline-size" in css and "@container (min-width: 42rem)" in css
+    bar = str(cp._edit_actions())
+    assert "q-rv-save-actions" in bar and "q-rv-save-icon" in bar
+
+
+_HISTORY_HARNESS = r"""
+const log = [];
+const stack = [{href: '/a', state: {key: 'a', idx: 1}}, {href: '/b', state: {key: 'b', idx: 2}}];
+let at = 1, sheet = false, observer = null, router = 0;
+const listeners = [];
+const window = {
+  addEventListener(type, fn) { if (type === 'popstate') listeners.push(fn); },
+  matchMedia() { return {matches: false}; },
+};
+const sync = () => {
+  window.location = {href: stack[at].href};
+  window.history.state = stack[at].state;
+};
+const dispatch = () => {
+  sync();
+  const ev = {stopped: false, stopImmediatePropagation() { this.stopped = true; }};
+  // on `window` a browser runs them in the order they were added, capture or not
+  for (const fn of [...listeners]) if (!ev.stopped) fn(ev);
+};
+window.history = {
+  state: null,
+  pushState(state) {
+    stack.length = at + 1; stack.push({href: stack[at].href, state}); at++; sync();
+  },
+  go(n) { at += n; dispatch(); },
+  back() { this.go(-1); },
+};
+const phoneBack = () => { at--; dispatch(); };  // the browser's own, not a script's
+const peek = {offsetParent: {}, click() { setSheet(!sheet); }};
+const aside = {id: 'q-assist', getAttribute: () => (sheet ? 'true' : 'false')};
+const setSheet = (v) => { sheet = v; observer([{target: aside}]); };
+const document = {
+  documentElement: {},
+  addEventListener() {},
+  getElementById() { return null; },
+  querySelector(sel) {
+    if (sel.includes('data-sheet="true"')) return sheet ? peek : null;
+    return sel.includes('.q-assist-peek') ? peek : null;
+  },
+};
+class MutationObserver { constructor(cb) { observer = cb; } observe() {} }
+window.document = document;
+sync();
+%HOOK%
+// the router listens as the app starts: after the <head>, before the panel's script
+window.addEventListener('popstate', () => { router++; });
+%SCRIPT%
+"""
+
+
+def _history(steps: str) -> object:
+    from Qualify.test_route_history import _node
+    from Qualify.ui.layout import _ASSIST_KEYS, ASSIST_POP_HOOK
+
+    script = _HISTORY_HARNESS.replace("%HOOK%", ASSIST_POP_HOOK)
+    script = script.replace("%SCRIPT%", _ASSIST_KEYS) + steps
+    return _node(script + "\nconsole.log(JSON.stringify({router, sheet, at, len: stack.length}));")
+
+
+def test_our_own_history_pops_are_never_seen_by_the_router() -> None:
+    # opened then folded by the strip: the entry goes back, the router hears nothing
+    out = _history("setSheet(true); setSheet(false);")
+    assert out == {"router": 0, "sheet": False, "at": 1, "len": 3}
+    # the phone's «atrás» with the sheet open folds it, still unseen
+    out = _history("setSheet(true); phoneBack();")
+    assert out == {"router": 0, "sheet": False, "at": 1, "len": 3}
+    # foreign pops are seen: a jump to another address, and another idx
+    out = _history("setSheet(true); at = 0; dispatch();")
+    assert out["router"] == 1 and out["sheet"] is False
+    out = _history("setSheet(true); stack[1].state = {idx: 9}; phoneBack();")
+    assert out["router"] == 1
+    # a pop with no sheet of ours is the router's, as before
+    assert _history("at = 0; dispatch();")["router"] == 1
+
+
+def test_unmounting_with_the_sheet_open_takes_our_entry_back_only_while_on_it() -> None:
+    out = _history("setSheet(true); window.__qAssistUnmount();")
+    assert out["at"] == 1 and out["router"] == 0
+    # after a route change (another address on top) it does nothing
+    out = _history(
+        "setSheet(true); stack.push({href: '/c', state: {idx: 3}}); at = 3; sync();"
+        "window.__qAssistUnmount();"
+    )
+    assert out["at"] == 3 and out["router"] == 0
+    # …and the stale entry no longer swallows a later pop
+    out = _history(
+        "setSheet(true); stack.push({href: '/c', state: {idx: 3}}); at = 3; sync();"
+        "window.__qAssistUnmount(); at = 0; dispatch();"
+    )
+    assert out["router"] == 1
+
+
+def test_a_screen_going_back_with_the_sheet_open_skips_our_entry() -> None:
+    # a step's «Atrás», «‹ Por responder»: the entry under ours is the one they mean
+    for back in ("window.history.back();", "window.history.go(-1);"):
+        out = _history("setSheet(true); " + back)
+        assert out["at"] == 0 and out["router"] == 1 and out["sheet"] is False
+    # sheet folded: one step, as always
+    assert _history("window.history.back();")["at"] == 0
+
+
+def test_a_tap_on_the_edit_buttons_moves_the_focus_only_from_a_field() -> None:
+    from Qualify.test_route_history import _node
+    from Qualify.ui.layout import _KEEP_BAR_STILL
+
+    def prevented(tag: str, coarse: bool = True, inside: bool = True) -> object:
+        return _node(
+            "let on; const window = {matchMedia: () => ({matches: "
+            + str(coarse).lower()
+            + "})}; const document = {activeElement: {tagName: '"
+            + tag
+            + "'}, addEventListener: (t, f) => { on = f; }};"
+            + _KEEP_BAR_STILL
+            + "let hit = false; on({target: {closest: () => "
+            + str(inside).lower()
+            + "}, preventDefault() { hit = true; }}); console.log(JSON.stringify(hit));"
+        )
+
+    assert prevented("BODY") is True
+    assert prevented("TEXTAREA") is False  # its last letters go out on blur
+    assert prevented("BODY", coarse=False) is False
+    assert prevented("BODY", inside=False) is False
+
+
+def test_the_hook_is_inline_in_the_head_before_any_other_script() -> None:
+    from Qualify.Qualify import app
+    from Qualify.ui.layout import ASSIST_POP_HOOK
+
+    first = app.head_components[0]
+    assert ASSIST_POP_HOOK.split("(")[0] in str(first) and "Helmet" not in str(first)
+
+
+def test_the_panel_leaves_folded_and_without_its_extra_entry() -> None:
+    panel = str(assistant_panel(rx.text("idea")))
+    assert "on_unmount" in assistant_panel(rx.text("idea")).event_triggers
+    assert "__qAssistUnmount" in panel
+
+
+def test_review_panel_hides_while_made_and_ideas_scroll_the_field_into_view() -> None:
+    from Qualify import creative_pages as cp
+
+    shown = str(cp._assist_shown())
+    assert "is_drafting" in shown and "is_failed" in shown and "versions" in shown
+    panel = str(cp.draft_assistant())
+    assert "q-rv-hashtags" in panel and "scrollBy" in panel  # «las mejores» shows the field
+    assert _has(panel, "Las marcadas «Mejor» son las que más te sirven.")
+    work = str(cp._hashtags_field())
+    assert 'id:"q-rv-hashtags"' in work
+    assert _has(work, "Te las proponemos en «Qualify te sugiere».")
+    assert "q-rv-editbar" in str(cp._edit_actions())  # review-only: Variaciones keeps its own

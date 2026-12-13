@@ -897,6 +897,7 @@ def _guest_islands() -> rx.Component:
 def sidebar() -> rx.Component:
     return rx.el.nav(
         rx.script(_ZEN_SHORTCUT),
+        rx.script(_KEEP_BAR_STILL),
         # The liquid glass capsule and zen label (assets/qualify.css, "Liquid glass
         # menu"). A plain `<script async src>` rendered here rather than an
         # `rx.App(head_components=…)` entry: React 19 hoists an async script to the
@@ -1324,6 +1325,32 @@ ASSIST_LANDMARK = "Sugerencias de Qualify"
 ASSIST_CLOSE_LABEL = "Cerrar sugerencias"
 ASSIST_BODY_ID = "q-assist-body"
 
+# A phone's bottom bar hides while the focus is in an edit's buttons (qualify.css): a tap
+# that starts with no field focused would hide it under the finger, move the buttons and
+# lose the tap. So that press leaves the focus where it is. With a field focused the focus
+# must move (the field sends its last letters on blur), and the bar is already hidden.
+_KEEP_BAR_STILL = """
+if (!window.__qKeepBarStill) {
+  window.__qKeepBarStill = true;
+  document.addEventListener('mousedown', function (e) {
+    if (!window.matchMedia('(pointer: coarse)').matches || !e.target.closest) return;
+    var a = document.activeElement;
+    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if (e.target.closest('.q-rv-editbar button, .q-kit-section--open button')) {
+      e.preventDefault();
+    }
+  }, true);
+}
+"""
+
+# In the <head>, before the app's own scripts (`rx.App(head_components=…)`): listeners on
+# `window` run in the order they were added (capture does not change it), and the router
+# adds its own as the app starts. Only a listener already there can hide a pop from it.
+ASSIST_POP_HOOK = (
+    "window.addEventListener('popstate', function (e) {"
+    " if (window.__qAssistPop) window.__qAssistPop(e); });"
+)
+
 # Keys and clicks of the panel, registered once per document:
 # · Esc closes it when the focus is inside: the column's × (which sends the focus back
 #   to «Sugerencias»), or, for an open sheet, its strip (the focus stays on the strip).
@@ -1364,10 +1391,34 @@ if (!window.__qAssistKeys) {
   // The phone's «atrás» folds an open sheet before it leaves the page (§11.4, N5): an
   // opened sheet pushes one entry on the same address; «atrás» pops it and folds the
   // sheet; a sheet folded any other way (strip, ×, Esc, «Usar…») takes its entry back.
-  // shortcut: if the page unmounts or the route changes with the sheet open, its extra
-  // same-address entry stays (one «atrás» that looks like nothing); clean up with a
-  // route-change hook when this shows up in real use.
+  // Those pops are OURS and nobody else may see them: the router would read the new
+  // location and rerun the page's on_load (an edit in progress would close). `ours` is the
+  // entry we pushed and stand on (its address and the router's `idx`); `__qAssistPop`,
+  // called before the router by `ASSIST_POP_HOOK`, swallows the one pop that lands
+  // exactly one entry back from it. Any other pop goes through untouched.
+  // shortcut: a sheet open while another script pushes an entry of its own is not
+  // recognised as ours (the pop goes through, the sheet just folds); fix when seen.
   var popping = false;
+  var ours = null;
+  var leaving = false;
+  var onOurs = function () {
+    var st = window.history.state || {};
+    return !!ours && window.location.href === ours.href && st.qAssistSheet === ours.href;
+  };
+  // A screen that goes back by itself (a step's «Atrás», «‹ Por responder», a closing
+  // drawer…) means the entry under ours: with the sheet open it skips ours too.
+  var nativeGo = window.history.go.bind(window.history);
+  window.history.go = function (n) {
+    if (!(n < 0 && !leaving && onOurs())) { nativeGo(n); return; }
+    leaving = true;  // a fold or an unmount before this pop lands must not go back again
+    nativeGo(n - 1);
+  };
+  window.history.back = function () { window.history.go(-1); };
+  var leaveOurs = function () { if (!leaving) { leaving = true; nativeGo(-1); } };
+  var foldOpenSheet = function () {
+    var peek = shown('#q-assist[data-sheet="true"] .q-assist-peek');
+    if (peek) { popping = true; peek.click(); }
+  };
   new MutationObserver(function (records) {
     records.forEach(function (r) {
       var el = r.target;
@@ -1379,17 +1430,32 @@ if (!window.__qAssistKeys) {
       if (open && !mine && shown('#q-assist .q-assist-peek')) {
         window.history.pushState(
           Object.assign({}, st, {qAssistSheet: window.location.href}), '');
+        ours = {href: window.location.href, idx: st.idx};
       } else if (!open) {
         if (popping) popping = false;
-        else if (mine) window.history.back();
+        else if (mine) leaveOurs();
       }
     });
   }).observe(document.documentElement,
              {subtree: true, attributes: true, attributeFilter: ['data-sheet']});
-  window.addEventListener('popstate', function () {
-    var peek = shown('#q-assist[data-sheet="true"] .q-assist-peek');
-    if (peek) { popping = true; peek.click(); }
-  });
+  window.__qAssistPop = function (e) {
+    var o = ours;
+    ours = null;
+    leaving = false;
+    var st = window.history.state || {};
+    if (o && window.location.href === o.href && st.qAssistSheet !== o.href &&
+        st.idx === o.idx) {
+      e.stopImmediatePropagation();
+    }
+    foldOpenSheet();
+  };
+  // The panel leaving with its sheet open (Guardar, Cancelar, a card that goes away): take
+  // our entry back, but only while we still stand on it; after a route change do nothing.
+  window.__qAssistUnmount = function () {
+    popping = false;
+    if (!onOurs()) ours = null;
+    else leaveOurs();
+  };
   document.addEventListener('click', function (e) {
     var expand = e.target.closest ? e.target.closest('#q-zen-expand') : null;
     if (!expand || !window.matchMedia(RAIL_MQ).matches) return;
@@ -1469,6 +1535,11 @@ def assistant_panel(
         custom_attrs={"data-open": open_attr, "data-sheet": sheet_attr},
         # The panel mounts with each page: the sheet always starts folded (§11.4).
         on_mount=NavState.fold_assist_sheet,
+        # …and leaves folded: the server flag, and the extra history entry if still ours.
+        on_unmount=[
+            rx.call_script("window.__qAssistUnmount && window.__qAssistUnmount()"),
+            NavState.fold_assist_sheet,
+        ],
     )
 
 

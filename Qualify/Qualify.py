@@ -87,6 +87,7 @@ from .signals_page import signals_index
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tiktok_state import TikTokConnectionsState, TikTokDraftState
+from .ui.layout import ASSIST_POP_HOOK
 from .upload_route import upload_fallback
 from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
@@ -181,6 +182,8 @@ app = QualifyApp(
     # itself (`ui.layout.sidebar`, an async `<script>` React hoists), independent of
     # the Reflex version.
     head_components=[
+        # inline and first: it must listen before the router does (m-25249767)
+        rx.el.script(ASSIST_POP_HOOK),
         rx.script(src="/deck-drag.js"),
         rx.script(src="/rank-drag.js"),
         # m-24842964 (NAV-7): Reflex's own viewport meta plus `viewport-fit=cover`, so

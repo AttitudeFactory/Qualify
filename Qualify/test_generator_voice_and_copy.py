@@ -2454,11 +2454,12 @@ def test_the_piece_review_says_etiquetas_not_hashtags() -> None:
 
 
 def test_the_tag_suggestions_agree_with_etiquetas() -> None:
-    """CREAR-7 UX review: the suggestions block speaks of «etiquetas» in the feminine."""
-    from .creative_pages import _ai_hashtags
+    """CREAR-7 UX review: the suggestions card speaks of «etiquetas» in the feminine."""
+    from .creative_pages import draft_assistant
 
-    rendered = str(_ai_hashtags())
-    assert "Sugeridas para tu texto" in rendered
+    rendered = str(draft_assistant())
+    assert "Etiquetas para tu texto" in rendered
+    assert "Sugeridas para tu texto" not in rendered and "Sugerir con IA" not in rendered
     assert "Sugeridos" not in rendered
     assert "de nicho" not in rendered and "La IA" not in rendered
     # m-25032581 (UX review): the group heading speaks like the explanation above it
@@ -2469,9 +2470,9 @@ def test_the_tag_suggestions_agree_with_etiquetas() -> None:
 def test_each_ai_idea_opens_its_reason_by_touch_and_keyboard() -> None:
     """m-25032581 (UX review): the reason is not only a `title` (never shown on a phone):
     a real button next to each chip, with an accessible name, opens it in a popover."""
-    from .creative_pages import _ai_hashtags
+    from .creative_pages import draft_assistant
 
-    rendered = str(_ai_hashtags())
+    rendered = str(draft_assistant())
     assert 'className:"q-rv-chip-why",type:"button"' in rendered
     assert "Por qu\\u00e9 te sugerimos #" in rendered  # the compiled JS escapes «é»
     assert "RadixThemesPopover.Trigger" in rendered

@@ -1673,7 +1673,7 @@ de 0 a 360 px mientras el trabajo se estrecha; con movimiento reducido, cambio s
    dentro. Así siempre se ve lo que se está editando y el botón principal.
 
 Material opaco, radio 32 px arriba, asa visible de 36 × 4 px (decorativa) y el ✕. Abrir y cerrar:
-tocar la franja, el ✕, Esc o el «atrás» del celular (que cierra la hoja antes de salir, N5). Con el
+tocar la franja, el ✕, Esc o el «atrás» del celular (que cierra la hoja antes de salir, N5). La hoja abierta suma una entrada del historial en la misma dirección; ese «atrás» y el que la devuelve al plegar son nuestros y el enrutador no los ve (`ASSIST_POP_HOOK`, en la cabecera de la página para escuchar antes que él): si lo viera, recargaría la página y se perdería lo escrito. Si la hoja se va abierta (Guardar, Cancelar), se devuelve la entrada solo si seguimos sobre ella. Cuando la propia pantalla pide volver (`history.back()` de un paso, de «‹ Por responder») con la hoja abierta, se salta también esa entrada. Con el
 teclado del celular abierto, la hoja se pliega sola. Usar una sugerencia pliega la hoja y deja a la
 vista el campo que se llenó: en escritorio (puntero fino) con el foco en él; en pantalla táctil
 (`pointer: coarse`) **sin foco** —abriría el teclado sobre el texto elegido y escondería el pie
@@ -2091,6 +2091,41 @@ Quinta pantalla que pasa al panel, solo `/brand/kit`: los asistentes de primera 
   La barra y la hoja siguen apartadas mientras el foco esté dentro de la sección abierta
   (`.q-kit-section--open:focus-within`): si volvían al soltar el campo, se quedaban con el toque
   de «Cancelar» o «Guardar».
+
+### 11.12-h Historia 4: Revisar publicación (m-25249767)
+
+Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_assistant`, con
+`app_shell(assistant=…)` y `assistant_toggle` en el `page_header`). Capturas antes y después, a
+1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/revisar-publicacion/`](mockups/rediseno-copilot-glass/capturas/revisar-publicacion/).
+
+- **Lo que se mudó:** «Sugeridas para tu texto» (antes «Sugerir con IA», bajo el campo de etiquetas)
+  es ahora la tarjeta **«Etiquetas para tu texto»** (con ✦). Mismos controladores
+  (`suggest_hashtags_ai`, `add_all_ai_hashtags`): ninguna llamada nueva al modelo.
+  - Sin ideas: una línea de lo que se obtiene y «Sugerir etiquetas». **No pliega la hoja del
+    celular**: las ideas llegan a la hoja.
+  - Buscando: `loading_spinner` y «Buscando etiquetas para tu texto…», sin botones (no hay doble toque).
+  - Con ideas: los tres grupos (cada etiqueta se agrega con un toque; la «i» abre el motivo), la
+    cuenta («3 de 5 recomendadas», para ver el resultado de un toque con el trabajo tapado),
+    «Agregar las N mejores» (solo si queda alguna; pliega la hoja y enfoca el campo de etiquetas,
+    `fills`, y lleva el campo «Etiquetas» a la vista bajo el encabezado, sin animación si el dueño pidió menos movimiento) y «Sugerir otra vez» (siempre). Si ya se agregaron todas: «Ya agregaste todas las sugeridas.» La explicación es una línea: «Las marcadas «Mejor» son las que más te sirven.»
+    El aviso (`ai_hashtags_note`: error, sin texto, nada nuevo) sale en todo estado menos buscando.
+- **Lo que se quedó en el trabajo:** «Palabras de tu texto» (`hashtag_suggestions`) sale de las
+  palabras del propio texto, sin IA (nunca ofrece una ya elegida), y sigue visible aunque haya ideas: es parte de escribir las etiquetas. Debajo, una línea apagada:
+  «¿No sabes cuáles poner? Te las proponemos en «Qualify te sugiere».» «Pedir otra versión» es una
+  decisión del dueño sobre la publicación, no una ayuda.
+- **Sin panel ni botón:** fuera de la edición (solo se ve la publicación), mientras carga o se hace la publicación, si falló sin versiones que revisar, en una
+  pieza propia (`is_own_media`, nunca se edita) y en el video por partes (su vista es otra). El
+  contador es el número de tarjetas: 1.
+- **Respuesta tardía:** si el dueño cancela, cambia de versión o abre otra publicación mientras se
+  buscan las etiquetas, la respuesta se descarta (`_ai_hashtags_call`, que `_fill_edit_fields`
+  mueve) y el botón queda libre; abrir la publicación de nuevo también cura un aviso de «buscando»
+  que dejó un reinicio del servidor.
+- **Columnas por el espacio del trabajo** (`.q-rv-review`, consulta de contenedor, no el ancho de la ventana: el panel le quita 360 px): una columna bajo 42 rem; medios 20 rem + 2 rem de separación desde 42 rem y 24 rem + 2,5 rem desde 60 rem. En el celular «Cancelar» y «Guardar cambios» comparten fila (44 px de alto, sin íconos bajo 480 px).
+- **Celular:** la hoja de siempre (§11.4); el botón principal la pliega, «Sugerir etiquetas» no.
+  La barra de «Cancelar» y «Guardar cambios» queda encima del menú de abajo (antes la tapaba), y el
+  menú y la hoja siguen apartados mientras el foco esté en ella (`.q-rv-editbar:focus-within`, clase solo de esta barra: la de Variaciones no la tiene):
+  si volvían al soltar el campo, se quedaban con el toque. Sin un campo enfocado, el toque en esos
+  botones no mueve el foco (`_KEEP_BAR_STILL`, también en Tu marca): el menú no se esconde bajo el dedo.
 
 ### 11.13 Preguntas abiertas para el fundador
 

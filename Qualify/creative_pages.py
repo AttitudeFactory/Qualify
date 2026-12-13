@@ -20,12 +20,11 @@ from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
-from .creative_state import GENERATION_STAGES, CreativeState
+from .creative_state import GENERATION_STAGES, CreativeState, _scroll_field_into_view
 from .creative_vm import (
     AI_LABEL_HINT,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
-    BEST_IDEAS_EXPLAINED,
     FINISH_GALLERY_MANY,
     FINISH_GALLERY_ONE,
     HARD_RULES_HINT,
@@ -79,6 +78,8 @@ from .story_mark_ui import (
 )
 from .ui import (
     app_shell,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
     choice_card,
@@ -90,6 +91,7 @@ from .ui import (
     progress_panel,
     signal_pill,
     skeleton_rows,
+    suggestion_card,
     tone_badge,
 )
 from .ui import tokens as T
@@ -1893,23 +1895,26 @@ def _edit_actions() -> rx.Component:
                 ),
                 rx.flex(
                     rx.button(
-                        rx.icon("x", size=15),
+                        rx.icon("x", size=15, class_name="q-rv-save-icon"),
                         "Cancelar",
                         variant="soft",
                         color_scheme="gray",
                         on_click=CreativeState.cancel_edit,
                         disabled=CreativeState.edit_saving,
                         size="2",
+                        min_height=T.TAP,
                     ),
                     rx.button(
-                        rx.icon("check", size=15),
+                        rx.icon("check", size=15, class_name="q-rv-save-icon"),
                         "Guardar cambios",
                         on_click=CreativeState.save_edit,
                         loading=CreativeState.edit_saving,
                         disabled=CreativeState.edit_conflict,
                         size="2",
+                        min_height=T.TAP,
                     ),
                     gap="0.75rem",
+                    class_name="q-rv-save-actions",
                 ),
                 align="center",
                 justify="between",
@@ -1937,7 +1942,7 @@ def _edit_actions() -> rx.Component:
                     align_items="start",
                 ),
             ),
-            class_name="q-rv-savebar q-rv-savebar--editing",
+            class_name="q-rv-savebar q-rv-savebar--editing q-rv-editbar",
         ),
         rx.cond(
             draft.can_edit,
@@ -2012,8 +2017,10 @@ def _read_text(value: rx.Var[str], empty: str, *, multiline: bool = False) -> rx
     )
 
 
-def _rv_section(*children: rx.Component) -> rx.Component:
-    return rx.box(*children, class_name="q-rv-section")
+def _rv_section(*children: rx.Component, section_id: str | None = None) -> rx.Component:
+    return rx.box(
+        *children, class_name="q-rv-section", **({"id": section_id} if section_id else {})
+    )
 
 
 def _removable_chip(label: rx.Var[str], on_remove, *, prefix: str = "") -> rx.Component:
@@ -2071,9 +2078,11 @@ def _add_chip(
     )
 
 
-def _add_row(value, on_change, on_add, placeholder: str, icon: str) -> rx.Component:
+def _add_row(
+    value, on_change, on_add, placeholder: str, icon: str, input_id: str | None = None
+) -> rx.Component:
     """A field to type one more item and the button that adds it — the same pair for
-    hashtags and calls to action."""
+    hashtags and calls to action. ``input_id`` lets a panel card focus the field."""
     return rx.hstack(
         rx.input(
             rx.input.slot(rx.icon(icon, size=13)),
@@ -2082,6 +2091,7 @@ def _add_row(value, on_change, on_add, placeholder: str, icon: str) -> rx.Compon
             placeholder=placeholder,
             size="2",
             flex="1",
+            **({"id": input_id} if input_id else {}),
         ),
         rx.button(
             rx.icon("plus", size=15),
@@ -2173,89 +2183,136 @@ def _idea_group(icon: str, title: str, ideas) -> rx.Component:
     )
 
 
-def _ai_hashtags() -> rx.Component:
-    """«Sugerir con IA»: hashtags for the whole caption — popular, niche, local/brand —
-    grounded in tags seen on real posts. The reason is on each chip's tooltip."""
-    return rx.box(
-        rx.flex(
+HASHTAG_INPUT_ID = "q-rv-hashtag-input"
+HASHTAG_SECTION_ID = "q-rv-hashtags"
+
+#: What «Etiquetas para tu texto» says before there are ideas (the «Mejor» sentence means
+#: nothing until then) and, with ideas, what «Mejor» is.
+BEST_IDEAS_SHORT = "Las marcadas «Mejor» son las que más te sirven."
+_HASHTAG_IDEAS_INTRO = (
+    "Leemos tu texto y te proponemos etiquetas populares, de tu tipo de negocio y de tu zona."
+)
+
+
+def _text_words() -> rx.Component:
+    """«Palabras de tu texto»: tags from the caption's own words — local, no AI, so it stays
+    in the work (§11.12-h)."""
+    return rx.cond(
+        CreativeState.hashtag_suggestions.length() > 0,
+        rx.vstack(
             rx.hstack(
-                rx.icon("sparkles", size=14),
-                rx.vstack(
-                    rx.text("Sugeridas para tu texto", size="2", weight="bold"),
-                    rx.text(
-                        BEST_IDEAS_EXPLAINED,
-                        size="1",
-                        color=T.TEXT_MUTED,
-                    ),
-                    spacing="0",
-                ),
-                align="start",
-                spacing="2",
-                flex="1",
-                min_width="14rem",
+                rx.icon("text-search", size=12),
+                rx.text("Palabras de tu texto", size="1", weight="bold"),
+                align="center",
+                spacing="1",
+                class_name="q-rv-group-head",
             ),
             rx.flex(
-                rx.cond(
-                    CreativeState.ai_best_pending_count > 0,
-                    rx.button(
-                        rx.icon("list-plus", size=15),
-                        CreativeState.ai_best_button_label,
-                        size="2",
-                        variant="soft",
-                        color_scheme="gray",
-                        on_click=CreativeState.add_all_ai_hashtags,
-                    ),
+                rx.foreach(
+                    CreativeState.hashtag_suggestions,
+                    lambda tag: _add_chip(tag, CreativeState.add_hashtag(tag), prefix="#"),
                 ),
-                rx.button(
-                    rx.icon("sparkles", size=15),
-                    rx.cond(
-                        CreativeState.ai_hashtags.length() > 0, "Sugerir otra vez", "Sugerir con IA"
-                    ),
-                    size="2",
-                    variant="soft",
-                    loading=CreativeState.ai_hashtags_loading,
-                    on_click=CreativeState.suggest_hashtags_ai,
-                ),
-                gap="0.75rem",
                 wrap="wrap",
+                gap="0.4rem",
             ),
-            align="center",
-            justify="between",
-            gap="0.75rem",
-            wrap="wrap",
+            spacing="1",
             width="100%",
         ),
-        rx.cond(
-            CreativeState.ai_hashtags_note != "",
-            rx.text(CreativeState.ai_hashtags_note, size="1", color=T.TEXT_MUTED),
+    )
+
+
+def _hashtag_ideas_card(*body: rx.Component, **buttons) -> rx.Component:
+    return suggestion_card(
+        "Etiquetas para tu texto",
+        rx.vstack(
+            *body,
+            rx.cond(
+                CreativeState.ai_hashtags_note != "",
+                rx.text(CreativeState.ai_hashtags_note, size="1", color=T.TEXT_MUTED),
+            ),
+            spacing="2",
+            width="100%",
         ),
+        **buttons,
+    )
+
+
+def _hashtag_ideas() -> rx.Component:
+    return rx.vstack(
+        rx.text(CreativeState.hashtag_count_label, size="1", weight="bold"),
+        rx.text(BEST_IDEAS_SHORT, size="1", color=T.TEXT_MUTED),
         _idea_group("flame", HASHTAG_KIND_LABELS["popular"], CreativeState.ai_popular),
         _idea_group("target", HASHTAG_KIND_LABELS["nicho"], CreativeState.ai_niche),
         _idea_group("map-pin", HASHTAG_KIND_LABELS["marca"], CreativeState.ai_brand),
         rx.cond(
-            (CreativeState.ai_hashtags.length() == 0)
-            & (CreativeState.hashtag_suggestions.length() > 0),
-            rx.vstack(
+            CreativeState.ai_pending_count == 0,
+            rx.text("Ya agregaste todas las sugeridas.", size="1", color=T.TEXT_MUTED),
+        ),
+        spacing="3",
+        width="100%",
+    )
+
+
+def draft_assistant() -> rx.Component:
+    """«Qualify te sugiere» on «Revisar publicación» (§11.12-h): «Etiquetas para tu texto» —
+    hashtags for the whole caption (popular, niche, local/brand) grounded in tags seen on real
+    posts. The ideas arrive in the panel, so «Sugerir etiquetas» never folds the phone's sheet;
+    «Agregar las N mejores» does, and the focus goes to the tag field."""
+    has_ideas = CreativeState.ai_hashtags.length() > 0
+    other = {"on_other": CreativeState.suggest_hashtags_ai, "other_label": "Sugerir otra vez"}
+    return assistant_panel(
+        rx.cond(
+            CreativeState.ai_hashtags_loading,
+            suggestion_card(
+                "Etiquetas para tu texto",
                 rx.hstack(
-                    rx.icon("text-search", size=12),
-                    rx.text("Palabras de tu texto", size="1", weight="bold"),
+                    loading_spinner("sm"),
+                    rx.text("Buscando etiquetas para tu texto…", size="2", color=T.TEXT_MUTED),
+                    spacing="2",
                     align="center",
-                    spacing="1",
-                    class_name="q-rv-group-head",
+                    role="status",
                 ),
-                rx.flex(
-                    rx.foreach(
-                        CreativeState.hashtag_suggestions,
-                        lambda tag: _add_chip(tag, CreativeState.add_hashtag(tag), prefix="#"),
+            ),
+            rx.cond(
+                has_ideas,
+                rx.cond(
+                    CreativeState.ai_best_pending_count > 0,
+                    _hashtag_ideas_card(
+                        _hashtag_ideas(),
+                        use_label=CreativeState.ai_best_button_label,
+                        # `fills` only focuses: the field is also brought into view
+                        on_use=[
+                            CreativeState.add_all_ai_hashtags,
+                            _scroll_field_into_view(HASHTAG_SECTION_ID),
+                        ],
+                        fills=HASHTAG_INPUT_ID,
+                        **other,
                     ),
-                    wrap="wrap",
-                    gap="0.4rem",
+                    _hashtag_ideas_card(_hashtag_ideas(), **other),
                 ),
-                spacing="1",
-                width="100%",
+                _hashtag_ideas_card(
+                    rx.text(_HASHTAG_IDEAS_INTRO),
+                    use_label="Sugerir etiquetas",
+                    on_use=CreativeState.suggest_hashtags_ai,
+                ),
             ),
         ),
-        class_name="q-rv-suggest",
+        count="1",
+    )
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
+    help to give (§11.12-h)."""
+    return (
+        CreativeState.edit_mode
+        & CreativeState.draft
+        & ~CreativeState.detail_loading
+        & ~CreativeState.draft.is_own_media
+        & ~_is_parts_parent()
+        # no editor on screen while it is made, or when it failed with nothing to review
+        & ~CreativeState.draft.is_drafting
+        & ~(CreativeState.draft.is_failed & (CreativeState.draft.versions.length() == 0))
     )
 
 
@@ -2293,12 +2350,19 @@ def _hashtags_field() -> rx.Component:
                     CreativeState.add_typed_hashtag,
                     "Escribe una etiqueta, por ejemplo: shawarma",
                     "hash",
+                    HASHTAG_INPUT_ID,
                 ),
-                _ai_hashtags(),
+                _text_words(),
+                rx.text(
+                    "¿No sabes cuáles poner? Te las proponemos en «Qualify te sugiere».",
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
                 spacing="3",
                 width="100%",
             ),
         ),
+        section_id=HASHTAG_SECTION_ID,
     )
 
 
@@ -2722,32 +2786,27 @@ def _review_panel() -> rx.Component:
             wrap="wrap",
             gap="0.5rem",
         ),
-        # A grid, not a flex row: from `md` up the media gets its own track and a real
-        # gutter, so the video never touches the form; on phones it stacks, media first.
+        # A grid by the room the work really has (a container query, not the window: the
+        # «Qualify te sugiere» column narrows it): wide enough, the media gets its own track
+        # and a real gutter; narrower, it stacks, media first. See `.q-rv-review`.
         rx.box(
             rx.box(
-                _media_column(),
-                # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
-                # to finish it from «Descargar» (iPhone), right under its picture
-                story_page_phone_actions(draft.draft_id),
-                # m-25019220: a view-only upload is Instagram's copy — said by its picture
-                rx.cond(
-                    draft.view_only_note != "",
-                    rx.box(callout(draft.view_only_note, "info"), margin_top="0.75rem"),
+                rx.box(
+                    _media_column(),
+                    # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
+                    # to finish it from «Descargar» (iPhone), right under its picture
+                    story_page_phone_actions(draft.draft_id),
+                    # m-25019220: a view-only upload is Instagram's copy — said by its picture
+                    rx.cond(
+                        draft.view_only_note != "",
+                        rx.box(callout(draft.view_only_note, "info"), margin_top="0.75rem"),
+                    ),
+                    class_name="q-rv-stage",
                 ),
-                class_name="q-rv-stage",
+                rx.box(_variant_editor(), min_width="0", width="100%"),
+                class_name="q-rv-review-grid",
             ),
-            rx.box(_variant_editor(), min_width="0", width="100%"),
-            display="grid",
-            grid_template_columns=rx.breakpoints(
-                initial="minmax(0, 1fr)",
-                md="20rem minmax(0, 1fr)",
-                xl="24rem minmax(0, 1fr)",
-            ),
-            column_gap=rx.breakpoints(initial="0", md="2rem", xl="2.5rem"),
-            row_gap="1.5rem",
-            align_items="start",
-            width="100%",
+            class_name="q-rv-review",
         ),
         rx.cond(
             draft.blocking_reason,
@@ -3565,6 +3624,7 @@ def draft_detail_index() -> rx.Component:
         page_header(
             "Revisar publicación",
             "Tú decides qué sale con el nombre de tu marca.",
+            rx.cond(_assist_shown(), assistant_toggle(count="1")),
             kicker=ficha_back_link(),
         ),
         _padded(
@@ -3617,6 +3677,7 @@ def draft_detail_index() -> rx.Component:
                 ),
             ),
         ),
+        assistant=rx.cond(_assist_shown(), draft_assistant()),
     )
 
 
