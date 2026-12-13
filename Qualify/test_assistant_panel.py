@@ -164,6 +164,9 @@ def test_compact_empty_state_and_more_options() -> None:
 
     compact = str(empty_state("pen-line", "Vacío", "Algo", compact=True))
     assert '"h3"' in compact and "4rem" not in compact
+    assert (
+        str(empty_state("pen-line", "Título", "Algo")).count('["textAlign"] : "center"') == 2
+    )  # title + body
     folded = str(
         more_options(
             rx.text("dentro"), is_open=rx.Var.create(False), on_toggle=rx.toast("t"), hint="pista"

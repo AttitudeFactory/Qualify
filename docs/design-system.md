@@ -2140,6 +2140,22 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - **Casillas:** la caja queda a la altura de su texto (clase `q-check-tall`,
   para las casillas con `min_height` de 44 px).
 
+### 11.12-j Historia 4: Inicio (m-25249767)
+
+`/` ya usa las tarjetas, los botones y el estado vacío del estilo nuevo.
+
+- **Sin panel ni botón «Sugerencias».** Todo lo que hay son conteos y reglas fijas, sin IA.
+- **Las tarjetas de una fila miden lo mismo:** `_card_link` pasa `height="100%"` al enlace y a la
+  tarjeta, así que una etiqueta de dos líneas no desiguala la fila.
+- **Un botón por acción:** la semana tranquila cede «Crear publicación» cuando «Todo al día» ya lo
+  ofrece (`~HomeState.all_clear`), y «Conecta tu Instagram para ver esto» va sin botón porque el
+  paso pendiente de arriba ya lleva a «Tus redes».
+- **En Inicio, un enlace que parece botón es un solo elemento** (`rx.button(rx.link(...), as_child=True)`):
+  una sola parada de teclado y HTML válido. Lleva `_hover` con `--accent-contrast`: el color de
+  enlace de `rx.link` no se lee sobre el botón.
+- **Los títulos de `empty_state` van centrados** en todas las pantallas, también si ocupan dos
+  líneas en el celular.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

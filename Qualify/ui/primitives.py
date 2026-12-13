@@ -393,7 +393,12 @@ def empty_state(
     return rx.center(
         rx.vstack(
             rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
-            rx.heading(title, size="3" if compact else "5", as_="h3" if compact else "h2"),
+            rx.heading(
+                title,
+                size="3" if compact else "5",
+                as_="h3" if compact else "h2",
+                text_align="center",
+            ),
             rx.text(
                 description,
                 size="2",
