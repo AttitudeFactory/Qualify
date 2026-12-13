@@ -30,7 +30,7 @@ from .story_mark_vm import (
     UPLOAD_STORY_SAVE,
     UPLOAD_STORY_TITLE,
 )
-from .ui import app_shell, callout, empty_state, page_body, page_header, skeleton_rows
+from .ui import app_shell, button_link, callout, empty_state, page_body, page_header, skeleton_rows
 from .ui import tokens as T
 
 KIND_LABEL = "Tipo"
@@ -97,6 +97,7 @@ def _empty() -> rx.Component:
                 FILTER_EMPTY_ACTION,
                 variant="soft",
                 size="2",
+                min_height=T.TAP,
                 on_click=GalleryState.clear_approved_filters,
             ),
         ),
@@ -104,7 +105,7 @@ def _empty() -> rx.Component:
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
-            action=rx.link(rx.button(EMPTY_ACTION, size="3"), href="/drafts"),
+            action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
         ),
     )
 
@@ -128,22 +129,18 @@ def _posts() -> rx.Component:
                 class_name="q-gallery q-gallery--cards",
             ),
             rx.cond(
-                GalleryState.error != "",
-                rx.fragment(),
-                rx.cond(
-                    GalleryState.approved_visible_count > 0,
-                    rx.vstack(
-                        rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
-                        rx.box(
-                            rx.foreach(GalleryState.approved_visible, _approved_card),
-                            class_name="q-gallery q-gallery--cards",
-                        ),
-                        spacing="2",
-                        width="100%",
-                        align_items="start",
+                GalleryState.approved_visible_count > 0,
+                rx.vstack(
+                    rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    rx.box(
+                        rx.foreach(GalleryState.approved_visible, _approved_card),
+                        class_name="q-gallery q-gallery--cards",
                     ),
-                    _empty(),
+                    spacing="2",
+                    width="100%",
+                    align_items="start",
                 ),
+                rx.cond(GalleryState.error != "", rx.fragment(), _empty()),
             ),
         ),
     )

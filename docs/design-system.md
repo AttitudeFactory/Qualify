@@ -2172,6 +2172,16 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - **Las etiquetas de la tarjeta conservan su ancho** (no se estiran por la columna), y el
   resplandor «caliente/frío» solo sale junto a su palabra («Por probar» / «Ya probada»).
 
+### 11.12-l Historia 4: Aprobados (m-25249767)
+
+- Sin panel ni botón «Sugerencias»: esta pantalla no tiene ayuda de IA.
+- Si falla una recarga, las tarjetas que ya estaban siguen a la vista; arriba dice «No pudimos actualizar
+  la lista» con «Reintentar» (también en «Por aprobar»).
+- En «Stickers y videos», cómo mandarlos va antes de las temporadas.
+- «Por probar» / «Ya probada» va abajo a la derecha de la foto y el estado arriba a la izquierda, para que no choquen.
+- No se repite lo que la pantalla ya dice: sin «Aprobado» en los stickers y sin «En calendario» junto a «Programada».
+- Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

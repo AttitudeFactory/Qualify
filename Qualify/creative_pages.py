@@ -1140,7 +1140,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             rx.flex(
                 rx.text(post.card_media_label, size="1", color=T.TEXT_MUTED),
                 rx.cond(
-                    post.in_calendar,
+                    post.in_calendar & (post.card_state != "scheduled"),
                     rx.box(
                         rx.icon("calendar-check", size=11), "En calendario", class_name="q-gmeta"
                     ),

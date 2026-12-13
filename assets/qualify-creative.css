@@ -250,7 +250,7 @@
 .q-gcard-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, var(--black-a7), transparent 35%, transparent 65%, var(--black-a7)); }
 .q-gcard-tl { position: absolute; top: 0.6rem; left: 0.6rem; }
 .q-gcard-bl { position: absolute; bottom: 0.6rem; left: 0.6rem; }
-.q-gcard-media .q-temp--big { position: absolute; top: 0.6rem; right: 0.6rem; }
+.q-gcard-media .q-temp--big { position: absolute; bottom: 0.6rem; right: 0.6rem; }
 .q-temp--big { padding: 0.3rem 0.7rem 0.3rem 0.55rem; font-size: 0.8rem; gap: 0.3rem; }
 
 /* The chips laid over a card's picture. No backdrop blur anywhere in the grid (plan D5):

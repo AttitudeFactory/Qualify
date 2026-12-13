@@ -900,6 +900,55 @@ def test_the_list_has_no_link_wrapping_a_button_and_only_a_worded_glow() -> None
     assert 'rx.cond(post.history_word != "", " q-chip-temp' in inspect.getsource(cp._gallery_card)
 
 
+def test_aprobados_keeps_its_cards_on_a_failed_reload_and_wraps_no_button_in_a_link() -> None:
+    import inspect
+
+    from . import approved_page, seasonal_ui
+    from . import creative_pages as cp
+
+    posts = "".join(inspect.getsource(approved_page._posts).split())
+    # cards first; a failed load only silences the empty state
+    assert "approved_visible_count>0," in posts
+    assert posts.index("approved_visible_count>0") < posts.index('GalleryState.error!=""', 100)
+    assert 'rx.cond(GalleryState.error!="",rx.fragment(),_empty())' in posts
+    for fn in (approved_page._empty, seasonal_ui._create_link):
+        assert "button_link(" in inspect.getsource(fn), fn.__name__
+    card = "".join(inspect.getsource(cp._gallery_card).split())
+    assert 'post.in_calendar&(post.card_state!="scheduled")' in card
+
+
+async def test_a_failed_reload_says_the_cards_may_be_old(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from . import gallery_state as gs
+
+    def boom(_tenant):
+        raise RuntimeError
+
+    async def auth(_self, _cls):
+        return SimpleNamespace(session_tenant_id="7b0f0f52-3c11-4c53-9d3c-0d1f0e1f2a3b")
+
+    monkeypatch.setattr(gs, "load_gallery", boom)
+    monkeypatch.setattr(GalleryState, "get_state", auth)
+    approved = build_post_option(
+        post_id="p1",
+        title="Pan",
+        caption_excerpt="",
+        thumbnail_url="",
+        category="galeria",
+        approval="approved",
+        detail_href="",
+        is_publishable=True,
+        unpublishable_reason="",
+        gallery_state="schedulable",
+    )
+    for posts, text in (([], gs.APPROVED_LOAD_FAILED), ([approved], gs.RELOAD_FAILED)):
+        state = GalleryState()
+        state.route, state.posts = gs.APPROVED_ROUTE, posts
+        _ = [event async for event in GalleryState._fetch(state)]
+        assert state.error == text and state.posts == posts
+
+
 def test_seasonal_ui_has_no_unitless_gap() -> None:
     import re
     from pathlib import Path
