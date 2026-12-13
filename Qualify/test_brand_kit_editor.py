@@ -796,7 +796,8 @@ def test_the_phone_bar_stays_away_while_the_open_section_has_the_focus() -> None
     the same class the page puts on the open section keeps the bar and the sheet away."""
     css = " ".join((Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8").split())
     assert (
-        ".q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open):focus-within) "
+        ".q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open, "
+        ".q-rv-editbar):focus-within) "
         ":is(.q-bottom-bar, .q-step-slot)" in css
     )
     assert "q-kit-section--open" in str(brand_edit_index())

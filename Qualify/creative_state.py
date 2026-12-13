@@ -394,8 +394,9 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         " const head = " + pinned_header_js("field.closest('main')") + ";"
         " const floor = head ? head.getBoundingClientRect().bottom : 0;"
         " const delta = field.getBoundingClientRect().top - floor - 12;"
+        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
         " if (smooth || Math.abs(delta) > 4) {"
-        " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
+        " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
         " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
     )
@@ -2278,11 +2279,14 @@ class CreativeState(rx.State):
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
     edit_hashtag_query: str = ""
-    # «Sugerir con IA»: Claude reads the WHOLE caption and proposes a mix of popular,
+    # «Sugerir etiquetas»: Claude reads the WHOLE caption and proposes a mix of popular,
     # niche and local/brand hashtags, grounded in the catalog (`hashtags.caption`).
     ai_hashtags: list[HashtagIdeaVM] = []
     ai_hashtags_loading: bool = False
     ai_hashtags_note: str = ""
+    # Which call of «Sugerir etiquetas» may still land: every new call and every reset of
+    # the suggestions (`_fill_edit_fields`) moves it, so a late answer finds it changed.
+    _ai_hashtags_call: int = 0
     # The CTA field holds several calls to action (`cta_list`); this is the one typed.
     edit_cta_query: str = ""
     # The review decision asks before discarding: "reject" / "regenerate" while the
@@ -2435,7 +2439,7 @@ class CreativeState(rx.State):
 
     @rx.event(background=True)
     async def suggest_hashtags_ai(self):
-        """«Sugerir con IA»: the whole caption to Claude, with the catalog's real tags for
+        """«Sugerir etiquetas»: the whole caption to Claude, with the catalog's real tags for
         its words (and how often they were seen) as grounding."""
         async with self:
             if self.ai_hashtags_loading:
@@ -2446,12 +2450,25 @@ class CreativeState(rx.State):
                 return
             self.ai_hashtags_loading = True
             self.ai_hashtags_note = ""
-        ids = await self._session_ids()
+            self._ai_hashtags_call += 1
+            call = self._ai_hashtags_call
+        try:
+            ids = await self._session_ids()
+        except Exception as exc:  # noqa: BLE001 — the button must never stay stuck
+            logger.warning("caption hashtags: session failed: %s", type(exc).__name__)
+            async with self:
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
+            return
         api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
         if not api_key:
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = "Las sugerencias con IA no están disponibles ahora mismo."
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = "Las sugerencias no están disponibles ahora mismo."
             return
 
         def run() -> list[HashtagIdeaVM]:
@@ -2531,12 +2548,15 @@ class CreativeState(rx.State):
         except Exception as exc:  # noqa: BLE001 — the editor keeps working without it
             logger.warning("caption hashtags failed: %s", type(exc).__name__)
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = (
-                    "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
-                )
+                if self._ai_hashtags_call == call:  # else: another text, nothing to say
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
             return
         async with self:
+            if self._ai_hashtags_call != call:  # the owner left this text meanwhile
+                return
             self.ai_hashtags = ideas
             self.ai_hashtags_loading = False
             self.ai_hashtags_note = "" if ideas else "No hubo sugerencias nuevas para este texto."
@@ -18096,6 +18116,10 @@ class CreativeState(rx.State):
         )
 
     def _fill_edit_fields(self) -> None:
+        # Suggestions belong to the text they were made for: a call still on its way is
+        # dropped and the button freed (also heals a flag a server restart left on).
+        self._ai_hashtags_call += 1
+        self.ai_hashtags_loading = False
         for variant in self.draft.variants if self.draft is not None else ():
             if variant.variant_id == self.selected_variant_id:
                 self.edit_hook = variant.hook
@@ -18106,7 +18130,6 @@ class CreativeState(rx.State):
                 self.edit_ads_cta_type = variant.ads_cta_type
                 self.edit_ads_destination_url = variant.ads_destination_url
                 self.edit_blocking = list(variant.failure_labels)
-                # Suggestions belong to the text they were made for.
                 self.ai_hashtags = []
                 self.ai_hashtags_note = ""
                 self.edit_catalog_tags = []
