@@ -318,6 +318,7 @@ def story_review() -> rx.Component:
                     on_change=S.accept_charge,
                     disabled=S.busy | S.paid_operation_locked | S.checks_block_confirmation,
                     min_height="44px",
+                    class_name="q-check-tall",
                 ),
                 spacing="3",
                 width="100%",

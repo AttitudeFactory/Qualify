@@ -130,7 +130,9 @@ def test_use_suggestion_fills_the_total_and_moves_dates_only_when_said() -> None
     context = AudienceContext()
     context.form = form("25000", end="2027-01-12T09:00")
     context._budget_suggestion = general(days=2)
-    PromotionState.use_budget_suggestion.fn(context)
+    event = PromotionState.use_budget_suggestion.fn(context)
+    # a touch screen lights the field instead of focusing it: the step's foot stays
+    assert "q-filled-flash" in str(event) and "scrollIntoView" in str(event)
     assert context.form.budget == "140000" and context.form.end_local == "2027-01-17T09:00"
     assert not context.review.review_id  # the amount changed: review again
     context.form = form("25000", end="2027-01-20T09:00")  # 10 days: dates stay

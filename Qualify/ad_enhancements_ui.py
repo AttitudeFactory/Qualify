@@ -18,6 +18,7 @@ def _permission(key: str) -> rx.Component:
             on_change=lambda checked: S.change(key, checked),
             disabled=S.loading | S.saving | ~S.policy.loaded,
             min_height="44px",
+            class_name="q-check-tall",
             width="100%",
         ),
         rx.text(FEATURE_DESCRIPTIONS[key], size="2", color=T.TEXT_MUTED),
