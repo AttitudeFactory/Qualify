@@ -89,6 +89,7 @@ from .tenant import tenant_uuid
 logger = logging.getLogger(__name__)
 
 _NO_TENANT = "No hay una sesión activa. Vuelve a iniciar sesión."
+RELOAD_FAILED = "No pudimos actualizar la lista. Lo que ves puede no estar al día."
 _LOAD_FAILED = "No pudimos cargar tus publicaciones. Inténtalo de nuevo."
 #: m-24986801 (spec §3): «Aprobados» says what it could not bring, and offers «Reintentar».
 APPROVED_LOAD_FAILED = "No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento."
@@ -570,7 +571,11 @@ class GalleryState(rx.State):
             logger.error("gallery load failed: %s", type(exc).__name__)
             async with self:
                 self.loading = False
-                self.error = APPROVED_LOAD_FAILED if self.route == APPROVED_ROUTE else _LOAD_FAILED
+                approved = self.route == APPROVED_ROUTE
+                if self.approved_count if approved else self.pending_count:
+                    self.error = RELOAD_FAILED  # the cards stay on screen
+                else:
+                    self.error = APPROVED_LOAD_FAILED if approved else _LOAD_FAILED
             return
         async with self:
             self.posts = list(data.posts)

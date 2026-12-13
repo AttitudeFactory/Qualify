@@ -23,7 +23,6 @@ from .seasonal_vm import (
     APPROVE_READY_LABEL,
     APPROVED_EMPTY_TEXT,
     APPROVED_EMPTY_TITLE,
-    APPROVED_PILL,
     ARCHIVE_LABEL,
     ARCHIVED_TITLE,
     BACK_LABEL,
@@ -78,6 +77,7 @@ from .seasonal_vm import (
     SeasonVM,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     choice_card,
@@ -632,7 +632,6 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
             rx.flex(
                 tone_badge(item.kind_label, "info"),
                 rx.cond(item.heavy, signal_pill(HEAVY_PILL, "warn")),
-                rx.cond(item.approved, signal_pill(APPROVED_PILL, "ok")),
                 wrap="wrap",
                 spacing="1",
             ),
@@ -804,14 +803,10 @@ def _load_error() -> rx.Component:
 
 def _create_link() -> rx.Component:
     """«Crear para esta temporada»: opens the flow in Tu marca (`?crear=temporada`)."""
-    return rx.button(
-        rx.link(
-            rx.icon("plus", size=T.ICON_SM),
-            CREATE_LABEL,
-            href=CREATE_HREF,
-            underline="none",
-        ),
-        as_child=True,
+    return button_link(
+        rx.icon("plus", size=T.ICON_SM),
+        CREATE_LABEL,
+        href=CREATE_HREF,
         size="2",
         min_height=T.TAP,
     )
@@ -887,7 +882,15 @@ def _send_hint() -> rx.Component:
     """Where the approved ones are used: inside a WhatsApp chat (spec §3)."""
     return rx.flex(
         rx.text(SEND_HINT, size="2", color=T.TEXT_MUTED),
-        rx.link(SEND_LINK_LABEL, href=SEND_LINK_HREF, size="2", weight="medium"),
+        rx.link(
+            SEND_LINK_LABEL,
+            href=SEND_LINK_HREF,
+            size="2",
+            weight="medium",
+            display="inline-flex",
+            align_items="center",
+            min_height=T.TAP,
+        ),
         gap="0.25rem 0.5rem",
         wrap="wrap",
         align="center",
@@ -924,8 +927,8 @@ def approved_section() -> rx.Component:
                         rx.cond(
                             S.approved_library.length() > 0,
                             rx.vstack(
-                                rx.foreach(S.approved_library, _approved_group),
                                 _send_hint(),
+                                rx.foreach(S.approved_library, _approved_group),
                                 spacing="4",
                                 width="100%",
                             ),
