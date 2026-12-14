@@ -2203,6 +2203,15 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - `spacing` en lugar de `gap` sin unidad, que es CSS inválido.
 - Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
 
+### 11.12-o Historia 4: WhatsApp (m-25249767)
+
+- La ayuda de IA («Escribirlo por mí», «Mejorar mi texto») va junto al texto que escribe: sin panel «Qualify te sugiere».
+- El error de leer tiene su propio mensaje, donde iría el contenido y con «Reintentar» al lado (`retry_callout`); lo ya leído se queda y los avisos de acciones siguen arriba.
+- No poder leer no es lo mismo que no tener: si falla la lectura de las formas de pago, no se muestra el estado vacío ni «Agregar».
+- Con la lista vacía hay un solo botón sólido: el del estado vacío es `soft`.
+- Todo botón, selector y campo mide 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
+- `TEXT_FAINT` es solo para lo decorativo; el texto que se lee usa `TEXT_MUTED`.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

@@ -106,16 +106,18 @@ from .whatsapp_vm import TAB_TEMPLATES
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_LOAD_FAILED = "No se pudieron cargar las campañas. Vuelve a intentarlo en un momento."
-_DETAIL_FAILED = "No se pudo leer la campaña. Vuelve a intentarlo en un momento."
-_SAVE_FAILED = "No se pudo guardar la campaña. Vuelve a intentarlo en un momento."
+_LOAD_FAILED = "No pudimos cargar tus promociones. Toca «Reintentar» en un momento."
+# The wizard's own read has no «Reintentar» beside it: it must not promise one.
+_WIZARD_LOAD_FAILED = "No pudimos cargar tus mensajes aprobados. Vuelve a intentarlo en un momento."
+_DETAIL_FAILED = "No se pudo leer la promoción. Vuelve a intentarlo en un momento."
+_SAVE_FAILED = "No se pudo guardar la promoción. Vuelve a intentarlo en un momento."
 _UNKNOWN_USER = (
-    "Tu usuario no figura en este negocio, y una campaña necesita a quien la crea. Pide al "
+    "Tu usuario no figura en este negocio, y una promoción necesita a quien la crea. Pide al "
     "equipo de Qualify que te agregue."
 )
 _NOT_SENDABLE = (
     "Ese mensaje ya no está aprobado (o no es de este número). Revisa su estado en "
-    "Plantillas y elige otro."
+    "«Mensajes aprobados» y elige otro."
 )
 _STATE_CHANGED = "La promoción cambió de estado mientras tanto. Actualizamos el detalle."
 _GONE = "Esa promoción ya no existe. Actualizamos la lista."
@@ -167,6 +169,8 @@ class WhatsAppCampaignsState(rx.State):
     loading_for: str = ""
     banner: str = ""
     banner_tone: str = "info"
+    #: The list READ failed (its own message; `banner` keeps the results of actions).
+    load_error: str = ""
 
     # -- detail --------------------------------------------------------------------------
     detail_open: bool = False
@@ -227,7 +231,7 @@ class WhatsAppCampaignsState(rx.State):
 
     @rx.var
     def failed(self) -> bool:
-        return self.loaded_for == "" and self.loading_for == "" and self.banner != ""
+        return self.loaded_for == "" and self.loading_for == "" and self.load_error != ""
 
     def _selected(self) -> TemplateVM:
         for template in self.templates:
@@ -371,23 +375,28 @@ class WhatsAppCampaignsState(rx.State):
                 self._reset_wizard()
                 self.wizard_open = False
                 self.flow_ready = False
+            self.load_error = ""
             self.loading_for = connection_id
         if tenant_id is None:
             async with self:
                 self.loading_for = ""
-                self.banner, self.banner_tone = _NO_SESSION, "error"
+                self.load_error = _NO_SESSION
             return
         try:
             rows = await asyncio.to_thread(campaign_rows, tenant_id, UUID(connection_id))
         except (SQLAlchemyError, CampaignNotFound) as exc:
             logger.error("whatsapp campaigns load failed: %s", type(exc).__name__)
             async with self:
-                self.loading_for = ""
-                self.banner, self.banner_tone = _LOAD_FAILED, "error"
+                current, _tenant, _email = await self._scope()
+                if self.loading_for == connection_id:
+                    self.loading_for = ""
+                if current == connection_id:
+                    self.load_error = _LOAD_FAILED
             return
         async with self:
             current, _tenant, _email = await self._scope()
-            self.loading_for = ""
+            if self.loading_for == connection_id:  # another number may be loading by now
+                self.loading_for = ""
             if current != connection_id:
                 return
             self.campaigns = rows
@@ -604,7 +613,7 @@ class WhatsAppCampaignsState(rx.State):
             logger.error("whatsapp campaign wizard load failed: %s", type(exc).__name__)
             async with self:
                 self.templates_loading = False
-                self.w_error, self.w_error_tone = _LOAD_FAILED, "error"
+                self.w_error, self.w_error_tone = _WIZARD_LOAD_FAILED, "error"
             return
         async with self:
             current, _tenant, _email = await self._scope()

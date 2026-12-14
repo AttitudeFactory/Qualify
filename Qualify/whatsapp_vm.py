@@ -528,11 +528,16 @@ NO_VERIFIED_NAME = "Sin nombre verificado"
 _NO_BRAND_LABEL = "Sin marca"
 
 
+# The same names as `connections_provider._MONTHS_ES`; `strftime("%b")` would follow the
+# server's locale, English in production.
+_MONTHS_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic")
+
+
 def format_timestamp(value: datetime | None, fallback: str) -> str:
     """Same pre-format discipline (and format) as `connections_provider`."""
     if value is None:
         return fallback
-    return value.strftime("%d %b %Y, %H:%M")
+    return f"{value.day:02d} {_MONTHS_ES[value.month - 1]} {value.year}, {value:%H:%M}"
 
 
 # --------------------------------------------------------------------------------------

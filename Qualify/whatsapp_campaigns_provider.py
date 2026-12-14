@@ -113,7 +113,7 @@ def _row(
     return build_campaign_row(
         campaign_id=str(record.id),
         name=record.name,
-        template_label=labels.get(str(record.template_id), "Plantilla eliminada"),
+        template_label=labels.get(str(record.template_id), "Mensaje eliminado"),
         status=summary.status,
         counts=summary.counts,
         costs=[(c.currency, c.amount, c.sends) for c in summary.costs],
