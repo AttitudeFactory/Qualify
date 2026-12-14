@@ -1,6 +1,7 @@
 """The «Pedir más a Qualify» block (m-24852129), shared by Crear (a counter at 0) and
-Configuración (always, next to the plan): the solid button, «Pedido enviado» while the
-team has not answered, and the confirmation that says how the payment link will arrive.
+Configuración (always, next to the plan): the button (solid in Crear, soft in Configuración),
+«Pedido enviado» while the team has not answered, and the confirmation that says how the
+payment link will arrive.
 Design-system primitives only; fits a 360 px screen (the button wraps to full width)."""
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from .ui import callout, suggestion_card
 from .ui import tokens as T
 
 
-def ask_more_block(exhausted: str) -> rx.Component:
+def ask_more_block(exhausted: str | rx.Var[str]) -> rx.Component:
     """`exhausted`: what ran out (`creations`, `videos`, `previews`) or `settings`."""
     return rx.vstack(
         rx.cond(AskMoreState.error != "", callout(AskMoreState.error, "error")),
@@ -24,6 +25,8 @@ def ask_more_block(exhausted: str) -> rx.Component:
             on_click=AskMoreState.request(exhausted),
             loading=AskMoreState.requesting,
             disabled=AskMoreState.sent,
+            # Configuración's block is secondary there; Crear's stays the one solid action.
+            variant=rx.cond(exhausted == "settings", "soft", "solid"),
             size="3",
             min_height=T.TAP,
             max_width="100%",
