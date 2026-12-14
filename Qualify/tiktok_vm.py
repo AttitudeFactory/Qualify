@@ -68,7 +68,7 @@ CONNECTED_BODY = (
     "Los terminas y los publicas tú, desde la aplicación."
 )
 
-LOAD_FAILED = "No pudimos cargar tu TikTok. Recarga la página en un momento."
+LOAD_FAILED = "No pudimos cargar tu TikTok. Toca «Reintentar» en un momento."
 CONNECT_FAILED = "No se pudo iniciar la conexión con TikTok. Vuelve a intentarlo en un momento."
 DISCONNECT_FAILED = "No pudimos desconectar tu TikTok. Vuelve a intentarlo en un momento."
 NOT_FOUND = "Esa cuenta de TikTok ya no está conectada. Actualizamos la lista."
