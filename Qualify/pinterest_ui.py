@@ -13,6 +13,7 @@ from .ui import (
     card,
     choice_card_number,
     loading_spinner,
+    retry_callout,
     section,
     skeleton_card,
     tone_badge,
@@ -318,62 +319,132 @@ def pinterest_section(*, from_clip: bool = False) -> rx.Component:
     )
 
 
+def _disconnect() -> rx.Component:
+    """Disconnect with confirmation, like TikTok's."""
+    return rx.alert_dialog.root(
+        rx.alert_dialog.trigger(
+            rx.button(
+                rx.icon("unplug", size=15),
+                "Desconectar",
+                disabled=P.loading | P.importing,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+                **T.tone_scheme("neutral"),
+            ),
+        ),
+        rx.alert_dialog.content(
+            rx.alert_dialog.title("¿Desconectar Pinterest?"),
+            rx.alert_dialog.description(
+                rx.text(
+                    "Ya no verás tus tableros al crear una publicación. "
+                    "Puedes conectarlo de nuevo cuando quieras.",
+                    as_="span",
+                ),
+            ),
+            rx.flex(
+                rx.alert_dialog.cancel(
+                    rx.button(
+                        "Cancelar",
+                        variant="soft",
+                        size="3",
+                        min_height=T.TAP,
+                        **T.tone_scheme("neutral"),
+                    ),
+                ),
+                rx.alert_dialog.action(
+                    rx.button(
+                        "Desconectar",
+                        on_click=P.disconnect,
+                        size="3",
+                        min_height=T.TAP,
+                        **T.tone_scheme("error"),
+                    ),
+                ),
+                spacing="3",
+                margin_top="1rem",
+                justify="end",
+                wrap="wrap",
+            ),
+        ),
+    )
+
+
 def pinterest_connection_card() -> rx.Component:
     """The only rendered disconnect action; lives in Tus redes."""
     return card(
         rx.vstack(
             rx.hstack(
                 rx.icon("pin", size=20),
-                rx.heading("Pinterest", size="4", as_="h3"),
+                rx.heading("Pinterest", size="4", as_="h2"),
                 rx.spacer(),
+                # Loading or failed is not «Sin conectar»: nothing was read yet.
                 rx.cond(
-                    P.connected,
-                    tone_badge("Conectado", "ok"),
-                    tone_badge("Sin conectar", "neutral"),
+                    P.load_failed | P.loading,
+                    rx.fragment(),
+                    rx.match(
+                        P.status,
+                        ("active", tone_badge("Conectado", "ok")),
+                        ("reconnect", tone_badge("Desconectado", "warn")),
+                        tone_badge("Sin conectar", "neutral"),
+                    ),
                 ),
                 width="100%",
                 align="center",
             ),
             rx.text(
-                "Conecta tu cuenta para elegir ideas de tus tableros al crear una publicación.",
+                rx.cond(
+                    (P.status == "reconnect") & ~P.load_failed & ~P.loading,
+                    "Tu Pinterest se desconectó. Vuelve a conectarlo para elegir ideas de tus "
+                    "tableros.",
+                    rx.cond(
+                        P.connected | P.load_failed | P.loading,
+                        "Elige ideas de tus tableros al crear una publicación.",
+                        "Conecta tu cuenta para elegir ideas de tus tableros al crear una "
+                        "publicación.",
+                    ),
+                ),
                 size="2",
             ),
             rx.cond(P.notice != "", callout(P.notice, "info")),
-            rx.cond(P.error != "", callout(P.error, "error")),
+            rx.cond(P.load_failed, retry_callout(P.error, P.load)),
+            rx.cond(~P.load_failed & (P.error != ""), callout(P.error, "error")),
             rx.cond(
-                P.loading,
-                skeleton_card(2),
+                ~P.load_failed,
                 rx.cond(
-                    P.connected,
-                    rx.vstack(
-                        rx.text(P.username, size="2"),
-                        rx.button(
-                            "Desconectar Pinterest",
-                            on_click=P.disconnect,
-                            disabled=P.loading | P.importing,
-                            variant="soft",
-                            min_height="44px",
-                        ),
-                        spacing="2",
-                        align_items="start",
-                    ),
+                    P.loading,
+                    skeleton_card(2),
                     rx.cond(
-                        P.available,
-                        rx.button(
-                            rx.cond(P.connecting, loading_spinner("sm"), rx.icon("link", size=16)),
-                            rx.cond(
-                                P.status == "reconnect",
-                                "Volver a conectar Pinterest",
-                                "Conectar Pinterest",
-                            ),
-                            on_click=P.start_connect,
-                            disabled=P.connecting,
-                            variant="soft",
-                            min_height="44px",
+                        P.connected,
+                        rx.vstack(
+                            rx.text(P.username, size="2"),
+                            rx.box(_disconnect(), align_self="end"),
+                            spacing="2",
+                            align_items="start",
+                            width="100%",
                         ),
-                        callout(
-                            "Estamos preparando la conexión con Pinterest. Inténtalo más tarde.",
-                            "info",
+                        rx.cond(
+                            P.available,
+                            rx.button(
+                                rx.cond(
+                                    P.connecting, loading_spinner("sm"), rx.icon("link", size=16)
+                                ),
+                                rx.cond(
+                                    P.status == "reconnect",
+                                    "Volver a conectar Pinterest",
+                                    "Conectar Pinterest",
+                                ),
+                                on_click=P.start_connect,
+                                disabled=P.connecting,
+                                variant="soft",
+                                size="3",
+                                min_height="44px",
+                            ),
+                            callout(
+                                "Estamos preparando la conexión con Pinterest. "
+                                "Inténtalo más tarde.",
+                                "info",
+                            ),
                         ),
                     ),
                 ),
@@ -382,6 +453,7 @@ def pinterest_connection_card() -> rx.Component:
             width="100%",
             align_items="start",
         ),
+        padding="1.25rem",
         id="pinterest",
         width="100%",
     )

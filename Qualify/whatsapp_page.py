@@ -47,6 +47,7 @@ import reflex as rx
 
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     dropzone,
@@ -427,6 +428,8 @@ def whatsapp_invite_card() -> rx.Component:
                     variant="soft",
                     size="3",
                     width=rx.breakpoints(initial="100%", sm="auto"),
+                    height="auto",
+                    padding_y="0.5rem",
                     **_TAP,
                 ),
             ),
@@ -853,21 +856,17 @@ def activity_href(connection_id: rx.Var[str]) -> rx.Var[str]:
 def number_card_activity_link(connection_id: rx.Var[str]) -> rx.Component:
     """«Actividad»: the number's metrics, in «Resultados › WhatsApp» on that number
     (m-25143230)."""
-    return rx.link(
-        rx.button(
-            rx.icon("chart-no-axes-column", size=15),
-            ACTIVITY_TITLE,
-            variant="ghost",
-            size="2",
-            color_scheme="gray",
-            type="button",
-            # a ghost button pulls itself out by its padding: keep it clear of the
-            # «Más detalles» beside it (seen at 360 px)
-            margin="0",
-            **_TAP,
-        ),
+    return button_link(
+        rx.icon("chart-no-axes-column", size=15),
+        ACTIVITY_TITLE,
         href=activity_href(connection_id),
-        underline="none",
+        variant="ghost",
+        size="2",
+        color_scheme="gray",
+        # a ghost button pulls itself out by its padding: keep it clear of the
+        # «Más detalles» beside it (seen at 360 px)
+        margin="0",
+        **_TAP,
     )
 
 

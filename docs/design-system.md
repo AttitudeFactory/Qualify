@@ -2194,6 +2194,15 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
 - El selector de periodo de WhatsApp mide 44 px en el teléfono y las seis cifras usan el tono de acento.
 
+### 11.12-n Historia 4: Tus redes (m-25249767)
+
+- Sin panel ni botón «Sugerencias»: esta pantalla no tiene ayuda de IA.
+- Una carga fallida siempre ofrece «Reintentar» (o «Iniciar sesión» si la sesión se cerró), con `retry_callout`, y nunca se muestra como «Sin conectar»: Instagram, TikTok y Pinterest.
+- Toda desconexión pide confirmación antes de actuar, también la de Pinterest.
+- Los textos largos de un botón bajan de línea y no se salen de la tarjeta, ni en un teléfono de 375 px.
+- `spacing` en lugar de `gap` sin unidad, que es CSS inválido.
+- Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
