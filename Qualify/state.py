@@ -35,6 +35,7 @@ import reflex as rx
 from qualify_api.mentions.repository import MentionQuery
 
 from .auth_state import AuthState
+from .clarity_vm import es_int
 from .mentions_paging import (
     ALL_ACCOUNTS,
     ALL_HISTORY,
@@ -74,10 +75,10 @@ from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["DashboardState", "MentionRow"]
+__all__ = ["NO_TENANT", "DashboardState", "MentionRow"]
 
-_NO_TENANT = "Tu sesión se cerró. Vuelve a entrar para ver tus menciones."
-_LOAD_ERROR = "No pudimos traer tus menciones. Recarga la página en unos minutos."
+NO_TENANT = "Tu sesión se cerró. Vuelve a entrar para ver tus menciones."
+_LOAD_ERROR = "No pudimos traer tus menciones. Toca «Reintentar» en un momento."
 _REFRESH_ERROR = (
     "No pudimos actualizar la lista. Te mostramos lo último que cargamos; "
     "vuelve a intentarlo en unos minutos."
@@ -154,6 +155,8 @@ class DashboardState(rx.State):
     search_query: str = ""
     # '@username' -> connection id, for the account filter.
     accounts: dict[str, str] = {}
+    #: `accounts` was read: an empty one means «no account», not «could not read».
+    accounts_known: bool = False
     # RESULTADOS-1 (m-24843000): the mentions opened with «Ver más», and the phone's
     # «Más filtros» panel.
     expanded_ids: list[str] = []
@@ -231,6 +234,16 @@ class DashboardState(rx.State):
         )
 
     @rx.var
+    def figures(self) -> dict[str, str]:
+        """The summary cards' figures, with the thousands dot («1.171»)."""
+        return {
+            "total": es_int(self.total_mentions),
+            "positive": es_int(self.positive_count),
+            "neutral": es_int(self.neutral_count),
+            "negative": es_int(self.negative_count),
+        }
+
+    @rx.var
     def states_hint(self) -> str:
         """What is not (yet) a polarity, under the total — never folded into one, and in
         the same words as each row's reason (N1, UX review): «por revisar», «sin texto para
@@ -238,11 +251,11 @@ class DashboardState(rx.State):
         2026-10-13)."""
         parts = []
         if self.pending_count:
-            parts.append(f"{self.pending_count} por revisar")
+            parts.append(f"{es_int(self.pending_count)} por revisar")
         if self.no_text_count:
-            parts.append(f"{self.no_text_count} sin texto para leer")
+            parts.append(f"{es_int(self.no_text_count)} sin texto para leer")
         if self.error_count:
-            parts.append(f"{self.error_count} que no pudimos leer")
+            parts.append(f"{es_int(self.error_count)} que no pudimos leer")
         return " · ".join(parts)
 
     # ---------------------------------------------------------------- helpers
@@ -304,7 +317,7 @@ class DashboardState(rx.State):
         """Read one page — under a new snapshot, or the current one — and apply it."""
         tenant_id = await self._tenant()
         if tenant_id is None:
-            self.mentions_error = _NO_TENANT
+            self.mentions_error = NO_TENANT
             return
         if new_snapshot:
             self.since = _window_start(self.period_filter)
@@ -333,8 +346,9 @@ class DashboardState(rx.State):
     # ----------------------------------------------------------------- events
 
     @rx.event
-    async def load_mentions(self) -> AsyncIterator[None]:
-        """Opening the screen: the accounts for the filter, then page 1."""
+    async def load_mentions(self, retry: bool = False) -> AsyncIterator[None]:
+        """Opening the screen: the accounts for the filter, then page 1. A «Reintentar»
+        keeps the filters on screen instead of taking the address's again."""
         self.is_loading_mentions = True
         self.mentions_error = ""
         yield
@@ -356,18 +370,20 @@ class DashboardState(rx.State):
         tenant_id = await self._tenant()
         if tenant_id is None:
             self.is_loading_mentions = False
-            self.mentions_error = _NO_TENANT
+            self.mentions_error = NO_TENANT
             return
         try:
             self.accounts = await asyncio.to_thread(_account_options, tenant_id)
+            self.accounts_known = True
         except Exception as exc:  # noqa: BLE001 — the filter degrades to "all accounts"
             logger.error("mentions_provider.account_options failed: %s", type(exc).__name__)
             self.accounts = {}
+            self.accounts_known = False
         if self.account_filter not in self.accounts:
             self.account_filter = ALL_ACCOUNTS
         # `?sentimiento=negativas` (N11): a figure elsewhere opens the list it counts.
         wanted = self.router.url.query_parameters.get(SENTIMENT_PARAM)
-        if wanted is not None:
+        if wanted is not None and not retry:
             self.sentiment_filter = sentiment_from_param(str(wanted))
         await self._restart()
         self.is_loading_mentions = False
@@ -494,7 +510,7 @@ class DashboardState(rx.State):
                 scope = self._scope_query()
             if tenant_id is None:
                 logger.warning("mentions refresh: no tenant for this session")
-                stopped_notice = _NO_TENANT
+                stopped_notice = NO_TENANT
             else:
                 if visible_ids:
                     try:

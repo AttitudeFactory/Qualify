@@ -58,6 +58,7 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    retry_callout,
     signal_pill,
     skeleton_card,
     skeleton_rows,
@@ -70,7 +71,7 @@ from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_metrics_block import metrics_block
 from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
-from .whatsapp_state import WhatsAppState
+from .whatsapp_state import _NO_SESSION, WhatsAppState
 from .whatsapp_tab_campaigns import campaigns_tab
 from .whatsapp_tab_contacts import contacts_tab
 from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
@@ -286,7 +287,7 @@ _LAND_SCRIPT = """if (window.__qActivityLanding) { window.__qActivityLanding = f
  } }""".replace("ANCHOR", ACTIVITY_ANCHOR)
 
 
-def whatsapp_activity() -> rx.Component:
+def whatsapp_activity(hide_error: rx.Var | bool = False) -> rx.Component:
     """m-25143230: «Actividad» — the number's metrics (WA-14/WA-17/WA-21) — inside
     «Resultados › WhatsApp», where the owner looks for how the business is doing. The
     same block and state as on its old page, with the number selector when there are
@@ -297,7 +298,9 @@ def whatsapp_activity() -> rx.Component:
     from our own table. Without a number nothing is drawn — the tab keeps its own
     «not connected yet» state — and nothing reads Meta: the block (whose reads go to
     Meta through the number's credential) only mounts once a number of this business
-    is selected, keyed by it so a switch remounts and reloads it."""
+    is selected, keyed by it so a switch remounts and reloads it.
+
+    `hide_error`: the screen around it already shows one notice that retries this load."""
     return rx.box(
         rx.box(
             display="none",
@@ -314,7 +317,15 @@ def whatsapp_activity() -> rx.Component:
             ),
             rx.cond(
                 WhatsAppState.load_error != "",
-                callout(WhatsAppState.load_error, "error"),
+                rx.cond(
+                    hide_error,
+                    rx.fragment(),
+                    retry_callout(
+                        WhatsAppState.load_error,
+                        WhatsAppState.load_numbers,
+                        session_lost=WhatsAppState.load_error == _NO_SESSION,
+                    ),
+                ),
                 rx.cond(WhatsAppState.is_loading, skeleton_card(4), rx.fragment()),
             ),
         ),

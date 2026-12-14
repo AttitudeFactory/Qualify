@@ -61,6 +61,7 @@ from .ui import (
     progress_step_row,
     qualify_mark,
     removable_pill,
+    retry_callout,
     section,
     sentiment_badge,
     settle_step,
@@ -1117,6 +1118,10 @@ def _feedback() -> rx.Component:
         callout("La conexión dejó de responder. Reconéctala para restaurar el acceso.", "warn"),
         callout("Cada actualización gasta 1 de las 10 llamadas diarias.", "info"),
         callout("Publicado. El reel ya está en tu cuenta.", "ok"),
+        retry_callout(
+            "No pudimos traer tus menciones. Toca «Reintentar» en un momento.",
+            rx.toast.info("Reintentando…"),
+        ),
         demo_notice("Datos de demostración: los números son ilustrativos."),
         spacing="2",
         width="100%",
