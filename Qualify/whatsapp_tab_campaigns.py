@@ -884,6 +884,16 @@ def _sends_table() -> rx.Component:
     )
 
 
+def _spend_line(e: EstimateVM) -> rx.Component:
+    """«Personas: 128. Costo aproximado: USD 1,62.» with the caveats of `_estimate_block`."""
+    return rx.fragment(
+        "Personas: " + e.recipients + ". ",
+        rx.cond(e.cost_label != "—", "Costo aproximado: " + e.cost_label + ". ", ""),
+        rx.cond(e.unpriced != "", e.unpriced + ". ", ""),
+        rx.cond(e.placeholder, "Es una idea del costo, no lo que Meta cobrará. ", ""),
+    )
+
+
 def _detail_footer() -> rx.Component:
     d = S.detail
     return rx.hstack(
@@ -914,13 +924,26 @@ def _detail_footer() -> rx.Component:
         ),
         rx.cond(
             d.can_launch,
-            rx.button(
-                rx.icon("send", size=16),
-                "Enviar ahora",
-                on_click=S.launch_campaign(S.detail_id),
-                loading=S.launching,
-                size="3",
-                **_TAP,
+            # Unlike the wizard's review, this button may be days away from the draft's
+            # numbers: it says them again before spending (owner, 2026-12-14).
+            confirm_action(
+                rx.button(
+                    rx.icon("send", size=16),
+                    "Enviar ahora",
+                    loading=S.launching,
+                    size="3",
+                    **_TAP,
+                ),
+                title="¿Enviar esta promoción?",
+                description=rx.fragment(
+                    rx.cond(S.detail_has_estimate, _spend_line(S.detail_estimate), ""),
+                    "Meta cobra por cada mensaje entregado, y lo que ya salió "
+                    "no se puede deshacer.",
+                ),
+                verb="Sí, enviar",
+                dismiss="Todavía no",
+                on_confirm=S.launch_campaign(S.detail_id),
+                tone="accent",
             ),
             rx.fragment(),
         ),

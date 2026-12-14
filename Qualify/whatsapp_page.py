@@ -1181,15 +1181,16 @@ def _qr_card(qr: QrCodeVM) -> rx.Component:
     has_image = qr.image_url != ""
     return card(
         rx.hstack(
-            media_thumb(qr.image_url, size="112px", icon="qr-code", alt="Código QR", fit="contain"),
-            rx.vstack(
-                rx.hstack(
-                    rx.cond(qr.channel_label != "", tag(qr.channel_label), rx.fragment()),
-                    mono(qr.code, size="1", color=T.TEXT_MUTED),
-                    spacing="2",
-                    align="center",
-                    wrap="wrap",
+            # Only a real image: a drawing of a QR looks like one nobody can scan.
+            rx.cond(
+                has_image,
+                media_thumb(
+                    qr.image_url, size="112px", icon="qr-code", alt="Código QR", fit="contain"
                 ),
+                rx.fragment(),
+            ),
+            rx.vstack(
+                rx.cond(qr.channel_label != "", tag(qr.channel_label), rx.fragment()),
                 rx.text(qr.prefilled_message, size="2", weight="medium"),
                 mono(qr.deep_link_url, size="1", overflow_wrap="anywhere", color=T.TEXT_MUTED),
                 rx.cond(

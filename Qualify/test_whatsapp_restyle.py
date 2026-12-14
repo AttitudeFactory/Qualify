@@ -3,6 +3,7 @@ content would be, and a failed READ of the payment methods is never taken for «
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ from . import whatsapp_contacts_state as contacts_state
 from . import whatsapp_location_vm as location_vm
 from . import whatsapp_menu_state as menu_state
 from . import whatsapp_payments_state as module
-from . import whatsapp_state
+from . import whatsapp_state, whatsapp_tab_campaigns
 from . import whatsapp_templates_state as templates_state
 from .whatsapp_location_ui import map_point_block
 from .whatsapp_page import _whatsapp_body, profile_tab, qr_tab
@@ -241,6 +242,12 @@ def test_each_failed_load_renders_its_own_reload(build: Callable[[], rx.Componen
     assert "Reintentar" in text
     assert handler in text
     assert "Volver a leer los" not in text and "Volver a leer las" not in text
+
+
+def test_a_saved_draft_asks_before_it_spends() -> None:
+    source = inspect.getsource(whatsapp_tab_campaigns._detail_footer)
+    assert "on_confirm=S.launch_campaign(S.detail_id)" in source
+    assert "on_click=S.launch_campaign" not in source
 
 
 def test_no_load_failure_text_names_a_campaign_a_template_or_a_contact() -> None:
