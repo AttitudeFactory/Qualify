@@ -2212,6 +2212,15 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - Todo botón, selector y campo mide 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
 - `TEXT_FAINT` es solo para lo decorativo; el texto que se lee usa `TEXT_MUTED`.
 
+### 11.12-p Historia 4: Configuración (m-25249767)
+
+- Cada lectura tiene su propio error y su «Reintentar» (`retry_callout`): el aviso por correo, el país y la moneda, el plan y la página web; fallar al guardar usa otro mensaje, no oculta lo ya leído y, si la sesión terminó, ofrece «Iniciar sesión».
+- Lo que no se pudo leer no se dibuja con su valor de arranque: el interruptor del correo y el formulario de país y moneda salen solo cuando se leyeron; mientras tanto, un esqueleto de la misma altura.
+- `/settings#tu-pagina-web` lleva a la sección completa (título incluido, con `SCROLL_MARGIN_TOP`): la tarjeta se monta después del salto del navegador, así que al terminar de leer se hace el desplazamiento.
+- Solo son sólidos los dos botones de formulario («Guardar país y moneda», «Cambiar contraseña»); «Pedir más a Qualify» aquí, «Ver tu página web» y «Escribir al equipo» son `soft`.
+- «Sí» y «No» marcan `aria-pressed`; los botones con texto largo bajan de línea en 320 px; al pedirle al equipo solo queda el aviso verde.
+- Los valores de `kv` parten línea en vez de salirse; con `stack=True` la etiqueta va arriba del valor en el teléfono. Los campos de contraseña llevan etiqueta visible.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

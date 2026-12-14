@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 
 import reflex as rx
 from qualify_api.clarity import (
@@ -50,7 +51,13 @@ from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
 
-_LOAD_FAILED = "No pudimos cargar los datos de tu página web. Recarga la página en unos minutos."
+_LOAD_FAILED = "No pudimos cargar tu página web. Toca «Reintentar» en un momento."
+# Configuración arrives from `/settings#tu-pagina-web` before the card mounts: the hash jump
+# lands on nothing, so once the read ends bring the section into view (instant).
+_SCROLL_TO_WEBSITE = (
+    "if (location.hash === '#tu-pagina-web') setTimeout(() => document.getElementById("
+    "'tu-pagina-web')?.scrollIntoView({behavior: 'instant', block: 'start'}), 150)"
+)
 _LOAD_RETRY = "No pudimos cargar los datos de tu página web. Toca «Reintentar» en un momento."
 NO_TENANTS = "Tu sesión se cerró. Vuelve a entrar para ver tu página web."
 _SAVE_FAILED = "No pudimos guardar la conexión. Inténtalo de nuevo en unos minutos."
@@ -116,6 +123,8 @@ class ClarityState(rx.State):
     is_saving: bool = False
     load_error: str = ""
     action_error: str = ""
+    # A failed READ of the connection (Configuración), apart from `action_error` (a save).
+    config_error: str = ""
     action_notice: str = ""
 
     @rx.var
@@ -279,7 +288,7 @@ class ClarityState(rx.State):
             self.action_notice = template.format(reference=ticket.reference, email=email)
 
     @rx.event(background=True)
-    async def load_config(self) -> None:
+    async def load_config(self) -> AsyncIterator[rx.event.EventSpec]:
         """Configuración's «Tu página web» block: only the connection status, never the
         snapshot and never an API request."""
         async with self:
@@ -288,26 +297,29 @@ class ClarityState(rx.State):
             self.team_error = ""
             self.team_notice = ""
             self.form_api_token = ""
+            self.config_error = ""
             auth = await self.get_state(AuthState)
             session_tenant_id = auth.session_tenant_id
 
         resolved = tenant_uuid(session_tenant_id) if session_tenant_id else None
         if resolved is None:
-            return
-        try:
-            config = await asyncio.to_thread(config_for, resolved)
-        except SQLAlchemyError as exc:
-            logger.error("clarity config load failed: %s", type(exc).__name__)
             async with self:
-                self.action_error = _LOAD_FAILED
-            return
-
-        async with self:
-            auth = await self.get_state(AuthState)
-            if session_tenant_id == auth.session_tenant_id:
-                self.config = config
-                self.config_loaded = True
-                self.form_project_id = config.project_id
+                self.config_error = NO_TENANTS
+        else:
+            try:
+                config = await asyncio.to_thread(config_for, resolved)
+            except SQLAlchemyError as exc:
+                logger.error("clarity config load failed: %s", type(exc).__name__)
+                async with self:
+                    self.config_error = _LOAD_FAILED
+            else:
+                async with self:
+                    auth = await self.get_state(AuthState)
+                    if session_tenant_id == auth.session_tenant_id:
+                        self.config = config
+                        self.config_loaded = True
+                        self.form_project_id = config.project_id
+        yield rx.call_script(_SCROLL_TO_WEBSITE)
 
     @rx.event(background=True)
     async def request_team(self) -> None:

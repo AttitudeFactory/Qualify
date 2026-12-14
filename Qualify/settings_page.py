@@ -17,16 +17,25 @@ from . import clarity_vm as W
 from .ask_more_ui import ask_more_block
 from .auth_pages import country_select, labeled_field, password_field
 from .auth_state import AuthState
-from .clarity_state import ClarityState
-from .settings_state import SettingsState
+from .clarity_state import NO_TENANTS, ClarityState
+from .settings_state import (
+    _NO_SESSION,
+    LOCALE_NO_SESSION,
+    MAIL_DENIED,
+    MAIL_NO_SESSION,
+    MAIL_SAVE_NO_SESSION,
+    SettingsState,
+)
+from .settings_vm import PLAN_NO_SESSION
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     kv,
-    loading_spinner,
     page_body,
     page_header,
+    retry_callout,
     section,
     signal_pill,
     skeleton_rows,
@@ -34,75 +43,103 @@ from .ui import (
 from .ui import tokens as T
 
 
+def _error_with_exit(message: rx.Var[str], session_text: str) -> rx.Component:
+    """A failed SAVE: the error, and when the session is gone the way back in («Iniciar
+    sesión»). No retry button: the form is still there."""
+    return rx.vstack(
+        callout(message, "error"),
+        rx.cond(
+            message == session_text,
+            button_link(
+                rx.icon("log-in", size=T.ICON_MD),
+                "Iniciar sesión",
+                href="/login",
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+            ),
+        ),
+        spacing="3",
+        align_items="start",
+        width="100%",
+    )
+
+
 def _locale_card() -> rx.Component:
     """«País y moneda» (m-24842967): what the signup deduced from the country, changeable
     here. The hour follows the country; the currency is the one prices are shown in."""
     return card(
         rx.cond(
-            SettingsState.locale_loading,
-            rx.hstack(
-                loading_spinner("sm"),
-                rx.text("Cargando…", size="2", color=T.TEXT_MUTED),
-                spacing="2",
-                align="center",
+            SettingsState.locale_load_error != "",
+            retry_callout(
+                SettingsState.locale_load_error,
+                SettingsState.load_locale,
+                session_lost=SettingsState.locale_load_error == LOCALE_NO_SESSION,
             ),
-            rx.vstack(
-                rx.cond(
-                    SettingsState.locale_error != "",
-                    callout(SettingsState.locale_error, "error"),
-                ),
-                rx.cond(
-                    SettingsState.locale_saved,
-                    callout("Listo, guardamos el país y la moneda.", "ok"),
-                ),
-                labeled_field(
-                    "País del negocio",
-                    "settings-country",
-                    country_select(
-                        "settings-country",
-                        value=SettingsState.country,
-                        on_change=SettingsState.set_country,
-                    ),
-                    hint="Tus horarios de publicación usan la hora de este país.",
-                ),
-                labeled_field(
-                    "Moneda de tus precios",
-                    "settings-currency",
-                    rx.select.root(
-                        rx.select.trigger(
-                            placeholder="Elige la moneda",
-                            id="settings-currency",
-                            width="100%",
-                            height=T.TAP,
-                        ),
-                        rx.select.content(
-                            rx.foreach(
-                                SettingsState.currency_choices,
-                                lambda option: rx.select.item(
-                                    option["label"], value=option["value"]
-                                ),
-                            )
-                        ),
-                        value=SettingsState.currency,
-                        on_change=SettingsState.set_currency,
-                        size="3",
-                    ),
-                ),
-                rx.button(
-                    "Guardar país y moneda",
-                    size="3",
-                    width="100%",
-                    height=T.TAP,
-                    loading=SettingsState.locale_saving,
-                    disabled=SettingsState.country == "",
-                    on_click=SettingsState.save_locale,
-                ),
-                spacing="3",
-                width="100%",
+            rx.cond(
+                SettingsState.locale_loaded,
+                _locale_form(),
+                # about as tall as the form, so the sections below do not jump
+                skeleton_rows(5, height="2.75rem"),
             ),
         ),
         width="min(420px, 100%)",
         on_mount=SettingsState.load_locale,
+    )
+
+
+def _locale_form() -> rx.Component:
+    return rx.vstack(
+        rx.cond(
+            SettingsState.locale_error != "",
+            _error_with_exit(SettingsState.locale_error, _NO_SESSION),
+        ),
+        rx.cond(
+            SettingsState.locale_saved,
+            callout("Listo, guardamos el país y la moneda.", "ok"),
+        ),
+        labeled_field(
+            "País del negocio",
+            "settings-country",
+            country_select(
+                "settings-country",
+                value=SettingsState.country,
+                on_change=SettingsState.set_country,
+            ),
+            hint="Tus horarios de publicación usan la hora de este país.",
+        ),
+        labeled_field(
+            "Moneda de tus precios",
+            "settings-currency",
+            rx.select.root(
+                rx.select.trigger(
+                    placeholder="Elige la moneda",
+                    id="settings-currency",
+                    width="100%",
+                    height=T.TAP,
+                ),
+                rx.select.content(
+                    rx.foreach(
+                        SettingsState.currency_choices,
+                        lambda option: rx.select.item(option["label"], value=option["value"]),
+                    )
+                ),
+                value=SettingsState.currency,
+                on_change=SettingsState.set_currency,
+                size="3",
+            ),
+        ),
+        rx.button(
+            "Guardar país y moneda",
+            size="3",
+            width="100%",
+            height=T.TAP,
+            loading=SettingsState.locale_saving,
+            disabled=SettingsState.country == "",
+            on_click=SettingsState.save_locale,
+        ),
+        spacing="3",
+        width="100%",
     )
 
 
@@ -114,7 +151,11 @@ def _plan_card() -> rx.Component:
         rx.vstack(
             rx.cond(
                 SettingsState.plan_error != "",
-                callout(SettingsState.plan_error, "error"),
+                retry_callout(
+                    SettingsState.plan_error,
+                    SettingsState.load_plan,
+                    session_lost=SettingsState.plan_error == PLAN_NO_SESSION,
+                ),
             ),
             rx.cond(
                 SettingsState.plan_text != "",
@@ -155,12 +196,28 @@ def _password_card() -> rx.Component:
                     AuthState.password_saved,
                     callout("Tu contraseña quedó actualizada.", "ok"),
                 ),
-                password_field("Contraseña actual", name="current_password"),
-                password_field("Nueva contraseña (mínimo 8)", new=True),
-                password_field("Repite la nueva contraseña", name="confirm", new=True),
+                labeled_field(
+                    "Contraseña actual",
+                    "settings-password-current",
+                    password_field("", name="current_password", id="settings-password-current"),
+                ),
+                labeled_field(
+                    "Nueva contraseña",
+                    "settings-password-new",
+                    password_field("", new=True, id="settings-password-new"),
+                    hint="Mínimo 8 caracteres.",
+                ),
+                labeled_field(
+                    "Repite la nueva contraseña",
+                    "settings-password-confirm",
+                    password_field("", name="confirm", new=True, id="settings-password-confirm"),
+                ),
                 rx.button(
                     "Cambiar contraseña",
                     type="submit",
+                    size="3",
+                    width="100%",
+                    min_height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -189,7 +246,11 @@ def _team_fields() -> rx.Component:
     """The team's two fields + «Guardar», folded: the owner never needs to open it."""
     return rx.accordion.root(
         rx.accordion.item(
-            header=W.TEAM_FOLD,
+            header=rx.hstack(
+                rx.text(W.TEAM_FOLD, size="2", color=T.TEXT_MUTED),
+                min_height=T.TAP,
+                align="center",
+            ),
             content=rx.vstack(
                 rx.text(W.TEAM_FOLD_HINT, size="1", color=T.TEXT_MUTED),
                 _labelled(
@@ -240,21 +301,17 @@ def _team_fields() -> rx.Component:
 def _ask_team() -> rx.Component:
     return rx.vstack(
         rx.text(W.ASK_TEAM, size="2"),
-        rx.cond(
-            ClarityState.team_notice != "",
-            rx.text(
-                "Ya le escribimos al equipo. Te avisaremos por correo.",
-                size="2",
-                color=T.TEXT_MUTED,
-            ),
-            rx.button(
-                rx.icon("send", size=15),
-                W.ASK_TEAM_BUTTON,
-                on_click=ClarityState.request_team,
-                loading=ClarityState.is_requesting_team,
-                size="3",
-                min_height=T.TAP,
-            ),
+        rx.button(
+            rx.icon("send", size=15),
+            W.ASK_TEAM_BUTTON,
+            on_click=ClarityState.request_team,
+            loading=ClarityState.is_requesting_team,
+            variant="soft",
+            size="3",
+            min_height=T.TAP,
+            height="auto",
+            padding_y="0.5rem",
+            white_space="normal",
         ),
         spacing="2",
         align_items="start",
@@ -269,6 +326,7 @@ def _website_question() -> rx.Component:
             rx.button(
                 "Sí",
                 on_click=ClarityState.answer_has_website,
+                aria_pressed=ClarityState.website_view == "ask_team",
                 variant=rx.cond(ClarityState.website_view == "ask_team", "solid", "soft"),
                 size="3",
                 min_height=T.TAP,
@@ -277,6 +335,7 @@ def _website_question() -> rx.Component:
             rx.button(
                 "No",
                 on_click=ClarityState.answer_no_website,
+                aria_pressed=ClarityState.website_view == "no_site",
                 variant=rx.cond(ClarityState.website_view == "no_site", "solid", "soft"),
                 size="3",
                 min_height=T.TAP,
@@ -292,13 +351,25 @@ def _website_question() -> rx.Component:
 
 def _website_card() -> rx.Component:
     return card(
-        rx.cond(
-            ClarityState.config_loaded,
-            _website_content(),
-            skeleton_rows(2),
+        rx.vstack(
+            rx.cond(
+                ClarityState.config_error != "",
+                retry_callout(
+                    ClarityState.config_error,
+                    ClarityState.load_config,
+                    session_lost=ClarityState.config_error == NO_TENANTS,
+                ),
+            ),
+            rx.cond(
+                ClarityState.config_loaded,
+                _website_content(),
+                rx.cond(ClarityState.config_error == "", skeleton_rows(2)),
+            ),
+            spacing="3",
+            align_items="start",
+            width="100%",
         ),
         width="min(420px, 100%)",
-        id="tu-pagina-web",
         on_mount=ClarityState.load_config,
     )
 
@@ -307,7 +378,7 @@ def _website_content() -> rx.Component:
     return rx.vstack(
         rx.cond(
             ClarityState.team_error != "",
-            callout(ClarityState.team_error, "error"),
+            _error_with_exit(ClarityState.team_error, NO_TENANTS),
         ),
         rx.cond(
             ClarityState.team_notice != "",
@@ -315,7 +386,7 @@ def _website_content() -> rx.Component:
         ),
         rx.cond(
             ClarityState.action_error != "",
-            callout(ClarityState.action_error, "error"),
+            _error_with_exit(ClarityState.action_error, NO_TENANTS),
         ),
         rx.cond(
             ClarityState.action_notice != "",
@@ -326,9 +397,12 @@ def _website_content() -> rx.Component:
             rx.vstack(
                 signal_pill("Conectada", "ok"),
                 rx.text(W.CONNECTED, size="2", color=T.TEXT_MUTED),
-                rx.link(
-                    rx.button("Ver tu página web", size="3", min_height=T.TAP),
+                button_link(
+                    "Ver tu página web",
                     href="/resultados?tab=web",
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                 ),
                 spacing="2",
                 align_items="start",
@@ -339,7 +413,11 @@ def _website_content() -> rx.Component:
             ClarityState.website_view == "no_site",
             callout(W.NO_SITE, "info"),
         ),
-        rx.cond(ClarityState.website_view == "ask_team", _ask_team()),
+        # once the request is filed, only the green notice above stays
+        rx.cond(
+            (ClarityState.website_view == "ask_team") & (ClarityState.team_notice == ""),
+            _ask_team(),
+        ),
         rx.cond(ClarityState.website_view != "no_site", _team_fields()),
         spacing="3",
         align_items="start",
@@ -349,41 +427,64 @@ def _website_content() -> rx.Component:
 
 def settings_index() -> rx.Component:
     return app_shell(
-        page_header("Configuración", "Tu cuenta, tu plan, tu país, tu contraseña y tu página web"),
+        page_header("Configuración", "Tus avisos, tu cuenta, tu plan y tu página web"),
         page_body(
             section(
                 "Tus correos",
                 card(
                     rx.vstack(
-                        rx.hstack(
-                            rx.switch(
-                                id="morning-mail-preference",
-                                checked=SettingsState.morning_mail_enabled,
-                                on_change=SettingsState.save_morning_mail,
-                                disabled=SettingsState.morning_mail_saving,
-                                size="3",
+                        rx.cond(
+                            SettingsState.morning_mail_loaded,
+                            rx.hstack(
+                                rx.switch(
+                                    id="morning-mail-preference",
+                                    checked=SettingsState.morning_mail_enabled,
+                                    on_change=SettingsState.save_morning_mail,
+                                    disabled=SettingsState.morning_mail_saving,
+                                    size="3",
+                                ),
+                                rx.text(
+                                    "Avisarme por correo cuando mis videos estén listos",
+                                    as_="label",
+                                    html_for="morning-mail-preference",
+                                    size="2",
+                                ),
+                                align="center",
+                                spacing="3",
+                                min_height="44px",
                             ),
-                            rx.text(
-                                "Avisarme por correo cuando mis videos estén listos",
-                                as_="label",
-                                html_for="morning-mail-preference",
-                                size="2",
+                            rx.cond(
+                                SettingsState.morning_mail_load_error != "",
+                                retry_callout(
+                                    SettingsState.morning_mail_load_error,
+                                    SettingsState.load_morning_mail,
+                                    session_lost=SettingsState.morning_mail_load_error
+                                    == MAIL_NO_SESSION,
+                                ),
+                                rx.cond(
+                                    SettingsState.morning_mail_denied,
+                                    rx.text(MAIL_DENIED, size="2", color=T.TEXT_MUTED),
+                                    skeleton_rows(1),
+                                ),
                             ),
-                            align="center",
-                            spacing="3",
-                            min_height="44px",
                         ),
                         rx.cond(
                             SettingsState.morning_mail_error != "",
-                            callout(SettingsState.morning_mail_error, "error"),
+                            _error_with_exit(
+                                SettingsState.morning_mail_error, MAIL_SAVE_NO_SESSION
+                            ),
                         ),
-                        rx.text(
-                            "Esta preferencia es solo para ti y para este negocio.",
-                            size="1",
-                            color=T.TEXT_MUTED,
+                        rx.cond(
+                            ~SettingsState.morning_mail_denied,
+                            rx.text(
+                                "Este aviso es solo para ti y para este negocio.",
+                                size="1",
+                                color=T.TEXT_MUTED,
+                            ),
                         ),
                         spacing="2",
                     ),
+                    width="min(420px, 100%)",
                     on_mount=SettingsState.load_morning_mail,
                 ),
             ),
@@ -391,8 +492,8 @@ def settings_index() -> rx.Component:
                 "Tu cuenta",
                 card(
                     rx.vstack(
-                        kv("Negocio", AuthState.business_name),
-                        kv("Correo de acceso", AuthState.user_email, mono=True),
+                        kv("Negocio", AuthState.business_name, stack=True),
+                        kv("Correo de acceso", AuthState.user_email, mono=True, stack=True),
                         rx.text(
                             "Para entrar a otro negocio, sal y entra con el correo de ese negocio.",
                             size="1",
@@ -418,10 +519,16 @@ def settings_index() -> rx.Component:
                 _password_card(),
                 description="Te pedimos la actual para confirmar que eres tú.",
             ),
-            section(
-                "Tu página web",
-                _website_card(),
-                description="Para saber cuántas personas visitan tu página web.",
+            # the id wraps the title too, and clears the sticky header (`/settings#tu-pagina-web`)
+            rx.box(
+                section(
+                    "Tu página web",
+                    _website_card(),
+                    description="Para saber cuántas personas visitan tu página web.",
+                ),
+                id="tu-pagina-web",
+                scroll_margin_top=T.SCROLL_MARGIN_TOP,
+                width="100%",
             ),
         ),
     )

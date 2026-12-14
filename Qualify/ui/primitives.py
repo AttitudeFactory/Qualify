@@ -94,14 +94,38 @@ def stat_card(
     )
 
 
-def kv(label: str, value: rx.Var | str, mono: bool = False) -> rx.Component:
-    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys."""
+def kv(label: str, value: rx.Var | str, mono: bool = False, stack: bool = False) -> rx.Component:
+    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys.
+    ``stack`` puts the label above the value below the ``sm`` breakpoint (a long value)."""
+    if stack:
+        return rx.flex(
+            _kv_label(label),
+            _kv_value(value, mono),
+            direction={"initial": "column", "sm": "row"},
+            align={"initial": "start", "sm": "baseline"},
+            spacing={"initial": "1", "sm": "3"},
+            width="100%",
+        )
     return rx.hstack(
-        rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        rx.text(value, size="2", class_name="q-mono" if mono else ""),
+        _kv_label(label),
+        _kv_value(value, mono),
         align="baseline",
         spacing="3",
         width="100%",
+    )
+
+
+def _kv_label(label: str) -> rx.Component:
+    return rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem", flex_shrink="0")
+
+
+def _kv_value(value: rx.Var | str, mono: bool) -> rx.Component:
+    return rx.text(
+        value,
+        size="2",
+        class_name="q-mono" if mono else "",
+        min_width="0",
+        overflow_wrap="anywhere",
     )
 
 
