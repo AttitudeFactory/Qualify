@@ -58,6 +58,7 @@ from .whatsapp_payments_vm import (
     CURRENCY_CODES,
     EXAMPLE_AMOUNT,
     INCOMPLETE,
+    LOAD_FAILED,
     MAX_INSTRUCTIONS,
     MAX_NAME,
     PARTLY_SAVED,
@@ -118,6 +119,9 @@ class WhatsAppPaymentsState(rx.State):
     loading: bool = False
     error: str = ""
     no_brand: bool = False
+    #: A READ failed (not a save, whose message is `error`): the tab says so and offers
+    #: «Reintentar» — never the empty state, which would claim the business has no methods.
+    load_error: str = ""
     busy: bool = False
     #: The method «La ofreces» refused for having nothing to send: its [Editar].
     incomplete_id: str = ""
@@ -233,7 +237,8 @@ class WhatsAppPaymentsState(rx.State):
             brand_id = await asyncio.to_thread(brand_for_number, tenant_id, UUID(connection_id))
         if brand_id is None:
             async with self:
-                self.no_brand = True
+                if await self._on_number(connection_id):
+                    self.no_brand = True
             return None
         user_id = await asyncio.to_thread(acting_user_id, tenant_id)
         return tenant_id, brand_id, user_id
@@ -262,21 +267,38 @@ class WhatsAppPaymentsState(rx.State):
             self.return_to = chat_return_path(params)
             wa = await self.get_state(WhatsAppState)
             connection_id = wa.selected_connection_id
-            if not connection_id or (self.loaded_for == connection_id and not self.error):
+            if not connection_id or (
+                self.loaded_for == connection_id and not self.error and not self.load_error
+            ):
                 return
             self.loading = True
             self.error = ""
             self.no_brand = False
+            self.load_error = ""
             self._brand_id = ""
             self.loaded_for = ""
         await self._load(connection_id)
 
+    async def _on_number(self, connection_id: str) -> bool:
+        """Whether `connection_id` is still the number on screen (call inside `async with self`)."""
+        wa = await self.get_state(WhatsAppState)
+        return wa.selected_connection_id == connection_id
+
     async def _load(self, connection_id: str) -> None:
+        async with self:
+            self.load_error = ""
+            prior = self.error  # a save message of the owner's last action: a load keeps it
         ids = await self._ids_or_fail()
         if ids is None:
             async with self:
+                said, self.error = self.error, prior  # `_ids_or_fail`'s words are a save's
+                if not await self._on_number(connection_id):
+                    return  # the owner switched numbers meanwhile
                 self.loading = False
-                self._methods = []
+                if self.loaded_for != connection_id:
+                    self._methods = []
+                if not self.no_brand:  # no session, or the database: a failed read
+                    self.load_error = _NO_SESSION if said == _NO_SESSION else LOAD_FAILED
             return
         tenant_id, brand_id, _ = ids
         try:
@@ -285,10 +307,15 @@ class WhatsAppPaymentsState(rx.State):
         except Exception as exc:  # noqa: BLE001
             logger.error("whatsapp payments load failed: %s", type(exc).__name__)
             async with self:
-                self.loading = False
-                self.error = SAVE_FAILED
+                if await self._on_number(connection_id):
+                    self.loading = False
+                    if self.loaded_for != connection_id:
+                        self._methods = []
+                    self.load_error = LOAD_FAILED
             return
         async with self:
+            if not await self._on_number(connection_id):
+                return
             self._methods = methods
             self._brand_id = str(brand_id)
             self._business_currency = (currency or "").upper()

@@ -1,7 +1,7 @@
 """Small view helpers shared by the WA-18 tabs of `/whatsapp` (Plantillas, Contactos,
 Campañas) and the Conexión metrics block.
 
-They mirror `whatsapp_page.tone_pill`/`banner`/`retry_button`/`_field`, which cannot be
+They mirror `whatsapp_page.tone_pill`/`banner`/`_field`, which cannot be
 imported from here: `whatsapp_page` imports these tabs, so the reverse import would be
 circular. Same rules: a state is a TONE through `signal_pill`/`callout`, never a raw
 Radix colour (docs/design-system.md §5.2).
@@ -54,18 +54,6 @@ def ghost_refresh(label: str, on_click: Any, loading: rx.Var[bool] | bool = Fals
     )
 
 
-def retry_button(label: str, on_click: Any) -> rx.Component:
-    """Shown in place of a tab's content when its read failed (the banner says why)."""
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        variant="soft",
-        size="2",
-        **T.tone_scheme("neutral"),
-    )
-
-
 def confirm_action(
     trigger: rx.Component,
     *,
@@ -85,10 +73,12 @@ def confirm_action(
             rx.alert_dialog.description(description, size="2"),
             rx.flex(
                 rx.alert_dialog.cancel(
-                    rx.button(dismiss, variant="soft", **T.tone_scheme("neutral")),
+                    rx.button(
+                        dismiss, variant="soft", min_height="44px", **T.tone_scheme("neutral")
+                    ),
                 ),
                 rx.alert_dialog.action(
-                    rx.button(verb, on_click=on_confirm, **T.tone_scheme(tone)),
+                    rx.button(verb, on_click=on_confirm, min_height="44px", **T.tone_scheme(tone)),
                 ),
                 spacing="3",
                 margin_top="1rem",

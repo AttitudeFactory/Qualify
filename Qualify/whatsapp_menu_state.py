@@ -355,7 +355,7 @@ SUGGEST_IMPORT = "import"
 IMPORT_SLOW_AFTER = 60.0
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_LOAD_FAILED = "No se pudieron cargar los menús de este número. Vuelve a intentarlo en un momento."
+_LOAD_FAILED = "No pudimos cargar los menús de este número. Toca «Reintentar» en un momento."
 _SAVE_FAILED = "No se pudo guardar la versión. Vuelve a intentarlo en un momento."
 _PUBLISH_FAILED = "No se pudo publicar la versión. Vuelve a intentarlo en un momento."
 _PUBLISH_GAPS = (
@@ -482,6 +482,8 @@ class WhatsAppMenuState(rx.State):
     loading_for: str = ""
     banner: str = ""
     banner_tone: str = "info"
+    #: The menus READ failed (its own message; `banner` keeps the results of actions).
+    load_error: str = ""
 
     # -- «Menús de este número»: one card per menu (m-24955645) ------------------------
     menu_cards: list[MenuCardVM] = []
@@ -1107,6 +1109,7 @@ class WhatsAppMenuState(rx.State):
         self.menu = EMPTY_MENU
         self.versions = []
         self.banner = ""
+        self.load_error = ""
         self.editing_version_id = ""
         self.just_published = False
         self.dirty = False
@@ -1172,12 +1175,13 @@ class WhatsAppMenuState(rx.State):
                 # data and its banner. A forced re-read of the number on screen keeps the
                 # banner — it may be the outcome of the action that asked for the re-read.
                 self._reset_number_scoped()
+            self.load_error = ""
             self.loading_for = connection_id
             _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
                 self.loading_for = ""
-                self.banner, self.banner_tone = _NO_SESSION, "error"
+                self.load_error = _NO_SESSION
             return
         try:
             scope = await asyncio.to_thread(number_scope, tenant_id, UUID(connection_id))
@@ -1189,13 +1193,15 @@ class WhatsAppMenuState(rx.State):
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:
-                if await self._connection_id() == connection_id:
+                if self.loading_for == connection_id:
                     self.loading_for = ""
-                    self.banner, self.banner_tone = _LOAD_FAILED, "error"
+                if await self._connection_id() == connection_id:
+                    self.load_error = _LOAD_FAILED
             return
         async with self:
             if await self._connection_id() != connection_id:
-                self.loading_for = ""
+                if self.loading_for == connection_id:
+                    self.loading_for = ""
                 return  # the operator switched numbers while Postgres answered
             self._scope = {
                 "phone_row_id": str(scope.phone_row_id),

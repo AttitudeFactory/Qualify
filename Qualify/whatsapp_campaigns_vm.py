@@ -120,16 +120,16 @@ _SEND_ERRORS: dict[str, str] = {
     "131047": "Pasaron más de 24 horas desde su último mensaje",
     "131048": "Límite de envío por calidad: Meta frenó los envíos de este número",
     "131056": "Demasiados mensajes seguidos a la misma persona",
-    "132000": "Las variables no coinciden con la plantilla",
-    "132001": "La plantilla no existe o no está aprobada en ese idioma",
+    "132000": "Las variables no coinciden con el mensaje aprobado",
+    "132001": "El mensaje aprobado no existe o no está aprobado en ese idioma",
     "132005": "El texto con variables es demasiado largo",
     "132007": "El contenido infringe las políticas de WhatsApp",
-    "132012": "Las variables no tienen el formato que espera la plantilla",
-    "132015": "Plantilla pausada por baja calidad",
-    "132016": "Plantilla desactivada por baja calidad",
+    "132012": "Las variables no tienen el formato que espera el mensaje aprobado",
+    "132015": "Mensaje aprobado pausado por baja calidad",
+    "132016": "Mensaje aprobado desactivado por baja calidad",
     "130472": "Meta no la entregó (una prueba de promociones de Meta)",
     "not_opted_in": "No se envió: esta persona ya no acepta recibir tus mensajes",
-    "campaign_cancelled": "Campaña cancelada",
+    "campaign_cancelled": "Promoción cancelada",
 }
 
 

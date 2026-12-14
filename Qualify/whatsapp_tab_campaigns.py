@@ -22,6 +22,7 @@ from .ui import (
     kv,
     loading_spinner,
     mono,
+    retry_callout,
     signal_pill,
     skeleton_card,
     skeleton_rows,
@@ -31,6 +32,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_progress
+from .whatsapp_campaigns_state import _NO_SESSION
 from .whatsapp_campaigns_state import WhatsAppCampaignsState as S
 from .whatsapp_campaigns_vm import (
     PACE_OPTIONS,
@@ -58,7 +60,6 @@ from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
     ghost_refresh,
-    retry_button,
     section_head,
     table_or_cards,
     tone_banner,
@@ -70,6 +71,15 @@ _NUM = {"class_name": "q-nums", "text_align": "right"}
 # ======================================================================================
 # The list
 # ======================================================================================
+
+
+def _open_label(c: CampaignRowVM) -> rx.Var[str]:
+    """A draft is reviewed and sent from its detail; any other promotion shows its results."""
+    return rx.cond(c.status == "draft", "Revisar y enviar", "Ver resultados")
+
+
+def _open_aria(c: CampaignRowVM) -> rx.Var[str]:
+    return rx.cond(c.status == "draft", "Revisar y enviar ", "Ver resultados de ") + c.name
 
 
 def _num_cell(value: rx.Var[str]) -> rx.Component:
@@ -96,12 +106,14 @@ def _campaign_row(c: CampaignRowVM) -> rx.Component:
         rx.table.cell(rx.text(c.created_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(
             rx.button(
-                "Ver resultados",
+                _open_label(c),
                 rx.icon("chevron-right", size=T.ICON_SM),
                 on_click=S.open_detail(c.campaign_id),
-                custom_attrs={"aria-label": "Ver resultados de " + c.name},
+                custom_attrs={"aria-label": _open_aria(c)},
                 variant="ghost",
                 size="1",
+                white_space="nowrap",
+                min_height="44px",
                 **T.tone_scheme("neutral"),
             )
         ),
@@ -133,10 +145,10 @@ def _campaign_card(c: CampaignRowVM) -> rx.Component:
                 ),
             ),
             rx.button(
-                "Ver resultados",
+                _open_label(c),
                 rx.icon("chevron-right", size=T.ICON_SM),
                 on_click=S.open_detail(c.campaign_id),
-                custom_attrs={"aria-label": "Ver resultados de " + c.name},
+                custom_attrs={"aria-label": _open_aria(c)},
                 variant="soft",
                 size="2",
                 width="100%",
@@ -185,29 +197,41 @@ def _campaigns_table() -> rx.Component:
 
 
 def _list() -> rx.Component:
-    return rx.cond(
-        S.ready,
+    return rx.fragment(
         rx.cond(
-            S.has_campaigns,
-            _campaigns_list(),
-            empty_state(
-                "megaphone",
-                "Aún no enviaste promociones desde este número",
-                "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
-                "promociones y mira cuántos lo recibieron y leyeron.",
-                action=rx.button(
-                    rx.icon("plus", size=16),
-                    "Enviar una promoción",
-                    on_click=S.open_wizard,
-                    size="3",
-                    **_TAP,
-                ),
-            ),
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
         ),
         rx.cond(
-            S.failed,
-            retry_button("Volver a leer las promociones", S.reload),
-            skeleton_rows(3, height="3.5rem"),
+            S.ready,
+            rx.cond(
+                S.has_campaigns,
+                _campaigns_list(),
+                rx.cond(
+                    S.load_error != "",
+                    rx.fragment(),
+                    empty_state(
+                        "megaphone",
+                        "Aún no enviaste promociones desde este número",
+                        "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
+                        "promociones y mira cuántos lo recibieron y leyeron.",
+                        action=rx.button(
+                            rx.icon("plus", size=16),
+                            "Enviar una promoción",
+                            on_click=S.open_wizard,
+                            variant="soft",
+                            size="3",
+                            **_TAP,
+                        ),
+                    ),
+                ),
+            ),
+            rx.cond(
+                S.failed,
+                rx.fragment(),
+                skeleton_rows(3, height="3.5rem"),
+            ),
         ),
     )
 
@@ -285,7 +309,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
                 ),
                 rx.hstack(
                     rx.text(t.display_name, size="1", color=T.TEXT_MUTED),
-                    rx.text(t.language_label, size="1", color=T.TEXT_FAINT),
+                    rx.text(t.language_label, size="1", color=T.TEXT_MUTED),
                     spacing="2",
                     align="center",
                     wrap="wrap",
@@ -299,7 +323,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
                             "Aún no está aprobado por WhatsApp.",
                         ),
                         size="1",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                     rx.fragment(),
                 ),
@@ -474,7 +498,7 @@ def _more_filters() -> rx.Component:
             rx.flex(
                 *[_source_check(key, label) for key, label in SOURCES],
                 direction="column",
-                gap="1",
+                spacing="1",
             ),
             "Sin marcar ninguno, entran todos.",
         ),

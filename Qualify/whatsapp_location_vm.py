@@ -52,7 +52,7 @@ REMOVE: Final = "Quitar del mapa"
 REMOVED: Final = "Listo: quitamos tu local del mapa. Tu dirección sigue igual."
 NOT_ON_MAP: Final = "Tu local todavía no está en el mapa."
 SAVE_FAILED: Final = "No pudimos guardar tu local en el mapa. Vuelve a intentarlo en un momento."
-LOAD_FAILED: Final = "No pudimos leer tu local en el mapa. Vuelve a intentarlo en un momento."
+LOAD_FAILED: Final = "No pudimos cargar tu local en el mapa. Toca «Reintentar» en un momento."
 NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 BACK_TO_CHAT: Final = "Volver al chat"
 #: Past this many meters the browser's position is not good enough for a pin.
