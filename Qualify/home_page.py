@@ -179,7 +179,7 @@ def _week_stat(stat: rx.Var[WeekStatVM]) -> rx.Component:
             width="100%",
         ),
         rx.text(
-            stat.value.to_string(),
+            stat.value_label,
             size="7",
             weight="bold",
             color=T.tone_color("accent", 10),

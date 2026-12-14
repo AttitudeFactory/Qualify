@@ -217,7 +217,7 @@ def test_block_renders() -> None:
     component = whatsapp_metrics_block.metrics_block()
     assert isinstance(component, rx.Component)
     rendered = str(component.render())
-    for text in ("Conversaciones nuevas", "Pedidos confirmados", "Traspasos a persona"):
+    for text in ("Conversaciones nuevas", "Pedidos confirmados", "Chats que pasaron a una persona"):
         assert text in rendered, text
 
 

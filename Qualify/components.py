@@ -29,14 +29,16 @@ from .mentions_paging import (
 from .mentions_provider import NO_LINK
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .results_state import ResultsState
-from .state import DashboardState, MentionRow
+from .state import NO_TENANT, DashboardState, MentionRow
 from .ui import (
+    button_link,
     callout,
     card,
     drawer,
     empty_state,
     mono,
     platform_badge,
+    retry_callout,
     sentiment_badge,
     session_badge,
     sidebar,
@@ -130,14 +132,14 @@ def _sentiment_card(
         rx.text(label, size="2", color=T.TEXT_MUTED),
         # A text, not a heading: a figure is not a section of the document outline.
         rx.text(
-            value.to_string(),
+            value,
             size="7",
             weight="bold",
             color=T.tone_color(tone, 10),
             class_name="q-nums",
             line_height="1.2",
         ),
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint is not None else []),
+        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
         rx.text(
             rx.cond(active, "Viendo solo estas", "Ver solo estas")
             if pick != ALL_SENTIMENTS
@@ -179,20 +181,27 @@ def stats_row() -> rx.Component:
     filter narrows the LIST, never these figures. Each card filters the list by its
     sentiment with one tap (RESULTADOS-1); the total shows all again. Mentions that are
     not (yet) a polarity are listed under the total, never folded into one."""
-    return rx.grid(
+    cards = rx.grid(
         _sentiment_card(
             "Total menciones",
-            DashboardState.total_mentions,
+            DashboardState.figures["total"],
             "accent",
             ALL_SENTIMENTS,
             hint=DashboardState.states_hint,
         ),
-        _sentiment_card("Positivas", DashboardState.positive_count, "ok", "Positiva"),
-        _sentiment_card("Neutras", DashboardState.neutral_count, "neutral", "Neutra"),
-        _sentiment_card("Negativas", DashboardState.negative_count, "error", "Negativa"),
+        _sentiment_card("Positivas", DashboardState.figures["positive"], "ok", "Positiva"),
+        _sentiment_card("Neutras", DashboardState.figures["neutral"], "neutral", "Neutra"),
+        _sentiment_card("Negativas", DashboardState.figures["negative"], "error", "Negativa"),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
         width="100%",
+    )
+    # A failed load must not leave four «0» on screen (a false figure): the list below
+    # carries the error and its «Reintentar».
+    return rx.cond(
+        DashboardState.is_loading_mentions,
+        skeleton_rows(rows=1, height="5.5rem"),
+        rx.cond(DashboardState.mentions_error == "", cards),
     )
 
 
@@ -500,6 +509,7 @@ def _more_toggle(mention: MentionRow) -> rx.Component:
             size="2",
             min_height=_TARGET,
             padding_x="0",
+            margin_x="0",
             on_click=DashboardState.toggle_expanded(mention.id),
             aria_expanded=expanded,
         ),
@@ -803,7 +813,38 @@ def notices() -> rx.Component:
 
 
 def _mentions_load_error() -> rx.Component:
-    return callout(DashboardState.mentions_error, "error")
+    return retry_callout(
+        DashboardState.mentions_error,
+        DashboardState.load_mentions(True),
+        session_lost=DashboardState.mentions_error == NO_TENANT,
+    )
+
+
+def _connect_instagram() -> rx.Component:
+    return empty_state(
+        "at-sign",
+        "Conecta tu Instagram para ver quién te menciona",
+        "Cuando alguien te etiquete en una publicación o un comentario, aparecerá aquí.",
+        action=button_link(
+            "Conectar mi Instagram", href="/connections", size="3", min_height=_TARGET
+        ),
+    )
+
+
+def mentions_or_connect(content: rx.Component) -> rx.Component:
+    """Without any Instagram account there is nothing to count, filter or refresh: the tab
+    is only the way to connect it. An account that needs reconnecting keeps its old
+    mentions, so it keeps the tab. Judged once both reads have settled."""
+    never_connected = (
+        ~ResultsState.instagram_connected
+        & ~ResultsState.loading
+        & (ResultsState.error == "")
+        & ~DashboardState.is_loading_mentions
+        & (DashboardState.mentions_error == "")
+        & DashboardState.accounts_known
+        & (DashboardState.accounts.length() == 0)
+    )
+    return rx.cond(never_connected, card(_connect_instagram()), content)
 
 
 def _mentions_empty_state() -> rx.Component:
@@ -821,6 +862,7 @@ def _mentions_empty_state() -> rx.Component:
                 on_click=DashboardState.set_period_filter(ALL_HISTORY),
                 variant="soft",
                 size="3",
+                min_height=_TARGET,
             ),
         ),
         # N8 (m-24843003): without Instagram the way out is connecting it; with it, a new
@@ -832,25 +874,15 @@ def _mentions_empty_state() -> rx.Component:
                 "Aún no hay menciones",
                 "Cuando alguien te etiquete en una publicación o un comentario, aparecerá "
                 "aquí. Una publicación nueva invita a que te etiqueten.",
-                action=rx.link(
-                    rx.button(
-                        rx.icon("wand-sparkles", size=16),
-                        CREATE_LABEL,
-                        size="3",
-                        min_height=_TARGET,
-                    ),
+                action=button_link(
+                    rx.icon("wand-sparkles", size=16),
+                    CREATE_LABEL,
                     href=CREATE_ROUTE,
+                    size="3",
+                    min_height=_TARGET,
                 ),
             ),
-            empty_state(
-                "at-sign",
-                "Aún no hay menciones",
-                "Conecta tu Instagram para ver quién te menciona.",
-                action=rx.link(
-                    rx.button("Conectar mi Instagram", size="3", min_height=_TARGET),
-                    href="/connections",
-                ),
-            ),
+            _connect_instagram(),
         ),
     )
 
@@ -861,7 +893,11 @@ def _no_results_state() -> rx.Component:
         "Ninguna mención coincide con estos filtros",
         "Cambia o quita algún filtro para ver más menciones.",
         action=rx.button(
-            "Quitar filtros", on_click=DashboardState.clear_filters, variant="soft", size="3"
+            "Quitar filtros",
+            on_click=DashboardState.clear_filters,
+            variant="soft",
+            size="3",
+            min_height=_TARGET,
         ),
     )
 

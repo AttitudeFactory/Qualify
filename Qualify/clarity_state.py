@@ -51,7 +51,8 @@ from .tenant import tenant_uuid
 logger = logging.getLogger(__name__)
 
 _LOAD_FAILED = "No pudimos cargar los datos de tu página web. Recarga la página en unos minutos."
-_NO_TENANTS = "Tu sesión se cerró. Vuelve a entrar para ver tu página web."
+_LOAD_RETRY = "No pudimos cargar los datos de tu página web. Toca «Reintentar» en un momento."
+NO_TENANTS = "Tu sesión se cerró. Vuelve a entrar para ver tu página web."
 _SAVE_FAILED = "No pudimos guardar la conexión. Inténtalo de nuevo en unos minutos."
 _SAVE_BLANK = "Escribe el código del proyecto y la clave de acceso para poder guardar."
 _TOKEN_REJECTED = (
@@ -164,7 +165,7 @@ class ClarityState(rx.State):
         if resolved is None:
             async with self:
                 self.is_loading = False
-                self.load_error = _NO_TENANTS
+                self.load_error = NO_TENANTS
             return
 
         try:
@@ -175,7 +176,7 @@ class ClarityState(rx.State):
             logger.error("clarity load failed: %s", type(exc).__name__)
             async with self:
                 self.is_loading = False
-                self.load_error = _LOAD_FAILED
+                self.load_error = _LOAD_RETRY
             return
 
         async with self:
@@ -247,7 +248,7 @@ class ClarityState(rx.State):
         if resolved is None:
             async with self:
                 self.alerting = ""
-                self.action_error = _NO_TENANTS
+                self.action_error = NO_TENANTS
             return
 
         try:
@@ -328,7 +329,7 @@ class ClarityState(rx.State):
         if resolved is None:
             async with self:
                 self.is_requesting_team = False
-                self.team_error = _NO_TENANTS
+                self.team_error = NO_TENANTS
             return
 
         try:
@@ -378,7 +379,7 @@ class ClarityState(rx.State):
         if resolved is None:
             async with self:
                 self.is_saving = False
-                self.action_error = _NO_TENANTS
+                self.action_error = NO_TENANTS
             return
 
         try:

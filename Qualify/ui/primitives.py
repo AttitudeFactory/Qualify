@@ -89,7 +89,7 @@ def stat_card(
             class_name="q-nums",
             line_height="1.2",
         ),
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint is not None else []),
+        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
         padding="1rem 1.25rem",
     )
 
@@ -384,6 +384,36 @@ def callout(
         width="100%",
         **T.tone_scheme(tone),
         **props,
+    )
+
+
+def retry_callout(
+    message: str | rx.Var, on_retry: Any, *, session_lost: rx.Var | None = None
+) -> rx.Component:
+    """A failed load with its way out: the error and «Reintentar» (or «Iniciar sesión» when
+    the session is gone), so a screen never ends in an error without a button."""
+    retry = rx.button(
+        rx.icon("refresh-cw", size=T.ICON_MD),
+        "Reintentar",
+        on_click=on_retry,
+        variant="soft",
+        size="3",
+        min_height="44px",
+    )
+    if session_lost is not None:
+        retry = rx.cond(
+            session_lost,
+            button_link(
+                rx.icon("log-in", size=T.ICON_MD),
+                "Iniciar sesión",
+                href="/login",
+                size="3",
+                min_height="44px",
+            ),
+            retry,
+        )
+    return rx.vstack(
+        callout(message, "error"), retry, spacing="3", align_items="start", width="100%"
     )
 
 

@@ -2182,6 +2182,18 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - No se repite lo que la pantalla ya dice: sin «Aprobado» en los stickers y sin «En calendario» junto a «Programada».
 - Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
 
+### 11.12-m Historia 4: Resultados (m-25249767)
+
+- Sin panel ni botón «Sugerencias»: esta pantalla no tiene ayuda de IA.
+- Un error nunca deja ceros a la vista: si falla una carga, las cifras no se dibujan y siempre hay un «Reintentar»
+  (o «Iniciar sesión» si la sesión se cerró), con `retry_callout`. Si en WhatsApp fallan las dos cargas, hay un solo aviso y su botón reintenta ambas.
+- Sin ninguna cuenta de Instagram, «Quién habla de ti» solo invita a conectarla: sin cifras, filtros ni «Actualizar». Si la
+  cuenta solo necesita reconectarse, la pestaña conserva sus menciones.
+- Los miles llevan punto en todas las cifras («1.171»), en Resultados y en Inicio.
+  «Reintentar» conserva los filtros que el cliente eligió.
+- Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
+- El selector de periodo de WhatsApp mide 44 px en el teléfono y las seis cifras usan el tono de acento.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
