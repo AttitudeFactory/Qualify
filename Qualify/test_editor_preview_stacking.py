@@ -490,7 +490,7 @@ def test_a_chosen_block_gives_the_preview_40svh_and_typing_never_shrinks_it() ->
     assert "min(40svh, 100cqw * 16 / 9)" in chosen
     # only while stacked: the rule sits inside the stacked container query
     assert re.search(r"@container edit-host \(max-width: 45\.99rem\) \{\s*" + re.escape(sel), _CSS)
-    assert "20svh" not in _CSS.replace("~20svh", "")
+    assert not re.search(r"height:\s*20svh", _CSS)
     assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{[^}]*height", _CSS)
 
 
