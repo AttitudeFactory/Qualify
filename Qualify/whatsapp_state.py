@@ -106,7 +106,7 @@ from .whatsapp_vm import (
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_LOAD_FAILED = "No se pudieron cargar tus números de WhatsApp. Vuelve a intentarlo en un momento."
+_LOAD_FAILED = "No pudimos cargar tus números de WhatsApp. Toca «Reintentar» en un momento."
 _NOT_FOUND = "Ese número ya no está conectado. Actualizamos la lista con el estado real."
 _VERIFY_OK = "Verificado con WhatsApp. Los datos del número están al día."
 _VERIFY_DEGRADED = (
@@ -192,6 +192,8 @@ class WhatsAppState(rx.State):
     photo_uploading: bool = False
     profile_banner: str = ""
     profile_banner_tone: str = "info"
+    #: The profile READ failed (its own message; the banner keeps the results of actions).
+    profile_load_error: str = ""
     # Backend-only (underscore): the dropped photo waits here for the background upload,
     # so the bytes never travel to the browser and back as an event argument.
     _pending_photo: tuple[bytes, str] | None = None
@@ -206,6 +208,8 @@ class WhatsAppState(rx.State):
     qr_deleting_code: str = ""
     qr_banner: str = ""
     qr_banner_tone: str = "info"
+    #: The QR list READ failed (its own message; the banner keeps the results of actions).
+    qr_load_error: str = ""
     # Backend-only: Meta returns a code's PNG on create only; keep it for this session.
     _qr_images: dict[str, str] = {}
 
@@ -295,7 +299,7 @@ class WhatsAppState(rx.State):
         return (
             self.profile_loaded_for != self.selected_connection_id
             and self.profile_loading_for == ""
-            and self.profile_banner != ""
+            and self.profile_load_error != ""
         )
 
     @rx.var
@@ -307,7 +311,7 @@ class WhatsAppState(rx.State):
         return (
             self.qr_loaded_for != self.selected_connection_id
             and self.qr_loading_for == ""
-            and self.qr_banner != ""
+            and self.qr_load_error != ""
         )
 
     @rx.var
@@ -620,10 +624,12 @@ class WhatsAppState(rx.State):
         self.profile_loaded_for = ""
         self.profile_loading_for = ""
         self.profile_banner = ""
+        self.profile_load_error = ""
         self.qr_codes = []
         self.qr_loaded_for = ""
         self.qr_loading_for = ""
         self.qr_banner = ""
+        self.qr_load_error = ""
         self._qr_images = {}
 
     async def _session_tenant(self) -> tuple[str, UUID | None]:
@@ -810,24 +816,23 @@ class WhatsAppState(rx.State):
             if not force and self.profile_loaded_for == connection_id:
                 return False
             self.profile_loading_for = connection_id
-            if not force:
-                self.profile_banner = ""
+            self.profile_load_error = ""
             _session, tenant_id = await self._session_tenant()
         if tenant_id is None:
             async with self:
                 self.profile_loading_for = ""
-                self.profile_banner, self.profile_banner_tone = _NO_SESSION, "error"
+                self.profile_load_error = _NO_SESSION
             return False
         try:
             profile = await load_profile(tenant_id, UUID(connection_id))
         except (WhatsAppApiError, UnknownWhatsAppNumber, *_INFRA_ERRORS) as exc:
             if not isinstance(exc, (WhatsAppApiError, UnknownWhatsAppNumber)):
                 logger.error("whatsapp profile load failed: %s", type(exc).__name__)
-            message, tone = _graph_banner(exc)
+            message, _tone = _graph_banner(exc)
             async with self:
                 if self.selected_connection_id == connection_id:
                     self.profile_loading_for = ""
-                    self.profile_banner, self.profile_banner_tone = message, tone
+                    self.profile_load_error = message
             return _is_auth(exc)
         async with self:
             if self.selected_connection_id != connection_id:
@@ -1029,22 +1034,23 @@ class WhatsAppState(rx.State):
             if not force and self.qr_loaded_for == connection_id:
                 return False
             self.qr_loading_for = connection_id
+            self.qr_load_error = ""
             _session, tenant_id = await self._session_tenant()
         if tenant_id is None:
             async with self:
                 self.qr_loading_for = ""
-                self.qr_banner, self.qr_banner_tone = _NO_SESSION, "error"
+                self.qr_load_error = _NO_SESSION
             return False
         try:
             codes = await list_qr_codes(tenant_id, UUID(connection_id))
         except (WhatsAppApiError, UnknownWhatsAppNumber, *_INFRA_ERRORS) as exc:
             if not isinstance(exc, (WhatsAppApiError, UnknownWhatsAppNumber)):
                 logger.error("whatsapp qr list failed: %s", type(exc).__name__)
-            message, tone = _graph_banner(exc)
+            message, _tone = _graph_banner(exc)
             async with self:
                 if self.selected_connection_id == connection_id:
                     self.qr_loading_for = ""
-                    self.qr_banner, self.qr_banner_tone = message, tone
+                    self.qr_load_error = message
             return _is_auth(exc)
         async with self:
             if self.selected_connection_id != connection_id:

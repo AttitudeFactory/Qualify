@@ -54,6 +54,26 @@
    gigante que tapa todo»): a 4:5 picture never spans a desktop page. */
 .q-rv-stage { width: 100%; max-width: 30rem; margin-inline: auto; }
 @media (min-width: 768px) { .q-rv-stage { max-width: none; margin-inline: 0; } }
+/* Piece review: the columns follow the room the work has, not the window — the assistant
+   column eats 360 px at 900–1279 px. One column under 42rem; media 20rem + 2rem gap from
+   there; 24rem + 2.5rem from 60rem. The stage's own viewport rules (sticky, uncapped) switch
+   at the same point, only inside this screen (the video card and the generator keep theirs). */
+.q-rv-review { container-type: inline-size; width: 100%; }
+.q-rv-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; align-items: start; width: 100%; }
+.q-rv-review .q-rv-stage { position: static; max-width: 30rem; margin-inline: auto; }
+@container (min-width: 42rem) {
+  .q-rv-review-grid { grid-template-columns: 20rem minmax(0, 1fr); column-gap: 2rem; }
+  .q-rv-review .q-rv-stage { position: sticky; top: 1rem; max-width: none; margin-inline: 0; }
+}
+@container (min-width: 60rem) {
+  .q-rv-review-grid { grid-template-columns: 24rem minmax(0, 1fr); column-gap: 2.5rem; }
+}
+/* «Cancelar» and «Guardar cambios» share one row on a phone, labels intact. */
+@media (max-width: 480px) {
+  .q-rv-save-actions { width: 100%; flex-wrap: nowrap; }
+  .q-rv-save-actions > button { flex: 1 1 auto; min-width: 0; padding-inline: 0.5rem; white-space: nowrap; }
+  .q-rv-save-icon { display: none; }
+}
 .q-rv-media {
   display: block;
   width: 100%;
@@ -151,14 +171,6 @@
 .q-rv-chip-why::after { content: ""; position: absolute; inset: -0.5rem -0.35rem -0.5rem 0; }
 .q-rv-chip-why:hover, .q-rv-chip-why[data-state="open"] { color: var(--accent-11); background: var(--accent-a3); }
 .q-rv-chip-why:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
-.q-rv-suggest {
-  display: flex; flex-direction: column; gap: 0.5rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: var(--q-radius-control);
-  background: linear-gradient(135deg, var(--accent-a2), transparent 70%);
-  border: 1px dashed var(--accent-a6);
-}
-.q-rv-suggest-head { color: var(--accent-11); }
 .q-rv-pill {
   display: inline-flex; align-items: center; gap: 0.35rem;
   min-height: 1.75rem;
@@ -238,7 +250,7 @@
 .q-gcard-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, var(--black-a7), transparent 35%, transparent 65%, var(--black-a7)); }
 .q-gcard-tl { position: absolute; top: 0.6rem; left: 0.6rem; }
 .q-gcard-bl { position: absolute; bottom: 0.6rem; left: 0.6rem; }
-.q-gcard-media .q-temp--big { position: absolute; top: 0.6rem; right: 0.6rem; }
+.q-gcard-media .q-temp--big { position: absolute; bottom: 0.6rem; right: 0.6rem; }
 .q-temp--big { padding: 0.3rem 0.7rem 0.3rem 0.55rem; font-size: 0.8rem; gap: 0.3rem; }
 
 /* The chips laid over a card's picture. No backdrop blur anywhere in the grid (plan D5):
@@ -253,9 +265,8 @@
 }
 .q-gstate--schedulable { background: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
 .q-gstate--needs_action { color: var(--amber-9); }
-.q-gstate--draft { color: var(--gray-5); }
-.q-gstate--used { color: var(--blue-8); }
-.q-gstate--discarded { color: var(--tomato-8); }
+.q-gstate--used { color: var(--blue-9); }
+.q-gstate--discarded { color: var(--tomato-9); }
 .q-gcard .q-kind-chip--glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -263,6 +274,10 @@
 }
 
 .q-gcard-body { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.8rem 0.9rem 0.4rem; flex: 1; }
+/* A badge keeps its own width instead of stretching across the column. */
+.q-gcard-body > :is(.rt-Badge, .q-dest-badge, .q-campaign-badge, .q-gcard-occasion) {
+  align-self: flex-start; max-width: 100%;
+}
 .q-gcard-title { font-size: 0.95rem; font-weight: 700; line-height: 1.3; color: var(--gray-12); }
 .q-gmeta {
   display: inline-flex; align-items: center; gap: 0.25rem;
@@ -274,6 +289,7 @@
 /* m-25120706: the date label may be long («Para el Día de los Enamorados (14 de febrero)»):
    it wraps on a narrow card instead of overflowing. */
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
+.q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
 .q-gcard-note { color: var(--amber-11); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
@@ -285,7 +301,10 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
+  .rt-SegmentedControlRoot.q-list-tabs { height: 44px; }
 }
+/* Same width as `.q-bottom-bar`, which already has «Crear». */
+@media (max-width: 640px) { .q-list-create.rt-Button { display: none; } }
 
 
 /* The file bar under the review media. */

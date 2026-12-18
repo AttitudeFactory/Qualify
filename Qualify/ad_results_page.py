@@ -466,6 +466,7 @@ def _edit_confirmation() -> rx.Component:
                                 on_change=S.set_edit_consent,
                                 disabled=S.busy | S.change_pending,
                                 min_height="44px",
+                                class_name="q-check-tall",
                             ),
                             width="100%",
                             align_items="start",

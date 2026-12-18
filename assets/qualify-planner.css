@@ -181,6 +181,9 @@
 /* m-24842987: «‹ ›», «Hoy», «Por programar (n)» stay on one line, even at 360 px. */
 .q-planner-bar { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
 .q-planner-bar .rt-Button { white-space: nowrap; }
+/* Desktop: the bar may wrap beside a narrow week (the Lista/Calendario toggle goes first)
+   instead of running past the edge; the phone bar (toggle hidden) stays on one line. */
+@media (min-width: 48em) { .q-planner-bar.q-planner-bar { flex-wrap: wrap; row-gap: var(--space-2); } }
 /* …and in a slot that already has posts: in the flow, under the last chip. */
 .q-planner-slot-plus--below {
   position: static;

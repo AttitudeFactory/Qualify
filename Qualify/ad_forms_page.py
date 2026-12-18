@@ -94,6 +94,7 @@ def _question_choice(label: str, name: str, value: rx.Var[bool]) -> rx.Component
         on_change=lambda enabled: S.ask(name, enabled),
         disabled=S.busy,
         min_height="44px",
+        class_name="q-check-tall",
         size="3",
     )
 
@@ -214,6 +215,7 @@ def _review() -> rx.Component:
                 on_change=S.consent,
                 disabled=S.busy,
                 min_height="44px",
+                class_name="q-check-tall",
                 size="3",
             ),
         ),
@@ -241,6 +243,7 @@ def _review() -> rx.Component:
                     on_change=S.consent_to_receive,
                     disabled=S.busy,
                     min_height="44px",
+                    class_name="q-check-tall",
                     size="3",
                 ),
                 rx.button(

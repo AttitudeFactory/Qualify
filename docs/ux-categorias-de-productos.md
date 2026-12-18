@@ -7,7 +7,8 @@ primero. Sigue a `docs/ux-orden-de-productos.md` (m-24955643, PR #478). **Una pa
 ## 1. El aviso y dónde sale
 Texto: **«Tienes 22 productos sin categoría. En WhatsApp salen todos en una sola lista larga.»**
 Botón único: **«Agruparlos»** → abre el recorrido del §2. El aviso desaparece cuando la cuenta llega a 0.
-- **Tus productos:** `callout` arriba de la lista. Solo si hay 2 productos o más sin categoría.
+- **Tus productos:** tarjeta «Agrupar tus productos» en «Qualify te sugiere» (ya no un `callout`
+  arriba de la lista). Solo si hay 2 productos o más sin categoría.
 - **Ordenar tu menú → Categorías**, cuando solo existe «Otros»: en lugar de la lista vacía,
   «Todos tus productos están en «Otros». Agrúpalos para que tu cliente encuentre rápido lo que
   busca.» [**Agrupar tus productos**] (N4: ningún estado vacío sin salida).

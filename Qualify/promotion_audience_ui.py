@@ -144,6 +144,7 @@ def _people() -> rx.Component:
             on_change=lambda checked: S.option("housing", checked),
             disabled=S.busy,
             min_height="44px",
+            class_name="q-check-tall",
         ),
         rx.cond(
             S.form.housing,
@@ -201,6 +202,7 @@ def _people() -> rx.Component:
             on_change=lambda checked: S.option("advantage_audience", checked),
             disabled=S.busy,
             min_height="44px",
+            class_name="q-check-tall",
         ),
         spacing="3",
         width="100%",
@@ -234,6 +236,7 @@ def _placements() -> rx.Component:
                             ),
                             disabled=S.busy,
                             min_height="44px",
+                            class_name="q-check-tall",
                         )
                         for key, label in PLACEMENT_LABELS.items()
                     ],

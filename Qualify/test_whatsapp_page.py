@@ -155,8 +155,8 @@ def test_vms_are_frozen_and_carry_strings_only() -> None:
 
 def test_number_vm_preformats_dates_with_fallbacks() -> None:
     vm = _number()
-    assert vm.last_health_checked_at == "14 Oct 2026, 09:30"
-    assert vm.last_synced_at == "14 Oct 2026, 09:31"
+    assert vm.last_health_checked_at == "14 oct 2026, 09:30"
+    assert vm.last_synced_at == "14 oct 2026, 09:31"
     assert vm.last_inbound_at == NO_INBOUND
     never = _number(last_health_checked_at=None)
     assert never.last_health_checked_at == NEVER_CHECKED

@@ -150,6 +150,7 @@ from .promotion_vm import (
 )
 from .tenant import tenant_uuid
 from .ui import go_to_step, settle_step
+from .ui.primitives import focus_field_script
 from .ui.steps_vm import guard_step, parse_step_param, step_direction, step_url
 
 logger = logging.getLogger(__name__)
@@ -1455,7 +1456,13 @@ class PromotionState(rx.State):
             self.form = form
             self.error = ""
             self._invalidate_review()
-        return rx.call_script("document.getElementById('promotion-budget')?.focus()")
+        # On a touch screen a focused field opens the keyboard and hides the step's foot.
+        # The card above folds to one line, so the field is brought back into view after it.
+        return rx.call_script(
+            focus_field_script("promotion-budget")
+            + " setTimeout(() => document.getElementById('promotion-budget')"
+            "?.scrollIntoView({block: 'center'}), 120);"
+        )
 
     @rx.var
     def budget_valid(self) -> bool:

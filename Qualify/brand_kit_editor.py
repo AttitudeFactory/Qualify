@@ -5,13 +5,16 @@ muestra cuentas de otros») it opens on the brand itself:
 - **The summary is the page.** A card per section with what is there and «Cambiar»;
   «Cambiar» opens it in place (one at a time) with the wizard's own controls, and each
   section saves on its own («Guardar») or puts back what it had («Cancelar»). Saving
-  writes the whole kit (`brand_finish.save_brand_kit`), as the wizards do.
+  writes the whole kit (`brand_finish.save_brand_kit`), as the wizards do. Opening
+  another one with changes unsaved asks first (`BrandEditState._open`).
 - **The referentes are one more section**, «Negocios parecidos al tuyo», folded by
   default — the stored ranking (`BrandConnectState.load_saved_referentes`) and the form
   to add one by hand, which save on their own.
-- **Tu voz y tono still to prepare is an optional row**, «Mejora tu marca (opcional)»,
-  with «Ahora no» (asked again on the next visit) and «Preparar mi voz» (opens Voz y
-  tono) — never a notice that takes over the page.
+- **Help lives in «Qualify te sugiere»** (m-25249767, `brand_assistant`): Voz y tono still
+  to prepare is the card «Mejora tu marca (opcional)», with «Ahora no» (asked again on the
+  next visit) and «Preparar mi voz» (opens Voz y tono); with «Tu letra» open and a logo
+  staged, «Detectar desde tu logo». No card, no panel — never a notice that takes over
+  the page.
 
 Every control is the wizard's own renderer on the same `CreativeState` /
 `BrandWizardState`, so the two can never drift; only the page's mode is this module's
@@ -25,6 +28,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import reflex as rx
 from qualify_api.referentes.discovery_seed import NICHE_LABELS
@@ -66,8 +70,11 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
 )
 from .ui import (
     DragCard,
+    NavState,
     app_shell,
     asset_script,
+    assistant_panel,
+    assistant_toggle,
     callout,
     card,
     page_body,
@@ -76,8 +83,10 @@ from .ui import (
     removable_pill,
     skeleton_card,
     sort_handle,
+    suggestion_card,
     tag,
     tone_badge,
+    unsaved_dialog,
 )
 from .ui import tokens as T
 from .voice_lab import VoiceLabState, voice_analysis_result, voice_lab_panel
@@ -129,6 +138,11 @@ SECTION_KEYS = frozenset(key for key, *_ in SECTIONS)
 SECTION_PARAM = "seccion"
 RETURN_PARAM = "volver"
 VOICE_SECTION = "voz"
+OPEN_TITLE = "¿Abrir otra sección sin guardar?"
+BUSY_NOTE = " Estamos leyendo tu audio o documento. Espera un momento para guardar."
+#: «Tu letra» open: where the detection is (the panel's card), or what it needs.
+FONTS_HINT_LOGO = "¿No sabes cuál es? En las sugerencias la buscamos en tu logo."
+FONTS_HINT_NO_LOGO = "Sube tu logo y te ayudamos a encontrar tu letra."
 #: «Lo que ofrece tu negocio» (0166): the only section whose «Guardar» writes the perks.
 PERKS_SECTION = "ofrece"
 #: Its closed summary while the owner has written none.
@@ -180,8 +194,21 @@ class BrandEditState(rx.State):
     referentes_open: bool = False
     #: "Ahora no" on «Mejora tu marca (opcional)»: hidden this visit; the next one asks again.
     voice_skipped: bool = False
-    #: What the open section had when it was opened, for "Cancelar".
+    #: What the open section had when it was opened, for "Cancelar" and to know whether
+    #: it changed ("rubro" holds the drafts' opening values).
     _before: dict[str, Any] = {}
+    #: The section the owner asked for while the open one has unsaved changes: non-empty
+    #: = «¿Abrir otra sección sin guardar?» is on screen.
+    pending_section: str = ""
+    #: A save handler has accepted the work and has not finished (the kit's whole save,
+    #: then the logo reload, can take seconds): the open section is no longer "dirty" in
+    #: any way the owner could act on, and nothing may put it back.
+    _saving: bool = False
+    #: The section to open once that save succeeds: «Guardar y seguir», or a tap on another
+    #: section while it ran (the last tap wins). A failed or stopped save drops it.
+    _after_save: str = ""
+    #: A token per visit (`restart`): a save that outlives its visit leaves the new one alone.
+    _visit: str = ""
     #: m-24820842: `?seccion=` — the section another screen sent the owner to ("" none),
     #: and its title; opened by a tap («Ir a …»), never on load: the kit form is still
     #: loading then, and «Cancelar» would put back an empty snapshot.
@@ -238,12 +265,17 @@ class BrandEditState(rx.State):
         self.referentes_open = False
         self.voice_skipped = False
         self._before = {}
+        self.pending_section = ""
+        self._after_save = ""
+        # a save still running (or lost with a dead process) closes and opens nothing here
+        self._visit, self._saving = uuid4().hex, False
         self._clear_rubro_drafts()
         self.rubro_saving = False
         self._read_return_query()
         self.scroll_to_referentes = self.referentes_open
         connect = await self.get_state(BrandConnectState)
         connect.details_loaded = False
+        (await self.get_state(BrandWizardState)).assets_loaded = False
         return None
 
     def _read_return_query(self) -> None:
@@ -287,40 +319,88 @@ class BrandEditState(rx.State):
     @rx.event
     async def open_and_show(self, key: str) -> AsyncIterator[rx.event.EventSpec | None]:
         """«Editar mi marca»: open a section and bring it into view — on a phone it sits
-        below the voice row and the avatar, so the result of the tap must be seen (N12)."""
+        below the avatar, so the result of the tap must be seen (N12)."""
         await self._open(key)
-        if self.open_section == key:
-            yield rx.scroll_to(f"seccion-{key}")
-            # sent here to choose the category («Descubrir cuentas nuevas»): its select
-            # takes the focus, once the section has opened
-            if key == rubro_vm.RUBRO_SECTION and not self.sector_draft:
-                yield rx.call_script(
+        for spec in self._opened_specs(key):
+            yield spec
+
+    def _opened_specs(self, key: str) -> list[rx.event.EventSpec]:
+        """What follows a section that really opened: it comes into view and, for the
+        rubro, its category select takes the focus («Descubrir cuentas nuevas»). Nothing
+        when it did not open (a save in flight, or the owner is being asked first)."""
+        if self.open_section != key:
+            return []
+        specs = [rx.scroll_to(f"seccion-{key}")]
+        if key == rubro_vm.RUBRO_SECTION and not self.sector_draft:
+            specs.append(
+                rx.call_script(
                     f"setTimeout(() => document.getElementById('{SECTOR_TRIGGER_ID}')"
                     "?.focus({preventScroll: true}), 350)"
                 )
+            )
+        return specs
 
     @rx.event
     async def open_voice(self) -> AsyncIterator[rx.event.EventSpec | None]:
-        """«Preparar mi voz» on the optional row: Voz y tono opens in place and comes into
+        """«Preparar mi voz» on the panel's card: Voz y tono opens in place and comes into
         view — the same section «Cambiar» opens."""
         await self._open(VOICE_SECTION)
-        yield rx.scroll_to(f"seccion-{VOICE_SECTION}")
+        for spec in self._opened_specs(VOICE_SECTION):
+            yield spec
 
     @rx.event
     async def open(self, key: str) -> None:
-        """Open one section; another one left open puts back its unsaved changes first."""
+        """Open one section; with unsaved changes in the open one, ask first (`_open`)."""
         await self._open(key)
 
-    async def _open(self, key: str) -> None:
-        if key not in SECTION_KEYS or key == self.open_section:
-            return
-        await self._put_back()
+    async def _snapshot(self, key: str) -> dict[str, Any]:
+        """What section `key` holds right now — the shape of `_before`."""
         creative = await self.get_state(CreativeState)
         wizard = await self.get_state(BrandWizardState)
-        self._before = {
+        snap: dict[str, Any] = {
             "form": dataclasses.asdict(creative._kit_form()),
             **{field: _copy(getattr(wizard, field)) for field in _ASSET_FIELDS},
         }
+        if key == rubro_vm.RUBRO_SECTION:
+            snap["rubro"] = {
+                "text": self.rubro_draft,
+                "sector": self.sector_draft,
+                "tags": self._tags(),
+            }
+        return snap
+
+    async def _dirty(self) -> bool:
+        """The open section differs from what it had when it opened: the kit's form and the
+        brandboard's files, and for the rubro its drafts (text, category, etiquetas in
+        order, one still being typed)."""
+        if not self.open_section or not self._before:
+            return False
+        if await self._snapshot(self.open_section) != self._before:
+            return True
+        return self.open_section == rubro_vm.RUBRO_SECTION and bool(self.tag_input.strip())
+
+    async def _open(self, key: str) -> None:
+        """Open a section — the one door every way in goes through. Unsaved changes in the
+        open one are never dropped silently: the owner is asked first (`pending_section`).
+        While a save of ours runs the tap waits for it (`_after_save`, the last one wins; a
+        tap on the section already open cancels the wait). Nothing opens while the page is
+        loading: the snapshot «Cancelar» puts back would be empty."""
+        if key not in SECTION_KEYS:
+            return
+        creative = await self.get_state(CreativeState)
+        connect = await self.get_state(BrandConnectState)
+        wizard = await self.get_state(BrandWizardState)
+        if creative.kit_loading or not connect.details_loaded or not wizard.assets_loaded:
+            return
+        if self._saving:
+            self._after_save = "" if key == self.open_section else key
+            return
+        if key == self.open_section:
+            return
+        if await self._dirty():
+            self.pending_section = key
+            return
+        await self._put_back()
         if key == rubro_vm.RUBRO_SECTION:
             connect = await self.get_state(BrandConnectState)
             self.rubro_draft = connect.rubro_text
@@ -331,11 +411,49 @@ class BrandEditState(rx.State):
             self.can_search_again = rubro_vm.can_search_again(
                 connect.profile_username, connect.username, connect.network
             )
+        self._before = await self._snapshot(key)
         self.open_section = key
 
     @rx.event
     async def cancel(self) -> None:
+        self.pending_section, self._after_save = "", ""
+        if not self._saving:  # what is being saved must not be put back over the store
+            await self._put_back()
+
+    @rx.event
+    def set_leave_open(self, value: bool) -> rx.event.EventSpec | None:
+        """The dialog's own close (Esc, «Seguir editando»): stay in the open section, and
+        bring it back into view — only when a question was really pending (not after a
+        discard or a save, which already cleared it)."""
+        if value or not self.pending_section:
+            return None
+        self.pending_section = ""
+        return rx.scroll_to(f"seccion-{self.open_section}") if self.open_section else None
+
+    @rx.event
+    async def discard_and_open(self) -> AsyncIterator[rx.event.EventSpec | None]:
+        """«Descartar cambios»: the open section puts back what it had and the asked one
+        opens."""
+        key, self.pending_section = self.pending_section, ""
+        if not key or self._saving:
+            return
         await self._put_back()
+        await self._open(key)
+        for spec in self._opened_specs(key):
+            yield spec
+
+    @rx.event
+    def save_and_open(self) -> rx.event.EventSpec | None:
+        """«Guardar y seguir»: the open section's own save runs (`save_rubro` for the rubro,
+        `save_section` for the rest) and, once it is saved, the asked one opens. The dialog
+        closes now; if the save fails the owner sees why in their own section."""
+        key, self.pending_section = self.pending_section, ""
+        if not key or not self.open_section:
+            return None
+        self._after_save = key
+        if self.open_section == rubro_vm.RUBRO_SECTION:
+            return BrandEditState.save_rubro
+        return BrandEditState.save_section
 
     async def _put_back(self) -> None:
         if self.open_section and self._before:
@@ -458,6 +576,11 @@ class BrandEditState(rx.State):
     # answers' pattern: `sort_handle` + drag (`assets/rank-drag.js`) + «⋯» in words
 
     @rx.var
+    def open_section_title(self) -> str:
+        """The open section's title, for «¿Abrir otra sección sin guardar?»."""
+        return _section_title(self.open_section)
+
+    @rx.var
     def tag_rows(self) -> list[dict[str, str]]:
         return rubro_vm.tag_rows(self.tags_draft, self.invalid_tags)
 
@@ -538,14 +661,27 @@ class BrandEditState(rx.State):
         `connect.hashtags` are written (`brand_finish.save_rubro`) — never the whole kit,
         no search and no AI call. The session's copy follows, so a later save of another
         section writes the new ones and not the old."""
+        async with self:
+            if self._saving or self.open_section != rubro_vm.RUBRO_SECTION or self.rubro_saving:
+                return
+            self._saving, visit = True, self._visit
+        saved, specs = False, []
+        try:
+            saved, specs = await self._write_rubro(visit)
+        finally:
+            async with self:
+                stay = self._release(visit)
+        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+            yield spec
+
+    async def _write_rubro(self, visit: str) -> tuple[bool, list[rx.event.EventSpec]]:
+        """The work of `save_rubro` once it has the lock: (saved, what follows)."""
         from .brand_finish import save_rubro, session_ids
 
         async with self:
-            if self.open_section != rubro_vm.RUBRO_SECTION or self.rubro_saving:
-                return
             # an etiqueta still in its input counts, as leaving the input would add it
             if self.tag_input.strip() and not _take_typed_tag(self):
-                return
+                return False, []
             connect = await self.get_state(BrandConnectState)
             rubro = rubro_vm.clean_rubro(self.rubro_draft)
             # written only when the owner changed it here (review of 2026-11-27)
@@ -557,15 +693,17 @@ class BrandEditState(rx.State):
             )
             if not rubro and not (sector or connect.sector):
                 self.rubro_error = rubro_vm.RUBRO_MISSING
-                return
+                return False, []
             if rubro_vm.invalid_tags(self.tags_draft):
                 # an old etiqueta that no longer passes never vanishes unseen (U6)
                 self.invalid_tags = rubro_vm.invalid_tags(self.tags_draft)
                 self.rubro_error = rubro_vm.NOTE_INVALID_STORED
-                return
+                return False, []
             pills = rubro_vm.pills_for_save(self.tags_draft)
             self.rubro_saving = True
             self.rubro_error = ""
+            # what is being saved: edits typed from here on are not in the store
+            sent = await self._snapshot(rubro_vm.RUBRO_SECTION)
         failed = RUBRO_SAVE_FAILED
         try:
             ids = await session_ids(self)
@@ -582,7 +720,7 @@ class BrandEditState(rx.State):
         async with self:
             if failed:
                 self.rubro_error = failed
-                return
+                return False, []
             connect = await self.get_state(BrandConnectState)
             connect.rubro_text = rubro
             connect.rubro_hashtags = pills
@@ -593,10 +731,7 @@ class BrandEditState(rx.State):
             # the etiquetas of this rubro are the owner's: walking the wizard later does
             # not ask Claude for others just because the text is new to the session
             connect.hashtags_rubro = rubro
-            self.open_section = ""
-            self._before = {}
-            self._clear_rubro_drafts()
-        yield brand_documents.notify("Sección guardada.", "ok")
+            return True, await self._close_saved(visit, sent)
 
     @rx.event(background=True)
     async def save_section(
@@ -605,6 +740,23 @@ class BrandEditState(rx.State):
         """A section's "Guardar": the whole kit is written (`save_brand_kit`); on success
         the section closes with its changes kept, and says so with a toast — not the
         callout the wizards leave on the page (§ 2026-10-05, no inline notices)."""
+        async with self:
+            if self._saving:
+                return
+            self._saving, visit = True, self._visit
+        saved, specs = False, []
+        try:
+            saved, specs = await self._write_section(form_data, visit)
+        finally:
+            async with self:
+                stay = self._release(visit)
+        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+            yield spec
+
+    async def _write_section(
+        self, form_data: dict[str, Any], visit: str
+    ) -> tuple[bool, list[rx.event.EventSpec]]:
+        """The work of `save_section` once it has the lock: (saved, what follows)."""
         from .brand_finish import save_brand_kit
 
         async with self:
@@ -618,26 +770,73 @@ class BrandEditState(rx.State):
                     creative.kit_error = (
                         "Escribe un enlace completo que empiece por https://, sin espacios."
                     )
-                    return
+                    return False, []
             with_perks = self.open_section == PERKS_SECTION
             connect = await self.get_state(BrandConnectState)
             was = connect.voice_configured
             if self.open_section == VOICE_SECTION:
                 # saving Voz y tono IS configuring it, cloned voice or not
                 connect.voice_configured = True
-        saved = await save_brand_kit(self, with_perks=with_perks)
-        async with self:
-            if not saved:
+            # what is being saved: edits typed from here on are not in the store
+            sent = await self._snapshot(self.open_section)
+        if not await save_brand_kit(self, with_perks=with_perks):
+            async with self:
                 # nothing was stored: Voz y tono is as configured as it was before
                 (await self.get_state(BrandConnectState)).voice_configured = was
-            else:
-                self.open_section = ""
-                self._before = {}
-                creative = await self.get_state(CreativeState)
-                creative.kit_notice = ""
-                creative.tone_saved_custom = creative.tone_is_custom()
-        if saved:
-            yield brand_documents.notify("Sección guardada.", "ok")
+            return False, []
+        async with self:
+            creative = await self.get_state(CreativeState)
+            creative.kit_notice = ""
+            creative.tone_saved_custom = creative.tone_is_custom()
+            return True, await self._close_saved(visit, sent)
+
+    def _release(self, visit: str) -> list[rx.event.EventSpec]:
+        """A save handler is done (caller holds the lock): the lock goes back if it is this
+        visit's, and a section that was waiting for a save that did not happen is dropped
+        — the owner is taken back to their own section with what to expect."""
+        if visit != self._visit:
+            return []
+        self._saving = False
+        queued, self._after_save = self._after_save, ""
+        if not queued or not self.open_section:
+            return []
+        title = _section_title(self.open_section)
+        return [
+            rx.scroll_to(f"seccion-{self.open_section}"),
+            brand_documents.notify(
+                f"No pudimos guardar «{title}». Tus cambios siguen aquí.", "error"
+            ),
+        ]
+
+    async def _close_saved(self, visit: str, sent: dict[str, Any]) -> list[rx.event.EventSpec]:
+        """A save succeeded: the section closes with its changes kept and the section tapped
+        meanwhile (or chosen with «Guardar y seguir») opens — in one step, so nothing in
+        between is seen. A save that outlived its visit changes nothing. Edits typed while it
+        ran were not saved: the section then stays open with what was saved as its baseline,
+        and the waiting tap asks as any other (`_open`)."""
+        follow, self._after_save = self._after_save, ""
+        if visit != self._visit:
+            return []
+        self._saving = False  # the door is open again for the section about to open
+        key = self.open_section
+        now = await self._snapshot(key)
+        if _shape(now) != _shape(sent) or (
+            key == rubro_vm.RUBRO_SECTION and self.tag_input.strip()
+        ):
+            self._before = _adopted(sent, now)
+            if key == rubro_vm.RUBRO_SECTION:
+                self._sector_opened = sent["rubro"]["sector"]
+            if follow:
+                await self._open(follow)
+            return []
+        self.open_section = ""
+        self._before = {}
+        self._clear_rubro_drafts()
+        self.pending_section = ""
+        if not follow:
+            return []
+        await self._open(follow)
+        return self._opened_specs(follow)
 
     @rx.event
     def skip_voice(self) -> None:
@@ -671,6 +870,35 @@ def _take_typed_tag(editor: Any) -> bool:
     if not left:
         editor.adding_tag = False
     return not left
+
+
+def _section_title(key: str) -> str:
+    return next((title for k, title, *_ in SECTIONS if k == key), "")
+
+
+def _shape(snap: dict[str, Any]) -> dict[str, Any]:
+    """A snapshot as far as a save can tell: the brandboard's slots and items, not the keys
+    — a save swaps every staged file's key for its stored one (`_adopt_uploaded`)."""
+    return {
+        **snap,
+        "logo_versions": sorted(snap["logo_versions"]),
+        "font_files": sorted(snap["font_files"]),
+        "brand_extras": [{k: v for k, v in e.items() if k != "key"} for e in snap["brand_extras"]],
+    }
+
+
+def _adopted(sent: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """What was saved, with each file under the key the save gave it (the one `now` holds),
+    so «Cancelar» never puts back a key that no longer exists."""
+    extras = {e["id"]: e["key"] for e in now["brand_extras"]}
+    return {
+        **sent,
+        "logo_versions": {
+            s: now["logo_versions"].get(s, k) for s, k in sent["logo_versions"].items()
+        },
+        "font_files": {s: now["font_files"].get(s, k) for s, k in sent["font_files"].items()},
+        "brand_extras": [{**e, "key": extras.get(e["id"], e["key"])} for e in sent["brand_extras"]],
+    }
 
 
 def _copy(value: Any) -> Any:
@@ -751,11 +979,13 @@ def _summary(key: str) -> rx.Component:
     if key == "marca":
         return _summary_text(CreativeState.kit_positioning, "Sin posicionamiento")
     if key == "brandboard":
+        versions = BrandWizardState.logo_versions.length()
+        extras = BrandWizardState.brand_extras.length()
         return rx.text(
-            BrandWizardState.logo_versions.length(),
-            " versiones del logo · ",
-            BrandWizardState.brand_extras.length(),
-            " otros elementos",
+            versions,
+            rx.cond(versions == 1, " versión del logo · ", " versiones del logo · "),
+            extras,
+            rx.cond(extras == 1, " otro elemento", " otros elementos"),
             size="2",
             color=T.TEXT_MUTED,
         )
@@ -1058,7 +1288,15 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
             _brand_extras(),
         )
     if key == "tipografia":
-        return (_typography_editor(),)
+        # «Detectar desde tu logo» is a card of the panel (`brand_assistant`); say so here
+        return (
+            rx.cond(
+                BrandWizardState.logo_versions.length() > 0,
+                rx.text(FONTS_HINT_LOGO, size="2", color=T.TEXT_MUTED),
+                rx.text(FONTS_HINT_NO_LOGO, size="2", color=T.TEXT_MUTED),
+            ),
+            _typography_editor(with_detect=False),
+        )
     if key == "paleta":
         return _palette_editor()
     if key == VOICE_SECTION:
@@ -1076,6 +1314,8 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
                 name="ads_destination_url",
                 type="url",
                 default_value=CreativeState.kit_ads_destination_url,
+                # the form submits what is typed, but the page must know it changed
+                on_blur=CreativeState.set_kit_ads_destination_url,
                 placeholder="https://tunegocio.com",
                 max_length=2048,
                 min_height="44px",
@@ -1210,59 +1450,6 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
         # the open section wears the accent edge (`.q-kit-section--open`) over the card
         class_name=rx.cond(is_open, "q-card q-kit-section--open", "q-card"),
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
-    )
-
-
-def _voice_row() -> rx.Component:
-    """«Mejora tu marca (opcional)» — Voz y tono still to prepare is one optional row
-    above the summary, never a notice that covers the page (m-24842970)."""
-    return card(
-        rx.flex(
-            rx.hstack(
-                _section_icon("mic"),
-                rx.vstack(
-                    rx.text("Mejora tu marca (opcional)", size="3", weight="bold"),
-                    rx.text(
-                        "Prepara tu voz y cómo suena tu marca. La usamos en tus videos y en "
-                        "tus textos.",
-                        size="2",
-                        color=T.TEXT_MUTED,
-                    ),
-                    spacing="1",
-                    align_items="start",
-                    min_width="0",
-                    flex="1",
-                ),
-                spacing="3",
-                align="center",
-                flex="1",
-                min_width="0",
-            ),
-            rx.hstack(
-                rx.button(
-                    "Ahora no",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    on_click=BrandEditState.skip_voice,
-                ),
-                rx.button(
-                    rx.icon("mic", size=T.ICON_SM),
-                    "Preparar mi voz",
-                    variant="soft",
-                    size="3",
-                    on_click=BrandEditState.open_voice,
-                ),
-                spacing="2",
-                justify="end",
-                flex_shrink="0",
-            ),
-            direction={"initial": "column", "sm": "row"},
-            gap="3",
-            align={"initial": "stretch", "sm": "center"},
-            width="100%",
-        ),
-        id="mejora-tu-marca",
     )
 
 
@@ -1523,6 +1710,7 @@ def _return_banner() -> rx.Component:
                         variant="soft",
                         size="3",
                         min_height="44px",
+                        disabled=_loading(),
                         on_click=BrandEditState.open_and_show(BrandEditState.focus_section),
                     ),
                 ),
@@ -1540,13 +1728,12 @@ def _return_banner() -> rx.Component:
 
 def _summary_view() -> rx.Component:
     """The page by default (m-24842970): the brand by sections, one column, centred
-    (§ request 2026-10-05: no side index) — the optional voice row first while it is
-    pending, «Tu avatar animado» (§ request 2026-10-19 — generated, so it has no
-    «Cambiar»), the kit's sections and, last, «Negocios parecidos al tuyo»."""
+    (§ request 2026-10-05: no side index) — «Tu avatar animado» first (§ request
+    2026-10-19 — generated, so it has no «Cambiar»), the kit's sections and, last,
+    «Negocios parecidos al tuyo». The voice to prepare is a card of the panel."""
     from .seasonal_ui import brand_section  # noqa: PLC0415
 
     return rx.vstack(
-        rx.cond(needs_voice(), _voice_row()),
         brand_avatar_card(),
         *(_section(*spec) for spec in SECTIONS),
         ad_enhancement_permissions(),
@@ -1561,8 +1748,107 @@ def _summary_view() -> rx.Component:
     )
 
 
+def _loading() -> rx.Var[bool]:
+    return (
+        CreativeState.kit_loading
+        | ~BrandConnectState.details_loaded
+        | ~BrandWizardState.assets_loaded
+    )
+
+
+def _fonts_card_shown() -> rx.Var[bool]:
+    """«Tu letra» is open and there is a logo to read the lettering from."""
+    return (BrandEditState.open_section == "tipografia") & (
+        BrandWizardState.logo_versions.length() > 0
+    )
+
+
+def _voice_card_shown() -> rx.Var[bool]:
+    """The voice is still to prepare and Voz y tono is not the section open (its own editor
+    is what the card would open)."""
+    return needs_voice() & (BrandEditState.open_section != VOICE_SECTION)
+
+
+def _assist_shown() -> rx.Var[bool]:
+    """Panel and toggle are drawn only with a card to show, and not while the details load —
+    no card, no empty state (§11.12-g)."""
+    return ~_loading() & (_voice_card_shown() | _fonts_card_shown())
+
+
+_ASSIST = {
+    "count": (rx.cond(_voice_card_shown(), 1, 0) + rx.cond(_fonts_card_shown(), 1, 0)).to_string()
+}
+
+
+def brand_assistant() -> rx.Component:
+    """«Qualify te sugiere» on «Tu marca» (§11.12-g): the voice still to prepare and, with
+    «Tu letra» open, the detection from the logo. Neither fills a field the owner then edits
+    right away: the font name lands when the reading ends (a toast says so), so no `fills`
+    — the sheet just folds."""
+    return assistant_panel(
+        rx.vstack(
+            # what the owner is editing comes first: the phone's sheet shows one card
+            rx.cond(
+                _fonts_card_shown(),
+                suggestion_card(
+                    "Tu letra",
+                    rx.text(
+                        "Miramos las letras de tu logo y proponemos la letra que más se le parece."
+                    ),
+                    use_label="Detectar desde tu logo",
+                    on_use=[NavState.fold_assist_sheet, BrandWizardState.detect_fonts],
+                    loading=BrandWizardState.detecting_fonts,
+                    disabled=BrandWizardState.detecting_fonts,
+                ),
+            ),
+            rx.cond(
+                _voice_card_shown(),
+                suggestion_card(
+                    "Mejora tu marca (opcional)",
+                    rx.text(
+                        "Prepara tu voz y cómo suena tu marca. La usamos en tus videos y en "
+                        "tus textos."
+                    ),
+                    use_label="Preparar mi voz",
+                    on_use=[NavState.fold_assist_sheet, BrandEditState.open_voice],
+                    on_other=BrandEditState.skip_voice,
+                    other_label="Ahora no",
+                    ai=False,
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        **_ASSIST,
+    )
+
+
+_OPEN_BODY = "Tienes cambios sin guardar en «" + BrandEditState.open_section_title + "»."
+
+
+def _open_dialog() -> rx.Component:
+    """«¿Abrir otra sección sin guardar?»: asked before the open section's changes would be
+    dropped (`BrandEditState._open`, the one door every way in goes through)."""
+    return unsaved_dialog(
+        OPEN_TITLE,
+        rx.cond(
+            _busy(),
+            _OPEN_BODY + BUSY_NOTE,
+            _OPEN_BODY,
+        ),
+        stay="Seguir editando",
+        discard="Descartar cambios",
+        save="Guardar y seguir",
+        open=BrandEditState.pending_section != "",
+        on_open_change=BrandEditState.set_leave_open,
+        on_discard=BrandEditState.discard_and_open,
+        on_save=BrandEditState.save_and_open,
+        save_disabled=_busy(),
+    )
+
+
 def brand_edit_index() -> rx.Component:
-    loading = CreativeState.kit_loading | ~BrandConnectState.details_loaded
+    loading = _loading()
     return app_shell(
         page_header(
             "Tu marca",
@@ -1573,8 +1859,11 @@ def brand_edit_index() -> rx.Component:
                 "Editar mi marca",
                 variant="soft",
                 size="3",
+                min_height=T.TAP,
+                disabled=_loading(),
                 on_click=BrandEditState.open_and_show("marca"),
             ),
+            rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
             title_size="7",
         ),
         page_body(
@@ -1601,8 +1890,10 @@ def brand_edit_index() -> rx.Component:
                     ),
                     _summary_view(),
                 ),
+                _open_dialog(),
                 spacing="4",
                 width="100%",
             ),
         ),
+        assistant=rx.cond(_assist_shown(), brand_assistant()),
     )

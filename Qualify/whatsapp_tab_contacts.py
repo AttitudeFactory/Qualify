@@ -17,18 +17,19 @@ from .ui import (
     empty_state,
     form_field,
     mono,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     tag,
 )
 from .ui import tokens as T
+from .whatsapp_contacts_state import _NO_SESSION
 from .whatsapp_contacts_state import WhatsAppContactsState as S
 from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
     ghost_refresh,
-    retry_button,
     section_head,
     table_or_cards,
     tone_banner,
@@ -37,13 +38,16 @@ from .whatsapp_marketing_ui import (
 
 def _revoke_action(o: OptInVM, *, tap: bool = False) -> rx.Component:
     """`tap=True` on a phone card: a full-width, 44 px target (N12)."""
-    sizing = {"size": "2", "width": "100%", "min_height": "44px"} if tap else {"size": "1"}
+    sizing = (
+        {"size": "2", "width": "100%", "min_height": "44px", "variant": "ghost", "margin": "0"}
+        if tap
+        else {"size": "1", "white_space": "nowrap", "min_height": "44px", "variant": "soft"}
+    )
     return confirm_action(
         rx.button(
             rx.icon("user-x", size=T.ICON_SM),
             "Quitar de la lista",
             loading=S.revoking_phone == o.phone,
-            variant="soft",
             **sizing,
             **T.tone_scheme("neutral"),
         ),
@@ -159,31 +163,43 @@ def _table() -> rx.Component:
 
 
 def _list() -> rx.Component:
-    return rx.cond(
-        S.ready,
+    return rx.fragment(
         rx.cond(
-            S.has_opt_ins,
-            _contacts_list(),
-            empty_state(
-                "users",
-                "Aún no tienes clientes que aceptaron recibir tus promociones",
-                "Solo puedes enviar promociones a quien aceptó recibir mensajes de WhatsApp "
-                "de tu negocio. Impórtalos del formulario de clientes interesados o agrégalos "
-                "a mano.",
-                # N8 (m-24842961).
-                action=rx.button(
-                    rx.icon("user-plus", size=16),
-                    "Agregar cliente",
-                    on_click=S.open_add,
-                    variant="soft",
-                    size="3",
-                ),
-            ),
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
         ),
         rx.cond(
-            S.failed,
-            retry_button("Volver a leer la lista", S.reload),
-            skeleton_rows(4, height="3rem"),
+            S.ready,
+            rx.cond(
+                S.has_opt_ins,
+                _contacts_list(),
+                rx.cond(
+                    S.load_error != "",
+                    rx.fragment(),
+                    empty_state(
+                        "users",
+                        "Aún no tienes clientes que aceptaron recibir tus promociones",
+                        "Solo puedes enviar promociones a quien aceptó recibir mensajes de "
+                        "WhatsApp de tu negocio. Impórtalos del formulario de clientes "
+                        "interesados o agrégalos a mano.",
+                        # N8 (m-24842961).
+                        action=rx.button(
+                            rx.icon("user-plus", size=16),
+                            "Agregar cliente",
+                            on_click=S.open_add,
+                            variant="soft",
+                            size="3",
+                            min_height="44px",
+                        ),
+                    ),
+                ),
+            ),
+            rx.cond(
+                S.failed,
+                rx.fragment(),
+                skeleton_rows(4, height="3rem"),
+            ),
         ),
     )
 
@@ -198,6 +214,10 @@ def _import_action() -> rx.Component:
             variant="soft",
             size="2",
             min_height="44px",
+            height="auto",
+            padding_y="0.5rem",
+            max_width="100%",
+            flex_shrink="1",
             white_space="normal",
             **T.tone_scheme("neutral"),
         ),
@@ -313,6 +333,7 @@ def contacts_tab() -> rx.Component:
             value=S.view_filter,
             on_change=S.set_filter,
             size="2",
+            class_name="q-list-tabs",
         ),
         _list(),
         _add_drawer(),

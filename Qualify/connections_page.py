@@ -18,7 +18,12 @@ from .connection_copy import (
     RECONNECT_ACTION,
     WHATSAPP_SUPPORT_ACTION,
 )
-from .connections_state import GUIDE_ELEMENT_ID, GUIDE_STEPS_ELEMENT_ID, ConnectionsState
+from .connections_state import (
+    _NO_TENANTS,
+    GUIDE_ELEMENT_ID,
+    GUIDE_STEPS_ELEMENT_ID,
+    ConnectionsState,
+)
 from .connections_vm import (
     CONNECT_REQUIREMENTS,
     CONNECTED_BODY,
@@ -43,6 +48,7 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    retry_callout,
     skeleton_card,
     tag,
     tone_badge,
@@ -129,13 +135,15 @@ def _whatsapp_reconnect_hint() -> rx.Component:
     """WA-05: ask the team through support; never start Facebook OAuth for WhatsApp."""
     return callout(
         rx.vstack(
-            rx.text(WHATSAPP_RECONNECT_HINT, size="2"),
+            rx.text(f"Tu WhatsApp se desconectó. {WHATSAPP_RECONNECT_HINT}.", size="2"),
             rx.button(
                 WHATSAPP_SUPPORT_ACTION,
                 on_click=ConnectionsState.open_support,
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
+                height="auto",
+                padding_y="0.5rem",
                 **T.tone_scheme("warn"),
             ),
             spacing="3",
@@ -156,43 +164,7 @@ def degraded_banner(conn: ConnectionVM) -> rx.Component:
     return rx.cond(
         conn.platform == "whatsapp",
         _whatsapp_reconnect_hint(),
-        _instagram_degraded_banner(),
-    )
-
-
-def _instagram_degraded_banner() -> rx.Component:
-    # The system's callout in the `warn` tone (card material in the tone's hairline).
-    # The button is `soft` in the same tone: a card's own action, never the page's one
-    # solid (P3) — several degraded cards would otherwise each claim it.
-    return callout(
-        rx.hstack(
-            rx.text(
-                DISCONNECTED_NOTICE,
-                size="2",
-            ),
-            rx.button(
-                ACCESS_HELP,
-                on_click=ConnectionsState.open_support,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-            ),
-            rx.spacer(),
-            rx.button(
-                rx.icon("refresh-cw", size=15),
-                RECONNECT_ACTION,
-                on_click=ConnectionsState.start_connect_flow,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("warn"),
-            ),
-            width="100%",
-            align="center",
-            wrap="wrap",
-            spacing="3",
-        ),
-        "warn",
+        _reconnect_banner("refresh-cw"),
     )
 
 
@@ -200,27 +172,36 @@ def revoked_banner(conn: ConnectionVM) -> rx.Component:
     return rx.cond(
         conn.platform == "whatsapp",
         _whatsapp_reconnect_hint(),
-        _instagram_revoked_banner(),
+        _reconnect_banner("plug", icon="circle-x"),
     )
 
 
-def _instagram_revoked_banner() -> rx.Component:
+def _access_help_button() -> rx.Component:
+    """«¿No tienes acceso a ese Facebook? Pide ayuda»: its text wraps instead of running past
+    the card on a phone."""
+    return rx.button(
+        ACCESS_HELP,
+        on_click=ConnectionsState.open_support,
+        variant="ghost",
+        size="2",
+        min_height=T.TAP,
+        height="auto",
+        white_space="normal",
+        text_align="left",
+        margin="0",
+        padding_x="0",
+    )
+
+
+def _reconnect_banner(button_icon: str, icon: str | None = None) -> rx.Component:
+    """The `warn` callout of a degraded or revoked Instagram/Facebook account: what happened,
+    «Volver a conectar» (`soft`, a card's own action — never the page's one solid, P3) and
+    the way to ask for help, stacked so nothing runs past a 375 px card."""
     return callout(
-        rx.hstack(
-            rx.text(
-                DISCONNECTED_NOTICE,
-                size="2",
-            ),
+        rx.vstack(
+            rx.text(DISCONNECTED_NOTICE, size="2"),
             rx.button(
-                ACCESS_HELP,
-                on_click=ConnectionsState.open_support,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-            ),
-            rx.spacer(),
-            rx.button(
-                rx.icon("plug", size=15),
+                rx.icon(button_icon, size=15),
                 RECONNECT_ACTION,
                 on_click=ConnectionsState.start_connect_flow,
                 variant="soft",
@@ -228,13 +209,13 @@ def _instagram_revoked_banner() -> rx.Component:
                 min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
-            width="100%",
-            align="center",
-            wrap="wrap",
+            _access_help_button(),
             spacing="3",
+            align="start",
+            width="100%",
         ),
         "warn",
-        icon="circle-x",
+        icon=icon,
     )
 
 
@@ -278,13 +259,7 @@ def _hints_callout(conn: ConnectionVM) -> rx.Component:
                 min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
-            rx.button(
-                ACCESS_HELP,
-                on_click=ConnectionsState.open_support,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-            ),
+            _access_help_button(),
             spacing="3",
             align_items="start",
             width="100%",
@@ -348,6 +323,7 @@ def _disconnect_description(conn: ConnectionVM) -> rx.Component:
             "Ya no podrás publicar ni ver los comentarios de ",
             rx.text.strong(conn.external_username),
             " desde Qualify. Puedes conectarla de nuevo cuando quieras.",
+            as_="span",
         ),
         rx.text(
             "Al desconectar, ya no podrás publicar ni ver comentarios o mensajes nuevos de ",
@@ -357,6 +333,7 @@ def _disconnect_description(conn: ConnectionVM) -> rx.Component:
             "a conectar antes de que empiece "
             "la eliminación, se cancela este borrado programado. Se conservarán las "
             "publicaciones que creaste en Qualify y los archivos de tu marca.",
+            as_="span",
         ),
     )
 
@@ -521,7 +498,9 @@ def connection_card(conn: ConnectionVM) -> rx.Component:
             rx.flex(
                 rx.hstack(
                     platform_badge(conn.platform),
-                    rx.heading(conn.external_username, size="4", as_="h2", word_break="break-all"),
+                    rx.heading(
+                        conn.external_username, size="4", as_="h2", overflow_wrap="anywhere"
+                    ),
                     spacing="2",
                     align="center",
                     min_width="0",
@@ -534,12 +513,17 @@ def connection_card(conn: ConnectionVM) -> rx.Component:
                 justify="between",
                 align="center",
                 wrap="wrap",
-                gap="2",
+                spacing="2",
                 width="100%",
             ),
             _ability_lines(conn),
             # QUA-91: independent of the FSM-driven banners below.
-            _data_access_badge(conn.data_access_state, conn.data_access_message),
+            # «vence en N días» on an account that is already disconnected contradicts it.
+            rx.cond(
+                conn.status == "active",
+                _data_access_badge(conn.data_access_state, conn.data_access_message),
+                rx.fragment(),
+            ),
             # m-24840590: what this account is missing, each with its guide step.
             rx.cond(conn.hints.length() > 0, _hints_callout(conn), rx.fragment()),
             # Actionable banners per state.
@@ -558,13 +542,17 @@ def connection_card(conn: ConnectionVM) -> rx.Component:
                     ),
                     align="center",
                     wrap="wrap",
-                    gap="4",
+                    spacing="4",
                 ),
-                rx.cond(conn.status != "revoked", disconnect_action(conn), rx.fragment()),
+                rx.cond(
+                    conn.status != "revoked",
+                    rx.box(disconnect_action(conn), margin_left="auto"),
+                    rx.fragment(),
+                ),
                 justify="between",
                 align="center",
                 wrap="wrap",
-                gap="2",
+                spacing="2",
                 width="100%",
             ),
             rx.cond(
@@ -701,7 +689,7 @@ def connected_panel() -> rx.Component:
                     min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
-                gap="3",
+                spacing="3",
                 wrap="wrap",
                 margin_top="0.25rem",
             ),
@@ -1057,7 +1045,11 @@ def _connections_body() -> rx.Component:
         rx.cond(ConnectionsState.show_guide_card, connect_requirements_card(), rx.fragment()),
         rx.cond(
             ConnectionsState.load_error != "",
-            callout(ConnectionsState.load_error, "error"),
+            retry_callout(
+                ConnectionsState.load_error,
+                ConnectionsState.load_connections,
+                session_lost=ConnectionsState.load_error == _NO_TENANTS,
+            ),
             _loaded_body(),
         ),
         tiktok_section(),

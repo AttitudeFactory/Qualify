@@ -40,7 +40,8 @@ def currency_after_country_change(country_code: str, currency: str) -> str:
 # --- «Tu plan» (m-24852145): the plan's name and what it brings, never a price ---------
 
 # «Pedir más a Qualify» next to the plan is `ask_more_vm` / `AskMoreState` (m-24852129).
-PLAN_FAILED = "No pudimos leer tu plan. Recarga la página."
+PLAN_FAILED = "No pudimos cargar tu plan. Toca «Reintentar» en un momento."
+PLAN_NO_SESSION = "Tu sesión terminó. Vuelve a entrar para ver tu plan."
 
 
 def plan_label(plan: Plan) -> str:

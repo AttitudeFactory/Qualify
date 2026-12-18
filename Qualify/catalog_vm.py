@@ -457,6 +457,16 @@ def missing_photo_filter_label(missing_photo: int, *, active: bool) -> str:
     return "Ver el que no tiene foto" if missing_photo == 1 else f"Ver los {missing_photo} sin foto"
 
 
+def missing_photo_suggestion_text(missing_photo: int) -> str:
+    """The «Fotos que faltan» card of «Qualify te sugiere»: how many, and why it matters."""
+    if missing_photo == 1:
+        return "1 producto no tiene foto. Súbele una para poder crear publicaciones con él."
+    return (
+        f"{missing_photo} productos no tienen foto. Súbeles una para poder crear "
+        "publicaciones con ellos."
+    )
+
+
 def products_to_show(products: Sequence[ProductVM], *, only_missing_photo: bool) -> list[ProductVM]:
     """The grid's rows: all of them, or only those with no photo yet."""
     if not only_missing_photo:
