@@ -463,7 +463,9 @@ def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
                 session_lost=WhatsAppState.load_error == _NO_SESSION,
             ),
             rx.cond(
-                WhatsAppState.is_loading & ~WhatsAppState.has_numbers,
+                # m-25249767: not read yet is not «no number»: the skeleton, never the
+                # «Conecta tu WhatsApp» invitation, until the numbers were read.
+                ~WhatsAppState.numbers_loaded & ~WhatsAppState.has_numbers,
                 rx.vstack(skeleton_rows(1, height="2.25rem"), skeleton_card(5), width="100%"),
                 rx.cond(
                     WhatsAppState.show_empty_state,

@@ -653,9 +653,15 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
                     rx.fragment(),
                 ),
                 _incomplete_notice(),
+                # m-25249767: the list (or «no methods yet») only once it was read for
+                # the number on screen — before the first read lands, a skeleton.
                 rx.cond(
-                    P.loading,
-                    skeleton_rows(rows=3, height="4.5rem"),
+                    P.loading | (P.loaded_for != WhatsAppState.selected_connection_id),
+                    rx.cond(
+                        P.load_error != "",
+                        rx.fragment(),
+                        skeleton_rows(rows=3, height="4.5rem"),
+                    ),
                     rx.cond(
                         P.has_methods,
                         _list(),

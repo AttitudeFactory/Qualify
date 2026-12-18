@@ -2256,6 +2256,19 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
 - Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
+### 11.12-t Historia 4: Promociones por WhatsApp, ajustes de chats y actividad (m-25249767)
+
+`/chats/ajustes` (y `/chats/ajustes/instagram`, la misma pantalla con las preguntas iniciales de una cuenta abiertas), `/chats/ajustes/formas-de-pago`, `/chats/ajustes/whatsapp`, `/chats/ajustes/whatsapp/perfil`, `/chats/ajustes/whatsapp/codigos-qr`, `/whatsapp/promociones` y `/connections/whatsapp/actividad`. Las páginas del número comparten el marco y los paneles de WhatsApp (§11.12-o), que ya estaban en el estilo nuevo; aquí se cierra lo que faltaba. Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/ajustes-chats/`](mockups/rediseno-copilot-glass/capturas/ajustes-chats/) (el negocio de prueba local no tiene número de WhatsApp: las páginas del número salen con su invitación a conectarlo).
+
+- Ajustes de chats: los bloques van en `card_grid` (dos columnas en el computador, una en el teléfono). Si falla la lectura, su aviso con «Reintentar» (`retry_callout`) va donde irían las tarjetas de WhatsApp e Instagram; nunca se dibuja como «Todavía no tienes tu número de WhatsApp conectado» ni como «sin Instagram». Si la sesión se cerró, la pantalla muestra solo «Iniciar sesión».
+- «Formas de pago» y «Cómo llegar» (que dependen del número) esperan la lectura como una fila de esqueleto: no aparecen ni desaparecen después.
+- Sin número o sin cuenta, la salida («Ver cómo conectarlo», «Conectar en Tus redes») es un `button_link` `soft` de 44 px. El único botón sólido de la pantalla es «Activar sonido» cuando hace falta; es un centro de enlaces, sin otra acción principal.
+- Páginas del número (menú, perfil, códigos QR, formas de pago, promociones): mientras no se leyeron los números, esqueleto; «Conecta tu WhatsApp para atender y vender desde aquí» solo sale cuando la lectura dijo que no hay número. Cualquier fallo de esa lectura ofrece «Reintentar», nunca un esqueleto que no termina.
+- Formas de pago: la lista o la invitación «Cobra por WhatsApp sin dictar tus datos» solo salen cuando se leyeron para el número en pantalla; antes, esqueleto.
+- Promociones por WhatsApp sigue pidiendo confirmación antes de enviar (§11.12-o): asistido, nunca automático.
+- `/connections/whatsapp/actividad` no dibuja nada: lleva a «Resultados › WhatsApp» (§11.12-m).
+- El interruptor «Responder al primer mensaje» del menú tiene nombre para el lector de pantalla.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
