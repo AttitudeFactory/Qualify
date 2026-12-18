@@ -8082,8 +8082,10 @@ class CreativeState(rx.State):
             self._clip_ai_set_seconds(block, seconds + round(number), handles=True, say=False)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_ai_secs_before.pop(block, None)
-            if back is not None:
-                self._clip_ai_set_seconds(block, back, handles=True, say=False)
+            # Escape says its line once when it really changes the seconds (the settle that
+            # follows finds `began` gone, so it does not repeat it); nothing to undo = silent
+            if back is not None and back != seconds:
+                self._clip_ai_set_seconds(block, back, handles=True)
         elif what in ai_block_vm.HANDLE_SETTLE:
             # the focus left the bar: the joins are judged now, like the release of a drag
             # (undo and preview follow), and the live line of the keys is said once

@@ -273,6 +273,35 @@ def test_the_keys_say_their_line_once_when_the_focus_leaves_not_at_each_key() ->
 
 
 @pytest.mark.usefixtures("bars_on")
+def test_escape_after_the_keys_says_the_seconds_once_and_the_settle_does_not_repeat() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    state.clip_edit_notice = ""
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    assert state.clip_edit_notice == ""
+    CreativeState.drop_clip_block.fn(state, block, "undo", 0)
+    assert _seconds(state) == 5
+    said = state.clip_edit_notice
+    assert said.startswith(vm.handles_line(1, 5))
+    CreativeState.drop_clip_block.fn(state, block, "settle-end", 0)
+    assert state.clip_edit_notice == said
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_escape_that_changes_nothing_says_nothing() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    CreativeState.drop_clip_block.fn(state, block, "step", -1)  # back at the starting value
+    state.clip_edit_notice = ""
+    CreativeState.drop_clip_block.fn(state, block, "undo", 0)
+    assert state.clip_edit_notice == ""
+    CreativeState.drop_clip_block.fn(state, block, "undo", 0)  # no keys began: nothing either
+    assert state.clip_edit_notice == ""
+
+
+@pytest.mark.usefixtures("bars_on")
 def test_the_last_block_of_the_video_does_not_say_what_follows_slid() -> None:
     state = _state()
     block = _add(state, 999.0)  # at the end: nothing comes after it
