@@ -62,7 +62,12 @@ from .parts_start_view import parts_start_card
 from .r2_media import BACKEND_BASE
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
-from .ui.clip_player import SOUND_LABEL
+from .ui.clip_player import (
+    SOUND_LABEL,
+    clip_player,
+    clip_player_notice,
+    clip_player_script,
+)
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
 from .ui.primitives import (
     ai_mode_tag,
@@ -90,8 +95,12 @@ S = CreativeState
 
 #: The sound button's name while the sound is on (ED-01b's demo words).
 MUTE_LABEL = "Quitar sonido"
-#: Sizes the phone's preview to the room the step leaves (`assets/edit-room.js`).
+#: Measures what the preview and the bar need (`assets/edit-room.js`).
 ROOM_SCRIPT = "edit-room.js"
+#: React key prefixes of the timeline's hidden readers (siblings: their keys must differ).
+PLACEMENT_KEY_PREFIX = "placement:"
+STRIPS_KEY_PREFIX = "strips:"
+GUIDE_KEY_PREFIX = "guide:"
 
 
 def _preview() -> rx.Component:
@@ -297,13 +306,18 @@ def _topic_row() -> rx.Component:
     """ED-06 (design D21): with nothing chosen, ONE folded row under the timeline — «Tu
     video trata de: «…»» · «Cambiar», or «Cuenta de qué trata tu video: guía el texto.» ·
     «Escribir»."""
-    return rx.flex(
+    row = rx.flex(
         rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
         rx.text(
-            S.clip_topic_row, size="2", flex="1", min_width="0", class_name="q-edit__whole-value"
+            S.clip_topic_row,
+            size="2",
+            flex="1 1 12rem",
+            min_width="0",
+            class_name="q-edit__whole-value q-edit__topic-text",
         ),
         _topic_button(idea_vm.ROW_BUTTON_ID),
         align="center",
+        wrap="wrap",
         gap="0.75rem",
         width="100%",
         border=T.BORDER,
@@ -311,6 +325,8 @@ def _topic_row() -> rx.Component:
         padding="0.25rem 0.25rem 0.25rem 1rem",
         class_name="q-edit__topic-row",
     )
+    # the card's size container: under 28rem the button is full width (assets CSS)
+    return rx.box(row, class_name="q-insp-card")
 
 
 def _general_panel(general: rx.Component) -> rx.Component:
@@ -1293,6 +1309,179 @@ def _ref_upload(kind: str) -> rx.Component:
     )
 
 
+def _ref_sound_picture(row: rx.Var) -> rx.Component:
+    """The video's cover (decorative: the row names it), else the film glyph."""
+    return rx.cond(
+        row["view"] != "",
+        rx.image(
+            src=BACKEND_BASE + row["view"],
+            alt="",
+            width="56px",
+            height="56px",
+            object_fit="cover",
+            border_radius=T.RADIUS_CONTROL,
+            flex="none",
+        ),
+        rx.box(
+            rx.icon("film", size=T.ICON_MD, aria_hidden="true"),
+            class_name="q-ref-thumb",
+            width="56px",
+            height="56px",
+        ),
+    )
+
+
+def _ref_sound_row(row: rx.Var, index: rx.Var) -> rx.Component:
+    """One video of «De tus publicaciones» in «Audio» (§2.6, mockup 01 C): its cover with
+    ▶ «Escuchar el sonido de …» (`clip_player`, small, WITH sound — its sound toggle is
+    hidden; one sound at a time) and, apart, the checkbox that chooses it — name,
+    «0:12 · Con sonido» («Sonando…» while it plays, by CSS) and the box with its number.
+    One without sound, with a problem or already under the part is drawn off
+    (`aria-disabled`, still focusable: its line says why, at full contrast). The
+    server's notice («La IA usa solo los primeros 15 segundos…») goes under the row,
+    tied to the checkbox (`aria-describedby`)."""
+    chosen = row["number"] != ""
+    note_id = "q-ref-sound-note-" + index.to(str)
+    return rx.el.li(
+        rx.hstack(
+            rx.box(
+                rx.cond(
+                    row["src"] != "",
+                    clip_player(
+                        _ref_sound_picture(row),
+                        src=BACKEND_BASE + row["src"],
+                        label=row["play"],
+                        pause_label=row["pause"],
+                        small=True,
+                        sound_on=True,
+                        key=row["key"],
+                        width="56px",
+                        height="56px",
+                    ),
+                    _ref_sound_picture(row),
+                ),
+                class_name="q-ref-sound__play",
+            ),
+            rx.el.button(
+                rx.vstack(
+                    rx.text(
+                        row["label"],
+                        size="2",
+                        weight="medium",
+                        class_name="q-truncate q-ref-sound__title",
+                    ),
+                    rx.text(
+                        row["line"],
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-nums q-ref-sound__line",
+                    ),
+                    # signed «Sonando…»: shown by CSS while its ▶ plays
+                    rx.text(
+                        refs_vm.SOUND_PLAYING,
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-ref-sound__playing",
+                    ),
+                    spacing="0",
+                    align_items="start",
+                    min_width="0",
+                    flex="1",
+                ),
+                rx.box(
+                    rx.cond(chosen, choice_card_number(row["number"])),
+                    class_name="q-ref-sound__box",
+                    aria_hidden="true",
+                ),
+                type="button",
+                role="checkbox",
+                aria_checked=rx.cond(chosen, "true", "false"),
+                aria_disabled=rx.cond(row["off"] == "1", "true", "false"),
+                aria_label=row["name"],
+                aria_describedby=rx.cond(row["notice"] != "", note_id, ""),
+                on_click=S.pick_clip_ref_sound(row["key"]),
+                class_name="q-ref-sound__pick",
+            ),
+            spacing="3",
+            align="center",
+            width="100%",
+        ),
+        rx.cond(
+            row["notice"] != "",
+            rx.text(
+                row["notice"],
+                id=note_id,
+                size="1",
+                color=T.TEXT_MUTED,
+                class_name="q-ref-sound__notice",
+            ),
+        ),
+        class_name="q-ref-sound",
+        custom_attrs={"data-off": row["off"]},
+    )
+
+
+def _ref_sounds() -> rx.Component:
+    """«Audio» · «De tus publicaciones» (m-25143472 PR B, signed P3=B): the videos
+    created in Qualify with their sound. While the first list is read it says so; once
+    every video was measured, the empty state (screen 2 G); a list that cannot be read
+    offers «Probar de nuevo». «De tu dispositivo» stays one tap above."""
+    empty = S.clip_ref_sounds_empty
+    return rx.vstack(
+        clip_player_script(),
+        rx.match(
+            S.clip_ref_sounds_state,
+            (
+                "failed",
+                rx.vstack(
+                    rx.text(refs_vm.SOUNDS_FAILED, size="2", role="status"),
+                    rx.button(
+                        rx.icon("rotate-ccw", size=T.ICON_SM, aria_hidden="true"),
+                        refs_vm.SOUNDS_RETRY,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=S.retry_clip_ref_sounds,
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+            (
+                "ready",
+                rx.cond(
+                    empty["line"] != "",
+                    rx.vstack(
+                        rx.text(empty["line"], size="2"),
+                        rx.cond(
+                            empty["help"] != "",
+                            rx.text(empty["help"], size="1", color=T.TEXT_MUTED),
+                        ),
+                        spacing="1",
+                        align_items="start",
+                    ),
+                    rx.vstack(
+                        rx.el.ul(
+                            rx.foreach(S.clip_ref_sound_rows, _ref_sound_row),
+                            class_name="q-ref-sounds",
+                            aria_label=refs_vm.SOURCE_TITLES[refs_vm.SRC_PIECES],
+                        ),
+                        clip_player_notice(),
+                        rx.text(refs_vm.SOUNDS_NOTE, size="1", color=T.TEXT_MUTED),
+                        spacing="2",
+                        width="100%",
+                        align_items="start",
+                    ),
+                ),
+            ),
+            rx.text(refs_vm.SOUNDS_LOADING, size="1", color=T.TEXT_MUTED, role="status"),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _ref_source_body(source: str) -> rx.Component:
     """One source's selector (m-25143472, §5): the Clip's own — «De tus publicaciones»
     (`_clip_pieces_tab`, a carousel opens), «Tu Galería» (`gallery_tab`), «Inspiración»
@@ -1342,7 +1531,8 @@ def _ref_source_body(source: str) -> rx.Component:
             align_items="start",
         )
     if source == refs_vm.SRC_PIECES:
-        return _clip_pieces_tab(refs=True)
+        # m-25143472 (PR B): in «Audio», the sound of each video created in Qualify
+        return rx.cond(S.clip_ref_kind == "audio", _ref_sounds(), _clip_pieces_tab(refs=True))
     if source == refs_vm.SRC_GALLERY:
         return rx.cond(
             S.clip_ref_kind == "video",
@@ -1428,6 +1618,12 @@ def _ref_foot() -> rx.Component:
             role="status",
             aria_live="polite",
             class_name="q-nums",
+        ),
+        # m-25143472 (PR B, UX review option A): an audio's seconds of sound still free
+        # («Quedan 7,5 segundos de sonido.»); the status line above is what is read aloud
+        rx.cond(
+            foot["seconds"] != "",
+            rx.text(foot["seconds"], size="1", color=T.TEXT_MUTED, class_name="q-nums"),
         ),
         rx.button(
             rx.icon("plus", size=T.ICON_SM, aria_hidden="true"),
@@ -2019,13 +2215,30 @@ def _timeline_body() -> rx.Component:
     # EF-20 decision A: the Clip's placement advice is read with the timeline (only when
     # due: once per Clip, `load_clip_placement`), so «+ Texto» already knows where the
     # product shows and puts the new text where it does not cover it
-    reader = rx.box(display="none", key=S.clip_placement_videos, on_mount=S.load_clip_placement)
+    # m-25362402: each key has its own prefix — both are "" with no videos, and two
+    # sibling boxes with the same key make React warn about duplicate children
+    reader = rx.box(
+        display="none",
+        key=PLACEMENT_KEY_PREFIX + S.clip_placement_videos,
+        on_mount=S.load_clip_placement,
+    )
     # ED-11b: the frame strips' reader, mounted again when the Clip's videos change
-    strips = rx.box(display="none", key=S.clip_strip_videos, on_mount=S.watch_clip_frame_strips)
+    strips = rx.box(
+        display="none",
+        key=STRIPS_KEY_PREFIX + S.clip_strip_videos,
+        on_mount=S.watch_clip_frame_strips,
+    )
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
-    return rx.fragment(_timeline_layout(), reader, strips, tenant)
+    # m-25188444: the reels the AI parts come from, read once each on the server (never
+    # in a var), mounted again when the parts come from other reels
+    guides = rx.box(
+        display="none",
+        key=GUIDE_KEY_PREFIX + S.clip_ai_guide_key,
+        on_mount=S.load_clip_ai_guides,
+    )
+    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
 
 
 def _timeline_layout() -> rx.Component:

@@ -46,6 +46,27 @@ _AI_NAME = "Parte con IA {n}"
 _AI_MARK = "{name} · se crea al tocar «Crear»"
 _DECIMALS = 3
 
+# -- m-25188444: what an AI part not made yet shows in the preview (design signed by
+# Deivid on 2026-11-30, docs/mockups/guia-vista-previa/notas.md §3) ---------------------
+
+#: The guide's capsule over the reel's stretch: «Igual al original» and «Sigue a la
+#: anterior» follow it (D5b); «Nueva, inspirada en el original» takes it as an idea (P2-B).
+GUIDE_LABEL = "Así lo hará la IA (guía del reel)"
+IDEA_LABEL = "Idea del reel: la IA la hará nueva"
+#: Its fixed short form in a frame under 9rem (P3-A); the whole phrase stays its name.
+GUIDE_SHORT = "Guía del reel"
+IDEA_SHORT = "Idea del reel"
+#: Its second line, only while paused (P6-A).
+GUIDE_STOP = "No es tu video final."
+#: Its accessible name with the sound on: the reel never sounds (P4-A, icon `volume-x`).
+GUIDE_QUIET = "{label}, sin sonido"
+#: Over the owner's description (D9b), and the line after a missing one (D10).
+BRIEF_KEY = "Así lo hará la IA (lo que contaste)"
+BRIEF_QUOTE = "«{text}»"
+BRIEF_MISSING_NEXT = "Tócala en la pista para contarlo."
+#: The modes that follow the reel's stretch (the rest take it as an idea).
+_GUIDE_MODES = frozenset({"edit", "extend"})
+
 
 def _r(value: float) -> float:
     return round(float(value), _DECIMALS)
@@ -80,6 +101,28 @@ class PreviewBlock:
     #: ED-07 (m-25026638): a «parte con IA» not made yet shows its poster with this mark
     #: («Parte con IA 1 · se crea al tocar «Crear»», `.q-ai-mark`); "" on every other block.
     mark: str = ""
+    #: m-25188444 (D1): what that AI part shows under its mark. `guide_url` the reel's
+    #: stored copy, played muted from `guide_start` to `guide_end` (s of the reel), held
+    #: on its last frame when the part is longer, dimmed, with its capsule
+    #: `guide_label` / `guide_short` (`guide_quiet` with the sound on, `guide_stop`
+    #: paused). Without it (or when it does not load) `brief` — the owner's description
+    #: in «», or the missing one's sentence — over `backdrop` (D9: a picture, "" = the
+    #: dark card), with `brief_key` above it ("" for a missing one). `guide_said` (its
+    #: `guide_said_quiet` with the sound on) and `brief_said` are what a pause announces
+    #: once. All "" on every other block.
+    guide_url: str = ""
+    guide_start: float = 0.0
+    guide_end: float = 0.0
+    guide_label: str = ""
+    guide_short: str = ""
+    guide_quiet: str = ""
+    guide_stop: str = ""
+    guide_said: str = ""
+    guide_said_quiet: str = ""
+    brief: str = ""
+    brief_key: str = ""
+    brief_said: str = ""
+    backdrop: str = ""
 
     @property
     def seconds(self) -> float:
@@ -174,7 +217,74 @@ def _block_dict(block: PreviewBlock) -> dict[str, Any]:
     data = asdict(block)
     if not data["mark"]:
         del data["mark"]
+    # m-25188444: the guide's fields only on an AI part that has them (a guide that
+    # starts at 0:00 keeps its 0) — the switch off (no AI part) leaves the JSON as before
+    kept = {"guide_": bool(data["guide_url"]), "brief": bool(data["brief"])}
+    for name in _GUIDE_FIELDS:
+        if not kept["guide_" if name.startswith("guide_") else "brief"]:
+            del data[name]
     return data
+
+
+_GUIDE_FIELDS = (
+    "guide_url",
+    "guide_start",
+    "guide_end",
+    "guide_label",
+    "guide_short",
+    "guide_quiet",
+    "guide_stop",
+    "guide_said",
+    "guide_said_quiet",
+    "brief",
+    "brief_key",
+    "brief_said",
+    "backdrop",
+)
+
+
+def ai_part_shows(
+    n: int,
+    mark: str,
+    *,
+    mode: str,
+    description: str,
+    guide_url: str = "",
+    guide_start: float = 0.0,
+    guide_end: float = 0.0,
+    backdrop: str = "",
+    missing: str = "",
+) -> dict[str, Any]:
+    """m-25188444: the guide's fields of «Parte con IA `n`» (`PreviewBlock`): its reel's
+    stretch with the capsule its `mode` asks for (D5b), and always its description (or
+    the missing one's sentence, `missing` with `{n}`) over `backdrop` — what the preview
+    falls back to when the stretch does not load (D12). Pure."""
+    out: dict[str, Any] = {"backdrop": backdrop}
+    if guide_url and guide_end > guide_start:
+        follows = mode in _GUIDE_MODES
+        label = GUIDE_LABEL if follows else IDEA_LABEL
+        out.update(
+            guide_url=guide_url,
+            guide_start=_r(guide_start),
+            guide_end=_r(guide_end),
+            guide_label=label,
+            guide_short=GUIDE_SHORT if follows else IDEA_SHORT,
+            guide_quiet=GUIDE_QUIET.format(label=label),
+            guide_stop=GUIDE_STOP,
+            guide_said=f"{mark}. {label}. {GUIDE_STOP}",
+            guide_said_quiet=f"{mark}. {GUIDE_QUIET.format(label=label)}. {GUIDE_STOP}",
+        )
+    text = description.strip()
+    if text:
+        out.update(
+            brief=BRIEF_QUOTE.format(text=text),
+            brief_key=BRIEF_KEY,
+            brief_said=f"{mark}. {BRIEF_KEY}: {text}",
+        )
+    else:
+        said = f"{missing.format(n=n)} {BRIEF_MISSING_NEXT}".strip()
+        out.update(brief=said, brief_key="", brief_said=f"{mark}. {said}")
+    return out
 
 
 # -- building ---------------------------------------------------------------------------
@@ -228,6 +338,7 @@ def _lay_out(raw: Sequence[dict[str, Any]]) -> tuple[PreviewBlock, ...]:
                 poster=str(item.get("poster") or ""),
                 label=str(item.get("label") or ""),
                 mark=str(item.get("mark") or ""),
+                **{name: item[name] for name in _GUIDE_FIELDS if name in item},
                 **extra,
             )
         )
@@ -341,13 +452,19 @@ def from_timeline(
     sources: Mapping[str, Any],
     *,
     effect_urls: Mapping[str, str] | None = None,
+    missing_text: str = "",
 ) -> PreviewSequence:
     """The sequence of the timeline's raw lists (`ui.timeline_vm`: «Fotos y videos» in
     the video's order, «Textos» and «Efectos» by time). A row's `key` (else its `id`)
     finds its address in `sources`; a photo row is timed by its `dur`. An
     effect's loop comes from `effect_urls` by label or id ("" = not drawn), by its
     `effect_id` too (ED-04: several blocks of one effect); its row's `opacity` is the
-    layer's (1 when absent)."""
+    layer's (1 when absent).
+
+    m-25188444: an AI row with `ai_guide` (`mode`, `description`, and `guide_url` /
+    `guide_start` / `guide_end` / `backdrop` when it has them) gets what it shows under
+    its mark (`ai_part_shows`; `missing_text` is the missing description's sentence,
+    with `{n}`). A row without it is as before."""
     raw: list[dict[str, Any]] = []
     ai = 0
     for n, item in enumerate(media, start=1):
@@ -373,6 +490,21 @@ def from_timeline(
             "join_s": item.get("join_s", 0.0),
             "join_dir": item.get("join_dir", ""),
         }
+        guide = item.get("ai_guide") if item["kind"] == _AI else None
+        if isinstance(guide, Mapping):
+            row.update(
+                ai_part_shows(
+                    ai,
+                    mark,
+                    mode=str(guide.get("mode") or "reference"),
+                    description=str(guide.get("description") or ""),
+                    guide_url=str(guide.get("guide_url") or ""),
+                    guide_start=float(guide.get("guide_start") or 0.0),
+                    guide_end=float(guide.get("guide_end") or 0.0),
+                    backdrop=str(guide.get("backdrop") or ""),
+                    missing=missing_text,
+                )
+            )
         if item["kind"] == _PHOTO:
             row.update(dur=item["dur"], rotate=item.get("rotate", 0))
         else:

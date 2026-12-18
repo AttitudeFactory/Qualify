@@ -59,6 +59,19 @@
    there; 24rem + 2.5rem from 60rem. The stage's own viewport rules (sticky, uncapped) switch
    at the same point, only inside this screen (the video card and the generator keep theirs). */
 .q-rv-review { container-type: inline-size; width: 100%; }
+/* m-25362402: the «Video de inspiración» card sits outside `.q-edit-host`, so it is its own
+   size container: under 28rem the text, then the buttons full width, never on top. */
+.q-insp-card { container-type: inline-size; width: 100%; height: auto; align-self: start; }
+@container (max-width: 28rem) {
+  .q-insp-card .q-insp-card__row { flex-direction: column; align-items: stretch; height: auto; }
+  /* the text's `1 1 12rem` is a WIDTH base in a row; in a column it became a 12rem-tall
+     box (an empty gap above the buttons): here it is as tall as its text */
+  .q-insp-card .q-insp-card__row > .q-insp-card__text,
+  .q-edit__topic-row > .q-edit__topic-text { flex: 0 0 auto; }
+  .q-insp-card .q-insp-card__actions { flex-direction: column; align-items: stretch; width: 100%; }
+  .q-insp-card .q-insp-card__actions > * { width: 100%; min-height: 44px; justify-content: center; }
+  .q-insp-card .q-edit__topic-row > button { width: 100%; min-height: 44px; }
+}
 .q-rv-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; align-items: start; width: 100%; }
 .q-rv-review .q-rv-stage { position: static; max-width: 30rem; margin-inline: auto; }
 @container (min-width: 42rem) {
@@ -1005,8 +1018,8 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 
 /* ── «Arma tu video» (ED-01…ED-05): the Clip's first step as an editor ─────────────
-   The live preview on top (fixed while the panel scrolls; ~20svh while a field of the
-   editor has the focus, so the keyboard leaves room), then — ED-10 — the timeline, its
+   The live preview on top (fixed while the panel scrolls; it never shrinks when a field
+   has the focus — m-25362402), then — ED-10 — the timeline, its
    bar and the chosen block's panel (`.q-edit--timeline`, below). Preview and panel
    sit side by side only when the STEP is wide enough (`.q-edit-host` is the size
    container, never the window: a narrow desktop with the side panel stacks them).
@@ -1034,15 +1047,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   z-index: 0;
 }
 /* … and a panel or a field brought into view (`__qTimeline.reveal`, a field's focus)
-   stops under the step's head and the pinned preview, never behind them
-   (`--q-edit-preview-h`: the preview's height while it is sticky, `assets/edit-room.js`;
-   0 on a wide step, where the preview scrolls with the page). */
+   stops under the step's head, never behind it. Nothing else is pinned any more (the
+   preview and the bar scroll with the page, below): no preview or bar height to add. */
 .q-edit--timeline > .q-edit__main,
 .q-edit--timeline > .q-edit__main * {
-  scroll-margin-top: calc(
-    var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px)
-      + var(--q-edit-bar-h, 0px) + var(--space-2)
-  );
+  scroll-margin-top: calc(var(--q-sticky-header-height, 0px) + var(--space-2));
 }
 .q-edit__main {
   container: edit-main / inline-size;
@@ -1073,30 +1082,34 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-edit--timeline { grid-template-columns: minmax(0, 1fr); }
   .q-edit--timeline > .q-edit__preview { position: static; }
 }
-/* a field of the editor with the focus (the keyboard is up on a phone): the frame
-   shrinks and the note hides, only while stacked */
+/* a field of the editor with the focus (the keyboard is up on a phone): the note hides and
+   the preview and the bar stop being pinned (same size), only while stacked */
 @container edit-host (max-width: 45.99rem) {
-  /* m-25026636 (live test): the timeline's bar («Agregar», or the chosen block's
-     actions) slid half under the pinned preview while the panel scrolled — the top of
-     the «+» hidden and untappable. It is the editor's own grid child (`_timeline_bar`),
-     pinned right under the preview (`--q-edit-preview-h`, `assets/edit-room.js`), over
-     the tracks that scroll under it (z 3, solid like the preview): what shows is what
-     takes the tap. On a wide step the preview scrolls with the page: so does the bar. */
-  .q-edit--timeline > .q-edit__bar {
-    position: sticky;
-    top: calc(var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px));
-    z-index: 3;
-    padding-bottom: var(--space-2);
-    background: var(--color-panel-solid);
+  /* m-25362402 (Deivid, second live test): the preview is 62svh tall now, so pinned under
+     the step's head it left no room: the tracks scrolled BEHIND it. Stacked, the preview
+     and the bar scroll with the page (same size): the tracks and «Agregar» always sit
+     under the preview, in the flow, never behind it. Nothing here has a z-index. */
+  .q-edit--timeline > .q-edit__preview {
+    position: static;
+    top: auto;
+    z-index: auto;
   }
-  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__frame {
-    height: 20svh;
+  .q-edit--timeline > .q-edit__bar {
+    position: static;
+    top: auto;
+    z-index: auto;
+    padding-bottom: var(--space-2);
   }
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__note {
     display: none;
   }
   /* m-25026638 (UX review): the AI mark hides with the note */
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__ai {
+    display: none;
+  }
+  /* m-25188444: and so do the guide's capsule and the description */
+  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__guide-mark,
+  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__brief {
     display: none;
   }
 }
@@ -1957,6 +1970,29 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-ref-pick[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .q-ref-pick .q-choice-card-number, .q-ref-slide .q-choice-card-number { position: absolute; top: 4px; right: 4px; }
 .q-ref-slide { position: relative; }
+/* m-25143472 (PR B): «Audio» · «De tus publicaciones» — a row per video: ▶ on its cover,
+   and apart the checkbox that chooses it (mockup 01 C, `.aud`) */
+.q-ref-sounds { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; margin: 0; padding: 0; list-style: none; }
+.q-ref-sound { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.q-ref-sound__play { position: relative; flex: none; width: 56px; height: 56px; border-radius: var(--q-radius-control); overflow: hidden; }
+.q-ref-sound__pick { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; min-height: 56px; padding: var(--space-2) var(--space-3); border: 1px solid var(--gray-a6); border-radius: var(--q-radius-control); background: var(--color-panel-solid); color: var(--gray-12); text-align: left; cursor: pointer; }
+.q-ref-sound__pick:hover { border-color: var(--q-ai-edge); }
+.q-ref-sound__pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-ref-sound__pick[aria-checked="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+/* UX review: off, only the picture fades — the reason («Sin sonido», «Ya está», the
+   server's problem) keeps full contrast (gray-11 on the panel, AA) */
+.q-ref-sound__pick[aria-disabled="true"] { cursor: not-allowed; border-style: dashed; }
+.q-ref-sound[data-off="1"] .q-ref-sound__play { opacity: .45; }
+.q-ref-sound[data-off="1"] .q-ref-sound__title { color: var(--gray-11); }
+/* «Escuchar» plays WITH sound (`sound_on`): no sound toggle on this small cover */
+.q-ref-sound__play .q-clip__sound { display: none !important; }
+/* signed «Sonando…»: while its ▶ plays (`data-clip-state`, written by clip-player.js) */
+.q-ref-sound__playing { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__line { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__playing { display: block; }
+.q-ref-sound__box { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--gray-a8); border-radius: 6px; }
+.q-ref-sound__box .q-choice-card-number { position: static; }
+.q-ref-sound__notice { padding-left: calc(56px + var(--space-3)); }
 .q-ref-slide[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 @container q-tl (min-width: 52rem) {
@@ -2371,12 +2407,15 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 
 /* ── ED-10 m-25026648: the timeline in «Arma tu video» (`clip_editor_view`) ──────────
    Phone (stacked): preview · timeline (tracks, then the bar) · the chosen block's
-   panel. The preview takes the height the step leaves (`--q-edit-frame-h`, measured by
-   `assets/edit-room.js`; the fallback guesses the rest of the step at ~38rem), never
-   under 9rem: head, preview, tracks, bar and foot without scrolling the page. With a
-   block chosen it gives room to its panel (30svh). Wide step (Deivid, 2026-11-16): the
-   same column, the preview centred and min(62svh, 40rem) tall whatever is chosen; what
-   «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
+   panel. The preview has its OWN height, from the screen's and never the step's width
+   (Deivid, 2026-12-18, m-25362402), 9:16 always, centred, the same stacked or wide:
+   min(62svh, 40rem) on a desktop; on a phone almost the whole width, at most 60svh.
+   Stacked, with a block chosen it gives room to its panel (40svh); on a wide step the panel
+   goes in the side and the preview keeps its size. The tracks and the bar go
+   under it and the page scrolls if they do not fit; the bar stays pinned under the
+   preview (`--q-edit-preview-h`, `assets/edit-room.js`, measures it, never sizes it).
+   `cqw` is the preview box's own width, so the height keeps 9:16 inside the panel.
+   What «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
 .q-edit--timeline { grid-template-areas: "preview" "timeline" "bar" "main" "parts"; }
 .q-edit--timeline > .q-edit__bar { grid-area: bar; min-width: 0; }
 /* ED-12 (m-25029107): files of the computer dragged over «Fotos y videos» — the line
@@ -2398,19 +2437,17 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-edit--timeline > .q-edit__main { grid-area: main; }
 .q-edit--timeline > .q-edit__timeline { grid-area: timeline; min-width: 0; }
 .q-edit--timeline .q-edit-seq .q-edit-preview__frame {
-  height: var(--q-edit-frame-h, clamp(9rem, calc(100dvh - 38rem), 70svh));
-  max-height: calc(100cqw * 16 / 9);
+  /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
+  width: auto;
+  height: min(62svh, 40rem, 100cqw * 16 / 9);
+  max-height: none;
 }
-.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-  height: min(var(--q-edit-frame-h, 30svh), 30svh);
+@media (max-width: 767px) {
+  .q-edit--timeline .q-edit-seq .q-edit-preview__frame { height: min(60svh, 100cqw * 16 / 9); }
 }
-@container edit-host (min-width: 46rem) {
-  .q-edit--timeline .q-edit-seq .q-edit-preview__frame,
+@container edit-host (max-width: 45.99rem) {
   .q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-    /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
-    width: auto;
-    height: min(62svh, 40rem, 100cqw * 16 / 9);
-    max-height: none;
+    height: min(40svh, 100cqw * 16 / 9);
   }
 }
 /* A chosen block's panel scrolled into view clears a phone's fixed foot. */
@@ -2695,6 +2732,112 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-edit-seq__ai .q-edit-seq__ai-rest { display: none; }
 }
 .q-edit-seq__ai:not([data-on]) { display: none; }
+/* m-25188444 (design signed by Deivid on 2026-11-30, docs/mockups/guia-vista-previa):
+   what an AI part not made yet shows under its mark. The two capsules stack in the
+   corner (D5: the mark of today, then the guide's capsule); the mark keeps its look. */
+.q-edit-seq__marks {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+.q-edit-seq__marks > .q-edit-seq__ai { position: static; max-width: 100%; }
+/* the guide's capsule: the same `.q-ai-mark`, without the iris ring (a capsule to read,
+   not another mark); «Guía del reel» / «Idea del reel» under 9rem (P3-A); «No es tu video
+   final.» only while paused (P6-A); the «sin sonido» icon only with the sound on (P4-A) */
+.q-edit-seq__guide-mark {
+  box-sizing: border-box;
+  max-width: 100%;
+  border-radius: 0.75rem;
+  line-height: 1.3;
+  box-shadow: none;
+  font-weight: 600;
+}
+.q-edit-seq__guide-mark:not([data-on]) { display: none; }
+.q-edit-seq__guide-text { min-width: 0; display: flex; flex-direction: column; overflow-wrap: break-word; }
+.q-edit-seq__guide-narrow { display: none; }
+.q-edit-seq__guide-stop { font-weight: 400; }
+.q-edit-seq[data-edit-state="playing"] .q-edit-seq__guide-stop { display: none; }
+.q-edit-seq__guide-quiet { display: none; }
+.q-edit-seq:has([data-edit-sound][aria-pressed="true"]) .q-edit-seq__guide-quiet { display: inline-block; }
+@container (max-width: 9rem) {
+  .q-edit-seq__guide-wide { display: none; }
+  .q-edit-seq__guide-narrow { display: inline; }
+}
+/* the reel's stretch and the description's backdrop: dimmed (P1-B: saturate .4, the
+   timeline poster's, and opacity .6), under the «sin crear» veil (D3) */
+.q-edit-seq .q-edit-seq__guide[data-on],
+.q-edit-seq [data-edit-seq-photo][data-guide],
+.q-edit-seq [data-edit-seq-under][data-guide] { filter: saturate(0.4); opacity: 0.6; }
+.q-edit-seq__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--black-a6), transparent 45%), var(--q-ai-fill);
+}
+/* D4: the dashed edge of «sin crear» (the timeline block's token) while the clock is on
+   an AI part not made yet */
+.q-edit-preview__frame[data-edit-seq-plan]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  border: 2px dashed var(--q-ai-edge-plan);
+  pointer-events: none;
+}
+/* D9b: the owner's description, still, in the lower half (where the card's name goes;
+   the ▶ stays free), white on black-a8, up to 4 lines (3 under 9rem) */
+.q-edit-seq__brief {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 56%;
+  z-index: 2;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--black-a8);
+  color: var(--white-a12);
+  font-size: var(--font-size-2);
+  line-height: 1.35;
+  pointer-events: none;
+}
+.q-edit-seq__brief-k {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--font-size-1);
+  font-weight: 650;
+  color: var(--white-a12);
+}
+.q-edit-seq__brief-k:empty { display: none; }
+.q-edit-seq__brief-q {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.q-edit-seq__brief[data-empty] .q-edit-seq__brief-q { color: var(--white-a12); font-style: italic; }
+@container (max-width: 9rem) {
+  .q-edit-seq__brief { top: 50%; font-size: var(--font-size-1); }
+  .q-edit-seq__brief-q { -webkit-line-clamp: 3; line-clamp: 3; }
+}
+/* D14: nothing of it fades in or out */
+@media (prefers-reduced-motion: reduce) {
+  .q-edit-seq__marks,
+  .q-edit-seq__marks *,
+  .q-edit-seq__brief,
+  .q-edit-seq__veil { transition: none; animation: none; }
+}
 /* ED-07: the «i» of the mode's reason in the AI part's panel (§5.10.1, `--q-ai-icon`) */
 .q-ai-why { color: var(--q-ai-icon); flex: none; }
 /* the /design sample (m-25026602): each block in a box as wide as its seconds on a phone

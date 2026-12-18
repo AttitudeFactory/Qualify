@@ -456,23 +456,87 @@ def edit_sequence_preview(
             [
                 rx.cond(
                     ai_mark,
-                    rx.el.span(
-                        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
-                        # its name and the rest apart: a narrow frame shows the name
-                        # alone (m-25026638, `.q-edit-seq__ai-rest`)
-                        rx.el.span(
-                            rx.el.span(custom_attrs={"data-edit-seq-ai-name": ""}),
-                            rx.el.span(
-                                class_name="q-edit-seq__ai-rest",
-                                custom_attrs={"data-edit-seq-ai-rest": ""},
-                            ),
-                            custom_attrs={"data-edit-seq-ai-text": ""},
+                    rx.fragment(
+                        # m-25188444 (D1): under the mark, the reel's stretch as a guide —
+                        # always muted, dimmed — or the owner's description over its
+                        # still backdrop (the photo layer), both under a veil
+                        rx.el.video(
+                            muted=True,
+                            plays_inline=True,
+                            preload="metadata",
+                            tab_index=-1,
+                            aria_hidden="true",
+                            custom_attrs={"data-edit-seq-guide": ""},
+                            class_name=f"{layer} q-edit-seq__guide",
                         ),
-                        class_name="q-ai-mark q-edit-seq__ai",
-                        # its words may end in «…» on a narrow frame: the full ones are
-                        # its name (`aria-label`, written by the script with its words)
-                        role="img",
-                        custom_attrs={"data-edit-seq-ai": ""},
+                        rx.el.span(
+                            aria_hidden="true",
+                            class_name="q-edit-seq__veil q-edit-seq__overlay",
+                            custom_attrs={"data-edit-seq-veil": ""},
+                        ),
+                        rx.el.p(
+                            rx.el.span(
+                                class_name="q-edit-seq__brief-k",
+                                custom_attrs={"data-edit-seq-brief-k": ""},
+                            ),
+                            rx.el.span(
+                                class_name="q-edit-seq__brief-q",
+                                custom_attrs={"data-edit-seq-brief-q": ""},
+                            ),
+                            class_name="q-edit-seq__brief q-edit-seq__overlay",
+                            custom_attrs={"data-edit-seq-brief": ""},
+                        ),
+                        rx.el.div(
+                            rx.el.span(
+                                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                                # its name and the rest apart: a narrow frame shows the
+                                # name alone (m-25026638, `.q-edit-seq__ai-rest`)
+                                rx.el.span(
+                                    rx.el.span(custom_attrs={"data-edit-seq-ai-name": ""}),
+                                    rx.el.span(
+                                        class_name="q-edit-seq__ai-rest",
+                                        custom_attrs={"data-edit-seq-ai-rest": ""},
+                                    ),
+                                    custom_attrs={"data-edit-seq-ai-text": ""},
+                                ),
+                                class_name="q-ai-mark q-edit-seq__ai",
+                                # its words may end in «…» on a narrow frame: the full ones
+                                # are its name (`aria-label`, written by the script)
+                                role="img",
+                                custom_attrs={"data-edit-seq-ai": ""},
+                            ),
+                            # m-25188444 (D5): the guide's capsule under the mark — its
+                            # words (long, or short under 9rem: P3-A), the «sin sonido»
+                            # icon with the sound on (P4-A) and its line while paused
+                            # (P6-A); all written by the script from the block
+                            rx.el.span(
+                                rx.icon(
+                                    "volume-x",
+                                    size=T.ICON_SM,
+                                    aria_hidden="true",
+                                    class_name="q-edit-seq__guide-quiet",
+                                ),
+                                rx.el.span(
+                                    rx.el.span(
+                                        class_name="q-edit-seq__guide-wide",
+                                        custom_attrs={"data-edit-seq-guide-label": ""},
+                                    ),
+                                    rx.el.span(
+                                        class_name="q-edit-seq__guide-narrow",
+                                        custom_attrs={"data-edit-seq-guide-short": ""},
+                                    ),
+                                    rx.el.span(
+                                        class_name="q-edit-seq__guide-stop",
+                                        custom_attrs={"data-edit-seq-guide-stop": ""},
+                                    ),
+                                    class_name="q-edit-seq__guide-text",
+                                ),
+                                class_name="q-ai-mark q-edit-seq__guide-mark",
+                                role="img",
+                                custom_attrs={"data-edit-seq-guide-mark": ""},
+                            ),
+                            class_name="q-edit-seq__marks",
+                        ),
                     ),
                 )
             ]
@@ -486,6 +550,9 @@ def edit_sequence_preview(
                 class_name="q-edit-seq__broken q-edit-seq__overlay",
                 custom_attrs={"data-edit-seq-broken": ""},
             ),
+            # m-25188444 (design 05): paused on an AI part not made yet, what it shows is
+            # said once per part (the script writes the block's `guide_said`/`brief_said`)
+            rx.el.span(class_name="q-edit-sr", custom_attrs={"data-edit-seq-said": ""}),
             aria_live="polite",
             class_name="q-edit-seq__live",
         ),

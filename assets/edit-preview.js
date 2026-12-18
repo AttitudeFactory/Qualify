@@ -349,6 +349,9 @@
       st.seq = { blocks: [], texts: [], effects: [] };
     }
     st.broken = st.broken || {};
+    // m-25188444 (review): a new sequence tries its guides again (a renewed address)
+    st.badGuides = {};
+    st.guideLate = "";
     // a block is broken for the address that failed: a renewed one (the server minted a
     // new `/r2media` path after a dead token) may play again
     (st.seq.blocks || []).forEach(function (b) {
@@ -641,8 +644,12 @@
     }
     if (img) {
       var pic = "";
+      // m-25188444 (O1): under a fade, an AI part not made yet is its D9 backdrop (or its
+      // poster), dimmed like its guide — never at full colour
+      var aiUnder = !!(under && under.kind === "ai" && under.brief);
       if (under && !underVideo) {
         pic = under.kind === "photo" ? under.url || under.poster : under.poster;
+        if (aiUnder) pic = under.backdrop || under.poster || "";
         if (pic && st.badPics && st.badPics[pic]) pic = "";
       }
       if (pic) {
@@ -654,6 +661,7 @@
         img.removeAttribute("data-on");
         img.removeAttribute("data-under");
       }
+      img.toggleAttribute("data-guide", !!pic && aiUnder);
     }
   }
 
@@ -697,6 +705,183 @@
     if (released) seqPreload(host);
   }
 
+  /* m-25188444 (D1, D7, D8): the reel's stretch under an AI part not made yet, in its
+     own `<video data-edit-seq-guide>` — ALWAYS muted (the sound button never reaches it),
+     dimmed by CSS, sought to `ai.at` and held on its last frame (`ai.hold`); it plays
+     only while the sequence plays (▶: never on its own, reduced motion or not). Any
+     other block: hidden and paused. */
+  function seqGuide(host, block, ai, play) {
+    var g = host.querySelector("video[data-edit-seq-guide]");
+    if (!g) return;
+    var st = seqState(host);
+    if (!ai || ai.mode !== "guide") {
+      if (g.hasAttribute("data-on")) g.removeAttribute("data-on");
+      if (!g.paused) g.pause();
+      seqGuideStopWait(st);
+      return;
+    }
+    g.muted = true; // D7: the reel never sounds
+    setSrc(g, block.guide_url);
+    // review: shown once it has a frame — until then the dimmed D9 backdrop (`seqShow`)
+    g.toggleAttribute("data-on", g.readyState >= 2);
+    g.__qSeqWant = ai.at;
+    var going = play && !ai.hold && !g.paused;
+    // playing, the guide runs on its own at ×1: sought only when it drifts away
+    if (g.readyState >= 1 && Math.abs(g.currentTime - ai.at) > (going ? 0.35 : SLACK)) {
+      try {
+        g.currentTime = ai.at;
+      } catch (err) {
+        /* seeks on loadedmetadata */
+      }
+    }
+    if (play && !ai.hold) {
+      if (g.paused) {
+        var started = g.play();
+        if (started && started.catch) started.catch(function () {});
+      }
+    } else if (!g.paused) g.pause();
+    seqGuideWait(host, block.guide_url, play);
+  }
+
+  /* This visit of the clock to block `idx` (a guide late here falls back only here). */
+  function seqVisit(st) {
+    var block = st.seq ? (st.seq.blocks || [])[st.idx] : null;
+    return block ? String(block.key) + "@" + st.idx : "";
+  }
+
+  /* D12 (review): a guide with no frame is waited for only while the sequence plays,
+     in `GUIDE_WAIT_MS` rounds (`core.guideWait`, `waitVerdict`'s rounds while the
+     network still brings it); late, it falls back to the description for this visit
+     only (`st.guideLate`). Only an `error` marks its address bad (`seqGuideFailed`). */
+  function seqGuideWait(host, url, play) {
+    var st = seqState(host);
+    var g = host.querySelector("video[data-edit-seq-guide]");
+    if (!g || !play || g.readyState >= 2) {
+      seqGuideStopWait(st);
+      return;
+    }
+    if (st.guideWaitUrl === url && st.guideTimer) return;
+    seqGuideStopWait(st);
+    st.guideWaitUrl = url;
+    st.guideRounds = 0;
+    seqGuideRound(host, url);
+  }
+
+  function seqGuideRound(host, url) {
+    var st = seqState(host);
+    st.guideTimer = window.setTimeout(function () {
+      st.guideTimer = 0;
+      st.guideRounds += 1;
+      var g = host.querySelector("video[data-edit-seq-guide]");
+      if (!host.isConnected || !g || (g.getAttribute("src") || "") !== url) return;
+      var verdict = core().guideWait({
+        playing: st.playing,
+        ready: g.readyState >= 2,
+        loading: g.networkState === g.NETWORK_LOADING,
+        rounds: st.guideRounds,
+      });
+      if (verdict === "wait") seqGuideRound(host, url);
+      else if (verdict === "late") {
+        st.guideWaitUrl = "";
+        st.guideLate = seqVisit(st);
+        seqGuideFellBack(host);
+      } else st.guideWaitUrl = "";
+    }, core().GUIDE_WAIT_MS);
+  }
+
+  function seqGuideStopWait(st) {
+    if (st.guideTimer) window.clearTimeout(st.guideTimer);
+    st.guideTimer = 0;
+    st.guideWaitUrl = "";
+  }
+
+  /* The guide's address failed (`error`): the description from now on, until the
+     sequence changes (`seqLoad`). */
+  function seqGuideFailed(host, url) {
+    var st = seqState(host);
+    st.badGuides = st.badGuides || {};
+    if (st.badGuides[url]) return;
+    st.badGuides[url] = true;
+    var g = host.querySelector("video[data-edit-seq-guide]");
+    if (g && (g.getAttribute("src") || "") === url) setSrc(g, "");
+    seqGuideFellBack(host);
+  }
+
+  /* O3: the frame shows the description now — and a paused owner hears it once. */
+  function seqGuideFellBack(host) {
+    var st = seqState(host);
+    if (!st.seq) return;
+    seqShow(host, st.playing);
+    st.saidKey = "";
+    seqAiSay(host);
+  }
+
+  /* m-25188444 (D4, D5, D9b, D10): the guide's capsule, the description and the dashed
+     edge of the frame, from the block under the clock — words from the block only. */
+  function seqAiPaint(host) {
+    var st = seqState(host);
+    var c = core();
+    var block = st.seq ? (st.seq.blocks || [])[st.idx] : null;
+    var mode = st.aiMode || "";
+    var marked = !!host.querySelector("[data-edit-seq-ai][data-on]");
+    var frame = host.querySelector(".q-edit-preview__frame");
+    if (frame) frame.toggleAttribute("data-edit-seq-plan", marked && mode !== "");
+    var veil = host.querySelector("[data-edit-seq-veil]");
+    if (veil) veil.toggleAttribute("data-on", marked && mode !== "");
+    var cap = host.querySelector("[data-edit-seq-guide-mark]");
+    if (cap) {
+      var on = marked && mode === "guide";
+      var sound = host.querySelector("[data-edit-sound]");
+      var loud = !!(sound && sound.getAttribute("aria-pressed") === "true");
+      var write = function (sel, text) {
+        var el = cap.querySelector(sel);
+        if (el && el.textContent !== text) el.textContent = text;
+      };
+      write("[data-edit-seq-guide-label]", on ? String(block.guide_label || "") : "");
+      write("[data-edit-seq-guide-short]", on ? String(block.guide_short || "") : "");
+      write("[data-edit-seq-guide-stop]", on ? String(block.guide_stop || "") : "");
+      var name = on ? c.guideName(block, loud, !st.playing) : "";
+      if (name) {
+        if (cap.getAttribute("aria-label") !== name) cap.setAttribute("aria-label", name);
+      } else cap.removeAttribute("aria-label");
+      cap.toggleAttribute("data-on", on);
+    }
+    var brief = host.querySelector("[data-edit-seq-brief]");
+    if (brief) {
+      var shown = marked && mode === "brief";
+      var key = brief.querySelector("[data-edit-seq-brief-k]");
+      var said = brief.querySelector("[data-edit-seq-brief-q]");
+      var k = shown ? String(block.brief_key || "") : "";
+      var q = shown ? String(block.brief || "") : "";
+      if (key && key.textContent !== k) key.textContent = k;
+      if (said && said.textContent !== q) said.textContent = q;
+      brief.toggleAttribute("data-empty", shown && !k);
+      brief.toggleAttribute("data-on", shown);
+    }
+  }
+
+  /* Design 05: paused (or moved by the owner) on an AI part not made yet, what it shows
+     is said once in the live region — not again while the playhead stays in that part. */
+  function seqAiSay(host) {
+    var st = seqState(host);
+    if (st.playing || !st.seq) return;
+    var block = (st.seq.blocks || [])[st.idx];
+    var sound = host.querySelector("[data-edit-sound]");
+    var loud = !!(sound && sound.getAttribute("aria-pressed") === "true");
+    var said = core().aiSaid(block, st.aiMode || "", loud);
+    var region = host.querySelector("[data-edit-seq-said]");
+    if (!region) return;
+    if (!said) {
+      st.saidKey = "";
+      if (region.textContent) region.textContent = "";
+      return;
+    }
+    var key = String(block.key) + "|" + st.aiMode;
+    if (st.saidKey === key) return;
+    st.saidKey = key;
+    region.textContent = said;
+  }
+
   /* Show what block `idx` shows at `st.t`: its video (seeked), picture or card. */
   function seqShow(host, play) {
     var st = seqState(host);
@@ -715,7 +900,36 @@
     var mode = "card";
     if (block && block.kind === "video" && block.url && !st.broken[block.key]) mode = "video";
     else if (pic) mode = "photo";
+    // m-25188444: an AI part not made yet shows its reel's stretch (a timed block: the
+    // clock is the sequence's, never the guide's) or its description over its still
+    // backdrop (D9), else the dark card
+    // a guide late on an earlier visit is tried again on this one
+    if (st.guideLate && st.guideLate !== seqVisit(st)) st.guideLate = "";
+    var bad = !!(block && st.badGuides && st.badGuides[block.guide_url]);
+    var ai = c.aiShows(block, st.t, bad || (!!st.guideLate && st.guideLate === seqVisit(st)));
+    // review: the D9 backdrop, dimmed — behind the description, and behind a guide that
+    // has no frame yet (never the empty frame)
+    var backdrop = ai.mode ? block.backdrop || "" : "";
+    if (backdrop && st.badPics && st.badPics[backdrop]) backdrop = "";
+    var guideEl = host.querySelector("video[data-edit-seq-guide]");
+    var guideReady = !!(
+      guideEl &&
+      ai.mode === "guide" &&
+      (guideEl.getAttribute("src") || "") === block.guide_url &&
+      guideEl.readyState >= 2
+    );
+    var dimmed = false;
+    if (ai.mode === "guide") {
+      mode = "guide";
+      pic = guideReady ? "" : backdrop;
+      dimmed = !!pic;
+    } else if (ai.mode === "brief") {
+      pic = backdrop;
+      mode = pic ? "photo" : "card";
+      dimmed = !!pic;
+    }
     st.mode = mode;
+    st.aiMode = ai.mode;
     // m-25114465 (Deivid: «quiero que la transición sea suave»): while this block fades or
     // wipes in, the block before it goes on UNDER it — its video keeps playing in the
     // player it was playing in (no seek, no pause), or its picture stays — never the
@@ -795,19 +1009,28 @@
     }
     seqShowUnder(host, under, underVideo, play);
     if (!underVideo) seqPreload(host);
+    seqGuide(host, block, ai, play);
+    // m-25188444: a photo, or the D9 backdrop under a description or a guide still loading
+    var picShown = mode === "photo" || (mode === "guide" && !!pic);
     if (photo) {
-      if (mode === "photo") {
+      if (picShown) {
         if (photo.getAttribute("src") !== pic) photo.setAttribute("src", pic);
         photo.setAttribute("data-rotate", String((block && block.rotate) || 0));
         photo.setAttribute("data-on", "");
       } else photo.removeAttribute("data-on");
+      // m-25188444 (D3/D9): the backdrop is dimmed like the guide
+      photo.toggleAttribute("data-guide", picShown && dimmed);
     }
     var aiMark = host.querySelector("[data-edit-seq-ai]");
     if (card) {
       // m-25026638: an AI part's name is in its mark, never big over the ▶ too
       var label = c.cardLabel(block, !!aiMark);
       if (card.textContent !== label) card.textContent = label;
-      card.toggleAttribute("data-on", mode === "card");
+      // a guide with no frame and no backdrop yet: the dark card, never an empty frame
+      card.toggleAttribute(
+        "data-on",
+        mode === "card" || (mode === "guide" && !pic && !guideReady)
+      );
     }
     if (brokenText) {
       brokenText.toggleAttribute("data-on", !!(block && st.broken[block.key]));
@@ -832,6 +1055,7 @@
       aiMark.toggleAttribute("data-on", said !== "");
     }
     host.setAttribute("data-edit-state", st.playing ? "playing" : "idle");
+    seqAiPaint(host);
     // only while playing: paused, some phones never fetch (Low Power, Data Saver)
     seqWait(host, st.playing && mode === "video" ? block.url : "");
     seqPaint(host);
@@ -937,6 +1161,10 @@
       }
     } else {
       st.t = Math.min(st.t + dt, block.out_end);
+      // m-25188444: the guide follows the sequence's clock and holds its last frame
+      if (st.mode === "guide") {
+        seqGuide(host, block, c.aiShows(block, st.t, false), true);
+      }
     }
     // ED-13: a motion shown once (`showMotion`) stops where it ends
     if (st.stopAt && st.t >= st.stopAt) {
@@ -995,9 +1223,16 @@
     Array.prototype.forEach.call(host.querySelectorAll("[data-seq-effect]"), function (el) {
       if (!el.paused) el.pause();
     });
+    // m-25188444: the guide stops with the sequence; paused, its capsule says «No es tu
+    // video final.» and the part is said once (design 05)
+    var guide = host.querySelector("video[data-edit-seq-guide]");
+    if (guide && !guide.paused) guide.pause();
+    seqGuideStopWait(st); // paused, a guide is never judged late
     host.setAttribute("data-edit-state", "idle");
     if (st.seq) seqPaint(host); // paused: the clock shows its tenths again
     seqLabel(host);
+    seqAiPaint(host);
+    if (was && !quiet) seqAiSay(host);
     if (was && !quiet) seqReportTime(host, "pause");
   }
 
@@ -1043,6 +1278,8 @@
     } finally {
       st.owner = false;
     }
+    // m-25188444: the owner moved «Momento del video» onto an AI part: said once
+    if (owner) seqAiSay(host);
     window.clearTimeout(st.seekTimer);
     st.seekTimer = window.setTimeout(function () {
       seqReportTime(host, "seek");
@@ -1158,7 +1395,9 @@
       button.setAttribute("aria-pressed", on ? "true" : "false");
       seqSoundLabel(button, on);
       var video = seqActiveVideo(host);
-      if (video) video.muted = !on;
+      // m-25188444 (D7): only the owner's video in the frame — never the reel's guide
+      if (video && seqState(host).mode === "video") video.muted = !on;
+      seqAiPaint(host); // the guide's capsule says «sin sonido» with the sound on
       return;
     }
     if (seqState(host).playing) seqPause(host);
@@ -1317,6 +1556,47 @@
       if (!host || !video.getAttribute("src")) return;
       // the failed block becomes a timed one: the sequence keeps going
       seqBreakUrl(host, video.getAttribute("src"), video);
+    },
+    true
+  );
+
+  // m-25188444: the reel's guide — sought to its moment once it can be, and a guide that
+  // fails (a purged copy, a 404) falls back to the description in silence (D12)
+  document.addEventListener(
+    "loadedmetadata",
+    function (e) {
+      var g = e.target;
+      if (!g || !g.hasAttribute || !g.hasAttribute("data-edit-seq-guide")) return;
+      if (g.__qSeqWant === undefined) return;
+      try {
+        g.currentTime = g.__qSeqWant;
+      } catch (err) {
+        /* nothing */
+      }
+    },
+    true
+  );
+  // its first frame: the guide takes the place of the backdrop it was waiting over
+  document.addEventListener(
+    "loadeddata",
+    function (e) {
+      var g = e.target;
+      if (!g || !g.hasAttribute || !g.hasAttribute("data-edit-seq-guide")) return;
+      var host = seqHostOf(g);
+      if (!host) return;
+      var st = seqState(host);
+      if (st.seq && st.mode === "guide") seqShow(host, st.playing);
+    },
+    true
+  );
+  document.addEventListener(
+    "error",
+    function (e) {
+      var g = e.target;
+      if (!g || !g.hasAttribute || !g.hasAttribute("data-edit-seq-guide")) return;
+      var host = seqHostOf(g);
+      var url = g.getAttribute("src") || "";
+      if (host && url) seqGuideFailed(host, url);
     },
     true
   );

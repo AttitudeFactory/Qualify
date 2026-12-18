@@ -91,7 +91,8 @@ def test_the_tab_opens_the_last_source_and_offers_only_the_kinds() -> None:
     assert "pinterest" not in state.clip_ref_sources_offered
     assert "products" not in state.clip_ref_sources_offered  # no product has a video
     CreativeState.set_clip_ref_kind.fn(state, "audio")
-    assert state.clip_ref_sources_offered == ["phone"] and state.clip_ref_source == "phone"
+    assert state.clip_ref_sources_offered == ["phone", "pieces"]  # PR B: and the sounds
+    assert state.clip_ref_source == "phone"
 
 
 @pytest.mark.usefixtures("ai_off")
@@ -435,12 +436,13 @@ def test_with_the_switch_off_the_sources_do_not_open() -> None:
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_audio_keeps_its_one_source_open() -> None:
+def test_audio_no_longer_keeps_a_source_open() -> None:
     state, _part = _with_part()
     _open(state)
     CreativeState.set_clip_ref_kind.fn(state, "audio")
-    CreativeState.set_clip_ref_source.fn(state, "")  # closing it: it stays open
-    assert state.clip_ref_source == "phone"
+    # PR B: two sources now (the phone and the publications), none forced open
+    CreativeState.set_clip_ref_source.fn(state, "")
+    assert state.clip_ref_source == ""
 
 
 def _with_cut_stock_video() -> tuple[CreativeState, str]:

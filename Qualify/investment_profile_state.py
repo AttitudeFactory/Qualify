@@ -68,6 +68,8 @@ class InvestmentProfileState(rx.State):
     loading: bool = True
     busy: bool = False
     error: str = ""
+    # a failed READ, apart from a save error: never shown as «not answered yet»
+    load_error: str = ""
     reason: str = ""
     notice: str = ""
     step: int = 1
@@ -90,12 +92,22 @@ class InvestmentProfileState(rx.State):
     @rx.var
     def showing_steps(self) -> bool:
         return self.mode != "" or (
-            not self.loading and self.supported and not self.profile.exists and not self.offer
+            not self.loading
+            and not self.load_error
+            and self.supported
+            and not self.profile.exists
+            and not self.offer
         )
 
     @rx.var
     def showing_offer(self) -> bool:
-        return self.offer and self.mode == "" and not self.loading and not self.profile.exists
+        return (
+            self.offer
+            and self.mode == ""
+            and not self.loading
+            and not self.load_error
+            and not self.profile.exists
+        )
 
     @rx.var
     def back_label(self) -> str:
@@ -175,7 +187,7 @@ class InvestmentProfileState(rx.State):
     def _reset(self, context: tuple[str, str, str]) -> None:
         self.profile, self.answers = ProfileVM(), ProfileAnswersVM()
         self.supported, self.mode, self.step = True, "", 1
-        self.error = self.reason = self.notice = ""
+        self.error = self.reason = self.notice = self.load_error = ""
         self._brand, self._context = "", context
         self._offer_skipped, self._offer_settled = False, ("", "", "")
 
@@ -194,12 +206,11 @@ class InvestmentProfileState(rx.State):
                 self._reset(context)
             cached = await self._cached_brand()
             self._operation = operation = str(uuid4())
-            self.loading, self.error = True, ""
-        if not all(tenant_uuid(value) for value in context):
-            async with self:
-                if self._operation == operation:
-                    self.error, self.loading = NO_SESSION, False
-            return
+            self.loading, self.error, self.load_error = True, "", ""
+            if not all(tenant_uuid(value) for value in context):
+                # decided in the same update: no skeleton before «Iniciar sesión»
+                self.load_error, self.loading = NO_SESSION, False
+                return
         try:
             with acting_login(UUID(context[1])):
                 brand = await asyncio.to_thread(brand_for, UUID(context[0]), cached)
@@ -210,7 +221,7 @@ class InvestmentProfileState(rx.State):
             logger.warning("investment profile load failed: %s", type(exc).__name__)
             async with self:
                 if self._operation == operation:
-                    self.error = (
+                    self.load_error = (
                         str(exc) if isinstance(exc, InvestmentProfileUnavailable) else LOAD_FAILED
                     )
                     self.loading = False

@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.ads.money import budget_field
-from qualify_api.ads.results import ResultsUnavailable
+from qualify_api.ads.results import PromotionNotFound, ResultsUnavailable
 from qualify_api.tenancy.acting import acting_login
 
 from .ad_results_provider import (
@@ -33,6 +33,7 @@ from .ad_results_vm import (
     FLOOR_FAILED,
     LOAD_FAILED,
     NO_SESSION,
+    NOT_FOUND,
     PAUSE_FAILED,
     REFRESH_FAILED,
     AdDetailVM,
@@ -309,7 +310,7 @@ class AdResultsState(rx.State):
             self.loading = True
             if not all(tenant_uuid(value) for value in context) or promotion is None:
                 self.loading = False
-                self.error = NO_SESSION if promotion else LOAD_FAILED
+                self.error = NO_SESSION if promotion else NOT_FOUND
                 return
             self._selected_id = str(promotion)
             operation = self._operation
@@ -320,7 +321,12 @@ class AdResultsState(rx.State):
             logger.warning("ad results detail failed: %s", type(exc).__name__)
             async with self:
                 if context == await self._session() and operation == self._operation:
-                    self.error = str(exc) if isinstance(exc, ResultsUnavailable) else LOAD_FAILED
+                    if isinstance(exc, PromotionNotFound):
+                        self.error = NOT_FOUND
+                    elif isinstance(exc, ResultsUnavailable):
+                        self.error = str(exc)
+                    else:
+                        self.error = LOAD_FAILED
                     self.loading = False
             return
         async with self:
