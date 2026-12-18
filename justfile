@@ -302,6 +302,18 @@ reels-worker *args:
 reel-purge *args:
     uv run --no-sync python -m qualify_api.referentes.reel_retention {{args}}
 
+# m-25205412: keep in R2 the cover and the video of every reel «Ideas para tus reels» shows
+# ONE business — its ideas and the first page of «Más reels revisados» — the copies the
+# --all-tenants reels-worker makes after each ok run, which a --tenant worker never makes.
+# Downloads FROM THE NETWORKS' CDNs and writes to R2 FOR REAL (public/reel-covers/ and
+# public/reel-analyses/, 30-day retention); never ScrapeCreators, never a model (the
+# analysis stays download-only). Only the business named: --tenant is mandatory. A reel
+# already copied is not downloaded again; a video link older than 20 h is skipped.
+#   just reel-keep --tenant <uuid> --dry-run         # what it would copy; writes nothing
+#   just reel-keep --tenant <uuid> [--brand <uuid>] [--max-videos 48]
+reel-keep *args:
+    uv run --no-sync python -m qualify_api.referentes.reel_keep {{args}}
+
 # RF-04 (m-25119461): fill the region of the shared `creators` pool from FREE sources only —
 # the network's own country, TikTok's per-video region and Instagram reel locations already
 # cached in vendor_payloads, the search country of creator_sightings. No ScrapeCreators, no

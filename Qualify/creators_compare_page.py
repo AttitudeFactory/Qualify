@@ -30,6 +30,8 @@ from .creators_page import (
     back_link,
     creator_avatar,
     help_popover,
+    session_lost,
+    soon_body,
     stale_badge,
 )
 from .creators_state import CreatorsCompareState
@@ -49,13 +51,14 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
-    empty_state,
     loading_spinner,
     mono,
     page_body,
     page_header,
+    retry_callout,
     skeleton_rows,
     tone_badge,
 )
@@ -183,17 +186,16 @@ def _column_head(c: rx.Var[ColumnVM], *, wide: bool = True) -> rx.Component:
             rx.spacer(),
             rx.cond(
                 c.remove_href != "",
-                rx.link(
-                    rx.icon_button(
-                        rx.icon("x", size=T.ICON_SM),
-                        variant="ghost",
-                        color_scheme="gray",
-                        size="2",
-                        aria_label=c.remove_label,
-                        min_width=T.TAP,
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    rx.icon("x", size=T.ICON_SM),
                     href=c.remove_href,
+                    variant="ghost",
+                    color_scheme="gray",
+                    size="2",
+                    aria_label=c.remove_label,
+                    min_width=T.TAP,
+                    min_height=T.TAP,
+                    padding="0",
                 ),
             ),
             spacing="2",
@@ -403,15 +405,13 @@ def _comparison_view() -> rx.Component:
         _mobile(),
         rx.cond(
             comparison.add_href != "",
-            rx.link(
-                rx.button(
-                    rx.icon("plus", size=T.ICON_SM),
-                    COMPARE_ADD,
-                    variant="outline",
-                    size="3",
-                    min_height=T.TAP,
-                ),
+            # the screen's one solid button (the old-data update inside its notice is soft)
+            button_link(
+                rx.icon("plus", size=T.ICON_SM),
+                COMPARE_ADD,
                 href=comparison.add_href,
+                size="3",
+                min_height=T.TAP,
             ),
         ),
         spacing="4",
@@ -423,6 +423,11 @@ def _loading() -> rx.Component:
     return rx.box(skeleton_rows(6, height="3rem"), width="100%", aria_busy="true")
 
 
+def _compare_unread() -> rx.Component:
+    """A failed read: «Reintentar» (or one «Iniciar sesión»), never a table of nothing."""
+    return retry_callout(S.load_error, S.load, session_lost=session_lost(S.load_error))
+
+
 def creators_compare_index() -> rx.Component:
     off = CreatorsAccessState.access == "off"
     return app_shell(
@@ -430,19 +435,13 @@ def creators_compare_index() -> rx.Component:
         page_body(
             rx.cond(
                 off,
-                empty_state(
-                    "users",
-                    "Esto viene pronto",
-                    "Estamos preparando esta parte para que encuentres creadores de tu "
-                    "ciudad. Mientras tanto, prepara tu próxima publicación.",
-                    action=rx.link(rx.button("Crear publicación", size="3"), href="/create"),
-                ),
+                soon_body(),
                 rx.cond(
                     S.loading,
                     _loading(),
                     rx.cond(
                         S.load_error != "",
-                        callout(S.load_error, "error"),
+                        _compare_unread(),
                         rx.cond(S.has_comparison, _comparison_view(), _loading()),
                     ),
                 ),

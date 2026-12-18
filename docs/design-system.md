@@ -2256,6 +2256,43 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
 - Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
+### 11.12-s Historia 4: Referentes, Menciones, Clientes interesados y Señales (m-25249767)
+
+`/creadores` (la lista de Creadores), `/creadores/<id>` (lo que sabemos de un creador), `/creadores/comparar` y `/signals` («Oportunidades»). Capturas `antes|despues-{computador,celular}-{creadores,ficha,senales}.png` en [`mockups/rediseno-copilot-glass/capturas/escuchar/`](mockups/rediseno-copilot-glass/capturas/escuchar/). `/menciones` y `/leads` ya no son pantallas: solo redirigen a la pestaña de Resultados (§11.12-m) y a la de Por responder, así que no cambian aquí. Comparar no tiene capturas: hace falta tener dos creadores ya revisados, y revisar uno es una consulta paga.
+
+- Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
+- Si falla la lectura de la lista, la ficha o la comparación, la pantalla muestra su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`; nunca «Todavía no revisaste a ningún creador» ni una tabla vacía. Si falla la consulta de la sesión o del negocio antes de leer, también es un error con «Reintentar», nunca un esqueleto de carga que no termina.
+- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Volver a Creadores», nunca «Reintentar».
+- Con la lista en error, el encabezado no ofrece «Revisar un creador» ni «Comparar creadores».
+- Un solo botón sólido por pantalla: «Revisar un creador» en la lista (o en su estado vacío); en la ficha, «Compararlo con otro creador» o «Revisar otro creador» al pie, que pasa a `soft` en un creador sin revisar porque ahí el sólido es «Revisar ahora»; en Comparar, «Agregar otro a la comparación». «Actualizar» aparece una sola vez: dentro del aviso de datos viejos cuando lo hay; si no, en el encabezado.
+- Las tarjetas de la lista usan `card_grid`. Ningún enlace envuelve un botón (`button_link`, 44 px), tampoco la ✕ que quita un creador de la comparación ni «Ir a Por responder» en Oportunidades. «Pronto» es el mismo estado vacío en las tres pantallas de Creadores.
+
+### 11.12-t Historia 4: Promociones por WhatsApp, ajustes de chats y actividad (m-25249767)
+
+`/chats/ajustes` (y `/chats/ajustes/instagram`, la misma pantalla con las preguntas iniciales de una cuenta abiertas), `/chats/ajustes/formas-de-pago`, `/chats/ajustes/whatsapp`, `/chats/ajustes/whatsapp/perfil`, `/chats/ajustes/whatsapp/codigos-qr`, `/whatsapp/promociones` y `/connections/whatsapp/actividad`. Las páginas del número comparten el marco y los paneles de WhatsApp (§11.12-o), que ya estaban en el estilo nuevo; aquí se cierra lo que faltaba. Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/ajustes-chats/`](mockups/rediseno-copilot-glass/capturas/ajustes-chats/) (el negocio de prueba local no tiene número de WhatsApp: las páginas del número salen con su invitación a conectarlo).
+
+- Ajustes de chats: los bloques van en `card_grid` (dos columnas en el computador, una en el teléfono). Si falla la lectura, su aviso con «Reintentar» (`retry_callout`) va donde irían las tarjetas de WhatsApp e Instagram; nunca se dibuja como «Todavía no tienes tu número de WhatsApp conectado» ni como «sin Instagram». Si la sesión se cerró, la pantalla muestra solo «Iniciar sesión».
+- «Formas de pago» y «Cómo llegar» (que dependen del número) esperan la lectura como una fila de esqueleto: no aparecen ni desaparecen después.
+- Sin número o sin cuenta, la salida («Ver cómo conectarlo», «Conectar en Tus redes») es un `button_link` `soft` de 44 px. El único botón sólido de la pantalla es «Activar sonido» cuando hace falta; es un centro de enlaces, sin otra acción principal.
+- Páginas del número (menú, perfil, códigos QR, formas de pago, promociones): mientras no se leyeron los números, esqueleto; «Conecta tu WhatsApp para atender y vender desde aquí» solo sale cuando la lectura dijo que no hay número. Cualquier fallo de esa lectura ofrece «Reintentar», nunca un esqueleto que no termina.
+- Formas de pago: la lista o la invitación «Cobra por WhatsApp sin dictar tus datos» solo salen cuando se leyeron para el número en pantalla; antes, esqueleto.
+- Promociones por WhatsApp sigue pidiendo confirmación antes de enviar (§11.12-o): asistido, nunca automático.
+- `/connections/whatsapp/actividad` no dibuja nada: lleva a «Resultados › WhatsApp» (§11.12-m).
+- El interruptor «Responder al primer mensaje» del menú tiene nombre para el lector de pantalla.
+
+### 11.12-u Historia 4: Publicar, Vitrina y Clarity (m-25249767)
+
+`/publish` («Publicar ahora», con `/stories`, que lleva a `/publish?flow=stories`). Capturas `antes|despues-{computador,celular}-publicar.png` (el «antes» del celular es una lectura fallida que no decía nada) y `despues-celular-revisar.png` (sin Instagram, la revisión dice por qué «Publicar» está apagado) en [`mockups/rediseno-copilot-glass/capturas/publicar/`](mockups/rediseno-copilot-glass/capturas/publicar/).
+
+- `/vitrina` y `/clarity` no tienen pantalla: la primera lleva a Inicio (la demo se retiró, m-24848515) y la segunda a Resultados (§11.12-m). No hay nada que pasar al estilo nuevo.
+- «Publicar ahora» ya era un asistente por pasos con `app_shell` y `step_frame`, distinto de «Crear pieza» (§11.12-c). Sin panel ni botón «Sugerencias»: «Ideas para tu próxima publicación» sigue en el paso 1, plegada.
+- Leer las cuentas tiene su propio error (`load_error`), con «Reintentar» o, si la sesión se cerró, un único «Iniciar sesión» (`retry_callout`). Antes el error solo vivía en el paso «¿En qué Instagram sale?», que no aparece con menos de dos cuentas: una lectura fallida dejaba «Publicar» apagado sin decir por qué. Ahora el aviso sale en el paso 1, en el de la cuenta y en «Revisa y publica».
+- Una lectura fallida nunca se dibuja como «Primero conecta tu Instagram» (`no_instagram` exige haber leído), y mientras se lee, la revisión dice «Buscando tus cuentas…» en vez de un resumen vacío.
+- Sin Instagram, el paso 1 lo dice en un `callout` de una línea con «Conectar mi Instagram» al lado (en el celular, debajo), para que las fotos sigan a la vista; la cuenta y la revisión usan el estado vacío. Lo elegido y la descripción quedan en la sesión mientras el dueño conecta la cuenta: al volver a `/publish` siguen ahí (vuelve al paso 1; tras la ida y vuelta por Meta, la miniatura puede verse como ícono con el nombre del archivo).
+- Un solo botón sólido por estado: «Conectar mi Instagram» es sólido mientras «Siguiente» está apagado (sin archivos) y en la revisión; con archivos elegidos pasa a `soft`, porque una historia se puede abrir en Instagram sin cuenta conectada. Con la sesión cerrada, o con «Te quedaron… sin publicar» en el paso 1 («Continuar»), el pie esconde su botón principal.
+- Publicar sigue siendo asistido: nada sale sin que el dueño toque «Publicar» o «Continuar».
+- Ningún enlace envuelve un botón: «Conectar mi Instagram» y «Ver mi semana» son `button_link` de 44 px.
+
 ### 11.12-v Historia 4: Marca y acceso (m-25249767)
 
 Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la marca (`/brand`, `/brand/connect`, `/brand/connect/setup`, `/brand/manual`; «Tu marca» en `/brand/kit` está en §11.12-g) y el acceso (`/login`, `/forgot`, `/reset`, `/registro` con su alias `/signup`, `/brand/start` «Crea tu marca»). Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/marca-acceso/`](mockups/rediseno-copilot-glass/capturas/marca-acceso/).

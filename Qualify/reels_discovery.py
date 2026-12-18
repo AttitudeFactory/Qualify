@@ -232,10 +232,16 @@ def load_ideas(
     # — one read for both lists
     behind = reels_badges_provider.shown_reels(_shown_reels(stored), shown.cards, shown.more_cards)
     badges = reels_badges_provider.read_badges(tenant_id, brand_id, behind, now=moment)
+    # m-25205412: the cards with a copy of their video in R2 play it — one read for both
+    kept = stored_videos(tenant_id, [*shown.cards, *shown.more_cards])
     shown = replace(
         shown,
-        cards=reels_badges_vm.with_reel_badges(shown.cards, badges),
-        more_cards=reels_badges_vm.with_reel_badges(shown.more_cards, badges),
+        cards=reels_ideas_vm.with_stored_videos(
+            reels_badges_vm.with_reel_badges(shown.cards, badges), kept
+        ),
+        more_cards=reels_ideas_vm.with_stored_videos(
+            reels_badges_vm.with_reel_badges(shown.more_cards, badges), kept
+        ),
     )
     if not shown.cards:
         return shown
@@ -278,10 +284,9 @@ def more_reviewed(
     cards = reels_ideas_vm.more_cards(page.more, now=moment)
     # RF-09: the next page's badges, read from what is stored like the first page's
     behind = [item.reel for item in page.more]
-    return (
-        reels_badges_provider.with_reel_badges(tenant_id, brand_id, cards, behind, now=moment),
-        page.has_more,
-    )
+    cards = reels_badges_provider.with_reel_badges(tenant_id, brand_id, cards, behind, now=moment)
+    # m-25205412: «Ver más» plays the copies in R2 too
+    return reels_ideas_vm.with_stored_videos(cards, stored_videos(tenant_id, cards)), page.has_more
 
 
 # --------------------------------------------------------------------------------------
@@ -356,6 +361,20 @@ def with_badges(tenant_id: UUID, cards: Sequence[dict[str, str]]) -> list[dict[s
         logger.warning("reel analysis badges unreadable: %s: %s", type(exc).__name__, exc)
         badges = {}
     return reels_ideas_vm.with_analysis_badges(cards, badges)
+
+
+def stored_videos(tenant_id: UUID, cards: Sequence[dict[str, str]]) -> dict[tuple[str, str], UUID]:
+    """m-25205412: `(network, id)` → the analysis that keeps the card's video in R2, for
+    every card at once (`reel_analysis.stored_sources`, one query). Never raises: an
+    unreadable analysis leaves the cards on their CDN link or the network's embed."""
+    keys = [(c.get("network", ""), c.get("id", "")) for c in cards if c.get("id")]
+    if not keys:
+        return {}
+    try:
+        return reel_analysis.stored_sources(tenant_id, keys)
+    except Exception as exc:  # noqa: BLE001 — the cards still play from the CDN or the embed
+        logger.warning("stored reel videos unreadable: %s: %s", type(exc).__name__, exc)
+        return {}
 
 
 def reel_source(card: dict[str, str]) -> ReelSource:
