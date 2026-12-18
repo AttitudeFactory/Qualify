@@ -8,15 +8,23 @@ import reflex as rx
 
 from .investment_profile_state import EDIT
 from .investment_profile_state import InvestmentProfileState as S
-from .investment_profile_vm import MARGIN_EXACT, MARGIN_UNKNOWN, OBJECTIVES, PROFILE_ROUTE
+from .investment_profile_vm import (
+    MARGIN_EXACT,
+    MARGIN_UNKNOWN,
+    NO_SESSION,
+    OBJECTIVES,
+    PROFILE_ROUTE,
+)
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     choice_card,
     form_field,
     page_body,
     page_header,
+    retry_callout,
     skeleton_card,
     stat_card,
     step_foot,
@@ -403,40 +411,52 @@ def investment_profile_index() -> rx.Component:
 
 
 def investment_profile_card() -> rx.Component:
-    """The Anuncios list's entry: the question until answered, then the number."""
+    """The Anuncios list's entry: the question until answered, then the number. A failed
+    read is never «not answered yet»: its error and «Reintentar» (m-25249767)."""
     return rx.cond(
         S.loading | ~S.supported,
         rx.fragment(),
-        card(
-            rx.vstack(
-                rx.text(
-                    rx.cond(
-                        S.profile.exists,
-                        S.card_title,
-                        "¿Cuánto te conviene pagar por un cliente?",
-                    ),
-                    weight="medium",
-                ),
-                rx.text(
-                    rx.cond(
-                        S.profile.exists,
-                        "Con lo que nos contaste de tu negocio.",
-                        "Responde 5 preguntas y te lo calculamos. Toma un minuto.",
-                    ),
-                    size="2",
-                    color=T.TEXT_MUTED,
-                ),
-                rx.link(
-                    rx.cond(S.profile.exists, "Ver o cambiar", "Calcularlo"),
-                    href=PROFILE_ROUTE,
-                    min_height="44px",
-                    display="inline-flex",
-                    align_items="center",
-                ),
-                spacing="1",
-                align_items="start",
+        rx.cond(
+            S.error != "",
+            card(
+                retry_callout(S.error, S.load, session_lost=S.error == NO_SESSION),
                 width="100%",
             ),
+            _profile_entry(),
+        ),
+    )
+
+
+def _profile_entry() -> rx.Component:
+    return card(
+        rx.vstack(
+            rx.text(
+                rx.cond(
+                    S.profile.exists,
+                    S.card_title,
+                    "¿Cuánto te conviene pagar por un cliente?",
+                ),
+                weight="medium",
+            ),
+            rx.text(
+                rx.cond(
+                    S.profile.exists,
+                    "Con lo que nos contaste de tu negocio.",
+                    "Responde 5 preguntas y te lo calculamos. Toma un minuto.",
+                ),
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
+            button_link(
+                rx.cond(S.profile.exists, "Ver o cambiar", "Calcularlo"),
+                href=PROFILE_ROUTE,
+                variant="soft",
+                size="3",
+                min_height="44px",
+            ),
+            spacing="2",
+            align_items="start",
             width="100%",
         ),
+        width="100%",
     )

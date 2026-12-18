@@ -2221,6 +2221,20 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - «Sí» y «No» marcan `aria-pressed`; los botones con texto largo bajan de línea en 320 px; al pedirle al equipo solo queda el aviso verde.
 - Los valores de `kv` parten línea en vez de salirse; con `stack=True` la etiqueta va arriba del valor en el teléfono. Los campos de contraseña llevan etiqueta visible.
 
+### 11.12-q Historia 4: Promociones (m-25249767)
+
+Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resultados de un anuncio). Capturas antes y después, a 1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/promociones/`](mockups/rediseno-copilot-glass/capturas/promociones/). «Formularios» (`/promotions/forms`) y «¿Cuánto te conviene pagar por un cliente?» (`/promotions/perfil`) quedan para otra entrega.
+
+- Sin panel ni botón «Sugerencias»: el semáforo «Qué te recomendamos» ya va dentro del detalle del anuncio.
+- Lo primero de la lista son los anuncios, en `card_grid`; debajo, el plan del mes y, lado a lado, «¿Cuánto te conviene pagar por un cliente?» y «Formularios para clientes interesados», cada uno con su botón `soft`.
+- Cada lectura fallida tiene su propio aviso con «Reintentar» (o «Iniciar sesión» si la sesión se cerró), con `retry_callout`: la lista de anuncios, un anuncio, el plan del mes y la tarjeta de cuánto pagar por cliente. Nunca se muestra como «Todavía no tienes anuncios», como «sin plan» ni como «Calcularlo» si ya lo habías respondido.
+- Una dirección que no nombra un anuncio de este negocio (mal escrita o de otro negocio) no ofrece «Reintentar» (no serviría): dice «No encontramos este anuncio» y lleva a Anuncios. El servicio lo avisa con `PromotionNotFound`; los fallos pasajeros siguen con «Reintentar».
+- Si la sesión se cerró, en la lista queda un solo «Iniciar sesión»: el plan del mes y las tarjetas de abajo no se dibujan.
+- Lo que no se pudo comprobar con Meta no se llama «comprobado»: con el estado guardado, el detalle dice «Presupuesto total guardado» y «Final guardado», y «Actualizar con Meta» va justo debajo del aviso ámbar, a la vista en el teléfono. Sin lectura, la etiqueta dice «Estado sin comprobar».
+- Los errores de una acción (actualizar, pausar, cambiar) van arriba del anuncio ya leído, sin ocultarlo.
+- Un solo botón sólido por pantalla: «Actualizar con Meta» (o «Cambiar imagen o texto» si Meta lo rechazó); el aumento que recomienda el semáforo, «Activar avisos» y las demás salidas son `soft`.
+- Ningún enlace envuelve un botón: los enlaces que parecen botón usan `button_link` con altura táctil de 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre
