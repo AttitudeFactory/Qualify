@@ -577,7 +577,114 @@
     return template.replace("{hora}", clock(seconds));
   }
 
+  /* m-25205615 (D9, «antes de crear»; Deivid 2026-12-18): the seconds handles of an AI part
+     that is not created yet. Both handles change the part's WHOLE seconds (1 s magnet,
+     1…10 and what the 60 s of the video leaves); the part never moves — the start handle
+     dragged left makes it longer, as the end handle dragged right. The words they show
+     (`words`) come from the screen (`ai_block_vm`), never from here. */
+  var SECS_MIN = 1; // a part lasts at least 1 s
+  var SECS_MAX = 10; // …and at most 10 s
+  var SECS_KEY_FAR = 99; // Home / End: as far as the bounds go
+
+  /* A handle dragged `dx` px (`px` px per second of the track): the part's new whole
+     seconds, kept inside `min`…`max` (the handle's `aria-valuemin`/`-max`: the 60 s of the
+     video may leave less than 10). The start handle works backwards: left is longer.
+     `hit` says why it stopped — "ten" (10 s a part), "room" (the video's 60 s), "min" (1 s)
+     — only when the pointer asked for more than the bound; "" otherwise. */
+  function secondsValue(opts) {
+    var low = Math.max(opts.min === undefined ? SECS_MIN : num(opts.min), SECS_MIN);
+    var high = Math.min(opts.max === undefined ? SECS_MAX : num(opts.max), SECS_MAX);
+    high = Math.max(high, low);
+    var sign = opts.edge === "start" ? -1 : 1;
+    var want = Math.round(num(opts.value) + sign * pxToSeconds(opts.dx, opts.px));
+    var hit = "";
+    if (want > high) hit = high < SECS_MAX ? "room" : "ten";
+    else if (want < low) hit = "min";
+    return { value: Math.min(Math.max(want, low), high), hit: hit };
+  }
+
+  /* The keys of a seconds handle, as a change of seconds: →/↑ one more, ←/↓ one less
+     (the same on both handles), Home / End as far as the bounds go; 0 for any other key. */
+  function secondsKeyDelta(key) {
+    if (key === "ArrowRight" || key === "ArrowUp") return 1;
+    if (key === "ArrowLeft" || key === "ArrowDown") return -1;
+    if (key === "Home") return -SECS_KEY_FAR;
+    if (key === "End") return SECS_KEY_FAR;
+    return 0;
+  }
+
+  /* The server's rule (`transition_room_problems`, recipe.py): the transition INTO the part
+     (`before`) plus the one into the next block (`after`) — frames at `fps` — may not pass
+     what the part lasts (`length` s). Equal fits; `free` more frames the part keeps of its
+     own (0 here; the editor's blocks ask for 9). */
+  function joinsFit(opts) {
+    var eaten = Math.max(num(opts.before), 0) + Math.max(num(opts.after), 0);
+    if (eaten <= 0) return true;
+    var frames = Math.round(Math.max(num(opts.length), 0) * (num(opts.fps) > 0 ? num(opts.fps) : 30));
+    return eaten + Math.max(num(opts.free), 0) <= frames;
+  }
+
+  /* What the joins are for a part of `length` s: the frames each keeps (0 = «Corte») when
+     it starts as `before`/`after` frames. While they do not fit the one on the side of the
+     handle that moved goes first («start»: the one into the part; «end»: the one into the
+     next block), then the other. Always judged from what they were, so a transition comes
+     back as soon as it fits again — what counts is what is there at the drop. */
+  function joinsKept(opts) {
+    var kept = { before: Math.max(num(opts.before), 0), after: Math.max(num(opts.after), 0) };
+    var order = opts.side === "start" ? ["before", "after"] : ["after", "before"];
+    var cut = [];
+    for (var i = 0; i < order.length && !joinsFit({
+      before: kept.before, after: kept.after, length: opts.length, fps: opts.fps, free: opts.free,
+    }); i++) {
+      if (kept[order[i]] > 0) {
+        kept[order[i]] = 0;
+        cut.push(order[i]);
+      }
+    }
+    return { before: kept.before, after: kept.after, cut: cut };
+  }
+
+  /* The bubble over a seconds handle: «{n} s · {desde} a {hasta}» (+ «· se crea de 4 s»
+     under `words.below`), or the reason it stopped (`hit`). `start`: where the part starts
+     in the video (s). */
+  function secondsBalloon(opts) {
+    var words = opts.words || {};
+    var value = num(opts.value);
+    if (opts.hit === "ten" && words.ten) return String(words.ten);
+    if (opts.hit === "room" && words.room) return String(words.room);
+    if (opts.hit === "min" && words.min) return String(words.min);
+    var text = String(words.bubble || "{n} s · {desde} a {hasta}")
+      .replace("{n}", String(value))
+      .replace("{desde}", clockExact(opts.start))
+      .replace("{hasta}", clockExact(num(opts.start) + value));
+    if (words.short && num(words.below) > 0 && value < num(words.below)) text += words.short;
+    return text;
+  }
+
+  /* The dots over the whole seconds 1…10 of the part (px from its left): the current one
+     «on», those the video's 60 s leave no room for «off» (past `max`). */
+  function secondsDots(opts) {
+    var out = [];
+    for (var k = SECS_MIN; k <= SECS_MAX; k++) {
+      out.push({
+        k: k,
+        left: k * num(opts.px),
+        on: k === num(opts.value),
+        off: k > num(opts.max),
+      });
+    }
+    return out;
+  }
+
   var api = {
+    SECS_MIN: SECS_MIN,
+    SECS_MAX: SECS_MAX,
+    secondsValue: secondsValue,
+    secondsKeyDelta: secondsKeyDelta,
+    joinsFit: joinsFit,
+    joinsKept: joinsKept,
+    secondsBalloon: secondsBalloon,
+    secondsDots: secondsDots,
     STEP: STEP,
     followShifts: followShifts,
     travelBalloon: travelBalloon,

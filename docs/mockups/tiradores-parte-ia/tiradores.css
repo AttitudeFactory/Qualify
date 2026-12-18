@@ -1,0 +1,78 @@
+/* m-25205615 — tiradores de segundos de la parte con IA (D9).
+   Se suma a editor-unico.css y referencias.css (copias de origin/main). Ningún color nuevo:
+   acento teal (tiradores, puntos), iris (rol «hecho con IA»), ámbar (avisos), gris slate.
+   Lo NUEVO para firmar va marcado «NUEVO». */
+
+/* page helpers */
+.mk-scene { display: flex; flex-direction: column; gap: 10px; margin: 0 0 40px; }
+.mk-scene > h2 { font-size: 16px; margin: 0; }
+.mk-scene > h2 small { color: var(--gray-11); font-weight: 400; }
+.mk-try { font-size: 12.5px; color: var(--accent-11); margin: 0; }
+.ed-body { padding: 14px 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ed-ctx { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--gray-11); }
+.ed-ctx b { color: var(--gray-12); }
+
+/* the handles are sliders: focus ring and touch */
+.q-tl__handle { cursor: ew-resize; touch-action: none; outline: 0; }
+.q-tl__handle:focus-visible .q-tl__grip { box-shadow: 0 0 0 2px var(--color-panel-solid), 0 0 0 4px var(--accent-11); }
+.q-tl__handle[aria-disabled="true"] .q-tl__grip { background: var(--gray-8); }
+
+/* NUEVO: puntos sobre los enteros de 1 a 10 mientras se arrastra (solo antes de crear) */
+.q-tl__dots { position: absolute; left: 0; right: 0; bottom: -9px; height: 8px; z-index: 6; pointer-events: none; }
+.q-tl__dot { position: absolute; top: 0; left: calc(var(--d-at) * var(--tl-px)); width: 6px; height: 6px; margin-left: -3px;
+  border-radius: 999px; background: var(--gray-a9); }
+.q-tl__dot[data-on="1"] { background: var(--accent-11); box-shadow: 0 0 0 2px var(--accent-a5); }
+.q-tl__dot[data-off="1"] { background: transparent; box-shadow: inset 0 0 0 1px var(--gray-a8); }
+
+/* NUEVO: lo que queda fuera del video hecho, mientras se arrastra (después de crear) */
+.q-tl__unused { position: absolute; top: 2px; bottom: 2px; z-index: 4; left: calc(var(--u-start) * var(--tl-px)); width: calc(var(--u-len) * var(--tl-px));
+  border: 2px dashed var(--iris-a7); border-radius: var(--q-radius-control);
+  background: repeating-linear-gradient(135deg, rgba(17,17,19,.78) 0 5px, rgba(17,17,19,.55) 5px 10px); pointer-events: none;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+.q-tl__unused > span { font-size: 10.5px; font-weight: 650; color: var(--gray-12); background: rgba(0,0,0,.8); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+
+/* NUEVO: la tira del video hecho, en el panel: qué se usa y qué queda fuera */
+.made { display: flex; flex-direction: column; gap: 6px; }
+.made__strip { position: relative; height: 28px; border-radius: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--iris-a7);
+  background: repeating-linear-gradient(135deg, var(--gray-a3) 0 5px, transparent 5px 10px); }
+.made__use { position: absolute; top: 0; bottom: 0; background: var(--iris-a5); box-shadow: inset 0 0 0 2px var(--accent-9); border-radius: 8px; }
+.made__legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--gray-11); font-variant-numeric: tabular-nums; }
+
+/* steppers of the panel («− 1 s / + 1 s», «− ½ s / + ½ s») */
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper__v { min-width: 4.5rem; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stepper-row { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; gap: 8px; font-size: 13px; }
+
+/* desktop: positions in % of the whole video, like the rest of .q-tl */
+@container q-tl (min-width: 52rem) {
+  .q-tl__dot { left: calc(var(--d-at) / var(--tl-total) * 100%); }
+  .q-tl__unused { left: calc(var(--u-start) / var(--tl-total) * 100%); width: calc(var(--u-len) / var(--tl-total) * 100%); }
+  .q-tl__refrow { left: calc(var(--b-start) / var(--tl-total) * 100%) !important; width: calc(var(--b-len) / var(--tl-total) * 100%) !important; }
+}
+.q-tl__refrow { position: absolute; top: 0; bottom: 0; left: calc(var(--b-start) * var(--tl-px)); width: calc(var(--b-len) * var(--tl-px)); padding-inline: 1px; }
+.q-tl__refrow .q-tl__folded { border-color: var(--iris-a6); color: var(--iris-12); }
+.q-tl__refrow .q-tl__block { height: 100%; }
+.mini-pics { display: inline-flex; }
+.mini-pics > i { width: 22px; height: 22px; border-radius: 999px; box-shadow: 0 0 0 2px var(--color-panel-solid); margin-left: -7px; display: block; }
+.mini-pics > i:first-child { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .q-tl__item--lifted .q-tl__block { transform: none; } }
+
+/* page: the desktop frame must be wide enough for the desktop timeline (≥ 52rem) */
+.mk-col:has(> [data-device="desk"]) { flex: 1 1 900px; min-width: 900px; }
+.mk-col > [data-device="desk"] > .dev--desk { width: 100%; min-width: 0; }
+.mk-table { border-collapse: collapse; font-size: 13px; max-width: 1180px; }
+.mk-table th, .mk-table td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--gray-a4); }
+.mk-table th { color: var(--gray-11); font-weight: 600; }
+.mk-list { font-size: 13.5px; max-width: 70rem; display: flex; flex-direction: column; gap: 6px; padding-left: 18px; margin: 0; }
+
+/* NUEVO (firmado 2026-12-18, respuesta 4): con la parte creada y elegida, el cuerpo corre el
+   tramo que se usa y la cápsula del modo mueve la parte. El cursor lo dice; el globo también. */
+@media (pointer: fine) {
+  .q-tl__item[data-slip="1"] .q-tl__block { cursor: ew-resize; }
+  .q-tl__item[data-slip="1"] .q-tl__mode { cursor: grab; }
+}
+.made__strip[role="slider"] { height: 44px; cursor: ew-resize; touch-action: none; outline: 0; }
+.made__strip[role="slider"]:focus-visible { box-shadow: inset 0 0 0 1px var(--iris-a7), 0 0 0 2px var(--color-panel-solid), 0 0 0 4px var(--accent-11); }
+.mk-signed { font-size: 13px; max-width: 70rem; padding: 10px 12px; border-radius: 14px; background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); display: flex; flex-direction: column; gap: 4px; }
+.mk-signed b { color: var(--grass-11); }
+.mk-signed del { color: var(--gray-10); }

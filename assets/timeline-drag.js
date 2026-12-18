@@ -620,7 +620,15 @@
      time for a text or effect). Near the phone's edges the tracks scroll on their own.
      Released, the screen hears `(id, "start"|"end", value)` and, once the new sequence
      is in, the preview plays the block from its start. Escape or a cancelled pointer
-     puts it back. */
+     puts it back.
+
+     m-25205615 (D9, «antes de crear»): the two handles of an AI part not created yet
+     (`data-tl-secs`, its joins' frames) change its WHOLE seconds — 1 s a step, 1 to 10 and
+     what the video's 60 s leave; the part does not move, what comes after slides, and the
+     joins show as they would be while the handle moves. Their words come from the screen
+     (`data-tl-secs-words`). The keyboard: ←/→/↑/↓ ±1 s, Home/End to the bounds, Escape
+     gives back what it had when the keys began; the joins are judged when the focus
+     leaves the handle (`secsKeys`). */
   var trim = null;
 
   function previewOf(root) {
@@ -759,14 +767,116 @@
     } else if (api.goTo) {
       if (api.pause) api.pause(host, true);
       var to = t.value;
-      if (t.photo) to = t.at + Math.max(Math.min(t.value, t.value0) - 0.05, 0);
+      // a photo and an AI part not created yet: a frame inside the block, never the next one
+      if (t.photo || t.secs) to = t.at + Math.max(Math.min(t.value, t.value0) - 0.05, 0);
       api.goTo(host, to, true);
     }
+  }
+
+  // m-25205615: what an AI part's seconds handle draws while it moves — the box with the
+  // new length, the bubble (its words from the screen), the dots over the whole seconds,
+  // what comes after slid by the difference and the joins as they would be.
+  function secsDots(item, dots) {
+    var row = item.querySelector(":scope > .q-tl__dots");
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "q-tl__dots";
+      row.setAttribute("aria-hidden", "true");
+      for (var i = 0; i < dots.length; i++) row.appendChild(document.createElement("i"));
+      item.appendChild(row);
+    }
+    for (var k = 0; k < dots.length; k++) {
+      var dot = row.children[k];
+      dot.className = "q-tl__dot";
+      dot.style.left = dots[k].left + "px";
+      if (dots[k].on) dot.setAttribute("data-on", "1");
+      else dot.removeAttribute("data-on");
+      if (dots[k].off) dot.setAttribute("data-off", "1");
+      else dot.removeAttribute("data-off");
+    }
+  }
+
+  function secsJoins(t) {
+    var kept = core().joinsKept({
+      before: t.secs.before,
+      after: t.secs.after,
+      length: t.value,
+      fps: t.secs.fps,
+      free: t.secs.free,
+      side: t.edge,
+    });
+    var next = t.later[0] || null;
+    if (kept.cut.indexOf("before") >= 0) t.item.setAttribute("data-tl-join-cut", "1");
+    else t.item.removeAttribute("data-tl-join-cut");
+    if (next) {
+      if (kept.cut.indexOf("after") >= 0) next.setAttribute("data-tl-join-cut", "1");
+      else next.removeAttribute("data-tl-join-cut");
+    }
+  }
+
+  function paintSecs(t) {
+    var box = trimBox(t);
+    box.style.left = "0px";
+    box.style.width = t.value * t.px + "px";
+    var edges = drawEdges(t);
+    var shift = (t.value - t.value0) * t.px;
+    // the end handle follows the end of the part; the start one stays where the part starts
+    t.handle.style.transform =
+      t.edge === "end"
+        ? "translateX(" +
+          core().pinShift({
+            shift: shift,
+            handleLeft: t.handleLeft,
+            handleWidth: t.handleWidth,
+            viewLeft: canvasX(t, edges.left),
+            viewRight: canvasX(t, edges.right),
+          }) +
+          "px)"
+        : "";
+    t.later.concat(t.followers).forEach(function (el) {
+      el.classList.add("q-tl__item--shifting");
+      el.style.transform = shift ? "translateX(" + shift + "px)" : "";
+    });
+    t.own.forEach(function (el) {
+      el.style.width = t.value * t.px + "px";
+    });
+    t.handle.setAttribute(
+      "data-tl-time",
+      core().secondsBalloon({ value: t.value, start: t.start, hit: t.hit, words: t.words })
+    );
+    placeBubble(t);
+    secsDots(
+      t.item,
+      core().secondsDots({ value: t.value, max: t.max, px: t.px })
+    );
+    secsJoins(t);
+  }
+
+  function secsUpdate(t) {
+    var dx = canvasX(t, t.clientX) - t.x0;
+    var next = core().secondsValue({
+      value: t.value0,
+      dx: dx,
+      px: t.px,
+      edge: t.edge,
+      min: t.min,
+      max: t.max,
+    });
+    if (t.painted && next.value === t.value && next.hit === t.hit) return;
+    t.value = next.value;
+    t.hit = next.hit;
+    t.painted = true;
+    paintSecs(t);
+    showTrimFrame(t);
   }
 
   function trimUpdate() {
     var t = trim;
     if (!t) return;
+    if (t.secs) {
+      secsUpdate(t);
+      return;
+    }
     var dx = canvasX(t, t.clientX) - t.x0;
     // the value follows the pointer inside the handle's own bounds only (5 s, the
     // video's material, the video): past the edge of what is seen it keeps going while
@@ -814,6 +924,20 @@
     window.cancelAnimationFrame(t.raf);
     var box = t.item.querySelector(":scope > .q-tl__trim");
     if (box) box.remove();
+    if (t.secs) {
+      // m-25205615: what slid with the part, the dots and the joins' preview go with it
+      t.later.concat(t.followers).forEach(function (el) {
+        el.classList.remove("q-tl__item--shifting");
+        el.style.transform = "";
+        el.removeAttribute("data-tl-join-cut");
+      });
+      t.item.removeAttribute("data-tl-join-cut");
+      t.own.forEach(function (el) {
+        el.style.width = "";
+      });
+      var dots = t.item.querySelector(":scope > .q-tl__dots");
+      if (dots) dots.remove();
+    }
     t.handle.style.transform = "";
     t.handle.style.removeProperty("--tl-bubble-x");
     t.handle.removeAttribute("data-tl-time");
@@ -907,6 +1031,29 @@
       t.lane = lane;
       t.maxScroll = t.scroller ? t.scroller.scrollWidth - t.scroller.clientWidth : 0;
       t.targets = magnetTargets(root, item);
+      var secs = parseSecs(handle.getAttribute("data-tl-secs"));
+      if (secs) {
+        // m-25205615: an AI part not created yet — whole seconds, the part stays put
+        keyed = null;
+        t.secs = secs;
+        t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
+        t.start = parseFloat(block.getAttribute("data-tl-start")) || 0;
+        t.hit = "";
+        var items = itemsOf(lane);
+        t.later = items.slice(items.indexOf(item) + 1);
+        var owners = t.later.map(blockId);
+        t.followers = Array.prototype.slice
+          .call(root.querySelectorAll(".q-tl__refs [data-tl-follow]"))
+          .filter(function (el) {
+            return owners.indexOf(el.getAttribute("data-tl-follow")) >= 0;
+          });
+        // folded, the part's own short row is as long as the part (mockup 07)
+        t.own = Array.prototype.slice
+          .call(root.querySelectorAll(".q-tl__refs .q-tl__ref-fold-row[data-tl-follow]"))
+          .filter(function (el) {
+            return el.getAttribute("data-tl-follow") === t.id;
+          });
+      }
       t.seqRaw = "";
       var host = previewOf(root);
       if (host) t.seqRaw = host.getAttribute("data-edit-seq") || "";
@@ -1012,7 +1159,7 @@
     // «Al soltar, reproduce el bloque»: from where it starts once the screen answered
     var host = previewOf(t.root);
     // (a photo from where it starts on the final video, ED-14)
-    var start = t.video || t.photo ? t.at : t.edge === "start" ? t.value : t.from;
+    var start = t.video || t.photo || t.secs ? t.at : t.edge === "start" ? t.value : t.from;
     playWhenReady(host, t.seqRaw, start, 150);
   }
 
@@ -1027,6 +1174,146 @@
     trim = null;
     trimClear(t);
   }, true);
+
+  /* ── m-25205615 (D9): the seconds handles of an AI part, with the keyboard ───────────
+     ←/→/↑/↓ change one second (the screen keeps it at once), Home/End go to the bounds,
+     Escape gives back what it had when the keys began (the part stays chosen). The joins
+     are judged when the focus leaves the handle, not at each key: a transition that stops
+     fitting comes back if it fits again. A handle that was not touched with keys leaves
+     Escape to its usual job. While a handle has the focus (from the keyboard) the dots and
+     the bubble show. */
+  var keyed = null; // {id, edge, root}: keys changed this part's seconds since it got the focus
+  var focusWatch = null;
+
+  function parseSecs(text) {
+    if (!text) return null;
+    try {
+      var data = JSON.parse(text);
+      return data && typeof data === "object" ? data : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function secsHandle(el) {
+    var h = el && el.closest ? el.closest("[data-tl-handle]") : null;
+    return h && h.getAttribute("data-tl-secs") ? h : null;
+  }
+
+  function secsKeys(e) {
+    var h = secsHandle(e.target);
+    var root = h ? h.closest("[data-q-timeline]") : null;
+    if (!root) return;
+    var id = h.getAttribute("data-tl-id") || "";
+    if (e.key === "Escape") {
+      if (!keyed || keyed.id !== id) return; // nothing changed here: Escape is the usual one
+      e.preventDefault();
+      e.stopPropagation();
+      report(root, id, "undo", 0);
+      return;
+    }
+    var delta = core().secondsKeyDelta(e.key);
+    if (!delta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var first = !keyed || keyed.id !== id;
+    keyed = { id: id, edge: h.getAttribute("data-tl-handle") || "end", root: root, handle: h };
+    if (first) watchGone(keyed);
+    report(root, id, "step", delta);
+  }
+
+  // The handle's node may leave the page (another block chosen, the screen redrawn) without
+  // a `focusout`: the joins are judged then too.
+  function settleKeyed() {
+    if (!keyed) return;
+    var done = keyed;
+    keyed = null;
+    if (done.watch) done.watch.disconnect();
+    report(done.root, done.id, "settle-" + done.edge, 0);
+  }
+
+  function watchGone(k) {
+    k.watch = new MutationObserver(function () {
+      if (keyed === k && !k.handle.isConnected) settleKeyed();
+    });
+    k.watch.observe(k.root.parentNode || document.body, { childList: true, subtree: true });
+  }
+
+  // dots and bubble of the handle that has the focus (keyboard), from its own attributes
+  function secsFocusPaint(h) {
+    var root = h.closest("[data-q-timeline]");
+    var item = h.closest(".q-tl__item");
+    var block = item ? item.querySelector("[data-tl-block]") : null;
+    if (!root || !item || !block) return;
+    var phone = isPhone(root);
+    var lane = item.parentElement;
+    var px = core().scaleOf({
+      phone: phone,
+      px: parseFloat(getComputedStyle(root).getPropertyValue("--tl-px")),
+      total: parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0,
+      width: lane.getBoundingClientRect().width,
+    });
+    var value = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    secsDots(
+      item,
+      core().secondsDots({
+        value: value,
+        max: parseFloat(h.getAttribute("aria-valuemax")) || 0,
+        px: px,
+      })
+    );
+    h.setAttribute(
+      "data-tl-time",
+      core().secondsBalloon({
+        value: value,
+        start: parseFloat(block.getAttribute("data-tl-start")) || 0,
+        words: parseSecs(root.getAttribute("data-tl-secs-words")) || {},
+      })
+    );
+    placeBubble({ handle: h, scroller: root.querySelector(".q-tl__scroller"), root: root, lane: lane });
+  }
+
+  function secsFocusClear(h) {
+    var item = h.closest(".q-tl__item");
+    if (focusWatch) focusWatch.disconnect();
+    focusWatch = null;
+    h.removeAttribute("data-tl-time");
+    h.style.removeProperty("--tl-bubble-x");
+    var dots = item ? item.querySelector(":scope > .q-tl__dots") : null;
+    if (dots) dots.remove();
+  }
+
+  function secsFocused(h) {
+    try {
+      return h.matches(":focus-visible");
+    } catch (err) {
+      return false;
+    }
+  }
+
+  document.addEventListener("keydown", secsKeys, true);
+
+  document.addEventListener("focusin", function (e) {
+    var h = secsHandle(e.target);
+    if (!h || trim || !secsFocused(h)) return;
+    secsFocusPaint(h);
+    if (focusWatch) focusWatch.disconnect();
+    focusWatch = new MutationObserver(function () {
+      if (h.isConnected && !trim) secsFocusPaint(h);
+    });
+    focusWatch.observe(h, { attributes: true, attributeFilter: ["aria-valuenow", "aria-valuemax"] });
+  });
+
+  document.addEventListener("focusout", function (e) {
+    var h = secsHandle(e.target);
+    if (!h) return;
+    var id = h.getAttribute("data-tl-id") || "";
+    var other = secsHandle(e.relatedTarget);
+    // the focus moving to the other handle of the same part has not left it yet
+    if (other && (other.getAttribute("data-tl-id") || "") === id) return;
+    if (!trim) secsFocusClear(h);
+    if (keyed && keyed.id === id) settleKeyed();
+  });
 
   // m-25114465 (UX review): a text or an effect just added may land later in the video,
   // out of view: once its block is drawn, the tracks (`.q-tl__scroller`) scroll SIDEWAYS

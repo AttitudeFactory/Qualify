@@ -2499,6 +2499,31 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   background: var(--accent-a5);
   pointer-events: none;
 }
+/* m-25205615 (D9): the dots over the whole seconds 1…10 of an AI part not created yet, while
+   its handle moves or has the keyboard's focus (`timeline-drag.js`; positions in px from the
+   part's left, written by the script): the current one on, those the video's 60 s leave no
+   room for hollow. A transition that would not fit the new seconds is shown as a cut. */
+.q-tl__dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 8px;
+  z-index: 6;
+  pointer-events: none;
+}
+.q-tl__dot {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 999px;
+  background: var(--gray-a9);
+}
+.q-tl__dot[data-on="1"] { background: var(--accent-11); box-shadow: 0 0 0 2px var(--accent-a5); }
+.q-tl__dot[data-off="1"] { background: transparent; box-shadow: inset 0 0 0 1px var(--gray-a8); }
+.q-tl__item[data-tl-join-cut] > .q-tl__overlap { opacity: 0; }
 /* «Desde 0:06» over the handle: the panel's colour, accent text and border (UX review).
    ED-14 (Deivid 2026-11-24): `--tl-bubble-x` (`timeline-drag.js`, `core.bubbleShift`)
    moves it sideways so it never leaves the screen, also at 375 px. */

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m-25205615 · Tiradores de segundos de la parte con IA (D9)</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="tiradores.css">
+</head>
+<body>
+<main class="mk">
+<h1 class="mk-title">m-25205615 · Tiradores de segundos de la parte con IA en la línea de tiempo (D9)</h1>
+<div class="mk-signed"><span><b>Firmado por Deivid (2026-12-18):</b> las cuatro preguntas. 1-A, 2-A, 3-A (con teclado cuenta al salir del tirador) y 4-B (correr el tramo, nuevo: pantalla 8). Queda una sola elección abierta: cómo se corre el tramo en el celular (pregunta 5 de <code>notas.md</code>).</span></div>
+<p class="mk-sub">Mockup para la firma final. Parte de lo ya firmado: D9 de <code>docs/mockups/editor-unico/notas.md</code>, <code>01-pista.html</code> y <code>docs/design-system.md</code> §5.10 y §5.10.1. Ningún color nuevo. Cada pantalla es interactiva, en celular (375 px) y escritorio. Decisiones, textos y preguntas: <code>notas.md</code>.</p>
+<nav class="mk-nav" aria-label="Pantallas">
+  <a href="index.html" aria-current="page">Inicio</a>
+  <a href="01-antes-de-crear.html">1 · Antes de crear</a>
+  <a href="02-menos-de-4.html">2 · Menos de 4 s</a>
+  <a href="03-topes.html">3 · Los topes</a>
+  <a href="04-despues-de-crear.html">4 · Después de crear</a>
+  <a href="05-uniones.html">5 · Uniones y fundidos</a>
+  <a href="06-teclado.html">6 · Teclado y lector de pantalla</a>
+  <a href="07-referencias.html">7 · Referencias plegadas y desplegadas</a>
+  <a href="08-correr-tramo.html">8 · Correr el tramo que se usa</a>
+</nav>
+<section class="mk-scene">
+  <h2>Qué hace, en una línea por caso</h2>
+  <ol class="mk-list">
+    <li><b>Antes de crear:</b> los dos tiradores cambian cuánto dura la parte, de 1 en 1 s, de 1 a 10. Puntos sobre los enteros y un globo con el tiempo. Lo de después se corre; los textos se quedan en su hora.</li>
+    <li><b>Menos de 4 s:</b> el aviso firmado, en el panel: «Se crea de 4 s y usa 4 s de tu mes. Cuando esté lista, eliges qué {n} s usar arrastrando sus barras.»</li>
+    <li><b>Topes:</b> 10 s por parte y 60 s el video. El tirador se detiene, el globo y el panel dicen por qué.</li>
+    <li><b>Después de crear:</b> los tiradores recortan dentro del video hecho, de ½ en ½ s, gratis. Lo que queda fuera se ve rayado («No se usa») y en la tira del panel.</li>
+    <li><b>Uniones:</b> si al acortar un fundido ya no cabe (la regla del servidor), pasa a «Corte»; cuenta al soltar, o al salir del tirador con teclado.</li>
+    <li><b>Teclado:</b> los tiradores son <code>role="slider"</code> con <code>aria-valuetext</code>; flechas, Inicio, Fin; el panel repite con botones.</li>
+    <li><b>Referencias:</b> plegadas por parte o desplegadas, siempre siguen a su parte y toman su largo.</li>
+    <li><b>Correr el tramo (nuevo):</b> con la parte creada, el centro corre el tramo que se usa sin cambiar cuánto dura; la cápsula mueve la parte. En el celular, desde el panel.</li>
+  </ol>
+</section>
+<section class="mk-scene">
+  <h2>Vista rápida <small>(la misma parte, celular)</small></h2>
+  <div class="mk-row">
+    <div class="mk-col"><span class="mk-cap">Antes de crear</span><div data-scene="antes" data-device="phone"></div></div>
+    <div class="mk-col"><span class="mk-cap">Después de crear</span><div data-scene="hecha" data-device="phone"></div></div>
+  </div>
+</section>
+</main>
+<script src="tiradores.js"></script>
+</body>
+</html>

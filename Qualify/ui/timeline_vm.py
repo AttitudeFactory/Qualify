@@ -21,6 +21,7 @@ the keyboard edits of §3.7 (½ s steps, 1 s minimum, no gaps).
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -118,6 +119,34 @@ ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
 ACTIONS_PREFIX = "Acciones de "
 #: Said in the live line while a block is lifted (phone, §4).
 LIFT_HINT = "Suelta donde quieras ponerlo."
+
+#: m-25205615 (D9, signed 2026-12-18; `docs/mockups/tiradores-parte-ia/notas.md`): the two
+#: bars of an AI part not created yet change its whole seconds. Their words live here, in
+#: Spanish — the script (`assets/timeline-drag.js`) only fills the numbers in. The help is
+#: read once from a hidden span; the bubble shows over the bar while it moves.
+AI_SECONDS_HELP = "Usa las flechas para cambiar los segundos."
+AI_SECONDS_HELP_ID = "q-tl-help-ai-seconds"
+#: Under this many seconds the part is made of 4 s (`PART_GENERATION_MIN_SECONDS`, a test
+#: keeps both the same): the bubble says so.
+AI_MADE_FROM_S = 4
+AI_BUBBLE = "{n} s · {desde} a {hasta}"
+AI_BUBBLE_SHORT = f" · se crea de {AI_MADE_FROM_S} s"
+AI_BUBBLE_TEN = "10 s · lo más que dura una parte"
+AI_BUBBLE_ROOM = "Tu video llegó a 60 s"
+AI_BUBBLE_MIN = "1 s · lo mínimo"
+#: The same words as JSON, on the timeline (`data-tl-secs-words`).
+AI_SECONDS_WORDS = json.dumps(
+    {
+        "bubble": AI_BUBBLE,
+        "short": AI_BUBBLE_SHORT,
+        "below": AI_MADE_FROM_S,
+        "ten": AI_BUBBLE_TEN,
+        "room": AI_BUBBLE_ROOM,
+        "min": AI_BUBBLE_MIN,
+    },
+    ensure_ascii=False,
+    separators=(",", ":"),
+)
 
 
 def actions_label(label: str) -> str:
@@ -308,6 +337,8 @@ NO_AI = {
     "ai_state_word": "",
     "ai_state_icon": "",
     "ai_tone": "",
+    # m-25205615: the script's data of the two seconds bars of a part not created yet
+    "secs_data": "",
 }
 
 

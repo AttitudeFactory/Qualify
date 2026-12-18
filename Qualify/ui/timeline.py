@@ -139,6 +139,9 @@ def _handle(row: Any, edge: str) -> rx.Component:
             "data-tl-speed": row["speed"],
             # the bubble's word while it is dragged («Desde», «Hasta», «Empieza»…)
             "data-tl-word": row[f"{edge}_label"],
+            # m-25205615 (D9): a part with AI not created yet — the handle moves whole
+            # seconds (the script reads the joins' frames here; "" on any other handle)
+            "data-tl-secs": row["secs_data"],
         },
     )
 
@@ -1190,6 +1193,12 @@ def timeline(
         # the blocks' help, read through `aria-describedby` (never shown)
         rx.el.div(
             *(rx.el.span(text, id=help_id) for text, help_id in vm.HELP_IDS.items()),
+            # m-25205615: the seconds bars of an AI part, only where AI parts are on
+            *(
+                [rx.cond(ai_on, rx.el.span(vm.AI_SECONDS_HELP, id=vm.AI_SECONDS_HELP_ID))]
+                if isinstance(ai_on, rx.Var)
+                else []
+            ),
             class_name="q-edit-sr",
         ),
         *([_key_trigger(on_key)] if on_key is not None else []),
@@ -1201,6 +1210,12 @@ def timeline(
         custom_attrs={
             "data-q-timeline": "",
             "data-tl-lift-text": vm.LIFT_HINT,
+            # m-25205615: the words of the seconds bars' bubble (the script fills numbers in)
+            **(
+                {"data-tl-secs-words": rx.cond(ai_on, vm.AI_SECONDS_WORDS, "")}
+                if isinstance(ai_on, rx.Var)
+                else {}
+            ),
             **({} if on_drag is not None else {"data-tl-no-drag": ""}),
         },
     )

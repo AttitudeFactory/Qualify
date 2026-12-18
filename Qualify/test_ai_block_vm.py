@@ -455,21 +455,23 @@ def test_seconds_control() -> None:
         "value": "5",
         "text": "5 s",
         "label": "Cuánto dura en tu video",
-        "help": "De 1 a 10 s.",
+        "help": "De 1 a 10 s. También puedes arrastrar sus barras en la línea de tiempo.",
         "minus_reason": "",
         "plus_reason": "",
         "note": "",
     }
     one = vm.seconds_control(1, 20)
-    assert one["minus_reason"] == "Una parte con IA dura al menos 1 s."
+    assert one["minus_reason"] == "1 s es lo mínimo."
     assert one["note"] == (
         "Se crea de 4 s y usa 4 s de tu mes. Cuando esté lista, eliges qué 1 s usar "
         "arrastrando sus barras."
     )
     assert vm.seconds_control(3, 20)["note"].endswith("eliges qué 3 s usar arrastrando sus barras.")
     assert vm.seconds_control(4, 20)["note"] == ""
-    assert vm.seconds_control(10, 20)["plus_reason"] == "Una parte con IA dura 10 s como máximo."
-    assert vm.seconds_control(5, 59.5)["plus_reason"] == "Tu video pasaría de 60 s."
+    assert vm.seconds_control(10, 20)["plus_reason"] == "Una parte con IA dura hasta 10 s."
+    assert vm.seconds_control(5, 59.5)["plus_reason"] == (
+        "Tu video pasaría de 60 s. Acorta otra parte para darle más."
+    )
     assert vm.seconds_control(5, 59)["plus_reason"] == ""
     assert vm.seconds_control(99, 20)["value"] == "10"
 
