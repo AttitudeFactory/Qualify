@@ -2592,10 +2592,20 @@ class ClipAvatarService:
         """The recipe the owner sees with `plan` (avatars at their estimates): its joins,
         its effects and every rule of the editor's recipe — refused as at the first
         «Crear»."""
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            has_ai_part_blocks,
+        )
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            virtual_brief as ai_parts_virtual_brief,
+        )
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
             refuse_unbuilt_recipe,
         )
 
+        if has_ai_part_blocks(brief):
+            # m-25354788 (ADR 50 §14): a Clip with AI parts too — each AI block a stretch of
+            # its seconds first, as the mixed «Crear» checks it
+            brief = ai_parts_virtual_brief(brief, tenant_id)
         timeline = _ordered(brief.media.segments, plan)
         blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
         refuse_avatar_effects(

@@ -299,6 +299,11 @@ class _Seen:
     child: DraftRecord
     child_brief: ContentBrief
 
+    @property
+    def made(self) -> bool:
+        """The Clip has a done version (m-25354788: a mixed Clip not made yet has none)."""
+        return self.clip.active_version_id is not None
+
 
 def mode_change_problem(
     part: VideoPartPlan, mode: str, *, previous: VideoPartPlan | None
@@ -418,13 +423,18 @@ def with_block_added(
 
 
 def kept_brief(
-    brief: ContentBrief, removed_slots: frozenset[int], rows: Sequence[AiPartRow] = ()
+    brief: ContentBrief,
+    removed_slots: frozenset[int],
+    rows: Sequence[AiPartRow] = (),
+    *,
+    made: bool = True,
 ) -> ContentBrief:
     """The waiting Clip's recipe without the blocks of its removed parts (their entries
     stay, unplayed) — what it will be assembled from. The first block keeps no join.
     `rows`: the Clip's AI parts, for the places of a part added to a made Clip
-    (`entry_slots`, m-25142982). Pure."""
-    slots = entry_slots(brief, rows)
+    (`entry_slots`, m-25142982). `made`: the Clip already has a done version — a mixed Clip
+    (avatars and parts, ADR 50 §14) not made yet never has an added part. Pure."""
+    slots = entry_slots(brief, rows, made=made)
     segments = [
         s
         for s in brief.media.segments
@@ -460,7 +470,9 @@ class ClipAiPartActions(ClipAiPartsService):
         waiting = clip.status == DRAFTING and has_ai_part_blocks(brief)
         made = clip.status in _MADE
         played = set(self._played(tenant_id, clip_id, brief).values()) if made else set()
-        waited = _waited_slots(brief, rows) if waiting else None
+        waited = (
+            _waited_slots(brief, rows, made=clip.active_version_id is not None) if waiting else None
+        )
         views = []
         for row in rows:
             state = part_state(row)
@@ -659,7 +671,7 @@ class ClipAiPartActions(ClipAiPartsService):
         if state != "failed":
             raise ClipAiPartsRefused("part_not_failed", PART_NOT_FAILED_TEXT)
         removed = frozenset({r.slot for r in seen.rows if r.removed} | {seen.row.slot})
-        kept = kept_brief(seen.brief, removed, seen.rows)
+        kept = kept_brief(seen.brief, removed, seen.rows, made=seen.made)
         if not kept.media.segments:
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
         # the recipe it will be assembled from, checked as «Crear» checked it
@@ -1119,8 +1131,9 @@ class ClipAiPartActions(ClipAiPartsService):
     def _add_unavailable(self, tenant_id: UUID, clip_id: UUID, brief: ContentBrief) -> str | None:
         """Why no AI part can go into this Clip (for the log), None when one can: a
         vertical `local` Clip made of the owner's blocks and its own AI parts — never
-        one with character scenes or avatar blocks (their children and charges are not
-        an AI part's), nor a part of a video by parts."""
+        one with character scenes (their children and charges are not an AI part's) or
+        still waiting for its avatars, nor a part of a video by parts. m-25354788 (ADR 50
+        §14): a Clip made with avatars takes one — its avatar blocks are its own."""
         from qualify_creative.enums import ContentFormat  # noqa: PLC0415
 
         from qualify_api.creative.video_pipeline.local import is_local_recipe  # noqa: PLC0415
@@ -1130,8 +1143,10 @@ class ClipAiPartActions(ClipAiPartsService):
             return "not a local Clip"
         if brief.format is not ContentFormat.REELS_9_16:
             return f"clip format {brief.format.value}"
-        if media.character_scenes or media.clip_avatar_plan or media.clip_avatar_block:
-            return "a Clip with scenes or avatar blocks"
+        if media.character_scenes or media.clip_avatar_block:
+            return "a Clip with scenes"
+        if media.clip_avatar_plan:
+            return "a Clip still waiting for its avatars"
         if has_ai_part_blocks(brief):
             return "a Clip still waiting for its parts"
         keys = [
@@ -1140,7 +1155,13 @@ class ClipAiPartActions(ClipAiPartsService):
             if s.kind == "video" and is_generated_file(tenant_id, s.key)
         ]
         played = self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys) if keys else {}
-        if any(key not in played for key in keys):
+        # the Clip's own avatar blocks (ADR 50 §14) are not foreign generated files
+        rest = [key for key in keys if key not in played]
+        avatars = self._store.generated_sources(tenant_id=tenant_id, keys=rest) if rest else {}
+        if any(
+            key not in avatars or not avatars[key].block or avatars[key].clip_id != clip_id
+            for key in rest
+        ):
             return "a Clip that plays generated files other than its AI parts"
         return None
 
@@ -1491,7 +1512,7 @@ class ClipAiPartActions(ClipAiPartsService):
         nothing."""
         if seen.phase == "waiting":
             removed = frozenset(r.slot for r in seen.rows if r.removed)
-            slots = entry_slots(seen.brief, seen.rows)
+            slots = entry_slots(seen.brief, seen.rows, made=seen.made)
             by_slot = {r.slot: r.id for r in seen.rows}
             # m-25142982: a made Clip waiting for a part its owner added plays its other
             # parts as stretches of their files
@@ -1500,7 +1521,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 played.get(s.key)
                 if s.ai_part_at is None
                 else by_slot.get(slots.get(s.ai_part_at, 0))
-                for s in kept_brief(seen.brief, removed, seen.rows).media.segments
+                for s in kept_brief(seen.brief, removed, seen.rows, made=seen.made).media.segments
             ]
         else:
             played = self._played(tenant_id, seen.clip.id, seen.brief)
@@ -1773,22 +1794,25 @@ class ClipAiPartActions(ClipAiPartsService):
         repo.replace_brief(tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=fresh)
 
 
-def _waited_slots(brief: ContentBrief, rows: Sequence[AiPartRow]) -> frozenset[int] | None:
+def _waited_slots(
+    brief: ContentBrief, rows: Sequence[AiPartRow], *, made: bool = True
+) -> frozenset[int] | None:
     """m-25142982 (review): the places a made Clip waiting for a part its owner added
     waits for (that part's); None for a Clip waiting for its first «Crear» (all its
     parts). Its other parts — one left out when the owner's time ran out, one whose
-    «Rehacer» did not come out — offer nothing while it waits. Pure."""
+    «Rehacer» did not come out — offer nothing while it waits. `made`: the Clip has a done
+    version (a mixed Clip not made yet waits for all its parts). Pure."""
     from qualify_api.creative.clip_ai_parts import is_added_part_brief  # noqa: PLC0415
 
-    if not is_added_part_brief(brief):
+    if not is_added_part_brief(brief, made=made):
         return None
-    return frozenset(entry_slots(brief, rows).values())
+    return frozenset(entry_slots(brief, rows, made=made).values())
 
 
 def _refuse_unless_waited(seen: _Seen) -> None:
     """A part the waiting Clip does not wait for (`_waited_slots`): `part_not_in_video`,
     nothing written — never a vista previa for something the video will not play."""
-    waited = _waited_slots(seen.brief, seen.rows)
+    waited = _waited_slots(seen.brief, seen.rows, made=seen.made)
     if waited is not None and seen.row.slot not in waited:
         raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
 

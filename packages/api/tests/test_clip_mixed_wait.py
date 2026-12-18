@@ -462,7 +462,13 @@ def test_the_one_email_names_both_failures_each_with_its_own_actions() -> None:
     assert m.send() == 1
     (mail,) = m.mailer.sent
     assert mail.to == EMAIL
-    assert mail.subject == f"{BUSINESS}: el avatar y las partes con IA de tu video no salieron"
+    assert mail.subject == f"{BUSINESS}: tu video con avatar y partes con IA espera tu decisión"
+    assert template.HEADING_MIXED == "Tu video con avatar y partes con IA necesita tu decisión"
+    assert template.HEADING_MIXED in mail.html
+    assert template.MIXED_COST == (
+        "Volver a crearla usa una vista previa de tu plan. Quitarla no cuesta nada."
+    )
+    assert template.MIXED_COST in mail.text
     assert "La Parte con IA 1 no se pudo crear" in mail.text
     assert "Elige «Intentar de nuevo»" in mail.text and "«Quitar»." in mail.text  # the part's
     assert template.MIXED_AVATAR in mail.text  # the avatar's

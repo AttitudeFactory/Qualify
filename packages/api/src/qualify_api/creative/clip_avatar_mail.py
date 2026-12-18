@@ -495,7 +495,7 @@ def _removable(clip: ClipView, row: AiPartRow) -> bool:
     if clip.brief is None:
         return True
     removed = frozenset({r.slot for r in clip.ai_parts if r.removed} | {row.slot})
-    return bool(kept_brief(clip.brief, removed, clip.ai_parts).media.segments)
+    return bool(kept_brief(clip.brief, removed, clip.ai_parts, made=clip.made).media.segments)
 
 
 def _ai_part_due(

@@ -183,16 +183,17 @@ FOOTER = (
 )
 # -- m-25112921 (ADR 50 §14.5): avatars AND AI parts failed in the same pass, in ONE email.
 # The parts' paragraphs are the ones above; these are the mixed email's own words.
-SUBJECT_MIXED = "{business}: el avatar y las partes con IA de tu video no salieron"
-HEADING_MIXED = "Tu avatar y tus partes con IA no salieron"
+SUBJECT_MIXED = "{business}: tu video con avatar y partes con IA espera tu decisión"
+HEADING_MIXED = "Tu video con avatar y partes con IA necesita tu decisión"
+MIXED_COST = "Volver a crearla usa una vista previa de tu plan. Quitarla no cuesta nada."
 MIXED_AVATAR = "Uno de tus avatares no se pudo crear. Elige «Intentar de nuevo» o «Quitar avatar»."
 MIXED_AVATAR_MANY = (
     "Algunos de tus avatares no se pudieron crear. Con cada avatar, elige «Intentar de "
     "nuevo» o «Quitar avatar»."
 )
 MIXED_AVATAR_LONG = (
-    "Con tu avatar, el video dura más de 60 segundos y así no se puede armar. Toca "
-    "«Intentar de nuevo» y escribe un texto más corto para tu avatar, o toca «Quitar avatar»."
+    "Con tu avatar, el video dura más de 60 segundos y así no se puede armar. Elige "
+    "«Intentar de nuevo» y escribe un texto más corto para tu avatar, o elige «Quitar avatar»."
 )
 WAIT_MIXED = (
     "Tienes hasta el {deadline} (hora de {business}). Si no eliges antes, el video se "
@@ -243,6 +244,7 @@ TEXTS = (
     FOOTER,
     SUBJECT_MIXED,
     HEADING_MIXED,
+    MIXED_COST,
     MIXED_AVATAR,
     MIXED_AVATAR_MANY,
     MIXED_AVATAR_LONG,
@@ -481,7 +483,7 @@ def mixed_failure_mail(
         preheader=PREHEADER.format(deadline=deadline),
         paragraphs=(
             words.lead,
-            words.cost,  # about the parts ("Quitarla"): right after them, before the avatars
+            MIXED_COST,  # right after the parts, before the avatars (ux-designer, 2026-12-18)
             avatars,
             WAIT_MIXED.format(business=business, deadline=deadline),
         ),
