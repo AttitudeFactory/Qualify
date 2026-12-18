@@ -2256,6 +2256,18 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
 - Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
+### 11.12-u Historia 4: Publicar, Vitrina y Clarity (m-25249767)
+
+`/publish` («Publicar ahora», con `/stories`, que lleva a `/publish?flow=stories`). Capturas `antes|despues-{computador,celular}-publicar.png` (el «antes» del celular es una lectura fallida que no decía nada) y `despues-celular-revisar.png` (sin Instagram, la revisión dice por qué «Publicar» está apagado) en [`mockups/rediseno-copilot-glass/capturas/publicar/`](mockups/rediseno-copilot-glass/capturas/publicar/).
+
+- `/vitrina` y `/clarity` no tienen pantalla: la primera lleva a Inicio (la demo se retiró, m-24848515) y la segunda a Resultados (§11.12-m). No hay nada que pasar al estilo nuevo.
+- «Publicar ahora» ya era un asistente por pasos con `app_shell` y `step_frame`, distinto de «Crear pieza» (§11.12-c). Sin panel ni botón «Sugerencias»: «Ideas para tu próxima publicación» sigue en el paso 1, plegada.
+- Leer las cuentas tiene su propio error (`load_error`), con «Reintentar» o, si la sesión se cerró, un único «Iniciar sesión» (`retry_callout`). Antes el error solo vivía en el paso «¿En qué Instagram sale?», que no aparece con menos de dos cuentas: una lectura fallida dejaba «Publicar» apagado sin decir por qué. Ahora el aviso sale en el paso 1, en el de la cuenta y en «Revisa y publica».
+- Una lectura fallida nunca se dibuja como «Primero conecta tu Instagram» (`no_instagram` exige haber leído), y mientras se lee, la revisión dice «Buscando tus cuentas...» en vez de un resumen vacío.
+- Un solo botón sólido por estado: «Conectar mi Instagram» es sólido mientras «Siguiente» está apagado (sin archivos) y en la revisión; con archivos elegidos pasa a `soft`, porque una historia se puede abrir en Instagram sin cuenta conectada. Con la sesión cerrada, o con «Te quedaron… sin publicar» en el paso 1 («Continuar»), el pie esconde su botón principal.
+- Publicar sigue siendo asistido: nada sale sin que el dueño toque «Publicar» o «Continuar».
+- Ningún enlace envuelve un botón: «Conectar mi Instagram» y «Ver mi semana» son `button_link` de 44 px.
+
 ### 11.13 Preguntas abiertas para el fundador
 
 1. **Alcance del panel:** ¿solo reúne la ayuda que ya existe (propuesta) o se abre un chat libre

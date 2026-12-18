@@ -106,7 +106,9 @@ from .trending_state import TrendingState
 
 logger = logging.getLogger(__name__)
 
-_NO_CONNECTIONS = "No se pudieron cargar las cuentas conectadas."
+# A failed READ of the accounts: never drawn as «no Instagram» (m-25249767).
+LOAD_FAILED = "No pudimos ver tus cuentas de Instagram. Revisa tu internet y vuelve a intentarlo."
+NO_SESSION = "Tu sesión se cerró. Vuelve a entrar para publicar."
 _NO_CONNECTION_SELECTED = "Elige una cuenta de Instagram antes de publicar."
 # QUA-103 — `add_files` never guesses a type for a file it cannot resolve.
 _UNSUPPORTED_FORMAT = (
@@ -403,6 +405,15 @@ class PublishState(rx.State):
         )
 
     @rx.var
+    def session_lost(self) -> bool:
+        return self.load_error == NO_SESSION
+
+    @rx.var
+    def no_instagram(self) -> bool:
+        """Read, and really no Instagram to publish to (a failed read is not «none»)."""
+        return self.connections_loaded and not self.load_error and self.selectable_count == 0
+
+    @rx.var
     def has_instagram(self) -> bool:
         return self.selectable_count > 0
 
@@ -695,7 +706,7 @@ class PublishState(rx.State):
         if tenant_id is None:
             async with self:
                 self.is_loading_connections = False
-                self.load_error = engine.NO_TENANT
+                self.load_error = NO_SESSION
             return
         try:
             options = await asyncio.to_thread(active_connections, tenant_id)
@@ -703,7 +714,7 @@ class PublishState(rx.State):
             logger.error("active_connections failed: %s", type(exc).__name__)
             async with self:
                 self.is_loading_connections = False
-                self.load_error = _NO_CONNECTIONS
+                self.load_error = LOAD_FAILED
             return
         async with self:
             self.connections = options

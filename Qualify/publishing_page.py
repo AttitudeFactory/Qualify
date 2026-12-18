@@ -72,6 +72,7 @@ from .ui import (
     DragCard,
     app_shell,
     asset_script,
+    button_link,
     callout,
     card,
     choice_card,
@@ -84,6 +85,7 @@ from .ui import (
     page_header,
     platform_badge,
     progress_panel,
+    retry_callout,
     section,
     signal_pill,
     sort_handle,
@@ -285,21 +287,49 @@ def _rejected_callout() -> rx.Component:
     )
 
 
-def _no_instagram_first() -> rx.Component:
-    """No Instagram account to publish to: said before any file is picked (a business
-    with only WhatsApp or Facebook sees it too — spec §3, paso 1)."""
+def _connect_button(*, solid: rx.Var[bool] | bool) -> rx.Component:
+    return button_link(
+        RECONNECT,
+        href="/connections",
+        size="3",
+        min_height=_TARGET,
+        white_space="normal",
+        variant=rx.cond(solid, "solid", "soft")
+        if isinstance(solid, rx.Var)
+        else ("solid" if solid else "soft"),
+    )
+
+
+def _accounts_notice(*, solid: rx.Var[bool] | bool, waiting: bool = False) -> rx.Component:
+    """What the accounts read said, where it matters (m-25249767): a failed read with
+    «Reintentar» (or «Iniciar sesión»), never drawn as «no Instagram»; no Instagram only
+    once it was read (a business with only WhatsApp or Facebook sees it too — spec §3,
+    paso 1). ``solid`` only where no other solid button is live (the review: «Publicar»
+    is off without an account); on step 1 only until a file is picked, then «Siguiente» is
+    the one solid button (a historia can still be opened in Instagram without one)."""
     return rx.cond(
-        P.connections_loaded & (P.load_error == "") & ~P.has_instagram,
-        empty_state(
-            "link",
-            "Primero conecta tu Instagram",
-            "Para publicar, primero conecta tu Instagram. Toma un par de minutos.",
-            action=rx.link(
-                rx.button(RECONNECT, size="3", min_height=_TARGET),
-                href="/connections",
+        P.load_error != "",
+        retry_callout(P.load_error, P.load_active_connections, session_lost=P.session_lost),
+        rx.cond(
+            P.no_instagram,
+            empty_state(
+                "link",
+                "Primero conecta tu Instagram",
+                "Para publicar, primero conecta tu Instagram. Toma un par de minutos.",
+                action=_connect_button(solid=solid),
+            ),
+            rx.cond(
+                waiting & ~P.connections_loaded,
+                rx.hstack(
+                    loading_spinner("sm"),
+                    _muted("Buscando tus cuentas..."),
+                    spacing="2",
+                    align="center",
+                    role="status",
+                ),
+                rx.fragment(),
             ),
         ),
-        rx.fragment(),
     )
 
 
@@ -313,10 +343,12 @@ def _leftover_callout() -> rx.Component:
                 rx.flex(
                     rx.cond(
                         P.needs_reconnect | ~P.pinned_account_ready,
-                        rx.link(
-                            rx.button(RECONNECT, size="3", width="100%", min_height=_TARGET),
+                        button_link(
+                            RECONNECT,
                             href="/connections",
+                            size="3",
                             width="100%",
+                            min_height=_TARGET,
                         ),
                         rx.button(
                             CONTINUE,
@@ -353,7 +385,7 @@ def _what_step() -> rx.Component:
     return _step_panel(
         STEP_WHAT,
         _leftover_callout(),
-        _no_instagram_first(),
+        _accounts_notice(solid=P.file_count == 0),
         _gallery_zone(),
         _rejected_callout(),
         rx.cond(P.remaining_slots == 0, _muted(GALLERY_FULL), rx.fragment()),
@@ -671,41 +703,19 @@ def _account_card(conn: ConnectionOptionVM) -> rx.Component:
     )
 
 
-def _no_accounts() -> rx.Component:
-    return empty_state(
-        "link",
-        "Aún no tienes una cuenta de Instagram conectada",
-        "Conecta tu Instagram y vuelve aquí para publicar.",
-        action=rx.link(rx.button(RECONNECT, size="3", min_height=_TARGET), href="/connections"),
-    )
-
-
 def _account_step() -> rx.Component:
     return _step_panel(
         STEP_ACCOUNT,
         rx.cond(
-            P.load_error != "",
-            callout(P.load_error, "error"),
-            rx.cond(
-                P.is_loading_connections,
-                rx.hstack(
-                    loading_spinner("sm"),
-                    _muted("Buscando tus cuentas..."),
-                    spacing="2",
-                    align="center",
-                ),
-                rx.cond(
-                    P.has_instagram,
-                    rx.vstack(
-                        rx.foreach(P.connections, _account_card),
-                        spacing="3",
-                        width="100%",
-                        role="radiogroup",
-                        aria_label="Cuenta",
-                    ),
-                    _no_accounts(),
-                ),
+            (P.load_error == "") & P.connections_loaded & P.has_instagram,
+            rx.vstack(
+                rx.foreach(P.connections, _account_card),
+                spacing="3",
+                width="100%",
+                role="radiogroup",
+                aria_label="Cuenta",
             ),
+            _accounts_notice(solid=True, waiting=True),
         ),
     )
 
@@ -946,10 +956,8 @@ def _series_failure() -> rx.Component:
             rx.flex(
                 rx.cond(
                     P.needs_reconnect | ~P.pinned_account_ready,
-                    rx.link(
-                        rx.button(RECONNECT, size="3", width="100%", min_height=_TARGET),
-                        href="/connections",
-                        width="100%",
+                    button_link(
+                        RECONNECT, href="/connections", size="3", width="100%", min_height=_TARGET
                     ),
                     rx.fragment(),
                 ),
@@ -1006,7 +1014,8 @@ def _review_step() -> rx.Component:
             series_on_screen,
             _series_view(),
             rx.vstack(
-                _review_summary(),
+                _accounts_notice(solid=True, waiting=True),
+                rx.cond(P.review_text != "", _review_summary(), rx.fragment()),
                 _descriptions(),
                 _single_status(),
                 rx.cond(
@@ -1134,15 +1143,19 @@ def _assistant_frame() -> rx.Component:
             back_label="Inicio",
             on_exit=H.leave,
         ),
-        foot=step_foot(
-            rx.cond(reviewing, P.primary_label, "Siguiente"),
-            step=P.step_number,
-            on_primary=H.continue_or_publish,
-            on_back=H.go_back,
-            on_later=H.leave,
-            primary_disabled=rx.cond(reviewing, ~review_ready, ~P.can_go),
-            primary_busy=P.busy,
-            reason=rx.cond(P.busy | reviewing, "", P.step_reason),
+        foot=rx.cond(
+            P.session_lost | ((P.step_id == STEP_WHAT) & (P.leftover_text != "")),
+            step_foot(None, step=P.step_number, on_primary=None, on_back=H.go_back),
+            step_foot(
+                rx.cond(reviewing, P.primary_label, "Siguiente"),
+                step=P.step_number,
+                on_primary=H.continue_or_publish,
+                on_back=H.go_back,
+                on_later=H.leave,
+                primary_disabled=rx.cond(reviewing, ~review_ready, ~P.can_go),
+                primary_busy=P.busy,
+                reason=rx.cond(P.busy | reviewing, "", P.step_reason),
+            ),
         ),
         # The gallery's native files and preview cache stay mounted between steps.
         step=1,
@@ -1157,11 +1170,7 @@ def _assistant_frame() -> rx.Component:
 
 def _done_actions() -> rx.Component:
     return rx.flex(
-        rx.link(
-            rx.button("Ver mi semana", size="3", width="100%", min_height=_TARGET),
-            href="/planner",
-            width="100%",
-        ),
+        button_link("Ver mi semana", href="/planner", size="3", width="100%", min_height=_TARGET),
         rx.button(
             "Publicar otra",
             on_click=H.start_over,
