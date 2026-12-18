@@ -29,14 +29,18 @@ TENANT = UUID("c0000000-0000-4000-8000-000000000001")
         "https://evil.example/planner?revisar=videos",
         "//evil.example/planner?revisar=videos",
         "/planner?revisar=videos&pieza=bad",
-        "/settings?revisar=videos",
         "/planner?revisar=videos&pieza=" + str(PIECE) + "&pieza=" + str(USER),
         "/planner?revisar=videos#confirm",
-        "/planner?revisar=other",
     ],
 )
 def test_return_refuses_external_or_ambiguous_destinations(raw: str) -> None:
     assert review_destination(raw) == ""
+
+
+def test_a_review_url_that_is_not_a_review_falls_back_to_its_bare_page() -> None:
+    # m-25362514: plain pages are valid return destinations; the query is dropped.
+    assert review_destination("/settings?revisar=videos") == "/settings"
+    assert review_destination("/planner?revisar=other") == "/planner"
 
 
 def test_review_return_keeps_piece_event_and_failed_filter_only() -> None:
