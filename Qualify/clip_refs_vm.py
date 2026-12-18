@@ -1252,6 +1252,47 @@ def plan(
     return out
 
 
+#: m-25188444 D9: the kinds whose picture can sit behind an AI part's description, in
+#: the order an exact tie is broken (the photos' track comes first). Never an audio.
+BACKDROP_KINDS: Final = ("photo", "video")
+
+
+def first_reference(
+    the_plan: Mapping[str, Any],
+    items: Sequence[Mapping[str, Any]],
+    entry: int,
+    total: float,
+    *,
+    skip: Set[str] = frozenset(),
+) -> str:
+    """m-25188444 D9 (Deivid, 2026-11-30): the uid of the first reference AI part `entry`
+    takes whose picture can sit behind its description in the preview — of the photos
+    and videos the contract gave it (`plan(...)["parts"][…]["uses"]`; audios never), by
+    `(start, row, photo before video)` as the video is now (`resolved`) — or "" (the
+    product's photo, else the dark card, is the caller's). Not counted: the product's
+    block (`origin == "product"`: it is D9's second step, along the whole video, and
+    would always win), a reference the part ignores (`ignored`), and `skip` — the
+    uids the screen has no picture for (a video without a poster), passed over like an
+    audio. Pure."""
+    part = next((p for p in the_plan.get("parts") or () if int(p["entry"]) == entry), None)
+    if part is None:
+        return ""
+    n = int(part.get("n") or 0)
+    ignored = the_plan.get("ignored") or {}
+    by_uid = {str(i.get("uid")): i for i in resolved(items, total)}
+    ranked: list[tuple[float, int, int, str]] = []
+    for order, kind in enumerate(BACKDROP_KINDS):
+        for uid in (part.get("uses") or {}).get(kind) or ():
+            uid = str(uid)
+            item = by_uid.get(uid)
+            if item is None or item.get("origin") == "product" or not item.get("keys"):
+                continue
+            if uid in skip or n in (ignored.get(uid) or ()):
+                continue
+            ranked.append((float(item["start"]), int(item.get("row") or 0), order, uid))
+    return min(ranked)[3] if ranked else ""
+
+
 def _plain(value: Any) -> Any:
     """Plain JSON data out of the state's proxies (mappings and lists, recursively)."""
     if isinstance(value, Mapping):
@@ -2898,6 +2939,7 @@ __all__ = [
     "ACCEPT",
     "ADD_KEY",
     "ADD_LABEL",
+    "BACKDROP_KINDS",
     "KINDS",
     "SEPARATOR",
     "TL_KINDS",
@@ -2906,6 +2948,7 @@ __all__ = [
     "brief_of",
     "brief_references",
     "columns",
+    "first_reference",
     "follow",
     "follow_owner",
     "lanes",

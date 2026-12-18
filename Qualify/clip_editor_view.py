@@ -2025,7 +2025,10 @@ def _timeline_body() -> rx.Component:
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
-    return rx.fragment(_timeline_layout(), reader, strips, tenant)
+    # m-25188444: the reels the AI parts come from, read once each on the server (never
+    # in a var), mounted again when the parts come from other reels
+    guides = rx.box(display="none", key=S.clip_ai_guide_key, on_mount=S.load_clip_ai_guides)
+    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
 
 
 def _timeline_layout() -> rx.Component:
