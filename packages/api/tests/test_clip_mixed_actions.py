@@ -418,6 +418,36 @@ def test_the_mixed_email_asks_for_a_decision_and_says_what_it_costs() -> None:
     assert "Volver a crearla usa una vista previa de tu plan. Quitarla no cuesta nada." in mail.text
 
 
+def _mixed_mail(**over: Any) -> Any:
+    kw: dict[str, Any] = {
+        "to": "a@example.org",
+        "business": "Arepas Doña Clotilde",
+        "clip_id": uuid4(),
+        "wait_until": _later(),
+        "timezone": "America/Bogota",
+        "base_url": "https://app.qualify.test",
+        "idempotency_key": "k",
+        "slots": (1,),
+        "actions": ("retry", "remove"),
+        "avatar_count": 1,
+    }
+    return template.mixed_failure_mail(**(kw | over))
+
+
+def test_the_mixed_email_keeps_the_parts_own_cost_unless_one_removable_part_failed() -> None:
+    """Review of m-25354788: the short sentence says «Quitarla» of ONE part — with several
+    parts, a part that cannot be removed or one that failed for its own video, the cost is
+    the parts email's (`part_words`)."""
+    several = _mixed_mail(slots=(1, 2))
+    assert template.COST_MANY in several.text and template.MIXED_COST not in several.text
+    cannot = _mixed_mail(actions=("retry",))
+    assert template.COST_NO_REMOVE in cannot.text and template.MIXED_COST not in cannot.text
+    own = _mixed_mail(
+        actions=("edit", "remove"), own_video=("extend_after_own_media",), own_slots=(1,)
+    )
+    assert template.OWN_VIDEO_COST in own.text and template.MIXED_COST not in own.text
+
+
 def test_the_too_long_avatar_asks_with_elige_and_never_with_toca() -> None:
     assert template.MIXED_AVATAR_LONG == (
         "Con tu avatar, el video dura más de 60 segundos y así no se puede armar. Elige "

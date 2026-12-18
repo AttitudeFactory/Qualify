@@ -476,6 +476,15 @@ def mixed_failure_mail(
     else:
         avatars = MIXED_AVATAR
     deadline = spanish_deadline(wait_until, business_zone(timezone))
+    # the short sentence only for ONE part that «Quitar» takes out and that did not fail for
+    # its own video; every other case keeps `part_words`' own cost (plural, no «Quitar»,
+    # «Nueva»)
+    single_removable = (
+        len(set(slots)) == 1
+        and "remove" in set(actions)
+        and not tuple(own_video)
+        and not set(own_slots) & set(slots)
+    )
     return render_mail(
         to=to,
         subject=SUBJECT_MIXED.format(business=business),
@@ -483,7 +492,9 @@ def mixed_failure_mail(
         preheader=PREHEADER.format(deadline=deadline),
         paragraphs=(
             words.lead,
-            MIXED_COST,  # right after the parts, before the avatars (ux-designer, 2026-12-18)
+            MIXED_COST
+            if single_removable
+            else words.cost,  # right after the parts, before the avatars (ux-designer, 2026-12-18)
             avatars,
             WAIT_MIXED.format(business=business, deadline=deadline),
         ),
