@@ -17,8 +17,21 @@ from .access_vm import ACCESS_NOTICE, CONSENT_LABEL, INTEREST_SENT, INTEREST_SEN
 from .auth_state import AuthState
 from .business_vm import CHOOSE_HELP, CHOOSE_TITLE, LEAVE_LABEL
 from .settings_vm import country_options
-from .ui import brand_mark, button_link, callout, card, form_field, loading_spinner
+from .ui import (
+    brand_mark,
+    button_link,
+    callout,
+    card,
+    form_field,
+    loading_spinner,
+    retry_callout,
+)
 from .ui import tokens as T
+
+CHOOSE_LOAD_FAILED = (
+    "No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: "
+    "tus negocios siguen ahí."
+)
 
 
 def _auth_card(*children: rx.Component) -> rx.Component:
@@ -979,12 +992,17 @@ def choose_business_index() -> rx.Component:
         rx.heading(CHOOSE_TITLE, size="5", as_="h1"),
         rx.text(CHOOSE_HELP, size="2", color=T.TEXT_MUTED),
         _error_banner(),
-        rx.vstack(
-            rx.foreach(AuthState.business_choices, _business_button),
-            spacing="2",
-            width="100%",
-            role="group",
-            aria_label="Tus negocios",
+        rx.cond(
+            AuthState.business_choices.length() == 0,
+            # A list that came out empty is a failed read, never «no tienes negocios».
+            retry_callout(CHOOSE_LOAD_FAILED, rx.call_script("window.location.reload()")),
+            rx.vstack(
+                rx.foreach(AuthState.business_choices, _business_button),
+                spacing="2",
+                width="100%",
+                role="group",
+                aria_label="Tus negocios",
+            ),
         ),
         rx.cond(
             AuthState.opening_business != "",

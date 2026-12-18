@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .ui import button_link
+from .ui import tokens as T
 from .ui.layout import qualify_mark
 
 NOT_FOUND_TAB_TITLE = "Esta página no existe · Qualify"
@@ -50,12 +52,14 @@ def not_found_index() -> rx.Component:
                 spacing="3",
                 align="center",
             ),
-            rx.link(
-                rx.button(NOT_FOUND_ACTION, size="3", width="100%", height="2.75rem"),
+            # One element, 44 px; the screen's only action, so the one solid button.
+            button_link(
+                NOT_FOUND_ACTION,
                 href="/",
-                underline="none",
+                size="3",
                 width="100%",
                 max_width="20rem",
+                min_height=T.TAP,
             ),
             class_name="q-not-found q-settle",
         ),

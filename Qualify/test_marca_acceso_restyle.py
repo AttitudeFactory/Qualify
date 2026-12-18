@@ -20,6 +20,7 @@ from . import creative_state as creative_state_module
 from . import creative_wizard_pages as wiz
 from .brand_minimal import page_faces
 from .creative_state import CreativeState
+from .not_found_page import NOT_FOUND_ACTION, not_found_index
 from .test_brand_skeleton import _enter, entering, states  # noqa: F401 (fixtures)
 from .test_creative_state import _state
 
@@ -136,6 +137,8 @@ def test_login_keeps_its_behaviour() -> None:
         auth_pages.reset_index,
         auth_pages.signup_index,
         auth_pages.brand_start_index,
+        auth_pages.choose_business_index,
+        not_found_index,
     ],
 )
 def test_no_link_wraps_a_button(index: Any) -> None:
@@ -165,3 +168,18 @@ def test_create_your_account_page_has_44px_controls_and_no_card_in_a_card() -> N
     assert page.count("q-card") == len(wiz.ACCOUNT_SETUP_INFO)
     assert "vídeo" not in page and "—" not in page
     assert page.count(str(auth_pages.T.TAP)) >= 2 + len(wiz.ACCOUNT_SETUP_INFO)
+
+
+def test_a_failed_read_of_the_businesses_is_a_retry_never_an_empty_list() -> None:
+    page = _rendered(auth_pages.choose_business_index())
+    assert "Reintentar" in page and _shown(auth_pages.CHOOSE_LOAD_FAILED, page)
+    assert "window.location.reload()" in page
+    assert "no tienes" not in page.lower()
+    # the list and the retry are two faces of one condition on the list's length
+    assert "business_choices" in page and "length" in page
+
+
+def test_the_404_has_one_solid_44px_link_home() -> None:
+    page = _rendered(not_found_index())
+    assert _shown(NOT_FOUND_ACTION, page) and str(auth_pages.T.TAP) in page
+    assert '"soft"' not in page and "—" not in page
