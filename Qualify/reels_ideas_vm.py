@@ -19,13 +19,14 @@ ones drafted here are marked as such for the ux-designer re-check.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from qualify_api.referentes import reels, reels_ai
-from qualify_api.referentes.reel_runs import RunView
+from qualify_api.referentes.reel_runs import RunView, fresh_video_url
 from qualify_api.referentes.reel_schedule import WEEKLY_AT
 from qualify_api.referentes.reel_store import (
     STATUS_BUDGET_STOPPED,
@@ -43,7 +44,7 @@ from qualify_api.referentes.reviewed_reels import ReviewedReel, ReviewedReels
 from qualify_api.vendors.cdn_media import cover_url_fresh
 
 from . import reels_badges_vm, reels_filters_vm
-from .avatar_proxy import reel_cover_path, stored_reel_cover_path
+from .avatar_proxy import reel_cover_path, reel_source_path, stored_reel_cover_path
 
 # --------------------------------------------------------------------------------------
 # what the screen can show
@@ -415,6 +416,11 @@ def idea_card(idea: Idea, *, now: datetime) -> dict[str, str]:
     # when the run read the video's CDN link (it lives ~24 h): «Hacer uno parecido» asks
     # for the analysis with it only while it is fresh (`reel_analysis.usable_video_url`)
     card["video_at"] = reel.video_url_at.isoformat() if reel.video_url_at else ""
+    # m-25205412: what the card's own player plays — the copy in R2 once
+    # `with_stored_videos` read it, else the CDN link while it is under 20 h old (it dies
+    # at ~24 h), else "" and the network's embed. `video` stays the link the run read:
+    # «Hacer uno parecido» hands it to the analysis, which judges it on its own
+    card["play"] = fresh_video_url(reel, now)
     # filled by `with_analysis_badges` once the shared analyses are read ("" = no pill)
     card["analysis"] = ""
     # RF-09: no badge until `reels_badges_vm.with_reel_badges` reads them (every key
@@ -436,10 +442,11 @@ def idea_cards(stored: StoredIdeas, *, now: datetime) -> list[dict[str, str]]:
 
 
 def more_card(item: ReviewedReel, *, now: datetime) -> dict[str, str]:
-    """One reviewed reel after the ideas (RF-02/RF-13) in the ideas' card shape: its cover only
-    while the CDN link is fresh (`cover_path`: no copy in R2 — the placeholder otherwise),
-    its badges like an idea's (RF-09, filled by `reels_discovery`) and never «Hacer uno
-    parecido» (its video was not kept)."""
+    """One reviewed reel after the ideas (RF-02/RF-13) in the ideas' card shape: its cover
+    from the copy in R2 the reels-worker keeps since m-25205412, else while the CDN link
+    is fresh (`cover_path` — the placeholder otherwise), its badges like an idea's (RF-09,
+    filled by `reels_discovery`) and never «Hacer uno parecido» (it is not an idea; its
+    stored video, when there is one, only plays in the card — `with_stored_videos`)."""
     idea = Idea(rank=0, window_days=0, reel=item.reel, verdict=item.verdict)
     card = idea_card(idea, now=now)
     card["rank"] = ""
@@ -467,6 +474,22 @@ def with_analysis_badges(
     for card in cards:
         badge = badges.get((card.get("network", ""), card.get("id", "")), "")
         out.append({**card, "analysis": badge if badge in _SHOWN_BADGES else ""})
+    return out
+
+
+def with_stored_videos(
+    cards: Sequence[dict[str, str]], stored: Mapping[tuple[str, str], UUID]
+) -> list[dict[str, str]]:
+    """m-25205412: the cards whose reel has a copy of its video in R2 (`stored`: the
+    analysis that keeps it, `reel_analysis.stored_sources`) play that copy — the signed
+    path of `avatar_proxy.reel_source_path`, read by `Range` — instead of the CDN link,
+    which dies at ~24 h. The rest keep their `play` (the fresh CDN link, or "" and the
+    network's embed). Never drops a card."""
+    out = []
+    for card in cards:
+        found = stored.get((card.get("network", ""), card.get("id", "")))
+        path = reel_source_path(card.get("network", ""), card.get("id", ""), found) if found else ""
+        out.append({**card, "play": path} if path else dict(card))
     return out
 
 

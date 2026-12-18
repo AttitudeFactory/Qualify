@@ -325,7 +325,7 @@ def _reel_fields(account: ac.ComparedAccount, *, now: datetime) -> dict[str, str
     card = reels_ideas_vm.idea_card(Idea(rank=0, window_days=0, reel=reel, verdict=None), now=now)
     fields = {
         name: str(card.get(name, ""))
-        for name in ("key", "cover", "network_label", "seconds", "video", "embed", "url")
+        for name in ("key", "cover", "network_label", "seconds", "video", "play", "embed", "url")
     }
     fields.update(
         has_reel="1",

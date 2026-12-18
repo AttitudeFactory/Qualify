@@ -304,14 +304,21 @@ class CreatorsState(rx.State):
             pick_raw = scalar_param(params, PICK_PARAM)
             wants_pick = PICK_PARAM in params
             wants_flow = bool(flow_param(params, FLOW_ADD, 1))
-        ids = await _session_ids(self)
+        try:
+            ids = await _session_ids(self)
+            enabled = ids is not None and await _ensure_access(self, ids[0])
+        except Exception as exc:  # noqa: BLE001 — never a skeleton forever
+            logger.error("creators gate failed: %s", type(exc).__name__)
+            async with self:
+                self.load_error, self.loading = LOAD_FAILED, False
+            return
         if ids is None:
             async with self:
                 self.load_error = NO_SESSION
                 self.loading = False
             return
         tenant_id, brand_id, _email = ids
-        if not await _ensure_access(self, tenant_id):
+        if not enabled:
             async with self:
                 self.loading = False
                 self.cards = []
@@ -745,14 +752,21 @@ class CreatorSheetState(rx.State):
 
     async def _load(self) -> None:
         tracked_id = self._route_id()
-        ids = await _session_ids(self)
+        try:
+            ids = await _session_ids(self)
+            enabled = ids is not None and await _ensure_access(self, ids[0])
+        except Exception as exc:  # noqa: BLE001 — never a skeleton forever
+            logger.error("creator sheet gate failed: %s", type(exc).__name__)
+            async with self:
+                self.load_error, self.loading = SHEET_LOAD_FAILED, False
+            return
         if ids is None or tracked_id is None:
             async with self:
                 self.loading = False
                 self.load_error = NO_SESSION if ids is None else SHEET_GONE
             return
         tenant_id, brand_id, _email = ids
-        if not await _ensure_access(self, tenant_id):
+        if not enabled:
             async with self:
                 self.loading = False
             return
@@ -1144,14 +1158,21 @@ class CreatorsCompareState(rx.State):
     async def _read(self, requested: list[str]) -> bool:
         """Load the comparison; False when the ids are not 2-4 of this business (the
         state then sends the owner back to the list with the reason)."""
-        ids = await _session_ids(self)
+        try:
+            ids = await _session_ids(self)
+            enabled = ids is not None and await _ensure_access(self, ids[0])
+        except Exception as exc:  # noqa: BLE001 — never a skeleton forever
+            logger.error("creators compare gate failed: %s", type(exc).__name__)
+            async with self:
+                self.loading, self.load_error = False, COMPARE_LOAD_FAILED
+            return True
         if ids is None:
             async with self:
                 self.loading = False
                 self.load_error = NO_SESSION
             return True
         tenant_id, brand_id, _email = ids
-        if not await _ensure_access(self, tenant_id):
+        if not enabled:
             async with self:
                 self.loading = False
             return True
