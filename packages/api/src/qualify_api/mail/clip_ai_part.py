@@ -481,8 +481,8 @@ def mixed_failure_mail(
         preheader=PREHEADER.format(deadline=deadline),
         paragraphs=(
             words.lead,
+            words.cost,  # about the parts ("Quitarla"): right after them, before the avatars
             avatars,
-            words.cost,
             WAIT_MIXED.format(business=business, deadline=deadline),
         ),
         footer=FOOTER_MIXED.format(business=business),

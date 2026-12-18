@@ -340,6 +340,9 @@ class ClipView:
     #: Clip without AI parts.
     ai_parts: tuple[AiPartRow, ...] = ()
     brief: ContentBrief | None = None
+    #: m-25112921: the Clip already has a done version (`is_added_part_brief`'s `made`): a
+    #: Clip still on its first «Crear» never waits for «a part added».
+    made: bool = True
 
 
 @dataclass(frozen=True)
@@ -568,7 +571,7 @@ def _ai_part_due(
     # actions is the OTHER parts' — the own-video ones are named apart (`own_removable`)
     reasons = {row.failure_reason for row in waiting}
     own_video = frozenset(str(r) for r in reasons) if reasons <= OWN_VIDEO_REASONS else frozenset()
-    added = clip.brief is not None and is_added_part_brief(clip.brief)
+    added = clip.brief is not None and is_added_part_brief(clip.brief, made=clip.made)
     if own_slots and not own_video and not added:
         actions = other_actions
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
@@ -992,7 +995,8 @@ class PostgresAvatarFailureOutbox:
         with tenant_session(tenant_id) as session:
             row = session.execute(
                 text("""
-                SELECT d.status, d.brief_id, b.media->'clip_avatar_plan' AS plan,
+                SELECT d.status, d.brief_id, d.active_version_id IS NOT NULL AS made,
+                       b.media->'clip_avatar_plan' AS plan,
                        b.media->'character_scenes' AS scenes,
                        CASE WHEN jsonb_typeof(b.media->'ai_parts') = 'array'
                             THEN jsonb_array_length(b.media->'ai_parts') > 0
@@ -1038,6 +1042,7 @@ class PostgresAvatarFailureOutbox:
             scene_rows=scene_rows,
             ai_parts=ai_parts,
             brief=brief,
+            made=bool(row.made),
         )
 
     def recipient(self, tenant_id: UUID, user_id: UUID) -> Recipient | None:

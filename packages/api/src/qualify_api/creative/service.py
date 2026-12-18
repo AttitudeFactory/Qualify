@@ -3289,6 +3289,8 @@ class ContentService:
             brief=brief,
             store=store,
             now=self._clip_avatar_clock(),
+            # m-25112921: a mixed Clip whose owner removed its last avatar while it waits is
+            # here with a derived brief and AI blocks, never made: not «a part added»
             made=draft.active_version_id is not None,
         )
         if isinstance(verdict, AiPartsFailed):
@@ -3459,7 +3461,7 @@ class ContentService:
         if beat is not None:
             beat()
         raise ClipBlocksWait(
-            f"clip {draft.id} waits for its avatar blocks ({plan.reason}) "
+            f"clip {draft.id} waits for its avatar blocks ({getattr(plan, 'reason', 'ready')}) "
             f"and its AI parts ({getattr(parts, 'reason', 'ready')})"
         )
 
