@@ -175,9 +175,8 @@ function runBar(scrolled) {
 
 @_needs_node
 def test_the_room_script_reads_the_pinned_bar_from_the_flow() -> None:
-    """The bar's height goes in `--q-edit-bar-h`, and the frame's height is the same
-    whether the page is at its top or scrolled with the bar pinned (its flow position is
-    read from the timeline above it, never from where it is stuck)."""
+    """The bar's height goes in `--q-edit-bar-h`, the same whether the page is at its top
+    or scrolled with the bar pinned; the script no longer sizes the frame (m-25362402)."""
     src = _ROOM.read_text(encoding="utf-8")
     script = (
         f"const SRC = {json.dumps(src)};\n{_ROOM_HARNESS}\n{_BAR_HARNESS}\n"
@@ -185,9 +184,8 @@ def test_the_room_script_reads_the_pinned_bar_from_the_flow() -> None:
     )
     at_top, scrolled = _node(script)
     assert at_top[0] == "52px" and at_top == scrolled
-    # the frame (280) grows by what is left from the actions' flow bottom (540 + 16 + 44)
-    # to the window less 8 px (892): 280 + 292
-    assert at_top[1] == "572px"
+    # the preview has its own height now: the script writes none
+    assert at_top[1] == ""
 
 
 # -- 7. a panel or a field scrolled into view stops under the pinned preview --------------
@@ -469,3 +467,76 @@ def test_after_its_window_the_field_lets_the_focus_go() -> None:
         [vm.focus_script(vm.TOPIC_FIELD_ID)],
     )
     assert isinstance(got, dict) and got["active"] == "title"
+
+
+# -- 8. the preview's own height (Deivid, 2026-12-18, m-25362402) -------------------------
+
+_FRAME = ".q-edit--timeline .q-edit-seq .q-edit-preview__frame"
+
+
+def test_the_preview_has_its_own_height_from_the_screen() -> None:
+    rule = _rule(_FRAME)
+    assert "height: min(62svh, 40rem, 100cqw * 16 / 9);" in rule
+    assert "--q-edit-frame-h" not in _CSS.replace("--q-edit-frame-h`", "")
+    phone = re.search(
+        r"@media \(max-width: 767px\) \{\s*" + re.escape(_FRAME) + r" \{([^}]*)\}", _CSS
+    )
+    assert phone and "min(60svh, 100cqw * 16 / 9)" in phone.group(1)
+
+
+def test_a_chosen_block_gives_the_preview_40svh_and_typing_never_shrinks_it() -> None:
+    chosen = _rule('.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame')
+    assert "min(40svh, 100cqw * 16 / 9)" in chosen
+    assert "20svh" not in _CSS.replace("~20svh", "")
+    assert "input:focus" not in _CSS.split("q-edit-preview__frame {")[0].split("@container")[-1]
+    assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{", _CSS)
+
+
+def test_the_room_script_no_longer_sizes_the_frame() -> None:
+    src = _ROOM.read_text(encoding="utf-8")
+    assert 'setProperty("--q-edit-frame-h"' not in src and "MIN_PX" not in src
+    assert "--q-edit-preview-h" in src and "--q-edit-bar-h" in src
+
+
+def test_the_inspiration_card_is_a_size_container_that_wraps_its_buttons() -> None:
+    assert "container-type: inline-size" in _rule(".q-insp-card")
+    assert "@container (max-width: 28rem)" in _CSS
+    assert "flex-direction: column" in _CSS.split("@container (max-width: 28rem)")[1][:400]
+
+
+def test_the_inspiration_card_text_has_a_base_and_the_buttons_their_own_wrapping_flex() -> None:
+    import reflex as rx  # noqa: PLC0415
+
+    from . import content_generator  # noqa: PLC0415
+
+    html = str(content_generator._clip_inspiration().render())
+    assert "q-insp-card" in html
+    assert "1 1 12rem" in html
+    assert "q-insp-card__actions" in html
+    actions = html[html.index("q-insp-card__actions") :]
+    assert "flexWrap" in actions[:600] or "wrap" in actions[:600]
+    assert "flexShrink" in actions[:600] or "flex_shrink" in actions[:600]
+    assert rx  # the component tree renders without a state
+
+
+def test_the_timeline_s_hidden_readers_have_distinct_keys_when_empty() -> None:
+    """Both read "" with no videos; sibling boxes with equal keys make React warn."""
+    from . import clip_editor_view  # noqa: PLC0415
+
+    keys = {
+        clip_editor_view.PLACEMENT_KEY_PREFIX + "",
+        clip_editor_view.STRIPS_KEY_PREFIX + "",
+        clip_editor_view.GUIDE_KEY_PREFIX + "",
+    }
+    assert len(keys) == 3
+    html = str(clip_editor_view._timeline_body().render())
+    assert clip_editor_view.PLACEMENT_KEY_PREFIX in html
+    assert clip_editor_view.STRIPS_KEY_PREFIX in html
+    assert clip_editor_view.GUIDE_KEY_PREFIX in html
+
+
+def test_the_topic_row_text_has_a_base_and_the_row_wraps() -> None:
+    from . import clip_editor_view  # noqa: PLC0415
+
+    html = str(clip_editor_view._topic_row().render())
+    assert "1 1 12rem" in html and "wrap" in html

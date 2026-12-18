@@ -6291,59 +6291,71 @@ def _clip_inspiration() -> rx.Component:
     href = CreativeState.reel_source_href
     return rx.cond(
         CreativeState.clip_reel_blocks,
-        card(
-            rx.flex(
-                rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
-                rx.vstack(
-                    rx.text(editor_idea_vm.INSPIRATION_TITLE, size="2", weight="medium"),
-                    rx.text(CreativeState.reel_based_on_text, size="1", color=T.TEXT_MUTED),
-                    # m-25143223: the plan stops before the reel's end — how much it uses
-                    rx.cond(
-                        CreativeState.clip_reel_cut != "",
-                        rx.text(CreativeState.clip_reel_cut, size="1", color=T.TEXT_MUTED),
+        rx.box(
+            card(
+                rx.flex(
+                    rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+                    rx.vstack(
+                        rx.text(editor_idea_vm.INSPIRATION_TITLE, size="2", weight="medium"),
+                        rx.text(CreativeState.reel_based_on_text, size="1", color=T.TEXT_MUTED),
+                        # m-25143223: the plan stops before the reel's end — how much it uses
+                        rx.cond(
+                            CreativeState.clip_reel_cut != "",
+                            rx.text(CreativeState.clip_reel_cut, size="1", color=T.TEXT_MUTED),
+                        ),
+                        spacing="0",
+                        align_items="start",
+                        flex="1 1 12rem",
+                        min_width="0",
                     ),
-                    spacing="0",
-                    align_items="start",
-                    flex="1",
-                    min_width="0",
-                ),
-                # m-25143223 (Deivid, option A): what the cut left out, behind the switch
-                rx.cond(
-                    CreativeState.clip_left_out_on,
-                    rx.button(
-                        rx.icon("scissors", size=T.ICON_SM, aria_hidden="true"),
-                        left_out_vm.OPEN_LABEL,
-                        type="button",
-                        variant="soft",
-                        min_height="44px",
-                        # the focus comes back here when the panel closes
-                        id=left_out_vm.OPEN_ID,
-                        on_click=CreativeState.open_clip_left_out,
+                    # m-25362402: the buttons are one box that wraps UNDER the text, never over it
+                    rx.flex(
+                        # m-25143223 (Deivid, option A): what the cut left out, behind the switch
+                        rx.cond(
+                            CreativeState.clip_left_out_on,
+                            rx.button(
+                                rx.icon("scissors", size=T.ICON_SM, aria_hidden="true"),
+                                left_out_vm.OPEN_LABEL,
+                                type="button",
+                                variant="soft",
+                                min_height="44px",
+                                # the focus comes back here when the panel closes
+                                id=left_out_vm.OPEN_ID,
+                                on_click=CreativeState.open_clip_left_out,
+                            ),
+                        ),
+                        rx.cond(
+                            href != "",
+                            rx.link(
+                                editor_idea_vm.GO_TO_VIDEO,
+                                rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
+                                aria_label=editor_idea_vm.GO_TO_VIDEO_ARIA,
+                                href=href,
+                                is_external=True,
+                                size="2",
+                                display="inline-flex",
+                                align_items="center",
+                                gap="0.25rem",
+                                min_height="44px",
+                            ),
+                        ),
+                        align="center",
+                        gap="0.5rem",
+                        wrap="wrap",
+                        flex_shrink="0",
+                        class_name="q-insp-card__actions",
                     ),
+                    align="center",
+                    gap="0.75rem",
+                    wrap="wrap",
+                    width="100%",
+                    class_name="q-insp-card__row",
                 ),
-                rx.cond(
-                    href != "",
-                    rx.link(
-                        editor_idea_vm.GO_TO_VIDEO,
-                        rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
-                        aria_label=editor_idea_vm.GO_TO_VIDEO_ARIA,
-                        href=href,
-                        is_external=True,
-                        size="2",
-                        display="inline-flex",
-                        align_items="center",
-                        gap="0.25rem",
-                        min_height="44px",
-                    ),
-                ),
-                align="center",
-                gap="0.75rem",
-                wrap="wrap",
-                width="100%",
+                padding="0.75rem 1rem",
+                role="region",
+                aria_label=editor_idea_vm.INSPIRATION_TITLE,
             ),
-            padding="0.75rem 1rem",
-            role="region",
-            aria_label=editor_idea_vm.INSPIRATION_TITLE,
+            class_name="q-insp-card",
         ),
     )
 

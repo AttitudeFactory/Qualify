@@ -59,6 +59,14 @@
    there; 24rem + 2.5rem from 60rem. The stage's own viewport rules (sticky, uncapped) switch
    at the same point, only inside this screen (the video card and the generator keep theirs). */
 .q-rv-review { container-type: inline-size; width: 100%; }
+/* m-25362402: the «Video de inspiración» card sits outside `.q-edit-host`, so it is its own
+   size container: under 28rem the text, then the buttons full width, never on top. */
+.q-insp-card { container-type: inline-size; width: 100%; }
+@container (max-width: 28rem) {
+  .q-insp-card .q-insp-card__row { flex-direction: column; align-items: stretch; }
+  .q-insp-card .q-insp-card__actions { flex-direction: column; align-items: stretch; width: 100%; }
+  .q-insp-card .q-insp-card__actions > * { width: 100%; min-height: 44px; justify-content: center; }
+}
 .q-rv-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; align-items: start; width: 100%; }
 .q-rv-review .q-rv-stage { position: static; max-width: 30rem; margin-inline: auto; }
 @container (min-width: 42rem) {
@@ -1005,8 +1013,8 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 
 /* ── «Arma tu video» (ED-01…ED-05): the Clip's first step as an editor ─────────────
-   The live preview on top (fixed while the panel scrolls; ~20svh while a field of the
-   editor has the focus, so the keyboard leaves room), then — ED-10 — the timeline, its
+   The live preview on top (fixed while the panel scrolls; it never shrinks when a field
+   has the focus — m-25362402), then — ED-10 — the timeline, its
    bar and the chosen block's panel (`.q-edit--timeline`, below). Preview and panel
    sit side by side only when the STEP is wide enough (`.q-edit-host` is the size
    container, never the window: a narrow desktop with the side panel stacks them).
@@ -1088,9 +1096,6 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
     z-index: 3;
     padding-bottom: var(--space-2);
     background: var(--color-panel-solid);
-  }
-  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__frame {
-    height: 20svh;
   }
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__note {
     display: none;
@@ -2399,12 +2404,14 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 
 /* ── ED-10 m-25026648: the timeline in «Arma tu video» (`clip_editor_view`) ──────────
    Phone (stacked): preview · timeline (tracks, then the bar) · the chosen block's
-   panel. The preview takes the height the step leaves (`--q-edit-frame-h`, measured by
-   `assets/edit-room.js`; the fallback guesses the rest of the step at ~38rem), never
-   under 9rem: head, preview, tracks, bar and foot without scrolling the page. With a
-   block chosen it gives room to its panel (30svh). Wide step (Deivid, 2026-11-16): the
-   same column, the preview centred and min(62svh, 40rem) tall whatever is chosen; what
-   «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
+   panel. The preview has its OWN height, from the screen's and never the step's width
+   (Deivid, 2026-12-18, m-25362402), 9:16 always, centred, the same stacked or wide:
+   min(62svh, 40rem) on a desktop; on a phone almost the whole width, at most 60svh.
+   With a block chosen it gives room to its panel (40svh). The tracks and the bar go
+   under it and the page scrolls if they do not fit; the bar stays pinned under the
+   preview (`--q-edit-preview-h`, `assets/edit-room.js`, measures it, never sizes it).
+   `cqw` is the preview box's own width, so the height keeps 9:16 inside the panel.
+   What «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
 .q-edit--timeline { grid-template-areas: "preview" "timeline" "bar" "main" "parts"; }
 .q-edit--timeline > .q-edit__bar { grid-area: bar; min-width: 0; }
 /* ED-12 (m-25029107): files of the computer dragged over «Fotos y videos» — the line
@@ -2426,20 +2433,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-edit--timeline > .q-edit__main { grid-area: main; }
 .q-edit--timeline > .q-edit__timeline { grid-area: timeline; min-width: 0; }
 .q-edit--timeline .q-edit-seq .q-edit-preview__frame {
-  height: var(--q-edit-frame-h, clamp(9rem, calc(100dvh - 38rem), 70svh));
-  max-height: calc(100cqw * 16 / 9);
+  /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
+  width: auto;
+  height: min(62svh, 40rem, 100cqw * 16 / 9);
+  max-height: none;
+}
+@media (max-width: 767px) {
+  .q-edit--timeline .q-edit-seq .q-edit-preview__frame { height: min(60svh, 100cqw * 16 / 9); }
 }
 .q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-  height: min(var(--q-edit-frame-h, 30svh), 30svh);
-}
-@container edit-host (min-width: 46rem) {
-  .q-edit--timeline .q-edit-seq .q-edit-preview__frame,
-  .q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-    /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
-    width: auto;
-    height: min(62svh, 40rem, 100cqw * 16 / 9);
-    max-height: none;
-  }
+  height: min(40svh, 100cqw * 16 / 9);
 }
 /* A chosen block's panel scrolled into view clears a phone's fixed foot. */
 .q-edit--timeline .q-tl-panel { scroll-margin-bottom: calc(var(--q-bottom-bar-h, 0px) + 2 * var(--q-gap)); }
