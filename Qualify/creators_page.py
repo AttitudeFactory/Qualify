@@ -38,6 +38,7 @@ from .creators_vm import (
     FIELD_HELP,
     FIELD_LABEL,
     FIELD_PLACEHOLDER,
+    NO_SESSION,
     PICK_HEAD,
     PROGRESS_DETAIL,
     REVIEW_ONE,
@@ -50,8 +51,10 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
+    card_grid,
     choice_card,
     choice_card_check,
     drawer,
@@ -61,6 +64,7 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
+    retry_callout,
     skeleton_grid,
     tone_badge,
 )
@@ -88,16 +92,29 @@ SOON_BODY = (
 
 def back_link(label: str = BACK_TO_LIST, href: str | rx.Var = "/creadores") -> rx.Component:
     """«‹ Creadores»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return rx.link(
-        rx.button(
-            rx.icon("chevron-left", size=T.ICON_MD),
-            label,
-            variant="ghost",
-            size="3",
-            min_height=T.TAP,
-        ),
+    return button_link(
+        rx.icon("chevron-left", size=T.ICON_MD),
+        label,
         href=href,
+        variant="ghost",
+        size="3",
+        min_height=T.TAP,
     )
+
+
+def soon_body() -> rx.Component:
+    """The «Pronto» screen of a business off the switch, the same on the three screens."""
+    return empty_state(
+        "users",
+        SOON_TITLE,
+        SOON_BODY,
+        action=button_link("Crear publicación", href="/create", size="3", min_height=T.TAP),
+    )
+
+
+def session_lost(error: rx.Var[str]) -> rx.Var[bool]:
+    """The read failed because the session is gone: one «Iniciar sesión», no retry."""
+    return error == NO_SESSION
 
 
 def creator_avatar(src: rx.Var[str], fallback: rx.Var[str], size: str = "4") -> rx.Component:
@@ -293,15 +310,6 @@ def _creator_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
     )
 
 
-def _grid(*children: rx.Component) -> rx.Component:
-    return rx.grid(
-        *children,
-        columns=rx.breakpoints(initial="1", sm="2", lg="3"),
-        spacing="3",
-        width="100%",
-    )
-
-
 def _label(text: str, field_id: str) -> rx.Component:
     """A visible label tied to its field (`rx.text(as_="label")` dropped `htmlFor`)."""
     return rx.el.label(rx.text(text, as_="span", size="2", weight="medium"), html_for=field_id)
@@ -399,7 +407,7 @@ def _list_view() -> rx.Component:
             ),
         ),
         rx.cond(CreatorsState.show_search, _search()),
-        _grid(rx.foreach(CreatorsState.shown_cards, _creator_card)),
+        card_grid(rx.foreach(CreatorsState.shown_cards, _creator_card)),
         rx.cond(
             (CreatorsState.query != "") & (CreatorsState.shown_cards.length() == 0),
             rx.text(
@@ -439,9 +447,12 @@ def _notice() -> rx.Component:
             callout(CreatorsState.notice, "info", flex="1"),
             rx.cond(
                 CreatorsState.notice_href != "",
-                rx.link(
-                    rx.button(SEE_RESULTS, variant="soft", size="3", min_height=T.TAP),
+                button_link(
+                    SEE_RESULTS,
                     href=CreatorsState.notice_href,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                 ),
             ),
             rx.icon_button(
@@ -450,6 +461,8 @@ def _notice() -> rx.Component:
                 color_scheme="gray",
                 size="3",
                 aria_label="Cerrar aviso",
+                min_width=T.TAP,
+                min_height=T.TAP,
                 on_click=CreatorsState.dismiss_notice,
             ),
             align="center",
@@ -461,7 +474,16 @@ def _notice() -> rx.Component:
 
 
 def _loading() -> rx.Component:
-    return skeleton_grid(3, columns=rx.breakpoints(initial="1", sm="2", lg="3"))
+    return skeleton_grid(3)
+
+
+def _list_unread() -> rx.Component:
+    """A failed read: its own way out, never «Todavía no revisaste a ningún creador»."""
+    return retry_callout(
+        CreatorsState.load_error,
+        CreatorsState.load,
+        session_lost=session_lost(CreatorsState.load_error),
+    )
 
 
 def _module_body() -> rx.Component:
@@ -469,7 +491,7 @@ def _module_body() -> rx.Component:
         _notice(),
         rx.cond(
             CreatorsState.load_error != "",
-            callout(CreatorsState.load_error, "error"),
+            _list_unread(),
             rx.cond(
                 CreatorsState.loading,
                 _loading(),
@@ -480,18 +502,12 @@ def _module_body() -> rx.Component:
     )
 
 
-def _soon_body() -> rx.Component:
-    return empty_state(
-        "users",
-        SOON_TITLE,
-        SOON_BODY,
-        action=rx.link(rx.button("Crear publicación", size="3"), href="/create"),
-    )
-
-
 def _header_actions() -> rx.Component:
     return rx.cond(
-        CreatorsAccessState.enabled & CreatorsState.has_cards & ~CreatorsState.picking,
+        CreatorsAccessState.enabled
+        & CreatorsState.has_cards
+        & ~CreatorsState.picking
+        & (CreatorsState.load_error == ""),
         rx.hstack(
             rx.cond(
                 CreatorsState.can_compare,
@@ -548,9 +564,11 @@ def _drawer_form() -> rx.Component:
                 rx.hstack(
                     rx.cond(
                         CreatorsState.existing_href != "",
-                        rx.link(
-                            rx.button(SEE_RESULTS, size="3", min_height=T.TAP),
+                        button_link(
+                            SEE_RESULTS,
                             href=CreatorsState.existing_href,
+                            size="3",
+                            min_height=T.TAP,
                         ),
                     ),
                     rx.cond(
@@ -659,7 +677,7 @@ def creators_index() -> rx.Component:
             _header_actions(),
             badge=rx.cond(off, tone_badge("Pronto", "neutral")),
         ),
-        page_body(rx.cond(off, _soon_body(), _module_body())),
+        page_body(rx.cond(off, soon_body(), _module_body())),
     )
 
 
@@ -669,6 +687,8 @@ __all__ = [
     "creator_avatar",
     "creators_index",
     "help_popover",
+    "session_lost",
+    "soon_body",
     "stale_badge",
     "toned_callout",
 ]
