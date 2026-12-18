@@ -770,11 +770,11 @@ Primero el servidor, en PR chicos, cada uno con su ticket en la épica m-2502656
 - `.claude/skills/qualify-context/SKILL.md` §2, fila «Crear pieza / generador»: decir que «Arma tu video» es el único editor de video con línea de tiempo, que admite partes con IA detrás de `QUALIFY_CLIP_AI_PARTS` (apagado) y que «Video por partes» (`SHOT_VIDEO`) queda solo para las piezas ya creadas desde el PR 9. Hoy el skill no nombra «Video por partes» ni el §12; conviene sumar también la escena del personaje (`QUALIFY_CLIP_CHARACTER_SCENE`, apagado).
 - `docs/diseno-video-por-planos.md` y `docs/epica-video-por-partes.md`: una nota arriba que apunte a este §13.
 
-## 14. Enmienda `[PROPUESTO — pendiente de la firma de Deivid]`: avatar y partes con IA en el mismo Clip
+## 14. Enmienda `[APROBADO — firmado por Deivid Vargas el 2026-12-17]`: avatar y partes con IA en el mismo Clip
 
-**Estado:** `[PROPUESTO — pendiente de la firma de Deivid]` · redactada el 2026-12-17 (m-25112921) a partir del plan del servidor «avatar y partes con IA en el mismo Clip» y de las tres respuestas de Deivid del mismo día, que llegaron por «creacion de tickets» (§14.7). Base: `main` en `f5fa2c49`. Hasta que Deivid firme, esta sección no cambia nada: el código que la sigue no se mezcla antes.
+**Estado:** `[APROBADO — firmado por Deivid Vargas el 2026-12-17]` · redactada el 2026-12-17 (m-25112921) a partir del plan del servidor «avatar y partes con IA en el mismo Clip» y de las tres respuestas de Deivid del mismo día, que llegaron por «creacion de tickets» (§14.7). Base: `main` en `f5fa2c49`. Firmada por Deivid el 2026-12-17.
 
-**Firma de Deivid:** `[ ]` «Firmo el §14», para escribirlo Deivid en la sesión «quailify-deivid» · fecha: ____. Firmar no enciende nada: el Clip mixto pide `QUALIFY_CLIP_AI_PARTS` y los interruptores del avatar encendidos, y encenderlos es otra decisión.
+**Firma de Deivid:** `[x]` «Firmo el §14», escrito por Deivid en la sesión «quailify-deivid» · fecha: 2026-12-17. Firmar no enciende nada: el Clip mixto pide `QUALIFY_CLIP_AI_PARTS` y los interruptores del avatar encendidos, y encenderlos es otra decisión.
 
 **Ticket:** m-25112921. **Migración:** ninguna; la `0195` queda libre.
 
