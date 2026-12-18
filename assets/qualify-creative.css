@@ -61,9 +61,13 @@
 .q-rv-review { container-type: inline-size; width: 100%; }
 /* m-25362402: the «Video de inspiración» card sits outside `.q-edit-host`, so it is its own
    size container: under 28rem the text, then the buttons full width, never on top. */
-.q-insp-card { container-type: inline-size; width: 100%; }
+.q-insp-card { container-type: inline-size; width: 100%; height: auto; align-self: start; }
 @container (max-width: 28rem) {
-  .q-insp-card .q-insp-card__row { flex-direction: column; align-items: stretch; }
+  .q-insp-card .q-insp-card__row { flex-direction: column; align-items: stretch; height: auto; }
+  /* the text's `1 1 12rem` is a WIDTH base in a row; in a column it became a 12rem-tall
+     box (an empty gap above the buttons): here it is as tall as its text */
+  .q-insp-card .q-insp-card__row > .q-insp-card__text,
+  .q-edit__topic-row > .q-edit__topic-text { flex: 0 0 auto; }
   .q-insp-card .q-insp-card__actions { flex-direction: column; align-items: stretch; width: 100%; }
   .q-insp-card .q-insp-card__actions > * { width: 100%; min-height: 44px; justify-content: center; }
   .q-insp-card .q-edit__topic-row > button { width: 100%; min-height: 44px; }
@@ -1043,15 +1047,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   z-index: 0;
 }
 /* … and a panel or a field brought into view (`__qTimeline.reveal`, a field's focus)
-   stops under the step's head and the pinned preview, never behind them
-   (`--q-edit-preview-h`: the preview's height while it is sticky, `assets/edit-room.js`;
-   0 on a wide step, where the preview scrolls with the page). */
+   stops under the step's head, never behind it. Nothing else is pinned any more (the
+   preview and the bar scroll with the page, below): no preview or bar height to add. */
 .q-edit--timeline > .q-edit__main,
 .q-edit--timeline > .q-edit__main * {
-  scroll-margin-top: calc(
-    var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px)
-      + var(--q-edit-bar-h, 0px) + var(--space-2)
-  );
+  scroll-margin-top: calc(var(--q-sticky-header-height, 0px) + var(--space-2));
 }
 .q-edit__main {
   container: edit-main / inline-size;
@@ -1085,31 +1085,23 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 /* a field of the editor with the focus (the keyboard is up on a phone): the note hides and
    the preview and the bar stop being pinned (same size), only while stacked */
 @container edit-host (max-width: 45.99rem) {
-  /* m-25026636 (live test): the timeline's bar («Agregar», or the chosen block's
-     actions) slid half under the pinned preview while the panel scrolled — the top of
-     the «+» hidden and untappable. It is the editor's own grid child (`_timeline_bar`),
-     pinned right under the preview (`--q-edit-preview-h`, `assets/edit-room.js`), over
-     the tracks that scroll under it (z 3, solid like the preview): what shows is what
-     takes the tap. On a wide step the preview scrolls with the page: so does the bar. */
+  /* m-25362402 (Deivid, second live test): the preview is 62svh tall now, so pinned under
+     the step's head it left no room: the tracks scrolled BEHIND it. Stacked, the preview
+     and the bar scroll with the page (same size): the tracks and «Agregar» always sit
+     under the preview, in the flow, never behind it. Nothing here has a z-index. */
+  .q-edit--timeline > .q-edit__preview {
+    position: static;
+    top: auto;
+    z-index: auto;
+  }
   .q-edit--timeline > .q-edit__bar {
-    position: sticky;
-    top: calc(var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px));
-    z-index: 3;
+    position: static;
+    top: auto;
+    z-index: auto;
     padding-bottom: var(--space-2);
-    background: var(--color-panel-solid);
   }
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__note {
     display: none;
-  }
-  /* m-25362402: typing hides the field behind the pinned preview and bar: they scroll
-     with the page meanwhile; the preview keeps its size */
-  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) > .q-edit__preview {
-    position: static;
-    top: auto;
-  }
-  .q-edit--timeline:has(.q-edit__main input:focus, .q-edit__main textarea:focus) > .q-edit__bar {
-    position: static;
-    top: auto;
   }
   /* m-25026638 (UX review): the AI mark hides with the note */
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__ai {

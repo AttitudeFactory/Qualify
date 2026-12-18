@@ -313,7 +313,7 @@ def _topic_row() -> rx.Component:
             size="2",
             flex="1 1 12rem",
             min_width="0",
-            class_name="q-edit__whole-value",
+            class_name="q-edit__whole-value q-edit__topic-text",
         ),
         _topic_button(idea_vm.ROW_BUTTON_ID),
         align="center",

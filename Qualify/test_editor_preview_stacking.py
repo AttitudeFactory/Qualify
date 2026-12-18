@@ -117,17 +117,10 @@ def test_the_bar_pins_under_the_preview_and_the_band_still_covers() -> None:
     box = _rule(".q-edit__preview")
     assert "pointer-events" not in box
     assert "background: var(--color-panel-solid);" in box and _z(".q-edit__preview") == 3
-    stacked = _CSS[_CSS.index("@container edit-host (max-width: 45.99rem) {") :]
-    bar = _rule(".q-edit--timeline > .q-edit__bar", stacked)
-    assert "position: sticky;" in bar
-    assert "top: calc(var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px));" in bar
-    assert "z-index: 3;" in bar and "background: var(--color-panel-solid);" in bar
+    # stacked, nothing is pinned any more (m-25362402): see the tests of section 8
     # its own place in the editor's grid, between the tracks and the panel
     assert '"preview" "timeline" "bar" "main" "parts"' in _CSS
     assert ".q-edit--timeline > .q-edit__bar { grid-area: bar; min-width: 0; }" in _CSS
-    # a panel brought into view stops under the pinned bar too
-    rule = _rule(".q-edit--timeline > .q-edit__main,\n.q-edit--timeline > .q-edit__main *")
-    assert "var(--q-edit-bar-h, 0px)" in rule
 
 
 def test_the_bar_is_the_editor_s_own_child_after_the_timeline() -> None:
@@ -195,7 +188,8 @@ def test_a_panel_scrolled_into_view_stops_under_the_preview() -> None:
     rule = _rule(".q-edit--timeline > .q-edit__main,\n.q-edit--timeline > .q-edit__main *")
     assert "scroll-margin-top: calc(" in rule
     assert "var(--q-sticky-header-height, 0px)" in rule
-    assert "var(--q-edit-preview-h, 0px)" in rule
+    # nothing else is pinned stacked: no preview or bar height to clear
+    assert "--q-edit-preview-h" not in rule and "--q-edit-bar-h" not in rule
 
 
 _ROOM_HARNESS = """
@@ -494,14 +488,33 @@ def test_a_chosen_block_gives_the_preview_40svh_and_typing_never_shrinks_it() ->
     assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{[^}]*height", _CSS)
 
 
-def test_typing_unpins_the_preview_and_the_bar_without_resizing() -> None:
-    stacked = _CSS.split("@container edit-host (max-width: 45.99rem) {")[1]
-    focus = "input:focus, .q-edit__main textarea:focus)"
-    preview = _rule(f".q-edit:has(.q-edit__main {focus} > .q-edit__preview", stacked)
-    bar = _rule(f".q-edit--timeline:has(.q-edit__main {focus} > .q-edit__bar", stacked)
+def _stacked_css() -> str:
+    """The editor's stacked container query, up to its closing brace."""
+    tail = _CSS.split("@container edit-host (max-width: 45.99rem) {")[1]
+    return tail.split("\n}\n")[0]
+
+
+def test_stacked_the_preview_and_the_bar_are_in_the_flow_without_resizing() -> None:
+    """Deivid, 2026-12-18: the 62svh preview pinned under the head left the tracks behind it.
+    Stacked, preview and bar scroll with the page (same size), the tracks under them."""
+    stacked = _stacked_css()
+    preview = _rule(".q-edit--timeline > .q-edit__preview", stacked)
+    bar = _rule(".q-edit--timeline > .q-edit__bar", stacked)
     for body in (preview, bar):
-        assert "position: static;" in body and "top: auto;" in body
-        assert "height" not in body
+        assert "position: static;" in body and "z-index: auto;" in body
+        assert "position: sticky" not in body and "height" not in body
+    assert "position: sticky" not in stacked
+
+
+def test_nothing_in_the_editor_s_column_has_a_z_index_that_covers_the_timeline() -> None:
+    """A static preview or bar has no stacking of its own, and what follows the preview is a
+    z 0 context: the timeline cannot end up under anything stacked."""
+    stacked = _stacked_css()
+    assert "z-index: 3" not in stacked and "z-index: 5" not in stacked
+    context = _rule(".q-edit > :is(.q-edit__timeline, .q-edit__main, .q-edit__parts)")
+    assert "z-index: 0;" in context
+    wide = _CSS.split("@container edit-host (min-width: 46rem) {")[1].split("\n}\n")[0]
+    assert "> .q-edit__preview { position: static; }" in wide
 
 
 def test_the_room_script_no_longer_sizes_the_frame() -> None:
@@ -514,6 +527,17 @@ def test_the_inspiration_card_is_a_size_container_that_wraps_its_buttons() -> No
     assert "container-type: inline-size" in _rule(".q-insp-card")
     assert "@container (max-width: 28rem)" in _CSS
     assert "flex-direction: column" in _CSS.split("@container (max-width: 28rem)")[1][:400]
+
+
+def test_the_inspiration_card_never_stretches_and_its_text_has_no_height_base_in_a_column() -> None:
+    """The text's `1 1 12rem` is a width base in a row but a 12rem HEIGHT in a column: the
+    empty gap between the text and «Ver qué quedó fuera» (m-25362402, live test)."""
+    card = _rule(".q-insp-card")
+    assert "height: auto;" in card and "align-self: start;" in card
+    narrow = _CSS.split("@container (max-width: 28rem) {")[1].split("\n}\n")[0]
+    assert "height: auto;" in _rule(".q-insp-card .q-insp-card__row", narrow)
+    assert ".q-insp-card .q-insp-card__row > .q-insp-card__text" in narrow
+    assert ".q-edit__topic-row > .q-edit__topic-text { flex: 0 0 auto; }" in narrow
 
 
 def test_the_inspiration_card_text_has_a_base_and_the_buttons_their_own_wrapping_flex() -> None:

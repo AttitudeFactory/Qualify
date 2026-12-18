@@ -6312,6 +6312,7 @@ def _clip_inspiration() -> rx.Component:
                         align_items="start",
                         flex="1 1 12rem",
                         min_width="0",
+                        class_name="q-insp-card__text",
                     ),
                     # m-25362402: the buttons are one box that wraps UNDER the text, never over it
                     rx.flex(
