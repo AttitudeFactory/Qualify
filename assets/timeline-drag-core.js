@@ -115,6 +115,28 @@
     return out;
   }
 
+  /* The ruler's label step (m-25205615, Deivid's 3140): the smallest of 1, 2, 5, 10, 15,
+     30, 60 s that leaves `minPx` between two numbers at this scale (px a second). The
+     marks stay at every second; only the numbers thin out (`timeline.js` writes the step,
+     the CSS hides the others). `timeline_vm.TICK_STEPS` is the same list. */
+  var TICK_STEPS = [1, 2, 5, 10, 15, 30, 60];
+  function tickStep(pxPerSecond, minPx) {
+    var px = num(pxPerSecond);
+    var need = minPx > 0 ? minPx : 40;
+    for (var i = 0; i < TICK_STEPS.length; i++) {
+      if (TICK_STEPS[i] * px >= need) return TICK_STEPS[i];
+    }
+    return TICK_STEPS[TICK_STEPS.length - 1];
+  }
+
+  /* The steps that show the number of second `s` (`data-steps` of a mark, as
+     `timeline_vm.tick_steps`): 0 shows at every step, 7 only at 1. */
+  function tickStepsOf(s) {
+    return TICK_STEPS.filter(function (step) {
+      return s % step === 0;
+    }).join(" ");
+  }
+
   /* The px each block moves when `from` is dropped at `to` (remove-then-insert, like
      `timeline_vm.move_to`): the others make room with the lifted block's width, and the
      lifted block's own entry is where its slot is. */
@@ -739,6 +761,8 @@
     carriesFiles: carriesFiles,
     joinsNear: joinsNear,
     stepWidths: stepWidths,
+    tickStep: tickStep,
+    tickStepsOf: tickStepsOf,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.__qTimelineDragCore = api;

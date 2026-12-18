@@ -1125,7 +1125,10 @@ def timeline(
         rx.foreach(
             ticks,
             lambda tick: rx.el.span(
-                tick["text"], class_name="q-tl__tick", style={"--b-start": tick["at"]}
+                tick["text"],
+                class_name="q-tl__tick",
+                style={"--b-start": tick["at"]},
+                custom_attrs={"data-steps": tick["steps"]},
             ),
         ),
         class_name="q-tl__ruler",

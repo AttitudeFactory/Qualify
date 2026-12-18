@@ -77,6 +77,23 @@
     if (p.canvas) p.canvas.style.setProperty("--tl-t", String(t));
   }
 
+  // The ruler's numbers thin out with the scale (Deivid's 3140: «0:00 0:01 0:02…» piled on
+  // each other on a wide track of 44 s): the step is written on the root and the CSS hides
+  // the numbers it does not divide (`.q-tl__tick[data-steps]`). A phone is 44 px a second;
+  // a desktop fits the track to its width, so the scale is the track's own box over the
+  // total — the same source as the blocks, and it follows a new total or a new width.
+  function paintTicks(p) {
+    var core = window.__qTimelineDragCore;
+    if (!core || !core.tickStep || !p.canvas || !p.scrub) return;
+    var total = parseFloat(p.scrub.max) || 0;
+    var px = isPhone(p) ? pxPerSecond(p) : total > 0 ? p.canvas.clientWidth / total : 0;
+    if (!(px > 0)) return;
+    var step = String(core.tickStep(px, 40));
+    if (p.root.getAttribute("data-tl-tick-step") !== step) {
+      p.root.setAttribute("data-tl-tick-step", step);
+    }
+  }
+
   function stepOf(seconds) {
     return Math.round(seconds / STEP) * STEP;
   }
@@ -231,6 +248,7 @@
     var p = parts(root);
     root.__qTlMode = modeOf(p);
     paint(p);
+    paintTicks(p);
     scrollTo(p);
     placeLens(root, true);
     if (window.MutationObserver) {
@@ -272,6 +290,7 @@
           paint(q);
           scrollTo(q);
         }
+        paintTicks(q);
         placeLens(root, true);
         markJoins(root);
       });
@@ -284,6 +303,7 @@
       var maxWatch = new MutationObserver(function () {
         var q = parts(root);
         paint(q);
+        paintTicks(q);
         scrollTo(q);
       });
       maxWatch.observe(p.scrub, { attributes: true, attributeFilter: ["max"] });

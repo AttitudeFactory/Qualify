@@ -1385,6 +1385,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   color: var(--gray-11);
   white-space: nowrap;
 }
+/* The ruler's numbers thin out with the scale (`timeline.js` writes `data-tl-tick-step`, the
+   smallest of 1/2/5/10/15/30/60 s that leaves 40 px between two numbers): a mark keeps its
+   line at every second and shows its number only when the step divides it (`data-steps`
+   lists the steps that do). */
+.q-tl[data-tl-tick-step="2"] .q-tl__tick:not([data-steps~="2"]),
+.q-tl[data-tl-tick-step="5"] .q-tl__tick:not([data-steps~="5"]),
+.q-tl[data-tl-tick-step="10"] .q-tl__tick:not([data-steps~="10"]),
+.q-tl[data-tl-tick-step="15"] .q-tl__tick:not([data-steps~="15"]),
+.q-tl[data-tl-tick-step="30"] .q-tl__tick:not([data-steps~="30"]),
+.q-tl[data-tl-tick-step="60"] .q-tl__tick:not([data-steps~="60"]) { color: transparent; }
 /* The playhead's slider: over the ruler, invisible (the line is the picture). On a phone
    the finger slides the tracks instead, so only the keyboard reaches it. */
 .q-tl__scrub {
@@ -2533,6 +2543,10 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__dot[data-on="1"] { background: var(--accent-11); box-shadow: 0 0 0 2px var(--accent-a5); }
 .q-tl__dot[data-off="1"] { background: transparent; box-shadow: inset 0 0 0 1px var(--gray-a8); }
 .q-tl__item[data-tl-join-cut] > .q-tl__overlap { opacity: 0; }
+/* While a seconds bar moves, what comes after slides right and may pass the track's end: the
+   references' rows (the iris column of the last part, the folded rows) stop at it — never a
+   strip of colour beside the empty row (Deivid's 3140, «no quiero esto»). */
+[data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }
 /* «Desde 0:06» over the handle: the panel's colour, accent text and border (UX review).
    ED-14 (Deivid 2026-11-24): `--tl-bubble-x` (`timeline-drag.js`, `core.bubbleShift`)
    moves it sideways so it never leaves the screen, also at 375 px. */

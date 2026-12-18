@@ -704,7 +704,22 @@ def set_place(overlays: list[dict[str, Any]], block_id: str, value: str) -> list
 
 def ticks(total: float) -> list[dict[str, str]]:
     """The ruler: one mark per whole second, «0:00» … the end."""
-    return [{"at": str(s), "text": clock(s)} for s in range(int(math.floor(total)) + 1)]
+    return [
+        {"at": str(s), "text": clock(s), "steps": tick_steps(s)}
+        for s in range(int(math.floor(total)) + 1)
+    ]
+
+
+#: The label steps of the ruler (seconds): the script picks the smallest one that leaves
+#: `TICK_MIN_PX` between two numbers, and a mark shows its number when the step divides it.
+TICK_STEPS: tuple[int, ...] = (1, 2, 5, 10, 15, 30, 60)
+TICK_MIN_PX = 40
+
+
+def tick_steps(second: int) -> str:
+    """The label steps that show the number of this second, space separated (for the CSS
+    `[data-steps~="5"]`): 0 shows at every step, 7 only at 1, 30 at 1, 2, 5, 10, 15 and 30."""
+    return " ".join(str(step) for step in TICK_STEPS if second % step == 0)
 
 
 def find_block(rows: list[dict[str, str]], block_id: str) -> dict[str, str]:

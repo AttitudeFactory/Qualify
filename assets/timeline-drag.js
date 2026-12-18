@@ -929,9 +929,11 @@
       t.later.concat(t.followers).forEach(function (el) {
         el.classList.remove("q-tl__item--shifting");
         el.style.transform = "";
-        el.removeAttribute("data-tl-join-cut");
+        // released: the cuts stay (the screen's answer takes them over) until it comes
+        if (!t.keepCuts) el.removeAttribute("data-tl-join-cut");
       });
-      t.item.removeAttribute("data-tl-join-cut");
+      if (!t.keepCuts) t.item.removeAttribute("data-tl-join-cut");
+      t.root.removeAttribute("data-tl-secs-trim");
       t.own.forEach(function (el) {
         el.style.width = "";
       });
@@ -1040,20 +1042,13 @@
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
         t.start = parseFloat(block.getAttribute("data-tl-start")) || 0;
         t.hit = "";
-        var items = itemsOf(lane);
-        t.later = items.slice(items.indexOf(item) + 1);
-        var owners = t.later.map(blockId);
-        t.followers = Array.prototype.slice
-          .call(root.querySelectorAll(".q-tl__refs [data-tl-follow]"))
-          .filter(function (el) {
-            return owners.indexOf(el.getAttribute("data-tl-follow")) >= 0;
-          });
-        // folded, the part's own short row is as long as the part (mockup 07)
-        t.own = Array.prototype.slice
-          .call(root.querySelectorAll(".q-tl__refs .q-tl__ref-fold-row[data-tl-follow]"))
-          .filter(function (el) {
-            return el.getAttribute("data-tl-follow") === t.id;
-          });
+        var near = secsNeighbours(root, item, lane, t.id);
+        t.later = near.later;
+        t.followers = near.followers;
+        t.own = near.own;
+        // m-25205615 (Deivid's 3140): what slides past the track's end never shows on the
+        // references' rows (the iris column of the last part was a purple strip there)
+        root.setAttribute("data-tl-secs-trim", "1");
       }
       t.seqRaw = "";
       var host = previewOf(root);
@@ -1130,8 +1125,24 @@
       trimClear(t);
       return;
     }
-    // the box and the bubble stay until the block comes back at its new size
     window.cancelAnimationFrame(t.raf);
+    if (t.secs) {
+      // m-25205615 (Deivid's 3140: «se queda cargando»): nothing costs anything before the
+      // part is created, so the drop shows its end result in this very frame — the block at
+      // its new width and «N s», what follows slid, the ruler; no dimmed block, no box. The
+      // screen's answer comes after, quietly (`secsOptimistic`).
+      t.keepCuts = true;
+      secsOptimistic(t.root, t.id, t.value, t.value0, [t.item, t.later[0]]);
+      trimClear(t);
+      report(t.root, t.id, t.edge, t.value);
+      window.requestAnimationFrame(function () {
+        revealBlock(t);
+        remarkJoins(t.root);
+      });
+      playWhenReady(previewOf(t.root), t.seqRaw, t.at, 150);
+      return;
+    }
+    // the box and the bubble stay until the block comes back at its new size
     var done = false;
     var observer = new MutationObserver(function () {
       if (done) return;
@@ -1186,6 +1197,227 @@
   var keyed = null; // {id, edge, root}: keys changed this part's seconds since it got the focus
   var focusWatch = null;
 
+  // What comes after an AI part and follows it: the blocks after it on its track, the
+  // references' rows under them, and its own folded short row (mockup 07).
+  function secsNeighbours(root, item, lane, id) {
+    var items = itemsOf(lane);
+    var later = items.slice(items.indexOf(item) + 1);
+    var owners = later.map(blockId);
+    var refs = Array.prototype.slice.call(root.querySelectorAll(".q-tl__refs [data-tl-follow]"));
+    return {
+      later: later,
+      followers: refs.filter(function (el) {
+        return owners.indexOf(el.getAttribute("data-tl-follow")) >= 0;
+      }),
+      own: refs.filter(function (el) {
+        return (
+          el.classList.contains("q-tl__ref-fold-row") && el.getAttribute("data-tl-follow") === id
+        );
+      }),
+    };
+  }
+
+  /* m-25205615 (Deivid's 3140: «al soltar se queda cargando»): before the part is created
+     nothing is charged or saved, so a release or a key shows its end result AT ONCE — the
+     same custom properties the screen writes (`--b-len`, `--b-start`, the track's
+     `--tl-total`, the clock's `max`), the «N s» of the block and the ruler's marks — and the
+     screen's answer lands quietly after. Nothing here dims, spins or blocks. The answer
+     takes over what it writes; what it leaves as it was (a refusal) is put back, and a
+     value the screen bounded to something else shows without a blink. */
+  var optimistic = null;
+
+  function secsPut(o, el, name, make) {
+    var rec = null;
+    for (var i = 0; i < o.saved.length; i++) {
+      if (o.saved[i].el === el && o.saved[i].name === name) rec = o.saved[i];
+    }
+    if (!rec) {
+      rec = { el: el, name: name, was: el.style.getPropertyValue(name) || "" };
+      o.saved.push(rec);
+    }
+    el.style.setProperty(name, make(parseFloat(rec.was)));
+  }
+
+  function secsNum(x) {
+    return String(Math.round(x * 1000) / 1000);
+  }
+
+  function secsTicks(o, total) {
+    var ruler = o.root.querySelector(".q-tl__ruler");
+    if (!ruler || !isFinite(total)) return;
+    o.added.forEach(function (el) {
+      if (el.parentElement) el.parentElement.removeChild(el);
+    });
+    o.added = [];
+    o.hidden.forEach(function (el) {
+      el.removeAttribute("hidden");
+    });
+    o.hidden = [];
+    var last = Math.floor(total);
+    var top = -1;
+    Array.prototype.forEach.call(ruler.querySelectorAll(".q-tl__tick"), function (tick) {
+      var s = parseFloat(tick.style.getPropertyValue("--b-start"));
+      if (!isFinite(s)) return;
+      top = Math.max(top, s);
+      if (s > last) {
+        tick.setAttribute("hidden", "");
+        o.hidden.push(tick);
+      }
+    });
+    for (var s = top + 1; top >= 0 && s <= last; s++) {
+      var tick = document.createElement("span");
+      tick.className = "q-tl__tick";
+      tick.setAttribute("aria-hidden", "true");
+      tick.setAttribute("data-steps", core().tickStepsOf(s));
+      tick.style.setProperty("--b-start", String(s));
+      tick.textContent = core().clock(s);
+      ruler.appendChild(tick);
+      o.added.push(tick);
+    }
+  }
+
+  function secsApply(o) {
+    var diff = o.value - o.value0;
+    secsPut(o, o.item, "--b-len", function () {
+      return secsNum(o.value);
+    });
+    o.own.forEach(function (el) {
+      secsPut(o, el, "--b-len", function () {
+        return secsNum(o.value);
+      });
+    });
+    o.later.concat(o.followers).forEach(function (el) {
+      secsPut(o, el, "--b-start", function (was) {
+        return secsNum((was || 0) + diff);
+      });
+    });
+    var total = parseFloat(o.root.style.getPropertyValue("--tl-total"));
+    if (isFinite(total)) {
+      secsPut(o, o.root, "--tl-total", function (was) {
+        return secsNum(was + diff);
+      });
+      total = parseFloat(o.root.style.getPropertyValue("--tl-total"));
+      var scrub = o.root.querySelector(".q-tl__scrub");
+      if (scrub) {
+        if (!o.max) o.max = { el: scrub, was: scrub.getAttribute("max") };
+        scrub.setAttribute("max", String(total));
+      }
+      secsTicks(o, total);
+    }
+    var word = o.item.querySelector(".q-tl__secs");
+    var node = word && word.firstChild;
+    if (node && node.nodeType === 3) {
+      if (!o.text) o.text = { node: node, was: node.nodeValue };
+      node.nodeValue = o.text.was.replace(/\d+(?=\s*s\s*$)/, String(Math.round(o.value)));
+    }
+  }
+
+  function secsServed(o) {
+    var block = o.item.querySelector("[data-tl-block]");
+    return block ? parseFloat(block.getAttribute("data-tl-len")) : NaN;
+  }
+
+  function secsSettle(o) {
+    if (optimistic !== o) return;
+    optimistic = null;
+    window.clearTimeout(o.timer);
+    if (o.watch) o.watch.disconnect();
+    o.added.forEach(function (el) {
+      if (el.parentElement) el.parentElement.removeChild(el);
+    });
+    o.hidden.forEach(function (el) {
+      el.removeAttribute("hidden");
+    });
+    o.cuts.forEach(function (el) {
+      if (el) el.removeAttribute("data-tl-join-cut");
+    });
+    var served = secsServed(o);
+    // the screen left the part as it was (it refused, or never answered): so do we
+    if (served === o.len0 || !isFinite(served)) {
+      o.saved.forEach(function (rec) {
+        if (rec.was) rec.el.style.setProperty(rec.name, rec.was);
+        else rec.el.style.removeProperty(rec.name);
+      });
+      if (o.max) {
+        if (o.max.was === null) o.max.el.removeAttribute("max");
+        else o.max.el.setAttribute("max", o.max.was);
+      }
+      if (o.text) o.text.node.nodeValue = o.text.was;
+    }
+  }
+
+  function secsAnswered(o) {
+    if (optimistic !== o) return;
+    o.answers += 1;
+    var served = secsServed(o);
+    if (!isFinite(served)) return;
+    // an older key's answer while a newer one is still on its way: keep showing the newer
+    if (served !== o.value && o.answers < o.asks) {
+      secsApply(o);
+      return;
+    }
+    secsSettle(o);
+  }
+
+  function secsOptimistic(root, id, value, value0, cuts) {
+    var found = null;
+    Array.prototype.forEach.call(root.querySelectorAll("[data-tl-block]"), function (b) {
+      if (b.getAttribute("data-tl-id") === id) found = b;
+    });
+    var item = found ? found.closest(".q-tl__item") : null;
+    var lane = item ? item.parentElement : null;
+    if (!item || !lane) return;
+    var o = optimistic;
+    if (!o || o.root !== root || o.id !== id) {
+      if (o) secsSettle(o);
+      var near = secsNeighbours(root, item, lane, id);
+      o = optimistic = {
+        root: root,
+        id: id,
+        item: item,
+        value0: value0,
+        len0: parseFloat(found.getAttribute("data-tl-len")),
+        later: near.later,
+        followers: near.followers,
+        own: near.own,
+        saved: [],
+        added: [],
+        hidden: [],
+        cuts: [],
+        asks: 0,
+        answers: 0,
+        value: value,
+        max: null,
+        text: null,
+        watch: null,
+        timer: 0,
+      };
+      if (window.MutationObserver) {
+        var current = o;
+        o.watch = new MutationObserver(function () {
+          secsAnswered(current);
+        });
+        // only what the screen's answer writes (never my own writes: no loop)
+        o.watch.observe(item, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["data-tl-len", "aria-valuenow"],
+        });
+      }
+    }
+    o.value = value;
+    o.asks += 1;
+    cuts.forEach(function (el) {
+      if (el && o.cuts.indexOf(el) < 0) o.cuts.push(el);
+    });
+    secsApply(o);
+    window.clearTimeout(o.timer);
+    var mine = o;
+    o.timer = window.setTimeout(function () {
+      secsSettle(mine);
+    }, GIVE_UP_MS);
+  }
+
   function parseSecs(text) {
     if (!text) return null;
     try {
@@ -1238,6 +1470,7 @@
     });
     keyed.from = now;
     keyed.sent = target;
+    secsOptimistic(root, id, target, now, []); // the track shows it at once; the screen follows
     report(root, id, "step", target);
     revealKeyed(root, id, keyed.edge, target);
   }
