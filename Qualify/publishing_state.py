@@ -107,7 +107,7 @@ from .trending_state import TrendingState
 logger = logging.getLogger(__name__)
 
 # A failed READ of the accounts: never drawn as «no Instagram» (m-25249767).
-LOAD_FAILED = "No pudimos ver tus cuentas de Instagram. Revisa tu internet y vuelve a intentarlo."
+LOAD_FAILED = "No pudimos ver tus cuentas de Instagram. Vuelve a intentarlo."
 NO_SESSION = "Tu sesión se cerró. Vuelve a entrar para publicar."
 _NO_CONNECTION_SELECTED = "Elige una cuenta de Instagram antes de publicar."
 # QUA-103 — `add_files` never guesses a type for a file it cannot resolve.

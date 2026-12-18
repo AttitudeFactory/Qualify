@@ -125,4 +125,14 @@ def test_no_link_wraps_a_button_on_this_screen() -> None:
 
 
 def test_texts_say_what_to_do_next() -> None:
-    assert "vuelve a intentarlo" in LOAD_FAILED and "Vuelve a entrar" in NO_SESSION
+    assert LOAD_FAILED.endswith("Vuelve a intentarlo.") and "internet" not in LOAD_FAILED
+    assert "Vuelve a entrar" in NO_SESSION
+
+
+def test_step_one_says_it_in_one_line_and_the_review_in_the_empty_state() -> None:
+    # on a phone the step-1 notice must not push the photos below the fold
+    step_one = _rendered(_accounts_notice(solid=True, compact=True))
+    assert "RadixThemesCallout.Root" in step_one and "Toma un par de minutos" in step_one
+    review = _rendered(_accounts_notice(solid=True))
+    assert "Primero conecta tu Instagram" in review
+    assert "Para publicar, primero conecta" not in review  # the body no longer repeats it

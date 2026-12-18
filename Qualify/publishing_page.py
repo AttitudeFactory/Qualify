@@ -300,7 +300,41 @@ def _connect_button(*, solid: rx.Var[bool] | bool) -> rx.Component:
     )
 
 
-def _accounts_notice(*, solid: rx.Var[bool] | bool, waiting: bool = False) -> rx.Component:
+_CONNECT_TITLE = "Primero conecta tu Instagram"
+_CONNECT_BODY = "Toma un par de minutos y vuelves aquí a publicar."
+
+
+def _connect_notice(*, solid: rx.Var[bool] | bool, compact: bool) -> rx.Component:
+    """No Instagram yet. ``compact`` (step 1): one line with the button beside it, so the
+    photos stay in view on a phone; elsewhere the empty state. What was picked and typed
+    stays in the session while the owner connects (only the step goes back to 1)."""
+    if not compact:
+        return empty_state(
+            "link", _CONNECT_TITLE, _CONNECT_BODY, action=_connect_button(solid=solid)
+        )
+    return callout(
+        rx.flex(
+            rx.vstack(
+                rx.text(_CONNECT_TITLE, size="3", weight="medium"),
+                rx.text(_CONNECT_BODY, size="2"),
+                spacing="1",
+                flex="1",
+                min_width="0",
+            ),
+            _connect_button(solid=solid),
+            direction=rx.breakpoints(initial="column", sm="row"),
+            align=rx.breakpoints(initial="stretch", sm="center"),
+            gap="0.75rem",
+            width="100%",
+        ),
+        "info",
+        icon="link",
+    )
+
+
+def _accounts_notice(
+    *, solid: rx.Var[bool] | bool, waiting: bool = False, compact: bool = False
+) -> rx.Component:
     """What the accounts read said, where it matters (m-25249767): a failed read with
     «Reintentar» (or «Iniciar sesión»), never drawn as «no Instagram»; no Instagram only
     once it was read (a business with only WhatsApp or Facebook sees it too — spec §3,
@@ -312,17 +346,12 @@ def _accounts_notice(*, solid: rx.Var[bool] | bool, waiting: bool = False) -> rx
         retry_callout(P.load_error, P.load_active_connections, session_lost=P.session_lost),
         rx.cond(
             P.no_instagram,
-            empty_state(
-                "link",
-                "Primero conecta tu Instagram",
-                "Para publicar, primero conecta tu Instagram. Toma un par de minutos.",
-                action=_connect_button(solid=solid),
-            ),
+            _connect_notice(solid=solid, compact=compact),
             rx.cond(
                 waiting & ~P.connections_loaded,
                 rx.hstack(
                     loading_spinner("sm"),
-                    _muted("Buscando tus cuentas..."),
+                    _muted("Buscando tus cuentas…"),
                     spacing="2",
                     align="center",
                     role="status",
@@ -385,7 +414,7 @@ def _what_step() -> rx.Component:
     return _step_panel(
         STEP_WHAT,
         _leftover_callout(),
-        _accounts_notice(solid=P.file_count == 0),
+        _accounts_notice(solid=P.file_count == 0, compact=True),
         _gallery_zone(),
         _rejected_callout(),
         rx.cond(P.remaining_slots == 0, _muted(GALLERY_FULL), rx.fragment()),
