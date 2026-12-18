@@ -358,8 +358,10 @@ def _foot(solid: bool = True) -> rx.Component:
             button_link(REVIEW_ANOTHER, href="/creadores?flujo=agregar&paso=1", **big),
         ),
         rx.button(
+            # outline, not ghost: a grey ghost read as a loose heading (UX review, m-25249767)
+            rx.icon("trash-2", size=16),
             ARCHIVE,
-            variant="ghost",
+            variant="outline",
             color_scheme="gray",
             size="3",
             min_height=T.TAP,
