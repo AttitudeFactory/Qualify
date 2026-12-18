@@ -1461,6 +1461,9 @@ class CreativeState(rx.State):
     # -- /brand -------------------------------------------------------------
     kit_loading: bool = False
     kit_error: str = ""
+    # m-25249767: the last `load_brand` could not read the kit — the brand pages show
+    # «Reintentar» instead of empty steps (a save over them would erase the saved kit)
+    kit_load_failed: bool = False
     kit_notice: str = ""
     #: Draft vs. finalized (request 2026-09-08): the `brand_kits` row `load_brand`
     #: reads and `save_kit_form` writes is the ONE finalized copy — there is
@@ -4224,6 +4227,7 @@ class CreativeState(rx.State):
                 self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
+            self.kit_load_failed = False
             self.kit_notice = ""
             already_loaded = self._kit_draft_loaded
         ids = await self._session_ids()
@@ -4231,6 +4235,7 @@ class CreativeState(rx.State):
             async with self:
                 self.kit_loading = False
                 self.kit_error = _NO_SESSION if not self._brand_id else _NO_BRAND
+                self.kit_load_failed = True
             return
         tenant_id, brand_id, _ = ids
         try:
@@ -4245,6 +4250,7 @@ class CreativeState(rx.State):
             async with self:
                 self.kit_loading = False
                 self.kit_error = _DB_ERROR
+                self.kit_load_failed = True
             return
         async with self:
             self.readiness = verdict
