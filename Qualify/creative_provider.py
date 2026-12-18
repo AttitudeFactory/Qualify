@@ -1879,3 +1879,147 @@ def clip_text_look(tenant_id: UUID, brand_id: UUID) -> ClipTextLook:
         except Exception as exc:  # noqa: BLE001 — the family name still serves
             logger.warning("brand font view not issued: %s", type(exc).__name__)
     return ClipTextLook(font_name=name, font_path=path, palette=palette)
+
+
+# -- m-25112921: «+ Avatar» in «Arma tu video» (option B) ---------------------------------
+# The contract is `docs/contrato-avatar-primer-crear.md` §1: every read before «Crear» is
+# free and has no network; «Crear» with avatars is `create_clip_with_blocks`; the Clip's
+# wait in «Por aprobar» is `clip_wait`, with «Intentar de nuevo» / «Quitar avatar».
+
+
+def clip_avatar_service() -> Any:
+    """The server's `ClipAvatarService` over the composed content service (tests replace
+    this function with a double: nothing here may reach a paid vendor)."""
+    from qualify_api.creative.clip_avatar import ClipAvatarService  # noqa: PLC0415
+
+    return ClipAvatarService(production_content_service())
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipAvatarReads:
+    """What the editor knows before «Crear» (`clip_avatar` §1.5): each kind's switch
+    (`avatar_kind_enabled`), today's avatars and the cap (`avatar_daily_left`), whether the
+    brand's own avatar is ready (`brand_avatar_ready`) and the month's room for avatars
+    (`avatar_quota`, None = no monthly limit). `read` False: the counts could not be read
+    (the server still checks them at «Crear»)."""
+
+    enabled: dict[str, bool]
+    used: int = 0
+    cap: int = 0
+    brand_ready: bool = False
+    quota: Any = None
+    read: bool = True
+
+
+def clip_avatar_kinds() -> dict[str, bool]:
+    """Each avatar kind's switch, as the server refuses with it. Free."""
+    from qualify_api.creative.clip_avatar import avatar_kind_enabled  # noqa: PLC0415
+
+    from .clip_avatar_vm import KINDS  # noqa: PLC0415
+
+    return {kind: bool(avatar_kind_enabled(kind)) for kind in KINDS}
+
+
+def clip_avatar_reads(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> ClipAvatarReads:
+    """The free reads before «Crear», all at once. A read that fails only leaves its number
+    unknown (`read` False): «+ Avatar» is never stopped by our own failure."""
+    enabled = clip_avatar_kinds()
+    if not any(enabled.values()):
+        return ClipAvatarReads(enabled=enabled)
+    service = service or clip_avatar_service()
+    try:
+        used, cap = service.avatar_daily_left(tenant_id=tenant_id)
+        ready = bool(service.brand_avatar_ready(tenant_id=tenant_id, brand_id=brand_id))
+        quota = service.avatar_quota(tenant_id=tenant_id, brand_id=brand_id)
+    except Exception as exc:  # noqa: BLE001 — the server checks again at «Crear»
+        logger.warning("clip avatar reads failed: %s", type(exc).__name__)
+        return ClipAvatarReads(enabled=enabled, read=False)
+    return ClipAvatarReads(
+        enabled=enabled, used=int(used), cap=int(cap), brand_ready=ready, quota=quota
+    )
+
+
+def _business_time(tenant_id: UUID, when: datetime | None) -> datetime | None:
+    """`when` in the business's own zone (the planner's), UTC when it cannot be read."""
+    if when is None:
+        return None
+    from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+    from qualify_api.planner.composition import tenant_timezone  # noqa: PLC0415
+
+    try:
+        zone = ZoneInfo(tenant_timezone(tenant_id))
+    except Exception:  # noqa: BLE001 — UTC still says the day
+        zone = ZoneInfo("UTC")
+    moment = when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+    return moment.astimezone(zone)
+
+
+def clip_waits(
+    tenant_id: UUID, clip_ids: Sequence[str], *, service: Any = None
+) -> dict[str, dict[str, Any]]:
+    """«Por aprobar»: each Clip with avatars among `clip_ids` as its card shows it
+    (`clip_wait`, free, RLS) — `{clip_id: {"card": …, "blocks": [...]}}`; a Clip with no
+    avatar (None) is left out; one that cannot be read now is `{}` (the screen keeps its
+    card as it was, and keeps reading)."""
+    from .clip_avatar_vm import block_row, wait_card  # noqa: PLC0415
+
+    service = service or clip_avatar_service()
+    out: dict[str, dict[str, Any]] = {}
+    for raw in clip_ids:
+        try:
+            clip_id = UUID(str(raw))
+        except ValueError:
+            continue
+        try:
+            wait = service.clip_wait(tenant_id=tenant_id, clip_id=clip_id)
+        except Exception as exc:  # noqa: BLE001 — one card never breaks the list
+            logger.warning("clip wait unreadable: %s", type(exc).__name__)
+            out[str(clip_id)] = {}
+            continue
+        if wait is None:
+            continue
+        until = _business_time(tenant_id, getattr(wait, "wait_until", None))
+        live = [b for b in wait.blocks if getattr(b, "state", "") != "removed"]
+        out[str(clip_id)] = {
+            "card": wait_card(wait, wait_until=until),
+            "blocks": [block_row(b, str(clip_id), n) for n, b in enumerate(live, start=1)],
+        }
+    return out
+
+
+def clip_avatar_day(tenant_id: UUID, *, service: Any = None) -> tuple[int, int] | None:
+    """(used, cap) of today's avatars (`avatar_daily_left`, free): «Intentar de nuevo»
+    counts as one. None when it cannot be read (the button stays; the server checks)."""
+    service = service or clip_avatar_service()
+    try:
+        used, cap = service.avatar_daily_left(tenant_id=tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar day unreadable: %s", type(exc).__name__)
+        return None
+    return int(used), int(cap)
+
+
+def retry_clip_avatar(
+    tenant_id: UUID, user_id: UUID, clip_id: UUID, block_id: UUID, *, service: Any = None
+) -> UUID:
+    """«Intentar de nuevo» (`retry_block`): the same avatar made again as it was. Raises
+    `ClipAvatarRefused` (`block_not_failed`, `clip_not_waiting`, `switched_off`,
+    `too_long`, `avatar_daily_cap_reached`…) or `NotEnoughCreations` before paying."""
+    service = service or clip_avatar_service()
+    return service.retry_block(
+        tenant_id=tenant_id, user_id=user_id, clip_id=clip_id, block_id=block_id
+    )
+
+
+def remove_clip_avatar(
+    tenant_id: UUID, user_id: UUID, clip_id: UUID, block_id: UUID, *, service: Any = None
+) -> bool:
+    """«Quitar avatar» (`remove_block`): the failed avatar leaves the video, nothing is
+    charged; the video is made with the rest. False when it was already out."""
+    service = service or clip_avatar_service()
+    return bool(
+        service.remove_block(
+            tenant_id=tenant_id, user_id=user_id, clip_id=clip_id, block_id=block_id
+        )
+    )

@@ -1,0 +1,467 @@
+"""m-25112921 «+ Avatar» rescued onto main: the pure rules and words of an avatar block, the
+«Agregar» option («Avatar · Próximamente» while both switches are off), the Clip's wait in
+«Por aprobar» (`clip_wait` in its 5 states, «Intentar de nuevo» behind its question,
+«Quitar avatar»), the provider's wrappers and `FAILURE_INFO`.
+
+Offline and free: `ClipAvatarService` is always a double; no vendor, worker or database."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative import clip_avatar as server
+from qualify_api.creative.clip_avatar import BlockWait, ClipAvatarRefused, ClipWait
+
+from . import clip_avatar_vm as vm
+from . import clip_wait_state as wait_module
+from . import creative_provider as provider
+from . import editor_preview_contract as contract
+from .clip_wait_state import ClipWaitState
+from .creative_vm import FAILURE_INFO, failure_vm
+from .test_generator_campaign import _Proxy
+
+_TENANT = UUID("a0000000-0000-4000-8000-000000000001")
+_BRAND = UUID("c0000000-0000-4000-8000-000000000003")
+_USER = UUID("d0000000-0000-4000-8000-000000000004")
+_SCRIPT = "Hola, ven a probar el 2×1 de los martes."
+
+
+@pytest.fixture
+def switches_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(server.PRESENTER_SWITCH, raising=False)
+    monkeypatch.delenv(server.ANIMATED_SWITCH, raising=False)
+
+
+@pytest.fixture
+def presenter_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(server.PRESENTER_SWITCH, "1")
+    monkeypatch.delenv(server.ANIMATED_SWITCH, raising=False)
+
+
+# -- «Agregar»'s option -------------------------------------------------------------------
+
+
+def test_add_option_says_both_words_and_is_off_while_both_switches_are_off() -> None:
+    option = vm.add_option(False, False)
+    assert option == {
+        "label": "Avatar · Próximamente",
+        "aria": "Avatar · Próximamente",
+        "disabled": True,
+    }
+    assert option["label"] != vm.SOON  # never «Próximamente» alone
+
+
+@pytest.mark.parametrize(("presenter", "animated"), [(True, False), (False, True), (True, True)])
+def test_add_option_is_plain_avatar_when_either_switch_is_on(
+    presenter: bool, animated: bool
+) -> None:
+    assert vm.add_option(presenter, animated) == {
+        "label": "Avatar",
+        "aria": "Avatar",
+        "disabled": False,
+    }
+
+
+def test_each_kind_off_is_proximamente_and_both_off_is_the_whole_avatar() -> None:
+    rows = vm.kind_rows({"presenter": True, "animated": False}, "presenter")
+    assert [(r["label"], r["off"], r["soon"]) for r in rows] == [
+        ("Presentador", "", ""),
+        ("Avatar animado", "1", "Próximamente"),
+    ]
+    assert vm.add_reason({}, count=0, used=0, cap=3).startswith("Próximamente")
+    assert vm.first_enabled({"presenter": False, "animated": True}) == "animated"
+
+
+# -- the words ----------------------------------------------------------------------------
+
+
+def test_the_waiting_text_and_the_retry_question() -> None:
+    assert vm.LEARNING_LINE == (
+        "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
+    )
+    assert vm.CREATED_TOAST == vm.LEARNING_LINE
+    assert vm.RETRY_CONFIRM == "¿Lo intentamos de nuevo? Usa 1 de tus 3 avatares de hoy."
+    assert vm.retry_confirm(5) == "¿Lo intentamos de nuevo? Usa 1 de tus 5 avatares de hoy."
+    assert vm.RETRY_CONFIRM_YES == "Sí, intentar"
+    assert vm.RETRY_CONFIRM_NO == "Cancelar"
+    # the 3 is the server's cap, not a number written by hand
+    assert vm.RETRY_CONFIRM == vm.retry_confirm(server.AVATAR_DAILY_CAP)
+
+
+def test_the_tickets_exact_words() -> None:
+    assert vm.SCRIPT_LABEL == "Escribe lo que dirá tu avatar"
+    assert vm.VOICE_LABEL == "Elige la voz"
+    assert vm.KIND_LABELS == {"presenter": "Presentador", "animated": "Avatar animado"}
+    assert vm.block_use_line(18) == "Este bloque usa 18 segundos de tu cupo de video."
+    assert vm.TOO_LONG_LINE == "El guion es muy largo: tu avatar puede hablar hasta 30 segundos."
+
+
+def test_the_dropped_words() -> None:
+    assert vm.DROPPED_LINE == "Tus avatares se quitaron: solo se pueden poner en «Arma tu video»."
+    assert vm.DRAFT_KEPT_LINE == (
+        "Guardamos lo que escribiste de tu avatar. Toca «Avatar» para seguir."
+    )
+
+
+def test_todays_cap_is_the_servers_never_a_three_by_hand() -> None:
+    assert vm.daily_left_line(1, 3) == "Hoy puedes crear 2 avatares más."
+    assert vm.daily_left_line(3, 3) == (
+        "Ya creaste tus 3 avatares de hoy. Mañana puedes crear más."
+    )
+    assert vm.add_reason({"presenter": True}, count=0, used=3, cap=3) == vm.daily_left_line(3, 3)
+    assert vm.add_reason({"presenter": True}, count=0, used=3, cap=3, read=False) == ""
+    cap = server.AVATAR_DAILY_CAP
+    assert vm.retry_note(cap) == "Intentarlo de nuevo cuenta como uno de tus 3 avatares de hoy."
+
+
+# -- the timeline: any join beside an avatar --------------------------------------------------
+
+
+def test_no_join_beside_an_avatar_is_forced_to_a_cut() -> None:
+    """The server took the «only Corte» rule away (`clip_avatar` allows any join), so the
+    view-model keeps no such rule and the avatar's stretch carries no join of its own."""
+    assert not hasattr(vm, "CUT_ONLY") and not hasattr(vm, "forced_cut")
+    segment = vm.timeline_segment({"key": vm.placeholder_key("a"), "dur": 6.0})
+    assert isinstance(segment, contract.SourceSegment) and segment.speed == 1.0
+    assert segment.output_seconds == 6.0
+    media = vm.with_avatars(
+        [{"id": "p1", "key": "p1", "kind": "photo", "dur": 2.0, "join": "fade"}],
+        [{"uid": "a", "kind": "presenter", "script": _SCRIPT, "at": "1"}],
+    )
+    assert [m.get("join") for m in media] == ["fade", None]  # untouched by the avatar
+    assert "join" not in vm.media_item({"uid": "a", "script": _SCRIPT})
+
+
+def test_the_avatar_is_a_block_at_its_scripts_estimate() -> None:
+    item = vm.media_item({"uid": "a", "kind": "presenter", "script": _SCRIPT})
+    assert item["kind"] == vm.KIND and item["key"] == vm.placeholder_key("a")
+    assert item["dur"] == float(server.script_seconds(_SCRIPT))
+    assert vm.MAX_SECONDS == server.AVATAR_BLOCK_MAX_SECONDS
+
+
+def test_step_one_of_an_animated_avatar_needs_its_image_and_rights() -> None:
+    on = {"animated": True}
+    entry = {"kind": "animated", "brand": "", "image_key": "", "rights": ""}
+    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == vm.IMAGE_MISSING
+    entry["image_key"] = "t/x/uploads/a.png"
+    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == vm.RIGHTS_MISSING
+    entry["rights"] = "1"
+    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == ""
+
+
+def test_the_cost_line_says_the_plan_and_what_others_hold() -> None:
+    words, short = vm.cost_line(seconds=30, blocks=1, video_in_seconds=True, left=40, free=28,
+                                pending_seconds=12, pending_blocks=1)  # fmt: skip
+    assert short and words.startswith("Tus avatares usan unos 30 segundos de video de este mes")
+    assert vm.cost_line(seconds=5, blocks=1, video_in_seconds=True, left=None, free=None,
+                        pending_seconds=0, pending_blocks=0) == ("", False)  # fmt: skip
+
+
+# -- «Por aprobar»: `clip_wait` in its 5 states ----------------------------------------------
+
+
+def _wait(state: str, *, block_state: str = "creating", actions: tuple[str, ...] = ()) -> ClipWait:
+    block = BlockWait(
+        block_id=uuid4(),
+        slot=1,
+        at=1,
+        kind="presenter",
+        state=block_state,  # type: ignore[arg-type]
+        seconds_estimate=6,
+        failure_code="timeout" if block_state == "failed" else None,
+        owner_text=server.BLOCK_TIMEOUT_TEXT if block_state == "failed" else None,
+        actions=actions,
+    )
+    return ClipWait(
+        clip_id=uuid4(),
+        clip_status="drafting" if state not in ("ready", "failed") else "generated",
+        state=state,  # type: ignore[arg-type]
+        owner_text=f"words of {state}",
+        blocks=(block,),
+        wait_until=datetime(2026, 11, 28, 20, 40, tzinfo=UTC) if state == "block_failed" else None,
+        needs_attention=state == "block_failed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "polls", "label", "tone"),
+    [
+        ("waiting_blocks", "1", "Creando tu avatar", "info"),
+        ("assembling", "1", "Armando tu video", "info"),
+        ("block_failed", "", "Necesita tu atención", "warn"),
+        ("ready", "", "Listo", "ok"),
+        ("failed", "", "No se pudo crear", "error"),
+    ],
+)
+def test_each_wait_state_on_the_card(state: str, polls: str, label: str, tone: str) -> None:
+    card = vm.wait_card(_wait(state))
+    assert (card["polls"], card["label"], card["tone"]) == (polls, label, tone)
+    expected = vm.LEARNING_LINE if state == "waiting_blocks" else f"words of {state}"
+    assert card["text"] == expected
+
+
+def test_the_poll_stops_on_block_failed_ready_and_failed() -> None:
+    assert vm.polls("waiting_blocks") and vm.polls("assembling")
+    for state in ("block_failed", "ready", "failed"):
+        assert not vm.polls(state)
+    posts = [
+        SimpleNamespace(post_id="1", card_state="drafting", kind="video"),
+        SimpleNamespace(post_id="2", card_state="review", kind="video"),
+        SimpleNamespace(post_id="3", card_state="drafting", kind="image"),
+    ]
+    assert wait_module.waiting_ids(posts) == ["1"]
+
+
+def test_a_card_that_cannot_be_read_keeps_its_state_and_the_poll_goes_on() -> None:
+    state = ClipWaitState()
+    card = vm.wait_card(_wait("block_failed"))
+    state.cards = {"c": card}
+    state.blocks = [{"clip_id": "c", "block_id": "b", "state": "failed"}]
+    assert not state._polling()
+    state._show({"c": {}})
+    assert state.cards == {"c": card} and state.blocks[0]["block_id"] == "b"
+    assert state._polling()
+
+
+# -- both switches off: no avatar read at all ---------------------------------------------------
+
+
+def _forbid_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+
+    def day(*a: object, **k: object) -> None:
+        calls.append("clip_avatar_day")
+        raise AssertionError("clip_avatar_day read with both switches off")
+
+    def waits(*a: object, **k: object) -> None:
+        calls.append("clip_waits")
+        raise AssertionError("clip_waits read with both switches off")
+
+    def service() -> None:
+        calls.append("clip_avatar_service")
+        raise AssertionError("the avatar service was built with both switches off")
+
+    monkeypatch.setattr(wait_module, "clip_avatar_day", day)
+    monkeypatch.setattr(wait_module, "clip_waits", waits)
+    monkeypatch.setattr(provider, "clip_avatar_service", service)
+    return calls
+
+
+async def test_with_both_switches_off_the_wait_reads_and_polls_nothing(
+    switches_off: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _forbid_reads(monkeypatch)
+
+    class _Spy:
+        def avatar_daily_left(self, **kw: object) -> None:
+            calls.append("avatar_daily_left")
+            raise AssertionError("avatar_daily_left read with both switches off")
+
+    monkeypatch.setattr(provider, "clip_avatar_service", lambda: _Spy())
+    state = ClipWaitState()
+    events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert events == [] and calls == []
+    assert state.cards == {} and state.blocks == [] and state._token == ""
+    # the provider's own reads stop at the switches too
+    reads = provider.clip_avatar_reads(_TENANT, _BRAND)
+    assert not any(reads.enabled.values()) and calls == []
+    assert wait_module.clip_avatar_kinds() == {"presenter": False, "animated": False}
+
+
+async def test_with_a_switch_on_the_wait_reads_the_day_and_the_cards(
+    presenter_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(wait_module, "clip_avatar_day", lambda t: seen.append("day") or (1, 3))
+    monkeypatch.setattr(wait_module, "clip_waits", lambda t, ids: seen.append("waits") or {})
+
+    async def ids(self: ClipWaitState) -> tuple[UUID | None, list[str]]:
+        return _TENANT, ["1"]
+
+    monkeypatch.setattr(ClipWaitState, "_ids", ids)
+    state = ClipWaitState()
+    [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert seen == ["day", "waits"]
+    assert (state.day_left, state.day_cap) == (2, 3)
+
+
+# -- «Intentar de nuevo» asks first --------------------------------------------------------------
+
+
+def _failed_row(clip: str, block: str) -> dict[str, str]:
+    return {"clip_id": clip, "block_id": block, "state": "failed", "retry": "1", "remove": "1"}
+
+
+class _WaitProxy(_Proxy):
+    async def get_state(self, cls: type) -> object:
+        return SimpleNamespace(session_tenant_id=str(_TENANT))
+
+
+@pytest.fixture(autouse=True)
+def _auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`self.get_state(AuthState)` of a state reached through the proxy's `__getattr__`."""
+
+    async def get_state(self: ClipWaitState, cls: type) -> object:
+        return SimpleNamespace(session_tenant_id=str(_TENANT))
+
+    monkeypatch.setattr(ClipWaitState, "get_state", get_state)
+
+
+async def test_retry_charges_only_after_si_intentar(monkeypatch: pytest.MonkeyPatch) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    done: list[tuple[UUID, UUID]] = []
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda t, u, c, b: done.append((c, b)))
+    state = ClipWaitState()
+    state.blocks = [_failed_row(clip, block)]
+    proxy = _WaitProxy(state)
+
+    # a tap on «Intentar de nuevo» only asks
+    ClipWaitState.ask_retry.fn(state, block)
+    assert state.confirm_block == block and done == []
+    # «Sí, intentar» without a question open charges nothing (another block's id)
+    [e async for e in ClipWaitState.confirm_retry.fn(proxy, clip, str(uuid4()))]  # type: ignore[arg-type]
+    assert done == []
+    # «Sí, intentar»: now it goes through, once
+    events = [e async for e in ClipWaitState.confirm_retry.fn(proxy, clip, block)]  # type: ignore[arg-type]
+    assert done == [(UUID(clip), UUID(block))] and state.confirm_block == ""
+    assert ClipWaitState.watch in events
+    assert state.announcement == vm.RETRIED_LINE
+
+
+async def test_cancelar_charges_nothing_and_gives_the_focus_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    done: list[object] = []
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda *a: done.append(a))
+    state = ClipWaitState()
+    state.blocks = [_failed_row(clip, block)]
+    ClipWaitState.ask_retry.fn(state, block)
+    focus = ClipWaitState.cancel_retry.fn(state)
+    assert state.confirm_block == "" and done == []
+    assert focus is not None and f"{wait_module.RETRY_ID_PREFIX}{block}" in str(focus)
+    # nothing left open: «Sí, intentar» of the same block no longer charges
+    [e async for e in ClipWaitState.confirm_retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    assert done == []
+
+
+def test_no_question_when_today_has_none_left() -> None:
+    state = ClipWaitState()
+    state.day_left = 0
+    assert ClipWaitState.ask_retry.fn(state, "b") is None and state.confirm_block == ""
+
+
+@pytest.mark.parametrize("retry", [False])
+async def test_remove_runs_only_what_the_card_offers(
+    retry: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    done: list[tuple[UUID, UUID]] = []
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    monkeypatch.setattr(wait_module, "remove_clip_avatar", lambda t, u, c, b: done.append((c, b)))
+    state = ClipWaitState()
+    proxy = _WaitProxy(state)
+    state.blocks = [{**_failed_row(clip, block), "remove": ""}]
+    [e async for e in ClipWaitState._act(proxy, clip, block, retry)]  # type: ignore[arg-type]
+    assert done == []
+    state.blocks = [_failed_row(clip, block)]
+    events = [e async for e in ClipWaitState._act(proxy, clip, block, retry)]  # type: ignore[arg-type]
+    assert done == [(UUID(clip), UUID(block))] and state.announcement == vm.REMOVED_LINE
+    assert ClipWaitState.watch in events
+
+
+async def test_an_action_refused_says_the_servers_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+
+    def refused(*a: object) -> None:
+        raise ClipAvatarRefused("clip_not_waiting", server.CLIP_NOT_WAITING_TEXT)
+
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", refused)
+    state = ClipWaitState()
+    state.blocks = [_failed_row(clip, block)]
+    [e async for e in ClipWaitState._act(_WaitProxy(state), clip, block, True)]  # type: ignore[arg-type]
+    assert state.announcement == server.CLIP_NOT_WAITING_TEXT
+    assert vm.action_refusal_text(RuntimeError("x")) == vm.ACTION_FAILED
+
+
+# -- the provider's wrappers ---------------------------------------------------------------------
+
+
+def test_the_provider_reads_with_a_service_double(presenter_on: None) -> None:
+    service = SimpleNamespace(
+        avatar_daily_left=lambda tenant_id: (1, 3),
+        brand_avatar_ready=lambda tenant_id, brand_id: True,
+        avatar_quota=lambda tenant_id, brand_id: None,
+    )
+    reads = provider.clip_avatar_reads(_TENANT, _BRAND, service=service)
+    assert reads.enabled == {"presenter": True, "animated": False}
+    assert (reads.used, reads.cap, reads.brand_ready, reads.read) == (1, 3, True, True)
+
+    def broken(**kw: object) -> None:
+        raise RuntimeError("down")
+
+    unread = provider.clip_avatar_reads(
+        _TENANT, _BRAND, service=SimpleNamespace(avatar_daily_left=broken)
+    )
+    assert unread.read is False  # our own failure never stops «+ Avatar»
+    assert provider.clip_avatar_day(_TENANT, service=service) == (1, 3)
+    assert (
+        provider.clip_avatar_day(_TENANT, service=SimpleNamespace(avatar_daily_left=broken)) is None
+    )
+
+
+def test_a_failed_avatar_shows_its_words_its_buttons_and_until_when(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import qualify_api.planner.composition as planner
+
+    monkeypatch.setattr(planner, "tenant_timezone", lambda tenant_id: "America/Bogota")
+    wait = _wait("block_failed", block_state="failed", actions=("retry", "remove"))
+    read = provider.clip_waits(
+        _TENANT, [str(wait.clip_id), "not-an-id"],
+        service=SimpleNamespace(clip_wait=lambda tenant_id, clip_id: wait),
+    )  # fmt: skip
+    (item,) = read.values()
+    assert item["card"]["until"] == (
+        "Si no eliges antes del sábado 28 de noviembre a las 3:40 p. m., no armamos este "
+        "video y no se cobran los avatares."
+    )
+    (row,) = item["blocks"]
+    assert row["name"] == "Avatar 1 · Presentador" and row["text"] == server.BLOCK_TIMEOUT_TEXT
+    assert (row["retry"], row["remove"]) == ("1", "1")
+    assert (
+        provider.clip_waits(
+            _TENANT, [str(uuid4())], service=SimpleNamespace(clip_wait=lambda **_: None)
+        )
+        == {}
+    )
+
+
+def test_the_provider_actions_go_to_the_service() -> None:
+    clip, block = uuid4(), uuid4()
+    seen: list[dict[str, object]] = []
+    service = SimpleNamespace(
+        retry_block=lambda **kw: seen.append(kw) or kw["block_id"],
+        remove_block=lambda **kw: seen.append(kw) or True,
+    )
+    assert provider.retry_clip_avatar(_TENANT, _USER, clip, block, service=service) == block
+    assert provider.remove_clip_avatar(_TENANT, _USER, clip, block, service=service) is True
+    expected = {"tenant_id": _TENANT, "user_id": _USER, "clip_id": clip, "block_id": block}
+    assert seen == [expected, expected]
+
+
+# -- FAILURE_INFO ----------------------------------------------------------------------------
+
+
+def test_avatar_block_failed_has_its_words_and_a_way_out() -> None:
+    label, action, route = FAILURE_INFO[server.AVATAR_BLOCK_FAILED]
+    assert "No se cobró nada de los avatares" in label
+    assert action == "Crear el video de nuevo" and route == "/create"
+    failure = failure_vm(server.AVATAR_BLOCK_FAILED)
+    assert failure is not None and not failure.label.startswith("Falló la generación (")
