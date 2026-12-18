@@ -23,7 +23,7 @@ last one):
 2. **downloading** (only when no source is stored yet): a URL read more than 20 h ago, or
    past the expiry the CDN signed, fails `source_expired` WITHOUT a request. Otherwise
    `reel_analysis_source.download_source` (CDN hosts only, no redirects, ≤ 80 MiB, chunks
-   to a temp file, sha256 on the fly), `remux_video_only` (≤ 60 s, no audio, no re-encode),
+   to a temp file, sha256 on the fly), `remux_source` (≤ 60 s, video + audio, no re-encode),
    `source_purge_after = now + 30 d` (F9) written on the row BEFORE the upload (VE-12: an
    object whose next UPDATE never lands is still purged), upload through the PUBLIC door
    to `public/reel-analyses/…/source/source.mp4`, then ONE UPDATE records key, hash, size,
@@ -384,7 +384,7 @@ def _download(
     try:
         with _http(worker) as client:
             got = src.download_source(record.network, url, raw, client=client)
-        facts = src.remux_video_only(raw, remuxed)
+        facts = src.remux_source(raw, remuxed)
     except src.SourceError as error:
         logger.info(
             "reel analysis %s: source %s (%s, %s)",
@@ -412,9 +412,9 @@ def _download(
             written = worker.gate.put_public_if_absent(key, body, SOURCE_CONTENT_TYPE)
         if not written:
             stored_size = worker.gate.public_size(key)
-            if stored_size != remuxed.stat().st_size:
-                # The stored object is not this download: its hash, fps and interval must
-                # not be recorded as if they described it. The bucket refuses overwrites.
+            if worker.describe is not None and stored_size != remuxed.stat().st_size:
+                # The describing lane must not record the hash, fps and interval of this
+                # download as if they described another object. The bucket refuses overwrites.
                 logger.warning(
                     "reel analysis %s: stored source is %d bytes, this download %d; not recorded",
                     record.id,
@@ -422,7 +422,14 @@ def _download(
                     remuxed.stat().st_size,
                 )
                 return _settle_error(worker, claimed, ERROR_SOURCE_UNAVAILABLE, retryable=True)
-            logger.info("reel analysis %s: source already stored (same size), kept", record.id)
+            # Download-only lane: a copy stored before the audio was kept (other size) is
+            # accepted as it is, so old silent copies do not retry in a loop.
+            logger.info(
+                "reel analysis %s: source already stored (%d bytes, this download %d), kept",
+                record.id,
+                stored_size,
+                remuxed.stat().st_size,
+            )
     except Exception:
         logger.exception("reel analysis %s: storing the source failed", record.id)
         return _settle_error(worker, claimed, None, retryable=True)

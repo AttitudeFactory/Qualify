@@ -11,8 +11,9 @@ The signed CDN URL is UNTRUSTED input — since 0119 the screen may insert it �
 - **Never logged**: errors carry a stable code and, at most, the host — the signed URL
   stays out of every log line (RN3).
 
-Then `remux_video_only` copies the video stream's packets — no decode, no re-encode, no
-audio — up to 60 s into a new MP4 (§13.2: the `edit` window is re-encoded by `cut_window`
+Then `remux_source` copies the video stream's packets and the first audio stream's, when
+there is one — no decode, no re-encode — up to 60 s into a new MP4 (§13.2: the `edit`
+window is re-encoded, without audio, by `cut_window`
 anyway, so normalizing the whole source would be CPU spent for nothing), and reads the
 facts the row records. A source outside Seedance's aspect limits, or at a frame rate the
 cut cannot bring into Seedance's 24–60 fps unnoticed (`_EDIT_FPS`), is still analysed; it
@@ -202,11 +203,21 @@ def _rate(stream: object) -> Fraction | None:
     return None
 
 
-def remux_video_only(
+def remux_source(
     src: Path, dst: Path, *, max_seconds: float = MAX_ANALYSED_SECONDS
 ) -> RemuxedSource:
-    """Copy the first video stream's packets of `src` into `dst` (MP4), up to `max_seconds`
-    from its first packet; no audio, no decode except one frame to prove it plays."""
+    """`_remux` with the audio; if that fails, again with the video alone — the copy is
+    never lost for the sake of its sound (a codec MP4 refuses, odd timestamps)."""
+    try:
+        return _remux(src, dst, max_seconds, with_audio=True)
+    except SourceError:
+        return _remux(src, dst, max_seconds, with_audio=False)
+
+
+def _remux(src: Path, dst: Path, max_seconds: float, *, with_audio: bool) -> RemuxedSource:
+    """Copy the first video stream's packets of `src`, and the first audio stream's when it
+    has one, into `dst` (MP4), up to `max_seconds` from the first video packet; no re-encode,
+    no decode except one frame to prove it plays. Every fact comes from the video stream."""
     import av  # noqa: PLC0415 — lazy, like every PyAV use
 
     try:
@@ -214,6 +225,7 @@ def remux_video_only(
             if not inp.streams.video:
                 raise SourceError(ERROR_SOURCE_UNREADABLE, "the file has no video stream")
             stream = inp.streams.video[0]
+            sound = inp.streams.audio[0] if with_audio and inp.streams.audio else None
             width = int(stream.codec_context.width or 0)
             height = int(stream.codec_context.height or 0)
             rate = _rate(stream)
@@ -225,21 +237,39 @@ def remux_video_only(
             first = last = None
             with av.open(os.fspath(dst), "w", format="mp4") as out:
                 copy = out.add_stream_from_template(stream)
-                for packet in inp.demux(stream):
+                sound_copy = out.add_stream_from_template(sound) if sound is not None else None
+                video_done = False
+                sound_done = sound is None
+                wanted = (stream,) if sound is None else (stream, sound)
+                for packet in inp.demux(*wanted):
                     if packet.dts is None or packet.size == 0:
                         continue
-                    at = float(packet.dts * stream.time_base)
-                    if first is None:
-                        first = at
-                    if at - first >= max_seconds:
+                    if packet.stream is sound:
+                        # audio is kept from the first video packet on, never before it
+                        at = float(packet.dts * sound.time_base)
+                        if first is None or at < first:
+                            continue
+                        if at - first >= max_seconds:
+                            sound_done = True
+                        else:
+                            packet.stream = sound_copy
+                            out.mux(packet)
+                    else:
+                        at = float(packet.dts * stream.time_base)
+                        if first is None:
+                            first = at
+                        if at - first >= max_seconds:
+                            video_done = True
+                        else:
+                            if packet.pts is not None:
+                                end = float(packet.pts * stream.time_base) - first
+                                if packet.duration:
+                                    end += float(packet.duration * stream.time_base)
+                                last = end if last is None else max(last, end)
+                            packet.stream = copy
+                            out.mux(packet)
+                    if video_done and sound_done:
                         break
-                    if packet.pts is not None:
-                        end = float(packet.pts * stream.time_base) - first
-                        if packet.duration:
-                            end += float(packet.duration * stream.time_base)
-                        last = end if last is None else max(last, end)
-                    packet.stream = copy
-                    out.mux(packet)
             if first is None or width <= 0 or height <= 0:
                 raise SourceError(ERROR_SOURCE_UNREADABLE, "the video has no frames")
         with av.open(os.fspath(dst)) as check:
@@ -277,7 +307,7 @@ __all__ = [
     "RemuxedSource",
     "SourceError",
     "download_source",
-    "remux_video_only",
+    "remux_source",
     "url_expires_at",
     "url_host",
     "url_is_stale",
