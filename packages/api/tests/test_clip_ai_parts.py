@@ -49,10 +49,14 @@ from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 
 from . import test_video_pipeline_local as _local_tests
 from .test_clip_avatar import (
+    BOTH_ON,
     OWN_VIDEO,
+    PRESENTER_ON,
     BlockRepo,
+    RepoStore,
     _assemble,
     _piece,
+    _presenter,
     _video_with_sound_bytes,
     assembly_files,
 )
@@ -185,9 +189,16 @@ class World:
     clock: list[datetime]
 
 
-def _world(*, quota: bool = True, videos_used: int = 0, previews_used: int = 0) -> World:
+def _world(
+    *,
+    quota: bool = True,
+    videos_used: int = 0,
+    previews_used: int = 0,
+    env: dict[str, str] | None = None,
+) -> World:
     repo, dispatcher = PartsRepo(), RecordingDispatcher()
     store = PartsStore(repo)
+    avatar_store = RepoStore(repo)
     ledger = (
         InMemoryCreationsLedger(videos_used=videos_used, previews_used=previews_used)
         if quota
@@ -210,7 +221,11 @@ def _world(*, quota: bool = True, videos_used: int = 0, previews_used: int = 0) 
         clip_avatar_clock=lambda: clock[0],
         clip_avatar_sources=lambda tenant, keys: {},
     )
-    service = cap.ClipAiPartsService(content, parts_store=store, store=object(), env={})
+    avatar_store.ledger = ledger
+    service = cap.ClipAiPartsService(
+        content, parts_store=store, store=avatar_store, env=env if env is not None else {}
+    )
+    service.avatar_store = avatar_store  # type: ignore[attr-defined]
     return World(service, content, repo, store, dispatcher, ledger, beats, clock)
 
 
@@ -946,3 +961,170 @@ def test_ai_parts_and_character_scenes_together_are_refused_before_anything() ->
     )
     _nothing_written(world)
     assert world.store.reads == 0
+
+
+# ---------------------------------------------------------------------------
+# m-25354788 (ADR 50 §14): avatars and AI parts in the same «Crear»
+
+
+def _at(at: int = 0, **over: Any) -> ca.ClipAvatarPlacement:
+    return ca.ClipAvatarPlacement(block=_presenter(**over), at=at)
+
+
+def _mixed(world: World, *placements: ca.ClipAvatarPlacement, **kw: Any) -> cap.ClipWithAiParts:
+    brief = kw.pop("brief", None) or _clip((_own(4.0), _block(0, 5)), (_entry(5),))
+    return world.service.create_clip_with_ai_parts(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        user_id=USER_ID,
+        brief=brief,
+        avatar_blocks=placements or (_at(),),
+        **kw,
+    )
+
+
+def test_a_mixed_clip_is_born_in_one_call_parts_first_then_avatars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world(env=BOTH_ON)
+    segments = (_own(4.0), _block(1, 4), _own(3.0, OTHER), _block(0, 5))
+    brief = _clip(segments, (_entry(5), _entry(4)))
+    made = _mixed(world, _at(0), _at(2), brief=brief)
+    assert len(made.part_ids) == 2 and len(made.block_ids) == 2
+    # AI parts take 1..M in timeline order, the avatar M+1
+    assert [world.repo.parents[p] for p in made.part_ids] == [(made.clip_id, 1), (made.clip_id, 2)]
+    assert [world.repo.parents[b] for b in made.block_ids] == [(made.clip_id, 3), (made.clip_id, 4)]
+    plan = _brief_of(world, made.clip_id).media.clip_avatar_plan
+    assert [(e.slot, e.at) for e in plan] == [(3, 0), (4, 2)]
+    child = _brief_of(world, made.part_ids[0])
+    assert child.media.clip_avatar_plan == ()  # a child never carries the Clip's plan
+    # children first, the Clip last
+    assert [d for _, d in world.dispatcher.calls] == [*made.part_ids, *made.block_ids, made.clip_id]
+    assert _brief_of(world, made.block_ids[0]).media.clip_avatar_block
+
+
+def test_a_mixed_clip_charges_once_the_clip_and_a_preview_per_part_avatars_at_zero() -> None:
+    world = _world(env=BOTH_ON)
+    made = _mixed(world)
+    assert world.ledger is not None
+    rows = {draft: row for (draft, _), row in world.ledger.rows.items()}
+    assert set(rows) == {made.clip_id, *made.part_ids, *made.block_ids}
+    assert rows[made.part_ids[0]].price.videos == 1
+    assert rows[made.block_ids[0]].price.videos == 0
+    assert rows[made.clip_id].price.request_kind == "local_video"
+
+
+def test_the_same_request_key_gives_the_same_mixed_clip_and_dispatches_nothing_more() -> None:
+    world = _world(env=BOTH_ON)
+    key = uuid4()
+    first = _mixed(world, request_key=key)
+    calls = len(world.dispatcher.calls)
+    assert _mixed(world, request_key=key) == first
+    assert len(world.dispatcher.calls) == calls and len(world.repo.drafts) == 3
+
+
+def test_a_video_of_avatars_and_ai_parts_only_is_allowed_and_avatars_alone_is_not() -> None:
+    """ADR 50 §14.6 (P5): an AI part counts as the owner's own material."""
+    world = _world(env=BOTH_ON)
+    only_parts = _clip((_block(0, 5),), (_entry(5),))
+    made = _mixed(world, brief=only_parts)
+    assert len(made.part_ids) == 1 and len(made.block_ids) == 1
+    alone = _world(env=BOTH_ON)
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        alone.service.create_clip_with_blocks(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            user_id=USER_ID,
+            brief=_clip((_own(2.0),), ()),
+            blocks=(_at(),),
+        )
+    assert refused.value.code == "avatar_needs_own_media"
+
+
+def test_a_mixed_clip_needs_both_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _world(env={})  # the avatar kinds are off
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        _mixed(world)
+    assert refused.value.code == "switched_off"
+    _nothing_written(world)
+    monkeypatch.setenv(CLIP_AI_PARTS_SWITCH, "off")
+    world = _world(env=BOTH_ON)
+    with pytest.raises(RecipeRefused) as off:
+        _mixed(world)
+    assert {p.code for p in off.value.problems} == {"switched_off"}
+    _nothing_written(world)
+    world = _world(env=PRESENTER_ON)  # the kind asked for is the one that matters
+    monkeypatch.setenv(CLIP_AI_PARTS_SWITCH, "on")
+    with pytest.raises(ca.ClipAvatarRefused):
+        _mixed(world, _at(0, kind="animated"))
+    _nothing_written(world)
+
+
+def test_the_clips_avatar_plan_is_never_the_clients() -> None:
+    world = _world(env=BOTH_ON)
+    plan = (ca.ClipAvatarSlot(slot=1, at=0, seconds_estimate=3),)
+    with pytest.raises(ValueError, match="server's to write"):
+        _mixed(world, brief=_clip(clip_avatar_plan=plan))
+    _nothing_written(world)
+
+
+@pytest.mark.parametrize("what", ["too_many_blocks", "too_long", "too_many_segments", "children"])
+def test_a_mixed_clip_keeps_every_cap(what: str) -> None:
+    world = _world(env=BOTH_ON)
+    placements: tuple[ca.ClipAvatarPlacement, ...] = (_at(),)
+    brief = _clip((_own(4.0), _block(0, 5)), (_entry(5),))
+    if what == "too_many_blocks":
+        placements = (_at(), _at(), _at(), _at())
+    elif what == "too_long":
+        placements = (_at(script="Hola. " * 120),)
+    elif what == "too_many_segments":
+        segments = (*(_own(1.0) for _ in range(7)), _block(0, 5))
+        brief = _clip(segments, (_entry(5),))
+    else:  # 4 AI parts + 3 avatars: 7 AI children
+        segments = (_own(4.0), *(_block(n, 3) for n in range(4)))
+        brief = _clip(segments, tuple(_entry(3) for _ in range(4)))
+        placements = (_at(), _at(), _at())
+    with pytest.raises((ca.ClipAvatarRefused, RecipeRefused)) as refused:
+        _mixed(world, *placements, brief=brief)
+    if what == "children":
+        assert "too_many_ai_children" in {p.code for p in refused.value.problems}
+    else:
+        assert refused.value.code == what
+    _nothing_written(world)
+
+
+def test_a_mixed_clip_respects_the_avatars_daily_cap_and_the_months_video() -> None:
+    world = _world(env=BOTH_ON)
+    world.service.avatar_store.capped = True  # type: ignore[attr-defined]
+    world.service.avatar_store.blocks_made_today = lambda **_: ca.AVATAR_DAILY_CAP  # type: ignore[attr-defined,method-assign]
+    with pytest.raises(ca.AvatarDailyCapReached):
+        _mixed(world)
+    _nothing_written(world)
+    poor = _world(env=BOTH_ON, videos_used=10_000)
+    with pytest.raises(NotEnoughCreations):
+        _mixed(poor)
+    _nothing_written(poor)
+
+
+def test_a_mixed_clip_without_a_preview_for_every_part_charges_nothing() -> None:
+    from qualify_creative.creations import load_weights
+
+    world = _world(env=BOTH_ON, previews_used=load_weights().monthly_preview_quota - 1)
+    with pytest.raises(NotEnoughCreations):  # two parts, one vista previa left
+        _mixed(world, brief=_clip())
+    _nothing_written(world)
+
+
+def test_create_clip_with_blocks_refuses_a_clip_that_has_ai_parts() -> None:
+    world = _world(env=BOTH_ON)
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        world.service.create_clip_with_blocks(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            user_id=USER_ID,
+            brief=_clip((_own(4.0), _block(0, 5)), (_entry(5),)),
+            blocks=(_at(),),
+        )
+    assert refused.value.code == "avatar_with_ai_parts"
+    assert refused.value.owner_message == ca.AI_PARTS_ENTRY_TEXT
+    _nothing_written(world)
