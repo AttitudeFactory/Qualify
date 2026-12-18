@@ -411,12 +411,23 @@ def _download(
             # refuses overwrites, and the remux of the same reel is the same file.
             written = worker.gate.put_public_if_absent(key, body, SOURCE_CONTENT_TYPE)
         if not written:
-            # Same analysis, same reel, same video packets: a copy stored before the audio
-            # was kept (other size) is accepted as it is — the bucket refuses overwrites.
+            stored_size = worker.gate.public_size(key)
+            if worker.describe is not None and stored_size != remuxed.stat().st_size:
+                # The describing lane must not record the hash, fps and interval of this
+                # download as if they described another object. The bucket refuses overwrites.
+                logger.warning(
+                    "reel analysis %s: stored source is %d bytes, this download %d; not recorded",
+                    record.id,
+                    stored_size,
+                    remuxed.stat().st_size,
+                )
+                return _settle_error(worker, claimed, ERROR_SOURCE_UNAVAILABLE, retryable=True)
+            # Download-only lane: a copy stored before the audio was kept (other size) is
+            # accepted as it is, so old silent copies do not retry in a loop.
             logger.info(
                 "reel analysis %s: source already stored (%d bytes, this download %d), kept",
                 record.id,
-                worker.gate.public_size(key),
+                stored_size,
                 remuxed.stat().st_size,
             )
     except Exception:
