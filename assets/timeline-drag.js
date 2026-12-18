@@ -1034,6 +1034,7 @@
       var secs = parseSecs(handle.getAttribute("data-tl-secs"));
       if (secs) {
         // m-25205615: an AI part not created yet — whole seconds, the part stays put
+        if (keyed && keyed.watch) keyed.watch.disconnect();
         keyed = null;
         t.secs = secs;
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
@@ -1299,7 +1300,11 @@
     secsFocusPaint(h);
     if (focusWatch) focusWatch.disconnect();
     focusWatch = new MutationObserver(function () {
-      if (h.isConnected && !trim) secsFocusPaint(h);
+      if (!h.isConnected) {
+        focusWatch.disconnect();
+        return;
+      }
+      if (!trim) secsFocusPaint(h);
     });
     focusWatch.observe(h, { attributes: true, attributeFilter: ["aria-valuenow", "aria-valuemax"] });
   });

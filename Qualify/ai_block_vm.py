@@ -541,8 +541,13 @@ HANDLE_UNDO: Final = "undo"
 HANDLE_SETTLE: Final[Mapping[str, str]] = {"settle-start": "start", "settle-end": "end"}
 HANDLE_WHATS: Final = frozenset({*HANDLE_RELEASE, HANDLE_STEP, HANDLE_UNDO, *HANDLE_SETTLE})
 #: The live lines when a bar is released (or, with the keyboard, left).
-HANDLES_LINE = "La parte con IA {n} dura {s} s. Lo que viene después se corrió."
-JOIN_CUT_LINE = "La unión con {other} pasó a «Corte»: en {s} s no cabe el {kind}."
+HANDLES_LINE = "La parte con IA {n} dura {s} s."
+#: …and, when something comes after the part, that it slid (not said for the last block).
+HANDLES_SLID = " Lo que viene después se corrió."
+JOIN_CUT_LINE = (
+    "La unión con {other} pasó a «Corte»: en {s} s no cabe el {kind}. "
+    "Para volverlo a poner, alarga la parte."
+)
 
 
 def max_seconds(seconds: int, clip_seconds: float) -> int:
@@ -1596,10 +1601,18 @@ def the_block(label: str) -> str:
     return f"el {word}" if label.startswith("Video") else f"la {word}"
 
 
-def handles_line(n: int, seconds: int) -> str:
+def handles_line(n: int, seconds: int, *, last: bool = False) -> str:
     """The live line when a bar of the part is released: «La parte con IA 2 dura 7 s. Lo
-    que viene después se corrió.»"""
-    return HANDLES_LINE.format(n=n, s=seconds)
+    que viene después se corrió.» — without the second sentence when the part is the last
+    block of the video (`last`: nothing comes after it)."""
+    line = HANDLES_LINE.format(n=n, s=seconds)
+    return line if last else line + HANDLES_SLID
+
+
+def seconds_editable(state: PartState | str | None) -> bool:
+    """The bars change the whole seconds only while the part is not created — the same
+    criterion `track_block` uses to say `handles == "seconds"`."""
+    return _STATE_KEYS[state_of(state)] in SECONDS_HANDLES
 
 
 def join_cut_line(other: str, seconds: int, kind: str) -> str:

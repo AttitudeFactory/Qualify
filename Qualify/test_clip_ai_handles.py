@@ -86,8 +86,15 @@ def test_the_live_lines_name_the_part_and_the_block_on_the_other_side_of_the_joi
     assert vm.the_block("Video 2") == "el video 2"
     assert vm.the_block("Foto 1") == "la foto 1"
     assert vm.join_cut_line("el video 2", 1, "fundido") == (
-        "La unión con el video 2 pasó a «Corte»: en 1 s no cabe el fundido."
+        "La unión con el video 2 pasó a «Corte»: en 1 s no cabe el fundido. "
+        "Para volverlo a poner, alarga la parte."
     )
+
+
+def test_the_last_block_of_the_video_has_nothing_after_it_to_slide() -> None:
+    assert vm.handles_line(2, 7, last=True) == "La parte con IA 2 dura 7 s."
+    assert "se corrió" not in vm.handles_line(2, 7, last=True)
+    assert vm.handles_line(2, 7, last=False).endswith("Lo que viene después se corrió.")
 
 
 def test_the_joins_rule_is_the_editors_own_plus_the_blocks_free_frames() -> None:
@@ -247,6 +254,81 @@ def test_the_keys_leave_the_joins_until_the_focus_leaves_the_bar() -> None:
     CreativeState.drop_clip_block.fn(state, block, "settle-start", 0)
     assert state.clip_block_joins == {after: joins.FADE}  # the start bar: its own join first
     assert "pasó a «Corte»" in state.clip_edit_notice
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_the_keys_say_their_line_once_when_the_focus_leaves_not_at_each_key() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    state.clip_edit_notice = ""
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    assert _seconds(state) == 7
+    assert state.clip_edit_notice == ""  # silent while the keys go
+    CreativeState.drop_clip_block.fn(state, block, "settle-end", 0)
+    assert state.clip_edit_notice.startswith(vm.handles_line(1, 7))
+    # a mouse release keeps saying its line at once
+    CreativeState.drop_clip_block.fn(state, block, "end", 4)
+    assert state.clip_edit_notice.startswith(vm.handles_line(1, 4))
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_the_last_block_of_the_video_does_not_say_what_follows_slid() -> None:
+    state = _state()
+    block = _add(state, 999.0)  # at the end: nothing comes after it
+    assert state._clip_tl_media()[-1]["id"] == block
+    CreativeState.drop_clip_block.fn(state, block, "end", 8)
+    assert state.clip_edit_notice.startswith("La parte con IA 1 dura 8 s.")
+    assert "se corrió" not in state.clip_edit_notice
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_join_cut_when_the_focus_leaves_is_a_change_like_a_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    after = state._clip_tl_media()[2]["id"]
+    state.clip_block_joins = {block: joins.FADE, after: joins.FADE}
+    state.clip_join_seconds = {block: 0.5, after: 0.5}
+    CreativeState.drop_clip_block.fn(state, block, "step", -99)
+    seen: list[int] = []
+    real = CreativeState._clip_edit_changed
+    monkeypatch.setattr(
+        CreativeState,
+        "_clip_edit_changed",
+        lambda self, before: (seen.append(1), real(self, before))[1],
+    )
+    CreativeState.drop_clip_block.fn(state, block, "settle-start", 0)
+    assert state.clip_block_joins == {after: joins.FADE}
+    assert seen  # undo and the preview hear of it, as with a release
+    assert "pasó a «Corte»" in state.clip_edit_notice
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_bar_event_on_a_part_already_created_changes_nothing() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    state.clip_ai_parts = [{**state.clip_ai_parts[0], "state": "ready"}]
+    assert _row(state)["handles"] == ""
+    assert _row(state)["secs_data"] == ""
+    state.clip_edit_notice = ""
+    for what, value in (("end", 9), ("start", 2), ("step", 2), ("undo", 0), ("settle-end", 0)):
+        CreativeState.drop_clip_block.fn(state, block, what, value)
+        assert _seconds(state) == 5
+    assert state.clip_edit_notice == ""
+    assert state._clip_ai_secs_before == {}
+
+
+@pytest.mark.usefixtures("bars_on")
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_bar_event_with_a_number_that_is_not_one_does_nothing(value: float) -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    for what in ("end", "start", "step"):
+        CreativeState.drop_clip_block.fn(state, block, what, value)
+        assert _seconds(state) == 5
+    assert state._clip_ai_secs_before == {}
 
 
 @pytest.mark.usefixtures("bars_on")

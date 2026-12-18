@@ -36,8 +36,8 @@ JS propio (`tiradores.js`): datos en `SCENES`, nodos con `createElement`/`textCo
 | T3 | Globo: «{n} s · {desde} a {hasta}» (+ «· se crea de 4 s» bajo 4 s) antes; «Usas {n} s de {m} s» después; en un tope, el motivo. | Propuesta |
 | T4 | Después de crear, los tiradores mueven `trim_start_s`/`trim_end_s` de ½ en ½ s, dentro de lo creado, con al menos 1 s. **Se detienen donde termina lo creado** con el globo «Hasta aquí llega lo que se creó»; para más, se rehace la parte. | **Firmado por Deivid (2026-12-18)**, respuesta 2-A |
 | T5 | Lo que queda fuera: rayado con «No se usa» en la pista mientras se arrastra; siempre en la tira del panel. | Propuesta |
-| T6 | **Uniones:** la regla es la del servidor (`transition_room_problems`): el fundido de entrada de la parte más el de entrada de la siguiente no pueden pasar de lo que dura la parte; si son iguales, cabe. Si deja de caber, pasa a «Corte» el del lado del tirador que se movió. **Cuenta lo que hay al soltar**; mientras dura el arrastre, el fundido vuelve si vuelve a caber. **Con teclado cuenta al salir del tirador (blur), no con cada flecha.** | **Firmado por Deivid (2026-12-18)**, respuesta 3-A. La regla se corrigió con el servidor: antes el mockup decía «suman menos que la parte» |
-| T7 | Teclado de los tiradores: antes de crear el valor son los segundos (→/↑ alarga en los dos); después, el segundo dentro de lo creado (→/↑ más tarde). Inicio/Fin a los topes; Escape suelta. | Propuesta |
+| T6 | **Uniones:** regla del editor (`room_problems`): el fundido de entrada, el de la siguiente y 0,3 s propios de la parte no pueden pasar de lo que dura la parte. Con dos fundidos de 0,5 s, la parte necesita 2 s. Cambio sobre lo firmado (era «si son iguales, cabe»), decidido el 2026-12-18 para que el tirador diga lo mismo que el panel de la unión. Si deja de caber, pasa a «Corte» el del lado del tirador que se movió. **Cuenta lo que hay al soltar**; mientras dura el arrastre, el fundido vuelve si vuelve a caber. **Con teclado cuenta al salir del tirador (blur), no con cada flecha.** | **Firmado por Deivid (2026-12-18)**, respuesta 3-A. La regla se corrigió con el servidor: antes el mockup decía «suman menos que la parte» |
+| T7 | Teclado de los tiradores: antes de crear el valor son los segundos (→/↑ alarga en los dos); después, el segundo dentro de lo creado (→/↑ más tarde). Inicio/Fin a los topes; Escape deshace lo que hiciste con las flechas. | Propuesta |
 | T8 | Panel: antes, «Cuánto dura en tu video» con «− 1 s / + 1 s»; después, «Qué parte del video usar» (tira), «Correr» con «← ½ s / ½ s →», «Empieza» y «Termina» con «− ½ s / + ½ s», y «Recortar es gratis: no usa segundos de tu mes.» | Propuesta |
 | T9 | Referencias plegadas o desplegadas siguen a su parte y toman su largo (#897, #892). | Sin cambio de regla |
 | T10 | **Correr el tramo** (después de crear, con la parte elegida): arrastrar el **centro** corre lo que se usa sin cambiar cuánto dura (nada se corre en la pista, gratis); la parte se mueve **agarrándola de la cápsula** del modo. Con ratón: cursor ↔ y aviso «Mueve qué tramo se usa» sobre el cuerpo; mano y «Mueve la parte» sobre la cápsula; globo «Mueve qué tramo se usa · {desde} a {hasta}» mientras se arrastra. El tramo sigue al dedo: a la derecha usa segundos más tarde. | **Firmado por Deivid (2026-12-18)**, respuesta 4-B. Cómo se ve y se hace: propuesta |
@@ -147,11 +147,11 @@ Verificado por `lector` en `origin/main`, 2026-12-18.
    `service.py:5219-5259` (`_videos_of`), `:5076` (`charge_videos_many`), `:5890-5915`
    (`parts_approval_videos`). **El aviso «usa 4 s de tu mes» es cierto.** El cobro no mira el largo
    real del archivo.
-6. **Uniones, regla confirmada** (`packages/api/src/qualify_api/creative/video_pipeline/recipe.py:612-632`):
+6. **Uniones, regla del editor** (`room_problems`: el fundido de entrada, el de la siguiente y 0,3 s propios de la parte no pueden pasar de lo que dura la parte; con dos fundidos de 0,5 s, la parte necesita 2 s. Cambio sobre lo firmado —era «si son iguales, cabe»—, decidido el 2026-12-18 para que el tirador diga lo mismo que el panel de la unión). El servidor (`packages/api/src/qualify_api/creative/video_pipeline/recipe.py:612-632`):
    `before` = fundido de entrada de la parte, `after` = fundido de entrada de la siguiente; error
    `transitions_longer_than_part` si `before + after > round(part_length * JOIN_FPS)` (igual se
-   permite). Fundido de 0,3 a 0,8 s (`packages/creative/src/qualify_creative/video/join.py:102-103`);
-   al juntar, `_fitting` lo cambia por un corte (`part_join.py` ~380). El mockup ya usa esta regla.
+   permite; el editor, además, pide los 0,3 s propios). Fundido de 0,3 a 0,8 s (`packages/creative/src/qualify_creative/video/join.py:102-103`);
+   al juntar, `_fitting` lo cambia por un corte (`part_join.py` ~380). El tirador usa la regla del editor.
    **Pendiente:** `part_length` es `part.seconds` (`recipe.py:246-249`), no el largo del recorte. Con
    una parte recortada a 1,5 s y `seconds` = 2, el servidor mediría 2 s. Conviene que mida el recorte
    cuando lo hay.

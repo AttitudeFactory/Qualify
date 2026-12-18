@@ -7973,7 +7973,13 @@ class CreativeState(rx.State):
         self._clip_ai_set_seconds(block, int(row["seconds"]) + step, side="end")
 
     def _clip_ai_set_seconds(
-        self, block: str, seconds: int, *, side: str = "", handles: bool = False
+        self,
+        block: str,
+        seconds: int,
+        *,
+        side: str = "",
+        handles: bool = False,
+        say: bool = True,
     ) -> bool:
         """The ONE way the whole seconds of an AI part change (m-25205615): «− 1 s» /
         «+ 1 s» of its panel and the two bars of the timeline both come here. Kept inside
@@ -7981,9 +7987,11 @@ class CreativeState(rx.State):
         and effects past the new end come in; the references and what comes after follow.
         `side` ("start" / "end"): the joins are judged now — the one on that side goes
         to «Corte» first when a transition no longer fits; "" leaves them (the keys of a
-        bar: they are judged when the focus leaves it). `handles`: the bars' live line."""
+        bar: they are judged when the focus leaves it). `handles`: the change comes from a
+        bar — refused for a part already created — and says the bars' live line; `say`
+        False leaves the live line alone (the keys: it is said when the focus leaves)."""
         plan = self._clip_ai_plan(block)
-        if not plan:
+        if not plan or (handles and not ai_block_vm.seconds_editable(self._clip_ai_state(block))):
             return False
         current = ai_block_vm.clamp_seconds(plan.get("seconds"))
         top = ai_block_vm.max_seconds(current, ai_block_vm.laid_seconds(self._clip_ai_segments()))
@@ -7994,14 +8002,29 @@ class CreativeState(rx.State):
         self._clip_fit_overlays()
         self._clip_effects_follow()
         self._clip_edit_changed(before)
+        if not say:
+            return True
         number = self._clip_ai_number(block)
         line = (
-            ai_block_vm.handles_line(number, seconds)
+            self._clip_ai_handles_line(block, seconds)
             if handles
             else ai_block_vm.seconds_line(number, seconds)
         )
         self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
         return True
+
+    def _clip_ai_state(self, block_id: str) -> str:
+        """The creation state of the AI part `block_id` names ("" = not created: the
+        only state a part has today; a created one will carry its `PartState` here)."""
+        at = self._clip_ai_index(block_id)
+        return str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+
+    def _clip_ai_handles_line(self, block: str, seconds: int) -> str:
+        """The bars' live line for the part `block`: it says the blocks after it slid only
+        when it is not the last block of the video."""
+        media = self._clip_tl_media()
+        last = bool(media) and media[-1]["id"] == block
+        return ai_block_vm.handles_line(self._clip_ai_number(block), seconds, last=last)
 
     def _clip_ai_fit_joins(self, block_id: str, side: str, seconds: int) -> list[str]:
         """What is on the timeline NOW decides (the owner's drop, or the focus leaving a
@@ -8044,7 +8067,11 @@ class CreativeState(rx.State):
         `assets/timeline-drag.js`): released at `number` seconds ("start" / "end"), a key
         (`step`: ±seconds), Escape (`undo`) or the focus leaving it (`settle-…`)."""
         plan = self._clip_ai_plan(block)
-        if not plan:
+        # review: a part already created has no seconds bars; a number that is not one
+        # (nan, inf) is no position
+        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
+            return
+        if not math.isfinite(number):
             return
         seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
         if what in ai_block_vm.HANDLE_RELEASE:
@@ -8052,16 +8079,24 @@ class CreativeState(rx.State):
             self._clip_ai_set_seconds(block, round(number), side=what, handles=True)
         elif what == ai_block_vm.HANDLE_STEP:
             self._clip_ai_secs_before.setdefault(block, seconds)
-            self._clip_ai_set_seconds(block, seconds + round(number), handles=True)
+            self._clip_ai_set_seconds(block, seconds + round(number), handles=True, say=False)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_ai_secs_before.pop(block, None)
             if back is not None:
-                self._clip_ai_set_seconds(block, back, handles=True)
+                self._clip_ai_set_seconds(block, back, handles=True, say=False)
         elif what in ai_block_vm.HANDLE_SETTLE:
-            self._clip_ai_secs_before.pop(block, None)
+            # the focus left the bar: the joins are judged now, like the release of a drag
+            # (undo and preview follow), and the live line of the keys is said once
+            began = self._clip_ai_secs_before.pop(block, None)
+            before = self._clip_edit_snapshot()
             said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], seconds)
             if said:
-                self.clip_edit_notice = " ".join(said)
+                self._clip_edit_changed(before)
+            lines = []
+            if began not in (None, seconds):
+                lines.append(self._clip_ai_handles_line(block, seconds))
+            if lines or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*lines, *said]))
 
     def _clip_ai_next_id(self, block_id: str) -> str:
         """The id of the AI part right after `block_id` on the timeline ("" = none, or
@@ -10836,6 +10871,7 @@ class CreativeState(rx.State):
                         start_s=float(row["start"]),
                         poster=self._clip_ai_poster(plan, int(item.get("entry") or 0)),  # type: ignore[call-overload]
                         has_product=self._clip_has_product(),
+                        state=self._clip_ai_state(str(item["id"])),
                         clip_seconds=laid,
                         before_frames=clip_joins_vm.frames_of(item.get("join_s")),
                         after_frames=clip_joins_vm.frames_of(item.get("tail_s")),

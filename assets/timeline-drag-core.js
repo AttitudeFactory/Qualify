@@ -613,10 +613,11 @@
     return 0;
   }
 
-  /* The server's rule (`transition_room_problems`, recipe.py): the transition INTO the part
-     (`before`) plus the one into the next block (`after`) — frames at `fps` — may not pass
-     what the part lasts (`length` s). Equal fits; `free` more frames the part keeps of its
-     own (0 here; the editor's blocks ask for 9). */
+  /* The editor's rule (`room_problems`, Deivid 2026-12-18; the server's own is
+     `transition_room_problems`, recipe.py): the transition INTO the part (`before`), the one
+     into the next block (`after`) — frames at `fps` — and `free` more frames of its own (the
+     editor's blocks ask for 9, 0.3 s) may not pass what the part lasts (`length` s). Two
+     fades of 0.5 s need 2 s. It is a change over the signed «equal fits». */
   function joinsFit(opts) {
     var eaten = Math.max(num(opts.before), 0) + Math.max(num(opts.after), 0);
     if (eaten <= 0) return true;
