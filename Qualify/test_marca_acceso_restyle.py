@@ -183,3 +183,13 @@ def test_the_404_has_one_solid_44px_link_home() -> None:
     page = _rendered(not_found_index())
     assert _shown(NOT_FOUND_ACTION, page) and str(auth_pages.T.TAP) in page
     assert '"soft"' not in page and "—" not in page
+
+
+def test_elegir_negocio_has_three_faces_loading_failed_and_list() -> None:
+    page = _rendered(auth_pages.choose_business_index())
+    hydrated, empty = page.index("is_hydrated"), page.index("business_choices")
+    spinner, failed = page.index("Buscando tus negocios"), page.index("Reintentar")
+    list_ = page.index("Tus negocios")
+    # loading comes first and is the only face outside the «hydrated» branch
+    assert hydrated < spinner < empty < failed < list_
+    assert "status" in page[hydrated:empty]

@@ -29,8 +29,7 @@ from .ui import (
 from .ui import tokens as T
 
 CHOOSE_LOAD_FAILED = (
-    "No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: "
-    "tus negocios siguen ahí."
+    "No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: tus negocios siguen ahí."
 )
 
 
@@ -993,15 +992,27 @@ def choose_business_index() -> rx.Component:
         rx.text(CHOOSE_HELP, size="2", color=T.TEXT_MUTED),
         _error_banner(),
         rx.cond(
-            AuthState.business_choices.length() == 0,
-            # A list that came out empty is a failed read, never «no tienes negocios».
-            retry_callout(CHOOSE_LOAD_FAILED, rx.call_script("window.location.reload()")),
-            rx.vstack(
-                rx.foreach(AuthState.business_choices, _business_button),
+            ~rx.State.is_hydrated,
+            # Before the browser syncs, the state holds its defaults (an empty list): that
+            # is waiting, not a failed read.
+            rx.hstack(
+                loading_spinner("sm"),
+                rx.text("Buscando tus negocios…", size="2", color=T.TEXT_MUTED),
                 spacing="2",
-                width="100%",
-                role="group",
-                aria_label="Tus negocios",
+                align="center",
+                role="status",
+            ),
+            rx.cond(
+                AuthState.business_choices.length() == 0,
+                # Synced and still empty is a failed read, never «no tienes negocios».
+                retry_callout(CHOOSE_LOAD_FAILED, rx.call_script("window.location.reload()")),
+                rx.vstack(
+                    rx.foreach(AuthState.business_choices, _business_button),
+                    spacing="2",
+                    width="100%",
+                    role="group",
+                    aria_label="Tus negocios",
+                ),
             ),
         ),
         rx.cond(
