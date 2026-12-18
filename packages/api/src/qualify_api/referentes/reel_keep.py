@@ -382,7 +382,7 @@ def plan(sources: Sequence[IdeaSource], *, worker: Any, now: datetime) -> Plan:
     videos = 0
     for s in sources:
         row = worker.queue.get_by_key(s.network, s.post_id, ANALYSIS_VERSION)
-        if row is not None and row.source_key and row.source_purged_at is None:
+        if row is not None and row.source_key:  # stored, or purged: the real pass skips both
             continue
         if usable_video_url(s, now) is not None:
             videos += 1

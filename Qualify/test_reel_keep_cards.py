@@ -184,3 +184,14 @@ def test_reels_ideas_vm_stays_pure() -> None:
     assert not hasattr(vm, "reel_analysis")
     assert not hasattr(vm, "tenant_session")
     assert uuid4() != ANALYSIS
+
+
+@pytest.mark.parametrize("label", ["referente", "competidor"])
+def test_a_reviewed_reel_that_is_not_an_idea_plays_our_signed_copy(label: str) -> None:
+    """Criterion 7: an inspiration or competitor reel (not an idea) with its video in R2
+    plays `/avatar/source/…`, never the network's embed, once the CDN link died."""
+    reel = _reel("DecE2c8x7c_")
+    card = vm.more_card(ReviewedReel(reel, _verdict(reel), label), now=READ + timedelta(days=3))
+    (shown,) = vm.with_stored_videos([card], {("instagram", "DecE2c8x7c_"): ANALYSIS})
+    assert shown["play"].startswith("/avatar/source/instagram/DecE2c8x7c_/")
+    assert shown["play"] != shown["embed"]

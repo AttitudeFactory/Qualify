@@ -437,7 +437,14 @@ class DiscoverAccountsState(rx.State):
                 if not vm.shown_after_bring(account, outcome.reels, context.rubro, now=now):
                     continue
                 card = vm.new_account_card(account, outcome.reels, now=now)
-                if card is not None and card["account_key"] in self._order:
+            if card is None:
+                continue
+            # m-25205412: the cards that arrive late read the R2 copy like the first ones
+            (card,) = await asyncio.to_thread(provider.with_stored_videos, tenant_id, [card])
+            async with self:
+                if not await _still_mine(self, load_id, tenant_id):
+                    return
+                if card["account_key"] in self._order:
                     order = {k: i for i, k in enumerate(self._order)}
                     self.cards = sorted(
                         [*self.cards, card], key=lambda c: order.get(c["account_key"], 0)

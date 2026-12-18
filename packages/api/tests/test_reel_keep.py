@@ -702,3 +702,36 @@ def test_a_purged_copy_is_skipped_not_counted_as_stored_or_queued(world: World) 
     v = again.videos
     assert (v.skipped, v.stored, v.queued, v.downloaded) == (12, 0, 0, 0)
     assert not any(name.endswith(".mp4") for name in world.cdn.asked)
+
+
+def test_the_cli_dry_run_does_not_count_a_purged_copy() -> None:
+    """The real pass skips a purged copy (FN3), so the dry run must not count its video."""
+    queue = InMemoryAnalysisStore()
+    at = datetime.now(UTC)
+    src = rr.IdeaSource(
+        network="instagram",
+        post_id="DABC3",
+        post_url="https://www.instagram.com/reel/DABC3/",
+        video_url=f"https://{CDN_HOST}/a.mp4",
+        video_url_at=at,
+    )
+    record, _ = queue.ensure(src, ANALYSIS_VERSION, at)
+    queue.put(replace(record, source_key="k", source_purged_at=at))
+
+    out = reel_keep.plan([src], worker=w.Worker(queue=queue, gate=None), now=at)
+
+    assert out.videos == 0
+
+
+def test_a_reviewed_non_idea_copies_its_video_without_a_model(world: World) -> None:
+    """`ideas=False` (reviewed reels only): the video lands in R2, describe stays off."""
+    brand = _brand(world, TENANT_A)
+    outcome = _run(world, TENANT_A, brand)
+    claude_calls = list(world.claude.reviewed)
+
+    report = _keep(world, TENANT_A, brand, outcome.run_id, ideas=False, download_now=50)
+
+    assert NoDescribe.calls == 0
+    assert report.videos.downloaded > 0 and list(world.claude.reviewed) == claude_calls
+    more = [(m.reel.network, m.reel.reel_id) for m in _shown(world, TENANT_A, brand).more]
+    assert stored_sources(TENANT_A, more, store=world.analyses)
