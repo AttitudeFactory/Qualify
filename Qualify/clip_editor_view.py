@@ -95,8 +95,12 @@ S = CreativeState
 
 #: The sound button's name while the sound is on (ED-01b's demo words).
 MUTE_LABEL = "Quitar sonido"
-#: Sizes the phone's preview to the room the step leaves (`assets/edit-room.js`).
+#: Measures what the preview and the bar need (`assets/edit-room.js`).
 ROOM_SCRIPT = "edit-room.js"
+#: React key prefixes of the timeline's hidden readers (siblings: their keys must differ).
+PLACEMENT_KEY_PREFIX = "placement:"
+STRIPS_KEY_PREFIX = "strips:"
+GUIDE_KEY_PREFIX = "guide:"
 
 
 def _preview() -> rx.Component:
@@ -302,13 +306,18 @@ def _topic_row() -> rx.Component:
     """ED-06 (design D21): with nothing chosen, ONE folded row under the timeline — «Tu
     video trata de: «…»» · «Cambiar», or «Cuenta de qué trata tu video: guía el texto.» ·
     «Escribir»."""
-    return rx.flex(
+    row = rx.flex(
         rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
         rx.text(
-            S.clip_topic_row, size="2", flex="1", min_width="0", class_name="q-edit__whole-value"
+            S.clip_topic_row,
+            size="2",
+            flex="1 1 12rem",
+            min_width="0",
+            class_name="q-edit__whole-value q-edit__topic-text",
         ),
         _topic_button(idea_vm.ROW_BUTTON_ID),
         align="center",
+        wrap="wrap",
         gap="0.75rem",
         width="100%",
         border=T.BORDER,
@@ -316,6 +325,8 @@ def _topic_row() -> rx.Component:
         padding="0.25rem 0.25rem 0.25rem 1rem",
         class_name="q-edit__topic-row",
     )
+    # the card's size container: under 28rem the button is full width (assets CSS)
+    return rx.box(row, class_name="q-insp-card")
 
 
 def _general_panel(general: rx.Component) -> rx.Component:
@@ -2204,15 +2215,29 @@ def _timeline_body() -> rx.Component:
     # EF-20 decision A: the Clip's placement advice is read with the timeline (only when
     # due: once per Clip, `load_clip_placement`), so «+ Texto» already knows where the
     # product shows and puts the new text where it does not cover it
-    reader = rx.box(display="none", key=S.clip_placement_videos, on_mount=S.load_clip_placement)
+    # m-25362402: each key has its own prefix — both are "" with no videos, and two
+    # sibling boxes with the same key make React warn about duplicate children
+    reader = rx.box(
+        display="none",
+        key=PLACEMENT_KEY_PREFIX + S.clip_placement_videos,
+        on_mount=S.load_clip_placement,
+    )
     # ED-11b: the frame strips' reader, mounted again when the Clip's videos change
-    strips = rx.box(display="none", key=S.clip_strip_videos, on_mount=S.watch_clip_frame_strips)
+    strips = rx.box(
+        display="none",
+        key=STRIPS_KEY_PREFIX + S.clip_strip_videos,
+        on_mount=S.watch_clip_frame_strips,
+    )
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
     # m-25188444: the reels the AI parts come from, read once each on the server (never
     # in a var), mounted again when the parts come from other reels
-    guides = rx.box(display="none", key=S.clip_ai_guide_key, on_mount=S.load_clip_ai_guides)
+    guides = rx.box(
+        display="none",
+        key=GUIDE_KEY_PREFIX + S.clip_ai_guide_key,
+        on_mount=S.load_clip_ai_guides,
+    )
     return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
 
 

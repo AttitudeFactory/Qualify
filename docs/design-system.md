@@ -724,6 +724,15 @@ apagado en producción (ADR 50 §6.1 #13).
 1. **Vista previa en secuencia** arriba (`edit_sequence_preview`, ED-01b): el video entero en
    orden, gratis y en el navegador, con **un solo reloj** compartido con la línea
    (`[data-edit-sync]`). Debajo del cuadro no va la hora: la única es la de la regla.
+   **Tamaño (m-25362402):** la vista previa tiene alto propio, que sale del alto de la pantalla y no del
+   ancho del paso: `min(62svh, 40rem)` en escritorio y, en el teléfono, casi todo el ancho útil con un
+   tope de 60svh; siempre 9:16, igual con la barra lateral abierta o cerrada. Con un bloque elegido
+   baja a 40svh para dejarle sitio a su panel, **solo cuando está apilada**; en el paso ancho el panel va
+   en el lateral y la vista previa conserva su tamaño. **Ya no va pegada** en ninguna disposición: con
+   62svh de alto, pegada bajo el encabezado no dejaba sitio y la pista pasaba por detrás. La vista previa,
+   la pista y la barra «Agregar» van en el flujo, en ese orden, y se desplaza la página; la pista nunca
+   queda detrás de la vista previa. Nada de esa columna lleva `z-index`. La tarjeta «Video de
+   inspiración» se ajusta a su contenido: en columna, el texto no tiene base de alto (`flex: 0 0 auto`).
 2. **Regla de segundos**, con la hora en texto.
 3. **Tres pistas**, siempre visibles y en este orden: «Fotos y videos», «Textos», «Efectos». Una
    pista vacía no desaparece: queda como una fila en blanco de la misma altura, sin texto de
@@ -2223,7 +2232,7 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 
 ### 11.12-q Historia 4: Promociones (m-25249767)
 
-Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resultados de un anuncio). Capturas antes y después, a 1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/promociones/`](mockups/rediseno-copilot-glass/capturas/promociones/). «Formularios» (`/promotions/forms`) y «¿Cuánto te conviene pagar por un cliente?» (`/promotions/perfil`) quedan para otra entrega.
+Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resultados de un anuncio). Capturas antes y después, a 1440 px y 375 px: [`mockups/rediseno-copilot-glass/capturas/promociones/`](mockups/rediseno-copilot-glass/capturas/promociones/). «Formularios» y «¿Cuánto te conviene pagar por un cliente?» están en §11.12-r.
 
 - Sin panel ni botón «Sugerencias»: el semáforo «Qué te recomendamos» ya va dentro del detalle del anuncio.
 - Lo primero de la lista son los anuncios, en `card_grid`; debajo, el plan del mes y, lado a lado, «¿Cuánto te conviene pagar por un cliente?» y «Formularios para clientes interesados», cada uno con su botón `soft`.
@@ -2234,6 +2243,18 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Los errores de una acción (actualizar, pausar, cambiar) van arriba del anuncio ya leído, sin ocultarlo.
 - Un solo botón sólido por pantalla: «Actualizar con Meta» (o «Cambiar imagen o texto» si Meta lo rechazó); el aumento que recomienda el semáforo, «Activar avisos» y las demás salidas son `soft`.
 - Ningún enlace envuelve un botón: los enlaces que parecen botón usan `button_link` con altura táctil de 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
+
+### 11.12-r Historia 4: Formularios y cuánto pagar por cliente (m-25249767)
+
+`/promotions/forms` («Formularios para clientes interesados») y `/promotions/perfil` («¿Cuánto te conviene pagar por un cliente?»). Capturas `antes|despues-{computador,celular}-{formularios,perfil}.png` en [`mockups/rediseno-copilot-glass/capturas/promociones/`](mockups/rediseno-copilot-glass/capturas/promociones/).
+
+- Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
+- Leer y guardar tienen errores distintos (`load_error` y `error`). Si falla la lectura, la pantalla muestra solo su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`.
+- Formularios: una lectura fallida nunca se dibuja como «Todavía no tienes formularios» ni como «necesitas una página conectada». Sin formularios todavía, el estado vacío lleva el único botón: «Preparar formulario» o, sin página que permita formularios, «Para preparar uno necesitas tu página de Facebook conectada.» con «Revisar Tus redes»; nunca se muestra «Preparar formulario» apagado. Con formularios y sin página, el aviso y «Revisar Tus redes» van arriba de la lista.
+- Cuánto pagar por cliente: si falla la lectura, no aparecen las cinco preguntas como si nunca las hubieras respondido, ni la oferta antes del primer anuncio, ni un resultado viejo como si fuera el actual. Si la lectura falla con las preguntas abiertas, el aviso con «Reintentar» va arriba del paso. Si se cerró la sesión, el botón del pie del paso se oculta y solo queda «Iniciar sesión». En la oferta antes del primer anuncio, una lectura fallida nunca bloquea: junto a «Reintentar» está «Seguir con tu anuncio» (`soft`).
+- Sin sesión, «Iniciar sesión» aparece de inmediato, sin esqueleto de carga antes.
+- Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
+- Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
 ### 11.13 Preguntas abiertas para el fundador
 

@@ -16,6 +16,8 @@ from .ad_forms_vm import (
     FORM_ROUTE,
     FORM_STEPS,
     FORM_UNCERTAIN,
+    LOAD_FAILED,
+    NO_SESSION,
     AdFormDraftVM,
     AdFormVM,
     FormConnectionVM,
@@ -43,6 +45,8 @@ class AdFormsState(rx.State):
     loading: bool = True
     busy: bool = False
     error: str = ""
+    # a failed READ of the screen, apart from an action's error: never drawn as «no forms»
+    load_error: str = ""
     notice: str = ""
     skipped_leads: int = 0
     publish_consent: bool = False
@@ -115,7 +119,7 @@ class AdFormsState(rx.State):
             preserve = context == self._context and self.editing
             self._operation = operation = str(uuid4())
             self.loading = True
-            self.error = ""
+            self.error = self.load_error = ""
             if context != self._context:
                 self.connections, self.forms = [], []
                 self.draft, self.selected = AdFormDraftVM(), AdFormVM()
@@ -123,12 +127,10 @@ class AdFormsState(rx.State):
                 self.notice = ""
                 self.discard_open = False
             self._context = context
-        if not all(tenant_uuid(value) for value in context):
-            async with self:
-                if await self._current(context, operation):
-                    self.error = "Vuelve a iniciar sesión para ver los formularios de tu negocio."
-                    self.loading = False
-            return
+            if not all(tenant_uuid(value) for value in context):
+                # decided in the same update: no skeleton before «Iniciar sesión»
+                self.load_error, self.loading = NO_SESSION, False
+                return
         try:
             with acting_login(UUID(context[1])):
                 connections, forms = await asyncio.to_thread(form_screen, UUID(context[0]))
@@ -136,7 +138,7 @@ class AdFormsState(rx.State):
             logger.warning("lead forms load failed: %s", type(exc).__name__)
             async with self:
                 if await self._current(context, operation):
-                    self.error = "No pudimos consultar tus formularios. Vuelve a intentarlo."
+                    self.load_error = LOAD_FAILED
                     self.loading = False
             return
         async with self:
