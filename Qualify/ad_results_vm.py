@@ -16,6 +16,9 @@ NOT_ENOUGH = "Sin datos suficientes"
 LOAD_FAILED = "No pudimos consultar tus anuncios. Vuelve a intentarlo."
 REFRESH_FAILED = "No pudimos actualizar con Meta. Conservamos la última consulta disponible."
 NO_SESSION = "Vuelve a iniciar sesión para consultar tus anuncios."
+# A marker, compared in the page, which draws its own «No encontramos este anuncio» view:
+# an address that names no ad of this business gets no retry (m-25249767).
+NOT_FOUND = "No encontramos este anuncio. Vuelve a Anuncios para ver los tuyos."
 PAUSE_FAILED = (
     "No pudimos confirmar si el anuncio quedó en pausa. "
     "Actualiza su estado antes de volver a intentarlo."
@@ -88,7 +91,7 @@ class AdResultVM:
     title: str = "Anuncio de tu publicación"
     account: str = "Cuenta por comprobar"
     status: str = "unknown"
-    status_label: str = "Estado por comprobar"
+    status_label: str = "Estado sin comprobar"
     tone: str = "warn"
     approved_budget: str = "Presupuesto por comprobar"
     end_label: str = "Final por comprobar"
