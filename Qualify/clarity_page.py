@@ -23,12 +23,14 @@ import reflex as rx
 
 from . import clarity_vm as W
 from .clarity_provider import ActionItemVM, FrictionCardVM, MetricTableVM
-from .clarity_state import ClarityState
+from .clarity_state import NO_TENANTS, ClarityState
 from .ui import (
+    button_link,
     callout,
     card,
     empty_state,
     loading_spinner,
+    retry_callout,
     section,
     skeleton_rows,
     stat_card,
@@ -258,7 +260,7 @@ def _empty_state() -> rx.Component:
         "bar-chart-3",
         W.NO_DATA_TITLE,
         W.NO_DATA_BODY,
-        action=rx.link(rx.button(W.BACK_HOME, size="3", min_height="44px"), href="/"),
+        action=button_link(W.BACK_HOME, href="/", size="3", variant="soft", min_height="44px"),
     )
 
 
@@ -268,9 +270,8 @@ def _not_connected() -> rx.Component:
         "globe",
         W.NOT_CONNECTED_TITLE,
         W.NOT_CONNECTED_BODY,
-        action=rx.link(
-            rx.button(W.GO_TO_SETTINGS, size="3", min_height="44px"),
-            href="/settings#tu-pagina-web",
+        action=button_link(
+            W.GO_TO_SETTINGS, href="/settings#tu-pagina-web", size="3", min_height="44px"
         ),
     )
 
@@ -284,9 +285,8 @@ def _messages() -> rx.Component:
         ),
         rx.cond(
             ClarityState.token_rejected,
-            rx.link(
-                rx.button(W.GO_TO_SETTINGS, size="3", min_height="44px"),
-                href="/settings#tu-pagina-web",
+            button_link(
+                W.GO_TO_SETTINGS, href="/settings#tu-pagina-web", size="3", min_height="44px"
             ),
             rx.fragment(),
         ),
@@ -338,7 +338,11 @@ def _content() -> tuple[rx.Component, ...]:
         _messages(),
         rx.cond(
             ClarityState.load_error != "",
-            callout(ClarityState.load_error, "error"),
+            retry_callout(
+                ClarityState.load_error,
+                ClarityState.load,
+                session_lost=ClarityState.load_error == NO_TENANTS,
+            ),
             rx.cond(
                 ClarityState.is_loading | ~ClarityState.config_loaded,
                 skeleton_rows(3),

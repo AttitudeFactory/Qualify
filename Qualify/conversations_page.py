@@ -28,8 +28,10 @@ What the page says that the service decides elsewhere:
   or the account may not message; the person always sees **from which account and
   channel** the reply goes out (`reply_as`); four icon tools — a photo or video, a PDF,
   a voice note, a ❤️ — can go with (or instead of) the text; a long text says in how many
-  messages it goes out; «Sugerir respuesta» (E4) fills the box with a model's draft the
-  person edits or discards — nothing is sent without pressing «Enviar»;
+  messages it goes out; «Sugerir respuesta» (E4) lives in «Qualify te sugiere»
+  (`messages_assistant`, m-25249767): the model's draft is a card there and «Usar esta
+  respuesta» fills the box, which the person edits or discards — nothing is sent without
+  pressing «Enviar»;
 - **«Plantillas»** (m-24789472) opens the account's saved messages: picking one fills the
   box with its text for this person (`{nombre}`, `{marca}`), a line says what is still to
   complete («[precio]»), and it leaves only through «Enviar». «Editar mensajes guardados»
@@ -137,23 +139,26 @@ from .reply_box_vm import (
     TOOL_HEART,
     TOOL_PHOTO,
     TOOL_SAVED,
-    TOOL_SUGGEST,
     TOOL_VOICE,
     VOICE_LABEL,
     draws,
 )
 from .ui import (
+    assistant_panel,
     callout,
     card,
+    chat_bubble,
     drawer,
     dropzone,
     empty_state,
     form_field,
+    loading_spinner,
     menu_item,
     more_menu,
     platform_badge,
     removable_pill,
     skeleton_rows,
+    suggestion_card,
     tone_badge,
 )
 from .ui import tokens as T
@@ -1533,20 +1538,8 @@ def _closed_composer() -> rx.Component:
 def _live_composer() -> rx.Component:
     box = INSTAGRAM_BOX
     plus_off = ~S.can_compose | S.busy | IGP.pick_locked
-    # U1 (UX review): what is used most first — «Sugerir respuesta» must not hide past
-    # the edge of a phone; the row scrolls sideways and fades where it continues.
+    # «Sugerir respuesta» moved to «Qualify te sugiere» (`messages_assistant`, m-25249767).
     tools: list[rx.Component] = []
-    if draws(box, TOOL_SUGGEST):
-        tools.append(
-            reply_tool(
-                "sparkles",
-                SUGGEST_LABEL,
-                on_click=S.suggest_reply,
-                loading=S.suggesting,
-                disabled=~S.can_suggest,
-                tone="accent",
-            )
-        )
     if draws(box, TOOL_BUTTONS):
         tools.append(_quick_replies_toggle())
     if draws(box, TOOL_SAVED):
@@ -1600,7 +1593,7 @@ def _live_composer() -> rx.Component:
             S.draft_text,
             S.set_draft_text,
             disabled=~S.can_compose | S.recording,
-            field_id="ig-reply-field",
+            field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
         note=rx.cond(
@@ -1653,6 +1646,161 @@ def _conversation_pane() -> rx.Component:
 EMPTY_PANE_TEXT = (
     "Elige un chat para leerlo y responder. Aquí están juntos los de Instagram y WhatsApp."
 )
+
+
+# ======================================================================================
+# «Qualify te sugiere» (m-25249767, docs/design-system.md §11.4, §11.12-d)
+# ======================================================================================
+#
+# Instagram's «Sugerir respuesta» (E4), gathered in the panel: the same handlers
+# (`suggest_reply`, no new model call), and «Usar esta respuesta» fills the box — it
+# never sends. The chip over the box («Descartar») stays in the work: it edits the box.
+
+SUGGEST_CARD_LABEL = "Respuesta sugerida"
+SUGGEST_USE_LABEL = "Usar esta respuesta"
+SUGGEST_USED_LABEL = "Ya está en tu respuesta"
+SUGGEST_THINKING = "Pensando una respuesta…"
+SUGGEST_OPENING = "Abriendo la conversación…"
+SUGGEST_REVIEW = "Revísala: tiene datos que no pudimos confirmar."
+#: UX review (m-25249767, 5): needs review, and the generator named no claim.
+SUGGEST_REVIEW_UNNAMED = (
+    "Revísala antes de enviarla: puede tener datos de tu negocio que no están confirmados."
+)
+SUGGEST_SAFE = "Nada sale hasta que la envíes tú."
+SUGGEST_ASK_TITLE = "¿No sabes qué responder?"
+SUGGEST_ASK_TEXT = (
+    "Te proponemos una respuesta con lo que sabemos de tu negocio. "
+    "Nada sale hasta que tú la envíes."
+)
+SUGGEST_PICK_TITLE = "Elige una conversación"
+SUGGEST_PICK_TEXT = "Aquí verás una respuesta sugerida para esa persona."
+SUGGEST_LOCKED_TITLE = "Por ahora no puedes responder"
+SUGGEST_LOCKED_TEXT = "Cuando puedas responder este chat, aquí te propondremos una respuesta."
+_REPLY_FIELD_ID = "ig-reply-field"
+
+
+def _locked_reason() -> rx.Var[str]:
+    """Why the chat cannot be answered now, in the words the chat already uses (UX
+    review, 2): the account's problem first, then the closed 24 h window."""
+    return rx.cond(
+        S.account_blocked_notice != "",
+        S.account_blocked_notice,
+        rx.cond(S.window_closed_notice != "", S.window_closed_notice, SUGGEST_LOCKED_TEXT),
+    )
+
+
+def _offer_card() -> rx.Component:
+    d = S.offer
+    return suggestion_card(
+        SUGGEST_CARD_LABEL,
+        chat_bubble(rx.text(d.text, white_space="pre-wrap"), direction="out"),
+        rx.cond(
+            d.needs_review,
+            callout(rx.cond(d.claims != "", SUGGEST_REVIEW, SUGGEST_REVIEW_UNNAMED), "warn"),
+        ),
+        rx.cond(
+            ~S.can_compose,
+            rx.text(_locked_reason(), size="1", color=T.tone_color("warn", 11)),
+            rx.cond(
+                d.claims != "",
+                rx.text("Por confirmar: " + d.claims, size="1", color=T.TEXT_MUTED),
+                rx.text(SUGGEST_SAFE, size="1", color=T.TEXT_MUTED),
+            ),
+        ),
+        use_label=rx.cond(S.offer_in_box, SUGGEST_USED_LABEL, SUGGEST_USE_LABEL),
+        on_use=S.use_suggestion,
+        # no «Otra sugerencia»: the service hands back the draft already pending for
+        # this message, so a second press would show the same text (review of 60ff3f87)
+        fills=_REPLY_FIELD_ID,
+        disabled=~S.can_compose | S.busy | S.recording,
+        loading=S.suggesting,
+    )
+
+
+def _suggest_ask() -> rx.Component:
+    return empty_state(
+        "message-circle-reply",
+        SUGGEST_ASK_TITLE,
+        SUGGEST_ASK_TEXT,
+        rx.button(
+            rx.icon("sparkles", size=T.ICON_SM),
+            SUGGEST_LABEL,
+            variant="soft",
+            size="2",
+            min_height=T.TAP,
+            on_click=S.suggest_reply,
+            disabled=~S.can_suggest,
+        ),
+        compact=True,
+    )
+
+
+def _working(text: str) -> rx.Component:
+    return rx.hstack(
+        loading_spinner("sm"),
+        rx.text(text, size="2", color=T.TEXT_MUTED),
+        spacing="2",
+        align="center",
+        role="status",
+    )
+
+
+def messages_assist_idle() -> rx.Var[bool]:
+    """Nothing to suggest yet (no chat open): the desktop column starts closed then,
+    unless the owner opened it (§11.12-c, founder 2026-12-11)."""
+    return ~S.has_open_thread
+
+
+def messages_assist_count() -> rx.Var[str]:
+    """One count for the strip and «Sugerencias»: a suggestion not yet in the box."""
+    return rx.cond(S.has_offer & ~S.offer_in_box, "1", "")
+
+
+def messages_assistant() -> rx.Component:
+    """The panel of «Mensajes» with an Instagram chat (or none) open: pick a chat →
+    (opening) → ask → thinking → the card. Refusals and failures stay the handler's
+    toasts."""
+    return assistant_panel(
+        rx.el.div(
+            rx.cond(
+                ~S.has_open_thread,
+                empty_state("messages-square", SUGGEST_PICK_TITLE, SUGGEST_PICK_TEXT, compact=True),
+                rx.cond(
+                    S.conv_loading_for != "",
+                    _working(SUGGEST_OPENING),
+                    rx.cond(
+                        S.has_offer,
+                        _offer_card(),
+                        rx.cond(
+                            S.suggesting,
+                            _working(SUGGEST_THINKING),
+                            rx.cond(
+                                S.can_compose,
+                                _suggest_ask(),
+                                empty_state(
+                                    "message-circle-off",
+                                    SUGGEST_LOCKED_TITLE,
+                                    _locked_reason(),
+                                    compact=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # polite: a screen reader hears the suggestion arrive
+            aria_live="polite",
+            width="100%",
+        ),
+        count=messages_assist_count(),
+        idle=messages_assist_idle(),
+    )
+
+
+def messages_assist_shown() -> rx.Var[bool]:
+    """Only Instagram suggests replies (`reply_box_vm.draws(…, TOOL_SUGGEST)`): with a
+    WhatsApp chat open the screen has no AI help, so neither panel nor button (§11.4)."""
+    return ~WA.has_open_thread
 
 
 def chat_is_open() -> rx.Var[bool]:

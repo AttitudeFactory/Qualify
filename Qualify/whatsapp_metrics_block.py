@@ -35,17 +35,19 @@ def _kpis() -> rx.Component:
         rx.grid(
             stat_card("Conversaciones nuevas", m.threads_opened, tone="accent"),
             stat_card(
-                "Pedidos confirmados", m.orders_confirmed, tone="neutral", hint=m.orders_total
+                "Pedidos confirmados", m.orders_confirmed, tone="accent", hint=m.orders_total
             ),
-            stat_card("Traspasos a persona", m.handoffs, tone="neutral", hint=m.awaiting_human),
+            stat_card(
+                "Chats que pasaron a una persona", m.handoffs, tone="accent", hint=m.awaiting_human
+            ),
             stat_card(
                 "Cuánto tardas en responder (la mitad de las veces)",
                 m.median_first_response,
-                tone="neutral",
+                tone="accent",
             ),
-            stat_card("Mensajes recibidos", m.messages_in, tone="neutral"),
+            stat_card("Mensajes recibidos", m.messages_in, tone="accent"),
             stat_card(
-                "Mensajes enviados", m.messages_out, tone="neutral", hint=m.messages_out_detail
+                "Mensajes enviados", m.messages_out, tone="accent", hint=m.messages_out_detail
             ),
             # m-25143230 (UX review U1): one tile per row on a phone, so a label never
             # breaks inside a word («Conversacion / es»); two from `sm`, three from `md`.
@@ -59,13 +61,13 @@ def _kpis() -> rx.Component:
             m.entry_counts.length() > 0,
             rx.vstack(
                 rx.text("Por dónde llegaron", size="1", color=T.TEXT_MUTED),
-                rx.flex(rx.foreach(m.entry_counts, _entry), gap="2", wrap="wrap"),
+                rx.flex(rx.foreach(m.entry_counts, _entry), spacing="2", wrap="wrap"),
                 spacing="1",
                 align_items="start",
             ),
             rx.fragment(),
         ),
-        rx.cond(m.qr_note != "", rx.text(m.qr_note, size="1", color=T.TEXT_FAINT), rx.fragment()),
+        rx.cond(m.qr_note != "", rx.text(m.qr_note, size="1", color=T.TEXT_MUTED), rx.fragment()),
         spacing="3",
         width="100%",
         align_items="start",
@@ -109,7 +111,7 @@ def _axis_label(b: BarVM) -> rx.Component:
     return rx.box(
         rx.cond(
             b.show_label,
-            rx.text(b.label, size="1", color=T.TEXT_FAINT, white_space="nowrap"),
+            rx.text(b.label, size="1", color=T.TEXT_MUTED, white_space="nowrap"),
             rx.fragment(),
         ),
         flex="1",
@@ -149,7 +151,7 @@ def _cost_card(c: CostLineVM) -> rx.Component:
                 align="center",
             ),
             rx.text(
-                c.volume + " entregados · " + c.billable + " cobrables",
+                c.volume + " entregados · " + c.billable + " con costo",
                 size="1",
                 color=T.TEXT_MUTED,
                 class_name="q-nums",
@@ -204,8 +206,8 @@ def _analytics() -> rx.Component:
             a.sent_total
             + " enviados · "
             + a.delivered_total
-            + " entregados · tasa de entrega "
-            + a.delivery_rate,
+            + " entregados"
+            + rx.cond(a.has_traffic, " · llegó el " + a.delivery_rate, ""),
             size="1",
             color=T.TEXT_MUTED,
             class_name="q-nums",
@@ -213,7 +215,11 @@ def _analytics() -> rx.Component:
         rx.cond(
             a.cost_available,
             rx.vstack(
-                rx.text("Costo por categoría (aproximado, según Meta)", size="2", weight="medium"),
+                rx.text(
+                    "Cuánto te costaron los mensajes (aproximado, según Meta)",
+                    size="2",
+                    weight="medium",
+                ),
                 table_or_cards(
                     rx.box(
                         rx.table.root(
@@ -221,7 +227,7 @@ def _analytics() -> rx.Component:
                                 rx.table.row(
                                     rx.table.column_header_cell("Categoría"),
                                     rx.table.column_header_cell("Entregados", text_align="right"),
-                                    rx.table.column_header_cell("Cobrables", text_align="right"),
+                                    rx.table.column_header_cell("Con costo", text_align="right"),
                                     rx.table.column_header_cell("Costo", text_align="right"),
                                 )
                             ),
@@ -268,7 +274,8 @@ def metrics_block(selector: rx.Component | None = None) -> rx.Component:
                     *[rx.segmented_control.item(label, value=key) for key, label in PERIODS],
                     value=S.period,
                     on_change=S.set_period,
-                    size="1",
+                    size="2",
+                    class_name="q-list-tabs",
                 ),
                 ghost_refresh("Actualizar", S.reload),
                 width="100%",

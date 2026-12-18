@@ -119,9 +119,9 @@ USAGE_PAUSED_NOTICE: Final = (
 CREDENTIAL_NOTICE: Final = "No se pudo acceder a la cuenta conectada. Revísala en Tus redes."
 STOPPED_TOAST: Final = "La actualización no se completó."
 # A run that started but has not reported for this long is considered dead: opening
-# the screen unlocks the button. Longer than any bounded run. (Today Reflex keeps state in
-# memory — no REFLEX_REDIS_URL in production — so a restart already clears the flag; this
-# bound is what keeps the button usable if shared state is ever enabled.)
+# the screen unlocks the button. Longer than any bounded run. (Reflex saves state to disk
+# in production — one worker, no Redis — so a restart does NOT clear the flag; this bound is
+# what keeps the button usable after a restart that killed a run.)
 REFRESH_MAX_RUN_SECONDS: Final = 30 * 60
 
 

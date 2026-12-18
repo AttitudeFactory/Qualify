@@ -40,7 +40,7 @@ from .whatsapp_contacts_vm import (
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_LOAD_FAILED = "No se pudieron cargar los contactos. Vuelve a intentarlo en un momento."
+_LOAD_FAILED = "No pudimos cargar tu lista de clientes. Toca «Reintentar» en un momento."
 _ACTION_FAILED = "No se pudo guardar el cambio. Vuelve a intentarlo en un momento."
 _REVOKED = "Quitamos ese número de la lista: ya no recibirá tus promociones."
 _NOT_ACTIVE = "Ese número ya no tenía un consentimiento activo."
@@ -54,6 +54,8 @@ class WhatsAppContactsState(rx.State):
     loaded_for: str = ""  # "<tenant>:<filter>"
     loading: bool = False
     banner: str = ""
+    #: The list READ failed (its own message; `banner` keeps the results of actions).
+    load_error: str = ""
     banner_tone: str = "info"
 
     importing: bool = False
@@ -76,7 +78,7 @@ class WhatsAppContactsState(rx.State):
 
     @rx.var
     def failed(self) -> bool:
-        return self.loaded_for == "" and not self.loading and self.banner != ""
+        return self.loaded_for == "" and not self.loading and self.load_error != ""
 
     @rx.var
     def active_count(self) -> int:
@@ -119,11 +121,12 @@ class WhatsAppContactsState(rx.State):
                 self.opt_ins = []
                 self.loaded_for = ""
             self.loading = True
+            self.load_error = ""
             include_revoked = self.view_filter == FILTER_ALL
         if tenant_id is None:
             async with self:
                 self.loading = False
-                self.banner, self.banner_tone = _NO_SESSION, "error"
+                self.load_error = _NO_SESSION
             return
         try:
             rows = await asyncio.to_thread(list_opt_ins, tenant_id, include_revoked=include_revoked)
@@ -131,7 +134,7 @@ class WhatsAppContactsState(rx.State):
             logger.error("whatsapp opt-ins load failed: %s", type(exc).__name__)
             async with self:
                 self.loading = False
-                self.banner, self.banner_tone = _LOAD_FAILED, "error"
+                self.load_error = _LOAD_FAILED
             return
         async with self:
             self.opt_ins = rows

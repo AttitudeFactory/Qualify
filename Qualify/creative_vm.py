@@ -2367,8 +2367,8 @@ def remove_phrase(current: str, phrase: str) -> str:
 
 HASHTAG_KIND_LABELS: dict[str, str] = {
     "popular": "Populares",
-    "nicho": "De tu tipo de negocio",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
-    "marca": "De tu zona y tu marca",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
+    "nicho": "De tu tipo de negocio",  # m-25032581: the words the card's intro uses
+    "marca": "De tu zona y tu marca",  # m-25032581: the words the card's intro uses
 }
 
 
@@ -2431,11 +2431,6 @@ def best_ideas_button_label(count: int) -> str:
 #: an icon alone).
 BEST_IDEA_HINT = "Una de las que más te sirven"
 BEST_IDEA_MARK = "Mejor"
-#: What the panel says about the mark — no number: fewer than five may come back.
-BEST_IDEAS_EXPLAINED = (
-    "Leemos tu texto y te proponemos etiquetas populares, de tu tipo de negocio y de tu "
-    "zona. Las marcadas como «Mejor» son las que más te sirven."
-)
 
 
 def hashtag_count_label(count: int, recommended: int = HASHTAG_RECOMMENDED) -> str:

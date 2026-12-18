@@ -38,7 +38,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import reflex as rx
 from sqlalchemy.exc import SQLAlchemyError
@@ -82,6 +82,7 @@ from .catalog_gallery_vm import (
 )
 from .catalog_vm import too_much_at_once, too_much_text
 from .creative_provider import default_brand_id
+from .process_token import PROCESS
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ _REMOVED = "Listo, lo quitamos de tu Galería."
 #: This process. The tab's state outlives the process (it is saved between events): an
 #: «uploading», «busy» or «watching» flag written by another process (before a deploy, a
 #: restart or a crash) belongs to work that died with it, and `arrive` clears it.
-_PROCESS = uuid4().hex
+_PROCESS = PROCESS
 
 
 class CatalogGalleryState(rx.State):

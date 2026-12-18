@@ -877,6 +877,87 @@ def test_both_screens_reuse_the_one_card_and_say_the_specs_words() -> None:
         assert says(approved, text), text
 
 
+def test_a_failed_load_never_says_al_dia_and_the_filters_wait_for_posts() -> None:
+    import inspect
+
+    from . import creative_pages as cp
+
+    pending = inspect.getsource(cp._pending_posts)
+    assert "load_error()" in pending and "GalleryState.error" in pending
+    assert "GalleryState.pending_count > 0, _gallery_toolbar()" in pending
+    assert "Reintentar" in inspect.getsource(cp.load_error)
+    assert "pending_count > 0" in inspect.getsource(cp._gallery_empty)
+
+
+def test_the_list_has_no_link_wrapping_a_button_and_only_a_worded_glow() -> None:
+    import inspect
+
+    from . import creative_pages as cp
+
+    for fn in (cp._gallery_toolbar, cp._gallery_empty, cp._card_main_button, cp._gallery_card):
+        source = "".join(inspect.getsource(fn).split())
+        assert "rx.link(rx.button(" not in source and "rx.link(rx.cond(" not in source
+    assert 'rx.cond(post.history_word != "", " q-chip-temp' in inspect.getsource(cp._gallery_card)
+
+
+def test_aprobados_keeps_its_cards_on_a_failed_reload_and_wraps_no_button_in_a_link() -> None:
+    import inspect
+
+    from . import approved_page, seasonal_ui
+    from . import creative_pages as cp
+
+    posts = "".join(inspect.getsource(approved_page._posts).split())
+    # cards first; a failed load only silences the empty state
+    assert "approved_visible_count>0," in posts
+    assert posts.index("approved_visible_count>0") < posts.index('GalleryState.error!=""', 100)
+    assert 'rx.cond(GalleryState.error!="",rx.fragment(),_empty())' in posts
+    for fn in (approved_page._empty, seasonal_ui._create_link):
+        assert "button_link(" in inspect.getsource(fn), fn.__name__
+    card = "".join(inspect.getsource(cp._gallery_card).split())
+    assert 'post.in_calendar&(post.card_state!="scheduled")' in card
+
+
+async def test_a_failed_reload_says_the_cards_may_be_old(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from . import gallery_state as gs
+
+    def boom(_tenant):
+        raise RuntimeError
+
+    async def auth(_self, _cls):
+        return SimpleNamespace(session_tenant_id="7b0f0f52-3c11-4c53-9d3c-0d1f0e1f2a3b")
+
+    monkeypatch.setattr(gs, "load_gallery", boom)
+    monkeypatch.setattr(GalleryState, "get_state", auth)
+    approved = build_post_option(
+        post_id="p1",
+        title="Pan",
+        caption_excerpt="",
+        thumbnail_url="",
+        category="galeria",
+        approval="approved",
+        detail_href="",
+        is_publishable=True,
+        unpublishable_reason="",
+        gallery_state="schedulable",
+    )
+    for posts, text in (([], gs.APPROVED_LOAD_FAILED), ([approved], gs.RELOAD_FAILED)):
+        state = GalleryState()
+        state.route, state.posts = gs.APPROVED_ROUTE, posts
+        _ = [event async for event in GalleryState._fetch(state)]
+        assert state.error == text and state.posts == posts
+
+
+def test_seasonal_ui_has_no_unitless_gap() -> None:
+    import re
+    from pathlib import Path
+
+    from . import seasonal_ui
+
+    assert not re.search(r'gap="\d+"', Path(seasonal_ui.__file__).read_text(encoding="utf-8"))
+
+
 def test_the_discarded_fold_shows_its_arrow() -> None:
     from .creative_pages import drafts_index
 

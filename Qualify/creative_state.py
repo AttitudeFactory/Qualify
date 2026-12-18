@@ -299,6 +299,7 @@ from .pending_state import PendingState
 from .pinterest_vm import selected_sources
 from .planner_provider import load_gallery, times_published
 from .planner_vm import history_help, history_word
+from .process_token import PROCESS
 from .r2_media import VIEW_TTL_SECONDS, is_r2_key, issue_view_path
 from .reel_replication import (
     REPLICA_TEXT_OFF,
@@ -393,8 +394,9 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         " const head = " + pinned_header_js("field.closest('main')") + ";"
         " const floor = head ? head.getBoundingClientRect().bottom : 0;"
         " const delta = field.getBoundingClientRect().top - floor - 12;"
+        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
         " if (smooth || Math.abs(delta) > 4) {"
-        " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
+        " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
         " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
     )
@@ -1445,6 +1447,12 @@ class CreativeState(rx.State):
     #: lists themselves stay the newline-joined `kit_*` strings above.
     #: The whole Brand Kit is being saved (`brand_finish.save_brand_kit`).
     kit_saving: bool = False
+    #: The process that set `kit_saving` (`process_token.PROCESS`): a flag from another
+    #: process is a save that died with it, and `load_brand` clears it.
+    _kit_saving_process: str = ""
+    #: The process that last ran `load_brand` for this session: a different one means every
+    #: job this session had running (`_forget_dead_jobs`) died with its process.
+    _process: str = ""
     kit_pill_drafts: dict[str, str] = {key: "" for key in _KIT_PILL_FIELDS}
     #: The one pill being edited in place on ¿Todo correcto? (§ request 2026-09-30):
     #: its list (`_KIT_PILL_FIELDS` key, "" = none), its index and the text so far.
@@ -2278,11 +2286,14 @@ class CreativeState(rx.State):
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
     edit_hashtag_query: str = ""
-    # «Sugerir con IA»: Claude reads the WHOLE caption and proposes a mix of popular,
+    # «Sugerir etiquetas»: Claude reads the WHOLE caption and proposes a mix of popular,
     # niche and local/brand hashtags, grounded in the catalog (`hashtags.caption`).
     ai_hashtags: list[HashtagIdeaVM] = []
     ai_hashtags_loading: bool = False
     ai_hashtags_note: str = ""
+    # Which call of «Sugerir etiquetas» may still land: every new call and every reset of
+    # the suggestions (`_fill_edit_fields`) moves it, so a late answer finds it changed.
+    _ai_hashtags_call: int = 0
     # The CTA field holds several calls to action (`cta_list`); this is the one typed.
     edit_cta_query: str = ""
     # The review decision asks before discarding: "reject" / "regenerate" while the
@@ -2435,7 +2446,7 @@ class CreativeState(rx.State):
 
     @rx.event(background=True)
     async def suggest_hashtags_ai(self):
-        """«Sugerir con IA»: the whole caption to Claude, with the catalog's real tags for
+        """«Sugerir etiquetas»: the whole caption to Claude, with the catalog's real tags for
         its words (and how often they were seen) as grounding."""
         async with self:
             if self.ai_hashtags_loading:
@@ -2446,12 +2457,25 @@ class CreativeState(rx.State):
                 return
             self.ai_hashtags_loading = True
             self.ai_hashtags_note = ""
-        ids = await self._session_ids()
+            self._ai_hashtags_call += 1
+            call = self._ai_hashtags_call
+        try:
+            ids = await self._session_ids()
+        except Exception as exc:  # noqa: BLE001 — the button must never stay stuck
+            logger.warning("caption hashtags: session failed: %s", type(exc).__name__)
+            async with self:
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
+            return
         api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
         if not api_key:
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = "Las sugerencias con IA no están disponibles ahora mismo."
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = "Las sugerencias no están disponibles ahora mismo."
             return
 
         def run() -> list[HashtagIdeaVM]:
@@ -2531,12 +2555,15 @@ class CreativeState(rx.State):
         except Exception as exc:  # noqa: BLE001 — the editor keeps working without it
             logger.warning("caption hashtags failed: %s", type(exc).__name__)
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = (
-                    "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
-                )
+                if self._ai_hashtags_call == call:  # else: another text, nothing to say
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
             return
         async with self:
+            if self._ai_hashtags_call != call:  # the owner left this text meanwhile
+                return
             self.ai_hashtags = ideas
             self.ai_hashtags_loading = False
             self.ai_hashtags_note = "" if ideas else "No hubo sugerencias nuevas para este texto."
@@ -4109,6 +4136,13 @@ class CreativeState(rx.State):
         loaded" with nothing actually in state.
         """
         async with self:
+            if self.kit_saving and self._kit_saving_process != PROCESS:
+                self.kit_saving = False  # a save lost with its process; a live one stays
+            if self._process != PROCESS:
+                # Only the brand pages' buttons start these jobs, and every one of those
+                # pages runs this event first: none can be live and unseen here.
+                await self._forget_dead_jobs()
+                self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
             self.kit_notice = ""
@@ -4141,6 +4175,26 @@ class CreativeState(rx.State):
                 self._kit_draft_loaded = True
             self.tone_saved_custom = self.tone_is_custom()
             self.kit_loading = False
+
+    async def _forget_dead_jobs(self) -> None:
+        """A new process: what this session had «busy» (voice analysis, the brief and
+        brandboard reads, the account analysis, the etiquetas' suggestion) died with the
+        old one — and would keep «Guardar» and «Siguiente» disabled for good."""
+        from .brand_avatar_panel import BrandAvatarState
+        from .brand_documents import BrandDocumentState
+        from .creative_wizard_pages import BrandConnectState, BrandWizardState
+        from .voice_lab import VoiceLabState
+
+        # Resetting only returns the screen to idle: nothing here starts or repeats a job.
+        voice = await self.get_state(VoiceLabState)
+        voice.analyzing, voice.analysis_stage, voice.cloning = False, "", False
+        (await self.get_state(BrandWizardState)).detecting_fonts = False
+        (await self.get_state(BrandAvatarState)).working = False
+        docs = await self.get_state(BrandDocumentState)
+        docs.brief_busy, docs.brief_stage, docs.brandboard_busy = False, "", False
+        connect = await self.get_state(BrandConnectState)
+        connect.analyzing = connect.suggesting_hashtags = connect.adding_manual = False
+        connect.discovering, connect.discovery_running = False, ""
 
     @rx.event(background=True)
     async def save_kit_form(self) -> None:
@@ -4377,9 +4431,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def configure_voice(self) -> rx.event.EventSpec:
-        """The flag's "Configurar voz": «Tu marca» shows «Mejora tu marca (opcional)»
-        first while the voice is still to prepare (`brand_kit_editor.needs_voice`)."""
-        return rx.redirect("/brand/kit")
+        """The flag's "Configurar voz": «Tu marca» with «Voz y tono» offered
+        (`?seccion=voz`, «Ir a «Voz y tono»») and the way back to the generator."""
+        return rx.redirect("/brand/kit?seccion=voz&volver=/create")
 
     def _select_default_route(self) -> None:
         """Preset the accordion on the content type's default route (§6.4: the first
@@ -18233,6 +18287,10 @@ class CreativeState(rx.State):
         )
 
     def _fill_edit_fields(self) -> None:
+        # Suggestions belong to the text they were made for: a call still on its way is
+        # dropped and the button freed (also heals a flag a server restart left on).
+        self._ai_hashtags_call += 1
+        self.ai_hashtags_loading = False
         for variant in self.draft.variants if self.draft is not None else ():
             if variant.variant_id == self.selected_variant_id:
                 self.edit_hook = variant.hook
@@ -18243,7 +18301,6 @@ class CreativeState(rx.State):
                 self.edit_ads_cta_type = variant.ads_cta_type
                 self.edit_ads_destination_url = variant.ads_destination_url
                 self.edit_blocking = list(variant.failure_labels)
-                # Suggestions belong to the text they were made for.
                 self.ai_hashtags = []
                 self.ai_hashtags_note = ""
                 self.edit_catalog_tags = []

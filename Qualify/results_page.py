@@ -25,10 +25,12 @@ screen already uses. Every target is ≥ 44 px and nothing depends on hover (N12
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .clarity_page import clarity_content
-from .components import filter_bar, mentions_body, mentions_intro, stats_row
+from .components import filter_bar, mentions_body, mentions_intro, mentions_or_connect, stats_row
 from .results_state import ResultsState as R
 from .results_vm import (
     CONNECTIONS_URL,
@@ -49,6 +51,7 @@ from .results_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     empty_state,
@@ -59,6 +62,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .whatsapp_page import whatsapp_activity
+from .whatsapp_state import WhatsAppState
 
 _TARGET = "44px"
 
@@ -131,7 +135,7 @@ def _stat(stat: rx.Var[ResultStatVM]) -> rx.Component:
             width="100%",
         ),
         rx.text(
-            stat.value.to_string(),
+            stat.value_label,
             size="7",
             weight="bold",
             color=T.tone_color("accent", 10),
@@ -152,18 +156,15 @@ def _stats_grid(stats: rx.Var[list[ResultStatVM]], md_columns: str) -> rx.Compon
 
 
 def _full_width_button(label: str, icon: str, href: str) -> rx.Component:
-    return rx.link(
-        rx.button(
-            rx.icon(icon, size=T.ICON_MD),
-            label,
-            size="3",
-            width="100%",
-            min_height=_TARGET,
-        ),
+    # One element (`as_child`): a button inside a link is two tab stops and invalid HTML.
+    return button_link(
+        rx.icon(icon, size=T.ICON_MD),
+        label,
         href=href,
-        underline="none",
+        size="3",
         width="100%",
         max_width="20rem",
+        min_height=_TARGET,
     )
 
 
@@ -171,7 +172,7 @@ def _figures_loading() -> rx.Component:
     return rx.vstack(skeleton_card(2), skeleton_card(2), spacing="3", width="100%")
 
 
-def _figures_error() -> rx.Component:
+def _figures_error(on_retry: Any) -> rx.Component:
     return rx.vstack(
         callout(R.error, "error"),
         rx.cond(
@@ -180,7 +181,7 @@ def _figures_error() -> rx.Component:
             rx.button(
                 rx.icon("refresh-cw", size=T.ICON_MD),
                 "Reintentar",
-                on_click=R.load,
+                on_click=on_retry,
                 variant="soft",
                 size="3",
                 min_height=_TARGET,
@@ -192,11 +193,11 @@ def _figures_error() -> rx.Component:
     )
 
 
-def _figures(body: rx.Component) -> rx.Component:
+def _figures(body: rx.Component, on_retry: Any = R.load) -> rx.Component:
     return rx.cond(
         R.loading,
         _figures_loading(),
-        rx.cond(R.error != "", _figures_error(), body),
+        rx.cond(R.error != "", _figures_error(on_retry), body),
     )
 
 
@@ -240,8 +241,11 @@ def _whatsapp_tab() -> rx.Component:
         _whatsapp_week(),
         # The number's activity (m-25143230). Its own source, so it stays when the
         # week's figures fail (UX review U4) — except for a lost session, which the
-        # figures already report (said once, with «Iniciar sesión»).
-        rx.cond(R.session_lost, rx.fragment(), whatsapp_activity()),
+        # figures already report (said once, with «Iniciar sesión»). When both loads fail
+        # there is one notice too: the week's, whose «Reintentar» reads both.
+        rx.cond(
+            R.session_lost, rx.fragment(), whatsapp_activity(hide_error=R.loading | (R.error != ""))
+        ),
         spacing="5",
         width="100%",
     )
@@ -291,6 +295,10 @@ def _whatsapp_week() -> rx.Component:
                     ),
                 ),
             ),
+            on_retry=[
+                R.load,
+                rx.cond(WhatsAppState.load_error != "", WhatsAppState.load_numbers, rx.noop()),
+            ],
         ),
         description="Los últimos 7 días",
     )
@@ -303,9 +311,9 @@ def _web_tab() -> rx.Component:
 def _mentions_tab() -> rx.Component:
     return rx.vstack(
         mentions_intro(),
-        stats_row(),
-        filter_bar(),
-        mentions_body(),
+        mentions_or_connect(
+            rx.vstack(stats_row(), filter_bar(), mentions_body(), spacing="4", width="100%")
+        ),
         spacing="4",
         width="100%",
     )

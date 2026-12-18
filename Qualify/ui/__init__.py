@@ -33,6 +33,7 @@ from .primitives import (
     ai_mode_tag,
     asset_script,
     assistant_toggle,
+    button_link,
     callout,
     card,
     card_grid,
@@ -61,6 +62,7 @@ from .primitives import (
     progress_panel,
     progress_step_row,
     removable_pill,
+    retry_callout,
     sentiment_badge,
     signal_pill,
     skeleton_card,
@@ -73,6 +75,7 @@ from .primitives import (
     suggestion_card,
     tag,
     tone_badge,
+    unsaved_dialog,
 )
 from .state import NavState
 from .steps import (
@@ -97,6 +100,7 @@ __all__ = [
     "assistant_toggle",
     "brand_mark",
     "qualify_mark",
+    "button_link",
     "callout",
     "card",
     "card_grid",
@@ -137,6 +141,7 @@ __all__ = [
     "section",
     "sentiment_badge",
     "session_badge",
+    "retry_callout",
     "sidebar",
     "signal_pill",
     "skeleton_card",
@@ -146,6 +151,7 @@ __all__ = [
     "status_dot",
     "stepper",
     "suggestion_card",
+    "unsaved_dialog",
     "go_to_step",
     "settle_step",
     "step_foot",

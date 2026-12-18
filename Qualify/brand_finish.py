@@ -49,6 +49,7 @@ from .brand_minimal_vm import MINIMAL_FLOW as _MINIMAL_FLOW
 from .connections_provider import acting_user_id
 from .creative_provider import brand_readiness, default_brand_id, save_kit
 from .creative_vm import KitFormVM, perks_for_save
+from .process_token import PROCESS
 from .r2_media import is_r2_key, issue_view_path
 from .tenant import tenant_uuid
 from .upload_names import safe_upload_name
@@ -665,8 +666,10 @@ async def save_progress(state: Any, flow: str) -> None:
         wizard = await state.get_state(BrandWizardState)
         creative = await state.get_state(CreativeState)
         connect = await state.get_state(BrandConnectState)
-        if creative.kit_saving or wizard._progress_saving:
-            return
+        if (creative.kit_saving and creative._kit_saving_process == PROCESS) or (
+            wizard._progress_saving and wizard._progress_process == PROCESS
+        ):
+            return  # only a LIVE flag (this process) is a save in progress
         # Until the page's loads have put the stored kit, brandboard and answers in the
         # session, a save would overwrite them with an empty one: wait for the next step.
         loaded = creative._kit_draft_loaded and wizard._assets_loaded
@@ -674,7 +677,7 @@ async def save_progress(state: Any, flow: str) -> None:
             loaded = loaded and connect._details_loaded
         if not loaded:
             return
-        wizard._progress_saving = True
+        wizard._progress_saving, wizard._progress_process = True, PROCESS
     try:
         ids = await session_ids(state)
         if ids is None:
@@ -730,11 +733,40 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
 
     async with state:
         creative = await state.get_state(CreativeState)
-        if creative.kit_saving:
+        if creative.kit_saving and creative._kit_saving_process == PROCESS:
             return False
-        creative.kit_saving = True
+        creative.kit_saving, creative._kit_saving_process = True, PROCESS
         creative.kit_error = ""
         creative.kit_notice = ""
+    try:
+        saved, ids = await _write_kit(state, flow, with_perks)
+    except BaseException:
+        # an unexpected error or a cancellation must not leave «Guardar» spinning
+        async with state:
+            creative = await state.get_state(CreativeState)
+            if creative.kit_saving and creative._kit_saving_process == PROCESS:
+                creative.kit_saving = False
+        raise
+    if not saved:
+        return False
+    # the flag is long released: what follows is not covered by the release above
+    if ids is not None:
+        # m-24976899: the sidebar's logo follows a saved Tu marca right away.
+        await reload_business_logo(state, stale=True)
+    if flow is not None and ids is not None:
+        # § request 2026-10-19: a finished kit gets its «avatar animado», drawn in the
+        # background — never awaited here; a no-op while QUALIFY_BRAND_AVATAR is off
+        from .brand_avatar_panel import start_brand_avatar
+
+        start_brand_avatar(ids[0], ids[1])
+    return True
+
+
+async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bool, Any]:
+    """The write of `save_brand_kit` once it holds the flag (`kit_saving`, cleared at the
+    end of the write, before the logo reload): (saved, the session's ids)."""
+    from .creative_state import CreativeState
+
     ids = await session_ids(state)
     error = ""
     verdict = None
@@ -768,20 +800,11 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
             creative.readiness = verdict
         if error:
             creative.kit_error = error
-            return False
+            return False, ids
         creative.kit_notice = _SAVED
         if flow is not None:
             # the kit is finished now: the session may leave the Brand Kit
             # (`AuthState.require_login`, § request 2026-10-02)
             auth = await state.get_state(AuthState)
             auth.brand_kit_complete = True
-    if ids is not None:
-        # m-24976899: the sidebar's logo follows a saved Tu marca right away.
-        await reload_business_logo(state, stale=True)
-    if flow is not None and ids is not None:
-        # § request 2026-10-19: a finished kit gets its «avatar animado», drawn in the
-        # background — never awaited here; a no-op while QUALIFY_BRAND_AVATAR is off
-        from .brand_avatar_panel import start_brand_avatar
-
-        start_brand_avatar(ids[0], ids[1])
-    return True
+    return True, ids

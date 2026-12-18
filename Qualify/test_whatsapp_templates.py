@@ -161,7 +161,7 @@ def test_vm_from_components() -> None:
     assert (vm.header_text, vm.body_text, vm.footer_text) == ("Hola", "Cuerpo {{1}} final", "Pie")
     assert vm.buttons_label == "Sí"
     assert vm.status_tone == "error" and vm.rejected_reason == "Formato inválido"
-    assert vm.updated_at == "14 Oct 2026, 10:00"
+    assert vm.updated_at == "14 oct 2026, 10:00"
     assert not vm.sendable and vm.can_delete
 
 
@@ -568,12 +568,12 @@ async def test_sync_and_delete() -> None:
     marked = await delete_template(TENANT, CONNECTION, UUID(vm.template_id), service=service)
     assert marked == 1 and client.deleted == [("waba-1", "aviso")]
     [gone] = await list_templates(TENANT, CONNECTION, service=service)
-    assert gone.status_label == "Eliminada" and not gone.can_delete
+    assert gone.status_label == "Eliminado" and not gone.can_delete
 
 
 def test_tab_renders() -> None:
     component = whatsapp_tab_templates.templates_tab()
     assert isinstance(component, rx.Component)
     rendered = str(component.render())
-    for text in ("Ver si ya las aprobaron", "Crear un mensaje", "Enviar a aprobaci", "Paso "):
+    for text in ("Ver si ya los aprobaron", "Crear un mensaje", "Enviar a aprobaci", "Paso "):
         assert text in rendered, text

@@ -128,13 +128,15 @@ class TikTokConnectionsState(rx.State):
                 self.is_loading = False
                 self.accounts = []
             return
+        available = tiktok_available()
         try:
-            available = tiktok_available()
             accounts = await asyncio.to_thread(tiktok_accounts, tenant_id)
         except SQLAlchemyError as exc:
             logger.error("tiktok accounts load failed: %s", type(exc).__name__)
             async with self:
                 self.is_loading = False
+                # without it the section hides on a first visit, and the error with it
+                self.available = available
                 self.load_error = LOAD_FAILED
             return
         async with self:

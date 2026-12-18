@@ -21,11 +21,20 @@ from pathlib import Path
 from typing import Any, Literal
 
 import reflex as rx
+from reflex_components_core.react_router.dom import ReactRouterLink
 
 from . import tokens as T
 from .state import NavState
 
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
+
+
+def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -> rx.Component:
+    """A link that looks like a button, as ONE element: a button inside a link is two tab
+    stops and invalid HTML. Uses react-router's own link (client-side navigation) rather
+    than `rx.link`, so no Radix link colour, underline or hover leaks into the button."""
+    return rx.button(ReactRouterLink.create(*children, to=href), as_child=True, **button_props)
+
 
 # ---------------------------------------------------------------------------------------
 # Surfaces
@@ -80,19 +89,43 @@ def stat_card(
             class_name="q-nums",
             line_height="1.2",
         ),
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint is not None else []),
+        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
         padding="1rem 1.25rem",
     )
 
 
-def kv(label: str, value: rx.Var | str, mono: bool = False) -> rx.Component:
-    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys."""
+def kv(label: str, value: rx.Var | str, mono: bool = False, stack: bool = False) -> rx.Component:
+    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys.
+    ``stack`` puts the label above the value below the ``sm`` breakpoint (a long value)."""
+    if stack:
+        return rx.flex(
+            _kv_label(label),
+            _kv_value(value, mono),
+            direction={"initial": "column", "sm": "row"},
+            align={"initial": "start", "sm": "baseline"},
+            spacing={"initial": "1", "sm": "3"},
+            width="100%",
+        )
     return rx.hstack(
-        rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        rx.text(value, size="2", class_name="q-mono" if mono else ""),
+        _kv_label(label),
+        _kv_value(value, mono),
         align="baseline",
         spacing="3",
         width="100%",
+    )
+
+
+def _kv_label(label: str) -> rx.Component:
+    return rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem", flex_shrink="0")
+
+
+def _kv_value(value: rx.Var | str, mono: bool) -> rx.Component:
+    return rx.text(
+        value,
+        size="2",
+        class_name="q-mono" if mono else "",
+        min_width="0",
+        overflow_wrap="anywhere",
     )
 
 
@@ -378,6 +411,36 @@ def callout(
     )
 
 
+def retry_callout(
+    message: str | rx.Var, on_retry: Any, *, session_lost: rx.Var | None = None
+) -> rx.Component:
+    """A failed load with its way out: the error and «Reintentar» (or «Iniciar sesión» when
+    the session is gone), so a screen never ends in an error without a button."""
+    retry = rx.button(
+        rx.icon("refresh-cw", size=T.ICON_MD),
+        "Reintentar",
+        on_click=on_retry,
+        variant="soft",
+        size="3",
+        min_height="44px",
+    )
+    if session_lost is not None:
+        retry = rx.cond(
+            session_lost,
+            button_link(
+                rx.icon("log-in", size=T.ICON_MD),
+                "Iniciar sesión",
+                href="/login",
+                size="3",
+                min_height="44px",
+            ),
+            retry,
+        )
+    return rx.vstack(
+        callout(message, "error"), retry, spacing="3", align_items="start", width="100%"
+    )
+
+
 def empty_state(
     icon: str,
     title: str,
@@ -393,7 +456,12 @@ def empty_state(
     return rx.center(
         rx.vstack(
             rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
-            rx.heading(title, size="3" if compact else "5", as_="h3" if compact else "h2"),
+            rx.heading(
+                title,
+                size="3" if compact else "5",
+                as_="h3" if compact else "h2",
+                text_align="center",
+            ),
             rx.text(
                 description,
                 size="2",
@@ -1608,7 +1676,15 @@ def _count_tag(count: rx.Var | str | None) -> list[rx.Component]:
     return [rx.cond((count != "") & (count != "0"), tone_badge(count, "neutral"))]
 
 
-def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
+def assist_shown_closed(idle: rx.Var | None = None) -> rx.Var:
+    """The column as the owner sees it: closed by the owner, or — with ``idle`` (the
+    page has nothing to suggest yet, m-25249767) — never opened on purpose."""
+    if idle is None:
+        return NavState.assist_closed
+    return NavState.assist_closed | (idle & ~NavState.assist_opened)
+
+
+def assistant_toggle(count: rx.Var | str | None = None, idle: rx.Var | None = None) -> rx.Component:
     """«Sugerencias»: opens and closes the desktop column of `assistant_panel`. Goes in
     `page_header`'s actions; only a screen that passes `app_shell(assistant=…)` draws
     it. Shown on a wide desktop only (`.q-assist-toggle`): narrower, the sheet's own
@@ -1626,12 +1702,16 @@ def assistant_toggle(count: rx.Var | str | None = None) -> rx.Component:
         min_height=T.TAP,
         class_name="q-assist-toggle",
         aria_controls=ASSIST_ID,
-        aria_expanded=rx.cond(NavState.assist_closed, "false", "true"),
+        aria_expanded=rx.cond(assist_shown_closed(idle), "false", "true"),
         title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
         aria_keyshortcuts="Alt+S",
         # On a Mac the page swaps the tooltip (layout._ZEN_SHORTCUT).
         custom_attrs={"data-mac-title": f"{ASSIST_TOGGLE_LABEL} (⌥ S)"},
-        on_click=NavState.toggle_assist,
+        on_click=(
+            NavState.toggle_assist
+            if idle is None
+            else NavState.toggle_assist_shown(assist_shown_closed(idle))
+        ),
     )
 
 
@@ -1641,7 +1721,7 @@ def suggestion_card(
     use_label: str | rx.Var = USE_IDEA_LABEL,
     on_use: Any = None,
     on_other: Any = None,
-    other_label: str = OTHER_SUGGESTION_LABEL,
+    other_label: str | rx.Var = OTHER_SUGGESTION_LABEL,
     ai: bool = True,
     fills: str | None = None,
     disabled: Any = False,
@@ -1713,4 +1793,69 @@ def suggestion_card(
         ),
         padding="1rem",
         class_name="q-card q-suggestion",
+    )
+
+
+def unsaved_dialog(
+    title: str,
+    description: str | rx.Var,
+    *,
+    stay: str,
+    discard: str,
+    save: str,
+    open: rx.Var | bool,  # noqa: A002 — Radix's own prop name
+    on_open_change: Any,
+    on_discard: Any,
+    on_save: Any,
+    save_disabled: Any = None,
+) -> rx.Component:
+    """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
+    save as the verb, leaving the changes as the destructive one. Stacked full-width on a
+    phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
+    save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(title),
+            rx.alert_dialog.description(description, size="2"),
+            rx.box(
+                rx.alert_dialog.cancel(
+                    rx.button(
+                        rx.icon("arrow-left", size=T.ICON_SM),
+                        stay,
+                        variant="soft",
+                        color_scheme="gray",
+                        type="button",
+                        **big,
+                    ),
+                ),
+                rx.button(
+                    rx.icon("trash-2", size=T.ICON_SM),
+                    discard,
+                    variant="soft",
+                    type="button",
+                    on_click=on_discard,
+                    **T.tone_scheme("error"),
+                    **big,
+                ),
+                rx.button(
+                    rx.icon("save", size=T.ICON_SM),
+                    save,
+                    type="button",
+                    on_click=on_save,
+                    **save_extra,
+                    **big,
+                ),
+                display="grid",
+                grid_template_columns=rx.breakpoints(
+                    initial="minmax(0, 1fr)", sm="repeat(3, minmax(0, 1fr))"
+                ),
+                gap="0.75rem",
+                margin_top="1.25rem",
+                width="100%",
+            ),
+            max_width="42rem",
+        ),
+        open=open,
+        on_open_change=on_open_change,
     )

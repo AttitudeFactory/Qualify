@@ -23,7 +23,6 @@ from .seasonal_vm import (
     APPROVE_READY_LABEL,
     APPROVED_EMPTY_TEXT,
     APPROVED_EMPTY_TITLE,
-    APPROVED_PILL,
     ARCHIVE_LABEL,
     ARCHIVED_TITLE,
     BACK_LABEL,
@@ -78,6 +77,7 @@ from .seasonal_vm import (
     SeasonVM,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     choice_card,
@@ -445,7 +445,7 @@ def _flow_footer() -> rx.Component:
                     min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
-                gap="2",
+                spacing="2",
                 wrap="wrap",
             ),
         ),
@@ -614,7 +614,7 @@ def _delete_action(item: SeasonalItemVM, busy: rx.Var[bool]) -> rx.Component:
                         **T.tone_scheme("error"),
                     ),
                 ),
-                gap="2",
+                spacing="2",
                 justify="end",
                 margin_top="1rem",
                 wrap="wrap",
@@ -632,9 +632,8 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
             rx.flex(
                 tone_badge(item.kind_label, "info"),
                 rx.cond(item.heavy, signal_pill(HEAVY_PILL, "warn")),
-                rx.cond(item.approved, signal_pill(APPROVED_PILL, "ok")),
                 wrap="wrap",
-                gap="1",
+                spacing="1",
             ),
             rx.cond(item.caption != "", rx.text(item.caption, size="2", weight="medium")),
             rx.text(
@@ -652,7 +651,7 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
                         ~item.paid | (S.ai_redo_cost != ""),
                         _button(item.another_label, S.another(item.id), disabled=busy, flex="1"),
                     ),
-                    gap="2",
+                    spacing="2",
                     width="100%",
                 ),
                 rx.cond(
@@ -669,7 +668,7 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
                     rx.flex(
                         _button(ANOTHER_AI_YES, S.another(item.id), solid=True),
                         _button(CANCEL_LABEL, S.cancel_confirm),
-                        gap="2",
+                        spacing="2",
                         wrap="wrap",
                     ),
                     spacing="2",
@@ -707,13 +706,7 @@ def _group(season: SeasonVM) -> rx.Component:
                 width="100%",
             ),
         ),
-        rx.grid(
-            rx.foreach(season.pending_pieces, _item_card),
-            # one column on a phone: the two buttons fit side by side at 44 px
-            columns=rx.breakpoints(initial="1", xs="2", sm="3", lg="4"),
-            spacing="2",
-            width="100%",
-        ),
+        # by the count it acts on, not after the cards that failed
         rx.cond(
             season.ready_count > 1,
             _button(
@@ -721,6 +714,13 @@ def _group(season: SeasonVM) -> rx.Component:
                 S.ask_approve_ready(season.key),
                 icon="check-check",
             ),
+        ),
+        rx.grid(
+            rx.foreach(season.pending_pieces, _item_card),
+            # one column on a phone: the two buttons fit side by side at 44 px
+            columns=rx.breakpoints(initial="1", xs="2", sm="3", lg="4"),
+            spacing="2",
+            width="100%",
         ),
         spacing="2",
         width="100%",
@@ -738,7 +738,7 @@ def _approve_ready_dialog() -> rx.Component:
                 rx.alert_dialog.action(
                     _button(APPROVE_LABEL, S.approve_ready, solid=True),
                 ),
-                gap="2",
+                spacing="2",
                 justify="end",
                 margin_top="1rem",
                 wrap="wrap",
@@ -803,14 +803,10 @@ def _load_error() -> rx.Component:
 
 def _create_link() -> rx.Component:
     """«Crear para esta temporada»: opens the flow in Tu marca (`?crear=temporada`)."""
-    return rx.button(
-        rx.link(
-            rx.icon("plus", size=T.ICON_SM),
-            CREATE_LABEL,
-            href=CREATE_HREF,
-            underline="none",
-        ),
-        as_child=True,
+    return button_link(
+        rx.icon("plus", size=T.ICON_SM),
+        CREATE_LABEL,
+        href=CREATE_HREF,
         size="2",
         min_height=T.TAP,
     )
@@ -886,7 +882,15 @@ def _send_hint() -> rx.Component:
     """Where the approved ones are used: inside a WhatsApp chat (spec §3)."""
     return rx.flex(
         rx.text(SEND_HINT, size="2", color=T.TEXT_MUTED),
-        rx.link(SEND_LINK_LABEL, href=SEND_LINK_HREF, size="2", weight="medium"),
+        rx.link(
+            SEND_LINK_LABEL,
+            href=SEND_LINK_HREF,
+            size="2",
+            weight="medium",
+            display="inline-flex",
+            align_items="center",
+            min_height=T.TAP,
+        ),
         gap="0.25rem 0.5rem",
         wrap="wrap",
         align="center",
@@ -923,8 +927,8 @@ def approved_section() -> rx.Component:
                         rx.cond(
                             S.approved_library.length() > 0,
                             rx.vstack(
-                                rx.foreach(S.approved_library, _approved_group),
                                 _send_hint(),
+                                rx.foreach(S.approved_library, _approved_group),
                                 spacing="4",
                                 width="100%",
                             ),

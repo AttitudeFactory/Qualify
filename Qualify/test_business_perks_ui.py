@@ -28,6 +28,7 @@ from . import parts_start_provider as parts_provider
 from .brand_kit_editor import PERKS_SECTION, SECTIONS, BrandEditState, _editor, _summary
 from .creative_state import KIT_PILL_LIMITS, CreativeState
 from .creative_vm import KitFormVM, perks_count_label, perks_for_save
+from .test_brand_kit_editor import FakeEditor
 from .variations_vm import AUDIENCE_LABELS, audience_label, build_angle_vm
 
 TENANT = UUID("a0000000-0000-4000-8000-0000000000c1")
@@ -242,19 +243,6 @@ def test_the_editor_saves_the_perks_only_from_their_section(
     connect = wiz.BrandConnectState()
     flags: list[bool] = []
 
-    class Editor:
-        open_section = section
-        _before: dict = {}
-
-        async def __aenter__(self) -> Editor:
-            return self
-
-        async def __aexit__(self, *args: Any) -> None:
-            pass
-
-        async def get_state(self, cls: type) -> Any:
-            return creative if cls is CreativeState else connect
-
     async def save(_state: Any, *, with_perks: bool = False) -> bool:
         flags.append(with_perks)
         return True
@@ -262,7 +250,14 @@ def test_the_editor_saves_the_perks_only_from_their_section(
     monkeypatch.setattr(brand_finish, "save_brand_kit", save)
 
     async def run() -> None:
-        async for _ in BrandEditState.save_section.fn(Editor(), {}):
+        states = {
+            BrandEditState: BrandEditState(),
+            CreativeState: creative,
+            wiz.BrandConnectState: connect,
+            wiz.BrandWizardState: wiz.BrandWizardState(),
+        }
+        editor = FakeEditor(states, open_section=section)
+        async for _ in BrandEditState.save_section.fn(editor, {}):
             pass
 
     asyncio.run(run())

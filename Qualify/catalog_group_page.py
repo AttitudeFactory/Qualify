@@ -1,4 +1,5 @@
-"""«Agrupa tus productos» (m-24955838): the notice and the two-step drawer.
+"""«Agrupa tus productos» (m-24955838): the two-step drawer (the notice is a card of
+«Qualify te sugiere», `catalog_page.catalog_assistant`).
 
 Spec: `docs/ux-categorias-de-productos.md`. Only design-system pieces: `callout`,
 `card`, `choice_card` (a real button: the whole 44 px row toggles a checkbox or picks a
@@ -16,7 +17,6 @@ from .catalog_group_vm import (
     BACK_TO_GROUPS,
     DONE_HELP,
     FLOW_TITLE,
-    GROUP_BUTTON,
     LEAVE_REST,
     NAME_HELP,
     NAME_LABEL,
@@ -40,36 +40,12 @@ from .catalog_group_vm import (
     LeftoverVM,
 )
 from .catalog_order_vm import BACK_TO_GALLERY, BACK_TO_WHATSAPP, ORDER_BUTTON
-from .catalog_state import CatalogState
 from .ui import callout, card, choice_card, choice_card_check, drawer, skeleton_rows, tone_badge
 from .ui import tokens as T
 from .ui.steps import step_progress
 
 _G = CatalogGroupState
 _BIG = {"size": "3", "min_height": T.TAP}
-
-
-def group_notice() -> rx.Component:
-    """«Tienes N productos sin categoría…» + «Agruparlos», above «Tus productos» — a
-    suggestion (`info`), shown when `CatalogService.uncategorized_notice` says so and
-    not after «Dejar el resto en «Otros»» in this session."""
-    return rx.cond(
-        CatalogState.group_notice_count > 0,
-        rx.vstack(
-            callout(CatalogState.group_notice_text, "info", icon="layers"),
-            rx.button(
-                rx.icon("layers", size=T.ICON_SM),
-                GROUP_BUTTON,
-                type="button",
-                on_click=_G.open_flow,
-                width=rx.breakpoints(initial="100%", sm="auto"),
-                **_BIG,
-            ),
-            spacing="2",
-            width="100%",
-            align_items="start",
-        ),
-    )
 
 
 def _name_field(
