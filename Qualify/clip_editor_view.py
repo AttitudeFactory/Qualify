@@ -95,7 +95,7 @@ S = CreativeState
 
 #: The sound button's name while the sound is on (ED-01b's demo words).
 MUTE_LABEL = "Quitar sonido"
-#: Sizes the phone's preview to the room the step leaves (`assets/edit-room.js`).
+#: Measures what the preview and the bar need (`assets/edit-room.js`).
 ROOM_SCRIPT = "edit-room.js"
 #: React key prefixes of the timeline's hidden readers (siblings: their keys must differ).
 PLACEMENT_KEY_PREFIX = "placement:"
@@ -306,7 +306,7 @@ def _topic_row() -> rx.Component:
     """ED-06 (design D21): with nothing chosen, ONE folded row under the timeline — «Tu
     video trata de: «…»» · «Cambiar», or «Cuenta de qué trata tu video: guía el texto.» ·
     «Escribir»."""
-    return rx.flex(
+    row = rx.flex(
         rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
         rx.text(
             S.clip_topic_row,
@@ -325,6 +325,8 @@ def _topic_row() -> rx.Component:
         padding="0.25rem 0.25rem 0.25rem 1rem",
         class_name="q-edit__topic-row",
     )
+    # the card's size container: under 28rem the button is full width (assets CSS)
+    return rx.box(row, class_name="q-insp-card")
 
 
 def _general_panel(general: rx.Component) -> rx.Component:

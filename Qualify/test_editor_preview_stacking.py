@@ -477,7 +477,7 @@ _FRAME = ".q-edit--timeline .q-edit-seq .q-edit-preview__frame"
 def test_the_preview_has_its_own_height_from_the_screen() -> None:
     rule = _rule(_FRAME)
     assert "height: min(62svh, 40rem, 100cqw * 16 / 9);" in rule
-    assert "--q-edit-frame-h" not in _CSS.replace("--q-edit-frame-h`", "")
+    assert not re.search(r"var\(--q-edit-frame-h", _CSS)
     phone = re.search(
         r"@media \(max-width: 767px\) \{\s*" + re.escape(_FRAME) + r" \{([^}]*)\}", _CSS
     )
@@ -485,11 +485,23 @@ def test_the_preview_has_its_own_height_from_the_screen() -> None:
 
 
 def test_a_chosen_block_gives_the_preview_40svh_and_typing_never_shrinks_it() -> None:
-    chosen = _rule('.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame')
+    sel = '.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame'
+    chosen = _rule(sel)
     assert "min(40svh, 100cqw * 16 / 9)" in chosen
+    # only while stacked: the rule sits inside the stacked container query
+    assert re.search(r"@container edit-host \(max-width: 45\.99rem\) \{\s*" + re.escape(sel), _CSS)
     assert "20svh" not in _CSS.replace("~20svh", "")
-    assert "input:focus" not in _CSS.split("q-edit-preview__frame {")[0].split("@container")[-1]
-    assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{", _CSS)
+    assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{[^}]*height", _CSS)
+
+
+def test_typing_unpins_the_preview_and_the_bar_without_resizing() -> None:
+    stacked = _CSS.split("@container edit-host (max-width: 45.99rem) {")[1]
+    focus = "input:focus, .q-edit__main textarea:focus)"
+    preview = _rule(f".q-edit:has(.q-edit__main {focus} > .q-edit__preview", stacked)
+    bar = _rule(f".q-edit--timeline:has(.q-edit__main {focus} > .q-edit__bar", stacked)
+    for body in (preview, bar):
+        assert "position: static;" in body and "top: auto;" in body
+        assert "height" not in body
 
 
 def test_the_room_script_no_longer_sizes_the_frame() -> None:

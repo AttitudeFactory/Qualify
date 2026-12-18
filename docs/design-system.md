@@ -727,8 +727,10 @@ apagado en producción (ADR 50 §6.1 #13).
    **Tamaño (m-25362402):** la vista previa tiene alto propio, que sale del alto de la pantalla y no del
    ancho del paso: `min(62svh, 40rem)` en escritorio y, en el teléfono, casi todo el ancho útil con un
    tope de 60svh; siempre 9:16, igual con la barra lateral abierta o cerrada. Con un bloque elegido
-   baja a 40svh para dejarle sitio a su panel. Escribir en un campo **no** la achica. La pista y la barra
-   «Agregar» van debajo; si no caben, se desplaza la página, y «Agregar» queda pegada bajo la vista previa.
+   baja a 40svh para dejarle sitio a su panel, **solo cuando está apilada**; en el paso ancho el panel va
+   en el lateral y la vista previa conserva su tamaño. Escribir en un campo **no** la achica, pero deja de
+   estar pegada (igual que «Agregar») para no tapar el campo. La pista y la barra «Agregar» van debajo; si
+   no caben, se desplaza la página, y «Agregar» queda pegada bajo la vista previa.
 2. **Regla de segundos**, con la hora en texto.
 3. **Tres pistas**, siempre visibles y en este orden: «Fotos y videos», «Textos», «Efectos». Una
    pista vacía no desaparece: queda como una fila en blanco de la misma altura, sin texto de

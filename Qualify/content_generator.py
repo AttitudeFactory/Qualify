@@ -6294,9 +6294,14 @@ def _clip_inspiration() -> rx.Component:
         rx.box(
             card(
                 rx.flex(
-                    rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
                     rx.vstack(
-                        rx.text(editor_idea_vm.INSPIRATION_TITLE, size="2", weight="medium"),
+                        # the icon and the title in one row: alone in a line when stacked
+                        rx.hstack(
+                            rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+                            rx.text(editor_idea_vm.INSPIRATION_TITLE, size="2", weight="medium"),
+                            spacing="2",
+                            align="center",
+                        ),
                         rx.text(CreativeState.reel_based_on_text, size="1", color=T.TEXT_MUTED),
                         # m-25143223: the plan stops before the reel's end — how much it uses
                         rx.cond(
@@ -6326,16 +6331,18 @@ def _clip_inspiration() -> rx.Component:
                         ),
                         rx.cond(
                             href != "",
-                            rx.link(
-                                editor_idea_vm.GO_TO_VIDEO,
-                                rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
-                                aria_label=editor_idea_vm.GO_TO_VIDEO_ARIA,
-                                href=href,
-                                is_external=True,
-                                size="2",
-                                display="inline-flex",
-                                align_items="center",
-                                gap="0.25rem",
+                            # the same soft button as the one beside it, wrapping the link
+                            rx.button(
+                                rx.link(
+                                    editor_idea_vm.GO_TO_VIDEO,
+                                    rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
+                                    aria_label=editor_idea_vm.GO_TO_VIDEO_ARIA,
+                                    href=href,
+                                    is_external=True,
+                                    underline="none",
+                                ),
+                                variant="soft",
+                                as_child=True,
                                 min_height="44px",
                             ),
                         ),
