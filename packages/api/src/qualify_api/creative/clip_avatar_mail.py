@@ -101,7 +101,9 @@ from qualify_api.mail import Mailer, MailNotConfigured, MailRejected, OutgoingMa
 from qualify_api.mail.clip_ai_part import (
     AI_PART_FAILED,
     AI_PART_TEMPLATE_VERSION,
+    MIXED_TEMPLATE_VERSION,
     ai_part_failure_mail,
+    mixed_failure_mail,
 )
 from qualify_api.mail.clip_avatar import (
     BLOCK_FAILED,
@@ -119,6 +121,11 @@ SCENE_MAIL_KIND = "character_scene"
 #: m-25142979: the `block_kind` of a Clip's AI part that failed — its own `kind`
 #: (`ai_part_failed`) and words; `block_ids` are the parts, with their revisions.
 AI_PART_MAIL_KIND = "ai_part"
+#: m-25112921 (ADR 50 §14.5): ONE row — and one email — for a Clip whose avatars and AI
+#: parts failed in the same pass, with no migration: it is an `ai_part_failed` row whose
+#: `block_ids` are the parts (with their revisions) followed by the avatars, each avatar
+#: with this revision (an AI part's is never below 1), and its own template version.
+AVATAR_REVISION = 0
 
 #: Resend keeps an idempotency key 24 h: stop retrying an uncertain send before then.
 RETRY_WINDOW = timedelta(hours=23)
@@ -228,20 +235,50 @@ class MailGroup:
     scene: bool = False
     #: m-25142979: each AI part's revision as it failed (`ai_part_failed` only).
     revisions: tuple[int, ...] | None = None
+    #: m-25112921: avatars and AI parts of one pass in ONE row (`AVATAR_REVISION`).
+    combined: bool = False
 
     @property
     def template_version(self) -> str:
+        if self.combined:
+            return MIXED_TEMPLATE_VERSION
         if self.kind == AI_PART_FAILED:
             return AI_PART_TEMPLATE_VERSION
         return SCENE_TEMPLATE_VERSION if self.scene else TEMPLATE_VERSION
 
 
 def mail_groups(failures: Sequence[AvatarFailure]) -> tuple[MailGroup, ...]:
-    """One group per (kind, failed_at) — one per pass in practice. Pure."""
+    """One group per (kind, failed_at) — one per pass in practice. m-25112921: when the
+    pass stamped avatars AND AI parts (the same `failed_at`), they are ONE group: the
+    parts first, then the avatars (`AVATAR_REVISION`). Pure."""
     groups: dict[tuple[str, datetime], list[AvatarFailure]] = {}
     for failure in sorted(failures, key=lambda f: f.slot):
         groups.setdefault((failure.mail_kind, failure.failed_at), []).append(failure)
-    return tuple(
+    merged: list[MailGroup] = []
+    for failed_at in sorted({at for kind, at in groups if kind == AI_PART_FAILED}):
+        others = [key for key in groups if key[1] == failed_at and key[0] != AI_PART_FAILED]
+        if not others or any(
+            f.block_kind == SCENE_MAIL_KIND for key in others for f in groups[key]
+        ):
+            continue
+        parts = groups.pop((AI_PART_FAILED, failed_at))
+        avatars = sorted((f for key in others for f in groups.pop(key)), key=lambda f: f.slot)
+        ordered = (*parts, *avatars)
+        merged.append(
+            MailGroup(
+                kind=AI_PART_FAILED,
+                failed_at=failed_at,
+                slots=tuple(f.slot for f in ordered),
+                block_ids=tuple(f.block_id for f in ordered),
+                codes=tuple(f.code for f in ordered),
+                revisions=(
+                    *(int(f.revision or 0) for f in parts),
+                    *(AVATAR_REVISION for _ in avatars),
+                ),
+                combined=True,
+            )
+        )
+    single = tuple(
         MailGroup(
             kind=kind,
             failed_at=failed_at,
@@ -255,6 +292,7 @@ def mail_groups(failures: Sequence[AvatarFailure]) -> tuple[MailGroup, ...]:
         )
         for (kind, failed_at), items in groups.items()
     )
+    return (*merged, *single)
 
 
 def failure_key(tenant_id: UUID, clip_id: UUID, kind: str, failed_at: datetime) -> str:
@@ -434,6 +472,11 @@ class AiPartsDue:
     #: is offered on every one of them.
     own_slots: tuple[int, ...] = ()
     own_removable: bool = True
+    #: m-25112921: the places of the avatars of a combined row (`AVATAR_REVISION`) that
+    #: still wait (failed at this row's `failed_at`, same block, kind switched on), and
+    #: whether one of them is refused as too long (`clip_too_long`).
+    avatars: tuple[int, ...] = ()
+    avatar_too_long: bool = False
 
 
 def _removable(clip: ClipView, row: AiPartRow) -> bool:
@@ -469,7 +512,25 @@ def _ai_part_due(
         return "switched_off", None
     rows = {row.id: row for row in clip.ai_parts}
     waiting: list[AiPartRow] = []
+    avatars: list[int] = []
+    avatar_too_long = False
+    states = {s.entry.slot: s for s in plan_states(clip.plan, clip.blocks, env)}
     for slot, part_id, revision in zip(mail.slots, mail.block_ids, mail.revisions, strict=True):
+        if revision == AVATAR_REVISION:
+            # m-25112921: an avatar of a combined row, judged as `_due` judges it
+            planned = states.get(slot)
+            if (
+                planned is not None
+                and planned.entry.failed_at == mail.failed_at
+                and planned.state == "failed"
+                and planned.row is not None
+                and planned.row.id == part_id
+                and planned.code != "switched_off"
+                and block_enabled(planned.row.kind, env)
+            ):
+                avatars.append(slot)
+                avatar_too_long = avatar_too_long or planned.code == CLIP_TOO_LONG
+            continue
         row = rows.get(part_id)
         if (
             row is None
@@ -479,7 +540,7 @@ def _ai_part_due(
         ):
             continue
         waiting.append(row)
-    if not waiting:
+    if not waiting and not avatars:
         return "resolved", None
     from qualify_creative.enums import OWN_VIDEO_REASONS  # noqa: PLC0415
 
@@ -512,7 +573,14 @@ def _ai_part_due(
         actions = other_actions
     failed_now = [row for row in clip.ai_parts if part_state(row) == "failed"]
     deadline = ai_part_deadline(failed_now) or mail.failed_at + CLIP_AI_PART_OWNER_WAIT
+    if avatars:
+        # each kind keeps its own 72 h: the email says the earlier date
+        avatar_deadline = owner_deadline(tuple(states.values()))
+        if avatar_deadline is not None:
+            deadline = min(deadline, avatar_deadline) if waiting else avatar_deadline
     return None, AiPartsDue(
+        avatars=tuple(avatars),
+        avatar_too_long=avatar_too_long,
         slots=tuple(row.slot for row in waiting),
         actions=frozenset(actions),
         wait_until=deadline,
@@ -562,7 +630,11 @@ def send_pending(
         ai_due: AiPartsDue | None = None
         if mail.kind == AI_PART_FAILED:
             reason, ai_due = _ai_part_due(mail, clip, env)
-            wait_until, waiting = (ai_due.wait_until, len(ai_due.slots)) if ai_due else (None, 0)
+            wait_until, waiting = (
+                (ai_due.wait_until, len(ai_due.slots) + len(ai_due.avatars))
+                if ai_due
+                else (None, 0)
+            )
         else:
             reason, wait_until, waiting = _due(mail, clip, env)
         if reason is not None:
@@ -582,7 +654,38 @@ def send_pending(
                 _close(outbox, mail, "no_recipient", moment)
                 continue
             assert base_url is not None and clip is not None and wait_until is not None
-            if ai_due is not None:
+            if ai_due is not None and ai_due.avatars and ai_due.slots:
+                # m-25112921: avatars and AI parts failed in one pass — ONE email
+                outgoing = mixed_failure_mail(
+                    to=str(confirmed),
+                    business=clip.business,
+                    clip_id=mail.clip_id,
+                    wait_until=wait_until,
+                    timezone=clip.timezone,
+                    base_url=base_url,
+                    idempotency_key=mail.idempotency_key,
+                    slots=ai_due.slots,
+                    actions=ai_due.actions,
+                    avatar_count=len(ai_due.avatars),
+                    avatar_too_long=ai_due.avatar_too_long,
+                    own_video=ai_due.own_video,
+                    own_slots=ai_due.own_slots,
+                    own_removable=ai_due.own_removable,
+                )
+            elif ai_due is not None and ai_due.avatars:
+                # only the avatars of a combined row still wait: the avatar's own words
+                outgoing = failure_mail(
+                    to=str(confirmed),
+                    business=clip.business,
+                    clip_id=mail.clip_id,
+                    wait_until=wait_until,
+                    timezone=clip.timezone,
+                    base_url=base_url,
+                    idempotency_key=mail.idempotency_key,
+                    kind=CLIP_TOO_LONG if ai_due.avatar_too_long else BLOCK_FAILED,
+                    count=len(ai_due.avatars),
+                )
+            elif ai_due is not None:
                 outgoing = ai_part_failure_mail(
                     to=str(confirmed),
                     business=clip.business,

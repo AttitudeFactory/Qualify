@@ -3289,24 +3289,16 @@ class ContentService:
             brief=brief,
             store=store,
             now=self._clip_avatar_clock(),
+            made=draft.active_version_id is not None,
         )
         if isinstance(verdict, AiPartsFailed):
-            try:
-                self._fail_waiting_clip(
-                    tenant_id,
-                    draft,
-                    reason=verdict.reason,
-                    detail=verdict.detail,
-                    give_back=[(part.id, part.revision) for part in verdict.parts],
-                    stop_children=True,
-                )
-            except CheckpointError:
-                raise
-            except Exception as exc:
-                # the failure and every give-back are ONE write: rolled back together,
-                # the run is tried again — never a Clip failed some other way with its
-                # parts' vistas previas kept (review of m-25129406)
-                raise CheckpointError("the Clip's failure and its give-backs") from exc
+            self._fail_clip_giving_back(
+                tenant_id,
+                draft,
+                reason=verdict.reason,
+                detail=verdict.detail,
+                parts=verdict.parts,
+            )
             logger.info(
                 "clip %s: an AI part failed; failed, %d vista(s) previa(s) given back",
                 draft.id,
@@ -3331,6 +3323,145 @@ class ContentService:
         if beat is not None:
             beat()
         raise ClipBlocksWait(f"clip {draft.id} waits for its AI parts ({verdict.reason})")
+
+    def _fail_clip_giving_back(
+        self,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        *,
+        reason: str,
+        detail: str,
+        parts: Sequence[Any],
+    ) -> None:
+        """A waiting Clip fails and the vistas previa of ALL its AI parts (`parts`) come
+        back in the SAME write (ADR 50 §13, §14.4; the avatars were charged nothing).
+        The failure and every give-back are ONE write: rolled back together, the run is
+        tried again — never a Clip failed some other way with its parts' vistas previas
+        kept (review of m-25129406)."""
+        try:
+            self._fail_waiting_clip(
+                tenant_id,
+                draft,
+                reason=reason,
+                detail=detail,
+                give_back=[(part.id, part.revision) for part in parts],
+                stop_children=True,
+            )
+        except CheckpointError:
+            raise
+        except Exception as exc:
+            raise CheckpointError("the Clip's failure and its give-backs") from exc
+
+    def _clip_children_ready(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[DraftRecord, ContentBrief] | None:
+        """m-25112921 (ADR 50 §14.3): a Clip with avatar blocks AND «parte con IA» blocks
+        in the same first «Crear». Each pass evaluates `plan_gate` and `ai_parts_gate` on
+        the SAME brief, with ONE sign of life and ONE `ClipBlocksWait`; nothing is written
+        for the wait but what each gate stamps (a failure seen for the first time).
+        Each kind keeps its own 72 h and the Clip fails when the first one runs out —
+        `avatar_block_failed`, or `ai_part_failed` / `ai_part_expired` — with the vistas
+        previas of ALL its parts given back in that write (the avatars were charged
+        nothing). Both kinds ready → ONE new brief and ONE assembly: `fit_plan` first
+        (the avatars' real lengths), then `resolve` on ITS result (the parts' videos; it
+        drops removed parts, which shifts every `at`). ONE email per pass for the
+        failures the pass saw, of either kind (`_replace_clip_brief`)."""
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            AiPartsFailed,
+            AiPartsReady,
+            PostgresAiPartsStore,
+            ai_parts_gate,
+            resolve,
+        )
+        from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+            AVATAR_BLOCK_FAILED,
+            AVATAR_BLOCK_FAILED_TEXT,
+            ClipBlocksWait,
+            PlanExpired,
+            PlanReady,
+            PlanRefused,
+            PostgresClipAvatarStore,
+            plan_gate,
+        )
+
+        postgres = isinstance(self._repo, PostgresContentRepository)
+        avatar_store = self._clip_avatar_store
+        parts_store = self._clip_ai_parts_store
+        if avatar_store is None or parts_store is None:
+            if not postgres:
+                raise RuntimeError(
+                    "a Clip waiting for avatar blocks and AI parts needs both stores"
+                )
+            avatar_store = avatar_store or PostgresClipAvatarStore()
+            parts_store = parts_store or PostgresAiPartsStore()
+        now = self._clip_avatar_clock()  # ONE moment: the stamps and the email share it
+        plan = plan_gate(
+            tenant_id=tenant_id, clip_id=draft.id, brief=brief, store=avatar_store, now=now
+        )
+        parts = ai_parts_gate(
+            tenant_id=tenant_id,
+            clip_id=draft.id,
+            brief=brief,
+            store=parts_store,
+            now=now,
+            made=draft.active_version_id is not None,
+        )
+        if isinstance(plan, PlanExpired):
+            self._fail_clip_giving_back(
+                tenant_id,
+                draft,
+                reason=AVATAR_BLOCK_FAILED,
+                detail=AVATAR_BLOCK_FAILED_TEXT,
+                parts=parts_store.parts_of(tenant_id=tenant_id, clip_id=draft.id),
+            )
+            logger.info("clip %s: its owner chose nothing for a failed avatar; failed", draft.id)
+            return None
+        if isinstance(parts, AiPartsFailed):
+            self._fail_clip_giving_back(
+                tenant_id, draft, reason=parts.reason, detail=parts.detail, parts=parts.parts
+            )
+            logger.info(
+                "clip %s: an AI part failed; failed, %d vista(s) previa(s) given back",
+                draft.id,
+                len(parts.parts),
+            )
+            return None
+        if isinstance(plan, PlanReady) and isinstance(parts, AiPartsReady):
+            resolved = resolve(plan.brief, parts.videos)
+            fresh, made_from = self._replace_clip_brief(tenant_id, draft, resolved.brief)
+            logger.info(
+                "clip %s: its avatar blocks and %d AI part(s) are made; assembled now "
+                "(%d moved, %d dropped)",
+                draft.id,
+                parts.parts,
+                plan.moved + resolved.moved,
+                plan.dropped + resolved.dropped,
+            )
+            return fresh, made_from
+        failed = (
+            getattr(parts, "failed", ()) if getattr(parts, "reason", "") == "part_failed" else ()
+        )
+        if isinstance(plan, PlanRefused):
+            failures: tuple[Any, ...] = ()
+            if plan.code in ("failure_seen", "clip_too_long"):
+                from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
+                    mailable_failures,
+                )
+
+                failures = mailable_failures(plan.seen)
+            # the avatars' stamp and the parts' failures of this pass: ONE email
+            self._replace_clip_brief(
+                tenant_id, draft, plan.brief, failures=failures, ai_failed=failed, moment=now
+            )
+        elif failed:
+            self._stage_ai_part_mail(tenant_id, draft, failed)
+        beat = self._heartbeat(tenant_id, draft.id)
+        if beat is not None:
+            beat()
+        raise ClipBlocksWait(
+            f"clip {draft.id} waits for its avatar blocks ({plan.reason}) "
+            f"and its AI parts ({getattr(parts, 'reason', 'ready')})"
+        )
 
     def _stage_ai_part_mail(
         self, tenant_id: UUID, draft: DraftRecord, failed: Sequence[Any]
@@ -3536,6 +3667,8 @@ class ContentService:
         brief: ContentBrief,
         *,
         failures: Sequence[Any] = (),
+        ai_failed: Sequence[Any] = (),
+        moment: datetime | None = None,
     ) -> tuple[DraftRecord, ContentBrief]:
         """The Clip's new brief, in a transaction fenced by the worker's lease and the
         Clip's row (still `drafting`, same revision) — never a second writer. The brief
@@ -3543,9 +3676,16 @@ class ContentService:
         to it (`media.derived_from_brief_id`, provenance). The Clip as it reads now, and
         the brief as written. m-25120319: `failures` (avatars whose `failed_at` this
         brief stamps) stage their emails in the SAME transaction — the stamp and the
-        email commit together, or neither does."""
+        email commit together, or neither does. m-25112921: `ai_failed` — the failed AI
+        parts the same pass saw (`moment` is the pass's moment, the avatars' `failed_at`):
+        the parts no email was staged for yet join `failures` in the SAME staging, so a
+        Clip whose avatars and parts failed together gets ONE email."""
         outbox = self._clip_failure_outbox
-        if failures and outbox is None and isinstance(self._repo, PostgresContentRepository):
+        if (
+            (failures or ai_failed)
+            and outbox is None
+            and isinstance(self._repo, PostgresContentRepository)
+        ):
             from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
                 PostgresAvatarFailureOutbox,
             )
@@ -3585,30 +3725,62 @@ class ContentService:
                 repo.replace_brief(
                     tenant_id=tenant_id, draft_id=draft.id, user_id=row.created_by, brief=brief
                 )
-                if failures and outbox is not None:
-                    outbox.stage(
-                        session,
-                        tenant_id=tenant_id,
-                        clip_id=draft.id,
-                        user_id=row.created_by,
-                        failures=failures,
+                if (failures or ai_failed) and outbox is not None:
+                    staged = self._with_ai_part_failures(
+                        outbox, session, tenant_id, draft, failures, ai_failed, moment
                     )
+                    if staged:
+                        outbox.stage(
+                            session,
+                            tenant_id=tenant_id,
+                            clip_id=draft.id,
+                            user_id=row.created_by,
+                            failures=staged,
+                        )
         else:
             repo.replace_brief(  # type: ignore[attr-defined]
                 tenant_id=tenant_id, draft_id=draft.id, user_id=UUID(int=0), brief=brief
             )
-            if failures and outbox is not None:
-                outbox.stage(
-                    None,
-                    tenant_id=tenant_id,
-                    clip_id=draft.id,
-                    user_id=UUID(int=0),
-                    failures=failures,
+            if (failures or ai_failed) and outbox is not None:
+                staged = self._with_ai_part_failures(
+                    outbox, None, tenant_id, draft, failures, ai_failed, moment
                 )
+                if staged:
+                    outbox.stage(
+                        None,
+                        tenant_id=tenant_id,
+                        clip_id=draft.id,
+                        user_id=UUID(int=0),
+                        failures=staged,
+                    )
         fresh = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
         if fresh is None:
             raise UnknownDraft(str(draft.id))
         return fresh, brief
+
+    def _with_ai_part_failures(
+        self,
+        outbox: Any,
+        session: Any,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        failures: Sequence[Any],
+        ai_failed: Sequence[Any],
+        moment: datetime | None,
+    ) -> tuple[Any, ...]:
+        """m-25112921: `failures` (avatars) plus the failed AI parts of the same pass that
+        no email was staged for yet (by (part, revision), read inside the Clip's fenced
+        write), stamped with the pass's `moment` — what `outbox.stage` groups into ONE
+        email (`clip_avatar_mail.mail_groups`)."""
+        if not ai_failed:
+            return tuple(failures)
+        from qualify_api.creative.clip_avatar_mail import mailable_ai_part_failures  # noqa: PLC0415
+
+        mailed = outbox.mailed_ai_parts(session, tenant_id=tenant_id, clip_id=draft.id)
+        return (
+            *failures,
+            *mailable_ai_part_failures(ai_failed, mailed, moment or self._clip_avatar_clock()),
+        )
 
     def _clip_scenes_ready(
         self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
@@ -3688,7 +3860,22 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft.id} has no readable brief")
-        if brief.media.clip_avatar_plan:
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            has_ai_part_blocks,
+            plays_ai_parts,
+        )
+
+        joint = bool(brief.media.clip_avatar_plan) and has_ai_part_blocks(brief)
+        if joint:
+            # m-25112921 (ADR 50 §14): avatar blocks AND AI parts in one Clip wait TOGETHER
+            # (one sign of life, one `ClipBlocksWait`) and are assembled ONCE — chaining
+            # the two waits would leave a brief the first one wrote that the second takes
+            # for a part added to a made Clip
+            ready = self._clip_children_ready(tenant_id, draft, brief)
+            if ready is None:
+                return  # a block or a part failed for good: the Clip failed, all given back
+            draft, brief = ready
+        elif brief.media.clip_avatar_plan:
             # m-25119867: a Clip waits for the avatar blocks chosen at its first «Crear»
             # (`ClipBlocksWait`, before any read or paid call), then is made ONCE from a
             # brief with their videos as stretches
@@ -3704,13 +3891,8 @@ class ContentService:
             if ready is None:
                 return  # failed waiting: its creations and undelivered vistas given back
             draft, brief = ready
-        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
-            has_ai_part_blocks,
-            plays_ai_parts,
-        )
-
         # m-25129407: a made Clip assembled again plays its parts' active versions
-        if has_ai_part_blocks(brief) or plays_ai_parts(brief, tenant_id):
+        if not joint and (has_ai_part_blocks(brief) or plays_ai_parts(brief, tenant_id)):
             # m-25129406 (ADR 50 §13): a Clip waits for its AI parts (`ClipBlocksWait`,
             # before any read or paid call of its own), then is made ONCE from a brief with
             # their videos as stretches

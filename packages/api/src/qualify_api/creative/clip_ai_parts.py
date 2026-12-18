@@ -80,7 +80,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 from uuid import UUID, uuid5
@@ -371,13 +371,16 @@ class PlannedPart:
     entry: VideoPartPlan
 
 
-def is_added_part_brief(brief: ContentBrief) -> bool:
+def is_added_part_brief(brief: ContentBrief, *, made: bool = True) -> bool:
     """m-25142982: a MADE Clip's brief with an AI block added by its owner
     (`clip_ai_part_actions.add_part`) — AI blocks in a brief the server derived
-    (`derived_from_brief_id`, which «Crear» always clears). Pure."""
+    (`derived_from_brief_id`, which «Crear» always clears). m-25112921 (ADR 50 §14):
+    `made` — the Clip already has a done version; a brief the server derived while the
+    Clip was still on its first «Crear» can never count as an added part. Pure."""
     media = brief.media
     return (
-        has_ai_part_blocks(brief)
+        made
+        and has_ai_part_blocks(brief)
         and media.derived_from_brief_id is not None
         # review of m-25142982: never a Clip of another path the server derived
         and not media.clip_avatar_plan
@@ -386,7 +389,9 @@ def is_added_part_brief(brief: ContentBrief) -> bool:
     )
 
 
-def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int, int]:
+def entry_slots(
+    brief: ContentBrief, rows: Sequence[AiPartRow] = (), *, made: bool = True
+) -> dict[int, int]:
     """Each AI block's child place (`part_index`), `{entry_at: slot}`. A «Crear» brief:
     by the order of its blocks on the timeline (`ai_part_slots`). m-25142982: a made Clip
     with a part added (`is_added_part_brief`) — its parts made before are stretches of
@@ -395,7 +400,7 @@ def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int
     part always takes the place after every child the Clip has, and nothing else is
     added while the Clip waits for it. Pure."""
     slots = ai_part_slots(brief.media.segments)
-    if not slots or not is_added_part_brief(brief) or not rows:
+    if not slots or not is_added_part_brief(brief, made=made) or not rows:
         return slots
     newest = sorted(row.slot for row in rows)[-len(slots) :]
     if len(newest) < len(slots):
@@ -729,6 +734,10 @@ class AiPartsReady:
     moved: int = 0
     dropped: int = 0
     changed: bool = True
+    #: m-25112921 (ADR 50 §14): each part's video by its entry, as `resolve` takes them —
+    #: so a Clip with avatar blocks too is assembled once: `fit_plan`, then `resolve` on
+    #: ITS brief. Empty when nothing was resolved.
+    videos: Mapping[int, AiPartVideo] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -799,6 +808,7 @@ def ai_parts_gate(
     brief: ContentBrief,
     store: AiPartsStore,
     now: datetime | None = None,
+    made: bool = True,
 ) -> AiPartsWait | AiPartsReady | AiPartsFailed:
     """What a Clip with AI parts does on this pass. With AI blocks still in its recipe
     (its first «Crear»): fail at once when a part is broken (never created, made without
@@ -809,17 +819,18 @@ def ai_parts_gate(
     anterior» after a failed part waits for it, and the owner's clock must run anyway.
     A made Clip (`plays_ai_parts`): `refresh_gate`. m-25142982: a made Clip waiting for a
     part its owner added (`is_added_part_brief`) leaves that part out instead of failing.
-    Reads the parts once (and each made part's video); writes nothing."""
+    `made` (m-25112921): the Clip already has a done version — without it no brief is an
+    added part's. Reads the parts once (and each made part's video); writes nothing."""
     if not has_ai_part_blocks(brief):
         return refresh_gate(tenant_id=tenant_id, clip_id=clip_id, brief=brief, store=store)
     moment = now or datetime.now(UTC)
     found = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    planned = planned_parts(brief, entry_slots(brief, found))
+    planned = planned_parts(brief, entry_slots(brief, found, made=made))
     # m-25142982: a made Clip waiting for a part its owner added never fails for it — the
     # video it had is kept: that part is left out (its block dropped) once the owner's
     # time runs out, or when it is broken; the vistas previas of its other parts were
     # spent on the video the owner already has, so none comes back
-    added = is_added_part_brief(brief)
+    added = is_added_part_brief(brief, made=made)
     rows = {row.slot: row for row in found}
     states = [(p, rows.get(p.slot), part_state(rows.get(p.slot))) for p in planned]
     if any(row is None for _, row, _ in states):
@@ -852,7 +863,11 @@ def ai_parts_gate(
         videos[part.entry_at] = video
     resolved = resolve(brief, videos)
     return AiPartsReady(
-        resolved.brief, parts=len(videos), moved=resolved.moved, dropped=resolved.dropped
+        resolved.brief,
+        parts=len(videos),
+        moved=resolved.moved,
+        dropped=resolved.dropped,
+        videos=videos,
     )
 
 
