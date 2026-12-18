@@ -219,8 +219,11 @@ def _steps() -> rx.Component:
             reason=S.reason,
         ),
     )
+    # a lost session: «Iniciar sesión» above is the one solid button on screen
+    foot = rx.cond(S.load_error == NO_SESSION, rx.fragment(), foot)
     return step_frame(
         step_sync(S.step, S.direction),
+        rx.cond(S.load_error != "", _load_failed()),
         rx.cond(S.error != "", callout(S.error, "error")),
         rx.cond(S.notice != "", callout(S.notice, "info")),
         rx.match(
@@ -271,22 +274,28 @@ def _answer_row(row: rx.Var[tuple[int, str, str]]) -> rx.Component:
     )
 
 
+def _load_failed() -> rx.Component:
+    return retry_callout(S.load_error, S.load, session_lost=S.load_error == NO_SESSION)
+
+
+def _back_to_ads() -> rx.Component:
+    return button_link(
+        rx.icon("arrow-left", size=T.ICON_MD),
+        "Volver a Anuncios",
+        href="/promotions",
+        variant="ghost",
+        size="3",
+        min_height="44px",
+    )
+
+
 def _next() -> rx.Component:
     return rx.cond(
         S.return_to != "",
-        rx.link(rx.button("Seguir con tu anuncio", size="3", min_height="44px"), href=S.return_to),
+        button_link("Seguir con tu anuncio", href=S.return_to, size="3", min_height="44px"),
         rx.vstack(
-            rx.link(
-                rx.button("Promocionar una publicación", size="3", min_height="44px"),
-                href="/drafts",
-            ),
-            rx.link(
-                "Volver a Anuncios",
-                href="/promotions",
-                min_height="44px",
-                display="inline-flex",
-                align_items="center",
-            ),
+            button_link("Promocionar una publicación", href="/drafts", size="3", min_height="44px"),
+            _back_to_ads(),
             spacing="2",
             align_items="start",
         ),
@@ -337,13 +346,19 @@ def _offer() -> rx.Component:
                 "Con 5 preguntas sobre tu negocio te decimos cuánto te conviene pagar por "
                 "cada cliente. Así sabes si un anuncio te deja ganancia."
             ),
-            rx.button("Responder (1 minuto)", on_click=S.start, size="3", min_height="44px"),
-            rx.button(
-                "Ahora no, seguir con el anuncio",
-                on_click=S.skip_offer,
-                variant="outline",
-                size="3",
-                min_height="44px",
+            rx.flex(
+                rx.button("Responder (1 minuto)", on_click=S.start, size="3", min_height="44px"),
+                rx.button(
+                    "Ahora no, seguir con el anuncio",
+                    on_click=S.skip_offer,
+                    variant="soft",
+                    size="3",
+                    min_height="44px",
+                    white_space="normal",
+                    height="auto",
+                ),
+                wrap="wrap",
+                gap="0.75rem",
             ),
         ),
     )
@@ -357,14 +372,19 @@ def _waiting() -> rx.Component:
                 S.loading,
                 skeleton_card(4),
                 rx.cond(
-                    S.error != "",
+                    S.load_error != "",
                     rx.vstack(
-                        callout(S.error, "error"),
-                        rx.button(
-                            "Volver a consultar",
-                            on_click=S.load,
-                            variant="outline",
-                            min_height="44px",
+                        _load_failed(),
+                        # the first-ad offer never blocks promoting (offer_gate)
+                        rx.cond(
+                            S.return_to != "",
+                            button_link(
+                                "Seguir con tu anuncio",
+                                href=S.return_to,
+                                variant="soft",
+                                size="3",
+                                min_height="44px",
+                            ),
                         ),
                         spacing="3",
                         align_items="start",
@@ -372,20 +392,10 @@ def _waiting() -> rx.Component:
                     ),
                     rx.vstack(
                         callout(S.unsupported_message, "info"),
-                        rx.link(
-                            "Ir a Tus redes",
-                            href="/connections",
-                            min_height="44px",
-                            display="inline-flex",
-                            align_items="center",
+                        button_link(
+                            "Revisar Tus redes", href="/connections", size="3", min_height="44px"
                         ),
-                        rx.link(
-                            "Volver a Anuncios",
-                            href="/promotions",
-                            min_height="44px",
-                            display="inline-flex",
-                            align_items="center",
-                        ),
+                        _back_to_ads(),
                         spacing="3",
                         align_items="start",
                         width="100%",
@@ -404,7 +414,10 @@ def investment_profile_index() -> rx.Component:
             rx.cond(
                 S.showing_offer,
                 _offer(),
-                rx.cond(S.profile.exists & ~S.loading, _result(), _waiting()),
+                # a failed re-read never leaves an old number on screen as if current
+                rx.cond(
+                    S.profile.exists & ~S.loading & (S.load_error == ""), _result(), _waiting()
+                ),
             ),
         )
     )
@@ -416,14 +429,7 @@ def investment_profile_card() -> rx.Component:
     return rx.cond(
         S.loading | ~S.supported,
         rx.fragment(),
-        rx.cond(
-            S.error != "",
-            card(
-                retry_callout(S.error, S.load, session_lost=S.error == NO_SESSION),
-                width="100%",
-            ),
-            _profile_entry(),
-        ),
+        rx.cond(S.load_error != "", card(_load_failed(), width="100%"), _profile_entry()),
     )
 
 

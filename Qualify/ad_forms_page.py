@@ -8,19 +8,23 @@ from .ad_forms_state import AdFormsState as S
 from .ad_forms_vm import (
     FORM_NOTICE,
     META_LEADS_URL,
+    NO_SESSION,
     WHATSAPP_NOTICE,
     AdFormVM,
     FormConnectionVM,
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
+    card_grid,
     choice_card,
     empty_state,
     form_field,
     page_body,
     page_header,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     step_foot,
@@ -246,16 +250,22 @@ def _review() -> rx.Component:
                     class_name="q-check-tall",
                     size="3",
                 ),
+                # soft: the step's own primary («Crear formulario en Meta») stays the solid one
                 rx.button(
-                    "Activar recepción de datos",
+                    "Recibir sus datos aquí",
                     on_click=S.receive_answers,
                     disabled=S.busy | ~S.receive_consent,
+                    variant="soft",
                     min_height="44px",
                     size="3",
+                    white_space="normal",
+                    height="auto",
                 ),
-                rx.link(
+                button_link(
                     "Ver clientes interesados",
                     href="/responder?tab=interesados",
+                    variant="soft",
+                    size="3",
                     min_height="44px",
                 ),
                 spacing="3",
@@ -338,22 +348,28 @@ def _form_card(row: AdFormVM) -> rx.Component:
             rx.text(row.name, weight="medium", overflow_wrap="anywhere"),
             rx.text("Página: " + row.page_label, size="2", color=T.TEXT_MUTED),
             signal_pill(row.status_label, row.tone),
-            rx.button(
-                rx.cond(row.editable, "Revisar borrador", "Ver formulario"),
-                on_click=S.open_form(row.id),
-                variant="soft",
-                min_height="44px",
-                disabled=S.busy,
-            ),
-            rx.cond(
-                row.published,
+            rx.flex(
                 rx.button(
-                    "Consultar respuestas",
-                    on_click=S.refresh_answers(row.id),
-                    variant="outline",
+                    rx.cond(row.editable, "Revisar borrador", "Ver formulario"),
+                    on_click=S.open_form(row.id),
+                    variant="soft",
+                    size="3",
                     min_height="44px",
                     disabled=S.busy,
                 ),
+                rx.cond(
+                    row.published,
+                    rx.button(
+                        "Consultar respuestas",
+                        on_click=S.refresh_answers(row.id),
+                        variant="outline",
+                        size="3",
+                        min_height="44px",
+                        disabled=S.busy,
+                    ),
+                ),
+                wrap="wrap",
+                gap="0.75rem",
             ),
             spacing="3",
             align_items="start",
@@ -363,11 +379,175 @@ def _form_card(row: AdFormVM) -> rx.Component:
     )
 
 
+def _no_page() -> rx.Component:
+    """Without a page that can own a form, the one thing to do is fix that."""
+    return rx.vstack(
+        callout(
+            "Para preparar un formulario necesitas una página de Facebook conectada que "
+            "permita formularios. Revisa tus cuentas en Tus redes.",
+            "info",
+        ),
+        button_link("Revisar Tus redes", href="/connections", size="3", min_height="44px"),
+        spacing="3",
+        align_items="start",
+        width="100%",
+    )
+
+
+def _start() -> rx.Component:
+    return rx.cond(
+        S.has_unfinished,
+        rx.vstack(
+            rx.text(
+                "Tienes un formulario en curso. Los cambios sin guardar "
+                "se conservan mientras sigas en esta sesión.",
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
+            rx.flex(
+                rx.button(
+                    "Continuar borrador",
+                    on_click=S.resume_editor,
+                    disabled=S.busy,
+                    min_height="44px",
+                    size="3",
+                ),
+                rx.button(
+                    "Preparar otro formulario",
+                    on_click=S.ask_discard,
+                    disabled=S.busy,
+                    min_height="44px",
+                    size="3",
+                    variant="soft",
+                ),
+                wrap="wrap",
+                gap="0.75rem",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        # with no forms yet, the empty state below carries the one button instead
+        rx.cond(
+            S.forms.length() > 0,
+            rx.cond(S.has_available_page, _prepare(), _no_page()),
+        ),
+    )
+
+
+def _prepare() -> rx.Component:
+    return rx.button(
+        "Preparar formulario",
+        on_click=S.new_form,
+        disabled=S.busy,
+        min_height="44px",
+        size="3",
+    )
+
+
+def _discard() -> rx.Component:
+    return rx.cond(
+        S.discard_open,
+        card(
+            rx.vstack(
+                rx.text(
+                    "Si continúas, perderás los cambios sin guardar. "
+                    "Los borradores guardados se conservan.",
+                ),
+                rx.flex(
+                    rx.button(
+                        "Conservar mi borrador",
+                        on_click=S.keep_draft,
+                        variant="soft",
+                        size="3",
+                        min_height="44px",
+                    ),
+                    rx.button(
+                        "Descartar cambios y continuar",
+                        on_click=S.discard_draft,
+                        variant="outline",
+                        size="3",
+                        min_height="44px",
+                        white_space="normal",
+                        height="auto",
+                    ),
+                    wrap="wrap",
+                    gap="0.75rem",
+                ),
+                spacing="3",
+                width="100%",
+                align_items="start",
+            ),
+            width="100%",
+        ),
+    )
+
+
+def _listing_body() -> rx.Component:
+    """What was read. A failed read is its own «Reintentar» (or «Iniciar sesión»): never
+    «no forms» nor «no page connected» (m-25249767)."""
+    return rx.cond(
+        S.loading,
+        skeleton_rows(3),
+        rx.cond(
+            S.load_error != "",
+            retry_callout(S.load_error, S.load, session_lost=S.load_error == NO_SESSION),
+            rx.vstack(
+                _start(),
+                _discard(),
+                rx.cond(
+                    S.forms.length() > 0,
+                    card_grid(rx.foreach(S.forms, _form_card), min_col="18rem"),
+                    rx.cond(
+                        S.has_available_page,
+                        empty_state(
+                            "clipboard-list",
+                            "Todavía no tienes formularios",
+                            "Con un formulario, quien ve tu anuncio te deja su nombre y su "
+                            "teléfono o correo para que lo contactes.",
+                            action=rx.cond(~S.has_unfinished, _prepare(), rx.fragment()),
+                        ),
+                        empty_state(
+                            "clipboard-list",
+                            "Todavía no tienes formularios",
+                            "Para preparar uno necesitas tu página de Facebook conectada.",
+                            action=button_link(
+                                "Revisar Tus redes",
+                                href="/connections",
+                                size="3",
+                                min_height="44px",
+                            ),
+                        ),
+                    ),
+                ),
+                button_link(
+                    "Ver clientes interesados",
+                    href="/responder?tab=interesados",
+                    variant="soft",
+                    size="3",
+                    min_height="44px",
+                ),
+                spacing="4",
+                width="100%",
+                align_items="start",
+            ),
+        ),
+    )
+
+
 def ad_forms_index() -> rx.Component:
     listing = rx.fragment(
         page_header("Formularios", "Recibe los datos de las personas interesadas en tu negocio."),
         page_body(
-            rx.link("Volver a Anuncios", href="/promotions", min_height="44px"),
+            button_link(
+                rx.icon("arrow-left", size=T.ICON_MD),
+                "Volver a Anuncios",
+                href="/promotions",
+                variant="ghost",
+                size="3",
+                min_height="44px",
+            ),
+            # an action's error or notice (save, publish, answers), above what was read
             rx.cond(S.error != "", callout(S.error, "error")),
             rx.cond(
                 S.notice_skipped,
@@ -385,109 +565,7 @@ def ad_forms_index() -> rx.Component:
                 ),
                 rx.cond(S.notice != "", callout(S.notice, "info")),
             ),
-            rx.cond(
-                S.loading,
-                skeleton_rows(3),
-                rx.vstack(
-                    rx.cond(
-                        S.has_unfinished,
-                        rx.vstack(
-                            rx.text(
-                                "Tienes un formulario en curso. Los cambios sin guardar "
-                                "se conservan mientras sigas en esta sesión.",
-                                size="2",
-                                color=T.TEXT_MUTED,
-                            ),
-                            rx.button(
-                                "Continuar borrador",
-                                on_click=S.resume_editor,
-                                disabled=S.busy,
-                                min_height="44px",
-                                size="3",
-                            ),
-                            rx.button(
-                                "Preparar otro formulario",
-                                on_click=S.ask_discard,
-                                disabled=S.busy,
-                                min_height="44px",
-                                variant="outline",
-                            ),
-                            spacing="2",
-                            width="100%",
-                            align_items="start",
-                        ),
-                        rx.button(
-                            "Preparar formulario",
-                            on_click=S.new_form,
-                            disabled=S.busy | ~S.has_available_page,
-                            min_height="44px",
-                            size="3",
-                        ),
-                    ),
-                    rx.cond(
-                        S.discard_open,
-                        card(
-                            rx.vstack(
-                                rx.text(
-                                    "Si continúas, perderás los cambios sin guardar. "
-                                    "Los borradores guardados se conservan.",
-                                ),
-                                rx.button(
-                                    "Conservar mi borrador",
-                                    on_click=S.keep_draft,
-                                    variant="soft",
-                                    min_height="44px",
-                                ),
-                                rx.button(
-                                    "Descartar cambios y continuar",
-                                    on_click=S.discard_draft,
-                                    variant="outline",
-                                    min_height="44px",
-                                ),
-                                spacing="2",
-                                width="100%",
-                                align_items="start",
-                            ),
-                            width="100%",
-                        ),
-                    ),
-                    rx.cond(
-                        ~S.has_available_page,
-                        rx.vstack(
-                            callout(
-                                "Necesitas una página conectada con permiso para sus formularios. "
-                                "Revisa tus cuentas en Tus redes.",
-                                "info",
-                            ),
-                            rx.link("Revisar Tus redes", href="/connections", min_height="44px"),
-                            spacing="2",
-                            width="100%",
-                        ),
-                    ),
-                    rx.cond(
-                        S.forms.length() > 0,
-                        rx.vstack(rx.foreach(S.forms, _form_card), spacing="3", width="100%"),
-                        empty_state(
-                            "clipboard-list",
-                            "Todavía no tienes formularios aquí",
-                            "Prepara las preguntas y revisa tu política de privacidad "
-                            "antes de crearlo en Meta.",
-                            action=rx.link(
-                                "Revisar Tus redes",
-                                href="/connections",
-                                min_height="44px",
-                            ),
-                        ),
-                    ),
-                    rx.link(
-                        "Ver clientes interesados",
-                        href="/responder?tab=interesados",
-                        min_height="44px",
-                    ),
-                    spacing="4",
-                    width="100%",
-                ),
-            ),
+            _listing_body(),
         ),
     )
     return app_shell(rx.cond(S.editing, _editor(), listing))
