@@ -8065,7 +8065,8 @@ class CreativeState(rx.State):
     def _clip_ai_handle(self, block: str, what: str, number: float) -> None:
         """A bar of an AI part not created yet (`drop_clip_block`, from
         `assets/timeline-drag.js`): released at `number` seconds ("start" / "end"), a key
-        (`step`: ±seconds), Escape (`undo`) or the focus leaving it (`settle-…`)."""
+        (`step`: the seconds it takes the bar to), Escape (`undo`) or the focus leaving it
+        (`settle-…`)."""
         plan = self._clip_ai_plan(block)
         # review: a part already created has no seconds bars; a number that is not one
         # (nan, inf) is no position
@@ -8079,7 +8080,9 @@ class CreativeState(rx.State):
             self._clip_ai_set_seconds(block, round(number), side=what, handles=True)
         elif what == ai_block_vm.HANDLE_STEP:
             self._clip_ai_secs_before.setdefault(block, seconds)
-            self._clip_ai_set_seconds(block, seconds + round(number), handles=True, say=False)
+            # the script says where the key takes the bar (whole seconds), never how far:
+            # a key heard twice cannot add up twice
+            self._clip_ai_set_seconds(block, round(number), handles=True, say=False)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_ai_secs_before.pop(block, None)
             # Escape says its line once when it really changes the seconds (the settle that

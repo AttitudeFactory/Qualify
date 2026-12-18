@@ -216,11 +216,47 @@ fire("focusout", { target: endHandle, relatedTarget: null });
 fire("focusout", { target: endHandle, relatedTarget: null });  // nothing left to settle
 """
     )
+    # the screen is told WHERE each key takes the bar (5 -> 6 -> 7), never how far to step
     assert heard == [
-        {"id": "ai:p1", "what": "step", "value": 1},
-        {"id": "ai:p1", "what": "step", "value": 1},
+        {"id": "ai:p1", "what": "step", "value": 6},
+        {"id": "ai:p1", "what": "step", "value": 7},
         {"id": "ai:p1", "what": "settle-end", "value": 0},
     ]
+
+
+def test_a_key_moves_the_end_handle_one_whole_second_whatever_the_screen_is_slow_to_say() -> None:
+    # 2x ← from 5 s is 3 s (not 1 s), 4x → from 3 s is 7 s (not 10 s): the handle still shows
+    # 5 while the keys go, as when the screen has not answered yet
+    heard = _heard(
+        r"""
+for (var i = 0; i < 2; i++) fire("keydown", { target: endHandle, key: "ArrowLeft" });
+for (var j = 0; j < 4; j++) fire("keydown", { target: endHandle, key: "ArrowRight" });
+"""
+    )
+    assert [h["value"] for h in heard] == [4, 3, 4, 5, 6, 7]
+
+
+def test_a_key_after_the_screen_answered_starts_from_what_the_handle_shows_now() -> None:
+    heard = _heard(
+        r"""
+fire("keydown", { target: endHandle, key: "ArrowLeft" });   // asks for 4
+endHandle.setAttribute("aria-valuenow", "4");                // the screen answered
+fire("keydown", { target: endHandle, key: "ArrowLeft" });   // 4 -> 3
+endHandle.setAttribute("aria-valuenow", "10");               // redrawn by something else
+fire("keydown", { target: endHandle, key: "End" });
+fire("keydown", { target: endHandle, key: "Home" });
+"""
+    )
+    assert [h["value"] for h in heard] == [4, 3, 10, 1]
+
+
+def test_the_keys_stop_at_the_bounds_the_handle_says() -> None:
+    got = _run(
+        "const t = (key, value) => core.secondsKeyTarget({key, value, min: 1, max: 7});"
+        "return [t('ArrowRight', 7), t('ArrowLeft', 1), t('End', 3), t('Home', 3),"
+        " t('ArrowUp', 2), t('ArrowDown', 2.6), core.secondsKeyTarget({key: 'End', value: 5})];"
+    )
+    assert got == [7, 1, 7, 1, 3, 2, 10]
 
 
 def test_escape_gives_back_what_the_keys_changed_and_only_then() -> None:
@@ -234,7 +270,7 @@ heard.push({ untouchedPrevented: untouched.defaultPrevented,
 """
     )
     assert heard == [
-        {"id": "ai:p1", "what": "step", "value": -1},
+        {"id": "ai:p1", "what": "step", "value": 4},
         {"id": "ai:p1", "what": "undo", "value": 0},
         {"untouchedPrevented": False, "undonePrevented": True},
     ]
@@ -260,6 +296,6 @@ fire("focusout", { target: endHandle, relatedTarget: null });  // and not again
         ),
     )
     assert heard == [
-        {"id": "ai:p1", "what": "step", "value": 1},
+        {"id": "ai:p1", "what": "step", "value": 6},
         {"id": "ai:p1", "what": "settle-end", "value": 0},
     ]

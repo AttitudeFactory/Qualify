@@ -202,7 +202,10 @@ def test_the_panels_buttons_and_the_bars_go_through_the_same_door() -> None:
     assert _seconds(state) == 6
     assert state.clip_edit_notice == vm.seconds_line(1, 6)
     # a key of a bar steps at once, the joins wait; the same clamp as the buttons
-    CreativeState.drop_clip_block.fn(state, block, "step", 99)
+    CreativeState.drop_clip_block.fn(state, block, "step", 10)
+    assert _seconds(state) == 10
+    # the same key heard twice is the same place, never twice the distance
+    CreativeState.drop_clip_block.fn(state, block, "step", 10)
     assert _seconds(state) == 10
     CreativeState.step_clip_ai_seconds.fn(state, 1)  # «+ 1 s» is off at 10
     assert _seconds(state) == 10
@@ -212,8 +215,8 @@ def test_the_panels_buttons_and_the_bars_go_through_the_same_door() -> None:
 def test_escape_gives_back_the_seconds_the_keys_began_with() -> None:
     state = _state()
     block = _add(state, 0.5)
-    for _ in range(3):
-        CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    for target in (6, 7, 8):
+        CreativeState.drop_clip_block.fn(state, block, "step", target)
     assert _seconds(state) == 8
     CreativeState.drop_clip_block.fn(state, block, "undo", 0)
     assert _seconds(state) == 5
@@ -248,7 +251,7 @@ def test_the_keys_leave_the_joins_until_the_focus_leaves_the_bar() -> None:
     after = state._clip_tl_media()[2]["id"]
     state.clip_block_joins = {block: joins.FADE, after: joins.FADE}
     state.clip_join_seconds = {block: 0.5, after: 0.5}
-    CreativeState.drop_clip_block.fn(state, block, "step", -99)  # Home: 1 s
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)  # Home: 1 s
     assert _seconds(state) == 1
     assert len(state.clip_block_joins) == 2  # not judged at each key
     CreativeState.drop_clip_block.fn(state, block, "settle-start", 0)
@@ -261,8 +264,8 @@ def test_the_keys_say_their_line_once_when_the_focus_leaves_not_at_each_key() ->
     state = _state()
     block = _add(state, 0.5)
     state.clip_edit_notice = ""
-    CreativeState.drop_clip_block.fn(state, block, "step", 1)
-    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    CreativeState.drop_clip_block.fn(state, block, "step", 6)
+    CreativeState.drop_clip_block.fn(state, block, "step", 7)
     assert _seconds(state) == 7
     assert state.clip_edit_notice == ""  # silent while the keys go
     CreativeState.drop_clip_block.fn(state, block, "settle-end", 0)
@@ -277,8 +280,8 @@ def test_escape_after_the_keys_says_the_seconds_once_and_the_settle_does_not_rep
     state = _state()
     block = _add(state, 0.5)
     state.clip_edit_notice = ""
-    CreativeState.drop_clip_block.fn(state, block, "step", 1)
-    CreativeState.drop_clip_block.fn(state, block, "step", 1)
+    CreativeState.drop_clip_block.fn(state, block, "step", 6)
+    CreativeState.drop_clip_block.fn(state, block, "step", 7)
     assert state.clip_edit_notice == ""
     CreativeState.drop_clip_block.fn(state, block, "undo", 0)
     assert _seconds(state) == 5
@@ -292,8 +295,8 @@ def test_escape_after_the_keys_says_the_seconds_once_and_the_settle_does_not_rep
 def test_escape_that_changes_nothing_says_nothing() -> None:
     state = _state()
     block = _add(state, 0.5)
-    CreativeState.drop_clip_block.fn(state, block, "step", 1)
-    CreativeState.drop_clip_block.fn(state, block, "step", -1)  # back at the starting value
+    CreativeState.drop_clip_block.fn(state, block, "step", 6)
+    CreativeState.drop_clip_block.fn(state, block, "step", 5)  # back at the starting value
     state.clip_edit_notice = ""
     CreativeState.drop_clip_block.fn(state, block, "undo", 0)
     assert state.clip_edit_notice == ""
@@ -320,7 +323,7 @@ def test_a_join_cut_when_the_focus_leaves_is_a_change_like_a_release(
     after = state._clip_tl_media()[2]["id"]
     state.clip_block_joins = {block: joins.FADE, after: joins.FADE}
     state.clip_join_seconds = {block: 0.5, after: 0.5}
-    CreativeState.drop_clip_block.fn(state, block, "step", -99)
+    CreativeState.drop_clip_block.fn(state, block, "step", 1)
     seen: list[int] = []
     real = CreativeState._clip_edit_changed
     monkeypatch.setattr(

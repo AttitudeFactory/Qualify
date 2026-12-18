@@ -613,6 +613,16 @@
     return 0;
   }
 
+  /* Where a key takes a seconds handle: `value` (the seconds it shows, or the last one a key
+     asked for) moved by `secondsKeyDelta(key)` and kept inside `min`…`max` (the handle's
+     `aria-valuemin`/`-max`; 1…10 when it says none). A whole second, always. */
+  function secondsKeyTarget(opts) {
+    var low = Math.max(isFinite(opts.min) ? num(opts.min) : SECS_MIN, SECS_MIN);
+    var high = Math.max(Math.min(isFinite(opts.max) ? num(opts.max) : SECS_MAX, SECS_MAX), low);
+    var want = Math.round(num(opts.value)) + secondsKeyDelta(opts.key);
+    return Math.min(Math.max(want, low), high);
+  }
+
   /* The editor's rule (`room_problems`, Deivid 2026-12-18; the server's own is
      `transition_room_problems`, recipe.py): the transition INTO the part (`before`), the one
      into the next block (`after`) — frames at `fps` — and `free` more frames of its own (the
@@ -682,6 +692,7 @@
     SECS_MAX: SECS_MAX,
     secondsValue: secondsValue,
     secondsKeyDelta: secondsKeyDelta,
+    secondsKeyTarget: secondsKeyTarget,
     joinsFit: joinsFit,
     joinsKept: joinsKept,
     secondsBalloon: secondsBalloon,

@@ -532,9 +532,10 @@ BUBBLE_TEN: Final = timeline_vm.AI_BUBBLE_TEN
 BUBBLE_ROOM: Final = timeline_vm.AI_BUBBLE_ROOM
 BUBBLE_MIN: Final = timeline_vm.AI_BUBBLE_MIN
 #: What the script reports of a bar (`drop_clip_block`'s `what`): released ("start" /
-#: "end": the new seconds, joins judged at once), one key ("step": ±seconds, joins left as
-#: they are), Escape ("undo": back to the value it had when the keys began) and the focus
-#: leaving ("settle-start" / "settle-end": the joins are judged now, on that side).
+#: "end": the new seconds, joins judged at once), one key ("step": the seconds it takes the
+#: bar to, joins left as they are), Escape ("undo": back to the value it had when the keys
+#: began) and the focus leaving ("settle-start" / "settle-end": the joins are judged now,
+#: on that side).
 HANDLE_RELEASE: Final = ("start", "end")
 HANDLE_STEP: Final = "step"
 HANDLE_UNDO: Final = "undo"

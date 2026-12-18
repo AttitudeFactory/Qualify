@@ -1210,6 +1210,7 @@
       if (!keyed || keyed.id !== id) return; // nothing changed here: Escape is the usual one
       e.preventDefault();
       e.stopPropagation();
+      keyed.sent = undefined; // what the keys asked for is gone: the next key starts afresh
       report(root, id, "undo", 0);
       return;
     }
@@ -1218,9 +1219,50 @@
     e.preventDefault();
     e.stopPropagation();
     var first = !keyed || keyed.id !== id;
-    keyed = { id: id, edge: h.getAttribute("data-tl-handle") || "end", root: root, handle: h };
-    if (first) watchGone(keyed);
-    report(root, id, "step", delta);
+    if (first) {
+      keyed = { id: id, edge: h.getAttribute("data-tl-handle") || "end", root: root, handle: h };
+      watchGone(keyed);
+    } else {
+      keyed.handle = h;
+    }
+    // The screen is told WHERE to go, not how far to step: a key heard twice, or two keys
+    // before the screen answered, can never add up twice. `keyed.sent` (answering `from`)
+    // is the value a key already asked for while the handle still shows what it showed.
+    var now = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    var base = keyed.sent !== undefined && keyed.from === now ? keyed.sent : now;
+    var target = core().secondsKeyTarget({
+      value: base,
+      key: e.key,
+      min: parseFloat(h.getAttribute("aria-valuemin")),
+      max: parseFloat(h.getAttribute("aria-valuemax")),
+    });
+    keyed.from = now;
+    keyed.sent = target;
+    report(root, id, "step", target);
+    revealKeyed(root, id, keyed.edge, target);
+  }
+
+  // A key may lengthen the part past what the tracks show (a phone's tracks slide under
+  // the playhead): once the screen answered with the new seconds the handle's edge is seen,
+  // as after a release (`revealBlock`).
+  function revealKeyed(root, id, edge, target) {
+    var tries = 60;
+    function look() {
+      if (!root.isConnected) return;
+      var h = root.querySelector('[data-tl-handle="' + edge + '"][data-tl-id="' + id + '"]');
+      if (h && parseFloat(h.getAttribute("aria-valuenow")) === target) {
+        revealBlock({
+          scroller: root.querySelector(".q-tl__scroller"),
+          root: root,
+          id: id,
+          edge: edge,
+        });
+        return;
+      }
+      tries -= 1;
+      if (tries > 0) window.requestAnimationFrame(look);
+    }
+    window.requestAnimationFrame(look);
   }
 
   // The handle's node may leave the page (another block chosen, the screen redrawn) without
