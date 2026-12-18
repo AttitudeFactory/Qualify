@@ -1039,8 +1039,29 @@ class ClipAiPartsService(ClipAvatarService):
         if problems:
             raise RecipeRefused(problems)
         if plan:
-            # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
             timeline = _ordered(media.segments, plan)
+            # «Sigue a la anterior» right after an avatar: no AI part comes before it (the
+            # contract reads an avatar as the owner's own media) — refused with the code
+            # and text `add_part` gives it on a made Clip, before anything is charged
+            from qualify_api.creative.clip_ai_part_actions import (  # noqa: PLC0415
+                EXTEND_NEEDS_PART_TEXT,
+            )
+
+            for n, (segment, _entry) in enumerate(timeline):
+                at_entry = segment.ai_part_at if segment is not None else None
+                if (
+                    n > 0
+                    and timeline[n - 1][1] is not None
+                    and at_entry is not None
+                    and at_entry < len(media.ai_parts)
+                    and media.ai_parts[at_entry].mode == "extend"
+                ):
+                    raise ClipAiPartsRefused(
+                        "extend_needs_block_before",
+                        EXTEND_NEEDS_PART_TEXT,
+                        raw=f"extend part {at_entry} right after an avatar",
+                    )
+            # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
             refuse_avatar_effects(
                 media.effects,
                 block_windows(

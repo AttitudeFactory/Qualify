@@ -1060,6 +1060,36 @@ def test_a_mixed_clip_needs_both_switches(monkeypatch: pytest.MonkeyPatch) -> No
     _nothing_written(world)
 
 
+@pytest.mark.parametrize("after", ["own_video", "ai_part"])
+def test_a_sigue_a_la_anterior_right_after_an_avatar_is_refused_before_charging(
+    monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
+    """Review of m-25354788: the recipe is checked without the avatars, so a «Sigue a la
+    anterior» whose block before is an avatar must be refused here as `add_part` refuses
+    it on a made Clip — same code and text, nothing written or charged."""
+    monkeypatch.setenv(EXTEND_SWITCH, "draft")
+    monkeypatch.setenv(CLIP_EXTEND_OWN_VIDEO_SWITCH, "on")
+    world = _world(env=BOTH_ON)
+    if after == "own_video":
+        brief = _clip((_own(4.0, transition_in=None), _block(0)), (_entry(mode="extend"),))
+    else:
+        take = uuid4()
+        brief = _clip(
+            (_block(0), _block(1)),
+            (
+                _entry(analysis_id=take, shot_indexes=(1,)),
+                _entry(mode="extend", original_mode="extend", analysis_id=take, shot_indexes=(1,)),
+            ),
+        )
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _mixed(world, _at(1), brief=brief)
+    assert refused.value.code == "extend_needs_block_before"
+    assert refused.value.owner_message == (
+        "«Sigue a la anterior» necesita una parte con IA justo antes. Elige «Nueva»."
+    )
+    _nothing_written(world)
+
+
 def test_the_clips_avatar_plan_is_never_the_clients() -> None:
     world = _world(env=BOTH_ON)
     plan = (ca.ClipAvatarSlot(slot=1, at=0, seconds_estimate=3),)
