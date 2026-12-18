@@ -5,9 +5,9 @@ from __future__ import annotations
 import reflex as rx
 
 from .ad_month_plan_state import AdMonthPlanState as S
-from .ad_month_plan_vm import EMPTY_TEXT, EMPTY_TITLE, EXPLAIN, PlanWeekVM
+from .ad_month_plan_vm import EMPTY_TEXT, EMPTY_TITLE, EXPLAIN, NO_SESSION, PlanWeekVM
 from .investment_profile_vm import PROFILE_ROUTE
-from .ui import callout, card, skeleton_card
+from .ui import button_link, card, retry_callout, skeleton_card
 from .ui import tokens as T
 
 
@@ -37,12 +37,14 @@ def _empty() -> rx.Component:
     return rx.vstack(
         rx.text(EMPTY_TITLE, weight="medium"),
         rx.text(EMPTY_TEXT, size="2", color=T.TEXT_MUTED),
-        rx.link(
+        button_link(
             "Decir cuánto quiero invertir al mes",
             href=PROFILE_ROUTE,
+            variant="soft",
+            size="3",
             min_height="44px",
-            display="inline-flex",
-            align_items="center",
+            white_space="normal",
+            height="auto",
         ),
         spacing="1",
         align_items="start",
@@ -81,7 +83,11 @@ def month_plan_card() -> rx.Component:
         skeleton_card(4),
         rx.cond(
             S.error != "",
-            callout(S.error, "warn"),
+            # a failed read is never «no plan»: its error and its way out (m-25249767)
+            card(
+                retry_callout(S.error, S.load, session_lost=S.error == NO_SESSION),
+                width="100%",
+            ),
             # no investment profile: no card (the profile card above already asks for it)
             rx.cond(
                 S.months.length() > 0,

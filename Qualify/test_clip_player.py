@@ -73,6 +73,17 @@ def test_play_pause_and_sound_are_named_buttons() -> None:
     assert SOUND_LABEL == "Activar sonido"
 
 
+def test_sound_on_starts_the_toggle_pressed_and_nothing_else_changes() -> None:
+    """m-25143472: «Escuchar» a piece's sound plays WITH sound (`sound_on`); every other
+    use keeps the muted start, and the rest of the player is the same."""
+    off, on = _player(), _player(sound_on=True)
+    assert '"aria-pressed":"false"' in off and '"aria-pressed":"true"' not in off
+    assert '"aria-pressed":"true"' in on and '"aria-pressed":"false"' not in on
+    assert on.replace('"aria-pressed":"true"', '"aria-pressed":"false"') == off
+    # the script reads the toggle on ▶ (never changed by this)
+    assert 'video.muted = !(sound && sound.getAttribute("aria-pressed") === "true")' in SCRIPT
+
+
 def test_a_key_framed_and_broken_text() -> None:
     js = str(
         clip_player(

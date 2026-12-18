@@ -16,6 +16,35 @@ def test_piece_return_preserves_only_the_valid_piece_path(suffix: str) -> None:
 
 @pytest.mark.parametrize(
     "raw",
+    ["/promotions/perfil", "/promotions/perfil/", "/promotions/perfil?oferta=1"],
+)
+def test_plain_internal_pages_are_accepted_without_their_query(raw: str) -> None:
+    assert review_destination(raw) == "/promotions/perfil"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "//evil.com",
+        "https://evil.com/x",
+        "/login",
+        "/login?volver=/x",
+        "/brand/start",
+        "/cambiar",
+        "/elegir-negocio",
+        "/canva/callback",
+        "/a/../b",
+        "/%2F%2Fevil",
+        "/Promotions",
+        "\\evil",
+    ],
+)
+def test_plain_internal_pages_refuse_hosts_auth_routes_and_tricks(raw: str) -> None:
+    assert review_destination(raw) == ""
+
+
+@pytest.mark.parametrize(
+    "raw",
     [
         f"https://evil.example/drafts/{PIECE}",
         f"//evil.example/drafts/{PIECE}",

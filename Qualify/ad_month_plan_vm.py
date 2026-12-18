@@ -28,7 +28,8 @@ MONTHS = (
     "diciembre",
 )
 
-LOAD_FAILED = "No pudimos preparar tu plan del mes. Vuelve a entrar en un momento."
+LOAD_FAILED = "No pudimos preparar tu plan del mes. Vuelve a intentarlo."
+NO_SESSION = "Vuelve a iniciar sesión para ver tu plan del mes."
 EXPLAIN = (
     "Es una sugerencia: ponemos más en las semanas en que la gente compra más. Tú decides "
     "cuándo promocionar; Qualify no lanza anuncios por su cuenta."

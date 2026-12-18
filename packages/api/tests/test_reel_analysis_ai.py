@@ -1368,6 +1368,7 @@ def test_a_stored_source_of_another_size_is_not_described_as_this_download(world
     from qualify_shared.objects.public import reel_source_key
 
     worker, store, bucket, _cdn = world
+    plug(worker, FakeClaude())  # the describing lane
     record, _ = store.ensure(source(), ANALYSIS_VERSION, NOW)
     key = reel_source_key("instagram", record.post_id, record.id)
     bucket.objects[key] = (b"an older, different file", "video/mp4")  # left by a lost attempt
@@ -1375,6 +1376,19 @@ def test_a_stored_source_of_another_size_is_not_described_as_this_download(world
     assert (outcome.outcome, outcome.error_code) == (w.OUTCOME_RETRY, "source_unavailable")
     row = store.get(record.id)
     assert row.source_key is None and row.source_sha256 is None
+    assert bucket.objects[key][0] == b"an older, different file"
+
+
+def test_the_download_only_lane_accepts_a_stored_source_of_another_size(world) -> None:
+    from qualify_shared.objects.public import reel_source_key
+
+    worker, store, bucket, _cdn = world
+    assert worker.describe is None
+    record, _ = store.ensure(source(), ANALYSIS_VERSION, NOW)
+    key = reel_source_key("instagram", record.post_id, record.id)
+    bucket.objects[key] = (b"an older, different file", "video/mp4")
+    assert w.drain_once(worker).outcome == w.OUTCOME_DOWNLOADED
+    assert store.get(record.id).source_key == key
     assert bucket.objects[key][0] == b"an older, different file"
 
 
