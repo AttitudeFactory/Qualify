@@ -312,7 +312,7 @@ ClipAiPartsService(content).create_clip_with_ai_parts(
 - `produce_local` nunca recibe un bloque con IA sin resolver: si llega uno, falla cerrado. Por eso los dos `validate_recipe` que nombraba el review-agent (`clip_avatar.place_block` y `produce_local`) no cambian: después de resolver, el brief ya no tiene bloques con IA ni `ai_parts`.
 - `media._key_problems` ya recorre los archivos de `media.ai_parts` y salta las claves `ai_part:<n>`.
 
-**Aprobar: todavía no.** Hasta el PR 4, un Clip con partes con IA **no se aprueba** (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`: «Por ahora no se puede aprobar un video con partes con IA. Tu video queda guardado como está.»). Así no se regala ningún segundo de video.
+**Aprobar: ya funciona.** Un Clip con partes con IA y avatares se aprueba y se cobra todo o nada en `ContentService.approve` (#871, `test_clip_mixed_db.py`); no se regala ningún segundo de video. `refuse_ai_parts_approval` (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`) era la guarda del PR 3: ya no se llama desde producción y queda solo como función con su prueba.
 
 **Texto de cada hijo.** Un hijo de un Clip se hace antes de que el Clip tenga texto: lleva uno vacío, sin llamar a Claude y a costo 0 (`clip_ai_part_without_text`). El Clip lleva el texto.
 

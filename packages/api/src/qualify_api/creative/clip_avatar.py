@@ -187,13 +187,13 @@ TOO_MANY_BLOCKS_TEXT = (
 )
 #: The owner's stretches and the avatars together pass `SEGMENTS_MAX` (8).
 TOO_MANY_SEGMENTS_TEXT = (
-    f"Tu video puede tener hasta {SEGMENTS_MAX} entre fotos, videos y avatares. "
+    f"Tu video puede tener hasta {SEGMENTS_MAX} entre fotos, videos, partes con IA y avatares. "
     "Quita alguno y vuelve a crear tu video."
 )
 NEEDS_OWN_MEDIA_TEXT = "Agrega al menos 3 segundos de tus fotos o videos para acompañar al avatar."
 #: m-25354788 (ADR 50 §14): a Clip with AI parts has one entry point — it carries its avatars.
 AI_PARTS_ENTRY_TEXT = (
-    "Tu video lleva partes con IA. Crea el avatar y las partes juntos, en un solo paso."
+    "Tu video lleva partes con IA. Crea el avatar y las partes juntos, con un solo «Crear»."
 )
 FILE_NOT_OWNED_TEXT = "No pudimos usar una de las imágenes del avatar. Súbela de nuevo."
 #: `clip_wait`'s words (`ClipWait.owner_text`).

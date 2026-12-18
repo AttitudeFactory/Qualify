@@ -69,9 +69,10 @@ such a Clip exist and be assembled:
   a part under no photo takes none — it no longer inherits the Clip's. A brief with
   `references_version` 0 makes its children exactly as before.
 
-Seconds of video are charged when the Clip is approved — PR 4 (§13.4, with §12.4). Until
-then a Clip with AI parts cannot be approved (`approve_unavailable`): nothing is ever
-given away. Tenant isolation: every read through `tenant_session` (RLS); every file of an
+Seconds of video are charged when the Clip is approved (§13.4, with §12.4): approval already
+works for a Clip with AI parts and avatars, all or nothing (`ContentService.approve`, #871;
+`test_clip_mixed_db.py`). `refuse_ai_parts_approval` is the old PR 3 guard, no longer called
+from production. Tenant isolation: every read through `tenant_session` (RLS); every file of an
 entry is checked to be the business's before any row. No migration: the children are the
 `CLIP` drafts of migration 0119 under a `CLIP` parent.
 """
@@ -1231,9 +1232,9 @@ class ClipAiPartsService(ClipAvatarService):
 
 
 def refuse_ai_parts_approval(store: AiPartsStore, *, tenant_id: UUID, clip_id: UUID) -> None:
-    """Until PR 4 charges their seconds and asks their finals (§13.4), a Clip with AI parts
-    is never approved (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`), nothing
-    written: no video second is ever given away (`ContentService.approve`)."""
+    """The PR 3 guard: refuses (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`) to
+    approve a Clip with AI parts. Not called from production any more: `ContentService.approve`
+    now charges and approves them all or nothing (#871). Kept, with its test, as the guard."""
     if store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         raise ClipAiPartsRefused(APPROVE_UNAVAILABLE_CODE, APPROVE_UNAVAILABLE_TEXT)
 
