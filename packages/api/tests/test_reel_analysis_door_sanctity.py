@@ -188,6 +188,8 @@ def test_the_analysis_charges_no_business_and_calls_no_vendor() -> None:
         *(_SRC / "referentes").glob("reel_analysis*.py"),
         _SRC / "referentes" / "reel_retention.py",
         _SRC / "referentes" / "reel_covers.py",
+        # m-25205412: the copies of the reviewed reels' covers and videos
+        _SRC / "referentes" / "reel_keep.py",
         _SRC / "vendors" / "cdn_media.py",
     ]
     for path in paths:

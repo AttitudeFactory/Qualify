@@ -26,6 +26,7 @@ from .auth_state import AuthState
 from .chat_settings_vm import (
     ACCOUNT_PARAM,
     LOAD_FAILED,
+    NO_SESSION,
     SETTINGS_INSTAGRAM_ROUTE,
     InstagramRowVM,
     account_to_open,
@@ -38,7 +39,7 @@ from .whatsapp_provider import numbers_for
 
 logger = logging.getLogger(__name__)
 
-_NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
+_NO_SESSION = NO_SESSION
 
 
 class ChatSettingsState(rx.State):
@@ -57,6 +58,11 @@ class ChatSettingsState(rx.State):
     @rx.var
     def has_instagram(self) -> bool:
         return len(self.instagram) > 0
+
+    @rx.var
+    def session_lost(self) -> bool:
+        """m-25249767: no business session — the hub shows only «Iniciar sesión»."""
+        return self.load_error == NO_SESSION
 
     def _account_context(self, connection_id: str) -> tuple[str, str] | None:
         """(label, time zone) of one of this business's Instagram accounts, else None."""

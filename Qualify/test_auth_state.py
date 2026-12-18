@@ -57,8 +57,13 @@ def test_piece_email_requires_login_with_its_piece_as_the_return_destination() -
     destination = "/drafts/a0000000-0000-4000-8000-000000000001"
     state = SimpleNamespace(
         session_tenant_id="",
+        guest_tenant_id="",
         router=SimpleNamespace(url=SimpleNamespace(path=destination, query_parameters={})),
     )
+    spec = AuthState.require_login.fn(state)
+    assert "/login?" + urlencode({"volver": destination}) in str(spec)
+    # an open pre-login draft does not swallow a piece email link (m-25362514)
+    state.guest_tenant_id = "b0000000-0000-4000-8000-000000000002"
     spec = AuthState.require_login.fn(state)
     assert "/login?" + urlencode({"volver": destination}) in str(spec)
 
@@ -297,11 +302,35 @@ def test_the_brand_kit_is_only_its_views() -> None:
     assert "_change_email_button()" in inspect.getsource(wiz._frame_step)
 
 
-def test_the_first_view_is_the_brand_kit_not_the_login() -> None:
-    """§ 2026-10-02: "/brand/start y después /login" — no protected page sends an
-    anonymous visitor to the login, and the email screen has no way around it."""
+def _signed_out(path: str, guest: str = ""):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        session_tenant_id="",
+        guest_tenant_id=guest,
+        router=SimpleNamespace(url=SimpleNamespace(path=path, query_parameters={})),
+    )
+
+
+def test_signed_out_protected_page_goes_to_login_and_returns() -> None:
+    """m-25362514 (founder, 2026-12-18): only `/` goes to the Brand Kit first."""
+    spec = AuthState.require_login.fn(_signed_out("/promotions/perfil"))
+    assert "/login?volver=%2Fpromotions%2Fperfil" in str(spec)
+    assert "/login" in str(AuthState.require_login.fn(_signed_out("/Promotions")))
+    assert "brand/start" not in str(spec)
+
+
+def test_signed_out_with_a_draft_still_goes_to_the_brand_kit() -> None:
+    spec = AuthState.require_login.fn(_signed_out("/promotions/perfil", guest="t1"))
+    assert "/brand" in str(spec) and "/login" not in str(spec)
+
+
+def test_only_the_landing_sends_an_anonymous_visitor_to_brand_start() -> None:
+    """§ 2026-10-02 narrowed by 2026-12-18: `/` keeps "/brand/start y después /login"."""
+    spec = AuthState.require_login_or_brand_start.fn(_signed_out("/"))
+    assert "brand/start" in str(spec)
     source = inspect.getsource(AuthState.require_login.fn)
-    assert '"/login"' not in source and "BRAND_START_ROUTE" in source
+    assert "BRAND_START_ROUTE" not in source
     pages = (_QUALIFY_DIR / "auth_pages.py").read_text(encoding="utf-8")
     assert "Saltar" not in pages
     # and the login does not link back to it: the Brand Kit was already made first
@@ -1172,3 +1201,12 @@ def test_add_business_form_has_only_current_password() -> None:
     success = str(_added_business())
     assert "Listo. Ya puedes elegir" in success and "desde la parte de arriba." in success
     assert "Continuar" in success
+
+
+def test_login_says_why_a_saved_link_sent_the_owner_there() -> None:
+    """m-25362514: with `?volver=` the login explains the way back, not a lost account."""
+    from Qualify.auth_pages import login_index
+
+    page = str(login_index())
+    assert "Al entrar, te llevamos de vuelta." in page
+    assert "login_return" in page

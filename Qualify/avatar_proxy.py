@@ -760,7 +760,14 @@ def part_source_path(analysis: ReelAnalysis) -> str:
     days) or its parts are not ones the door keys. Pure: no read."""
     if not analysis.source_available:
         return ""
-    network, post_id, analysis_id = analysis.network, analysis.post_id, analysis.id
+    return reel_source_path(analysis.network, analysis.post_id, analysis.id)
+
+
+def reel_source_path(network: str, post_id: str, analysis_id: UUID) -> str:
+    """The signed path of an analysis' stored copy of a reel (the route below), or "" when
+    its parts are not ones the door keys. The reel cards' own player plays it first
+    (m-25205412, `reels_ideas_vm.with_stored_videos`) once the shared analysis says the
+    copy is stored and not purged. Pure: no read."""
     if reel_analysis_original.source_key(network, post_id, analysis_id) is None:
         return ""
     signature = part_source_signature(network, post_id, analysis_id)

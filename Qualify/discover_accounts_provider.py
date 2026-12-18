@@ -216,6 +216,14 @@ def _why_no_idea(store: Any, tenant_id: UUID, run: Any, network: str, handle: st
     return NONE_FIT
 
 
+def with_stored_videos(tenant_id: UUID, cards: Sequence[dict[str, str]]) -> list[dict[str, str]]:
+    """m-25205412: the cards whose reel has a copy of its video in R2 play it (one read,
+    `reels_discovery.stored_videos`, which never raises); the rest keep their player."""
+    from . import reels_discovery, reels_ideas_vm  # noqa: PLC0415 — the screen's own modules
+
+    return reels_ideas_vm.with_stored_videos(cards, reels_discovery.stored_videos(tenant_id, cards))
+
+
 def kept_reels(
     tenant_id: UUID, accounts: Sequence[tuple[str, str]], *, now: datetime | None = None
 ) -> dict[tuple[str, str], list[PublicReel]]:

@@ -1326,6 +1326,7 @@ def _entry_card() -> rx.Component:
                     checked=S.on_first_message,
                     on_change=S.set_on_first_message,
                     size="2",
+                    aria_label="Responder al primer mensaje",
                 ),
                 rx.text("Responder al primer mensaje", size="2", weight="medium"),
                 spacing="3",

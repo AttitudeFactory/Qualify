@@ -1007,3 +1007,20 @@ def test_the_screen_draws_it_with_the_system() -> None:
     assert "q-reels-option" in rendered  # the filters are the sheet's option rows
     assert "q-progress-fill" in rendered  # the bringing's progress_panel
     assert "Volver a tus inspiraciones" in rendered
+
+
+async def test_the_cards_brought_later_read_the_r2_copy(world: World, monkeypatch: Any) -> None:
+    """m-25205412: a card that arrives while the reels are brought goes through the same
+    `with_stored_videos` as the first ones, so it plays the copy in R2."""
+    world.accounts(3)
+    seen: list[str] = []
+
+    def stored(tenant_id: Any, cards: Any) -> list[dict[str, str]]:
+        seen.extend(c["account_key"] for c in cards)
+        return [{**c, "play": "/avatar/source/copy"} for c in cards]
+
+    monkeypatch.setattr(provider, "with_stored_videos", stored)
+    state, proxy = _drawer()
+    await _show(proxy)
+    assert state.cards and len(seen) >= len(state.cards)
+    assert all(c["play"] == "/avatar/source/copy" for c in state.cards)

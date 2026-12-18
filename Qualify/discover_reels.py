@@ -1174,8 +1174,8 @@ class DiscoverReelsState(rx.State):
     def stop(self) -> None:
         self.playing_key = ""
 
-    #: Reels whose own MP4 would not play (its signed CDN URL died, ~24-33 h after the
-    #: run read it): they play in the network's embed instead.
+    #: Reels whose own MP4 would not play (the copy in R2 was purged, or the signed CDN
+    #: URL died early): they play in the network's embed instead.
     failed_videos: list[str] = []
 
     @rx.event
@@ -1356,12 +1356,13 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
     """The card's picture, and its player (§ request 2026-10-15): the cover — or, when
     there is none or it would not load, the film placeholder — with its badges (RF-09),
     the network and the length over it (`reels_badges_view`); a click plays JUST the
-    video in its place — the reel's own MP4, streamed from the network's CDN, no page
-    around it — or, when the reel has no MP4 or its signed URL already died, the
-    network's own embed. While it plays (RF-09, Deivid 2026-11-30): over our own MP4 the
-    badges stay top-left, as on the cover; the network's embed gets nothing over it (it
-    would cover TikTok's header), so there the badges, the network and the length sit on a
-    line under the video (`reels_badges_view.playing_line`)."""
+    video in its place — the reel's own MP4 (`reel["play"]`: the copy kept in R2, else
+    the network's CDN link while it is under 20 h old, m-25205412), no page around it —
+    or, when there is neither or it would not play, the network's own embed. While it
+    plays (RF-09, Deivid 2026-11-30): over our own MP4 the badges stay top-left, as on
+    the cover; the network's embed gets nothing over it (it would cover TikTok's header),
+    so there the badges, the network and the length sit on a line under the video
+    (`reels_badges_view.playing_line`)."""
     key = reel["key"]
     has_cover = (reel["cover"] != "") & ~DiscoverReelsState.failed_covers.contains(key)
     cover = rx.box(
@@ -1396,7 +1397,12 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
         rx.center(rx.icon("play", size=22), class_name="q-dr-play", aria_hidden="true"),
         class_name="q-dr-cover",
     )
-    embed_only = DiscoverReelsState.failed_videos.contains(key) | (reel["video"] == "")
+    # m-25205412: our own player plays `play` — the copy kept in R2 (a backend path, read
+    # by `Range`), else the CDN link while it is under 20 h old; with neither, or when it
+    # would not play, the network's embed is the last resort
+    play = reel["play"].to(str)
+    play_src = rx.cond(play.startswith("/"), BACKEND_BASE + play, play)
+    embed_only = DiscoverReelsState.failed_videos.contains(key) | (play == "")
     player = rx.box(
         rx.cond(
             embed_only,
@@ -1408,7 +1414,7 @@ def _reel_media(reel: rx.Var[dict[str, str]]) -> rx.Component:
                 class_name="q-dr-embed",
             ),
             _ReelVideo.create(
-                src=reel["video"],
+                src=play_src,
                 auto_play=True,
                 controls=True,
                 loop=True,

@@ -186,6 +186,16 @@ def login_index() -> rx.Component:
         ),
         # ADR 43: why the selector or a business switch sent the owner back here.
         rx.cond(AuthState.login_notice != "", callout(AuthState.login_notice, "info")),
+        # m-25362514: a saved link sent here must not read as a lost account
+        rx.cond(
+            (AuthState.login_return != "")
+            & (AuthState.login_notice == "")
+            & (AuthState.login_email_hint == ""),
+            callout(
+                "Para abrir esa página, entra a tu cuenta. Al entrar, te llevamos de vuelta.",
+                "info",
+            ),
+        ),
         _error_banner(),
         rx.form(
             rx.vstack(
