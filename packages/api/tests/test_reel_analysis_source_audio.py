@@ -12,6 +12,7 @@ import pytest
 av = pytest.importorskip("av")
 np = pytest.importorskip("numpy")
 
+from qualify_api.referentes import reel_analysis_source as source  # noqa: E402
 from qualify_api.referentes.reel_analysis_source import remux_source  # noqa: E402
 
 
@@ -88,4 +89,23 @@ def test_the_edit_window_cut_from_a_source_with_audio_is_silent(tmp_path: Path) 
     window = cut_window(copy, 0.0, 4.0, out=tmp_path / "win.mp4")
     assert window.seconds == 4
     with av.open(window.path) as out:
+        assert len(out.streams.audio) == 0
+
+
+def test_a_failing_audio_track_falls_back_to_the_video_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = source._remux
+
+    def refuse_audio(src: Path, dst: Path, max_seconds: float, *, with_audio: bool):
+        if with_audio:
+            raise source.SourceError("source_unreadable", "MP4 refuses this audio codec")
+        return real(src, dst, max_seconds, with_audio=False)
+
+    monkeypatch.setattr(source, "_remux", refuse_audio)
+    src = _write(tmp_path / "src.mp4", 2.0, audio=True)
+    facts = remux_source(src, tmp_path / "out.mp4")
+    assert facts.covered_to_s == pytest.approx(2.0, abs=0.2)
+    with av.open(str(tmp_path / "out.mp4")) as out:
+        assert len(out.streams.video) == 1
         assert len(out.streams.audio) == 0

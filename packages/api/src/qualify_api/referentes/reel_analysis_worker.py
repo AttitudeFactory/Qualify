@@ -411,18 +411,14 @@ def _download(
             # refuses overwrites, and the remux of the same reel is the same file.
             written = worker.gate.put_public_if_absent(key, body, SOURCE_CONTENT_TYPE)
         if not written:
-            stored_size = worker.gate.public_size(key)
-            if stored_size != remuxed.stat().st_size:
-                # The stored object is not this download: its hash, fps and interval must
-                # not be recorded as if they described it. The bucket refuses overwrites.
-                logger.warning(
-                    "reel analysis %s: stored source is %d bytes, this download %d; not recorded",
-                    record.id,
-                    stored_size,
-                    remuxed.stat().st_size,
-                )
-                return _settle_error(worker, claimed, ERROR_SOURCE_UNAVAILABLE, retryable=True)
-            logger.info("reel analysis %s: source already stored (same size), kept", record.id)
+            # Same analysis, same reel, same video packets: a copy stored before the audio
+            # was kept (other size) is accepted as it is — the bucket refuses overwrites.
+            logger.info(
+                "reel analysis %s: source already stored (%d bytes, this download %d), kept",
+                record.id,
+                worker.gate.public_size(key),
+                remuxed.stat().st_size,
+            )
     except Exception:
         logger.exception("reel analysis %s: storing the source failed", record.id)
         return _settle_error(worker, claimed, None, retryable=True)

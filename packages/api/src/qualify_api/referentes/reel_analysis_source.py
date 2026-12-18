@@ -206,6 +206,15 @@ def _rate(stream: object) -> Fraction | None:
 def remux_source(
     src: Path, dst: Path, *, max_seconds: float = MAX_ANALYSED_SECONDS
 ) -> RemuxedSource:
+    """`_remux` with the audio; if that fails, again with the video alone — the copy is
+    never lost for the sake of its sound (a codec MP4 refuses, odd timestamps)."""
+    try:
+        return _remux(src, dst, max_seconds, with_audio=True)
+    except SourceError:
+        return _remux(src, dst, max_seconds, with_audio=False)
+
+
+def _remux(src: Path, dst: Path, max_seconds: float, *, with_audio: bool) -> RemuxedSource:
     """Copy the first video stream's packets of `src`, and the first audio stream's when it
     has one, into `dst` (MP4), up to `max_seconds` from the first video packet; no re-encode,
     no decode except one frame to prove it plays. Every fact comes from the video stream."""
@@ -216,7 +225,7 @@ def remux_source(
             if not inp.streams.video:
                 raise SourceError(ERROR_SOURCE_UNREADABLE, "the file has no video stream")
             stream = inp.streams.video[0]
-            sound = inp.streams.audio[0] if inp.streams.audio else None
+            sound = inp.streams.audio[0] if with_audio and inp.streams.audio else None
             width = int(stream.codec_context.width or 0)
             height = int(stream.codec_context.height or 0)
             rate = _rate(stream)

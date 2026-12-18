@@ -299,6 +299,18 @@ def test_a_download_stores_a_remux_with_its_audio_through_the_public_door(world)
     assert len(cdn.calls) == 1
 
 
+def test_an_older_silent_copy_under_the_key_is_accepted_not_retried(world) -> None:
+    """m-25205412: a copy stored before the audio was kept has another size; it stays."""
+    worker, store, bucket, cdn, _ = world
+    cdn.respond = lambda _r: httpx.Response(200, content=mp4(3.0, 30, (72, 128), audio=True))
+    row = enqueue(store)
+    key = reel_source_key("instagram", "DABC1", row.id)
+    bucket.objects[key] = (b"older silent copy", "video/mp4")
+    assert w.drain_once(worker).outcome == w.OUTCOME_DOWNLOADED
+    assert store.get(row.id).source_key == key
+    assert bucket.objects[key] == (b"older silent copy", "video/mp4")
+
+
 def test_a_long_reel_is_cut_at_60_seconds_and_a_15_fps_one_is_not_edit_eligible(world) -> None:
     worker, store, bucket, cdn, _ = world
     cdn.respond = lambda _r: httpx.Response(200, content=mp4(70.0, 15, (32, 56)))
