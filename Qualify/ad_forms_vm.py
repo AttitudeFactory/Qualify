@@ -68,6 +68,8 @@ class AdFormVM:
 SYNC_DONE = "Consulta terminada. Revisa los clientes interesados en Por responder."
 # Meta's lead center, on the same host the account-health links are pinned to.
 META_LEADS_URL = "https://business.facebook.com/latest/leads_center"
+LOAD_FAILED = "No pudimos consultar tus formularios. Vuelve a intentarlo."
+NO_SESSION = "Vuelve a iniciar sesión para ver los formularios de tu negocio."
 
 
 def sync_notice(skipped: int) -> str:
