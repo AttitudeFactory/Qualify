@@ -276,7 +276,7 @@ def test_the_lease_is_renewed_while_the_row_runs(world) -> None:
 # -- the download ---------------------------------------------------------------------------
 
 
-def test_a_download_stores_a_silent_remux_through_the_public_door(world) -> None:
+def test_a_download_stores_a_remux_with_its_audio_through_the_public_door(world) -> None:
     worker, store, bucket, cdn, work = world
     body = mp4(3.0, 30, (72, 128), audio=True)
     cdn.respond = lambda _r: httpx.Response(200, content=body)
@@ -294,7 +294,7 @@ def test_a_download_stores_a_silent_remux_through_the_public_door(world) -> None
     data, content_type = bucket.objects[key]
     assert content_type == "video/mp4"
     with av.open(io.BytesIO(data)) as copy:
-        assert len(copy.streams.video) == 1 and len(copy.streams.audio) == 0
+        assert len(copy.streams.video) == 1 and len(copy.streams.audio) == 1
     assert list(work.iterdir()) == []  # no temp file left behind
     assert len(cdn.calls) == 1
 

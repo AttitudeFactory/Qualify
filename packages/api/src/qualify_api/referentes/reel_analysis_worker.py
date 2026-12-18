@@ -23,7 +23,7 @@ last one):
 2. **downloading** (only when no source is stored yet): a URL read more than 20 h ago, or
    past the expiry the CDN signed, fails `source_expired` WITHOUT a request. Otherwise
    `reel_analysis_source.download_source` (CDN hosts only, no redirects, ≤ 80 MiB, chunks
-   to a temp file, sha256 on the fly), `remux_video_only` (≤ 60 s, no audio, no re-encode),
+   to a temp file, sha256 on the fly), `remux_source` (≤ 60 s, video + audio, no re-encode),
    `source_purge_after = now + 30 d` (F9) written on the row BEFORE the upload (VE-12: an
    object whose next UPDATE never lands is still purged), upload through the PUBLIC door
    to `public/reel-analyses/…/source/source.mp4`, then ONE UPDATE records key, hash, size,
@@ -384,7 +384,7 @@ def _download(
     try:
         with _http(worker) as client:
             got = src.download_source(record.network, url, raw, client=client)
-        facts = src.remux_video_only(raw, remuxed)
+        facts = src.remux_source(raw, remuxed)
     except src.SourceError as error:
         logger.info(
             "reel analysis %s: source %s (%s, %s)",
