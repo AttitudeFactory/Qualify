@@ -137,6 +137,13 @@ AI_BUBBLE_SHORT = f" · se crea de {AI_MADE_FROM_S} s"
 AI_BUBBLE_TEN = "10 s · lo más que dura una parte"
 AI_BUBBLE_ROOM = "Tu video llegó a 60 s"
 AI_BUBBLE_MIN = "1 s · lo mínimo"
+#: m-25205615 (D9, PR 2): once the part is created the same bars trim it — «Usas 2,5 s de
+#: 4 s», and where they stop (`made_end`, `made_start`: what was made), and the centre of
+#: the block sliding the stretch (`slide`).
+AI_TRIM_BUBBLE = "Usas {n} s de {m} s"
+AI_TRIM_END = "Hasta aquí llega lo que se creó"
+AI_TRIM_START = "Aquí empieza lo que se creó"
+AI_TRIM_SLIDE = "Mueve qué tramo se usa · {desde} a {hasta}"
 #: The same words as JSON, on the timeline (`data-tl-secs-words`).
 AI_SECONDS_WORDS = json.dumps(
     {
@@ -146,6 +153,10 @@ AI_SECONDS_WORDS = json.dumps(
         "ten": AI_BUBBLE_TEN,
         "room": AI_BUBBLE_ROOM,
         "min": AI_BUBBLE_MIN,
+        "trim": AI_TRIM_BUBBLE,
+        "made_end": AI_TRIM_END,
+        "made_start": AI_TRIM_START,
+        "slide": AI_TRIM_SLIDE,
     },
     ensure_ascii=False,
     separators=(",", ":"),
@@ -349,6 +360,8 @@ NO_AI = {
     "ai_tone": "",
     # m-25205615: the script's data of the two seconds bars of a part not created yet
     "secs_data": "",
+    # m-25205615 (PR 2): a created part's stretch, for sliding it with the block's centre
+    "slide_data": "",
     # D9 P1 = B: a start bar the block before does not let move («true») and why
     "start_off": "",
     "start_off_why": "",

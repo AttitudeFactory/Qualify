@@ -467,6 +467,8 @@
     var item = block.closest(".q-tl__item");
     var lane = item ? item.parentElement : null;
     if (!item || !lane) return;
+    // m-25205615 (PR 2, T10): the centre of a created part that is chosen slides what it plays
+    if (kind === "ai" && slideStart(e, block, root, item)) return;
     // ED-07 (m-25026638): a «parte con IA» («ai») moves as a photo or a video
     var mode = core().dragMode(kind);
     if (mode === "move" && itemsOf(lane).length < 2) return; // nothing to swap with
@@ -611,6 +613,124 @@
 
   document.addEventListener("pointerup", release);
   document.addEventListener("pointercancel", release);
+
+  /* ── m-25205615 (D9, PR 2; T10, P4 = B): sliding what a created part plays ───────────────
+     With the part created AND chosen, on a desktop with a mouse, dragging the CENTRE of its
+     block slides the stretch it plays — start and end together, in half seconds, inside what
+     was made, its length unchanged (nothing after it moves, nothing is charged). The capsule
+     (the mode, `.q-tl__mode`) stays the part's grip: it moves the part as always. On a phone
+     the stretch is slid from the panel only (T12): nothing here. The block's own `data-tl-slide`
+     holds the stretch (`start`, `end`, `made`, `step`); the live bubble is the block's. A plain
+     click (no move) still chooses or lets go. Released, the screen hears `(id, "slide",
+     newStart)` — ONE event; nothing is read per step: the numbers were taken at the grab. */
+  var slide = null;
+
+  function slideStart(e, block, root, item) {
+    if (e.pointerType !== "mouse" || trim || slide) return false;
+    if (block.getAttribute("aria-pressed") !== "true") return false;
+    var data = parseSecs(block.getAttribute("data-tl-slide"));
+    if (!data || !(data.made > 0)) return false;
+    if (e.target && e.target.closest && e.target.closest(".q-tl__mode")) return false;
+    if (isPhone(root)) return false;
+    var lane = item.parentElement;
+    slide = {
+      root: root,
+      item: item,
+      data: data,
+      id: block.getAttribute("data-tl-id") || "",
+      pointer: e.pointerId,
+      x0: e.clientX,
+      armed: false,
+      last: { start: data.start, end: data.end },
+      words: parseSecs(root.getAttribute("data-tl-secs-words")) || {},
+      px: core().scaleOf({
+        phone: false,
+        px: parseFloat(getComputedStyle(root).getPropertyValue("--tl-px")),
+        total: parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0,
+        width: lane.getBoundingClientRect().width,
+      }),
+    };
+    return true;
+  }
+
+  document.addEventListener(
+    "pointermove",
+    function (e) {
+      var s = slide;
+      if (!s || e.pointerId !== s.pointer) return;
+      var dx = e.clientX - s.x0;
+      if (!s.armed) {
+        if (Math.abs(dx) < core().MOUSE_LIFT_PX) return;
+        s.armed = true;
+        s.item.classList.add("q-tl__item--sliding");
+      }
+      e.preventDefault();
+      var got = core().slideValue({
+        start: s.data.start,
+        end: s.data.end,
+        made: s.data.made,
+        dx: dx,
+        px: s.px,
+        step: s.data.step,
+      });
+      if (got.start === s.last.start && s.item.hasAttribute("data-tl-time")) return;
+      s.last = got;
+      s.item.setAttribute(
+        "data-tl-time",
+        String(s.words.slide || "Mueve qué tramo se usa · {desde} a {hasta}")
+          .replace("{desde}", core().clockExact(got.start))
+          .replace("{hasta}", core().clockExact(got.end))
+      );
+    },
+    { passive: false }
+  );
+
+  function slideClear(s) {
+    s.item.removeAttribute("data-tl-time");
+    s.item.classList.remove("q-tl__item--sliding");
+  }
+
+  var slideGivenUp = null; // the pointer of a slide Escape gave up, still down
+
+  function slideEnd(e) {
+    var s = slide;
+    if (!s && slideGivenUp !== null && e.pointerId === slideGivenUp) {
+      slideGivenUp = null;
+      swallowClick = true;
+      window.setTimeout(function () {
+        swallowClick = false;
+      }, 0);
+      return;
+    }
+    if (!s || e.pointerId !== s.pointer) return;
+    slide = null;
+    slideClear(s);
+    if (!s.armed) return; // a plain click: React's own `on_click` chooses or lets go
+    swallowClick = true;
+    window.setTimeout(function () {
+      swallowClick = false;
+    }, 0);
+    if (e.type === "pointercancel" || s.last.start === s.data.start) return;
+    report(s.root, s.id, "slide", s.last.start);
+  }
+
+  document.addEventListener("pointerup", slideEnd, true);
+  document.addEventListener("pointercancel", slideEnd, true);
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (e.key !== "Escape" || !slide || !slide.armed) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var s = slide;
+      slide = null;
+      slideClear(s);
+      // the pointer is still down: when it is released (`slideEnd`) its click must not
+      // choose or let go of the block, as after a slide
+      slideGivenUp = s.pointer;
+    },
+    true
+  );
 
   /* ── ED-03 (m-25026623): the trim handles ────────────────────────────────────────────
      A handle (`[data-tl-handle]`, outside the chosen block) is taken AT ONCE by a finger
@@ -823,6 +943,9 @@
         hit: t.hit,
         words: t.words,
         why: t.mode === "edge" ? (t.hit === "prev-min" ? t.secs.edge.whyMin : t.secs.edge.whyMax) : "",
+        // a part already created (its trim): «Usas 2,5 s de 4 s», and where what was made ends
+        made: t.madeAll,
+        edge: t.edge,
       })
     );
     secsJoins(t);
@@ -864,7 +987,9 @@
         edge: t.edge,
         min: t.min,
         max: t.max,
-        cap: t.secs.cap, // an avatar's handle reaches 30 s; a part's, 10
+        step: t.step,
+        cap: t.cap, // an avatar's handle reaches 30 s; a part's, 10
+        made: t.made,
       });
     }
     if (t.painted && next.value === t.value && next.hit === t.hit) return;
@@ -1071,7 +1196,7 @@
       var phone = isPhone(root);
       var total = parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0;
       var lane = item.parentElement;
-      var value0 = parseFloat(handle.getAttribute("aria-valuenow")) || 0;
+      var value0 = handleNum(handle, "now") || 0;
       var other = item.querySelector(
         '[data-tl-handle="' + (edge === "start" ? "end" : "start") + '"]'
       );
@@ -1100,12 +1225,12 @@
         from: parseFloat(handle.getAttribute("data-tl-from")) || 0,
         end:
           edge === "start" && other
-            ? parseFloat(other.getAttribute("aria-valuenow")) || 0
+            ? handleNum(other, "now") || 0
             : value0,
         value0: value0,
         value: value0,
-        min: parseFloat(handle.getAttribute("aria-valuemin")),
-        max: parseFloat(handle.getAttribute("aria-valuemax")),
+        min: handleNum(handle, "min"),
+        max: handleNum(handle, "max"),
         clientX: e.clientX,
         clientX0: e.clientX,
         auto: 0,
@@ -1141,6 +1266,12 @@
         if (keyed && keyed.watch) keyed.watch.disconnect();
         keyed = null;
         t.secs = secs;
+        // PR 2: a part already created — its bars trim it in half seconds, inside what was made
+        // (`secs.made`: the longest each bar reaches there, and what was made in all)
+        t.step = secs.step > 0 ? secs.step : 1;
+        t.cap = secs.cap > 0 ? secs.cap : undefined;
+        t.made = secs.made ? secs.made[edge] : undefined;
+        t.madeAll = secs.made ? secs.made.all : undefined;
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
         // an avatar's own words (its bubble, its 30 s) come with the handle itself
         if (secs.words) t.words = secs.words;
@@ -1523,7 +1654,12 @@
     layer.seen = new Map();
   }
 
-  var SECS_WORD = /\d+(?=\s*s\s*$)/;
+  var SECS_WORD = /\d+(?:,\d+)?(?=\s*s\s*$)/;
+
+  // «5» / «2,5»: a part's seconds as its label says them (a trim's half seconds keep theirs)
+  function secsText(value) {
+    return String(Math.round(value * 2) / 2).replace(".", ",");
+  }
 
   function secsWord(layer, part, item) {
     var word = item ? item.querySelector(".q-tl__secs") : null;
@@ -1541,7 +1677,7 @@
       rec.node = node;
       rec.was = node.nodeValue;
     }
-    rec.mine = rec.was.replace(SECS_WORD, String(Math.round(part.value)));
+    rec.mine = rec.was.replace(SECS_WORD, secsText(part.value));
     node.nodeValue = rec.mine;
   }
 
@@ -1552,7 +1688,7 @@
       if (rec.node.nodeValue === rec.mine) {
         var served = secsServed(layer.root, part.id);
         rec.node.nodeValue = isFinite(served)
-          ? rec.was.replace(SECS_WORD, String(Math.round(served)))
+          ? rec.was.replace(SECS_WORD, secsText(served))
           : rec.was;
       }
       return false;
@@ -2051,6 +2187,36 @@
     });
   }
 
+  // A handle's number — `now`, `min` or `max` — in the unit the script moves. A created
+  // part's bars say, for the screen reader, the SECOND of what was made they sit at
+  // (`aria-value*`); what the script moves is how long the part plays, which the same
+  // `data-tl-secs` carries (`len`, by edge). Any other handle: its own `aria-value*`.
+  function handleNum(h, name) {
+    var secs = parseSecs(h.getAttribute("data-tl-secs"));
+    var edge = h.getAttribute("data-tl-handle") || "end";
+    if (secs && secs.len && secs.len[edge] && typeof secs.len[edge][name] === "number") {
+      return secs.len[edge][name];
+    }
+    return parseFloat(h.getAttribute("aria-value" + name));
+  }
+
+  // «→» / «↑» / End move a created part's START bar later in what was made (a shorter
+  // part), «←» / «↓» / Home earlier: the keys of the length are the other way round there
+  var KEY_BACK = {
+    ArrowRight: "ArrowLeft",
+    ArrowLeft: "ArrowRight",
+    ArrowUp: "ArrowDown",
+    ArrowDown: "ArrowUp",
+    Home: "End",
+    End: "Home",
+  };
+  function handleKey(key, h, secs) {
+    if (secs && secs.made && (h.getAttribute("data-tl-handle") || "") === "start") {
+      return KEY_BACK[key] || key;
+    }
+    return key;
+  }
+
   function parseSecs(text) {
     if (!text) return null;
     try {
@@ -2091,7 +2257,7 @@
         e.stopPropagation();
         secsRefuse(h);
         // the reason is also said in the live line (the server writes it): not only shown
-        report(root, id, "edge-step", parseFloat(h.getAttribute("aria-valuenow")) || 0);
+        report(root, id, "edge-step", handleNum(h, "now") || 0);
       }
       return;
     }
@@ -2133,7 +2299,10 @@
     // The screen is told WHERE to go, not how far to step: a key heard twice, or two keys
     // before the screen answered, can never add up twice. `keyed.sent` (answering `from`)
     // is the value a key already asked for while the handle still shows what it showed.
-    var now = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    var now = handleNum(h, "now") || 0;
+    // a created part's START bar: «→» always moves it later in what was made, which is
+    // SHORTER for the part — the keys are turned round for the length the script moves
+    var key = handleKey(e.key, h, secs);
     var base = keyed.sent !== undefined && keyed.from === now ? keyed.sent : now;
     var target;
     var prev;
@@ -2160,19 +2329,46 @@
       }
       if (!moved.gain) return; // at a limit the handle stops dead: nothing is asked
     } else {
+      var edgeName = h.getAttribute("data-tl-handle") || "end";
       target = core().secondsKeyTarget({
         value: base,
-        key: e.key,
-        min: parseFloat(h.getAttribute("aria-valuemin")),
-        max: parseFloat(h.getAttribute("aria-valuemax")),
+        key: key,
+        min: handleNum(h, "min"),
+        max: handleNum(h, "max"),
+        // PR 2: a part already created trims in half seconds, inside what was made
+        step: secs.step,
         cap: secs.cap,
       });
+      if (secs.made && target === now && h.setAttribute) {
+        // the key asked for more than there is: the bar says where what was made ends
+        var max = handleNum(h, "max");
+        var stop = target >= secs.made[edgeName] - 1e-6 ? "made" : max <= now ? "room" : "min";
+        h.setAttribute(
+          "data-tl-time",
+          core().secondsBalloon({
+            value: now,
+            hit: stop,
+            made: secs.made.all,
+            edge: edgeName,
+            words: parseSecs(root.getAttribute("data-tl-secs-words")) || {},
+          })
+        );
+      }
     }
     keyed.from = now;
     keyed.sent = target;
     // the track shows it at once (the live layer, as a held handle); the screen is told ONCE,
     // when the keys pause (`keysFlush`): five arrows in a row are one event with the last value
-    keyed.pending = { root: root, id: id, target: target, prev: prev, border: !!border };
+    keyed.pending = {
+      root: root,
+      id: id,
+      target: target,
+      prev: prev,
+      border: !!border,
+      // a created part's bar (PR 2): the screen needs WHICH bar the key moved
+      trim: !!secs.made,
+      edge: h.getAttribute("data-tl-handle") || "end",
+    };
     secsLive({ root: root, id: id, value: target, prev: prev });
     window.clearTimeout(keyed.timer);
     var k = keyed;
@@ -2195,7 +2391,7 @@
     var root = keysRoot(p.root);
     if (!root) return;
     if (root === p.root) secsOptimistic(root, p.id, p.target, [], p.prev);
-    report(root, p.id, p.border ? "edge-step" : "step", p.target);
+    report(root, p.id, p.border ? "edge-step" : p.trim ? "trim-" + p.edge : "step", p.target);
     k.flushed = true;
     revealKeyed(root, p.id, k.edge, p.target);
   }
@@ -2214,7 +2410,7 @@
     function look() {
       if (!root.isConnected) return;
       var h = root.querySelector('[data-tl-handle="' + edge + '"][data-tl-id="' + id + '"]');
-      if (h && parseFloat(h.getAttribute("aria-valuenow")) === target) {
+      if (h && handleNum(h, "now") === target) {
         revealBlock({
           scroller: root.querySelector(".q-tl__scroller"),
           root: root,
@@ -2256,13 +2452,16 @@
     var block = item ? item.querySelector("[data-tl-block]") : null;
     if (!root || !item || !block) return;
     var lane = item.parentElement;
-    var value = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    var value = handleNum(h, "now") || 0;
+    var secs = parseSecs(h.getAttribute("data-tl-secs")) || {};
     h.setAttribute(
       "data-tl-time",
       core().secondsBalloon({
         value: value,
         start: parseFloat(block.getAttribute("data-tl-start")) || 0,
         words: parseSecs(root.getAttribute("data-tl-secs-words")) || {},
+        made: secs.made ? secs.made.all : undefined,
+        edge: h.getAttribute("data-tl-handle") || "end",
       })
     );
     placeBubble({ handle: h, scroller: root.querySelector(".q-tl__scroller"), root: root, lane: lane });

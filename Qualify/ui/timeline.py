@@ -385,6 +385,8 @@ def _block(
             "data-tl-warn": rx.cond(row["warn"] == "1", "1", "0"),
             # ED-07: a «parte con IA»'s state (`plan` before «Crear»; "" on other blocks)
             **({"data-ai-state": rx.cond(is_ai, row["ai_state"], "")} if is_ai is not None else {}),
+            # m-25205615 (PR 2): a created part's stretch — dragging its centre slides it
+            **({"data-tl-slide": row["slide_data"]} if is_ai is not None else {}),
             # m-25142725: a reference under no AI part that uses it
             **({"data-ref-off": row["ref_off"]} if ref else {}),
         },
