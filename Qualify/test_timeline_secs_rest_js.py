@@ -197,7 +197,9 @@ glassBare("rested");
     )
 
 
-def test_a_chosen_block_that_vanishes_mid_drag_costs_one_read_and_leaves_the_glass_bare() -> None:
+def test_regression_a_chosen_block_that_vanishes_mid_drag_gives_the_glass_back() -> None:
+    """Regression test: the glass goes back to its place (no transform, no transition) and the
+    steps after the one read of the page do not read it again."""
     out = _run(
         r"""
 var reads = 0;

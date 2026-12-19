@@ -1656,8 +1656,8 @@
     var base = lens && lens.__qLive ? lens.__qBase : null;
     if (base) {
       // the screen drew the chosen block again as a new node: the same base follows the new
-      // one (by its id); with none to follow, the glass is given back (never a dead base:
-      // the cache would be read again at every step)
+      // one (by its id); with none to follow, the glass is given back. A defense: the base
+      // never keeps a dead item.
       if (base.item.isConnected === false && chosen && cb && cb.getAttribute("data-tl-id") === base.id) {
         base.item = chosen;
       }
