@@ -1565,6 +1565,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   cursor: ew-resize;
   touch-action: none;
 }
+.q-tl__handle[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .q-tl__handle--start { right: 100%; justify-content: flex-end; }
 .q-tl__handle--end { left: 100%; justify-content: flex-start; }
 /* ED-14 (Deivid 2026-11-24: «no me gusta que el slider pueda salir de pantalla y de la

@@ -551,19 +551,39 @@ HANDLE_WHATS: Final = frozenset(
 
 # -- the border with the block before (D9 P1 = B, 2026-12-19) ----------------------------
 
-#: Why the start bar is off: the block before cannot give or take seconds.
-EDGE_OFF_CREATED: Final = "La parte de antes ya está creada"
-EDGE_OFF_OTHER: Final = "La parte de antes no se puede recortar"
+#: Why the start bar is off: the block before cannot give or take seconds — and the next
+#: step: the end bar lengthens this part. `{name}` is the block as the live lines name it
+#: («La parte con IA 1», «El video 2»).
+EDGE_OFF_CREATED: Final = "{name} ya está creada. Para alargar esta, usa la barra del final."
+EDGE_OFF_OTHER: Final = "{name} no cambia de largo. Para alargar esta, usa la barra del final."
 #: Why the bar stops at a limit of the block before: (it cannot get shorter, it cannot get
-#: longer) by kind of block.
+#: longer) by kind of block, the block named.
 EDGE_WHY: Final[Mapping[str, tuple[str, str]]] = {
-    "photo": ("La foto de antes ya está en 1 s", "La foto de antes ya está en 5 s"),
-    "video": (
-        "El video de antes ya no se puede acortar más",
-        "El video de antes ya no tiene más para mostrar",
+    "photo": (
+        "{name} ya está en su mínimo, 1 s",
+        "{name} ya está en su máximo, 5 s",
     ),
-    "ai": ("La parte de antes ya está en 1 s", "La parte de antes ya está en 10 s"),
+    "video": (
+        "{name} ya no se puede acortar más",
+        "{name} ya no tiene más para mostrar",
+    ),
+    "ai": (
+        "{name} ya está en su mínimo, 1 s",
+        "{name} ya está en su máximo, 10 s",
+    ),
 }
+
+
+def capital(text: str) -> str:
+    """The first letter in capitals («la foto 1» → «La foto 1»)."""
+    return text[:1].upper() + text[1:]
+
+
+def edge_off(template: str, label: str) -> str:
+    """The reason a start bar is off, the block before named by its track `label`."""
+    return template.format(name=capital(the_block(label)))
+
+
 #: The live line when the border moved: «La parte con IA 2 dura 7 s y la foto 1 quedó en 3 s.»
 EDGE_LINE: Final = "La parte con IA {n} dura {s} s y {other} quedó en {t} s."
 
@@ -574,13 +594,16 @@ def edge_data(
     now: float,
     low: float,
     high: float,
+    label: str = "",
 ) -> dict[str, Any]:
     """What the script needs of the block before an AI part: its id, the seconds it has now
     (`len`, on the track) and how many WHOLE seconds it may lose (`lose`, down to `low`) or
-    gain (`gain`, up to `high`), with the words for each limit (`whyMin`, `whyMax`)."""
+    gain (`gain`, up to `high`), with the words for each limit (`whyMin`, `whyMax`) naming
+    the block by its track `label` («Foto 1»)."""
     lose = max(math.floor(now - low + 1e-6), 0)
     gain = max(math.floor(high - now + 1e-6), 0)
-    why_min, why_max = EDGE_WHY[kind]
+    name = capital(the_block(label)) if label else "La parte de antes"
+    why_min, why_max = (w.format(name=name) for w in EDGE_WHY[kind])
     return {
         "id": block_id,
         "len": round(float(now), 3),
@@ -605,7 +628,7 @@ def edge_gain(seconds: int, want: int, edge: Mapping[str, Any]) -> int:
 
 def edge_line(n: int, seconds: int, other: str, other_seconds: float) -> str:
     """The live line after the border moved (`other`: «la foto 1», `the_block`)."""
-    shown = f"{other_seconds:g}".replace(".", ",")
+    shown = f"{round(other_seconds, 1):g}".replace(".", ",")
     return EDGE_LINE.format(n=n, s=seconds, other=other, t=shown)
 
 
@@ -684,6 +707,9 @@ def secs_handle_fields(
                 f"{edge}_why": HANDLE_HELP_ID,
             }
         )
+    if off:
+        # a start bar that is off: `aria-describedby` points at its own reason (`ui/timeline.py`)
+        fields["start_why"] = f"q-tl-off-ai-{n}"
     return fields
 
 
@@ -1807,8 +1833,10 @@ __all__ = [
     "seconds_control",
     "same_moment",
     "secs_handle_fields",
+    "capital",
     "edge_data",
     "edge_gain",
+    "edge_off",
     "edge_line",
     "max_seconds",
     "handles_line",

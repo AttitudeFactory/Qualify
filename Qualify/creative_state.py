@@ -8083,16 +8083,17 @@ class CreativeState(rx.State):
             return None, ""
         prev = media[at - 1]
         kind, pid = str(prev.get("kind") or ""), str(prev["id"])
+        label = timeline_vm.media_label(prev, at)  # `at`: the block before's place, from 1
         if kind == "photo":
             now = float(prev.get("dur") or clip_photos_vm.DEFAULT_SECONDS)  # type: ignore[arg-type]
             low, high = float(timeline_vm.PHOTO_MIN_S), float(timeline_vm.PHOTO_MAX_S)
-            return ai_block_vm.edge_data("photo", pid, now, low, high), ""
+            return ai_block_vm.edge_data("photo", pid, now, low, high, label), ""
         if kind == ai_block_vm.TL_KIND:
             if not ai_block_vm.seconds_editable(self._clip_ai_state(pid)):
-                return None, ai_block_vm.EDGE_OFF_CREATED
+                return None, ai_block_vm.edge_off(ai_block_vm.EDGE_OFF_CREATED, label)
             now = float(ai_block_vm.clamp_seconds(self._clip_ai_plan(pid).get("seconds")))
             low, high = float(ai_block_vm.SECONDS_MIN), float(ai_block_vm.SECONDS_MAX)
-            return ai_block_vm.edge_data("ai", pid, now, low, high), ""
+            return ai_block_vm.edge_data("ai", pid, now, low, high, label), ""
         if kind == "video" and self._clip_can_cut():
             own = self._clip_edit_key()
             key, index = clip_editor_vm.piece_of(pid)
@@ -8114,10 +8115,11 @@ class CreativeState(rx.State):
                         (end - start) / step,
                         (low_s - start) / step,
                         (high_s - start) / step,
+                        label,
                     ),
                     "",
                 )
-        return None, ai_block_vm.EDGE_OFF_OTHER
+        return None, ai_block_vm.edge_off(ai_block_vm.EDGE_OFF_OTHER, label)
 
     def _clip_ai_at(self, block: str) -> int:
         """The place of the AI part `block` among «Fotos y videos» (-1 = not there)."""
@@ -8141,8 +8143,10 @@ class CreativeState(rx.State):
             return self._clip_ai_set_seconds(
                 block, want, side="" if step else "start", handles=True, say=not step
             )
-        edge, _off = self._clip_ai_edge_info(media, at)
+        edge, off = self._clip_ai_edge_info(media, at)
         if edge is None:
+            if step and off:  # an arrow on a bar that is off: the reason is said, not only shown
+                self.clip_edit_notice = off
             return False
         seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
         gain = ai_block_vm.edge_gain(seconds, int(want), edge)
@@ -8166,19 +8170,42 @@ class CreativeState(rx.State):
             speed = float(pieces[index][2]) or 1.0
             pieces[index][1] = round(float(pieces[index][1]) - gain * speed, 2)
             self._clip_store_pieces(pieces)
+            # as `_clip_trim`: the trim the border made wins — back to normal speed keeps it,
+            # never the stretch from before the speed-up
+            self.clip_trim_hint_seen = True
+            self.clip_speed_refused = ""
+            self._clip_fast_before = {}
         new = seconds + gain
         self._clip_ai_put(block, ai_block_vm.with_seconds(plan, new))
         said = [] if step else self._clip_ai_fit_edge_joins(block, new)
+        # (the settle after keys judges the joins; `_clip_ai_edge_line` names the block before)
         self._clip_fit_overlays()
         self._clip_effects_follow()
         self._clip_edit_changed(before)
         self._clip_refs_sync()
-        label = timeline_vm.media_label(prev, at)
-        line = ai_block_vm.edge_line(
-            self._clip_ai_number(block), new, ai_block_vm.the_block(label), now - gain
-        )
-        self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        if not step:  # a key says its line once, when the focus leaves (as the old way)
+            label = timeline_vm.media_label(prev, at)
+            line = ai_block_vm.edge_line(
+                self._clip_ai_number(block), new, ai_block_vm.the_block(label), now - gain
+            )
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
         return True
+
+    def _clip_ai_edge_line(self, block: str, seconds: int) -> str:
+        """The live line after the border moved: the part and the block before it, as they
+        are now."""
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at <= 0:
+            return self._clip_ai_handles_line(block, seconds)
+        prev = media[at - 1]
+        label = timeline_vm.media_label(prev, at)
+        return ai_block_vm.edge_line(
+            self._clip_ai_number(block),
+            seconds,
+            ai_block_vm.the_block(label),
+            timeline_vm.media_length(prev),  # type: ignore[arg-type]
+        )
 
     def _clip_ai_fit_edge_joins(self, block: str, seconds: int) -> list[str]:
         """The joins after the border moved: the part's own (`_clip_ai_fit_joins`, on its
@@ -8209,8 +8236,12 @@ class CreativeState(rx.State):
             what == "start" and self._clip_ai_at(block) > 0
         ):
             # D9 P1 = B: a start bar of a part with a block before it — one change for both
-            self._clip_ai_secs_before.pop(block, None)
-            self._clip_ai_edge(block, round(number), step=what == ai_block_vm.HANDLE_EDGE_STEP)
+            step = what == ai_block_vm.HANDLE_EDGE_STEP
+            if step:  # the focus leaving says the line once (`settle-start`)
+                self._clip_ai_secs_before.setdefault(block, seconds)
+            else:
+                self._clip_ai_secs_before.pop(block, None)
+            self._clip_ai_edge(block, round(number), step=step)
         elif what in ai_block_vm.HANDLE_RELEASE:
             self._clip_ai_secs_before.pop(block, None)
             self._clip_ai_set_seconds(block, round(number), side=what, handles=True)
@@ -8240,7 +8271,11 @@ class CreativeState(rx.State):
                 self._clip_edit_changed(before)
             lines = []
             if began not in (None, seconds):
-                lines.append(self._clip_ai_handles_line(block, seconds))
+                lines.append(
+                    self._clip_ai_edge_line(block, seconds)
+                    if side == "start" and self._clip_ai_at(block) > 0
+                    else self._clip_ai_handles_line(block, seconds)
+                )
             if lines or said:
                 self.clip_edit_notice = self._clip_with_follow(" ".join([*lines, *said]))
 

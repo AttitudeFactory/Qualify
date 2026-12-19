@@ -1614,7 +1614,9 @@
     var layer = secsLayer(t.root);
     // D9 P1 = B: the START handle moves the border with the block before it — that block is
     // a part of the layer too (`t.prev`: its id and the seconds it has now)
-    [{ id: t.id, value: t.value }].concat(t.prev ? [t.prev] : []).forEach(function (one) {
+    // (a block before the screen no longer shows is left out: nothing of it would ever answer)
+    var before = t.prev && isFinite(secsServed(t.root, t.prev.id)) ? [t.prev] : [];
+    [{ id: t.id, value: t.value }].concat(before).forEach(function (one) {
       var part = secsPart(layer, one.id);
       if (!part) {
         part = { id: one.id, value: one.value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
@@ -1705,6 +1707,9 @@
     var held = [secsHold(layer, id, value, cuts)];
     if (prev && isFinite(secsServed(root, prev.id))) {
       held.push(secsHold(layer, prev.id, prev.value, []));
+    } else if (prev) {
+      // the block before is gone from the screen: what the drag painted of it must not hang
+      secsLiveEnd({ root: root, id: prev.id, prev: null });
     }
     secsPaint(layer);
     held.forEach(function (part) {
@@ -1751,6 +1756,8 @@
         e.preventDefault();
         e.stopPropagation();
         secsRefuse(h);
+        // the reason is also said in the live line (the server writes it): not only shown
+        report(root, id, "edge-step", parseFloat(h.getAttribute("aria-valuenow")) || 0);
       }
       return;
     }

@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from .test_timeline_secs_fit_js import _ASSETS, _NODE, _scene
+from .test_timeline_secs_fit_js import _ASSETS, _FRAMES, _NODE, _scene, _scene_with
 
 pytestmark = pytest.mark.skipif(_NODE is None, reason="node is not installed")
 
@@ -65,7 +65,7 @@ function seconds() { return model.map(function (m) { return m.len; }); }
 // the border move the server makes: the part's new seconds, the part before gets the rest
 var serveBefore = serve;
 serve = function (ask) {
-  if (ask.what !== "edge") return serveBefore(ask);
+  if (ask.what !== "edge" && ask.what !== "edge-step") return serveBefore(ask);
   var i = model.findIndex(function (m) { return m.id === ask.id; });
   var before = model.map(function (m) { return m.len; });
   var want = Math.min(Math.max(Math.round(ask.value), 1), 10);
@@ -85,6 +85,12 @@ function expectSecs(tag, lens) {
     if (off > 0.02 || wide > 0.02) {
       viol.push(tag + ": part " + (k + 1) + " is at " + atSecond(rows[k].item).toFixed(2) + "+"
         + widthSecs(rows[k].item).toFixed(2) + ", wanted " + at + "+" + l);
+    }
+    // the references' row of the part follows it: the same start and the same length
+    var fo = Math.abs(atSecond(rows[k].fold) - at), fw = Math.abs(widthSecs(rows[k].fold) - l);
+    if (fo > 0.02 || fw > 0.02) {
+      viol.push(tag + ": the row of part " + (k + 1) + " is at " + atSecond(rows[k].fold).toFixed(2)
+        + "+" + widthSecs(rows[k].fold).toFixed(2) + ", wanted " + at + "+" + l);
     }
     at += l;
   });
@@ -167,3 +173,125 @@ if (asked.length) viol.push("an event was asked: " + JSON.stringify(asked));
 """
     )
     assert got["viol"] == [], "\n".join(got["viol"])  # type: ignore[arg-type]
+
+
+def _run(steps: str) -> dict[str, object]:
+    got = _scene_with(_FRAMES + _EDGE_SET_UP, steps)
+    assert got["viol"] == [], "\n".join(got["viol"])  # type: ignore[arg-type]
+    return got
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        'fire("pointercancel", { target: rows[1].start });',
+        'fire("lostpointercapture", { target: rows[1].start });',
+        'fire("keydown", { target: rows[1].start, key: "Escape" });',
+    ],
+    ids=["pointercancel", "lostpointercapture", "escape"],
+)
+def test_a_drag_of_the_border_given_up_leaves_both_parts_where_they_were(ending: str) -> None:
+    _run(
+        r"""
+drag(3);
+expectSecs("live", [2, 8, 5]);
+"""
+        + ending
+        + r"""
+check("given up", true);          // nothing of the layer is left on either part
+expectSecs("back", [5, 5, 5]);
+if (asked.length) viol.push("an event was asked: " + JSON.stringify(asked));
+"""
+    )
+
+
+def test_the_keys_of_the_start_handle_move_the_border_and_ask_edge_step() -> None:
+    _run(
+        r"""
+rows[1].start.setAttribute("aria-valuenow", "5");
+fire("keydown", { target: rows[1].start, key: "ArrowRight" });
+expectSecs("one key", [4, 6, 5]);
+if (asked.length !== 1 || asked[0].what !== "edge-step" || asked[0].value !== 6) {
+  viol.push("one edge-step with the new seconds was expected: " + JSON.stringify(asked));
+}
+deliver(function () { frame("answered"); });
+expectSecs("served", [4, 6, 5]);
+settleAll("settled");
+"""
+    )
+
+
+def test_a_key_at_the_limit_of_the_block_before_stops_dead_and_says_why() -> None:
+    _run(
+        r"""
+EDGE.lose = 0;
+rows[1].start.setAttribute("data-tl-secs", JSON.stringify({ before: 15, after: 15, fps: 30,
+  free: 9, edge: EDGE }));
+rows[1].start.setAttribute("aria-valuenow", "5");
+fire("keydown", { target: rows[1].start, key: "ArrowRight" });
+expectSecs("stuck", [5, 5, 5]);
+if (asked.length) viol.push("a key at the limit asked: " + JSON.stringify(asked));
+if (rows[1].start.getAttribute("data-tl-time").indexOf(EDGE.whyMin) < 0) {
+  viol.push("the limit was not said: " + rows[1].start.getAttribute("data-tl-time"));
+}
+"""
+    )
+
+
+def test_an_arrow_on_a_start_handle_that_is_off_asks_for_its_reason_and_moves_nothing() -> None:
+    _run(
+        r"""
+rows[1].start.setAttribute("aria-disabled", "true");
+rows[1].start.setAttribute("data-tl-off", "La parte de antes ya está creada.");
+rows[1].start.setAttribute("aria-valuenow", "5");
+fire("keydown", { target: rows[1].start, key: "ArrowRight" });
+expectSecs("untouched", [5, 5, 5]);
+if (asked.length !== 1 || asked[0].what !== "edge-step" || asked[0].value !== 5) {
+  viol.push("the server was not asked to say why: " + JSON.stringify(asked));
+}
+if (rows[1].start.getAttribute("data-tl-time") !== "La parte de antes ya está creada.") {
+  viol.push("the reason is not shown");
+}
+"""
+    )
+
+
+def test_nodes_replaced_mid_drag_get_the_layer_again_on_both_parts() -> None:
+    got = _run(
+        r"""
+var x0 = drag(2);
+// React draws the part before AND the part after again as new nodes
+function again(k, start, len) {
+  var old = rows[k].item, lane = old.parentElement;
+  var fresh = new El(["q-tl__item"], {});
+  fresh.style.setProperty("--b-start", String(start));
+  fresh.style.setProperty("--b-len", "5");
+  fresh.append(new El(["q-tl__block"], { "data-tl-block": "ai", "data-tl-id": "ai:p" + (k + 1),
+    "data-tl-len": "5" }));
+  lane.children[lane.children.indexOf(old)] = fresh;
+  fresh.parentElement = lane;
+  old.isConnected = false;
+  return fresh;
+}
+var fresh0 = again(0, 0), fresh2 = again(2, 10);
+answer([{ addedNodes: [fresh0, fresh2] }]);
+flush();
+var out = { before: fresh0.style["--o-len"], after: fresh2.style["--o-start"],
+  afterMark: "data-tl-opt-start" in fresh2.attrs };
+"""
+    )
+    # the part before is drawn at its 3 s again; the one after is still where it was (10 s)
+    assert got["out"] == {"before": "3", "after": "10", "afterMark": True}
+
+
+def test_the_part_before_gone_from_the_screen_leaves_nothing_hanging() -> None:
+    _run(
+        r"""
+rows[0].block.removeAttribute("data-tl-len");   // the screen no longer shows it
+drag(2);
+fire("pointerup", { target: rows[1].start, clientX: 0, clientY: 260 });
+deliver();
+advance(10000);
+check("settled", true);
+"""
+    )

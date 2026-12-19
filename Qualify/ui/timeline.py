@@ -119,6 +119,12 @@ def _handle(row: Any, edge: str) -> rx.Component:
     the track."""
     return rx.el.div(
         rx.el.span(class_name="q-tl__grip", aria_hidden="true"),
+        # D9 P1 = B: a bar that is off says why to the screen reader too — the reason is a
+        # hidden word the bar's `aria-describedby` points at (`{edge}_why` is its id then)
+        rx.cond(
+            row[f"{edge}_off"] != "",
+            rx.el.span(row[f"{edge}_off_why"], id=row[f"{edge}_why"], hidden=True),
+        ),
         tab_index=0,
         class_name=f"q-tl__handle q-tl__handle--{edge}",
         custom_attrs={
