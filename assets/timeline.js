@@ -535,6 +535,8 @@
   // measured again in the same frame: the clock, the ruler's label step, the lens under the
   // chosen block (its box is the block's own, as drawn now) and the joins' points.
   function fit(root) {
+    // a canvas that shrinks takes the browser's `scrollLeft` with it: nothing to redo here,
+    // `scrollTo` runs from the clock's `max` watcher
     if (!root || !root.isConnected) return;
     var p = parts(root);
     paint(p);

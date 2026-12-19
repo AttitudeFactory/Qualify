@@ -841,7 +841,11 @@
   }
 
   function secsUpdate(t) {
-    var dx = canvasX(t, t.clientX) - t.x0;
+    // Round 10: the drag is measured in the VIEWPORT (the pointer's move since the grab) plus
+    // what the auto-scroll itself scrolled (`t.auto`) — never against the canvas' box: the
+    // live total resizes the canvas and the browser takes `scrollLeft` down with it, which
+    // would move a canvas-based reading with the finger standing still.
+    var dx = t.clientX - t.clientX0 + (t.auto || 0);
     var next = core().secondsValue({
       value: t.value0,
       dx: dx,
@@ -856,6 +860,55 @@
     t.painted = true;
     paintSecs(t);
     showTrimFrame(t);
+  }
+
+  /* Round 10: while a seconds handle is held the screen may draw nodes again (an answer to
+     another part, a new render): the marks of the live layer would stay on nodes that left
+     the page until the next move. A cheap observer on the timeline's tree — it acts only when
+     a node the layer drew on, or the held part's own, is no longer on the page — asks for one
+     repaint on the next frame (the nodes found by their ids again, as `secsPaint` always does). */
+  function secsWatchNodes(t) {
+    if (!window.MutationObserver) return;
+    var queued = false;
+    t.nodes = new MutationObserver(function () {
+      if (trim !== t || queued) return;
+      var layer = null;
+      optimistic.forEach(function (l) {
+        if (l.root === t.root) layer = l;
+      });
+      var alive =
+        t.item.isConnected !== false &&
+        t.handle.isConnected !== false &&
+        (!layer ||
+          layer.drawn.every(function (el) {
+            return el.isConnected !== false;
+          }));
+      if (alive) return;
+      queued = true;
+      window.requestAnimationFrame(function () {
+        queued = false;
+        if (trim !== t || !secsRebind(t)) return;
+        paintSecs(t);
+      });
+    });
+    t.nodes.observe(t.root, { childList: true, subtree: true });
+  }
+
+  // the held part's item and handle, found again by id when the screen replaced them
+  function secsRebind(t) {
+    if (!t.root.isConnected) return false;
+    if (t.item.isConnected === false || t.handle.isConnected === false) {
+      var h = t.root.querySelector(
+        '[data-tl-handle="' + t.edge + '"][data-tl-id="' + t.id + '"]'
+      );
+      var it = h ? h.closest(".q-tl__item") : null;
+      if (!h || !it) return false;
+      t.handle = h;
+      t.item = it;
+      it.classList.add("q-tl__item--trimming");
+      t.later = secsNeighbours(t.root, it, it.parentElement, t.id).later;
+    }
+    return true;
   }
 
   function trimUpdate() {
@@ -899,8 +952,12 @@
     if (step) {
       // ED-14: as far as the tracks went when the handle was taken — the box it draws
       // never widens them, so the drag never pushes the timeline out of view
-      var next = core().clampScroll(t.scroller.scrollLeft, step, t.maxScroll);
+      // an AI part's seconds change the canvas' width while it is held: the limit is the
+      // width it has now (round 10), and what this loop scrolls counts for the drag (`auto`)
+      var max = t.secs ? t.scroller.scrollWidth - t.scroller.clientWidth : t.maxScroll;
+      var next = core().clampScroll(t.scroller.scrollLeft, step, max);
       if (next !== t.scroller.scrollLeft) {
+        if (t.secs) t.auto = (t.auto || 0) + (next - t.scroller.scrollLeft);
         t.scroller.scrollLeft = next;
         trimUpdate();
       }
@@ -912,6 +969,7 @@
     window.cancelAnimationFrame(t.raf);
     var box = t.item.querySelector(":scope > .q-tl__trim");
     if (box) box.remove();
+    if (t.nodes) t.nodes.disconnect();
     if (t.secs) {
       // m-25205615: the dots and the joins' preview go with it; the live layer too unless
       // the drop took it over (`secsOptimistic`)
@@ -1003,6 +1061,8 @@
         min: parseFloat(handle.getAttribute("aria-valuemin")),
         max: parseFloat(handle.getAttribute("aria-valuemax")),
         clientX: e.clientX,
+        clientX0: e.clientX,
+        auto: 0,
         painted: false,
       };
       if (!isFinite(t.min)) t.min = undefined;
@@ -1034,6 +1094,7 @@
         // m-25205615 (Deivid's 3140): a strip of the references' rows never shows past the
         // track's end, whatever the live layer has not caught up with yet
         root.setAttribute("data-tl-secs-trim", "1");
+        secsWatchNodes(t);
       }
       t.seqRaw = "";
       var host = previewOf(root);
@@ -1162,6 +1223,18 @@
 
   document.addEventListener("pointerup", trimRelease, true);
   document.addEventListener("pointercancel", trimRelease, true);
+  // Round 10: a drag that ends with neither (the handle's node left the page, the capture was
+  // taken away) gives up like a cancel. After a normal `pointerup` / `pointercancel` the drag
+  // is already over (`trim` is null) and this does nothing.
+  document.addEventListener(
+    "lostpointercapture",
+    function (e) {
+      if (trim && e.pointerId === trim.pointer) {
+        trimRelease({ type: "pointercancel", pointerId: e.pointerId });
+      }
+    },
+    true
+  );
 
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" || !trim) return;
@@ -1226,6 +1299,10 @@
   var optimistic = []; // one layer per timeline: {root, parts, added, hidden, texts, max, ...}
 
   function secsLayer(root) {
+    // a timeline that left the page takes its layer with it (round 10)
+    optimistic = optimistic.filter(function (l) {
+      return l.root === root || l.root.isConnected !== false;
+    });
     for (var i = 0; i < optimistic.length; i++) {
       if (optimistic[i].root === root) return optimistic[i];
     }

@@ -13,7 +13,7 @@ Anatomy (the proposal `.claude/epica-efectos-propuesta-linea-de-tiempo.md` §1, 
 **Phone** (the component narrower than 52rem — the step's 900 px of §1.4 minus its padding,
 measured on the component's own container, never the window): 1 s = 44 px, the tracks slide
 horizontally INSIDE their box (the page never scrolls sideways) and the playhead stays
-fixed 0.75 rem from the left edge (the first block starts there); sliding the tracks moves
+fixed 1.5 rem from the left edge (the first block starts there); sliding the tracks moves
 the playhead. **Desktop**: the tracks fill
 the width, the track names show on the left, a click on the ruler moves the playhead.
 

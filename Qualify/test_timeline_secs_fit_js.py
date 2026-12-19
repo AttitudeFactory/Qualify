@@ -216,3 +216,122 @@ frame("given up");
 """
     )
     _clean(got)
+
+
+# -- round 10 (review of the first fix) --------------------------------------------------------
+
+# a phone: 44 px a second, the tracks slide inside a 375 px scroller, a 12 px margin before the
+# first block and the rest of the box after the last; the browser clamps `scrollLeft` when the
+# canvas shrinks (the `fit` spy stands for that)
+_PHONE = r"""
+root.children[0].css["--tl-mode"] = "phone";
+root.css["--tl-px"] = "44";
+var scr = scroller;
+scr.clientWidth = 375;
+scr.scrollLeft = 0;
+Object.defineProperty(scr, "scrollWidth", {
+  get: function () { return 12 + totalNow() * 44 + 363; },
+});
+scr.getBoundingClientRect = function () { return boxAt(0, 375); };
+canvas.getBoundingClientRect = function () { return boxAt(-scr.scrollLeft, 1000); };
+function placed(el) {
+  var s = shownOf(el, "--b-start", "data-tl-opt-start", "--o-start");
+  var l = shownOf(el, "--b-len", "data-tl-opt-len", "--o-len");
+  return { left: 12 + 44 * s, width: 44 * l };
+}
+window.__qTimeline = { fit: function (r) {
+  fits.push(r);
+  var m = scr.scrollWidth - scr.clientWidth;
+  if (scr.scrollLeft > m) scr.scrollLeft = m;
+} };
+"""
+
+# the page's frames are the test's to run
+_FRAMES = r"""
+var rafs = [];
+global.requestAnimationFrame = function (fn) { rafs.push(fn); return rafs.length; };
+global.cancelAnimationFrame = function () {};
+function flush() { var run = rafs; rafs = []; run.forEach(function (fn) { fn(); }); }
+"""
+
+
+def _scene_with(before: str, steps: str) -> dict[str, object]:
+    script = (
+        _HARNESS
+        + _CLOCK
+        + _SCENE
+        + _LAYOUT
+        + before
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag-core.js'))});\n"
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag.js'))});\n"
+        + steps
+        + "\nconsole.log(JSON.stringify({ viol: viol, asked: asked,"
+        + " out: typeof out === 'undefined' ? null : out }));\nprocess.exit(0);\n"
+    )
+    run = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr[-1500:]
+    return json.loads(run.stdout)
+
+
+def test_on_a_phone_a_shortened_part_at_the_end_of_the_tracks_keeps_its_value_still() -> None:
+    # scrolled to the end, part 3 shortened by 1 s: the canvas shrinks and the browser takes
+    # `scrollLeft` down with it — the value must not fall while the finger does not move
+    got = _scene_with(
+        _PHONE,
+        r"""
+scr.scrollLeft = scr.scrollWidth - scr.clientWidth;
+fire("pointerdown", { target: rows[2].end, clientX: 300, clientY: 260 });
+fire("pointermove", { target: rows[2].end, clientX: 256, clientY: 260 });
+for (var k = 0; k < 3; k++) {
+  fire("pointermove", { target: rows[2].end, clientX: 256, clientY: 260 });
+}
+var out = { total: totalNow() };
+fire("pointerup", { target: rows[2].end, clientX: 256, clientY: 260 });
+""",
+    )
+    assert got["asked"] == [{"id": "ai:p3", "what": "end", "value": 4}]
+    assert got["out"]["total"] == 14  # type: ignore[index]
+
+
+def test_on_a_phone_the_auto_scroll_limit_is_measured_at_each_frame() -> None:
+    script = (_ASSETS / "timeline-drag.js").read_text(encoding="utf-8")
+    loop = script[script.index("function trimLoop") :]
+    assert "scrollWidth - t.scroller.clientWidth" in loop[: loop.index("function trimClear")]
+
+
+def test_a_handle_that_loses_its_capture_gives_up_and_leaves_nothing_of_the_layer() -> None:
+    got = _scene(
+        r"""
+var x0 = press(1, "end");
+fire("pointermove", { target: rows[1].end, clientX: x0 + 3 * (W / 15), clientY: 260 });
+frame("moving");
+fire("lostpointercapture", { target: rows[1].end });
+check("capture lost", true);
+if ("data-tl-trimming" in root.attrs) viol.push("still trimming");
+"""
+    )
+    _clean(got)
+
+
+def test_nodes_replaced_by_the_screen_mid_drag_get_the_layer_again() -> None:
+    got = _scene_with(
+        _FRAMES,
+        r"""
+var x0 = press(1, "end");
+fire("pointermove", { target: rows[1].end, clientX: x0 + 2 * (W / 15), clientY: 260 });
+// React draws part 3 again as new nodes (the old ones leave the page)
+var old = rows[2].item, lane = old.parentElement;
+var fresh = new El(["q-tl__item"], {});
+fresh.style.setProperty("--b-start", "10");
+fresh.style.setProperty("--b-len", "5");
+fresh.append(new El(["q-tl__block"], { "data-tl-block": "ai", "data-tl-id": "ai:p3",
+  "data-tl-len": "5" }));
+lane.children[lane.children.indexOf(old)] = fresh;
+fresh.parentElement = lane;
+old.isConnected = false;
+answer([{ addedNodes: [fresh] }]);
+flush();
+var out = { mark: "data-tl-opt-start" in fresh.attrs, start: fresh.style["--o-start"] };
+""",
+    )
+    assert got["out"] == {"mark": True, "start": "12"}

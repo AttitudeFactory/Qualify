@@ -1344,15 +1344,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 /* ── The timeline of «Arma tu video» (ED-00b m-25029104; ED-10 takes it): ruler, three
    tracks and the playhead. `ui.timeline` + `assets/timeline.js`. Phone by default: 1 s
    = `--tl-px` (44 px), the tracks slide INSIDE `.q-tl__scroller` under a playhead fixed
-   `--tl-pad` (0.75rem, the margin the first block starts at, Deivid's pick of 2026-12-18:
-   «margen menor en la pista angosta») from the left edge. The canvas has that margin before
+   `--tl-pad` (1.5rem, the margin the first block starts at — enough for its 44 px start handle
+   to show whole at `scrollLeft` 0; Deivid's pick of 2026-12-18: «margen menor en la pista
+   angosta») from the left edge. The canvas has that margin before
    the tracks and the rest of the box after them, so 0:00 sits under the playhead at rest
    and the end can reach it; the canvas' own width is exactly the total (`scrollLeft` =
    second × `--tl-px`, whatever the margin). From 52rem (832 px) of its OWN width — the step's 900 px of the
    proposal §1.4 minus the step's padding — the tracks fill the width and the names show.
    Blocks are placed by their `--b-start` / `--b-len` (seconds); the desktop playhead by
    `--tl-t` (the script). */
-.q-tl { --tl-pad: 0.75rem; container: q-tl / inline-size; display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; }
+.q-tl { --tl-pad: 1.5rem; container: q-tl / inline-size; display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; }
 .q-tl__top { display: flex; justify-content: center; min-height: 1.25rem; }
 .q-tl__clock { font-size: var(--font-size-1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gray-12); }
 .q-tl__frame { --tl-mode: phone; position: relative; min-width: 0; }

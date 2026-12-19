@@ -395,7 +395,8 @@ def test_css_phone_scale_handles_and_desktop_switch() -> None:
     # round 9: a small margin before the first block (the playhead sits on it), the rest of
     # the box after the last one so the end can reach the playhead; never half the box
     assert "padding-inline: 50cqw" not in _CSS
-    assert "--tl-pad: 0.75rem;" in _CSS
+    # 1.5 rem = 24 px: the first block's 44 px start handle (22 px outside it) shows whole
+    assert "--tl-pad: 1.5rem;" in _CSS
     assert "padding-inline: var(--tl-pad) calc(100cqw - var(--tl-pad));" in _CSS
     assert ".q-tl__head--fixed { left: var(--tl-pad); }" in _CSS
     assert ".q-tl__scroller {\n  overflow-x: auto;" in _CSS
