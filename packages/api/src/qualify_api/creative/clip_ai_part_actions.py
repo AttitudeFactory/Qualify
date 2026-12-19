@@ -722,6 +722,7 @@ class ClipAiPartActions(ClipAiPartsService):
         )
 
         self._refuse_if_off()
+        self._refuse_without_queue()
         seen = self._read(tenant_id, clip_id, part_id)
         if seen.row.removed:
             raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
