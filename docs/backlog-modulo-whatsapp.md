@@ -66,7 +66,8 @@ Para un local de comida rápida lo que mueve dinero es **el pedido**; el 80 % de
 | **2. Chats** | Una persona atiende desde el computador: lista de conversaciones, hilo, responder, asignar, "pedido listo"; perfil del negocio y QR por canal; el número real de Bianki en la API | WA-10 · WA-11 · WA-12 · WA-13 | **sí** (paridad mínima: atender) |
 | **3. Menú que toma el pedido** | Bienvenida, atajos, menú de productos desde el catálogo, pedido estructurado que pasa a una persona; editor de menús; métricas por entrada | WA-14 · WA-15 · WA-16 · WA-17 | **sí, del todo** (menú + pedido) |
 | **4. Volver a vender** | Plantillas, opt-ins, campañas con costo visible, analítica | WA-18 · WA-19 · WA-20 · WA-21 | — |
-| 5. Después | Flows de pedido, catálogo nativo con carrito, llamadas, autoservicio multi-tenant (QUA-203) | WA-22 · WA-23 · WA-24 | — |
+| **5. Pedido en un formulario (actual, desde 2026-12-18)** | El cliente arma su pedido en un formulario dentro de WhatsApp (Flow sin endpoint) y llega completo al chat | WA-22 | — |
+| 6. Después | Flows con endpoint (parking-lot), catálogo nativo con carrito, llamadas, autoservicio multi-tenant (QUA-203) | WA-23 · WA-24 | — |
 
 **Gates de decisión:** D1 no aplica (corrección 2026-10-24: no hubo Baileys). D2 (menús deterministas bajo ADR 21) se toma como **sí** porque el fundador pidió implementar el módulo entero; queda escrito en el plan §9.1 como aplicado salvo objeción.
 
@@ -241,16 +242,33 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 
 ---
 
-## 6. Entrega 5 — Después (no planificar todavía)
+## 6. Entrega 5 — Pedido en un formulario (actual)
 
-- **WA-22 Flows**: pedido/reserva como formulario nativo (Flow JSON, `nfm_reply`), versión con endpoint cifrado para precios en vivo.
+### WA-22 · Flows sin endpoint
+Épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (f-25362551). El cliente llena un formulario nativo de WhatsApp (producto, cantidad, retiro o envío, notas) y la respuesta llega por el webhook `messages` como `nfm_reply`. **Ahora: Flows sin endpoint** (pantallas fijas). **Flows con endpoint** (precios y stock en vivo, cifrado) queda en parking-lot: [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560). Requisitos de Meta: [plan §5.5](plan-modulo-whatsapp-cloud-api.md).
+
+| Orden | Ticket | Qué entrega |
+|---|---|---|
+| 1 | [m-25362552](https://project.larksuite.com/5h2wsx/issue/detail/25362552) | Prueba a mano en la WABA de prueba y `nfm_reply` real como fixture |
+| 2 | [m-25362553](https://project.larksuite.com/5h2wsx/issue/detail/25362553) | Tabla `whatsapp_flows` con RLS y su repositorio |
+| 3 | [m-25362554](https://project.larksuite.com/5h2wsx/issue/detail/25362554) | Crear, publicar y enviar un Flow desde el cliente Graph, con `flow_token` firmado |
+| 4 | [m-25362555](https://project.larksuite.com/5h2wsx/issue/detail/25362555) | La respuesta llega como pedido estructurado al chat (necesita el fixture de 1) |
+| 5 | [m-25362556](https://project.larksuite.com/5h2wsx/issue/detail/25362556) | Paso «Formulario de pedido» en el editor de menús |
+| 6 | [m-25362557](https://project.larksuite.com/5h2wsx/issue/detail/25362557) | Aviso al dueño si Meta frena o bloquea su Flow |
+| 7 | [m-25362558](https://project.larksuite.com/5h2wsx/issue/detail/25362558) | Plantilla con botón de Flow, para mandarlo fuera de la ventana de 24 h |
+| 8 | [m-25362559](https://project.larksuite.com/5h2wsx/issue/detail/25362559) | Este documento y el plan |
+
+---
+
+## 7. Entrega 6 — Después (no planificar todavía)
+
 - **WA-23 Catálogo nativo**: sync `brand_products`/`product_media` → catálogo de Commerce Manager conectado a la WABA; mensajes multi-producto y mensaje de pedido (`order`) con carrito.
 - **WA-24 Llamadas** (Calling API; exige límite ≥ 2.000).
 - **QUA-203** autoservicio para tenants ajenos (Embedded Signup v4 + acceso avanzado). Ticket **m-24789620**, desde el 2026-11-13 en la épica «Meta App Review (permisos, videos y Tech Provider)» (m-24786384), junto al permiso de catálogos para negocios ajenos (**m-25026261**). Dónde vive cada activo de Meta en cada modelo y qué permisos exige: [arquitectura-meta-negocios-ajenos.md](arquitectura-meta-negocios-ajenos.md).
 
 ---
 
-## 7. Orden de trabajo y dependencias
+## 8. Orden de trabajo y dependencias
 
 ```
 WA-04 ──► WA-05 ──► WA-06 ──► WA-07 ──► WA-08 ──► WA-10 ──► WA-11 ──► WA-13

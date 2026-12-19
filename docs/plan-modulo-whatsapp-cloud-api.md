@@ -112,7 +112,7 @@ Esto es la respuesta a B0-5: WhatsApp **sí** tiene una exención equivalente a 
 | Mensaje de bienvenida | Automatización por número | ídem | 2 |
 | Marcar leído / indicador de escritura | `mark as read`, typing | — | 1 |
 | **Plantillas** | Marketing, utilidad, autenticación; componentes header/body/footer/botones (quick reply, URL, teléfono, copiar código, **FLOW**, catálogo); parámetros con nombre | 250 → 6.000; calidad Alta/Media/Baja; pausado/deshabilitado por webhook `message_template_status_update` | 3 |
-| **Flows** | Formularios multi-pantalla nativos (Flow JSON); con o sin *endpoint* (intercambio de datos cifrado); estados Draft/Published/Throttled/Blocked/Deprecated; se envían como interactivo `type: flow` o plantilla con botón FLOW; respuesta por webhook (`nfm_reply`) | Throttled = 10 msg/h si el endpoint falla | 4 |
+| **Flows** | Formularios multi-pantalla nativos (Flow JSON); con o sin *endpoint* (intercambio de datos cifrado); estados Draft/Published/Throttled/Blocked/Deprecated; se envían como interactivo `type: flow` o plantilla con botón FLOW; respuesta por webhook (`nfm_reply`) | Throttled = 10 msg/h | Sin endpoint: ahora (WA-22 del backlog); con endpoint: parking-lot (§5.5) |
 | **Catálogo** | Mensaje de catálogo, producto único, multi-producto; requiere catálogo en Commerce Manager conectado a la WABA | body ≤1024 | 4 (ya existe `brand_products`) |
 | Perfil de negocio, QR codes | Gestión del número | — | 2 |
 | **Marketing Messages API** | Endpoint `/marketing_messages` con optimización de entrega y analítica; mismo precio | — | 3 (opcional) |
@@ -185,7 +185,7 @@ Motor **determinista** definido como **dato** (`whatsapp_menus`), ejecutado por 
 Entrada            → Nodo                      → Salida
 ice breaker /      → lista o botones           → siguiente nodo
 command /          → texto fijo + media        → cierra
-palabra clave /    → Flow (formulario)         → pedido/reserva (fase 4)
+palabra clave /    → Flow (formulario)         → pedido (WA-22, §5.5)
 primer mensaje     → handoff                   → abre hilo, asigna, pausa automatización
 ```
 
@@ -203,9 +203,14 @@ Por qué esto **no choca con ADR 21** ("respuestas autónomas fuera"): la ADR pr
 - `whatsapp_campaigns` + `whatsapp_campaign_sends`: audiencia = opt-ins vigentes filtrados; un envío por fila con estado, código de error (`131049` = usuario saturado → reintento ≥24 h), categoría de precio y costo estimado; ritmo respetando límite de par y de mensajería. Ejecuta el **worker** (`just whatsapp-worker --tenant <uuid>`, mismo patrón y misma advertencia que `calendar-worker`).
 - Marketing Messages API (`/marketing_messages`) como **segundo paso opcional**: mismo precio, optimización de entrega; no cambia el modelo de datos.
 
-### 5.5 Flows, catálogo, perfil (fase 4)
+### 5.5 Flows, catálogo, perfil
 
-- Flows sin endpoint primero (pedido simple, reserva, encuesta); con endpoint (precios en vivo) cuando haga falta, que exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
+- **Flows sin endpoint: ahora.** El pedido de Bianki como formulario de pantallas fijas, en la épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (f-25362551). Los tickets y su orden están en [WA-22 del backlog](backlog-modulo-whatsapp.md).
+- **Flows con endpoint: parking-lot** ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)). Precios y stock en vivo; exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
+- **Requisitos de Meta para Flows** (documentación leída el 2026-12-19):
+  - **Negocio verificado** y **calidad alta del número**: sin las dos cosas no se publica ni se envía. La calidad se mira en WhatsApp Manager antes de publicar.
+  - **Campo `flows` del webhook** suscrito en la app, además de `messages`: por `flows` avisa Meta los cambios de estado (Published, Throttled, Blocked…) y por `messages` llega la respuesta del cliente.
+  - **WABAs ajenas:** hace falta ser **Tech Provider** ([m-24789561](https://project.larksuite.com/5h2wsx/issue/detail/24789561)). Bianki está en la WABA propia y no lo necesita.
 - Catálogo: `brand_products` + `product_media` (migración 0038) ya son el inventario; falta el **sync a un catálogo de Commerce Manager** conectado a la WABA para mandar mensajes de producto. Es un conector, no un modelo nuevo.
 - Perfil de negocio (descripción, dirección, horario, foto) editable desde Qualify.
 
@@ -331,12 +336,14 @@ Cada fase termina con algo que Bianki **usa**. Los gates son de producción, no 
 | WA-16 | Campañas: audiencia, plantilla, programación, worker con ritmo y manejo de `131049`, costo estimado por envío en COP | Campaña de prueba a 20 contactos con reporte entregado/leído/fallido/costo |
 | WA-17 | Analítica de la WABA en la pestaña Conexión (mensajes, costo por categoría) | Coincide con WhatsApp Manager ±1 día |
 
-### Fase 4 — Flows y catálogo (semanas 6–7)
+### Fase 4 — Flows y catálogo (Flows sin endpoint, en curso desde 2026-12-18)
+
+Estos números son los de este plan: en el backlog, que es el que manda, WA-18 y WA-19 son otras historias y el Flow de pedido es **WA-22**.
 
 | # | Historia | Criterio |
 |---|---|---|
-| WA-18 | Flow de pedido sin endpoint (Flow JSON desde Qualify, publicar, enviar desde el menú, `nfm_reply` → hilo) | Un pedido real llega estructurado a la bandeja |
-| WA-19 | Flow con endpoint (precios/stock desde `brand_products`), claves cifradas en el número | Pantalla 2 trae datos en vivo |
+| WA-18 (backlog: WA-22) | **Ahora.** Flow de pedido sin endpoint (Flow JSON desde Qualify, publicar, enviar desde el menú, `nfm_reply` → hilo) | Un pedido real llega estructurado a la bandeja |
+| WA-19 (parking-lot, [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)) | Flow con endpoint (precios/stock desde `brand_products`), claves cifradas en el número | Pantalla 2 trae datos en vivo |
 | WA-20 | Sync `brand_products` → catálogo de Commerce Manager y mensajes de producto | Mensaje multi-producto con el catálogo real |
 
 ### Fase 5 — Multi-tenant (Tech Provider) — gate: fases 1–3 en producción + firma de ADR 29
