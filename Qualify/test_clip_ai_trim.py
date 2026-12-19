@@ -296,3 +296,30 @@ def test_a_refusal_gives_back_the_served_stretch_and_says_why(
     # the block lasts what it plays again
     (item,) = [i for i in state._clip_tl_media() if i["kind"] == "ai"]
     assert float(item["src_end"]) == 5.0  # type: ignore[arg-type]
+
+
+def _saves(events: Any) -> list[Any]:
+    return [e for e in events if "save_clip_ai_trim" in str(e)]
+
+
+@pytest.mark.usefixtures("trim_on")
+@pytest.mark.parametrize("route", ["listo", "escape", "address"])
+def test_closing_the_panel_saves_the_trim_once_and_only_if_it_changed(route: str) -> None:
+    def close(state: CreativeState) -> list[Any]:
+        if route == "listo":
+            return list(CreativeState.done_clip_block.fn(state))
+        if route == "escape":
+            block = state.clip_edit_block
+            return list(CreativeState.clip_block_key.fn(state, block, "", "Escape"))
+        # «atrás»: the address comes back without `?bloque=`
+        return list(CreativeState.reconcile_reel_editor_route.fn(state, ""))
+
+    unchanged = _created()
+    assert _saves(close(unchanged)) == []
+    assert unchanged.clip_edit_block == ""
+
+    state = _created()
+    for action in ("slide_forward", "end_less", "end_less"):
+        CreativeState.nudge_clip_ai_trim.fn(state, action)
+    assert len(_saves(close(state))) == 1  # one call, however many adjustments
+    assert state.clip_edit_block == ""

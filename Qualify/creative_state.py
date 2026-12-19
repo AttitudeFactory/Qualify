@@ -15674,9 +15674,12 @@ class CreativeState(rx.State):
             self.media_drawer_open = False  # never two drawers
         # ED-10 (N3/N5): `?bloque=video-2` chooses that block of «Arma tu video»; an
         # address without it (the phone's «atrás») lets the chosen block go first
+        chosen_before = self.clip_edit_block
         reveal, sideways = self._clip_block_from_address(
             params.get(clip_editor_vm.BLOCK_PARAM, [""])[0], same_step=step == old
         )
+        # m-25205615 (PR 2): «atrás» lets a created part go too — its trim is saved, once
+        saves = self._clip_ai_trim_events() if self.clip_edit_block != chosen_before else []
         # a step reached through the history: the live line does not come back with it.
         # Only `?bloque=` changing (choosing or letting go a block — «Quitar», «Listo» walk
         # back through that entry) is the same step: the line stays.
@@ -15684,7 +15687,7 @@ class CreativeState(rx.State):
             self.clip_edit_notice = ""
         if self.gen_mode not in ("discover", "variations"):
             self._show_create_step(step)
-        events = []
+        events: list[Any] = [*saves]
         if self.create_step_n != old or step != self.create_step_n:
             self.gen_direction = DIR_BACK if self.create_step_n < old else DIR_NEXT
             self.create_entry_epoch += 1
