@@ -203,6 +203,20 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+def made_seconds(params: Mapping[str, Any] | None) -> float | None:
+    """m-25205615: the real length of a part's generated video — `part.made_seconds`
+    (measured when it was made), else `generation_seconds` (assets made before it, or one
+    whose length could not be measured), else None. Pure."""
+    part = (params or {}).get("part")
+    if not isinstance(part, Mapping):
+        return None
+    for key in ("made_seconds", "generation_seconds"):
+        value = _number(part.get(key))
+        if value is not None and value > 0:
+            return value
+    return None
+
+
 def part_span(params: Mapping[str, Any] | None) -> tuple[float, float | None]:
     """The interval of a part's preview the join keeps, `(start_s, end_s)` in seconds
     from its first frame (`end_s=None`: to its end). Pure.
