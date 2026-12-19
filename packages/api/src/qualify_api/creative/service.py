@@ -3628,8 +3628,8 @@ class ContentService:
                     # the children's lock — an «Intentar de nuevo» that charged r+1 before
                     # this write would otherwise keep its charge (the caller read r). Every
                     # preview still charged of a child of the Clip comes back, in this same
-                    # transaction (idempotent: only a `charged` row turns; an avatar's row at weight 0
-                    # is never touched)
+                    # transaction (idempotent: only a `charged` row turns; an avatar's weight-0
+                    # row is never touched)
                     from qualify_api.creative.creations import (  # noqa: PLC0415
                         refund_in_session,
                     )
