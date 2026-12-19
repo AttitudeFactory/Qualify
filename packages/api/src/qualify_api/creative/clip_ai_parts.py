@@ -263,6 +263,13 @@ class AiPartsStore(Protocol):
 
     def part_video(self, *, tenant_id: UUID, part_id: UUID) -> AiPartVideo | None: ...
 
+    def set_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float, end_s: float
+    ) -> None:
+        """m-25205615: the interval of a part's file the owner keeps, written in its
+        asset's `params.part` (`trim_start_s` / `trim_end_s`, what `part_span` reads)."""
+        ...
+
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]) -> dict[str, UUID]:
         """m-25129407: of `keys`, the ones that are a video (of any version) of one of the
         Clip's AI parts → that part's id."""
@@ -359,6 +366,25 @@ class PostgresAiPartsStore:
         return AiPartVideo(
             asset_id=row.id, object_key=str(row.object_key), seconds=float(seconds), params=params
         )
+
+    def set_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float, end_s: float
+    ) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(
+                    jsonb_set(params, '{part,trim_start_s}', to_jsonb(CAST(:s AS float8))),
+                    '{part,trim_end_s}', to_jsonb(CAST(:e AS float8))
+                )
+                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+            """),
+                {"a": asset_id, "s": round(start_s, 3), "e": round(end_s, 3)},
+            )
 
 
 # -- pure ----------------------------------------------------------------------------------
