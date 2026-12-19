@@ -1512,11 +1512,10 @@ class ClipAiPartsService(ClipAvatarService):
     ) -> None:
         """m-25205601 (D10, D11): the chosen tries become parts of the Clip, in their places,
         ALL in one `UPDATE … FROM (VALUES …) RETURNING` — every one or none: fewer rows back
-        than asked (another «Crear» took one) is `ClipAiPartsRefused("ai_part_try_taken")`, and the
-        whole
-        transaction rolls back. A try whose place on the timeline changed first gets its
-        brief rewritten with the new `media.part.index` (what `replace_brief` does for a
-        part's new version), so `check_part_link` holds once it has a parent. Under the
+        than asked (another «Crear» took one) is `ClipAiPartsRefused("ai_part_try_taken")`,
+        and the whole transaction rolls back. A try whose place on the timeline changed first
+        gets its brief rewritten with the new `media.part.index` (what `replace_brief` does
+        for a part's new version), so `check_part_link` holds once it has a parent. Under the
         business's lock, inside the «Crear» transaction."""
         if not adopting:
             return

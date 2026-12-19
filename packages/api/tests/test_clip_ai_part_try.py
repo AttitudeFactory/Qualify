@@ -758,3 +758,21 @@ def test_a_try_is_adopted_only_under_five_days(days: float, adopted: bool) -> No
     assert (tried.draft_id in made.part_ids) is adopted
     assert len(_price_rows(world)) == (3 if adopted else 4)
     assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=5)
+
+
+def test_a_try_that_stops_being_live_between_read_and_lock_is_made_anew() -> None:
+    """D10: a candidate that failed, was purged or was taken after the read and before the
+    lock is not adopted: «Crear» makes that part anew, with exactly one charge row, and the
+    try stays loose with its own charge as it was."""
+    world = _world()
+    tried = _try(world)
+    world.repo.moved.add(tried.draft_id)
+    made = _create(world)
+    assert tried.draft_id not in made.part_ids and len(made.part_ids) == 2
+    assert world.repo.adopt_calls == 0 and tried.draft_id not in world.repo.parents
+    assert world.repo.drafts[tried.draft_id].parent_draft_id is None
+    assert [r.status for r in _charge_rows_of(world, tried.draft_id)] == ["charged"]
+    for part in made.part_ids:
+        assert len(_charge_rows_of(world, part)) == 1
+    # the try's own row, the Clip, and one row for EACH of its two parts
+    assert len(_price_rows(world)) == 4

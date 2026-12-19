@@ -140,6 +140,8 @@ class BlockRepo(InMemoryRepository):
         self.locked = 0
         self.adopt_calls = 0
         self.stolen: set[UUID] = set()
+        #: tries that stopped being live between the read and the lock (`lock_tries` drops them)
+        self.moved: set[UUID] = set()
 
     def insert_brief_and_draft(  # type: ignore[override]
         self,
@@ -214,7 +216,7 @@ class BlockRepo(InMemoryRepository):
         again = {
             d.id for d, _ in self.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
         }
-        return frozenset(i for i in ids if i in again)
+        return frozenset(i for i in ids if i in again and i not in self.moved)
 
     def adopt_tries(
         self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
