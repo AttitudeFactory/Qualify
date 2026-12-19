@@ -488,7 +488,7 @@ ClipAiPartsService(content).try_ai_part(
 | Qué | Código | Texto para el dueño |
 |---|---|---|
 | «Sigue a la anterior» justo después de un avatar | `extend_needs_block_before` | «Sigue a la anterior» necesita una parte con IA justo antes. Elige «Nueva». |
-| «Sigue a la anterior» justo después de otra parte con IA (hasta el PR 3) | `ai_part_try_chain_pending` (interno, la pantalla no lo muestra: aún no hay botón) | Por ahora no se puede probar una parte que sigue a otra parte con IA. Pruébala al crear tu video. |
+| «Sigue a la anterior» justo después de otra parte con IA, con más de 2 pruebas por hacer (PR 3) | `ai_part_try_chain_too_long` | Prueba primero la parte N para probar esta. |
 | Aprobar o regenerar una prueba suelta | `ai_part_try_not_a_piece` | Una prueba no se aprueba sola: úsala dentro de tu video. |
 
 «Sigue a la anterior» tras un video propio del dueño se prueba sin cadena (y se rechaza antes de cobrar con el interruptor apagado, como en «Crear»).
@@ -505,7 +505,7 @@ Sin migración. Al tocar «Crear», las pruebas que no cambiaron **entran al Cli
 6. **Vencimiento:** una prueba de más de 5 días no se adopta; «Crear» hace la parte de nuevo. No se devuelve nada de la vencida.
 7. **Dos textos nuevos** (`qualify-copy-es`): si otro «Crear» tomó la prueba al mismo tiempo, `ClipAiPartsRefused` con código `ai_part_try_taken` y «Otra creación usó esta prueba al mismo tiempo. Vuelve a tocar «Crear».» (la transacción se deshace entera); si se pide `try_ai_part` con la `try_key` de una prueba que ya es parte de un Clip, `ai_part_try_adopted` y «Esta prueba ya está en tu video.», sin cobrar ni despachar.
 8. **El tope en dólares** de «Crear» cuenta solo las partes que no se adoptan (una adoptada no hace otra llamada al proveedor). El candado de fila (`lock_tries`) toca solo las pruebas elegidas y vuelve a comprobar su estado y su edad bajo el candado.
-9. **Una parte que sigue a otra parte con IA** no se adopta todavía (la cadena es el PR 3).
+9. **Una parte que sigue a otra parte con IA** se adopta junto con su anterior (la cadena, PR 3, más abajo).
 
 **Lectura para la pantalla (ED-08a):**
 
@@ -515,7 +515,35 @@ ClipAiPartsService(content).tries_of(tenant_id, brand_id) -> tuple[AiPartTry, ..
 
 Las pruebas **vivas** de la marca (haciéndose o hechas, de menos de 5 días, con archivos, sin Clip), la más nueva primero, cada una con `draft_id`, `fingerprint`, `status` y `expires_at` (`created_at` + 5 días). Una fallida, vencida o ya adoptada no sale. La pantalla compara la `fingerprint` con la que da `try_ai_part` para decir «Ver la prueba» o «Esta prueba ya no coincide». Una sola lectura por `tenant_session`.
 
-**Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Prueba primero la parte N para probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.».
+**Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Prueba primero la parte N para probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.». El PR 3 los deja como constantes y funciones puras (`try_button_text`, `TRY_CHAIN_HINT`, `chain_too_long_text`, `quote_changed_text`).
+
+### «Probar esta parte» (m-25205601, PR 3: «Sigue a la anterior» probada) `[CONSTRUIDO]`
+
+Sin migración. Una parte en modo «Sigue a la anterior» justo después de **otra parte con IA** se prueba **encadenada** a la prueba de esa parte (decisiones D13 a D21 del plan; respuestas P2 a P6 de Deivid). Después de un video propio del dueño no hay cadena (se prueba suelta, como en el PR 1); después de un avatar sigue rechazada (`extend_needs_block_before`).
+
+```python
+service.try_quote(tenant_id=..., brand_id=..., brief=clip_brief, entry_at=n, avatar_blocks=[…]) -> TryQuote(previews, slots, reused, refusal)
+service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id, fingerprint, status, expires_at, charged_previews, chain)
+```
+
+1. **El vínculo.** `PartRef.follows_try: UUID | None`, válido **solo** con `mode == "extend"`. Lo escribe solo el servidor: un brief del cliente que lo traiga se rechaza (`ValueError`) antes de leer o cobrar nada. Una parte sin vínculo se guarda exactamente como antes.
+2. **El recorrido (`chain_links` y `walk_chain`, puros).** Desde el bloque tocado se camina hacia atrás mientras la parte sea un «Sigue a la anterior» justo después de otra parte con IA. Se para en la **primera prueba viva con la huella encadenada igual** (el ancla: se reusa y no se cobra) o en la raíz (una parte que no es «Sigue a la anterior», o uno que sigue a un video propio). Se hacen las partes que quedan entre el ancla y el bloque tocado. **Tope: 2 por toque.** Con más se rechaza antes de cobrar y sin escribir (`ai_part_try_chain_too_long`, «Prueba primero la parte N para probar esta.», con **N** el número que el editor muestra en la **primera parte sin probar del tramo**; probarla cuesta 1 vista previa y nunca se rechaza). Con una prueba viva idéntica del bloque tocado no se hace nada (P5 = A): se devuelve y el botón dice «Ver la prueba».
+3. **La huella encadenada.** La de un «Sigue a la anterior» lleva además la huella de la anterior (`part_fingerprint(..., previous=)`): un cambio en la anterior cambia las dos. Una prueba que sigue a otra solo cuenta como **viva** mientras la otra lo está (`tries_of`).
+4. **Una sola transacción, todo o nada.** Bajo el candado del negocio se vuelve a recorrer la cadena (otro toque pudo crear un ancla), se revisa el saldo de las N vistas previas, se escriben los N borradores de la raíz al tocado —cada uno con `follows_try` = el anterior— y **un** `charge_many` de N filas. Sin saldo para todas: `NotEnoughCreations` y nada escrito. `expected_previews` (lo que mostró la pantalla) distinto de N: `ai_part_try_quote_changed` y nada escrito. El despacho va después, en orden.
+5. **Claves.** El eslabón tocado lleva la `try_key` del toque; los que se crean detrás, `uuid5(TRY_CHAIN_NAMESPACE, f"{try_key}:{huella}")`. Repetir el toque da las mismas claves: devuelve la cadena entera (`chain`, de la raíz al tocado), sin cobrar ni despachar (`charged_previews == 0`). Dos toques a la vez con otra clave sobre la misma cadena: el segundo, bajo el candado, encuentra las pruebas del primero y las reusa.
+6. **El archivo anterior.** `DbPreviousParts` sin padre lee la prueba que nombra `follows_try` como la única parte anterior (`pick_previous_of_try`); con padre (ya adoptada) usa el camino de siempre por hermanos, que encuentra el mismo borrador y el mismo archivo porque la adopción deja a la anterior justo antes. Mientras la anterior se hace, la prueba espera sin llamar al proveedor; cuando se asienta, el gancho de «parte asentada» (`release_next_try_extend`, solo si el borrador tiene `try_key`) la despierta.
+7. **Si la anterior no salió** (falló, se purgó o venció) la prueba falla **sin llamar al proveedor** y su vista previa vuelve **una sola vez**; en una cadena larga cae en cascada, cada eslabón devuelve lo suyo. Texto para el dueño: «La parte anterior no salió, así que esta tampoco se pudo hacer. No se descontó nada de tu plan.».
+8. **«Crear».** Adopta cada cadena por su **prefijo válido más largo**, en el mismo `UPDATE … FROM (VALUES …)` de las pruebas sueltas: un «Sigue a la anterior» solo es candidato si su `follows_try` es **exactamente** la prueba elegida para la parte anterior en ese mismo «Crear». Si la anterior cambió, venció, falló o la tomó otro, ni ella ni nada después se adopta y esas partes se hacen y se cobran. Si el `UPDATE` devuelve menos filas de las pedidas, `ai_part_try_taken` y todo se deshace: nunca un Clip con media cadena.
+9. **Vencimiento.** Cada eslabón tiene sus 5 días (`CLIP_AI_PART_TRY_TTL`) desde su creación; `AiPartTry.expires_at` de un eslabón es el **mínimo** entre el suyo y el de todos los anteriores. Si vence la anterior y la siguiente no, la siguiente ya no se adopta (no se devuelve nada: salió bien) y «Crear» hace y cobra las dos.
+10. **Devoluciones.** Una prueba adoptada vuelve con el Clip si este falla o vence (D12), una vez cada eslabón; si el último seguía esperando, `_fail_waiting_clip` lo marca fallido y cancela su trabajo en la misma transacción.
+
+| Qué | Código | Texto para el dueño |
+|---|---|---|
+| Más de 2 pruebas por hacer en un toque | `ai_part_try_chain_too_long` | Prueba primero la parte N para probar esta. |
+| El costo ya no es el que mostró la pantalla | `ai_part_try_quote_changed` | El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar. (con 1: «ahora es 1 vista previa») |
+| La anterior no salió (la prueba falla sola) | `part_failed` | La parte anterior no salió, así que esta tampoco se pudo hacer. No se descontó nada de tu plan. |
+
+**Textos del botón** (`try_button_text`): «Probar esta parte · 1 vista previa»; «Probar las 2 partes · 2 vistas previas»; «Ver la prueba» (cuando no hay nada que cobrar). Línea de ayuda con 2: «Esta parte sigue a la anterior, así que la probamos también.».
 
 ## 5. Lo que este PR no hace
 
