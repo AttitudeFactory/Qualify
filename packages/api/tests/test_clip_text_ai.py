@@ -1,0 +1,680 @@
+"""«Mejorar con IA» the words of a Clip (m-25367364) over a fake Claude client and an in-memory
+ledger, on a FICTIONAL business: the three targets, the length and the approaches that fit,
+invented figures, every refusal and its Spanish words, the caps, the double tap, the switch,
+what is given back and what counts, and the schema's provenance fields. No real call: the
+only client is the fake one, so the network is never reached."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_creative.schemas import BrandKit, ToneAxes, VideoTextLayer
+
+from qualify_api import claude_tools
+from qualify_api.claude_tools import PRICES
+from qualify_api.creative import character_line_ai as cl
+from qualify_api.creative import clip_text_ai as ct
+from qualify_api.creative.clip_avatar import AvatarBlockRequest, ClipAvatarRefused
+from qualify_api.creative.suggestion_ledger import MemorySuggestionLedger
+
+TENANT = UUID("c0000000-0000-4000-8000-000025367364")
+BRAND = uuid4()
+USER = uuid4()
+DRAFT = uuid4()
+PRODUCT = uuid4()
+SUBJECT = UUID("5ce0e000-0000-4000-8000-000025367364")
+ON = {ct.SWITCH: "on"}
+NOW = datetime(2026, 12, 19, 15, 0, tzinfo=UTC)
+
+#: Texts of a known size for the avatar at 5 s (at most 75 characters).
+FITS = "Pasa hoy por tu copa de mango fresquita."
+FITS_TOO = "Hoy tenemos copas de mango, pasa y pruébalas."
+TOO_LONG = "Pasa hoy por tu copa de mango fresquita, " + "muy rica y cremosa " * 8
+CAPTION_OK = (
+    "Nuestra copa de mango está hecha cada mañana con fruta fresca y crema suave. "
+    "Pasa por la heladería y cuéntanos cuál es tu favorita."
+)
+CAPTION_OK_2 = (
+    "Mango fresco, crema suave y una tarde tranquila: así se disfruta la copa de mango "
+    "de La Nube. Te esperamos con una sonrisa."
+)
+CAPTION_OK_3 = (
+    "¿Se te antojó algo fresco? La copa de mango de La Nube se prepara cada mañana, "
+    "con fruta de verdad. Ven a probarla con tu familia."
+)
+
+
+def response(target: ct.ClipTextTarget, a: str, b: str, c: str, facts: list[str] | None = None):
+    keys = [key for key, _ in ct.APPROACHES[target]]
+    tool_input = dict(zip(keys, (a, b, c), strict=True)) | {"added_facts": facts or []}
+    return SimpleNamespace(
+        id="msg_fixture",
+        model="claude-haiku-5-5-20261008",
+        stop_reason="tool_use",
+        usage=SimpleNamespace(
+            input_tokens=900,
+            output_tokens=200,
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=0,
+        ),
+        content=[
+            SimpleNamespace(
+                type="tool_use", id="tu_1", name=ct.TOOL_NAMES[target], input=tool_input
+            )
+        ],
+    )
+
+
+def refusal_response() -> Any:
+    return SimpleNamespace(
+        id="msg_fixture",
+        model="claude-haiku-5-5-20261008",
+        stop_reason="refusal",
+        usage=SimpleNamespace(
+            input_tokens=900,
+            output_tokens=5,
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=0,
+        ),
+        content=[],
+    )
+
+
+class FakeMessages:
+    def __init__(self, responses: list[Any]) -> None:
+        self._responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        reply = self._responses.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+class FakeFactory:
+    def __init__(self, *responses: Any) -> None:
+        self.messages = FakeMessages(list(responses))
+
+    def __call__(self, api_key: str) -> Any:
+        return SimpleNamespace(messages=self.messages)
+
+
+class FakeReads:
+    def __init__(self, *, product: bool = True, draft: bool = True) -> None:
+        self.has_product = product
+        self.has_draft = draft
+        self.calls: list[str] = []
+
+    def product(self, *, tenant_id: UUID, brand_id: UUID, product_id: UUID) -> Any:
+        self.calls.append("product")
+        if not self.has_product:
+            return None
+        return cl.LineProduct(
+            name="Copa de mango", category="Helados", description="Mango fresco con crema."
+        )
+
+    def draft_title(self, *, tenant_id: UUID, brand_id: UUID, draft_id: UUID) -> str | None:
+        self.calls.append("draft")
+        return "Copas de la tarde" if self.has_draft else None
+
+    def kit(self, *, tenant_id: UUID, brand_id: UUID) -> BrandKit:
+        self.calls.append("kit")
+        return BrandKit(
+            brand_id=brand_id,
+            positioning="Helados de fruta hechos cada mañana.",
+            audience="Familias del barrio.",
+            tone_axes=ToneAxes(
+                formal_casual=70, sober_enthusiastic=60, technical_plain=80, brief_elaborate=30
+            ),
+            banned_words=("barato",),
+            forbidden_claims=("el mejor helado del país",),
+        )
+
+    def brand_name(self, *, tenant_id: UUID, brand_id: UUID) -> str:
+        self.calls.append("brand_name")
+        return "Heladería La Nube"
+
+
+@pytest.fixture(autouse=True)
+def _key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(claude_tools.API_KEY_ENV, "test-key")
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
+
+
+def _service(
+    factory: FakeFactory,
+    *,
+    ledger: MemorySuggestionLedger | None = None,
+    reads: FakeReads | None = None,
+    env: dict[str, str] | None = None,
+) -> tuple[ct.ClipTextService, MemorySuggestionLedger, FakeReads]:
+    ledger = ledger or MemorySuggestionLedger(
+        subject_cap=ct.SUBJECT_DAILY_SUGGESTIONS, business_cap=ct.BUSINESS_DAILY_SUGGESTIONS
+    )
+    reads = reads or FakeReads()
+    service = ct.ClipTextService(
+        reads=reads,
+        ledger=ledger,
+        client_factory=factory,
+        clock=lambda: NOW,
+        env=ON if env is None else env,
+    )
+    return service, ledger, reads
+
+
+def _avatar(**kw: Any) -> ct.ClipTextAsk:
+    base: dict[str, Any] = {
+        "target": ct.ClipTextTarget.AVATAR_SCRIPT,
+        "about": "Copa de mango, hoy 2 por 1",
+        "seconds": 5,
+    }
+    return ct.ClipTextAsk(**(base | kw))
+
+
+def _suggest(
+    service: ct.ClipTextService,
+    ask: ct.ClipTextAsk | None = None,
+    *,
+    subject: UUID | None = None,
+    request: str | None = None,
+) -> ct.ClipTextSuggestion:
+    return service.suggest(
+        tenant_id=TENANT,
+        brand_id=BRAND,
+        user_id=USER,
+        subject_key=subject or SUBJECT,
+        request_key=str(uuid4()) if request is None else request,
+        ask=ask or _avatar(),
+    )
+
+
+def _code(service: ct.ClipTextService, ask: ct.ClipTextAsk | None = None, **kw: Any) -> str:
+    with pytest.raises(ct.ClipTextRefused) as refused:
+        _suggest(service, ask, **kw)
+    return refused.value.code
+
+
+def _avatar_response(a: str = FITS, b: str = FITS_TOO, c: str = "") -> Any:
+    return response(ct.ClipTextTarget.AVATAR_SCRIPT, a, b, c)
+
+
+# -- the model, the versions and the tool ---------------------------------------------------
+
+
+def test_the_model_is_haiku_5_5_and_the_reservation_covers_the_worst_turn() -> None:
+    assert ct.TEXT_MODEL.model_id == "claude-haiku-5-5"
+    assert ct.TEXT_MODEL.effort == "low"
+    assert PRICES["claude-haiku-5-5"] == (0.10, 0.50)
+    assert ct.TEXT_MAX_USD == Decimal("0.02")
+    assert ct.PROMPT_VERSIONS == {
+        ct.ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v1",
+        ct.ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v1",
+        ct.ClipTextTarget.CAPTION: "clip-caption-v1",
+    }
+    price_in, price_out = PRICES[ct.TEXT_MODEL.model_id]
+    worst = (20_000 * price_in + ct.MAX_TOKENS * price_out) / 1_000_000
+    assert Decimal(str(worst)) < ct.TEXT_MAX_USD
+
+
+@pytest.mark.parametrize("target", list(ct.ClipTextTarget))
+def test_each_tool_is_strict_with_three_approaches_and_the_facts(
+    target: ct.ClipTextTarget,
+) -> None:
+    tool = ct.text_tool(target)
+    props = tool["input_schema"]["properties"]
+    assert tool["strict"] is True and tool["name"] == ct.TOOL_NAMES[target]
+    assert [k for k in props if k != "added_facts"] == [k for k, _ in ct.APPROACHES[target]]
+    assert len(ct.APPROACHES[target]) == 3
+    assert set(tool["input_schema"]["required"]) == set(props)
+
+
+# -- the avatar's script and its length ---------------------------------------------------------
+
+
+def test_the_avatar_keeps_only_the_approaches_that_fit_its_seconds() -> None:
+    factory = FakeFactory(_avatar_response(FITS, TOO_LONG, FITS_TOO))
+    service, ledger, _ = _service(factory)
+    got = _suggest(service)
+    assert got.texts == (FITS, FITS_TOO)
+    assert got.target is ct.ClipTextTarget.AVATAR_SCRIPT
+    assert got.prompt_version == "clip-guion-v1"
+    assert got.seconds_estimate == 3  # ceil(40 / 15)
+    assert got.model_id.startswith("claude-haiku-5-5")
+    assert len(factory.messages.calls) == 1  # asked once, never retried
+    assert len(ledger.rows) == 1  # one tap counts once for three approaches
+
+
+@pytest.mark.parametrize("seconds", [1, 5, 12, 30])
+def test_a_kept_script_never_takes_longer_than_the_seconds(seconds: int) -> None:
+    limit = ct.avatar_max_chars(seconds)
+    exact = "a" * (limit - 1) + "."
+    over = "a" * limit + "."
+    factory = FakeFactory(_avatar_response(exact, over, ""))
+    service, _, _ = _service(factory)
+    got = _suggest(service, _avatar(seconds=seconds, about="algo"))
+    assert got.texts == (exact,) and got.seconds_estimate == seconds
+
+
+def test_no_approach_that_fits_fails_and_counts_for_the_day() -> None:
+    service, ledger, _ = _service(FakeFactory(_avatar_response(TOO_LONG, TOO_LONG + "!", "")))
+    assert _code(service) == ct.TEXT_SUGGESTION_FAILED
+    (row,) = ledger.rows.values()
+    assert row.cost_usd < ct.TEXT_MAX_USD  # settled to what was billed, but it stays counted
+    assert row.input_tokens == 900
+
+
+def test_the_prompt_aims_below_the_limit_in_characters_and_words_with_an_example() -> None:
+    factory = FakeFactory(_avatar_response())
+    service, _, _ = _service(factory)
+    _suggest(service, _avatar(seconds=10))
+    prompt = factory.messages.calls[0]["messages"][0]["content"]
+    assert "El avatar habla 10 segundos." in prompt
+    assert "135 caracteres y 22 palabras" in prompt  # 90 % of 150
+    assert "Ejemplo de un texto de largo correcto" in prompt
+    assert len(ct.length_example(135)) <= 135
+
+
+@pytest.mark.parametrize("seconds", [0, 31, None, 2.5, True, -3])
+def test_avatar_seconds_outside_one_to_thirty_are_refused_before_reading(
+    seconds: Any,
+) -> None:
+    service, ledger, reads = _service(FakeFactory())
+    assert _code(service, _avatar(seconds=seconds)) == ct.AVATAR_SECONDS
+    assert reads.calls == [] and ledger.rows == {}
+
+
+# -- the on-screen text ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("seconds", "limit"), [(1, 25), (2, 25), (3, 36), (5, 60), (9, 108), (20, 120), (None, 120)]
+)
+def test_the_on_screen_limit_is_about_twelve_characters_a_second(
+    seconds: float | None, limit: int
+) -> None:
+    assert ct.on_screen_max_chars(seconds) == limit
+
+
+def test_the_on_screen_text_drops_what_does_not_fit_its_seconds() -> None:
+    fits, too_long = "Pruébala hoy, ¡2 por 1!", "x" * 40
+    factory = FakeFactory(response(ct.ClipTextTarget.ON_SCREEN, fits, too_long, ""))
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="Copa de mango, hoy 2 por 1", seconds=3)
+    got = _suggest(service, ask)
+    assert got.texts == (fits,)
+    assert got.prompt_version == "clip-texto-pantalla-v1"
+    assert got.seconds_estimate is None
+
+
+def test_the_on_screen_text_never_carries_an_emoji_and_never_passes_120() -> None:
+    with_emoji = "Copa de mango 🍨"
+    long_one = "a" * 121
+    factory = FakeFactory(response(ct.ClipTextTarget.ON_SCREEN, with_emoji, long_one, ""))
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="copa de mango")
+    assert _code(service, ask) == ct.TEXT_SUGGESTION_FAILED
+
+
+# -- the caption -----------------------------------------------------------------------------
+
+
+def test_the_caption_goes_through_the_brands_hard_rules() -> None:
+    barato = CAPTION_OK_2.replace("tranquila", "barata y barato")
+    short = "Copa de mango fresca."
+    factory = FakeFactory(response(ct.ClipTextTarget.CAPTION, barato, short, CAPTION_OK))
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
+    got = _suggest(service, ask)
+    assert got.texts == (CAPTION_OK,)  # the banned word and the too-short one are dropped
+    assert got.prompt_version == "clip-caption-v1"
+
+
+def test_a_caption_without_a_known_draft_is_refused() -> None:
+    service, ledger, _ = _service(FakeFactory(), reads=FakeReads(draft=False))
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa", draft_id=DRAFT)
+    assert _code(service, ask) == ct.DRAFT_MISSING
+    no_draft = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa")
+    assert _code(service, no_draft) == ct.DRAFT_MISSING
+    assert ledger.rows == {}
+
+
+def test_the_caption_prompt_has_the_brand_voice_and_the_length_range() -> None:
+    factory = FakeFactory(
+        response(ct.ClipTextTarget.CAPTION, CAPTION_OK, CAPTION_OK_2, CAPTION_OK_3)
+    )
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(
+        ct.ClipTextTarget.CAPTION, text="Copa de mango", about="de la tarde", draft_id=DRAFT
+    )
+    got = _suggest(service, ask)
+    assert got.texts == (CAPTION_OK, CAPTION_OK_2, CAPTION_OK_3)
+    prompt = factory.messages.calls[0]["messages"][0]["content"]
+    for part in (
+        "Heladería La Nube",
+        "Helados de fruta hechos cada mañana.",
+        "Familias del barrio.",
+        "formal→casual 70",
+        "breve→extenso 30",
+        "Palabras prohibidas: barato",
+        "Afirmaciones prohibidas: el mejor helado del país",
+        "Política de emojis: sparse",
+        "entre 80 y 540 caracteres (nunca más de 600)",
+        "Título del video: Copas de la tarde",
+    ):
+        assert part in prompt, part
+
+
+# -- the empty field and the prompt ----------------------------------------------------------
+
+
+def test_an_empty_field_writes_from_what_the_owner_says_and_the_product() -> None:
+    factory = FakeFactory(_avatar_response())
+    service, _, reads = _service(factory)
+    got = _suggest(service, _avatar(text="", product_id=PRODUCT))
+    assert got.texts
+    prompt = factory.messages.calls[0]["messages"][0]["content"]
+    assert "De qué trata: Copa de mango, hoy 2 por 1" in prompt
+    assert "TEXTO QUE ESCRIBIÓ EL DUEÑO" not in prompt
+    assert "Nombre: Copa de mango" in prompt
+    assert "product" in reads.calls
+
+
+def test_an_improved_text_sends_the_owners_own_words() -> None:
+    factory = FakeFactory(_avatar_response())
+    service, _, _ = _service(factory)
+    _suggest(service, _avatar(text="Ven por tu copa"))
+    prompt = factory.messages.calls[0]["messages"][0]["content"]
+    assert (
+        "TEXTO QUE ESCRIBIÓ EL DUEÑO (mejóralo y conserva su intención)\nVen por tu copa" in prompt
+    )
+
+
+def test_the_prompt_never_carries_a_price_or_the_palette() -> None:
+    factory = FakeFactory(_avatar_response())
+    service, _, _ = _service(factory)
+    _suggest(service)
+    sent = factory.messages.calls[0]
+    text = sent["messages"][0]["content"] + str(sent["system"])
+    assert "precio:" not in text.lower() and "palette" not in text.lower()
+    assert "Nunca digas un precio" in str(sent["system"])
+
+
+@pytest.mark.parametrize("target", list(ct.ClipTextTarget))
+def test_every_system_prompt_forbids_english_invented_facts_and_names_its_tool(
+    target: ct.ClipTextTarget,
+) -> None:
+    system = ct.SYSTEM_PROMPTS[target]
+    assert "sin palabras en inglés" in system
+    assert "NO inventes hechos" in system
+    assert ct.TOOL_NAMES[target] in system
+
+
+# -- invented figures and facts ------------------------------------------------------------------
+
+
+def test_a_figure_that_is_not_in_the_owners_material_drops_the_approach() -> None:
+    invented = "Hoy tu copa cuesta 15 mil pesos."
+    ok = "Hoy es 2 por 1, ven ya."
+    factory = FakeFactory(_avatar_response(invented, ok, ""))
+    service, _, _ = _service(factory)
+    got = _suggest(service)
+    assert got.texts == (ok,)  # 2 is in what the owner said
+
+
+def test_a_figure_the_owner_gave_is_allowed_and_a_currency_symbol_is_not() -> None:
+    assert ct.invented_figure("Son 22.000 pesos", "La copa vale 22 000") == ""
+    assert ct.invented_figure("Son 22 mil", "La copa vale 22000") == ""
+    assert ct.invented_figure("Son $5", "La copa vale 5") == "currency"
+    assert ct.invented_figure("Abrimos a las 7", "Abrimos temprano") == "7"
+
+
+def test_every_figure_invented_fails_and_counts() -> None:
+    bad = "Pagas 50 y llevas dos copas."
+    service, ledger, _ = _service(FakeFactory(_avatar_response(bad, bad + "!", "")))
+    assert _code(service) == ct.TEXT_SUGGESTION_FAILED
+    assert len(ledger.rows) == 1
+
+
+def test_a_listed_added_fact_fails_the_whole_tap() -> None:
+    reply = response(ct.ClipTextTarget.AVATAR_SCRIPT, FITS, FITS_TOO, "", facts=["horario"])
+    service, ledger, _ = _service(FakeFactory(reply))
+    assert _code(service) == ct.TEXT_SUGGESTION_FAILED
+    assert len(ledger.rows) == 1
+
+
+def test_a_model_refusal_fails_and_the_billed_turn_stays() -> None:
+    service, ledger, _ = _service(FakeFactory(refusal_response()))
+    assert _code(service) == ct.TEXT_SUGGESTION_FAILED
+    (row,) = ledger.rows.values()
+    assert row.input_tokens == 900
+
+
+def test_the_same_text_the_owner_wrote_or_a_repeat_is_not_a_suggestion() -> None:
+    reply = _avatar_response(FITS, FITS, FITS_TOO)
+    service, _, _ = _service(FakeFactory(reply))
+    got = _suggest(service, _avatar(text=FITS_TOO))
+    assert got.texts == (FITS,)
+
+
+def test_the_answer_is_normalized_without_quotes_or_extra_spaces() -> None:
+    assert ct.normalize_text("  «Pasa   hoy\npor   tu copa»  ", ct.ClipTextTarget.ON_SCREEN) == (
+        "Pasa hoy por tu copa"
+    )
+    caption = ct.normalize_text("Hola   mundo\n\n\n\nAdiós ", ct.ClipTextTarget.CAPTION)
+    assert caption == "Hola mundo\n\nAdiós"
+
+
+# -- the refusals ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("env", [{}, {ct.SWITCH: "off"}, {ct.SWITCH: ""}, {ct.SWITCH: "no"}])
+def test_the_switch_off_refuses_before_reading_anything(env: dict[str, str]) -> None:
+    factory = FakeFactory(_avatar_response())
+    service, ledger, reads = _service(factory, env=env)
+    assert _code(service) == ct.SWITCHED_OFF
+    assert reads.calls == [] and ledger.rows == {} and factory.messages.calls == []
+
+
+def test_nothing_to_use_is_refused_before_reading_or_paying() -> None:
+    service, ledger, reads = _service(FakeFactory())
+    assert _code(service, _avatar(about="  ", text="")) == ct.TEXT_NOTHING_TO_USE
+    assert reads.calls == [] and ledger.rows == {}
+
+
+def test_a_draft_without_a_title_and_nothing_else_has_nothing_to_use() -> None:
+    reads = FakeReads()
+    reads.draft_title = lambda **_kw: ""  # type: ignore[method-assign]
+    service, ledger, _ = _service(FakeFactory(), reads=reads)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, draft_id=DRAFT)
+    assert _code(service, ask) == ct.TEXT_NOTHING_TO_USE
+    assert ledger.rows == {}
+
+
+def test_a_missing_product_or_draft_is_refused_before_any_spend() -> None:
+    service, ledger, _ = _service(FakeFactory(), reads=FakeReads(product=False))
+    assert _code(service, _avatar(product_id=PRODUCT)) == ct.PRODUCT_MISSING
+    service, ledger, _ = _service(FakeFactory(), reads=FakeReads(draft=False))
+    assert _code(service, _avatar(draft_id=DRAFT)) == ct.DRAFT_MISSING
+    assert ledger.rows == {}
+
+
+def test_no_key_refuses_before_any_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(claude_tools.API_KEY_ENV)
+    factory = FakeFactory(_avatar_response())
+    service, ledger, _ = _service(factory)
+    assert _code(service) == ct.TEXT_SUGGESTION_UNAVAILABLE
+    assert ledger.rows == {} and factory.messages.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        type("APIStatusError", (Exception,), {})("500 from the API"),
+        type("BadRequestError", (Exception,), {})("400"),
+    ],
+)
+def test_an_unbilled_error_gives_the_reservation_back_and_the_tap_may_ask_again(
+    error: Exception,
+) -> None:
+    factory = FakeFactory(error, _avatar_response())
+    service, ledger, _ = _service(factory)
+    assert _code(service, request="tap-1") == ct.TEXT_SUGGESTION_UNAVAILABLE
+    assert ledger.rows == {} and ledger.spent_usd == 0
+    assert _suggest(service, request="tap-1").texts  # the same tap is not «repeated»
+
+
+def test_a_timeout_may_have_billed_so_the_bound_stays() -> None:
+    connection = type("APIConnectionError", (Exception,), {})
+    timeout = type("APITimeoutError", (connection,), {})("timed out")
+    service, ledger, _ = _service(FakeFactory(timeout))
+    assert _code(service) == ct.TEXT_SUGGESTION_UNAVAILABLE
+    (row,) = ledger.rows.values()
+    assert row.cost_usd == ct.TEXT_MAX_USD  # an overcount, never an undercount
+
+
+def test_the_brand_dollar_cap_refuses_before_the_call() -> None:
+    ledger = MemorySuggestionLedger(subject_cap=10, business_cap=30, remaining_usd=Decimal("0.01"))
+    factory = FakeFactory(_avatar_response())
+    service, ledger, _ = _service(factory, ledger=ledger)
+    assert _code(service) == ct.TEXT_BUDGET_CAP
+    assert factory.messages.calls == [] and ledger.rows == {}
+
+
+def test_the_eleventh_suggestion_of_a_text_is_refused() -> None:
+    service, ledger, _ = _service(FakeFactory(*[_avatar_response() for _ in range(11)]))
+    for _ in range(10):
+        _suggest(service)
+    assert _code(service) == ct.TEXT_DAILY_CAP
+    assert len(ledger.rows) == 10
+
+
+def test_the_business_cap_is_shared_by_the_three_targets_and_made_up_keys() -> None:
+    targets = list(ct.ClipTextTarget)
+    replies = {
+        ct.ClipTextTarget.AVATAR_SCRIPT: _avatar_response(),
+        ct.ClipTextTarget.ON_SCREEN: response(
+            ct.ClipTextTarget.ON_SCREEN, "Hola hoy", "Ven ya", ""
+        ),
+        ct.ClipTextTarget.CAPTION: response(ct.ClipTextTarget.CAPTION, CAPTION_OK, "", ""),
+    }
+    service, ledger, _ = _service(FakeFactory(*[replies[targets[i % 3]] for i in range(31)]))
+    for i in range(30):
+        target = targets[i % 3]
+        ask = ct.ClipTextAsk(target, about="copa de mango", seconds=5, draft_id=DRAFT)
+        _suggest(service, ask, subject=uuid4())
+    ask = ct.ClipTextAsk(targets[0], about="copa de mango", seconds=5)
+    assert _code(service, ask, subject=uuid4()) == ct.TEXT_BUSINESS_DAILY_CAP
+    assert len(ledger.rows) == 30
+
+
+def test_left_today_is_the_lower_of_both_caps_and_the_words_say_which() -> None:
+    service, _, _ = _service(FakeFactory(*[_avatar_response() for _ in range(9)]))
+    for _ in range(8):
+        _suggest(service)
+    got = _suggest(service)
+    assert (got.left_today, got.subject_cap_binds) == (1, True)
+    assert got.left_today_text == "Te queda 1 sugerencia para este texto hoy."
+    assert (
+        ct.left_today_text(0, subject=False)
+        == "Ya no te quedan sugerencias hoy. Mañana tienes más."
+    )
+    assert "otro" in ct.left_today_text(0, subject=True)
+    assert ct.left_today_text(5) == "Te quedan 5 sugerencias hoy."
+
+
+def test_a_double_tap_calls_the_model_once() -> None:
+    factory = FakeFactory(_avatar_response(), _avatar_response())
+    service, ledger, _ = _service(factory)
+    _suggest(service, request="tap")
+    assert _code(service, request="tap") == ct.SUGGESTION_REPEATED
+    assert len(factory.messages.calls) == 1 and len(ledger.rows) == 1
+
+
+def test_the_row_id_is_one_per_business_text_and_tap() -> None:
+    one = ct.usage_event_id(TENANT, SUBJECT, "a")
+    assert one == ct.usage_event_id(TENANT, SUBJECT, "a")
+    assert one != ct.usage_event_id(TENANT, SUBJECT, "b")
+    assert one != ct.usage_event_id(TENANT, uuid4(), "a")
+    assert one != ct.usage_event_id(uuid4(), SUBJECT, "a")
+    assert one != cl.usage_event_id(TENANT, SUBJECT, "a")  # apart from the character's
+
+
+@pytest.mark.parametrize("key", ["", "  ", "k" * 101])
+def test_a_bad_request_key_is_a_programming_error(key: str) -> None:
+    service, _, _ = _service(FakeFactory())
+    with pytest.raises(ValueError, match="request_key"):
+        _suggest(service, request=key)
+
+
+def test_only_spanish_is_suggested() -> None:
+    service, _, _ = _service(FakeFactory())
+    with pytest.raises(ValueError, match="Spanish"):
+        _suggest(service, _avatar(language="en"))
+
+
+def test_a_failed_default_client_is_the_one_without_retries() -> None:
+    assert ct.ClipTextService.__init__.__kwdefaults__["client_factory"] is cl.no_retry_client
+
+
+# -- the Spanish words -----------------------------------------------------------------------------
+
+
+def test_every_refusal_code_has_spanish_words_and_none_is_english_or_technical() -> None:
+    codes = {
+        ct.SWITCHED_OFF,
+        ct.TEXT_NOTHING_TO_USE,
+        ct.AVATAR_SECONDS,
+        ct.PRODUCT_MISSING,
+        ct.DRAFT_MISSING,
+        ct.TEXT_DAILY_CAP,
+        ct.TEXT_BUSINESS_DAILY_CAP,
+        ct.TEXT_BUDGET_CAP,
+        ct.SUGGESTION_REPEATED,
+        ct.TEXT_SUGGESTION_FAILED,
+        ct.TEXT_SUGGESTION_UNAVAILABLE,
+    }
+    assert set(ct.REFUSAL_TEXT) == codes and len(codes) == 11
+    for code, words in ct.REFUSAL_TEXT.items():
+        refused = ct.ClipTextRefused(code, "raw detail")
+        assert isinstance(refused, ClipAvatarRefused)
+        assert refused.owner_message == words and "raw detail" not in words
+        for banned in ("token", "prompt", "error", "API", "HTTP", "draft", "Brand Kit"):
+            assert banned not in words, (code, banned)
+    assert ct.REFUSAL_TEXT[ct.TEXT_DAILY_CAP].startswith("Hoy ya pediste 10 sugerencias")
+    assert ct.REFUSAL_TEXT[ct.TEXT_BUSINESS_DAILY_CAP].startswith("Hoy ya pediste 30")
+    assert "1 a 30 segundos" in ct.REFUSAL_TEXT[ct.AVATAR_SECONDS]
+
+
+# -- the schema's provenance fields ---------------------------------------------------------------
+
+
+def test_a_text_without_provenance_serializes_as_it_always_did() -> None:
+    layer = VideoTextLayer(text="Hola")
+    assert "suggested" not in layer.model_dump() and "prompt_version" not in layer.model_dump()
+    assert VideoTextLayer.model_validate(layer.model_dump()) == layer
+
+
+def test_a_suggested_text_keeps_its_light_provenance_mark() -> None:
+    layer = VideoTextLayer(text="Hola", suggested=True, prompt_version="clip-texto-pantalla-v1")
+    dumped = layer.model_dump()
+    assert dumped["suggested"] is True and dumped["prompt_version"] == "clip-texto-pantalla-v1"
+    assert VideoTextLayer.model_validate(dumped) == layer
+
+
+def test_an_avatar_request_reads_as_before_and_may_carry_the_mark() -> None:
+    old = AvatarBlockRequest(kind="animated", script="Hola, soy yo.")
+    assert (old.script_suggested, old.script_prompt_version) == (False, None)
+    marked = AvatarBlockRequest(
+        kind="animated",
+        script="Hola, soy yo.",
+        script_suggested=True,
+        script_prompt_version="clip-guion-v1",
+    )
+    assert marked.script_prompt_version == "clip-guion-v1"

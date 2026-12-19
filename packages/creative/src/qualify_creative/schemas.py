@@ -1014,6 +1014,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13 round 4 (Deivid, 2026-11-23): the letters' size (`VIDEO_TEXT_SIZES`); «Mediana»
     #: is what every text looked like before. Not serialized while `medium`, as `box_color`.
     text_size: VideoTextSize = "medium"
+    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
+    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
+    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
+    suggested: bool = False
+    prompt_version: str | None = Field(default=None, max_length=60)
 
     @field_validator("text_size", mode="before")
     @classmethod
@@ -1056,6 +1061,10 @@ class VideoTextLayer(BaseModel):
                 data.pop("text_color", None)
             if self.text_size == "medium":
                 data.pop("text_size", None)
+            if not self.suggested:
+                data.pop("suggested", None)
+            if self.prompt_version is None:
+                data.pop("prompt_version", None)
         return data
 
     @property
