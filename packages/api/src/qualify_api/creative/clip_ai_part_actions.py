@@ -21,6 +21,12 @@ failed keeps it waiting for the owner's choice for 72 h (`clip_ai_parts.ai_parts
   Clip that waits for it and plays its new file (`clip_ai_parts.refresh_gate`). A
   version of the part that does not come out keeps the one it had (the generation's
   rule), so the Clip comes out as before — never without its part.
+- `trim_part` (m-25205615, D9) «Recortar parte»: the handles of a part slide and shorten
+  the stretch it plays, in steps of ½ s inside what was made (`made_seconds`). Free: no
+  charge, no new version of the part — its file's `params.part` keeps the interval and the
+  Clip is assembled again with its parts reused (as `rearrange` does), texts and effects
+  moved to the new length. Allowed on a `generated` or `rejected` Clip; an approved one
+  is `clip_busy`. The same trim twice changes nothing.
 - `rearrange`: the Clip's blocks, texts, effects and joins changed — their order, a
   cut, a block taken out — assembled again, every AI part reused as it is (no part is
   asked for again: their files are the stretches the recipe already plays). A NEW AI
@@ -61,7 +67,7 @@ through the repository and `tenant_session` (RLS).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -71,6 +77,7 @@ from qualify_creative.creations import weight_for
 from qualify_creative.enums import ContentKind
 from qualify_creative.schemas import (
     CLIP_MODE_OF_PART,
+    LOCAL_TOTAL_MAX_S,
     SEGMENTS_MAX,
     ClipReference,
     ContentBrief,
@@ -209,6 +216,32 @@ STRETCH_NOT_OF_CLIP_TEXT = (
     "inténtalo de nuevo."
 )
 
+#: m-25205615: «Recortar parte» refusals.
+TRIM_APPROVED_TEXT = (
+    "Este video ya está aprobado, así que no puedes recortar sus partes. "
+    "Crea un video nuevo si quieres otro corte."
+)
+TRIM_PART_NOT_READY_TEXT = "Esta parte todavía se está creando. Cuando termine, podrás recortarla."
+TRIM_PART_FAILED_TEXT = "Esta parte no salió bien, así que no se puede recortar. Rehazla primero."
+TRIM_UNKNOWN_LENGTH_TEXT = (
+    "No pudimos medir esta parte, así que no se puede recortar. Rehazla para poder cortarla."
+)
+TRIM_SPLIT_TEXT = (
+    "Esta parte aparece en varios pedazos de tu video, así que no se puede recortar. "
+    "Déjala en un solo pedazo e inténtalo de nuevo."
+)
+TRIM_STEP_TEXT = "Mueve los bordes de la parte de medio en medio segundo."
+TRIM_TOO_SHORT_TEXT = "La parte tiene que durar al menos 1 segundo."
+TRIM_TOO_LONG_TEXT = (
+    "Con ese corte tu video pasaría de 60 segundos. Acorta la parte o quita algo de tu video."
+)
+
+
+def _trim_range_text(usable: float) -> str:
+    shown = f"{usable:g}".replace(".", ",")
+    return f"El corte tiene que quedar dentro de lo que se creó: {shown} segundos."
+
+
 #: m-25129407 (Deivid, 2026-11-27): the notice on a «Sigue a la anterior» part that
 #: continues an older version of the part before it.
 FOLLOWS_OLD_VERSION = "follows_old_version"
@@ -231,6 +264,10 @@ _EXTEND_CODES = frozenset(
 
 #: The modes a part can be asked in (a `local` part is the owner's own blocks, §13.2).
 PART_MODES = ("reference", "edit", "extend")
+#: m-25205615: the handles move in steps of half a second; a stretch lasts 1 s at least (the
+#: shortest part there is, `VideoPartPlan.seconds`).
+TRIM_STEP_S = 0.5
+TRIM_MIN_S = 1.0
 #: A made Clip: what the owner sees and may change.
 _MADE = frozenset({GENERATED, REJECTED})
 
@@ -644,6 +681,113 @@ class ClipAiPartActions(ClipAiPartsService):
             build=build,
             phases=("made",),
         )
+
+    # -- «Recortar parte» (m-25205615) -------------------------------------------------------
+
+    def trim_part(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        clip_id: UUID,
+        part_id: UUID,
+        start_s: float,
+        end_s: float,
+    ) -> UUID:
+        """«Recortar parte» of a made Clip: the stretch of the part's file the video plays
+        becomes `[start_s, end_s]` — seconds from where the part's own video starts, in steps
+        of ½ s, inside what was made (`part_join.made_seconds`); sliding keeps the length,
+        shortening changes it (and the 60 s of the video are checked again). Free: no
+        charge, no new version of the part. The interval is kept in the part file's
+        `params.part` and the Clip is assembled again with its parts reused, texts and
+        effects moved to the new length. The Clip's brief id; the same trim again changes
+        nothing and assembles nothing.
+
+        Refused with nothing written (`ClipAiPartsRefused`): the switch is off, the Clip is
+        not made (`clip_busy`, also an approved one), the part is being made, failed,
+        removed or not in the video, no trim of the rules above (`trim_*`), today's local
+        cap is spent or the Clip moved meanwhile (`clip_moved`)."""
+        from qualify_api.creative.clip_ai_parts import _retimed  # noqa: PLC0415
+        from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+        from qualify_api.creative.part_join import made_seconds  # noqa: PLC0415
+        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            refuse_unbuilt_recipe,
+        )
+
+        self._refuse_if_off()
+        seen = self._read(tenant_id, clip_id, part_id)
+        if seen.row.removed:
+            raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
+        if seen.phase != "made":
+            raise ClipAiPartsRefused(
+                "clip_busy", TRIM_APPROVED_TEXT if seen.clip.status == APPROVED else CLIP_BUSY_TEXT
+            )
+        state = part_state(seen.row)
+        if state == "creating":
+            raise ClipAiPartsRefused("part_not_ready", TRIM_PART_NOT_READY_TEXT)
+        if state == "failed":
+            raise ClipAiPartsRefused("part_failed", TRIM_PART_FAILED_TEXT)
+        video = self._parts.part_video(tenant_id=tenant_id, part_id=part_id)
+        at = [
+            i
+            for i, s in enumerate(seen.brief.media.segments)
+            if s.kind == "video" and video is not None and s.key == video.object_key
+        ]
+        if video is None or not at:
+            raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
+        if len(at) > 1:
+            raise ClipAiPartsRefused("trim_part_split", TRIM_SPLIT_TEXT)
+        made = made_seconds(video.params)
+        part_meta = video.params.get("part")
+        shift = extend_offset(part_meta if isinstance(part_meta, Mapping) else None)
+        usable = None if made is None else made - shift
+        if usable is None or usable < TRIM_MIN_S:
+            raise ClipAiPartsRefused("trim_unknown_length", TRIM_UNKNOWN_LENGTH_TEXT)
+        problem = trim_problem(start_s, end_s, usable)
+        if problem is not None:
+            raise ClipAiPartsRefused(*problem)
+        segments = list(seen.brief.media.segments)
+        old = segments[at[0]]
+        new = old.model_copy(
+            update={"start_s": round(shift + start_s, 3), "end_s": round(shift + end_s, 3)}
+        )
+        if abs(new.start_s - old.start_s) < 1e-3 and abs(new.end_s - old.end_s) < 1e-3:
+            return seen.clip.brief_id  # the same trim: nothing to write or assemble
+        segments[at[0]] = new
+        if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
+            raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
+        points: list[tuple[float, float]] = [(0.0, 0.0)]
+        for before, after in zip(seen.brief.media.segments, segments, strict=True):
+            e, r = points[-1]
+            points.append((e + before.output_seconds, r + after.output_seconds))
+        resolved = _retimed(seen.brief, segments, points)
+        refuse_unbuilt_recipe(resolved.brief, tenant_id=tenant_id)
+        row = ClipRow(
+            id=seen.clip.id,
+            brand_id=seen.clip.brand_id,
+            brief_id=seen.clip.brief_id,
+            status=seen.clip.status,
+            revision=seen.clip.revision,
+            parent_draft_id=None,
+        )
+        made_brief: list[UUID] = []
+
+        def write() -> list[UUID]:
+            if not self._fence(tenant_id, seen):
+                raise ClipAiPartsRefused("clip_moved", CLIP_MOVED_TEXT, raw="part")
+            self._parts.set_part_trim(
+                tenant_id=tenant_id, asset_id=video.asset_id, start_s=start_s, end_s=end_s
+            )
+            # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
+            # and its own dispatch after the commit — fenced on the Clip's status and revision
+            made_brief.append(self._new_version(tenant_id, user_id, row, resolved.brief))
+            return []
+
+        self._write_and_dispatch(tenant_id, write)
+        logger.info(
+            "clip %s: AI part %s trimmed to [%s, %s] by its owner", clip_id, part_id, start_s, end_s
+        )
+        return made_brief[0]
 
     # -- «Quitar» -------------------------------------------------------------------------
 
@@ -1794,6 +1938,23 @@ class ClipAiPartActions(ClipAiPartsService):
         repo.replace_brief(tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=fresh)
 
 
+def trim_problem(start_s: float, end_s: float, usable: float) -> tuple[str, str] | None:
+    """m-25205615: why a trim of a part's stretch breaks a rule — `(code, owner text)` — or
+    None. Steps of `TRIM_STEP_S`, inside `[0, usable]` (what was made), at least
+    `TRIM_MIN_S` long. Pure."""
+    for value in (start_s, end_s):
+        if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+            return "trim_step", TRIM_STEP_TEXT
+        steps = value / TRIM_STEP_S
+        if abs(steps - round(steps)) > 1e-6:
+            return "trim_step", TRIM_STEP_TEXT
+    if start_s < 0 or end_s > usable + 1e-6 or end_s < start_s:
+        return "trim_out_of_range", _trim_range_text(usable)
+    if end_s - start_s < TRIM_MIN_S - 1e-6:
+        return "trim_too_short", TRIM_TOO_SHORT_TEXT
+    return None
+
+
 def _waited_slots(
     brief: ContentBrief, rows: Sequence[AiPartRow], *, made: bool = True
 ) -> frozenset[int] | None:
@@ -1873,11 +2034,22 @@ __all__ = [
     "PHOTO_NOT_OWNED_TEXT",
     "STRETCH_NOT_OF_CLIP_TEXT",
     "SWITCHED_OFF_TEXT",
+    "TRIM_APPROVED_TEXT",
+    "TRIM_MIN_S",
+    "TRIM_PART_FAILED_TEXT",
+    "TRIM_PART_NOT_READY_TEXT",
+    "TRIM_SPLIT_TEXT",
+    "TRIM_STEP_S",
+    "TRIM_STEP_TEXT",
+    "TRIM_TOO_LONG_TEXT",
+    "TRIM_TOO_SHORT_TEXT",
+    "TRIM_UNKNOWN_LENGTH_TEXT",
     "AiPartView",
     "ClipAiPartActions",
     "ClipAiPartsView",
     "extend_problem",
     "kept_brief",
     "mode_change_problem",
+    "trim_problem",
     "with_block_added",
 ]

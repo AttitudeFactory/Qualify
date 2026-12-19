@@ -337,6 +337,7 @@ Código: `qualify_api.creative.clip_ai_part_actions` (`ClipAiPartActions`, sobre
 | `change_part_mode` | Clip esperando (parte fallida) o Clip armado (parte hecha) | Otro modo; ver reglas abajo | 1 vista previa | Cuenta solo con el Clip armado |
 | `remove_part` «Quitar» | Clip esperando, parte fallida | Se marca quitada (`part_removed_at`), el Clip se arma sin su bloque | 0 | No cuenta |
 | `redo_part` «Rehacer esta parte» | Clip armado, parte hecha (o una versión rehecha que quedó fallida) y en el video | Otra versión de la parte (descripción o fotos; nunca el modo) y otra versión del Clip que la espera | 1 vista previa | Cuenta 1 |
+| `trim_part` «Recortar parte» (m-25205615) | Clip armado (`generated` o `rejected`; aprobado: `clip_busy`), parte hecha y en el video | El tramo que el video toca de esa parte: inicio y fin en pasos de ½ s, dentro de lo que se creó (`made_seconds`), de 1 s como mínimo; deslizar mantiene el largo, acortar lo cambia (textos y efectos se mueven; el video sigue en 60 s o menos). El intervalo queda en `params.part` del archivo y el Clip se arma de nuevo con sus partes reusadas | 0 | Cuenta 1 |
 | `rearrange` | Clip armado | Orden, recortes, uniones, quitar un bloque, textos y efectos | 0 | Cuenta 1 |
 | `parts_view` | Siempre | Lo que la pantalla muestra de cada parte y qué botones ofrece | Gratis | — |
 

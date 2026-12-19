@@ -141,6 +141,8 @@ class PartsStore:
         self.changed: dict[UUID, datetime] = {}
         #: files of OLDER versions of a part (the active one is in `videos`)
         self.old_keys: dict[str, UUID] = {}
+        #: m-25205615: every trim written, `(asset, start, end)`
+        self.trims: list[tuple[UUID, float, float]] = []
 
     def parts_of(self, *, tenant_id: UUID, clip_id: UUID) -> tuple[cap.AiPartRow, ...]:
         self.reads += 1
@@ -167,6 +169,15 @@ class PartsStore:
 
     def part_video(self, *, tenant_id: UUID, part_id: UUID) -> cap.AiPartVideo | None:
         return self.videos.get(part_id)
+
+    def set_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float, end_s: float
+    ) -> None:
+        self.trims.append((asset_id, start_s, end_s))
+        for part_id, video in self.videos.items():
+            if video.asset_id == asset_id:
+                part = {**video.params["part"], "trim_start_s": start_s, "trim_end_s": end_s}
+                self.videos[part_id] = replace(video, params={**video.params, "part": part})
 
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Any) -> dict[str, UUID]:
         mine = {
