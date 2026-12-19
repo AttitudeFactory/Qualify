@@ -142,6 +142,7 @@ from qualify_api.creative.media import (
     ai_generated_media,
     gallery_slide_is_paid,
 )
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.creative.pipeline import current_preparation, frozen_inputs, pipeline_assembly
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
@@ -308,6 +309,21 @@ class DuplicateDraftRequest(Exception):
         self.draft_id = draft_id
 
 
+#: m-25205601 (D8): a «Probar esta parte» draft is a loose AI part, never a piece: it is not
+#: approved or regenerated on its own; its Clip approves it with the rest, all or nothing.
+AI_PART_TRY_NOT_A_PIECE = "ai_part_try_not_a_piece"
+
+
+class TryNotAPiece(Exception):
+    """A tried part (`try_key`) was asked to be approved or regenerated on its own. Nothing
+    written; `code` is `AI_PART_TRY_NOT_A_PIECE`."""
+
+    code = AI_PART_TRY_NOT_A_PIECE
+
+    def __init__(self) -> None:
+        super().__init__("Una prueba no se aprueba sola: úsala dentro de tu video.")
+
+
 # ---------------------------------------------------------------------------
 # Read models and write shapes (plain frozen dataclasses — no ORM leaves this module)
 
@@ -343,6 +359,9 @@ class DraftRecord:
     #: in the parent's plan. Both None on every other piece.
     parent_draft_id: UUID | None = None
     part_index: int | None = None
+    #: m-25205601 (0195): the key of a loose AI part tried before its Clip exists; None
+    #: on every other draft.
+    try_key: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -687,6 +706,12 @@ class ContentRepository(Protocol):
 
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None: ...
 
+    def draft_for_try(self, *, tenant_id: UUID, try_key: UUID) -> DraftRecord | None: ...
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]: ...
+
     def get_draft(self, *, tenant_id: UUID, draft_id: UUID) -> DraftRecord | None: ...
 
     def get_brief(self, *, tenant_id: UUID, brief_id: UUID) -> ContentBrief | None: ...
@@ -884,6 +909,7 @@ def _draft_record(row: orm.ContentDraft) -> DraftRecord:
         active_version_id=row.active_version_id,
         parent_draft_id=row.parent_draft_id,
         part_index=row.part_index,
+        try_key=row.try_key,
     )
 
 
@@ -915,7 +941,10 @@ def refuse_local_without_queue(brief: ContentBrief) -> None:
 
 
 def check_part_link(
-    brief: ContentBrief, parent_draft_id: UUID | None, part_index: int | None
+    brief: ContentBrief,
+    parent_draft_id: UUID | None,
+    part_index: int | None,
+    try_key: UUID | None = None,
 ) -> None:
     """VE-08 (criterion 6): a child's brief names its part (`media.part`) exactly when the
     draft has a parent, and the part's index is the draft's `part_index` — a part never
@@ -923,7 +952,10 @@ def check_part_link(
 
     m-25112920: an avatar block of a Clip (`media.clip_avatar_block`, an avatar kind) is
     the other child: always under its Clip, in a slot (`part_index`), never with a part —
-    and a block is never created loose."""
+    and a block is never created loose.
+
+    m-25205601 «Probar esta parte»: an AI part tried before its Clip exists is the one
+    part that lives loose — no parent, no `part_index`, a `try_key` (and only then)."""
     part = brief.media.part
     if brief.kind is ContentKind.CHARACTER_SCENE:
         # m-25128784 (ADR 50 §12.2): a character's scene lives under its Clip, in a slot
@@ -937,6 +969,10 @@ def check_part_link(
             raise ValueError("an avatar block of a Clip is an avatar, never a part")
         if parent_draft_id is None or part_index is None:
             raise ValueError("an avatar block of a Clip lives under its Clip, in a slot")
+        return
+    if try_key is not None:
+        if part is None or parent_draft_id is not None or part_index is not None:
+            raise ValueError("a try is a loose part: a part with no parent and no place")
         return
     if (part is None) != (parent_draft_id is None) or (parent_draft_id is None) != (
         part_index is None
@@ -1081,9 +1117,11 @@ class PostgresContentRepository:
         draft_id: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
         """`draft_id`, `parent_draft_id` and `part_index` (VE-08): a part of a video by
-        parts is born with an id chosen by `parts.create_parts`, under its parent."""
+        parts is born with an id chosen by `parts.create_parts`, under its parent.
+        `try_key` (m-25205601): a loose AI part tried before its Clip exists."""
         try:
             return self._insert_brief_and_draft(
                 tenant_id=tenant_id,
@@ -1095,6 +1133,7 @@ class PostgresContentRepository:
                 draft_id=draft_id,
                 parent_draft_id=parent_draft_id,
                 part_index=part_index,
+                try_key=try_key,
             )
         except IntegrityError:
             # the whole transaction (brief + draft) rolled back; if the key is why, the
@@ -1112,6 +1151,36 @@ class PostgresContentRepository:
                 select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == request_key)
             )
 
+    def draft_for_try(self, *, tenant_id: UUID, try_key: UUID) -> DraftRecord | None:
+        """m-25205601: the «Probar esta parte» draft made with `try_key`, if any."""
+        with tenant_session(tenant_id) as session:
+            row = session.scalar(
+                select(orm.ContentDraft).where(orm.ContentDraft.try_key == try_key)
+            )
+            return _draft_record(row) if row is not None else None
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
+        """m-25205601: the brand's tries still worth reusing — made (or being made) since
+        `since`, with their files — newest first, each with the brief it was made from."""
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                select(orm.ContentDraft, orm.ContentBrief)
+                .join(orm.ContentBrief, orm.ContentBrief.id == orm.ContentDraft.brief_id)
+                .where(
+                    orm.ContentDraft.brand_id == brand_id,
+                    orm.ContentDraft.try_key.is_not(None),
+                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm.ContentDraft.status.in_((DRAFTING, GENERATED)),
+                    orm.ContentDraft.created_at >= since,
+                    orm.ContentDraft.media_purged_at.is_(None),
+                    orm.ContentDraft.part_removed_at.is_(None),
+                )
+                .order_by(orm.ContentDraft.created_at.desc(), orm.ContentDraft.id)
+            ).all()
+            return tuple((_draft_record(d), brief_from_row(b)) for d, b in rows)
+
     def _insert_brief_and_draft(
         self,
         *,
@@ -1124,8 +1193,9 @@ class PostgresContentRepository:
         draft_id: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
-        check_part_link(brief, parent_draft_id, part_index)
+        check_part_link(brief, parent_draft_id, part_index, try_key)
         with tenant_session(tenant_id) as session:
             brief_row = _brief_row(tenant_id, user_id, brief)
             session.add(brief_row)
@@ -1137,6 +1207,7 @@ class PostgresContentRepository:
                 brief_id=brief_row.id,
                 parent_draft_id=parent_draft_id,
                 part_index=part_index,
+                try_key=try_key,
                 status=DRAFTING,
                 voice_profile_version=voice_profile_version,
                 pipeline_version=pipeline_version,
@@ -1202,7 +1273,7 @@ class PostgresContentRepository:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
             if draft is None:
                 raise UnknownDraft(str(draft_id))
-            check_part_link(brief, draft.parent_draft_id, draft.part_index)
+            check_part_link(brief, draft.parent_draft_id, draft.part_index, draft.try_key)
             row = _brief_row(tenant_id, user_id, brief)
             session.add(row)
             session.flush()
@@ -1401,7 +1472,7 @@ class PostgresContentRepository:
                 .where(
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part carries a copy of its parent's text — not another one
-                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm_top_level_piece(orm.ContentDraft),
                 )
                 .order_by(orm.CopyVariant.created_at.desc())
                 .limit(limit)
@@ -1743,7 +1814,7 @@ class PostgresContentRepository:
                 .where(
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part shows inside its video by parts, never loose
-                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm_top_level_piece(orm.ContentDraft),
                 )
                 .order_by(orm.ContentDraft.created_at.desc())
                 .limit(limit)
@@ -2566,6 +2637,7 @@ class ContentService:
         brand_id: UUID,
         brief: ContentBrief,
         recipe_brief: ContentBrief | None = None,
+        check_daily_cap: bool = True,
     ) -> NewDraftInputs:
         """Everything `create_draft` checks and stamps before a top-level draft's row
         exists — readiness, route policy, the parts' text cap, the recipe, the queue, the
@@ -2573,7 +2645,8 @@ class ContentService:
         price — refused with nothing written. m-25119867: `recipe_brief` is the recipe
         the owner sees when it differs from the stored one (a Clip whose avatar blocks are
         still to be made: their stretches at their estimated length); it is the one
-        `refuse_unbuilt_recipe` checks."""
+        `refuse_unbuilt_recipe` checks. m-25205601: `check_daily_cap=False` — a «Probar esta
+        parte» never counts in the day's local builds, so it is not refused by them."""
         kit = self._brand.kit(tenant_id=tenant_id, brand_id=brand_id)
         voice = self._voice.active(tenant_id=tenant_id, brand_id=brand_id)
         missing = tuple(
@@ -2603,7 +2676,7 @@ class ContentService:
         # `duration_s`). EF-06: a `local` Clip is made only in the creative worker.
         refuse_unbuilt_recipe(recipe_brief or brief, tenant_id=tenant_id)
         refuse_local_without_queue(brief)
-        if is_local_recipe(brief):
+        if check_daily_cap and is_local_recipe(brief):
             # EF-15 (m-25026575): a business builds at most `local_daily_cap()` local
             # pieces a day — before any row, charge or job, like `check_parent_text_cap`
             # (D3: a local piece uses no video seconds and no vista previa, so nothing
@@ -3122,7 +3195,9 @@ class ContentService:
                     revision=revision,
                     reason=after.failure_reason or "kept_previous_version",
                 )
-            if after.status == FAILED and after.parent_draft_id is None:
+            if after.status == FAILED and after.parent_draft_id is None and after.try_key is None:
+                # m-25205601 (D7): a failed try gave back its own vista previa above; the
+                # «Clip fallido» gives-back never apply to it (it is no Clip)
                 self._give_back_broken_scenes(tenant_id, after)
                 self._give_back_ai_parts_of_failed_clip(tenant_id, after)
         except Exception:
@@ -5111,6 +5186,8 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if record.try_key is not None:
+            raise TryNotAPiece()
         kind_of = getattr(self._repo, "brief_kind", None)
         if record.parent_draft_id is not None or (
             callable(kind_of)
@@ -6827,6 +6904,8 @@ class ContentService:
         ``user_id`` are logged — the schema carries no rejection-audit columns yet, and
         stuffing them into ``failure_reason`` (which belongs to ``FAILED``) would lie."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if regenerate and record.try_key is not None:
+            raise TryNotAPiece()
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written
             self._refuse_own_media(tenant_id=tenant_id, draft_id=draft_id, brief_id=record.brief_id)

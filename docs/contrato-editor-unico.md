@@ -462,6 +462,37 @@ Amparado por el §14 del ADR 50 (firmado el 2026-12-17). Sin migración. Un mism
 - **Topes e interruptores:** 60 s, 8 bloques (el avatar cuenta como bloque) y 6 hijos de IA (los avatares cuentan ahí: `too_many_ai_children`). Se piden encendidos `QUALIFY_CLIP_AI_PARTS` **y** el interruptor del avatar; con cualquiera apagado se rechaza como hoy. Las escenas del personaje siguen rechazadas con partes o con avatar (`ai_parts_with_scenes`). Los efectos sobre un avatar siguen rechazados y las uniones junto a un avatar son solo «Corte».
 - **Acciones sobre un Clip mixto:** `ClipAiPartActions.add_part` y las demás (rehacer, quitar, cambiar modo, reordenar) valen con los dos tipos presentes; ya no se rechaza añadir una parte a un Clip con avatares.
 
+### «Probar esta parte» (m-25205601, PR 1: servidor) `[CONSTRUIDO]`
+
+Amparado por el §13 del ADR 50. Migración `0195` (`content_drafts.try_key`). El dueño crea **una sola** parte con IA (un borrador de 480p, 1 vista previa) **antes** de que exista el Clip. Este PR hace la prueba y su cobro; que «Crear» la adopte, el vencimiento y la cadena de «Sigue a la anterior» son los PR 2 y 3 (`[PROPUESTO]`).
+
+```python
+ClipAiPartsService(content).try_ai_part(
+    tenant_id=..., brand_id=..., user_id=..., brief=clip_brief, entry_at=n, try_key=uuid,
+    avatar_blocks=[ClipAvatarPlacement…],   # los mismos que «Crear»
+) -> AiPartTry(draft_id, fingerprint, status, expires_at)
+```
+
+- `brief` es el Clip tal como lo tiene el editor; `entry_at` es la entrada de `media.ai_parts` que se prueba. Hace el **mismo hijo** que haría «Crear» (`_prepare_ai_parts`, con el lugar que el bloque tiene hoy en la línea de tiempo en `media.part.index`).
+- **Qué es una prueba:** un borrador `CLIP` **sin padre y sin `part_index`**, con `try_key` (la CHECK de la 0119 ya lo permite). `service.check_part_link(..., try_key)` solo deja una parte suelta con `try_key`. La prueba **no es una pieza**: ninguna lista ni contador del dueño la ve (`creative.pieces.top_level_piece` / `TOP_LEVEL_PIECE` / `orm_top_level_piece`; la prueba estática `test_top_level_piece_guard.py` impide volver a escribir `parent_draft_id IS NULL` a mano). La purga de retención **sí** la barre, como a cualquier borrador.
+- **Cobro:** 1 vista previa (`charge_many`, una fila) en la misma transacción que el borrador, bajo el candado del negocio; el despacho va después de confirmar. **Sin tope diario**, y no cuenta en los 10 armados locales. Sin vistas previas, nada se escribe (`NotEnoughCreations`).
+- **Idempotencia:** `try_key` es la clave (índice único `(tenant_id, try_key)`). La misma clave otra vez devuelve la misma prueba, sin cobrar ni despachar, aunque el brief haya cambiado. Una prueba **viva** (haciéndose o hecha, de menos de 7 días, con sus archivos) con la misma huella (`part_fingerprint`) también se devuelve sin cobrar: la pantalla dice «Ver la prueba».
+- **Huella (`part_fingerprint`):** sha256 del brief hijo estampado, sin su lugar en la línea de tiempo, con las versiones de voz y de proceso, el peso de precio y la versión de la tabla de precios. Se calcula, no se guarda.
+- **Si falla** (proveedor, moderación, segador) se devuelve su vista previa, como la de cualquier parte; los reembolsos de «Clip fallido» no le aplican. **Si sale bien y no se usa**, vence a los 7 días (`CLIP_AI_PART_TRY_TTL`, `AiPartTry.expires_at`); no se devuelve nada (el dueño recibió su video) y los archivos se purgan a los 90 días.
+- **Una prueba no se aprueba ni se regenera sola** (`TryNotAPiece`, código `ai_part_try_not_a_piece`): se aprueba con su Clip.
+
+**Rechazos, todos antes de escribir y de pagar:** los de «Crear» para esa parte (interruptor apagado → `RecipeRefused`; regla de la receta; `PartsExtendUnavailable`; `PartsOverBudget`; `BrandNotReady`; `RouteBlockedByPolicy`) y estos:
+
+| Qué | Código | Texto para el dueño |
+|---|---|---|
+| «Sigue a la anterior» justo después de un avatar | `extend_needs_block_before` | «Sigue a la anterior» necesita una parte con IA justo antes. Elige «Nueva». |
+| «Sigue a la anterior» justo después de otra parte con IA (hasta el PR 3) | `ai_part_try_chain_pending` (interno, la pantalla no lo muestra: aún no hay botón) | Por ahora no se puede probar una parte que sigue a otra parte con IA. Pruébala al crear tu video. |
+| Aprobar o regenerar una prueba suelta | `ai_part_try_not_a_piece` | Una prueba no se aprueba sola: úsala dentro de tu video. |
+
+«Sigue a la anterior» tras un video propio del dueño se prueba sin cadena (y se rechaza antes de cobrar con el interruptor apagado, como en «Crear»).
+
+**Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Prueba primero la parte N para probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.».
+
 ## 5. Lo que este PR no hace
 
 - Escenas del personaje con partes con IA siguen sin juntarse (§12.4). La regla de 3 s propios de un Clip de solo avatares (`avatar_needs_own_media`) no cambia; con partes con IA vale la del «Clip mixto».
