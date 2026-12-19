@@ -1164,6 +1164,8 @@ class ClipAiPartsService(ClipAvatarService):
         seconds = plan_seconds(placements)
 
         # 3. one transaction under the business's lock
+        made_parts: list[UUID] = []
+
         def write() -> list[UUID]:
             if request_key is not None:
                 existing = repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
@@ -1176,9 +1178,13 @@ class ClipAiPartsService(ClipAvatarService):
                     self._store, tenant_id=tenant_id, asking=len(placements), first_create=True
                 )
                 self._refuse_without_quota(tenant_id, brand_id, seconds, blocks=len(placements))
+            # m-25205601 (D10): the tries this «Crear» takes as its own parts, found and
+            # locked (`FOR UPDATE`) under the business's lock — what they cost was paid
+            adopting = self._adoptable_tries(tenant_id, brand_id, brief, prepared, prices)
             creations = self._content.creations
+            # (D11) what is charged and checked is what is NOT adopted
             charges_needed = [
-                *prices,
+                *(price for n, price in enumerate(prices) if n not in adopting),
                 *block_prices,
                 *([inputs.price] if inputs.price is not None else []),
             ]
@@ -1203,8 +1209,12 @@ class ClipAiPartsService(ClipAvatarService):
                 pipeline_version=inputs.pipeline_version,
                 request_key=request_key,
             )
+            self._adopt_tries(tenant_id, user_id, clip_id, adopting, prepared)
             made: list[UUID] = []
-            for p, stamped, voice_version, pipeline_version in prepared:
+            for n, (p, stamped, voice_version, pipeline_version) in enumerate(prepared):
+                if n in adopting:
+                    made.append(adopting[n][0].id)
+                    continue
                 made.append(
                     insert(
                         tenant_id=tenant_id,
@@ -1234,7 +1244,8 @@ class ClipAiPartsService(ClipAvatarService):
             if creations is not None:
                 charges = [
                     PreviewCharge(draft_id=part_id, revision=1, price=price)
-                    for part_id, price in zip(made, prices, strict=True)
+                    for n, (part_id, price) in enumerate(zip(made, prices, strict=True))
+                    if n not in adopting
                 ]
                 charges.extend(
                     PreviewCharge(draft_id=block_id, revision=1, price=price)
@@ -1243,15 +1254,19 @@ class ClipAiPartsService(ClipAvatarService):
                 if inputs.price is not None:
                     charges.append(PreviewCharge(draft_id=clip_id, revision=1, price=inputs.price))
                 creations.charge_many(tenant_id=tenant_id, brand_id=brand_id, charges=charges)
-            # the parts and avatars first, then the Clip (it waits for them)
-            return [*made, *made_blocks, clip_id]
+            made_parts[:] = made
+            # the parts and avatars first, then the Clip (it waits for them); a part taken
+            # from a try is not sent again: it was dispatched when it was tried
+            fresh = [part_id for n, part_id in enumerate(made) if n not in adopting]
+            return [*fresh, *made_blocks, clip_id]
 
         try:
             ids = self._write_and_dispatch(tenant_id, write)
         except DuplicateDraftRequest as duplicate:
             return self._made_parts(tenant_id, duplicate.draft_id)
         clip_id = ids[-1]
-        part_ids, block_ids = tuple(ids[: len(prepared)]), tuple(ids[len(prepared) : -1])
+        part_ids = tuple(made_parts)
+        block_ids = tuple(ids[len(ids) - 1 - len(blocks) : -1])
         logger.info(
             "clip %s: created with %d AI part(s) and %d avatar(s) it waits for",
             clip_id,
@@ -1382,31 +1397,131 @@ class ClipAiPartsService(ClipAvatarService):
         logger.info("try %s: AI part %s of a Clip being edited", made.draft_id, entry_at)
         return made
 
-    def _live_try(self, tenant_id: UUID, brand_id: UUID, fingerprint: str) -> AiPartTry | None:
-        """The newest LIVE try of the brand (being made or made, within its 7 days, files
-        kept) whose fingerprint is `fingerprint`, or None."""
+    def tries_of(self, tenant_id: UUID, brand_id: UUID) -> tuple[AiPartTry, ...]:
+        """m-25205601 (for ED-08a): the brand's LIVE tries — being made or made, within their
+        7 days, files kept, not yet taken by a Clip — newest first, each with its
+        fingerprint and when it stops being adoptable. A failed, expired or adopted try is
+        not in it. One read through `tenant_session` (RLS: this business's only)."""
         since = self._clock() - CLIP_AI_PART_TRY_TTL
         repo = self._content.repository
+        found: list[AiPartTry] = []
         for record, stored in repo.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since):
-            if stored.media.part is None:
-                continue
-            try:
-                found = part_fingerprint(
-                    stored,
-                    voice_version=record.voice_profile_version or 0,
-                    pipeline_version=record.pipeline_version,
-                    price=weight_for(stored),
+            fingerprint = self._fingerprint_of(record, stored)
+            if fingerprint is not None:
+                found.append(
+                    AiPartTry(
+                        draft_id=record.id,
+                        fingerprint=fingerprint,
+                        status=record.status,
+                        expires_at=record.created_at + CLIP_AI_PART_TRY_TTL,
+                    )
                 )
-            except CreationNotOffered:
-                continue
-            if found == fingerprint:
-                return AiPartTry(
-                    draft_id=record.id,
-                    fingerprint=found,
-                    status=record.status,
-                    expires_at=record.created_at + CLIP_AI_PART_TRY_TTL,
+        return tuple(found)
+
+    def _live_try(self, tenant_id: UUID, brand_id: UUID, fingerprint: str) -> AiPartTry | None:
+        """The newest LIVE try of the brand whose fingerprint is `fingerprint`, or None."""
+        return next(
+            (t for t in self.tries_of(tenant_id, brand_id) if t.fingerprint == fingerprint), None
+        )
+
+    @staticmethod
+    def _fingerprint_of(record: Any, stored: ContentBrief) -> str | None:
+        """The fingerprint of a stored try, as `part_fingerprint` reads it back from its row
+        (None for a draft that is not an AI part, or whose price is not offered now)."""
+        if stored.media.part is None:
+            return None
+        try:
+            return part_fingerprint(
+                stored,
+                voice_version=record.voice_profile_version or 0,
+                pipeline_version=record.pipeline_version,
+                price=weight_for(stored),
+            )
+        except CreationNotOffered:
+            return None
+
+    def _adoptable_tries(
+        self,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        prepared: Sequence[tuple[PlannedPart, ContentBrief, int, str]],
+        prices: Sequence[CreationPrice],
+    ) -> dict[int, tuple[Any, ContentBrief]]:
+        """m-25205601 (D10): for each part «Crear» is about to make, the live try of the same
+        fingerprint it takes instead — `{index in prepared: (the try's draft, its brief)}`.
+        Called under the business's lock: the candidates (same brand, `try_key`, no parent,
+        `drafting` or `generated`, under 7 days, files kept) are read `FOR UPDATE`, so the
+        worker finishing or failing one waits for this transaction. A try goes to ONE part;
+        each part takes the newest. A part that follows another AI part is never taken
+        (its chain is PR 3). Nothing written."""
+        wanted: dict[int, str] = {}
+        for n, (p, stamped, voice_version, pipeline_version) in enumerate(prepared):
+            if p.entry.mode == "extend" and p.at > 0:
+                if brief.media.segments[p.at - 1].ai_part_at is not None:
+                    continue
+            wanted[n] = part_fingerprint(
+                stamped,
+                voice_version=voice_version,
+                pipeline_version=pipeline_version,
+                price=prices[n],
+            )
+        if not wanted:
+            return {}
+        since = self._clock() - CLIP_AI_PART_TRY_TTL
+        live = self._content.repository.live_tries(
+            tenant_id=tenant_id, brand_id=brand_id, since=since, lock=True
+        )
+        tried = [(r, s, self._fingerprint_of(r, s)) for r, s in live]
+        taken: set[UUID] = set()
+        chosen: dict[int, tuple[Any, ContentBrief]] = {}
+        for n, fingerprint in wanted.items():
+            for record, stored, found in tried:
+                if found == fingerprint and record.id not in taken:
+                    chosen[n] = (record, stored)
+                    taken.add(record.id)
+                    break
+        return chosen
+
+    def _adopt_tries(
+        self,
+        tenant_id: UUID,
+        user_id: UUID,
+        clip_id: UUID,
+        adopting: Mapping[int, tuple[Any, ContentBrief]],
+        prepared: Sequence[tuple[PlannedPart, ContentBrief, int, str]],
+    ) -> None:
+        """m-25205601 (D10, D11): the chosen tries become parts of the Clip, in their places,
+        ALL in one `UPDATE … FROM (VALUES …) RETURNING` — every one or none: fewer rows back
+        than asked (another «Crear» took one) is a `CheckpointError`, and the whole
+        transaction rolls back. A try whose place on the timeline changed first gets its
+        brief rewritten with the new `media.part.index` (what `replace_brief` does for a
+        part's new version), so `check_part_link` holds once it has a parent. Under the
+        business's lock, inside the «Crear» transaction."""
+        from qualify_api.creative.queue_dispatch import CheckpointError  # noqa: PLC0415
+
+        if not adopting:
+            return
+        repo = self._content.repository
+        places: list[tuple[UUID, int]] = []
+        for n, (record, stored) in adopting.items():
+            slot = prepared[n][0].slot
+            part = stored.media.part
+            if part is not None and part.index != slot:
+                moved = stored.model_copy(
+                    update={
+                        "media": stored.media.model_copy(
+                            update={"part": part.model_copy(update={"index": slot})}
+                        )
+                    }
                 )
-        return None
+                repo.replace_brief(
+                    tenant_id=tenant_id, draft_id=record.id, user_id=user_id, brief=moved
+                )
+            places.append((record.id, slot))
+        taken = repo.adopt_tries(tenant_id=tenant_id, clip_id=clip_id, places=places)
+        if taken != {draft_id for draft_id, _ in places}:
+            raise CheckpointError("a try was taken by another «Crear» while this one was written")
 
     def _tried(self, tenant_id: UUID, record: Any) -> AiPartTry:
         """The try an earlier call with the same key made, as `AiPartTry`."""
