@@ -344,6 +344,98 @@ def test_a_retry_charged_before_the_failure_write_comes_back_too(
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
 
 
+def _copy_charge(tenant: UUID, source: UUID, draft: UUID, **set_: Any) -> None:
+    """A charge row for `draft` shaped as `source`'s revision 1, with `set_` overrides."""
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            INSERT INTO creation_charges
+                (id, tenant_id, brand_id, draft_id, revision, request_kind, weight,
+                 monthly_quota, weights_version, pricing_table_version, period_month, status,
+                 previews, monthly_preview_quota, videos, video_seconds, monthly_video_quota)
+            SELECT gen_random_uuid(), tenant_id, brand_id, :n, revision, request_kind, weight,
+                   monthly_quota, weights_version, pricing_table_version, period_month, status,
+                   previews, monthly_preview_quota, videos, video_seconds, monthly_video_quota
+            FROM creation_charges WHERE draft_id = :s AND revision = 1
+        """),
+            {"n": draft, "s": source},
+        )
+        for column, value in set_.items():
+            session.execute(
+                text(f"UPDATE creation_charges SET {column} = :v WHERE draft_id = :n"),  # noqa: S608
+                {"v": value, "n": draft},
+            )
+
+
+def test_scenes_expiring_keeps_the_made_scene_charged_and_gives_back_the_failed_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25354788 (review): `ScenesExpired` fails the Clip with `stop_children`. The general
+    give-back reads only the Clip's AI parts, never an approval charge: a scene already made
+    keeps its own charge (P2) and the failed one comes back through the gate's `give_back`."""
+    from qualify_creative.schemas import (
+        CharacterSceneBackground,
+        CharacterSceneItem,
+        CharacterSceneProduct,
+    )
+
+    from qualify_api.creative import character_scene as cs
+
+    world = _made(monkeypatch)
+    tenant, made, content, repo = world["tenant"], world["made"], world["content"], world["repo"]
+    clip = repo.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    clip_brief = repo.get_brief(tenant_id=tenant, brief_id=clip.brief_id)
+    done, failed = uuid4(), uuid4()
+    for slot, draft, status in ((5, done, "generated"), (6, failed, "failed")):
+        item = CharacterSceneItem(
+            character_id=uuid4(),
+            product=CharacterSceneProduct(product_id=uuid4(), photo_key=f"uploads/{tenant}/p.jpg"),
+            background=CharacterSceneBackground(key=f"uploads/{tenant}/l.jpg"),
+            line="¡Mira esto!",
+            start=float(slot),
+            duration=5,
+        )
+        repo.insert_brief_and_draft(
+            tenant_id=tenant,
+            user_id=world["user"],
+            brief=cs.scene_brief(clip_brief, item),
+            voice_profile_version=1,
+            pipeline_version="creative-v1",
+            draft_id=draft,
+            parent_draft_id=made.clip_id,
+            part_index=slot,
+        )
+        _copy_charge(tenant, made.part_ids[0], draft)
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE content_drafts SET status = :s WHERE id = :d"),
+                {"s": status, "d": draft},
+            )
+    # an approval charge on an AI part is never given back from here (A2)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creation_charges SET videos = 1, video_seconds = 5, "
+                "videos_charged_at = now(), videos_period_month = period_month "
+                "WHERE draft_id = :d"
+            ),
+            {"d": made.part_ids[1]},
+        )
+    content._fail_waiting_clip(  # noqa: SLF001
+        tenant,
+        clip,
+        reason=cs.SCENE_FAILED,
+        detail=cs.SCENE_FAILED_TEXT,
+        give_back=[(failed, 1)],
+        stop_children=True,
+    )
+    assert _rows_of(tenant, done).status == "charged"  # made: keeps its own (P2)
+    assert _rows_of(tenant, failed).status == "refunded"  # never delivered: back
+    assert _rows_of(tenant, made.part_ids[0]).status == "refunded"  # an AI part: back
+    assert _rows_of(tenant, made.part_ids[1]).status == "charged"  # an approval charge: kept
+    assert _rows_of(tenant, made.block_ids[0]).status == "charged"  # the avatar: untouched
+
+
 # -- 4. approving: avatar seconds and parts together, all or nothing ------------------------
 
 

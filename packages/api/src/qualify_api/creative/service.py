@@ -3627,9 +3627,13 @@ class ContentService:
                     # review of m-25354788: the revisions to give back are read HERE, under
                     # the children's lock — an «Intentar de nuevo» that charged r+1 before
                     # this write would otherwise keep its charge (the caller read r). Every
-                    # preview still charged of a child of the Clip comes back, in this same
+                    # preview still charged of an AI PART of the Clip comes back, in this same
                     # transaction (idempotent: only a `charged` row turns; an avatar's weight-0
-                    # row is never touched)
+                    # row is never touched). Only AI parts — `media->'part'`, the criterion of
+                    # `PostgresAiPartsStore.parts_of`: a character scene already made keeps its
+                    # own charge (P2, `character_scene.py`; the scenes' vendor-undelivered ones
+                    # come back through `give_back`). And never an approval charge
+                    # (`videos = 0`): the owner pays those by approving
                     from qualify_api.creative.creations import (  # noqa: PLC0415
                         refund_in_session,
                     )
@@ -3642,8 +3646,10 @@ class ContentService:
                         text("""
                         SELECT cc.draft_id, cc.revision FROM creation_charges cc
                         JOIN content_drafts c ON c.id = cc.draft_id
+                        JOIN content_briefs b ON b.id = c.brief_id
                         WHERE c.parent_draft_id = :d AND cc.status = 'charged'
-                          AND (cc.previews > 0 OR cc.weight > 0)
+                          AND (cc.previews > 0 OR cc.weight > 0) AND cc.videos = 0
+                          AND jsonb_typeof(b.media->'part') = 'object'
                     """),
                         {"d": draft.id},
                     ).all()
