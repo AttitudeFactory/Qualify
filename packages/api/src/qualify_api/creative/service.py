@@ -706,7 +706,9 @@ class ContentRepository(Protocol):
 
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None: ...
 
-    def draft_for_try(self, *, tenant_id: UUID, try_key: UUID) -> DraftRecord | None: ...
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None: ...
 
     def live_tries(
         self, *, tenant_id: UUID, brand_id: UUID, since: datetime
@@ -1151,11 +1153,15 @@ class PostgresContentRepository:
                 select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == request_key)
             )
 
-    def draft_for_try(self, *, tenant_id: UUID, try_key: UUID) -> DraftRecord | None:
-        """m-25205601: the «Probar esta parte» draft made with `try_key`, if any."""
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None:
+        """m-25205601: the brand's «Probar esta parte» draft made with `try_key`, if any."""
         with tenant_session(tenant_id) as session:
             row = session.scalar(
-                select(orm.ContentDraft).where(orm.ContentDraft.try_key == try_key)
+                select(orm.ContentDraft).where(
+                    orm.ContentDraft.try_key == try_key, orm.ContentDraft.brand_id == brand_id
+                )
             )
             return _draft_record(row) if row is not None else None
 
@@ -4168,7 +4174,7 @@ class ContentService:
         elif kept is not None:
             # the copy the kept slides were made with — never written (nor paid) again
             stage = (list(kept.variants), [], Decimal(0), kept.copy_passed)
-        elif draft.parent_draft_id is not None:
+        elif draft.parent_draft_id is not None or draft.try_key is not None:
             # VE-08: a part of a video by parts asks Claude nothing — it carries one of
             # its parent's texts (cost 0), which its approval with the parent selects
             stage = self._inherited_copy(tenant_id, draft, brief)
@@ -4294,6 +4300,24 @@ class ContentService:
         parent_brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=parent.brief_id)
         return parent_brief is not None and parent_brief.kind is ContentKind.CLIP
 
+    @staticmethod
+    def _part_without_text() -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool]:
+        """The empty text of an AI part made before its Clip has one (`clip_ai_part_without_text`):
+        no vendor call, no usage row, cost 0."""
+        empty = VariantWrite(
+            ordinal=0,
+            copy={"hook": "", "caption": "", "script": ""},
+            fidelity={
+                "passed": True,
+                "hard_failures": [],
+                "inherited_from": None,
+                "clip_ai_part_without_text": True,
+            },
+            model_id="none",
+            model_revision=None,
+        )
+        return [empty], [], Decimal(0), True
+
     def _inherited_copy(
         self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief | None = None
     ) -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool]:
@@ -4301,7 +4325,11 @@ class ContentService:
         merged over it), with the provenance of the call that wrote it. No vendor call,
         no usage row, cost 0. The parent's selected text when it has one, else its first
         that passed the hard rules."""
-        assert draft.parent_draft_id is not None
+        if draft.parent_draft_id is None:
+            # m-25205601: a «Probar esta parte» try has no parent and no text to carry — it
+            # takes the same empty one a Clip's AI part takes: no vendor call, cost 0
+            assert draft.try_key is not None
+            return self._part_without_text()
         parent = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft.parent_draft_id)
         variants = self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.parent_draft_id)
         chosen = next(
@@ -4354,19 +4382,7 @@ class ContentService:
             # m-25129406 (ADR 50 §13): a «parte con IA» of a Clip is made before its Clip
             # has a text, and is never published alone — the Clip carries the text. It
             # takes an empty one: no vendor call, cost 0.
-            empty = VariantWrite(
-                ordinal=0,
-                copy={"hook": "", "caption": "", "script": ""},
-                fidelity={
-                    "passed": True,
-                    "hard_failures": [],
-                    "inherited_from": None,
-                    "clip_ai_part_without_text": True,
-                },
-                model_id="none",
-                model_revision=None,
-            )
-            return [empty], [], Decimal(0), True
+            return self._part_without_text()
         if chosen is None:
             # `create_parts` refuses a parent without its text: a broken invariant
             raise ValueError(f"part {draft.id}: its video by parts has no text to carry")
@@ -6229,6 +6245,8 @@ class ContentService:
         (`create_draft` charges and refuses as any creation). The expired one stays as it
         was: nothing is charged for it."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if record.try_key is not None:
+            raise TryNotAPiece()  # m-25205601: a try is not a piece to make again
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft_id} has no readable brief")

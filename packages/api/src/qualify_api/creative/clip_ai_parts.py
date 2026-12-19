@@ -1281,7 +1281,7 @@ class ClipAiPartsService(ClipAvatarService):
         references = _references_of(brief)
         self._refuse_unmakable(brief, (planned,))
         repo = self._content.repository
-        known = repo.draft_for_try(tenant_id=tenant_id, try_key=try_key)
+        known = repo.draft_for_try(tenant_id=tenant_id, brand_id=brand_id, try_key=try_key)
         if known is not None:
             return self._tried(tenant_id, known)
         prepared_parts = self._prepare_ai_parts(
@@ -1308,7 +1308,7 @@ class ClipAiPartsService(ClipAvatarService):
 
         def write() -> list[UUID]:
             # under the lock: the same key again, or a live try of the same part
-            again = repo.draft_for_try(tenant_id=tenant_id, try_key=try_key)
+            again = repo.draft_for_try(tenant_id=tenant_id, brand_id=brand_id, try_key=try_key)
             if again is not None:
                 outcome.append(self._tried(tenant_id, again))
                 return []

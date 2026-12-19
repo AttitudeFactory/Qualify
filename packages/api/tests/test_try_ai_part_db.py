@@ -147,8 +147,9 @@ def test_another_business_sees_no_try(monkeypatch: pytest.MonkeyPatch) -> None:
     made = _try(world, try_key=key)
     repo = PostgresContentRepository()
     stranger = uuid4()
-    assert repo.draft_for_try(tenant_id=tenant, try_key=key) is not None
-    assert repo.draft_for_try(tenant_id=stranger, try_key=key) is None
+    assert repo.draft_for_try(tenant_id=tenant, brand_id=brand, try_key=key) is not None
+    assert repo.draft_for_try(tenant_id=stranger, brand_id=brand, try_key=key) is None
+    assert repo.draft_for_try(tenant_id=tenant, brand_id=uuid4(), try_key=key) is None
     since = datetime.now(UTC) - timedelta(days=7)
     assert [r.id for r, _ in repo.live_tries(tenant_id=tenant, brand_id=brand, since=since)] == [
         made.draft_id

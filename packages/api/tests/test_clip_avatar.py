@@ -179,9 +179,12 @@ class BlockRepo(InMemoryRepository):
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None:
         return self.keys.get(request_key)
 
-    def draft_for_try(self, *, tenant_id: UUID, try_key: UUID) -> DraftRecord | None:
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None:
         draft_id = self.tries.get(try_key)
-        return self.drafts.get(draft_id) if draft_id is not None else None
+        found = self.drafts.get(draft_id) if draft_id is not None else None
+        return found if found is not None and found.brand_id == brand_id else None
 
     def live_tries(
         self, *, tenant_id: UUID, brand_id: UUID, since: datetime

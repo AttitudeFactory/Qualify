@@ -7,7 +7,11 @@ hand. Every list, counter and by-id lookup of a piece says `creative.pieces.top_
 place. The few places that may say it by hand are listed here, each with its reason; a new
 one must be added here on purpose, not by accident (the retention purge and a Clip's
 `COALESCE(parent_draft_id, id)` root deliberately never filter, so an expired try is purged
-like any draft)."""
+like any draft).
+
+What it sees: only SQL text and ORM filters. The decisions made in Python on a draft
+(`parent_draft_id is None` in `check_part_link`, `_purged_meanwhile`, the retry of a video by
+parts…) are invisible to it and were reviewed by hand."""
 
 from __future__ import annotations
 

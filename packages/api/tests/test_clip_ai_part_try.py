@@ -226,6 +226,39 @@ def test_failed_try_gives_back(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == ["scenes", "parts"]
 
 
+def test_a_try_asks_claude_nothing_when_it_is_made() -> None:
+    """A try has no parent and no text to carry: it takes the empty text of a Clip's AI part —
+    no copy call, cost 0 — instead of paying Claude for a text nobody shows."""
+    world = _world()
+    made = _try(world)
+    router = world.content._router  # noqa: SLF001
+    before = len(router.requests)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.draft_id)
+    assert len(router.requests) == before == 0
+    assert world.repo.drafts[made.draft_id].status == GENERATED
+    (variant,) = world.repo.variants_for(tenant_id=TENANT_ID, draft_id=made.draft_id)
+    assert variant.copy["hook"] == "" and variant.fidelity["clip_ai_part_without_text"] is True
+
+
+def test_a_try_is_not_made_again_as_a_piece() -> None:
+    """`recreate` («Crearla otra vez») refuses a try before anything is created or charged."""
+    world = _world()
+    made = _try(world)
+    rows = dict(_price_rows(world))
+    with pytest.raises(TryNotAPiece):
+        world.content.recreate(tenant_id=TENANT_ID, draft_id=made.draft_id, user_id=USER_ID)
+    assert len(world.repo.drafts) == 1 and _price_rows(world).keys() == rows.keys()
+
+
+def test_another_brand_never_finds_the_try_by_its_key() -> None:
+    world = _world()
+    made = _try(world)
+    key = world.repo.drafts[made.draft_id].try_key
+    assert key is not None
+    assert world.repo.draft_for_try(tenant_id=TENANT_ID, brand_id=BRAND_ID, try_key=key)
+    assert world.repo.draft_for_try(tenant_id=TENANT_ID, brand_id=uuid4(), try_key=key) is None
+
+
 def test_try_cannot_be_approved() -> None:
     """D8: neither approved nor regenerated on its own; nothing written or charged."""
     world = _world()

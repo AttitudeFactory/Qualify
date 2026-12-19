@@ -59,7 +59,9 @@ def _is_part(job: JobContext) -> bool:
         with tenant_session(job.tenant_id) as session:
             return bool(
                 session.execute(
-                    text("SELECT parent_draft_id IS NOT NULL FROM content_drafts WHERE id=:d"),
+                    text(
+                        "SELECT parent_draft_id IS NOT NULL OR try_key IS NOT NULL FROM content_drafts WHERE id=:d"
+                    ),
                     {"d": job.draft_id},
                 ).scalar()
             )
@@ -221,7 +223,7 @@ class PipelineExecutor:
             UPDATE creative_pipeline_steps SET error=:error
             WHERE job_id=:j AND error='submitting'
               AND EXISTS (SELECT 1 FROM content_drafts d
-                          WHERE d.id=:d AND d.parent_draft_id IS NOT NULL)
+                          WHERE d.id=:d AND (d.parent_draft_id IS NOT NULL OR d.try_key IS NOT NULL))
             RETURNING step
         """),
             {"j": job.job_id, "d": job.draft_id, "error": error},
