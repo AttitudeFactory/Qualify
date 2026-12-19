@@ -33,7 +33,8 @@ import logging
 import os
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -178,6 +179,7 @@ EXTEND_MANIFEST = "extend-source.json"
 
 #: The statuses of a previous part whose vista previa can be continued.
 _SHOWN = frozenset({"generated", "rejected", "approved"})
+_MAKING = "drafting"
 
 
 def extend_available() -> bool:
@@ -317,6 +319,17 @@ class PreviousLookup:
 
     state: Literal["ready", "waiting", "missing"]
     source: PreviousPart | None = None
+    #: m-25205601 (D15): what the owner reads when the part fails for a `missing` previous
+    #: part that was a try which did not come out (None: the usual text of a failed part)
+    detail: str | None = None
+
+
+#: m-25205601 (D15): a «Sigue a la anterior» try whose previous try failed, was purged or
+#: expired fails without calling the provider; its vista previa is given back.
+PREVIOUS_TRY_FAILED_TEXT = (
+    "La parte anterior no salió, así que esta tampoco se pudo hacer. "
+    "No se descontó nada de tu plan."
+)
 
 
 def pick_previous(
@@ -359,9 +372,34 @@ def pick_previous(
     )
 
 
+def pick_previous_of_try(
+    index: int,
+    previous: SiblingPart | None,
+    *,
+    expired: bool = False,
+    now: float | None = None,
+) -> PreviousLookup:
+    """m-25205601 (D14, D15): the file a «Sigue a la anterior» TRY (no Clip yet) continues —
+    the try named by its `media.part.follows_try`, read as the one part right before `index`.
+    Still being made: `waiting`. Made: `ready` like any previous part (`pick_previous`).
+    Failed, purged, expired, removed or gone: `missing` WITH the owner's text, so the part
+    fails without calling the provider and its vista previa goes back. Pure."""
+    if previous is None or previous.removed or previous.purged or expired:
+        return PreviousLookup("missing", detail=PREVIOUS_TRY_FAILED_TEXT)
+    if previous.status == _MAKING:
+        return PreviousLookup("waiting")
+    if previous.status not in _SHOWN:
+        return PreviousLookup("missing", detail=PREVIOUS_TRY_FAILED_TEXT)
+    return pick_previous(index, [replace(previous, index=index - 1)], now=now)
+
+
 class DbPreviousParts:
     """`media.PreviousParts` over Postgres, always as the owning tenant (`tenant_session`,
-    RLS): a part of another business reads as missing."""
+    RLS): a part of another business reads as missing.
+
+    m-25205601 (D14): a «Sigue a la anterior» TRY has no parent yet — its previous part is the
+    try its brief names (`media.part.follows_try`); once a Clip adopts both, the usual
+    lookup among siblings finds the same draft and the same file."""
 
     def __call__(self, *, tenant_id: UUID, draft_id: UUID) -> PreviousLookup:
         with tenant_session(tenant_id) as session:
@@ -369,8 +407,12 @@ class DbPreviousParts:
                 session.execute(
                     text("""
                     SELECT c.part_index, c.parent_draft_id,
-                           p.media_purged_at IS NOT NULL AS parent_purged
-                    FROM content_drafts c JOIN content_drafts p ON p.id = c.parent_draft_id
+                           p.media_purged_at IS NOT NULL AS parent_purged,
+                           cb.media->'part'->>'follows_try' AS follows_try,
+                           cb.media->'part'->>'index' AS own_index
+                    FROM content_drafts c
+                    JOIN content_briefs cb ON cb.id = c.brief_id
+                    LEFT JOIN content_drafts p ON p.id = c.parent_draft_id
                     WHERE c.id = :d
                     """),
                     {"d": draft_id},
@@ -378,7 +420,13 @@ class DbPreviousParts:
                 .mappings()
                 .first()
             )
-            if me is None or me["part_index"] is None:
+            if me is None:
+                return PreviousLookup("missing")
+            if me["parent_draft_id"] is None:
+                if me["follows_try"] is None or me["own_index"] is None:
+                    return PreviousLookup("missing")
+                return self._of_try(session, UUID(str(me["follows_try"])), int(me["own_index"]))
+            if me["part_index"] is None:
                 return PreviousLookup("missing")
             rows = (
                 session.execute(
@@ -417,6 +465,50 @@ class DbPreviousParts:
             int(me["part_index"]), siblings, parent_purged=bool(me["parent_purged"])
         )
 
+    @staticmethod
+    def _of_try(session: Session, previous_id: UUID, index: int) -> PreviousLookup:
+        """The try right before a loose «Sigue a la anterior» try, read in the caller's
+        session (RLS: another business's reads as gone)."""
+        from qualify_api.creative.clip_ai_parts import CLIP_AI_PART_TRY_TTL  # noqa: PLC0415
+
+        row = (
+            session.execute(
+                text("""
+                SELECT c.id, c.status, c.created_at, c.parent_draft_id,
+                       c.part_removed_at IS NOT NULL AS removed,
+                       c.media_purged_at IS NOT NULL AS purged,
+                       a.id AS asset_id, a.params
+                FROM content_drafts c
+                LEFT JOIN LATERAL (
+                    SELECT id, params FROM image_assets a
+                    WHERE a.draft_id = c.id AND a.version_id = c.active_version_id
+                      AND a.media_type = 'video'
+                    ORDER BY a.position, a.created_at LIMIT 1
+                ) a ON true
+                WHERE c.id = :p
+                """),
+                {"p": previous_id},
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return pick_previous_of_try(index, None)
+        # a try still loose has its days (D17); one a Clip adopted lives as long as the Clip
+        expired = row["parent_draft_id"] is None and (
+            row["created_at"] + CLIP_AI_PART_TRY_TTL < datetime.now(UTC)
+        )
+        previous = SiblingPart(
+            index=index - 1,
+            draft_id=row["id"],
+            status=str(row["status"]),
+            removed=bool(row["removed"]),
+            purged=bool(row["purged"]),
+            asset_id=row["asset_id"],
+            params=row["params"] if isinstance(row["params"], Mapping) else None,
+        )
+        return pick_previous_of_try(index, previous, expired=expired)
+
 
 def release_next_extend(session: Session, child_id: UUID) -> None:
     """VE-13 `waiting_previous`: a part settled (its vista previa made or failed, another
@@ -449,8 +541,33 @@ def release_next_extend(session: Session, child_id: UUID) -> None:
     )
 
 
+def release_next_try_extend(session: Session, try_id: UUID) -> None:
+    """m-25205601 (D15): a try settled (made or failed) — the «Sigue a la anterior» TRY that
+    follows it (`media.part.follows_try`), still being made, runs its preparation again: with
+    the previous file there it is sent, with the previous try failed it fails (no call to the
+    provider) and its vista previa goes back, otherwise it waits again. The twin of
+    `release_next_extend` for tries, in the caller's transaction; never touches a part
+    already made."""
+    session.execute(
+        text("""
+        INSERT INTO creative_pipeline_runs AS r
+            (tenant_id, draft_id, revision, phase, pipeline_version)
+        SELECT n.tenant_id, n.id, n.revision, 'generation', n.pipeline_version
+        FROM content_drafts n
+        JOIN content_briefs nb ON nb.id = n.brief_id
+        WHERE n.status = 'drafting' AND n.part_removed_at IS NULL
+          AND nb.media->'part'->>'mode' = 'extend'
+          AND nb.media->'part'->>'follows_try' = :previous
+        ON CONFLICT (tenant_id, draft_id, revision, phase)
+        DO UPDATE SET dirty_version = r.dirty_version + 1
+        """),
+        {"previous": str(try_id)},
+    )
+
+
 __all__ = [
     "EXTEND_MANIFEST",
+    "PREVIOUS_TRY_FAILED_TEXT",
     "EXTEND_OUTPUT_SWITCH",
     "EXTEND_OWN_AUDIO_TAIL_MAX_S",
     "EXTEND_OWN_END_SLACK_S",
@@ -478,6 +595,8 @@ __all__ = [
     "own_tail_seconds",
     "own_video_ends",
     "pick_previous",
+    "pick_previous_of_try",
     "release_next_extend",
+    "release_next_try_extend",
     "source_key",
 ]

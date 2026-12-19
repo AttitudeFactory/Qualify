@@ -6993,8 +6993,11 @@ class MediaProducer:
         source = lookup.source
         if lookup.state != "ready" or source is None:
             logger.error("part %s: «Sigue a la anterior» has no part before it", draft_id)
+            # m-25205601 (D15): a try whose previous try did not come out says so
             raise _MediaFailed(
-                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw="no previous part"
+                FailureReason.PART_FAILED.value,
+                lookup.detail or PART_FAILED_TEXT,
+                raw="no previous part",
             )
         if not owned_by(tenant_id, source.key) or f"/{source.draft_id}/" not in source.key:
             logger.error("part %s: the previous part's file is not its own", draft_id)

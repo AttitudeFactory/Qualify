@@ -1772,6 +1772,13 @@ class PostgresContentRepository:
                 draft.status = new_status
                 draft.failure_reason = failure_reason
                 draft.failure_detail = failure_detail
+            if draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): a try settled — the «Sigue a la anterior» try that
+                # follows it, still waiting, runs its preparation again
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
@@ -1804,6 +1811,12 @@ class PostgresContentRepository:
                 raise UnknownDraft(str(draft_id))
             draft.status = new_status
             draft.failure_reason = failure_reason
+            if new_status == FAILED and draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): the «Sigue a la anterior» try after it fails with it
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if new_status == FAILED and draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
