@@ -116,6 +116,7 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
 )
 from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, queue_on_or_off
 from qualify_api.creative.video_pipeline.ai_parts import (
     AI_CHILDREN_MAX,
     PartReferences,
@@ -199,6 +200,9 @@ CLIP_AI_PART_TRY_TTL = timedelta(days=5)
 AI_PART_TRY_CHAIN_MAX = 2
 AI_PART_TRY_CHAIN_TOO_LONG = "ai_part_try_chain_too_long"
 AI_PART_TRY_QUOTE_CHANGED = "ai_part_try_quote_changed"
+#: m-25205601 (Deivid, 2026-12-19): with the queue off the parts would be made in a thread of the
+#: screen's process, charged but out of the worker's hands — refused before anything is charged
+QUEUE_OFF_CODE = "queue_off"
 #: the derived keys of the links a touch makes behind the touched one (D20)
 TRY_CHAIN_NAMESPACE = UUID("4f1c2b7e-2512-4940-8a6c-251294060002")
 TRY_CHAIN_HINT = "Esta parte sigue a la anterior, así que la probamos también."
@@ -253,13 +257,14 @@ class AiPartTry:
 
 @dataclass(frozen=True)
 class TryChainRefusal:
-    """A touch that needs more tries than `AI_PART_TRY_CHAIN_MAX`: `first_untried` is the
-    number the editor shows on the first part of the stretch with no try (the one to try first,
-    which never needs more than one)."""
+    """Why a touch cannot be made, read for free: more tries than `AI_PART_TRY_CHAIN_MAX`
+    (`first_untried` is the number the editor shows on the first part of the stretch with no
+    try — the one to try first, which never needs more than one), or the generation queue
+    being off (`queue_off`, no `first_untried`)."""
 
     code: str
     text: str
-    first_untried: int
+    first_untried: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1284,6 +1289,7 @@ class ClipAiPartsService(ClipAvatarService):
         brief, plan = self._prepare_recipe(
             tenant_id=tenant_id, brand_id=brand_id, brief=brief, placements=placements
         )
+        self._refuse_without_queue()
         references = _references_of(brief)
         planned = planned_parts(brief)
         if not planned:
@@ -1479,6 +1485,7 @@ class ClipAiPartsService(ClipAvatarService):
             entry_at=entry_at,
             placements=tuple(avatar_blocks),
         )
+        self._refuse_without_queue()
         repo = self._content.repository
         known = repo.draft_for_try(tenant_id=tenant_id, brand_id=brand_id, try_key=try_key)
         if known is not None:
@@ -1616,6 +1623,8 @@ class ClipAiPartsService(ClipAvatarService):
             entry_at=entry_at,
             placements=tuple(avatar_blocks),
         )
+        if not queue_on_or_off():
+            return TryQuote(None, refusal=TryChainRefusal(QUEUE_OFF_CODE, QUEUE_OFF_TEXT))
         prepared = self._try_prepare(
             tenant_id=tenant_id,
             brand_id=brand_id,
@@ -1693,6 +1702,15 @@ class ClipAiPartsService(ClipAvatarService):
                 )
             )
         return _PreparedTry(prepared_parts.prepared, tuple(fingerprints))
+
+    @staticmethod
+    def _refuse_without_queue() -> None:
+        """«Crear» with AI parts or avatars, and «Probar esta parte», charge and then generate;
+        with the queue off that would run in a thread of the screen's process, out of the
+        worker's hands. Refused before anything is written or charged (a malformed switch
+        counts as off)."""
+        if not queue_on_or_off():
+            raise ClipAiPartsRefused(QUEUE_OFF_CODE, QUEUE_OFF_TEXT, raw="the queue is off")
 
     @staticmethod
     def _refuse_chain(walk: ChainWalk, links: Sequence[PlannedPart]) -> None:
@@ -2145,6 +2163,7 @@ __all__ = [
     "AI_PART_TRY_CHAIN_MAX",
     "AI_PART_TRY_CHAIN_TOO_LONG",
     "AI_PART_TRY_QUOTE_CHANGED",
+    "QUEUE_OFF_CODE",
     "TRY_CHAIN_HINT",
     "TRY_CHAIN_NAMESPACE",
     "ChainWalk",

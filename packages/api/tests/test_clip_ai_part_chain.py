@@ -656,3 +656,42 @@ def test_a_reordered_chain_is_taken_and_its_places_rewritten() -> None:
     clip = _create(world, moved)
     assert clip.part_ids == made.chain
     assert _follows(world, made.chain[1]) == made.chain[0]
+
+
+# ---------------------------------------------------------------------------
+# the generation queue off: charged work would run in the screen's own process
+
+
+@pytest.mark.parametrize("value", ["inline", "", "nope"])
+def test_queue_off_refuses_before_writing_or_charging(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """«Probar esta parte» and «Crear» with AI parts, with the queue off (the default `inline`,
+    or a malformed switch, which fails closed): refused before any row or charge."""
+    from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, SWITCH
+
+    monkeypatch.setenv(SWITCH, value)
+    world = _world()
+    brief = _chain()
+    with pytest.raises(cap.ClipAiPartsRefused) as touched:
+        _try(world, brief, 1)
+    with pytest.raises(cap.ClipAiPartsRefused) as created:
+        _create(world, brief)
+    for refused in (touched, created):
+        assert refused.value.code == cap.QUEUE_OFF_CODE == "queue_off"
+        assert refused.value.owner_message == QUEUE_OFF_TEXT
+    assert QUEUE_OFF_TEXT == (
+        "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. "
+        "Inténtalo más tarde."
+    )
+    quote = _quote(world, brief, 1)
+    assert quote.previews is None and quote.refusal is not None
+    assert quote.refusal.code == "queue_off" and quote.refusal.text == QUEUE_OFF_TEXT
+    _nothing_written(world)
+
+
+def test_queue_on_changes_nothing() -> None:
+    world = _world()
+    made = _try(world, _chain(), 1)
+    assert made.charged_previews == 2
+    assert _quote(world, _chain(), 1).refusal is None

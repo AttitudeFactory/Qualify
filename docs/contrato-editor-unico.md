@@ -540,6 +540,7 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 | Qué | Código | Texto para el dueño |
 |---|---|---|
 | Más de 2 pruebas por hacer en un toque | `ai_part_try_chain_too_long` | Primero prueba la parte N; después podrás probar esta. |
+| La cola de generación está apagada (`QUALIFY_CREATIVE_DISPATCHER` no es `queue`, o tiene un valor inválido): vale para «Probar esta parte» y para «Crear» con partes con IA o avatares, que se rechazan antes de escribir o cobrar; `try_quote` la devuelve como `refusal` para esconder el botón | `queue_off` | Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde. (el texto vive en `queue_dispatch.QUEUE_OFF_TEXT`; la pantalla lo importa de ahí) |
 | El costo ya no es el que mostró la pantalla | `ai_part_try_quote_changed` | El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar. (con 1: «ahora es 1 vista previa») |
 | La anterior no salió (la prueba falla sola) | `part_failed` | La parte anterior ya no está disponible, así que esta no se pudo hacer. No se descontó nada de tu plan. |
 
