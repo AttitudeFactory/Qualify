@@ -37,6 +37,7 @@ says it, contract §3.3). What already exists is reused, never copied: `part_edi
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Mapping, Sequence
@@ -450,9 +451,9 @@ def guide_problems(
 
 #: The panel's control (design 02).
 SECONDS_LABEL = "Cuánto dura en tu video"
-#: ED-07: before «Crear» its seconds change here only (whole seconds; the track's handles
-#: of an AI part come with its trim after creating, PR 8).
-SECONDS_HELP = "De 1 a 10 s."
+#: m-25205615 (D9): before «Crear» the seconds change here and with the two bars of the
+#: part on the timeline (whole seconds, 1 s a step).
+SECONDS_HELP = "De 1 a 10 s. También puedes arrastrar sus barras en la línea de tiempo."
 MINUS_LABEL = "− 1 s"
 PLUS_LABEL = "+ 1 s"
 #: Design D9 / 02B: a part under 4 s is made at 4 and uses 4 s of the month.
@@ -460,11 +461,10 @@ SHORT_PART_NOTE = (
     f"Se crea de {PART_GENERATION_MIN_SECONDS} s y usa {PART_GENERATION_MIN_SECONDS} s de "
     "tu mes. Cuando esté lista, eliges qué {n} s usar arrastrando sus barras."
 )
-#: Why «− 1 s» / «+ 1 s» is off. «Tu video pasaría de 60 s.» is the design's (03D);
-#: the 1 s and 10 s ones are proposed here (pending ux-designer).
-MINUS_OFF = "Una parte con IA dura al menos 1 s."
-PLUS_OFF_MAX = "Una parte con IA dura 10 s como máximo."
-PLUS_OFF_CLIP = "Tu video pasaría de 60 s."
+#: Why «− 1 s» / «+ 1 s» is off (signed, `docs/mockups/tiradores-parte-ia/notas.md`).
+MINUS_OFF = "1 s es lo mínimo."
+PLUS_OFF_MAX = "Una parte con IA dura hasta 10 s."
+PLUS_OFF_CLIP = "Tu video pasaría de 60 s. Acorta otra parte para darle más."
 
 
 def clamp_seconds(raw: object, *, default: int = SECONDS_DEFAULT) -> int:
@@ -511,6 +511,206 @@ def seconds_control(seconds: int, clip_seconds: float) -> dict[str, str]:
         "plus_reason": plus,
         "note": short_part_note(value),
     }
+
+
+# -- the two bars of a part not created yet (m-25205615, D9, «antes de crear») ----------
+
+#: What a screen reader says of each bar: its name, its value and how to use it.
+HANDLE_NAMES: Final[Mapping[str, str]] = {
+    "start": "Cuánto dura la parte con IA {n} (tirador de inicio)",
+    "end": "Cuánto dura la parte con IA {n} (tirador de final)",
+}
+HANDLE_VALUE = "{n} s, de {desde} a {hasta} de tu video"
+#: …the hidden help the bars name in `aria-describedby`, and the bubble's words over a bar
+#: while it moves (the script only fills the numbers in): `ui.timeline_vm`'s, which draws
+#: them.
+HANDLE_HELP: Final = timeline_vm.AI_SECONDS_HELP
+HANDLE_HELP_ID: Final = timeline_vm.AI_SECONDS_HELP_ID
+BUBBLE: Final = timeline_vm.AI_BUBBLE
+BUBBLE_SHORT: Final = timeline_vm.AI_BUBBLE_SHORT
+BUBBLE_TEN: Final = timeline_vm.AI_BUBBLE_TEN
+BUBBLE_ROOM: Final = timeline_vm.AI_BUBBLE_ROOM
+BUBBLE_MIN: Final = timeline_vm.AI_BUBBLE_MIN
+#: What the script reports of a bar (`drop_clip_block`'s `what`): released ("start" /
+#: "end": the new seconds, joins judged at once), one key ("step": the seconds it takes the
+#: bar to, joins left as they are), Escape ("undo": back to the value it had when the keys
+#: began) and the focus leaving ("settle-start" / "settle-end": the joins are judged now,
+#: on that side).
+HANDLE_RELEASE: Final = ("start", "end")
+HANDLE_STEP: Final = "step"
+HANDLE_UNDO: Final = "undo"
+HANDLE_SETTLE: Final[Mapping[str, str]] = {"settle-start": "start", "settle-end": "end"}
+#: D9 P1 = B: the START bar moves the border with the block before. ONE event carries both
+#: changes — the part's new seconds; the block before gets the difference: "edge" (released:
+#: the joins are judged at once) and "edge-step" (a key: judged when the focus leaves).
+HANDLE_EDGE: Final = "edge"
+HANDLE_EDGE_STEP: Final = "edge-step"
+HANDLE_WHATS: Final = frozenset(
+    {*HANDLE_RELEASE, HANDLE_STEP, HANDLE_UNDO, *HANDLE_SETTLE, HANDLE_EDGE, HANDLE_EDGE_STEP}
+)
+
+# -- the border with the block before (D9 P1 = B, 2026-12-19) ----------------------------
+
+#: Why the start bar is off: the block before cannot give or take seconds — and the next
+#: step: the end bar lengthens this part. `{name}` is the block as the live lines name it
+#: («La parte con IA 1», «El video 2»).
+EDGE_OFF_CREATED: Final = "{name} ya está creada. Para alargar esta, usa la barra del final."
+EDGE_OFF_OTHER: Final = "{name} no cambia de largo. Para alargar esta, usa la barra del final."
+#: Why the bar stops at a limit of the block before: (it cannot get shorter, it cannot get
+#: longer) by kind of block, the block named.
+EDGE_WHY: Final[Mapping[str, tuple[str, str]]] = {
+    "photo": (
+        "{name} ya está en su mínimo, 1 s",
+        "{name} ya está en su máximo, 5 s",
+    ),
+    "video": (
+        "{name} ya no se puede acortar más",
+        "{name} ya no tiene más para mostrar",
+    ),
+    "ai": (
+        "{name} ya está en su mínimo, 1 s",
+        "{name} ya está en su máximo, 10 s",
+    ),
+}
+
+
+def capital(text: str) -> str:
+    """The first letter in capitals («la foto 1» → «La foto 1»)."""
+    return text[:1].upper() + text[1:]
+
+
+def edge_off(template: str, label: str) -> str:
+    """The reason a start bar is off, the block before named by its track `label`."""
+    return template.format(name=capital(the_block(label)))
+
+
+#: The live line when the border moved: «La parte con IA 2 dura 7 s y la foto 1 quedó en 3 s.»
+EDGE_LINE: Final = "La parte con IA {n} dura {s} s y {other} quedó en {t} s."
+
+
+def edge_data(
+    kind: str,
+    block_id: str,
+    now: float,
+    low: float,
+    high: float,
+    label: str = "",
+) -> dict[str, Any]:
+    """What the script needs of the block before an AI part: its id, the seconds it has now
+    (`len`, on the track) and how many WHOLE seconds it may lose (`lose`, down to `low`) or
+    gain (`gain`, up to `high`), with the words for each limit (`whyMin`, `whyMax`) naming
+    the block by its track `label` («Foto 1»)."""
+    lose = max(math.floor(now - low + 1e-6), 0)
+    gain = max(math.floor(high - now + 1e-6), 0)
+    name = capital(the_block(label)) if label else "La parte de antes"
+    why_min, why_max = (w.format(name=name) for w in EDGE_WHY[kind])
+    return {
+        "id": block_id,
+        "len": round(float(now), 3),
+        "lose": lose,
+        "gain": gain,
+        "whyMin": why_min,
+        "whyMax": why_max,
+    }
+
+
+def edge_gain(seconds: int, want: int, edge: Mapping[str, Any]) -> int:
+    """How many seconds the part may GAIN (negative: lose) when asked for `want` seconds:
+    kept in 1…10 s, and inside what the block before may lose or gain. The same rule as
+    `assets/timeline-drag-core.js` `secondsEdge`; the server decides with it, whatever the
+    script said."""
+    lose = max(int(edge.get("lose") or 0), 0)
+    more = max(int(edge.get("gain") or 0), 0)
+    up = max(min(SECONDS_MAX - seconds, lose), 0)
+    down = max(min(seconds - SECONDS_MIN, more), 0)
+    return min(max(int(want) - int(seconds), -down), up)
+
+
+def edge_line(n: int, seconds: int, other: str, other_seconds: float) -> str:
+    """The live line after the border moved (`other`: «la foto 1», `the_block`)."""
+    shown = f"{round(other_seconds, 1):g}".replace(".", ",")
+    return EDGE_LINE.format(n=n, s=seconds, other=other, t=shown)
+
+
+#: The live lines when a bar is released (or, with the keyboard, left).
+HANDLES_LINE = "La parte con IA {n} dura {s} s."
+#: …and, when something comes after the part, that it slid (not said for the last block).
+HANDLES_SLID = " Lo que viene después se corrió."
+JOIN_CUT_LINE = (
+    "La unión con {other} pasó a «Corte»: en {s} s no cabe el {kind}. "
+    "Para volverlo a poner, alarga la parte."
+)
+
+
+def max_seconds(seconds: int, clip_seconds: float) -> int:
+    """The most a part of `seconds` may last now: 10 s, or what the video's 60 s leave
+    (`clip_seconds`: how long the whole video lasts now, this part included)."""
+    value = clamp_seconds(seconds)
+    room = max(math.floor(CLIP_MAX_SECONDS - clip_seconds + 1e-6), 0)
+    return max(min(SECONDS_MAX, value + room), value)
+
+
+def secs_handle_fields(
+    n: int,
+    seconds: int,
+    *,
+    start_s: float,
+    clip_seconds: float,
+    before_frames: int = 0,
+    after_frames: int = 0,
+    fps: int = 30,
+    free_frames: int = 0,
+    edge: Mapping[str, Any] | None = None,
+    off: str = "",
+) -> dict[str, str]:
+    """The row fields of a part not created yet that draw its two bars: both are sliders
+    of the part's whole seconds (1 to `max_seconds`) — the part does not move — with the
+    value text «5 s, de 0:04 a 0:09 de tu video». `secs_data` is what the script needs to
+    show the joins as they would be while a bar moves: the frames of the transition into
+    the part and into the next block, the rate and the frames a block keeps of its own.
+
+    D9 P1 = B (2026-12-19): the START bar of a part with a block before it moves the border
+    with that block. `edge` (`edge_data`: the block before, its seconds and how many it may
+    lose or gain) goes into `secs_data` for the script; `off` (why that block cannot give or
+    take seconds) turns the start bar off (`aria-disabled`, the reason as its tooltip). The
+    first block of the track has neither: its start bar keeps changing the seconds."""
+    value = clamp_seconds(seconds)
+    high = max_seconds(value, clip_seconds)
+    text = HANDLE_VALUE.format(n=value, desde=_clock(start_s), hasta=_clock(start_s + value))
+    data: dict[str, Any] = {
+        "before": max(int(before_frames), 0),
+        "after": max(int(after_frames), 0),
+        "fps": int(fps),
+        "free": max(int(free_frames), 0),
+    }
+    if edge and not off:
+        data["edge"] = dict(edge)
+    fields = {
+        "handles": "1",
+        "has_start": "1",
+        "secs_data": json.dumps(data, separators=(",", ":")),
+        "start_off": "true" if off else "",
+        "start_off_why": off,
+        "end_off": "",
+        "end_off_why": "",
+    }
+    for edge in ("start", "end"):
+        fields.update(
+            {
+                f"{edge}_handle": HANDLE_NAMES[edge].format(n=n),
+                f"{edge}_label": "",
+                f"{edge}_text": text,
+                f"{edge}_value": text,
+                f"{edge}_now": str(value),
+                f"{edge}_min": str(SECONDS_MIN),
+                f"{edge}_max": str(high),
+                f"{edge}_why": HANDLE_HELP_ID,
+            }
+        )
+    if off:
+        # a start bar that is off: `aria-describedby` points at its own reason (`ui/timeline.py`)
+        fields["start_why"] = f"q-tl-off-ai-{n}"
+    return fields
 
 
 # -- the block on the track (design §2) -------------------------------------------------
@@ -1334,14 +1534,42 @@ def row_fields(
     start_s: float,
     poster: str = "",
     has_product: bool = True,
+    clip_seconds: float | None = None,
+    before_frames: int = 0,
+    after_frames: int = 0,
+    fps: int = 30,
+    free_frames: int = 0,
+    state: PartState | str | None = None,
+    edge: Mapping[str, Any] | None = None,
+    off: str = "",
 ) -> dict[str, str]:
     """What an AI block's row of the track adds to `timeline_vm.media_blocks`' row: its
     name and panel title, its accessible name (`track_block`'s `aria`), its badge and
-    the mode's icon, its second line, its state and mark, its poster (`thumb`), and no
-    handles before «Crear» (its whole seconds change in its panel: `seconds_control`)."""
+    the mode's icon, its second line, its state and mark, its poster (`thumb`). A part
+    not created yet gets its two bars (`secs_handle_fields`) when the screen says how long
+    the video lasts now (`clip_seconds`); its whole seconds also change in its panel
+    (`seconds_control`). Without that, or once created, no handles."""
     n = int(item.get("ai_n") or 1)  # type: ignore[call-overload]
-    block = track_block(n, plan, start_s=start_s, poster=poster, has_product=has_product)
+    block = track_block(
+        n, plan, start_s=start_s, state=state, poster=poster, has_product=has_product
+    )
     mode = str(plan.get("mode") or "reference")
+    bars = (
+        secs_handle_fields(
+            n,
+            int(block["seconds"]),
+            start_s=start_s,
+            clip_seconds=clip_seconds,
+            before_frames=before_frames,
+            after_frames=after_frames,
+            fps=fps,
+            free_frames=free_frames,
+            edge=edge,
+            off=off,
+        )
+        if clip_seconds is not None and block["handles"] == "seconds"
+        else {}
+    )
     return {
         "label": block["name"],
         "name": block["aria"],
@@ -1358,6 +1586,7 @@ def row_fields(
         "ai_state_word": block["state_word"],
         "ai_state_icon": STATE_ICONS.get(block["state"], ""),
         "ai_tone": block["tone"],
+        **bars,
     }
 
 
@@ -1476,6 +1705,33 @@ def merge_shown(plan: Mapping[str, Any]) -> bool:
     return bool(plan.get("analysis_id")) and clamp_seconds(plan.get("seconds")) < 4
 
 
+def the_block(label: str) -> str:
+    """A block as the live line names it: «el video 2», «la foto 1», «la parte con IA 2»
+    (`label` is the timeline's «Video 2» / «Foto 1» / «Parte con IA 2»)."""
+    word = label[:1].lower() + label[1:]
+    return f"el {word}" if label.startswith("Video") else f"la {word}"
+
+
+def handles_line(n: int, seconds: int, *, last: bool = False) -> str:
+    """The live line when a bar of the part is released: «La parte con IA 2 dura 7 s. Lo
+    que viene después se corrió.» — without the second sentence when the part is the last
+    block of the video (`last`: nothing comes after it)."""
+    line = HANDLES_LINE.format(n=n, s=seconds)
+    return line if last else line + HANDLES_SLID
+
+
+def seconds_editable(state: PartState | str | None) -> bool:
+    """The bars change the whole seconds only while the part is not created — the same
+    criterion `track_block` uses to say `handles == "seconds"`."""
+    return _STATE_KEYS[state_of(state)] in SECONDS_HANDLES
+
+
+def join_cut_line(other: str, seconds: int, kind: str) -> str:
+    """«La unión con el video 2 pasó a «Corte»: en 1 s no cabe el fundido.» — `other`: the
+    block on the other side of the join as the timeline names it, `kind` the transition."""
+    return JOIN_CUT_LINE.format(other=other, s=seconds, kind=kind)
+
+
 def with_seconds(plan: Mapping[str, Any], seconds: int) -> dict[str, Any]:
     """The entry with whole `seconds` (1-10, clamped)."""
     return {**plan, "seconds": clamp_seconds(seconds)}
@@ -1576,6 +1832,16 @@ __all__ = [
     "review_cost_lines",
     "seconds_control",
     "same_moment",
+    "secs_handle_fields",
+    "capital",
+    "edge_data",
+    "edge_gain",
+    "edge_off",
+    "edge_line",
+    "max_seconds",
+    "handles_line",
+    "join_cut_line",
+    "the_block",
     "track_block",
     "try_line",
     "with_ai_name",

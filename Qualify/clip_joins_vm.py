@@ -318,6 +318,32 @@ def _fps() -> int:
         return _FPS_FALLBACK
 
 
+def frames_of(seconds: object) -> int:
+    """The frames `seconds` of overlap take at the speed step's rate (0 for nothing)."""
+    try:
+        return max(round(float(seconds or 0.0) * _fps()), 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def min_free_frames() -> int:
+    """The frames a block keeps of its own beside its transitions (the server's
+    `BLOCK_MIN_FREE_FRAMES`, 9 when it cannot be read)."""
+    try:
+        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            BLOCK_MIN_FREE_FRAMES,
+        )
+
+        return int(BLOCK_MIN_FREE_FRAMES)
+    except Exception:  # noqa: BLE001
+        return 9
+
+
+def rate() -> int:
+    """The rate the Clip's blocks are joined at (frames a second)."""
+    return _fps()
+
+
 def _server_use(use: contract.EffectUse) -> Any:
     from qualify_creative.schemas import EffectUse  # noqa: PLC0415
 

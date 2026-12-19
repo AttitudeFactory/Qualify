@@ -137,14 +137,14 @@ def test_agregar_puts_it_at_the_marker_and_opens_its_panel() -> None:
     assert row["seconds_text"] == "5 s"
     assert row["missing"] == "Falta contar qué pasa en la parte con IA 1."
     assert row["try_reason"] == ai_vm.TRY_OFF_LINE  # until PR 2
-    # the track's row: the AI block, its badge, its line, no handles
+    # the track's row: the AI block, its badge, its line, the two seconds bars (m-25205615)
     media_rows = [r for r in state.clip_tl_media_rows if r["kind"] == "ai"]
     (ai_row,) = media_rows
     assert ai_row["label"] == "Parte con IA 1"
     assert ai_row["ai_badge"] == "Nueva"
     assert ai_row["ai_state"] == "plan"
     assert ai_row["ai_secs"] == "5 s"
-    assert ai_row["handles"] == ""
+    assert ai_row["handles"] == "1"
     assert ai_row["name"] == "Parte con IA 1, Nueva, de 0:02 a 0:07, sin crear"
     # every row reads the same AI keys (the track's foreach)
     assert all("ai_state" in r for r in state._clip_tl_rows())

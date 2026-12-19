@@ -1456,8 +1456,8 @@ def test_the_points_hide_while_blocks_are_reordered() -> None:
 def test_the_points_under_the_handles_are_measured_again_after_a_trim() -> None:
     assets = Path(__file__).parent.parent / "assets"
     drag = (assets / "timeline-drag.js").read_text("utf-8")
-    release = drag.split("function trimRelease", 1)[1].split("\n  }\n", 1)[0]
-    assert release.count("remarkJoins(t.root)") == 2  # once answered, and on giving up
+    # (an AI part's seconds mark the joins once, when the handle is let go: that is run, not
+    # read, in `test_timeline_secs_rest_js.py`)
     assert "remarkJoins(d.root)" in drag.split("function clearOnRender", 1)[1]
     timeline = (assets / "timeline.js").read_text("utf-8")
     assert "markJoins: markJoins" in timeline

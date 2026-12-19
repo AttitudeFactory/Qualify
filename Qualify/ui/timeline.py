@@ -13,7 +13,8 @@ Anatomy (the proposal `.claude/epica-efectos-propuesta-linea-de-tiempo.md` §1, 
 **Phone** (the component narrower than 52rem — the step's 900 px of §1.4 minus its padding,
 measured on the component's own container, never the window): 1 s = 44 px, the tracks slide
 horizontally INSIDE their box (the page never scrolls sideways) and the playhead stays
-fixed at the centre; sliding the tracks moves the playhead. **Desktop**: the tracks fill
+fixed 1.5 rem from the left edge (the first block starts there); sliding the tracks moves
+the playhead. **Desktop**: the tracks fill
 the width, the track names show on the left, a click on the ruler moves the playhead.
 
 The playhead lives in the browser (`assets/timeline.js`): it is the same clock as the
@@ -118,6 +119,12 @@ def _handle(row: Any, edge: str) -> rx.Component:
     the track."""
     return rx.el.div(
         rx.el.span(class_name="q-tl__grip", aria_hidden="true"),
+        # D9 P1 = B: a bar that is off says why to the screen reader too — the reason is a
+        # hidden word the bar's `aria-describedby` points at (`{edge}_why` is its id then)
+        rx.cond(
+            row[f"{edge}_off"] != "",
+            rx.el.span(row[f"{edge}_off_why"], id=row[f"{edge}_why"], hidden=True),
+        ),
         tab_index=0,
         class_name=f"q-tl__handle q-tl__handle--{edge}",
         custom_attrs={
@@ -139,6 +146,14 @@ def _handle(row: Any, edge: str) -> rx.Component:
             "data-tl-speed": row["speed"],
             # the bubble's word while it is dragged («Desde», «Hasta», «Empieza»…)
             "data-tl-word": row[f"{edge}_label"],
+            # m-25205615 (D9): a part with AI not created yet — the handle moves whole
+            # seconds (the script reads the joins' frames here; "" on any other handle)
+            "data-tl-secs": row["secs_data"],
+            # D9 P1 = B: the start bar the block before does not let move is off, and its
+            # reason is its tooltip («La parte de antes ya está creada»)
+            "aria-disabled": row[f"{edge}_off"],
+            "data-tl-off": row[f"{edge}_off_why"],
+            "title": row[f"{edge}_off_why"],
         },
     )
 
@@ -1122,7 +1137,10 @@ def timeline(
         rx.foreach(
             ticks,
             lambda tick: rx.el.span(
-                tick["text"], class_name="q-tl__tick", style={"--b-start": tick["at"]}
+                tick["text"],
+                class_name="q-tl__tick",
+                style={"--b-start": tick["at"]},
+                custom_attrs={"data-steps": tick["steps"]},
             ),
         ),
         class_name="q-tl__ruler",
@@ -1190,6 +1208,12 @@ def timeline(
         # the blocks' help, read through `aria-describedby` (never shown)
         rx.el.div(
             *(rx.el.span(text, id=help_id) for text, help_id in vm.HELP_IDS.items()),
+            # m-25205615: the seconds bars of an AI part, only where AI parts are on
+            *(
+                [rx.cond(ai_on, rx.el.span(vm.AI_SECONDS_HELP, id=vm.AI_SECONDS_HELP_ID))]
+                if isinstance(ai_on, rx.Var)
+                else []
+            ),
             class_name="q-edit-sr",
         ),
         *([_key_trigger(on_key)] if on_key is not None else []),
@@ -1201,6 +1225,12 @@ def timeline(
         custom_attrs={
             "data-q-timeline": "",
             "data-tl-lift-text": vm.LIFT_HINT,
+            # m-25205615: the words of the seconds bars' bubble (the script fills numbers in)
+            **(
+                {"data-tl-secs-words": rx.cond(ai_on, vm.AI_SECONDS_WORDS, "")}
+                if isinstance(ai_on, rx.Var)
+                else {}
+            ),
             **({} if on_drag is not None else {"data-tl-no-drag": ""}),
         },
     )
