@@ -303,6 +303,47 @@ def test_a_clip_failing_for_any_reason_gives_back_every_parts_preview(
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
 
 
+def test_a_retry_charged_before_the_failure_write_comes_back_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of m-25354788: the failure was decided on revision r of a part, and an
+    «Intentar de nuevo» charged r+1 before the write. The write reads the children under
+    their lock and gives back every preview still charged: r+1 comes back, and r only once."""
+    world = _made(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    stale = cap.PostgresAiPartsStore().parts_of(tenant_id=tenant, clip_id=made.clip_id)
+    assert {row.revision for row in stale} == {1}
+    part = made.part_ids[0]
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            INSERT INTO creation_charges
+                (id, tenant_id, brand_id, draft_id, revision, request_kind, weight,
+                 monthly_quota, weights_version, pricing_table_version, period_month, status,
+                 previews, monthly_preview_quota, videos, video_seconds, monthly_video_quota)
+            SELECT gen_random_uuid(), tenant_id, brand_id, draft_id, 2, request_kind, weight,
+                   monthly_quota, weights_version, pricing_table_version, period_month, status,
+                   previews, monthly_preview_quota, videos, video_seconds, monthly_video_quota
+            FROM creation_charges WHERE draft_id = :d AND revision = 1
+        """),
+            {"d": part},
+        )
+        session.execute(text("UPDATE content_drafts SET revision = 2 WHERE id = :d"), {"d": part})
+    clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    content._fail_clip_giving_back(  # noqa: SLF001
+        tenant, clip, reason=cap.AI_PART_EXPIRED, detail=cap.AI_PART_EXPIRED_TEXT, parts=stale
+    )
+    with tenant_session(tenant) as session:
+        states = session.execute(
+            text("SELECT revision, status FROM creation_charges WHERE draft_id = :d ORDER BY 1"),
+            {"d": part},
+        ).all()
+    assert [(r.revision, r.status) for r in states] == [(1, "refunded"), (2, "refunded")]
+    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
+    content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+    assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
+
+
 # -- 4. approving: avatar seconds and parts together, all or nothing ------------------------
 
 

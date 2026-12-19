@@ -3623,6 +3623,33 @@ class ContentService:
                     """),
                         {"s": new_status, "r": reason, "t": detail, "d": draft.id},
                     )
+                if stop_children and self._creations is not None:
+                    # review of m-25354788: the revisions to give back are read HERE, under
+                    # the children's lock — an «Intentar de nuevo» that charged r+1 before
+                    # this write would otherwise keep its charge (the caller read r). Every
+                    # preview still charged of a child of the Clip comes back, in this same
+                    # transaction (idempotent: only a `charged` row turns; an avatar's row at weight 0
+                    # is never touched)
+                    from qualify_api.creative.creations import (  # noqa: PLC0415
+                        refund_in_session,
+                    )
+
+                    session.execute(
+                        text("SELECT id FROM content_drafts WHERE parent_draft_id = :d FOR UPDATE"),
+                        {"d": draft.id},
+                    )
+                    charged = session.execute(
+                        text("""
+                        SELECT cc.draft_id, cc.revision FROM creation_charges cc
+                        JOIN content_drafts c ON c.id = cc.draft_id
+                        WHERE c.parent_draft_id = :d AND cc.status = 'charged'
+                          AND (cc.previews > 0 OR cc.weight > 0)
+                    """),
+                        {"d": draft.id},
+                    ).all()
+                    refund_in_session(
+                        session, [(r.draft_id, int(r.revision)) for r in charged], reason
+                    )
                 self._give_back_parts(tenant_id, give_back, reason)
             return
         now = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
