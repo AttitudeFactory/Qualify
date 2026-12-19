@@ -714,6 +714,14 @@ class ContentRepository(Protocol):
         self, *, tenant_id: UUID, brand_id: UUID, since: datetime
     ) -> tuple[tuple[DraftRecord, ContentBrief], ...]: ...
 
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]: ...
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]: ...
+
     def get_draft(self, *, tenant_id: UUID, draft_id: UUID) -> DraftRecord | None: ...
 
     def get_brief(self, *, tenant_id: UUID, brief_id: UUID) -> ContentBrief | None: ...
@@ -1187,6 +1195,59 @@ class PostgresContentRepository:
             ).all()
             return tuple((_draft_record(d), brief_from_row(b)) for d, b in rows)
 
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """m-25205601 (D10): lock `FOR UPDATE` ONLY the chosen tries (`ids`), checking again
+        under the lock that each is still live — loose, `drafting` or `generated`, made since
+        `since`, files kept. The ids that are returned are the ones that may be adopted; the
+        worker finishing or failing one of them waits for this transaction."""
+        if not ids:
+            return frozenset()
+        with tenant_session(tenant_id) as session:
+            found = session.scalars(
+                select(orm.ContentDraft.id)
+                .where(
+                    orm.ContentDraft.id.in_(list(ids)),
+                    orm.ContentDraft.brand_id == brand_id,
+                    orm.ContentDraft.try_key.is_not(None),
+                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm.ContentDraft.status.in_((DRAFTING, GENERATED)),
+                    orm.ContentDraft.created_at >= since,
+                    orm.ContentDraft.media_purged_at.is_(None),
+                    orm.ContentDraft.part_removed_at.is_(None),
+                )
+                .with_for_update()
+            ).all()
+            return frozenset(found)
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]:
+        """m-25205601 (D10): ONE statement that makes every try of `places` — `(draft id,
+        place)` — a part of the Clip, in its place: `parent_draft_id` and `part_index`
+        written together (the CHECK of 0119). Only a try still loose (no parent, a
+        `try_key`) turns; the ids that did are returned, so a caller finding fewer than it
+        asked rolls everything back."""
+        if not places:
+            return frozenset()
+        values = ", ".join(f"(CAST(:d{n} AS uuid), :s{n})" for n in range(len(places)))
+        params: dict[str, Any] = {"c": clip_id}
+        for n, (draft_id, slot) in enumerate(places):
+            params[f"d{n}"], params[f"s{n}"] = draft_id, slot
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                text(f"""
+                UPDATE content_drafts d SET parent_draft_id = :c, part_index = v.slot,
+                    updated_at = now()
+                FROM (VALUES {values}) AS v(id, slot)
+                WHERE d.id = v.id AND d.parent_draft_id IS NULL AND d.try_key IS NOT NULL
+                RETURNING d.id
+            """),  # noqa: S608 — only generated `(:dN, :sN)` placeholders are interpolated
+                params,
+            ).all()
+            return frozenset(row.id for row in rows)
+
     def _insert_brief_and_draft(
         self,
         *,
@@ -1279,7 +1340,9 @@ class PostgresContentRepository:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
             if draft is None:
                 raise UnknownDraft(str(draft_id))
-            check_part_link(brief, draft.parent_draft_id, draft.part_index, draft.try_key)
+            # a try adopted by its Clip keeps its `try_key` but is a part like any other
+            loose_try = draft.try_key if draft.parent_draft_id is None else None
+            check_part_link(brief, draft.parent_draft_id, draft.part_index, loose_try)
             row = _brief_row(tenant_id, user_id, brief)
             session.add(row)
             session.flush()
@@ -5202,7 +5265,7 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
-        if record.try_key is not None:
+        if record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()
         kind_of = getattr(self._repo, "brief_kind", None)
         if record.parent_draft_id is not None or (
@@ -6245,7 +6308,7 @@ class ContentService:
         (`create_draft` charges and refuses as any creation). The expired one stays as it
         was: nothing is charged for it."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
-        if record.try_key is not None:
+        if record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()  # m-25205601: a try is not a piece to make again
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
@@ -6922,7 +6985,7 @@ class ContentService:
         ``user_id`` are logged — the schema carries no rejection-audit columns yet, and
         stuffing them into ``failure_reason`` (which belongs to ``FAILED``) would lie."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
-        if regenerate and record.try_key is not None:
+        if regenerate and record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written

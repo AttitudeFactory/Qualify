@@ -60,7 +60,7 @@ def test_charge_row_once(monkeypatch: pytest.MonkeyPatch) -> None:
     row = _row(tenant, made.draft_id)
     assert row.try_key == key and row.parent_draft_id is None and row.part_index is None
     assert row.request_key is None and row.status == "drafting"
-    assert made.expires_at == row.created_at + timedelta(days=7)
+    assert made.expires_at == row.created_at + timedelta(days=5)
     charges = "SELECT count(*) FROM creation_charges WHERE draft_id = :d"
     assert _count(tenant, charges, d=made.draft_id) == 1
     one = 1 if load_weights().monthly_preview_quota > 0 else 0
