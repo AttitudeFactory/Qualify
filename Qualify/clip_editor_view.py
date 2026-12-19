@@ -2078,6 +2078,7 @@ def _ai_part() -> rx.Component:
 
 _AVATAR_FIT_ID = "q-avatar-script-fit"
 _AVATAR_PROMPT_ID = "q-avatar-prompt"
+_AVATAR_STEP_WHY_ID = "q-avatar-step-why"
 
 
 def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
@@ -2090,6 +2091,7 @@ def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
         min_width="44px",
         on_click=S.step_clip_avatar_seconds(delta),
         aria_disabled=rx.cond(off != "", "true", "false"),
+        aria_describedby=rx.cond(off != "", _AVATAR_STEP_WHY_ID, ""),
         class_name=rx.cond(off != "", "q-button-off", ""),
     )
 
@@ -2243,6 +2245,10 @@ def _avatar_panel() -> rx.Component:
                     _avatar_step("+ 1 s", 1, row["plus_off"]),
                     spacing="2",
                     align="center",
+                ),
+                rx.cond(
+                    row["step_why"] != "",
+                    rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
                 ),
                 rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
                 spacing="1",

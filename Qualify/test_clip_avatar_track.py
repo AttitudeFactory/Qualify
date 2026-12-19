@@ -416,6 +416,57 @@ async def test_crear_waits_while_the_generation_queue_is_off(
     assert raised.value.text == provider.QUEUE_OFF_TEXT and service.calls == []
 
 
+# -- live-test fixes: one notice, true words, the reason of a stopped button -------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_full_children_cap_is_said_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    state, with_avatar = _state(), _state()
+    _add_avatar(with_avatar, 0.5)
+    monkeypatch.setattr(ai_vm, "add_reason", lambda *a, **k: ai_vm.FULL_AI_LINE)
+    monkeypatch.setattr(CreativeState, "_clip_ai_on", lambda self: True)
+    monkeypatch.setattr(CreativeState, "_clip_avatar_add_off", lambda self: vm.FULL_CHILDREN_LINE)
+    # six AI parts, no avatar: the AI part's own line, alone
+    assert state.clip_tl_add_note == ai_vm.FULL_AI_LINE
+    # an avatar on the timeline: the line that names parts and avatars, alone
+    assert with_avatar.clip_tl_add_note == vm.FULL_CHILDREN_LINE
+
+
+def test_the_words_about_trying_a_part_and_the_animated_help_are_true() -> None:
+    assert ai_vm.AI_CREATE_BUILT
+    assert ai_vm.TRY_OFF_LINE == (
+        "Por ahora no puedes probar una parte sola. Se crea con todo tu video al tocar «Crear»."
+    )
+    assert vm.KIND_HELP[vm.ANIMATED] == "El avatar de tu marca se mueve y dice lo que escribas."
+    for line in (ai_vm.TRY_OFF_LINE, vm.KIND_HELP[vm.ANIMATED]):
+        assert "no podemos crear" not in line and "personaje" not in line
+
+
+def test_a_stopped_plus_says_why() -> None:
+    assert vm.plus_why(30, 40.0, block_s=30) == "30 s es lo más que puede hablar un avatar."
+    # 25 s of the video's 60 are left: the block is at 5 s of its own and the rest is taken
+    assert vm.plus_why(30, 60.0, block_s=30) == vm.MAX_LINE_SECONDS
+    assert vm.plus_why(10, 60.0, block_s=10) == "Tu video ya llega a 60 s, el máximo."
+    assert vm.plus_why(10, 50.0, block_s=10) == ""
+    assert vm.MIN_LINE == "1 s es lo menos que puede hablar un avatar."
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_panel_buttons_off_carry_their_reason() -> None:
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    row = state.clip_avatar_chosen
+    assert row["plus_off"] == "" and row["step_why"] == "" and row["minus_off"] == ""
+    CreativeState.drop_clip_block.fn(state, block, "end", 30.0)
+    row = state.clip_avatar_chosen
+    assert row["plus_off"] == "1" and row["step_why"] in (vm.MAX_LINE_SECONDS, vm.VIDEO_FULL_LINE)
+    # the video already at 60 s: the room that is left is why it stops
+    state.clip_avatars = [{**state.clip_avatars[0], "seconds": "5"}]
+    CreativeState.drop_clip_block.fn(state, block, "end", 1.0)
+    assert state.clip_avatar_chosen["minus_off"] == "1"
+    assert state.clip_avatar_chosen["step_why"] == vm.MIN_LINE
+
+
 # -- Generar's order, on every path ------------------------------------------------------------
 
 

@@ -8247,6 +8247,11 @@ class CreativeState(rx.State):
             if long_text
             else 0
         )
+        plus_why = clip_avatar_vm.plus_why(
+            seconds,
+            ai_block_vm.laid_seconds(self._clip_ai_segments()),
+            block_s=clip_avatar_vm.block_seconds(entry),
+        )
         return {
             "id": block,
             "name": clip_avatar_vm.name_of(self._clip_avatar_number(block)),
@@ -8259,8 +8264,12 @@ class CreativeState(rx.State):
             "long": clip_avatar_vm.long_line(need) if long_text else "",
             "give": str(give) if give else "",
             "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
+            # the buttons off say why, in sight (`aria-describedby`): 1 s, 30 s or the 60 s
             "minus_off": "1" if seconds <= clip_avatar_vm.SECONDS_MIN else "",
-            "plus_off": "1" if seconds >= clip_avatar_vm.SECONDS_MAX else "",
+            "plus_off": "1" if plus_why else "",
+            "step_why": (
+                clip_avatar_vm.MIN_LINE if seconds <= clip_avatar_vm.SECONDS_MIN else plus_why
+            ),
             "not_created": clip_avatar_vm.NOT_CREATED_LINE,
             "kind": kind,
             "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
@@ -14526,6 +14535,13 @@ class CreativeState(rx.State):
         if self._clip_avatar_on() and not clip_editor_vm.timeline_full(self._clip_tl_media()):
             # m-25112921: «Avatar» off — 3 on this video, today's cap, 6 children of IA, 60 s
             why = self._clip_avatar_add_off()
+            if why == clip_avatar_vm.FULL_CHILDREN_LINE:
+                # the same cap said once: with avatars on the timeline the line that names
+                # parts and avatars, else the AI part's own
+                if self._clip_avatar_entries():
+                    lines = [x for x in lines if not x.startswith(ai_block_vm.FULL_AI_LINE)]
+                elif any(x.startswith(ai_block_vm.FULL_AI_LINE) for x in lines):
+                    why = ""
             if why and why not in lines:
                 lines.append(why)
         if self._clip_ai_on() and not self._clip_ai_tokens() and not lines:

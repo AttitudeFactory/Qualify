@@ -52,7 +52,7 @@ KINDS: tuple[str, ...] = (PRESENTER, ANIMATED)
 KIND_LABELS = {PRESENTER: "Presentador", ANIMATED: "Avatar animado"}
 KIND_HELP = {
     PRESENTER: "Una persona que tú describes dice lo que escribas.",
-    ANIMATED: "Tu personaje o el avatar de tu marca se mueve y dice lo que escribas.",
+    ANIMATED: "El avatar de tu marca se mueve y dice lo que escribas.",
 }
 KIND_ICONS = {PRESENTER: "user-round", ANIMATED: "smile"}
 #: A kind the server does not take yet (its switch is off).
@@ -859,6 +859,23 @@ def max_seconds(seconds: int, clip_seconds: float, *, block_s: int | None = None
     own = value if block_s is None else int(block_s)
     room = max(int(60.0 - float(clip_seconds) + 1e-6), 0)
     return max(min(SECONDS_MAX, own + room), value)
+
+
+#: Why «+ 1 s» / «− 1 s» of the time to speak stop (said in sight beside the buttons).
+MAX_LINE_SECONDS = "30 s es lo más que puede hablar un avatar."
+VIDEO_FULL_LINE = "Tu video ya llega a 60 s, el máximo."
+MIN_LINE = "1 s es lo menos que puede hablar un avatar."
+
+
+def plus_why(seconds: int, clip_seconds: float, *, block_s: int | None = None) -> str:
+    """Why «+ 1 s» cannot give more ("" = it can): the avatar's own 30 s, or the 60 s of
+    the video that leave no room."""
+    value = clamp_seconds(seconds)
+    if value >= SECONDS_MAX:
+        return MAX_LINE_SECONDS
+    if value >= max_seconds(value, clip_seconds, block_s=block_s):
+        return VIDEO_FULL_LINE
+    return ""
 
 
 def handle_fields(

@@ -1716,8 +1716,7 @@ CREATE_OFF_LINE = (
 #: … and the short line beside «Crear».
 CREATE_OFF_SHORT = "Para crear hoy, quita las partes con IA."
 TRY_OFF_LINE = (
-    "Todavía no podemos crear partes con IA, ni para probarlas. Por ahora, tu video se crea "
-    "solo con tus fotos y videos."
+    "Por ahora no puedes probar una parte sola. Se crea con todo tu video al tocar «Crear»."
 )
 
 
