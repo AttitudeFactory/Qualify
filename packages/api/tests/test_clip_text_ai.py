@@ -513,6 +513,23 @@ def test_an_invented_figure_in_words_next_to_its_sign_is_found(text: str, value:
     assert ct.invented_figure(text, "Copa de mango") == value
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Regálate un momento para ti",
+        "Llévate una caja hoy",
+        "Te regalamos una sonrisa",
+        "Llévate uno",
+    ],
+)
+def test_an_article_after_a_giving_word_is_not_a_figure(text: str) -> None:
+    assert ct.invented_figure(text, "pan de yuca recién horneado") == ""
+
+
+def test_one_with_a_sign_after_it_is_still_a_figure() -> None:
+    assert ct.invented_figure("Llévate uno gratis", "pan de yuca recién horneado") == "1"
+
+
 def test_figures_in_words_count_only_next_to_a_quantity_sign() -> None:
     assert ct.invented_figure("Dos por uno hoy", "Copa de mango") == "2"
     assert ct.invented_figure("Abrimos a las siete", "Copa de mango") == "7"

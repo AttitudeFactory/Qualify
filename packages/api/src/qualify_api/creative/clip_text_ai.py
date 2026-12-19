@@ -678,7 +678,11 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
         counts = (
             numbered_mil
             or (after[:1] and after[0] in _SIGN_AFTER)
-            or (before[-1:] and (before[-1] in _SIGN_BEFORE or before[-1].startswith("regal")))
+            or (
+                total + current != 1  # «llévate una caja»: «una» is the article here
+                and before[-1:]
+                and (before[-1] in _SIGN_BEFORE or before[-1].startswith("regal"))
+            )
             or (after[:2] == ["de", "descuento"])
             or (after[:1] == ["por"] and _is_number(nxt))
             or (before[-1:] == ["por"] and _is_number(prev2))
