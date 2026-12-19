@@ -205,12 +205,12 @@ Por qué esto **no choca con ADR 21** ("respuestas autónomas fuera"): la ADR pr
 
 ### 5.5 Flows, catálogo, perfil
 
-- **Flows sin endpoint: ahora.** El pedido de Bianki como formulario de pantallas fijas, en la épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (f-25362551). Los tickets y su orden están en [WA-22 del backlog](backlog-modulo-whatsapp.md).
+- **Flows sin endpoint: ahora.** El pedido de Bianki como formulario de pantallas fijas, en la épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). Los tickets y su orden están en [WA-22 del backlog](backlog-modulo-whatsapp.md).
 - **Flows con endpoint: parking-lot** ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)). Precios y stock en vivo; exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
 - **Requisitos de Meta para Flows** (documentación leída el 2026-12-19):
-  - **Negocio verificado** y **calidad alta del número**: sin las dos cosas no se publica ni se envía. La calidad se mira en WhatsApp Manager antes de publicar.
-  - **Campo `flows` del webhook** suscrito en la app, además de `messages`: por `flows` avisa Meta los cambios de estado (Published, Throttled, Blocked…) y por `messages` llega la respuesta del cliente.
-  - **WABAs ajenas:** hace falta ser **Tech Provider** ([m-24789561](https://project.larksuite.com/5h2wsx/issue/detail/24789561)). Bianki está en la WABA propia y no lo necesita.
+  - **Negocio verificado** y **calidad alta del número**: sin las dos cosas no se publica ni se envía a clientes; un borrador sí se puede mandar de prueba. La calidad se mira en WhatsApp Manager antes de publicar.
+  - **Campo `flows` del webhook** suscrito en la app, además de `messages` (en el panel revisado el 2026-10-16 no estaba, §10): por `flows` avisa Meta los cambios de estado (Published, Throttled, Blocked…) y por `messages` llega la respuesta del cliente.
+  - **WABAs ajenas:** hace falta ser **Tech Provider** ([m-24789561](https://project.larksuite.com/5h2wsx/issue/detail/24789561)). Bianki está en la WABA propia y no lo necesita. Estado de ese requisito: [arquitectura-meta-negocios-ajenos.md](arquitectura-meta-negocios-ajenos.md) §9.2.
 - Catálogo: `brand_products` + `product_media` (migración 0038) ya son el inventario; falta el **sync a un catálogo de Commerce Manager** conectado a la WABA para mandar mensajes de producto. Es un conector, no un modelo nuevo.
 - Perfil de negocio (descripción, dirección, horario, foto) editable desde Qualify.
 
@@ -294,7 +294,7 @@ Ningún runtime nuevo (sin Node, sin Lambda), Redis **no** como cola (el intake 
 
 ## 7. Fases e historias (`WA-00…WA-21`)
 
-> **Plan de ejecución (2026-10-14):** el orden operativo, los contratos técnicos por historia y las dependencias viven en [backlog-modulo-whatsapp.md](backlog-modulo-whatsapp.md), ordenado por D5 en cuatro entregas. Las tablas de abajo se conservan como referencia del alcance original; ante diferencia, manda el backlog.
+> **Plan de ejecución (2026-10-14):** el orden operativo, los contratos técnicos por historia y las dependencias viven en [backlog-modulo-whatsapp.md](backlog-modulo-whatsapp.md), ordenado por D5 en cinco entregas. Las tablas de abajo se conservan como referencia del alcance original; ante diferencia, manda el backlog.
 
 Cada fase termina con algo que Bianki **usa**. Los gates son de producción, no de laboratorio.
 

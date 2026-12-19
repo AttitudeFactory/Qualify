@@ -245,7 +245,7 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 ## 6. Entrega 5 — Pedido en un formulario (actual)
 
 ### WA-22 · Flows sin endpoint
-Épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (f-25362551). El cliente llena un formulario nativo de WhatsApp (producto, cantidad, retiro o envío, notas) y la respuesta llega por el webhook `messages` como `nfm_reply`. **Ahora: Flows sin endpoint** (pantallas fijas). **Flows con endpoint** (precios y stock en vivo, cifrado) queda en parking-lot: [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560). Requisitos de Meta: [plan §5.5](plan-modulo-whatsapp-cloud-api.md).
+Épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). El dueño recibe el pedido completo en un solo mensaje, sin preguntar dato por dato, y su cliente lo arma sin salir de WhatsApp. El cliente llena un formulario nativo de WhatsApp (producto, cantidad, retiro o envío, notas) y la respuesta llega por el webhook `messages` como `nfm_reply`. **Ahora: Flows sin endpoint** (pantallas fijas). **Flows con endpoint** (precios y stock en vivo, cifrado) queda en parking-lot: [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560). Requisitos de Meta: [plan §5.5](plan-modulo-whatsapp-cloud-api.md).
 
 | Orden | Ticket | Qué entrega |
 |---|---|---|
@@ -254,7 +254,7 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 | 3 | [m-25362554](https://project.larksuite.com/5h2wsx/issue/detail/25362554) | Crear, publicar y enviar un Flow desde el cliente Graph, con `flow_token` firmado |
 | 4 | [m-25362555](https://project.larksuite.com/5h2wsx/issue/detail/25362555) | La respuesta llega como pedido estructurado al chat (necesita el fixture de 1) |
 | 5 | [m-25362556](https://project.larksuite.com/5h2wsx/issue/detail/25362556) | Paso «Formulario de pedido» en el editor de menús |
-| 6 | [m-25362557](https://project.larksuite.com/5h2wsx/issue/detail/25362557) | Aviso al dueño si Meta frena o bloquea su Flow |
+| 6 | [m-25362557](https://project.larksuite.com/5h2wsx/issue/detail/25362557) | Aviso al dueño si Meta frena o bloquea su formulario de pedido |
 | 7 | [m-25362558](https://project.larksuite.com/5h2wsx/issue/detail/25362558) | Plantilla con botón de Flow, para mandarlo fuera de la ventana de 24 h |
 | 8 | [m-25362559](https://project.larksuite.com/5h2wsx/issue/detail/25362559) | Este documento y el plan |
 
