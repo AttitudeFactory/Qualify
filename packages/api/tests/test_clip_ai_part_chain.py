@@ -256,10 +256,13 @@ def test_previous_lookup_follows_try() -> None:
         pick_previous_of_try(2, _sibling(), expired=True),
     ):
         assert broken.state == "missing" and broken.detail == PREVIOUS_TRY_FAILED_TEXT
-    # made, but with no file to continue yet: it waits, as for any previous part
-    assert pick_previous_of_try(2, _sibling(params=None)).state == "waiting"
+    # made, but with no file to continue, or its draft expired at the provider: nothing will
+    # wake it again, so it fails (and gives its vista previa back) instead of waiting for good
+    assert pick_previous_of_try(2, _sibling(params=None)).state == "missing"
+    old = {"part": {"raw_key": "x/raw.mp4"}, "draft": {"created_at": 1.0}}
+    assert pick_previous_of_try(2, _sibling(params=old), now=1e9).state == "missing"
     assert PREVIOUS_TRY_FAILED_TEXT == (
-        "La parte anterior no salió, así que esta tampoco se pudo hacer. "
+        "La parte anterior ya no está disponible, así que esta no se pudo hacer. "
         "No se descontó nada de tu plan."
     )
 
@@ -275,6 +278,24 @@ def test_a_try_after_a_failed_try_fails_without_a_paid_call() -> None:
     assert outcome.failure == FailureReason.PART_FAILED.value
     assert outcome.detail == PREVIOUS_TRY_FAILED_TEXT
     assert seedance.requests == [] and links.calls == [] and store.files == before
+
+
+def test_a_try_after_a_settled_try_with_an_expired_draft_fails_in_production() -> None:
+    """Through the producer, not only the lookup: the previous try came out but its provider
+    draft expired — the part fails with the owner's text, before any paid call."""
+    previous = _sibling(
+        params={
+            "part": {"raw_key": f"t/{TENANT_ID}/generated/x/raw.mp4"},
+            "draft": {"created_at": 1.0},
+        }
+    )
+    lookup = pick_previous_of_try(2, previous)
+    assert lookup.state == "missing"
+    producer, store, seedance, _p, links = _setup(lookup)
+    outcome = _produce(producer, _extend_brief(), uuid4())
+    assert outcome.failure == FailureReason.PART_FAILED.value
+    assert outcome.detail == PREVIOUS_TRY_FAILED_TEXT
+    assert seedance.requests == [] and links.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +365,7 @@ def test_long_chain_three_untried_refused_writes_nothing() -> None:
     with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _try(world, _chain(3), 2)
     assert refused.value.code == cap.AI_PART_TRY_CHAIN_TOO_LONG == "ai_part_try_chain_too_long"
-    assert refused.value.owner_message == "Prueba primero la parte 1 para probar esta."
+    assert refused.value.owner_message == "Primero prueba la parte 1; después podrás probar esta."
     _nothing_written(world)
 
 
@@ -365,7 +386,7 @@ def test_try_quote_chain_too_long() -> None:
     quote = _quote(world, _chain(3), 2)
     assert quote.previews is None and quote.refusal is not None
     assert quote.refusal.first_untried == 1 and quote.refusal.code == cap.AI_PART_TRY_CHAIN_TOO_LONG
-    assert quote.refusal.text == "Prueba primero la parte 1 para probar esta."
+    assert quote.refusal.text == "Primero prueba la parte 1; después podrás probar esta."
     _nothing_written(world)
 
 
@@ -377,7 +398,7 @@ def test_chain_too_long_names_first_untried() -> None:
     _try(world, brief, 0)
     with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _try(world, brief, 3)
-    assert refused.value.owner_message == "Prueba primero la parte 2 para probar esta."
+    assert refused.value.owner_message == "Primero prueba la parte 2; después podrás probar esta."
     quote = _quote(world, brief, 3)
     assert quote.refusal is not None and quote.refusal.first_untried == 2
     # E costs ONE, and then G only two
@@ -435,6 +456,18 @@ def test_try_quote_changed_writes_nothing() -> None:
     )
 
 
+def test_a_stale_quote_with_nothing_left_to_make_shows_the_live_try() -> None:
+    """P5 = A, D20: two touches at once with other keys — the second finds everything made, so
+    whatever the screen expected, it gets the live try («Ver la prueba»), charged nothing."""
+    world = _world()
+    brief = _chain()
+    made = _try(world, brief, 1)
+    rows = dict(_rows(world))
+    again = _try(world, brief, 1, expected_previews=2)
+    assert again.draft_id == made.draft_id and again.charged_previews == 0
+    assert _rows(world).keys() == rows.keys()
+
+
 @pytest.mark.parametrize("previews", [0, 1, 2])
 def test_try_quote_matches_charge(previews: int) -> None:
     """Case 48: the free read says what the touch charges, and reads nothing it writes."""
@@ -482,6 +515,27 @@ def test_extend_fingerprint_includes_previous() -> None:
     # the stored one is read back chained: the same answer the touch gave
     listed = {t.draft_id: t for t in one.service.tries_of(TENANT_ID, BRAND_ID)}
     assert listed[same.draft_id].fingerprint == same.fingerprint
+
+
+def test_a_chain_with_an_expired_link_is_not_live() -> None:
+    """A on day 0, E on day 3, F on day 4: on day 5.1 A is gone, so E and F — still inside
+    their own 5 days — are no longer live, listed or reused."""
+    world = _world()
+    brief = _chain(3)
+    day0 = world.clock[0]
+    ids = []
+    for at, entry in ((0, 0), (3, 1), (4, 2)):
+        world.clock[0] = day0 + timedelta(days=at)
+        ids.append(_try(world, brief, entry).draft_id)
+        world.repo.drafts[ids[-1]] = replace(
+            world.repo.drafts[ids[-1]], created_at=day0 + timedelta(days=at)
+        )
+    world.clock[0] = day0 + timedelta(days=4.5)
+    assert len(world.service.tries_of(TENANT_ID, BRAND_ID)) == 3
+    world.clock[0] = day0 + timedelta(days=5.1)
+    assert world.service.tries_of(TENANT_ID, BRAND_ID) == ()
+    quote = _quote(world, brief, 2)
+    assert quote.previews is None and quote.reused is None  # F is not reused: 3 untried
 
 
 def test_chain_expires_at_first_link() -> None:

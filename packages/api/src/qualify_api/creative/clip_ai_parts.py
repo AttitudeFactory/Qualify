@@ -207,16 +207,11 @@ TRY_CHAIN_HINT = "Esta parte sigue a la anterior, así que la probamos también.
 def chain_too_long_text(first_untried: int) -> str:
     """What the owner reads when a touch would need more than `AI_PART_TRY_CHAIN_MAX` tries:
     `first_untried` is the number the editor shows on the first untried part of the stretch."""
-    return f"Prueba primero la parte {first_untried} para probar esta."
+    return f"Primero prueba la parte {first_untried}; después podrás probar esta."
 
 
 def quote_changed_text(previews: int) -> str:
     """What the owner reads when the cost the screen showed is not the one at the touch."""
-    if previews == 0:
-        return (
-            "El costo cambió: ahora no se descuenta nada, porque la prueba ya está hecha. "
-            "Revísalo y vuelve a tocar."
-        )
     if previews == 1:
         return "El costo cambió: ahora es 1 vista previa. Revísalo y vuelve a tocar."
     return f"El costo cambió: ahora son {previews} vistas previas. Revísalo y vuelve a tocar."
@@ -1452,28 +1447,28 @@ class ClipAiPartsService(ClipAvatarService):
         avatar_blocks: Sequence[ClipAvatarPlacement] = (),
         expected_previews: int | None = None,
     ) -> AiPartTry:
-        """m-25205601 Â«Probar esta parteÂ» (ADR 50 Â§13): make ONE AI part of a Clip the owner is
-        still editing â€” `brief` as the editor holds it, `entry_at` the part's entry in
-        `ai_parts`, `avatar_blocks` as Â«CrearÂ» takes them â€” before the Clip exists: one
-        loose `CLIP` draft (no parent, no `part_index`, `try_key`), the SAME child Â«CrearÂ»
+        """m-25205601 «Probar esta parte» (ADR 50 §13): make ONE AI part of a Clip the owner is
+        still editing — `brief` as the editor holds it, `entry_at` the part's entry in
+        `ai_parts`, `avatar_blocks` as «Crear» takes them — before the Clip exists: one
+        loose `CLIP` draft (no parent, no `part_index`, `try_key`), the SAME child «Crear»
         would make (`_prepare_ai_parts`), charged ONE vista previa in the same transaction
         under the business's lock, dispatched after the commit. No daily cap, and it never
         counts in the day's 10 local builds. `try_key` is its idempotency key: the same key
         again returns what it made, without charging or dispatching; so does a LIVE try of
         the same fingerprint (`part_fingerprint`, made under another key).
 
-        Â«Sigue a la anteriorÂ» right after another AI part (D13 a) is tried chained to the try of
+        «Sigue a la anterior» right after another AI part (D13 a) is tried chained to the try of
         the part before it (D18-D21): the chain is walked back (`walk_chain`) to the first live
-        try (reused, never charged) or to its root, and the parts after it are made together â€”
-        at most `AI_PART_TRY_CHAIN_MAX` per touch â€” in ONE transaction, with ONE `charge_many`,
+        try (reused, never charged) or to its root, and the parts after it are made together —
+        at most `AI_PART_TRY_CHAIN_MAX` per touch — in ONE transaction, with ONE `charge_many`,
         each linked to the one before (`media.part.follows_try`). The links behind the touched
         one get a key derived from `try_key` and their fingerprint (`TRY_CHAIN_NAMESPACE`), so
         the same touch again finds them. `expected_previews`: what the screen showed
-        (`try_quote`) â€” another number refuses with `ai_part_try_quote_changed`, nothing written.
+        (`try_quote`) — another number refuses with `ai_part_try_quote_changed`, nothing written.
 
         Refused with nothing written or paid: `RecipeRefused` (the switch first),
         `ClipAiPartsRefused` (`ai_part_try_chain_too_long`, `ai_part_try_quote_changed`,
-        `extend_needs_block_before`, â€¦), `PartsExtendUnavailable`, `PartsOverBudget`,
+        `extend_needs_block_before`, …), `PartsExtendUnavailable`, `PartsOverBudget`,
         `NotEnoughCreations`, `BrandNotReady`, `RouteBlockedByPolicy`."""
         from qualify_api.creative.creations import PreviewCharge, summed_price  # noqa: PLC0415
 
@@ -1511,7 +1506,7 @@ class ClipAiPartsService(ClipAvatarService):
             live = walk_chain(prepared.fingerprints, self._live_fingerprints(tenant_id, brand_id))
             self._refuse_chain(live, links)
             made = live.made
-            if expected_previews is not None and expected_previews != len(made):
+            if made and expected_previews is not None and expected_previews != len(made):
                 raise ClipAiPartsRefused(
                     AI_PART_TRY_QUOTE_CHANGED,
                     quote_changed_text(len(made)),
@@ -1519,7 +1514,8 @@ class ClipAiPartsService(ClipAvatarService):
                     block=links[-1].at,
                 )
             if not made:
-                # P5 = A: the same try is alive â€” nothing is made, nothing is charged
+                # P5 = A: the same try is alive («Ver la prueba», whatever the screen
+                # expected) — nothing is made, nothing is charged
                 found = (
                     repo.get_draft(tenant_id=tenant_id, draft_id=live.anchor)
                     if live.anchor is not None
@@ -1608,8 +1604,8 @@ class ClipAiPartsService(ClipAvatarService):
         entry_at: int,
         avatar_blocks: Sequence[ClipAvatarPlacement] = (),
     ) -> TryQuote:
-        """m-25205601 (D21): what a touch of Â«Probar esta parteÂ» on `entry_at` would do, read
-        for free â€” the same recipe checks and the same chain walk as `try_ai_part`, nothing
+        """m-25205601 (D21): what a touch of «Probar esta parte» on `entry_at` would do, read
+        for free — the same recipe checks and the same chain walk as `try_ai_part`, nothing
         written or charged, no lock. The screen shows `try_button_text(previews)` (and
         `TRY_CHAIN_HINT` with 2), or the refusal's text when the stretch is too long; the
         touch sends `previews` back as `expected_previews`."""
@@ -1669,7 +1665,7 @@ class ClipAiPartsService(ClipAvatarService):
         links: tuple[PlannedPart, ...],
         references: Mapping[int, PartReferences],
     ) -> _PreparedTry:
-        """Every link of the chain as Â«CrearÂ» would make it (`_prepare_ai_parts`, no daily cap)
+        """Every link of the chain as «Crear» would make it (`_prepare_ai_parts`, no daily cap)
         and its fingerprint, each chained to the one before it (D16)."""
         prepared_parts = self._prepare_ai_parts(
             tenant_id=tenant_id,
@@ -1715,9 +1711,9 @@ class ClipAiPartsService(ClipAvatarService):
         )
 
     def tries_of(self, tenant_id: UUID, brand_id: UUID) -> tuple[AiPartTry, ...]:
-        """m-25205601 (for ED-08a): the brand's LIVE tries â€” being made or made, within their
-        5 days, files kept, not yet taken by a Clip â€” newest first, each with its
-        fingerprint, when it stops being adoptable and its chain. A Â«Sigue a la anteriorÂ» try
+        """m-25205601 (for ED-08a): the brand's LIVE tries — being made or made, within their
+        5 days, files kept, not yet taken by a Clip — newest first, each with its
+        fingerprint, when it stops being adoptable and its chain. A «Sigue a la anterior» try
         counts only while the try before it does, and stops being adoptable with the first of
         its chain (D17). A failed, expired or adopted try is not in it. One read through
         `tenant_session` (RLS: this business's only)."""
@@ -1738,14 +1734,27 @@ class ClipAiPartsService(ClipAvatarService):
         since = self._clock() - CLIP_AI_PART_TRY_TTL
         repo = self._content.repository
         live = repo.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
-        ids = {record.id for record, _ in live}
+        by_id = {record.id: stored for record, stored in live}
+        now = self._clock()
+        sound: dict[UUID, bool] = {}
+
+        def holds(draft_id: UUID, depth: int = 0) -> bool:
+            # every link of its chain is live too, down to the root
+            if draft_id not in sound:
+                part = by_id[draft_id].media.part
+                before = part.follows_try if part is not None else None
+                sound[draft_id] = before is None or (
+                    before in by_id and depth < AI_CHILDREN_MAX and holds(before, depth + 1)
+                )
+            return sound[draft_id]
+
         found: list[_LiveTry] = []
         for record, stored in live:
-            part = stored.media.part
-            if part is not None and part.follows_try is not None and part.follows_try not in ids:
+            if not holds(record.id):
                 continue
             info = self._chain_info(tenant_id, record, stored)
-            if info is not None:
+            # the chain stops being adoptable with its first link (D17)
+            if info is not None and info[1] > now:
                 found.append(_LiveTry(record, stored, *info))
         return found
 
@@ -1805,8 +1814,8 @@ class ClipAiPartsService(ClipAvatarService):
         prepared: Sequence[tuple[PlannedPart, ContentBrief, int, str]],
         prices: Sequence[CreationPrice],
     ) -> dict[int, tuple[Any, ContentBrief]]:
-        """m-25205601 (D10, D16): for each part Â«CrearÂ» is about to make, the live try of the
-        same fingerprint it takes instead â€” `{index in prepared: (the try's draft, its brief)}`.
+        """m-25205601 (D10, D16): for each part «Crear» is about to make, the live try of the
+        same fingerprint it takes instead — `{index in prepared: (the try's draft, its brief)}`.
         Called under the business's lock: the candidates (same brand, `try_key`, no parent,
         `drafting` or `generated`, under 5 days, files kept) are read `FOR UPDATE`, so the
         worker finishing or failing one waits for this transaction. A try goes to ONE part;
@@ -1853,7 +1862,7 @@ class ClipAiPartsService(ClipAvatarService):
                 taken.add(live.record.id)
                 break
         # lock only the chosen ones, and check them again under the lock: one that moved
-        # since the read (failed, purged, taken) is made anew â€” and so is what follows it
+        # since the read (failed, purged, taken) is made anew — and so is what follows it
         still = repo.lock_tries(
             tenant_id=tenant_id, brand_id=brand_id, ids=sorted(taken), since=since
         )

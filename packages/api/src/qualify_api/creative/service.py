@@ -3780,6 +3780,11 @@ class ContentService:
                     """),
                         {"s": new_status, "r": reason, "t": detail, "d": draft.id},
                     )
+                    # m-25205601 (D15): a loose «Sigue a la anterior» try waiting for one of
+                    # them is woken (it fails and gives its vista previa back)
+                    from qualify_api.creative.part_extend import release_followers_of_clip_parts
+
+                    release_followers_of_clip_parts(session, draft.id)
                 if stop_children and self._creations is not None:
                     # review of m-25354788: the revisions to give back are read HERE, under
                     # the children's lock — an «Intentar de nuevo» that charged r+1 before

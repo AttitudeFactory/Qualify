@@ -327,7 +327,7 @@ class PreviousLookup:
 #: m-25205601 (D15): a «Sigue a la anterior» try whose previous try failed, was purged or
 #: expired fails without calling the provider; its vista previa is given back.
 PREVIOUS_TRY_FAILED_TEXT = (
-    "La parte anterior no salió, así que esta tampoco se pudo hacer. "
+    "La parte anterior ya no está disponible, así que esta no se pudo hacer. "
     "No se descontó nada de tu plan."
 )
 
@@ -390,7 +390,12 @@ def pick_previous_of_try(
         return PreviousLookup("waiting")
     if previous.status not in _SHOWN:
         return PreviousLookup("missing", detail=PREVIOUS_TRY_FAILED_TEXT)
-    return pick_previous(index, [replace(previous, index=index - 1)], now=now)
+    found = pick_previous(index, [replace(previous, index=index - 1)], now=now)
+    if found.state == "waiting":
+        # made, but its draft expired at the provider or it kept no file: nothing will ever
+        # arrive for a try nobody can wake — it fails (and its vista previa goes back)
+        return PreviousLookup("missing", detail=PREVIOUS_TRY_FAILED_TEXT)
+    return found
 
 
 class DbPreviousParts:
@@ -565,8 +570,45 @@ def release_next_try_extend(session: Session, try_id: UUID) -> None:
     )
 
 
+def release_try_followers(session: Session, try_ids: Sequence[UUID]) -> None:
+    """m-25205601 (D15): the tries in `try_ids` were failed by something other than their own
+    run (the reaper, a Clip stopping its parts) — every «Sigue a la anterior» try still waiting
+    for one of them runs its preparation again, finds it failed and fails with its vista
+    previa given back. Idempotent: it only dirties runs of tries still `drafting`."""
+    if not try_ids:
+        return
+    session.execute(
+        text("""
+        INSERT INTO creative_pipeline_runs AS r
+            (tenant_id, draft_id, revision, phase, pipeline_version)
+        SELECT n.tenant_id, n.id, n.revision, 'generation', n.pipeline_version
+        FROM content_drafts n
+        JOIN content_briefs nb ON nb.id = n.brief_id
+        WHERE n.status = 'drafting' AND n.part_removed_at IS NULL AND n.try_key IS NOT NULL
+          AND nb.media->'part'->>'mode' = 'extend'
+          AND nb.media->'part'->>'follows_try' = ANY(CAST(:previous AS text[]))
+        ON CONFLICT (tenant_id, draft_id, revision, phase)
+        DO UPDATE SET dirty_version = r.dirty_version + 1
+        """),
+        {"previous": [str(i) for i in try_ids]},
+    )
+
+
+def release_followers_of_clip_parts(session: Session, clip_id: UUID) -> None:
+    """m-25205601 (D15): a Clip stopped its parts (`stop_children`) — the loose «Sigue a la
+    anterior» tries waiting for one of its ADOPTED tries (children with a `try_key`) are
+    woken, so they fail and give their vista previa back instead of waiting for good."""
+    ids = session.scalars(
+        text("SELECT id FROM content_drafts WHERE parent_draft_id = :c AND try_key IS NOT NULL"),
+        {"c": clip_id},
+    ).all()
+    release_try_followers(session, list(ids))
+
+
 __all__ = [
     "EXTEND_MANIFEST",
+    "release_followers_of_clip_parts",
+    "release_try_followers",
     "PREVIOUS_TRY_FAILED_TEXT",
     "EXTEND_OUTPUT_SWITCH",
     "EXTEND_OWN_AUDIO_TAIL_MAX_S",

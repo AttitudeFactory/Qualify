@@ -469,13 +469,14 @@ def test_double_try_replayed_no_charge(world: dict[str, Any]) -> None:
 
 
 def _two_at_once(world: dict[str, Any], keys: tuple[UUID, UUID]) -> list[cap.AiPartTry]:
+    """Both touches carry what the screen showed: two vistas previas."""
     tenant, brand = world["tenant"], world["brand"]
     brief = _chain(brand, tenant)
     barrier = Barrier(2)
 
     def go(key: UUID) -> cap.AiPartTry:
         barrier.wait()
-        return _touch(world, brief, 1, try_key=key)
+        return _touch(world, brief, 1, try_key=key, expected_previews=2)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(go, key) for key in keys]
@@ -510,7 +511,7 @@ def test_three_untried_refused_no_rows_no_charge(world: dict[str, Any]) -> None:
     with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _touch(world, _chain(brand, tenant, 3), 2)
     assert refused.value.code == cap.AI_PART_TRY_CHAIN_TOO_LONG
-    assert refused.value.owner_message == "Prueba primero la parte 1 para probar esta."
+    assert refused.value.owner_message == "Primero prueba la parte 1; después podrás probar esta."
     assert _count(tenant, "SELECT count(*) FROM content_drafts") == 0
     assert _count(tenant, "SELECT count(*) FROM creation_charges") == 0
     assert _previews_used(world) == used
@@ -557,3 +558,85 @@ def test_a_chain_is_not_listed_as_pieces(world: dict[str, Any]) -> None:
     tries = {t.draft_id: t for t in world["service"].tries_of(tenant, brand)}
     assert set(tries) == {first, second} and tries[second].chain == (first, second)
     assert tries[second].expires_at <= tries[first].expires_at
+
+
+# -- the follower of a try something else failed is woken (D15) ----------------------------
+
+
+def test_reaper_failing_the_previous_wakes_and_refunds_the_extend(
+    world: dict[str, Any],
+) -> None:
+    from qualify_api.creative.dispatch import reap_stale_drafts
+
+    tenant, brand = world["tenant"], world["brand"]
+    used = _previews_used(world)
+    first, second = _touch(world, _chain(brand, tenant), 1).chain
+    _prepared(tenant, second)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE creative_jobs SET status = 'failed' WHERE draft_id = :d"), {"d": first}
+        )
+        session.execute(
+            text("UPDATE content_drafts SET updated_at = now() - interval '3 hours' WHERE id = :d"),
+            {"d": first},
+        )
+    reap_stale_drafts(tenant_id=tenant)
+    assert _draft(tenant, first).status == "failed" and _draft(tenant, second).status == "drafting"
+    dirty, prepared = _run_row(tenant, second) or (0, 0)
+    assert dirty > prepared  # the reaper woke it
+    assert DbPreviousParts()(tenant_id=tenant, draft_id=second).state == "missing"
+    _fail(world, second)
+    for draft in (first, second):
+        _content(world)._refund_if_not_delivered(  # noqa: SLF001
+            tenant_id=tenant, draft_id=draft, revision=1
+        )
+        assert _count(tenant, REFUNDED, d=draft) == 1
+    assert _previews_used(world) == used
+
+
+def test_clip_failing_with_adopted_previous_wakes_the_loose_extend(
+    world: dict[str, Any],
+) -> None:
+    tenant, brand = world["tenant"], world["brand"]
+    used = _previews_used(world)
+    first, second = _touch(world, _chain(brand, tenant), 1).chain
+    changed = _chain(brand, tenant)
+    parts = list(changed.media.ai_parts)
+    parts[1] = parts[1].model_copy(update={"description": "Otra continuación"})
+    other = changed.model_copy(
+        update={"media": changed.media.model_copy(update={"ai_parts": tuple(parts)})}
+    )
+    clip = _create(world, other)
+    assert first in clip.part_ids and second not in clip.part_ids  # A adopted, E loose
+    _prepared(tenant, second)
+    _fail_clip_waiting(world, clip.clip_id)  # the Clip's wait ran out: A fails with it
+    assert _draft(tenant, first).status == "failed" and _draft(tenant, second).status == "drafting"
+    dirty, prepared = _run_row(tenant, second) or (0, 0)
+    assert dirty > prepared  # E was woken
+    assert DbPreviousParts()(tenant_id=tenant, draft_id=second).state == "missing"
+    _fail(world, second)
+    for _ in range(2):
+        _content(world)._refund_if_not_delivered(  # noqa: SLF001
+            tenant_id=tenant, draft_id=second, revision=1
+        )
+    assert _count(tenant, REFUNDED, d=first) == 1 and _count(tenant, REFUNDED, d=second) == 1
+    # the Clip's own charge is not an AI part's: only the two tries came back
+    assert _previews_used(world) <= used + 1
+
+
+def test_previous_settled_with_an_expired_provider_draft_is_missing(
+    world: dict[str, Any],
+) -> None:
+    tenant, brand = world["tenant"], world["brand"]
+    first, second = _touch(world, _chain(brand, tenant), 1).chain
+    _settle_ok(world, first)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE image_assets SET params = jsonb_set(params, '{draft,created_at}', "
+                "to_jsonb(extract(epoch FROM now() - interval '8 days'))) WHERE draft_id = :d"
+            ),
+            {"d": first},
+        )
+    lookup = DbPreviousParts()(tenant_id=tenant, draft_id=second)
+    assert lookup.state == "missing" and lookup.detail == PREVIOUS_TRY_FAILED_TEXT
