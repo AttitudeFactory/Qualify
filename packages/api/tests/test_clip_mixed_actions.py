@@ -434,18 +434,112 @@ def _mixed_mail(**over: Any) -> Any:
     return template.mixed_failure_mail(**(kw | over))
 
 
-def test_the_mixed_email_keeps_the_parts_own_cost_unless_one_removable_part_failed() -> None:
-    """Review of m-25354788: the short sentence says «Quitarla» of ONE part — with several
-    parts, a part that cannot be removed or one that failed for its own video, the cost is
-    the parts email's (`part_words`)."""
-    several = _mixed_mail(slots=(1, 2))
-    assert template.COST_MANY in several.text and template.MIXED_COST not in several.text
-    cannot = _mixed_mail(actions=("retry",))
-    assert template.COST_NO_REMOVE in cannot.text and template.MIXED_COST not in cannot.text
-    own = _mixed_mail(
-        actions=("edit", "remove"), own_video=("extend_after_own_media",), own_slots=(1,)
+@pytest.mark.parametrize(
+    ("over", "cost", "removable"),
+    [
+        # one part, «Quitar» offered: the short sentence stays
+        ({}, "MIXED_COST", True),
+        # several parts
+        ({"slots": (1, 2)}, "MIXED_COST_MANY", True),
+        # one part «Quitar» cannot take out: the parts email's own sentence
+        ({"actions": ("retry",)}, "COST_NO_REMOVE", False),
+        ({"slots": (1, 2), "actions": ("retry",)}, "MIXED_COST_MANY_NO_REMOVE", False),
+        # the owner's own video, one part and several
+        (
+            {
+                "actions": ("edit", "remove"),
+                "own_video": ("extend_after_own_media",),
+                "own_slots": (1,),
+            },
+            "MIXED_OWN_VIDEO_COST",
+            True,
+        ),
+        (
+            {
+                "slots": (1, 2),
+                "actions": ("edit", "remove"),
+                "own_video": ("extend_after_own_media",),
+                "own_slots": (1, 2),
+            },
+            "MIXED_OWN_VIDEO_COST_MANY",
+            True,
+        ),
+        (
+            {
+                "actions": ("edit",),
+                "own_video": ("extend_after_own_media",),
+                "own_slots": (1,),
+            },
+            "MIXED_OWN_VIDEO_COST_NO_REMOVE",
+            False,
+        ),
+        (
+            {
+                "slots": (1, 2),
+                "actions": ("edit",),
+                "own_video": ("extend_after_own_media",),
+                "own_slots": (1, 2),
+            },
+            "MIXED_OWN_VIDEO_COST_MANY_NO_REMOVE",
+            False,
+        ),
+        # new and own-video parts together
+        ({"slots": (1, 2), "own_slots": (2,)}, "MIXED_COST_MANY_MIXED", True),
+        (
+            {"slots": (1, 2), "actions": ("retry",), "own_slots": (2,), "own_removable": False},
+            "MIXED_COST_MANY_MIXED_NO_REMOVE",
+            False,
+        ),
+    ],
+)
+def test_the_mixed_email_prices_each_case_and_waits_by_what_can_be_removed(
+    over: dict[str, Any], cost: str, removable: bool
+) -> None:
+    """Review of m-25354788 (ux-designer, 2026-12-18): the cost sentence follows the case
+    (one part, several, the owner's own video, both kinds) and drops «Quitar» when no failed
+    part offers it; the wait names «Quitar» only for the avatars then."""
+    mail = _mixed_mail(**over)
+    text = getattr(template, cost)
+    assert text in mail.text
+    # no other cost sentence of the mixed email shows in the same mail
+    for other in (
+        "MIXED_COST",
+        "MIXED_COST_MANY",
+        "MIXED_COST_MANY_NO_REMOVE",
+        "MIXED_OWN_VIDEO_COST",
+        "MIXED_OWN_VIDEO_COST_NO_REMOVE",
+        "MIXED_OWN_VIDEO_COST_MANY",
+        "MIXED_OWN_VIDEO_COST_MANY_NO_REMOVE",
+        "MIXED_COST_MANY_MIXED",
+        "MIXED_COST_MANY_MIXED_NO_REMOVE",
+    ):
+        if getattr(template, other) not in text and other != cost:
+            assert getattr(template, other) not in mail.text, other
+    assert ("Quit" in text) is removable
+    expected = template.WAIT_MIXED if removable else template.WAIT_MIXED_NO_REMOVE
+    assert expected.split("{")[0] in mail.text
+    assert ("Si quitas un avatar o una parte" in mail.text) is removable
+    assert ("Si quitas un avatar, armamos" in mail.text) is (not removable)
+
+
+def test_the_mixed_texts_are_the_reviewed_ones() -> None:
+    assert template.MIXED_COST_MANY == (
+        "Volver a crear una parte usa una vista previa de tu plan. Quitar una parte no cuesta nada."
     )
-    assert template.OWN_VIDEO_COST in own.text and template.MIXED_COST not in own.text
+    assert template.MIXED_OWN_VIDEO_COST == (
+        "Cambiarla a «Nueva» usa una vista previa de tu plan. Quitarla no cuesta nada."
+    )
+    assert template.MIXED_COST_MANY_MIXED.startswith("Volver a crear una parte, o cambiarla a")
+    assert template.WAIT_MIXED_NO_REMOVE == (
+        "Tienes hasta el {deadline} (hora de {business}). Si no eliges antes, el video se "
+        "descarta y habría que crearlo de nuevo. Si quitas un avatar, armamos tu video sin él "
+        "y tú lo apruebas antes de publicar."
+    )
+    assert template.MIXED_TEMPLATE_VERSION == "clip-avatar-and-ai-part-failed-v1"
+    # every new text is registered for the copy checks
+    for name in dir(template):
+        if name.startswith(("MIXED_COST", "MIXED_OWN_VIDEO_COST", "WAIT_MIXED")):
+            assert getattr(template, name) in template.TEXTS, name
 
 
 def test_the_too_long_avatar_asks_with_elige_and_never_with_toca() -> None:
