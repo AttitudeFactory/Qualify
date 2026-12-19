@@ -55,7 +55,10 @@ global.getComputedStyle = function (el) {
 };
 var W = 1000;
 function shownOf(el, n, a, o) {
-  return parseFloat(el.style.getPropertyValue(a in el.attrs ? o : n));
+  // the cascade: the layer's marked value, else the screen's (inline, or from a class)
+  if (a in el.attrs) return parseFloat(el.style.getPropertyValue(o));
+  var own = el.style.getPropertyValue(n);
+  return parseFloat(own !== "" ? own : (el.css && el.css[n]) || "");
 }
 function totalNow() { return shownOf(root, "--tl-total", "data-tl-opt-total", "--o-total"); }
 function boxAt(left, width) {
@@ -255,6 +258,71 @@ function flush() { var run = rafs; rafs = []; run.forEach(function (fn) { fn(); 
 """
 
 
+# round 11: the numbers the page shows, read part by part after every pointer event. The
+# expectations are computed in Python from the model (five parts of 5 s, one dragged), never
+# from the script's own formula or the stylesheet's.
+_TRACE = r"""
+var PXS = W / 15;
+var trace = [];
+function startOf(el) { return shownOf(el, "--b-start", "data-tl-opt-start", "--o-start"); }
+function lenOf(el) { return shownOf(el, "--b-len", "data-tl-opt-len", "--o-len"); }
+function snap(tag) {
+  return {
+    tag: tag,
+    starts: rows.map(function (r) { return startOf(r.item); }),
+    lens: rows.map(function (r) { return lenOf(r.item); }),
+    foldStarts: rows.map(function (r) { return startOf(r.fold); }),
+    foldLens: rows.map(function (r) { return lenOf(r.fold); }),
+    total: totalNow(),
+  };
+}
+// the handle taken, moved through `path` (seconds more, in the direction that makes the part
+// longer), then let go; the page is read after each step
+function walk(i, edge, path) {
+  var x0 = press(i, edge), h = edge === "start" ? rows[i].start : rows[i].end;
+  var sign = edge === "start" ? -1 : 1;
+  path.forEach(function (s) {
+    fire("pointermove", { target: h, clientX: x0 + sign * s * PXS, clientY: 260 });
+    trace.push(snap("move " + s));
+  });
+  fire("pointerup", { target: h, clientX: x0 + sign * path[path.length - 1] * PXS, clientY: 260 });
+  trace.push(snap("released"));
+}
+"""
+
+
+def _walk(before: str, steps: str) -> list[dict[str, object]]:
+    script = (
+        _HARNESS
+        + _CLOCK
+        + _SCENE
+        + _LAYOUT
+        + _TRACE
+        + before
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag-core.js'))});\n"
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag.js'))});\n"
+        + steps
+        + "\nconsole.log(JSON.stringify(trace));\nprocess.exit(0);\n"
+    )
+    run = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr[-1500:]
+    return json.loads(run.stdout)
+
+
+def _expect(frame: dict[str, object], part: int, value: int) -> None:
+    """Three parts of 5 s, part `part` (0-based) of `value` s: each starts where the one before
+    ends, the rows under them do too, the total is their sum."""
+    lens = [5] * 3
+    lens[part] = value
+    starts = [sum(lens[:k]) for k in range(3)]
+    tag = frame["tag"]
+    assert frame["lens"] == lens, tag
+    assert frame["starts"] == starts, tag
+    assert frame["foldStarts"] == starts, tag
+    assert frame["foldLens"] == lens, tag
+    assert frame["total"] == sum(lens), tag
+
+
 def _scene_with(before: str, steps: str) -> dict[str, object]:
     script = (
         _HARNESS
@@ -335,3 +403,55 @@ var out = { mark: "data-tl-opt-start" in fresh.attrs, start: fresh.style["--o-st
 """,
     )
     assert got["out"] == {"mark": True, "start": "12"}
+
+
+# -- round 11: what follows slides live, and the start handle stretches both ways ---------------
+
+# Reflex gives a component's `style` to emotion: a CLASS carries `--b-start` / `--b-len` /
+# `--tl-total`, never the element's own `style` attribute. The script has to read them from the
+# computed style (`getComputedStyle`), which is what the fake DOM does here: they sit in `css`.
+_EMOTION = r"""
+allNodes.concat(ruler.children, [rows[0].item.parentElement]).forEach(function (el) {
+  Object.keys(el.style).forEach(function (n) {
+    if (n.indexOf("--") !== 0) return;
+    el.css = el.css || {};
+    el.css[n] = el.style[n];
+    delete el.style[n];
+  });
+});
+"""
+_DESKTOP = ""
+_PHONE_PX = _PHONE + "PXS = 44;\n"
+_MODE = pytest.mark.parametrize(
+    "before",
+    [_DESKTOP, _PHONE_PX, _EMOTION, _PHONE_PX + _EMOTION],
+    ids=["desktop", "phone", "desktop-class", "phone-class"],
+)
+
+
+@_MODE
+@pytest.mark.parametrize("part", [0, 1])
+def test_the_parts_after_a_stretched_end_handle_slide_with_it_frame_by_frame(
+    before: str, part: int
+) -> None:
+    # to the right (+2 s, +5 s: stops at 10) and back to the left (-3 s, then -4 s: stops at 1)
+    path = [2, 5, -3, -4]
+    trace = _walk(before, f"walk({part}, 'end', {path});")
+    wanted = [7, 10, 2, 1]  # 5 + path, kept to 1…10
+    assert len(trace) == len(path) + 1
+    for frame, value in zip(trace, wanted, strict=False):
+        _expect(frame, part, value)
+    _expect(trace[-1], part, wanted[-1])  # and at the release
+
+
+@_MODE
+@pytest.mark.parametrize("part", [0, 1, 2])
+def test_the_start_handle_stretches_and_shrinks_the_part_in_place(before: str, part: int) -> None:
+    # dragged left it makes the part longer, right shorter; 1…10 s; the part does not move
+    path = [2, 5, -3, -4]
+    trace = _walk(before, f"walk({part}, 'start', {path});")
+    wanted = [7, 10, 2, 1]
+    for frame, value in zip(trace, wanted, strict=False):
+        _expect(frame, part, value)
+        assert frame["starts"][part] == 5 * part, frame["tag"]  # type: ignore[index]
+    _expect(trace[-1], part, wanted[-1])

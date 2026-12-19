@@ -1352,7 +1352,7 @@
     var last = Math.floor(total);
     var top = -1;
     Array.prototype.forEach.call(ruler.querySelectorAll(".q-tl__tick"), function (tick) {
-      var s = parseFloat(tick.style.getPropertyValue("--b-start"));
+      var s = secsOwn(tick, "--b-start");
       if (!isFinite(s)) return;
       top = Math.max(top, s);
       if (s > last) {
@@ -1372,9 +1372,16 @@
     }
   }
 
-  // the screen's own number of a custom property on an element (inline: never written here)
+  /* The screen's own number of a custom property on an element (never what this layer wrote:
+     `secsPaint` takes the marks off first). Round 11 (Deivid's 3140: the parts after a
+     stretched one stayed where they were): Reflex hands a component's `style` to emotion, so
+     `--b-start`, `--b-len` and `--tl-total` come from a CLASS, not from the element's own
+     `style` attribute — the inline read found nothing and the parts after, the total and the
+     ruler were skipped. The computed style has them either way. */
   function secsOwn(el, name) {
-    return parseFloat(el.style.getPropertyValue(name));
+    var inline = parseFloat(el.style.getPropertyValue(name));
+    if (isFinite(inline)) return inline;
+    return parseFloat(getComputedStyle(el).getPropertyValue(name));
   }
 
   function secsMark(layer, el, attr, name, value) {
