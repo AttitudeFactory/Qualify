@@ -342,6 +342,9 @@ class InMemoryRepository:
                 status=new_status,
                 failure_reason=failure_reason,
                 failure_detail=failure_detail,
+                # as Postgres: a generation that succeeded makes its version the active one
+                # (m-25112921: «made» is `active_version_id is not None`)
+                active_version_id=uuid4() if new_status == GENERATED else draft.active_version_id,
             )
 
     def update_status(self, *, tenant_id, draft_id, new_status, failure_reason):  # noqa: ANN001, ANN201

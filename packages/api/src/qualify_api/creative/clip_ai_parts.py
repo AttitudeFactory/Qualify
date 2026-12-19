@@ -69,9 +69,10 @@ such a Clip exist and be assembled:
   a part under no photo takes none — it no longer inherits the Clip's. A brief with
   `references_version` 0 makes its children exactly as before.
 
-Seconds of video are charged when the Clip is approved — PR 4 (§13.4, with §12.4). Until
-then a Clip with AI parts cannot be approved (`approve_unavailable`): nothing is ever
-given away. Tenant isolation: every read through `tenant_session` (RLS); every file of an
+Seconds of video are charged when the Clip is approved (§13.4, with §12.4): approval already
+works for a Clip with AI parts and avatars, all or nothing (`ContentService.approve`, #871;
+`test_clip_mixed_db.py`). `refuse_ai_parts_approval` is the old PR 3 guard, no longer called
+from production. Tenant isolation: every read through `tenant_session` (RLS); every file of an
 entry is checked to be the business's before any row. No migration: the children are the
 `CLIP` drafts of migration 0119 under a `CLIP` parent.
 """
@@ -80,15 +81,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 from uuid import UUID, uuid5
 
 from qualify_creative.creations import weight_for
+from qualify_creative.effects import RecipeProblem
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.scene_plan import unroled_image_role
 from qualify_creative.schemas import (
+    SEGMENTS_MAX,
+    ClipAvatarSlot,
     ClipReference,
     ContentBrief,
     PartRef,
@@ -97,11 +101,21 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.clip_avatar import (
+    TOO_MANY_SEGMENTS_TEXT,
+    ClipAvatarPlacement,
     ClipAvatarRefused,
     ClipAvatarService,
     _mapper,
+    _ordered,
+    block_windows,
+    check_avatar_daily_cap,
+    plan_seconds,
+    refuse_avatar_effects,
+    script_seconds,
 )
+from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
 from qualify_api.creative.video_pipeline.ai_parts import (
+    AI_CHILDREN_MAX,
     PartReferences,
     ai_part_blocks,
     ai_part_slots,
@@ -166,6 +180,8 @@ class ClipWithAiParts:
 
     clip_id: UUID
     part_ids: tuple[UUID, ...]
+    #: ADR 50 §14: the avatar blocks of a mixed Clip, by slot (after the AI parts)
+    block_ids: tuple[UUID, ...] = ()
 
 
 # -- what the database tells -------------------------------------------------------------
@@ -371,13 +387,16 @@ class PlannedPart:
     entry: VideoPartPlan
 
 
-def is_added_part_brief(brief: ContentBrief) -> bool:
+def is_added_part_brief(brief: ContentBrief, *, made: bool = True) -> bool:
     """m-25142982: a MADE Clip's brief with an AI block added by its owner
     (`clip_ai_part_actions.add_part`) — AI blocks in a brief the server derived
-    (`derived_from_brief_id`, which «Crear» always clears). Pure."""
+    (`derived_from_brief_id`, which «Crear» always clears). m-25112921 (ADR 50 §14):
+    `made` — the Clip already has a done version; a brief the server derived while the
+    Clip was still on its first «Crear» can never count as an added part. Pure."""
     media = brief.media
     return (
-        has_ai_part_blocks(brief)
+        made
+        and has_ai_part_blocks(brief)
         and media.derived_from_brief_id is not None
         # review of m-25142982: never a Clip of another path the server derived
         and not media.clip_avatar_plan
@@ -386,7 +405,9 @@ def is_added_part_brief(brief: ContentBrief) -> bool:
     )
 
 
-def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int, int]:
+def entry_slots(
+    brief: ContentBrief, rows: Sequence[AiPartRow] = (), *, made: bool = True
+) -> dict[int, int]:
     """Each AI block's child place (`part_index`), `{entry_at: slot}`. A «Crear» brief:
     by the order of its blocks on the timeline (`ai_part_slots`). m-25142982: a made Clip
     with a part added (`is_added_part_brief`) — its parts made before are stretches of
@@ -395,7 +416,7 @@ def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int
     part always takes the place after every child the Clip has, and nothing else is
     added while the Clip waits for it. Pure."""
     slots = ai_part_slots(brief.media.segments)
-    if not slots or not is_added_part_brief(brief) or not rows:
+    if not slots or not is_added_part_brief(brief, made=made) or not rows:
         return slots
     newest = sorted(row.slot for row in rows)[-len(slots) :]
     if len(newest) < len(slots):
@@ -539,7 +560,10 @@ def child_brief(
         before = clip.media.segments[planned.at - 1]
         if before.kind == "video":
             own = before.model_copy(update={"transition_in": None})
-    parent = clip.model_copy(update={"media": clip.media.model_copy(update={"ai_parts": ()})})
+    # never the Clip's AI plan, nor the avatar plan it also waits for (ADR 50 §14)
+    parent = clip.model_copy(
+        update={"media": clip.media.model_copy(update={"ai_parts": (), "clip_avatar_plan": ()})}
+    )
     if on_tracks:
         # the child's tracks are resolved into its own keys (provenance on `PartRef`): it
         # is a brief before the tracks, never one whose keys `references_and_old_fields`
@@ -729,6 +753,10 @@ class AiPartsReady:
     moved: int = 0
     dropped: int = 0
     changed: bool = True
+    #: m-25112921 (ADR 50 §14): each part's video by its entry, as `resolve` takes them —
+    #: so a Clip with avatar blocks too is assembled once: `fit_plan`, then `resolve` on
+    #: ITS brief. Empty when nothing was resolved.
+    videos: Mapping[int, AiPartVideo] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -799,6 +827,7 @@ def ai_parts_gate(
     brief: ContentBrief,
     store: AiPartsStore,
     now: datetime | None = None,
+    made: bool = True,
 ) -> AiPartsWait | AiPartsReady | AiPartsFailed:
     """What a Clip with AI parts does on this pass. With AI blocks still in its recipe
     (its first «Crear»): fail at once when a part is broken (never created, made without
@@ -809,17 +838,18 @@ def ai_parts_gate(
     anterior» after a failed part waits for it, and the owner's clock must run anyway.
     A made Clip (`plays_ai_parts`): `refresh_gate`. m-25142982: a made Clip waiting for a
     part its owner added (`is_added_part_brief`) leaves that part out instead of failing.
-    Reads the parts once (and each made part's video); writes nothing."""
+    `made` (m-25112921): the Clip already has a done version — without it no brief is an
+    added part's. Reads the parts once (and each made part's video); writes nothing."""
     if not has_ai_part_blocks(brief):
         return refresh_gate(tenant_id=tenant_id, clip_id=clip_id, brief=brief, store=store)
     moment = now or datetime.now(UTC)
     found = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    planned = planned_parts(brief, entry_slots(brief, found))
+    planned = planned_parts(brief, entry_slots(brief, found, made=made))
     # m-25142982: a made Clip waiting for a part its owner added never fails for it — the
     # video it had is kept: that part is left out (its block dropped) once the owner's
     # time runs out, or when it is broken; the vistas previas of its other parts were
     # spent on the video the owner already has, so none comes back
-    added = is_added_part_brief(brief)
+    added = is_added_part_brief(brief, made=made)
     rows = {row.slot: row for row in found}
     states = [(p, rows.get(p.slot), part_state(rows.get(p.slot))) for p in planned]
     if any(row is None for _, row, _ in states):
@@ -852,7 +882,11 @@ def ai_parts_gate(
         videos[part.entry_at] = video
     resolved = resolve(brief, videos)
     return AiPartsReady(
-        resolved.brief, parts=len(videos), moved=resolved.moved, dropped=resolved.dropped
+        resolved.brief,
+        parts=len(videos),
+        moved=resolved.moved,
+        dropped=resolved.dropped,
+        videos=videos,
     )
 
 
@@ -928,8 +962,14 @@ class ClipAiPartsService(ClipAvatarService):
         user_id: UUID,
         brief: ContentBrief,
         request_key: UUID | None = None,
+        avatar_blocks: Sequence[ClipAvatarPlacement] = (),
     ) -> ClipWithAiParts:
-        """A `local` Clip and its AI parts, born together (module docstring). Refused with
+        """A `local` Clip and its AI parts, born together (module docstring). ADR 50 §14:
+        `avatar_blocks` — the Clip's avatars in the same «Crear» (before which of the
+        owner's blocks each goes, `ClipAvatarPlacement.at`): the AI parts take the places
+        1..M in timeline order, the avatars M+1..M+A; ONE transaction, lock, daily cap,
+        month check and `charge_many` (the Clip's price and one vista previa per part,
+        avatars at weight 0). Both switches must be on. Refused with
         nothing written nor paid: `RecipeRefused` (the switch first, then the contract's
         and the recipe's rules), `ClipAiPartsRefused`, `PartsExtendUnavailable`,
         `PartsSourceInvalid`, `PartsOverBudget`, `LocalDailyCapReached`,
@@ -955,6 +995,10 @@ class ClipAiPartsService(ClipAvatarService):
         media = brief.media
         if media.clip_avatar_plan or media.clip_avatar_block:
             raise ValueError("a Clip's avatar plan is the server's to write")
+        placements = tuple(avatar_blocks)
+        if placements:
+            # the avatar kind's own switch (QUALIFY_CLIP_AI_PARTS is `validate_brief_recipe`'s)
+            self._check_placements(placements)
         if media.character_scenes:
             # review of m-25129406: this service makes no scene child, so such a Clip
             # would pay its previews and wait for scenes that never come — until PR 4
@@ -964,9 +1008,71 @@ class ClipAiPartsService(ClipAvatarService):
                 WITH_SCENES_TEXT,
                 raw=f"{len(media.character_scenes)} character scene(s)",
             )
+        if any(p.at > len(media.segments) for p in placements):
+            raise ValueError("an avatar goes before one of the blocks, or at the end")
+        if len(media.segments) + len(placements) > SEGMENTS_MAX:
+            raise ClipAvatarRefused(
+                "too_many_segments",
+                TOO_MANY_SEGMENTS_TEXT,
+                raw=f"{len(media.segments)} blocks + {len(placements)} avatars",
+            )
+        # the AI parts take 1..M; the avatars M+1..M+A (ADR 50 §14.2)
+        first_slot = len(ai_part_slots(media.segments)) + 1
+        if first_slot - 1 + len(placements) > AI_CHILDREN_MAX:
+            raise RecipeRefused(
+                (RecipeProblem(code="too_many_ai_children", part=None, field="ai_parts"),)
+            )
+        plan = tuple(
+            ClipAvatarSlot(
+                slot=first_slot + n,
+                at=placement.at,
+                seconds_estimate=max(1, script_seconds(placement.block.script)),
+            )
+            for n, placement in enumerate(placements)
+        )
+        if plan:
+            brief = brief.model_copy(
+                update={"media": media.model_copy(update={"clip_avatar_plan": plan})}
+            )
+            media = brief.media
         problems = validate_brief_recipe(brief, tenant_id=tenant_id)
         if problems:
             raise RecipeRefused(problems)
+        if plan:
+            timeline = _ordered(media.segments, plan)
+            # «Sigue a la anterior» right after an avatar: no AI part comes before it (the
+            # contract reads an avatar as the owner's own media) — refused with the code
+            # and text `add_part` gives it on a made Clip, before anything is charged
+            from qualify_api.creative.clip_ai_part_actions import (  # noqa: PLC0415
+                EXTEND_NEEDS_PART_TEXT,
+            )
+
+            for n, (segment, _entry) in enumerate(timeline):
+                at_entry = segment.ai_part_at if segment is not None else None
+                if (
+                    n > 0
+                    and timeline[n - 1][1] is not None
+                    and at_entry is not None
+                    and at_entry < len(media.ai_parts)
+                    and media.ai_parts[at_entry].mode == "extend"
+                ):
+                    raise ClipAiPartsRefused(
+                        "extend_needs_block_before",
+                        EXTEND_NEEDS_PART_TEXT,
+                        raw=f"extend part {at_entry} right after an avatar",
+                    )
+            # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
+            refuse_avatar_effects(
+                media.effects,
+                block_windows(
+                    [
+                        segment.output_seconds if segment is not None else entry.seconds_estimate
+                        for segment, entry in timeline
+                        if segment is not None or entry is not None
+                    ],
+                    [i for i, (_, entry) in enumerate(timeline) if entry is not None],
+                ),
+            )
         # m-25142725 (PR B): each part's items of the reference tracks, on the owner's
         # timeline, once — over a cap the Clip is refused here, before any read or write
         references: dict[int, PartReferences] = {}
@@ -1005,11 +1111,17 @@ class ClipAiPartsService(ClipAvatarService):
             tenant_id=tenant_id,
             brand_id=brand_id,
             brief=brief,
-            recipe_brief=virtual_brief(brief, tenant_id),
+            recipe_brief=(
+                avatar_virtual_brief(virtual_brief(brief, tenant_id), plan, tenant_id)
+                if plan
+                else virtual_brief(brief, tenant_id)
+            ),
         )
         clip_brief = inputs.brief
         if not has_ai_part_blocks(clip_brief):  # the producer's stamp never drops them
             raise RuntimeError("a Clip's AI parts were lost while being prepared")
+        if plan and not clip_brief.media.clip_avatar_plan:
+            raise RuntimeError("a Clip's avatar plan was lost while being prepared")
         prepared: list[tuple[PlannedPart, ContentBrief, int, str]] = []
         for p in planned:
             # a part missing from `references` (v0, or no span) is worked out by
@@ -1027,6 +1139,9 @@ class ClipAiPartsService(ClipAvatarService):
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
         prices = [weight_for(stamped) for _, stamped, _, _ in prepared]
+        blocks = self._prepare_blocks(tenant_id, brand_id, clip_brief, placements)
+        block_prices = [weight_for(stamped) for stamped, _, _ in blocks]
+        seconds = plan_seconds(placements)
 
         # 3. one transaction under the business's lock
         def write() -> list[UUID]:
@@ -1036,8 +1151,17 @@ class ClipAiPartsService(ClipAvatarService):
                     raise DuplicateDraftRequest(existing)
             # the «Crear» is one local build of the day: checked again under the lock
             check_local_daily_cap(repo, tenant_id=tenant_id)
+            if placements:
+                check_avatar_daily_cap(
+                    self._store, tenant_id=tenant_id, asking=len(placements), first_create=True
+                )
+                self._refuse_without_quota(tenant_id, brand_id, seconds, blocks=len(placements))
             creations = self._content.creations
-            charges_needed = [*prices, *([inputs.price] if inputs.price is not None else [])]
+            charges_needed = [
+                *prices,
+                *block_prices,
+                *([inputs.price] if inputs.price is not None else []),
+            ]
             if creations is not None:
                 # all or nothing, before any row: the Clip and one vista previa per part
                 short = creations.balance(tenant_id=tenant_id, brand_id=brand_id).shortfall(
@@ -1073,35 +1197,65 @@ class ClipAiPartsService(ClipAvatarService):
                         part_index=p.slot,
                     )
                 )
+            made_blocks: list[UUID] = []
+            for entry, (stamped, voice_version, pipeline_version) in zip(plan, blocks, strict=True):
+                made_blocks.append(
+                    insert(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        brief=stamped,
+                        voice_profile_version=voice_version,
+                        pipeline_version=pipeline_version,
+                        request_key=None,
+                        parent_draft_id=clip_id,
+                        part_index=entry.slot,
+                    )
+                )
             if creations is not None:
                 charges = [
                     PreviewCharge(draft_id=part_id, revision=1, price=price)
                     for part_id, price in zip(made, prices, strict=True)
                 ]
+                charges.extend(
+                    PreviewCharge(draft_id=block_id, revision=1, price=price)
+                    for block_id, price in zip(made_blocks, block_prices, strict=True)
+                )
                 if inputs.price is not None:
                     charges.append(PreviewCharge(draft_id=clip_id, revision=1, price=inputs.price))
                 creations.charge_many(tenant_id=tenant_id, brand_id=brand_id, charges=charges)
-            # the parts first, then the Clip (it waits for them)
-            return [*made, clip_id]
+            # the parts and avatars first, then the Clip (it waits for them)
+            return [*made, *made_blocks, clip_id]
 
         try:
             ids = self._write_and_dispatch(tenant_id, write)
         except DuplicateDraftRequest as duplicate:
             return self._made_parts(tenant_id, duplicate.draft_id)
-        clip_id, part_ids = ids[-1], tuple(ids[:-1])
-        logger.info("clip %s: created with %d AI part(s) it waits for", clip_id, len(part_ids))
-        return ClipWithAiParts(clip_id=clip_id, part_ids=part_ids)
+        clip_id = ids[-1]
+        part_ids, block_ids = tuple(ids[: len(prepared)]), tuple(ids[len(prepared) : -1])
+        logger.info(
+            "clip %s: created with %d AI part(s) and %d avatar(s) it waits for",
+            clip_id,
+            len(part_ids),
+            len(block_ids),
+        )
+        return ClipWithAiParts(clip_id=clip_id, part_ids=part_ids, block_ids=block_ids)
 
     def _made_parts(self, tenant_id: UUID, clip_id: UUID) -> ClipWithAiParts:
         """What an earlier «Crear» with the same key made: the Clip and its parts."""
         rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
-        return ClipWithAiParts(clip_id=clip_id, part_ids=tuple(row.id for row in rows))
+        blocks_of = getattr(self._store, "blocks_of", None)
+        blocks = blocks_of(tenant_id=tenant_id, clip_id=clip_id) if blocks_of else ()
+        return ClipWithAiParts(
+            clip_id=clip_id,
+            part_ids=tuple(row.id for row in rows),
+            block_ids=tuple(row.id for row in blocks),
+        )
 
 
 def refuse_ai_parts_approval(store: AiPartsStore, *, tenant_id: UUID, clip_id: UUID) -> None:
-    """Until PR 4 charges their seconds and asks their finals (§13.4), a Clip with AI parts
-    is never approved (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`), nothing
-    written: no video second is ever given away (`ContentService.approve`)."""
+    """The PR 3 guard: refuses (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`) to
+    approve a Clip with AI parts. Not called from production any more: `ContentService.approve`
+    now charges and approves them all or nothing (#871). Kept, with its test, as the guard."""
     if store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         raise ClipAiPartsRefused(APPROVE_UNAVAILABLE_CODE, APPROVE_UNAVAILABLE_TEXT)
 

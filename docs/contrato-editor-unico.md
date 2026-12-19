@@ -81,7 +81,7 @@ Todas viven en `validate_recipe` y en `validate_brief_recipe` (la que llama el s
 | `extend_own_video_past_end` | m-25188613: lo dice el productor antes de gastar — el final marcado del video propio pasa más de 50 ms del final del archivo | `ai_parts[n].mode` | El video que subiste termina antes del final del tramo que marcaste. Acorta el tramo o elige «Nueva». |
 | `edit_needs_reel_window` | Una parte «Igual al original» sin el análisis del reel y sus cortes (`analysis_id` y `shot_indexes`) | `ai_parts[n].shot_indexes` | «Igual al original» solo sirve con partes que vienen de un video de inspiración. Elige «Nueva». |
 | `ai_part_with_speed` | Un bloque con IA a otra velocidad que ×1 | `segments[i].speed` | Las partes con IA siempre van a velocidad normal. Quita la cámara rápida de esta parte. |
-| `own_media_too_short` | El Clip lleva partes con IA **y** escenas o avatares, y menos de 3 s de fotos y videos propios. Un Clip hecho solo de partes con IA es válido | `segments` (con `duration_s`) | Con un personaje en tu video necesitas al menos 3 segundos de tus fotos o videos. Agrega más o alarga los que ya tienes. |
+| `own_media_too_short` | El Clip lleva partes con IA **y** escenas o avatares, y menos de 3 s entre sus fotos y videos propios **y** sus partes con IA (§14.6 del ADR 50: una parte con IA cuenta como material propio). Un Clip de solo partes con IA, o de avatar más partes con IA, es válido; uno de solo avatares sigue rechazado (`avatar_needs_own_media`) | `segments` (con `duration_s`) | Con un personaje en tu video necesitas al menos 3 segundos de tus fotos o videos. Agrega más o alarga los que ya tienes. |
 | `ai_parts_mismatch` | Un bloque apunta a una entrada que no existe o que ya usa otro bloque, o una entrada no tiene bloque | `segments[i]` o `ai_parts[n]` | Tuvimos un problema con una de tus partes con IA. Quítala y agrégala de nuevo. |
 | `ai_part_length_mismatch` | El bloque no dura los `seconds` de su entrada | `segments[i].end_s` (con `duration_s`) | Una parte con IA no dura lo que marcaste. Cambia sus segundos para que coincidan. |
 | `ai_part_outside_clip` | Un bloque con IA o `ai_parts` fuera de un Clip normal armado con bloques (`clip_reference_mode="local"`): en una parte de un video por partes, en un Clip hecho por Seedance o en otro tipo de pieza | `segments[i]` o `ai_parts` | Las partes con IA solo se pueden usar en un video que armas con tus fotos y videos. Quita esta parte para seguir. |
@@ -197,7 +197,7 @@ Debajo del Clip, el dueño pone fotos, videos y audios en pistas, en segundos de
 **Qué recibe cada parte** (`ai_parts.references_for_parts(brief, model=None)`, pura; la pantalla la puede llamar antes de «Crear»):
 
 - El tramo de la parte es el de su bloque `ai_part`, en segundos del video que sale: los bloques en orden y a su velocidad, como los pone `clip_avatar.virtual_brief` (los avatares que el Clip espera cuentan con su largo estimado), y cada bloque empieza donde termina el anterior menos lo que se come su unión. El final del Clip es el de `recipe.clip_seconds`.
-- **Al crear (PR B):** las referencias de cada hijo se calculan una sola vez en «Crear», sobre ese mismo tramo (`references_for_parts`). `clip_avatar.fit_plan` y el armado (`clip_ai_parts.resolve`) mueven los textos y efectos a los largos reales, pero no mueven `clip_references`: las referencias nunca se vuelven a calcular sobre el brief ya ajustado. Hoy un Clip con partes con IA no lleva avatares ni escenas del personaje (se rechaza), así que el tramo es el de `segments`.
+- **Al crear (PR B):** las referencias de cada hijo se calculan una sola vez en «Crear», sobre ese mismo tramo (`references_for_parts`). `clip_avatar.fit_plan` y el armado (`clip_ai_parts.resolve`) mueven los textos y efectos a los largos reales, pero no mueven `clip_references`: las referencias nunca se vuelven a calcular sobre el brief ya ajustado. Con avatares (Clip mixto, ver «Clip mixto» más abajo) el tramo se calcula sobre el brief virtual con los avatares puestos; las escenas del personaje siguen rechazadas, así que sin avatares el tramo es el de `segments`.
 - Una referencia aplica si se solapa con la parte más de 0,05 s (`REFERENCE_OVERLAP_MIN_S`).
 - Las fotos aplican en todos los modos. Los videos y audios, solo en «Nueva» (`reference`).
 - Orden: `(start_s, row, posición en la lista)`. La misma clave del mismo tipo cuenta una sola vez.
@@ -312,7 +312,7 @@ ClipAiPartsService(content).create_clip_with_ai_parts(
 - `produce_local` nunca recibe un bloque con IA sin resolver: si llega uno, falla cerrado. Por eso los dos `validate_recipe` que nombraba el review-agent (`clip_avatar.place_block` y `produce_local`) no cambian: después de resolver, el brief ya no tiene bloques con IA ni `ai_parts`.
 - `media._key_problems` ya recorre los archivos de `media.ai_parts` y salta las claves `ai_part:<n>`.
 
-**Aprobar: todavía no.** Hasta el PR 4, un Clip con partes con IA **no se aprueba** (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`: «Por ahora no se puede aprobar un video con partes con IA. Tu video queda guardado como está.»). Así no se regala ningún segundo de video.
+**Aprobar: ya funciona.** Un Clip con partes con IA y avatares se aprueba y se cobra todo o nada en `ContentService.approve` (#871, `test_clip_mixed_db.py`); no se regala ningún segundo de video. `refuse_ai_parts_approval` (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`) era la guarda del PR 3: ya no se llama desde producción y queda solo como función con su prueba.
 
 **Texto de cada hijo.** Un hijo de un Clip se hace antes de que el Clip tenga texto: lleva uno vacío, sin llamar a Claude y a costo 0 (`clip_ai_part_without_text`). El Clip lleva el texto.
 
@@ -445,8 +445,25 @@ Qué puede quedar fuera de «Hacer uno parecido»: lo que pasa del tope de 6 par
 | `span_in_clip` | Con `used`: el Clip ya usa ese tramo | Ese tramo ya está en tu video. Elige otro. |
 | `extend_order` | Con `used`: una cola «Sigue a la anterior» (`mode` `extend`) cuyo pedazo anterior no está en el Clip. Una cola hecha nueva (interruptor apagado) entra sola. | Ese tramo continúa otro que no está en tu video. Pon primero el tramo anterior. |
 
+### Clip mixto: avatar y partes con IA (m-25354788) `[CONSTRUIDO]`
+
+Amparado por el §14 del ADR 50 (firmado el 2026-12-17). Sin migración. Un mismo Clip lleva bloques de avatar y partes con IA a la vez.
+
+- **Un solo «Crear»:** `ClipAiPartsService.create_clip_with_ai_parts(..., avatar_blocks=[ClipAvatarPlacement…])`. `ClipAvatarService.create_clip_with_blocks` rechaza un Clip con bloques `ai_part` (`ClipAvatarRefused` · `avatar_with_ai_parts`): para un Clip mixto o con partes se entra siempre por `create_clip_with_ai_parts`. Una transacción, un candado, un tope diario, una revisión del saldo del mes.
+- **Lugares (`part_index`):** las partes con IA ocupan 1..M en el orden de la línea de tiempo; los avatares, M+1..M+A. Así un «Sigue a la anterior» nunca queda detrás de un avatar.
+- **Una sola espera conjunta:** el Clip espera en `drafting` a sus partes y a sus avatares y se arma **una vez**, cuando los dos tipos están listos (primero `fit_plan`, después `resolve`; `fit_plan` no toca los bloques `ai_part`). No se escribe ningún brief intermedio. Dos relojes de 72 h, uno por tipo: el Clip falla cuando vence el primero (`avatar_block_failed` o `ai_part_expired`).
+- **Dinero:**
+  - **Al crear:** un solo `charge_many`, todo o nada: el precio del Clip más 1 vista previa por parte con IA (el avatar va con peso 0 y no cobra nada). Se conservan el tope diario de avatares (3) y la revisión del saldo del mes; el armado local cuenta una sola vez.
+  - **Si falla una parte:** se devuelve solo la vista previa de esa parte; el avatar no se toca.
+  - **Si falla el Clip entero** (por ejemplo, venció un avatar): se devuelven las vistas previas de **todas** las partes, también las que salieron bien, y las creaciones del Clip.
+  - **Al aprobar:** los segundos del avatar y los de las partes se cobran juntos en **un solo cobro todo o nada**. Los finales de 1080p son solo de las partes; el tramo del avatar queda como está. Aprobar otra versión no vuelve a cobrar.
+- **Un correo mixto por Clip y por pasada:** si en la misma pasada fallan avatares y partes, sale **un** correo (`mixed_failure_mail`, `qualify_api.mail.clip_ai_part`) que nombra las dos fallas, cada una con sus acciones. Clave de idempotencia por Clip y por pasada. Usa los tipos de correo que ya existen (0186 y 0193).
+- **P5:** una parte con IA cuenta como material propio del dueño. Avatar más partes con IA es válido sin 3 s de fotos o videos; un Clip de solo avatares sigue rechazado.
+- **Topes e interruptores:** 60 s, 8 bloques (el avatar cuenta como bloque) y 6 hijos de IA (los avatares cuentan ahí: `too_many_ai_children`). Se piden encendidos `QUALIFY_CLIP_AI_PARTS` **y** el interruptor del avatar; con cualquiera apagado se rechaza como hoy. Las escenas del personaje siguen rechazadas con partes o con avatar (`ai_parts_with_scenes`). Los efectos sobre un avatar siguen rechazados y las uniones junto a un avatar son solo «Corte».
+- **Acciones sobre un Clip mixto:** `ClipAiPartActions.add_part` y las demás (rehacer, quitar, cambiar modo, reordenar) valen con los dos tipos presentes; ya no se rechaza añadir una parte a un Clip con avatares.
+
 ## 5. Lo que este PR no hace
 
-- No crea hijos, no cobra, no arma videos y no cambia `clip_avatar.py`. La regla de 3 s propios del avatar (`avatar_needs_own_media` en `clip_avatar.py`) sigue sumando todos los tramos. Cuando un Clip tenga avatares o escenas y partes con IA, debe usar `own_seconds`: queda para el PR que junte esos caminos (PR 4 con el §12.4).
+- Escenas del personaje con partes con IA siguen sin juntarse (§12.4). La regla de 3 s propios de un Clip de solo avatares (`avatar_needs_own_media`) no cambia; con partes con IA vale la del «Clip mixto».
 - `character_scenes` (§12, m-25128784) todavía no está en `main`. `ai_children_of` la cuenta cuando exista; mientras tanto cuenta 0 escenas.
 - `PartRecipe.has_own_video` sigue siendo «tiene bloques». Un Clip hecho solo de partes con IA lo pasa, como decidió Deivid (§13.10, respuesta 3).

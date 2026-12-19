@@ -607,12 +607,15 @@ def test_preflight_caps_use_the_contract_words() -> None:
 
 
 def test_preflight_own_media_rule_only_with_scenes() -> None:
-    clip = [photo(2), ai(0)]
-    assert vm.preflight_problems(clip, [entry()]) == []
-    problems = vm.preflight_problems(clip, [entry()], other_ai_children=1)
-    assert _codes(problems) == [("own_media_too_short", "segments")]
-    assert problems[0]["text"] == CONTRACT_TABLE["own_media_too_short"]
-    assert vm.preflight_problems([photo(3), ai(0)], [entry()], other_ai_children=1) == []
+    clip = [photo(1), ai(0, 1)]
+    assert vm.preflight_problems([photo(2), ai(0, 1)], [entry(1)]) == []
+    # ADR 50 §14.6: an AI part counts as own material, so 5 s of part is enough
+    assert vm.preflight_problems([photo(2), ai(0)], [entry()], other_ai_children=1) == []
+    problems = vm.preflight_problems(clip, [entry(1)], other_ai_children=1)
+    assert ("own_media_too_short", "segments") in _codes(problems)
+    short = next(p for p in problems if p["code"] == "own_media_too_short")
+    assert short["text"] == CONTRACT_TABLE["own_media_too_short"]
+    assert vm.preflight_problems([photo(3), ai(0, 1)], [entry(1)], other_ai_children=1) == []
 
 
 def test_preflight_per_block_rules() -> None:

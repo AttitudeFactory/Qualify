@@ -382,11 +382,15 @@ def test_an_ai_block_lasts_its_entrys_seconds() -> None:
 def test_own_material_is_needed_only_with_scenes_or_avatars() -> None:
     blocks = (_ai(0), _photo(2.0))
     assert _check(blocks, (_entry(),)) == []
+    # ADR 50 §14.6: an AI part counts as the owner's own material (5 s + 2 s here)
+    assert _check(blocks, (_entry(),), other_ai_children=1) == []
+    short = (_ai(0, 1.0), _photo(1.0))
     found = validate_recipe(
-        (_part(*blocks),), video_by_parts=False, ai_parts=(_entry(),), other_ai_children=1
+        (_part(*short),), video_by_parts=False, ai_parts=(_entry(seconds=1),), other_ai_children=1
     )
-    assert _codes(found) == [("own_media_too_short", "segments")]
-    assert found[0].duration_s == 2.0
+    # P5 now counts the AI part, so it only fires where the whole video is under 3 s too
+    assert ("own_media_too_short", "segments") in _codes(found)
+    assert next(p for p in found if p.code == "own_media_too_short").duration_s == 2.0
     assert _check((_ai(0), _video(0, 3)), (_entry(),), other_ai_children=1) == []
     assert own_seconds((_ai(0), _photo(2.0), _video(0, 4))) == 6.0
 
