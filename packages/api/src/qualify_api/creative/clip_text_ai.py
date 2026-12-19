@@ -616,12 +616,20 @@ _PERCENT = re.compile(r"\bpor\s+cien(?:to)?\b|%")
 _TOKENS = re.compile(r"[a-z]+|\d+|[%$]")
 _SIGN_AFTER: Final = frozenset(
     {"%", "pesos", "peso", "dolares", "dolar", "usd", "cop", "uyu", "ves", "bolivares",
-     "euros", "horas", "hora", "gratis", "descuento", "x"}
+     "euros", "horas", "hora", "gratis", "descuento", "x", "minutos", "min", "dias",
+     "semanas", "meses", "anos", "clientes", "unidades", "porciones"}
 )  # fmt: skip
+#: Right before the number: «los primeros diez», «te regalamos dos», «llévate dos» (and
+#: any «regal…»).
+_SIGN_BEFORE: Final = frozenset({"primeros", "primeras", "gratis", "llevate", "$"})
+_DAYPARTS: Final = frozenset({"manana", "tarde", "noche"})
 _WEEKDAYS: Final = frozenset(
     {"lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "sabados", "domingo",
-     "domingos", "lunes", "martes"}
+     "domingos"}
 )  # fmt: skip
+
+
+_DAYPART_PHRASES: Final = [["de", "la", part] for part in sorted(_DAYPARTS)]
 
 
 def _is_number(token: str) -> bool:
@@ -643,11 +651,13 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
         ):
             i += 1
             continue
-        j, total, current, has_mil = i, 0, 0, False
+        j, total, current, numbered_mil = i, 0, 0, False
         while j < len(tokens):
             word = tokens[j]
             if word == "mil":
-                total, current, has_mil = total + max(current, 1) * 1000, 0, True
+                # a «mil» alone («mil gracias») is not a figure; «dos mil» is
+                numbered_mil = numbered_mil or current > 0
+                total, current = total + max(current, 1) * 1000, 0
             elif word in _UNITS:
                 current += _UNITS[word]
             elif (
@@ -666,13 +676,15 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
         nxt = tokens[j + 1] if j + 1 < len(tokens) else ""
         prev2 = tokens[i - 2] if i >= 2 else ""
         counts = (
-            has_mil
+            numbered_mil
             or (after[:1] and after[0] in _SIGN_AFTER)
-            or (before[-1:] == ["$"])
+            or (before[-1:] and (before[-1] in _SIGN_BEFORE or before[-1].startswith("regal")))
             or (after[:2] == ["de", "descuento"])
             or (after[:1] == ["por"] and _is_number(nxt))
             or (before[-1:] == ["por"] and _is_number(prev2))
-            or (before[-1:] == ["las"])
+            or (before[-2:] == ["a", "las"])
+            or (before[-1:] == ["las"] and prev2 in {"desde", "hasta"})
+            or (before[-1:] == ["las"] and tokens[j : j + 3] in _DAYPART_PHRASES)
             or bool({*before[-1:], *after[:1]} & _WEEKDAYS)
         )
         found.append((total + current, bool(counts)))

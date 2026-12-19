@@ -483,10 +483,34 @@ def test_a_quantity_written_in_words_is_checked_by_value() -> None:
         ("Ven con tus dos amigos", "Copa de mango"),
         ("Entre los dos, escoge tu copa", "Copa de mango"),
         ("Ven con un amigo", "Copa de mango"),
+        ("Mil gracias por venir", "Copa de mango"),
+        ("Hoy, mil sabores", "Copa de mango"),
+        ("Llévate las dos tortas", "Copa de mango"),
+        ("Las tres recetas de la abuela", "Copa de mango"),
+        ("Te regalamos dos copas", "regalamos 2 copas"),
+        ("Listo en cuarenta y cinco minutos", "Listo en 45 min"),
+        ("Los primeros diez clientes", "los primeros 10"),
     ],
 )
 def test_the_same_figure_in_words_or_digits_is_not_invented(text: str, owner: str) -> None:
     assert ct.invented_figure(text, owner) == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Te regalamos dos copas", "2"),
+        ("Listo en cuarenta y cinco minutos", "45"),
+        ("Los primeros diez clientes", "10"),
+        ("Dos mil quinientos pesos", "2500"),
+        ("Por mil pesos te llevas la copa", "1000"),
+        ("Abrimos desde las ocho", "8"),
+        ("Cerramos a las ocho de la noche", "8"),
+        ("Las ocho de la noche es nuestra hora", "8"),
+    ],
+)
+def test_an_invented_figure_in_words_next_to_its_sign_is_found(text: str, value: str) -> None:
+    assert ct.invented_figure(text, "Copa de mango") == value
 
 
 def test_figures_in_words_count_only_next_to_a_quantity_sign() -> None:
