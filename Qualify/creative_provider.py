@@ -1879,3 +1879,146 @@ def clip_text_look(tenant_id: UUID, brand_id: UUID) -> ClipTextLook:
         except Exception as exc:  # noqa: BLE001 — the family name still serves
             logger.warning("brand font view not issued: %s", type(exc).__name__)
     return ClipTextLook(font_name=name, font_path=path, palette=palette)
+
+
+# ---------------------------------------------------------------------------
+# m-25205615 (D9, PR 2): the AI parts of a made Clip — what the editor reads of them and
+# «Recortar parte» (`ClipAiPartActions.trim_part`, free, 1 of the day's 10 changes)
+
+#: The cap of the day's changes, in the owner's words (the server counts a trim as one of
+#: the day's local builds: `local_cap`).
+TRIM_CAP_TEXT = (
+    "Ya usaste los {cap} cambios de hoy: la parte volvió a como estaba. "
+    "Mañana podrás recortar de nuevo."
+)
+#: A trim that could not be saved for a reason the screen does not know.
+TRIM_UNSAVED_TEXT = (
+    "No pudimos guardar el recorte: la parte volvió a como estaba. "
+    "Vuelve a intentarlo en un momento."
+)
+#: Why a trim was not kept, for the screen to act on (`TrimOutcome.code`).
+TRIM_CAP = "cap"
+TRIM_MOVED = "clip_moved"
+TRIM_OTHER = "other"
+
+
+@dataclasses.dataclass(frozen=True)
+class TrimOutcome:
+    """What `trim_clip_ai_part` tells the screen: `text` is "" when the trim is saved (or
+    was), else the owner's Spanish for why not; `code` is `TRIM_CAP` (today's changes are
+    spent), `TRIM_MOVED` (the Clip changed meanwhile: read its parts again) or
+    `TRIM_OTHER`."""
+
+    text: str = ""
+    code: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipAiPartRead:
+    """One AI part of a made Clip as the editor reads it: its id, place (`slot`), state
+    (a `PartState` value: `creating`, `to_review`, `ready`, `failed`), the seconds the
+    file really has (`made_s`, 0 = unknown or not trimmable now) and the stretch it plays
+    (`trim_start` / `trim_end`, seconds of its own file)."""
+
+    part_id: str
+    slot: int
+    state: str
+    made_s: float = 0.0
+    trim_start: float = 0.0
+    trim_end: float = 0.0
+
+
+def clip_ai_part_actions() -> Any:
+    """The owner's actions on a Clip's AI parts, over the production content service."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
+
+    return ClipAiPartActions(production_content_service())
+
+
+def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, ...]:
+    """The AI parts of a made Clip, in their places, for the editor (their state and, once
+    made, how long the file is and what is played of it). `()` with `QUALIFY_CLIP_AI_PARTS`
+    off, for a Clip of another business (RLS) or one without AI parts. Free."""
+    from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore, part_state  # noqa: PLC0415
+    from qualify_api.creative.fsm import GENERATED, REJECTED  # noqa: PLC0415
+    from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+    from qualify_api.creative.part_join import made_seconds, part_span  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return ()
+    # a plain read through the tenant's session: `get_draft` locks the row and may write
+    with tenant_session(tenant_id) as session:
+        clip = session.get(orm.ContentDraft, clip_id)
+        status = None if clip is None else clip.status
+        child = clip is None or clip.parent_draft_id is not None
+    if child:
+        return ()
+    store = PostgresAiPartsStore()
+    # the trim is only offered while the Clip waits for its owner's approval
+    trimmable = status in (GENERATED, REJECTED)
+    out: list[ClipAiPartRead] = []
+    for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
+        state = part_state(row)
+        if state == "removed":
+            continue
+        if state != "ready":
+            out.append(ClipAiPartRead(str(row.id), row.slot, state))
+            continue
+        shown = "to_review" if trimmable else "ready"
+        video = store.part_video(tenant_id=tenant_id, part_id=row.id)
+        made = None if video is None else made_seconds(video.params)
+        if video is None or made is None or not trimmable:
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            continue
+        part_meta = video.params.get("part")
+        shift = extend_offset(part_meta if isinstance(part_meta, Mapping) else None)
+        measured = part_meta.get("made_seconds") if isinstance(part_meta, Mapping) else None
+        if shift > 0 and not (isinstance(measured, int | float) and measured > 0):
+            made = None  # the file holds the previous part first: only a measure tells the rest
+        usable = None if made is None else made - shift
+        if usable is None or usable < 1.0:
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            continue
+        start, end = part_span(video.params)
+        low = min(max(start - shift, 0.0), usable)
+        high = usable if end is None else min(max(end - shift, low), usable)
+        out.append(
+            ClipAiPartRead(
+                str(row.id), row.slot, shown, round(usable, 3), round(low, 3), round(high, 3)
+            )
+        )
+    return tuple(out)
+
+
+def trim_clip_ai_part(
+    tenant_id: UUID, user_id: UUID, clip_id: UUID, part_id: UUID, start_s: float, end_s: float
+) -> TrimOutcome:
+    """Save the owner's trim of one AI part (`trim_part`): an empty outcome when it is saved
+    (or was already), else the owner's Spanish words for why not — the Clip is being made,
+    the part is being made or failed, today's changes are spent, the Clip moved meanwhile,
+    the rest in the server's own words. Nothing is written on a refusal."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+
+    try:
+        clip_ai_part_actions().trim_part(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            clip_id=clip_id,
+            part_id=part_id,
+            start_s=start_s,
+            end_s=end_s,
+        )
+    except LocalDailyCapReached as exc:
+        return TrimOutcome(TRIM_CAP_TEXT.format(cap=exc.cap), TRIM_CAP)
+    except ClipAiPartsRefused as exc:
+        code = TRIM_MOVED if exc.code == TRIM_MOVED else TRIM_OTHER
+        return TrimOutcome(exc.owner_message, code)
+    except PartChangeRefused as exc:
+        return TrimOutcome(str(exc), TRIM_OTHER)
+    except UnknownDraft:
+        return TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+    return TrimOutcome()

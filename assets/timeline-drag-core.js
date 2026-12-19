@@ -613,20 +613,43 @@
      video may leave less than 10). The start handle works backwards: left is longer.
      `hit` says why it stopped — "ten" (10 s a part), "room" (the video's 60 s), "min" (1 s)
      — only when the pointer asked for more than the bound; "" otherwise. */
+  /* m-25205615 (PR 2, after the part is created): the SAME handles trim it — `step` 0.5 (the
+     magnet is a half second, not a whole one), `cap` the most it may play (the video's 60 s;
+     the 10 s of a part are its plan's, not its file's) and `made` the longest THIS handle
+     reaches inside what was made: a stop at it says «hit» "made" (the screen's «Hasta aquí
+     llega lo que se creó», «Aquí empieza lo que se creó»), a stop short of it, "room". */
+  function stepOf(opts) {
+    return num(opts.step) > 0 ? num(opts.step) : 1;
+  }
+
+  function onStep(value, step) {
+    return Math.round(Math.round(value / step) * step * 1000) / 1000;
+  }
+
+  // «2,5» — seconds as the owner reads them
+  function comma(value) {
+    return String(Math.round(num(value) * 100) / 100).replace(".", ",");
+  }
+
   function secondsValue(opts) {
+    var step = stepOf(opts);
+    var cap = opts.cap === undefined ? SECS_MAX : num(opts.cap);
     var low = Math.max(opts.min === undefined ? SECS_MIN : num(opts.min), SECS_MIN);
-    var high = Math.min(opts.max === undefined ? SECS_MAX : num(opts.max), SECS_MAX);
+    var high = Math.min(opts.max === undefined ? cap : num(opts.max), cap);
     high = Math.max(high, low);
     var sign = opts.edge === "start" ? -1 : 1;
-    var want = Math.round(num(opts.value) + sign * pxToSeconds(opts.dx, opts.px));
+    var want = onStep(num(opts.value) + sign * pxToSeconds(opts.dx, opts.px), step);
     var hit = "";
-    if (want > high) hit = high < SECS_MAX ? "room" : "ten";
-    else if (want < low) hit = "min";
+    if (want > high) {
+      if (opts.made !== undefined) hit = high >= num(opts.made) - 1e-6 ? "made" : "room";
+      else hit = high < cap ? "room" : "ten";
+    } else if (want < low) hit = "min";
     return { value: Math.min(Math.max(want, low), high), hit: hit };
   }
 
   /* The keys of a seconds handle, as a change of seconds: →/↑ one more, ←/↓ one less
-     (the same on both handles), Home / End as far as the bounds go; 0 for any other key. */
+     (the same on both handles), Home / End as far as the bounds go; 0 for any other key.
+     One key is one `step` (a trim's ½ s) in `secondsKeyTarget`. */
   function secondsKeyDelta(key) {
     if (key === "ArrowRight" || key === "ArrowUp") return 1;
     if (key === "ArrowLeft" || key === "ArrowDown") return -1;
@@ -637,12 +660,25 @@
 
   /* Where a key takes a seconds handle: `value` (the seconds it shows, or the last one a key
      asked for) moved by `secondsKeyDelta(key)` and kept inside `min`…`max` (the handle's
-     `aria-valuemin`/`-max`; 1…10 when it says none). A whole second, always. */
+     `aria-valuemin`/`-max`; 1…10 when it says none). A whole step, always. */
   function secondsKeyTarget(opts) {
+    var step = stepOf(opts);
+    var cap = opts.cap === undefined ? SECS_MAX : num(opts.cap);
     var low = Math.max(isFinite(opts.min) ? num(opts.min) : SECS_MIN, SECS_MIN);
-    var high = Math.max(Math.min(isFinite(opts.max) ? num(opts.max) : SECS_MAX, SECS_MAX), low);
-    var want = Math.round(num(opts.value)) + secondsKeyDelta(opts.key);
-    return Math.min(Math.max(want, low), high);
+    var high = Math.max(Math.min(isFinite(opts.max) ? num(opts.max) : cap, cap), low);
+    var want = onStep(num(opts.value), step) + secondsKeyDelta(opts.key) * step;
+    return Math.min(Math.max(onStep(want, step), low), high);
+  }
+
+  /* The part's stretch slid `dx` px (`px` px a second) later (earlier when negative) — the
+     centre of the block of a part already created: `start`…`end` (s of what was made) keep
+     their length, move on the half second and stay inside `0`…`made`. */
+  function slideValue(opts) {
+    var step = stepOf(opts);
+    var length = num(opts.end) - num(opts.start);
+    var moved = onStep(num(opts.start) + pxToSeconds(opts.dx, opts.px), step);
+    moved = Math.min(Math.max(moved, 0), Math.max(num(opts.made) - length, 0));
+    return { start: moved, end: Math.round((moved + length) * 1000) / 1000 };
   }
 
   /* D9 P1 = B (Deivid, 2026-12-19): the START handle of an AI part not created yet moves the
@@ -706,6 +742,18 @@
   function secondsBalloon(opts) {
     var words = opts.words || {};
     var value = num(opts.value);
+    if (opts.made !== undefined) {
+      // a part already created (PR 2): «Usas 2,5 s de 4 s», or where what was made ends
+      if (opts.hit === "made") {
+        var limit = opts.edge === "start" ? words.made_start : words.made_end;
+        if (limit) return String(limit);
+      }
+      if (opts.hit === "room" && words.room) return String(words.room);
+      if (opts.hit === "min" && words.min) return String(words.min);
+      return String(words.trim || "Usas {n} s de {m} s")
+        .replace("{n}", comma(value))
+        .replace("{m}", comma(num(opts.made)));
+    }
     if (opts.hit === "ten" && words.ten) return String(words.ten);
     if (opts.hit === "room" && words.room) return String(words.room);
     if (opts.hit === "min" && words.min) return String(words.min);
@@ -723,6 +771,8 @@
     SECS_MIN: SECS_MIN,
     SECS_MAX: SECS_MAX,
     secondsValue: secondsValue,
+    slideValue: slideValue,
+    onStep: onStep,
     secondsEdge: secondsEdge,
     secondsKeyDelta: secondsKeyDelta,
     secondsKeyTarget: secondsKeyTarget,

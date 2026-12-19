@@ -46,6 +46,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.left_out import check_after_swap
+from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
 from qualify_api.creative.part_extend import extend_available as part_extend_available
 from qualify_api.creative.parts import (
@@ -150,8 +151,13 @@ from .catalog_vm import (
 )
 from .creative_provider import (
     FINAL_POLL_WINDOW_SECONDS,
+    TRIM_CAP,
+    TRIM_MOVED,
+    TRIM_OTHER,
+    TRIM_UNSAVED_TEXT,
     ClipPlacementRead,
     PartsPreviewsShort,
+    TrimOutcome,
     acting_user_id,
     approval_videos,
     approve_draft,
@@ -165,6 +171,7 @@ from .creative_provider import (
     business_kind,
     cancel_draft_queue,
     catalog_products,
+    clip_ai_parts_read,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -197,6 +204,7 @@ from .creative_provider import (
     submit_brief,
     submit_parts_brief,
     template_blocker,
+    trim_clip_ai_part,
     voice_options,
 )
 from .creative_vm import (
@@ -2197,6 +2205,22 @@ class CreativeState(rx.State):
     #: block id), so Escape gives them back and the joins are judged when the focus
     #: leaves the bar, not at each key. Backend-only.
     _clip_ai_secs_before: dict[str, int] = {}
+    #: m-25205615 (D9, PR 2): the stretch `[start, end]` a created AI part played when the keys
+    #: of its bars began (by block id), for Escape. Backend-only.
+    _clip_ai_trim_before: dict[str, list[float]] = {}
+    #: m-25205615 (PR 2): the made Clip whose AI parts `clip_ai_parts` carry the state of
+    #: (`load_clip_ai_made`; "" = none). Backend-only.
+    _clip_ai_made_clip: str = ""
+    #: m-25205615 (PR 2): why the server did not keep a part's trim, by block id — in the
+    #: owner's words, shown in the part's panel until he trims it again.
+    clip_ai_trim_says: dict[str, str] = {}
+    #: m-25205615 (PR 2): the same refusal, naming the part, at the top of the editor («Parte
+    #: con IA 2: …») — where the owner is when the save fails after he left the part.
+    clip_ai_trim_alert: str = ""
+    #: m-25205615 (PR 2): the blocks whose trim is being saved now (one call each, never two at
+    #: once), and whether the server already said today's changes are spent. Backend-only.
+    _clip_ai_trim_saving: list[str] = []
+    _clip_ai_trim_spent: bool = False
     #: ED-10's one text (legacy, see `clip_text_start`).
     clip_overlay_text: str = ""
     clip_text_place: str = "bottom"
@@ -5853,9 +5877,16 @@ class CreativeState(rx.State):
         return IDEAS_BACK_LABEL if self.from_reel_ideas else "Inicio"
 
     @rx.event
-    def exit_create(self) -> rx.event.EventSpec | rx.event.EventHandler:
+    def exit_create(self) -> Any:
         """The head's «‹»: a piece opened from «Ideas para tus reels» goes back to the ideas
-        (the piece stays as it was, like «Atrás»); any other is «Seguir después»."""
+        (the piece stays as it was, like «Atrás»); any other is «Seguir después».
+        m-25205615 (PR 2): leaving the editor saves the trim of a created part first."""
+        saves = self._clip_ai_trim_events()
+        if saves:
+            return [*saves, self._exit_create_core()]
+        return self._exit_create_core()
+
+    def _exit_create_core(self) -> rx.event.EventSpec | rx.event.EventHandler:
         if not self.from_reel_ideas:
             return CreativeState.save_for_later
         self._flush_phrase_drafts()
@@ -5886,6 +5917,7 @@ class CreativeState(rx.State):
         self._clear_clip_notes()
         self.clip_sequence = []
         self.clip_ai_parts = []  # ED-07: a reel's replica has no AI part of its own
+        self._clip_ai_made_clip = ""
         self.clip_refs = []  # m-25142725: …nor references for one
         self._clip_ref_spans = {}
         self._clip_refs_new_video()
@@ -7292,11 +7324,23 @@ class CreativeState(rx.State):
             # review: the files can't be checked without the session's business (read
             # when the timeline mounts) — never skipped in silence: «quítala y agrégala»
             return [ai_block_vm.no_business_problem()]
-        return ai_block_vm.preflight_problems(
+        found = ai_block_vm.preflight_problems(
             self._clip_ai_segments(),
             ai_block_vm.plans(self.clip_ai_parts, references=True),
             tenant_id=self._clip_session_tenant,
         )
+        # m-25205615 (PR 2): a created part plays what its trim keeps (half seconds), never its
+        # plan's whole seconds — its block's length is not a mismatch
+        trimmed = tuple(
+            f"segments[{at}]"
+            for at, bid in enumerate(clip_joins_vm.segment_ids(self._clip_tl_media()))
+            if ai_block_vm.is_token(bid) and self._clip_ai_trim(bid) is not None
+        )
+        return [
+            p
+            for p in found
+            if not (p["code"] == "ai_part_length_mismatch" and p["field"].startswith(trimmed))
+        ]
 
     @rx.event
     async def remember_clip_tenant(self) -> None:
@@ -7578,6 +7622,7 @@ class CreativeState(rx.State):
         self.clip_videos = [v for v in self.clip_videos if v.get("source") != "reel"]
         self.clip_sequence = []
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
         self._clip_keep_joins({})
         self.clip_reel_blocks = True
         self.clip_edit_block = ""
@@ -7767,7 +7812,18 @@ class CreativeState(rx.State):
         - Opened without one («Editar», a reload): its word is dropped (`replaceState`)
           before the step's own entry is written, which then never inherits `qBloque`.
 
-        Nothing open: `step` as it was."""
+        Nothing open: `step` as it was.
+
+        m-25205615 (PR 2): a step change also leaves the created parts — their trim is saved
+        first (`_clip_ai_trim_events`), whether or not the general panel is open."""
+        saves = self._clip_ai_trim_events()
+        moved = self._clip_general_leave_step_core(step, old=old)
+        if not saves:
+            return moved
+        return [*saves, *(moved if isinstance(moved, list) else [moved])]
+
+    def _clip_general_leave_step_core(self, step: rx.event.EventSpec, *, old: int) -> Any:
+        """`_clip_general_leave_step` without the saves."""
         if not self.clip_general_open:
             return step
         addressed = self._clip_general_addressed
@@ -7870,6 +7926,16 @@ class CreativeState(rx.State):
             "try_reason": try_reason,
             "problem": " ".join(problems),
         }
+
+    @rx.var
+    def clip_ai_trim_panel(self) -> dict[str, str]:
+        """m-25205615 (D9, PR 2): the chosen AI part's trim panel once it is created — «Qué
+        parte del video usar», «Correr», «Empieza», «Termina» and the free-of-charge notice
+        ({} = a part not created, or none chosen: the panel is the seconds' one)."""
+        block = self.clip_edit_block
+        if not block or not ai_block_vm.is_token(block) or not self._clip_ai_on():
+            return {}
+        return self._clip_ai_trim_panel(block)
 
     @rx.var
     def clip_ai_options(self) -> list[dict[str, str]]:
@@ -8020,10 +8086,411 @@ class CreativeState(rx.State):
         return True
 
     def _clip_ai_state(self, block_id: str) -> str:
-        """The creation state of the AI part `block_id` names ("" = not created: the
-        only state a part has today; a created one will carry its `PartState` here)."""
+        """The creation state of the AI part `block_id` names ("" = not created). A part of
+        a made Clip carries its `PartState` here (`load_clip_ai_made`)."""
         at = self._clip_ai_index(block_id)
         return str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+
+    # -- m-25205615 (D9, PR 2): the trim of a part already created -------------------------
+    #
+    # The bars (½ s), the centre of the block (desktop) and the panel's buttons (phone) change
+    # the stretch the part plays, on the screen only: the owner sees it at once (the live layer
+    # of `assets/timeline-drag.js`, the preview). It is SAVED once, with the final stretch,
+    # when the owner leaves the part (`save_clip_ai_trim`): another block chosen, the panel
+    # closed, the next step or the editor left — never at each step, so ten adjustments are
+    # one of the day's 10 changes. A reload before leaving loses it (nothing was asked of the
+    # server yet). A refusal gives the part back its saved stretch and says why.
+
+    def _clip_ai_trim(self, block_id: str) -> tuple[float, float, float] | None:
+        """`(start, end, made)` of the created part `block_id` names (the stretch it plays now
+        of what was made), None for a part that cannot be trimmed (not created, not measured)."""
+        at = self._clip_ai_index(block_id)
+        if at < 0:
+            return None
+        part = self.clip_ai_parts[at]
+        if not ai_block_vm.trim_editable(part.get("state")):
+            return None
+        return ai_block_vm.trim_data(part)
+
+    def _clip_ai_trim_put(self, block_id: str, start: float, end: float) -> None:
+        """The part's stretch changed on the screen (not saved yet)."""
+        at = self._clip_ai_index(block_id)
+        if at < 0:
+            return
+        parts = [dict(p) for p in self.clip_ai_parts]
+        parts[at] = {**parts[at], "trim_start": start, "trim_end": end}
+        self.clip_ai_parts = parts
+
+    def _clip_ai_trim_dirty(self, block_id: str) -> bool:
+        """The stretch on the screen is not the one the server has."""
+        trim = self._clip_ai_trim(block_id)
+        if trim is None:
+            return False
+        part = self.clip_ai_parts[self._clip_ai_index(block_id)]
+        served = (
+            ai_block_vm.half(part.get("served_start", trim[0])),
+            ai_block_vm.half(part.get("served_end", trim[1])),
+        )
+        return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
+
+    def _clip_ai_trim_room(self, length: float) -> float:
+        """The most a part playing `length` s may play now: what the video's 60 s leave."""
+        laid = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        return length + max(ai_block_vm.CLIP_MAX_SECONDS - laid, 0.0)
+
+    def _clip_ai_set_trim(
+        self, block: str, edge: str, length: float, *, side: str = "", say: bool = True
+    ) -> bool:
+        """The ONE way a created part's bars change what it plays: the bar of `edge` asks it to
+        play `length` s (½ s steps, at least 1 s, inside what was made, never past the video's
+        60 s); the other end stays. What comes after slides, the texts and effects follow, the
+        joins are judged as before creating (`side`: now; "" leaves them for the focus
+        leaving). Whether anything changed."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return False
+        start, end, made = trim
+        length = min(ai_block_vm.half(length), self._clip_ai_trim_room(end - start))
+        new_start, new_end = ai_block_vm.trim_with_length(start, end, made, edge, length)
+        if (new_start, new_end) == (start, end):
+            return False
+        before = self._clip_edit_snapshot()
+        self._clip_ai_trim_put(block, new_start, new_end)
+        said = self._clip_ai_fit_joins(block, side, new_end - new_start) if side else []
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        if say:
+            line = ai_block_vm.trim_notice(self._clip_ai_number(block), new_end - new_start)
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_ai_slide(self, block: str, start: float, *, say: bool = True) -> bool:
+        """The stretch a created part plays slid to begin at `start` (½ s, inside what was
+        made): its length does not change, so nothing after it moves. Whether it changed."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return False
+        old_start, old_end, made = trim
+        new_start, new_end = ai_block_vm.trim_slide(old_start, old_end, made, start - old_start)
+        if (new_start, new_end) == (old_start, old_end):
+            return False
+        before = self._clip_edit_snapshot()
+        self._clip_ai_trim_put(block, new_start, new_end)
+        self._clip_edit_changed(before)
+        if say:
+            self.clip_edit_notice = ai_block_vm.slide_notice(new_start, new_end)
+        return True
+
+    def _clip_ai_trim_handle(self, block: str, what: str, number: float) -> None:
+        """A bar of a created part (`_clip_ai_handle`): released ("start" / "end": the seconds
+        it plays now), a key ("trim-start" / "trim-end"), Escape ("undo"), the focus leaving
+        ("settle-…": the joins are judged), or the centre slid ("slide": the stretch's new
+        start). Whatever the script says, the numbers are clamped here."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return
+        start, end, _made = trim
+        self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
+        if what in ai_block_vm.HANDLE_RELEASE:
+            self._clip_ai_trim_before.pop(block, None)
+            self._clip_ai_set_trim(block, what, number, side=what)
+        elif what in ai_block_vm.HANDLE_TRIM_STEP:
+            self._clip_ai_trim_before.setdefault(block, [start, end])
+            self._clip_ai_set_trim(block, ai_block_vm.HANDLE_TRIM_STEP[what], number, say=False)
+        elif what == ai_block_vm.HANDLE_SLIDE:
+            self._clip_ai_trim_before.pop(block, None)
+            self._clip_ai_slide(block, number)
+        elif what == ai_block_vm.HANDLE_UNDO:
+            back = self._clip_ai_trim_before.pop(block, None)
+            if back is not None and (back[0], back[1]) != (start, end):
+                self._clip_ai_trim_put(block, back[0], back[1])
+                self._clip_effects_follow()
+                self.clip_edit_notice = ai_block_vm.trim_notice(
+                    self._clip_ai_number(block), back[1] - back[0]
+                )
+        elif what in ai_block_vm.HANDLE_SETTLE:
+            began = self._clip_ai_trim_before.pop(block, None)
+            before = self._clip_edit_snapshot()
+            said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], end - start)
+            if said:
+                self._clip_edit_changed(before)
+            lines = []
+            if began is not None and (began[0], began[1]) != (start, end):
+                lines.append(ai_block_vm.trim_notice(self._clip_ai_number(block), end - start))
+            if lines or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*lines, *said]))
+
+    @rx.event
+    def nudge_clip_ai_trim(self, action: str) -> None:
+        """The panel's buttons of the chosen created part (the only way on a phone, T12):
+        «← ½ s» / «½ s →» slide the stretch it plays; «Empieza» and «Termina» with «− ½ s» /
+        «+ ½ s» move that end. Each button says why it is off (`clip_ai_chosen`); a press
+        on one that is off does nothing."""
+        block = self.clip_edit_block
+        trim = self._clip_ai_trim(block)
+        if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
+            return
+        start, end, _made = trim
+        step = ai_block_vm.TRIM_STEP
+        self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
+        self._clip_ai_trim_before.pop(block, None)
+        if action == "slide_back":
+            self._clip_ai_slide(block, start - step)
+        elif action == "slide_forward":
+            self._clip_ai_slide(block, start + step)
+        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
+            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
+        elif action == "start_more":
+            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
+        elif action == "end_less":
+            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
+        elif action == "end_more":
+            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+
+    def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
+        """The chosen created part's trim panel in strings ({} = none): «Qué parte del video
+        usar» (where the stretch sits inside what was made), what it plays, the buttons with
+        the reason each one is off, the free-of-charge notice and why the server did not
+        keep an earlier trim."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return {}
+        start, end, made = trim
+        length = end - start
+        step = ai_block_vm.TRIM_STEP
+        room = self._clip_ai_trim_room(length)
+        edit = ai_block_vm
+        start_less = (
+            edit.TRIM_START_OFF
+            if start <= 0
+            else edit.TRIM_ROOM_OFF
+            if length + step > room + 1e-6
+            else ""
+        )
+        end_more = (
+            edit.TRIM_END_OFF
+            if end >= made
+            else edit.TRIM_ROOM_OFF
+            if length + step > room + 1e-6
+            else ""
+        )
+        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
+        offs = {
+            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
+            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
+            "start_less_off": start_less,
+            "start_more_off": shorter_off,
+            "end_less_off": shorter_off,
+            "end_more_off": end_more,
+        }
+        if self._clip_ai_trim_spent:
+            # the server already said today's changes are spent: every button says so
+            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
+        return {
+            "label": edit.TRIM_LABEL,
+            "use": edit.trim_use(length, made),
+            "hatch": edit.TRIM_HATCH,
+            "left": f"{start / made * 100:.2f}%",
+            "width": f"{length / made * 100:.2f}%",
+            "from": timeline_vm.clock_exact(start),
+            "to": timeline_vm.clock_exact(end),
+            # the value beside each pair of buttons (ED-10 note: see what each tap did)
+            "slide_value": edit.TRIM_SPAN.format(
+                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
+            ),
+            "start_value": timeline_vm.clock_exact(start),
+            "end_value": timeline_vm.clock_exact(end),
+            **offs,
+            "free": edit.trim_free(local_daily_cap()),
+            "says": self.clip_ai_trim_says.get(block, ""),
+        }
+
+    # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
+
+    def _clip_ai_apply_made(self, clip_id: str, reads: Sequence[Any]) -> None:
+        """The made Clip's parts as the server tells them (`clip_ai_parts_read`) laid on
+        `clip_ai_parts`, the n-th part of the Clip on the n-th entry (both in the order of
+        `media.ai_parts`): their state and, once made, what was made and the stretch played.
+        The stretch is also what the server has now (`served_*`). Nothing without the switch."""
+        if not self._clip_ai_on():
+            return
+        parts = [dict(p) for p in self.clip_ai_parts]
+        for entry, read in zip(parts, sorted(reads, key=lambda r: r.slot), strict=False):
+            entry.update(
+                {
+                    "state": read.state,
+                    "part_id": read.part_id,
+                    "made_s": read.made_s,
+                    "trim_start": read.trim_start,
+                    "trim_end": read.trim_end,
+                    "served_start": read.trim_start,
+                    "served_end": read.trim_end,
+                }
+            )
+        self.clip_ai_parts = parts
+        self._clip_ai_made_clip = clip_id
+        self.clip_ai_trim_says = {}
+        self._clip_ai_trim_before = {}
+        # parts read again: the day's changes are asked of the server afresh (a new day, or
+        # a cap that was raised, must not leave the buttons off for good)
+        self._clip_ai_trim_spent = False
+
+    @rx.event(background=True)
+    async def load_clip_ai_made(self, clip_id: str) -> None:
+        """A made Clip opened in the editor: what each of its AI parts is now (being made, for
+        review, ready, failed) and, once made, how long it is and what it plays. Free; nothing
+        is read with `QUALIFY_CLIP_AI_PARTS` off."""
+        async with self:
+            if not self._clip_ai_on():
+                return
+            auth = await self.get_state(AuthState)
+            tenant_id = tenant_uuid(auth.session_tenant_id)
+        if tenant_id is None:
+            return
+        try:
+            clip = UUID(str(clip_id))
+            reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip)
+        except (OSError, SQLAlchemyError, ValueError) as exc:
+            logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
+            return
+        async with self:
+            self._clip_ai_apply_made(str(clip), reads)
+
+    def _clip_ai_trim_events(self) -> list[Any]:
+        """ONE `save_clip_ai_trims` for every created part whose stretch on the screen is not
+        the server's — called wherever the owner leaves a part (another block, the panel
+        closed, the next step, the editor). What is saved (the Clip, each part's id and
+        stretch) is taken HERE, in the event that leaves, not after it: the screen may be
+        somewhere else when the save runs. A part already being saved is not asked twice
+        (`_clip_ai_trim_saving`), so two exits in a row make one call."""
+        clip_id = self._clip_ai_made_clip
+        if not clip_id or self._clip_ai_trim_spent:  # spent: nothing more can be kept today
+            return []
+        saves: list[dict[str, Any]] = []
+        for part in self.clip_ai_parts:
+            block = ai_block_vm.token(str(part["uid"]))
+            trim = self._clip_ai_trim(block)
+            part_id = str(part.get("part_id") or "")
+            if (
+                trim is None
+                or not part_id
+                or block in self._clip_ai_trim_saving
+                or not self._clip_ai_trim_dirty(block)
+            ):
+                continue
+            saves.append(
+                {
+                    "block": block,
+                    "clip_id": clip_id,
+                    "part_id": part_id,
+                    "start": trim[0],
+                    "end": trim[1],
+                    "number": self._clip_ai_number(block),
+                }
+            )
+        if not saves:
+            return []
+        self._clip_ai_trim_saving = [*self._clip_ai_trim_saving, *(s["block"] for s in saves)]
+        return [CreativeState.save_clip_ai_trims(saves)]
+
+    def _clip_ai_trim_refused(self, save: dict[str, Any], outcome: TrimOutcome) -> None:
+        """The server did not keep a part's trim: the part goes back to the stretch it has,
+        and the owner is told WHY, naming the part, where he is (`clip_ai_trim_alert`, the
+        part's own panel and the live line). Today's changes spent: the buttons say so."""
+        block = str(save["block"])
+        at = self._clip_ai_index(block)
+        if at >= 0:
+            parts = [dict(p) for p in self.clip_ai_parts]
+            back = (parts[at].get("served_start"), parts[at].get("served_end"))
+            parts[at] = {**parts[at], "trim_start": back[0], "trim_end": back[1]}
+            self.clip_ai_parts = parts
+            self._clip_fit_overlays()
+            self._clip_effects_follow()
+        line = ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+        self.clip_ai_trim_says = {**self.clip_ai_trim_says, block: outcome.text}
+        self.clip_ai_trim_alert = line
+        self.clip_edit_notice = line
+        if outcome.code == TRIM_CAP:
+            self._clip_ai_trim_spent = True
+
+    @rx.event(background=True)
+    async def save_clip_ai_trims(self, saves: list[dict[str, Any]]) -> Any:
+        """Keep the final trim of the created parts the owner left — ONE call to `trim_part`
+        per part, one after the other (a single queue for the Clip), each with the stretch as
+        it was when he left it. Free; 1 of the day's changes. Refused (the Clip or the part is
+        being made, the day's changes are spent…) or failed: the part goes back to the stretch
+        the server has and the owner is told why. The Clip moved meanwhile (`clip_moved`):
+        its parts are read again instead of guessing."""
+        toasts: list[Any] = []
+        try:
+            ids = await self._session_ids()
+            if ids is None:
+                return None
+            tenant_id, _brand, user_id = ids
+            for save in saves:
+                try:
+                    outcome = await asyncio.to_thread(
+                        trim_clip_ai_part,
+                        tenant_id,
+                        user_id,
+                        UUID(str(save["clip_id"])),
+                        UUID(str(save["part_id"])),
+                        float(save["start"]),
+                        float(save["end"]),
+                    )
+                except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                    logger.warning("ai part trim not saved (%s)", type(exc).__name__)
+                    outcome = TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+                reads: Sequence[Any] | None = None
+                if outcome.code == TRIM_MOVED:
+                    try:
+                        reads = await asyncio.to_thread(
+                            clip_ai_parts_read, tenant_id, UUID(str(save["clip_id"]))
+                        )
+                    except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                        logger.warning("ai parts not read again (%s)", type(exc).__name__)
+                async with self:
+                    block = str(save["block"])
+                    if outcome.text:
+                        self._clip_ai_trim_refused(save, outcome)
+                        if reads is not None:
+                            self._clip_ai_apply_made(str(save["clip_id"]), reads)
+                        toasts.append(
+                            rx.toast.warning(
+                                ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+                            )
+                        )
+                        if outcome.code == TRIM_MOVED:
+                            # the Clip is another one now: what is left of the queue was taken
+                            # from the old one and would undo the new `served_*` — it is
+                            # dropped. The parts read again are clean; one that is still
+                            # dirty (the read failed) is saved at his next exit.
+                            break
+                        continue
+                    at = self._clip_ai_index(block)
+                    if at >= 0:
+                        parts = [dict(p) for p in self.clip_ai_parts]
+                        parts[at] = {
+                            **parts[at],
+                            "served_start": save["start"],
+                            "served_end": save["end"],
+                        }
+                        self.clip_ai_parts = parts
+                    self.clip_ai_trim_says = {
+                        k: v for k, v in self.clip_ai_trim_says.items() if k != block
+                    }
+                    # an alert about THIS part is old news now; another part's stays
+                    mine = ai_block_vm.TRIM_ALERT.format(n=save["number"], text="")
+                    if self.clip_ai_trim_alert.startswith(mine):
+                        self.clip_ai_trim_alert = ""
+        finally:
+            async with self:
+                done = {str(s["block"]) for s in saves}
+                self._clip_ai_trim_saving = [b for b in self._clip_ai_trim_saving if b not in done]
+        return toasts or None
 
     def _clip_ai_handles_line(self, block: str, seconds: int) -> str:
         """The bars' live line for the part `block`: it says the blocks after it slid only
@@ -8032,7 +8499,7 @@ class CreativeState(rx.State):
         last = bool(media) and media[-1]["id"] == block
         return ai_block_vm.handles_line(self._clip_ai_number(block), seconds, last=last)
 
-    def _clip_ai_fit_joins(self, block_id: str, side: str, seconds: int) -> list[str]:
+    def _clip_ai_fit_joins(self, block_id: str, side: str, seconds: float) -> list[str]:
         """What is on the timeline NOW decides (the owner's drop, or the focus leaving a
         bar): while a transition into the AI part or into the block after it no longer
         fits its seconds (`clip_joins_vm.room_problems`, the server's rule), one goes to
@@ -8225,11 +8692,15 @@ class CreativeState(rx.State):
         (`step`: the seconds it takes the bar to), Escape (`undo`) or the focus leaving it
         (`settle-…`)."""
         plan = self._clip_ai_plan(block)
-        # review: a part already created has no seconds bars; a number that is not one
-        # (nan, inf) is no position
-        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
-            return
+        # a number that is not one (nan, inf) is no position
         if not math.isfinite(number):
+            return
+        if plan and self._clip_ai_trim(block) is not None:
+            # m-25205615 (PR 2): a created part's bars trim it, in half seconds
+            self._clip_ai_trim_handle(block, what, number)
+            return
+        # review: a part already created has no seconds bars
+        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
             return
         seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
         if what in (ai_block_vm.HANDLE_EDGE, ai_block_vm.HANDLE_EDGE_STEP) or (
@@ -11065,6 +11536,7 @@ class CreativeState(rx.State):
                         free_frames=clip_joins_vm.min_free_frames(),
                         edge=edge,
                         off=off,
+                        trim=self._clip_ai_trim(str(item["id"])),
                     )
                 )
         return [
@@ -12055,6 +12527,11 @@ class CreativeState(rx.State):
         self.clip_join_open = ""
         # ED-07: the AI parts go with the Clip they were put in
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
+        self._clip_ai_trim_saving = []
+        self.clip_ai_trim_says = {}
+        self.clip_ai_trim_alert = ""
+        self._clip_ai_trim_spent = False
         self._clip_ai_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []
@@ -13168,8 +13645,10 @@ class CreativeState(rx.State):
             self.clip_effect_error = ""
             # ED-13: a text let go says what typing changed; left empty, it goes
             shown = self._clip_text_let_go(self.clip_edit_block, block)
+        # m-25205615 (PR 2): leaving a created part saves its trim, once
+        events = [*self._clip_ai_trim_events()] if block != self.clip_edit_block else []
         self.clip_edit_block = block
-        events = [self._clip_block_url(block)]
+        events.append(self._clip_block_url(block))
         if block:
             events.append(rx.call_script(f"window.__qTimeline?.reveal({json.dumps(block)})"))
         if shown:
@@ -15301,9 +15780,12 @@ class CreativeState(rx.State):
             self.media_drawer_open = False  # never two drawers
         # ED-10 (N3/N5): `?bloque=video-2` chooses that block of «Arma tu video»; an
         # address without it (the phone's «atrás») lets the chosen block go first
+        chosen_before = self.clip_edit_block
         reveal, sideways = self._clip_block_from_address(
             params.get(clip_editor_vm.BLOCK_PARAM, [""])[0], same_step=step == old
         )
+        # m-25205615 (PR 2): «atrás» lets a created part go too — its trim is saved, once
+        saves = self._clip_ai_trim_events() if self.clip_edit_block != chosen_before else []
         # a step reached through the history: the live line does not come back with it.
         # Only `?bloque=` changing (choosing or letting go a block — «Quitar», «Listo» walk
         # back through that entry) is the same step: the line stays.
@@ -15311,7 +15793,7 @@ class CreativeState(rx.State):
             self.clip_edit_notice = ""
         if self.gen_mode not in ("discover", "variations"):
             self._show_create_step(step)
-        events = []
+        events: list[Any] = [*saves]
         if self.create_step_n != old or step != self.create_step_n:
             self.gen_direction = DIR_BACK if self.create_step_n < old else DIR_NEXT
             self.create_entry_epoch += 1
