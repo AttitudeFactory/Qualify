@@ -104,6 +104,7 @@ from .ui import (
     progress_panel,
     qualify_mark,
     removable_pill,
+    retry_callout,
     skeleton_card,
     step_foot,
     step_frame,
@@ -3130,9 +3131,31 @@ def _manual_column_width() -> rx.Var[str]:
     )
 
 
+#: m-25249767: the kit could not be read — never empty steps as if nothing was saved.
+KIT_LOAD_FAILED = (
+    "No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste "
+    "sigue ahí."
+)
+
+
+def kit_load_failed_card() -> rx.Component:
+    """A failed read of the kit in the step frame's body, with its way out. «Reintentar»
+    reloads the page, so the whole `on_load` chain (the kit, then the step it opens on)
+    runs again; the head and its «‹ Inicio» stay above it."""
+    return card(
+        retry_callout(KIT_LOAD_FAILED, rx.call_script("window.location.reload()")),
+        padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
+        width="100%",
+    )
+
+
 def _kit_notices() -> rx.Component:
     return rx.vstack(
-        rx.cond(CreativeState.kit_error != "", callout(CreativeState.kit_error, "error")),
+        # a failed read has its own card with «Reintentar» (`kit_load_failed_card`)
+        rx.cond(
+            (CreativeState.kit_error != "") & ~CreativeState.kit_load_failed,
+            callout(CreativeState.kit_error, "error"),
+        ),
         rx.cond(
             CreativeState.kit_notice != "",
             callout(CreativeState.kit_notice, "ok", icon="circle-check"),
@@ -3193,7 +3216,11 @@ def _frame_step(
 def _or_ready_frame(frame: rx.Component) -> rx.Component:
     """The step frame, swapped for «Tu marca está lista» (a header and its body) while
     `BrandWizardState.brand_ready` — never over a failed save."""
-    shown = BrandWizardState.brand_ready & (CreativeState.kit_error == "")
+    shown = (
+        BrandWizardState.brand_ready
+        & (CreativeState.kit_error == "")
+        & ~CreativeState.kit_load_failed
+    )
     return rx.cond(
         shown,
         rx.fragment(page_header("Tu marca", title_size="8"), page_body(_brand_ready_card())),
@@ -3207,46 +3234,51 @@ def brand_manual_index() -> rx.Component:
     the h1 in the fixed head; the step in the body; Atrás · Seguir después · Siguiente
     in the fixed foot. While the kit loads, the head stays and the foot waits."""
     loading = CreativeState.kit_loading | ~BrandWizardState.steps_ready
+    failed = CreativeState.kit_load_failed & ~CreativeState.kit_loading
     return _wizard_shell(
         _or_ready_frame(
             step_frame(
                 _kit_notices(),
                 rx.cond(
-                    loading,
-                    rx.vstack(
-                        skeleton_card(3),
-                        skeleton_card(2),
-                        spacing="4",
-                        width="100%",
-                        aria_label="Cargando tu marca",
-                        aria_busy=True,
-                    ),
-                    rx.fragment(
-                        rx.cond(
-                            BrandWizardState.steps_ready,
-                            step_sync(
-                                BrandWizardState.step_n,
-                                BrandWizardState.direction,
-                                epoch=BrandWizardState.steps_epoch,
-                            ),
+                    failed,
+                    kit_load_failed_card(),
+                    rx.cond(
+                        loading,
+                        rx.vstack(
+                            skeleton_card(3),
+                            skeleton_card(2),
+                            spacing="4",
+                            width="100%",
+                            aria_label="Cargando tu marca",
+                            aria_busy=True,
                         ),
-                        _frame_step(
-                            _window(),
-                            subtitle=_heading_for(1),
-                            column=_manual_column_width(),
-                            first_step=BrandWizardState.step == 0,
+                        rx.fragment(
+                            rx.cond(
+                                BrandWizardState.steps_ready,
+                                step_sync(
+                                    BrandWizardState.step_n,
+                                    BrandWizardState.direction,
+                                    epoch=BrandWizardState.steps_epoch,
+                                ),
+                            ),
+                            _frame_step(
+                                _window(),
+                                subtitle=_heading_for(1),
+                                column=_manual_column_width(),
+                                first_step=BrandWizardState.step == 0,
+                            ),
                         ),
                     ),
                 ),
                 head=step_head(
-                    rx.cond(loading, "Tu marca", _heading_for(0)),
+                    rx.cond(loading | failed, "Tu marca", _heading_for(0)),
                     step=BrandWizardState.step_n,
                     total=len(STEPS),
                     back_label=exit_label(),
                     on_exit=BrandWizardState.leave,
-                    show_progress=~loading,
+                    show_progress=~loading & ~failed,
                 ),
-                foot=rx.cond(loading, rx.fragment(), _controls()),
+                foot=rx.cond(loading | failed, rx.fragment(), _controls()),
                 step=BrandWizardState.step_n,
                 direction=BrandWizardState.direction,
                 on_pop=BrandWizardState.pop_step,
@@ -3402,14 +3434,14 @@ ACCOUNT_SETUP_INFO: tuple[tuple[str, str, str, str], ...] = (
     (
         "camera",
         "Instagram",
-        "Crea una cuenta gratuita, cámbiala a perfil profesional y sube al menos una "
-        "publicación — así tenemos contenido real que leer.",
+        "Crea una cuenta gratis, cámbiala a cuenta profesional y sube al menos una "
+        "publicación: así tenemos algo tuyo que leer.",
         "https://www.instagram.com/accounts/emailsignup/",
     ),
     (
         "music_2",
         "TikTok",
-        "Regístrate, verifica tu correo y sube un primer vídeo antes de continuar.",
+        "Regístrate, confirma tu correo y sube tu primer video antes de continuar.",
         "https://www.tiktok.com/signup",
     ),
 )
@@ -3426,16 +3458,17 @@ def _account_setup_card(icon: str, title: str, blurb: str, href: str) -> rx.Comp
             ),
             rx.text(blurb, size="2", color=T.TEXT_MUTED),
             rx.link(
-                rx.hstack(
-                    rx.text(f"Crear cuenta en {title}", size="2", weight="medium"),
-                    rx.icon("external-link", size=T.ICON_SM),
-                    spacing="1",
-                    align="center",
-                ),
+                rx.text(f"Crear cuenta en {title}", size="2", weight="medium"),
+                rx.icon("external-link", size=T.ICON_SM, aria_hidden="true"),
                 href=href,
                 target="_blank",
                 rel="noopener noreferrer",
                 color=T.tone_color("accent", 11),
+                # N12: a 44 px tap zone, not the line of text alone
+                display="inline-flex",
+                align_items="center",
+                gap="var(--space-1)",
+                min_height=T.TAP,
             ),
             spacing="3",
             align_items="start",
@@ -3462,61 +3495,45 @@ def brand_connect_setup_index() -> rx.Component:
             title_size="8",
         ),
         page_body(
+            # m-25249767: the two account cards straight on the page, in the readable
+            # centred column every step uses (no card inside a card), with the way back
+            # and the one solid action under them; every control 44 px (N12).
             rx.vstack(
-                card(
-                    # Same narrow-centred-column wrapper `brand_manual_index`/
-                    # `brand_connect_index` give every step's own content (`max_width`
-                    # + `align_self="center"`) — missing here is why this screen read
-                    # "descentrada" (request 2026-09-09): without it the two account
-                    # cards stretched to the CARD's full panel-spanning width instead
-                    # of sitting in a readable centred column like every other step.
-                    rx.vstack(
-                        *(
-                            _account_setup_card(icon, title, blurb, href)
-                            for icon, title, blurb, href in ACCOUNT_SETUP_INFO
-                        ),
-                        spacing="4",
-                        width="100%",
-                        max_width="34rem",
-                        align_self="center",
-                        flex="1",
-                        justify_content="center",
+                *(
+                    _account_setup_card(icon, title, blurb, href)
+                    for icon, title, blurb, href in ACCOUNT_SETUP_INFO
+                ),
+                rx.hstack(
+                    rx.button(
+                        rx.icon("chevron-left", size=T.ICON_SM),
+                        "Atrás",
+                        variant="ghost",
+                        size="3",
+                        min_height=T.TAP,
+                        radius=_CONTROL_RADIUS,
+                        on_click=rx.redirect("/brand"),
                     ),
-                    rx.hstack(
-                        rx.button(
-                            rx.icon("chevron-left", size=T.ICON_SM),
-                            "Atrás",
-                            variant="ghost",
-                            size="2",
-                            radius=_CONTROL_RADIUS,
-                            on_click=rx.redirect("/brand"),
-                        ),
-                        rx.spacer(),
-                        rx.button(
-                            "Ya la creé, continuar",
-                            rx.icon("chevron-right", size=T.ICON_SM),
-                            size="2",
-                            radius=_CONTROL_RADIUS,
-                            # Flags the walk as a fresh start (§ `is_fresh_start`) on
-                            # its way to the same `/brand/connect` door "Sí" uses.
-                            on_click=BrandConnectState.start_without_socials,
-                        ),
-                        width="100%",
-                        align="center",
-                        spacing="3",
+                    rx.spacer(),
+                    rx.button(
+                        "Ya la creé, continuar",
+                        rx.icon("chevron-right", size=T.ICON_SM),
+                        size="3",
+                        min_height=T.TAP,
+                        radius=_CONTROL_RADIUS,
+                        white_space="normal",
+                        # Flags the walk as a fresh start (§ `is_fresh_start`) on
+                        # its way to the same `/brand/connect` door "Sí" uses.
+                        on_click=BrandConnectState.start_without_socials,
                     ),
-                    padding="1.75rem",
                     width="100%",
-                    flex="1",
-                    display="flex",
-                    flex_direction="column",
-                    justify_content="space-between",
-                    gap="1.5rem",
+                    align="center",
+                    spacing="3",
+                    padding_top="0.5rem",
                 ),
                 spacing="4",
                 width="100%",
-                flex="1",
-                min_height="0",
+                max_width="34rem",
+                margin_x="auto",
             ),
         ),
     )
@@ -8858,56 +8875,62 @@ def brand_connect_index() -> rx.Component:
     its way out) still there and no foot, so no step is skipped half-loaded: the kit
     loading, the profile read (`analyzing`) and the search for referentes in front of
     the sort step (`waiting_for_referentes`)."""
+    failed = CreativeState.kit_load_failed & ~CreativeState.kit_loading
     waiting = (
         CreativeState.kit_loading
         | ~BrandConnectState.steps_ready
         | BrandConnectState.analyzing
         | BrandConnectState.waiting_for_referentes
+        | failed
     )
     return _wizard_shell(
         _or_ready_frame(
             step_frame(
                 _kit_notices(),
                 rx.cond(
-                    CreativeState.kit_loading | ~BrandConnectState.steps_ready,
-                    rx.vstack(
-                        skeleton_card(3),
-                        skeleton_card(2),
-                        spacing="4",
-                        width="100%",
-                        aria_label="Cargando tu marca",
-                        aria_busy=True,
-                    ),
+                    failed,
+                    kit_load_failed_card(),
                     rx.cond(
-                        BrandConnectState.analyzing,
-                        _frame_loading(_connect_loading()),
+                        CreativeState.kit_loading | ~BrandConnectState.steps_ready,
+                        rx.vstack(
+                            skeleton_card(3),
+                            skeleton_card(2),
+                            spacing="4",
+                            width="100%",
+                            aria_label="Cargando tu marca",
+                            aria_busy=True,
+                        ),
                         rx.cond(
-                            BrandConnectState.waiting_for_referentes,
-                            _frame_loading(_referentes_loading()),
-                            rx.fragment(
-                                rx.cond(
-                                    BrandConnectState.steps_ready,
-                                    step_sync(
-                                        BrandConnectState.step_n,
-                                        BrandConnectState.direction,
-                                        epoch=BrandConnectState.steps_epoch,
-                                    ),
-                                ),
-                                _frame_step(
-                                    rx.fragment(
-                                        _connect_window(),
-                                        rx.cond(
-                                            BrandConnectState.step == _PROFILE_STEP,
-                                            _not_my_account(),
+                            BrandConnectState.analyzing,
+                            _frame_loading(_connect_loading()),
+                            rx.cond(
+                                BrandConnectState.waiting_for_referentes,
+                                _frame_loading(_referentes_loading()),
+                                rx.fragment(
+                                    rx.cond(
+                                        BrandConnectState.steps_ready,
+                                        step_sync(
+                                            BrandConnectState.step_n,
+                                            BrandConnectState.direction,
+                                            epoch=BrandConnectState.steps_epoch,
                                         ),
                                     ),
-                                    subtitle=_connect_heading_for(1),
-                                    column=_connect_column(),
-                                    first_step=BrandConnectState.step == _ACCOUNT_STEP,
-                                    padding=rx.cond(
-                                        BrandConnectState.step == _SORT_STEP,
-                                        _SORT_CARD_PADDING,
-                                        "1.75rem",
+                                    _frame_step(
+                                        rx.fragment(
+                                            _connect_window(),
+                                            rx.cond(
+                                                BrandConnectState.step == _PROFILE_STEP,
+                                                _not_my_account(),
+                                            ),
+                                        ),
+                                        subtitle=_connect_heading_for(1),
+                                        column=_connect_column(),
+                                        first_step=BrandConnectState.step == _ACCOUNT_STEP,
+                                        padding=rx.cond(
+                                            BrandConnectState.step == _SORT_STEP,
+                                            _SORT_CARD_PADDING,
+                                            "1.75rem",
+                                        ),
                                     ),
                                 ),
                             ),
@@ -8916,7 +8939,7 @@ def brand_connect_index() -> rx.Component:
                 ),
                 head=step_head(
                     rx.cond(
-                        CreativeState.kit_loading | ~BrandConnectState.steps_ready,
+                        CreativeState.kit_loading | ~BrandConnectState.steps_ready | failed,
                         "Tu marca",
                         _connect_heading_for(0),
                     ),
@@ -8924,7 +8947,9 @@ def brand_connect_index() -> rx.Component:
                     total=BrandConnectState.step_m,
                     back_label=exit_label(),
                     on_exit=BrandConnectState.leave,
-                    show_progress=BrandConnectState.steps_ready & ~CreativeState.kit_loading,
+                    show_progress=BrandConnectState.steps_ready
+                    & ~CreativeState.kit_loading
+                    & ~failed,
                 ),
                 foot=rx.cond(waiting, rx.fragment(), _connect_controls()),
                 step=BrandConnectState.step_n,
