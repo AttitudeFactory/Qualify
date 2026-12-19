@@ -470,4 +470,309 @@ def test_a_try_of_another_part_gets_another_fingerprint() -> None:
 
 
 def test_ttl_is_seven_days() -> None:
-    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=7)
+    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=5)
+
+
+# ---------------------------------------------------------------------------
+# PR 2: «Crear» takes the tries (D10-D12) — adoption, expiry, give-back with the Clip
+
+
+def _create(world: World, brief: Any = None, **kw: Any) -> cap.ClipWithAiParts:
+    return world.service.create_clip_with_ai_parts(
+        tenant_id=TENANT_ID, brand_id=BRAND_ID, user_id=USER_ID, brief=brief or _clip(), **kw
+    )
+
+
+def _charge_rows_of(world: World, draft: UUID) -> list[Any]:
+    assert world.ledger is not None
+    return [row for (d, _), row in world.ledger.rows.items() if d == draft]
+
+
+def _reordered() -> Any:
+    """The default Clip with its two AI blocks swapped on the timeline: entry 0 goes from
+    the second AI block (slot 2) to the first (slot 1)."""
+    return _clip((_own(4.0), _block(0, 4), _own(3.0, OTHER), _block(1)))
+
+
+def test_create_adopts_try_no_second_charge() -> None:
+    """Case 10, D10 + D11: the part «Crear» would make is the try — its parent is the new
+    Clip, in its place, and nothing is charged or dispatched for it again."""
+    world = _world()
+    tried = _try(world)
+    made = _create(world)
+    # the try is part 2 of the Clip (the second AI block), the other part is a new draft
+    assert tried.draft_id in made.part_ids and len(made.part_ids) == 2
+    assert world.repo.parents[tried.draft_id] == (made.clip_id, 2)
+    assert world.repo.drafts[tried.draft_id].parent_draft_id == made.clip_id
+    assert world.repo.locked == 1 and world.repo.adopt_calls == 1  # the candidates were locked
+    # one charge row per draft, the try's untouched: ONE vista previa for it, ever
+    assert len(_charge_rows_of(world, tried.draft_id)) == 1
+    assert _charge_rows_of(world, tried.draft_id)[0].status == "charged"
+    other = next(p for p in made.part_ids if p != tried.draft_id)
+    assert (
+        len(_charge_rows_of(world, other)) == 1 and len(_charge_rows_of(world, made.clip_id)) == 1
+    )
+    assert len(_price_rows(world)) == 3
+    # dispatched: the try once (when tried), the other part and the Clip now
+    sent = [d for _, d in world.dispatcher.calls]
+    assert sent.count(tried.draft_id) == 1 and other in sent and made.clip_id == sent[-1]
+    # the Clip's parts, in their places: the part's own brief says where it sits
+    assert [world.repo.parents[p][1] for p in made.part_ids] == [1, 2]
+
+
+def test_create_with_exact_balance_after_adoption() -> None:
+    """Case 11: with a vista previa left for ONE part, the part tried before makes the
+    «Crear» fit; without the try the same «Crear» is refused and writes nothing."""
+    quota = load_weights().monthly_preview_quota
+    if quota <= 0:
+        pytest.skip("this price table has no monthly vistas previas")
+    world = _world(previews_used=quota - 2)
+    _try(world)  # 1 left now
+    made = _create(world)
+    assert len(made.part_ids) == 2
+    short = _world(previews_used=quota - 1)  # 1 left, two parts to make
+    with pytest.raises(NotEnoughCreations):
+        _create(short)
+    _nothing_written(short)
+
+
+def test_create_after_change_charges_new_part() -> None:
+    """Case 12: the owner changed the part after trying it — another fingerprint, so the
+    new part is made and charged and the old try stays loose."""
+    world = _world()
+    tried = _try(world)
+    changed = _clip(entries=(_entry(4, description="Una arepa con queso"), _entry(5)))
+    made = _create(world, changed)
+    assert tried.draft_id not in made.part_ids
+    assert world.repo.drafts[tried.draft_id].parent_draft_id is None
+    assert tried.draft_id not in world.repo.parents
+    assert len(_price_rows(world)) == 4  # the try, the Clip and its two new parts
+    assert world.repo.adopt_calls == 0
+
+
+def test_create_adopts_after_reorder_and_rewrites_index() -> None:
+    """Case 13: the owner moved the block before «Crear» — the try is still taken, charged
+    nothing, and its brief is written again with the new place (`check_part_link`)."""
+    world = _world()
+    tried = _try(world)
+    assert _brief_of(world, tried.draft_id).media.part.index == 2  # type: ignore[union-attr]
+    old_brief = world.repo.drafts[tried.draft_id].brief_id
+    made = _create(world, _reordered())
+    assert world.repo.parents[tried.draft_id] == (made.clip_id, 1)
+    brief = _brief_of(world, tried.draft_id)
+    assert brief.media.part is not None and brief.media.part.index == 1
+    assert world.repo.drafts[tried.draft_id].brief_id != old_brief
+    check_part_link(brief, made.clip_id, 1)  # the link holds for a part with a parent
+    assert len(_charge_rows_of(world, tried.draft_id)) == 1 and len(_price_rows(world)) == 3
+
+
+def test_create_replay_with_adopted_part() -> None:
+    """Case 15: the same «Crear» (`request_key`) again makes and charges nothing — it
+    answers with the Clip, the adopted part among its parts."""
+    world = _world()
+    tried = _try(world)
+    key = uuid4()
+    first = _create(world, request_key=key)
+    rows, calls = dict(_price_rows(world)), list(world.dispatcher.calls)
+    again = _create(world, request_key=key)
+    assert again.clip_id == first.clip_id and tried.draft_id in again.part_ids
+    assert set(again.part_ids) == set(first.part_ids)
+    assert _price_rows(world).keys() == rows.keys() and world.dispatcher.calls == calls
+
+
+def test_create_adopts_drafting_try() -> None:
+    """Case 17 (P1 = A): a try still being made is taken too — not charged again, not sent
+    again; the Clip waits for it like for any part, and a made one is taken the same."""
+    world = _world()
+    still = _try(world, entry_at=0)
+    assert world.repo.drafts[still.draft_id].status == "drafting"
+    done = _try(world, entry_at=1)
+    world.repo.drafts[done.draft_id] = replace(world.repo.drafts[done.draft_id], status=GENERATED)
+    made = _create(world)
+    assert set(made.part_ids) == {still.draft_id, done.draft_id}
+    assert world.repo.drafts[still.draft_id].status == "drafting"
+    assert world.repo.drafts[done.draft_id].status == GENERATED
+    assert len(_price_rows(world)) == 3  # the two tries and the Clip: no part charged anew
+    sent = [d for _, d in world.dispatcher.calls]
+    assert sent.count(still.draft_id) == 1 and sent.count(done.draft_id) == 1
+    assert sent[-1] == made.clip_id and len(sent) == 3
+
+
+def test_adopted_try_failing_waits_owner() -> None:
+    """Case 18: an adopted try that fails gives back its own vista previa and the Clip waits
+    for the owner (72 h): nothing else is given back, the Clip is not failed."""
+    world = _world()
+    tried = _try(world)
+    made = _create(world)
+    world.repo.drafts[tried.draft_id] = replace(
+        world.repo.drafts[tried.draft_id], status=FAILED, failure_reason="provider_error"
+    )
+    world.content._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=TENANT_ID, draft_id=tried.draft_id, revision=1
+    )
+    assert _charge_rows_of(world, tried.draft_id)[0].status == "refunded"
+    other = next(p for p in made.part_ids if p != tried.draft_id)
+    assert _charge_rows_of(world, other)[0].status == "charged"
+    assert world.repo.drafts[made.clip_id].status == "drafting"
+    rows = world.store.parts_of(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert {row.id: row.status for row in rows}[tried.draft_id] == FAILED
+
+
+def test_failed_clip_gives_back_adopted_try_once() -> None:
+    """Case 19 (D12): a Clip that fails gives back EVERY part's vista previa, the adopted
+    try's among them (it has the Clip as parent now) — once; a try nobody took is left
+    alone."""
+    world = _world()
+    adopted = _try(world, entry_at=1)
+    loose = _try(world, _clip(entries=(_entry(4, description="Una arepa con queso"), _entry(5))))
+    made = _create(world)
+    assert adopted.draft_id in made.part_ids and loose.draft_id not in made.part_ids
+    world.repo.drafts[made.clip_id] = replace(
+        world.repo.drafts[made.clip_id], status=FAILED, failure_reason="render_error"
+    )
+    clip = world.repo.drafts[made.clip_id]
+    world.content._give_back_ai_parts_of_failed_clip(TENANT_ID, clip)  # noqa: SLF001
+    for part in made.part_ids:
+        assert [r.status for r in _charge_rows_of(world, part)] == ["refunded"]
+    assert [r.status for r in _charge_rows_of(world, loose.draft_id)] == ["charged"]
+    again = dict(_price_rows(world))
+    world.content._give_back_ai_parts_of_failed_clip(TENANT_ID, clip)  # noqa: SLF001
+    assert {d: r.status for d, r in _price_rows(world).items()} == {
+        d: r.status for d, r in again.items()
+    }
+
+
+def test_expired_try_not_adopted_and_kept_charged() -> None:
+    """Case 9 (D9): after its 5 days a try is not taken — «Crear» makes the part anew — and
+    nothing is given back for it: the owner got the video."""
+    world = _world()
+    tried = _try(world)
+    created = world.repo.drafts[tried.draft_id].created_at
+    world.clock[0] = created + cap.CLIP_AI_PART_TRY_TTL - timedelta(seconds=1)
+    assert [t.draft_id for t in world.service.tries_of(TENANT_ID, BRAND_ID)] == [tried.draft_id]
+    world.clock[0] = created + cap.CLIP_AI_PART_TRY_TTL + timedelta(seconds=1)
+    assert world.service.tries_of(TENANT_ID, BRAND_ID) == ()
+    made = _create(world)
+    assert tried.draft_id not in made.part_ids
+    assert tried.draft_id not in world.repo.parents
+    assert [r.status for r in _charge_rows_of(world, tried.draft_id)] == ["charged"]
+    assert len(_price_rows(world)) == 4
+
+
+def test_tries_of_lists_only_live_unadopted_tries() -> None:
+    """`tries_of` (for ED-08a): the brand's live tries, newest first, with their
+    fingerprint and when they expire; a failed, adopted or other brand's one is not."""
+    world = _world()
+    one = _try(world, entry_at=0)
+    two = _try(world, entry_at=1)
+    gone = _try(world, _clip(entries=(_entry(4, description="Otra cosa"), _entry(5))))
+    world.repo.drafts[gone.draft_id] = replace(world.repo.drafts[gone.draft_id], status=FAILED)
+    listed = world.service.tries_of(TENANT_ID, BRAND_ID)
+    assert {t.draft_id for t in listed} == {one.draft_id, two.draft_id}
+    by_id = {t.draft_id: t for t in listed}
+    assert by_id[one.draft_id].fingerprint == one.fingerprint
+    for t in listed:
+        created = world.repo.drafts[t.draft_id].created_at
+        assert t.expires_at == created + cap.CLIP_AI_PART_TRY_TTL
+    assert world.service.tries_of(TENANT_ID, uuid4()) == ()
+    _create(world)
+    assert world.service.tries_of(TENANT_ID, BRAND_ID) == ()  # both were taken by the Clip
+
+
+def test_a_try_is_taken_by_one_part_only() -> None:
+    """Two parts with the same fingerprint and ONE try: the try goes to one of them; the
+    other is made and charged."""
+    world = _world()
+    same = _clip((_own(4.0), _block(0, 4), _own(3.0, OTHER), _block(1, 4)), (_entry(4), _entry(4)))
+    world.service.try_ai_part(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        user_id=USER_ID,
+        brief=same,
+        entry_at=1,
+        try_key=uuid4(),
+    )
+    made = _create(world, same)
+    assert len(world.repo.parents) == 2 and len(set(made.part_ids)) == 2
+    assert world.repo.adopt_calls == 1
+    assert len(_price_rows(world)) == 3  # the try, one new part, the Clip
+
+
+def test_a_try_taken_meanwhile_rolls_the_create_back() -> None:
+    """D10: fewer rows turned than chosen (another «Crear» took it first) is a refusal
+    (`ai_part_try_taken`, «Vuelve a tocar «Crear»»), never a half adoption."""
+    world = _world()
+    tried = _try(world)
+    world.repo.stolen.add(tried.draft_id)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _create(world)
+    assert refused.value.code == cap.AI_PART_TRY_TAKEN == "ai_part_try_taken"
+    assert "Vuelve a tocar" in refused.value.owner_message
+
+
+def test_the_dollar_cap_counts_only_the_parts_not_adopted() -> None:
+    """The cap of the month's dollars: an adopted part makes no new call to the provider, so
+    a «Crear» that only fits because one part is a try passes; the same «Crear» without the
+    try is refused before anything is charged."""
+    from qualify_api.creative.parts import PartsService
+
+    world = _world()
+    tried = _try(world)
+    one = PartsService(world.content).estimated_usd([_brief_of(world, tried.draft_id)])
+    budget = BudgetState(remaining_usd=one * Decimal("1.5"), hard_stop=True)
+    world.repo.budget = budget
+    made = _create(world)
+    assert tried.draft_id in made.part_ids and len(made.part_ids) == 2
+    fresh = _world()
+    fresh.repo.budget = budget
+    with pytest.raises(PartsOverBudget):
+        _create(fresh)
+    _nothing_written(fresh)
+
+
+def test_the_same_try_key_after_its_try_was_adopted_is_refused() -> None:
+    """A `try_key` whose try is a part of a Clip is spent: asking again is refused
+    (`ai_part_try_adopted`), nothing charged or sent."""
+    world = _world()
+    key = uuid4()
+    tried = _try(world, try_key=key)
+    _create(world)
+    rows, calls = dict(_price_rows(world)), list(world.dispatcher.calls)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _try(world, try_key=key)
+    assert refused.value.code == cap.AI_PART_TRY_ADOPTED == "ai_part_try_adopted"
+    assert refused.value.owner_message == "Esta prueba ya está en tu video."
+    assert _price_rows(world).keys() == rows.keys() and world.dispatcher.calls == calls
+    assert world.repo.drafts[tried.draft_id].parent_draft_id is not None
+
+
+@pytest.mark.parametrize(("days", "adopted"), [(4.9, True), (5.1, False)])
+def test_a_try_is_adopted_only_under_five_days(days: float, adopted: bool) -> None:
+    """Deivid, 2026-12-19: two days of margin under the provider's 7-day draft window — at
+    4.9 days «Crear» takes the try; at 5.1 it makes the part anew and charges it."""
+    world = _world()
+    tried = _try(world)
+    created = world.repo.drafts[tried.draft_id].created_at
+    world.clock[0] = created + timedelta(days=days)
+    made = _create(world)
+    assert (tried.draft_id in made.part_ids) is adopted
+    assert len(_price_rows(world)) == (3 if adopted else 4)
+    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=5)
+
+
+def test_a_try_that_stops_being_live_between_read_and_lock_is_made_anew() -> None:
+    """D10: a candidate that failed, was purged or was taken after the read and before the
+    lock is not adopted: «Crear» makes that part anew, with exactly one charge row, and the
+    try stays loose with its own charge as it was."""
+    world = _world()
+    tried = _try(world)
+    world.repo.moved.add(tried.draft_id)
+    made = _create(world)
+    assert tried.draft_id not in made.part_ids and len(made.part_ids) == 2
+    assert world.repo.adopt_calls == 0 and tried.draft_id not in world.repo.parents
+    assert world.repo.drafts[tried.draft_id].parent_draft_id is None
+    assert [r.status for r in _charge_rows_of(world, tried.draft_id)] == ["charged"]
+    for part in made.part_ids:
+        assert len(_charge_rows_of(world, part)) == 1
+    # the try's own row, the Clip, and one row for EACH of its two parts
+    assert len(_price_rows(world)) == 4

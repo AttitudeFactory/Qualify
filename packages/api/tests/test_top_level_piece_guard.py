@@ -31,8 +31,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
         "the definition itself (SQL text, docstring, ORM filter)",
     ),
     "packages/api/src/qualify_api/creative/service.py": (
-        1,
-        "`live_tries`: it SELECTS the tries (parent NULL and try_key NOT NULL)",
+        3,
+        "`live_tries`, `lock_tries` and `adopt_tries`: they SELECT the tries (loose, try_key set)",
     ),
 }
 

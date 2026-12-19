@@ -673,6 +673,8 @@ Se construye **una sola vez** para todos los hijos de IA del Clip (escenas del �
 3. **Los finales a 1080p:** después de cobrar se pide el final de cada hijo (`part_final` para las partes; el final del §12.4 para las escenas), y el Clip se vuelve a armar con ellos. Si falla un final, vuelven sus segundos, sale el correo de falla y el Clip queda aprobado esperando ese final, con «Intentar de nuevo» (D9 de `docs/diseno-video-por-planos.md`).
 4. **El Clip queda «listo»** con los finales y el dueño lo ve antes de programarlo. Nada se publica solo.
 
+> **`[PROPUESTO]` · m-25205601 «Probar esta parte» (hasta que firme Deivid):** una prueba se adopta solo si tiene menos de 5 días (dos de margen bajo los 7 del borrador del proveedor, para que llegue a 1080p; Deivid, 2026-12-19); la vista previa de una prueba adoptada ya está pagada; vuelve con el Clip si este falla o vence, y «Crear» no la cobra otra vez.
+
 - **Bloques propios:** US$0 (armado local, §1.5).
 - **Costo de proveedor por parte con IA:** el mismo de hoy en «Video por partes» (vista previa de Seedance al crear, final 1080p al aprobar, tabla de precios `v10`). Juntar los dos editores **no agrega ninguna llamada pagada**: cambia el contenedor, no el proveedor. Las cifras por escena siguen en la tabla del §12.4.
 - **Guarda de precio e idempotencia:** cada tarea de Seedance (vista previa y final) pasa por la guarda de precio con la tabla vigente y deja su evento en `creative_usage_events`. El final lleva la clave `(hijo, revisión)`, así que aprobar dos veces o reintentar no genera ni cobra dos veces.

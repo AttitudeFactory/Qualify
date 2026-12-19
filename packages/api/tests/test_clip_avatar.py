@@ -8,6 +8,7 @@ dicts and the videos are tiny files encoded here."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -134,6 +135,13 @@ class BlockRepo(InMemoryRepository):
         #: m-25205601 (0195): the unique `(tenant_id, try_key)` index
         self.tries: dict[UUID, UUID] = {}
         self.inserts = 0
+        #: m-25205601 PR 2: `lock_tries` rows, `adopt_tries` calls, and the
+        #: tries another «Crear» took between the lock and the UPDATE
+        self.locked = 0
+        self.adopt_calls = 0
+        self.stolen: set[UUID] = set()
+        #: tries that stopped being live between the read and the lock (`lock_tries` drops them)
+        self.moved: set[UUID] = set()
 
     def insert_brief_and_draft(  # type: ignore[override]
         self,
@@ -193,11 +201,40 @@ class BlockRepo(InMemoryRepository):
             (draft, self.briefs[draft.brief_id])
             for draft in self.drafts.values()
             if draft.try_key is not None
+            and draft.parent_draft_id is None
             and draft.brand_id == brand_id
             and draft.status in (DRAFTING, GENERATED)
             and draft.created_at >= since
         ]
         return tuple(sorted(live, key=lambda pair: pair[0].created_at, reverse=True))
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """`FOR UPDATE` of the chosen tries only, checked again under the lock."""
+        self.locked += len(ids)
+        again = {
+            d.id for d, _ in self.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
+        }
+        return frozenset(i for i in ids if i in again and i not in self.moved)
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]:
+        """The one `UPDATE … FROM (VALUES …)`: only a try still loose turns."""
+        self.adopt_calls += 1
+        turned: set[UUID] = set()
+        for draft_id, slot in places:
+            draft = self.drafts.get(draft_id)
+            if draft is None or draft.parent_draft_id is not None or draft.try_key is None:
+                continue
+            if draft_id in self.stolen:
+                continue
+            check_part_link(self.briefs[draft.brief_id], clip_id, slot)
+            self.parents[draft_id] = (clip_id, slot)
+            self.drafts[draft_id] = replace(draft, parent_draft_id=clip_id)
+            turned.add(draft_id)
+        return frozenset(turned)
 
     def replace_brief(
         self, *, tenant_id: UUID, draft_id: UUID, user_id: UUID, brief: ContentBrief
