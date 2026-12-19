@@ -2547,7 +2547,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
    references' rows (the iris column of the last part, the folded rows) stop at it — never a
    strip of colour beside the empty row (Deivid's 3140, «no quiero esto»). */
 [data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }
-/* m-25205615 (PR #944): the guess of a seconds change before the part exists
+/* m-25205615 (D9, review of the first PR): the guess of a seconds change before the part exists
    (`timeline-drag.js`, `secsPaint`) is a layer of its own: `--o-start` / `--o-len` /
    `--o-total` and a mark. `!important` wins over the screen's inline `--b-start` /
    `--b-len` / `--tl-total`, which are never written by the script; no mark, the screen's
