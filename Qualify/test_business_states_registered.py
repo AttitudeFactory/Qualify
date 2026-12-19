@@ -44,7 +44,9 @@ print("MISSING:" + ",".join(missing))
 
 def test_every_business_state_is_imported_when_the_app_starts() -> None:
     root = Path(__file__).resolve().parent.parent
-    env = {**os.environ, "PYTHONUTF8": "1"}
+    # pytest's `pythonpath` (pyproject.toml) is in `sys.path`, not in the environment: hand it
+    # on, so the fresh interpreter loads this checkout's packages (CI exports no PYTHONPATH)
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": os.pathsep.join(sys.path)}
     done = subprocess.run(  # noqa: S603 — our own interpreter, a fixed script
         [sys.executable, "-c", _CODE],
         cwd=root,
