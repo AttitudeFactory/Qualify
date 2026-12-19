@@ -7,6 +7,7 @@ mocked, nothing is read from a database or paid."""
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from uuid import UUID
 
@@ -109,7 +110,6 @@ def test_the_provider_reads_nothing_with_the_switch_off(monkeypatch: pytest.Monk
 def test_a_bar_moves_half_a_second_and_never_past_what_was_made() -> None:
     state = _created()
     block = _block(state)
-    CreativeState.drop_clip_block.fn  # noqa: B018 — the drop's handler exists
     state._clip_ai_handle(block, "end", 5.5)
     assert _stretch(state) == (0.0, 5.5)
     state._clip_ai_handle(block, "end", 9.0)
@@ -134,8 +134,15 @@ def test_the_panels_buttons_move_the_stretch_and_the_notice_says_it_is_free() ->
     assert _stretch(state) == (1.0, 4.0)
     panel = state.clip_ai_trim_panel
     assert panel["label"] == vm.TRIM_LABEL
-    assert panel["free"] == vm.TRIM_FREE
+    assert panel["free"] == vm.trim_free(10)
     assert "Recortar es gratis" in panel["free"] and "1 de tus 10 cambios de hoy" in panel["free"]
+    # the number is the server's cap, not a fixed 10
+    assert "1 de tus 7 cambios de hoy" in vm.trim_free(7)
+    assert panel["use"] == "Usas 3 s de los 6 s que se crearon"
+    assert panel["hatch"] == "Lo rayado no se usa"
+    # the value beside each pair of buttons
+    assert panel["slide_value"].startswith("De ")
+    assert (panel["start_value"], panel["end_value"]) == ("0:01", "0:04")
 
 
 @pytest.mark.usefixtures("trim_on")
@@ -171,16 +178,43 @@ def test_a_part_not_created_keeps_its_old_panel() -> None:
 # -- saving when the owner leaves the part -------------------------------------------------
 
 
+_REAL_SAVE = CreativeState.save_clip_ai_trims
+_MARK = "save_clip_ai_trims-event"
+
+
+class _Saves:
+    """What the screen asked the server for (`calls`, one per `trim_part`) and what its events
+    carried (`sent`, the list each `save_clip_ai_trims` was given)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self.sent: list[list[dict[str, Any]]] = []
+        self.outcome: Any = creative_provider.TrimOutcome()
+        self.error: Exception | None = None
+
+    def run(self, state: CreativeState) -> Any:
+        """The last event the screen sent, run as the background worker would."""
+        return asyncio.run(_REAL_SAVE.fn(state, self.sent[-1]))
+
+
 @pytest.fixture
-def saved(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
-    calls: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(
-        CreativeState,
-        "_session_ids",
-        lambda self: _ids(),
-    )
-    monkeypatch.setattr(creative_state, "trim_clip_ai_part", lambda *a: calls.append(a) or "")
-    return calls
+def saved(monkeypatch: pytest.MonkeyPatch) -> _Saves:
+    box = _Saves()
+
+    def trim(*args: Any) -> Any:
+        box.calls.append(args)
+        if box.error is not None:
+            raise box.error
+        return box.outcome
+
+    def send(saves: list[dict[str, Any]]) -> str:
+        box.sent.append(saves)
+        return _MARK
+
+    monkeypatch.setattr(CreativeState, "_session_ids", lambda self: _ids())
+    monkeypatch.setattr(CreativeState, "save_clip_ai_trims", send)
+    monkeypatch.setattr(creative_state, "trim_clip_ai_part", trim)
+    return box
 
 
 async def _ids() -> tuple[UUID, UUID, UUID]:
@@ -189,66 +223,169 @@ async def _ids() -> tuple[UUID, UUID, UUID]:
 
 @pytest.mark.usefixtures("trim_on")
 def test_several_adjustments_are_one_call_when_the_owner_leaves_the_part(
-    saved: list[tuple[Any, ...]],
+    saved: _Saves,
 ) -> None:
     state = _created()
-    block = _block(state)
     for action in ("slide_forward", "start_more", "end_less", "end_less"):
         CreativeState.nudge_clip_ai_trim.fn(state, action)
-    assert saved == []  # nothing is asked of the server at each step
-    assert len(state._clip_ai_trim_events()) == 1
-    asyncio.run(CreativeState.save_clip_ai_trim.fn(state, block))
-    assert len(saved) == 1
-    tenant, user, clip, part, start, end = saved[0]
+    assert saved.calls == []  # nothing is asked of the server at each step
+    assert state._clip_ai_trim_events() == [_MARK]
+    saved.run(state)
+    assert len(saved.calls) == 1
+    tenant, user, clip, part, start, end = saved.calls[0]
     assert (tenant, user, clip, part) == (_TENANT, _USER, _CLIP, _PART)
     assert (start, end) == _stretch(state) == (1.0, 4.5)
     # saved: leaving again asks nothing
     assert state._clip_ai_trim_events() == []
-    asyncio.run(CreativeState.save_clip_ai_trim.fn(state, block))
-    assert len(saved) == 1
+    assert state._clip_ai_trim_saving == []
 
 
 @pytest.mark.usefixtures("trim_on")
-def test_a_stretch_given_back_to_the_served_one_saves_nothing(
-    saved: list[tuple[Any, ...]],
-) -> None:
+def test_two_exits_in_a_row_make_one_call(saved: _Saves) -> None:
+    state = _created()
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    # «Siguiente» and then the editor's «‹» before the first save ran: the part is in flight
+    assert state._clip_ai_trim_events() == [_MARK]
+    assert state._clip_ai_trim_events() == []
+    assert len(saved.sent) == 1
+    saved.run(state)
+    assert len(saved.calls) == 1
+    assert state._clip_ai_trim_saving == []  # the way is open again
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_stretch_given_back_to_the_served_one_saves_nothing(saved: _Saves) -> None:
     state = _created()
     CreativeState.nudge_clip_ai_trim.fn(state, "slide_forward")
     CreativeState.nudge_clip_ai_trim.fn(state, "slide_back")
     assert state._clip_ai_trim_events() == []
-    asyncio.run(CreativeState.save_clip_ai_trim.fn(state, _block(state)))
-    assert saved == []
+    assert saved.sent == [] and saved.calls == []
 
 
 @pytest.mark.usefixtures("trim_on")
-def test_leaving_by_choosing_another_block_saves_it(saved: list[tuple[Any, ...]]) -> None:
+def test_leaving_by_choosing_another_block_saves_it(saved: _Saves) -> None:
     state = _created()
     CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
     other = [str(i["id"]) for i in state._clip_tl_media() if i["kind"] != "ai"][0]
-    events = list(state._clip_choose(other))
-    assert any("save_clip_ai_trim" in str(e) for e in events)
-    # the exit of the editor saves it too
-    assert len(state._clip_ai_trim_events()) == 1
+    assert _MARK in list(state._clip_choose(other))
+    assert len(saved.sent) == 1
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_leaving_the_editor_or_the_step_saves_what_was_taken_when_he_left(
+    saved: _Saves,
+) -> None:
+    # the editor's «‹»
+    state = _created()
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    events = CreativeState.exit_create.fn(state)
+    assert _MARK in (events if isinstance(events, list) else [events])
+    # the screen is somewhere else when the save runs: the Clip, part and stretch were taken
+    # in the event that left, never read afterwards
+    (item,) = saved.sent[-1]
+    assert (item["clip_id"], item["part_id"]) == (str(_CLIP), str(_PART))
+    assert (item["start"], item["end"]) == (0.0, 4.5)
+    state.clip_ai_parts = []
+    state._clip_ai_made_clip = ""
+    saved.run(state)
+    assert saved.calls == [(_TENANT, _USER, _CLIP, _PART, 0.0, 4.5)]
+
+    # the step changes («Siguiente» / «Atrás» / the step bar)
+    other = _created()
+    CreativeState.nudge_clip_ai_trim.fn(other, "slide_forward")
+    moved = other._clip_general_leave_step("next-step", old=0)
+    assert _MARK in moved and "next-step" in moved
+    assert len(saved.sent) == 2
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_failure_nobody_expected_gives_the_stretch_back_and_says_so(saved: _Saves) -> None:
+    saved.error = RuntimeError("the database went away")
+    state = _created()
+    block = _block(state)
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    state._clip_ai_trim_events()
+    toasts = saved.run(state)
+    assert _stretch(state) == (0.0, 5.0)  # what the server has
+    text = creative_provider.TRIM_UNSAVED_TEXT
+    assert state.clip_ai_trim_says[block] == text
+    assert state.clip_ai_trim_alert == f"Parte con IA 1: {text}"
+    assert toasts and len(toasts) == 1  # said where he is, whatever step it is
+    assert state._clip_ai_trim_saving == []  # and the way is open again
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_clip_that_moved_meanwhile_is_read_again_instead_of_given_back(
+    saved: _Saves, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved.outcome = creative_provider.TrimOutcome("Tu video cambió mientras tanto.", "clip_moved")
+    reads: list[Any] = []
+
+    def again(tenant: UUID, clip: UUID) -> Any:
+        reads.append((tenant, clip))
+        return _made(start=1.0, end=3.0)
+
+    monkeypatch.setattr(creative_state, "clip_ai_parts_read", again)
+    state = _created()
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    state._clip_ai_trim_events()
+    saved.run(state)
+    assert reads == [(_TENANT, _CLIP)]
+    assert _stretch(state) == (1.0, 3.0)  # what the server has now, not our guess
+    assert state.clip_ai_trim_alert == "Parte con IA 1: Tu video cambió mientras tanto."
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_the_days_changes_spent_turn_the_buttons_off_and_say_so_naming_the_part(
+    saved: _Saves,
+) -> None:
+    saved.outcome = creative_provider.TrimOutcome(
+        creative_provider.TRIM_CAP_TEXT.format(cap=10), creative_provider.TRIM_CAP
+    )
+    state = _created()
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    state._clip_ai_trim_events()
+    saved.run(state)
+    assert state.clip_ai_trim_alert.startswith("Parte con IA 1: Ya usaste los 10 cambios de hoy")
+    assert "la parte volvió a como estaba" in state.clip_ai_trim_alert
+    panel = state.clip_ai_trim_panel
+    off = [k for k in panel if k.endswith("_off")]
+    assert len(off) == 6 and all(panel[k] == vm.TRIM_SPENT_OFF for k in off)
+    before = _stretch(state)
+    CreativeState.nudge_clip_ai_trim.fn(state, "slide_forward")  # off: does nothing
+    assert _stretch(state) == before
 
 
 @pytest.mark.parametrize(
-    ("refusal", "text"),
+    ("refusal", "text", "code"),
     [
         (
             ClipAiPartsRefused("clip_busy", "Tu video se está creando."),
             "Tu video se está creando.",
+            "other",
+        ),
+        (
+            ClipAiPartsRefused("clip_moved", "Tu video cambió mientras tanto."),
+            "Tu video cambió mientras tanto.",
+            "clip_moved",
         ),
         (
             PartChangeRefused("Esta parte se está creando: espera a que termine."),
             "Esta parte se está creando: espera a que termine.",
+            "other",
         ),
-        (LocalDailyCapReached(used=10, cap=10), None),
-        (UnknownDraft("x"), creative_provider.TRIM_UNSAVED_TEXT),
+        (
+            LocalDailyCapReached(used=10, cap=10),
+            "Ya usaste los 10 cambios de hoy: la parte volvió a como estaba. "
+            "Mañana podrás recortar de nuevo.",
+            "cap",
+        ),
+        (UnknownDraft("x"), creative_provider.TRIM_UNSAVED_TEXT, "other"),
     ],
-    ids=["clip-busy", "part-being-made", "ten-changes-used", "unknown"],
+    ids=["clip-busy", "clip-moved", "part-being-made", "ten-changes-used", "unknown"],
 )
 def test_the_provider_gives_each_refusal_in_the_owners_words(
-    monkeypatch: pytest.MonkeyPatch, refusal: Exception, text: str | None
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception, text: str, code: str
 ) -> None:
     class Actions:
         def trim_part(self, **_kw: Any) -> None:
@@ -256,10 +393,8 @@ def test_the_provider_gives_each_refusal_in_the_owners_words(
 
     monkeypatch.setattr(creative_provider, "clip_ai_part_actions", lambda: Actions())
     said = creative_provider.trim_clip_ai_part(_TENANT, _USER, _CLIP, _PART, 0.0, 4.0)
-    assert said == (text if text is not None else said)
-    assert said
-    if text is None:
-        assert "10" in said and "cambios de hoy" in said
+    assert (said.text, said.code) == (text, code)
+    assert "la parte volvió a como estaba" in creative_provider.TRIM_UNSAVED_TEXT
 
 
 def test_the_provider_says_nothing_when_it_saved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -270,41 +405,42 @@ def test_the_provider_says_nothing_when_it_saved(monkeypatch: pytest.MonkeyPatch
             seen.update(kw)
 
     monkeypatch.setattr(creative_provider, "clip_ai_part_actions", lambda: Actions())
-    assert creative_provider.trim_clip_ai_part(_TENANT, _USER, _CLIP, _PART, 0.5, 4.0) == ""
+    said = creative_provider.trim_clip_ai_part(_TENANT, _USER, _CLIP, _PART, 0.5, 4.0)
+    assert (said.text, said.code) == ("", "")
     assert (seen["start_s"], seen["end_s"], seen["part_id"]) == (0.5, 4.0, _PART)
 
 
 @pytest.mark.usefixtures("trim_on")
 @pytest.mark.parametrize(
-    "why", ["Tu video se está creando.", "Esta parte se está creando.", "Ya usaste los 10 cambios"]
+    "why", ["Tu video se está creando.", "Esta parte se está creando.", "Otro motivo."]
 )
-def test_a_refusal_gives_back_the_served_stretch_and_says_why(
-    monkeypatch: pytest.MonkeyPatch, why: str
-) -> None:
-    monkeypatch.setattr(CreativeState, "_session_ids", lambda self: _ids())
-    monkeypatch.setattr(creative_state, "trim_clip_ai_part", lambda *a: why)
+def test_a_refusal_gives_back_the_served_stretch_and_says_why(saved: _Saves, why: str) -> None:
+    saved.outcome = creative_provider.TrimOutcome(why, "other")
     state = _created()
     block = _block(state)
     CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
     CreativeState.nudge_clip_ai_trim.fn(state, "slide_forward")
     assert _stretch(state) != (0.0, 5.0)
-    asyncio.run(CreativeState.save_clip_ai_trim.fn(state, block))
+    state._clip_ai_trim_events()
+    saved.run(state)
     assert _stretch(state) == (0.0, 5.0)  # what the server has
     assert state.clip_ai_trim_says[block] == why
     assert state.clip_ai_trim_panel["says"] == why
-    assert state.clip_edit_notice == why
+    assert state.clip_edit_notice == state.clip_ai_trim_alert == f"Parte con IA 1: {why}"
     # the block lasts what it plays again
     (item,) = [i for i in state._clip_tl_media() if i["kind"] == "ai"]
     assert float(item["src_end"]) == 5.0  # type: ignore[arg-type]
 
 
 def _saves(events: Any) -> list[Any]:
-    return [e for e in events if "save_clip_ai_trim" in str(e)]
+    return [e for e in events if e == _MARK]
 
 
 @pytest.mark.usefixtures("trim_on")
 @pytest.mark.parametrize("route", ["listo", "escape", "address"])
-def test_closing_the_panel_saves_the_trim_once_and_only_if_it_changed(route: str) -> None:
+def test_closing_the_panel_saves_the_trim_once_and_only_if_it_changed(
+    route: str, saved: _Saves
+) -> None:
     def close(state: CreativeState) -> list[Any]:
         if route == "listo":
             return list(CreativeState.done_clip_block.fn(state))
@@ -323,3 +459,78 @@ def test_closing_the_panel_saves_the_trim_once_and_only_if_it_changed(route: str
         CreativeState.nudge_clip_ai_trim.fn(state, action)
     assert len(_saves(close(state))) == 1  # one call, however many adjustments
     assert state.clip_edit_block == ""
+
+
+# -- reading is only reading ----------------------------------------------------------------
+
+
+def test_reading_the_parts_of_a_clip_never_locks_or_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the switch on, the Clip is read through the tenant's own session, plainly:
+    `get_draft` takes a row lock (and may write a snapshot) and is never used for a read."""
+    from qualify_api.creative import clip_ai_parts as store_module
+
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    seen: dict[str, Any] = {}
+
+    class Clip:
+        status = "generated"
+        parent_draft_id = None
+
+    class Session:
+        def get(self, model: Any, key: Any, **kw: Any) -> Any:
+            seen.update(model=model, key=key, kw=kw)
+            return Clip()
+
+    class Door:
+        def __init__(self, tenant: UUID) -> None:
+            seen["tenant"] = tenant
+
+        def __enter__(self) -> Session:
+            return Session()
+
+        def __exit__(self, *_a: Any) -> None:
+            return None
+
+    class Store:
+        def parts_of(self, **_kw: Any) -> list[Any]:
+            return []
+
+    def never() -> Any:
+        raise AssertionError("the content service (get_draft locks the row) is not a read")
+
+    monkeypatch.setattr(creative_provider, "tenant_session", Door)
+    monkeypatch.setattr(creative_provider, "production_content_service", never)
+    monkeypatch.setattr(store_module, "PostgresAiPartsStore", Store)
+    assert creative_provider.clip_ai_parts_read(_TENANT, _CLIP) == ()
+    assert seen["tenant"] == _TENANT and seen["key"] == _CLIP
+    assert seen["kw"] == {}  # no `with_for_update`
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_new_clip_forgets_the_made_one() -> None:
+    state = _created()
+    assert state._clip_ai_made_clip == str(_CLIP)
+    state._reset_clip_editor()
+    assert state._clip_ai_made_clip == "" and state.clip_ai_parts == []
+    assert state._clip_ai_trim_events() == []
+
+
+# -- what the bars say to a screen reader ---------------------------------------------------
+
+
+def test_the_bars_of_a_created_part_sit_at_a_second_of_what_was_made() -> None:
+    fields = vm.trim_handle_fields(2, 1.0, 3.0, 6.0, clip_seconds=5.0)
+    # the end bar: now the second it ends at, between 1 s after the start and what was made
+    assert (fields["end_now"], fields["end_min"], fields["end_max"]) == ("3", "2", "6")
+    # the start bar: the second it begins at, between the start of what was made and 1 s
+    # before the end
+    assert (fields["start_now"], fields["start_min"], fields["start_max"]) == ("1", "0", "2")
+    assert fields["start_value"] == "Empieza en 0:01 de lo creado"
+    assert fields["end_value"] == "Termina en 0:03 de lo creado"
+    data = json.loads(fields["secs_data"])
+    # what the script moves is how long the part plays, between 1 s and the most each allows
+    assert data["len"]["end"] == {"now": 2.0, "min": 1.0, "max": 5.0}
+    assert data["len"]["start"] == {"now": 2.0, "min": 1.0, "max": 3.0}
+    assert fields["start_handle"] == "Dónde empieza lo que usas de la parte con IA 2"

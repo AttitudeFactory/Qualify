@@ -236,7 +236,7 @@ var h = rows[1].end;
 fire("keydown", { target: h, key: "ArrowRight" });
 fire("keydown", { target: h, key: "Enter" });
 var s = rows[0].start;
-fire("keydown", { target: s, key: "ArrowLeft" });
+fire("keydown", { target: s, key: "ArrowRight" });  // later in what was made: shorter
 fire("keydown", { target: s, key: "Enter" });
 """
     )
@@ -244,6 +244,41 @@ fire("keydown", { target: s, key: "Enter" });
     assert [(a["id"], a["what"], a["value"]) for a in asked] == [  # type: ignore[union-attr]
         ("ai:p2", "trim-end", 5.5),
         ("ai:p1", "trim-start", 4.5),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("bar", "key", "what", "length"),
+    [
+        ("end", "ArrowRight", "trim-end", 3.5),  # later: the end, longer
+        ("end", "ArrowLeft", "trim-end", 2.5),
+        ("start", "ArrowRight", "trim-start", 2.5),  # later: the start, a shorter part
+        ("start", "ArrowLeft", "trim-start", 3),  # earlier, but already at the longest it can
+        ("start", "End", "trim-start", 1),  # the latest start: 1 s left to play
+        ("start", "Home", "trim-start", 3),  # the earliest start
+    ],
+)
+def test_the_bars_read_a_second_for_the_screen_reader_and_move_the_length_for_the_script(
+    bar: str, key: str, what: str, length: float
+) -> None:
+    # part 2 plays 1.0 to 4.0 of 6 s made: the end bar sits at second 4 (`aria-valuenow` 4, 2 to
+    # 6) and the start bar at second 1 (0 to 3); the script moves how long it plays (3 s)
+    got = _drag(
+        r"""
+var data = JSON.stringify({ before: 0, after: 0, fps: 30, free: 9, step: 0.5, cap: 60,
+  made: { start: 5, end: 6, all: 6 },
+  len: { end: { now: 3, min: 1, max: 5 }, start: { now: 3, min: 1, max: 3 } } });
+var e = rows[1].end, s = rows[1].start;
+e.attrs["data-tl-secs"] = data; s.attrs["data-tl-secs"] = data;
+e.attrs["aria-valuenow"] = "4"; e.attrs["aria-valuemin"] = "2"; e.attrs["aria-valuemax"] = "6";
+s.attrs["aria-valuenow"] = "1"; s.attrs["aria-valuemin"] = "0"; s.attrs["aria-valuemax"] = "3";
+"""
+        f'var h = rows[1].{bar}; fire("keydown", {{ target: h, key: "{key}" }});'
+        'fire("keydown", { target: h, key: "Enter" });'
+    )
+    asked = got["asked"]
+    assert [(a["id"], a["what"], a["value"]) for a in asked] == [  # type: ignore[union-attr]
+        ("ai:p2", what, length)
     ]
 
 
@@ -299,6 +334,23 @@ slide(rows[1].block, 40);
 """
     )
     assert [a for a in got["asked"] if a["what"] == "slide"] == []  # type: ignore[union-attr]
+
+
+def test_escape_while_sliding_gives_it_up_and_the_release_does_not_click_the_block() -> None:
+    got = _drag(
+        r"""
+var b = rows[1].block.getBoundingClientRect(), x = b.left + b.width / 2, t = rows[1].block;
+fire("pointerdown", { target: t, clientX: x, clientY: 260 });
+fire("pointermove", { target: t, clientX: x + 40, clientY: 260 });
+fire("keydown", { target: t, key: "Escape" });
+fire("pointermove", { target: t, clientX: x + 80, clientY: 260 });  // nothing moves any more
+fire("pointerup", { target: t, clientX: x + 80, clientY: 260 });
+var click = fire("click", { target: t });
+out = { swallowed: click.defaultPrevented, time: rows[1].item.attrs["data-tl-time"] || "" };
+"""
+    )
+    assert got["out"] == {"swallowed": True, "time": ""}
+    assert got["asked"] == []  # nothing was slid
 
 
 def test_an_unchosen_part_is_not_slid() -> None:

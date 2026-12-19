@@ -1785,10 +1785,45 @@ TRIM_END_LIMIT: Final = "Hasta aquí llega lo que se creó"
 TRIM_START_LIMIT: Final = "Aquí empieza lo que se creó"
 TRIM_SLIDE_BUBBLE: Final = "Mueve qué tramo se usa · {desde} a {hasta}"
 TRIM_LABEL: Final = "Qué parte del video usar"
+#: The day's changes are the server's cap (`local_cap`, 10 by default): `{cap}` is that number.
 TRIM_FREE: Final = (
-    "Recortar es gratis: no usa segundos de tu mes. Cuenta como 1 de tus 10 cambios de hoy."
+    "Recortar es gratis: no usa segundos de tu mes. Cuenta como 1 de tus {cap} cambios de hoy."
 )
+TRIM_CAP_DEFAULT: Final = 10
 TRIM_VALUE: Final = "Usas de {desde} a {hasta} de lo creado"
+#: What each bar reads out (`aria-valuetext`) and the panel's value beside «Correr».
+TRIM_START_AT: Final = "Empieza en {at} de lo creado"
+TRIM_END_AT: Final = "Termina en {at} de lo creado"
+TRIM_SPAN: Final = "De {desde} a {hasta}"
+TRIM_AT: Final = "{at}"
+#: The panel and the strip: how much of what was made is used, and what the hatching means.
+TRIM_USE: Final = "Usas {n} s de los {m} s que se crearon"
+TRIM_HATCH: Final = "Lo rayado no se usa"
+#: The day's changes are spent: said where the owner is, naming the part.
+TRIM_ALERT: Final = "Parte con IA {n}: {text}"
+#: The off buttons' reason when no change is left today (known once the server said so).
+TRIM_SPENT_OFF: Final = "Hoy ya no quedan cambios. Mañana podrás recortar de nuevo."
+#: The buttons' names for a screen reader (the visible words are the short «← ½ s»).
+TRIM_BUTTON_NAMES: Final[Mapping[str, str]] = {
+    "slide_back": "Correr el tramo medio segundo antes",
+    "slide_forward": "Correr el tramo medio segundo después",
+    "start_less": "Empezar medio segundo antes",
+    "start_more": "Empezar medio segundo después",
+    "end_less": "Terminar medio segundo antes",
+    "end_more": "Terminar medio segundo después",
+}
+TRIM_GROUP_NAMES: Final[Mapping[str, str]] = {
+    "slide": "Correr el tramo que usas",
+    "start": "Dónde empieza lo que usas",
+    "end": "Dónde termina lo que usas",
+}
+
+
+def trim_free(cap: int = TRIM_CAP_DEFAULT) -> str:
+    """The panel's «Recortar es gratis…» with the day's real cap."""
+    return TRIM_FREE.format(cap=int(cap))
+
+
 #: The panel's rows of a created part: «Correr» (slide the stretch), «Empieza», «Termina».
 SLIDE_LABEL: Final = "Correr"
 SLIDE_BACK_LABEL: Final = "← ½ s"
@@ -1892,16 +1927,32 @@ def trim_handle_fields(
     fps: int = 30,
     free_frames: int = 0,
 ) -> dict[str, str]:
-    """The row fields of a created part that draw its two bars as the trim. Both are sliders
-    of how long it plays (`aria-valuenow` = seconds, as before it was created: the script
-    moves one number) between 1 s and the most that bar allows (`trim_room`); their text says
-    where in what was made («Usas de 0:01 a 0:03 de lo creado»). `secs_data` tells the script
+    """The row fields of a created part that draw its two bars as the trim. Each is a slider
+    at a SECOND of what was made (`aria-valuenow`), between the borders that bar allows
+    (`trim_room`), and says it («Empieza en 0:01 de lo creado»); → always moves it later.
+    The script moves how long the part plays instead, which `secs_data` carries (`len`,
+    one number per bar, between 1 s and the most that bar allows). `secs_data` tells the script
     the step (½ s), the longest each bar may go for the created part alone (to say «Hasta
     aquí llega lo que se creó» only for that limit) and what was made."""
     room = trim_room(start, end, made, clip_seconds)
     length = end - start
     own = {"start": end, "end": made - start}
+    longest = {edge: max(room[edge], length) for edge in ("start", "end")}
+    # what the screen reader reads is the SECOND of what was made each bar sits at, between
+    # the bar's own borders; what the script moves is how long the part plays (`len`)
+    seconds = {
+        "start": (start, end - longest["start"], end - TRIM_MIN),
+        "end": (end, start + TRIM_MIN, start + longest["end"]),
+    }
+    words = {
+        "start": TRIM_START_AT.format(at=_clock(start)),
+        "end": TRIM_END_AT.format(at=_clock(end)),
+    }
     data: dict[str, Any] = {
+        "len": {
+            edge: {"now": length, "min": TRIM_MIN, "max": longest[edge]}
+            for edge in ("start", "end")
+        },
         "before": max(int(before_frames), 0),
         "after": max(int(after_frames), 0),
         "fps": int(fps),
@@ -1930,10 +1981,10 @@ def trim_handle_fields(
                 f"{edge}_handle": TRIM_HANDLE_NAMES[edge].format(n=n),
                 f"{edge}_label": "",
                 f"{edge}_text": text,
-                f"{edge}_value": text,
-                f"{edge}_now": f"{length:g}",
-                f"{edge}_min": f"{TRIM_MIN:g}",
-                f"{edge}_max": f"{max(room[edge], length):g}",
+                f"{edge}_value": words[edge],
+                f"{edge}_now": f"{seconds[edge][0]:g}",
+                f"{edge}_min": f"{max(seconds[edge][1], 0.0):g}",
+                f"{edge}_max": f"{seconds[edge][2]:g}",
                 f"{edge}_why": HANDLE_HELP_ID,
             }
         )
@@ -1943,6 +1994,11 @@ def trim_handle_fields(
 def trim_bubble(length: float, made: float) -> str:
     """«Usas 2,5 s de 4 s» — what the bars say while they move."""
     return TRIM_BUBBLE.format(n=seconds_word(length), m=seconds_word(made))
+
+
+def trim_use(length: float, made: float) -> str:
+    """«Usas 2,5 s de los 4 s que se crearon» — the panel's line and the strip's name."""
+    return TRIM_USE.format(n=seconds_word(length), m=seconds_word(made))
 
 
 def trim_notice(n: int, length: float) -> str:

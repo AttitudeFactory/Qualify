@@ -46,6 +46,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.left_out import check_after_swap
+from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
 from qualify_api.creative.part_extend import extend_available as part_extend_available
 from qualify_api.creative.parts import (
@@ -150,8 +151,13 @@ from .catalog_vm import (
 )
 from .creative_provider import (
     FINAL_POLL_WINDOW_SECONDS,
+    TRIM_CAP,
+    TRIM_MOVED,
+    TRIM_OTHER,
+    TRIM_UNSAVED_TEXT,
     ClipPlacementRead,
     PartsPreviewsShort,
+    TrimOutcome,
     acting_user_id,
     approval_videos,
     approve_draft,
@@ -2208,6 +2214,13 @@ class CreativeState(rx.State):
     #: m-25205615 (PR 2): why the server did not keep a part's trim, by block id — in the
     #: owner's words, shown in the part's panel until he trims it again.
     clip_ai_trim_says: dict[str, str] = {}
+    #: m-25205615 (PR 2): the same refusal, naming the part, at the top of the editor («Parte
+    #: con IA 2: …») — where the owner is when the save fails after he left the part.
+    clip_ai_trim_alert: str = ""
+    #: m-25205615 (PR 2): the blocks whose trim is being saved now (one call each, never two at
+    #: once), and whether the server already said today's changes are spent. Backend-only.
+    _clip_ai_trim_saving: list[str] = []
+    _clip_ai_trim_spent: bool = False
     #: ED-10's one text (legacy, see `clip_text_start`).
     clip_overlay_text: str = ""
     clip_text_place: str = "bottom"
@@ -5904,6 +5917,7 @@ class CreativeState(rx.State):
         self._clear_clip_notes()
         self.clip_sequence = []
         self.clip_ai_parts = []  # ED-07: a reel's replica has no AI part of its own
+        self._clip_ai_made_clip = ""
         self.clip_refs = []  # m-25142725: …nor references for one
         self._clip_ref_spans = {}
         self._clip_refs_new_video()
@@ -7608,6 +7622,7 @@ class CreativeState(rx.State):
         self.clip_videos = [v for v in self.clip_videos if v.get("source") != "reel"]
         self.clip_sequence = []
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
         self._clip_keep_joins({})
         self.clip_reel_blocks = True
         self.clip_edit_block = ""
@@ -8214,7 +8229,7 @@ class CreativeState(rx.State):
         on one that is off does nothing."""
         block = self.clip_edit_block
         trim = self._clip_ai_trim(block)
-        if trim is None:
+        if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
             return
         start, end, _made = trim
         step = ai_block_vm.TRIM_STEP
@@ -8261,20 +8276,33 @@ class CreativeState(rx.State):
             else ""
         )
         shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
-        return {
-            "label": edit.TRIM_LABEL,
-            "use": edit.trim_bubble(length, made),
-            "left": f"{start / made * 100:.2f}%",
-            "width": f"{length / made * 100:.2f}%",
-            "from": timeline_vm.clock_exact(start),
-            "to": timeline_vm.clock_exact(end),
+        offs = {
             "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
             "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
             "start_less_off": start_less,
             "start_more_off": shorter_off,
             "end_less_off": shorter_off,
             "end_more_off": end_more,
-            "free": edit.TRIM_FREE,
+        }
+        if self._clip_ai_trim_spent:
+            # the server already said today's changes are spent: every button says so
+            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
+        return {
+            "label": edit.TRIM_LABEL,
+            "use": edit.trim_use(length, made),
+            "hatch": edit.TRIM_HATCH,
+            "left": f"{start / made * 100:.2f}%",
+            "width": f"{length / made * 100:.2f}%",
+            "from": timeline_vm.clock_exact(start),
+            "to": timeline_vm.clock_exact(end),
+            # the value beside each pair of buttons (ED-10 note: see what each tap did)
+            "slide_value": edit.TRIM_SPAN.format(
+                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
+            ),
+            "start_value": timeline_vm.clock_exact(start),
+            "end_value": timeline_vm.clock_exact(end),
+            **offs,
+            "free": edit.trim_free(local_daily_cap()),
             "says": self.clip_ai_trim_says.get(block, ""),
         }
 
@@ -8327,69 +8355,131 @@ class CreativeState(rx.State):
             self._clip_ai_apply_made(str(clip), reads)
 
     def _clip_ai_trim_events(self) -> list[Any]:
-        """One `save_clip_ai_trim` for every created part whose stretch on the screen is not
+        """ONE `save_clip_ai_trims` for every created part whose stretch on the screen is not
         the server's — called wherever the owner leaves a part (another block, the panel
-        closed, the next step, the editor)."""
-        if not self._clip_ai_made_clip:
+        closed, the next step, the editor). What is saved (the Clip, each part's id and
+        stretch) is taken HERE, in the event that leaves, not after it: the screen may be
+        somewhere else when the save runs. A part already being saved is not asked twice
+        (`_clip_ai_trim_saving`), so two exits in a row make one call."""
+        clip_id = self._clip_ai_made_clip
+        if not clip_id:
             return []
-        return [
-            CreativeState.save_clip_ai_trim(ai_block_vm.token(str(p["uid"])))
-            for p in self.clip_ai_parts
-            if self._clip_ai_trim_dirty(ai_block_vm.token(str(p["uid"])))
-        ]
+        saves: list[dict[str, Any]] = []
+        for part in self.clip_ai_parts:
+            block = ai_block_vm.token(str(part["uid"]))
+            trim = self._clip_ai_trim(block)
+            part_id = str(part.get("part_id") or "")
+            if (
+                trim is None
+                or not part_id
+                or block in self._clip_ai_trim_saving
+                or not self._clip_ai_trim_dirty(block)
+            ):
+                continue
+            saves.append(
+                {
+                    "block": block,
+                    "clip_id": clip_id,
+                    "part_id": part_id,
+                    "start": trim[0],
+                    "end": trim[1],
+                    "number": self._clip_ai_number(block),
+                }
+            )
+        if not saves:
+            return []
+        self._clip_ai_trim_saving = [*self._clip_ai_trim_saving, *(s["block"] for s in saves)]
+        return [CreativeState.save_clip_ai_trims(saves)]
+
+    def _clip_ai_trim_refused(self, save: dict[str, Any], outcome: TrimOutcome) -> None:
+        """The server did not keep a part's trim: the part goes back to the stretch it has,
+        and the owner is told WHY, naming the part, where he is (`clip_ai_trim_alert`, the
+        part's own panel and the live line). Today's changes spent: the buttons say so."""
+        block = str(save["block"])
+        at = self._clip_ai_index(block)
+        if at >= 0:
+            parts = [dict(p) for p in self.clip_ai_parts]
+            back = (parts[at].get("served_start"), parts[at].get("served_end"))
+            parts[at] = {**parts[at], "trim_start": back[0], "trim_end": back[1]}
+            self.clip_ai_parts = parts
+            self._clip_fit_overlays()
+            self._clip_effects_follow()
+        line = ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+        self.clip_ai_trim_says = {**self.clip_ai_trim_says, block: outcome.text}
+        self.clip_ai_trim_alert = line
+        self.clip_edit_notice = line
+        if outcome.code == TRIM_CAP:
+            self._clip_ai_trim_spent = True
 
     @rx.event(background=True)
-    async def save_clip_ai_trim(self, block: str) -> None:
-        """Keep the final trim of one created part — ONE call to `trim_part` with the stretch
-        as it is now, only if it differs from the server's (free, 1 of the day's changes).
-        Refused (the Clip is being made, the part is being made, the day's changes are spent…):
-        the part goes back to the stretch the server has and the panel says why."""
-        ids = await self._session_ids()
-        if ids is None:
-            return
-        tenant_id, _brand, user_id = ids
-        async with self:
-            trim = self._clip_ai_trim(block)
-            part_id = ""
-            if trim is not None and self._clip_ai_trim_dirty(block):
-                part_id = str(self.clip_ai_parts[self._clip_ai_index(block)].get("part_id") or "")
-            clip_id = self._clip_ai_made_clip
-        if trim is None or not part_id or not clip_id:
-            return
-        start, end, _made = trim
+    async def save_clip_ai_trims(self, saves: list[dict[str, Any]]) -> Any:
+        """Keep the final trim of the created parts the owner left — ONE call to `trim_part`
+        per part, one after the other (a single queue for the Clip), each with the stretch as
+        it was when he left it. Free; 1 of the day's changes. Refused (the Clip or the part is
+        being made, the day's changes are spent…) or failed: the part goes back to the stretch
+        the server has and the owner is told why. The Clip moved meanwhile (`clip_moved`):
+        its parts are read again instead of guessing."""
+        toasts: list[Any] = []
         try:
-            refused = await asyncio.to_thread(
-                trim_clip_ai_part,
-                tenant_id,
-                user_id,
-                UUID(clip_id),
-                UUID(part_id),
-                start,
-                end,
-            )
-        except (OSError, SQLAlchemyError, ValueError) as exc:
-            logger.warning("ai part trim not saved (%s)", type(exc).__name__)
-            refused = ai_block_vm.TRIM_BACK_LINE
-        async with self:
-            at = self._clip_ai_index(block)
-            if at < 0:
-                return
-            parts = [dict(p) for p in self.clip_ai_parts]
-            if refused:
-                # back to what the server has, and why
-                back = (parts[at].get("served_start"), parts[at].get("served_end"))
-                parts[at] = {**parts[at], "trim_start": back[0], "trim_end": back[1]}
-                self.clip_ai_trim_says = {**self.clip_ai_trim_says, block: refused}
-                self.clip_edit_notice = refused
-            else:
-                parts[at] = {**parts[at], "served_start": start, "served_end": end}
-                self.clip_ai_trim_says = {
-                    k: v for k, v in self.clip_ai_trim_says.items() if k != block
-                }
-            self.clip_ai_parts = parts
-            if refused:
-                self._clip_fit_overlays()
-                self._clip_effects_follow()
+            ids = await self._session_ids()
+            if ids is None:
+                return None
+            tenant_id, _brand, user_id = ids
+            for save in saves:
+                try:
+                    outcome = await asyncio.to_thread(
+                        trim_clip_ai_part,
+                        tenant_id,
+                        user_id,
+                        UUID(str(save["clip_id"])),
+                        UUID(str(save["part_id"])),
+                        float(save["start"]),
+                        float(save["end"]),
+                    )
+                except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                    logger.warning("ai part trim not saved (%s)", type(exc).__name__)
+                    outcome = TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+                reads: Sequence[Any] | None = None
+                if outcome.code == TRIM_MOVED:
+                    try:
+                        reads = await asyncio.to_thread(
+                            clip_ai_parts_read, tenant_id, UUID(str(save["clip_id"]))
+                        )
+                    except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                        logger.warning("ai parts not read again (%s)", type(exc).__name__)
+                async with self:
+                    block = str(save["block"])
+                    if outcome.text:
+                        self._clip_ai_trim_refused(save, outcome)
+                        if reads is not None:
+                            self._clip_ai_apply_made(str(save["clip_id"]), reads)
+                        toasts.append(
+                            rx.toast.warning(
+                                ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+                            )
+                        )
+                        continue
+                    at = self._clip_ai_index(block)
+                    if at >= 0:
+                        parts = [dict(p) for p in self.clip_ai_parts]
+                        parts[at] = {
+                            **parts[at],
+                            "served_start": save["start"],
+                            "served_end": save["end"],
+                        }
+                        self.clip_ai_parts = parts
+                    self.clip_ai_trim_says = {
+                        k: v for k, v in self.clip_ai_trim_says.items() if k != block
+                    }
+                    # an alert about THIS part is old news now; another part's stays
+                    mine = ai_block_vm.TRIM_ALERT.format(n=save["number"], text="")
+                    if self.clip_ai_trim_alert.startswith(mine):
+                        self.clip_ai_trim_alert = ""
+        finally:
+            async with self:
+                done = {str(s["block"]) for s in saves}
+                self._clip_ai_trim_saving = [b for b in self._clip_ai_trim_saving if b not in done]
+        return toasts or None
 
     def _clip_ai_handles_line(self, block: str, seconds: int) -> str:
         """The bars' live line for the part `block`: it says the blocks after it slid only
@@ -12426,6 +12516,11 @@ class CreativeState(rx.State):
         self.clip_join_open = ""
         # ED-07: the AI parts go with the Clip they were put in
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
+        self._clip_ai_trim_saving = []
+        self.clip_ai_trim_says = {}
+        self.clip_ai_trim_alert = ""
+        self._clip_ai_trim_spent = False
         self._clip_ai_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []

@@ -1926,42 +1926,67 @@ def _ai_actions() -> rx.Component:
     )
 
 
-def _trim_button(label: str, action: str, off: rx.Var) -> rx.Component:
+def _trim_why_id(action: str) -> str:
+    return f"q-ai-trim-why-{action.replace('_', '-')}"
+
+
+def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> rx.Component:
     """One of the created part's trim buttons: off with its reason (focusable,
-    `aria-disabled`, the reason also its tooltip) — a press on it does nothing."""
+    `aria-disabled`, the reason below it, linked with `aria-describedby`) — a press on it
+    does nothing. Its name says which way it moves, for a screen reader."""
     return rx.button(
         label,
         type="button",
-        variant="surface",
-        min_height="44px",
-        min_width="44px",
+        variant="soft",
+        color_scheme="gray",
+        class_name=rx.cond(off != "", "q-tl-actions__btn q-button-off", "q-tl-actions__btn"),
         on_click=S.nudge_clip_ai_trim(action),
+        aria_label=ai_vm.TRIM_BUTTON_NAMES[action],
         aria_disabled=rx.cond(off != "", "true", "false"),
-        title=off,
-        class_name=rx.cond(off != "", "q-button-off", ""),
+        aria_describedby=rx.cond(off != "", why_id, ""),
+    )
+
+
+def _trim_why(action: str, off: rx.Var, same_as: rx.Var | None = None) -> rx.Component:
+    """The reason a button is off, in words under its row (and what its `aria-describedby`
+    points at). Said once when both buttons of the row have the same one."""
+    shown = off != ""
+    if same_as is not None:
+        shown = shown & (off != same_as)
+    return rx.text(
+        off,
+        size="1",
+        id=_trim_why_id(action),
+        class_name="q-choice-reason",
+        display=rx.cond(shown, "block", "none"),
     )
 
 
 def _trim_row(
-    label: str, left: tuple[str, str, rx.Var], right: tuple[str, str, rx.Var], note: rx.Var
+    key: str,
+    label: str,
+    value: rx.Var,
+    left: tuple[str, str, rx.Var],
+    right: tuple[str, str, rx.Var],
 ) -> rx.Component:
-    """«Correr» / «Empieza» / «Termina»: its two buttons (label, action, why off) and, under
-    them, why one of them is off."""
+    """«Correr  De 0:01 a 0:03  [← ½ s] [½ s →]» (the `_nudge_row` pattern of the timeline's
+    panel): the value beside its two buttons, the group named for a screen reader, and under
+    it why a button is off (its `aria-describedby`)."""
+    left_id, right_id = _trim_why_id(left[1]), _trim_why_id(right[1])
     return rx.vstack(
-        rx.hstack(
-            rx.text(label, size="2", weight="bold", min_width="5rem"),
-            _trim_button(*left),
-            _trim_button(*right),
-            spacing="2",
-            align="center",
-            wrap="wrap",
+        rx.el.div(
+            rx.text(label, size="2", weight="bold"),
+            rx.text(value, size="2", weight="medium", class_name="q-tl-panel__label q-nums"),
+            _trim_button(left[0], left[1], left[2], left_id),
+            _trim_button(
+                right[0], right[1], right[2], rx.cond(right[2] == left[2], left_id, right_id)
+            ),
+            class_name="q-tl-panel__row",
+            role="group",
+            aria_label=ai_vm.TRIM_GROUP_NAMES[key],
         ),
-        rx.text(
-            note,
-            size="1",
-            class_name="q-choice-reason",
-            display=rx.cond(note != "", "block", "none"),
-        ),
+        _trim_why(left[1], left[2]),
+        _trim_why(right[1], right[2], same_as=left[2]),
         spacing="1",
         align_items="start",
         width="100%",
@@ -1983,28 +2008,30 @@ def _ai_trim() -> rx.Component:
             ),
             class_name="q-ai-trim__strip",
             role="img",
-            aria_label=trim["label"] + ". " + trim["use"],
+            aria_label=trim["use"],
         ),
+        rx.text(trim["hatch"], size="1", color=T.TEXT_MUTED),
         rx.text(trim["use"], size="3", weight="bold", class_name="q-nums"),
         _trim_row(
+            "slide",
             ai_vm.SLIDE_LABEL,
+            trim["slide_value"],
             (ai_vm.SLIDE_BACK_LABEL, "slide_back", trim["slide_back_off"]),
             (ai_vm.SLIDE_FORWARD_LABEL, "slide_forward", trim["slide_forward_off"]),
-            rx.cond(
-                trim["slide_back_off"] != "", trim["slide_back_off"], trim["slide_forward_off"]
-            ),
         ),
         _trim_row(
+            "start",
             ai_vm.START_LABEL,
+            trim["start_value"],
             (ai_vm.LESS_LABEL, "start_less", trim["start_less_off"]),
             (ai_vm.MORE_LABEL, "start_more", trim["start_more_off"]),
-            rx.cond(trim["start_less_off"] != "", trim["start_less_off"], trim["start_more_off"]),
         ),
         _trim_row(
+            "end",
             ai_vm.END_LABEL,
+            trim["end_value"],
             (ai_vm.LESS_LABEL, "end_less", trim["end_less_off"]),
             (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
-            rx.cond(trim["end_less_off"] != "", trim["end_less_off"], trim["end_more_off"]),
         ),
         rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
         rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
@@ -2478,6 +2505,12 @@ def arma_tu_video(media_body: rx.Component, general: rx.Component | None = None)
             # m-25143472 (P9=A): a card for each block that only guides the AI
             rx.foreach(S.clip_nfv_cards, _not_for_video_card),
             _problem(),
+            # m-25205615 (PR 2): a trim the server did not keep, naming the part, here — where
+            # the owner is when he left the part before the save failed
+            rx.cond(
+                S.clip_ai_trim_alert != "",
+                callout(S.clip_ai_trim_alert, "warn"),
+            ),
             rx.text(vm.PREVIEW_FREE, size="1", color=T.TEXT_MUTED),
             # m-25114465 (ux review): how to find the joins, until the first one; and,
             # with any join that is not «Corte», that the video takes longer — the line

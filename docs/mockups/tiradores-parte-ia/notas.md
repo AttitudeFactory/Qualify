@@ -138,6 +138,12 @@ tenía:
   pestaña antes de dejar la parte, el recorte se pierde (todavía no se le pidió nada al
   servidor); es aceptable para esta versión.
 
+**Después (no está en esta versión).** Arrastrar la tira «Qué parte del video usar» con el dedo y
+darle `role="slider"`: hoy la tira es solo un dibujo (con su nombre y la leyenda «Lo rayado no se
+usa»); el recorte se hace con los tiradores del bloque, el centro del bloque en escritorio y los
+botones del panel. Tampoco se rayan en vivo los tramos «No se usa» sobre la línea de tiempo mientras
+se mueve un tirador.
+
 **Falta o hay que decidir** (el punto 1 quedó resuelto arriba; se deja el texto original)
 1. **Un camino para guardar `trim_start_s`/`trim_end_s` después de crear, sin rehacer ni cobrar.**
    Hoy no lo hay: `save_parts_plan` rechaza cualquier cambio cuando ya existen partes hijas

@@ -1887,9 +1887,30 @@ def clip_text_look(tenant_id: UUID, brand_id: UUID) -> ClipTextLook:
 
 #: The cap of the day's changes, in the owner's words (the server counts a trim as one of
 #: the day's local builds: `local_cap`).
-TRIM_CAP_TEXT = "Ya usaste los {cap} cambios de hoy. Mañana podrás recortar de nuevo."
+TRIM_CAP_TEXT = (
+    "Ya usaste los {cap} cambios de hoy: la parte volvió a como estaba. "
+    "Mañana podrás recortar de nuevo."
+)
 #: A trim that could not be saved for a reason the screen does not know.
-TRIM_UNSAVED_TEXT = "No pudimos guardar el recorte. Vuelve a intentarlo en un momento."
+TRIM_UNSAVED_TEXT = (
+    "No pudimos guardar el recorte: la parte volvió a como estaba. "
+    "Vuelve a intentarlo en un momento."
+)
+#: Why a trim was not kept, for the screen to act on (`TrimOutcome.code`).
+TRIM_CAP = "cap"
+TRIM_MOVED = "clip_moved"
+TRIM_OTHER = "other"
+
+
+@dataclasses.dataclass(frozen=True)
+class TrimOutcome:
+    """What `trim_clip_ai_part` tells the screen: `text` is "" when the trim is saved (or
+    was), else the owner's Spanish for why not; `code` is `TRIM_CAP` (today's changes are
+    spent), `TRIM_MOVED` (the Clip changed meanwhile: read its parts again) or
+    `TRIM_OTHER`."""
+
+    text: str = ""
+    code: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1926,12 +1947,16 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
 
     if not clip_ai_parts_on():
         return ()
-    clip = production_content_service().repository.get_draft(tenant_id=tenant_id, draft_id=clip_id)
-    if clip is None or clip.parent_draft_id is not None:
+    # a plain read through the tenant's session: `get_draft` locks the row and may write
+    with tenant_session(tenant_id) as session:
+        clip = session.get(orm.ContentDraft, clip_id)
+        status = None if clip is None else clip.status
+        child = clip is None or clip.parent_draft_id is not None
+    if child:
         return ()
     store = PostgresAiPartsStore()
     # the trim is only offered while the Clip waits for its owner's approval
-    trimmable = clip.status in (GENERATED, REJECTED)
+    trimmable = status in (GENERATED, REJECTED)
     out: list[ClipAiPartRead] = []
     for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         state = part_state(row)
@@ -1968,11 +1993,11 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
 
 def trim_clip_ai_part(
     tenant_id: UUID, user_id: UUID, clip_id: UUID, part_id: UUID, start_s: float, end_s: float
-) -> str:
-    """Save the owner's trim of one AI part (`trim_part`): "" when it is saved (or was
-    already), else the owner's Spanish words for why not — the Clip is being made, the part
-    is being made or failed, today's changes are spent, the rest in the server's own words.
-    Nothing is written on a refusal."""
+) -> TrimOutcome:
+    """Save the owner's trim of one AI part (`trim_part`): an empty outcome when it is saved
+    (or was already), else the owner's Spanish words for why not — the Clip is being made,
+    the part is being made or failed, today's changes are spent, the Clip moved meanwhile,
+    the rest in the server's own words. Nothing is written on a refusal."""
     from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
     from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
     from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
@@ -1988,11 +2013,12 @@ def trim_clip_ai_part(
             end_s=end_s,
         )
     except LocalDailyCapReached as exc:
-        return TRIM_CAP_TEXT.format(cap=exc.cap)
+        return TrimOutcome(TRIM_CAP_TEXT.format(cap=exc.cap), TRIM_CAP)
     except ClipAiPartsRefused as exc:
-        return exc.owner_message
+        code = TRIM_MOVED if exc.code == TRIM_MOVED else TRIM_OTHER
+        return TrimOutcome(exc.owner_message, code)
     except PartChangeRefused as exc:
-        return str(exc)
+        return TrimOutcome(str(exc), TRIM_OTHER)
     except UnknownDraft:
-        return TRIM_UNSAVED_TEXT
-    return ""
+        return TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+    return TrimOutcome()

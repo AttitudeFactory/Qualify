@@ -690,8 +690,18 @@
     s.item.classList.remove("q-tl__item--sliding");
   }
 
+  var slideGivenUp = null; // the pointer of a slide Escape gave up, still down
+
   function slideEnd(e) {
     var s = slide;
+    if (!s && slideGivenUp !== null && e.pointerId === slideGivenUp) {
+      slideGivenUp = null;
+      swallowClick = true;
+      window.setTimeout(function () {
+        swallowClick = false;
+      }, 0);
+      return;
+    }
     if (!s || e.pointerId !== s.pointer) return;
     slide = null;
     slideClear(s);
@@ -715,6 +725,9 @@
       var s = slide;
       slide = null;
       slideClear(s);
+      // the pointer is still down: when it is released (`slideEnd`) its click must not
+      // choose or let go of the block, as after a slide
+      slideGivenUp = s.pointer;
     },
     true
   );
@@ -1183,7 +1196,7 @@
       var phone = isPhone(root);
       var total = parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0;
       var lane = item.parentElement;
-      var value0 = parseFloat(handle.getAttribute("aria-valuenow")) || 0;
+      var value0 = handleNum(handle, "now") || 0;
       var other = item.querySelector(
         '[data-tl-handle="' + (edge === "start" ? "end" : "start") + '"]'
       );
@@ -1212,12 +1225,12 @@
         from: parseFloat(handle.getAttribute("data-tl-from")) || 0,
         end:
           edge === "start" && other
-            ? parseFloat(other.getAttribute("aria-valuenow")) || 0
+            ? handleNum(other, "now") || 0
             : value0,
         value0: value0,
         value: value0,
-        min: parseFloat(handle.getAttribute("aria-valuemin")),
-        max: parseFloat(handle.getAttribute("aria-valuemax")),
+        min: handleNum(handle, "min"),
+        max: handleNum(handle, "max"),
         clientX: e.clientX,
         clientX0: e.clientX,
         auto: 0,
@@ -2172,6 +2185,36 @@
     });
   }
 
+  // A handle's number — `now`, `min` or `max` — in the unit the script moves. A created
+  // part's bars say, for the screen reader, the SECOND of what was made they sit at
+  // (`aria-value*`); what the script moves is how long the part plays, which the same
+  // `data-tl-secs` carries (`len`, by edge). Any other handle: its own `aria-value*`.
+  function handleNum(h, name) {
+    var secs = parseSecs(h.getAttribute("data-tl-secs"));
+    var edge = h.getAttribute("data-tl-handle") || "end";
+    if (secs && secs.len && secs.len[edge] && typeof secs.len[edge][name] === "number") {
+      return secs.len[edge][name];
+    }
+    return parseFloat(h.getAttribute("aria-value" + name));
+  }
+
+  // «→» / «↑» / End move a created part's START bar later in what was made (a shorter
+  // part), «←» / «↓» / Home earlier: the keys of the length are the other way round there
+  var KEY_BACK = {
+    ArrowRight: "ArrowLeft",
+    ArrowLeft: "ArrowRight",
+    ArrowUp: "ArrowDown",
+    ArrowDown: "ArrowUp",
+    Home: "End",
+    End: "Home",
+  };
+  function handleKey(key, h, secs) {
+    if (secs && secs.made && (h.getAttribute("data-tl-handle") || "") === "start") {
+      return KEY_BACK[key] || key;
+    }
+    return key;
+  }
+
   function parseSecs(text) {
     if (!text) return null;
     try {
@@ -2212,7 +2255,7 @@
         e.stopPropagation();
         secsRefuse(h);
         // the reason is also said in the live line (the server writes it): not only shown
-        report(root, id, "edge-step", parseFloat(h.getAttribute("aria-valuenow")) || 0);
+        report(root, id, "edge-step", handleNum(h, "now") || 0);
       }
       return;
     }
@@ -2254,7 +2297,10 @@
     // The screen is told WHERE to go, not how far to step: a key heard twice, or two keys
     // before the screen answered, can never add up twice. `keyed.sent` (answering `from`)
     // is the value a key already asked for while the handle still shows what it showed.
-    var now = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    var now = handleNum(h, "now") || 0;
+    // a created part's START bar: «→» always moves it later in what was made, which is
+    // SHORTER for the part — the keys are turned round for the length the script moves
+    var key = handleKey(e.key, h, secs);
     var base = keyed.sent !== undefined && keyed.from === now ? keyed.sent : now;
     var target;
     var prev;
@@ -2284,16 +2330,16 @@
       var edgeName = h.getAttribute("data-tl-handle") || "end";
       target = core().secondsKeyTarget({
         value: base,
-        key: e.key,
-        min: parseFloat(h.getAttribute("aria-valuemin")),
-        max: parseFloat(h.getAttribute("aria-valuemax")),
+        key: key,
+        min: handleNum(h, "min"),
+        max: handleNum(h, "max"),
         // PR 2: a part already created trims in half seconds, inside what was made
         step: secs.step,
         cap: secs.cap,
       });
       if (secs.made && target === now && h.setAttribute) {
         // the key asked for more than there is: the bar says where what was made ends
-        var max = parseFloat(h.getAttribute("aria-valuemax"));
+        var max = handleNum(h, "max");
         var stop = target >= secs.made[edgeName] - 1e-6 ? "made" : max <= now ? "room" : "min";
         h.setAttribute(
           "data-tl-time",
@@ -2362,7 +2408,7 @@
     function look() {
       if (!root.isConnected) return;
       var h = root.querySelector('[data-tl-handle="' + edge + '"][data-tl-id="' + id + '"]');
-      if (h && parseFloat(h.getAttribute("aria-valuenow")) === target) {
+      if (h && handleNum(h, "now") === target) {
         revealBlock({
           scroller: root.querySelector(".q-tl__scroller"),
           root: root,
@@ -2404,7 +2450,7 @@
     var block = item ? item.querySelector("[data-tl-block]") : null;
     if (!root || !item || !block) return;
     var lane = item.parentElement;
-    var value = parseFloat(h.getAttribute("aria-valuenow")) || 0;
+    var value = handleNum(h, "now") || 0;
     var secs = parseSecs(h.getAttribute("data-tl-secs")) || {};
     h.setAttribute(
       "data-tl-time",
