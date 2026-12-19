@@ -197,6 +197,52 @@ glassBare("rested");
     )
 
 
+def test_a_chosen_block_that_vanishes_mid_drag_costs_one_read_and_leaves_the_glass_bare() -> None:
+    out = _run(
+        r"""
+var reads = 0;
+var gcs = global.getComputedStyle;
+global.getComputedStyle = function (el, p) { reads += 1; return gcs(el, p); };
+[rows[0].item, rows[1].item, rows[2].item, canvas, root, lens].forEach(function (el) {
+  var b = el.getBoundingClientRect;
+  el.getBoundingClientRect = function () { reads += 1; return b.call(this); };
+});
+var x0 = press(1, "end"), h = rows[1].end;
+fire("pointermove", { target: h, clientX: x0 + 2 * px, clientY: 260 });
+// the screen draws the chosen item again WITHOUT being chosen (or another part chosen)
+var old = rows[1].item, lane = old.parentElement;
+var fresh = new El(["q-tl__item"], {});
+fresh.style.setProperty("--b-start", "5");
+fresh.style.setProperty("--b-len", "5");
+var fb = fresh.append(new El(["q-tl__block"], { "data-tl-block": "ai", "data-tl-id": "ai:p2",
+  "data-tl-len": "5" }));
+fresh.getBoundingClientRect = boxOf(fresh);
+fb.getBoundingClientRect = fresh.getBoundingClientRect;
+lane.children[lane.children.indexOf(old)] = fresh;
+fresh.parentElement = lane;
+old.isConnected = false;
+rows[1].block.isConnected = false;
+rows[1].item = fresh;
+rows[1].block = fb;
+reads = 0;
+fire("pointermove", { target: h, clientX: x0 + 3 * px, clientY: 260 });   // one read of the page
+out.first = reads;
+reads = 0;
+[4, 5, 6, 3].forEach(function (s) {
+  fire("pointermove", { target: h, clientX: x0 + s * px, clientY: 260 });
+});
+out.next = reads;                                                          // then none
+out.bare = [lens.style.transform || "", lens.style.transition || ""];
+fire("pointerup", { target: h, clientX: x0 + 3 * px, clientY: 260 });
+flush();
+glassBare("released");
+"""
+    )
+    assert out["first"] > 0  # the cache is read again once
+    assert out["next"] == 0
+    assert out["bare"] == ["", ""]
+
+
 def test_a_glass_that_appears_after_the_cache_was_read_is_followed_too() -> None:
     _run(
         r"""

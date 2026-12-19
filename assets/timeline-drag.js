@@ -1656,11 +1656,16 @@
     var base = lens && lens.__qLive ? lens.__qBase : null;
     if (base) {
       // the screen drew the chosen block again as a new node: the same base follows the new
-      // one (by its id); with none to follow, the glass keeps what it wears
+      // one (by its id); with none to follow, the glass is given back (never a dead base:
+      // the cache would be read again at every step)
       if (base.item.isConnected === false && chosen && cb && cb.getAttribute("data-tl-id") === base.id) {
         base.item = chosen;
       }
-      c.lens = base;
+      if (base.item.isConnected !== false) {
+        c.lens = base;
+      } else {
+        secsGlassRest(lens); // nothing left to follow: the timeline's own placing comes back
+      }
     } else if (lens && lens.__qLive) {
       secsGlassRest(lens); // its base is gone: the timeline's own placing comes back
     } else if (lens && cb && lens.classList.contains("is-on")) {
