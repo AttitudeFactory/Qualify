@@ -1,21 +1,35 @@
-"""WhatsApp Flows (m-25362553, epic m-25362551): the mirror table's record and repository.
+"""WhatsApp Flows (epic m-25362551): the mirror table's record and repository
+(m-25362553) and the service that drives a Flow at Meta (m-25362554).
 
 Schema: migration 0196 / `models.WhatsAppFlow`. Meta is called FIRST and the row saved
-after, like `templates.py`; the Meta client and the service come in the next tickets.
+after, like `templates.py`. `FlowService` creates, uploads the JSON of, publishes,
+deprecates and sends a Flow without an endpoint (the Flow answers inside WhatsApp; its
+completion webhook is m-25362555). Nothing wires it into a screen or a route yet:
+m-25362556 does.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
-from uuid import UUID
+from typing import Any, Final, Protocol
+from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from qualify_api.tenancy.acting import require_acting_member
+from qualify_api.whatsapp.chats import ChatService, PreparedSend, ThreadRef
+from qualify_api.whatsapp.client import build_flow_body
+from qualify_api.whatsapp.flow_token import sign_flow_token
 from qualify_api.whatsapp.models import FLOW_STATUSES, WhatsAppFlow
+from qualify_api.whatsapp.templates import ClientFactory, NoWhatsAppNumber, WabaRef
+
+logger = logging.getLogger(__name__)
+
+FLOW_PIPELINE_VERSION: Final = "wa-flow-1"
 
 
 @dataclass(frozen=True)
@@ -115,3 +129,215 @@ class PostgresFlowRepository:
                 .values(status=status, updated_at=text("now()"))
             )
             return result.rowcount > 0
+
+
+# ======================================================================================
+# Service (m-25362554)
+# ======================================================================================
+
+
+class FlowError(Exception):
+    """Base for the service's domain errors (the UI maps them to messages)."""
+
+
+class FlowNotFound(FlowError):
+    """No such Flow for this tenant, or it belongs to another WABA than the connection's."""
+
+
+class FlowNotReady(FlowError):
+    """The Flow is not in the state the action needs; `reason` is a code the UI maps:
+    `not_draft`, `no_json`, `validation_errors`, `not_published`, `not_sendable`."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class FlowRepository(Protocol):
+    def get(self, *, tenant_id: UUID, flow_id: UUID) -> FlowRecord | None: ...
+
+    def save(self, record: FlowRecord) -> FlowRecord: ...
+
+    def set_status(self, *, tenant_id: UUID, flow_id: UUID, status: str) -> bool: ...
+
+
+class WabaLookup(Protocol):
+    """`PostgresTemplateRepository().waba_for_connection`."""
+
+    def __call__(self, *, tenant_id: UUID, connection_id: UUID) -> WabaRef | None: ...
+
+
+class FlowService:
+    def __init__(
+        self,
+        repository: FlowRepository,
+        clients: ClientFactory,
+        waba_for_connection: WabaLookup,
+        chats: ChatService,
+    ) -> None:
+        self._repo = repository
+        self._clients = clients
+        self._waba_for = waba_for_connection
+        self._chats = chats
+
+    def _waba(self, tenant_id: UUID, connection_id: UUID) -> WabaRef:
+        ref = self._waba_for(tenant_id=tenant_id, connection_id=connection_id)
+        if ref is None:
+            raise NoWhatsAppNumber(str(connection_id))
+        return ref
+
+    def _flow(self, tenant_id: UUID, connection_id: UUID, flow_id: UUID) -> FlowRecord:
+        """The Flow of this tenant that hangs off the connection's WABA, else `FlowNotFound`."""
+        ref = self._waba(tenant_id, connection_id)
+        record = self._repo.get(tenant_id=tenant_id, flow_id=flow_id)
+        if record is None or record.waba_id != ref.waba_id:
+            raise FlowNotFound(str(flow_id))
+        return record
+
+    def _fresh(self, tenant_id: UUID, flow_id: UUID) -> FlowRecord:
+        record = self._repo.get(tenant_id=tenant_id, flow_id=flow_id)
+        if record is None:
+            raise FlowNotFound(str(flow_id))
+        return record
+
+    async def create(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        name: str,
+        category: str,
+        user_id: UUID,
+    ) -> FlowRecord:
+        """Create the Flow at Meta (a DRAFT; `ValueError` for a bad name or category,
+        `WhatsAppApiError` propagates and nothing is saved), then mirror it."""
+        require_acting_member(tenant_id)
+        ref = self._waba(tenant_id, connection_id)
+        client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+        result = await client.create_flow(ref.waba_id, name, category)
+        record = self._repo.save(
+            FlowRecord(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                waba_id=ref.waba_id,
+                meta_flow_id=result.id,
+                name=name,
+                category=category,
+                pipeline_version=FLOW_PIPELINE_VERSION,
+                status="DRAFT",
+                phone_number_row_id=ref.phone_number_row_id,
+                validation_errors=result.validation_errors,
+                created_by_user_id=user_id,
+            )
+        )
+        logger.info(
+            "whatsapp.flows.created tenant_id=%s flow_id=%s errors=%d",
+            tenant_id,
+            record.id,
+            len(record.validation_errors),
+        )
+        return record
+
+    async def upload_json(
+        self, *, tenant_id: UUID, connection_id: UUID, flow_id: UUID, flow_json: dict[str, Any]
+    ) -> FlowRecord:
+        """Upload the JSON of a DRAFT. Meta's validation errors are saved with the JSON (also
+        when it returned some) so the person sees them; publishing is refused until none."""
+        require_acting_member(tenant_id)
+        record = self._flow(tenant_id, connection_id, flow_id)
+        if record.status != "DRAFT":
+            raise FlowNotReady("not_draft")
+        version = flow_json.get("version")
+        if not isinstance(version, str) or not version:
+            raise ValueError("flow_json must carry a non-empty string 'version'")
+        client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+        errors = await client.upload_flow_json(record.meta_flow_id, flow_json)
+        saved = self._repo.save(
+            replace(record, flow_json=flow_json, json_version=version, validation_errors=errors)
+        )
+        logger.info(
+            "whatsapp.flows.json_uploaded tenant_id=%s flow_id=%s errors=%d",
+            tenant_id,
+            flow_id,
+            len(errors),
+        )
+        return saved
+
+    async def publish(self, *, tenant_id: UUID, connection_id: UUID, flow_id: UUID) -> FlowRecord:
+        """DRAFT with its JSON and no validation errors → PUBLISHED. Refused before calling
+        Meta otherwise; a published Flow can no longer be edited."""
+        require_acting_member(tenant_id)
+        record = self._flow(tenant_id, connection_id, flow_id)
+        if record.status != "DRAFT":
+            raise FlowNotReady("not_draft")
+        if record.flow_json is None:
+            raise FlowNotReady("no_json")
+        if record.validation_errors:
+            raise FlowNotReady("validation_errors")
+        client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+        await client.publish_flow(record.meta_flow_id)
+        self._repo.set_status(tenant_id=tenant_id, flow_id=flow_id, status="PUBLISHED")
+        logger.info("whatsapp.flows.published tenant_id=%s flow_id=%s", tenant_id, flow_id)
+        return self._fresh(tenant_id, flow_id)
+
+    async def deprecate(self, *, tenant_id: UUID, connection_id: UUID, flow_id: UUID) -> FlowRecord:
+        """PUBLISHED → DEPRECATED (Meta documents no other source status)."""
+        require_acting_member(tenant_id)
+        record = self._flow(tenant_id, connection_id, flow_id)
+        if record.status != "PUBLISHED":
+            raise FlowNotReady("not_published")
+        client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+        await client.deprecate_flow(record.meta_flow_id)
+        self._repo.set_status(tenant_id=tenant_id, flow_id=flow_id, status="DEPRECATED")
+        logger.info("whatsapp.flows.deprecated tenant_id=%s flow_id=%s", tenant_id, flow_id)
+        return self._fresh(tenant_id, flow_id)
+
+    def send(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        user_id: UUID,
+        flow_id: UUID,
+        body: str,
+        flow_cta: str,
+        draft: bool = False,
+        header: str | None = None,
+        footer: str | None = None,
+        request_key: str | None = None,
+    ) -> UUID:
+        """Queue a Flow message in the chat; returns the outbox id. It goes through
+        `ChatService.send_prepared`, so the 24 h window, the human takeover, the acting
+        member and the idempotency key apply unchanged. A PUBLISHED (or THROTTLED: Meta
+        still delivers up to 10 an hour) Flow is sent by default; a DRAFT one only with
+        `draft=True` and only once its JSON is uploaded without errors — never implicitly.
+        The `flow_token` carries the tenant, this Flow and the thread (`flow_token.py`)."""
+
+        def prepare(thread: ThreadRef) -> PreparedSend:
+            record = self._flow(tenant_id, thread.connection_id, flow_id)
+            if draft:
+                sendable = (
+                    record.status == "DRAFT"
+                    and record.flow_json is not None
+                    and not record.validation_errors
+                )
+            else:
+                sendable = record.status in ("PUBLISHED", "THROTTLED")
+            if not sendable:
+                raise FlowNotReady("not_sendable")
+            token = sign_flow_token(tenant_id=tenant_id, flow_id=record.id, thread_id=thread.id)
+            payload = build_flow_body(
+                thread.wa_id,
+                body,
+                flow_id=record.meta_flow_id,
+                flow_cta=flow_cta,
+                flow_token=token,
+                mode="draft" if draft else "published",
+                header=header,
+                footer=footer,
+            )
+            return PreparedSend(payload=payload, request_key=request_key)
+
+        return self._chats.send_prepared(
+            tenant_id, thread_id, user_id, prepare, request_key=request_key
+        )
