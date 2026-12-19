@@ -571,24 +571,38 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 
 **Costo y topes** (P1): gratis para el dueño, que nunca ve dinero. Cada toque es **una** fila de `creative_usage_events` (`unit = 'clip_text_suggestion'`, `subject_key` = la clave estable del texto) que reserva US$0,02 antes de llamar y se liquida con los tokens reales; si no se cobró nada, se anula (`clip_text_suggestion_released`). También queda en el libro de consumo (`textos-video-ia`). Un toque cuenta una sola vez aunque devuelva tres versiones. Tope: 10 por texto y 30 por negocio al día, compartidos entre los tres tipos y aparte de los del personaje; el día es el del negocio (`tenants.timezone`), y además manda el tope mensual en dólares de la marca. Un doble toque (`uuid5(negocio:subject_key:request_key)`) devuelve `suggestion_repeated` sin llamar al modelo. El libro es `suggestion_ledger.PostgresSuggestionLedger`, el mismo del personaje con sus valores por parámetro.
 
-**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo.
+**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo y la fila de uso guarda el `draft_id` del Clip (`creative_usage_events.draft_id`), así un caption aceptado queda ligado a su versión de prompt.
+
+**La marca del avatar todavía no llega al brief:** `script_suggested` y `script_prompt_version` de `AvatarBlockRequest` se aceptan, pero `block_brief` no los copia a ningún brief. Eso queda para el PR 3 (la pantalla).
+
+**`subject_key`:** la pantalla lo deriva estable, `uuid5(ns, f"{borrador_o_sesión}:{lugar}:{target}")`, uno por campo y el mismo en cada toque de ese campo. Una clave nueva en cada toque saltaría el tope de 30 por negocio (cada clave nueva tiene sus 10 propios); el `request_key`, en cambio, sí es nuevo en cada toque.
 
 **Un caption aceptado en un Clip ya aprobado** (P3): se aplica con `edit_variant` y el Clip vuelve a «Por aprobar»; la pantalla lo avisa antes.
+
+**Textos de la tarjeta** (la pantalla los usa tal cual):
+
+- Nota sobre las versiones: «Revísala antes de usarla».
+- Etiquetas de los enfoques, en femenino y nunca las claves internas del prompt: «Más cercana», «Más corta», «Más directa», «Más descriptiva».
+- Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
+- «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
+- Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).
+- Aviso antes de usar un caption en un Clip aprobado: «Si la usas, tu video vuelve a «Por aprobar» para que lo revises otra vez.»
+- Los botones siguen siendo «Mejorar con IA» y «Escribir con IA» (aprobados por Deivid). La pantalla los esconde si `clip_text_on()` es falso.
 
 **Rechazos** (`ClipTextRefused.code` y `.owner_message`; la pantalla lee el código y muestra el texto):
 
 | Código | Cuándo | Texto para el dueño |
 |---|---|---|
-| `switched_off` | `QUALIFY_CLIP_TEXT_AI` apagado | Las sugerencias para los textos de tu video todavía no están disponibles. Mientras tanto, escríbelos tú. |
-| `text_nothing_to_use` | No hay texto, ni «de qué trata», ni producto, ni título del video | Escribe primero de qué trata tu video o una idea del texto, y te proponemos una versión. |
-| `avatar_seconds` | Avatar sin segundos enteros de 1 a 30 | El avatar puede hablar de 1 a 30 segundos. Cambia cuánto dura y vuelve a pedir la sugerencia. |
+| `switched_off` | `QUALIFY_CLIP_TEXT_AI` apagado | Las sugerencias de textos aún no están listas. Mientras tanto, escríbelos tú. |
+| `text_nothing_to_use` | No hay texto, ni «de qué trata», ni producto, ni título del video | Cuéntanos en una frase de qué trata tu video y te proponemos el texto. |
+| `avatar_seconds` | Avatar sin segundos enteros de 1 a 30 | El avatar puede hablar de 1 a 30 segundos. Cambia la duración y pide la sugerencia otra vez. |
 | `product_missing` | El producto no existe, está retirado o es de otra marca | No encontramos ese producto en tu catálogo. Elige otro o pide la sugerencia sin producto. |
 | `draft_missing` | El borrador no existe, es de otra marca, o el caption se pide sin borrador | No encontramos este video. Ábrelo de nuevo y vuelve a pedir la sugerencia. |
-| `text_daily_cap` | 10 toques del mismo texto en el día del negocio | Hoy ya pediste 10 sugerencias para este texto. Escríbelo tú o pide más mañana. |
-| `text_business_daily_cap` | 30 toques del negocio en el día | Hoy ya pediste 30 sugerencias, que es lo máximo por día. Escribe tú los textos o pide más mañana. |
-| `text_budget_cap` | El tope mensual en dólares de la marca no alcanza para la reserva | Este mes ya no podemos sugerir textos para tu video. Escríbelos tú. |
-| `suggestion_repeated` | El mismo `request_key` del mismo texto ya está | Ya pediste esta sugerencia. Si no aparece en unos segundos, pide otra. |
-| `text_suggestion_failed` | El modelo se negó, listó hechos nuevos o ningún enfoque pasó las revisiones (cuenta para el tope: se pagó) | No nos salió una buena propuesta esta vez. Pide otra o escríbelo tú. |
+| `text_daily_cap` | 10 toques del mismo texto en el día del negocio | Ya usaste las 10 sugerencias de este texto hoy. Escríbelo tú o pide más mañana. |
+| `text_business_daily_cap` | 30 toques del negocio en el día | Ya usaste tus 30 sugerencias de hoy. Escribe tú los textos; mañana tienes más. |
+| `text_budget_cap` | El tope mensual en dólares de la marca no alcanza para la reserva | Por ahora no podemos sugerir más textos. Escríbelos tú; tu video sigue igual. |
+| `suggestion_repeated` | El mismo `request_key` del mismo texto ya está | Ya estamos preparando esa sugerencia. Espera unos segundos; si no llega, pídela de nuevo. |
+| `text_suggestion_failed` | El modelo se negó, listó hechos nuevos o ningún enfoque pasó las revisiones (cuenta para el tope: se pagó) | No nos salió una buena sugerencia esta vez. Pide otras o escríbelo tú. |
 | `text_suggestion_unavailable` | Sin clave, error del proveedor o el medidor de dólares no dejó enviar | Ahora no podemos sugerir textos. Inténtalo en unos minutos o escríbelo tú. |
 
 Los códigos `switched_off`, `text_nothing_to_use`, `avatar_seconds`, `product_missing`, `draft_missing` y los de `text_suggestion_unavailable` por falta de clave no escriben ni cuentan nada. Una llamada que no cobró nada (error sin respuesta) devuelve la reserva y el mismo toque puede volver a pedir; una conexión cortada puede haberse cobrado y la reserva queda (se cuenta de más, nunca de menos).

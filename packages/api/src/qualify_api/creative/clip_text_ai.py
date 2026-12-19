@@ -95,7 +95,7 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
     switch_on,
 )
-from qualify_api.creative.context_ai import _amounts, _plain
+from qualify_api.creative.context_ai import _NUMBER_WORDS, _THOUSANDS, _amounts, _plain
 from qualify_api.creative.suggestion_ledger import (
     CapReached,
     PostgresSuggestionLedger,
@@ -205,32 +205,33 @@ TEXT_SUGGESTION_UNAVAILABLE: Final = "text_suggestion_unavailable"
 # -- what the owner reads (Spanish, `qualify-copy-es`) ----------------------------------
 
 REFUSAL_TEXT: Final[Mapping[str, str]] = {
-    SWITCHED_OFF: (
-        "Las sugerencias para los textos de tu video todavía no están disponibles. "
-        "Mientras tanto, escríbelos tú."
-    ),
-    TEXT_NOTHING_TO_USE: (
-        "Escribe primero de qué trata tu video o una idea del texto, y te proponemos una versión."
-    ),
+    SWITCHED_OFF: ("Las sugerencias de textos aún no están listas. Mientras tanto, escríbelos tú."),
+    TEXT_NOTHING_TO_USE: ("Cuéntanos en una frase de qué trata tu video y te proponemos el texto."),
     AVATAR_SECONDS: (
         f"El avatar puede hablar de 1 a {AVATAR_BLOCK_MAX_SECONDS} segundos. "
-        "Cambia cuánto dura y vuelve a pedir la sugerencia."
+        "Cambia la duración y pide la sugerencia otra vez."
     ),
     PRODUCT_MISSING: (
         "No encontramos ese producto en tu catálogo. Elige otro o pide la sugerencia sin producto."
     ),
     DRAFT_MISSING: "No encontramos este video. Ábrelo de nuevo y vuelve a pedir la sugerencia.",
     TEXT_DAILY_CAP: (
-        f"Hoy ya pediste {SUBJECT_DAILY_SUGGESTIONS} sugerencias para este texto. "
+        f"Ya usaste las {SUBJECT_DAILY_SUGGESTIONS} sugerencias de este texto hoy. "
         "Escríbelo tú o pide más mañana."
     ),
     TEXT_BUSINESS_DAILY_CAP: (
-        f"Hoy ya pediste {BUSINESS_DAILY_SUGGESTIONS} sugerencias, que es lo máximo por día. "
-        "Escribe tú los textos o pide más mañana."
+        f"Ya usaste tus {BUSINESS_DAILY_SUGGESTIONS} sugerencias de hoy. "
+        "Escribe tú los textos; mañana tienes más."
     ),
-    TEXT_BUDGET_CAP: "Este mes ya no podemos sugerir textos para tu video. Escríbelos tú.",
-    SUGGESTION_REPEATED: "Ya pediste esta sugerencia. Si no aparece en unos segundos, pide otra.",
-    TEXT_SUGGESTION_FAILED: "No nos salió una buena propuesta esta vez. Pide otra o escríbelo tú.",
+    TEXT_BUDGET_CAP: (
+        "Por ahora no podemos sugerir más textos. Escríbelos tú; tu video sigue igual."
+    ),
+    SUGGESTION_REPEATED: (
+        "Ya estamos preparando esa sugerencia. Espera unos segundos; si no llega, pídela de nuevo."
+    ),
+    TEXT_SUGGESTION_FAILED: (
+        "No nos salió una buena sugerencia esta vez. Pide otras o escríbelo tú."
+    ),
     TEXT_SUGGESTION_UNAVAILABLE: (
         "Ahora no podemos sugerir textos. Inténtalo en unos minutos o escríbelo tú."
     ),
@@ -332,6 +333,7 @@ class ClipTextLedger(Protocol):
         event_id: UUID,
         bound_usd: Decimal,
         now: datetime,
+        draft_id: UUID | None = None,
     ) -> Reserved:
         """Count, check and reserve in ONE step, or raise `CapReached`."""
         ...
@@ -598,14 +600,34 @@ def normalize_text(raw: str, target: ClipTextTarget) -> str:
     return text
 
 
+_WORD_QUANTITY = re.compile(rf"\b(?:{_NUMBER_WORDS})\b")
+#: «un» and «uno» are the article and the pronoun far more often than a quantity.
+_NOT_QUANTITIES: Final = frozenset({"un", "uno"})
+
+
+def _quantity_words(plain_text: str) -> set[str]:
+    """The quantities written in words («treinta», «veinte», «quinientos»), without accents.
+    «mil» goes with the number before it (`_THOUSANDS`), which is one of these words."""
+    found = {m.group(0) for m in _WORD_QUANTITY.finditer(plain_text)}
+    found |= {
+        m.group(0) for m in _THOUSANDS.finditer(plain_text) if not re.search(r"\d", m.group(0))
+    }
+    return found - _NOT_QUANTITIES
+
+
 def invented_figure(text: str, owner_material: str) -> str:
-    """A figure (or a currency) of `text` that is not in what the owner gave, or ""."""
+    """A figure (in digits or in words) or a currency of `text` that is not in what the
+    owner gave, or ""."""
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
     known = _amounts(_plain(owner_material))
     for amount in sorted(_amounts(_plain(text))):
         if amount not in known:
             return str(amount)
+    known_words = _quantity_words(_plain(owner_material))
+    for word in sorted(_quantity_words(_plain(text))):
+        if word not in known_words:
+            return word
     return ""
 
 
@@ -635,8 +657,11 @@ def check_text(
         except ValidationError as exc:
             return ",".join(sorted({str(e.get("type")) for e in exc.errors()}))
         return None
+    if _SPOKEN_FORBIDDEN.intersection(text):
+        return "hashtag or mention in a caption"
     if kit is None:
-        return None
+        low, high = caption_range(None)
+        return None if low <= len(text) <= high else f"{len(text)} characters, outside {low}-{high}"
     failures = check_hard_rules(CopyPayload(hook="", caption=text), kit)
     broken = sorted({f.rule for f in failures if f.rule in _CAPTION_RULES})
     return ",".join(broken) or None
@@ -730,6 +755,7 @@ class ClipTextService:
                 event_id=event_id,
                 bound_usd=TEXT_MAX_USD,
                 now=self._clock(),
+                draft_id=ask.draft_id,
             )
         except CapReached as cap:
             raise ClipTextRefused(_CAP_CODES[cap.kind], cap.raw) from cap

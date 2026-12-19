@@ -116,8 +116,10 @@ class PostgresSuggestionLedger:
         event_id: UUID,
         bound_usd: Decimal,
         now: datetime,
+        draft_id: UUID | None = None,
     ) -> Reserved:
-        """Count, check and reserve in ONE step, or raise `CapReached`."""
+        """Count, check and reserve in ONE step, or raise `CapReached`. `draft_id`: the
+        draft the tap is about (the Clip), kept on the usage row for provenance."""
         from sqlalchemy import func, select, text  # noqa: PLC0415
 
         from qualify_api.creative import models as orm  # noqa: PLC0415
@@ -174,7 +176,7 @@ class PostgresSuggestionLedger:
                 booked = existing.id
             else:
                 booked = self._insert(
-                    session, tenant_id, brand_id, subject_key, event_id, bound_usd, now
+                    session, tenant_id, brand_id, subject_key, event_id, bound_usd, now, draft_id
                 )
             if booked is None:  # another business's row with this id, or a race
                 raise CapReached("repeated", f"event {event_id} taken")
@@ -197,6 +199,7 @@ class PostgresSuggestionLedger:
         event_id: UUID,
         bound_usd: Decimal,
         now: datetime,
+        draft_id: UUID | None = None,
     ) -> UUID | None:
         from qualify_creative.enums import PaidBy  # noqa: PLC0415
         from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
@@ -210,7 +213,7 @@ class PostgresSuggestionLedger:
                 id=event_id,
                 tenant_id=tenant_id,
                 brand_id=brand_id,
-                draft_id=None,
+                draft_id=draft_id,
                 provider=PROVIDER,
                 model_id=self._model_id,
                 unit=self._unit,
@@ -297,6 +300,7 @@ class _MemoryRow:
     subject_key: UUID
     cost_usd: Decimal
     day: str
+    draft_id: UUID | None = None
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -327,6 +331,7 @@ class MemorySuggestionLedger:
         event_id: UUID,
         bound_usd: Decimal,
         now: datetime,
+        draft_id: UUID | None = None,
     ) -> Reserved:
         if event_id in self.rows:
             raise CapReached("repeated", f"event {event_id}")
@@ -339,7 +344,7 @@ class MemorySuggestionLedger:
             raise CapReached("business_cap", "business")
         if self.remaining_usd is not None and bound_usd > self.remaining_usd - self.spent_usd:
             raise CapReached("budget_cap", "brand cap")
-        self.rows[event_id] = _MemoryRow(tenant_id, subject_key, bound_usd, day)
+        self.rows[event_id] = _MemoryRow(tenant_id, subject_key, bound_usd, day, draft_id)
         self.spent_usd += bound_usd
         return left_after(
             subject_used,

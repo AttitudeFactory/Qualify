@@ -151,6 +151,53 @@ def test_reserve_settle_and_void_keep_the_row_and_the_brand_spend_in_step() -> N
     assert _reserve(tenant, brand, subject).left_today == 7
 
 
+def test_the_usage_row_keeps_the_draft_of_the_tap() -> None:
+    tenant, brand = _business()
+    with tenant_session(tenant) as session:
+        user = User(tenant_id=tenant, email=f"m25367364-{uuid4()}@x.co", display_name="U")
+        session.add(user)
+        session.flush()
+        brief = orm.ContentBrief(
+            tenant_id=tenant,
+            brand_id=brand,
+            objective="sale",
+            topic="copas",
+            platform="instagram",
+            format="reel_9_16",
+            intent="organic",
+            content_type="product",
+            image_route="template_only",
+            created_by=user.id,
+        )
+        session.add(brief)
+        session.flush()
+        draft = orm.ContentDraft(
+            tenant_id=tenant,
+            brand_id=brand,
+            brief_id=brief.id,
+            status=DRAFTING,
+            pipeline_version="creative-v2",
+        )
+        session.add(draft)
+        session.flush()
+        draft_id = draft.id
+    subject = uuid4()
+    got = ct.postgres_clip_text_ledger().reserve(
+        tenant_id=tenant,
+        brand_id=brand,
+        subject_key=subject,
+        event_id=ct.usage_event_id(tenant, subject, "tap"),
+        bound_usd=BOUND,
+        now=datetime.now(UTC),
+        draft_id=draft_id,
+    )
+    row = _row(tenant, got.event_id)
+    assert row is not None and row.draft_id == draft_id
+    plain = _reserve(tenant, brand, uuid4())
+    other = _row(tenant, plain.event_id)
+    assert other is not None and other.draft_id is None
+
+
 def test_a_repeated_tap_is_refused_and_writes_nothing() -> None:
     tenant, brand = _business()
     subject = uuid4()

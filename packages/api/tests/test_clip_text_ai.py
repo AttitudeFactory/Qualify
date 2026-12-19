@@ -336,6 +336,32 @@ def test_the_caption_goes_through_the_brands_hard_rules() -> None:
     assert got.prompt_version == "clip-caption-v1"
 
 
+def test_a_caption_without_a_brand_kit_still_keeps_the_default_length() -> None:
+    assert ct.caption_range(None) == (80, 600)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
+    assert ct.check_text(CAPTION_OK, ask, kit=None, owner_material="") is None
+    assert "outside 80-600" in str(ct.check_text("corta", ask, kit=None, owner_material=""))
+    assert ct.check_text("a" * 5000, ask, kit=None, owner_material="")
+
+
+def test_a_caption_never_carries_a_hashtag_or_a_mention() -> None:
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
+    kit = FakeReads().kit(tenant_id=TENANT, brand_id=BRAND)
+    for bad in (CAPTION_OK + " #mango", CAPTION_OK + " @heladerialanube"):
+        assert ct.check_text(bad, ask, kit=kit, owner_material="")
+        assert ct.check_text(bad, ask, kit=None, owner_material="")
+    assert ct.check_text(CAPTION_OK, ask, kit=kit, owner_material="") is None
+
+
+def test_the_usage_row_keeps_the_draft_of_the_tap() -> None:
+    reply = response(ct.ClipTextTarget.CAPTION, CAPTION_OK, "", "")
+    service, ledger, _ = _service(FakeFactory(reply))
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
+    _suggest(service, ask)
+    (row,) = ledger.rows.values()
+    assert row.draft_id == DRAFT
+
+
 def test_a_caption_without_a_known_draft_is_refused() -> None:
     service, ledger, _ = _service(FakeFactory(), reads=FakeReads(draft=False))
     ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa", draft_id=DRAFT)
@@ -433,6 +459,18 @@ def test_a_figure_the_owner_gave_is_allowed_and_a_currency_symbol_is_not() -> No
     assert ct.invented_figure("Son 22 mil", "La copa vale 22000") == ""
     assert ct.invented_figure("Son $5", "La copa vale 5") == "currency"
     assert ct.invented_figure("Abrimos a las 7", "Abrimos temprano") == "7"
+
+
+def test_a_quantity_written_in_words_is_checked_like_a_digit() -> None:
+    invented = "Hoy tienes treinta por ciento de descuento."
+    assert ct.invented_figure(invented, "Copa de mango") in {"ciento", "treinta"}
+    given = "Promoción: treinta por ciento de descuento"
+    assert ct.invented_figure(invented, given) == ""
+    assert ct.invented_figure("Cuesta veintidós mil pesos", "valen 22 000") != ""
+    assert ct.invented_figure("Ven con un amigo", "copa de mango") == ""  # the article is not one
+    factory = FakeFactory(_avatar_response(invented, FITS, ""))
+    service, _, _ = _service(factory)
+    assert _suggest(service).texts == (FITS,)
 
 
 def test_every_figure_invented_fails_and_counts() -> None:
@@ -647,8 +685,8 @@ def test_every_refusal_code_has_spanish_words_and_none_is_english_or_technical()
         assert refused.owner_message == words and "raw detail" not in words
         for banned in ("token", "prompt", "error", "API", "HTTP", "draft", "Brand Kit"):
             assert banned not in words, (code, banned)
-    assert ct.REFUSAL_TEXT[ct.TEXT_DAILY_CAP].startswith("Hoy ya pediste 10 sugerencias")
-    assert ct.REFUSAL_TEXT[ct.TEXT_BUSINESS_DAILY_CAP].startswith("Hoy ya pediste 30")
+    assert ct.REFUSAL_TEXT[ct.TEXT_DAILY_CAP].startswith("Ya usaste las 10 sugerencias")
+    assert ct.REFUSAL_TEXT[ct.TEXT_BUSINESS_DAILY_CAP].startswith("Ya usaste tus 30")
     assert "1 a 30 segundos" in ct.REFUSAL_TEXT[ct.AVATAR_SECONDS]
 
 
