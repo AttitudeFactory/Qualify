@@ -521,19 +521,6 @@
       lane.appendChild(bb);
       return;
     }
-    if (b.state === "plan" && (active || v.forceDots)) {
-      var dots = el("div", "q-tl__dots");
-      dots.setAttribute("aria-hidden", "true");
-      var lim = partLimits(v, b);
-      for (var k = 1; k <= PART_MAX; k++) {
-        var d = el("i", "q-tl__dot");
-        d.style.setProperty("--d-at", String(b.start + k));
-        if (k === b.len) d.setAttribute("data-on", "1");
-        if (k > lim.max) d.setAttribute("data-off", "1");
-        dots.appendChild(d);
-      }
-      lane.appendChild(dots);
-    }
     if (b.state !== "plan" && (active || v.forceUnused)) {
       if (b.ts > 0) lane.appendChild(unused(b.start - b.ts, b.ts));
       if (b.gen - b.te > 0) lane.appendChild(unused(b.start + b.len, b.gen - b.te));

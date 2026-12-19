@@ -719,21 +719,6 @@
     return text;
   }
 
-  /* The dots over the whole seconds 1…10 of the part (px from its left): the current one
-     «on», those the video's 60 s leave no room for «off» (past `max`). */
-  function secondsDots(opts) {
-    var out = [];
-    for (var k = SECS_MIN; k <= SECS_MAX; k++) {
-      out.push({
-        k: k,
-        left: k * num(opts.px),
-        on: k === num(opts.value),
-        off: k > num(opts.max),
-      });
-    }
-    return out;
-  }
-
   var api = {
     SECS_MIN: SECS_MIN,
     SECS_MAX: SECS_MAX,
@@ -744,7 +729,6 @@
     joinsFit: joinsFit,
     joinsKept: joinsKept,
     secondsBalloon: secondsBalloon,
-    secondsDots: secondsDots,
     STEP: STEP,
     followShifts: followShifts,
     travelBalloon: travelBalloon,

@@ -8237,11 +8237,14 @@ class CreativeState(rx.State):
         ):
             # D9 P1 = B: a start bar of a part with a block before it — one change for both
             step = what == ai_block_vm.HANDLE_EDGE_STEP
+            had = block in self._clip_ai_secs_before
             if step:  # the focus leaving says the line once (`settle-start`)
                 self._clip_ai_secs_before.setdefault(block, seconds)
             else:
                 self._clip_ai_secs_before.pop(block, None)
-            self._clip_ai_edge(block, round(number), step=step)
+            if not self._clip_ai_edge(block, round(number), step=step) and step and not had:
+                # nothing changed (a bar that is off, a limit): nothing is left stored
+                self._clip_ai_secs_before.pop(block, None)
         elif what in ai_block_vm.HANDLE_RELEASE:
             self._clip_ai_secs_before.pop(block, None)
             self._clip_ai_set_seconds(block, round(number), side=what, handles=True)

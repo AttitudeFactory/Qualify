@@ -505,6 +505,7 @@ def test_a_part_already_created_before_leaves_the_start_bar_off_and_untouched() 
     # an arrow on the bar that is off says the same words in the live line
     CreativeState.drop_clip_block.fn(state, second, "edge-step", 5)
     assert state.clip_edit_notice == row["start_off_why"]
+    assert state._clip_ai_secs_before == {}  # an arrow on a bar that is off stores nothing
     before = (_seconds_of(state, first), _seconds_of(state, second))
     CreativeState.drop_clip_block.fn(state, second, "edge", 9)
     CreativeState.drop_clip_block.fn(state, second, "start", 9)

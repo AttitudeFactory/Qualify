@@ -1,6 +1,6 @@
 """m-25205615 (D9, «antes de crear»): the seconds handles of an AI part not created yet —
 the math of `assets/timeline-drag-core.js` (`secondsValue`, `secondsKeyDelta`, `joinsFit`,
-`joinsKept`, `secondsBalloon`, `secondsDots`) and what `assets/timeline-drag.js` tells the
+`joinsKept`, `secondsBalloon`) and what `assets/timeline-drag.js` tells the
 screen: released, a key, Escape, the focus leaving. Run by `node` (the drag over the fake
 DOM of `test_timeline_drag_text_pointer_js`). Skipped where `node` is not installed."""
 
@@ -132,10 +132,7 @@ def test_the_balloon_and_the_dots_use_the_screens_words() -> None:
     assert got[0] == "5 s · 0:04 a 0:09"  # type: ignore[index]
     assert got[1] == "3 s · 0:04 a 0:07 · se crea de 4 s"  # type: ignore[index]
     assert got[2:] == [words["ten"], words["room"], words["min"]]  # type: ignore[index]
-    dots = _run("return core.secondsDots({value: 3, max: 6, px: 44});")
-    assert [d["k"] for d in dots] == list(range(1, 11))  # type: ignore[index]
-    assert [d["k"] for d in dots if d["on"]] == [3]  # type: ignore[index]
-    assert [d["k"] for d in dots if d["off"]] == [7, 8, 9, 10]  # type: ignore[index]
+    assert _run("return typeof core.secondsDots;") == "undefined"  # the dots row is gone
 
 
 # -- what the screen hears --------------------------------------------------------------------

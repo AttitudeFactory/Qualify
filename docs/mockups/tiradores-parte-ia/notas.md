@@ -98,7 +98,7 @@ En pantalla nunca se dice «tirador» ni «ventana»: «barras» (firmado en D9)
 ## Partición propuesta
 **PR 1 — Antes de crear (sin servidor nuevo).** Lo que guarda ya existe: `VideoPartPlan.seconds`
 y `save_parts_plan` mientras no hay partes creadas.
-- Tiradores de 1 en 1 s (1–10): el de final cambia los segundos, el de inicio mueve el borde con el bloque de antes (T1, P1 = B), puntos y globo.
+- Tiradores de 1 en 1 s (1–10): el de final cambia los segundos, el de inicio mueve el borde con el bloque de antes (T1, P1 = B) y globo. La hilera de puntos bajo el bloque se quitó (Deivid, 2026-12-19).
 - El aviso de menos de 4 s, los topes de 10 s y 60 s.
 - Uniones: «Corte» con la regla de `transition_room_problems`; cuenta al soltar / al salir del tirador.
 - Teclado (`role="slider"`, `aria-valuetext`, flechas, Inicio/Fin, Escape) y «− 1 s / + 1 s».

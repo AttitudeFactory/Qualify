@@ -777,28 +777,8 @@
   }
 
   // m-25205615: what an AI part's seconds handle draws while it moves — the box with the
-  // new length, the bubble (its words from the screen), the dots over the whole seconds,
-  // what comes after slid by the difference and the joins as they would be.
-  function secsDots(item, dots) {
-    var row = item.querySelector(":scope > .q-tl__dots");
-    if (!row) {
-      row = document.createElement("div");
-      row.className = "q-tl__dots";
-      row.setAttribute("aria-hidden", "true");
-      for (var i = 0; i < dots.length; i++) row.appendChild(document.createElement("i"));
-      item.appendChild(row);
-    }
-    for (var k = 0; k < dots.length; k++) {
-      var dot = row.children[k];
-      dot.className = "q-tl__dot";
-      dot.style.left = dots[k].left + "px";
-      if (dots[k].on) dot.setAttribute("data-on", "1");
-      else dot.removeAttribute("data-on");
-      if (dots[k].off) dot.setAttribute("data-off", "1");
-      else dot.removeAttribute("data-off");
-    }
-  }
-
+  // new length, the bubble (its words from the screen), what comes after slid by the
+  // difference and the joins as they would be.
   function secsJoins(t) {
     var kept = core().joinsKept({
       before: t.secs.before,
@@ -840,9 +820,6 @@
       })
     );
     placeBubble(t);
-    var width = t.item.getBoundingClientRect().width;
-    var px = t.value > 0 && width > 0 ? width / t.value : t.px;
-    secsDots(t.item, core().secondsDots({ value: t.value, max: t.max, px: px }));
     secsJoins(t);
   }
 
@@ -992,7 +969,7 @@
     if (box) box.remove();
     if (t.nodes) t.nodes.disconnect();
     if (t.secs) {
-      // m-25205615: the dots and the joins' preview go with it; the live layer too unless
+      // m-25205615: the joins' preview goes with it; the live layer too unless
       // the drop took it over (`secsOptimistic`)
       t.later.forEach(function (el) {
         // released: the cuts stay (the screen's answer takes them over) until it comes
@@ -1003,8 +980,6 @@
         secsLiveEnd(t);
       }
       t.root.removeAttribute("data-tl-secs-trim");
-      var dots = t.item.querySelector(":scope > .q-tl__dots");
-      if (dots) dots.remove();
     }
     t.handle.style.transform = "";
     t.handle.style.removeProperty("--tl-bubble-x");
@@ -1282,8 +1257,8 @@
      Escape gives back what it had when the keys began (the part stays chosen). The joins
      are judged when the focus leaves the handle, not at each key: a transition that stops
      fitting comes back if it fits again. A handle that was not touched with keys leaves
-     Escape to its usual job. While a handle has the focus (from the keyboard) the dots and
-     the bubble show. */
+     Escape to its usual job. While a handle has the focus (from the keyboard) the bubble
+     shows. */
   var keyed = null; // {id, edge, root}: keys changed this part's seconds since it got the focus
   var focusWatch = null;
 
@@ -1867,29 +1842,14 @@
     k.watch.observe(k.root.parentNode || document.body, { childList: true, subtree: true });
   }
 
-  // dots and bubble of the handle that has the focus (keyboard), from its own attributes
+  // the bubble of the handle that has the focus (keyboard), from its own attributes
   function secsFocusPaint(h) {
     var root = h.closest("[data-q-timeline]");
     var item = h.closest(".q-tl__item");
     var block = item ? item.querySelector("[data-tl-block]") : null;
     if (!root || !item || !block) return;
-    var phone = isPhone(root);
     var lane = item.parentElement;
-    var px = core().scaleOf({
-      phone: phone,
-      px: parseFloat(getComputedStyle(root).getPropertyValue("--tl-px")),
-      total: parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0,
-      width: lane.getBoundingClientRect().width,
-    });
     var value = parseFloat(h.getAttribute("aria-valuenow")) || 0;
-    secsDots(
-      item,
-      core().secondsDots({
-        value: value,
-        max: parseFloat(h.getAttribute("aria-valuemax")) || 0,
-        px: px,
-      })
-    );
     h.setAttribute(
       "data-tl-time",
       core().secondsBalloon({
@@ -1902,13 +1862,10 @@
   }
 
   function secsFocusClear(h) {
-    var item = h.closest(".q-tl__item");
     if (focusWatch) focusWatch.disconnect();
     focusWatch = null;
     h.removeAttribute("data-tl-time");
     h.style.removeProperty("--tl-bubble-x");
-    var dots = item ? item.querySelector(":scope > .q-tl__dots") : null;
-    if (dots) dots.remove();
   }
 
   function secsFocused(h) {
