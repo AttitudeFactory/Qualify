@@ -3490,8 +3490,8 @@ def brand_connect_setup_index() -> rx.Component:
     scrape."""
     return _wizard_shell(
         page_header(
-            "Crea tu cuenta",
-            "Necesitas un perfil en una red social antes de leer tu contenido.",
+            "Primero, tu red social",
+            "Crea una cuenta en Instagram o TikTok. Con una basta para empezar a armar tu marca.",
             title_size="8",
         ),
         page_body(
@@ -4047,7 +4047,7 @@ class BrandConnectState(rx.State):
     #: against, so it lives here rather than being auto-set like `profile_pic`.
     has_maps: str = ""
 
-    #: True when the operator came in through "No, todavía no" → Crea tu cuenta (§
+    #: True when the operator came in through "No, todavía no" → `/brand/connect/setup` (§
     #: request 2026-09-11). Set by `start_without_socials`, cleared on every visit to
     #: the `/brand` fork (`clear_entry`). See `is_fresh_start`.
     started_without_socials: bool = False
@@ -4454,7 +4454,7 @@ class BrandConnectState(rx.State):
 
     @rx.event
     def start_without_socials(self) -> rx.event.EventSpec:
-        """ "Ya la creé, continuar" on Crea tu cuenta — the "No, todavía no" branch.
+        """ "Ya la creé, continuar" on `/brand/connect/setup` — the "No, todavía no" branch.
         Starts a clean walk flagged as a fresh start (§ `is_fresh_start`)."""
         self._reset_fields()
         self.started_without_socials = True

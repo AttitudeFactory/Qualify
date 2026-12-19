@@ -1907,7 +1907,8 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
 
 ### 11.12-d Historia 4: Por responder (m-25249767)
 
-Segunda pantalla de clientes que pasa su ayuda con IA al panel.
+Segunda pantalla de clientes que pasa su ayuda con IA al panel. Capturas (solo después, 1440 y
+375 px): [`mockups/rediseno-copilot-glass/capturas/por-responder/`](mockups/rediseno-copilot-glass/capturas/por-responder/).
 
 - **El chat no se aprieta (fundador, 2026-12-11).** Con el panel abierto al lado de un chat, la
   revisión de UX midió la columna del chat en 115 px a 1024 px (el campo de respuesta, 14 px) y
@@ -1983,7 +1984,8 @@ Segunda pantalla de clientes que pasa su ayuda con IA al panel.
 Tercera pantalla que pasa al panel. El Planificador **no tiene ayuda con IA**: lo que se le
 sugiere al dueño ya lo leía la semana, así que el panel reúne eso y nada más (ninguna llamada
 nueva, ninguna creación gastada). Las dos tarjetas van **sin ✦** (`suggestion_card(ai=False)`),
-como «Pedir más a Qualify»: no son propuestas de la IA.
+como «Pedir más a Qualify»: no son propuestas de la IA. Capturas (solo después, 1440 y 375 px):
+[`mockups/rediseno-copilot-glass/capturas/tu-semana/`](mockups/rediseno-copilot-glass/capturas/tu-semana/).
 
 - **Lo que hay en el panel** (`planner_page.planner_assistant`, con `app_shell(assistant=…)` y
   `assistant_toggle` en el `page_header`):
@@ -2297,13 +2299,14 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la marca (`/brand`, `/brand/connect`, `/brand/connect/setup`, `/brand/manual`; «Tu marca» en `/brand/kit` está en §11.12-g) y el acceso (`/login`, `/forgot`, `/reset`, `/registro` con su alias `/signup`, `/brand/start` «Crea tu marca», `/elegir-negocio` y la página `/404`). Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/marca-acceso/`](mockups/rediseno-copilot-glass/capturas/marca-acceso/).
 
+- **Para ver `/brand/connect` y `/brand/manual` en local:** con el modo estricto de React (el que trae `reflex run`) pueden quedarse en las tarjetas de carga, porque el doble montaje dispara `leave_frame` después de cargar. Arranca con `REFLEX_REACT_STRICT_MODE=false`. En producción React no monta dos veces.
 - Sin panel ni botón «Sugerencias»: ninguna de estas pantallas pasa ayuda de IA al panel.
 - **El acceso no cambia de comportamiento:** los mismos manejadores de `AuthState`, el campo oculto `next` con la página de vuelta, la invitación y los tres avisos de `/login` (el correo que ya tiene cuenta, el de `login_notice` y «Para abrir esa página, entra a tu cuenta. Al entrar, te llevamos de vuelta.»).
 - **Cada campo con su etiqueta visible** (`form_field` con `html_for`, a través de `labeled_field`): «Correo» y «Contraseña» al entrar, «Correo» al recuperar la contraseña, «Nueva contraseña» (con «Mínimo 8 caracteres.») y «Repite la contraseña» al crearla, «Tu correo» en «Crea tu marca». La ayuda queda unida al campo (`aria-describedby`). El autocompletado del navegador sigue igual.
 - **Ningún enlace envuelve un botón:** «Crear mi marca», «Volver a iniciar sesión», «Pedir un enlace nuevo» y «Continuar» (negocio agregado) son `button_link` de 44 px; «¿Olvidaste tu contraseña?» y «Crear cuenta en Instagram/TikTok» tienen zona táctil de 44 px.
 - **Un solo botón sólido en cada estado:** «Entrar», «Enviarme el enlace», «Guardar y entrar» o «Pedir un enlace nuevo», «Empezar mi marca» o «Seguir», «Quiero que me contacten», «Crear mi cuenta» / «Registrar y entrar», «Ya la creé, continuar». Donde la cara tiene una sola acción, esa es la sólida: «Volver a iniciar sesión» tras pedir el enlace y «Ya tengo mi código» tras dejar los datos (antes eran `soft` y la cara no tenía acción principal).
 - **Leer la marca y fallar no es «no tienes marca»:** si no se puede leer lo guardado (`CreativeState.kit_load_failed`, o la entrada de `/brand` en `BrandMinimalState.entry_failed`), la página muestra «No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste sigue ahí.» con `retry_callout` en lugar de los pasos vacíos, «Tus redes» como si empezara de cero o «Tu marca está lista». Antes, una lectura fallida abría los pasos vacíos y el guardado de cada paso podía escribir encima de la marca real. «Reintentar» vuelve a cargar la página, así que corre otra vez toda la lectura; la cabeza con «‹ Inicio» sigue arriba y el pie se oculta.
-- **«Crea tu cuenta» (`/brand/connect/setup`):** las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (34 rem), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
+- **«Primero, tu red social» (`/brand/connect/setup`):** no se llama «Crea tu cuenta», porque ese es el registro de Qualify; las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (34 rem), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
 - **`/elegir-negocio`:** conserva el marco de las pantallas de acceso. Si la lista de negocios llega vacía, no se dice «no tienes negocios»: sale «No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: tus negocios siguen ahí.» con `retry_callout` (recarga la página, que decide de nuevo y manda a `/login` si ya no hay acceso en espera). Cada negocio es un botón `soft` de 44 px y «Salir» es `ghost`; los manejadores de `AuthState` no cambian.
 - **`/404`:** «Ir al inicio» es un `button_link` de 44 px (antes un botón dentro de un enlace) y, como única acción de la página, es el botón sólido.
 
