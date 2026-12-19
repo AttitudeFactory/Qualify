@@ -168,6 +168,9 @@ def test_create_your_account_page_has_44px_controls_and_no_card_in_a_card() -> N
     assert page.count("q-card") == len(wiz.ACCOUNT_SETUP_INFO)
     assert "vídeo" not in page and "—" not in page
     assert page.count(str(auth_pages.T.TAP)) >= 2 + len(wiz.ACCOUNT_SETUP_INFO)
+    # Qualify's own signup is «Crea tu cuenta»: this page must not repeat that title.
+    assert not _shown("Crea tu cuenta", page)
+    assert _shown("Primero, tu red social", page)
 
 
 def test_a_failed_read_of_the_businesses_is_a_retry_never_an_empty_list() -> None:
