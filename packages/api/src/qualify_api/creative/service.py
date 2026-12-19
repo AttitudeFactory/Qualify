@@ -711,8 +711,12 @@ class ContentRepository(Protocol):
     ) -> DraftRecord | None: ...
 
     def live_tries(
-        self, *, tenant_id: UUID, brand_id: UUID, since: datetime, lock: bool = False
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
     ) -> tuple[tuple[DraftRecord, ContentBrief], ...]: ...
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]: ...
 
     def adopt_tries(
         self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
@@ -1170,14 +1174,12 @@ class PostgresContentRepository:
             return _draft_record(row) if row is not None else None
 
     def live_tries(
-        self, *, tenant_id: UUID, brand_id: UUID, since: datetime, lock: bool = False
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
     ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
         """m-25205601: the brand's tries still worth reusing — made (or being made) since
-        `since`, with their files — newest first, each with the brief it was made from.
-        `lock` (the adoption, D10): the draft rows are locked `FOR UPDATE` until the
-        transaction ends, so the worker finishing or failing one waits for «Crear»."""
+        `since`, with their files — newest first, each with the brief it was made from."""
         with tenant_session(tenant_id) as session:
-            query = (
+            rows = session.execute(
                 select(orm.ContentDraft, orm.ContentBrief)
                 .join(orm.ContentBrief, orm.ContentBrief.id == orm.ContentDraft.brief_id)
                 .where(
@@ -1190,11 +1192,34 @@ class PostgresContentRepository:
                     orm.ContentDraft.part_removed_at.is_(None),
                 )
                 .order_by(orm.ContentDraft.created_at.desc(), orm.ContentDraft.id)
-            )
-            if lock:
-                query = query.with_for_update(of=orm.ContentDraft)
-            rows = session.execute(query).all()
+            ).all()
             return tuple((_draft_record(d), brief_from_row(b)) for d, b in rows)
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """m-25205601 (D10): lock `FOR UPDATE` ONLY the chosen tries (`ids`), checking again
+        under the lock that each is still live — loose, `drafting` or `generated`, made since
+        `since`, files kept. The ids that are returned are the ones that may be adopted; the
+        worker finishing or failing one of them waits for this transaction."""
+        if not ids:
+            return frozenset()
+        with tenant_session(tenant_id) as session:
+            found = session.scalars(
+                select(orm.ContentDraft.id)
+                .where(
+                    orm.ContentDraft.id.in_(list(ids)),
+                    orm.ContentDraft.brand_id == brand_id,
+                    orm.ContentDraft.try_key.is_not(None),
+                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm.ContentDraft.status.in_((DRAFTING, GENERATED)),
+                    orm.ContentDraft.created_at >= since,
+                    orm.ContentDraft.media_purged_at.is_(None),
+                    orm.ContentDraft.part_removed_at.is_(None),
+                )
+                .with_for_update()
+            ).all()
+            return frozenset(found)
 
     def adopt_tries(
         self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]

@@ -470,7 +470,7 @@ def test_a_try_of_another_part_gets_another_fingerprint() -> None:
 
 
 def test_ttl_is_seven_days() -> None:
-    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=7)
+    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=5)
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +643,7 @@ def test_failed_clip_gives_back_adopted_try_once() -> None:
 
 
 def test_expired_try_not_adopted_and_kept_charged() -> None:
-    """Case 9 (D9): after its 7 days a try is not taken — «Crear» makes the part anew — and
+    """Case 9 (D9): after its 5 days a try is not taken — «Crear» makes the part anew — and
     nothing is given back for it: the owner got the video."""
     world = _world()
     tried = _try(world)
@@ -699,12 +699,62 @@ def test_a_try_is_taken_by_one_part_only() -> None:
 
 
 def test_a_try_taken_meanwhile_rolls_the_create_back() -> None:
-    """D10: fewer rows turned than chosen (another «Crear» took it first) is a
-    `CheckpointError`, never a half adoption."""
-    from qualify_api.creative.queue_dispatch import CheckpointError
-
+    """D10: fewer rows turned than chosen (another «Crear» took it first) is a refusal
+    (`ai_part_try_taken`, «Vuelve a tocar «Crear»»), never a half adoption."""
     world = _world()
     tried = _try(world)
     world.repo.stolen.add(tried.draft_id)
-    with pytest.raises(CheckpointError):
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _create(world)
+    assert refused.value.code == cap.AI_PART_TRY_TAKEN == "ai_part_try_taken"
+    assert "Vuelve a tocar" in refused.value.owner_message
+
+
+def test_the_dollar_cap_counts_only_the_parts_not_adopted() -> None:
+    """The cap of the month's dollars: an adopted part makes no new call to the provider, so
+    a «Crear» that only fits because one part is a try passes; the same «Crear» without the
+    try is refused before anything is charged."""
+    from qualify_api.creative.parts import PartsService
+
+    world = _world()
+    tried = _try(world)
+    one = PartsService(world.content).estimated_usd([_brief_of(world, tried.draft_id)])
+    budget = BudgetState(remaining_usd=one * Decimal("1.5"), hard_stop=True)
+    world.repo.budget = budget
+    made = _create(world)
+    assert tried.draft_id in made.part_ids and len(made.part_ids) == 2
+    fresh = _world()
+    fresh.repo.budget = budget
+    with pytest.raises(PartsOverBudget):
+        _create(fresh)
+    _nothing_written(fresh)
+
+
+def test_the_same_try_key_after_its_try_was_adopted_is_refused() -> None:
+    """A `try_key` whose try is a part of a Clip is spent: asking again is refused
+    (`ai_part_try_adopted`), nothing charged or sent."""
+    world = _world()
+    key = uuid4()
+    tried = _try(world, try_key=key)
+    _create(world)
+    rows, calls = dict(_price_rows(world)), list(world.dispatcher.calls)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _try(world, try_key=key)
+    assert refused.value.code == cap.AI_PART_TRY_ADOPTED == "ai_part_try_adopted"
+    assert refused.value.owner_message == "Esta prueba ya está en tu video."
+    assert _price_rows(world).keys() == rows.keys() and world.dispatcher.calls == calls
+    assert world.repo.drafts[tried.draft_id].parent_draft_id is not None
+
+
+@pytest.mark.parametrize(("days", "adopted"), [(4.9, True), (5.1, False)])
+def test_a_try_is_adopted_only_under_five_days(days: float, adopted: bool) -> None:
+    """Deivid, 2026-12-19: two days of margin under the provider's 7-day draft window — at
+    4.9 days «Crear» takes the try; at 5.1 it makes the part anew and charges it."""
+    world = _world()
+    tried = _try(world)
+    created = world.repo.drafts[tried.draft_id].created_at
+    world.clock[0] = created + timedelta(days=days)
+    made = _create(world)
+    assert (tried.draft_id in made.part_ids) is adopted
+    assert len(_price_rows(world)) == (3 if adopted else 4)
+    assert cap.CLIP_AI_PART_TRY_TTL == timedelta(days=5)

@@ -189,7 +189,9 @@ class ClipWithAiParts:
 #: m-25205601 «Probar esta parte» (ADR 50 §13): how long a try waits to be used by its Clip,
 #: from its own creation — after it the try is no longer adopted (and nothing is given back:
 #: the owner got the video). Its files are purged with the retention's 90 days.
-CLIP_AI_PART_TRY_TTL = timedelta(days=7)
+#: 2 days of margin under the provider's 7-day draft window (`DRAFT_TTL_SECONDS`), so an adopted
+#: try can still go to 1080p — Deivid, 2026-12-19
+CLIP_AI_PART_TRY_TTL = timedelta(days=5)
 
 #: A try of a part that follows another AI part («Sigue a la anterior») is not available
 #: yet: it is chained to the try of the part before it (PR 3 of m-25205601). Internal code,
@@ -199,6 +201,14 @@ AI_PART_TRY_CHAIN_PENDING_TEXT = (
     "Por ahora no se puede probar una parte que sigue a otra parte con IA. "
     "Pruébala al crear tu video."
 )
+
+
+#: m-25205601 (PR 2): «Crear» found its try taken by another «Crear» made at the same time,
+#: and the same `try_key` asked again once its try is a part of a Clip.
+AI_PART_TRY_TAKEN = "ai_part_try_taken"
+AI_PART_TRY_TAKEN_TEXT = "Otra creación usó esta prueba al mismo tiempo. Vuelve a tocar «Crear»."
+AI_PART_TRY_ADOPTED = "ai_part_try_adopted"
+AI_PART_TRY_ADOPTED_TEXT = "Esta prueba ya está en tu video."
 
 
 @dataclass(frozen=True)
@@ -1157,7 +1167,6 @@ class ClipAiPartsService(ClipAvatarService):
         )
         inputs, clip_brief = prepared_parts.inputs, prepared_parts.clip_brief
         prepared = list(prepared_parts.prepared)
-        self._refuse_over_budget(tenant_id, brand_id, [c for _, c, _, _ in prepared])
         prices = [weight_for(stamped) for _, stamped, _, _ in prepared]
         blocks = self._prepare_blocks(tenant_id, brand_id, clip_brief, placements)
         block_prices = [weight_for(stamped) for stamped, _, _ in blocks]
@@ -1182,7 +1191,13 @@ class ClipAiPartsService(ClipAvatarService):
             # locked (`FOR UPDATE`) under the business's lock — what they cost was paid
             adopting = self._adoptable_tries(tenant_id, brand_id, brief, prepared, prices)
             creations = self._content.creations
-            # (D11) what is charged and checked is what is NOT adopted
+            # (D11) what is charged and checked is what is NOT adopted — the dollar cap too:
+            # an adopted part makes no new call to the provider
+            self._refuse_over_budget(
+                tenant_id,
+                brand_id,
+                [stamped for n, (_, stamped, _, _) in enumerate(prepared) if n not in adopting],
+            )
             charges_needed = [
                 *(price for n, price in enumerate(prices) if n not in adopting),
                 *block_prices,
@@ -1469,9 +1484,8 @@ class ClipAiPartsService(ClipAvatarService):
         if not wanted:
             return {}
         since = self._clock() - CLIP_AI_PART_TRY_TTL
-        live = self._content.repository.live_tries(
-            tenant_id=tenant_id, brand_id=brand_id, since=since, lock=True
-        )
+        repo = self._content.repository
+        live = repo.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
         tried = [(r, s, self._fingerprint_of(r, s)) for r, s in live]
         taken: set[UUID] = set()
         chosen: dict[int, tuple[Any, ContentBrief]] = {}
@@ -1481,7 +1495,12 @@ class ClipAiPartsService(ClipAvatarService):
                     chosen[n] = (record, stored)
                     taken.add(record.id)
                     break
-        return chosen
+        # lock only the chosen ones, and check them again under the lock: one that moved
+        # since the read (failed, purged, taken) is made anew instead
+        still = repo.lock_tries(
+            tenant_id=tenant_id, brand_id=brand_id, ids=sorted(taken), since=since
+        )
+        return {n: pair for n, pair in chosen.items() if pair[0].id in still}
 
     def _adopt_tries(
         self,
@@ -1493,13 +1512,12 @@ class ClipAiPartsService(ClipAvatarService):
     ) -> None:
         """m-25205601 (D10, D11): the chosen tries become parts of the Clip, in their places,
         ALL in one `UPDATE … FROM (VALUES …) RETURNING` — every one or none: fewer rows back
-        than asked (another «Crear» took one) is a `CheckpointError`, and the whole
+        than asked (another «Crear» took one) is `ClipAiPartsRefused("ai_part_try_taken")`, and the
+        whole
         transaction rolls back. A try whose place on the timeline changed first gets its
         brief rewritten with the new `media.part.index` (what `replace_brief` does for a
         part's new version), so `check_part_link` holds once it has a parent. Under the
         business's lock, inside the «Crear» transaction."""
-        from qualify_api.creative.queue_dispatch import CheckpointError  # noqa: PLC0415
-
         if not adopting:
             return
         repo = self._content.repository
@@ -1521,10 +1539,18 @@ class ClipAiPartsService(ClipAvatarService):
             places.append((record.id, slot))
         taken = repo.adopt_tries(tenant_id=tenant_id, clip_id=clip_id, places=places)
         if taken != {draft_id for draft_id, _ in places}:
-            raise CheckpointError("a try was taken by another «Crear» while this one was written")
+            raise ClipAiPartsRefused(
+                AI_PART_TRY_TAKEN, AI_PART_TRY_TAKEN_TEXT, raw="a try was taken meanwhile"
+            )
 
     def _tried(self, tenant_id: UUID, record: Any) -> AiPartTry:
-        """The try an earlier call with the same key made, as `AiPartTry`."""
+        """The try an earlier call with the same key made, as `AiPartTry`. Once a Clip took it
+        (it has a parent) the key is spent: `ClipAiPartsRefused("ai_part_try_adopted")`,
+        nothing charged or sent."""
+        if getattr(record, "parent_draft_id", None) is not None:
+            raise ClipAiPartsRefused(
+                AI_PART_TRY_ADOPTED, AI_PART_TRY_ADOPTED_TEXT, raw=f"try {record.id} adopted"
+            )
         stored = self._content.repository.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         fingerprint = ""
         if stored is not None and stored.media.part is not None:
@@ -1747,6 +1773,10 @@ def refuse_ai_parts_approval(store: AiPartsStore, *, tenant_id: UUID, clip_id: U
 
 
 __all__ = [
+    "AI_PART_TRY_ADOPTED",
+    "AI_PART_TRY_ADOPTED_TEXT",
+    "AI_PART_TRY_TAKEN",
+    "AI_PART_TRY_TAKEN_TEXT",
     "AI_PART_TRY_CHAIN_PENDING",
     "AI_PART_TRY_CHAIN_PENDING_TEXT",
     "CLIP_AI_PART_TRY_TTL",

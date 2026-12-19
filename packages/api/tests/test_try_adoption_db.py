@@ -444,3 +444,23 @@ def test_approve_clip_with_adopted_try(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _count(tenant, CHARGES, d=world["tried"].draft_id) == 1
     assert _final_jobs(tenant, made).keys() >= set(made.part_ids)
     _ = _everything_made  # imported for the mixed suite's helpers (kept together)
+
+
+def test_only_the_chosen_tries_are_locked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D10: `lock_tries` locks the chosen ids only and checks them again under the lock —
+    one that failed meanwhile, or that is not loose, is not returned."""
+    world = _world(monkeypatch)
+    tenant, brand = world["tenant"], world["brand"]
+    brief = _two(brand, tenant)
+    one, two = _try(world, brief, entry_at=0), _try(world, brief, entry_at=1)
+    repo = PostgresContentRepository()
+    since = datetime.now(UTC) - timedelta(days=7)
+    ids = [one.draft_id, two.draft_id]
+    assert repo.lock_tries(tenant_id=tenant, brand_id=brand, ids=ids, since=since) == set(ids)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'failed' WHERE id = :d"), {"d": two.draft_id}
+        )
+    assert repo.lock_tries(tenant_id=tenant, brand_id=brand, ids=ids, since=since) == {one.draft_id}
+    assert repo.lock_tries(tenant_id=uuid4(), brand_id=brand, ids=ids, since=since) == set()
+    assert repo.lock_tries(tenant_id=tenant, brand_id=brand, ids=[], since=since) == set()

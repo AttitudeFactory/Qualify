@@ -135,7 +135,7 @@ class BlockRepo(InMemoryRepository):
         #: m-25205601 (0195): the unique `(tenant_id, try_key)` index
         self.tries: dict[UUID, UUID] = {}
         self.inserts = 0
-        #: m-25205601 PR 2: `live_tries(lock=True)` calls, `adopt_tries` calls, and the
+        #: m-25205601 PR 2: `lock_tries` rows, `adopt_tries` calls, and the
         #: tries another «Crear» took between the lock and the UPDATE
         self.locked = 0
         self.adopt_calls = 0
@@ -193,9 +193,8 @@ class BlockRepo(InMemoryRepository):
         return found if found is not None and found.brand_id == brand_id else None
 
     def live_tries(
-        self, *, tenant_id: UUID, brand_id: UUID, since: datetime, lock: bool = False
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
     ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
-        self.locked += lock
         live = [
             (draft, self.briefs[draft.brief_id])
             for draft in self.drafts.values()
@@ -206,6 +205,16 @@ class BlockRepo(InMemoryRepository):
             and draft.created_at >= since
         ]
         return tuple(sorted(live, key=lambda pair: pair[0].created_at, reverse=True))
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """`FOR UPDATE` of the chosen tries only, checked again under the lock."""
+        self.locked += len(ids)
+        again = {
+            d.id for d, _ in self.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
+        }
+        return frozenset(i for i in ids if i in again)
 
     def adopt_tries(
         self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
