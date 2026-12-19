@@ -1,0 +1,376 @@
+"""Migration 0196 (m-25362553): `whatsapp_flows` — grants per real role, RLS, the checks and
+`PostgresFlowRepository` through the production doors. Same method as
+`test_whatsapp_marketing_schema_db.py`. Every Flow gets fresh ids, so a database that keeps
+data between runs does not collide.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from dataclasses import replace
+from uuid import UUID, uuid4
+
+import pytest
+from psycopg.errors import CheckViolation, ForeignKeyViolation, InsufficientPrivilege
+from qualify_shared.db.admin import admin_session
+from qualify_shared.db.config import admin_dsn, app_dsn, credential_dsn, webhook_worker_dsn
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.tenancy.models import Tenant, User
+from qualify_api.whatsapp.flows import FlowRecord, PostgresFlowRepository
+from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+
+pytestmark = pytest.mark.db
+
+TENANT = UUID("a0000000-0000-4000-8000-000025362553")
+OTHER_TENANT = UUID("a0000000-0000-4000-8000-000025362554")
+_FLOW_JSON = {"version": "7.3", "screens": [{"id": "WELCOME", "layout": {"children": []}}]}
+
+_ROLE_DSNS = {
+    "app": app_dsn,
+    "admin": admin_dsn,
+    "worker": webhook_worker_dsn,
+    "credential": credential_dsn,
+}
+_INSERT = (
+    "INSERT INTO whatsapp_flows (tenant_id, waba_id, meta_flow_id, name, category, "
+    "pipeline_version) SELECT gen_random_uuid(), 'w', 'f', 'n', 'OTHER', 'v1' WHERE false"
+)
+
+
+@pytest.fixture(scope="module")
+def engines() -> Iterator[dict[str, Engine]]:
+    built = {name: create_engine(dsn()) for name, dsn in _ROLE_DSNS.items()}
+    built["owner"] = create_engine(os.environ["QUALIFY_MIGRATION_DSN"])
+    try:
+        yield built
+    finally:
+        for engine in built.values():
+            engine.dispose()
+
+
+def _attempt(engine: Engine, sql: str) -> str:
+    with engine.connect() as conn:
+        trans = conn.begin()
+        try:
+            conn.execute(text(sql))
+            return "ok"
+        except DBAPIError as exc:
+            if isinstance(exc.orig, InsufficientPrivilege):
+                return "denied"
+            raise
+        finally:
+            trans.rollback()
+
+
+# --- grants ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM whatsapp_flows LIMIT 1",
+        _INSERT,
+        "UPDATE whatsapp_flows SET flow_json = flow_json WHERE false",
+    ],
+)
+def test_app_selects_inserts_and_updates(engines, sql: str) -> None:
+    assert _attempt(engines["app"], sql) == "ok"
+
+
+def test_nobody_deletes(engines) -> None:
+    for role in ("app", "admin", "worker", "credential"):
+        assert _attempt(engines[role], "DELETE FROM whatsapp_flows WHERE false") == "denied", role
+
+
+def test_admin_reads_only(engines) -> None:
+    assert _attempt(engines["admin"], "SELECT * FROM whatsapp_flows LIMIT 1") == "ok"
+    assert _attempt(engines["admin"], _INSERT) == "denied"
+    assert _attempt(engines["admin"], "UPDATE whatsapp_flows SET name = name WHERE false") == (
+        "denied"
+    )
+
+
+@pytest.mark.parametrize("role", ["worker", "credential"])
+def test_worker_and_credential_are_denied_everything(engines, role: str) -> None:
+    assert _attempt(engines[role], "SELECT 1 FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], _INSERT) == "denied"
+    assert _attempt(engines[role], "UPDATE whatsapp_flows SET name = name WHERE false") == (
+        "denied"
+    )
+
+
+def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
+    with engines["owner"].connect() as conn:
+        table_level = {
+            (r.grantee, r.privilege_type)
+            for r in conn.execute(
+                text(
+                    "SELECT grantee, privilege_type FROM information_schema.role_table_grants "
+                    "WHERE table_name = 'whatsapp_flows' "
+                    "AND grantee LIKE 'qualify_%' AND grantee <> 'qualify_owner'"
+                )
+            )
+        }
+        column_level = {
+            (r.grantee, r.privilege_type, r.column_name)
+            for r in conn.execute(
+                text(
+                    "SELECT grantee, privilege_type, column_name "
+                    "FROM information_schema.column_privileges "
+                    "WHERE table_name = 'whatsapp_flows' "
+                    "AND grantee LIKE 'qualify_%' AND grantee <> 'qualify_owner'"
+                )
+            )
+        }
+    assert table_level == {
+        ("qualify_app", "SELECT"),
+        ("qualify_app", "INSERT"),
+        ("qualify_app", "UPDATE"),
+        ("qualify_admin", "SELECT"),
+    }
+    # Every column privilege is the expansion of a table-level one: no column-only grant.
+    assert {row for row in column_level if row[:2] not in table_level} == set()
+
+
+def test_rls_is_enabled_forced_and_the_policy_is_the_house_one(engines) -> None:
+    with engines["owner"].connect() as conn:
+        flags = conn.execute(
+            text(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname = 'whatsapp_flows' AND relkind = 'r'"
+            )
+        ).one()
+        policies = conn.execute(
+            text(
+                "SELECT policyname, qual, with_check FROM pg_policies "
+                "WHERE tablename = 'whatsapp_flows'"
+            )
+        ).all()
+    assert tuple(flags) == (True, True)
+    assert [p.policyname for p in policies] == ["tenant_isolation"]
+    assert "NULLIF" in policies[0].qual.upper()
+    assert "NULLIF" in policies[0].with_check.upper()
+
+
+# --- behaviour with real rows ---------------------------------------------------------------
+
+
+def _ensure_tenant(session, tenant_id: UUID, name: str) -> None:
+    if session.get(Tenant, tenant_id) is None:
+        session.add(
+            Tenant(id=tenant_id, name=name, country="CO", timezone="America/Bogota", currency="COP")
+        )
+        session.flush()
+
+
+def _seed_number(tenant_id: UUID, platform_app_id: UUID, user_id: UUID, waba: str) -> UUID:
+    with tenant_session(tenant_id) as session:
+        conn = SocialConnection(
+            tenant_id=tenant_id,
+            platform_app_id=platform_app_id,
+            platform="whatsapp",
+            account_type="waba_phone_number",
+            external_account_id=f"wa-{uuid4()}",
+            linked_page_id=None,
+            granted_scopes=["whatsapp_business_messaging"],
+            status="pending",
+            access_posture="development",
+            current_credential_version=0,
+            connected_by_user_id=user_id,
+        )
+        session.add(conn)
+        session.flush()
+        phone = WhatsAppPhoneNumber(
+            tenant_id=tenant_id,
+            connection_id=conn.id,
+            waba_id=waba,
+            phone_number_id=f"pn-{uuid4()}",
+            display_phone_number="+57 300 000 0000",
+        )
+        session.add(phone)
+        session.flush()
+        return phone.id
+
+
+@pytest.fixture
+def seeded() -> dict[str, UUID | str]:
+    """Two tenants, each with a user and a WhatsApp number on its own WABA."""
+    with admin_session() as session:
+        _ensure_tenant(session, TENANT, "t-flows-a")
+        _ensure_tenant(session, OTHER_TENANT, "t-flows-b")
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        user_a = User(tenant_id=TENANT, email=f"a-{uuid4()}@flows.co", display_name="A")
+        user_b = User(tenant_id=OTHER_TENANT, email=f"b-{uuid4()}@flows.co", display_name="B")
+        session.add_all([app, user_a, user_b])
+        session.flush()
+        app_id, user_a_id, user_b_id = app.id, user_a.id, user_b.id
+    waba_a, waba_b = f"waba-{uuid4()}", f"waba-{uuid4()}"
+    return {
+        "user_a": user_a_id,
+        "user_b": user_b_id,
+        "waba_a": waba_a,
+        "waba_b": waba_b,
+        "phone_a": _seed_number(TENANT, app_id, user_a_id, waba_a),
+        "phone_b": _seed_number(OTHER_TENANT, app_id, user_b_id, waba_b),
+    }
+
+
+def _flow(tenant_id: UUID, waba: str, **overrides) -> FlowRecord:
+    base = FlowRecord(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        waba_id=waba,
+        meta_flow_id=f"meta-{uuid4()}",
+        name="Contacto",
+        category="LEAD_GENERATION",
+        pipeline_version="flows-v1",
+    )
+    return replace(base, **overrides)
+
+
+repo = PostgresFlowRepository()
+
+
+def test_save_round_trip_and_second_save_keeps_the_first_identity(seeded) -> None:
+    first = repo.save(
+        _flow(
+            TENANT,
+            seeded["waba_a"],
+            phone_number_row_id=seeded["phone_a"],
+            created_by_user_id=seeded["user_a"],
+        )
+    )
+    assert first.status == "DRAFT"
+    assert (first.flow_json, first.json_version, first.validation_errors) == (None, None, [])
+    assert first.created_at is not None and first.updated_at is not None
+    assert repo.get(tenant_id=TENANT, flow_id=first.id) == first
+
+    second = repo.save(
+        replace(
+            first,
+            id=uuid4(),
+            phone_number_row_id=None,
+            created_by_user_id=None,
+            waba_id="other",
+            name="Contacto v2",
+            category="OTHER",
+            status="PUBLISHED",
+            json_version="7.3",
+            flow_json=_FLOW_JSON,
+            validation_errors=[{"error": "X"}],
+            pipeline_version="flows-v2",
+        )
+    )
+    assert (second.id, second.waba_id, second.phone_number_row_id) == (
+        first.id,
+        seeded["waba_a"],
+        seeded["phone_a"],
+    )
+    assert (second.created_by_user_id, second.created_at) == (
+        seeded["user_a"],
+        first.created_at,
+    )
+    assert (second.name, second.category, second.status, second.pipeline_version) == (
+        "Contacto v2",
+        "OTHER",
+        "PUBLISHED",
+        "flows-v2",
+    )
+    assert (second.json_version, second.flow_json) == ("7.3", _FLOW_JSON)
+    assert second.validation_errors == [{"error": "X"}]
+    assert second.updated_at > first.updated_at
+    assert len(repo.list(tenant_id=TENANT, waba_id=seeded["waba_a"])) == 1
+
+
+def test_list_is_ordered_and_filtered_by_waba(seeded) -> None:
+    b = repo.save(_flow(TENANT, seeded["waba_a"], name="B"))
+    a = repo.save(_flow(TENANT, seeded["waba_a"], name="A"))
+    repo.save(_flow(TENANT, seeded["waba_b"], name="elsewhere"))
+    assert [r.id for r in repo.list(tenant_id=TENANT, waba_id=seeded["waba_a"])] == [a.id, b.id]
+    assert {r.id for r in repo.list(tenant_id=TENANT)} >= {a.id, b.id}
+
+
+def test_set_status(seeded) -> None:
+    flow = repo.save(_flow(TENANT, seeded["waba_a"], json_version="7.3", flow_json=_FLOW_JSON))
+    assert repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED") is True
+    after = repo.get(tenant_id=TENANT, flow_id=flow.id)
+    assert after is not None
+    assert after.status == "PUBLISHED"
+    assert after.updated_at > flow.updated_at
+    assert repo.set_status(tenant_id=TENANT, flow_id=uuid4(), status="BLOCKED") is False
+    with pytest.raises(ValueError):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="published")
+    assert repo.get(tenant_id=TENANT, flow_id=flow.id) == after
+
+
+def test_another_tenant_cannot_read_list_set_status_or_overwrite(seeded) -> None:
+    mine = repo.save(_flow(OTHER_TENANT, seeded["waba_b"], name="Mine"))
+
+    assert repo.get(tenant_id=TENANT, flow_id=mine.id) is None
+    assert repo.list(tenant_id=TENANT, waba_id=seeded["waba_b"]) == []
+    assert repo.set_status(tenant_id=TENANT, flow_id=mine.id, status="BLOCKED") is False
+    with pytest.raises(DBAPIError):
+        repo.save(
+            _flow(
+                TENANT,
+                seeded["waba_a"],
+                meta_flow_id=mine.meta_flow_id,
+                name="Hijacked",
+                status="PUBLISHED",
+                json_version="7.3",
+                flow_json=_FLOW_JSON,
+            )
+        )
+    assert repo.get(tenant_id=OTHER_TENANT, flow_id=mine.id) == mine
+
+
+def test_no_tenant_context_sees_no_rows(engines, seeded) -> None:
+    repo.save(_flow(TENANT, seeded["waba_a"]))
+    with engines["app"].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM whatsapp_flows")).scalar_one() == 0
+
+
+def test_a_number_of_another_tenant_is_refused(seeded) -> None:
+    with pytest.raises(IntegrityError) as exc:
+        repo.save(_flow(TENANT, seeded["waba_a"], phone_number_row_id=seeded["phone_b"]))
+    assert isinstance(exc.value.orig, ForeignKeyViolation)
+    assert "fk_wa_flow_phone_tenant" in str(exc.value.orig)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "constraint"),
+    [
+        (
+            {"status": "ARCHIVED", "json_version": "7.3", "flow_json": _FLOW_JSON},
+            "ck_wa_flow_status",
+        ),
+        ({"status": "PUBLISHED"}, "ck_wa_flow_published_json"),
+        ({"json_version": "7.3"}, "ck_wa_flow_json_pair"),
+        ({"flow_json": _FLOW_JSON}, "ck_wa_flow_json_pair"),
+        ({"flow_json": ["not", "an", "object"], "json_version": "7.3"}, "ck_wa_flow_json_object"),
+        ({"validation_errors": {"a": 1}}, "ck_wa_flow_errors_array"),
+        ({"name": "  "}, "ck_wa_flow_name_not_blank"),
+        ({"category": ""}, "ck_wa_flow_category_not_blank"),
+        ({"pipeline_version": " "}, "ck_wa_flow_pipeline_not_blank"),
+    ],
+)
+def test_the_checks_refuse_what_they_name(seeded, overrides: dict, constraint: str) -> None:
+    with pytest.raises(IntegrityError) as exc:
+        repo.save(_flow(TENANT, seeded["waba_a"], **overrides))
+    assert isinstance(exc.value.orig, CheckViolation)
+    assert constraint in str(exc.value.orig)
+
+
+def test_set_status_without_json_is_refused_by_the_check(seeded) -> None:
+    draft = repo.save(_flow(TENANT, seeded["waba_a"]))
+    with pytest.raises(IntegrityError) as exc:
+        repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")
+    assert "ck_wa_flow_published_json" in str(exc.value.orig)
+    assert repo.get(tenant_id=TENANT, flow_id=draft.id) == draft

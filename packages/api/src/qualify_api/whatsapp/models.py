@@ -67,6 +67,8 @@ MEDIA_TYPES: tuple[str, ...] = (
 DOWNLOADABLE_MEDIA_TYPES: tuple[str, ...] = ("image", "audio", "video", "document", "sticker")
 # 0060 (WA-18/19/20).
 TEMPLATE_CATEGORIES: tuple[str, ...] = ("marketing", "utility", "authentication")
+# 0196 (m-25362553): the Flow statuses Meta reports, uppercase verbatim.
+FLOW_STATUSES: tuple[str, ...] = ("DRAFT", "PUBLISHED", "DEPRECATED", "THROTTLED", "BLOCKED")
 OPT_IN_SOURCES: tuple[str, ...] = ("lead_form", "menu", "import", "manual")
 CAMPAIGN_STATUSES: tuple[str, ...] = (
     "draft",
@@ -454,6 +456,72 @@ class WhatsAppTemplate(Base):
         JSONB, nullable=False, server_default=sql_now("'[]'::jsonb")
     )
     rejected_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
+
+
+class WhatsAppFlow(Base):
+    """The mirror of one WhatsApp Flow of a WABA (0196, m-25362553).
+
+    `meta_flow_id` is UNIQUE globally: Meta is called first, then the row is saved.
+    `flow_json` is the JSON last uploaded to Meta (the published one once `status` leaves
+    `DRAFT`) and `json_version` its version; both set or both NULL. `category` is Meta's
+    enum verbatim (not a closed CHECK); `status` is one of `FLOW_STATUSES`.
+    """
+
+    __tablename__ = "whatsapp_flows"
+    __table_args__ = (
+        UniqueConstraint("meta_flow_id", name="uq_wa_flow_meta_id"),
+        ForeignKeyConstraint(
+            ["phone_number_row_id", "tenant_id"],
+            ["whatsapp_phone_numbers.id", "whatsapp_phone_numbers.tenant_id"],
+            name="fk_wa_flow_phone_tenant",
+        ),
+        CheckConstraint("length(btrim(name)) > 0", name="ck_wa_flow_name_not_blank"),
+        CheckConstraint("length(btrim(category)) > 0", name="ck_wa_flow_category_not_blank"),
+        CheckConstraint(
+            "length(btrim(pipeline_version)) > 0", name="ck_wa_flow_pipeline_not_blank"
+        ),
+        CheckConstraint(f"status IN ({_sql_list(FLOW_STATUSES)})", name="ck_wa_flow_status"),
+        CheckConstraint(
+            "(flow_json IS NULL) = (json_version IS NULL)", name="ck_wa_flow_json_pair"
+        ),
+        CheckConstraint(
+            "status = 'DRAFT' OR flow_json IS NOT NULL", name="ck_wa_flow_published_json"
+        ),
+        CheckConstraint(
+            "flow_json IS NULL OR jsonb_typeof(flow_json) = 'object'", name="ck_wa_flow_json_object"
+        ),
+        CheckConstraint(
+            "jsonb_typeof(validation_errors) = 'array'", name="ck_wa_flow_errors_array"
+        ),
+        Index("ix_wa_flow_tenant", "tenant_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, server_default=sql_now("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    waba_id: Mapped[str] = mapped_column(Text, nullable=False)
+    phone_number_row_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    meta_flow_id: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=sql_now("'DRAFT'"))
+    json_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # `none_as_null`: Python None is SQL NULL, not JSON `null` (ck_wa_flow_json_object).
+    flow_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    validation_errors: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=sql_now("'[]'::jsonb")
+    )
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    pipeline_version: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
 
