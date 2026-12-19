@@ -88,6 +88,7 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
+from qualify_api.creative.pieces import top_level_piece
 
 logger = logging.getLogger(__name__)
 
@@ -832,10 +833,10 @@ class PostgresClipAvatarStore:
 
         with tenant_session(tenant_id) as session:
             counted = session.scalar(
-                text("""
+                text(f"""
                 SELECT count(*) FROM content_drafts p
                 JOIN content_briefs pb ON pb.id = p.brief_id
-                WHERE p.parent_draft_id IS NULL AND p.status = 'drafting' AND pb.kind = 'clip'
+                WHERE {top_level_piece("p")} AND p.status = 'drafting' AND pb.kind = 'clip'
                   AND jsonb_array_length(COALESCE(pb.media->'clip_avatar_plan', '[]'::jsonb)) > 0
                   AND EXISTS (
                     SELECT 1 FROM jsonb_array_elements(pb.media->'clip_avatar_plan') e

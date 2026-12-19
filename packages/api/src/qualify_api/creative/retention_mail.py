@@ -35,6 +35,7 @@ from qualify_api.creative.models import (
     ContentDraftWarningBatch,
     ImageAsset,
 )
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.creative.retention import Retention, RetentionState, retention_of
 from qualify_api.mail import Mailer, MailNotConfigured, MailRejected, OutgoingMail, default_mailer
 from qualify_api.mail.config import public_app_url
@@ -171,7 +172,7 @@ def _live_pieces(
         ContentDraft.tenant_id == tenant_id,
         ContentDraft.media_purged_at.is_(None),
         # VE-08: a part is kept and warned about with its video by parts, never alone
-        ContentDraft.parent_draft_id.is_(None),
+        orm_top_level_piece(ContentDraft),
     )
     if scope is not None:
         statement = statement.where(ContentDraft.id.in_(scope))

@@ -16,7 +16,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import func, not_, or_, select
+from sqlalchemy import ColumnElement, and_, func, not_, or_, select
 
 from qualify_api.creative.draft_mode import DRAFT_FINAL
 from qualify_api.creative.models import ContentBrief, ContentDraft, CopyVariant, ImageAsset
@@ -24,6 +24,28 @@ from qualify_api.creative.versions import visible_version
 
 #: How many files the picker offers — the most recent first.
 DEFAULT_PIECE_LIMIT = 60
+
+
+def top_level_piece(alias: str = "") -> str:
+    """m-25205601 (D3): the SQL condition of a draft the owner sees as a PIECE — no parent
+    (a part of a video by parts, a Clip's AI part, an avatar block or a scene is never a
+    piece on its own) and no `try_key` (a «Probar esta parte» draft is a loose AI part).
+    `alias` is the `content_drafts` alias in the query (`"d"` → `d.parent_draft_id IS NULL
+    AND d.try_key IS NULL`). Every list or counter the owner reads says it; the retention
+    purge and a Clip's root (`COALESCE(parent_draft_id, id)`) deliberately do not, so an
+    expired try is purged like any draft (`test_top_level_piece_guard.py` keeps the list)."""
+    prefix = f"{alias}." if alias else ""
+    return f"{prefix}parent_draft_id IS NULL AND {prefix}try_key IS NULL"
+
+
+#: `top_level_piece()` for a query that names `content_drafts` unaliased.
+TOP_LEVEL_PIECE = top_level_piece()
+
+
+def orm_top_level_piece(model: Any = ContentDraft) -> ColumnElement[bool]:
+    """`top_level_piece` as an ORM filter on `model` (`ContentDraft` or an alias of it)."""
+    return and_(model.parent_draft_id.is_(None), model.try_key.is_(None))
+
 
 #: m-24820142: a Seedance 2.5 video still at its 480p draft (`draft_mode.draft_pending`)
 #: is not offered: a carousel reusing it would carry a 480p video with no draft block
@@ -140,8 +162,9 @@ class DbPieceFiles:
                 ImageAsset.object_key.is_not(None),
                 ImageAsset.media_type.in_(("image", "video")),
                 ContentDraft.media_purged_at.is_(None),  # m-24828907
-                # VE-08: a part's files show inside its video by parts, never loose
-                ContentDraft.parent_draft_id.is_(None),
+                # VE-08: a part's files show inside its video by parts, never loose; a try
+                # (m-25205601) is no piece either
+                orm_top_level_piece(ContentDraft),
                 _NOT_A_PENDING_DRAFT,
                 visible_version(ImageAsset),
             )

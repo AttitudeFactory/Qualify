@@ -64,6 +64,7 @@ from qualify_api.creative.draft_mode import DRAFT_FAILED, DRAFT_READY, draft_exp
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_extend import extend_offset
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE
 from qualify_api.creative.pipeline import PipelineStore, current_preparation
 from qualify_api.creative.video_pipeline.recipe import BUILT_TRANSITIONS, DRAWN_TRANSITIONS
 
@@ -982,9 +983,9 @@ class DbPartJoins:
                 PipelineStore().fence(session, run)  # a lost lease never writes
             parent = (
                 session.execute(
-                    text("""
+                    text(f"""
                 SELECT revision, active_version_id, status FROM content_drafts
-                WHERE id = :p AND parent_draft_id IS NULL FOR UPDATE
+                WHERE id = :p AND {TOP_LEVEL_PIECE} FOR UPDATE
             """),
                     {"p": parent_id},
                 )

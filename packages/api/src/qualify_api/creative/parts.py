@@ -75,6 +75,7 @@ from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import PartWindowRefused
 from qualify_api.creative.part_extend import extend_available, release_next_extend
 from qualify_api.creative.part_join import PART_FINAL
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.queue_dispatch import queue_enabled
 from qualify_api.creative.service import (
     ContentService,
@@ -1101,12 +1102,12 @@ def open_parent_join(session: Session, parent_id: UUID) -> None:
     ACTIVE version — open (or dirty) the `join` run at its new revision so the worker
     joins them again for it. Only for a parent that already has parts."""
     session.execute(
-        text("""
+        text(f"""
         INSERT INTO creative_pipeline_runs AS r
             (tenant_id, draft_id, revision, phase, pipeline_version)
         SELECT p.tenant_id, p.id, p.revision, 'join', p.pipeline_version
         FROM content_drafts p JOIN content_briefs b ON b.id = p.brief_id
-        WHERE p.id = :parent AND p.parent_draft_id IS NULL AND b.kind = 'shot_video'
+        WHERE p.id = :parent AND {top_level_piece("p")} AND b.kind = 'shot_video'
           AND EXISTS (SELECT 1 FROM content_drafts c WHERE c.parent_draft_id = p.id)
         ON CONFLICT (tenant_id, draft_id, revision, phase)
         DO UPDATE SET dirty_version = r.dirty_version + 1
@@ -1122,13 +1123,13 @@ def open_parent_join_final(session: Session, draft_id: UUID) -> None:
     are there (`part_final.join_final`). `draft_id` is a part or the parent itself. In
     the caller's transaction; idempotent (the same row is only dirtied)."""
     session.execute(
-        text("""
+        text(f"""
         INSERT INTO creative_pipeline_runs AS r
             (tenant_id, draft_id, revision, phase, pipeline_version)
         SELECT p.tenant_id, p.id, p.revision, 'join_final', p.pipeline_version
         FROM content_drafts d
         JOIN content_drafts p ON p.tenant_id = d.tenant_id
-            AND p.id = COALESCE(d.parent_draft_id, d.id) AND p.parent_draft_id IS NULL
+            AND p.id = COALESCE(d.parent_draft_id, d.id) AND {top_level_piece("p")}
         WHERE d.id = :d
         ON CONFLICT (tenant_id, draft_id, revision, phase)
         DO UPDATE SET dirty_version = r.dirty_version + 1
