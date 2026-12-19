@@ -41,6 +41,23 @@ def queue_enabled() -> bool:
     return value == "queue"
 
 
+#: The generation queue is off (`QUALIFY_CREATIVE_DISPATCHER` is not `queue`, m-24993023):
+#: only the creative worker creates the parts, so a parent created now would wait forever.
+#: Nothing is created and nothing of the month is used. Shown by the screen too
+#: (`Qualify/reel_parts_vm.py` imports it from here).
+QUEUE_OFF_TEXT = (
+    "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde."
+)
+
+
+def queue_on_or_off() -> bool:
+    """`queue_enabled()` that fails closed: a malformed switch reads as the queue being off."""
+    try:
+        return queue_enabled()
+    except ValueError:
+        return False
+
+
 INLINE_WARNING = (
     f"{SWITCH} is inline: generation runs in request threads of this process and the parts "
     "of a video by parts are never created (that step only runs in creative-worker). "

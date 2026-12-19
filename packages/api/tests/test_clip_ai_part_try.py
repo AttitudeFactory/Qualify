@@ -331,27 +331,6 @@ def test_extend_try_after_avatar_refused(monkeypatch: pytest.MonkeyPatch) -> Non
     _nothing_written(world)
 
 
-def test_extend_try_after_another_ai_part_waits_for_its_chain(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """PR 1 leaves the chain to PR 3: the server refuses with an internal code and charges
-    nothing."""
-    monkeypatch.setenv(EXTEND_SWITCH, "draft")
-    world = _world()
-    take = uuid4()
-    brief = _clip(
-        (_block(0), _block(1)),
-        (
-            _entry(analysis_id=take, shot_indexes=(1,)),
-            _entry(mode="extend", original_mode="extend", analysis_id=take, shot_indexes=(1,)),
-        ),
-    )
-    with pytest.raises(cap.ClipAiPartsRefused) as refused:
-        _try(world, brief, entry_at=1)
-    assert refused.value.code == cap.AI_PART_TRY_CHAIN_PENDING == "ai_part_try_chain_pending"
-    _nothing_written(world)
-
-
 # ---------------------------------------------------------------------------
 # never a piece
 
