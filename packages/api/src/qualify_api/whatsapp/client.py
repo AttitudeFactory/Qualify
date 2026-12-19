@@ -1768,13 +1768,6 @@ class HttpWhatsAppClient:
 
     # -- message templates (WA-18) -------------------------------------------------------
 
-    def _templates_url(self, waba_id: str) -> str:
-        if not waba_id:
-            raise ValueError("waba_id must not be empty")
-        if self._waba_id is not None and waba_id != self._waba_id:
-            raise ValueError("waba_id does not match the WABA this client was built for")
-        return self._url(f"{waba_id}/message_templates")
-
     def _check_waba(self, waba_id: str) -> str:
         if not waba_id:
             raise ValueError("waba_id must not be empty")

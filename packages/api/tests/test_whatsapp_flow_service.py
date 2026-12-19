@@ -45,7 +45,7 @@ def secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class FakeFlowRepo:
-    """Upserts by `meta_flow_id` and keeps the first id, like `PostgresFlowRepository`."""
+    """Upserts by `meta_flow_id`, keeps the first id and status (as Postgres)."""
 
     def __init__(self) -> None:
         self.rows: dict[str, FlowRecord] = {}
@@ -58,7 +58,7 @@ class FakeFlowRepo:
     def save(self, record: FlowRecord) -> FlowRecord:
         stored = self.rows.get(record.meta_flow_id)
         if stored is not None:
-            record = replace(record, id=stored.id)
+            record = replace(record, id=stored.id, status=stored.status)
         self.rows[record.meta_flow_id] = record
         return record
 

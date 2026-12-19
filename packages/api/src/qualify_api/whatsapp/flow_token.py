@@ -10,7 +10,7 @@ in without trusting anything else in the payload.
 `QUALIFY_OAUTH_STATE_SECRET`, the same secret and the same rules as
 `catalog_sync/media_url.py`: missing, the development default or shorter than 32
 characters → `FlowTokenUnavailable` when signing, and `verify_flow_token` answers `None`.
-`flow` is OUR `whatsapp_flows.id` (Meta's create response carries no id to sign).
+`flow` is OUR `whatsapp_flows.id`: the customer's reply (`nfm_reply`) carries no Flow id.
 
 **Signed, not secret:** the customer's phone sees the ids inside the token. It proves
 Qualify issued it for that tenant/Flow/chat; it hides nothing.
