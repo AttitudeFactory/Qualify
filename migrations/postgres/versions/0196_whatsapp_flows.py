@@ -15,6 +15,7 @@ Decisions:
   is saved here, so a failed call leaves no row Meta never heard of. It is UNIQUE *globally*
   (`uq_wa_flow_meta_id`, not per tenant): one Flow belongs to one business even when several
   tenants share Qualify's own WABA, and a future `flows` webhook resolves the tenant by it.
+- **Meta takes a list of `categories`; Qualify always sends exactly one**, stored in `category`.
 - **A Flow belongs to the WABA**, not to a number. `phone_number_row_id` only records the
   number it was made from; composite FK to `whatsapp_phone_numbers(id, tenant_id)` (R2), so a
   number of another tenant is unbuildable.
@@ -103,6 +104,8 @@ def upgrade() -> None:
             name="fk_wa_flow_phone_tenant",
         ),
         sa.CheckConstraint("length(btrim(name)) > 0", name="ck_wa_flow_name_not_blank"),
+        sa.CheckConstraint("length(btrim(waba_id)) > 0", name="ck_wa_flow_waba_not_blank"),
+        sa.CheckConstraint("length(btrim(meta_flow_id)) > 0", name="ck_wa_flow_meta_id_not_blank"),
         sa.CheckConstraint("length(btrim(category)) > 0", name="ck_wa_flow_category_not_blank"),
         sa.CheckConstraint(
             "length(btrim(pipeline_version)) > 0", name="ck_wa_flow_pipeline_not_blank"

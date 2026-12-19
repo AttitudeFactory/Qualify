@@ -478,6 +478,8 @@ class WhatsAppFlow(Base):
             name="fk_wa_flow_phone_tenant",
         ),
         CheckConstraint("length(btrim(name)) > 0", name="ck_wa_flow_name_not_blank"),
+        CheckConstraint("length(btrim(waba_id)) > 0", name="ck_wa_flow_waba_not_blank"),
+        CheckConstraint("length(btrim(meta_flow_id)) > 0", name="ck_wa_flow_meta_id_not_blank"),
         CheckConstraint("length(btrim(category)) > 0", name="ck_wa_flow_category_not_blank"),
         CheckConstraint(
             "length(btrim(pipeline_version)) > 0", name="ck_wa_flow_pipeline_not_blank"
