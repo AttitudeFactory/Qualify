@@ -575,7 +575,7 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 
 **La marca del avatar todavía no llega al brief:** `script_suggested` y `script_prompt_version` de `AvatarBlockRequest` se aceptan, pero `block_brief` no los copia a ningún brief. Eso queda para el PR 3 (la pantalla).
 
-**`subject_key`:** la pantalla lo deriva estable, `uuid5(ns, f"{borrador_o_sesión}:{lugar}:{target}")`, uno por campo y el mismo en cada toque de ese campo. Una clave nueva en cada toque saltaría el tope de 30 por negocio (cada clave nueva tiene sus 10 propios); el `request_key`, en cambio, sí es nuevo en cada toque.
+**`subject_key`:** la pantalla lo deriva estable, `uuid5(ns, f"{borrador_o_sesión}:{lugar}:{target}")`, uno por campo y el mismo en cada toque de ese campo. Una clave nueva en cada toque saltaría el tope de 10 por texto (cada clave nueva tiene sus 10 propios); el de 30 por negocio se mantiene; el `request_key`, en cambio, sí es nuevo en cada toque.
 
 **Un caption aceptado en un Clip ya aprobado** (P3): se aplica con `edit_variant` y el Clip vuelve a «Por aprobar»; la pantalla lo avisa antes.
 

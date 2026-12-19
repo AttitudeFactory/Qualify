@@ -461,16 +461,39 @@ def test_a_figure_the_owner_gave_is_allowed_and_a_currency_symbol_is_not() -> No
     assert ct.invented_figure("Abrimos a las 7", "Abrimos temprano") == "7"
 
 
-def test_a_quantity_written_in_words_is_checked_like_a_digit() -> None:
+def test_a_quantity_written_in_words_is_checked_by_value() -> None:
     invented = "Hoy tienes treinta por ciento de descuento."
-    assert ct.invented_figure(invented, "Copa de mango") in {"ciento", "treinta"}
-    given = "Promoción: treinta por ciento de descuento"
-    assert ct.invented_figure(invented, given) == ""
-    assert ct.invented_figure("Cuesta veintidós mil pesos", "valen 22 000") != ""
-    assert ct.invented_figure("Ven con un amigo", "copa de mango") == ""  # the article is not one
+    assert ct.invented_figure(invented, "Copa de mango") == "30"
+    assert ct.invented_figure(invented, "Promoción: treinta por ciento de descuento") == ""
+    assert ct.invented_figure("Cuesta veintidós mil pesos", "Copa de mango") == "22000"
+    assert ct.invented_figure("Cuesta veintidós mil pesos", "valen 22 000") == ""
+    assert ct.invented_figure("Ahora cuarenta y cinco por ciento", "descuento de 40%") == "45"
     factory = FakeFactory(_avatar_response(invented, FITS, ""))
     service, _, _ = _service(factory)
     assert _suggest(service).texts == (FITS,)
+
+
+@pytest.mark.parametrize(
+    ("text", "owner"),
+    [
+        ("Dos por uno los martes", "2x1 los martes"),
+        ("Veinte por ciento de descuento", "Promoción 20% de descuento"),
+        ("Abrimos a las seis de la mañana", "Abrimos a las 6"),
+        ("Cuarenta y cinco por ciento", "descuento 45%"),
+        ("Ven con tus dos amigos", "Copa de mango"),
+        ("Entre los dos, escoge tu copa", "Copa de mango"),
+        ("Ven con un amigo", "Copa de mango"),
+    ],
+)
+def test_the_same_figure_in_words_or_digits_is_not_invented(text: str, owner: str) -> None:
+    assert ct.invented_figure(text, owner) == ""
+
+
+def test_figures_in_words_count_only_next_to_a_quantity_sign() -> None:
+    assert ct.invented_figure("Dos por uno hoy", "Copa de mango") == "2"
+    assert ct.invented_figure("Abrimos a las siete", "Copa de mango") == "7"
+    assert ct.invented_figure("Ven con dos amigas y tres primos", "Copa de mango") == ""
+    assert ct.invented_figure("Son quince pesos", "Copa de mango") == "15"
 
 
 def test_every_figure_invented_fails_and_counts() -> None:

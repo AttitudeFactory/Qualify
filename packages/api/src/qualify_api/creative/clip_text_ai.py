@@ -95,7 +95,7 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
     switch_on,
 )
-from qualify_api.creative.context_ai import _NUMBER_WORDS, _THOUSANDS, _amounts, _plain
+from qualify_api.creative.context_ai import _amounts, _plain
 from qualify_api.creative.suggestion_ledger import (
     CapReached,
     PostgresSuggestionLedger,
@@ -600,34 +600,101 @@ def normalize_text(raw: str, target: ClipTextTarget) -> str:
     return text
 
 
-_WORD_QUANTITY = re.compile(rf"\b(?:{_NUMBER_WORDS})\b")
-#: «un» and «uno» are the article and the pronoun far more often than a quantity.
-_NOT_QUANTITIES: Final = frozenset({"un", "uno"})
+_UNITS: Final[Mapping[str, int]] = {
+    "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+    "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17,
+    "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiun": 21, "veintiuno": 21,
+    "veintiuna": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
+    "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28,
+    "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+    "setenta": 70, "ochenta": 80, "noventa": 90, "cien": 100, "ciento": 100,
+    "doscientos": 200, "trescientos": 300, "cuatrocientos": 400, "quinientos": 500,
+    "seiscientos": 600, "setecientos": 700, "ochocientos": 800, "novecientos": 900,
+}  # fmt: skip
+_PERCENT = re.compile(r"\bpor\s+cien(?:to)?\b|%")
+_TOKENS = re.compile(r"[a-z]+|\d+|[%$]")
+_SIGN_AFTER: Final = frozenset(
+    {"%", "pesos", "peso", "dolares", "dolar", "usd", "cop", "uyu", "ves", "bolivares",
+     "euros", "horas", "hora", "gratis", "descuento", "x"}
+)  # fmt: skip
+_WEEKDAYS: Final = frozenset(
+    {"lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "sabados", "domingo",
+     "domingos", "lunes", "martes"}
+)  # fmt: skip
 
 
-def _quantity_words(plain_text: str) -> set[str]:
-    """The quantities written in words («treinta», «veinte», «quinientos»), without accents.
-    «mil» goes with the number before it (`_THOUSANDS`), which is one of these words."""
-    found = {m.group(0) for m in _WORD_QUANTITY.finditer(plain_text)}
-    found |= {
-        m.group(0) for m in _THOUSANDS.finditer(plain_text) if not re.search(r"\d", m.group(0))
-    }
-    return found - _NOT_QUANTITIES
+def _is_number(token: str) -> bool:
+    return token in _UNITS or token == "mil" or token.isdigit()
+
+
+def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
+    """The quantities written in words, as `(value, counts)`: «veintidós mil» is 22000,
+    «cuarenta y cinco» 45; «por ciento» is the percent sign, so its number is the one in
+    front. `counts` is whether the number sits next to a sign of a quantity or a price (a
+    percent, pesos or $, «mil», «x», «por uno», «de descuento», hours, «a las», a weekday,
+    «gratis»): «dos amigos» or «entre los dos» are not figures."""
+    tokens = _TOKENS.findall(_PERCENT.sub(" % ", plain_text.replace("$", " $ ")))
+    found: list[tuple[int, bool]] = []
+    i = 0
+    while i < len(tokens):
+        if (tokens[i] not in _UNITS and tokens[i] != "mil") or (
+            tokens[i] == "mil" and i and tokens[i - 1].isdigit()  # «22 mil»: `_amounts`'s
+        ):
+            i += 1
+            continue
+        j, total, current, has_mil = i, 0, 0, False
+        while j < len(tokens):
+            word = tokens[j]
+            if word == "mil":
+                total, current, has_mil = total + max(current, 1) * 1000, 0, True
+            elif word in _UNITS:
+                current += _UNITS[word]
+            elif (
+                word == "y"
+                and j > i
+                and j + 1 < len(tokens)
+                and 30 <= _UNITS.get(tokens[j - 1], 0) <= 90
+                and _UNITS.get(tokens[j - 1], 0) % 10 == 0
+                and 1 <= _UNITS.get(tokens[j + 1], 0) <= 9
+            ):
+                pass  # «cuarenta y cinco»
+            else:
+                break
+            j += 1
+        before, after = tokens[max(0, i - 2) : i], tokens[j : j + 2]
+        nxt = tokens[j + 1] if j + 1 < len(tokens) else ""
+        prev2 = tokens[i - 2] if i >= 2 else ""
+        counts = (
+            has_mil
+            or (after[:1] and after[0] in _SIGN_AFTER)
+            or (before[-1:] == ["$"])
+            or (after[:2] == ["de", "descuento"])
+            or (after[:1] == ["por"] and _is_number(nxt))
+            or (before[-1:] == ["por"] and _is_number(prev2))
+            or (before[-1:] == ["las"])
+            or bool({*before[-1:], *after[:1]} & _WEEKDAYS)
+        )
+        found.append((total + current, bool(counts)))
+        i = j
+    return found
 
 
 def invented_figure(text: str, owner_material: str) -> str:
     """A figure (in digits or in words) or a currency of `text` that is not in what the
-    owner gave, or ""."""
+    owner gave, or "". Values are compared, not spellings: «2x1» and «dos por uno», «20%»
+    and «veinte por ciento» are the same figures."""
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
-    known = _amounts(_plain(owner_material))
-    for amount in sorted(_amounts(_plain(text))):
+    plain_material = _plain(owner_material)
+    known = _amounts(plain_material) | {value for value, _ in _word_figures(plain_material)}
+    plain_text = _plain(text)
+    for amount in sorted(_amounts(plain_text)):
         if amount not in known:
             return str(amount)
-    known_words = _quantity_words(_plain(owner_material))
-    for word in sorted(_quantity_words(_plain(text))):
-        if word not in known_words:
-            return word
+    for value, counts in _word_figures(plain_text):
+        if counts and value not in known:
+            return str(value)
     return ""
 
 
