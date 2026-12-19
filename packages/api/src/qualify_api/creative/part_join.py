@@ -237,13 +237,22 @@ def part_span(params: Mapping[str, Any] | None) -> tuple[float, float | None]:
     generated = _number(part.get("generation_seconds"))
     if seconds is None or seconds <= 0:
         return 0.0, None
-    whole = generated if generated is not None and generated > 0 else None
+    # m-25205615: the length the file really has (measured when it was made) bounds the
+    # interval; a part made before it was measured falls back to the length it asked for
+    measured = _number(part.get("made_seconds"))
+    measured = measured if measured is not None and measured > 0 else None
+    # measured > asked (5.2 s for 5): keeps the asked (0, 5.0), on purpose, not the whole file
+    whole = measured if measured is not None else generated
+    whole = whole if whole is not None and whole > 0 else None
     trim_start, trim_end = _number(part.get("trim_start_s")), _number(part.get("trim_end_s"))
     shift = extend_offset(part)
     if shift > 0:
         # VE-13: the vendor handed back the previous part followed by the new stretch:
         # only the new stretch is kept, so no frame of the previous part shows twice
-        new = whole if whole is not None else seconds
+        if measured is not None and measured - shift > 0:
+            new = measured - shift  # the file holds the previous part first
+        else:
+            new = generated if generated is not None and generated > 0 else seconds
         if trim_start is not None and trim_end is not None and trim_end - trim_start >= _MIN_SPAN_S:
             end = min(trim_end, new)
             if end - trim_start >= _MIN_SPAN_S:
