@@ -243,7 +243,7 @@ def test_the_owners_clock_starts_when_the_part_failed_not_at_its_old_row(
 def _asset_of(tenant: UUID, part: UUID) -> tuple[UUID, dict[str, Any]]:
     with tenant_session(tenant) as session:
         row = session.execute(
-            text("SELECT id, params, updated_at FROM image_assets WHERE draft_id = :p"),
+            text("SELECT id, params FROM image_assets WHERE draft_id = :p"),
             {"p": part},
         ).one()
     return row.id, row.params

@@ -101,6 +101,9 @@ def _refused(
         (5.0, 4.0, "trim_out_of_range"),
         (2.0, 2.5, "trim_too_short"),
         (2.0, 2.0, "trim_too_short"),
+        (0.0, float("inf"), "trim_step"),
+        (float("-inf"), 4.0, "trim_step"),
+        (0.0, float("nan"), "trim_step"),
     ],
 )
 def test_the_trim_rules(start: float, end: float, code: str | None) -> None:
@@ -286,3 +289,36 @@ def test_a_mixed_clip_keeps_the_places_of_the_blocks_around_the_part() -> None:
         (s.key, s.start_s, s.end_s) for s in fresh.media.segments if s.key not in keys
     ] == others
     assert [s.key for s in fresh.media.segments] == [s.key for s in brief.media.segments]
+
+
+def _extend_params(**over: Any) -> dict[str, Any]:
+    return {"mode": "extend", "extend": {"output": "whole", "input_seconds": 4.0}, **over}
+
+
+def test_an_extend_part_without_a_measured_length_cannot_be_trimmed() -> None:
+    """The file holds the previous part first: `generation_seconds - shift` is a guess."""
+    world = _world()
+    made = _create(world)
+    for pid in made.part_ids:
+        _made(world, pid, 9.0, **_extend_params())
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    refused = _refused(world, made, 0.0, 2.0)
+    assert refused.code == "trim_unknown_length"
+    assert refused.owner_message == act.TRIM_UNKNOWN_LENGTH_TEXT
+
+
+def test_an_extend_part_with_a_measured_length_is_bounded_after_the_previous_part() -> None:
+    world = _world()
+    made = _create(world)
+    keys = [_made(world, pid, 9.0, made_seconds=9.0, **_extend_params()) for pid in made.part_ids]
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    assert _refused(world, made, 0.0, 5.5).code == "trim_out_of_range"  # 9 - 4 = 5 s usable
+    _trim(world, made, 0, 1.0, 4.0)
+    assert _stretch(world, made.clip_id, keys[0]) == (5.0, 8.0)  # shifted past the input
+
+
+def test_a_measured_length_longer_than_asked_keeps_what_was_asked_not_the_whole_file() -> None:
+    """Intentional (m-25205615): 5.2 s measured for 5 s asked plays `(0, 5.0)`."""
+    part = {"seconds": 5, "generation_seconds": 5, "made_seconds": 5.2, "mode": "reference"}
+    assert part_span({"part": part}) == (0.0, 5.0)
+    assert part_span({"part": {**part, "made_seconds": 5.0}}) == (0.0, None)

@@ -67,8 +67,9 @@ through the repository and `tenant_session` (RLS).
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -222,24 +223,30 @@ TRIM_APPROVED_TEXT = (
     "Crea un video nuevo si quieres otro corte."
 )
 TRIM_PART_NOT_READY_TEXT = "Esta parte todavía se está creando. Cuando termine, podrás recortarla."
-TRIM_PART_FAILED_TEXT = "Esta parte no salió bien, así que no se puede recortar. Rehazla primero."
+TRIM_PART_FAILED_TEXT = (
+    "Esta parte no salió bien, así que no se puede recortar. "
+    "Tócala en «Rehacer esta parte» y, cuando esté lista, recórtala."
+)
 TRIM_UNKNOWN_LENGTH_TEXT = (
-    "No pudimos medir esta parte, así que no se puede recortar. Rehazla para poder cortarla."
+    "No pudimos saber cuánto dura esta parte, así que no se puede recortar. "
+    "Si la rehaces con «Rehacer esta parte» (usa 1 vista previa), luego podrás recortarla."
 )
 TRIM_SPLIT_TEXT = (
-    "Esta parte aparece en varios pedazos de tu video, así que no se puede recortar. "
-    "Déjala en un solo pedazo e inténtalo de nuevo."
+    "Esta parte está repartida en varios tramos de tu video, así que no se puede recortar. "
+    "Quita los tramos que sobran y vuelve a intentarlo."
 )
-TRIM_STEP_TEXT = "Mueve los bordes de la parte de medio en medio segundo."
+TRIM_STEP_TEXT = "Mueve los bordes de la parte de medio segundo en medio segundo."
 TRIM_TOO_SHORT_TEXT = "La parte tiene que durar al menos 1 segundo."
 TRIM_TOO_LONG_TEXT = (
-    "Con ese corte tu video pasaría de 60 segundos. Acorta la parte o quita algo de tu video."
+    "Con ese corte tu video pasaría de 60 segundos. "
+    "Acorta esta parte o quita otra parte, una foto o un video."
 )
 
 
 def _trim_range_text(usable: float) -> str:
     shown = f"{usable:g}".replace(".", ",")
-    return f"El corte tiene que quedar dentro de lo que se creó: {shown} segundos."
+    unit = "segundo" if usable == 1 else "segundos"
+    return f"Esta parte dura {shown} {unit}. El corte tiene que quedar dentro de ese tiempo."
 
 
 #: m-25129407 (Deivid, 2026-11-27): the notice on a «Sigue a la anterior» part that
@@ -718,6 +725,14 @@ class ClipAiPartActions(ClipAiPartsService):
         seen = self._read(tenant_id, clip_id, part_id)
         if seen.row.removed:
             raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
+        if self._is_postgres():
+            # a Clip whose files the retention purge removed is never assembled again
+            from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+            from qualify_api.creative.parts import refuse_if_parent_purged  # noqa: PLC0415
+
+            with tenant_session(tenant_id) as session:
+                refuse_if_parent_purged(session, clip_id)
         if seen.phase != "made":
             raise ClipAiPartsRefused(
                 "clip_busy", TRIM_APPROVED_TEXT if seen.clip.status == APPROVED else CLIP_BUSY_TEXT
@@ -740,6 +755,9 @@ class ClipAiPartActions(ClipAiPartsService):
         made = made_seconds(video.params)
         part_meta = video.params.get("part")
         shift = extend_offset(part_meta if isinstance(part_meta, Mapping) else None)
+        measured = part_meta.get("made_seconds") if isinstance(part_meta, Mapping) else None
+        if shift > 0 and not (isinstance(measured, int | float) and measured > 0):
+            made = None  # the file holds the previous part first: only a measure tells the rest
         usable = None if made is None else made - shift
         if usable is None or usable < TRIM_MIN_S:
             raise ClipAiPartsRefused("trim_unknown_length", TRIM_UNKNOWN_LENGTH_TEXT)
@@ -761,6 +779,17 @@ class ClipAiPartActions(ClipAiPartsService):
             e, r = points[-1]
             points.append((e + before.output_seconds, r + after.output_seconds))
         resolved = _retimed(seen.brief, segments, points)
+        media = resolved.brief.media
+        derived = resolved.brief.model_copy(
+            update={
+                "media": media.model_copy(
+                    update={
+                        "derived_from_brief_id": media.derived_from_brief_id or seen.clip.brief_id
+                    }
+                )
+            }
+        )
+        resolved = replace(resolved, brief=derived)
         refuse_unbuilt_recipe(resolved.brief, tenant_id=tenant_id)
         row = ClipRow(
             id=seen.clip.id,
@@ -1943,7 +1972,11 @@ def trim_problem(start_s: float, end_s: float, usable: float) -> tuple[str, str]
     None. Steps of `TRIM_STEP_S`, inside `[0, usable]` (what was made), at least
     `TRIM_MIN_S` long. Pure."""
     for value in (start_s, end_s):
-        if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+        ):
             return "trim_step", TRIM_STEP_TEXT
         steps = value / TRIM_STEP_S
         if abs(steps - round(steps)) > 1e-6:

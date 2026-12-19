@@ -241,6 +241,7 @@ def part_span(params: Mapping[str, Any] | None) -> tuple[float, float | None]:
     # interval; a part made before it was measured falls back to the length it asked for
     measured = _number(part.get("made_seconds"))
     measured = measured if measured is not None and measured > 0 else None
+    # measured > asked (5.2 s for 5): keeps the asked (0, 5.0), on purpose, not the whole file
     whole = measured if measured is not None else generated
     whole = whole if whole is not None and whole > 0 else None
     trim_start, trim_end = _number(part.get("trim_start_s")), _number(part.get("trim_end_s"))
