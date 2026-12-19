@@ -59,12 +59,31 @@ global.MutationObserver = class {
   observe() {}
   disconnect() { this.fn = null; }
 };
-function answer() { watchers.forEach(function (w) { if (w.fn) w.fn([]); }); }
+function answer() {
+  watchers.forEach(function (w) { if (w.fn) w.fn([{ target: aiBlock }]); });
+}
+// the screen draws the part at `len` s as React does: its own properties, not the layer
+function drew(len) {
+  aiBlock.setAttribute("data-tl-len", String(len));
+  endHandle.setAttribute("aria-valuenow", String(len));
+  aiItem.vars["--b-len"] = String(len);
+  nextItem.vars["--b-start"] = String(5 + len);
+  root.vars["--tl-total"] = String(5 + len);
+  scrub.setAttribute("max", String(5 + len));
+  answer();
+}
+// what is SEEN: the stylesheet gives the optimistic layer (`data-tl-opt-*`, `--o-*`) the last
+// word over the screen's own `--b-start` / `--b-len` / `--tl-total` (m-25205615, PR #944)
+function shown(el, name, attr, opt) {
+  return el.style.getPropertyValue(attr in el.attrs ? opt : name);
+}
 function look() {
   return {
     cls: Array.from(aiItem.cls), rootAttrs: Object.keys(root.attrs),
     box: aiItem.children.filter(function (c) { return c.cls.has("q-tl__trim"); }).length,
-    len: aiItem.vars["--b-len"], next: nextItem.vars["--b-start"], total: root.vars["--tl-total"],
+    len: shown(aiItem, "--b-len", "data-tl-opt-len", "--o-len"),
+    next: shown(nextItem, "--b-start", "data-tl-opt-start", "--o-start"),
+    total: shown(root, "--tl-total", "data-tl-opt-total", "--o-total"),
     max: scrub.attrs.max, text: word.firstChild.nodeValue, marks: ruler.children.length,
     transform: nextItem.style.transform || "", nextCls: Array.from(nextItem.cls),
   };
@@ -130,8 +149,7 @@ def test_the_screens_answer_lands_without_undoing_or_doubling_anything() -> None
     got = _scene(
         _DROP
         + r"""
-aiBlock.setAttribute("data-tl-len", "7");   // the screen drew the 7 s part
-answer();
+drew(7);   // the screen drew the 7 s part
 out.answered = look();
 """
     )
@@ -145,9 +163,7 @@ def test_a_value_the_screen_bounded_shows_without_going_back_first() -> None:
     got = _scene(
         _DROP
         + r"""
-aiBlock.setAttribute("data-tl-len", "6");   // the screen kept it to 6 s and wrote its own
-aiItem.vars["--b-len"] = "6"; nextItem.vars["--b-start"] = "11"; root.vars["--tl-total"] = "11";
-answer();
+drew(6);   // the screen kept it to 6 s and wrote its own
 out.answered = look();
 """
     )
@@ -198,8 +214,7 @@ def test_a_later_key_bounded_to_the_first_ones_value_leaves_nothing_of_the_secon
 fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 6
 fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 7
 out.keys = look();
-aiBlock.setAttribute("data-tl-len", "6");   // answer 1: the 6 s part
-answer();
+drew(6);   // answer 1: the 6 s part
 out.first = look();
 advance(10000);                             // answer 2 never comes: the screen kept 6 s
 out.settled = look();
@@ -220,8 +235,7 @@ def test_a_slow_answer_does_not_blink_back_before_ten_seconds() -> None:
 fire("keydown", { target: endHandle, key: "ArrowRight" });
 advance(9999);
 out.waiting = look();
-aiBlock.setAttribute("data-tl-len", "6");   // the answer, late
-answer();
+drew(6);   // the answer, late
 advance(20000);
 out.answered = look();
 """

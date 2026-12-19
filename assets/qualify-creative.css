@@ -2547,6 +2547,14 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
    references' rows (the iris column of the last part, the folded rows) stop at it — never a
    strip of colour beside the empty row (Deivid's 3140, «no quiero esto»). */
 [data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }
+/* m-25205615 (PR #944): the guess of a seconds change before the part exists
+   (`timeline-drag.js`, `secsPaint`) is a layer of its own: `--o-start` / `--o-len` /
+   `--o-total` and a mark. `!important` wins over the screen's inline `--b-start` /
+   `--b-len` / `--tl-total`, which are never written by the script; no mark, the screen's
+   own values show. */
+[data-tl-opt-start] { --b-start: var(--o-start) !important; }
+[data-tl-opt-len] { --b-len: var(--o-len) !important; }
+[data-q-timeline][data-tl-opt-total] { --tl-total: var(--o-total) !important; }
 /* «Desde 0:06» over the handle: the panel's colour, accent text and border (UX review).
    ED-14 (Deivid 2026-11-24): `--tl-bubble-x` (`timeline-drag.js`, `core.bubbleShift`)
    moves it sideways so it never leaves the screen, also at 375 px. */

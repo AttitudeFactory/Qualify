@@ -1135,7 +1135,7 @@
       // its new width and «N s», what follows slid, the ruler; no dimmed block, no box. The
       // screen's answer comes after, quietly (`secsOptimistic`).
       t.keepCuts = true;
-      secsOptimistic(t.root, t.id, t.value, t.value0, [t.item, t.later[0]]);
+      secsOptimistic(t.root, t.id, t.value, [t.item, t.later[0]]);
       trimClear(t);
       report(t.root, t.id, t.edge, t.value);
       window.requestAnimationFrame(function () {
@@ -1222,23 +1222,57 @@
 
   /* m-25205615 (Deivid's 3140: «al soltar se queda cargando»): before the part is created
      nothing is charged or saved, so a release or a key shows its end result AT ONCE — the
-     same custom properties the screen writes (`--b-len`, `--b-start`, the track's
-     `--tl-total`, the clock's `max`), the «N s» of the block and the ruler's marks — and the
-     screen's answer lands quietly after. Nothing here dims, spins or blocks. The answer
-     takes over what it writes; what it leaves as it was (a refusal) is put back, and a
-     value the screen bounded to something else shows without a blink. */
-  var optimistic = null;
+     block's width and «N s», what follows it slid, the track's total, the clock's `max` and
+     the ruler's marks — and the screen's answer lands quietly after. Nothing here dims,
+     spins or blocks.
 
-  function secsPut(o, el, name, make) {
-    var rec = null;
-    for (var i = 0; i < o.saved.length; i++) {
-      if (o.saved[i].el === el && o.saved[i].name === name) rec = o.saved[i];
+     PR #944 (Deivid's 3140 again: blocks over each other, a part before 0:00, seconds left
+     over): the guess used to be written INTO the custom properties the screen owns
+     (`--b-start`, `--b-len`, `--tl-total`). The screen rewrites a property only when ITS
+     value changed, so whatever its answer left alone (a bound at the cap, a shrunk part, a
+     node reused for another part) stayed as the guess. Now the guess lives in its OWN layer
+     and nothing of the screen's is ever written:
+       · `--o-start` / `--o-len` on an element marked `data-tl-opt-start` / `-len`, and
+         `--o-total` on the timeline marked `data-tl-opt-total` — the stylesheet gives them
+         the last word over `--b-start` / `--b-len` / `--tl-total` (qualify-creative.css);
+         taking the marks away shows what the screen drew, with nothing to undo;
+       · every paint starts from what the screen has drawn NOW (its own properties, the
+         blocks looked up by `data-tl-id` again) plus each part's own change — never from
+         a value saved earlier, never a sum kept between events;
+       · the «N s», the clock's `max` and the ruler's marks, which the screen draws too, are
+         put back only if the answer did not draw them itself. */
+  var optimistic = []; // one layer per timeline: {root, parts, added, hidden, texts, max, ...}
+
+  function secsLayer(root) {
+    for (var i = 0; i < optimistic.length; i++) {
+      if (optimistic[i].root === root) return optimistic[i];
     }
-    if (!rec) {
-      rec = { el: el, name: name, was: el.style.getPropertyValue(name) || "" };
-      o.saved.push(rec);
-    }
-    el.style.setProperty(name, make(parseFloat(rec.was)));
+    var layer = {
+      root: root,
+      parts: [],
+      added: [],
+      hidden: [],
+      texts: [],
+      drawn: [],
+      max: null,
+      watch: null,
+    };
+    optimistic.push(layer);
+    return layer;
+  }
+
+  function secsBlock(root, id) {
+    var found = null;
+    Array.prototype.forEach.call(root.querySelectorAll("[data-tl-block]"), function (b) {
+      if (b.getAttribute("data-tl-id") === id) found = b;
+    });
+    return found;
+  }
+
+  // the seconds the screen shows for a part right now (never what this script wrote)
+  function secsServed(root, id) {
+    var block = secsBlock(root, id);
+    return block ? parseFloat(block.getAttribute("data-tl-len")) : NaN;
   }
 
   function secsNum(x) {
@@ -1279,157 +1313,223 @@
     }
   }
 
-  function secsApply(o) {
-    var diff = o.value - o.value0;
-    secsPut(o, o.item, "--b-len", function () {
-      return secsNum(o.value);
+  // the screen's own number of a custom property on an element (inline: never written here)
+  function secsOwn(el, name) {
+    return parseFloat(el.style.getPropertyValue(name));
+  }
+
+  function secsMark(layer, el, attr, name, value) {
+    el.setAttribute(attr, "");
+    el.style.setProperty(name, secsNum(value));
+    if (layer.drawn.indexOf(el) < 0) layer.drawn.push(el);
+  }
+
+  function secsUnmark(layer) {
+    layer.drawn.forEach(function (el) {
+      el.removeAttribute("data-tl-opt-start");
+      el.removeAttribute("data-tl-opt-len");
+      el.removeAttribute("data-tl-opt-total");
+      el.style.removeProperty("--o-start");
+      el.style.removeProperty("--o-len");
+      el.style.removeProperty("--o-total");
     });
-    o.own.forEach(function (el) {
-      secsPut(o, el, "--b-len", function () {
-        return secsNum(o.value);
-      });
-    });
-    o.later.concat(o.followers).forEach(function (el) {
-      secsPut(o, el, "--b-start", function (was) {
-        return secsNum((was || 0) + diff);
-      });
-    });
-    var total = parseFloat(o.root.style.getPropertyValue("--tl-total"));
-    if (isFinite(total)) {
-      secsPut(o, o.root, "--tl-total", function (was) {
-        return secsNum(was + diff);
-      });
-      total = parseFloat(o.root.style.getPropertyValue("--tl-total"));
-      var scrub = o.root.querySelector(".q-tl__scrub");
-      if (scrub) {
-        if (!o.max) o.max = { el: scrub, was: scrub.getAttribute("max") };
-        scrub.setAttribute("max", String(total));
-      }
-      secsTicks(o, total);
-    }
-    var word = o.item.querySelector(".q-tl__secs");
+    layer.drawn = [];
+  }
+
+  var SECS_WORD = /\d+(?=\s*s\s*$)/;
+
+  function secsWord(layer, part) {
+    var block = secsBlock(layer.root, part.id);
+    var item = block ? block.closest(".q-tl__item") : null;
+    var word = item ? item.querySelector(".q-tl__secs") : null;
     var node = word && word.firstChild;
-    if (node && node.nodeType === 3) {
-      if (!o.text) o.text = { node: node, was: node.nodeValue };
-      node.nodeValue = o.text.was.replace(/\d+(?=\s*s\s*$)/, String(Math.round(o.value)));
+    if (!node || node.nodeType !== 3) return;
+    var rec = null;
+    layer.texts.forEach(function (r) {
+      if (r.id === part.id) rec = r;
+    });
+    if (!rec) {
+      rec = { id: part.id, node: node, was: node.nodeValue, mine: null };
+      layer.texts.push(rec);
+    } else if (rec.node !== node || node.nodeValue !== rec.mine) {
+      // the screen drew the label (or another node stands for the part): that is the base
+      rec.node = node;
+      rec.was = node.nodeValue;
+    }
+    rec.mine = rec.was.replace(SECS_WORD, String(Math.round(part.value)));
+    node.nodeValue = rec.mine;
+  }
+
+  // The label goes back only if it is still mine; then it says what the screen serves.
+  function secsWordBack(layer, part) {
+    layer.texts = layer.texts.filter(function (rec) {
+      if (rec.id !== part.id) return true;
+      if (rec.node.nodeValue === rec.mine) {
+        var served = secsServed(layer.root, part.id);
+        rec.node.nodeValue = isFinite(served)
+          ? rec.was.replace(SECS_WORD, String(Math.round(served)))
+          : rec.was;
+      }
+      return false;
+    });
+  }
+
+  /* Draws the whole guess from scratch: what the screen shows now + each pending part's own
+     change (`value` - what is served). Nothing is kept from the paint before. */
+  function secsPaint(layer) {
+    var root = layer.root;
+    secsUnmark(layer);
+    var moved = []; // [{el, by}]
+    var sum = 0;
+    layer.parts.forEach(function (part) {
+      var block = secsBlock(root, part.id);
+      var item = block ? block.closest(".q-tl__item") : null;
+      var lane = item ? item.parentElement : null;
+      var served = block ? parseFloat(block.getAttribute("data-tl-len")) : NaN;
+      if (!item || !lane || !isFinite(served)) return;
+      var by = part.value - served;
+      sum += by;
+      var near = secsNeighbours(root, item, lane, part.id);
+      [item].concat(near.own).forEach(function (el) {
+        secsMark(layer, el, "data-tl-opt-len", "--o-len", part.value);
+      });
+      near.later.concat(near.followers).forEach(function (el) {
+        var rec = null;
+        moved.forEach(function (m) {
+          if (m.el === el) rec = m;
+        });
+        if (rec) rec.by += by;
+        else moved.push({ el: el, by: by });
+      });
+      secsWord(layer, part);
+    });
+    moved.forEach(function (m) {
+      var start = secsOwn(m.el, "--b-start");
+      if (isFinite(start)) {
+        secsMark(layer, m.el, "data-tl-opt-start", "--o-start", Math.max(start + m.by, 0));
+      }
+    });
+    var total = secsOwn(root, "--tl-total");
+    if (isFinite(total)) {
+      total += sum;
+      secsMark(layer, root, "data-tl-opt-total", "--o-total", total);
+      var scrub = root.querySelector(".q-tl__scrub");
+      if (scrub) {
+        layer.max = { el: scrub, mine: String(total) };
+        scrub.setAttribute("max", layer.max.mine);
+      }
+      secsTicks(layer, total);
     }
   }
 
-  function secsServed(o) {
-    var block = o.item.querySelector("[data-tl-block]");
-    return block ? parseFloat(block.getAttribute("data-tl-len")) : NaN;
-  }
-
-  function secsSettle(o) {
-    if (optimistic !== o) return;
-    optimistic = null;
-    window.clearTimeout(o.timer);
-    if (o.watch) o.watch.disconnect();
-    var served = secsServed(o);
-    // the screen bounded it to something else than the last key (or than where it was): rebuild
-    // from what it serves, off the same saved values, so no style of a later key is left behind
-    if (isFinite(served) && served !== o.len0) {
-      o.value = served;
-      secsApply(o);
-    }
-    o.added.forEach(function (el) {
+  // the layer has nothing pending: whatever it put on the screen's own things goes
+  function secsEnd(layer) {
+    secsUnmark(layer);
+    layer.added.forEach(function (el) {
       if (el.parentElement) el.parentElement.removeChild(el);
     });
-    o.hidden.forEach(function (el) {
+    layer.added = [];
+    layer.hidden.forEach(function (el) {
       el.removeAttribute("hidden");
     });
-    o.cuts.forEach(function (el) {
+    layer.hidden = [];
+    // the clock's `max` goes back to the screen's total unless the answer drew its own
+    if (layer.max && layer.max.el.getAttribute("max") === layer.max.mine) {
+      var total = secsOwn(layer.root, "--tl-total");
+      if (isFinite(total)) layer.max.el.setAttribute("max", String(total));
+    }
+    layer.max = null;
+    if (layer.watch) layer.watch.disconnect();
+    layer.watch = null;
+    optimistic = optimistic.filter(function (l) {
+      return l !== layer;
+    });
+  }
+
+  function secsDrop(layer, part) {
+    window.clearTimeout(part.timer);
+    layer.parts = layer.parts.filter(function (p) {
+      return p !== part;
+    });
+    secsWordBack(layer, part);
+    part.cuts.forEach(function (el) {
       if (el) el.removeAttribute("data-tl-join-cut");
     });
-    // the screen left the part as it was (it refused, or never answered): so do we
-    if (served === o.len0 || !isFinite(served)) {
-      o.saved.forEach(function (rec) {
-        if (rec.was) rec.el.style.setProperty(rec.name, rec.was);
-        else rec.el.style.removeProperty(rec.name);
+    if (layer.parts.length) secsPaint(layer);
+    else secsEnd(layer);
+  }
+
+  // The screen drew something: a part it answered for is done (its value is what it serves
+  // now: kept, bounded or shrunk), another's still on its way keeps showing; all of it is
+  // painted again from what the screen has drawn.
+  function secsAnswered(layer, records) {
+    if (optimistic.indexOf(layer) < 0) return;
+    // the parts whose own block or handle the screen wrote (no list: any of them)
+    var heard = null;
+    if (records && records.length) {
+      heard = [];
+      records.forEach(function (r) {
+        var el = r && r.target;
+        var id = el && el.getAttribute ? el.getAttribute("data-tl-id") : null;
+        if (id) heard.push(id);
       });
-      if (o.max) {
-        if (o.max.was === null) o.max.el.removeAttribute("max");
-        else o.max.el.setAttribute("max", o.max.was);
+    }
+    layer.parts.slice().forEach(function (part) {
+      var served = secsServed(layer.root, part.id);
+      if (!isFinite(served)) {
+        secsDrop(layer, part); // the part is gone
+        return;
       }
-      if (o.text) o.text.node.nodeValue = o.text.was;
-    }
-  }
-
-  function secsAnswered(o) {
-    if (optimistic !== o) return;
-    o.answers += 1;
-    var served = secsServed(o);
-    if (!isFinite(served)) return;
-    // an older key's answer while a newer one is still on its way: keep showing the newer
-    if (served !== o.value && o.answers < o.asks) {
-      secsApply(o);
-      return;
-    }
-    secsSettle(o);
-  }
-
-  function secsOptimistic(root, id, value, value0, cuts) {
-    var found = null;
-    Array.prototype.forEach.call(root.querySelectorAll("[data-tl-block]"), function (b) {
-      if (b.getAttribute("data-tl-id") === id) found = b;
+      if (heard && heard.indexOf(part.id) < 0) return; // another part's answer: this waits
+      part.answers += 1;
+      // an older key's answer while a newer one is still on its way: keep showing the newer
+      if (served === part.value || part.answers >= part.asks) secsDrop(layer, part);
     });
-    var item = found ? found.closest(".q-tl__item") : null;
-    var lane = item ? item.parentElement : null;
-    if (!item || !lane) {
+    if (layer.parts.length) secsPaint(layer);
+  }
+
+  function secsOptimistic(root, id, value, cuts) {
+    var served = secsServed(root, id);
+    var block = secsBlock(root, id);
+    var item = block ? block.closest(".q-tl__item") : null;
+    if (!item || !item.parentElement || !isFinite(served)) {
       // nothing to show: the cuts `keepCuts` left hidden must not stay so
       cuts.forEach(function (el) {
         if (el) el.removeAttribute("data-tl-join-cut");
       });
       return;
     }
-    var o = optimistic;
-    if (!o || o.root !== root || o.id !== id) {
-      if (o) secsSettle(o);
-      var near = secsNeighbours(root, item, lane, id);
-      o = optimistic = {
-        root: root,
-        id: id,
-        item: item,
-        value0: value0,
-        len0: parseFloat(found.getAttribute("data-tl-len")),
-        later: near.later,
-        followers: near.followers,
-        own: near.own,
-        saved: [],
-        added: [],
-        hidden: [],
-        cuts: [],
-        asks: 0,
-        answers: 0,
-        value: value,
-        max: null,
-        text: null,
-        watch: null,
-        timer: 0,
-      };
-      if (window.MutationObserver) {
-        var current = o;
-        o.watch = new MutationObserver(function () {
-          secsAnswered(current);
-        });
-        // only what the screen's answer writes (never my own writes: no loop)
-        o.watch.observe(item, {
-          subtree: true,
-          attributes: true,
-          attributeFilter: ["data-tl-len", "aria-valuenow"],
-        });
-      }
-    }
-    o.value = value;
-    o.asks += 1;
-    cuts.forEach(function (el) {
-      if (el && o.cuts.indexOf(el) < 0) o.cuts.push(el);
+    var layer = secsLayer(root);
+    var part = null;
+    layer.parts.forEach(function (p) {
+      if (p.id === id) part = p;
     });
-    secsApply(o);
-    window.clearTimeout(o.timer);
-    var mine = o;
-    o.timer = window.setTimeout(function () {
-      secsSettle(mine);
+    if (!part) {
+      part = { id: id, value: value, asks: 0, answers: 0, cuts: [], timer: 0 };
+      layer.parts.push(part);
+    }
+    if (!layer.watch && window.MutationObserver) {
+      var current = layer;
+      layer.watch = new MutationObserver(function (records) {
+        secsAnswered(current, records);
+      });
+      // only what the screen's answer writes (never my own writes: no loop)
+      layer.watch.observe(root, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-tl-len", "aria-valuenow"],
+      });
+    }
+    part.value = value;
+    part.asks += 1;
+    cuts.forEach(function (el) {
+      if (el && part.cuts.indexOf(el) < 0) part.cuts.push(el);
+    });
+    secsPaint(layer);
+    window.clearTimeout(part.timer);
+    var mine = part;
+    part.timer = window.setTimeout(function () {
+      if (layer.parts.indexOf(mine) >= 0) secsDrop(layer, mine);
     }, SECS_GIVE_UP_MS);
   }
 
@@ -1485,7 +1585,7 @@
     });
     keyed.from = now;
     keyed.sent = target;
-    secsOptimistic(root, id, target, now, []); // the track shows it at once; the screen follows
+    secsOptimistic(root, id, target, []); // the track shows it at once; the screen follows
     report(root, id, "step", target);
     revealKeyed(root, id, keyed.edge, target);
   }
