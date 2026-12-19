@@ -490,6 +490,18 @@ def _mixed_mail(**over: Any) -> Any:
             "MIXED_COST_MANY_MIXED_NO_REMOVE",
             False,
         ),
+        # own-video parts where «Quitar» is offered on one and not on the other: it exists
+        (
+            {
+                "slots": (1, 2, 3),
+                "actions": ("retry",),
+                "own_slots": (2, 3),
+                "own_removable": False,
+                "own_any_removable": True,
+            },
+            "MIXED_COST_MANY_MIXED",
+            True,
+        ),
     ],
 )
 def test_the_mixed_email_prices_each_case_and_waits_by_what_can_be_removed(

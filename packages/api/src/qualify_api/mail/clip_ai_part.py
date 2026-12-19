@@ -335,7 +335,7 @@ class PartWords:
     wait: str
     #: «Quitar» is offered on at least one of the failed parts (the mixed email picks its
     #: cost and wait texts with it)
-    removable: bool = True
+    removable: bool
 
 
 def part_words(
@@ -349,6 +349,7 @@ def part_words(
     own_video: Iterable[str] = (),
     own_slots: Sequence[int] = (),
     own_removable: bool = True,
+    own_any_removable: bool | None = None,
 ) -> PartWords:
     """The email of `slots` (the failed parts' places, «Parte con IA n») of one Clip;
     `actions`: what the owner can ask for on them (`ACTION_WORDS` keys; in a mixed email,
@@ -358,7 +359,8 @@ def part_words(
     (m-25188613) — only «Nueva» on the screen or «Quitar» help; `own_slots`: the places
     of the parts that failed so, whenever at least one did — with others that failed for
     another reason, the email names them apart (`MIXED_OWN_VIDEO*`); `own_removable`:
-    whether «Quitar» is offered on every one of them."""
+    whether «Quitar» is offered on every one of them; `own_any_removable`: on at least
+    one of them (None: as `own_removable`) — the mixed email says «Quitar» when it is."""
     if not slots:
         raise ValueError("an AI part failure email names at least one part")
     numbers = sorted(set(slots))
@@ -369,8 +371,9 @@ def part_words(
     own_numbers = sorted(set(own_slots) & set(numbers))
     mixed = many and not own and bool(own_numbers) and own_numbers != numbers
     # mixed: `actions` are the OTHER parts' — «Quitar» may be offered on the own-video
-    # ones alone (`own_removable`)
-    removable = "remove" in wanted or (mixed and own_removable)
+    # ones alone (`own_any_removable`)
+    own_any = own_removable if own_any_removable is None else own_any_removable
+    removable = "remove" in wanted or (mixed and own_any)
     deadline = spanish_deadline(wait_until, business_zone(timezone))
     if mixed:
         # the others' actions first, then the own-video parts apart (m-25188613)
@@ -454,6 +457,7 @@ def ai_part_failure_mail(
     own_video: Iterable[str] = (),
     own_slots: Sequence[int] = (),
     own_removable: bool = True,
+    own_any_removable: bool | None = None,
 ) -> OutgoingMail:
     """The email of `slots` (see `part_words`) of one Clip."""
     words = part_words(
@@ -466,6 +470,7 @@ def ai_part_failure_mail(
         own_video=own_video,
         own_slots=own_slots,
         own_removable=own_removable,
+        own_any_removable=own_any_removable,
     )
     return render_mail(
         to=to,
@@ -524,6 +529,7 @@ def mixed_failure_mail(
     own_video: Iterable[str] = (),
     own_slots: Sequence[int] = (),
     own_removable: bool = True,
+    own_any_removable: bool | None = None,
 ) -> OutgoingMail:
     """ONE email for a Clip whose avatars AND AI parts failed in the same pass (ADR 50
     §14.5, Deivid 2026-12-17): the failed parts' words as `part_words` says them (their
@@ -541,6 +547,7 @@ def mixed_failure_mail(
         own_video=own_video,
         own_slots=own_slots,
         own_removable=own_removable,
+        own_any_removable=own_any_removable,
     )
     if avatar_too_long:
         avatars = MIXED_AVATAR_LONG

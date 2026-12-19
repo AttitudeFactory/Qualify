@@ -472,9 +472,10 @@ class AiPartsDue:
     #: m-25188613: the places of the waiting parts that cannot continue the owner's own
     #: video, whenever at least one does (not only when all of them do): with parts that
     #: failed for another reason the email names them apart; `own_removable`: «Quitar»
-    #: is offered on every one of them.
+    #: is offered on every one of them, `own_any_removable`: on at least one of them.
     own_slots: tuple[int, ...] = ()
     own_removable: bool = True
+    own_any_removable: bool = True
     #: m-25112921: the places of the avatars of a combined row (`AVATAR_REVISION`) that
     #: still wait (failed at this row's `failed_at`, same block, kind switched on), and
     #: whether one of them is refused as too long (`clip_too_long`).
@@ -553,6 +554,7 @@ def _ai_part_due(
     other_actions: set[str] = set()
     own_slots: list[int] = []
     own_removable = True
+    own_any_removable = False
     for row in waiting:
         _, allowed = failed_part(row.mode, row.failure_reason)
         own_part = row.failure_reason in OWN_VIDEO_REASONS
@@ -564,8 +566,11 @@ def _ai_part_due(
             actions.add(str(action))
             if not own_part:
                 other_actions.add(str(action))
-        if own_part and not (PartAction.REMOVE in allowed and _removable(clip, row)):
-            own_removable = False
+        if own_part:
+            if PartAction.REMOVE in allowed and _removable(clip, row):
+                own_any_removable = True
+            else:
+                own_removable = False
     # m-25188613: the codes only when EVERY waiting part cannot continue the owner's own
     # video; the places whenever at least one cannot (the mixed email), whose list of
     # actions is the OTHER parts' — the own-video ones are named apart (`own_removable`)
@@ -591,6 +596,7 @@ def _ai_part_due(
         own_video=own_video,
         own_slots=tuple(own_slots),
         own_removable=own_removable,
+        own_any_removable=own_any_removable,
     )
 
 
@@ -674,6 +680,7 @@ def send_pending(
                     own_video=ai_due.own_video,
                     own_slots=ai_due.own_slots,
                     own_removable=ai_due.own_removable,
+                    own_any_removable=ai_due.own_any_removable,
                 )
             elif ai_due is not None and ai_due.avatars:
                 # only the avatars of a combined row still wait: the avatar's own words
@@ -703,6 +710,7 @@ def send_pending(
                     own_video=ai_due.own_video,
                     own_slots=ai_due.own_slots,
                     own_removable=ai_due.own_removable,
+                    own_any_removable=ai_due.own_any_removable,
                 )
             else:
                 outgoing = failure_mail(
