@@ -6,6 +6,11 @@ after, like `templates.py`. `FlowService` creates, uploads the JSON of, publishe
 deprecates and sends a Flow without an endpoint (the Flow answers inside WhatsApp; its
 completion webhook is m-25362555). Nothing wires it into a screen or a route yet:
 m-25362556 does.
+
+shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
+our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the
+uploaded one). The `flows` status webhook (m-25362557) is what corrects the status; read
+`GET /{FLOW_ID}` here if that is not enough. The Meta id is logged before the save.
 """
 
 from __future__ import annotations
@@ -217,6 +222,10 @@ class FlowService:
         ref = self._waba(tenant_id, connection_id)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
         result = await client.create_flow(ref.waba_id, name, category)
+        # Before the save: if it fails, this line is the only trace of the Flow at Meta.
+        logger.info(
+            "whatsapp.flows.created_at_meta tenant_id=%s meta_flow_id=%s", tenant_id, result.id
+        )
         record = self._repo.save(
             FlowRecord(
                 id=uuid4(),
@@ -313,6 +322,8 @@ class FlowService:
         member and the idempotency key apply unchanged. A PUBLISHED (or THROTTLED: Meta
         still delivers up to 10 an hour) Flow is sent by default; a DRAFT one only with
         `draft=True` and only once its JSON is uploaded without errors — never implicitly.
+        `draft=True` accepts any open chat: the caller (m-25362556) must keep it to a test
+        number. `FlowTokenUnavailable` (no signing secret) is raised before anything is queued.
         The `flow_token` carries the tenant, this Flow and the thread (`flow_token.py`)."""
 
         def prepare(thread: ThreadRef) -> PreparedSend:

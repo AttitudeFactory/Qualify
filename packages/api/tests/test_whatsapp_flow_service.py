@@ -13,7 +13,7 @@ import pytest
 
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, WindowClosed
 from qualify_api.whatsapp.client import FlowCreateResult, WhatsAppApiError
-from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
+from qualify_api.whatsapp.flow_token import SECRET_ENV, FlowTokenUnavailable, verify_flow_token
 from qualify_api.whatsapp.flows import (
     FLOW_PIPELINE_VERSION,
     FlowNotFound,
@@ -353,6 +353,22 @@ def test_send_queues_the_flow_message_with_a_token_that_verifies(world: World) -
     assert claims is not None
     assert (claims.tenant_id, claims.flow_id, claims.thread_id) == (TENANT, flow.id, thread_id)
     assert row.preview_text is None and row.attachment is None
+
+
+def test_send_without_the_signing_secret_queues_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(SECRET_ENV)
+    with pytest.raises(FlowTokenUnavailable):
+        world.send(world.thread(), world.published())
+    assert world.outbox.rows == {}
+
+
+def test_a_flow_of_another_tenant_is_not_found(world: World) -> None:
+    foreign = world.published(tenant_id=UUID("a0000000-0000-4000-8000-000000362555"))
+    with pytest.raises(FlowNotFound):
+        world.send(world.thread(), foreign)
+    assert world.outbox.rows == {}
 
 
 def test_send_with_the_window_closed_queues_nothing(world: World) -> None:
