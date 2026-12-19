@@ -742,12 +742,12 @@
   function placeBubble(t) {
     var handleBox = t.handle.getBoundingClientRect();
     var label = t.handle.getAttribute("data-tl-time") || "";
-    // the bubble's width is read once per label length (the style read forces a layout)
+    // the bubble's width is read once per text (the style read forces a layout)
     t.afterW = t.afterW || {};
-    var width = t.afterW[label.length];
+    var width = t.afterW[label];
     if (width === undefined) {
       width = parseFloat(getComputedStyle(t.handle, "::after").width);
-      t.afterW[label.length] = width;
+      t.afterW[label] = width;
     }
     if (!isFinite(width) || width <= 0) width = label.length * 7.5 + 12;
     // inside the timeline's tracks (not only the screen): away from the clock and the
@@ -1246,10 +1246,9 @@
       // D9 P1 = B: ONE event carries both changes — the part's new seconds; the screen moves
       // the block before it by the difference
       report(t.root, t.id, t.mode === "edge" ? "edge" : t.edge, t.value);
+      // (the glass and the joins' points are put right ONCE, in the frame `secsPaint` queued:
+      // the steps of the drag moved the glass by numbers; `fit` also marks the joins)
       window.requestAnimationFrame(function () {
-        // the glass and the joins' points are put right ONCE, with the layer drawn (the
-        // steps of the drag moved the glass by numbers; `fit` also marks the joins)
-        secsFit(t.root);
         revealBlock(t);
       });
       playWhenReady(previewOf(t.root), t.seqRaw, t.at, 150);
@@ -1384,6 +1383,8 @@
       seen: new Map(),
       cache: null,
       lastTotal: NaN,
+      live: false,
+      rest: 0,
       max: null,
       watch: null,
     };
@@ -1564,13 +1565,31 @@
   function secsCache(layer, hint) {
     var live = layer.cache;
     if (live && live.root.isConnected !== false) {
-      var alive = Object.keys(live.parts).every(function (id) {
-        var p = live.parts[id];
-        return p.item.isConnected !== false && p.block.isConnected !== false;
-      });
+      // every node the cache holds is still on the page (a re-render replaces them)
+      var here = function (el) {
+        return !el || el.isConnected !== false;
+      };
+      var alive = here(live.ruler) && here(live.scrub) && here(live.lens && live.lens.el);
+      alive =
+        alive &&
+        Object.keys(live.parts).every(function (id) {
+          var p = live.parts[id];
+          return here(p.item) && here(p.block) && here(p.lane);
+        });
+      if (alive) {
+        live.starts.forEach(function (_, el) {
+          if (!here(el)) alive = false;
+        });
+        live.ticks.forEach(function (tick) {
+          if (!here(tick.el)) alive = false;
+        });
+      }
       if (alive) return live;
     }
     var root = layer.root;
+    // what the marks said until now: the lens (placed by the timeline over the drawn layer)
+    // sits where THEY put the chosen block, not where the screen's own numbers would
+    var marked = layer.vals;
     secsUnmark(layer);
     // the marks this layer added to the ruler are not the screen's: they go before it is read
     layer.added.forEach(function (el) {
@@ -1623,13 +1642,36 @@
     var lens = root.querySelector(".q-glass-blob"); // (the canvas holds the only one)
     var chosen = root.querySelector('.q-tl__item[data-tl-chosen="true"]');
     var cb = chosen ? chosen.querySelector("[data-tl-block]") : null;
-    if (lens && cb && lens.classList.contains("is-on") && !lens.__qLive) {
+    // The lens' starting point is taken ONCE, while the timeline still owns it (not `__qLive`),
+    // and kept on the lens itself: a cache read again with the layer live (another part's
+    // answer, nodes replaced) or a second grab before the first one's answer goes on from the
+    // same base, never from a box the transform already moved.
+    var base = lens && lens.__qLive ? lens.__qBase : null;
+    if (base && base.item.isConnected !== false) {
+      c.lens = base;
+    } else if (lens && lens.__qLive) {
+      secsGlassRest(lens); // its base is gone: the timeline's own placing comes back
+    } else if (lens && cb && lens.classList.contains("is-on")) {
       var left0 = parseFloat(lens.style.left);
       var width0 = parseFloat(lens.style.width);
-      var start0 = c.starts.get(chosen);
-      var len0 = parseFloat(cb.getAttribute("data-tl-len"));
+      var mine = marked.get(chosen) || {};
+      var start0 = mine["--o-start"] !== undefined ? parseFloat(mine["--o-start"]) : c.starts.get(chosen);
+      var len0 =
+        mine["--o-len"] !== undefined
+          ? parseFloat(mine["--o-len"])
+          : parseFloat(cb.getAttribute("data-tl-len"));
+      var total0 = (marked.get(root) || {})["--o-total"];
+      total0 = total0 !== undefined ? parseFloat(total0) : c.total;
       if (isFinite(left0) && isFinite(width0) && isFinite(start0) && isFinite(len0)) {
-        c.lens = { el: lens, item: chosen, left0: left0, width0: width0, start0: start0, len0: len0 };
+        c.lens = {
+          el: lens,
+          item: chosen,
+          left0: left0,
+          width0: width0,
+          start0: start0,
+          len0: len0,
+          s0: c.phone ? c.pxs : c.laneW / total0,
+        };
       }
     }
     layer.cache = c;
@@ -1704,8 +1746,52 @@
       }
       if (total !== layer.lastTotal) secsTicks(layer, c, total);
     }
-    secsLens(c, total, lensStart, lensLen);
-    secsFitLive(layer, c, total);
+    var held = layer.parts.some(function (part) {
+      return part.live;
+    });
+    if (held) {
+      // a handle (or keys not told yet) holds it: the glass, the clock and the ruler's step
+      // follow by numbers, and the timeline's watchers stay quiet
+      secsLens(c, total, lensStart, lensLen);
+      secsFitLive(layer, c, total);
+    } else {
+      // nothing is held: the timeline puts the glass, the clock and the joins right (once)
+      secsRest(layer);
+    }
+  }
+
+  // The glass goes back to the timeline's own placing (`placeLens` writes `left` / `width`).
+  function secsGlassRest(glass) {
+    glass.__qLive = false;
+    glass.__qBase = null;
+    glass.style.transform = "";
+    glass.style.transition = "";
+  }
+
+  // Nothing of the layer is held any more: the glass and the watchers go back to the
+  // timeline and it fits everything to what is drawn — at once.
+  function secsSettle(layer) {
+    if (layer.rest) window.cancelAnimationFrame(layer.rest);
+    layer.rest = 0;
+    layer.cache = null; // the glass is placed again: what was read of it is old
+    var glass = layer.root.querySelector(".q-glass-blob");
+    if (glass) secsGlassRest(glass);
+    layer.live = false;
+    secsFit(layer.root);
+    var tl = window.__qTimeline;
+    if (tl && tl.live) tl.live(layer.root, false);
+  }
+
+  // ... or in the next frame (a release, a cancel, an answer): once, however many paints.
+  function secsRest(layer) {
+    if (layer.rest) return;
+    layer.rest = window.requestAnimationFrame(function () {
+      layer.rest = 0;
+      var held = layer.parts.some(function (part) {
+        return part.live;
+      });
+      if (!held && layer.root.isConnected !== false) secsSettle(layer);
+    });
   }
 
   // The glass under the chosen block follows its box with a `translateX` and one `width`
@@ -1714,13 +1800,14 @@
   function secsLens(c, total, start, len) {
     var l = c.lens;
     if (!l || !isFinite(total) || total <= 0) return;
-    var s0 = c.phone ? c.pxs : c.laneW / c.total;
+    var s0 = l.s0;
     var s1 = c.phone ? c.pxs : c.laneW / total;
     var start1 = isFinite(start) ? start : l.start0;
     var len1 = isFinite(len) ? len : l.len0;
     if (!(s0 > 0) || !(s1 > 0)) return;
     if (!l.el.__qLive) {
       l.el.__qLive = true;
+      l.el.__qBase = l;
       l.el.style.transition = "none";
     }
     l.el.style.transform = "translateX(" + secsNum(start1 * s1 - l.start0 * s0) + "px)";
@@ -1774,13 +1861,8 @@
       return l !== layer;
     });
     // the lens goes back to the timeline's own placing and the timeline's watchers wake again
-    var glass = layer.root.querySelector(".q-glass-blob");
-    if (glass) glass.__qLive = false;
     layer.cache = null;
-    layer.live = false;
-    var tl = window.__qTimeline;
-    if (tl && tl.live) tl.live(layer.root, false);
-    secsFit(layer.root);
+    secsSettle(layer);
   }
 
   function secsDrop(layer, part) {
@@ -2086,10 +2168,20 @@
     var p = k.pending;
     if (!p) return;
     k.pending = null;
-    secsOptimistic(p.root, p.id, p.target, [], p.prev);
-    report(p.root, p.id, p.border ? "edge-step" : "step", p.target);
+    // the timeline may have left the page while the keys waited: the event goes to the one
+    // on the page now; with none, the keys are dropped (nothing is left to tell)
+    var root = keysRoot(p.root);
+    if (!root) return;
+    if (root === p.root) secsOptimistic(root, p.id, p.target, [], p.prev);
+    report(root, p.id, p.border ? "edge-step" : "step", p.target);
     k.flushed = true;
-    revealKeyed(p.root, p.id, k.edge, p.target);
+    revealKeyed(root, p.id, k.edge, p.target);
+  }
+
+  // the timeline a key's event goes to: its own if it is on the page, else the one that is
+  function keysRoot(root) {
+    if (root.isConnected !== false) return root;
+    return document.querySelector("[data-q-timeline]");
   }
 
   // A key may lengthen the part past what the tracks show (a phone's tracks slide under
@@ -2123,12 +2215,14 @@
     keysFlush(done); // keys not told yet go first: the settle judges what the screen has
     keyed = null;
     if (done.watch) done.watch.disconnect();
-    report(done.root, done.id, "settle-" + done.edge, 0);
+    var root = keysRoot(done.root);
+    if (root) report(root, done.id, "settle-" + done.edge, 0);
   }
 
   function watchGone(k) {
     k.watch = new MutationObserver(function () {
-      if (keyed === k && !k.handle.isConnected) settleKeyed();
+      // the handle left the page, or the whole timeline did (the pending keys go at once)
+      if (keyed === k && (!k.handle.isConnected || !k.root.isConnected)) settleKeyed();
     });
     k.watch.observe(k.root.parentNode || document.body, { childList: true, subtree: true });
   }

@@ -258,11 +258,11 @@
         var outside = false;
         for (var i = 0; i < records.length; i++) {
           var t = records[i].target;
-          // the lens's own changes, and the ruler's marks (a seconds handle adds and hides
-          // them while it moves), do not move the chosen block
-          if (!(t.closest && (t.closest(".q-glass-blob") || t.closest(".q-tl__ruler")))) {
-            outside = true;
-          }
+          // the lens's own changes do not move the chosen block (nor, while a seconds
+          // handle's layer is drawn, the ruler's marks it adds and hides)
+          var own = t.closest && (t.closest(".q-glass-blob") ||
+            (root.__qTlLive && t.closest(".q-tl__ruler")));
+          if (!own) outside = true;
         }
         if (root.__qTlLive) return; // a seconds handle's layer draws by itself (`fitLive`)
         if (!outside || pending) return; // the lens's own class changes: no loop
@@ -542,12 +542,13 @@
   // measured again in the same frame: the clock, the ruler's label step, the lens under the
   // chosen block (its box is the block's own, as drawn now) and the joins' points.
   function fit(root) {
-    // a canvas that shrinks takes the browser's `scrollLeft` with it: nothing to redo here,
-    // `scrollTo` runs from the clock's `max` watcher
     if (!root || !root.isConnected) return;
     var p = parts(root);
     paint(p);
     paintTicks(p);
+    // the clock's `max` watcher stayed quiet while the layer was drawn: on a phone the tracks
+    // go back under the playhead here (a shorter part must not leave them past it)
+    scrollTo(p);
     placeLens(root, true);
     markJoins(root);
   }

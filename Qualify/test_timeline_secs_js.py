@@ -171,7 +171,7 @@ def _heard(steps: str, before: str = "") -> list[dict]:
         + f"require({json.dumps(str(_ASSETS / 'timeline-drag.js'))});\n"
         + steps
         + "\nsetTimeout(function () { console.log(JSON.stringify(heard)); process.exit(0); },"
-        " 400);\n"
+        " 1000);\n"  # the keys' pause is 300 ms: room for it and for the timers after it
     )
     out = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr[-1500:]

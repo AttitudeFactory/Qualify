@@ -154,7 +154,8 @@ answer([{ target: rows[0].block }]);
 out.maxRepainted = maxWrites - before;
 """
     )
-    assert out["maxWrites"] == 3  # 20, 21 s... one write per new total (3 moves)
+    # one write for each new total: the 3 moves go 5 -> 6 -> 7 -> 8 s (totals 16, 17, 18)
+    assert out["maxWrites"] == 3
     assert out["maxRepainted"] == 0
 
 
