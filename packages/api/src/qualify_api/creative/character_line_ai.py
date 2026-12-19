@@ -105,6 +105,7 @@ from qualify_api.creative.character_scene import (
     scene_enabled,
 )
 from qualify_api.creative.clip_avatar import ClipAvatarRefused
+from qualify_api.creative.suggestion_ledger import CapReached, PostgresSuggestionLedger
 
 if TYPE_CHECKING:
     from qualify_creative.schemas import BrandKit
@@ -859,32 +860,32 @@ class PostgresLineReads:
         return DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id)
 
 
-_DAY_START_SQL: Final = """
-    (date_trunc('day', now() AT TIME ZONE z.zone) AT TIME ZONE z.zone)
-"""
-_ZONE_CTE: Final = """
-    WITH z AS (
-      SELECT COALESCE(NULLIF(
-        (SELECT timezone FROM tenants WHERE id = :tenant), ''), 'UTC') AS zone
-    )
-"""
+_CAP_CODES: Final[Mapping[str, str]] = {
+    "repeated": SUGGESTION_REPEATED,
+    "subject_cap": LINE_DAILY_CAP,
+    "business_cap": LINE_BUSINESS_DAILY_CAP,
+    "budget_cap": LINE_BUDGET_CAP,
+}
 
 
-class PostgresLineLedger:
+class PostgresLineLedger(PostgresSuggestionLedger):
     """`LineLedger` over `creative_usage_events` + the brand's `creative_engine_config`
-    (see the module docstring). Every write in ONE `tenant_session` per step."""
+    (see the module docstring): the shared `PostgresSuggestionLedger` with the character's
+    unit, locks and caps, whose neutral `CapReached` becomes a `CharacterLineRefused`."""
 
     def __init__(self, *, session_factory: Callable[[UUID], Any] | None = None) -> None:
-        self._session_factory = session_factory
+        super().__init__(
+            unit=USAGE_UNIT,
+            released_unit=RELEASED_UNIT,
+            lock_space="character_line",
+            subject_lock_space="character_line_scene",
+            subject_cap=SCENE_DAILY_SUGGESTIONS,
+            business_cap=BUSINESS_DAILY_SUGGESTIONS,
+            model_id=LINE_MODEL.model_id,
+            session_factory=session_factory,
+        )
 
-    def _session(self, tenant_id: UUID) -> Any:
-        if self._session_factory is not None:
-            return self._session_factory(tenant_id)
-        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-
-        return tenant_session(tenant_id)
-
-    def reserve(
+    def reserve(  # type: ignore[override]
         self,
         *,
         tenant_id: UUID,
@@ -894,171 +895,22 @@ class PostgresLineLedger:
         bound_usd: Decimal,
         now: datetime,
     ) -> Reservation:
-        from sqlalchemy import func, select, text  # noqa: PLC0415
-
-        from qualify_api.creative import models as orm  # noqa: PLC0415
-
-        with self._session(tenant_id) as session:
-            # the business first, then the scene: the same order everywhere, and the
-            # business's lock is what keeps its 30 a day exact across scenes
-            session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext('character_line'), hashtext(:t))"),
-                {"t": str(tenant_id)},
-            )
-            session.execute(
-                text(
-                    "SELECT pg_advisory_xact_lock(hashtext('character_line_scene'), hashtext(:s))"
-                ),
-                {"s": str(scene_key)},
-            )
-            existing = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
-            if existing is not None and existing.unit != RELEASED_UNIT:
-                raise CharacterLineRefused(SUGGESTION_REPEATED, f"event {event_id}")
-            counted = session.execute(
-                text(
-                    _ZONE_CTE
-                    + """
-                    SELECT count(*) AS business,
-                           count(*) FILTER (WHERE u.subject_key = :scene) AS scene
-                    FROM creative_usage_events u, z
-                    WHERE u.tenant_id = :tenant AND u.unit = :unit
-                      AND u.subject_key IS NOT NULL AND u.created_at >= """
-                    + _DAY_START_SQL
-                ),
-                {"tenant": tenant_id, "unit": USAGE_UNIT, "scene": scene_key},
-            ).one()
-            scene_used, business_used = int(counted.scene or 0), int(counted.business or 0)
-            if scene_used >= SCENE_DAILY_SUGGESTIONS:
-                raise CharacterLineRefused(LINE_DAILY_CAP, f"scene {scene_key}: {scene_used}")
-            if business_used >= BUSINESS_DAILY_SUGGESTIONS:
-                raise CharacterLineRefused(LINE_BUSINESS_DAILY_CAP, f"business: {business_used}")
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                remaining = Decimal(config.monthly_budget_cap_usd) - Decimal(
-                    config.budget_spent_usd
-                )
-                if config.hard_stop_on_cap and bound_usd > remaining:
-                    raise CharacterLineRefused(LINE_BUDGET_CAP, f"brand cap: {remaining} left")
-            if existing is not None:
-                # a tap whose call billed nothing (released): the same tap may ask again
-                existing.unit = USAGE_UNIT
-                existing.cost_usd = bound_usd
-                existing.occurred_at = now
-                existing.created_at = func.now()
-                booked = existing.id
-            else:
-                booked = self._insert(
-                    session, tenant_id, brand_id, scene_key, event_id, bound_usd, now
-                )
-            if booked is None:  # another business's row with this id, or a race
-                raise CharacterLineRefused(SUGGESTION_REPEATED, f"event {event_id} taken")
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) + bound_usd
-        return _left(scene_used, business_used, event_id)
-
-    @staticmethod
-    def _insert(
-        session: Any,
-        tenant_id: UUID,
-        brand_id: UUID,
-        scene_key: UUID,
-        event_id: UUID,
-        bound_usd: Decimal,
-        now: datetime,
-    ) -> UUID | None:
-        from qualify_creative.enums import PaidBy  # noqa: PLC0415
-        from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
-
-        from qualify_api.claude_tools import PRICING_TABLE_VERSION  # noqa: PLC0415
-        from qualify_api.creative import models as orm  # noqa: PLC0415
-
-        return session.scalar(
-            insert(orm.CreativeUsageEvent)
-            .values(
-                id=event_id,
+        try:
+            got = super().reserve(
                 tenant_id=tenant_id,
                 brand_id=brand_id,
-                draft_id=None,
-                provider=PROVIDER,
-                model_id=LINE_MODEL.model_id,
-                unit=USAGE_UNIT,
                 subject_key=scene_key,
-                input_tokens=0,
-                output_tokens=0,
-                cache_read_tokens=0,
-                cache_creation_tokens=0,
-                pieces=0,
-                cost_usd=bound_usd,
-                paid_by=PaidBy.PLATFORM.value,
-                pricing_table_version=PRICING_TABLE_VERSION,
-                occurred_at=now,
+                event_id=event_id,
+                bound_usd=bound_usd,
+                now=now,
             )
-            .on_conflict_do_nothing(index_elements=["id"])
-            .returning(orm.CreativeUsageEvent.id)
+        except CapReached as cap:
+            raise CharacterLineRefused(_CAP_CODES[cap.kind], cap.raw) from cap
+        return Reservation(
+            event_id=got.event_id,
+            left_today=got.left_today,
+            left_for_scene=got.subject_cap_binds,
         )
-
-    def settle(
-        self,
-        *,
-        tenant_id: UUID,
-        brand_id: UUID,
-        event_id: UUID,
-        cost_usd: Decimal,
-        input_tokens: int,
-        output_tokens: int,
-        cache_read_tokens: int,
-        cache_creation_tokens: int,
-        model_id: str,
-    ) -> None:
-        from sqlalchemy import select  # noqa: PLC0415
-
-        from qualify_api.creative import models as orm  # noqa: PLC0415
-
-        with self._session(tenant_id) as session:
-            row = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
-            if row is None or row.unit != USAGE_UNIT:
-                return
-            delta = Decimal(cost_usd) - Decimal(row.cost_usd)
-            row.cost_usd = cost_usd
-            row.model_id = model_id
-            row.input_tokens = int(input_tokens)
-            row.output_tokens = int(output_tokens)
-            row.cache_read_tokens = int(cache_read_tokens)
-            row.cache_creation_tokens = int(cache_creation_tokens)
-            if delta:
-                config = session.scalar(
-                    select(orm.CreativeEngineConfig)
-                    .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                    .with_for_update()
-                )
-                if config is not None:
-                    config.budget_spent_usd = Decimal(config.budget_spent_usd) + delta
-
-    def release(self, *, tenant_id: UUID, brand_id: UUID, event_id: UUID) -> None:
-        from sqlalchemy import select  # noqa: PLC0415
-
-        from qualify_api.creative import models as orm  # noqa: PLC0415
-
-        with self._session(tenant_id) as session:
-            row = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
-            if row is None or row.unit != USAGE_UNIT:
-                return
-            cost = Decimal(row.cost_usd)
-            # voided, not deleted: the app role has no DELETE on the cost table (0009),
-            # and the voided row still says a tap was asked and billed nothing
-            row.unit = RELEASED_UNIT
-            row.cost_usd = Decimal(0)
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) - cost
 
 
 def production_character_line_service() -> CharacterLineService:
