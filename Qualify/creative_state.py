@@ -8192,6 +8192,7 @@ class CreativeState(rx.State):
             return
         start, end, _made = trim
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         if what in ai_block_vm.HANDLE_RELEASE:
             self._clip_ai_trim_before.pop(block, None)
             self._clip_ai_set_trim(block, what, number, side=what)
@@ -8234,6 +8235,7 @@ class CreativeState(rx.State):
         start, end, _made = trim
         step = ai_block_vm.TRIM_STEP
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         self._clip_ai_trim_before.pop(block, None)
         if action == "slide_back":
             self._clip_ai_slide(block, start - step)
@@ -8332,6 +8334,9 @@ class CreativeState(rx.State):
         self._clip_ai_made_clip = clip_id
         self.clip_ai_trim_says = {}
         self._clip_ai_trim_before = {}
+        # parts read again: the day's changes are asked of the server afresh (a new day, or
+        # a cap that was raised, must not leave the buttons off for good)
+        self._clip_ai_trim_spent = False
 
     @rx.event(background=True)
     async def load_clip_ai_made(self, clip_id: str) -> None:
@@ -8362,7 +8367,7 @@ class CreativeState(rx.State):
         somewhere else when the save runs. A part already being saved is not asked twice
         (`_clip_ai_trim_saving`), so two exits in a row make one call."""
         clip_id = self._clip_ai_made_clip
-        if not clip_id:
+        if not clip_id or self._clip_ai_trim_spent:  # spent: nothing more can be kept today
             return []
         saves: list[dict[str, Any]] = []
         for part in self.clip_ai_parts:
@@ -8458,6 +8463,12 @@ class CreativeState(rx.State):
                                 ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
                             )
                         )
+                        if outcome.code == TRIM_MOVED:
+                            # the Clip is another one now: what is left of the queue was taken
+                            # from the old one and would undo the new `served_*` — it is
+                            # dropped. The parts read again are clean; one that is still
+                            # dirty (the read failed) is saved at his next exit.
+                            break
                         continue
                     at = self._clip_ai_index(block)
                     if at >= 0:

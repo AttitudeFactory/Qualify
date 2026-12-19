@@ -461,6 +461,62 @@ def test_closing_the_panel_saves_the_trim_once_and_only_if_it_changed(
     assert state.clip_edit_block == ""
 
 
+@pytest.mark.usefixtures("trim_on")
+def test_a_clip_that_moved_drops_the_rest_of_the_queue_and_never_undoes_the_new_state(
+    saved: _Saves, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved.outcome = creative_provider.TrimOutcome("Tu video cambió mientras tanto.", "clip_moved")
+    state = _state()
+    first, second = _add(state), _add(state, 2.0)
+    parts = (
+        ClipAiPartRead(str(_PART), 0, "to_review", 6.0, 0.0, 5.0),
+        ClipAiPartRead(str(UUID(int=9)), 1, "to_review", 6.0, 0.0, 5.0),
+    )
+    state._clip_ai_apply_made(str(_CLIP), parts)
+    # the server's new state, as read again: the second part now plays 1.0 to 4.0
+    newer = (parts[0], ClipAiPartRead(str(UUID(int=9)), 1, "to_review", 6.0, 1.0, 4.0))
+    monkeypatch.setattr(creative_state, "clip_ai_parts_read", lambda *_a: newer)
+    for block in (first, second):
+        state.clip_edit_block = block
+        CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    assert len(state._clip_ai_trim_events()) == 1 and len(saved.sent[-1]) == 2
+    saved.run(state)
+    assert len(saved.calls) == 1  # the first answered `clip_moved`: the second is not asked
+    assert [(p["trim_start"], p["trim_end"]) for p in state.clip_ai_parts] == [
+        (0.0, 5.0),
+        (1.0, 4.0),
+    ]
+    assert [(p["served_start"], p["served_end"]) for p in state.clip_ai_parts] == [
+        (0.0, 5.0),
+        (1.0, 4.0),
+    ]
+    assert state._clip_ai_trim_events() == []  # nothing dirty: no change of the day is spent
+    assert state._clip_ai_trim_saving == []
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_with_the_days_changes_spent_exits_ask_nothing_until_the_parts_are_read_again(
+    saved: _Saves,
+) -> None:
+    saved.outcome = creative_provider.TrimOutcome(
+        creative_provider.TRIM_CAP_TEXT.format(cap=10), creative_provider.TRIM_CAP
+    )
+    state = _created()
+    CreativeState.nudge_clip_ai_trim.fn(state, "end_less")
+    state._clip_ai_trim_events()
+    saved.run(state)
+    assert state._clip_ai_trim_spent and state.clip_ai_trim_alert
+    # he trims again on the track: the old refusal goes, and leaving asks nothing
+    state._clip_ai_handle(_block(state), "end", 4.0)
+    assert state.clip_ai_trim_alert == ""
+    assert state._clip_ai_trim_events() == []
+    assert len(saved.sent) == 1
+    # the parts read again (a new day): the buttons come back
+    state._clip_ai_apply_made(str(_CLIP), _made())
+    assert not state._clip_ai_trim_spent
+    assert state.clip_ai_trim_panel["end_less_off"] == ""
+
+
 # -- reading is only reading ----------------------------------------------------------------
 
 
