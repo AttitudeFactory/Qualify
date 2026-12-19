@@ -942,6 +942,7 @@ def _part_meta(part: PartRef, key: str, seconds: float) -> dict[str, Any]:
         "mode": part.mode,
         "seconds": part.seconds,
         "generation_seconds": round(seconds, 3),
+        "made_seconds": round(seconds, 3),  # m-25205615: the real length, same as measured
         "analysis_id": str(part.analysis_id) if part.analysis_id else None,
         "shot_indexes": list(part.shot_indexes),
         "trim_start_s": part.trim_start_s,

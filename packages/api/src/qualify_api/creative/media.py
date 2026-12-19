@@ -6666,6 +6666,7 @@ class MediaProducer:
                             ),
                             extend=extend_source,
                             sounds=media.clip_audio_keys,
+                            video=video,
                         ),
                         "logo": logo_laid,
                         # the subtitles laid (founder, 2026-11-03): its final lays the same
@@ -11206,6 +11207,7 @@ def _part_provenance(
     prompt_version: int,
     extend: Mapping[str, Any] | None = None,
     sounds: Sequence[str] = (),
+    video: bytes | None = None,
 ) -> dict[str, Any]:
     """Rule 6 / VE-09: what a part was made from — the analysis and its cuts, the
     window of the original it edited, the part prompt's version (`part_prompt_version`,
@@ -11214,9 +11216,13 @@ def _part_provenance(
 
     m-25143472: each of `sounds` (the part's reference audios) that is a piece's sound
     adds its provenance under `piece_sounds` — the piece, the sha of its video, `start_s`
-    and seconds, as its `params["sound"]["files"][N]` entry records them."""
+    and seconds, as its `params["sound"]["files"][N]` entry records them.
+
+    m-25205615: `made_seconds` is the real length of the generated `video` (measured from
+    the bytes already in memory); left out when it cannot be measured."""
     if part is None:
         return {}
+    made = _media_seconds(video) if video else None
     from qualify_api.creative.piece_sound_keys import (  # noqa: PLC0415
         piece_sound_provenance,
     )
@@ -11239,6 +11245,7 @@ def _part_provenance(
             "mode": part.mode,
             "seconds": part.seconds,
             "generation_seconds": part.generation_seconds,
+            **({"made_seconds": round(made, 3)} if made is not None and made > 0 else {}),
             "analysis_id": str(part.analysis_id) if part.analysis_id else None,
             "shot_indexes": list(part.shot_indexes),
             # VE-10a: the interval the join keeps when the plan set one (VE-06)
