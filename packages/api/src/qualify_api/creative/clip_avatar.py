@@ -280,6 +280,19 @@ class ClipAvatarRefused(ValueError):
         self.block = block
 
 
+def _refuse_without_queue() -> None:
+    """m-25205601: with the generation queue off (or a malformed switch) what is charged or
+    rebuilt here would run in a thread of the screen's process — `queue_off`, before any lock,
+    write or charge."""
+    from qualify_api.creative.queue_dispatch import (  # noqa: PLC0415
+        QUEUE_OFF_TEXT,
+        queue_on_or_off,
+    )
+
+    if not queue_on_or_off():
+        raise ClipAvatarRefused("queue_off", QUEUE_OFF_TEXT, raw="the queue is off")
+
+
 class AvatarDailyCapReached(ClipAvatarRefused):
     """Today's avatar blocks of this business are spent: nothing read past the count,
     written, charged or paid. `used` today's blocks, `cap` the cap, `asking` how many
@@ -2360,7 +2373,9 @@ class ClipAvatarService:
         words last over 30 s, the recipe with the new estimate breaks a rule, today's cap
         is spent — ADR 50 §11 P1: every retry is one more avatar of the day — or the
         month cannot pay it. A block already being made again is the answer (a double
-        tap makes one attempt)."""
+        tap makes one attempt). With the generation queue off it is refused first
+        (`queue_off`, m-25205601)."""
+        _refuse_without_queue()
         if request is not None:
             seconds = script_seconds(request.script)
             if seconds > AVATAR_BLOCK_MAX_SECONDS:
@@ -2813,7 +2828,10 @@ class ClipAvatarService:
     ) -> UUID:
         """The Clip's next version from `brief`, as «Pedir otra versión» makes one (the
         local cap, the charge row of 0, the revision, `drafting`, the dispatch after the
-        commit) — without scoring it as a rejection of the version the owner sees."""
+        commit) — without scoring it as a rejection of the version the owner sees. With the
+        generation queue off it is refused first (`queue_off`): the Clip would be built in a
+        thread of the screen's process."""
+        _refuse_without_queue()
         from qualify_api.creative.fsm import (  # noqa: PLC0415
             GENERATED,
             DraftTrigger,
