@@ -1569,7 +1569,13 @@
       var here = function (el) {
         return !el || el.isConnected !== false;
       };
-      var alive = here(live.ruler) && here(live.scrub) && here(live.lens && live.lens.el);
+      var alive = here(live.ruler) && here(live.scrub);
+      alive = alive && here(live.lens && live.lens.el) && here(live.lens && live.lens.item);
+      if (alive && !live.glassOn) {
+        // the glass was not shown when this was read and is now: its base is read too
+        var glass = live.root.querySelector(".q-glass-blob");
+        if (glass && glass.classList.contains("is-on")) alive = false;
+      }
       alive =
         alive &&
         Object.keys(live.parts).every(function (id) {
@@ -1646,9 +1652,20 @@
     // and kept on the lens itself: a cache read again with the layer live (another part's
     // answer, nodes replaced) or a second grab before the first one's answer goes on from the
     // same base, never from a box the transform already moved.
+    c.glassOn = !!lens && lens.classList.contains("is-on");
     var base = lens && lens.__qLive ? lens.__qBase : null;
-    if (base && base.item.isConnected !== false) {
-      c.lens = base;
+    if (base) {
+      // the screen drew the chosen block again as a new node: the same base follows the new
+      // one (by its id); with none to follow, the glass is given back. A defense: the base
+      // never keeps a dead item.
+      if (base.item.isConnected === false && chosen && cb && cb.getAttribute("data-tl-id") === base.id) {
+        base.item = chosen;
+      }
+      if (base.item.isConnected !== false) {
+        c.lens = base;
+      } else {
+        secsGlassRest(lens); // nothing left to follow: the timeline's own placing comes back
+      }
     } else if (lens && lens.__qLive) {
       secsGlassRest(lens); // its base is gone: the timeline's own placing comes back
     } else if (lens && cb && lens.classList.contains("is-on")) {
@@ -1666,6 +1683,7 @@
         c.lens = {
           el: lens,
           item: chosen,
+          id: cb.getAttribute("data-tl-id"),
           left0: left0,
           width0: width0,
           start0: start0,
