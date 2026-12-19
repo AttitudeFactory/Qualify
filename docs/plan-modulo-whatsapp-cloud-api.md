@@ -16,7 +16,7 @@
 5. **Cero runtimes nuevos**: Python (`qualify_api.whatsapp`), Postgres (migración `0046`), el Caddy que ya enruta `/api/*`, y un worker al estilo `calendar-worker`. Sin Redis como cola, sin Node.
 6. **Reutiliza el núcleo de cuentas conectadas** (`social_connections` + `oauth_credentials` cifradas + FSM + `connection_events`) y la bandeja (`threads`/`messages`) añadiendo el canal `whatsapp` como **entidad con capacidades y estado propios**, la regla ya firmada en §6.4 del doc de integración.
 7. **Multi-tenant (otros clientes conectando su WhatsApp) es Tech Provider**: acceso avanzado a dos permisos + Embedded Signup v4. Entra en la épica P-QUA-8 como **envío 3**, con su video, cuando el flujo de Bianki funcione en producción (§7, fase 5).
-8. **Costo variable para Bianki**: servicio (responder dentro de 24 h) **gratis**; marketing/utilidad/autenticación por mensaje entregado, en COP desde 2026-04-01 (§8).
+8. **Costo variable para Bianki**: servicio (responder dentro de 24 h) **gratis hasta 1.000 mensajes al mes por número**; marketing/utilidad/autenticación por mensaje entregado, en COP desde 2026-04-01 (§8).
 9. **Cuatro verificaciones empíricas** antes de dar nada por hecho (§9.2): la primera es enviar un mensaje real desde la app en Development Mode con el token de system user.
 10. **Entregable de la fase 1 = paridad con Baileys** (recibir, responder, menú básico) para poder apagarlo; lo demás viene encima.
 
@@ -95,7 +95,7 @@ Esto es la respuesta a B0-5: WhatsApp **sí** tiene una exención equivalente a 
 ### 2.5 Precio (vigente)
 
 - **Por mensaje entregado, no por conversación**, desde el **2025-07-01**. Solo se cobran **plantillas** (marketing / utilidad / autenticación), según país del destinatario y volumen.
-- **Gratis**: todo mensaje de servicio (texto libre, media, interactivos, Flows) dentro de la **ventana de 24 h** que abre cada mensaje o llamada del usuario; las plantillas de **utilidad** dentro de esa ventana; las conversaciones iniciadas por anuncio Click-to-WhatsApp o botón de Página respondidas en 24 h (ventana de **72 h** gratis, plantillas incluidas).
+- **Gratis** (hasta 1.000 mensajes de servicio al mes por número; desde el 2026-10-01 Meta cobra los que pasen de ahí, ver [opciones-catalogo-whatsapp.md](opciones-catalogo-whatsapp.md) §2.3): todo mensaje de servicio (texto libre, media, interactivos, Flows) dentro de la **ventana de 24 h** que abre cada mensaje o llamada del usuario; las plantillas de **utilidad** dentro de esa ventana; las conversaciones iniciadas por anuncio Click-to-WhatsApp o botón de Página respondidas en 24 h (ventana de **72 h** gratis, plantillas incluidas).
 - **Colombia**: tarifas de utilidad/autenticación subieron el 2025-10-01; **moneda de facturación COP desde 2026-04-01**. Meta solo cambia precios el primer día de cada trimestre. El rate card concreto se descarga de la página de precios (§11); no se copia aquí para no congelar una cifra.
 - **Límite por usuario para marketing** (adaptativo, por lectura reciente): fallo con **error `131049`**; esperar 24 h antes de reintentar; dentro de la ventana de 24 h no cuenta. No aplica en EEE/UK/JP/KR; **no se entregan plantillas de marketing a números de EE. UU.**
 
@@ -358,7 +358,7 @@ Estos números son los de este plan: en el backlog, que es el que manda, WA-18 y
 
 | Concepto | Costo | Nota |
 |---|---|---|
-| Atender chats (servicio, dentro de 24 h), menús, Flows, media | **0** | Todo lo que el bot Baileys hace hoy sigue siendo gratis |
+| Atender chats (servicio, dentro de 24 h), menús, Flows, media | **0** hasta 1.000 mensajes al mes por número | Desde el 2026-10-01 Meta cobra los que pasen de ahí (§2.5) |
 | Plantilla de utilidad (confirmación de pedido, aviso) | por mensaje, tarifa Colombia; **0 dentro de la ventana** | Preferir enviarla como respuesta dentro de ventana |
 | Plantilla de marketing | por mensaje, tarifa Colombia (la más alta de las tres) | Sujeta al límite por usuario |
 | Número | el que cueste la línea si es nueva; virtual permitido | — |
