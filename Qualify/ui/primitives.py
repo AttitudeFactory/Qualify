@@ -613,7 +613,9 @@ def sort_handle(
 
 #: `orbit_menu`'s limits (spec `docs/ux-whatsapp-menu-orbit.md` §7).
 ORBIT_MIN_ITEMS = 2
-ORBIT_MAX_ITEMS = 6
+#: 7 since «Avatar» joined «Agregar» (m-25112921): Foto o video, Texto, Efecto, Pedir una
+#: idea, Avatar, Parte con IA and Mostrar a la IA.
+ORBIT_MAX_ITEMS = 7
 ORBIT_MAX_TEXT = 16
 #: Where the focus goes back when a flow an option opened is closed (`focus_orbit`).
 ORBIT_FOCUS_SCRIPT = (
@@ -638,6 +640,10 @@ class OrbitItem:
     on_select: Any
     disabled: Any = False
     shown: Any = True
+    #: m-25112921: a word after the text («Próximamente»), a `str` or a `Var[str]` that may
+    #: be "" — drawn muted and part of the option's accessible name («Avatar · Próximamente»).
+    #: "" (the default) draws nothing: the pill is exactly as before.
+    note: Any = ""
 
 
 def orbit_menu(
@@ -719,6 +725,13 @@ def _orbit_shown(shown: Any, pill: rx.Component) -> rx.Component:
     return pill if shown is True else rx.cond(shown, pill)
 
 
+def _orbit_note(item: OrbitItem) -> list[rx.Component]:
+    """The word after an option's text (`OrbitItem.note`), muted; none for a plain pill."""
+    if isinstance(item.note, str) and not item.note:
+        return []
+    return [rx.cond(item.note != "", rx.text(item.note, size="1", color=T.TEXT_MUTED))]
+
+
 def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
     return [
         rx.menu.item(
@@ -727,10 +740,23 @@ def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
                 class_name="q-orbit-dot",
             ),
             rx.text(item.text, size="2", weight="medium"),
+            *_orbit_note(item),
             on_click=item.on_select,
             disabled=item.disabled,
             class_name="q-orbit-pill",
-            custom_attrs={"data-orbit-key": item.key},
+            custom_attrs={
+                "data-orbit-key": item.key,
+                # «Avatar · Próximamente»: the word is part of the accessible name too
+                **(
+                    {
+                        "aria-label": rx.cond(
+                            item.note != "", item.text + " · " + item.note, item.text
+                        )
+                    }
+                    if not (isinstance(item.note, str) and not item.note)
+                    else {}
+                ),
+            },
             # the nearest to the button rises first, then each 30 ms (§5): a real
             # style mapping (React refuses a string `style`). Up, the nearest is
             # the last option; to the right, the first.

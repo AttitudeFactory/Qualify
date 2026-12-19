@@ -614,15 +614,24 @@
      `hit` says why it stopped — "ten" (10 s a part), "room" (the video's 60 s), "min" (1 s)
      — only when the pointer asked for more than the bound; "" otherwise. */
   function secondsValue(opts) {
+    // m-25112921: an avatar's handle goes up to `cap` s (30), a part's to 10 (`SECS_MAX`)
+    var cap = capOf(opts.cap);
     var low = Math.max(opts.min === undefined ? SECS_MIN : num(opts.min), SECS_MIN);
-    var high = Math.min(opts.max === undefined ? SECS_MAX : num(opts.max), SECS_MAX);
+    var high = Math.min(opts.max === undefined ? cap : num(opts.max), cap);
     high = Math.max(high, low);
     var sign = opts.edge === "start" ? -1 : 1;
     var want = Math.round(num(opts.value) + sign * pxToSeconds(opts.dx, opts.px));
     var hit = "";
-    if (want > high) hit = high < SECS_MAX ? "room" : "ten";
+    if (want > high) hit = high < cap ? "room" : "ten";
     else if (want < low) hit = "min";
     return { value: Math.min(Math.max(want, low), high), hit: hit };
+  }
+
+  /* The most a seconds handle may reach: its own `cap` when the row says one (an avatar:
+     30), else a part's 10. */
+  function capOf(raw) {
+    var cap = num(raw);
+    return isFinite(cap) && cap >= SECS_MIN ? Math.round(cap) : SECS_MAX;
   }
 
   /* The keys of a seconds handle, as a change of seconds: →/↑ one more, ←/↓ one less
@@ -639,8 +648,9 @@
      asked for) moved by `secondsKeyDelta(key)` and kept inside `min`…`max` (the handle's
      `aria-valuemin`/`-max`; 1…10 when it says none). A whole second, always. */
   function secondsKeyTarget(opts) {
+    var cap = capOf(opts.cap);
     var low = Math.max(isFinite(opts.min) ? num(opts.min) : SECS_MIN, SECS_MIN);
-    var high = Math.max(Math.min(isFinite(opts.max) ? num(opts.max) : SECS_MAX, SECS_MAX), low);
+    var high = Math.max(Math.min(isFinite(opts.max) ? num(opts.max) : cap, cap), low);
     var want = Math.round(num(opts.value)) + secondsKeyDelta(opts.key);
     return Math.min(Math.max(want, low), high);
   }

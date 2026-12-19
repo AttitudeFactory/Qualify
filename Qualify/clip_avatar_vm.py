@@ -1,0 +1,1020 @@
+"""«+ Avatar» in «Arma tu video» (m-25112921, option B of ADR 50 §11): the pure rules and
+the words of an avatar block chosen before the Clip's first «Crear», and of the Clip's
+wait for it in «Por aprobar». No Reflex import: plain data in, plain data out.
+
+The contract is `docs/contrato-avatar-primer-crear.md` §1. Every rule the server checks
+is read from the server module itself (`qualify_api.creative.clip_avatar`): its limits
+(30 s a block, 3 a video), its estimate of a script read aloud (`script_seconds`), its
+words for each refusal (`owner_message` by `code`). The screen decides by `code` and shows
+the server's text; it never writes a limit by hand.
+
+**An avatar on the timeline.** The editor keeps each avatar as an entry
+(`{uid, kind, script, voice, prompt, image_key, image_name, rights, brand, at}`, all
+strings). From the moment it is added it is a block of «Fotos y videos» (`track_item`):
+kind `avatar`, the seconds the owner gave it with its bars (`dur`, the screen's only),
+and a placeholder key (`PLACEHOLDER_PREFIX`) that no file has — also its id and its token
+in the Clip's order. The recipe the editor builds then carries that block as a stretch at its
+estimate — exactly the timeline the server checks (`clip_avatar.virtual_brief`) — and
+«Crear» takes the placeholders out again (`split_segments`): what is left are the owner's
+stretches, and each avatar's `at` is how many of them go before it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Any
+
+from qualify_api.creative import clip_avatar as server
+from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
+from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
+
+from . import editor_preview_contract as contract
+
+# -- the block --------------------------------------------------------------------------
+
+#: The block kind on the timeline.
+KIND = "avatar"
+#: «Agregar»'s flow and the side panel's tab.
+FLOW = "avatar"
+TAB_NAME = "Avatar"
+TAB_ICON = "user-round"
+QUESTION = "¿Quién habla en tu video?"
+#: A block's id on the timeline, its token in the Clip's order and the key of its
+#: placeholder stretch (never a file) are all this one string.
+PLACEHOLDER_PREFIX = "avatar-plan/"
+
+PRESENTER = "presenter"
+ANIMATED = "animated"
+KINDS: tuple[str, ...] = (PRESENTER, ANIMATED)
+#: The names the server's own words use («Presentador» y «Avatar animado», `KIND_CHANGE_TEXT`).
+KIND_LABELS = {PRESENTER: "Presentador", ANIMATED: "Avatar animado"}
+KIND_HELP = {
+    PRESENTER: "Una persona que tú describes dice lo que escribas.",
+    ANIMATED: "Tu personaje o el avatar de tu marca se mueve y dice lo que escribas.",
+}
+KIND_ICONS = {PRESENTER: "user-round", ANIMATED: "smile"}
+#: A kind the server does not take yet (its switch is off).
+SOON = "Próximamente"
+#: Both switches off: «Avatar» itself is «Próximamente».
+ALL_SOON_NOTE = "Pronto podrás poner un avatar que hable en tu video."
+ADD_LABEL = "Avatar"
+ADD_LABEL_SOON = f"Avatar · {SOON}"
+
+#: The ticket's exact words (m-25112921, acceptance criteria).
+SCRIPT_LABEL = "Escribe lo que dirá tu avatar"
+#: Before «Crear», instead of the server's `TOO_LONG_TEXT` (which «Crear» still shows when
+#: the server refuses with `too_long`).
+TOO_LONG_LINE = (
+    "El guion es muy largo: tu avatar puede hablar hasta "
+    f"{server.AVATAR_BLOCK_MAX_SECONDS} segundos."
+)
+#: While the Clip waits for its avatars (the card in «Por aprobar», and the notice at
+#: «Crear»): the screen's own words, in place of `clip_wait`'s `waiting_blocks` text.
+LEARNING_LINE = "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
+PROMPT_LABEL = "¿Cómo es tu presentador?"
+PROMPT_HELP = "Ej.: una mujer joven y sonriente, con delantal de cocina."
+BRAND_AVATAR_LABEL = "Usar el avatar de tu marca"
+OWN_IMAGE_LABEL = "Subir la imagen de tu personaje"
+VOICE_LABEL = "Elige la voz"
+#: `voice_id` None: the platform's own voice.
+VOICE_DEFAULT_ID = ""
+VOICE_DEFAULT_NAME = "Voz recomendada"
+#: The script's example (a placeholder, never sent).
+SCRIPT_EXAMPLE = (
+    "Ej.: ¡Hola! Hoy tenemos 2×1 en combos hasta las 9 p. m. Escríbenos para pedir el tuyo."
+)
+#: Under an avatar's panel: it plays at its own pace, it is not cut.
+BLOCK_NOTE = "El avatar dura lo que tarda en decir su texto. No se corta ni se acelera."
+EDIT = "Editar avatar"
+#: The editor went away with avatars written (another kind, a replica, by parts).
+DROPPED_LINE = "Tus avatares se quitaron: solo se pueden poner en «Arma tu video»."
+#: …found at «Crear»: nothing is created this time; a second tap makes it without them.
+DROPPED_AT_CREATE = f"{DROPPED_LINE} Toca «Crear» de nuevo para hacer tu video sin ellos."
+#: The avatar's tab closed before its script: kept as a draft (never a block).
+DRAFT_KEPT_LINE = "Guardamos lo que escribiste de tu avatar. Toca «Avatar» para seguir."
+
+
+def add_option(presenter_on: bool, animated_on: bool) -> dict[str, object]:
+    """«Agregar»'s «Avatar» option (Deivid, P1): with both switches off it reads «Avatar ·
+    Próximamente» — label and accessible name alike, never «Próximamente» alone — and is
+    disabled; with either on it is «Avatar» and works."""
+    off = not (presenter_on or animated_on)
+    label = ADD_LABEL_SOON if off else ADD_LABEL
+    return {"label": label, "aria": label, "disabled": off}
+
+
+def put_line(n: int) -> str:
+    """A NEW avatar's tab closed with its script: «Pusiste Avatar 1 en tu video.»"""
+    return f"Pusiste Avatar {int(n)} en tu video."
+
+
+def block_use_line(seconds: int) -> str:
+    """The ticket's line for ONE avatar, in its tab and its panel: «Este bloque usa 18
+    segundos de tu cupo de video» (its estimate, `script_seconds`)."""
+    count = int(seconds)
+    unit = "segundo" if count == 1 else "segundos"
+    return f"Este bloque usa {count} {unit} de tu cupo de video."
+
+
+#: The server's ceilings, read from it (never by hand).
+MAX_PER_VIDEO = server.BLOCKS_PER_CREATE
+MAX_SECONDS = server.AVATAR_BLOCK_MAX_SECONDS
+MAX_LINE = f"Puedes poner hasta {MAX_PER_VIDEO} avatares en un video."
+
+#: What an avatar still lacks before «Crear» (the screen's own, the server never sees it).
+PROMPT_MISSING = "Describe cómo es tu presentador."
+IMAGE_MISSING = "Sube la imagen de tu personaje o usa el avatar de tu marca."
+#: The same words the avatar video's own form uses (`creative_state`).
+RIGHTS_MISSING = "Confirma que tienes derecho a animar esa imagen."
+
+
+def placeholder_key(uid: str) -> str:
+    return f"{PLACEHOLDER_PREFIX}{uid}"
+
+
+def is_placeholder(key: str) -> bool:
+    return str(key or "").startswith(PLACEHOLDER_PREFIX)
+
+
+def script_seconds(script: str) -> int:
+    """The server's estimate of a script read aloud (`clip_avatar.script_seconds`)."""
+    return server.script_seconds(script or "")
+
+
+def seconds_line(seconds: int) -> str:
+    """The script's counter while it is written: «≈ 18 de 30 segundos»."""
+    return f"≈ {int(seconds)} de {MAX_SECONDS} segundos"
+
+
+def too_long(script: str) -> bool:
+    return script_seconds(script) > MAX_SECONDS
+
+
+def shown(entries: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
+    """The avatars that are blocks: their script is written."""
+    return [e for e in entries if str(e.get("script") or "").strip()]
+
+
+def split_segments(
+    segments: Sequence[contract.SourceSegment],
+) -> tuple[tuple[contract.SourceSegment, ...], list[tuple[str, int]]]:
+    """«Crear»: the owner's stretches (what the brief carries) and, in the timeline's
+    order, each avatar's `(uid, at)` — `at` the owner's stretches before it."""
+    owner: list[contract.SourceSegment] = []
+    places: list[tuple[str, int]] = []
+    for segment in segments:
+        if is_placeholder(segment.key):
+            places.append((segment.key[len(PLACEHOLDER_PREFIX) :], len(owner)))
+        else:
+            owner.append(segment)
+    return tuple(owner), places
+
+
+def avatar_windows(segments: Sequence[contract.SourceSegment]) -> list[tuple[float, float]]:
+    """Where each avatar plays on the timeline the owner sees (the server's
+    `block_windows`, each block at its estimate)."""
+    lengths = [s.output_seconds for s in segments]
+    blocks = [n for n, s in enumerate(segments) if is_placeholder(s.key)]
+    return server.block_windows(lengths, blocks)
+
+
+def own_seconds(segments: Sequence[contract.SourceSegment]) -> float:
+    """How long the owner's photos and videos last without the avatars."""
+    return sum(s.output_seconds for s in segments if not is_placeholder(s.key))
+
+
+def request_fields(entry: Mapping[str, str]) -> dict[str, Any]:
+    """The entry as `AvatarBlockRequest`'s fields (only what its kind takes)."""
+    kind = str(entry.get("kind") or PRESENTER)
+    voice = str(entry.get("voice") or "")
+    fields: dict[str, Any] = {
+        "kind": kind,
+        "script": str(entry.get("script") or "").strip(),
+        "voice_id": voice or None,
+    }
+    if kind == PRESENTER:
+        fields["avatar_prompt"] = str(entry.get("prompt") or "").strip()
+    elif entry.get("brand") == "1":
+        fields["use_brand_avatar"] = True
+    else:
+        fields["avatar_image_key"] = str(entry.get("image_key") or "") or None
+        fields["avatar_rights_confirmed"] = entry.get("rights") == "1"
+    return fields
+
+
+def placements(
+    entries: Sequence[Mapping[str, str]], places: Sequence[tuple[str, int]]
+) -> list[dict[str, Any]]:
+    """`ClipAvatarPlacement`'s fields in the timeline's order: `{"block": …, "at": …}`."""
+    by_uid = {str(e.get("uid")): e for e in entries}
+    return [{"block": request_fields(by_uid[uid]), "at": at} for uid, at in places if uid in by_uid]
+
+
+# -- the avatar's tab in 3 steps (Deivid) -----------------------------------------------
+# 1 who speaks · 2 what it says · 3 the voice. One step at a time (on a phone and on a
+# desktop alike: the simplest, and the panel is narrow on both). «Siguiente» does not go on
+# while the step lacks something, and says why.
+
+STEPS = 3
+STEP_TITLES = {1: "¿Quién habla?", 2: "¿Qué dice?", 3: VOICE_LABEL}
+BACK = "Atrás"
+NEXT = "Siguiente"
+DONE = "Listo"
+SCRIPT_MISSING = "Escribe lo que dirá tu avatar."
+#: The first field of each step: the focus goes there when the step shows.
+STEP_FIELD_IDS = {1: "q-avatar-step-1", 2: "q-avatar-step-2", 3: "q-avatar-step-3"}
+
+
+def has_content(entry: Mapping[str, str]) -> bool:
+    """Something of the avatar was written or put (who speaks, its image, its script)."""
+    return any(str(entry.get(field) or "").strip() for field in ("prompt", "image_key", "script"))
+
+
+def kept(entries: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """When its tab closes: the avatars with a script (blocks) and the drafts with
+    something written (ux review: never lost while the editor is there); an empty one goes."""
+    return [dict(e) for e in entries if has_content(e)]
+
+
+def draft_of(entries: Sequence[Mapping[str, str]]) -> dict[str, str] | None:
+    """The avatar left half done (no script yet), «+ Avatar» reopens it."""
+    return next(
+        (dict(e) for e in entries if not str(e.get("script") or "").strip() and has_content(e)),
+        None,
+    )
+
+
+def step_of(entry: Mapping[str, str] | None) -> int:
+    """The step a draft was left at (1 when unknown)."""
+    try:
+        step = int((entry or {}).get("step") or 1)
+    except (TypeError, ValueError):
+        return 1
+    return min(max(step, 1), STEPS)
+
+
+def step_label(step: int) -> str:
+    return f"Paso {int(step)} de {STEPS}"
+
+
+def step_problem(
+    entry: Mapping[str, str], step: int, *, enabled: Mapping[str, bool], brand_ready: bool
+) -> str:
+    """What step `step` still lacks ("" = «Siguiente» goes on): 1, who speaks (the kind
+    on, the presenter described, or the image with its rights / the brand's own avatar);
+    2, the script, under 30 s; 3, nothing (the recommended voice is a voice)."""
+    kind = str(entry.get("kind") or PRESENTER)
+    if step == 1:
+        if not enabled.get(kind):
+            return server.FIRST_CREATE_SWITCHED_OFF_TEXT
+        if kind == PRESENTER:
+            return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
+        if entry.get("brand") == "1":
+            return "" if brand_ready else server.NO_BRAND_AVATAR_TEXT
+        if not str(entry.get("image_key") or ""):
+            return IMAGE_MISSING
+        return "" if entry.get("rights") == "1" else RIGHTS_MISSING
+    if step == 2:
+        script = str(entry.get("script") or "")
+        if not script.strip():
+            return SCRIPT_MISSING
+        return TOO_LONG_LINE if too_long(script) else ""
+    return ""
+
+
+def focus_id(element_id: str) -> str:
+    """The focus on the element `element_id` (an `rx.call_script`), once it is on screen."""
+    return (
+        "window.setTimeout(function () { var f = document.getElementById("
+        f"'{element_id}'); if (f) f.focus(); }}, 60)"
+    )
+
+
+def focus_script(step: int) -> str:
+    """The focus on the step's first field once it shows (an `rx.call_script`)."""
+    return focus_id(STEP_FIELD_IDS.get(int(step), STEP_FIELD_IDS[1]))
+
+
+# -- what «+ Avatar» offers -------------------------------------------------------------
+
+
+def kind_rows(enabled: Mapping[str, bool], chosen: str) -> list[dict[str, str]]:
+    """The two kinds as the panel offers them: a kind whose switch is off is shown
+    «Próximamente» and cannot be chosen."""
+    return [
+        {
+            "kind": kind,
+            "label": KIND_LABELS[kind],
+            "help": KIND_HELP[kind],
+            "icon": KIND_ICONS[kind],
+            "off": "" if enabled.get(kind) else "1",
+            "soon": "" if enabled.get(kind) else SOON,
+            "chosen": "1" if kind == chosen else "",
+        }
+        for kind in KINDS
+    ]
+
+
+def first_enabled(enabled: Mapping[str, bool]) -> str:
+    return next((kind for kind in KINDS if enabled.get(kind)), "")
+
+
+def _avatars(count: int) -> str:
+    return "1 avatar" if count == 1 else f"{count} avatares"
+
+
+def daily_left_line(used: int, cap: int, planned: int = 0) -> str:
+    """Today's cap as the server counts it (`avatar_daily_left`), less the avatars already
+    on this video: «Hoy puedes crear 2 avatares más.»"""
+    left = max(int(cap) - int(used), 0)
+    if left <= 0:
+        return f"Ya creaste tus {_avatars(int(cap))} de hoy. Mañana puedes crear más."
+    free = left - int(planned)
+    if free <= 0:
+        if left == 1:
+            return "Ya pusiste en tu video el avatar que te queda hoy."
+        return f"Ya pusiste en tu video los {left} avatares que te quedan hoy."
+    return f"Hoy puedes crear {_avatars(free)} más."
+
+
+def add_reason(
+    enabled: Mapping[str, bool], *, count: int, used: int, cap: int, read: bool = True
+) -> str:
+    """Why «+ Avatar» is off ("" = on): both kinds «Próximamente», 3 on this video, or
+    today's cap reached (with the ones already on the video). Unread numbers never stop it
+    (`read` False): the server still checks at «Crear»."""
+    if not any(enabled.get(kind) for kind in KINDS):
+        return f"{SOON}. {ALL_SOON_NOTE}"
+    if count >= MAX_PER_VIDEO:
+        return MAX_LINE
+    if read and count >= max(int(cap) - int(used), 0):
+        return daily_left_line(used, cap, count)
+    return ""
+
+
+# -- before «Crear» ---------------------------------------------------------------------
+
+
+def entry_problem(
+    entry: Mapping[str, str], *, enabled: Mapping[str, bool], brand_ready: bool
+) -> str:
+    """What one written avatar still needs ("" = nothing): its kind off (the server's
+    `switched_off` words), too long (`too_long`), its presenter undescribed, its
+    character missing or its rights unconfirmed, the brand's avatar not ready."""
+    kind = str(entry.get("kind") or PRESENTER)
+    if not enabled.get(kind):
+        return server.FIRST_CREATE_SWITCHED_OFF_TEXT
+    if too_long(str(entry.get("script") or "")):
+        return TOO_LONG_LINE
+    if kind == PRESENTER:
+        return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
+    if entry.get("brand") == "1":
+        return "" if brand_ready else server.NO_BRAND_AVATAR_TEXT
+    if not str(entry.get("image_key") or ""):
+        return IMAGE_MISSING
+    return "" if entry.get("rights") == "1" else RIGHTS_MISSING
+
+
+def effects_crossing(
+    effects: Sequence[contract.EffectUse], segments: Sequence[contract.SourceSegment]
+) -> tuple[int, ...]:
+    """The effects that cross an avatar (`clip_avatar.avatar_effect_problems`)."""
+    windows = avatar_windows(segments)
+    return server.avatar_effect_problems(effects, windows) if windows else ()
+
+
+def plan_problem(
+    entries: Sequence[Mapping[str, str]],
+    segments: Sequence[contract.SourceSegment],
+    effects: Sequence[contract.EffectUse],
+    *,
+    enabled: Mapping[str, bool],
+    brand_ready: bool,
+    used: int,
+    cap: int,
+    read: bool = True,
+) -> tuple[str, str]:
+    """Why «Crear» cannot take the avatars yet — `(words, uid)`; ("", "") when it can.
+    The server checks the same before writing anything; here it is said before «Crear»,
+    in its words: more than 3 (`too_many_blocks`), today's cap (`avatar_daily_cap_reached`,
+    with how many are left), an avatar's own problem, the owner's photos and videos under
+    3 s (`avatar_needs_own_media`), an effect over an avatar (`avatar_block_effect`)."""
+    written = shown(entries)
+    if not written:
+        return "", ""
+    if len(written) > MAX_PER_VIDEO:
+        return server.TOO_MANY_BLOCKS_TEXT, ""
+    left = max(int(cap) - int(used), 0)
+    if read and len(written) > left:
+        text = (
+            server.FIRST_CREATE_DAILY_CAP_TEXT
+            if left == 0
+            else server.daily_left_text(left, len(written))
+        )
+        return text, ""
+    for entry in written:
+        problem = entry_problem(entry, enabled=enabled, brand_ready=brand_ready)
+        if problem:
+            return problem, str(entry.get("uid") or "")
+    if own_seconds(segments) < LOCAL_TOTAL_MIN_S - 1e-6:
+        return server.NEEDS_OWN_MEDIA_TEXT, ""
+    if effects_crossing(effects, segments):
+        return server.AVATAR_EFFECT_TEXT, ""
+    return "", ""
+
+
+# -- what the avatars use of the month ----------------------------------------------------
+
+
+def _seconds(count: int) -> str:
+    return "1 segundo" if count == 1 else f"{count} segundos"
+
+
+def _videos(count: int) -> str:
+    return "1 video" if count == 1 else f"{count} videos"
+
+
+def cost_line(
+    *,
+    seconds: int,
+    blocks: int,
+    video_in_seconds: bool,
+    left: int | None,
+    free: int | None,
+    pending_seconds: int,
+    pending_blocks: int,
+) -> tuple[str, bool]:
+    """What the avatars use of the plan once the video is approved, and what other
+    videos' avatars already hold (`avatar_quota`, `plan_seconds`) — `(words, short)`;
+    `short` True when the server would refuse («Crear» waits). ("", False) with no avatar
+    or a month with no limit."""
+    if blocks <= 0 or left is None or free is None:
+        return "", False
+    # the app's own words for the month («segundos de video de este mes»); a plan that
+    # counts videos says how many, with no «unos» (ux review)
+    asked = seconds if video_in_seconds else blocks
+    use = f"unos {_seconds(seconds)} de video" if video_in_seconds else _videos(blocks)
+    held = pending_seconds if video_in_seconds else pending_blocks
+    words = _seconds if video_in_seconds else _videos
+    one = "Otro segundo ya está reservado" if video_in_seconds else "Otro video ya está reservado"
+    reserved = (
+        f" {one if held == 1 else f'Otros {words(held)} ya están reservados'} para videos "
+        "que aún no apruebas."
+        if held > 0
+        else ""
+    )
+    # ux review: the use, then what is left AFTER it, then what others hold
+    if asked > free:
+        return (
+            f"Tus avatares usan {use} de este mes y solo te quedan {words(free)} libres. "
+            f"Quita un avatar o acorta lo que dice para crear tu video.{reserved}",
+            True,
+        )
+    after = free - asked
+    return (
+        f"Tus avatares usan {use} de este mes cuando apruebes el video. Después te "
+        f"{'quedará' if after == 1 else 'quedarán'} {words(after)} "
+        f"{'libre' if after == 1 else 'libres'}.{reserved}",
+        False,
+    )
+
+
+# -- «Crear» ----------------------------------------------------------------------------
+
+#: Deivid: after «Crear» the owner goes to «Por aprobar» (no waiting screen in the editor).
+AFTER_CREATE_ROUTE = "/drafts"
+CREATED_TOAST = LEARNING_LINE
+
+
+def refusal(
+    code: str, owner_message: str, block: int | None, uids: Sequence[str]
+) -> tuple[str, str]:
+    """A refusal of `create_clip_with_blocks` (`ClipAvatarRefused` /
+    `AvatarDailyCapReached`): the server's own words, and the avatar it is about when it
+    says which (`block`, its place in the list sent) — `(words, uid)`."""
+    uid = uids[block] if block is not None and 0 <= block < len(uids) else ""
+    return (owner_message or server.BLOCK_FAILED_TEXT), uid
+
+
+# -- «Por aprobar»: the Clip waiting for its avatars ------------------------------------
+
+#: `clip_wait`'s states the card reads again every 3 s.
+POLLING_STATES = frozenset({"waiting_blocks", "assembling"})
+POLL_SECONDS = 3.0
+ATTENTION = "Necesita tu atención"
+RETRY = "Intentar de nuevo"
+RETRY_CONFIRM_YES = "Sí, intentar"
+RETRY_CONFIRM_NO = "Cancelar"
+REMOVE = "Quitar avatar"
+#: While an action runs on that avatar.
+BUSY = "Un momento…"
+#: Said once the action went through (the card reads again right after).
+RETRIED_LINE = "Estamos creando tu avatar de nuevo."
+REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
+#: When the Clip leaves the wait while «Por aprobar» is open (toast + the browser's
+#: notification, as a piece of the generator).
+LANDED_READY = "Tu video con avatar está listo. Revísalo en Por aprobar."
+LANDED_FAILED = "Tu video con avatar no se pudo armar. El detalle está en Por aprobar."
+STATE_TONES = {
+    "waiting_blocks": "info",
+    "assembling": "info",
+    "block_failed": "warn",
+    "ready": "ok",
+    "failed": "error",
+}
+STATE_LABELS = {
+    "waiting_blocks": "Creando tu avatar",
+    "assembling": "Armando tu video",
+    "block_failed": ATTENTION,
+    "ready": "Listo",
+    "failed": "No se pudo crear",
+}
+_WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_MONTHS = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def polls(state: str) -> bool:
+    return state in POLLING_STATES
+
+
+def wait_until_line(when: datetime | None) -> str:
+    """With `block_failed`: until when the video waits for the owner's choice (in the
+    business's zone, already converted) and what happens then: «Si no eliges antes del
+    sábado 28 de noviembre a las 3:40 p. m., no armamos este video y no se cobran los
+    avatares.»"""
+    if when is None:
+        return ""
+    hour = when.hour % 12 or 12
+    half = "a. m." if when.hour < 12 else "p. m."
+    day = f"{_WEEKDAYS[when.weekday()]} {when.day} de {_MONTHS[when.month - 1]}"
+    return (
+        f"Si no eliges antes del {day} a las {hour}:{when.minute:02d} {half}, no armamos "
+        "este video y no se cobran los avatares."
+    )
+
+
+def retry_note(cap: int) -> str:
+    """Under «Intentar de nuevo» (P1: each try counts for today's cap, the server's)."""
+    return f"Intentarlo de nuevo cuenta como uno de tus {int(cap)} avatares de hoy."
+
+
+def retry_confirm(cap: int) -> str:
+    """«Intentar de nuevo» spends one of today's avatars (P2), so it asks first."""
+    return f"¿Lo intentamos de nuevo? Usa 1 de tus {int(cap)} avatares de hoy."
+
+
+#: The same question with the server's daily cap (3 today, `AVATAR_DAILY_CAP`).
+RETRY_CONFIRM = retry_confirm(server.AVATAR_DAILY_CAP)
+
+
+def retry_spent(cap: int) -> str:
+    """Today's cap is spent: «Intentar de nuevo» is off, and what the owner can do."""
+    return (
+        f"Ya creaste tus {_avatars(int(cap))} de hoy. Mañana puedes intentarlo de nuevo, o "
+        "quítalo y armamos tu video con lo demás."
+    )
+
+
+def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
+    """One avatar of the card (`BlockWait`): «Avatar 1 · Presentador» (`n`: its number
+    among the avatars, in their order in the video), its own words when it failed — not
+    the generic «no se pudo crear», which the card's line already says — and the buttons
+    the server offers (`actions`)."""
+    kind = str(getattr(block, "kind", "") or PRESENTER)
+    actions = tuple(getattr(block, "actions", ()) or ())
+    state = str(getattr(block, "state", "") or "")
+    words = str(getattr(block, "owner_text", "") or "") if state == "failed" else ""
+    if words == server.BLOCK_FAILED_TEXT:
+        words = ""
+    return {
+        "clip_id": clip_id,
+        "block_id": str(getattr(block, "block_id", "") or ""),
+        "name": f"Avatar {n} · {KIND_LABELS.get(kind, KIND_LABELS[PRESENTER])}",
+        "state": state,
+        "text": words,
+        "retry": "1" if "retry" in actions else "",
+        "remove": "1" if "remove" in actions else "",
+    }
+
+
+def wait_card(wait: Any, *, wait_until: datetime | None = None) -> dict[str, str]:
+    """The card's line for a Clip with avatars (`ClipWait`): its state's tone and label,
+    the server's `owner_text`, «Necesita tu atención» and, with `block_failed`, until when
+    it waits (`wait_until`, already in the business's zone). While the avatars are being
+    made (`waiting_blocks`) the ticket's own words replace the server's — they say the
+    same, and the server's «Puedes salir: tu video te espera en Por aprobar» reads odd
+    once the owner IS in «Por aprobar»."""
+    state = str(getattr(wait, "state", "") or "")
+    words = str(getattr(wait, "owner_text", "") or "")
+    return {
+        "clip_id": str(getattr(wait, "clip_id", "") or ""),
+        "state": state,
+        "label": STATE_LABELS.get(state, ""),
+        "tone": STATE_TONES.get(state, "neutral"),
+        "text": LEARNING_LINE if state == "waiting_blocks" else words,
+        "attention": "1" if getattr(wait, "needs_attention", False) else "",
+        "until": wait_until_line(wait_until) if state == "block_failed" else "",
+        "polls": "1" if polls(state) else "",
+    }
+
+
+def action_refusal_text(exc: BaseException) -> str:
+    """«Intentar de nuevo» / «Quitar avatar» refused: the server's words (`owner_message`,
+    `block_not_failed`, `clip_not_waiting`, `kind_change`, the cap…), else a plain line."""
+    words = getattr(exc, "owner_message", "")
+    if isinstance(words, str) and words.strip():
+        return words
+    return ACTION_FAILED
+
+
+ACTION_FAILED = "No pudimos hacerlo ahora. Inténtalo de nuevo en un momento."
+
+
+# -- the avatar as a block of the track (PR A of m-25112921, Deivid 2026-12-19) -----------
+#
+# An avatar sits on «Fotos y videos» as a token `avatar-<uid>` in the Clip's order, next to
+# the AI parts' `ai:<uid>`: the owner moves it, removes it and stretches its two bars on
+# the timeline. The server takes NO length for it — the video lasts what its voice lasts —
+# so the block's seconds are the SCREEN's: they say how much text fits (`fit_line`) and
+# «Crear» waits while the estimate of the text passes them (`long_line`). They are never
+# sent. A new block starts at 5 s, or at its text's estimate when it already has a text.
+
+SECONDS_MIN = 1
+SECONDS_MAX = MAX_SECONDS
+SECONDS_DEFAULT = 5
+#: The server's reading speed (`creations.CHARS_PER_SECOND`: 1 s for each 15 characters).
+CHARS_PER_SECOND = int(server.CHARS_PER_SECOND)
+NAME = "Avatar {n}"
+#: The preview's mark over an avatar (the AI parts' guide, #915): nothing is created yet.
+PREVIEW_MARK = "Avatar {n} · se crea al tocar «Crear»"
+NOT_CREATED_LINE = "Se crea al tocar «Crear»"
+ADDED_LINE = "Pusiste un avatar. Escribe lo que dirá."
+REMOVED_LINE = "Quitaste el avatar {n}."
+SECONDS_LINE = "El avatar {n} ahora dura {s} s."
+SECONDS_LABEL = "Cuánto dura en tu video"
+SECONDS_HELP = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
+#: What a screen reader says of each bar, and its value (as an AI part's).
+HANDLE_NAMES = {
+    "start": "Cuánto dura el avatar {n} (tirador de inicio)",
+    "end": "Cuánto dura el avatar {n} (tirador de final)",
+}
+HANDLE_VALUE = "{n} s, de {desde} a {hasta} de tu video"
+#: The bubble over a bar while it moves (the script only fills the numbers in).
+BUBBLE_WORDS = {
+    "bubble": "{n} s · {desde} a {hasta}",
+    "ten": f"{SECONDS_MAX} s · lo más que dura un avatar",
+    "room": "Tu video llegó a 60 s",
+    "min": "1 s · lo mínimo",
+}
+#: The reasons of the track's caps, said above «Agregar».
+FULL_CHILDREN_LINE = (
+    f"Tu video ya tiene {AI_CHILDREN_MAX} entre partes con IA y avatares, el máximo. "
+    "Quita uno para agregar otro."
+)
+NO_ROOM_LINE = "Tu video ya dura 60 s, el máximo. Acorta o quita un bloque para agregar un avatar."
+FULL_BLOCKS_LINE = (
+    f"Tu video ya tiene {server.SEGMENTS_MAX} bloques, el máximo. Quita uno para agregar un avatar."
+)
+#: «Sigue a la anterior» right after an avatar (the server's `extend_needs_block_before`).
+EXTEND_AFTER_AVATAR = (
+    "«Sigue a la anterior» necesita una parte con IA justo antes. "
+    "Después de un avatar elige «Nueva»."
+)
+
+
+def clamp_seconds(raw: object, *, default: int = SECONDS_DEFAULT) -> int:
+    """Whole seconds from 1 to 30 out of whatever came (a drag's float, a typed string)."""
+    try:
+        value = float(str(raw).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    if value != value or value in (float("inf"), float("-inf")):
+        return default
+    return max(SECONDS_MIN, min(SECONDS_MAX, int(value + 0.5)))
+
+
+def estimate(script: str) -> int:
+    """How long the script lasts read aloud: the server's own count (`script_seconds`), at
+    least 1 s — `max(1, ceil(characters / 15))`."""
+    return max(1, script_seconds(script))
+
+
+def start_seconds(script: str) -> int:
+    """A new block's seconds: its text's estimate, or 5 s while it has none."""
+    return clamp_seconds(estimate(script)) if str(script or "").strip() else SECONDS_DEFAULT
+
+
+def seconds_of(entry: Mapping[str, Any]) -> int:
+    """The block's seconds on the track (the screen's; the server never sees them)."""
+    return clamp_seconds(entry.get("seconds"), default=start_seconds(str(entry.get("script"))))
+
+
+def chars_that_fit(seconds: int) -> int:
+    return int(seconds) * CHARS_PER_SECOND
+
+
+def fit_line(seconds: int) -> str:
+    """Beside the text's field: «Caben unos 75 caracteres en 5 s»."""
+    return f"Caben unos {chars_that_fit(seconds)} caracteres en {int(seconds)} s"
+
+
+def long_line(seconds: int) -> str:
+    """When the text lasts more than the block: «Tu texto dura unos 11 s. Acórtalo o estira
+    el bloque.»"""
+    return f"Tu texto dura unos {int(seconds)} s. Acórtalo o estira el bloque."
+
+
+def text_problem(entry: Mapping[str, Any]) -> str:
+    """ "" while the text fits its block's seconds (or there is no text yet); else the line
+    that says it does not — «Crear» waits for the text to fit."""
+    script = str(entry.get("script") or "")
+    if not script.strip():
+        return ""
+    need = estimate(script)
+    return long_line(need) if need > seconds_of(entry) else ""
+
+
+def track_item(entry: Mapping[str, Any], number: int) -> dict[str, object]:
+    """The avatar as a block of the timeline (`timeline_items`' shape): kind `avatar`, from 0
+    to its seconds at ×1, a placeholder key no file has — which is also its id and its token
+    in the Clip's order, as an AI part's `ai:<uid>` — and its number among the avatars."""
+    uid = str(entry.get("uid") or "")
+    seconds = float(seconds_of(entry))
+    return {
+        "id": placeholder_key(uid),
+        "key": placeholder_key(uid),
+        "kind": KIND,
+        "src_start": 0.0,
+        "src_end": seconds,
+        "src_len": seconds,
+        "dur": seconds,
+        "speed": 1.0,
+        "rotate": 0,
+        "avatar": uid,
+        "avatar_n": int(number),
+    }
+
+
+def name_of(number: int) -> str:
+    return NAME.format(n=int(number))
+
+
+def token_of(uid: str) -> str:
+    """The avatar's token in the Clip's order and its block's id on the timeline."""
+    return placeholder_key(uid)
+
+
+def token_uid(token: str) -> str:
+    """The avatar a token or block id names ("" = not an avatar's)."""
+    return str(token)[len(PLACEHOLDER_PREFIX) :] if is_placeholder(token) else ""
+
+
+def new_uid(entries: Sequence[Mapping[str, Any]]) -> str:
+    """A uid none of `entries` has («a1», «a2»…)."""
+    taken = {str(e.get("uid") or "") for e in entries}
+    n = len(taken) + 1
+    while f"a{n}" in taken:
+        n += 1
+    return f"a{n}"
+
+
+def new_entry(entries: Sequence[Mapping[str, Any]], kind: str) -> dict[str, str]:
+    """A new avatar: its kind, nothing written yet, 5 s."""
+    return {
+        "uid": new_uid(entries),
+        "kind": kind if kind in KINDS else PRESENTER,
+        "script": "",
+        "prompt": "",
+        "voice": VOICE_DEFAULT_ID,
+        "brand": "",
+        "image_key": "",
+        "rights": "",
+        "seconds": str(SECONDS_DEFAULT),
+    }
+
+
+def max_seconds(seconds: int, clip_seconds: float) -> int:
+    """The most a block of `seconds` may last now: 30 s, or what the video's 60 s leave
+    (`clip_seconds`: the whole video now, this block included)."""
+    value = clamp_seconds(seconds)
+    room = max(int(60.0 - float(clip_seconds) + 1e-6), 0)
+    return max(min(SECONDS_MAX, value + room), value)
+
+
+def handle_fields(
+    number: int,
+    seconds: int,
+    *,
+    start_s: float,
+    clip_seconds: float,
+    before_frames: int = 0,
+    after_frames: int = 0,
+    fps: int = 30,
+    free_frames: int = 0,
+) -> dict[str, str]:
+    """The row fields that draw the avatar's two bars: both change the block's whole
+    seconds (1 to `max_seconds`) — the block does not move. The pattern of an AI part's
+    (`ai_block_vm.secs_handle_fields`), with the cap and the words of an avatar in
+    `secs_data` for the script."""
+    value = clamp_seconds(seconds)
+    high = max_seconds(value, clip_seconds)
+    text = HANDLE_VALUE.format(n=value, desde=_clock(start_s), hasta=_clock(float(start_s) + value))
+    data = {
+        "before": max(int(before_frames), 0),
+        "after": max(int(after_frames), 0),
+        "fps": int(fps),
+        "free": max(int(free_frames), 0),
+        "cap": SECONDS_MAX,
+        "words": BUBBLE_WORDS,
+    }
+    fields = {
+        "handles": "1",
+        "has_start": "1",
+        "secs_data": json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+        "start_off": "",
+        "start_off_why": "",
+        "end_off": "",
+        "end_off_why": "",
+    }
+    for edge in ("start", "end"):
+        fields.update(
+            {
+                f"{edge}_handle": HANDLE_NAMES[edge].format(n=number),
+                f"{edge}_label": "",
+                f"{edge}_text": text,
+                f"{edge}_value": text,
+                f"{edge}_now": str(value),
+                f"{edge}_min": str(SECONDS_MIN),
+                f"{edge}_max": str(high),
+                f"{edge}_why": "q-tl-help-ai-seconds",
+            }
+        )
+    return fields
+
+
+def _clock(seconds: float) -> str:
+    whole = int(round(float(seconds)))
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def row_fields(
+    item: Mapping[str, object],
+    entry: Mapping[str, Any],
+    *,
+    start_s: float,
+    clip_seconds: float | None,
+    before_frames: int = 0,
+    after_frames: int = 0,
+    fps: int = 30,
+    free_frames: int = 0,
+) -> dict[str, str]:
+    """What an avatar's row of the track adds to `timeline_vm.media_blocks`' row: its name,
+    its panel title, its accessible name and, when the video's length is known, its bars."""
+    number = int(item.get("avatar_n") or 1)  # type: ignore[call-overload]
+    seconds = seconds_of(entry)
+    name = name_of(number)
+    kind = KIND_LABELS.get(str(entry.get("kind") or PRESENTER), "")
+    problem = text_problem(entry)
+    aria = f"{name}, {kind}, dura {seconds} s. {NOT_CREATED_LINE}."
+    if problem:
+        aria = f"{aria} {problem}"
+    fields = {
+        "label": name,
+        "name": aria,
+        "panel": f"{name} · {seconds} s",
+        "thumb": "",
+        "secs": f"{seconds} s",
+        "speed_tag": "",
+        "handles": "",
+        # the long-text warning shows amber (never colour alone: the name says it too)
+        "warn": "1" if problem else "",
+    }
+    if clip_seconds is not None:
+        fields.update(
+            handle_fields(
+                number,
+                seconds,
+                start_s=start_s,
+                clip_seconds=clip_seconds,
+                before_frames=before_frames,
+                after_frames=after_frames,
+                fps=fps,
+                free_frames=free_frames,
+            )
+        )
+    return fields
+
+
+def extend_follows_avatar(
+    segments: Sequence[Mapping[str, Any]], ai_parts: Sequence[Mapping[str, Any]]
+) -> bool:
+    """A part with IA «Sigue a la anterior» right after an avatar (the server refuses it:
+    `extend part N right after an avatar`). `segments`: the recipe's, placeholders included;
+    `ai_parts`: the entries as the brief carries them."""
+    for at in range(1, len(segments)):
+        key = str(segments[at - 1].get("key") or "")
+        if not is_placeholder(key):
+            continue
+        mine = str(segments[at].get("key") or "")
+        if not mine.startswith("ai_part:"):
+            continue
+        try:
+            entry = int(mine.split(":", 1)[1])
+        except ValueError:
+            continue
+        if 0 <= entry < len(ai_parts) and str(ai_parts[entry].get("mode") or "") == "extend":
+            return True
+    return False
+
+
+def track_problem(
+    entries: Sequence[Mapping[str, Any]],
+    segments: Sequence[contract.SourceSegment],
+    effects: Sequence[contract.EffectUse],
+    *,
+    enabled: Mapping[str, bool],
+    brand_ready: bool,
+    used: int,
+    cap: int,
+    read: bool = True,
+    ai_parts: bool = False,
+    extend_after: bool = False,
+) -> tuple[str, str]:
+    """Why «Crear» cannot take the avatars yet — `(words, uid)`; ("", "") when it can. The
+    server checks the same before it writes anything: this says it first, in its words.
+
+    More than 3 avatars, today's cap (with the ones already on the video), each avatar's own
+    problem (its kind off, a text of more than 30 s, its presenter, its character), a text
+    that lasts more than its block (this screen's), the owner's own photos and videos under
+    3 s (not when AI parts are there: they count as the owner's own, ADR 50 §14.6), smoke,
+    embers or steam over an avatar, and a part «Sigue a la anterior» right after one."""
+    written = shown(entries)
+    if not written:
+        return "", ""
+    if len(written) > MAX_PER_VIDEO:
+        return server.TOO_MANY_BLOCKS_TEXT, ""
+    left = max(int(cap) - int(used), 0)
+    if read and len(written) > left:
+        text = (
+            server.FIRST_CREATE_DAILY_CAP_TEXT
+            if left == 0
+            else server.daily_left_text(left, len(written))
+        )
+        return text, ""
+    for entry in written:
+        problem = entry_problem(entry, enabled=enabled, brand_ready=brand_ready)
+        if problem:
+            return problem, str(entry.get("uid") or "")
+    for entry in written:
+        problem = text_problem(entry)
+        if problem:
+            return problem, str(entry.get("uid") or "")
+    if not ai_parts and own_seconds(segments) < LOCAL_TOTAL_MIN_S - 1e-6:
+        return server.NEEDS_OWN_MEDIA_TEXT, ""
+    if effects_crossing(effects, segments):
+        return server.AVATAR_EFFECT_TEXT, ""
+    if extend_after:
+        return EXTEND_AFTER_AVATAR, ""
+    return "", ""
+
+
+def add_off_reason(
+    enabled: Mapping[str, bool],
+    *,
+    count: int,
+    children: int,
+    blocks: int,
+    room_s: int,
+    used: int,
+    cap: int,
+    read: bool = True,
+) -> str:
+    """Why «Agregar → Avatar» is off ("" = on): both kinds «Próximamente», 3 on this video,
+    today's cap, 6 children of IA (parts and avatars together), 8 blocks, no second left
+    under 60 s. `read` False: the day's count could not be read — it never stops the avatar
+    (the server checks again at «Crear»)."""
+    reason = add_reason(enabled, count=count, used=used, cap=cap, read=read)
+    if reason:
+        return reason
+    if blocks >= server.SEGMENTS_MAX:
+        return FULL_BLOCKS_LINE
+    if children >= AI_CHILDREN_MAX:
+        return FULL_CHILDREN_LINE
+    if room_s < SECONDS_MIN:
+        return NO_ROOM_LINE
+    return ""

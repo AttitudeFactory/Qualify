@@ -102,6 +102,9 @@ ADD_OPTIONS: tuple[tuple[str, str, str], ...] = (
     # ED-10: «Pedir una idea» fits the orbit's pill (≤ 16 characters, 44 px tall)
     ("idea", "lightbulb", "Pedir una idea"),
 )
+#: m-25112921: «Agregar → Avatar», put by «Arma tu video» (`clip_editor_view`) after these —
+#: «Próximamente» beside it while its switches are off.
+AVATAR_ADD: tuple[str, str, str] = ("avatar", "user-round", "Avatar")
 
 #: The chosen block's action bar (§4): label and lucide icon, at most 4, by its kind.
 #: «Velocidad» and «Duración» live in the block's panel only (ED-10 UX note: one place).
@@ -290,12 +293,19 @@ def total_seconds(media: list[dict[str, Any]]) -> float:
 #: docs/design-system.md §5.10.1). Its name counts the AI parts only (`ai_n`).
 AI_KIND = "ai"
 AI_NAME = "Parte con IA {n}"
+#: m-25112921: an avatar on «Fotos y videos» (`data-tl-block="avatar"`). Its name counts the
+#: avatars only (`avatar_n`), and the live lines call it «el avatar 1».
+AVATAR_KIND = "avatar"
+AVATAR_NAME = "Avatar {n}"
 
 
 def media_label(item: Mapping[str, Any], n: int) -> str:
     """A «Fotos y videos» block's short name, as the track shows it: «Foto 2», «Video 1»
     (`n`: its place on the track, from 1). The joins' words name blocks with it. ED-07:
-    «Parte con IA 1» — counted among the AI parts only (its `ai_n`, else `n`)."""
+    «Parte con IA 1» — counted among the AI parts only (its `ai_n`, else `n`); m-25112921:
+    «Avatar 1», among the avatars only (its `avatar_n`)."""
+    if item.get("kind") == AVATAR_KIND:
+        return AVATAR_NAME.format(n=int(item.get("avatar_n") or n))
     if item.get("kind") == AI_KIND:
         return AI_NAME.format(n=int(item.get("ai_n") or n))
     return f"Foto {n}" if item.get("kind") == "photo" else f"Video {n}"
@@ -312,7 +322,7 @@ def _media_name(item: dict[str, Any], n: int, m: int) -> tuple[str, str, str]:
             f"Foto {n} · {length} s",
         )
     length = amount_tenth(media_length(item))
-    if item["kind"] == AI_KIND:
+    if item["kind"] in (AI_KIND, AVATAR_KIND):
         # ED-07: its full name (mode, span, state) is `ai_block_vm.track_block`'s `aria`
         label = media_label(item, n)
         return label, f"{label}, dura {length} s", f"{label} · {length} s"
@@ -854,7 +864,13 @@ def moved_text(media: list[dict[str, Any]], block_id: str, *, was: int = 0) -> s
     """The live line after a move (§4): «Moviste el video {n}.» / «Moviste la foto {n}.»,
     with ``n`` its new place."""
     ai = 0
+    avatars = 0
     for n, item in enumerate(media, start=1):
+        if item["kind"] == AVATAR_KIND:
+            avatars += 1  # m-25112921: counted among the avatars only
+            if item["id"] == block_id:
+                return f"Moviste el avatar {avatars}."
+            continue
         if item["kind"] == AI_KIND:
             ai += 1  # ED-07: counted among the AI parts; `was`: its number before the move
             if item["id"] == block_id:

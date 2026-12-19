@@ -66,7 +66,8 @@ FADE = "fundido"
 WIPE = "barrido"
 #: In the order the join offers them.
 KINDS: tuple[str, ...] = (CUT, FADE, WIPE)
-#: A block kind whose joins stay «Corte» (the avatar is not on main yet: the rule waits).
+#: The avatar's block kind. Beside it a join takes any transition (ADR 50 §12.6 and §14.6,
+#: Deivid 2026-12-19, P1 = A): there is no «solo Corte» rule any more.
 AVATAR_KIND = "avatar"
 #: Frames per second of the Clip's blocks (the speed step's; the server counts in them).
 _FPS_FALLBACK = 30
@@ -118,8 +119,6 @@ def slower_line(kinds: Sequence[str]) -> str:
 NO_ROOM = (
     "Estos bloques son muy cortos para unirlos con fundido o barrido. Alárgalos para elegirlos."
 )
-#: A block of avatar on either side.
-WITH_AVATAR = "Con un bloque de avatar, la unión solo puede ser un corte."
 #: The duration bar's accessible name, by kind.
 SECONDS_LABELS = {FADE: "Duración del fundido", WIPE: "Duración del barrido"}
 #: A wipe's directions (the library's `left|right|up|down`), as the owner reads them.
@@ -419,13 +418,13 @@ def options(
     kinds: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """What the join INTO `block` (0-based, 1 or more) offers: always «Corte»; «Fundido»
-    and «Barrido» only on a Clip made here (`local`), with no avatar on either side
-    (`kinds`: each block's kind), and only where the transition fits at the SHORTEST of
-    its range (`fit_seconds`). () for the first block or one out of range."""
+    and «Barrido» only on a Clip made here (`local`), beside an avatar too (Deivid,
+    2026-12-19: any transition; `kinds` is kept for the callers), and only where the
+    transition fits at the SHORTEST of its range (`fit_seconds`). () for the first block
+    or one out of range."""
     if not 1 <= block < len(segments):
         return ()
-    near = [kinds[at] for at in (block - 1, block) if at < len(kinds)]
-    if not local or AVATAR_KIND in near or not specs():
+    if not local or not specs():
         return (CUT,)
     offered = [CUT]
     for kind in (FADE, WIPE):
@@ -509,7 +508,7 @@ def apply_joins(
         item, before = laid[at], laid[at - 1]
         block = str(item.get("id") or "")
         kind = joins.get(block, CUT)
-        if kind == CUT or AVATAR_KIND in (item.get("kind"), before.get("kind")):
+        if kind == CUT:
             continue
         spec = specs().get(kind)
         length = seconds_of(kind, (seconds or {}).get(block))
@@ -532,7 +531,7 @@ def has_length(item: Mapping[str, object]) -> bool:
         if item.get("kind") == "photo":
             return round(float(item.get("dur") or 0.0), 2) > 0  # type: ignore[arg-type]
         if item.get("kind") == AVATAR_KIND:
-            return True  # not on main yet: kept, so the joins beside it stay «Corte»
+            return True  # the avatar is a stretch at its estimate
         start = round(float(item.get("src_start") or 0.0), 2)  # type: ignore[arg-type]
         return round(float(item.get("src_end") or 0.0), 2) > start  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -614,8 +613,7 @@ def join_rows(
         problem = problems.get(at) or problems.get(at - 1) or ""
         why = ""
         if offered == (CUT,):
-            near = (kinds[at - 1], kinds[at])
-            why = WITH_AVATAR if AVATAR_KIND in near else (NO_ROOM if local else "")
+            why = NO_ROOM if local else ""
         spec = specs().get(kind)
         length = float(item.get("join_len") or 0.0)  # type: ignore[arg-type]
         fit = fit_seconds(segments, at, kind) if spec is not None and matched else None

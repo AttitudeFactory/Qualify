@@ -864,6 +864,7 @@
         edge: t.edge,
         min: t.min,
         max: t.max,
+        cap: t.secs.cap, // an avatar's handle reaches 30 s; a part's, 10
       });
     }
     if (t.painted && next.value === t.value && next.hit === t.hit) return;
@@ -1141,6 +1142,8 @@
         keyed = null;
         t.secs = secs;
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
+        // an avatar's own words (its bubble, its 30 s) come with the handle itself
+        if (secs.words) t.words = secs.words;
         t.start = parseFloat(block.getAttribute("data-tl-start")) || 0;
         t.hit = "";
         // D9 P1 = B: the START handle moves the border with the block before it (`edge`:
@@ -2162,6 +2165,7 @@
         key: e.key,
         min: parseFloat(h.getAttribute("aria-valuemin")),
         max: parseFloat(h.getAttribute("aria-valuemax")),
+        cap: secs.cap,
       });
     }
     keyed.from = now;

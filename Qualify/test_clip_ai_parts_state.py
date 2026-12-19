@@ -382,20 +382,25 @@ def test_the_clip_keeps_it_in_its_recipe_and_the_servers_validator_takes_it(
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_crear_stays_off_with_ai_parts_until_pr2(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_crear_is_on_with_ai_parts_since_the_call_is_wired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # m-25112921 (PR A): «Crear» sends AI parts and avatars in one call, so the old
+    # «todavía no podemos crear…» lines are gone; «Probar esta parte» stays off
     state, _block = _between_two_photos(monkeypatch)
-    assert not ai_vm.AI_CREATE_BUILT
-    assert state.clip_edit_problem == [ai_vm.CREATE_OFF_LINE, "info"]
-    assert state._form_problem() == ai_vm.CREATE_OFF_LINE  # «Crear» refuses too
+    assert ai_vm.AI_CREATE_BUILT
+    assert not ai_vm.AI_TRY_BUILT
+    assert state._clip_ai_create_off() == ""
+    assert state.clip_edit_problem != [ai_vm.CREATE_OFF_LINE, "info"]
+    assert state._form_problem() != ai_vm.CREATE_OFF_LINE
     review = state.clip_ai_review
     assert review["now"].startswith("Ahora, al crear: 1 vista previa, la de tu parte con IA.")
     assert review["later"].startswith("Después, al aprobar: 5 s de video")
-    assert review["off"] == ai_vm.CREATE_OFF_LINE
+    assert review["off"] == ""
     assert "try_reason" not in review  # «Probar esta parte» is in each part's panel
     state.gen_step = len(state._gen_steps()) - 1  # «Revisa y crea»
     assert state.gen_is_last_view
-    assert state.create_primary_disabled
-    assert state.create_reason == ai_vm.CREATE_OFF_SHORT  # the long words once, above
+    assert state.create_reason != ai_vm.CREATE_OFF_SHORT
 
 
 @pytest.mark.usefixtures("ai_on")

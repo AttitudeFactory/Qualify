@@ -1,0 +1,249 @@
+"""m-25112921 (PR A): the avatar block on the Clip's timeline — added from «Agregar», its
+seconds by handles, the text that must fit, the rules before «Crear», and ONE call to the
+server. Offline: a standalone `CreativeState`, the kinds' switches patched, the server's
+service replaced by a double. Nothing is created or paid."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+
+from . import ai_block_vm as ai_vm
+from . import clip_avatar_vm as vm
+from . import creative_provider as provider
+from . import creative_state as state_module
+from .creative_state import CreativeState
+from .test_clip_ai_parts_state import _BRAND, _TENANT, _described, _state
+
+_ON = {"presenter": True, "animated": False}
+_OFF = {"presenter": False, "animated": False}
+
+
+@pytest.fixture
+def avatars_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(state_module.clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setattr(state_module, "clip_avatar_kinds", lambda: dict(_ON))
+
+
+@pytest.fixture
+def avatars_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(state_module.clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setattr(state_module, "clip_avatar_kinds", lambda: dict(_OFF))
+
+
+def _add_avatar(state: CreativeState, at_s: float = 0.0) -> str:
+    state.clip_edit_playhead = at_s
+    CreativeState.open_clip_flow.fn(state, vm.KIND)
+    return state.clip_edit_block
+
+
+def _write(state: CreativeState, block: str, words: str) -> None:
+    CreativeState.set_clip_avatar_script.fn(state, block, words)
+    CreativeState.set_clip_avatar_field.fn(state, block, "prompt", "una chef sonriente")
+
+
+def _row(state: CreativeState, block: str) -> dict[str, str]:
+    return next(r for r in state._clip_tl_rows() if r["id"] == block)
+
+
+# -- the switches off: nothing of avatars is shown, read or sent ------------------------------
+
+
+@pytest.mark.usefixtures("avatars_off")
+def test_switches_off_it_reads_nothing_and_the_option_says_proximamente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("an avatar read with the switches off")
+
+    class _Service:
+        def __getattr__(self, name: str) -> Any:
+            boom()
+
+    monkeypatch.setattr(provider, "clip_avatar_service", lambda: _Service())
+    monkeypatch.setattr(provider, "clip_avatar_kinds", lambda: dict(_OFF))
+    monkeypatch.setattr(provider, "clip_avatar_day", boom, raising=False)
+
+    state = _state()
+    before = state._clip_edit_media()
+    assert state.clip_avatar_add_off and state.clip_avatar_soon == "Próximamente"
+    assert CreativeState.open_clip_flow.fn(state, vm.KIND) == []
+    assert state.clip_avatars == [] and state._clip_avatar_placements() == []
+    assert state._clip_edit_media() == before and "avatar" not in str(before)
+    # the free reads return before touching `avatar_daily_left` / the database
+    reads = provider.clip_avatar_reads(_TENANT, _BRAND)
+    assert reads.used == 0 and reads.read
+    assert vm.add_option(False, False)["label"] == "Avatar · Próximamente"
+    # an entry left in the state (a switch turned off meanwhile) is never on the timeline
+    state.clip_avatars = [vm.new_entry([], "presenter")]
+    state.clip_sequence = [*state.clip_sequence, vm.token_of("a1")]
+    assert [str(m["kind"]) for m in state._clip_tl_media()] == ["photo", "photo"]
+
+
+# -- add, seconds, the text that must fit ----------------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_new_avatar_is_a_block_of_5_s_with_two_handles() -> None:
+    state = _state()
+    assert not state.clip_avatar_add_off and state.clip_avatar_soon == ""
+    block = _add_avatar(state, 0.5)
+    assert block == vm.token_of("a1")
+    assert [str(m["kind"]) for m in state._clip_tl_media()] == ["photo", "avatar", "photo"]
+    row = _row(state, block)
+    assert row["label"] == "Avatar 1" and row["secs"] == "5 s"
+    assert (row["start_min"], row["start_max"], row["end_min"], row["end_max"]) == (
+        "1",
+        "30",
+        "1",
+        "30",
+    )
+    # the screen's seconds are never part of what «Crear» sends
+    assert vm.SECONDS_MAX == 30
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_handles_set_1_to_30_s_and_the_text_must_fit() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _write(state, block, "x" * 160)  # a new block takes its text's estimate: 11 s
+    assert _row(state, block)["secs"] == "11 s" and not _row(state, block)["warn"]
+    assert state.clip_avatar_chosen["fit"] == "Caben unos 165 caracteres en 11 s"
+    assert state._clip_edit_problem()[0] == ""
+    # the end bar to 5 s: the text no longer fits — a warning, and «Crear» waits
+    CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
+    assert _row(state, block)["secs"] == "5 s" and _row(state, block)["warn"] == "1"
+    words = "Tu texto dura unos 11 s. Acórtalo o estira el bloque."
+    assert state.clip_avatar_chosen["long"] == words
+    assert state._clip_edit_problem() == (words, "warn")
+    # a key's steps and Escape: the seconds go back
+    CreativeState.drop_clip_block.fn(state, block, "step", 7.0)
+    CreativeState.drop_clip_block.fn(state, block, "undo", 0.0)
+    assert state.clip_avatars[0]["seconds"] == "5"
+    # the bars never pass 30 s, nor go under 1 s
+    CreativeState.drop_clip_block.fn(state, block, "end", 99.0)
+    assert int(state.clip_avatars[0]["seconds"]) <= 30
+    CreativeState.drop_clip_block.fn(state, block, "start", 0.0)
+    assert state.clip_avatars[0]["seconds"] == "1"
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_remove_and_move_keep_the_order_of_the_clip() -> None:
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    _write(state, block, "Hola")
+    CreativeState.drop_clip_block.fn(state, block, "move", 0)
+    assert [str(m["kind"]) for m in state._clip_tl_media()] == ["avatar", "photo", "photo"]
+    CreativeState.clip_block_action.fn(state, "Quitar")
+    assert state.clip_avatars == [] and block not in state.clip_sequence
+    assert [str(m["kind"]) for m in state._clip_tl_media()] == ["photo", "photo"]
+
+
+# -- the rules before «Crear» ----------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_script_is_needed_and_the_days_cap_and_smoke_are_said_first() -> None:
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    assert state._clip_edit_problem() == (vm.SCRIPT_MISSING, "warn")
+    _write(state, block, "Hola, hoy hay 2×1")
+    assert state._clip_edit_problem()[0] == ""
+    # today's cap already spent
+    state._clip_avatar_used, state._clip_avatar_cap, state._clip_avatar_read = 3, 3, True
+    assert "avatares" in state._clip_edit_problem()[0]
+    state._clip_avatar_used = 0
+    # «Humo» over the avatar
+    state.clip_effect_uses = [
+        {"uid": "u1", "effect_id": "humo_capa", "start": 2.0, "end": 6.0, "lane": 0, "blocks": []}
+    ]
+    assert state._clip_edit_problem()[0] == vm.server.AVATAR_EFFECT_TEXT
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_part_that_follows_the_previous_one_cannot_go_after_an_avatar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    state = _state()
+    avatar = _add_avatar(state, 0.5)
+    _write(state, avatar, "Hola")
+    state.clip_edit_playhead = 2.5  # inside the avatar (2-7 s): the part goes right after it
+    CreativeState.open_clip_flow.fn(state, ai_vm.ADD_KEY)
+    part = state.clip_edit_block
+    _described(state, part)
+    kinds = [str(m["kind"]) for m in state._clip_tl_media()]
+    assert kinds.index("avatar") + 1 == kinds.index("ai")
+    # `plan_cached` over a timeline with an avatar's placeholder key: it answers, no error
+    assert state._clip_refs_plan()["parts"] is not None
+    plan = state._clip_ai_plan(part)
+    state._clip_ai_put(part, {**plan, "mode": "extend"})
+    assert vm.EXTEND_AFTER_AVATAR in (state._clip_edit_problem()[0], str(state._clip_ai_problems()))
+    # the avatars count among the 6 children of the AI
+    assert ai_vm.add_reason([{}] * 3, other_ai_children=0, avatars=6) != ""
+
+
+# -- «Crear»: ONE call -----------------------------------------------------------------------
+
+
+class _Service:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def create_clip_with_ai_parts(self, **kwargs: Any) -> Any:
+        self.calls.append(("ai_parts", kwargs))
+        return type("Made", (), {"clip_id": uuid4()})()
+
+    def create_clip_with_blocks(self, **kwargs: Any) -> Any:
+        self.calls.append(("blocks", kwargs))
+        return type("Made", (), {"clip_id": uuid4()})()
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_crear_sends_avatars_and_ai_parts_in_one_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    state = _state()
+    avatar = _add_avatar(state, 0.5)  # between the two photos
+    _write(state, avatar, "Hola, hoy hay 2×1")
+    # the avatar only: `create_clip_with_blocks`, the placeholders left out of the brief
+    placements = state._clip_avatar_placements()
+    assert len(placements) == 1 and placements[0]["at"] == 1
+    assert placements[0]["block"]["kind"] == "presenter"
+    assert placements[0]["block"]["script"] == "Hola, hoy hay 2×1"
+    media = state._clip_edit_media()
+    assert not any(str(s["key"]).startswith(vm.PLACEHOLDER_PREFIX) for s in media["segments"])  # type: ignore[union-attr]
+    form = state._generator_form()
+    service = _Service()
+    clip = provider.submit_clip_blocks_brief(
+        _TENANT, _BRAND, UUID(int=7), avatar_blocks=placements, service=service, **form
+    )
+    assert isinstance(clip, UUID)
+    ((name, sent),) = service.calls
+    assert name == "blocks" and len(sent["blocks"]) == 1 and sent["blocks"][0].at == 1
+    # an AI part too: ONE call to `create_clip_with_ai_parts`, the avatar among its blocks
+    state.clip_edit_playhead = 0.0
+    CreativeState.open_clip_flow.fn(state, ai_vm.ADD_KEY)
+    _described(state, state.clip_edit_block)
+    form = state._generator_form()
+    placements = state._clip_avatar_placements()
+    service = _Service()
+    provider.submit_clip_blocks_brief(
+        _TENANT, _BRAND, UUID(int=7), avatar_blocks=placements, service=service, **form
+    )
+    ((name, sent),) = service.calls
+    assert name == "ai_parts" and len(sent["avatar_blocks"]) == 1
+    assert len(sent["brief"].media.ai_parts) == 1
+    assert placements[0]["at"] == 2  # the AI part's stretch counts as the owner's
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_preview_marks_the_avatar_until_it_is_made() -> None:
+    state = _state()
+    _add_avatar(state, 0.5)
+    sequence = state._clip_sequence(guides=False)
+    block = next(b for b in sequence.blocks if b.kind == "ai")
+    assert block.label == vm.name_of(1) == "Avatar 1"
+    assert block.mark == "Avatar 1 · se crea al tocar «Crear»" and block.url == ""

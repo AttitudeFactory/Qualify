@@ -49,6 +49,7 @@ import reflex as rx
 from qualify_creative.schemas import PART_DESCRIPTION_MAX
 
 from . import ai_block_vm as ai_vm
+from . import clip_avatar_vm as avatar_vm
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
 from . import clip_photos_vm as photos_vm
@@ -126,7 +127,8 @@ def _preview() -> rx.Component:
             region_label=vm.PREVIEW_REGION,
             clock=False,
             # ED-07: the AI part's mark, while the state says the switch is on
-            ai_mark=S.clip_ai_on,
+            # (m-25112921: and an avatar's, «Avatar 1 · se crea al tocar «Crear»»)
+            ai_mark=S.clip_seconds_bars_on,
         ),
         # the own R2 video has no playable path yet: ask for one (each time it is due)
         rx.cond(
@@ -1954,6 +1956,113 @@ def _ai_part() -> rx.Component:
     )
 
 
+_AVATAR_SCRIPT_ID = "q-avatar-script"
+_AVATAR_FIT_ID = "q-avatar-script-fit"
+
+
+def _avatar_panel() -> rx.Component:
+    """m-25112921 (PR A): the chosen avatar's panel — what it says, how much fits in its
+    seconds (its two bars on the track change them), the warning when the text lasts longer
+    (and «Crear» waits), who speaks, and «Se crea al tocar «Crear»»."""
+    row = S.clip_avatar_chosen
+    return rx.cond(
+        row["id"] != "",
+        rx.vstack(
+            rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.SCRIPT_LABEL,
+                    html_for=_AVATAR_SCRIPT_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                # uncontrolled, as the AI part's description: the echo never overwrites typing
+                rx.text_area(
+                    default_value=row["script"],
+                    key=row["key"],
+                    placeholder=avatar_vm.SCRIPT_EXAMPLE,
+                    on_change=lambda value: S.set_clip_avatar_script(row["id"], value).debounce(
+                        _AI_DESCRIPTION_DEBOUNCE_MS
+                    ),
+                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
+                    id=_AVATAR_SCRIPT_ID,
+                    width="100%",
+                    min_height="5rem",
+                    aria_describedby=_AVATAR_FIT_ID,
+                ),
+                rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(
+                    row["long"] != "",
+                    callout(row["long"], "warn"),
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.hstack(
+                rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold"),
+                rx.text(row["seconds_text"], size="2", weight="bold", class_name="q-nums"),
+                spacing="2",
+                align="center",
+            ),
+            rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+            rx.cond(
+                row["both_kinds"] == "1",
+                rx.hstack(
+                    rx.foreach(
+                        list(avatar_vm.KINDS),
+                        lambda kind: rx.button(
+                            rx.match(
+                                kind,
+                                (avatar_vm.PRESENTER, avatar_vm.KIND_LABELS[avatar_vm.PRESENTER]),
+                                avatar_vm.KIND_LABELS[avatar_vm.ANIMATED],
+                            ),
+                            type="button",
+                            size="2",
+                            min_height="44px",
+                            variant=rx.cond(row["kind"] == kind, "solid", "surface"),
+                            aria_pressed=rx.cond(row["kind"] == kind, "true", "false"),
+                            on_click=S.set_clip_avatar_field(row["id"], "kind", kind),
+                        ),
+                    ),
+                    spacing="2",
+                    wrap="wrap",
+                ),
+            ),
+            rx.cond(
+                row["presenter"] == "1",
+                rx.vstack(
+                    rx.text(avatar_vm.PROMPT_LABEL, size="2", weight="bold"),
+                    rx.text_area(
+                        default_value=row["prompt"],
+                        key=row["key"] + "-prompt",
+                        placeholder=avatar_vm.PROMPT_HELP,
+                        on_blur=lambda value: S.set_clip_avatar_field(row["id"], "prompt", value),
+                        width="100%",
+                        min_height="4rem",
+                        aria_label=avatar_vm.PROMPT_LABEL,
+                    ),
+                    spacing="1",
+                    width="100%",
+                    align_items="start",
+                ),
+                rx.checkbox(
+                    avatar_vm.BRAND_AVATAR_LABEL,
+                    checked=row["brand"] == "1",
+                    on_change=lambda value: S.set_clip_avatar_field(
+                        row["id"], "brand", rx.cond(value, "1", "")
+                    ),
+                    size="2",
+                ),
+            ),
+            rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
+            spacing="4",
+            width="100%",
+            align_items="start",
+            custom_attrs={"data-avatar-panel": row["id"]},
+        ),
+    )
+
+
 def _block_extra() -> rx.Component:
     """The chosen block's own fields, by what it is. m-25142725: a reference's panel, and
     «Usar también como referencia» in an own photo's or video's."""
@@ -1963,6 +2072,7 @@ def _block_extra() -> rx.Component:
         row["kind"],
         ("photo", rx.fragment(_not_for_video_panel(), _photo_block(), _use_as_ref())),
         (ai_vm.TL_KIND, _ai_part()),
+        (avatar_vm.KIND, _avatar_panel()),
         (
             "video",
             rx.fragment(
@@ -2288,7 +2398,7 @@ def _tracks() -> rx.Component:
         joins=S.clip_tl_joins,
         on_join=S.open_clip_join,
         # ED-07: a «parte con IA» is drawn while the state says the switch is on
-        ai_on=S.clip_ai_on,
+        ai_on=S.clip_seconds_bars_on,  # AI parts or avatars: both draw seconds bars
         # m-25142725: the reference tracks, only while the Clip has AI parts
         refs={
             "shown": S.clip_ref_shown,
@@ -2325,12 +2435,15 @@ def _actions() -> rx.Component:
             ai_vm.ADD_KEY: S.clip_ai_add_off,  # ED-07: 8 blocks, 6 AI parts or 60 s
             # m-25142725: «Mostrar a la IA» off without an AI part (signed)
             vm.FLOW_REF: S.clip_ref_add_off,
+            # m-25112921: «Avatar» — «Próximamente» with its switches off, else why not
+            avatar_vm.KIND: S.clip_avatar_add_off,
         },
+        add_soon={avatar_vm.KIND: S.clip_avatar_soon},
         # ED-07: «Parte con IA», drawn only while the state says the switch is on
         # (`clip_ai_on`, read on the server — as `clip_editor_shown` for the editor)
         # m-25142725: «Mostrar a la IA» after it, also behind the switch
         add_options=(
-            *ai_vm.add_options(tl_vm.ADD_OPTIONS, on=True),
+            *ai_vm.add_options((*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD), on=True),
             (vm.FLOW_REF, refs_vm.ADD_ICON, refs_vm.ADD_LABEL),
         ),
         add_shown={ai_vm.ADD_KEY: S.clip_ai_on, vm.FLOW_REF: S.clip_ai_on},

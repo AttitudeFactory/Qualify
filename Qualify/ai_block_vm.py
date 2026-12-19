@@ -58,7 +58,7 @@ from qualify_api.creative.video_pipeline.mode_choice import (
 from qualify_creative import schemas
 from qualify_creative.schemas import PART_GENERATION_MIN_SECONDS, VideoPartPlan
 
-from . import clip_editor_vm, part_editor_vm, part_progress_vm, part_review_vm
+from . import clip_avatar_vm, clip_editor_vm, part_editor_vm, part_progress_vm, part_review_vm
 from . import editor_preview_contract as contract
 from . import reel_parts_vm as parts
 from .ui import timeline_vm
@@ -95,6 +95,8 @@ AI_PART_TEXTS: Final[Mapping[str, str]] = contract_ai.AI_PART_TEXTS
 KEY_TEXTS: Final[Mapping[str, str]] = {
     "malformed_key": media._BAD_KEY,
     "foreign_key": media._FOREIGN_FILE,
+    # m-25112921: a part «Sigue a la anterior» right after an avatar (the server refuses it)
+    "extend_after_avatar": clip_avatar_vm.EXTEND_AFTER_AVATAR,
 }
 
 
@@ -276,6 +278,8 @@ def extend_code(
     if at <= 0:
         return "extend_needs_block_before"
     before = segments[at - 1] if at - 1 < len(segments) else {}
+    if clip_avatar_vm.is_placeholder(str(before.get("key") or "")):
+        return "extend_after_avatar"  # an avatar before: its voice is not continued
     if not is_ai_block(before):
         if _kind(before) == "video" and contract_ai.clip_extend_own_video_on():
             if (_float(before.get("speed")) or 1.0) != 1.0:
@@ -895,6 +899,7 @@ FULL_AI_LINE = (
     f"Tu video ya tiene {AI_CHILDREN_MAX} partes con IA, el máximo. Quita una para agregar otra."
 )
 SCENES_COUNT_LINE = "Las escenas con personaje también cuentan."
+AVATARS_COUNT_LINE = "Los avatares también cuentan."
 FULL_SECONDS_LINE = (
     f"Tu video ya dura {int(CLIP_MAX_SECONDS)} s, el máximo. "
     "Acorta o quita una parte para agregar otra."
@@ -920,15 +925,26 @@ def only_left_line(segments: Sequence[Mapping[str, Any]]) -> str:
     return ONLY_LEFT_LINE.format(n=seconds) if 0 < seconds < SECONDS_DEFAULT else ""
 
 
-def add_reason(segments: Sequence[Mapping[str, Any]], *, other_ai_children: int = 0) -> str:
+def add_reason(
+    segments: Sequence[Mapping[str, Any]], *, other_ai_children: int = 0, avatars: int = 0
+) -> str:
     """Why «Agregar → Parte con IA» is off ("" = on), before any refusal: 8 blocks
     (`clip_editor_vm.FULL_LINE`), 6 AI children (+ «Las escenas con personaje también
-    cuentan.» when scenes or avatars take some), no second left under 60 s.
-    `other_ai_children`: character scenes + avatars (`ai_parts.ai_children_of`)."""
+    cuentan.» when scenes take some, «Los avatares también cuentan.» when avatars do), no
+    second left under 60 s. `other_ai_children`: character scenes (`ai_parts.ai_children_of`);
+    `avatars` (m-25112921): the avatars on the timeline — they are AI children too."""
     if len(segments) >= BLOCKS_MAX:
         return clip_editor_vm.FULL_LINE
-    if ai_block_count(segments) + other_ai_children >= AI_CHILDREN_MAX:
-        return f"{FULL_AI_LINE} {SCENES_COUNT_LINE}" if other_ai_children else FULL_AI_LINE
+    if ai_block_count(segments) + other_ai_children + avatars >= AI_CHILDREN_MAX:
+        also = [
+            line
+            for line, count in (
+                (SCENES_COUNT_LINE, other_ai_children),
+                (AVATARS_COUNT_LINE, avatars),
+            )
+            if count
+        ]
+        return " ".join([FULL_AI_LINE, *also])
     if room_seconds(segments) < SECONDS_MIN:
         return FULL_SECONDS_LINE
     return ""
@@ -1464,14 +1480,17 @@ def timeline_items(
     media: Sequence[Mapping[str, object]],
     order: Sequence[str],
     parts: Sequence[Mapping[str, Any]],
+    extra: Mapping[str, Mapping[str, object]] | None = None,
 ) -> list[dict[str, object]]:
     """«Fotos y videos» with the AI parts in their places (`order`, `merge_order`'s):
     each AI block a stretch of the timeline's own shape — ``kind`` «ai», from 0 to its
     whole seconds at ×1, ``entry`` its place in `media.ai_parts`, ``ai_n`` its number
     among the AI parts — so every reader (the rows, the joins, the preview, the recipe:
     `clip_editor_vm.timeline_segments`) lays it like any block. No AI part: `media`
-    unchanged."""
-    if not parts:
+    unchanged. `extra` (m-25112921): blocks already built by their own module, by the
+    key they hold in `order` — the avatars' (`clip_avatar_vm.track_item`)."""
+    extra = extra or {}
+    if not parts and not extra:
         return [dict(item) for item in media]
     by_uid = {str(p.get("uid") or ""): (n, p) for n, p in enumerate(parts)}
     pool: dict[str, list[dict[str, object]]] = {}
@@ -1480,6 +1499,9 @@ def timeline_items(
     out: list[dict[str, object]] = []
     count = 0
     for key in order:
+        if key in extra:
+            out.append(dict(extra[key]))
+            continue
         if not is_token(key):
             out.extend(pool.pop(key, []))
             continue
@@ -1634,10 +1656,12 @@ GUIDE_HELP = (
     "Sirven MP4, MOV, MP3 o WAV, hasta 3 de cada uno."
 )
 
-#: Until PR 2 (m-25129406, `create_clip_with_ai_parts`) is on `main`, the server refuses
-#: a Clip with AI parts (`create_draft` → `recipe_unavailable`): «Crear» and «Probar esta
-#: parte» stay off, saying why. Flipped by the PR that wires that call — never by itself.
-AI_CREATE_BUILT: Final = False
+#: Until `create_clip_with_ai_parts` (m-25129406) was wired, the server refused a Clip with
+#: AI parts (`create_draft` → `recipe_unavailable`) and «Crear» stayed off, saying why.
+#: m-25112921 (PR A) wires that call (`creative_provider.submit_clip_blocks_brief`): on.
+AI_CREATE_BUILT: Final = True
+#: «Probar esta parte» (the free try of one part) is not wired yet: it stays off.
+AI_TRY_BUILT: Final = False
 #: The body's words (under the editor and on «Revisa y crea», once) …
 CREATE_OFF_LINE = (
     "Todavía no podemos crear videos con partes con IA. Si lo quieres hoy, quítalas: con tus "
@@ -1709,7 +1733,7 @@ def the_block(label: str) -> str:
     """A block as the live line names it: «el video 2», «la foto 1», «la parte con IA 2»
     (`label` is the timeline's «Video 2» / «Foto 1» / «Parte con IA 2»)."""
     word = label[:1].lower() + label[1:]
-    return f"el {word}" if label.startswith("Video") else f"la {word}"
+    return f"el {word}" if label.startswith(("Video", "Avatar")) else f"la {word}"
 
 
 def handles_line(n: int, seconds: int, *, last: bool = False) -> str:
