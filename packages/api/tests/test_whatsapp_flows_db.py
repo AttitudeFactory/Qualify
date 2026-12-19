@@ -277,10 +277,11 @@ def test_save_round_trip_and_second_save_keeps_the_first_identity(seeded) -> Non
         seeded["user_a"],
         first.created_at,
     )
+    # A save never changes the status of an existing row; only `set_status` does.
     assert (second.name, second.category, second.status, second.pipeline_version) == (
         "Contacto v2",
         "OTHER",
-        "PUBLISHED",
+        "DRAFT",
         "flows-v2",
     )
     assert (second.json_version, second.flow_json) == ("7.3", _FLOW_JSON)
@@ -316,7 +317,7 @@ def test_another_tenant_cannot_read_list_set_status_or_overwrite(seeded) -> None
     assert repo.get(tenant_id=TENANT, flow_id=mine.id) is None
     assert repo.list(tenant_id=TENANT, waba_id=seeded["waba_b"]) == []
     assert repo.set_status(tenant_id=TENANT, flow_id=mine.id, status="BLOCKED") is False
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError) as exc:
         repo.save(
             _flow(
                 TENANT,
@@ -328,6 +329,7 @@ def test_another_tenant_cannot_read_list_set_status_or_overwrite(seeded) -> None
                 flow_json=_FLOW_JSON,
             )
         )
+    assert isinstance(exc.value.orig, InsufficientPrivilege)
     assert repo.get(tenant_id=OTHER_TENANT, flow_id=mine.id) == mine
 
 
@@ -357,6 +359,8 @@ def test_a_number_of_another_tenant_is_refused(seeded) -> None:
         ({"flow_json": ["not", "an", "object"], "json_version": "7.3"}, "ck_wa_flow_json_object"),
         ({"validation_errors": {"a": 1}}, "ck_wa_flow_errors_array"),
         ({"name": "  "}, "ck_wa_flow_name_not_blank"),
+        ({"waba_id": " "}, "ck_wa_flow_waba_not_blank"),
+        ({"meta_flow_id": ""}, "ck_wa_flow_meta_id_not_blank"),
         ({"category": ""}, "ck_wa_flow_category_not_blank"),
         ({"pipeline_version": " "}, "ck_wa_flow_pipeline_not_blank"),
     ],
