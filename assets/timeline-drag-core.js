@@ -645,6 +645,29 @@
     return Math.min(Math.max(want, low), high);
   }
 
+  /* D9 P1 = B (Deivid, 2026-12-19): the START handle of an AI part not created yet moves the
+     border between the part and the block BEFORE it, in whole seconds. `value`: the part's
+     seconds now; `want`: the seconds it is asked for (a drag to the left asks for more, a key
+     the same). The part gains `gain` s and the block before it loses them (negative: the
+     other way); what comes after does not move and the total does not change. The part stays
+     in 1…10 s; the block before it may lose `prevLose` s and gain `prevGain` s (whole
+     seconds, from its own limits: photo 1-5 s, video its material, another part 1-10 s).
+     `hit` says why it stopped, only when the ask went past: "ten" / "min" (the part's own),
+     "prev-min" (the block before cannot get any shorter) / "prev-max" (nor longer). */
+  function secondsEdge(opts) {
+    var value = Math.round(num(opts.value));
+    var lose = Math.max(Math.floor(num(opts.prevLose) + 1e-6), 0);
+    var more = Math.max(Math.floor(num(opts.prevGain) + 1e-6), 0);
+    var up = Math.max(Math.min(SECS_MAX - value, lose), 0);
+    var down = Math.max(Math.min(value - SECS_MIN, more), 0);
+    var ask = Math.round(num(opts.want)) - value;
+    var hit = "";
+    if (ask > up) hit = SECS_MAX - value <= lose ? "ten" : "prev-min";
+    else if (ask < -down) hit = value - SECS_MIN <= more ? "min" : "prev-max";
+    var gain = Math.min(Math.max(ask, -down), up);
+    return { value: value + gain, gain: gain, hit: hit };
+  }
+
   /* The editor's rule (`room_problems`, Deivid 2026-12-18; the server's own is
      `transition_room_problems`, recipe.py): the transition INTO the part (`before`), the one
      into the next block (`after`) — frames at `fps` — and `free` more frames of its own (the
@@ -686,6 +709,8 @@
     if (opts.hit === "ten" && words.ten) return String(words.ten);
     if (opts.hit === "room" && words.room) return String(words.room);
     if (opts.hit === "min" && words.min) return String(words.min);
+    // the block before has reached ITS limit (`opts.why`: the row's own words, per kind)
+    if (String(opts.hit || "").indexOf("prev") === 0 && opts.why) return String(opts.why);
     var text = String(words.bubble || "{n} s · {desde} a {hasta}")
       .replace("{n}", String(value))
       .replace("{desde}", clockExact(opts.start))
@@ -713,6 +738,7 @@
     SECS_MIN: SECS_MIN,
     SECS_MAX: SECS_MAX,
     secondsValue: secondsValue,
+    secondsEdge: secondsEdge,
     secondsKeyDelta: secondsKeyDelta,
     secondsKeyTarget: secondsKeyTarget,
     joinsFit: joinsFit,

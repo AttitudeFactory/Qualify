@@ -166,10 +166,14 @@ def test_a_released_bar_changes_the_seconds_and_what_follows_slides() -> None:
     # photo 1 (0-2), the part (2-10), photo 2 now 10-12
     assert [r["kind"] for r in rows] == ["photo", "ai", "photo"]
     assert float(rows[2]["start"]) == 10.0
-    # the start bar never moves the part: it only changes the seconds (backwards)
+    # D9 P1 = B: the start bar moves the border with the photo before (2 s now, at most 5 s):
+    # asked for 3 s it takes 3 s from the part (8 -> 5) and gives them to the photo (2 -> 5);
+    # what comes after does not move
     CreativeState.drop_clip_block.fn(state, block, "start", 3)
-    assert _seconds(state) == 3
-    assert float(_row(state)["start"]) == 2.0
+    assert _seconds(state) == 5
+    rows = state.clip_tl_media_rows
+    assert float(rows[2]["start"]) == 10.0
+    assert float(rows[1]["start"]) == 5.0
 
 
 @pytest.mark.usefixtures("bars_on")
@@ -370,3 +374,161 @@ def test_a_bar_of_a_block_that_is_not_an_ai_part_is_ignored() -> None:
     photo = state._clip_tl_media()[0]["id"]
     CreativeState.drop_clip_block.fn(state, photo, "step", 1)
     assert _seconds(state) == 5
+
+
+# -- D9 P1 = B (2026-12-19): the start bar moves the border with the block before ----------------
+
+
+def _photo_secs(state: CreativeState, place: int) -> float:
+    return float(state._clip_tl_media()[place].get("dur") or 0)
+
+
+def _total(state: CreativeState) -> float:
+    return sum(timeline_vm.media_length(m) for m in state._clip_tl_media())  # type: ignore[arg-type]
+
+
+def test_the_border_rule_is_the_same_in_python_and_in_the_script() -> None:
+    photo = vm.edge_data("photo", "p", 2.0, 1.0, 5.0)
+    assert (photo["lose"], photo["gain"], photo["len"]) == (1, 3, 2.0)
+    # left (the part wants more) is limited by what the block before may lose, right by what
+    # it may gain; 1-10 s for the part itself; never a negative room
+    assert vm.edge_gain(5, 9, photo) == 1  # the photo can lose only 1 s
+    assert vm.edge_gain(5, 1, photo) == -3  # the photo can gain only 3 s
+    assert vm.edge_gain(5, 99, {"lose": 9, "gain": 9}) == 5  # 10 s is the most
+    assert vm.edge_gain(2, -9, {"lose": 9, "gain": 9}) == -1  # 1 s is the least
+    assert vm.edge_gain(5, 5, photo) == 0
+    ai = vm.edge_data("ai", "a", 10.0, 1.0, 10.0)
+    assert (ai["lose"], ai["gain"]) == (9, 0)
+    video = vm.edge_data("video", "v", 3.4, 1.0, 4.9)
+    assert (video["lose"], video["gain"]) == (2, 1)  # whole seconds only
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_the_row_carries_the_block_before_for_the_script_and_the_first_block_none() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    row = _row(state)
+    data = json.loads(row["secs_data"])
+    photo = state._clip_tl_media()[0]["id"]
+    assert data["edge"]["id"] == photo
+    assert (data["edge"]["len"], data["edge"]["lose"], data["edge"]["gain"]) == (2.0, 1, 3)
+    assert data["edge"]["whyMin"] == "La foto de antes ya está en 1 s"
+    assert data["edge"]["whyMax"] == "La foto de antes ya está en 5 s"
+    assert (row["start_off"], row["end_off"]) == ("", "")
+    # the AI part first on the track has nobody before it: the start bar keeps its way
+    first = _state()
+    top = _add(first, 0.0)
+    first.clip_sequence = [top, *[k for k in first.clip_sequence if k != top]]
+    assert first._clip_tl_media()[0]["id"] == top
+    first_row = _row(first)
+    assert "edge" not in json.loads(first_row["secs_data"])
+    assert first_row["start_off"] == ""
+    CreativeState.drop_clip_block.fn(first, top, "start", 8)
+    assert _seconds(first) == 8  # it grew on its right, as before
+    assert block  # (the first scene's part exists)
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_start_bar_released_to_the_left_takes_seconds_from_the_photo_before() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    CreativeState.drop_clip_block.fn(state, block, "end", 8)  # photo 2 s, part 8 s, photo 2 s
+    total = _total(state)
+    after = float(state.clip_tl_media_rows[2]["start"])
+    # the part asks for 10 s: the photo has 1 s to lose, nothing more
+    CreativeState.drop_clip_block.fn(state, block, "start", 10)
+    assert _seconds(state) == 9
+    assert _photo_secs(state, 0) == 1.0
+    assert _total(state) == total
+    assert float(state.clip_tl_media_rows[2]["start"]) == after  # what comes after stays
+    assert "La parte con IA 1 dura 9 s y la foto 1 quedó en 1 s." in state.clip_edit_notice
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_start_bar_released_to_the_right_gives_seconds_to_the_photo_up_to_its_5_s() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    total = _total(state)
+    after = float(state.clip_tl_media_rows[2]["start"])
+    CreativeState.drop_clip_block.fn(state, block, "start", 1)  # asks 4 s less
+    assert _seconds(state) == 2  # the photo may take 3 s (2 -> 5) and stops there
+    assert _photo_secs(state, 0) == 5.0
+    assert _total(state) == total
+    assert float(state.clip_tl_media_rows[2]["start"]) == after
+    # at its limit it stays put: nothing changes and nothing is said twice
+    notice = state.clip_edit_notice
+    CreativeState.drop_clip_block.fn(state, block, "edge", 1)
+    assert (_seconds(state), _photo_secs(state, 0)) == (2, 5.0)
+    assert state.clip_edit_notice == notice
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_the_server_decides_the_limits_whatever_the_script_asked() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    CreativeState.drop_clip_block.fn(state, block, "edge", 999)
+    assert (_seconds(state), _photo_secs(state, 0)) == (6, 1.0)
+    CreativeState.drop_clip_block.fn(state, block, "edge", -999)
+    assert (_seconds(state), _photo_secs(state, 0)) == (2, 5.0)
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_key_moves_the_border_and_the_joins_wait_for_the_focus_to_leave() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    after = state._clip_tl_media()[2]["id"]
+    state.clip_block_joins = {block: joins.FADE, after: joins.FADE}
+    state.clip_join_seconds = {block: 1.0, after: 1.0}
+    CreativeState.drop_clip_block.fn(state, block, "edge-step", 1)  # a very short part
+    assert _seconds(state) == 2  # the photo takes 3 s at most; the part keeps the rest
+    assert len(state.clip_block_joins) == 2  # not judged at each key
+    CreativeState.drop_clip_block.fn(state, block, "settle-start", 0)
+    # whatever it judged, nothing is left on the track for the server to refuse
+    assert not joins.room_problems(clip_editor_vm.timeline_segments(state._clip_tl_media()))
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_part_already_created_before_leaves_the_start_bar_off_and_untouched() -> None:
+    state = _state()
+    first = _add(state, 0.5)
+    second = _add(state, 2.5)  # right after the first part (it spans 2-7 s)
+    state.clip_ai_parts[state._clip_ai_index(first)]["state"] = "ready"
+    row = _row_of(state, second)
+    assert row["start_off"] == "true"
+    assert row["start_off_why"] == "La parte de antes ya está creada"
+    assert "edge" not in json.loads(row["secs_data"])
+    before = (_seconds_of(state, first), _seconds_of(state, second))
+    CreativeState.drop_clip_block.fn(state, second, "edge", 9)
+    CreativeState.drop_clip_block.fn(state, second, "start", 9)
+    assert (_seconds_of(state, first), _seconds_of(state, second)) == before
+
+
+def _seconds_of(state: CreativeState, block: str) -> int:
+    return int(state._clip_ai_plan(block)["seconds"])
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_part_not_created_before_gives_and_takes_seconds_in_its_own_1_to_10() -> None:
+    state = _state()
+    first = _add(state, 0.5)
+    second = _add(state, 2.5)
+    row = _row_of(state, second)
+    edge = json.loads(row["secs_data"])["edge"]
+    assert (edge["id"], edge["len"], edge["lose"], edge["gain"]) == (first, 5.0, 4, 5)
+    assert edge["whyMin"] == "La parte de antes ya está en 1 s"
+    total = _total(state)
+    CreativeState.drop_clip_block.fn(state, second, "edge", 9)  # four more from the one before
+    assert (_seconds_of(state, first), _seconds_of(state, second)) == (1, 9)
+    assert _total(state) == total
+
+
+@pytest.mark.usefixtures("bars_on")
+def test_a_block_before_that_cannot_be_trimmed_turns_the_bar_off_with_its_reason() -> None:
+    state = _state()
+    block = _add(state, 0.5)
+    media = state._clip_tl_media()
+    media[0] = {**media[0], "kind": "avatar"}
+    edge, off = state._clip_ai_edge_info(media, 1)
+    assert edge is None
+    assert off == "La parte de antes no se puede recortar"
+    assert block

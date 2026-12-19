@@ -831,7 +831,13 @@
     box.style.width = "100%";
     t.handle.setAttribute(
       "data-tl-time",
-      core().secondsBalloon({ value: t.value, start: t.start, hit: t.hit, words: t.words })
+      core().secondsBalloon({
+        value: t.value,
+        start: t.start - (t.gain || 0),
+        hit: t.hit,
+        words: t.words,
+        why: t.mode === "edge" ? (t.hit === "prev-min" ? t.secs.edge.whyMin : t.secs.edge.whyMax) : "",
+      })
     );
     placeBubble(t);
     var width = t.item.getBoundingClientRect().width;
@@ -846,17 +852,32 @@
     // live total resizes the canvas and the browser takes `scrollLeft` down with it, which
     // would move a canvas-based reading with the finger standing still.
     var dx = t.clientX - t.clientX0 + (t.auto || 0);
-    var next = core().secondsValue({
-      value: t.value0,
-      dx: dx,
-      px: t.px,
-      edge: t.edge,
-      min: t.min,
-      max: t.max,
-    });
+    var next;
+    if (t.mode === "edge") {
+      // D9 P1 = B: dragged to the left the part asks for more seconds, from the block before
+      next = core().secondsEdge({
+        value: t.value0,
+        want: Math.round(t.value0 - dx / t.px),
+        prevLose: t.secs.edge.lose,
+        prevGain: t.secs.edge.gain,
+      });
+    } else {
+      next = core().secondsValue({
+        value: t.value0,
+        dx: dx,
+        px: t.px,
+        edge: t.edge,
+        min: t.min,
+        max: t.max,
+      });
+    }
     if (t.painted && next.value === t.value && next.hit === t.hit) return;
     t.value = next.value;
     t.hit = next.hit;
+    if (t.mode === "edge") {
+      t.gain = next.gain;
+      t.prev = { id: t.secs.edge.id, value: t.secs.edge.len - next.gain };
+    }
     t.painted = true;
     paintSecs(t);
     showTrimFrame(t);
@@ -1021,6 +1042,12 @@
       e.preventDefault(); // no text selection, no page scroll: the handle moves
       handle.focus({ preventScroll: true });
       var edge = handle.getAttribute("data-tl-handle");
+      // D9 P1 = B: a start handle the block before does not let move (a part already
+      // created, an avatar, a video not measured…) takes no drag; it says why
+      if (handle.getAttribute("aria-disabled") === "true") {
+        secsRefuse(handle);
+        return;
+      }
       var kind = block.getAttribute("data-tl-block");
       var phone = isPhone(root);
       var total = parseFloat(getComputedStyle(root).getPropertyValue("--tl-total")) || 0;
@@ -1089,6 +1116,9 @@
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
         t.start = parseFloat(block.getAttribute("data-tl-start")) || 0;
         t.hit = "";
+        // D9 P1 = B: the START handle moves the border with the block before it (`edge`:
+        // that block's id, seconds and limits); the first block's keeps the seconds-only way
+        t.mode = edge === "start" && secs.edge ? "edge" : "";
         var near = secsNeighbours(root, item, lane, t.id);
         t.later = near.later;
         // m-25205615 (Deivid's 3140): a strip of the references' rows never shows past the
@@ -1178,9 +1208,11 @@
       // its new width and «N s», what follows slid, the ruler; no dimmed block, no box. The
       // screen's answer comes after, quietly (`secsOptimistic`).
       t.keepCuts = true;
-      secsOptimistic(t.root, t.id, t.value, [t.item, t.later[0]]);
+      secsOptimistic(t.root, t.id, t.value, [t.item, t.later[0]], t.prev);
       trimClear(t);
-      report(t.root, t.id, t.edge, t.value);
+      // D9 P1 = B: ONE event carries both changes — the part's new seconds; the screen moves
+      // the block before it by the difference
+      report(t.root, t.id, t.mode === "edge" ? "edge" : t.edge, t.value);
       window.requestAnimationFrame(function () {
         revealBlock(t);
         remarkJoins(t.root);
@@ -1580,18 +1612,22 @@
   // part per id, flagged `live` so no answer of the screen takes it for done meanwhile.
   function secsLive(t) {
     var layer = secsLayer(t.root);
-    var part = secsPart(layer, t.id);
-    if (!part) {
-      part = { id: t.id, value: t.value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
-      layer.parts.push(part);
-    }
-    if (!part.live) {
-      part.live = true;
-      // a release still waiting for its answer: given up, that is what shows again
-      part.prior = part.asks > 0 ? part.value : null;
-      window.clearTimeout(part.timer);
-    }
-    part.value = t.value;
+    // D9 P1 = B: the START handle moves the border with the block before it — that block is
+    // a part of the layer too (`t.prev`: its id and the seconds it has now)
+    [{ id: t.id, value: t.value }].concat(t.prev ? [t.prev] : []).forEach(function (one) {
+      var part = secsPart(layer, one.id);
+      if (!part) {
+        part = { id: one.id, value: one.value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
+        layer.parts.push(part);
+      }
+      if (!part.live) {
+        part.live = true;
+        // a release still waiting for its answer: given up, that is what shows again
+        part.prior = part.asks > 0 ? part.value : null;
+        window.clearTimeout(part.timer);
+      }
+      part.value = one.value;
+    });
     secsPaint(layer);
   }
 
@@ -1601,16 +1637,19 @@
     optimistic.forEach(function (l) {
       if (l.root === t.root) layer = l;
     });
-    var part = layer ? secsPart(layer, t.id) : null;
-    if (!layer || !part || !part.live) return;
-    part.live = false;
-    if (part.prior !== null && part.prior !== undefined) {
-      part.value = part.prior;
-      secsArm(layer, part);
-      secsPaint(layer);
-    } else {
-      secsDrop(layer, part);
-    }
+    if (!layer) return;
+    [t.id].concat(t.prev ? [t.prev.id] : []).forEach(function (id) {
+      var part = secsPart(layer, id);
+      if (!part || !part.live) return;
+      part.live = false;
+      if (part.prior !== null && part.prior !== undefined) {
+        part.value = part.prior;
+        secsArm(layer, part);
+        secsPaint(layer);
+      } else {
+        secsDrop(layer, part);
+      }
+    });
   }
 
   function secsArm(layer, part) {
@@ -1620,7 +1659,25 @@
     }, SECS_GIVE_UP_MS);
   }
 
-  function secsOptimistic(root, id, value, cuts) {
+  // One part the layer waits an answer for: its value, one more ask, its timer.
+  function secsHold(layer, id, value, cuts) {
+    var part = secsPart(layer, id);
+    if (!part) {
+      part = { id: id, value: value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
+      layer.parts.push(part);
+    }
+    part.live = false; // a release takes over what the drag painted
+    part.value = value;
+    part.asks += 1;
+    cuts.forEach(function (el) {
+      if (el && part.cuts.indexOf(el) < 0) part.cuts.push(el);
+    });
+    return part;
+  }
+
+  // `prev` ({id, value}): D9 P1 = B, the block before the part, which gave or took the
+  // seconds in the same event
+  function secsOptimistic(root, id, value, cuts, prev) {
     var served = secsServed(root, id);
     var block = secsBlock(root, id);
     var item = block ? block.closest(".q-tl__item") : null;
@@ -1629,16 +1686,10 @@
       cuts.forEach(function (el) {
         if (el) el.removeAttribute("data-tl-join-cut");
       });
-      secsLiveEnd({ root: root, id: id });
+      secsLiveEnd({ root: root, id: id, prev: prev });
       return;
     }
     var layer = secsLayer(root);
-    var part = secsPart(layer, id);
-    if (!part) {
-      part = { id: id, value: value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
-      layer.parts.push(part);
-    }
-    part.live = false; // a release takes over what the drag painted
     if (!layer.watch && window.MutationObserver) {
       var current = layer;
       layer.watch = new MutationObserver(function (records) {
@@ -1651,13 +1702,14 @@
         attributeFilter: ["data-tl-len", "aria-valuenow"],
       });
     }
-    part.value = value;
-    part.asks += 1;
-    cuts.forEach(function (el) {
-      if (el && part.cuts.indexOf(el) < 0) part.cuts.push(el);
-    });
+    var held = [secsHold(layer, id, value, cuts)];
+    if (prev && isFinite(secsServed(root, prev.id))) {
+      held.push(secsHold(layer, prev.id, prev.value, []));
+    }
     secsPaint(layer);
-    secsArm(layer, part);
+    held.forEach(function (part) {
+      secsArm(layer, part);
+    });
   }
 
   function parseSecs(text) {
@@ -1675,12 +1727,35 @@
     return h && h.getAttribute("data-tl-secs") ? h : null;
   }
 
+  // A start handle the block before does not let move: its reason shows over it a moment
+  // (the same bubble a held handle has).
+  function secsRefuse(handle) {
+    var why = handle.getAttribute("data-tl-off") || "";
+    if (!why) return;
+    handle.setAttribute("data-tl-time", why);
+    window.setTimeout(function () {
+      if (handle.getAttribute("data-tl-time") === why) handle.removeAttribute("data-tl-time");
+    }, 2400);
+  }
+
   function secsKeys(e) {
     var h = secsHandle(e.target);
     var root = h ? h.closest("[data-q-timeline]") : null;
     if (!root) return;
     var id = h.getAttribute("data-tl-id") || "";
+    // D9 P1 = B: the start handle of a part with a block before it moves the border with it
+    var secs = parseSecs(h.getAttribute("data-tl-secs")) || {};
+    var border = h.getAttribute("data-tl-handle") === "start" && secs.edge ? secs.edge : null;
+    if (h.getAttribute("aria-disabled") === "true") {
+      if (core().secondsKeyDelta(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        secsRefuse(h);
+      }
+      return;
+    }
     if (e.key === "Escape") {
+      if (border) return; // the border moved in one event: Escape keeps its usual job
       if (!keyed || keyed.id !== id) return; // nothing changed here: Escape is the usual one
       e.preventDefault();
       e.stopPropagation();
@@ -1704,16 +1779,44 @@
     // is the value a key already asked for while the handle still shows what it showed.
     var now = parseFloat(h.getAttribute("aria-valuenow")) || 0;
     var base = keyed.sent !== undefined && keyed.from === now ? keyed.sent : now;
-    var target = core().secondsKeyTarget({
-      value: base,
-      key: e.key,
-      min: parseFloat(h.getAttribute("aria-valuemin")),
-      max: parseFloat(h.getAttribute("aria-valuemax")),
-    });
+    var target;
+    var prev;
+    if (border) {
+      // limits are the block before's, as of what the handle shows now (`now`)
+      var moved = core().secondsEdge({
+        value: now,
+        want: Math.round(base) + core().secondsKeyDelta(e.key),
+        prevLose: border.lose,
+        prevGain: border.gain,
+      });
+      target = moved.value;
+      prev = { id: border.id, value: border.len - moved.gain };
+      if (moved.hit && moved.value === now && h.setAttribute) {
+        h.setAttribute(
+          "data-tl-time",
+          core().secondsBalloon({
+            value: now,
+            hit: moved.hit,
+            words: parseSecs(root.getAttribute("data-tl-secs-words")) || {},
+            why: moved.hit === "prev-min" ? border.whyMin : border.whyMax,
+          })
+        );
+      }
+      if (!moved.gain) return; // at a limit the handle stops dead: nothing is asked
+    } else {
+      target = core().secondsKeyTarget({
+        value: base,
+        key: e.key,
+        min: parseFloat(h.getAttribute("aria-valuemin")),
+        max: parseFloat(h.getAttribute("aria-valuemax")),
+      });
+    }
     keyed.from = now;
     keyed.sent = target;
-    secsOptimistic(root, id, target, []); // the track shows it at once; the screen follows
-    report(root, id, "step", target);
+    // the track shows it at once; the screen follows
+    secsOptimistic(root, id, target, [], prev);
+    // a key says «edge-step» (the joins are judged when the focus leaves, as for any key)
+    report(root, id, border ? "edge-step" : "step", target);
     revealKeyed(root, id, keyed.edge, target);
   }
 

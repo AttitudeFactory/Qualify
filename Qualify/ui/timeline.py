@@ -143,6 +143,11 @@ def _handle(row: Any, edge: str) -> rx.Component:
             # m-25205615 (D9): a part with AI not created yet — the handle moves whole
             # seconds (the script reads the joins' frames here; "" on any other handle)
             "data-tl-secs": row["secs_data"],
+            # D9 P1 = B: the start bar the block before does not let move is off, and its
+            # reason is its tooltip («La parte de antes ya está creada»)
+            "aria-disabled": row[f"{edge}_off"],
+            "data-tl-off": row[f"{edge}_off_why"],
+            "title": row[f"{edge}_off_why"],
         },
     )
 

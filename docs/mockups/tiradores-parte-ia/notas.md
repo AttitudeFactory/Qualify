@@ -31,7 +31,7 @@ JS propio (`tiradores.js`): datos en `SCENES`, nodos con `createElement`/`textCo
 ## Decisiones
 | # | Decisión | Estado |
 |---|---|---|
-| T1 | Antes de crear, **los dos tiradores cambian los segundos** y la parte no se mueve de lugar; lo de después se corre. | **Firmado por Deivid (2026-12-18)**, respuesta 1-A |
+| T1 | Antes de crear, **el tirador de final cambia los segundos** de la parte (lo de después se corre). **El de inicio mueve el borde con el bloque de antes**, de 1 en 1 s: a la izquierda la parte gana y el de antes pierde; a la derecha al revés, hasta el tope del de antes (foto 1–5 s, video hasta lo que le queda de su material, otra parte sin crear 1–10 s). Lo de después no se mueve y el total del video no cambia. Primer bloque: el de inicio queda como hoy. Si el de antes no se puede ajustar (parte ya creada, avatar, video sin medir): el tirador de inicio queda desactivado con «La parte de antes ya está creada» o «La parte de antes no se puede recortar». | **Firmado por Deivid (2026-12-19), P1 = B** (reemplaza a la 1-A del 2026-12-18) |
 | T2 | Puntos sobre los enteros (1–10 s desde el inicio de la parte) mientras se arrastra o con el foco en el tirador; el actual en acento; los que no caben por los 60 s, huecos. | Propuesta (sigue §5.10.1) |
 | T3 | Globo: «{n} s · {desde} a {hasta}» (+ «· se crea de 4 s» bajo 4 s) antes; «Usas {n} s de {m} s» después; en un tope, el motivo. | Propuesta |
 | T4 | Después de crear, los tiradores mueven `trim_start_s`/`trim_end_s` de ½ en ½ s, dentro de lo creado, con al menos 1 s. **Se detienen donde termina lo creado** con el globo «Hasta aquí llega lo que se creó»; para más, se rehace la parte. | **Firmado por Deivid (2026-12-18)**, respuesta 2-A |
@@ -46,10 +46,10 @@ JS propio (`tiradores.js`): datos en `SCENES`, nodos con `createElement`/`textCo
 
 ## Preguntas para Deivid
 
-**Pregunta 1. Antes de crear, ¿qué hace el tirador de inicio?** — **Firmado: A.**
-- **A) Lo mismo que el de final: cambia los segundos y la parte no se mueve de lugar.**
-- ~~B) Antes de crear solo se ve el tirador de final.~~
-- ~~C) Mueve el inicio de verdad y acorta la parte de antes.~~
+**Pregunta 1. Antes de crear, ¿qué hace el tirador de inicio?** — **Firmado: B (2026-12-19); reemplaza a la A del 2026-12-18.**
+- ~~A) Lo mismo que el de final: cambia los segundos y la parte no se mueve de lugar.~~
+- **B) Mueve el borde con el bloque de antes: la parte gana lo que el de antes pierde (o al revés), lo de después no se mueve y el total no cambia.** Respuestas firmadas con ella: (1) el primer bloque queda como hoy; (2) si el de antes no se puede ajustar, el tirador de inicio queda desactivado con su motivo; (3) al acortar la parte, el de antes se alarga hasta su tope y ahí el tirador se detiene con el motivo.
+- ~~C) Antes de crear solo se ve el tirador de final.~~
 
 **Pregunta 2. Después de crear, ¿se puede alargar más de lo que se creó?** — **Firmado: A.**
 - **A) No: se detiene donde termina lo creado, con «Hasta aquí llega lo que se creó»; para más, se rehace la parte.**
@@ -98,7 +98,7 @@ En pantalla nunca se dice «tirador» ni «ventana»: «barras» (firmado en D9)
 ## Partición propuesta
 **PR 1 — Antes de crear (sin servidor nuevo).** Lo que guarda ya existe: `VideoPartPlan.seconds`
 y `save_parts_plan` mientras no hay partes creadas.
-- Tiradores de 1 en 1 s (1–10) con los dos tiradores cambiando los segundos (T1), puntos y globo.
+- Tiradores de 1 en 1 s (1–10): el de final cambia los segundos, el de inicio mueve el borde con el bloque de antes (T1, P1 = B), puntos y globo.
 - El aviso de menos de 4 s, los topes de 10 s y 60 s.
 - Uniones: «Corte» con la regla de `transition_room_problems`; cuenta al soltar / al salir del tirador.
 - Teclado (`role="slider"`, `aria-valuetext`, flechas, Inicio/Fin, Escape) y «− 1 s / + 1 s».

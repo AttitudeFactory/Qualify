@@ -540,7 +540,75 @@ HANDLE_RELEASE: Final = ("start", "end")
 HANDLE_STEP: Final = "step"
 HANDLE_UNDO: Final = "undo"
 HANDLE_SETTLE: Final[Mapping[str, str]] = {"settle-start": "start", "settle-end": "end"}
-HANDLE_WHATS: Final = frozenset({*HANDLE_RELEASE, HANDLE_STEP, HANDLE_UNDO, *HANDLE_SETTLE})
+#: D9 P1 = B: the START bar moves the border with the block before. ONE event carries both
+#: changes — the part's new seconds; the block before gets the difference: "edge" (released:
+#: the joins are judged at once) and "edge-step" (a key: judged when the focus leaves).
+HANDLE_EDGE: Final = "edge"
+HANDLE_EDGE_STEP: Final = "edge-step"
+HANDLE_WHATS: Final = frozenset(
+    {*HANDLE_RELEASE, HANDLE_STEP, HANDLE_UNDO, *HANDLE_SETTLE, HANDLE_EDGE, HANDLE_EDGE_STEP}
+)
+
+# -- the border with the block before (D9 P1 = B, 2026-12-19) ----------------------------
+
+#: Why the start bar is off: the block before cannot give or take seconds.
+EDGE_OFF_CREATED: Final = "La parte de antes ya está creada"
+EDGE_OFF_OTHER: Final = "La parte de antes no se puede recortar"
+#: Why the bar stops at a limit of the block before: (it cannot get shorter, it cannot get
+#: longer) by kind of block.
+EDGE_WHY: Final[Mapping[str, tuple[str, str]]] = {
+    "photo": ("La foto de antes ya está en 1 s", "La foto de antes ya está en 5 s"),
+    "video": (
+        "El video de antes ya no se puede acortar más",
+        "El video de antes ya no tiene más para mostrar",
+    ),
+    "ai": ("La parte de antes ya está en 1 s", "La parte de antes ya está en 10 s"),
+}
+#: The live line when the border moved: «La parte con IA 2 dura 7 s y la foto 1 quedó en 3 s.»
+EDGE_LINE: Final = "La parte con IA {n} dura {s} s y {other} quedó en {t} s."
+
+
+def edge_data(
+    kind: str,
+    block_id: str,
+    now: float,
+    low: float,
+    high: float,
+) -> dict[str, Any]:
+    """What the script needs of the block before an AI part: its id, the seconds it has now
+    (`len`, on the track) and how many WHOLE seconds it may lose (`lose`, down to `low`) or
+    gain (`gain`, up to `high`), with the words for each limit (`whyMin`, `whyMax`)."""
+    lose = max(math.floor(now - low + 1e-6), 0)
+    gain = max(math.floor(high - now + 1e-6), 0)
+    why_min, why_max = EDGE_WHY[kind]
+    return {
+        "id": block_id,
+        "len": round(float(now), 3),
+        "lose": lose,
+        "gain": gain,
+        "whyMin": why_min,
+        "whyMax": why_max,
+    }
+
+
+def edge_gain(seconds: int, want: int, edge: Mapping[str, Any]) -> int:
+    """How many seconds the part may GAIN (negative: lose) when asked for `want` seconds:
+    kept in 1…10 s, and inside what the block before may lose or gain. The same rule as
+    `assets/timeline-drag-core.js` `secondsEdge`; the server decides with it, whatever the
+    script said."""
+    lose = max(int(edge.get("lose") or 0), 0)
+    more = max(int(edge.get("gain") or 0), 0)
+    up = max(min(SECONDS_MAX - seconds, lose), 0)
+    down = max(min(seconds - SECONDS_MIN, more), 0)
+    return min(max(int(want) - int(seconds), -down), up)
+
+
+def edge_line(n: int, seconds: int, other: str, other_seconds: float) -> str:
+    """The live line after the border moved (`other`: «la foto 1», `the_block`)."""
+    shown = f"{other_seconds:g}".replace(".", ",")
+    return EDGE_LINE.format(n=n, s=seconds, other=other, t=shown)
+
+
 #: The live lines when a bar is released (or, with the keyboard, left).
 HANDLES_LINE = "La parte con IA {n} dura {s} s."
 #: …and, when something comes after the part, that it slid (not said for the last block).
@@ -569,27 +637,39 @@ def secs_handle_fields(
     after_frames: int = 0,
     fps: int = 30,
     free_frames: int = 0,
+    edge: Mapping[str, Any] | None = None,
+    off: str = "",
 ) -> dict[str, str]:
     """The row fields of a part not created yet that draw its two bars: both are sliders
     of the part's whole seconds (1 to `max_seconds`) — the part does not move — with the
     value text «5 s, de 0:04 a 0:09 de tu video». `secs_data` is what the script needs to
     show the joins as they would be while a bar moves: the frames of the transition into
-    the part and into the next block, the rate and the frames a block keeps of its own."""
+    the part and into the next block, the rate and the frames a block keeps of its own.
+
+    D9 P1 = B (2026-12-19): the START bar of a part with a block before it moves the border
+    with that block. `edge` (`edge_data`: the block before, its seconds and how many it may
+    lose or gain) goes into `secs_data` for the script; `off` (why that block cannot give or
+    take seconds) turns the start bar off (`aria-disabled`, the reason as its tooltip). The
+    first block of the track has neither: its start bar keeps changing the seconds."""
     value = clamp_seconds(seconds)
     high = max_seconds(value, clip_seconds)
     text = HANDLE_VALUE.format(n=value, desde=_clock(start_s), hasta=_clock(start_s + value))
+    data: dict[str, Any] = {
+        "before": max(int(before_frames), 0),
+        "after": max(int(after_frames), 0),
+        "fps": int(fps),
+        "free": max(int(free_frames), 0),
+    }
+    if edge and not off:
+        data["edge"] = dict(edge)
     fields = {
         "handles": "1",
         "has_start": "1",
-        "secs_data": json.dumps(
-            {
-                "before": max(int(before_frames), 0),
-                "after": max(int(after_frames), 0),
-                "fps": int(fps),
-                "free": max(int(free_frames), 0),
-            },
-            separators=(",", ":"),
-        ),
+        "secs_data": json.dumps(data, separators=(",", ":")),
+        "start_off": "true" if off else "",
+        "start_off_why": off,
+        "end_off": "",
+        "end_off_why": "",
     }
     for edge in ("start", "end"):
         fields.update(
@@ -1434,6 +1514,8 @@ def row_fields(
     fps: int = 30,
     free_frames: int = 0,
     state: PartState | str | None = None,
+    edge: Mapping[str, Any] | None = None,
+    off: str = "",
 ) -> dict[str, str]:
     """What an AI block's row of the track adds to `timeline_vm.media_blocks`' row: its
     name and panel title, its accessible name (`track_block`'s `aria`), its badge and
@@ -1456,6 +1538,8 @@ def row_fields(
             after_frames=after_frames,
             fps=fps,
             free_frames=free_frames,
+            edge=edge,
+            off=off,
         )
         if clip_seconds is not None and block["handles"] == "seconds"
         else {}
@@ -1723,6 +1807,9 @@ __all__ = [
     "seconds_control",
     "same_moment",
     "secs_handle_fields",
+    "edge_data",
+    "edge_gain",
+    "edge_line",
     "max_seconds",
     "handles_line",
     "join_cut_line",

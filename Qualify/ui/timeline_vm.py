@@ -339,6 +339,11 @@ NO_AI = {
     "ai_tone": "",
     # m-25205615: the script's data of the two seconds bars of a part not created yet
     "secs_data": "",
+    # D9 P1 = B: a start bar the block before does not let move («true») and why
+    "start_off": "",
+    "start_off_why": "",
+    "end_off": "",
+    "end_off_why": "",
 }
 
 

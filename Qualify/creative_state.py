@@ -8068,6 +8068,130 @@ class CreativeState(rx.State):
             )
         return said
 
+    # -- m-25205615 D9 P1 = B (2026-12-19): the START bar moves the border with the block
+    #    before it ---------------------------------------------------------------------------
+
+    def _clip_ai_edge_info(
+        self, media: list[dict[str, object]], at: int
+    ) -> tuple[dict[str, Any] | None, str]:
+        """The block before the AI part at `at` of `media`, as the start bar sees it:
+        `(edge, "")` when it can give or take whole seconds (a photo 1-5 s, a part not created
+        yet 1-10 s, a piece of the own video inside its material at its speed), `(None, why)`
+        when the bar is off (a part already created, an avatar, a video not measured…), and
+        `(None, "")` for the first block, whose start bar keeps changing the seconds."""
+        if at <= 0 or at >= len(media):
+            return None, ""
+        prev = media[at - 1]
+        kind, pid = str(prev.get("kind") or ""), str(prev["id"])
+        if kind == "photo":
+            now = float(prev.get("dur") or clip_photos_vm.DEFAULT_SECONDS)  # type: ignore[arg-type]
+            low, high = float(timeline_vm.PHOTO_MIN_S), float(timeline_vm.PHOTO_MAX_S)
+            return ai_block_vm.edge_data("photo", pid, now, low, high), ""
+        if kind == ai_block_vm.TL_KIND:
+            if not ai_block_vm.seconds_editable(self._clip_ai_state(pid)):
+                return None, ai_block_vm.EDGE_OFF_CREATED
+            now = float(ai_block_vm.clamp_seconds(self._clip_ai_plan(pid).get("seconds")))
+            low, high = float(ai_block_vm.SECONDS_MIN), float(ai_block_vm.SECONDS_MAX)
+            return ai_block_vm.edge_data("ai", pid, now, low, high), ""
+        if kind == "video" and self._clip_can_cut():
+            own = self._clip_edit_key()
+            key, index = clip_editor_vm.piece_of(pid)
+            pieces = self._clip_pieces()
+            if own and key == own and 0 <= index < len(pieces):
+                start, end, speed = pieces[index]
+                low_s, high_s = clip_editor_vm.trim_bounds(
+                    edge="end",
+                    start=start,
+                    end=end,
+                    length=self.clip_source_seconds,
+                    speed=speed,
+                )
+                step = speed if speed > 0 else 1.0
+                return (
+                    ai_block_vm.edge_data(
+                        "video",
+                        pid,
+                        (end - start) / step,
+                        (low_s - start) / step,
+                        (high_s - start) / step,
+                    ),
+                    "",
+                )
+        return None, ai_block_vm.EDGE_OFF_OTHER
+
+    def _clip_ai_at(self, block: str) -> int:
+        """The place of the AI part `block` among «Fotos y videos» (-1 = not there)."""
+        return next((n for n, m in enumerate(self._clip_tl_media()) if m["id"] == block), -1)
+
+    def _clip_ai_edge(self, block: str, want: int, *, step: bool = False) -> bool:
+        """D9 P1 = B: the START bar of the AI part `block`, not created yet, asks for `want`
+        seconds. The part takes them from the block before it (or gives them back): ONE
+        change for both, decided HERE from the state — never from what the script said: the
+        part stays in 1-10 s, the block before inside its own limits (a photo 1-5 s, another
+        part not created 1-10 s, a piece of the own video inside its material). What comes
+        after does not move and the total stays. The joins are judged now; with `step` (a
+        key) they are judged when the focus leaves. Whether anything changed."""
+        plan = self._clip_ai_plan(block)
+        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
+            return False
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at <= 0:
+            # the first block has nobody to take seconds from: it grows on its right, as before
+            return self._clip_ai_set_seconds(
+                block, want, side="" if step else "start", handles=True, say=not step
+            )
+        edge, _off = self._clip_ai_edge_info(media, at)
+        if edge is None:
+            return False
+        seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
+        gain = ai_block_vm.edge_gain(seconds, int(want), edge)
+        if not gain:
+            return False
+        self._clip_ref_change_starts()
+        before = self._clip_edit_snapshot()
+        prev = media[at - 1]
+        pid, kind = str(prev["id"]), str(prev.get("kind") or "")
+        now = float(edge["len"])
+        if kind == "photo":
+            self.clip_photo_seconds = clip_photos_vm.with_seconds(
+                self.clip_photo_seconds, pid, now - gain
+            )
+        elif kind == ai_block_vm.TL_KIND:
+            other = self._clip_ai_plan(pid)
+            self._clip_ai_put(pid, ai_block_vm.with_seconds(other, round(now - gain)))
+        else:
+            _key, index = clip_editor_vm.piece_of(pid)
+            pieces = [list(p) for p in self._clip_pieces()]
+            speed = float(pieces[index][2]) or 1.0
+            pieces[index][1] = round(float(pieces[index][1]) - gain * speed, 2)
+            self._clip_store_pieces(pieces)
+        new = seconds + gain
+        self._clip_ai_put(block, ai_block_vm.with_seconds(plan, new))
+        said = [] if step else self._clip_ai_fit_edge_joins(block, new)
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self._clip_refs_sync()
+        label = timeline_vm.media_label(prev, at)
+        line = ai_block_vm.edge_line(
+            self._clip_ai_number(block), new, ai_block_vm.the_block(label), now - gain
+        )
+        self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_ai_fit_edge_joins(self, block: str, seconds: int) -> list[str]:
+        """The joins after the border moved: the part's own (`_clip_ai_fit_joins`, on its
+        start side) and the block before's, on its end side."""
+        said = self._clip_ai_fit_joins(block, "start", seconds)
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at > 0:
+            prev = media[at - 1]
+            length = int(round(timeline_vm.media_length(prev)))  # type: ignore[arg-type]
+            said += self._clip_ai_fit_joins(str(prev["id"]), "end", length)
+        return said
+
     def _clip_ai_handle(self, block: str, what: str, number: float) -> None:
         """A bar of an AI part not created yet (`drop_clip_block`, from
         `assets/timeline-drag.js`): released at `number` seconds ("start" / "end"), a key
@@ -8081,7 +8205,13 @@ class CreativeState(rx.State):
         if not math.isfinite(number):
             return
         seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
-        if what in ai_block_vm.HANDLE_RELEASE:
+        if what in (ai_block_vm.HANDLE_EDGE, ai_block_vm.HANDLE_EDGE_STEP) or (
+            what == "start" and self._clip_ai_at(block) > 0
+        ):
+            # D9 P1 = B: a start bar of a part with a block before it — one change for both
+            self._clip_ai_secs_before.pop(block, None)
+            self._clip_ai_edge(block, round(number), step=what == ai_block_vm.HANDLE_EDGE_STEP)
+        elif what in ai_block_vm.HANDLE_RELEASE:
             self._clip_ai_secs_before.pop(block, None)
             self._clip_ai_set_seconds(block, round(number), side=what, handles=True)
         elif what == ai_block_vm.HANDLE_STEP:
@@ -8100,7 +8230,12 @@ class CreativeState(rx.State):
             # (undo and preview follow), and the live line of the keys is said once
             began = self._clip_ai_secs_before.pop(block, None)
             before = self._clip_edit_snapshot()
-            said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], seconds)
+            side = ai_block_vm.HANDLE_SETTLE[what]
+            said = (
+                self._clip_ai_fit_edge_joins(block, seconds)
+                if side == "start" and self._clip_ai_at(block) > 0
+                else self._clip_ai_fit_joins(block, side, seconds)
+            )
             if said:
                 self._clip_edit_changed(before)
             lines = []
@@ -10844,7 +10979,7 @@ class CreativeState(rx.State):
             if any(m.get("kind") == ai_block_vm.TL_KIND for m in media)
             else 0.0
         )
-        for row, item in zip(rows, media, strict=True):
+        for position, (row, item) in enumerate(zip(rows, media, strict=True)):
             # ED-11: the file's picture (every piece of a file shows the same one)
             row["thumb"] = thumbs.get(str(item["key"]), "")
             # m-25143472: a file that only guides the AI, judged by its key as the server
@@ -10875,6 +11010,8 @@ class CreativeState(rx.State):
             elif item.get("kind") == ai_block_vm.TL_KIND:
                 # ED-07: a «parte con IA» — its badge, line, state and poster; no handles
                 plan = self._clip_ai_plan(str(item["id"]))
+                # D9 P1 = B: what the block before lets the start bar do
+                edge, off = self._clip_ai_edge_info(media, position)
                 row.update(
                     ai_block_vm.row_fields(
                         item,
@@ -10888,6 +11025,8 @@ class CreativeState(rx.State):
                         after_frames=clip_joins_vm.frames_of(item.get("tail_s")),
                         fps=clip_joins_vm.rate(),
                         free_frames=clip_joins_vm.min_free_frames(),
+                        edge=edge,
+                        off=off,
                     )
                 )
         return [
