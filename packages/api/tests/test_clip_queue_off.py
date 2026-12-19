@@ -14,12 +14,19 @@ from uuid import UUID
 import pytest
 from qualify_creative.schemas import SourceSegment
 
+from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, SWITCH
+from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 
 from .test_clip_ai_part_actions import _actions, _fail, _made_clip, _Snapshot
 from .test_clip_ai_parts import (
     World,
+    _at,
+    _block,
+    _clip,
+    _entry,
+    _own,
     _switches,
     _world,
     assemble_at_the_sources_size,
@@ -27,7 +34,8 @@ from .test_clip_ai_parts import (
     no_normalize_jobs,
     queue_on,
 )
-from .test_content_service import TENANT_ID, USER_ID
+from .test_clip_avatar import BOTH_ON
+from .test_content_service import BRAND_ID, TENANT_ID, USER_ID
 
 __all__ = [  # fixtures used by name, or autouse
     "_switches",
@@ -111,3 +119,76 @@ def test_with_the_queue_on_the_action_is_not_refused_for_it(name: str) -> None:
         assert refused.code != "queue_off"
     except Exception:  # noqa: BLE001 - any other answer is the action's own business
         pass
+
+
+# ---------------------------------------------------------------------------
+# «Crear» with avatars: the two paths that were not covered (mixed, avatars only)
+
+_SWITCH_VALUES = ["inline", "", "inlne"]  # the default, empty, and a misspelling: all fail closed
+
+
+def _created_nothing(world: World, before: Any) -> None:
+    assert world.repo.drafts == {} and world.repo.briefs == {}
+    assert world.ledger is not None and world.ledger.rows == {}
+    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID) == before
+    assert world.dispatcher.calls == []
+
+
+def _mixed_create(world: World) -> Any:
+    return world.service.create_clip_with_ai_parts(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        user_id=USER_ID,
+        brief=_clip((_own(4.0), _block(0, 5)), (_entry(5),)),
+        avatar_blocks=(_at(0),),
+    )
+
+
+def _avatars_only_create(world: World) -> Any:
+    return world.service.create_clip_with_blocks(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        user_id=USER_ID,
+        brief=_clip((_own(4.0),), ()),
+        blocks=(_at(0),),
+    )
+
+
+@pytest.mark.parametrize("value", _SWITCH_VALUES)
+def test_create_with_ai_parts_and_avatars_refuses_without_the_queue(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    world = _world(env=BOTH_ON)
+    assert world.ledger is not None
+    before = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
+    monkeypatch.setenv(SWITCH, value)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _mixed_create(world)
+    assert refused.value.code == cap.QUEUE_OFF_CODE == "queue_off"
+    assert refused.value.owner_message == QUEUE_OFF_TEXT
+    _created_nothing(world, before)
+
+
+@pytest.mark.parametrize("value", _SWITCH_VALUES)
+def test_create_with_avatars_only_refuses_without_the_queue(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """Today this path answers `RecipeRefused` with `local_unavailable` (EF-06), not `queue_off`."""
+    world = _world(env=BOTH_ON)
+    assert world.ledger is not None
+    before = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
+    monkeypatch.setenv(SWITCH, value)
+    with pytest.raises(RecipeRefused) as refused:
+        _avatars_only_create(world)
+    assert {p.code for p in refused.value.problems} == {"local_unavailable"}
+    _created_nothing(world, before)
+
+
+def test_create_with_avatars_and_the_queue_on_does_create() -> None:
+    """The control: the same two calls, queue on, write and charge."""
+    mixed = _world(env=BOTH_ON)
+    assert _mixed_create(mixed).clip_id in mixed.repo.drafts
+    assert mixed.ledger is not None and mixed.ledger.rows
+    alone = _world(env=BOTH_ON)
+    assert _avatars_only_create(alone).clip_id in alone.repo.drafts
+    assert alone.ledger is not None and alone.ledger.rows
