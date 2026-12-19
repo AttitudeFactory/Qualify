@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_api.creative import queue_dispatch
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 
 from . import ai_block_vm as ai_vm
@@ -242,7 +243,6 @@ def test_crear_sends_avatars_and_ai_parts_in_one_call(monkeypatch: pytest.Monkey
         UUID(int=7),
         avatar_blocks=placements,
         service=service,
-        queue_on=lambda: True,
         **form,
     )
     assert isinstance(clip, UUID)
@@ -261,7 +261,6 @@ def test_crear_sends_avatars_and_ai_parts_in_one_call(monkeypatch: pytest.Monkey
         UUID(int=7),
         avatar_blocks=placements,
         service=service,
-        queue_on=lambda: True,
         **form,
     )
     ((name, sent),) = service.calls
@@ -402,18 +401,9 @@ async def test_crear_waits_while_the_generation_queue_is_off(
     await _crear(state)
     assert state.create_error == provider.QUEUE_OFF_TEXT
     assert service.calls == [] and plain == []
-    # the provider says no too, before it touches the service
-    with pytest.raises(provider.PartsUnavailable) as raised:
-        provider.submit_clip_blocks_brief(
-            _TENANT,
-            _BRAND,
-            UUID(int=7),
-            avatar_blocks=state._clip_avatar_placements(),
-            service=service,
-            queue_on=lambda: False,
-            **state._generator_form(),
-        )
-    assert raised.value.text == provider.QUEUE_OFF_TEXT and service.calls == []
+    # the words are the server's own (it refuses with them before charging: its tests cover that)
+    assert provider.QUEUE_OFF_TEXT == queue_dispatch.QUEUE_OFF_TEXT
+    assert state_module.QUEUE_OFF_TEXT is queue_dispatch.QUEUE_OFF_TEXT
 
 
 # -- live-test fixes: one notice, true words, the reason of a stopped button -------------------

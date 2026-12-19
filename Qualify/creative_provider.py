@@ -653,7 +653,6 @@ def submit_clip_blocks_brief(
     *,
     avatar_blocks: Sequence[Mapping[str, Any]] = (),
     service: Any = None,
-    queue_on: Callable[[], bool] | None = None,
     **form: Any,
 ) -> UUID:
     """«Crear» of «Arma tu video» with AI parts and/or avatars (m-25112921, ADR 50 §14): the
@@ -664,13 +663,11 @@ def submit_clip_blocks_brief(
     Clip's id. Raises what they raise (`ClipAvatarRefused`, `AvatarDailyCapReached`,
     `RecipeRefused`, `PartsOverBudget`, `NotEnoughCreations`…); the state translates each.
 
-    As `submit_parts_brief`: with the generation queue off (`queue_on`, `parts_queue_on`) the
-    blocks would never be made, so nothing is — `PartsUnavailable(QUEUE_OFF_TEXT)` before
-    the service is touched."""
+    With the generation queue off the server refuses (`ClipAvatarRefused` `queue_off`, with
+    `QUEUE_OFF_TEXT`) before it writes or charges: the guard is not repeated here; the screen
+    only mirrors it (`CreativeState._clip_blocks_queue_off`) to keep «Crear» off."""
     from qualify_api.creative.clip_avatar import ClipAvatarPlacement  # noqa: PLC0415
 
-    if not parts_queue_on(queue_on):  # an invalid switch, injected or not, counts as off
-        raise PartsUnavailable(QUEUE_OFF_TEXT)
     brief = build_brief(brand_id, **form)
     placements = tuple(ClipAvatarPlacement.model_validate(dict(p)) for p in avatar_blocks)
     service = service or clip_blocks_service()

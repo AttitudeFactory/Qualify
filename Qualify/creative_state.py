@@ -59,6 +59,7 @@ from qualify_api.creative.parts import (
 )
 from qualify_api.creative.placement_ai import placement_enabled
 from qualify_api.creative.plan_blocks import ClipBlocks
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
     ApprovalBlocked,
@@ -7902,7 +7903,7 @@ class CreativeState(rx.State):
         queue is off ("" = it is not): with the queue off the server would make and charge
         them inline, so nothing is sent — the same words as `submit_parts_brief`."""
         blocks = bool(self._clip_ai_tokens()) or bool(self._clip_avatar_entries())
-        return reel_parts_vm.QUEUE_OFF_TEXT if blocks and not parts_queue_on() else ""
+        return QUEUE_OFF_TEXT if blocks and not parts_queue_on() else ""
 
     # -- ED-06 m-25026636 (PR 7): the plan's blocks on the track ----------------------
 
