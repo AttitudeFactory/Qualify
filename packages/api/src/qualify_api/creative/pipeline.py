@@ -550,7 +550,8 @@ class CheckpointRouter:
             return bool(
                 session.execute(
                     text(
-                        "SELECT parent_draft_id IS NOT NULL OR try_key IS NOT NULL FROM content_drafts WHERE id=:d"
+                        "SELECT parent_draft_id IS NOT NULL OR try_key IS NOT NULL "
+                        "FROM content_drafts WHERE id=:d"
                     ),
                     {"d": run.draft_id},
                 ).scalar()
