@@ -230,7 +230,9 @@ def test_criterion_4_a_window_never_goes_to_another_business_folder_db(monkeypat
 # The queue worker keeps ModelArk's refusal (what makes `refused_face` real in production)
 
 
-def _executor(world: Any, adapter: Any, *, part: bool = True) -> tuple[Any, ...]:  # noqa: ANN401
+def _executor(
+    world: Any, adapter: Any, *, part: bool = True, try_part: bool = False
+) -> tuple[Any, ...]:  # noqa: ANN401
     from qualify_creative.enums import GenerationTask
     from qualify_creative.providers import GenerationRequest, RenderedPrompt
 
@@ -251,6 +253,13 @@ def _executor(world: Any, adapter: Any, *, part: bool = True) -> tuple[Any, ...]
             session.execute(
                 text("UPDATE content_drafts SET parent_draft_id=:p, part_index=1 WHERE id=:d"),
                 {"p": parent, "d": draft},
+            )
+    if try_part:
+        # m-25205601: the piece is a «Probar esta parte» try (no parent, a `try_key`)
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE content_drafts SET try_key=:k WHERE id=:d"),
+                {"k": uuid4(), "d": draft},
             )
     service._media = SimpleNamespace(_store=media._store())
     pipeline = PipelineStore()
@@ -331,6 +340,16 @@ def test_decision_b_a_part_refused_at_creation_fails_with_its_code_db(queue_worl
     assert adapter.calls == 1
 
 
+def test_a_try_refused_at_creation_fails_with_its_code_db(queue_world) -> None:  # noqa: ANN001
+    """m-25205601: VE-09's «parts only» rules cover a try — it keeps `refused: <code>`."""
+    adapter = _Refusing()
+    tenant, job, store, claim, executor = _executor(queue_world, adapter, part=False, try_part=True)
+    assert _process(tenant, store, claim, executor) == "failed"
+    error = _step_error(tenant, job)
+    assert error is not None and error.startswith("refused: HTTP 400")
+    assert adapter.calls == 1
+
+
 def test_decision_b_an_ordinary_clip_refused_at_creation_stays_uncertain_db(queue_world) -> None:  # noqa: ANN001
     adapter = _Refusing()
     tenant, job, store, claim, executor = _executor(queue_world, adapter, part=False)
@@ -376,6 +395,14 @@ def test_a_failed_task_keeps_its_vendor_code_db(queue_world) -> None:  # noqa: A
             )
 
     tenant, job, store, claim, executor = _executor(queue_world, FailedTask(), part=True)
+    _process(tenant, store, claim, executor)
+    assert _step_error(tenant, job) == (
+        "failed: OutputVideoSensitiveContentDetected.PrivacyInformation"
+    )
+    # m-25205601: a try keeps the code too (VE-09 reads `parent OR try_key`)
+    tenant, job, store, claim, executor = _executor(
+        queue_world, FailedTask(), part=False, try_part=True
+    )
     _process(tenant, store, claim, executor)
     assert _step_error(tenant, job) == (
         "failed: OutputVideoSensitiveContentDetected.PrivacyInformation"

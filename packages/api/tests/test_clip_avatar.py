@@ -27,7 +27,12 @@ from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.creations import InMemoryCreationsLedger, NotEnoughCreations
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED
-from qualify_api.creative.service import ContentService, DuplicateDraftRequest, check_part_link
+from qualify_api.creative.service import (
+    ContentService,
+    DraftRecord,
+    DuplicateDraftRequest,
+    check_part_link,
+)
 from qualify_api.creative.video_pipeline import local
 
 from . import test_video_pipeline_local as _local_tests
@@ -126,6 +131,8 @@ class BlockRepo(InMemoryRepository):
         super().__init__()
         self.parents: dict[UUID, tuple[UUID, int]] = {}
         self.keys: dict[UUID, UUID] = {}
+        #: m-25205601 (0195): the unique `(tenant_id, try_key)` index
+        self.tries: dict[UUID, UUID] = {}
         self.inserts = 0
 
     def insert_brief_and_draft(  # type: ignore[override]
@@ -139,12 +146,15 @@ class BlockRepo(InMemoryRepository):
         request_key: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
         from sqlalchemy.exc import IntegrityError
 
-        check_part_link(brief, parent_draft_id, part_index)
+        check_part_link(brief, parent_draft_id, part_index, try_key)
         if request_key is not None and request_key in self.keys:
             raise DuplicateDraftRequest(self.keys[request_key])
+        if try_key is not None and try_key in self.tries:
+            raise IntegrityError("try key taken", {}, _UniqueViolation())
         if parent_draft_id is not None and (parent_draft_id, part_index) in self.parents.values():
             raise IntegrityError("slot taken", {}, _UniqueViolation())
         self.inserts += 1
@@ -161,10 +171,33 @@ class BlockRepo(InMemoryRepository):
             self.drafts[draft_id] = replace(self.drafts[draft_id], parent_draft_id=parent_draft_id)
         if request_key is not None:
             self.keys[request_key] = draft_id
+        if try_key is not None:
+            self.tries[try_key] = draft_id
+            self.drafts[draft_id] = replace(self.drafts[draft_id], try_key=try_key)
         return draft_id
 
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None:
         return self.keys.get(request_key)
+
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None:
+        draft_id = self.tries.get(try_key)
+        found = self.drafts.get(draft_id) if draft_id is not None else None
+        return found if found is not None and found.brand_id == brand_id else None
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
+        live = [
+            (draft, self.briefs[draft.brief_id])
+            for draft in self.drafts.values()
+            if draft.try_key is not None
+            and draft.brand_id == brand_id
+            and draft.status in (DRAFTING, GENERATED)
+            and draft.created_at >= since
+        ]
+        return tuple(sorted(live, key=lambda pair: pair[0].created_at, reverse=True))
 
     def replace_brief(
         self, *, tenant_id: UUID, draft_id: UUID, user_id: UUID, brief: ContentBrief

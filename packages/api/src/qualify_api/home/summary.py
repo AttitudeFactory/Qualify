@@ -51,6 +51,7 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.inbox.awaiting import count_awaiting_sql
 from qualify_api.inbox.channels import CHANNEL_INSTAGRAM_DM
 
@@ -91,11 +92,11 @@ HOME_COUNTS_SQL = text(
     SELECT
       {people_waiting} AS people_waiting,
       (SELECT count(*) FROM content_drafts d
-        WHERE d.status = 'generated' AND d.parent_draft_id IS NULL)
+        WHERE d.status = 'generated' AND {top_level_d})
         AS drafts_to_approve,
       (SELECT count(DISTINCT d.id) FROM content_drafts d
          JOIN image_assets a ON a.draft_id = d.id
-        WHERE d.status = 'generated' AND d.parent_draft_id IS NULL
+        WHERE d.status = 'generated' AND {top_level_d}
           AND a.params ? 'draft'
           AND COALESCE(a.params->'draft'->>'status', 'draft') IN ('draft', 'failed')
           AND NOT (a.params->'draft' ? 'raw_final')
@@ -107,7 +108,7 @@ HOME_COUNTS_SQL = text(
       ) AS videos_expiring_soon,
       (SELECT count(DISTINCT d.id) FROM content_drafts d
          JOIN image_assets a ON a.draft_id = d.id
-        WHERE d.parent_draft_id IS NULL
+        WHERE {top_level_d}
           AND d.status = 'approved' AND a.params->'draft'->>'status' IN ('final_ready','final')
           AND (a.params->'draft'->>'status' <> 'final'
                OR a.params->'draft'->>'confirmed_sha256' IS NULL
@@ -124,7 +125,7 @@ HOME_COUNTS_SQL = text(
       ) AS videos_to_confirm,
       (SELECT count(DISTINCT d.id) FROM content_drafts d
          JOIN image_assets a ON a.draft_id = d.id
-        WHERE d.parent_draft_id IS NULL
+        WHERE {top_level_d}
           AND d.status = 'approved' AND a.params->'draft'->>'status' IN ('final_ready','final')
           AND (a.params->'draft'->>'status' <> 'final'
                OR a.params->'draft'->>'confirmed_sha256' IS NULL
@@ -145,7 +146,7 @@ HOME_COUNTS_SQL = text(
       ) AS videos_ready_late,
       (SELECT count(DISTINCT d.id) FROM content_drafts d
          JOIN image_assets a ON a.draft_id = d.id
-        WHERE d.parent_draft_id IS NULL
+        WHERE {top_level_d}
           AND d.status = 'approved' AND a.params->'draft'->>'status' IN ('final_ready','final')
           AND (a.params->'draft'->>'status' <> 'final'
                OR a.params->'draft'->>'confirmed_sha256' IS NULL
@@ -166,7 +167,7 @@ HOME_COUNTS_SQL = text(
       ) AS videos_late,
       (SELECT count(DISTINCT d.id) FROM content_drafts d
          JOIN image_assets a ON a.draft_id = d.id
-        WHERE d.parent_draft_id IS NULL
+        WHERE {top_level_d}
           AND d.status = 'approved' AND a.params->'draft'->>'status' = 'failed'
       ) AS finals_failed,
       (SELECT count(*) FROM messages m JOIN threads t ON t.id = m.thread_id
@@ -194,9 +195,11 @@ HOME_COUNTS_SQL = text(
       EXISTS (SELECT 1 FROM social_connections c
                WHERE c.platform = 'instagram' AND c.status = 'active'
       ) AS instagram_connected,
-      EXISTS (SELECT 1 FROM content_drafts d WHERE d.status <> 'failed')
+      EXISTS (SELECT 1 FROM content_drafts d WHERE d.status <> 'failed' AND d.try_key IS NULL)
         AS has_publication
-    """.replace("{people_waiting}", count_awaiting_sql(CHANNEL_INSTAGRAM_DM, now_param="now"))
+    """.replace(
+        "{people_waiting}", count_awaiting_sql(CHANNEL_INSTAGRAM_DM, now_param="now")
+    ).replace("{top_level_d}", top_level_piece("d"))
 )
 
 SessionFactory = Callable[[UUID], AbstractContextManager[Session]]

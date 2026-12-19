@@ -85,6 +85,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.objects.keys import is_object_store_key, tenant_prefix
 
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.whatsapp.chats import ChatService, MenuCursor, PreparedSend, ThreadRef
 from qualify_api.whatsapp.client import (
     MAX_MEDIA_CAPTION_CHARS,
@@ -1266,7 +1267,7 @@ class PostgresAttachmentReads:
             .where(
                 creative.ContentDraft.status.in_(tuple(PIECE_STATUSES)),
                 creative.ContentDraft.media_purged_at.is_(None),
-                creative.ContentDraft.parent_draft_id.is_(None),  # VE-08: never a part alone
+                orm_top_level_piece(creative.ContentDraft),  # VE-08: never a part alone
                 *where,
             )
             .order_by(creative.ContentDraft.created_at.desc())

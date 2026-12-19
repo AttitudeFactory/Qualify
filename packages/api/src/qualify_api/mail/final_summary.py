@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.mail import Mailer, MailNotConfigured, OutgoingMail, default_mailer
 from qualify_api.mail.config import public_app_url
 from qualify_api.mail.final_template import VERSION, FinalVideo, build_summary
@@ -78,7 +79,7 @@ def preference(
 
 def _new_videos(session: Any, cut: datetime) -> tuple[FinalVideo, ...]:
     rows = session.execute(
-        text("""
+        text(f"""
         SELECT DISTINCT ON(d.id) d.id,d.title,d.revision,j.id AS source_job_id,
             a.params->'draft'->>'status' AS status,
             a.params->>'thumbnail_key' AS thumbnail_key,
@@ -87,7 +88,7 @@ def _new_videos(session: Any, cut: datetime) -> tuple[FinalVideo, ...]:
         FROM content_drafts d JOIN image_assets a ON a.draft_id=d.id
             AND (a.version_id IS NULL OR a.version_id=d.active_version_id)
         JOIN creative_jobs j ON j.draft_id=d.id AND j.revision=d.revision AND j.position=a.position
-        WHERE d.status='approved' AND d.parent_draft_id IS NULL
+        WHERE d.status='approved' AND {top_level_piece("d")}
           AND j.kind='final' AND j.status IN ('succeeded','failed')
           AND j.finished_at > :start AND j.finished_at <= :cut
           AND a.params->'draft'->>'status' IN ('final_ready','failed')
@@ -305,7 +306,7 @@ def send_pending(tenant_id: UUID, *, now: datetime, mailer: Mailer) -> int:
                 ids = [UUID(v["piece_id"]) for v in snapshots]
                 live_rows = (
                     session.execute(
-                        text("""
+                        text(f"""
                     SELECT d.id,d.revision,d.title,
                       bool_or(a.params->'draft'->>'status'='failed') AS failed,
                       (SELECT min(e.scheduled_at) FROM calendar_events e
@@ -317,7 +318,7 @@ def send_pending(tenant_id: UUID, *, now: datetime, mailer: Mailer) -> int:
                     FROM content_drafts d JOIN image_assets a ON a.draft_id=d.id
             AND (a.version_id IS NULL OR a.version_id=d.active_version_id)
                     WHERE d.id=ANY(CAST(:ids AS uuid[])) AND d.status='approved'
-                      AND d.parent_draft_id IS NULL
+                      AND {top_level_piece("d")}
                       AND a.params->'draft'->>'status' IN ('final_ready','failed')
                       AND NOT EXISTS (SELECT 1 FROM image_assets pending
                           WHERE pending.draft_id=d.id AND pending.params ? 'draft'

@@ -35,6 +35,7 @@ from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as creative
 from qualify_api.creative.draft_mode import draft_pending, draft_state
 from qualify_api.creative.final_review import final_confirmed
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.creative.retention import Retention, retention_of
 from qualify_api.planner.fsm import EventStatus
 from qualify_api.planner.models import CalendarEvent
@@ -380,7 +381,7 @@ class DraftPostReader:
                 select(creative.ContentDraft).where(
                     creative.ContentDraft.id.in_(ids),
                     # VE-08: a part of a video by parts is never a POST of its own
-                    creative.ContentDraft.parent_draft_id.is_(None),
+                    orm_top_level_piece(creative.ContentDraft),
                 )
             ).all()
             history = _history(session, [draft.id for draft in drafts], now=self._clock())
@@ -402,7 +403,7 @@ class DraftPostReader:
                 .where(
                     creative.ContentDraft.brand_id == brand_id,
                     creative.ContentDraft.status.in_(_SCHEDULABLE_DRAFT_STATUSES),
-                    creative.ContentDraft.parent_draft_id.is_(None),  # VE-08
+                    orm_top_level_piece(creative.ContentDraft),  # VE-08
                 )
                 .order_by(creative.ContentDraft.created_at.desc())
                 .limit(_SCHEDULABLE_LIMIT)
@@ -425,7 +426,7 @@ class DraftPostReader:
                 select(creative.ContentDraft)
                 .where(
                     creative.ContentDraft.brand_id == brand_id,
-                    creative.ContentDraft.parent_draft_id.is_(None),  # VE-08
+                    orm_top_level_piece(creative.ContentDraft),  # VE-08
                 )
                 .order_by(creative.ContentDraft.created_at.desc())
                 .limit(_GALLERY_LIMIT)

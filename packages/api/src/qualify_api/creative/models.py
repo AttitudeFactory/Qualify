@@ -475,6 +475,10 @@ class ContentDraft(Base):
     # (`ck_content_drafts_part`); a child never shows on its own in a list.
     parent_draft_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     part_index: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # m-25205601 (0195) «Probar esta parte»: the key of a loose AI part the owner made before
+    # the Clip exists (no parent, no `part_index`). NULL on every other draft; a try is never
+    # listed as a piece (`pieces.top_level_piece`) and is never approved on its own.
+    try_key: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     # m-24985192 (0147): «Quitar parte» — the owner took this part out of its video. The
     # row, its charges, jobs and versions stay; every reader of the video's parts skips
     # it (only the retention purge still sweeps its files). NULL on every other piece.
