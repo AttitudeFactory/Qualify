@@ -122,6 +122,8 @@ class _Snapshot:
         self.removed = set(world.repo.removed)
         self.rows = dict(world.ledger.rows) if world.ledger else {}
         self.calls = list(world.dispatcher.calls)
+        self.trims = list(world.store.trims)  # the kept intervals written to the parts' files
+        self.videos = dict(world.store.videos)
 
     def same(self, world: World) -> bool:
         return (
@@ -130,6 +132,8 @@ class _Snapshot:
             and self.removed == world.repo.removed
             and self.rows == (dict(world.ledger.rows) if world.ledger else {})
             and self.calls == world.dispatcher.calls
+            and self.trims == world.store.trims
+            and self.videos == world.store.videos
         )
 
 

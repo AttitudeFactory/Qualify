@@ -1772,6 +1772,13 @@ class PostgresContentRepository:
                 draft.status = new_status
                 draft.failure_reason = failure_reason
                 draft.failure_detail = failure_detail
+            if draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): a try settled — the «Sigue a la anterior» try that
+                # follows it, still waiting, runs its preparation again
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
@@ -1804,6 +1811,12 @@ class PostgresContentRepository:
                 raise UnknownDraft(str(draft_id))
             draft.status = new_status
             draft.failure_reason = failure_reason
+            if new_status == FAILED and draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): the «Sigue a la anterior» try after it fails with it
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if new_status == FAILED and draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
@@ -3767,6 +3780,11 @@ class ContentService:
                     """),
                         {"s": new_status, "r": reason, "t": detail, "d": draft.id},
                     )
+                    # m-25205601 (D15): a loose «Sigue a la anterior» try waiting for one of
+                    # them is woken (it fails and gives its vista previa back)
+                    from qualify_api.creative.part_extend import release_followers_of_clip_parts
+
+                    release_followers_of_clip_parts(session, draft.id)
                 if stop_children and self._creations is not None:
                     # review of m-25354788: the revisions to give back are read HERE, under
                     # the children's lock — an «Intentar de nuevo» that charged r+1 before

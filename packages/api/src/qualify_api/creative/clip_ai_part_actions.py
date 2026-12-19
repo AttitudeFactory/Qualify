@@ -722,6 +722,7 @@ class ClipAiPartActions(ClipAiPartsService):
         )
 
         self._refuse_if_off()
+        self._refuse_without_queue()
         seen = self._read(tenant_id, clip_id, part_id)
         if seen.row.removed:
             raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
@@ -832,6 +833,7 @@ class ClipAiPartActions(ClipAiPartsService):
             refuse_unbuilt_recipe,
         )
 
+        self._refuse_without_queue()
         seen = self._read(tenant_id, clip_id, part_id)
         if seen.row.removed:
             return False
@@ -910,6 +912,7 @@ class ClipAiPartActions(ClipAiPartsService):
         )
 
         self._refuse_if_off()
+        self._refuse_without_queue()
         repo = self._content.repository
         clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
         if clip is None or clip.parent_draft_id is not None:
@@ -1058,8 +1061,9 @@ class ClipAiPartActions(ClipAiPartsService):
             validate_brief_recipe,
         )
 
-        # 1. the switch, the same tap again, then the Clip as it is now
+        # 1. the switch, the queue, the same tap again, then the Clip as it is now
         self._refuse_if_off()
+        self._refuse_without_queue()
         repo = self._content.repository
         if request_key is not None:
             earlier = self._added_before(tenant_id, clip_id, request_key)
@@ -1485,6 +1489,7 @@ class ClipAiPartActions(ClipAiPartsService):
         )
 
         self._refuse_if_off()
+        self._refuse_without_queue()
         seen = self._read(tenant_id, clip_id, part_id)
         if seen.row.removed:
             raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
@@ -1640,6 +1645,19 @@ class ClipAiPartActions(ClipAiPartsService):
         if clip.status == DRAFTING and has_ai_part_blocks(brief):
             raise ClipAiPartsRefused("clip_not_made", CLIP_BUSY_TEXT)
         raise ClipAiPartsRefused("clip_busy", CLIP_BUSY_TEXT)
+
+    @staticmethod
+    def _refuse_without_queue() -> None:
+        """m-25205601: with the generation queue off (or a malformed switch) a part made again,
+        or added, would be charged and generated in a thread of the screen's process —
+        refused before any lock, write or charge."""
+        from qualify_api.creative.queue_dispatch import (  # noqa: PLC0415
+            QUEUE_OFF_TEXT,
+            queue_on_or_off,
+        )
+
+        if not queue_on_or_off():
+            raise ClipAiPartsRefused("queue_off", QUEUE_OFF_TEXT, raw="the queue is off")
 
     def _refuse_if_off(self) -> None:
         from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415

@@ -848,7 +848,9 @@ def _made_block(
     return block, key
 
 
-def test_placing_a_block_puts_its_video_at_x1_and_makes_the_clips_next_version() -> None:
+def test_placing_a_block_puts_its_video_at_x1_and_makes_the_clips_next_version(
+    queue_on: None,
+) -> None:
     service, _, repo, store, dispatcher, clip_id = _wired(env=PRESENTER_ON)
     block, key = _made_block(service, repo, store, clip_id)
     old_brief = repo.drafts[clip_id].brief_id
