@@ -211,6 +211,8 @@ def test_the_keys_of_the_start_handle_move_the_border_and_ask_edge_step() -> Non
 rows[1].start.setAttribute("aria-valuenow", "5");
 fire("keydown", { target: rows[1].start, key: "ArrowRight" });
 expectSecs("one key", [4, 6, 5]);
+if (asked.length) viol.push("told before the keys paused: " + JSON.stringify(asked));
+advance(300);   // the keys paused
 if (asked.length !== 1 || asked[0].what !== "edge-step" || asked[0].value !== 6) {
   viol.push("one edge-step with the new seconds was expected: " + JSON.stringify(asked));
 }

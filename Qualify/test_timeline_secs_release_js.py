@@ -212,7 +212,9 @@ def test_a_later_key_bounded_to_the_first_ones_value_leaves_nothing_of_the_secon
         _CLOCK
         + r"""
 fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 6
+fire("keydown", { target: endHandle, key: "Enter" });        // (the keys paused: told)
 fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 7
+fire("keydown", { target: endHandle, key: "Enter" });
 out.keys = look();
 drew(6);   // answer 1: the 6 s part
 out.first = look();
@@ -250,7 +252,8 @@ def test_a_refusal_never_heard_puts_the_track_back_when_the_wait_ends() -> None:
         _CLOCK
         + r"""
 fire("keydown", { target: endHandle, key: "ArrowRight" });
-advance(10000);
+advance(300);     // the keys pause: the screen is told
+advance(10000);   // the 10 s wait for an answer that never comes
 out.settled = look();
 """
     )
@@ -262,11 +265,15 @@ out.settled = look();
 
 def test_a_key_shows_its_result_at_once_too() -> None:
     got = _scene(
-        r"""
+        _CLOCK
+        + r"""
 fire("keydown", { target: endHandle, key: "ArrowRight" });
 out.key = look();
+out.beforePause = heard.length;   // the screen is not told until the keys pause
+advance(300);
 """
     )
+    assert got["beforePause"] == 0
     key = got["key"]
     assert (key["len"], key["next"], key["total"], key["text"]) == ("6", "11", "11", " \u00b7 6 s")  # type: ignore[index]
     assert got["heard"] == [{"id": "ai:p1", "what": "step", "value": 6}]

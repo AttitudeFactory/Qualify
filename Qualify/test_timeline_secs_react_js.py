@@ -213,7 +213,11 @@ function drag(i, seconds) {
   fire("pointermove", { target: h, clientX: x + seconds * px, clientY: 260 });
   fire("pointerup", { target: h, clientX: x + seconds * px, clientY: 260 });
 }
-function key(i, k) { fire("keydown", { target: rows[i].end, key: k }); }
+// a key and the pause after it (Enter sends what waits: the screen is told at once)
+function key(i, k) {
+  fire("keydown", { target: rows[i].end, key: k });
+  fire("keydown", { target: rows[i].end, key: "Enter" });
+}
 """
 
 

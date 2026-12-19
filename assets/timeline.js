@@ -258,8 +258,13 @@
         var outside = false;
         for (var i = 0; i < records.length; i++) {
           var t = records[i].target;
-          if (!(t.closest && t.closest(".q-glass-blob"))) outside = true;
+          // the lens's own changes, and the ruler's marks (a seconds handle adds and hides
+          // them while it moves), do not move the chosen block
+          if (!(t.closest && (t.closest(".q-glass-blob") || t.closest(".q-tl__ruler")))) {
+            outside = true;
+          }
         }
+        if (root.__qTlLive) return; // a seconds handle's layer draws by itself (`fitLive`)
         if (!outside || pending) return; // the lens's own class changes: no loop
         pending = true;
         window.requestAnimationFrame(function () {
@@ -282,7 +287,7 @@
       // A new size: the lens jumps; crossing the phone/desktop line puts the tracks
       // back on the playhead (a desktop has no scroll; a phone needs it at `t`).
       var sized = new ResizeObserver(function () {
-        if (!root.isConnected) return;
+        if (!root.isConnected || root.__qTlLive) return;
         var q = parts(root);
         var mode = modeOf(q);
         if (mode !== root.__qTlMode) {
@@ -301,6 +306,8 @@
     // The video's length changes with an edit: the browser clamps the value silently.
     if (p.scrub && window.MutationObserver) {
       var maxWatch = new MutationObserver(function () {
+        // while a seconds handle's layer is drawn it writes the clock itself (`fitLive`)
+        if (root.__qTlLive) return;
         var q = parts(root);
         paint(q);
         paintTicks(q);
@@ -545,6 +552,29 @@
     markJoins(root);
   }
 
+  // `timeline-drag.js`: a seconds handle's layer is drawn (`on`) or gone: while it is, the
+  // watchers of the clock's `max` and of the canvas' size stay quiet — the layer draws the
+  // clock and the ruler itself, from numbers (`fitLive`) — and `fit` puts everything right
+  // when it ends.
+  function live(root, on) {
+    if (root) root.__qTlLive = !!on;
+  }
+
+  // One step of a held seconds handle: the clock's words and the ruler's label step for the
+  // new scale. `o.px` (seconds → px) comes from the layer's numbers: nothing is read from the
+  // page, no layout is forced. The lens and the joins' points wait for `fit`.
+  function fitLive(root, o) {
+    if (!root || !root.isConnected) return;
+    var p = parts(root);
+    paint(p);
+    var core = window.__qTimelineDragCore;
+    if (!core || !core.tickStep || !(o && o.px > 0)) return;
+    var step = String(core.tickStep(o.px, 40));
+    if (root.getAttribute("data-tl-tick-step") !== step) {
+      root.setAttribute("data-tl-tick-step", step);
+    }
+  }
+
   // «Listo» / «Quitar» on a chosen block's panel: the panel goes away with the choice,
   // so the focus lands where the owner can go on — the block itself («Listo», as
   // Escape does), or the block now in the removed one's place («Quitar»), else «+»
@@ -665,6 +695,8 @@
     reveal: reveal,
     lens: lens,
     fit: fit,
+    fitLive: fitLive,
+    live: live,
     focusAfter: focusAfter,
     focusJoin: focusJoin,
     revealJoin: revealJoin,

@@ -742,7 +742,13 @@
   function placeBubble(t) {
     var handleBox = t.handle.getBoundingClientRect();
     var label = t.handle.getAttribute("data-tl-time") || "";
-    var width = parseFloat(getComputedStyle(t.handle, "::after").width);
+    // the bubble's width is read once per label length (the style read forces a layout)
+    t.afterW = t.afterW || {};
+    var width = t.afterW[label.length];
+    if (width === undefined) {
+      width = parseFloat(getComputedStyle(t.handle, "::after").width);
+      t.afterW[label.length] = width;
+    }
     if (!isFinite(width) || width <= 0) width = label.length * 7.5 + 12;
     // inside the timeline's tracks (not only the screen): away from the clock and the
     // playhead above the desktop's end
@@ -819,8 +825,20 @@
         why: t.mode === "edge" ? (t.hit === "prev-min" ? t.secs.edge.whyMin : t.secs.edge.whyMax) : "",
       })
     );
-    placeBubble(t);
     secsJoins(t);
+    bubbleSoon(t);
+  }
+
+  // The bubble is placed once the step's writes are in, in the frame itself: it measures the
+  // handle (a layout the frame needs anyway) and then writes its one number — a step never
+  // reads after it wrote.
+  function bubbleSoon(t) {
+    if (t.bubbleQueued) return;
+    t.bubbleQueued = true;
+    window.requestAnimationFrame(function () {
+      t.bubbleQueued = false;
+      if (t.handle.isConnected !== false && t.handle.hasAttribute("data-tl-time")) placeBubble(t);
+    });
   }
 
   function secsUpdate(t) {
@@ -886,6 +904,9 @@
       window.requestAnimationFrame(function () {
         queued = false;
         if (trim !== t || !secsRebind(t)) return;
+        optimistic.forEach(function (l) {
+          if (l.root === t.root) l.cache = null; // a node the layer drew on was replaced
+        });
         paintSecs(t);
       });
     });
@@ -901,6 +922,9 @@
       );
       var it = h ? h.closest(".q-tl__item") : null;
       if (!h || !it) return false;
+      optimistic.forEach(function (l) {
+        if (l.root === t.root) l.cache = null; // nodes were replaced: read again
+      });
       t.handle = h;
       t.item = it;
       it.classList.add("q-tl__item--trimming");
@@ -942,11 +966,26 @@
     showTrimFrame(t);
   }
 
+  // The auto-scroll's step for where the pointer is, from the scroller's box taken when the
+  // handle was grabbed (0 = the pointer is not near an edge: nothing to scroll).
+  function trimStep(t) {
+    if (!t.zone) return 0;
+    return core().autoScrollStep({ x: t.clientX, left: t.zone.left, right: t.zone.right });
+  }
+
+  // The loop runs ONLY while the pointer is in the auto-scroll zone (Deivid's 3140: a frame
+  // loop ran for the whole drag and cost 120 ms a frame on a desktop). A move into the zone
+  // wakes it; out of the zone it ends by itself.
+  function trimWake(t) {
+    if (!t.phone || !t.scroller || t.raf || !trimStep(t)) return;
+    t.raf = window.requestAnimationFrame(trimLoop);
+  }
+
   function trimLoop() {
     var t = trim;
     if (!t || !t.phone || !t.scroller) return;
-    var box = t.scroller.getBoundingClientRect();
-    var step = core().autoScrollStep({ x: t.clientX, left: box.left, right: box.right });
+    t.raf = 0;
+    var step = trimStep(t);
     if (step) {
       // ED-14: as far as the tracks went when the handle was taken — the box it draws
       // never widens them, so the drag never pushes the timeline out of view
@@ -959,8 +998,8 @@
         t.scroller.scrollLeft = next;
         trimUpdate();
       }
+      t.raf = window.requestAnimationFrame(trimLoop);
     }
-    t.raf = window.requestAnimationFrame(trimLoop);
   }
 
   function trimClear(t) {
@@ -978,6 +1017,10 @@
       if (!t.keepCuts) {
         t.item.removeAttribute("data-tl-join-cut");
         secsLiveEnd(t);
+        // a grab that never painted (a click) leaves no empty layer, and nothing read
+        optimistic = optimistic.filter(function (l) {
+          return l.root !== t.root || l.parts.length > 0 || l.drawn.length > 0;
+        });
       }
       t.root.removeAttribute("data-tl-secs-trim");
     }
@@ -1069,22 +1112,31 @@
       };
       if (!isFinite(t.min)) t.min = undefined;
       if (!isFinite(t.max)) t.max = undefined;
-      t.x0 = canvasX(t, e.clientX);
-      // ED-14: where the handle is now (canvas px) and how far the tracks scroll, for the
-      // drag's stop at what is seen of the timeline (`core.viewBounds`)
-      var handleBox = handle.getBoundingClientRect();
-      t.handleLeft = canvasX(t, handleBox.left);
-      t.handleWidth = handleBox.width;
-      // the block's edges at rest and its track (lane): where the silhouette may reach
-      var itemBox = item.getBoundingClientRect();
-      t.blockStart = canvasX(t, itemBox.left);
-      t.blockEnd = canvasX(t, itemBox.right);
       t.lane = lane;
-      t.maxScroll = t.scroller ? t.scroller.scrollWidth - t.scroller.clientWidth : 0;
-      t.targets = magnetTargets(root, item);
+      if (phone && t.scroller) {
+        var zone = t.scroller.getBoundingClientRect();
+        t.zone = { left: zone.left, right: zone.right };
+      }
       var secs = parseSecs(handle.getAttribute("data-tl-secs"));
+      if (!secs) {
+        t.x0 = canvasX(t, e.clientX);
+        // ED-14: where the handle is now (canvas px) and how far the tracks scroll, for the
+        // drag's stop at what is seen of the timeline (`core.viewBounds`)
+        var handleBox = handle.getBoundingClientRect();
+        t.handleLeft = canvasX(t, handleBox.left);
+        t.handleWidth = handleBox.width;
+        // the block's edges at rest and its track (lane): where the silhouette may reach
+        var itemBox = item.getBoundingClientRect();
+        t.blockStart = canvasX(t, itemBox.left);
+        t.blockEnd = canvasX(t, itemBox.right);
+        t.maxScroll = t.scroller ? t.scroller.scrollWidth - t.scroller.clientWidth : 0;
+        t.targets = magnetTargets(root, item);
+      }
+      // (an AI part's seconds handle draws from the layer's own numbers, never from these
+      // boxes: none of them is read at the grab — Deivid's 3140: 140 ms on `pointerdown`)
       if (secs) {
         // m-25205615: an AI part not created yet — whole seconds, the part stays put
+        if (keyed) keysFlush(keyed);
         if (keyed && keyed.watch) keyed.watch.disconnect();
         keyed = null;
         t.secs = secs;
@@ -1096,6 +1148,11 @@
         t.mode = edge === "start" && secs.edge ? "edge" : "";
         var near = secsNeighbours(root, item, lane, t.id);
         t.later = near.later;
+        // Everything the drag reads of the screen is read NOW, once, before the first write
+        // (the marks, the class, the attribute below): the steps then only write.
+        var primed = secsLayer(root);
+        if (!primed.parts.length) primed.cache = null;
+        secsCache(primed, t.id);
         // m-25205615 (Deivid's 3140): a strip of the references' rows never shows past the
         // track's end, whatever the live layer has not caught up with yet
         root.setAttribute("data-tl-secs-trim", "1");
@@ -1113,7 +1170,7 @@
       item.classList.add("q-tl__item--trimming");
       root.setAttribute("data-tl-trimming", edge);
       trimUpdate();
-      if (phone) t.raf = window.requestAnimationFrame(trimLoop);
+      trimWake(t);
     },
     true
   );
@@ -1126,6 +1183,7 @@
       e.preventDefault();
       t.clientX = e.clientX;
       trimUpdate();
+      trimWake(t);
     },
     { passive: false }
   );
@@ -1189,8 +1247,10 @@
       // the block before it by the difference
       report(t.root, t.id, t.mode === "edge" ? "edge" : t.edge, t.value);
       window.requestAnimationFrame(function () {
+        // the glass and the joins' points are put right ONCE, with the layer drawn (the
+        // steps of the drag moved the glass by numbers; `fit` also marks the joins)
+        secsFit(t.root);
         revealBlock(t);
-        remarkJoins(t.root);
       });
       playWhenReady(previewOf(t.root), t.seqRaw, t.at, 150);
       return;
@@ -1320,6 +1380,10 @@
       hidden: [],
       texts: [],
       drawn: [],
+      vals: new Map(),
+      seen: new Map(),
+      cache: null,
+      lastTotal: NaN,
       max: null,
       watch: null,
     };
@@ -1345,35 +1409,42 @@
     return String(Math.round(x * 1000) / 1000);
   }
 
-  function secsTicks(o, total) {
-    var ruler = o.root.querySelector(".q-tl__ruler");
+  /* The ruler's marks for the live total. Nothing is read here: the screen's own marks and
+     their seconds come from the layer's cache (`c.ticks`, read once). Only the DIFFERENCE with
+     what the last paint left is written — a mark hidden or shown, one added or taken off — so
+     a step that keeps the same whole seconds touches nothing (a mark added and removed at each
+     step was also what woke the lens' observer every frame). */
+  function secsTicks(o, c, total) {
+    var ruler = c.ruler;
     if (!ruler || !isFinite(total)) return;
-    o.added.forEach(function (el) {
-      if (el.parentElement) el.parentElement.removeChild(el);
-    });
-    o.added = [];
-    o.hidden.forEach(function (el) {
-      el.removeAttribute("hidden");
-    });
-    o.hidden = [];
     var last = Math.floor(total);
-    var top = -1;
-    Array.prototype.forEach.call(ruler.querySelectorAll(".q-tl__tick"), function (tick) {
-      var s = secsOwn(tick, "--b-start");
-      if (!isFinite(s)) return;
-      top = Math.max(top, s);
-      if (s > last) {
-        tick.setAttribute("hidden", "");
-        o.hidden.push(tick);
+    c.ticks.forEach(function (rec) {
+      var at = o.hidden.indexOf(rec.el);
+      if (rec.s > last && at < 0) {
+        rec.el.setAttribute("hidden", "");
+        o.hidden.push(rec.el);
+      } else if (rec.s <= last && at >= 0) {
+        rec.el.removeAttribute("hidden");
+        o.hidden.splice(at, 1);
       }
     });
-    for (var s = top + 1; top >= 0 && s <= last; s++) {
+    var top = c.top;
+    o.added = o.added.filter(function (el) {
+      if (el.__qs > last) {
+        if (el.parentElement) el.parentElement.removeChild(el);
+        return false;
+      }
+      top = Math.max(top, el.__qs);
+      return true;
+    });
+    for (var s = top + 1; c.top >= 0 && s <= last; s++) {
       var tick = document.createElement("span");
       tick.className = "q-tl__tick";
       tick.setAttribute("aria-hidden", "true");
       tick.setAttribute("data-steps", core().tickStepsOf(s));
       tick.style.setProperty("--b-start", String(s));
       tick.textContent = core().clock(s);
+      tick.__qs = s;
       ruler.appendChild(tick);
       o.added.push(tick);
     }
@@ -1391,10 +1462,47 @@
     return parseFloat(getComputedStyle(el).getPropertyValue(name));
   }
 
+  // A mark is written only when its number changed since the last paint (`layer.vals`:
+  // element → {property: text}); `layer.seen` says which marks THIS paint wants.
   function secsMark(layer, el, attr, name, value) {
-    el.setAttribute(attr, "");
-    el.style.setProperty(name, secsNum(value));
+    var text = secsNum(value);
+    var rec = layer.vals.get(el);
+    if (!rec) {
+      rec = {};
+      layer.vals.set(el, rec);
+    }
+    if (rec[name] !== text) {
+      el.setAttribute(attr, "");
+      el.style.setProperty(name, text);
+      rec[name] = text;
+    }
+    var want = layer.seen.get(el);
+    if (!want) {
+      want = {};
+      layer.seen.set(el, want);
+    }
+    want[name] = attr;
     if (layer.drawn.indexOf(el) < 0) layer.drawn.push(el);
+  }
+
+  function secsUnmarkOne(el, name, attr) {
+    el.removeAttribute(attr);
+    el.style.removeProperty(name);
+  }
+
+  // the marks a paint did not ask for again go (a part that left the layer)
+  function secsSweep(layer) {
+    layer.drawn = layer.drawn.filter(function (el) {
+      var rec = layer.vals.get(el) || {};
+      var want = layer.seen.get(el) || {};
+      Object.keys(rec).forEach(function (name) {
+        if (want[name]) return;
+        secsUnmarkOne(el, name, name === "--o-start" ? "data-tl-opt-start" : name === "--o-len" ? "data-tl-opt-len" : "data-tl-opt-total");
+        delete rec[name];
+      });
+      return Object.keys(want).length > 0;
+    });
+    layer.seen = new Map();
   }
 
   function secsUnmark(layer) {
@@ -1407,13 +1515,13 @@
       el.style.removeProperty("--o-total");
     });
     layer.drawn = [];
+    layer.vals = new Map();
+    layer.seen = new Map();
   }
 
   var SECS_WORD = /\d+(?=\s*s\s*$)/;
 
-  function secsWord(layer, part) {
-    var block = secsBlock(layer.root, part.id);
-    var item = block ? block.closest(".q-tl__item") : null;
+  function secsWord(layer, part, item) {
     var word = item ? item.querySelector(".q-tl__secs") : null;
     var node = word && word.firstChild;
     if (!node || node.nodeType !== 3) return;
@@ -1447,25 +1555,120 @@
     });
   }
 
-  /* Draws the whole guess from scratch: what the screen shows now + each pending part's own
-     change (`value` - what is served). Nothing is kept from the paint before. */
-  function secsPaint(layer) {
+  /* What the screen shows, read ONCE per drag (and again only when the screen drew something:
+     `layer.cache = null`): the blocks by id, every block's and reference row's `--b-start`,
+     the ruler's marks, the total, the track's width and the lens' box. A paint step then reads
+     nothing at all — Deivid's 3140 (6 parts, ~1190 nodes) lost 110-250 ms to steps that read
+     the computed style after each write. The marks of the layer come off first, so what is
+     read is the screen's own number; every read follows in one batch. */
+  function secsCache(layer, hint) {
+    var live = layer.cache;
+    if (live && live.root.isConnected !== false) {
+      var alive = Object.keys(live.parts).every(function (id) {
+        var p = live.parts[id];
+        return p.item.isConnected !== false && p.block.isConnected !== false;
+      });
+      if (alive) return live;
+    }
     var root = layer.root;
     secsUnmark(layer);
+    // the marks this layer added to the ruler are not the screen's: they go before it is read
+    layer.added.forEach(function (el) {
+      if (el.parentElement) el.parentElement.removeChild(el);
+    });
+    layer.added = [];
+    layer.hidden.forEach(function (el) {
+      el.removeAttribute("hidden");
+    });
+    layer.hidden = [];
+    layer.lastTotal = NaN;
+    var c = {
+      root: root,
+      blocks: {},
+      parts: {},
+      starts: new Map(),
+      ticks: [],
+      top: -1,
+      ruler: root.querySelector(".q-tl__ruler"),
+      scrub: root.querySelector(".q-tl__scrub"),
+      lens: null,
+      phone: false,
+      pxs: 0,
+      laneW: 0,
+      total: NaN,
+    };
+    Array.prototype.forEach.call(root.querySelectorAll("[data-tl-block]"), function (b) {
+      c.blocks[b.getAttribute("data-tl-id")] = b;
+    });
+    // ---- reads, all together ----
+    c.total = secsOwn(root, "--tl-total");
+    [".q-tl__item", ".q-tl__refs [data-tl-follow]"].forEach(function (sel) {
+      Array.prototype.forEach.call(root.querySelectorAll(sel), function (el) {
+        c.starts.set(el, secsOwn(el, "--b-start"));
+      });
+    });
+    if (c.ruler) {
+      Array.prototype.forEach.call(c.ruler.querySelectorAll(".q-tl__tick"), function (tick) {
+        var s = secsOwn(tick, "--b-start");
+        if (!isFinite(s)) return;
+        c.top = Math.max(c.top, s);
+        c.ticks.push({ el: tick, s: s });
+      });
+    }
+    c.phone = isPhone(root);
+    c.pxs = parseFloat(getComputedStyle(root).getPropertyValue("--tl-px")) || 44;
+    var firstId = layer.parts.length ? layer.parts[0].id : hint;
+    var first = firstId ? secsPartInfo(c, root, firstId) : null;
+    c.laneW = first ? first.lane.getBoundingClientRect().width : 0;
+    var lens = root.querySelector(".q-glass-blob"); // (the canvas holds the only one)
+    var chosen = root.querySelector('.q-tl__item[data-tl-chosen="true"]');
+    var cb = chosen ? chosen.querySelector("[data-tl-block]") : null;
+    if (lens && cb && lens.classList.contains("is-on") && !lens.__qLive) {
+      var left0 = parseFloat(lens.style.left);
+      var width0 = parseFloat(lens.style.width);
+      var start0 = c.starts.get(chosen);
+      var len0 = parseFloat(cb.getAttribute("data-tl-len"));
+      if (isFinite(left0) && isFinite(width0) && isFinite(start0) && isFinite(len0)) {
+        c.lens = { el: lens, item: chosen, left0: left0, width0: width0, start0: start0, len0: len0 };
+      }
+    }
+    layer.cache = c;
+    return c;
+  }
+
+  // a part's block, item, track and what follows it, from the cache (looked up once)
+  function secsPartInfo(c, root, id) {
+    var info = c.parts[id];
+    if (info) return info;
+    var block = c.blocks[id];
+    var item = block ? block.closest(".q-tl__item") : null;
+    var lane = item ? item.parentElement : null;
+    if (!block || !item || !lane) return null;
+    info = { block: block, item: item, lane: lane, near: secsNeighbours(root, item, lane, id) };
+    c.parts[id] = info;
+    return info;
+  }
+
+  /* Draws the whole guess: what the screen shows (the cache) + each pending part's own
+     change (`value` - what is served). Reads first (the cache), then ONLY writes — and only
+     the writes whose number changed. */
+  function secsPaint(layer) {
+    var root = layer.root;
+    var c = secsCache(layer);
     var moved = []; // [{el, by}]
     var sum = 0;
+    var lensLen = NaN;
     layer.parts.forEach(function (part) {
-      var block = secsBlock(root, part.id);
-      var item = block ? block.closest(".q-tl__item") : null;
-      var lane = item ? item.parentElement : null;
-      var served = block ? parseFloat(block.getAttribute("data-tl-len")) : NaN;
-      if (!item || !lane || !isFinite(served)) return;
+      var info = secsPartInfo(c, root, part.id);
+      var served = info ? parseFloat(info.block.getAttribute("data-tl-len")) : NaN;
+      if (!info || !isFinite(served)) return;
       var by = part.value - served;
       sum += by;
-      var near = secsNeighbours(root, item, lane, part.id);
-      [item].concat(near.own).forEach(function (el) {
+      var near = info.near;
+      [info.item].concat(near.own).forEach(function (el) {
         secsMark(layer, el, "data-tl-opt-len", "--o-len", part.value);
       });
+      if (c.lens && info.item === c.lens.item) lensLen = part.value;
       near.later.concat(near.followers).forEach(function (el) {
         var rec = null;
         moved.forEach(function (m) {
@@ -1474,30 +1677,75 @@
         if (rec) rec.by += by;
         else moved.push({ el: el, by: by });
       });
-      secsWord(layer, part);
+      secsWord(layer, part, info.item);
     });
+    var lensStart = NaN;
     moved.forEach(function (m) {
-      var start = secsOwn(m.el, "--b-start");
+      var start = c.starts.has(m.el) ? c.starts.get(m.el) : secsOwn(m.el, "--b-start");
       if (isFinite(start)) {
-        secsMark(layer, m.el, "data-tl-opt-start", "--o-start", Math.max(start + m.by, 0));
+        var now = Math.max(start + m.by, 0);
+        secsMark(layer, m.el, "data-tl-opt-start", "--o-start", now);
+        if (c.lens && m.el === c.lens.item) lensStart = now;
       }
     });
-    var total = secsOwn(root, "--tl-total");
+    var total = c.total;
     if (isFinite(total)) {
       total += sum;
       secsMark(layer, root, "data-tl-opt-total", "--o-total", total);
-      var scrub = root.querySelector(".q-tl__scrub");
-      if (scrub) {
-        layer.max = { el: scrub, mine: String(total) };
-        scrub.setAttribute("max", layer.max.mine);
-      }
-      secsTicks(layer, total);
     }
-    secsFit(root);
+    secsSweep(layer);
+    if (isFinite(total)) {
+      if (c.scrub) {
+        var mine = String(total);
+        // the clock's `max` is written only when it changes (each write wakes the timeline's
+        // own watcher of it)
+        layer.max = { el: c.scrub, mine: mine };
+        if (c.scrub.getAttribute("max") !== mine) c.scrub.setAttribute("max", mine);
+      }
+      if (total !== layer.lastTotal) secsTicks(layer, c, total);
+    }
+    secsLens(c, total, lensStart, lensLen);
+    secsFitLive(layer, c, total);
+  }
+
+  // The glass under the chosen block follows its box with a `translateX` and one `width`
+  // written from the numbers (never a box read back): `left`, `top` and `height` stay as the
+  // timeline put them, and the blur stays. `fit` puts it right once when the layer ends.
+  function secsLens(c, total, start, len) {
+    var l = c.lens;
+    if (!l || !isFinite(total) || total <= 0) return;
+    var s0 = c.phone ? c.pxs : c.laneW / c.total;
+    var s1 = c.phone ? c.pxs : c.laneW / total;
+    var start1 = isFinite(start) ? start : l.start0;
+    var len1 = isFinite(len) ? len : l.len0;
+    if (!(s0 > 0) || !(s1 > 0)) return;
+    if (!l.el.__qLive) {
+      l.el.__qLive = true;
+      l.el.style.transition = "none";
+    }
+    l.el.style.transform = "translateX(" + secsNum(start1 * s1 - l.start0 * s0) + "px)";
+    l.el.style.width = secsNum(l.width0 - l.len0 * s0 + len1 * s1) + "px";
+  }
+
+  // The clock and the ruler's label step for the new scale — from the numbers, nothing read —
+  // only when the total changed; the lens and the joins' points wait for the end.
+  function secsFitLive(layer, c, total) {
+    var tl = window.__qTimeline;
+    if (!tl) return;
+    if (tl.live && !layer.live) {
+      layer.live = true;
+      tl.live(layer.root, true);
+    }
+    if (total === layer.lastTotal) return;
+    layer.lastTotal = total;
+    if (tl.fitLive && isFinite(total) && total > 0) {
+      tl.fitLive(layer.root, { px: c.phone ? c.pxs : c.laneW / total });
+    }
   }
 
   // The timeline draws again what depends on the scale it just got: the lens under the chosen
-  // block, the clock, the ruler's label step, the joins' points (`timeline.js` `fit`).
+  // block, the clock, the ruler's label step, the joins' points (`timeline.js` `fit`). Once,
+  // when the layer ends or the handle is let go — never at each step.
   function secsFit(root) {
     var tl = window.__qTimeline;
     if (tl && tl.fit) tl.fit(root);
@@ -1525,6 +1773,13 @@
     optimistic = optimistic.filter(function (l) {
       return l !== layer;
     });
+    // the lens goes back to the timeline's own placing and the timeline's watchers wake again
+    var glass = layer.root.querySelector(".q-glass-blob");
+    if (glass) glass.__qLive = false;
+    layer.cache = null;
+    layer.live = false;
+    var tl = window.__qTimeline;
+    if (tl && tl.live) tl.live(layer.root, false);
     secsFit(layer.root);
   }
 
@@ -1546,6 +1801,7 @@
   // painted again from what the screen has drawn.
   function secsAnswered(layer, records) {
     if (optimistic.indexOf(layer) < 0) return;
+    layer.cache = null; // the screen drew: what was read of it is read again
     // the parts whose own block or handle the screen wrote (no list: any of them)
     var heard = null;
     if (records && records.length) {
@@ -1742,7 +1998,21 @@
       e.preventDefault();
       e.stopPropagation();
       keyed.sent = undefined; // what the keys asked for is gone: the next key starts afresh
+      var waiting = keyed.pending;
+      if (waiting) {
+        // keys the screen was not told about yet: the live guess just goes
+        window.clearTimeout(keyed.timer);
+        keyed.pending = null;
+        secsLiveEnd({ root: root, id: id, prev: waiting.prev });
+        if (!keyed.flushed) return; // nothing was ever sent: nothing to give back
+      }
       report(root, id, "undo", 0);
+      return;
+    }
+    if (e.key === "Enter" && keyed && keyed.id === id && keyed.pending) {
+      e.preventDefault();
+      e.stopPropagation();
+      keysFlush(keyed);
       return;
     }
     var delta = core().secondsKeyDelta(e.key);
@@ -1751,6 +2021,7 @@
     e.stopPropagation();
     var first = !keyed || keyed.id !== id;
     if (first) {
+      if (keyed) keysFlush(keyed); // another handle's keys still waiting are told first
       keyed = { id: id, edge: h.getAttribute("data-tl-handle") || "end", root: root, handle: h };
       watchGone(keyed);
     } else {
@@ -1795,11 +2066,30 @@
     }
     keyed.from = now;
     keyed.sent = target;
-    // the track shows it at once; the screen follows
-    secsOptimistic(root, id, target, [], prev);
-    // a key says «edge-step» (the joins are judged when the focus leaves, as for any key)
-    report(root, id, border ? "edge-step" : "step", target);
-    revealKeyed(root, id, keyed.edge, target);
+    // the track shows it at once (the live layer, as a held handle); the screen is told ONCE,
+    // when the keys pause (`keysFlush`): five arrows in a row are one event with the last value
+    keyed.pending = { root: root, id: id, target: target, prev: prev, border: !!border };
+    secsLive({ root: root, id: id, value: target, prev: prev });
+    window.clearTimeout(keyed.timer);
+    var k = keyed;
+    keyed.timer = window.setTimeout(function () {
+      keysFlush(k);
+    }, KEYS_QUIET_MS);
+  }
+
+  // The keys paused (or Enter, or the focus left): the screen is told the final value, as a
+  // release does — «edge-step» / «step» (the joins are judged when the focus leaves).
+  var KEYS_QUIET_MS = 300;
+  function keysFlush(k) {
+    window.clearTimeout(k.timer);
+    k.timer = 0;
+    var p = k.pending;
+    if (!p) return;
+    k.pending = null;
+    secsOptimistic(p.root, p.id, p.target, [], p.prev);
+    report(p.root, p.id, p.border ? "edge-step" : "step", p.target);
+    k.flushed = true;
+    revealKeyed(p.root, p.id, k.edge, p.target);
   }
 
   // A key may lengthen the part past what the tracks show (a phone's tracks slide under
@@ -1830,6 +2120,7 @@
   function settleKeyed() {
     if (!keyed) return;
     var done = keyed;
+    keysFlush(done); // keys not told yet go first: the settle judges what the screen has
     keyed = null;
     if (done.watch) done.watch.disconnect();
     report(done.root, done.id, "settle-" + done.edge, 0);

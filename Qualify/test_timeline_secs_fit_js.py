@@ -200,11 +200,25 @@ frame("after the answer");
     _clean(got)
 
 
-def test_every_frame_of_the_drag_asks_the_timeline_to_fit_again() -> None:
-    # the glass lens under the block, the ruler's step and the clock follow the same frame
-    got = _scene('stretch(1, "end", [1, 2]);')
+def test_the_drag_draws_the_clock_and_the_ruler_by_steps_and_fits_once_at_the_end() -> None:
+    # the clock and the ruler's step are drawn from numbers at each new total (`fitLive`); the
+    # glass and the joins' points are put right ONCE, when the layer ends (`fit`)
+    got = _scene(
+        r"""
+var live = [];
+window.__qTimeline.fitLive = function (r, o) { live.push(o.px); };
+var x0 = press(1, "end"), h = rows[1].end;
+[1, 2, 3].forEach(function (s) {
+  fire("pointermove", { target: h, clientX: x0 + s * (W / 15), clientY: 260 });
+});
+if (fits.length) viol.push("a step fitted the whole timeline: " + fits.length);
+if (live.length < 3) viol.push("the clock and ruler step were not drawn by steps: " + live.length);
+fire("pointerup", { target: h, clientX: x0 + 3 * (W / 15), clientY: 260 });
+settleAll("answered");
+if (fits.length < 1) viol.push("nothing put the glass and the joins right at the end");
+"""
+    )
     _clean(got)
-    assert got["fits"] >= 2  # type: ignore[operator]
 
 
 def test_a_drag_given_up_with_escape_leaves_nothing_of_the_live_layer() -> None:

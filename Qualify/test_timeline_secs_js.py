@@ -213,10 +213,40 @@ fire("focusout", { target: endHandle, relatedTarget: null });
 fire("focusout", { target: endHandle, relatedTarget: null });  // nothing left to settle
 """
     )
-    # the screen is told WHERE each key takes the bar (5 -> 6 -> 7), never how far to step
+    # two keys in a row are ONE event with the final place (5 -> 6 -> 7: «7»), never how far to
+    # step; the focus leaving sends what was waiting, then settles the joins
     assert heard == [
-        {"id": "ai:p1", "what": "step", "value": 6},
         {"id": "ai:p1", "what": "step", "value": 7},
+        {"id": "ai:p1", "what": "settle-end", "value": 0},
+    ]
+
+
+def test_five_arrows_in_a_row_are_one_event_with_the_last_value_after_a_pause() -> None:
+    heard = _heard(
+        r"""
+for (var i = 0; i < 5; i++) fire("keydown", { target: endHandle, key: "ArrowRight" });
+heard.push({ before: heard.length });   // nothing left yet: the keys have not paused
+"""
+    )
+    assert heard[0] == {"before": 0}
+    assert heard[1:] == [{"id": "ai:p1", "what": "step", "value": 10}]  # 5 + 5 = 10
+
+
+def test_enter_sends_the_waiting_keys_at_once_and_blur_does_too() -> None:
+    heard = _heard(
+        r"""
+fire("keydown", { target: endHandle, key: "ArrowRight" });
+fire("keydown", { target: endHandle, key: "ArrowRight" });
+fire("keydown", { target: endHandle, key: "Enter" });
+heard.push({ afterEnter: heard.length });
+fire("keydown", { target: endHandle, key: "ArrowLeft" });
+fire("focusout", { target: endHandle, relatedTarget: null });
+"""
+    )
+    assert heard == [
+        {"id": "ai:p1", "what": "step", "value": 7},
+        {"afterEnter": 1},
+        {"id": "ai:p1", "what": "step", "value": 6},
         {"id": "ai:p1", "what": "settle-end", "value": 0},
     ]
 
@@ -226,8 +256,12 @@ def test_a_key_moves_the_end_handle_one_whole_second_whatever_the_screen_is_slow
     # 5 while the keys go, as when the screen has not answered yet
     heard = _heard(
         r"""
-for (var i = 0; i < 2; i++) fire("keydown", { target: endHandle, key: "ArrowLeft" });
-for (var j = 0; j < 4; j++) fire("keydown", { target: endHandle, key: "ArrowRight" });
+function tap(key) {  // a key, then Enter: the screen is told at once
+  fire("keydown", { target: endHandle, key: key });
+  fire("keydown", { target: endHandle, key: "Enter" });
+}
+for (var i = 0; i < 2; i++) tap("ArrowLeft");
+for (var j = 0; j < 4; j++) tap("ArrowRight");
 """
     )
     assert [h["value"] for h in heard] == [4, 3, 4, 5, 6, 7]
@@ -236,12 +270,16 @@ for (var j = 0; j < 4; j++) fire("keydown", { target: endHandle, key: "ArrowRigh
 def test_a_key_after_the_screen_answered_starts_from_what_the_handle_shows_now() -> None:
     heard = _heard(
         r"""
-fire("keydown", { target: endHandle, key: "ArrowLeft" });   // asks for 4
+function tap(key) {
+  fire("keydown", { target: endHandle, key: key });
+  fire("keydown", { target: endHandle, key: "Enter" });
+}
+tap("ArrowLeft");                                            // asks for 4
 endHandle.setAttribute("aria-valuenow", "4");                // the screen answered
-fire("keydown", { target: endHandle, key: "ArrowLeft" });   // 4 -> 3
+tap("ArrowLeft");                                            // 4 -> 3
 endHandle.setAttribute("aria-valuenow", "10");               // redrawn by something else
-fire("keydown", { target: endHandle, key: "End" });
-fire("keydown", { target: endHandle, key: "Home" });
+tap("End");
+tap("Home");
 """
     )
     assert [h["value"] for h in heard] == [4, 3, 10, 1]
@@ -261,6 +299,7 @@ def test_escape_gives_back_what_the_keys_changed_and_only_then() -> None:
         r"""
 var untouched = fire("keydown", { target: endHandle, key: "Escape" });
 fire("keydown", { target: startHandle, key: "ArrowLeft" });
+fire("keydown", { target: startHandle, key: "Enter" });      // the screen was told
 var undone = fire("keydown", { target: startHandle, key: "Escape" });
 heard.push({ untouchedPrevented: untouched.defaultPrevented,
   undonePrevented: undone.defaultPrevented });
@@ -271,6 +310,18 @@ heard.push({ untouchedPrevented: untouched.defaultPrevented,
         {"id": "ai:p1", "what": "undo", "value": 0},
         {"untouchedPrevented": False, "undonePrevented": True},
     ]
+
+
+def test_escape_over_keys_the_screen_was_not_told_about_yet_just_takes_them_back() -> None:
+    heard = _heard(
+        r"""
+fire("keydown", { target: startHandle, key: "ArrowLeft" });
+var undone = fire("keydown", { target: startHandle, key: "Escape" });
+heard.push({ undonePrevented: undone.defaultPrevented });
+"""
+    )
+    # nothing was sent, nothing is given back (and the pause that follows sends nothing)
+    assert heard == [{"undonePrevented": True}]
 
 
 def test_a_handle_that_leaves_the_page_settles_too() -> None:
