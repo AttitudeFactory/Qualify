@@ -82,11 +82,9 @@ VOICE_LABEL = "Elige la voz"
 VOICE_DEFAULT_ID = ""
 VOICE_DEFAULT_NAME = "Voz recomendada"
 #: The script's example (a placeholder, never sent).
-SCRIPT_EXAMPLE = (
-    "Ej.: ¡Hola! Hoy tenemos 2×1 en combos hasta las 9 p. m. Escríbenos para pedir el tuyo."
-)
+SCRIPT_EXAMPLE = "Ej.: ¡Hola! Hoy hay 2×1 en combos. Escríbenos y pide el tuyo."
 #: Under an avatar's panel: it plays at its own pace, it is not cut.
-BLOCK_NOTE = "El avatar dura lo que tarda en decir su texto. No se corta ni se acelera."
+BLOCK_NOTE = "Tu avatar dura lo que tarde en decir tu texto, sin pasar de este tiempo."
 EDIT = "Editar avatar"
 #: The editor went away with avatars written (another kind, a replica, by parts).
 DROPPED_LINE = "Tus avatares se quitaron: solo se pueden poner en «Arma tu video»."
@@ -196,11 +194,8 @@ def request_fields(entry: Mapping[str, str]) -> dict[str, Any]:
     }
     if kind == PRESENTER:
         fields["avatar_prompt"] = str(entry.get("prompt") or "").strip()
-    elif entry.get("brand") == "1":
-        fields["use_brand_avatar"] = True
     else:
-        fields["avatar_image_key"] = str(entry.get("image_key") or "") or None
-        fields["avatar_rights_confirmed"] = entry.get("rights") == "1"
+        fields["use_brand_avatar"] = True  # PR A: the animated avatar is the brand's
     return fields
 
 
@@ -271,11 +266,7 @@ def step_problem(
             return server.FIRST_CREATE_SWITCHED_OFF_TEXT
         if kind == PRESENTER:
             return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
-        if entry.get("brand") == "1":
-            return "" if brand_ready else server.NO_BRAND_AVATAR_TEXT
-        if not str(entry.get("image_key") or ""):
-            return IMAGE_MISSING
-        return "" if entry.get("rights") == "1" else RIGHTS_MISSING
+        return "" if brand_ready else NO_BRAND_LINE
     if step == 2:
         script = str(entry.get("script") or "")
         if not script.strip():
@@ -289,6 +280,21 @@ def focus_id(element_id: str) -> str:
     return (
         "window.setTimeout(function () { var f = document.getElementById("
         f"'{element_id}'); if (f) f.focus(); }}, 60)"
+    )
+
+
+#: The avatar panel's text field.
+SCRIPT_FIELD_ID = "q-avatar-script"
+
+
+def focus_script_field() -> str:
+    """The focus on «Escribe lo que dirá tu avatar» as soon as the panel has drawn it: it
+    tries again each frame, for up to ~2 s, until the field exists."""
+    return (
+        "(function () { var tries = 0; (function go() {"
+        f" var el = document.getElementById('{SCRIPT_FIELD_ID}');"
+        " if (el) { el.focus(); return; }"
+        " if (++tries < 120) window.requestAnimationFrame(go); })(); })()"
     )
 
 
@@ -370,11 +376,9 @@ def entry_problem(
         return TOO_LONG_LINE
     if kind == PRESENTER:
         return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
-    if entry.get("brand") == "1":
-        return "" if brand_ready else server.NO_BRAND_AVATAR_TEXT
-    if not str(entry.get("image_key") or ""):
-        return IMAGE_MISSING
-    return "" if entry.get("rights") == "1" else RIGHTS_MISSING
+    # PR A: an animated avatar is always the brand's (no upload of its own yet), so the
+    # only thing it can lack is that the brand has none — never «sube la imagen»
+    return "" if brand_ready else NO_BRAND_LINE
 
 
 def effects_crossing(
@@ -666,14 +670,24 @@ NOT_CREATED_LINE = "Se crea al tocar «Crear»"
 ADDED_LINE = "Pusiste un avatar. Escribe lo que dirá."
 REMOVED_LINE = "Quitaste el avatar {n}."
 SECONDS_LINE = "El avatar {n} ahora dura {s} s."
-SECONDS_LABEL = "Cuánto dura en tu video"
+SECONDS_LABEL = "Tiempo para que hable"
 SECONDS_HELP = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
+#: Beside the fit line: how much of that time the text takes (its estimate).
+USED_LINE = "Llevas unos {e} s de {s} s."
+#: The button of the long-text warning: the time becomes what the text lasts.
+GIVE_LABEL = "Darle {e} s"
+#: The brand's avatar speaks (no checkbox: with an animated avatar it is the only way here).
+BRAND_LINE = "Habla el avatar de tu marca."
+NO_BRAND_LINE = "Tu marca todavía no tiene avatar. Créalo en Tu marca y vuelve aquí."
+GO_BRAND_LABEL = "Ir a Tu marca"
+#: Under a reason of «Crear» that is about one avatar: it chooses that block.
+GO_TO_AVATAR_LABEL = "Ir a ese avatar"
 #: What a screen reader says of each bar, and its value (as an AI part's).
 HANDLE_NAMES = {
-    "start": "Cuánto dura el avatar {n} (tirador de inicio)",
-    "end": "Cuánto dura el avatar {n} (tirador de final)",
+    "start": "Tiempo para que hable el avatar {n} (barra de inicio)",
+    "end": "Tiempo para que hable el avatar {n} (barra de final)",
 }
-HANDLE_VALUE = "{n} s, de {desde} a {hasta} de tu video"
+HANDLE_VALUE = "{n} segundos, del segundo {desde} al {hasta} de tu video"
 #: The bubble over a bar while it moves (the script only fills the numbers in).
 BUBBLE_WORDS = {
     "bubble": "{n} s · {desde} a {hasta}",
@@ -739,22 +753,51 @@ def long_line(seconds: int) -> str:
     return f"Tu texto dura unos {int(seconds)} s. Acórtalo o estira el bloque."
 
 
-def text_problem(entry: Mapping[str, Any]) -> str:
-    """ "" while the text fits its block's seconds (or there is no text yet); else the line
-    that says it does not — «Crear» waits for the text to fit."""
+def block_seconds(entry: Mapping[str, Any]) -> int:
+    """How long the avatar's block lasts on the track and in the video: with a text, what the
+    text lasts read aloud (`estimate`) — the server builds the video with that, so the track
+    matches it (Deivid, 2026-12-19: «el bloque se ajusta al texto»); without one, the seconds
+    of its bars (the time it has to speak)."""
+    script = str(entry.get("script") or "")
+    return estimate(script) if script.strip() else seconds_of(entry)
+
+
+def long_line_of(number: int, seconds: int) -> str:
+    """The long-text reason of «Crear», naming the avatar."""
+    return (
+        f"El texto del avatar {int(number)} dura unos {int(seconds)} s. "
+        "Acórtalo o estira el bloque."
+    )
+
+
+def text_problem(entry: Mapping[str, Any], number: int = 0) -> str:
+    """ "" while the text fits the time the bars give it (or there is no text yet); else the
+    line that says it does not — «Crear» waits for the text to fit. `number` names the avatar
+    («El texto del avatar 2 dura…», for «Crear»'s reason); 0 is the panel's own line."""
     script = str(entry.get("script") or "")
     if not script.strip():
         return ""
     need = estimate(script)
-    return long_line(need) if need > seconds_of(entry) else ""
+    if need <= seconds_of(entry):
+        return ""
+    return long_line_of(number, need) if number else long_line(need)
+
+
+def give_seconds(entry: Mapping[str, Any], clip_seconds: float) -> int:
+    """What «Darle {E} s» would put on the bars: the text's estimate, inside 30 s and what the
+    video's 60 s leave (0 = it cannot be given: nothing is offered)."""
+    need = estimate(str(entry.get("script") or ""))
+    top = max_seconds(need, clip_seconds, block_s=block_seconds(entry))
+    return need if need <= top else 0
 
 
 def track_item(entry: Mapping[str, Any], number: int) -> dict[str, object]:
     """The avatar as a block of the timeline (`timeline_items`' shape): kind `avatar`, from 0
-    to its seconds at ×1, a placeholder key no file has — which is also its id and its token
-    in the Clip's order, as an AI part's `ai:<uid>` — and its number among the avatars."""
+    to its seconds (`block_seconds`) at ×1, a placeholder key no file has — which is also its
+    id and its token in the Clip's order, as an AI part's `ai:<uid>` — and its number among
+    the avatars."""
     uid = str(entry.get("uid") or "")
-    seconds = float(seconds_of(entry))
+    seconds = float(block_seconds(entry))
     return {
         "id": placeholder_key(uid),
         "key": placeholder_key(uid),
@@ -808,12 +851,14 @@ def new_entry(entries: Sequence[Mapping[str, Any]], kind: str) -> dict[str, str]
     }
 
 
-def max_seconds(seconds: int, clip_seconds: float) -> int:
-    """The most a block of `seconds` may last now: 30 s, or what the video's 60 s leave
-    (`clip_seconds`: the whole video now, this block included)."""
+def max_seconds(seconds: int, clip_seconds: float, *, block_s: int | None = None) -> int:
+    """The most the bars may give the avatar now: 30 s, or what the video's 60 s leave
+    (`clip_seconds`: the whole video now, this block included at `block_s` — what it lasts
+    on the track, which is its text's estimate when it has a text; else `seconds`)."""
     value = clamp_seconds(seconds)
+    own = value if block_s is None else int(block_s)
     room = max(int(60.0 - float(clip_seconds) + 1e-6), 0)
-    return max(min(SECONDS_MAX, value + room), value)
+    return max(min(SECONDS_MAX, own + room), value)
 
 
 def handle_fields(
@@ -822,18 +867,21 @@ def handle_fields(
     *,
     start_s: float,
     clip_seconds: float,
+    block_s: int | None = None,
     before_frames: int = 0,
     after_frames: int = 0,
     fps: int = 30,
     free_frames: int = 0,
 ) -> dict[str, str]:
-    """The row fields that draw the avatar's two bars: both change the block's whole
-    seconds (1 to `max_seconds`) — the block does not move. The pattern of an AI part's
+    """The row fields that draw the avatar's two bars: both change the time it has to speak
+    (`seconds`, 1 to `max_seconds`) — the block does not move; with a text the block lasts
+    what the text lasts (`block_s`). The pattern of an AI part's
     (`ai_block_vm.secs_handle_fields`), with the cap and the words of an avatar in
     `secs_data` for the script."""
     value = clamp_seconds(seconds)
-    high = max_seconds(value, clip_seconds)
-    text = HANDLE_VALUE.format(n=value, desde=_clock(start_s), hasta=_clock(float(start_s) + value))
+    high = max_seconds(value, clip_seconds, block_s=block_s)
+    begin = int(round(float(start_s)))
+    text = HANDLE_VALUE.format(n=value, desde=begin, hasta=begin + value)
     data = {
         "before": max(int(before_frames), 0),
         "after": max(int(after_frames), 0),
@@ -867,11 +915,6 @@ def handle_fields(
     return fields
 
 
-def _clock(seconds: float) -> str:
-    whole = int(round(float(seconds)))
-    return f"{whole // 60}:{whole % 60:02d}"
-
-
 def row_fields(
     item: Mapping[str, object],
     entry: Mapping[str, Any],
@@ -887,18 +930,19 @@ def row_fields(
     its panel title, its accessible name and, when the video's length is known, its bars."""
     number = int(item.get("avatar_n") or 1)  # type: ignore[call-overload]
     seconds = seconds_of(entry)
+    lasts = block_seconds(entry)
     name = name_of(number)
     kind = KIND_LABELS.get(str(entry.get("kind") or PRESENTER), "")
     problem = text_problem(entry)
-    aria = f"{name}, {kind}, dura {seconds} s. {NOT_CREATED_LINE}."
+    aria = f"{name}, {kind}, dura {lasts} s. {NOT_CREATED_LINE}."
     if problem:
         aria = f"{aria} {problem}"
     fields = {
         "label": name,
         "name": aria,
-        "panel": f"{name} · {seconds} s",
+        "panel": f"{name} · {lasts} s",
         "thumb": "",
-        "secs": f"{seconds} s",
+        "secs": f"{lasts} s",
         "speed_tag": "",
         "handles": "",
         # the long-text warning shows amber (never colour alone: the name says it too)
@@ -911,6 +955,7 @@ def row_fields(
                 seconds,
                 start_s=start_s,
                 clip_seconds=clip_seconds,
+                block_s=lasts,
                 before_frames=before_frames,
                 after_frames=after_frames,
                 fps=fps,
@@ -954,9 +999,12 @@ def track_problem(
     read: bool = True,
     ai_parts: bool = False,
     extend_after: bool = False,
+    numbers: Mapping[str, int] | None = None,
 ) -> tuple[str, str]:
     """Why «Crear» cannot take the avatars yet — `(words, uid)`; ("", "") when it can. The
     server checks the same before it writes anything: this says it first, in its words.
+    `numbers`: each avatar's uid → its number on the track, so a reason names it («El texto
+    del avatar 2 dura…») and the screen can choose that block when it is tapped.
 
     More than 3 avatars, today's cap (with the ones already on the video), each avatar's own
     problem (its kind off, a text of more than 30 s, its presenter, its character), a text
@@ -976,14 +1024,19 @@ def track_problem(
             else server.daily_left_text(left, len(written))
         )
         return text, ""
+    names = numbers or {}
     for entry in written:
+        uid = str(entry.get("uid") or "")
         problem = entry_problem(entry, enabled=enabled, brand_ready=brand_ready)
+        if problem == PROMPT_MISSING and uid in names:
+            problem = f"Describe cómo es el presentador del avatar {names[uid]}."
         if problem:
-            return problem, str(entry.get("uid") or "")
+            return problem, uid
     for entry in written:
-        problem = text_problem(entry)
+        uid = str(entry.get("uid") or "")
+        problem = text_problem(entry, names.get(uid, 0))
         if problem:
-            return problem, str(entry.get("uid") or "")
+            return problem, uid
     if not ai_parts and own_seconds(segments) < LOCAL_TOTAL_MIN_S - 1e-6:
         return server.NEEDS_OWN_MEDIA_TEXT, ""
     if effects_crossing(effects, segments):

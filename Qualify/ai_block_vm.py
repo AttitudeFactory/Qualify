@@ -560,6 +560,9 @@ HANDLE_WHATS: Final = frozenset(
 #: («La parte con IA 1», «El video 2»).
 EDGE_OFF_CREATED: Final = "{name} ya está creada. Para alargar esta, usa la barra del final."
 EDGE_OFF_OTHER: Final = "{name} no cambia de largo. Para alargar esta, usa la barra del final."
+EDGE_OFF_AVATAR: Final = (
+    "{name} dura lo que tarde en decir su texto. Para alargar esta, usa la barra del final."
+)
 #: Why the bar stops at a limit of the block before: (it cannot get shorter, it cannot get
 #: longer) by kind of block, the block named.
 EDGE_WHY: Final[Mapping[str, tuple[str, str]]] = {

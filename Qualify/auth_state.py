@@ -483,7 +483,9 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-25017861: «Ajustes de chats» — whether there is a number, the Instagram
         # accounts and the business's time zone
         ChatSettingsState,
-        # m-25112921: «Por aprobar»'s Clips waiting for their avatars (ids, words, buttons)
+        # m-25112921: «Por aprobar»'s Clips waiting for their avatars (ids, words, buttons).
+        # Registered here so its state exists; PR B mounts it on the screen (nothing draws it
+        # in PR A).
         ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,

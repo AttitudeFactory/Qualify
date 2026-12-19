@@ -16,6 +16,7 @@ from qualify_creative.schemas import AI_PART_KIND
 from . import ai_block_vm as ai_vm
 from . import clip_editor_vm
 from . import clip_joins_vm as joins
+from . import creative_provider as provider
 from . import editor_preview_contract as contract
 from .creative_provider import build_brief
 from .creative_state import CreativeState
@@ -35,6 +36,8 @@ def editor_on(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def ai_on(monkeypatch: pytest.MonkeyPatch, editor_on: None) -> None:
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    # the generation queue is on: with it off «Crear» waits (`test_crear_waits_…queue_is_off`)
+    monkeypatch.setattr(provider, "queue_enabled", lambda: True)
 
 
 @pytest.fixture
@@ -391,8 +394,8 @@ def test_crear_is_on_with_ai_parts_since_the_call_is_wired(
     assert ai_vm.AI_CREATE_BUILT
     assert not ai_vm.AI_TRY_BUILT
     assert state._clip_ai_create_off() == ""
-    assert state.clip_edit_problem != [ai_vm.CREATE_OFF_LINE, "info"]
-    assert state._form_problem() != ai_vm.CREATE_OFF_LINE
+    assert state.clip_edit_problem == ["", ""]
+    assert state._form_problem() == ""
     review = state.clip_ai_review
     assert review["now"].startswith("Ahora, al crear: 1 vista previa, la de tu parte con IA.")
     assert review["later"].startswith("Después, al aprobar: 5 s de video")
@@ -400,7 +403,25 @@ def test_crear_is_on_with_ai_parts_since_the_call_is_wired(
     assert "try_reason" not in review  # «Probar esta parte» is in each part's panel
     state.gen_step = len(state._gen_steps()) - 1  # «Revisa y crea»
     assert state.gen_is_last_view
-    assert state.create_reason != ai_vm.CREATE_OFF_SHORT
+    assert state.create_reason == ""
+    assert not state.create_primary_disabled
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_crear_waits_with_ai_parts_while_the_generation_queue_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # with the queue off the server would make and charge the parts inline: nothing is sent,
+    # «Crear» is off and says why — the words `submit_parts_brief` uses
+    state, _block = _between_two_photos(monkeypatch)
+    monkeypatch.setattr(provider, "queue_enabled", lambda: False)
+    assert provider.QUEUE_OFF_TEXT
+    assert state._form_problem() == provider.QUEUE_OFF_TEXT
+    assert state.clip_edit_problem == [provider.QUEUE_OFF_TEXT, "info"]
+    state.gen_step = len(state._gen_steps()) - 1
+    assert state.create_primary_disabled
+    assert state.create_reason == provider.QUEUE_OFF_TEXT
+    assert state.clip_ai_review["off"] == provider.QUEUE_OFF_TEXT
 
 
 @pytest.mark.usefixtures("ai_on")

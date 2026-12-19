@@ -57,6 +57,7 @@ from . import clip_refs_vm as refs_vm
 from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
+from .catalog_vm import BRAND_KIT_PATH
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
@@ -79,6 +80,7 @@ from .ui.primitives import (
     choice_card_number,
     drawer,
     dropzone,
+    media_thumb,
     progress_panel,
     tone_badge,
 )
@@ -1956,8 +1958,98 @@ def _ai_part() -> rx.Component:
     )
 
 
-_AVATAR_SCRIPT_ID = "q-avatar-script"
 _AVATAR_FIT_ID = "q-avatar-script-fit"
+_AVATAR_PROMPT_ID = "q-avatar-prompt"
+
+
+def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
+    """«− 1 s» / «+ 1 s» of the avatar's time to speak (the pattern of `_ai_step`)."""
+    return rx.button(
+        label,
+        type="button",
+        variant="surface",
+        min_height="44px",
+        min_width="44px",
+        on_click=S.step_clip_avatar_seconds(delta),
+        aria_disabled=rx.cond(off != "", "true", "false"),
+        class_name=rx.cond(off != "", "q-button-off", ""),
+    )
+
+
+def _avatar_who(row: rx.Var) -> rx.Component:
+    """«¿Quién habla?»: the kind (both when both switches are on), what the chosen one is
+    under it, and — for the animated one — the brand's avatar as a fixed line, or the way to
+    make one. A presenter is described in its own field. Never «sube la imagen»."""
+    return rx.vstack(
+        rx.text(avatar_vm.QUESTION, size="2", weight="bold", as_="div"),
+        rx.cond(
+            row["both_kinds"] == "1",
+            rx.hstack(
+                rx.foreach(
+                    S.clip_avatar_kind_rows,
+                    lambda kind: rx.button(
+                        kind["label"],
+                        type="button",
+                        size="2",
+                        min_height="44px",
+                        variant=rx.cond(kind["chosen"] == "1", "solid", "surface"),
+                        aria_pressed=rx.cond(kind["chosen"] == "1", "true", "false"),
+                        on_click=S.set_clip_avatar_field(row["id"], "kind", kind["kind"]),
+                    ),
+                ),
+                spacing="2",
+                wrap="wrap",
+            ),
+            rx.text(row["kind_label"], size="2"),
+        ),
+        rx.text(row["kind_help"], size="1", color=T.TEXT_MUTED),
+        rx.cond(
+            row["presenter"] == "1",
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.PROMPT_LABEL,
+                    html_for=_AVATAR_PROMPT_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                rx.text_area(
+                    default_value=row["prompt"],
+                    key=row["key"] + "-prompt",
+                    placeholder=avatar_vm.PROMPT_HELP,
+                    on_blur=lambda value: S.set_clip_avatar_field(row["id"], "prompt", value),
+                    id=_AVATAR_PROMPT_ID,
+                    width="100%",
+                    min_height="4rem",
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.cond(
+                row["brand_ready"] == "1",
+                rx.hstack(
+                    media_thumb("", round=True, icon="user-round", size="40px", icon_size=20),
+                    rx.text(avatar_vm.BRAND_LINE, size="2"),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.vstack(
+                    rx.text(avatar_vm.NO_BRAND_LINE, size="2"),
+                    rx.button(
+                        avatar_vm.GO_BRAND_LABEL,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=rx.redirect(BRAND_KIT_PATH),
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
 
 
 def _avatar_panel() -> rx.Component:
@@ -1969,10 +2061,13 @@ def _avatar_panel() -> rx.Component:
         row["id"] != "",
         rx.vstack(
             rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+            # 1 · ¿Quién habla?, with what the chosen kind is under it
+            _avatar_who(row),
+            # 2 · ¿Qué dice?
             rx.vstack(
                 rx.el.label(
                     avatar_vm.SCRIPT_LABEL,
-                    html_for=_AVATAR_SCRIPT_ID,
+                    html_for=avatar_vm.SCRIPT_FIELD_ID,
                     class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
                 ),
                 # uncontrolled, as the AI part's description: the echo never overwrites typing
@@ -1984,75 +2079,57 @@ def _avatar_panel() -> rx.Component:
                         _AI_DESCRIPTION_DEBOUNCE_MS
                     ),
                     on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
-                    id=_AVATAR_SCRIPT_ID,
+                    id=avatar_vm.SCRIPT_FIELD_ID,
                     width="100%",
                     min_height="5rem",
                     aria_describedby=_AVATAR_FIT_ID,
                 ),
                 rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(row["used"] != "", rx.text(row["used"], size="1", color=T.TEXT_MUTED)),
                 rx.cond(
                     row["long"] != "",
-                    callout(row["long"], "warn"),
+                    rx.vstack(
+                        callout(row["long"], "warn"),
+                        rx.cond(
+                            row["give"] != "",
+                            rx.button(
+                                row["give_label"],
+                                type="button",
+                                variant="surface",
+                                min_height="44px",
+                                on_click=S.give_clip_avatar_seconds,
+                            ),
+                        ),
+                        spacing="2",
+                        align_items="start",
+                        width="100%",
+                    ),
                 ),
                 spacing="1",
                 width="100%",
                 align_items="start",
             ),
-            rx.hstack(
-                rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold"),
-                rx.text(row["seconds_text"], size="2", weight="bold", class_name="q-nums"),
-                spacing="2",
-                align="center",
-            ),
-            rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
-            rx.cond(
-                row["both_kinds"] == "1",
+            # 3 · Tiempo para que hable
+            rx.vstack(
+                rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold", as_="div"),
                 rx.hstack(
-                    rx.foreach(
-                        list(avatar_vm.KINDS),
-                        lambda kind: rx.button(
-                            rx.match(
-                                kind,
-                                (avatar_vm.PRESENTER, avatar_vm.KIND_LABELS[avatar_vm.PRESENTER]),
-                                avatar_vm.KIND_LABELS[avatar_vm.ANIMATED],
-                            ),
-                            type="button",
-                            size="2",
-                            min_height="44px",
-                            variant=rx.cond(row["kind"] == kind, "solid", "surface"),
-                            aria_pressed=rx.cond(row["kind"] == kind, "true", "false"),
-                            on_click=S.set_clip_avatar_field(row["id"], "kind", kind),
-                        ),
+                    _avatar_step("− 1 s", -1, row["minus_off"]),
+                    rx.text(
+                        row["seconds_text"],
+                        size="3",
+                        weight="bold",
+                        class_name="q-nums",
+                        min_width="3rem",
+                        text_align="center",
                     ),
+                    _avatar_step("+ 1 s", 1, row["plus_off"]),
                     spacing="2",
-                    wrap="wrap",
+                    align="center",
                 ),
-            ),
-            rx.cond(
-                row["presenter"] == "1",
-                rx.vstack(
-                    rx.text(avatar_vm.PROMPT_LABEL, size="2", weight="bold"),
-                    rx.text_area(
-                        default_value=row["prompt"],
-                        key=row["key"] + "-prompt",
-                        placeholder=avatar_vm.PROMPT_HELP,
-                        on_blur=lambda value: S.set_clip_avatar_field(row["id"], "prompt", value),
-                        width="100%",
-                        min_height="4rem",
-                        aria_label=avatar_vm.PROMPT_LABEL,
-                    ),
-                    spacing="1",
-                    width="100%",
-                    align_items="start",
-                ),
-                rx.checkbox(
-                    avatar_vm.BRAND_AVATAR_LABEL,
-                    checked=row["brand"] == "1",
-                    on_change=lambda value: S.set_clip_avatar_field(
-                        row["id"], "brand", rx.cond(value, "1", "")
-                    ),
-                    size="2",
-                ),
+                rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                spacing="1",
+                width="100%",
+                align_items="start",
             ),
             rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
             spacing="4",
@@ -2458,7 +2535,23 @@ def _problem() -> rx.Component:
     words, tone = S.clip_edit_problem[0], S.clip_edit_problem[1]
     return rx.cond(
         words != "",
-        rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+        rx.vstack(
+            rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+            # m-25112921: a reason about one avatar: tapping chooses that block
+            rx.cond(
+                S.clip_avatar_problem_uid != "",
+                rx.button(
+                    avatar_vm.GO_TO_AVATAR_LABEL,
+                    type="button",
+                    variant="surface",
+                    min_height="44px",
+                    on_click=S.choose_clip_avatar(S.clip_avatar_problem_uid),
+                ),
+            ),
+            spacing="2",
+            align_items="start",
+            width="100%",
+        ),
     )
 
 

@@ -296,18 +296,19 @@ def test_a_clip_not_made_here_offers_only_corte_and_carries_none() -> None:
     assert all(s.transition_in is None for s in vm.timeline_segments(applied))
 
 
-def test_a_join_beside_an_avatar_block_takes_any_transition() -> None:
-    # ADR 50 §12.6 / §14.6 (Deivid, 2026-12-19, P1 = A): no «solo Corte» beside an avatar
+def test_a_join_beside_an_avatar_block_stays_corte_until_the_editor_carries_it() -> None:
+    # ADR 50 §14.6: the server allows any transition beside an avatar, but
+    # `ClipAvatarPlacement` has no field for it yet, so the editor offers a cut and says why
     media = _short_photos(3.0)
     media[1] = {**media[1], "kind": joins.AVATAR_KIND}
     segments = vm.timeline_segments(_short_photos(3.0))
     kinds = [str(item["kind"]) for item in media]
-    assert joins.FADE in joins.options(segments, 1, local=True, kinds=kinds)
-    assert joins.FADE in joins.options(segments, 2, local=True, kinds=kinds)
+    assert joins.options(segments, 1, local=True, kinds=kinds) == (joins.CUT,)
+    assert joins.options(segments, 2, local=True, kinds=kinds) == (joins.CUT,)
     chosen = {"p1": joins.FADE, "p2": joins.WIPE}
     applied = joins.apply_joins(media, chosen, enabled=True, local=True)
-    assert [item.get("join") for item in applied[1:]] == [joins.FADE, joins.WIPE]
-    assert not hasattr(joins, "WITH_AVATAR")
+    assert all("join" not in item for item in applied)
+    assert joins.WITH_AVATAR == "Junto a un avatar la unión es un corte por ahora."
 
 
 # -- reordering and removing ---------------------------------------------------------------

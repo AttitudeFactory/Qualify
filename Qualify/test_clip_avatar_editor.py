@@ -125,7 +125,7 @@ def test_no_join_beside_an_avatar_is_forced_to_a_cut() -> None:
     """The server took the «only Corte» rule away (`clip_avatar` allows any join), so the
     view-model keeps no such rule and the avatar's stretch carries no join of its own."""
     assert not hasattr(vm, "CUT_ONLY") and not hasattr(vm, "forced_cut")
-    item = vm.track_item({"uid": "a", "script": _SCRIPT, "seconds": "6"}, 1)
+    item = vm.track_item({"uid": "a", "seconds": "6"}, 1)
     assert "join" not in item and item["speed"] == 1.0 and item["dur"] == 6.0
     # the old anchoring code (`with_avatars`, `anchored`, `remap`…) is gone: the avatar is a
     # token of the Clip's order like an AI part's
@@ -134,7 +134,7 @@ def test_no_join_beside_an_avatar_is_forced_to_a_cut() -> None:
 
 
 def test_the_avatar_is_a_block_at_the_seconds_the_owner_gave_it() -> None:
-    item = vm.track_item({"uid": "a", "kind": "presenter", "script": _SCRIPT, "seconds": "9"}, 2)
+    item = vm.track_item({"uid": "a", "kind": "presenter", "script": "", "seconds": "9"}, 2)
     assert item["kind"] == vm.KIND and item["key"] == vm.placeholder_key("a")
     assert item["id"] == vm.token_of("a") == vm.placeholder_key("a")
     assert vm.token_uid(item["id"]) == "a"  # type: ignore[arg-type]
@@ -157,7 +157,9 @@ def test_the_estimate_the_fit_line_and_the_long_warning() -> None:
 def test_the_bars_run_from_1_to_30_s_and_say_it() -> None:
     fields = vm.handle_fields(1, 5, start_s=2.0, clip_seconds=10.0)
     assert fields["start_min"] == "1" and fields["end_max"] == "30"
-    assert fields["start_now"] == "5" and "5 s, de 0:02 a 0:07" in fields["end_text"]
+    assert fields["start_now"] == "5"
+    assert fields["end_text"] == "5 segundos, del segundo 2 al 7 de tu video"
+    assert "barra de inicio" in fields["start_handle"] and "tirador" not in fields["end_handle"]
     data = json.loads(fields["secs_data"])
     assert data["cap"] == 30 and data["words"]
     # 60 s of video bound the bars: 55 s laid, this block 5 s → at most 10 s
@@ -190,14 +192,46 @@ def test_avatar_rules_before_crear() -> None:
     )
 
 
-def test_step_one_of_an_animated_avatar_needs_its_image_and_rights() -> None:
+def test_an_animated_avatar_is_the_brands_and_never_asks_for_an_image() -> None:
+    # PR A: no own upload — the brand's avatar speaks, or the brand has none yet
     on = {"animated": True}
-    entry = {"kind": "animated", "brand": "", "image_key": "", "rights": ""}
-    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == vm.IMAGE_MISSING
-    entry["image_key"] = "t/x/uploads/a.png"
-    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == vm.RIGHTS_MISSING
-    entry["rights"] = "1"
-    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == ""
+    entry = {"kind": "animated", "script": "Hola", "brand": "", "image_key": "", "rights": ""}
+    assert vm.step_problem(entry, 1, enabled=on, brand_ready=False) == vm.NO_BRAND_LINE
+    assert vm.step_problem(entry, 1, enabled=on, brand_ready=True) == ""
+    assert vm.entry_problem(entry, enabled=on, brand_ready=False) == vm.NO_BRAND_LINE
+    assert vm.request_fields(entry) == {
+        "kind": "animated",
+        "script": "Hola",
+        "voice_id": None,
+        "use_brand_avatar": True,
+    }
+    assert vm.NO_BRAND_LINE == "Tu marca todavía no tiene avatar. Créalo en Tu marca y vuelve aquí."
+    assert vm.BRAND_LINE == "Habla el avatar de tu marca."
+
+
+def test_the_block_lasts_what_the_text_lasts_and_the_bars_are_the_time_to_speak() -> None:
+    # a text of 4 s with 10 s of time to speak: the block is 4 s (the server builds the video
+    # with the estimate), the bars keep their 10 s and there is no warning
+    entry = {"uid": "a", "script": "x" * 60, "seconds": "10"}
+    assert vm.estimate("x" * 60) == 4 and vm.block_seconds(entry) == 4
+    assert vm.track_item(entry, 1)["dur"] == 4.0
+    assert vm.text_problem(entry) == ""
+    assert vm.fit_line(10) == "Caben unos 150 caracteres en 10 s"
+    assert vm.USED_LINE.format(e=4, s=10) == "Llevas unos 4 s de 10 s."
+    # no text: the bars' seconds
+    assert vm.block_seconds({"uid": "a", "script": " ", "seconds": "7"}) == 7
+    # the bars below the estimate: the block still shows the estimate, with the long warning
+    short = {**entry, "seconds": "2"}
+    assert vm.block_seconds(short) == 4 and vm.text_problem(short).startswith(
+        "Tu texto dura unos 4"
+    )
+    assert vm.text_problem(short, 2) == (
+        "El texto del avatar 2 dura unos 4 s. Acórtalo o estira el bloque."
+    )
+    assert vm.GIVE_LABEL.format(e=4) == "Darle 4 s"
+    assert vm.give_seconds(short, 6.0) == 4
+    # no room for it inside the video's 60 s: nothing is offered
+    assert vm.give_seconds({**short, "script": "x" * 600}, 60.0) == 0
 
 
 def test_the_cost_line_says_the_plan_and_what_others_hold() -> None:

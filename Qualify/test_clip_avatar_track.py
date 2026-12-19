@@ -13,10 +13,15 @@ from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 
 from . import ai_block_vm as ai_vm
 from . import clip_avatar_vm as vm
+from . import clip_joins_vm as joins_vm
 from . import creative_provider as provider
 from . import creative_state as state_module
 from .creative_state import CreativeState
-from .test_clip_ai_parts_state import _BRAND, _TENANT, _described, _state
+from .test_clip_ai_parts_state import _BRAND, _ONE, _TENANT, _TWO, _described, _state
+from .test_clip_editor_recipe_b6 import _session
+from .test_generator_campaign import _Proxy
+
+_ONE_KEY, _TWO_KEY = _ONE, _TWO
 
 _ON = {"presenter": True, "animated": False}
 _OFF = {"presenter": False, "animated": False}
@@ -26,6 +31,8 @@ _OFF = {"presenter": False, "animated": False}
 def avatars_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(state_module.clip_editor_vm, "CLIP_EDITOR_ON", True)
     monkeypatch.setattr(state_module, "clip_avatar_kinds", lambda: dict(_ON))
+    # the generation queue is on (off, «Crear» waits: `test_crear_waits_…`)
+    monkeypatch.setattr(provider, "queue_enabled", lambda: True)
 
 
 @pytest.fixture
@@ -65,7 +72,6 @@ def test_switches_off_it_reads_nothing_and_the_option_says_proximamente(
 
     monkeypatch.setattr(provider, "clip_avatar_service", lambda: _Service())
     monkeypatch.setattr(provider, "clip_avatar_kinds", lambda: dict(_OFF))
-    monkeypatch.setattr(provider, "clip_avatar_day", boom, raising=False)
 
     state = _state()
     before = state._clip_edit_media()
@@ -115,10 +121,21 @@ def test_the_handles_set_1_to_30_s_and_the_text_must_fit() -> None:
     assert state._clip_edit_problem()[0] == ""
     # the end bar to 5 s: the text no longer fits — a warning, and «Crear» waits
     CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
-    assert _row(state, block)["secs"] == "5 s" and _row(state, block)["warn"] == "1"
-    words = "Tu texto dura unos 11 s. Acórtalo o estira el bloque."
-    assert state.clip_avatar_chosen["long"] == words
+    # the block lasts what its text lasts (11 s); the bars are the time to speak (5 s)
+    assert _row(state, block)["secs"] == "11 s" and _row(state, block)["warn"] == "1"
+    assert state.clip_avatars[0]["seconds"] == "5"
+    words = "El texto del avatar 1 dura unos 11 s. Acórtalo o estira el bloque."
+    assert (
+        state.clip_avatar_chosen["long"] == "Tu texto dura unos 11 s. Acórtalo o estira el bloque."
+    )
+    assert state.clip_avatar_chosen["give"] == "11"
+    assert state.clip_avatar_chosen["give_label"] == "Darle 11 s"
     assert state._clip_edit_problem() == (words, "warn")
+    assert state.clip_avatar_problem_uid == "a1"
+    # «Darle 11 s»: the time to speak becomes the text's, and «Crear» is free again
+    CreativeState.give_clip_avatar_seconds.fn(state)
+    assert state.clip_avatars[0]["seconds"] == "11" and state._clip_edit_problem()[0] == ""
+    CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
     # a key's steps and Escape: the seconds go back
     CreativeState.drop_clip_block.fn(state, block, "step", 7.0)
     CreativeState.drop_clip_block.fn(state, block, "undo", 0.0)
@@ -149,7 +166,8 @@ def test_remove_and_move_keep_the_order_of_the_clip() -> None:
 def test_a_script_is_needed_and_the_days_cap_and_smoke_are_said_first() -> None:
     state = _state()
     block = _add_avatar(state, 0.5)
-    assert state._clip_edit_problem() == (vm.SCRIPT_MISSING, "warn")
+    assert state._clip_edit_problem() == ("Escribe lo que dirá el avatar 1.", "warn")
+    assert state.clip_avatar_problem_uid == "a1"
     _write(state, block, "Hola, hoy hay 2×1")
     assert state._clip_edit_problem()[0] == ""
     # today's cap already spent
@@ -218,7 +236,13 @@ def test_crear_sends_avatars_and_ai_parts_in_one_call(monkeypatch: pytest.Monkey
     form = state._generator_form()
     service = _Service()
     clip = provider.submit_clip_blocks_brief(
-        _TENANT, _BRAND, UUID(int=7), avatar_blocks=placements, service=service, **form
+        _TENANT,
+        _BRAND,
+        UUID(int=7),
+        avatar_blocks=placements,
+        service=service,
+        queue_on=lambda: True,
+        **form,
     )
     assert isinstance(clip, UUID)
     ((name, sent),) = service.calls
@@ -231,7 +255,13 @@ def test_crear_sends_avatars_and_ai_parts_in_one_call(monkeypatch: pytest.Monkey
     placements = state._clip_avatar_placements()
     service = _Service()
     provider.submit_clip_blocks_brief(
-        _TENANT, _BRAND, UUID(int=7), avatar_blocks=placements, service=service, **form
+        _TENANT,
+        _BRAND,
+        UUID(int=7),
+        avatar_blocks=placements,
+        service=service,
+        queue_on=lambda: True,
+        **form,
     )
     ((name, sent),) = service.calls
     assert name == "ai_parts" and len(sent["avatar_blocks"]) == 1
@@ -247,3 +277,172 @@ def test_the_preview_marks_the_avatar_until_it_is_made() -> None:
     block = next(b for b in sequence.blocks if b.kind == "ai")
     assert block.label == vm.name_of(1) == "Avatar 1"
     assert block.mark == "Avatar 1 · se crea al tocar «Crear»" and block.url == ""
+
+
+# -- the block fits its text; the joins; the queue --------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_text_on_the_track_reaches_the_server_at_the_same_second() -> None:
+    state = _state()
+    block = _add_avatar(state, 0.5)  # photo 0-2 s, the avatar, photo
+    # a 4 s text (60 characters) with 10 s of time to speak: the block lasts 4 s
+    CreativeState.set_clip_avatar_script.fn(state, block, "x" * 60)
+    CreativeState.drop_clip_block.fn(state, block, "end", 10.0)
+    assert state.clip_avatars[0]["seconds"] == "10" and _row(state, block)["secs"] == "4 s"
+    state.clip_text_uses = [
+        {
+            "uid": "t1",
+            "text": "2×1 hoy",
+            "place": "top",
+            "start": 5.0,
+            "end": 7.0,
+            "blocks": [],
+            "fade": 0.5,
+        }
+    ]
+    sequence = state._clip_sequence(guides=False)
+    assert sequence.total == pytest.approx(8.0)  # 2 + 4 + 2: what the server builds
+    layer = state._clip_edit_media()["text_layers"][0]  # type: ignore[index]
+    assert (layer["start_s"], layer["end_s"]) == (5.0, 7.0)
+    assert (sequence.texts[0].start, sequence.texts[0].end) == (5.0, 7.0)
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_stretch_after_an_avatar_enters_with_a_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(joins_vm.JOINS_SWITCH, "on")
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    _write(state, block, "Hola")
+    CreativeState.drop_clip_block.fn(state, block, "move", 0)  # the avatar first
+    ids = [str(m["id"]) for m in state._clip_tl_media()]
+    assert ids[0] == block
+    state.clip_block_joins = {ids[1]: joins_vm.FADE}  # a fade on the stretch after it
+    segments = state._clip_edit_media()["segments"]
+    assert [s["key"] for s in segments] == [_ONE_KEY, _TWO_KEY]  # type: ignore[index]
+    assert all("transition_in" not in s for s in segments)  # type: ignore[union-attr]
+
+
+# -- «Crear»: what is charged, once ------------------------------------------------------------
+
+
+def _crear_setup(monkeypatch: pytest.MonkeyPatch) -> tuple[_Service, list[str]]:
+    _session(monkeypatch)
+    service = _Service()
+    monkeypatch.setattr(provider, "clip_blocks_service", lambda: service)
+    plain: list[str] = []
+    monkeypatch.setattr(
+        state_module, "submit_brief", lambda *a, **k: plain.append("plain") or uuid4()
+    )
+    return service, plain
+
+
+async def _crear(state: CreativeState) -> None:
+    async for _ in CreativeState.submit_generator_form.fn(_Proxy(state)):
+        pass
+
+
+@pytest.mark.usefixtures("avatars_on")
+async def test_crear_with_an_avatar_makes_one_call_and_a_second_tap_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, plain = _crear_setup(monkeypatch)
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    _write(state, block, "Hola, hoy hay 2×1")
+    assert state._form_problem() == ""
+    await _crear(state)
+    assert state.create_error == "" and plain == []
+    ((name, sent),) = service.calls
+    assert name == "blocks" and len(sent["blocks"]) == 1
+    # a second tap while the first is still going: nothing is called, nothing charged
+    state.is_submitting = True
+    await _crear(state)
+    assert len(service.calls) == 1 and plain == []
+
+
+@pytest.mark.usefixtures("avatars_on")
+async def test_crear_without_avatars_is_the_plain_brief(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, plain = _crear_setup(monkeypatch)
+    state = _state()
+    assert state._form_problem() == ""
+    await _crear(state)
+    assert service.calls == [] and plain == ["plain"]
+
+
+@pytest.mark.usefixtures("avatars_on")
+async def test_crear_waits_for_a_text_that_lasts_longer_than_its_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, plain = _crear_setup(monkeypatch)
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    _write(state, block, "x" * 160)
+    CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
+    words = "El texto del avatar 1 dura unos 11 s. Acórtalo o estira el bloque."
+    assert state._form_problem() == words
+    await _crear(state)
+    assert state.create_error == words and service.calls == [] and plain == []
+
+
+async def test_crear_waits_while_the_generation_queue_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # with the queue off the server would make and charge the avatar inline: nothing is sent
+    monkeypatch.setattr(state_module.clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setattr(state_module, "clip_avatar_kinds", lambda: dict(_ON))
+    monkeypatch.setattr(provider, "queue_enabled", lambda: False)
+    service, plain = _crear_setup(monkeypatch)
+    state = _state()
+    block = _add_avatar(state, 0.5)
+    _write(state, block, "Hola, hoy hay 2×1")
+    assert state._form_problem() == provider.QUEUE_OFF_TEXT
+    assert state.clip_edit_problem == [provider.QUEUE_OFF_TEXT, "info"]
+    await _crear(state)
+    assert state.create_error == provider.QUEUE_OFF_TEXT
+    assert service.calls == [] and plain == []
+    # the provider says no too, before it touches the service
+    with pytest.raises(provider.PartsUnavailable) as raised:
+        provider.submit_clip_blocks_brief(
+            _TENANT,
+            _BRAND,
+            UUID(int=7),
+            avatar_blocks=state._clip_avatar_placements(),
+            service=service,
+            queue_on=lambda: False,
+            **state._generator_form(),
+        )
+    assert raised.value.text == provider.QUEUE_OFF_TEXT and service.calls == []
+
+
+# -- the free reads: nothing with the switches off ---------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_off")
+async def test_the_mount_reads_nothing_with_the_switches_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("an avatar read with the switches off")
+
+    monkeypatch.setattr(state_module, "clip_avatar_reads", boom)
+
+    async def no_ids(self: CreativeState) -> None:
+        boom()
+
+    monkeypatch.setattr(CreativeState, "_session_ids", no_ids)
+
+    class _Auth:
+        session_tenant_id = str(_TENANT)
+
+    async def get_state(self: CreativeState, _cls: Any) -> _Auth:
+        return _Auth()
+
+    monkeypatch.setattr(CreativeState, "get_state", get_state, raising=False)
+    state = _state()
+    # the mount remembers the business and chains no avatar read
+    assert await CreativeState.remember_clip_tenant.fn(state) == []
+    assert state._clip_session_tenant == str(_TENANT)
+    # and the read itself returns before the session or the database
+    await CreativeState.load_clip_avatar_reads.fn(_Proxy(state))
+    assert not state._clip_avatar_read
