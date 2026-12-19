@@ -1002,6 +1002,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13 (m-25029108): how it enters and leaves. Defaults = a text stored before them.
     motion_in: VideoTextMotionIn = "fade"
     motion_out: VideoTextMotionOut = "none"
+    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
+    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
+    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
+    suggested: bool = False
+    prompt_version: str | None = Field(default=None, max_length=60)
     #: ED-13 (m-25029108; Deivid, 2026-11-23): the colour the owner picked for «Franja» /
     #: «Recuadro de tu color» (`VIDEO_TEXT_BOX_COLOR_PATTERN`); None = that background's
     #: default. Ignored with `scrim`/`shadow`. Not serialized while None, so a stored text
@@ -1014,11 +1019,6 @@ class VideoTextLayer(BaseModel):
     #: ED-13 round 4 (Deivid, 2026-11-23): the letters' size (`VIDEO_TEXT_SIZES`); «Mediana»
     #: is what every text looked like before. Not serialized while `medium`, as `box_color`.
     text_size: VideoTextSize = "medium"
-    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
-    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
-    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
-    suggested: bool = False
-    prompt_version: str | None = Field(default=None, max_length=60)
 
     @field_validator("text_size", mode="before")
     @classmethod
