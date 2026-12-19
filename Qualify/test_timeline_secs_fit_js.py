@@ -455,3 +455,34 @@ def test_the_start_handle_stretches_and_shrinks_the_part_in_place(before: str, p
         _expect(frame, part, value)
         assert frame["starts"][part] == 5 * part, frame["tag"]  # type: ignore[index]
     _expect(trace[-1], part, wanted[-1])
+
+
+# -- round 12: the references' row never shows a strip past the track ---------------------------
+
+
+def test_the_references_row_stays_inside_the_track_from_the_drag_to_the_servers_answer() -> None:
+    # stretch -> release -> the answer is slow -> it comes (kept to the cap) -> settled
+    got = _scene(
+        r"""
+stretch(1, "end", [2, 5]);
+frame("released");
+advance(3000);
+frame("waiting");
+deliver(function () { frame("answered"); });
+advance(10000);
+frame("settled");
+"""
+    )
+    _clean(got)
+
+
+def test_the_references_row_clips_for_as_long_as_the_layer_has_a_mark_on_the_page() -> None:
+    # the trim mark goes at the release but the guess lives until the answer: the clip has to
+    # follow the layer's own marks, or the strip comes back while the server is answering
+    css = (_ASSETS / "qualify-creative.css").read_text(encoding="utf-8")
+    rule = (
+        "[data-q-timeline]:has([data-tl-opt-start], [data-tl-opt-len], [data-tl-opt-total])"
+        " .q-tl__refs { overflow-x: clip; }"
+    )
+    assert rule in css
+    assert "[data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }" in css

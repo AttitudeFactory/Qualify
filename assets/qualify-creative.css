@@ -2551,6 +2551,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
    references' rows (the iris column of the last part, the folded rows) stop at it — never a
    strip of colour beside the empty row (Deivid's 3140, «no quiero esto»). */
 [data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }
+/* Round 12 (Deivid's 3140: the strip came back at the release, until the server answered): the
+   trim mark goes away when the handle is let go, but the guess of the layer lives on until the
+   answer — so the clip lives as long as ANY of its marks is on the page, not only while the
+   handle is held. (Always-on would cut the end handle of a reference at the track's end.) */
+[data-q-timeline]:has([data-tl-opt-start], [data-tl-opt-len], [data-tl-opt-total]) .q-tl__refs { overflow-x: clip; }
 /* m-25205615 (D9, review of the first PR): the guess of a seconds change before the part exists
    (`timeline-drag.js`, `secsPaint`) is a layer of its own: `--o-start` / `--o-len` /
    `--o-total` and a mark. `!important` wins over the screen's inline `--b-start` /
