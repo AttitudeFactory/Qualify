@@ -2899,3 +2899,26 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-compare__line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; width: 100%; }
 .q-compare__unit { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
 .q-compare__reel { width: 7rem; max-width: 100%; }
+/* A created AI part (trim, D9 PR 2): on a desktop the centre of its chosen block slides what it
+   plays (the cursor says so) and its capsule, the mode, stays the grip that moves the part. */
+@media (hover: hover) and (pointer: fine) {
+  .q-tl__block[data-tl-block="ai"][aria-pressed="true"]:not([data-tl-slide=""]) { cursor: ew-resize; }
+  .q-tl__block[data-tl-block="ai"][aria-pressed="true"]:not([data-tl-slide=""]) .q-tl__mode { cursor: grab; }
+}
+.q-tl__item--sliding .q-tl__block { cursor: ew-resize; }
+/* The panel's strip «Qué parte del video usar»: all that was made, hatched; what is used, solid. */
+.q-ai-trim__strip {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--q-radius-control);
+  overflow: hidden;
+  background: repeating-linear-gradient(135deg, var(--gray-4), var(--gray-4) 6px, var(--gray-3) 6px, var(--gray-3) 12px);
+}
+.q-ai-trim__use {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-9);
+  opacity: 0.85;
+}

@@ -120,7 +120,25 @@ Verificado por `lector` en `origin/main`, 2026-12-18.
 - `trim_start_s` / `trim_end_s` (`float | None`) en `_PartSource`: `schemas.py:1291-1292`. Validación: van los dos o ninguno, `end > start`, `end ≤ generation_seconds` y largo = `seconds` ± `PART_TRIM_TOLERANCE_S` (0,5): `schemas.py:125`, `:1371-1387`.
 - Guardar los segundos antes de crear: `save_parts_plan` (`packages/api/src/qualify_api/creative/parts_plan.py:655-727`) con `check_edited_plan` (`:139-183`).
 
-**Falta o hay que decidir**
+**Actualización 2026-12-19 (D9, PR 2: recortar después de crear).** El punto 1 ya no falta:
+`ClipAiPartActions.trim_part(tenant_id, user_id, clip_id, part_id, start_s, end_s)`
+(`packages/api/src/qualify_api/creative/clip_ai_part_actions.py`) existe. Valida pasos de ½ s,
+el rango dentro de lo creado, 1 s de mínimo y el tope de 60 s; rechaza una parte que se está
+creando o que falló, un Clip que no está en `made` (`clip_busy`) y el interruptor apagado. Es
+idempotente, **gratis** (no usa segundos del mes) y **cuenta 1 de los 10 cambios del día**. La
+pantalla (`Qualify/creative_state.py`, `save_clip_ai_trim`) la llama así. Los puntos 2 a 4 los
+resuelve esa acción; los puntos 5 y 6 siguen como están. Dos decisiones nuevas que el diseño no
+tenía:
+- **Aviso del tope.** El panel dice «Recortar es gratis: no usa segundos de tu mes. Cuenta como 1
+  de tus 10 cambios de hoy.» y, si ya se usaron: «Ya usaste los 10 cambios de hoy. Mañana podrás
+  recortar de nuevo.» (la parte vuelve al tramo guardado).
+- **Se guarda al dejar la parte, no en cada paso.** Al elegir otro bloque, cerrar el panel, pasar
+  al siguiente paso o salir del editor se hace UNA llamada a `trim_part`, y solo si el tramo
+  cambió: diez ajustes seguidos cuentan como 1 de los 10 cambios. Si se recarga o se cierra la
+  pestaña antes de dejar la parte, el recorte se pierde (todavía no se le pidió nada al
+  servidor); es aceptable para esta versión.
+
+**Falta o hay que decidir** (el punto 1 quedó resuelto arriba; se deja el texto original)
 1. **Un camino para guardar `trim_start_s`/`trim_end_s` después de crear, sin rehacer ni cobrar.**
    Hoy no lo hay: `save_parts_plan` rechaza cualquier cambio cuando ya existen partes hijas
    (`PLAN_PARTS_EXIST`, `parts_plan.py:681-682`; constante `:86`; `_has_parts` `:648-653`). Nada

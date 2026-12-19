@@ -1926,6 +1926,95 @@ def _ai_actions() -> rx.Component:
     )
 
 
+def _trim_button(label: str, action: str, off: rx.Var) -> rx.Component:
+    """One of the created part's trim buttons: off with its reason (focusable,
+    `aria-disabled`, the reason also its tooltip) — a press on it does nothing."""
+    return rx.button(
+        label,
+        type="button",
+        variant="surface",
+        min_height="44px",
+        min_width="44px",
+        on_click=S.nudge_clip_ai_trim(action),
+        aria_disabled=rx.cond(off != "", "true", "false"),
+        title=off,
+        class_name=rx.cond(off != "", "q-button-off", ""),
+    )
+
+
+def _trim_row(
+    label: str, left: tuple[str, str, rx.Var], right: tuple[str, str, rx.Var], note: rx.Var
+) -> rx.Component:
+    """«Correr» / «Empieza» / «Termina»: its two buttons (label, action, why off) and, under
+    them, why one of them is off."""
+    return rx.vstack(
+        rx.hstack(
+            rx.text(label, size="2", weight="bold", min_width="5rem"),
+            _trim_button(*left),
+            _trim_button(*right),
+            spacing="2",
+            align="center",
+            wrap="wrap",
+        ),
+        rx.text(
+            note,
+            size="1",
+            class_name="q-choice-reason",
+            display=rx.cond(note != "", "block", "none"),
+        ),
+        spacing="1",
+        align_items="start",
+        width="100%",
+    )
+
+
+def _ai_trim() -> rx.Component:
+    """m-25205615 (D9, PR 2; T8, T10, T12): the panel of a part already created — «Qué parte
+    del video usar» (where its stretch sits inside what was made; what is left out hatched),
+    «Correr» (slide it, the only way on a phone), «Empieza» and «Termina» (½ s each) and that
+    trimming is free. The bars and the centre of the block do the same on the track."""
+    trim = S.clip_ai_trim_panel
+    return rx.vstack(
+        rx.text(trim["label"], size="2", weight="bold", as_="div"),
+        rx.box(
+            rx.box(
+                class_name="q-ai-trim__use",
+                style={"left": trim["left"], "width": trim["width"]},
+            ),
+            class_name="q-ai-trim__strip",
+            role="img",
+            aria_label=trim["label"] + ". " + trim["use"],
+        ),
+        rx.text(trim["use"], size="3", weight="bold", class_name="q-nums"),
+        _trim_row(
+            ai_vm.SLIDE_LABEL,
+            (ai_vm.SLIDE_BACK_LABEL, "slide_back", trim["slide_back_off"]),
+            (ai_vm.SLIDE_FORWARD_LABEL, "slide_forward", trim["slide_forward_off"]),
+            rx.cond(
+                trim["slide_back_off"] != "", trim["slide_back_off"], trim["slide_forward_off"]
+            ),
+        ),
+        _trim_row(
+            ai_vm.START_LABEL,
+            (ai_vm.LESS_LABEL, "start_less", trim["start_less_off"]),
+            (ai_vm.MORE_LABEL, "start_more", trim["start_more_off"]),
+            rx.cond(trim["start_less_off"] != "", trim["start_less_off"], trim["start_more_off"]),
+        ),
+        _trim_row(
+            ai_vm.END_LABEL,
+            (ai_vm.LESS_LABEL, "end_less", trim["end_less_off"]),
+            (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
+            rx.cond(trim["end_less_off"] != "", trim["end_less_off"], trim["end_more_off"]),
+        ),
+        rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
+        rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-ai-trim": trim["label"]},
+    )
+
+
 def _ai_part() -> rx.Component:
     """ED-07 (m-25026638): the chosen «parte con IA»'s panel (design 02): «Sin crear ·
     gratis hasta «Crear»», «¿Qué pasa en esta parte?», m-25142725's «Lo que la IA mira
@@ -1934,16 +2023,18 @@ def _ai_part() -> rx.Component:
     hacemos?» and its actions. No «Velocidad», «Girar» nor «Cortar»: an AI part goes at
     ×1 (contract §2)."""
     row = S.clip_ai_chosen
+    made = S.clip_ai_trim_panel["label"] != ""
     return rx.cond(
         row["id"] != "",
         rx.vstack(
             # ED-06 (design D6): the whole video's context first, folded to its line
             _whole_video(),
-            rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
-            # ux review: what happens first, then what it looks at and its seconds
+            rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
+            # ux review: what happens first, then what it looks at and its seconds; once it
+            # is created (m-25205615, PR 2) its stretch is trimmed instead
             _ai_description(),
             _ai_refs_box(),
-            _ai_seconds(),
+            rx.cond(made, _ai_trim(), _ai_seconds()),
             _ai_mode(),
             _ai_actions(),
             spacing="4",
