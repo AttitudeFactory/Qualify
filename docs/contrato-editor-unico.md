@@ -493,6 +493,26 @@ ClipAiPartsService(content).try_ai_part(
 
 «Sigue a la anterior» tras un video propio del dueño se prueba sin cadena (y se rechaza antes de cobrar con el interruptor apagado, como en «Crear»).
 
+### «Probar esta parte» (m-25205601, PR 2: «Crear» la adopta) `[CONSTRUIDO]`
+
+Sin migración. Al tocar «Crear», las pruebas que no cambiaron **entran al Clip sin cobrarse otra vez**. Lo hace `create_clip_with_ai_parts`, dentro de su transacción, bajo el candado del negocio (D10 y D11 del plan):
+
+1. **Candidatas, con candado de fila.** `SELECT … FOR UPDATE` (`live_tries(lock=True)`) de las pruebas de la misma marca con `try_key`, sin padre, en `drafting` o `generated`, de menos de 7 días (`CLIP_AI_PART_TRY_TTL`), con sus archivos (`media_purged_at` vacío). El candado también detiene al worker que termina o falla una prueba en ese momento. Cada parte que «Crear» iba a hacer toma la candidata de **su misma huella** (`part_fingerprint`, la del hijo que haría «Crear»); una prueba sirve a **una** parte. Nada la ofrece el cliente: el servidor decide qué se adopta.
+2. **Cobro de lo que no se adopta.** `prices`, el saldo (`shortfall`) y `charge_many` se arman **después** de elegir: lo adoptado no se cobra ni se vuelve a despachar (ya tiene su fila de cobro y su trabajo). Con saldo para N−1 partes y 1 prueba, «Crear» pasa.
+3. **Un solo `UPDATE`.** Si el dueño reordenó, el brief de la prueba se escribe de nuevo con el `media.part.index` nuevo (`replace_brief`, igual que «Crear otra versión»). Después, **un** `UPDATE content_drafts SET parent_draft_id = :clip, part_index = v.slot FROM (VALUES …) v(id, slot) WHERE d.id = v.id AND d.parent_draft_id IS NULL AND d.try_key IS NOT NULL RETURNING d.id` (`adopt_tries`). Si devuelve menos filas de las elegidas (otro «Crear» la tomó), `CheckpointError` y la transacción se deshace entera: nunca queda media adopción. Un «Crear» rechazado (saldo, tope del avatar, un fallo al cobrar) deja la prueba suelta y sin tocar.
+4. **Qué pasa después.** La prueba adoptada es una parte más del Clip (`parts_of` la ve; conserva su `try_key`, pero tiene padre, así que ya no se trata como suelta: se puede pedir «otra versión» y ninguna regla de «una prueba no es una pieza» la rechaza). Si estaba `drafting`, el Clip la espera como a cualquier parte. Si falla, vuelve su vista previa y el Clip espera la elección del dueño (72 h). **Si el Clip falla o vence, su vista previa vuelve con las demás partes**, una sola vez (`_fail_waiting_clip` y `_give_back_ai_parts_of_failed_clip` leen las partes por el padre). Una prueba **no adoptada** queda fuera de esos filtros: no tiene padre, nada la devuelve ni la toca. Al aprobar el Clip se cobran los segundos como a toda parte; su vista previa ya estaba pagada.
+5. **Se repite el mismo «Crear»** (`request_key`): no cobra ni despacha nada; responde con el Clip y sus partes, la adoptada incluida.
+6. **Vencimiento:** una prueba de más de 7 días no se adopta; «Crear» hace la parte de nuevo. No se devuelve nada de la vencida.
+7. **Una parte que sigue a otra parte con IA** no se adopta todavía (la cadena es el PR 3).
+
+**Lectura para la pantalla (ED-08a):**
+
+```python
+ClipAiPartsService(content).tries_of(tenant_id, brand_id) -> tuple[AiPartTry, ...]
+```
+
+Las pruebas **vivas** de la marca (haciéndose o hechas, de menos de 7 días, con archivos, sin Clip), la más nueva primero, cada una con `draft_id`, `fingerprint`, `status` y `expires_at` (`created_at` + 7 días). Una fallida, vencida o ya adoptada no sale. La pantalla compara la `fingerprint` con la que da `try_ai_part` para decir «Ver la prueba» o «Esta prueba ya no coincide». Una sola lectura por `tenant_session`.
+
 **Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Prueba primero la parte N para probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.».
 
 ## 5. Lo que este PR no hace
