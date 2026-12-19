@@ -421,7 +421,8 @@ def ai_part_problems(
         if entry.effects or entry.text_layers or entry.segments or entry.transition_in:
             problem("ai_part_own_recipe", where)
     if other_children and blocks:
-        own = own_seconds(segments)
+        # ADR 50 §14.6 (Deivid, 2026-12-17): an AI part counts as the owner's own material
+        own = own_seconds(segments) + sum(segments[at].output_seconds for at in blocks)
         if own < OWN_MEDIA_MIN_S:
             problem("own_media_too_short", "segments", round(own, 1))
     return tuple(found)

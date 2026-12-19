@@ -28,6 +28,7 @@ with parts that failed for another reason, the email names them apart
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -48,6 +49,11 @@ from qualify_api.mail.clip_avatar import (
 #: the email with no action to name. v3 = m-25188613 after the ux-designer's review of
 #: 2026-12-01: «¿Cómo la hacemos?», the shared reasons and the mixed email).
 AI_PART_TEMPLATE_VERSION = "clip-ai-part-failed-v3"
+#: m-25112921 (ADR 50 §14.5): the ONE email of a Clip whose avatars and AI parts failed in
+#: the same pass. v1 = its first words and the mixed email's own cost and wait texts
+#: (`MIXED_COST*`, `MIXED_OWN_VIDEO_COST*`, `WAIT_MIXED_NO_REMOVE`, reviewed by ux-designer
+#: on 2026-12-18); no mixed email was ever sent before, so none needs a new version.
+MIXED_TEMPLATE_VERSION = "clip-avatar-and-ai-part-failed-v1"
 
 #: The kind of email (`clip_avatar_failure_mails.kind`, migration 0193).
 AI_PART_FAILED = "ai_part_failed"
@@ -177,6 +183,59 @@ PREHEADER_ADDED = "Elige antes del {deadline}. Si no, tu video queda como estaba
 FOOTER = (
     "Recibes este aviso porque un video de {business} con partes con IA está esperando en Qualify."
 )
+# -- m-25112921 (ADR 50 §14.5): avatars AND AI parts failed in the same pass, in ONE email.
+# The parts' paragraphs are the ones above; these are the mixed email's own words.
+SUBJECT_MIXED = "{business}: tu video con avatar y partes con IA espera tu decisión"
+HEADING_MIXED = "Tu video con avatar y partes con IA necesita tu decisión"
+MIXED_COST = "Volver a crearla usa una vista previa de tu plan. Quitarla no cuesta nada."
+# The mixed email's own cost texts by case (one part that «Quitar» takes out: `MIXED_COST`;
+# one that «Quitar» cannot take out: `COST_NO_REMOVE`). Without «Quitar», the last sentence goes.
+MIXED_COST_MANY = (
+    "Volver a crear una parte usa una vista previa de tu plan. Quitar una parte no cuesta nada."
+)
+MIXED_COST_MANY_NO_REMOVE = "Volver a crear una parte usa una vista previa de tu plan."
+MIXED_OWN_VIDEO_COST = (
+    "Cambiarla a «Nueva» usa una vista previa de tu plan. Quitarla no cuesta nada."
+)
+MIXED_OWN_VIDEO_COST_NO_REMOVE = "Cambiarla a «Nueva» usa una vista previa de tu plan."
+MIXED_OWN_VIDEO_COST_MANY = (
+    "Cada parte que cambies a «Nueva» usa una vista previa de tu plan. Quitar una parte no "
+    "cuesta nada."
+)
+MIXED_OWN_VIDEO_COST_MANY_NO_REMOVE = (
+    "Cada parte que cambies a «Nueva» usa una vista previa de tu plan."
+)
+MIXED_COST_MANY_MIXED = (
+    "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan. Quitar "
+    "una parte no cuesta nada."
+)
+MIXED_COST_MANY_MIXED_NO_REMOVE = (
+    "Volver a crear una parte, o cambiarla a «Nueva», usa una vista previa de tu plan."
+)
+MIXED_AVATAR = "Uno de tus avatares no se pudo crear. Elige «Intentar de nuevo» o «Quitar avatar»."
+MIXED_AVATAR_MANY = (
+    "Algunos de tus avatares no se pudieron crear. Con cada avatar, elige «Intentar de "
+    "nuevo» o «Quitar avatar»."
+)
+MIXED_AVATAR_LONG = (
+    "Con tu avatar, el video dura más de 60 segundos y así no se puede armar. Elige "
+    "«Intentar de nuevo» y escribe un texto más corto para tu avatar, o elige «Quitar avatar»."
+)
+WAIT_MIXED = (
+    "Tienes hasta el {deadline} (hora de {business}). Si no eliges antes, el video se "
+    "descarta y habría que crearlo de nuevo. Si quitas un avatar o una parte, armamos tu "
+    "video sin eso y tú lo apruebas antes de publicar."
+)
+#: No failed part offers «Quitar»: only the avatars can be taken out.
+WAIT_MIXED_NO_REMOVE = (
+    "Tienes hasta el {deadline} (hora de {business}). Si no eliges antes, el video se "
+    "descarta y habría que crearlo de nuevo. Si quitas un avatar, armamos tu video sin él y "
+    "tú lo apruebas antes de publicar."
+)
+FOOTER_MIXED = (
+    "Recibes este aviso porque un video de {business} con avatar y partes con IA está "
+    "esperando en Qualify."
+)
 TEXTS = (
     SUBJECT,
     HEADING,
@@ -215,6 +274,23 @@ TEXTS = (
     WAIT_ADDED,
     PREHEADER_ADDED,
     FOOTER,
+    SUBJECT_MIXED,
+    HEADING_MIXED,
+    MIXED_COST,
+    MIXED_COST_MANY,
+    MIXED_COST_MANY_NO_REMOVE,
+    MIXED_OWN_VIDEO_COST,
+    MIXED_OWN_VIDEO_COST_NO_REMOVE,
+    MIXED_OWN_VIDEO_COST_MANY,
+    MIXED_OWN_VIDEO_COST_MANY_NO_REMOVE,
+    MIXED_COST_MANY_MIXED,
+    MIXED_COST_MANY_MIXED_NO_REMOVE,
+    MIXED_AVATAR,
+    MIXED_AVATAR_MANY,
+    MIXED_AVATAR_LONG,
+    WAIT_MIXED,
+    WAIT_MIXED_NO_REMOVE,
+    FOOTER_MIXED,
     CHANGE_HINT,
     *ACTION_WORDS.values(),
 )
@@ -246,22 +322,35 @@ def action_words(actions: Iterable[str]) -> list[str]:
     ]
 
 
-def ai_part_failure_mail(
+@dataclass(frozen=True)
+class PartWords:
+    """The words of the failed parts' email: what `ai_part_failure_mail` renders, and what
+    the mixed email (`mixed_failure_mail`) takes its parts' paragraphs from."""
+
+    subject: str
+    heading: str
+    preheader: str
+    lead: str
+    cost: str
+    wait: str
+    #: «Quitar» is offered on at least one of the failed parts (the mixed email picks its
+    #: cost and wait texts with it)
+    removable: bool
+
+
+def part_words(
     *,
-    to: str,
     business: str,
-    clip_id: UUID,
     wait_until: datetime,
     timezone: str,
-    base_url: str,
-    idempotency_key: str,
     slots: Sequence[int],
     actions: Iterable[str],
     added: bool = False,
     own_video: Iterable[str] = (),
     own_slots: Sequence[int] = (),
     own_removable: bool = True,
-) -> OutgoingMail:
+    own_any_removable: bool | None = None,
+) -> PartWords:
     """The email of `slots` (the failed parts' places, «Parte con IA n») of one Clip;
     `actions`: what the owner can ask for on them (`ACTION_WORDS` keys; in a mixed email,
     on the parts that did NOT fail for their own video); `added`: the part
@@ -270,7 +359,8 @@ def ai_part_failure_mail(
     (m-25188613) — only «Nueva» on the screen or «Quitar» help; `own_slots`: the places
     of the parts that failed so, whenever at least one did — with others that failed for
     another reason, the email names them apart (`MIXED_OWN_VIDEO*`); `own_removable`:
-    whether «Quitar» is offered on every one of them."""
+    whether «Quitar» is offered on every one of them; `own_any_removable`: on at least
+    one of them (None: as `own_removable`) — the mixed email says «Quitar» when it is."""
     if not slots:
         raise ValueError("an AI part failure email names at least one part")
     numbers = sorted(set(slots))
@@ -281,8 +371,9 @@ def ai_part_failure_mail(
     own_numbers = sorted(set(own_slots) & set(numbers))
     mixed = many and not own and bool(own_numbers) and own_numbers != numbers
     # mixed: `actions` are the OTHER parts' — «Quitar» may be offered on the own-video
-    # ones alone (`own_removable`)
-    removable = "remove" in wanted or (mixed and own_removable)
+    # ones alone (`own_any_removable`)
+    own_any = own_removable if own_any_removable is None else own_any_removable
+    removable = "remove" in wanted or (mixed and own_any)
     deadline = spanish_deadline(wait_until, business_zone(timezone))
     if mixed:
         # the others' actions first, then the own-video parts apart (m-25188613)
@@ -340,13 +431,145 @@ def ai_part_failure_mail(
         else:
             cost = COST if removable else COST_NO_REMOVE
         wait = WAIT.format(business=business, deadline=deadline)
-    return render_mail(
-        to=to,
+    return PartWords(
         subject=subject,
         heading=heading,
         preheader=(PREHEADER_ADDED if added else PREHEADER).format(deadline=deadline),
-        paragraphs=(lead, cost, wait),
+        lead=lead,
+        cost=cost,
+        wait=wait,
+        removable=removable,
+    )
+
+
+def ai_part_failure_mail(
+    *,
+    to: str,
+    business: str,
+    clip_id: UUID,
+    wait_until: datetime,
+    timezone: str,
+    base_url: str,
+    idempotency_key: str,
+    slots: Sequence[int],
+    actions: Iterable[str],
+    added: bool = False,
+    own_video: Iterable[str] = (),
+    own_slots: Sequence[int] = (),
+    own_removable: bool = True,
+    own_any_removable: bool | None = None,
+) -> OutgoingMail:
+    """The email of `slots` (see `part_words`) of one Clip."""
+    words = part_words(
+        business=business,
+        wait_until=wait_until,
+        timezone=timezone,
+        slots=slots,
+        actions=actions,
+        added=added,
+        own_video=own_video,
+        own_slots=own_slots,
+        own_removable=own_removable,
+        own_any_removable=own_any_removable,
+    )
+    return render_mail(
+        to=to,
+        subject=words.subject,
+        heading=words.heading,
+        preheader=words.preheader,
+        paragraphs=(words.lead, words.cost, words.wait),
         footer=FOOTER.format(business=business),
+        url=video_url(base_url, clip_id),
+        base_url=base_url,
+        idempotency_key=idempotency_key,
+    )
+
+
+def _mixed_cost(
+    words: PartWords,
+    *,
+    slots: Sequence[int],
+    own_video: Iterable[str],
+    own_slots: Sequence[int],
+) -> str:
+    """The mixed email's cost sentence: the case is read as `part_words` reads it (one part
+    or several; every part failed for the owner's own video, or only some of them), and
+    `words.removable` decides whether the sentence about «Quitar» goes. A single part that
+    «Quitar» cannot take out keeps `COST_NO_REMOVE`. Pure."""
+    numbers = sorted(set(slots))
+    many = len(numbers) > 1
+    own = bool(tuple(own_video))
+    own_numbers = sorted(set(own_slots) & set(numbers))
+    mixed = many and not own and bool(own_numbers) and own_numbers != numbers
+    keep = words.removable
+    if mixed:
+        return MIXED_COST_MANY_MIXED if keep else MIXED_COST_MANY_MIXED_NO_REMOVE
+    if own:
+        if many:
+            return MIXED_OWN_VIDEO_COST_MANY if keep else MIXED_OWN_VIDEO_COST_MANY_NO_REMOVE
+        return MIXED_OWN_VIDEO_COST if keep else MIXED_OWN_VIDEO_COST_NO_REMOVE
+    if many:
+        return MIXED_COST_MANY if keep else MIXED_COST_MANY_NO_REMOVE
+    return MIXED_COST if keep else COST_NO_REMOVE
+
+
+def mixed_failure_mail(
+    *,
+    to: str,
+    business: str,
+    clip_id: UUID,
+    wait_until: datetime,
+    timezone: str,
+    base_url: str,
+    idempotency_key: str,
+    slots: Sequence[int],
+    actions: Iterable[str],
+    avatar_count: int,
+    avatar_too_long: bool = False,
+    own_video: Iterable[str] = (),
+    own_slots: Sequence[int] = (),
+    own_removable: bool = True,
+    own_any_removable: bool | None = None,
+) -> OutgoingMail:
+    """ONE email for a Clip whose avatars AND AI parts failed in the same pass (ADR 50
+    §14.5, Deivid 2026-12-17): the failed parts' words as `part_words` says them (their
+    own actions), then the avatars' (`avatar_count` of them; `avatar_too_long`: the Clip
+    passes 60 s with one — the avatar email's «Tu video quedó muy largo» case), each with
+    its own actions. One date: the earlier of the two clocks."""
+    if avatar_count < 1:
+        raise ValueError("a mixed failure email names at least one avatar")
+    words = part_words(
+        business=business,
+        wait_until=wait_until,
+        timezone=timezone,
+        slots=slots,
+        actions=actions,
+        own_video=own_video,
+        own_slots=own_slots,
+        own_removable=own_removable,
+        own_any_removable=own_any_removable,
+    )
+    if avatar_too_long:
+        avatars = MIXED_AVATAR_LONG
+    elif avatar_count > 1:
+        avatars = MIXED_AVATAR_MANY
+    else:
+        avatars = MIXED_AVATAR
+    deadline = spanish_deadline(wait_until, business_zone(timezone))
+    cost = _mixed_cost(words, slots=slots, own_video=own_video, own_slots=own_slots)
+    wait = WAIT_MIXED if words.removable else WAIT_MIXED_NO_REMOVE
+    return render_mail(
+        to=to,
+        subject=SUBJECT_MIXED.format(business=business),
+        heading=HEADING_MIXED,
+        preheader=PREHEADER.format(deadline=deadline),
+        paragraphs=(
+            words.lead,
+            cost,  # right after the parts, before the avatars (ux-designer, 2026-12-18)
+            avatars,
+            wait.format(business=business, deadline=deadline),
+        ),
+        footer=FOOTER_MIXED.format(business=business),
         url=video_url(base_url, clip_id),
         base_url=base_url,
         idempotency_key=idempotency_key,
@@ -358,9 +581,13 @@ __all__ = [
     "AI_PART_FAILED",
     "AI_PART_TEMPLATE_VERSION",
     "CHANGE_HINT",
+    "MIXED_TEMPLATE_VERSION",
     "TEXTS",
+    "PartWords",
     "action_words",
     "ai_part_failure_mail",
+    "mixed_failure_mail",
+    "part_words",
     "spanish_choice",
     "spanish_list",
 ]

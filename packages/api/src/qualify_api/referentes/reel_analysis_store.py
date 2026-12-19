@@ -262,6 +262,14 @@ class AnalysisRequests(Protocol):
         self, tenant_id: UUID, keys: Sequence[tuple[str, str]], version: int
     ) -> dict[tuple[str, str], str]: ...
 
+    def stored_sources(
+        self, tenant_id: UUID, keys: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], UUID]:
+        """m-25205412: `(network, post_id)` → the id of the newest row, of any version,
+        whose source is stored in R2 and not purged — what the card's own player plays.
+        Keys with no such row are absent."""
+        ...
+
 
 class AnalysisQueue(Protocol):
     """The `reels-worker`'s side (`qualify_reels_worker`)."""
@@ -549,6 +557,20 @@ class InMemoryAnalysisStore:
                 shots = self._shots.get(row.id, []) if row else []
                 out[(network, post_id)] = badge_for(row, shots)
             return out
+
+    def stored_sources(
+        self, tenant_id: UUID, keys: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], UUID]:
+        wanted = set(keys)
+        with self._lock:
+            out: dict[tuple[str, str], tuple[datetime, UUID]] = {}
+            for row in self._rows.values():
+                key = (row.network, row.post_id)
+                if key not in wanted or row.source_key is None or row.source_purged_at:
+                    continue
+                if key not in out or row.created_at > out[key][0]:
+                    out[key] = (row.created_at, row.id)
+            return {key: found for key, (_, found) in out.items()}
 
     # -- AnalysisQueue -------------------------------------------------------------------
 
@@ -1186,6 +1208,34 @@ class PostgresAnalysisRequests:
             elif r["status"] in (STATUS_QUEUED, STATUS_RUNNING):
                 out[key] = BADGE_LOOKING
         return out
+
+    def stored_sources(
+        self, tenant_id: UUID, keys: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], UUID]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        unique = list(dict.fromkeys(keys))
+        if not unique:
+            return {}
+        with self._session(tenant_id) as session:
+            rows = (
+                session.execute(
+                    text(
+                        # the newest stored copy per reel, of any version (uq on
+                        # network, post_id, analysis_version reaches it)
+                        "SELECT DISTINCT ON (a.network, a.post_id) a.network, a.post_id, a.id "
+                        "FROM public_reel_analyses a "
+                        "JOIN unnest(CAST(:nets AS text[]), CAST(:posts AS text[])) AS k(n, p) "
+                        "ON a.network = k.n AND a.post_id = k.p "
+                        "WHERE a.source_key IS NOT NULL AND a.source_purged_at IS NULL "
+                        "ORDER BY a.network, a.post_id, a.created_at DESC, a.id DESC"
+                    ),
+                    {"nets": [k[0] for k in unique], "posts": [k[1] for k in unique]},
+                )
+                .mappings()
+                .all()
+            )
+        return {(r["network"], r["post_id"]): r["id"] for r in rows}
 
 
 #: `_queue_order` in SQL (the claim's ORDER BY and `queue_ahead` agree on it).

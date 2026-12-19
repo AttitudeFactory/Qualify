@@ -258,7 +258,14 @@ class WhatsAppState(rx.State):
 
     @rx.var
     def show_empty_state(self) -> bool:
-        return not self.is_loading and not self.load_error and len(self.numbers) == 0
+        # m-25249767: only once the numbers were read — before, «Conecta tu WhatsApp»
+        # would flash on every page of the number while its first read is on its way.
+        return (
+            self.numbers_loaded
+            and not self.is_loading
+            and not self.load_error
+            and len(self.numbers) == 0
+        )
 
     # m-24842998: the strips show the SECTION (top tab) and the SUB of the panel on
     # screen; `active_tab` stays the panel, so in-app jumps keep using panel keys.
@@ -655,7 +662,7 @@ class WhatsAppState(rx.State):
             return
         try:
             data = await asyncio.to_thread(numbers_for, tenant_id)
-        except SQLAlchemyError as exc:
+        except Exception as exc:  # noqa: BLE001 — any failure shows «Reintentar», never a stuck skeleton
             logger.error("whatsapp numbers load failed: %s", type(exc).__name__)
             async with self:
                 self.is_loading = False

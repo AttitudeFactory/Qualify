@@ -39,8 +39,11 @@ A pass, in order:
    it and is the only door that pays.
    In the `--all-tenants` service an `ok` run's ideas get their covers copied to R2
    (`reel_covers.copy_idea_covers`, R12) and are then analysed by `analyze_run_ideas`
-   (step 7 of `run`), while their CDN links are fresh; a `--tenant` worker (local) runs
-   `scoped_run`, which writes no global analysis row and no public R2 object. A stop
+   (step 7 of `run`), while their CDN links are fresh, and the reels of «Más reels
+   revisados» after them get the same copies (`production_reviewed_hook`, m-25205412:
+   covers now, videos queued for step 5's drain); a `--tenant` worker (local) runs
+   `scoped_run`, which writes no global analysis row and no public R2 object (locally,
+   `just reel-keep --tenant <uuid>` makes those copies for one business on purpose). A stop
    requested while the next run was being picked starts nothing: the run stays `queued`.
 7. **Hashtags** — at start and then every `HASHTAGS_EVERY` (6 h), when the worker was
    built with it (only the `--all-tenants` service) and no stop was requested: the weekly
@@ -95,6 +98,7 @@ from qualify_api.referentes.reel_schedule import (
 )
 from qualify_api.referentes.reel_store import (
     STATUS_ERROR,
+    STATUS_OK,
     STATUS_QUEUED,
     TRIGGER_WEEKLY,
     ReelRunStore,
@@ -127,10 +131,42 @@ DRAIN_PER_PASS = 1
 def production_run(tenant_id: UUID, run_id: UUID) -> reel_runs.RunOutcome:
     """The run of the `--all-tenants` service: the vendor and Claude for real, through
     `tenant_session(tenant_id)`. Once it ends `ok`, its ideas go through
-    `production_ideas_hook`: their covers to R2, then the shared analysis."""
-    return reel_runs.run(
+    `production_ideas_hook`: their covers to R2, then the shared analysis; then the
+    reviewed reels after them («Más reels revisados») get the same copies
+    (`production_reviewed_hook`, m-25205412)."""
+    outcome = reel_runs.run(
         tenant_id, run_id, analyze=production_ideas_hook, keep=production_keep_hook
     )
+    if outcome.ran and outcome.recorded and outcome.status == STATUS_OK:
+        production_reviewed_hook(tenant_id, run_id)
+    return outcome
+
+
+_keep_worker: Any = None
+
+
+def production_reviewed_hook(tenant_id: UUID, run_id: UUID) -> None:
+    """m-25205412: after an `ok` run, the reels of «Más reels revisados» that are not ideas
+    keep their cover and video like the ideas do (`reel_keep.keep_shown`, `ideas=False`):
+    each cover copied to R2 now (`reel_covers.copy_idea_covers`, free) and each video only
+    QUEUED in the shared analysis' download-only lane — this service's drain downloads it
+    within the 20 h its link lives, no model call (`describe=None`). Never raises: the run
+    already ended and this never changes it."""
+    from qualify_api.referentes import reel_analysis_worker, reel_keep  # noqa: PLC0415
+
+    try:
+        record = reel_runs.default_store().get_run(tenant_id, run_id)
+        if record is None:
+            return
+        global _keep_worker
+        if _keep_worker is None:  # built once: Postgres as the worker role and R2
+            _keep_worker = replace(reel_analysis_worker.default_worker(), describe=None)
+        worker = _keep_worker
+        reel_keep.keep_shown(
+            tenant_id, record.brand_id, run_id, ideas=False, download_now=0, worker=worker
+        )
+    except Exception:  # noqa: BLE001 — never the run's failure
+        logger.exception("reels run %s: the reviewed reels were not kept", run_id)
 
 
 def production_ideas_hook(
@@ -171,7 +207,9 @@ def scoped_run(tenant_id: UUID, run_id: UUID) -> reel_runs.RunOutcome:
     the shared analysis — a single-tenant worker never writes the global analysis rows
     nor the public R2 objects, as it never drains that queue nor purges it. Its ideas get
     their videos when the `--all-tenants` service (or `just reel-analysis-tick`) reads
-    them; meanwhile «Replicar» uses the CDN link while it is fresh."""
+    them; meanwhile «Replicar» uses the CDN link while it is fresh. To copy the covers
+    and videos of ONE business's ideas and reviewed reels locally, on purpose, run
+    `just reel-keep --tenant <uuid>` after it (`reel_keep`, m-25205412)."""
     return reel_runs.run(tenant_id, run_id)
 
 
@@ -540,6 +578,7 @@ __all__ = [
     "production_drain",
     "production_ideas_hook",
     "production_keep_hook",
+    "production_reviewed_hook",
     "production_run",
     "scoped_run",
 ]

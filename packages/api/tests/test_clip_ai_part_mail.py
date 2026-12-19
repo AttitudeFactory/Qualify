@@ -376,6 +376,58 @@ def test_a_mixed_due_lists_only_the_other_parts_actions(monkeypatch: pytest.Monk
     assert "remove" not in due.actions and due.actions
 
 
+def test_a_mixed_due_says_remove_when_one_own_video_part_can_be_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two own-video parts, «Quitar» on one and not on the other, and a third that failed
+    for another reason: `own_removable` stays False (not on every one) but the mail says
+    «Quitar» (`own_any_removable`), and so do the cost and the wait."""
+    m = Mailing(_clip((_block(0), _block(1), _block(2)), (_entry(5), _entry(5), _entry(5))))
+    m.fail(0, reason="extend_own_video_short")
+    m.fail(1, reason="extend_own_video_short")
+    m.fail(2)
+    m.run()
+    mail = m.outbox.claim(TENANT_ID, now=m.world.clock[0], include_new=True)
+    assert mail is not None
+    view = m.outbox.clip_view(TENANT_ID, m.made.clip_id)
+    assert view is not None
+    monkeypatch.setattr(cm, "_removable", lambda _clip, row: row.slot == 1)
+    _, due = cm._ai_part_due(mail, view, {CLIP_AI_PARTS_SWITCH: "on"})  # noqa: SLF001
+    assert due is not None and due.own_slots == (1, 2)
+    assert not due.own_removable and due.own_any_removable
+    words = template.part_words(
+        business="Arepas",
+        wait_until=due.wait_until,
+        timezone="America/Bogota",
+        slots=due.slots,
+        actions=due.actions,
+        own_slots=due.own_slots,
+        own_removable=due.own_removable,
+        own_any_removable=due.own_any_removable,
+    )
+    assert words.removable and words.cost == template.COST_MANY_MIXED
+    mixed = template.mixed_failure_mail(
+        to="a@example.org",
+        business="Arepas",
+        clip_id=m.made.clip_id,
+        wait_until=due.wait_until,
+        timezone="America/Bogota",
+        base_url=BASE,
+        idempotency_key="k",
+        slots=due.slots,
+        actions=due.actions,
+        avatar_count=1,
+        own_slots=due.own_slots,
+        own_removable=due.own_removable,
+        own_any_removable=due.own_any_removable,
+    )
+    assert template.MIXED_COST_MANY_MIXED in mixed.text
+    assert template.WAIT_MIXED.split("{")[0] in mixed.text
+    assert template.MIXED_OWN_VIDEO_MANY_NO_REMOVE.format(numbers="1 y 2") in " ".join(
+        mixed.text.split()
+    )
+
+
 def test_a_mixed_email_names_the_own_video_part_apart_and_prices_nueva() -> None:
     """m-25188613 (ux-designer 2026-12-01): the others' actions, then the own-video part
     apart — it is not tried again — and a cost line that prices «Nueva» too."""
