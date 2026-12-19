@@ -171,6 +171,81 @@ out.answered = look();
     assert answered["marks"] == 11  # type: ignore[index]
 
 
+# a clock the script cannot outrun: `advance(ms)` runs what is due, `timers` lists the pending
+_CLOCK = r"""
+var now = 0, timers = [], seq = 0;
+global.setTimeout = function (fn, ms) {
+  timers.push({ id: ++seq, at: now + ms, fn: fn });
+  return seq;
+};
+global.clearTimeout = function (id) {
+  timers = timers.filter(function (t) { return t.id !== id; });
+};
+function advance(ms) {
+  now += ms;
+  timers.filter(function (t) { return t.at <= now; }).forEach(function (t) {
+    timers = timers.filter(function (x) { return x !== t; });
+    t.fn();
+  });
+}
+"""
+
+
+def test_a_later_key_bounded_to_the_first_ones_value_leaves_nothing_of_the_second() -> None:
+    got = _scene(
+        _CLOCK
+        + r"""
+fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 6
+fire("keydown", { target: endHandle, key: "ArrowRight" });   // asks 7
+out.keys = look();
+aiBlock.setAttribute("data-tl-len", "6");   // answer 1: the 6 s part
+answer();
+out.first = look();
+advance(10000);                             // answer 2 never comes: the screen kept 6 s
+out.settled = look();
+"""
+    )
+    keys, first, settled = got["keys"], got["first"], got["settled"]
+    assert (keys["len"], keys["total"]) == ("7", "12")  # type: ignore[index]
+    assert (first["len"], first["total"]) == ("7", "12")  # type: ignore[index]  # key 2 still shown
+    assert (settled["len"], settled["next"], settled["total"]) == ("6", "11", "11")  # type: ignore[index]
+    assert (settled["max"], settled["text"]) == ("11", " \u00b7 6 s")  # type: ignore[index]
+    assert settled["marks"] == 11  # type: ignore[index]  # the screen draws its own ruler
+
+
+def test_a_slow_answer_does_not_blink_back_before_ten_seconds() -> None:
+    got = _scene(
+        _CLOCK
+        + r"""
+fire("keydown", { target: endHandle, key: "ArrowRight" });
+advance(9999);
+out.waiting = look();
+aiBlock.setAttribute("data-tl-len", "6");   // the answer, late
+answer();
+advance(20000);
+out.answered = look();
+"""
+    )
+    waiting, answered = got["waiting"], got["answered"]
+    assert (waiting["len"], waiting["next"], waiting["total"]) == ("6", "11", "11")  # type: ignore[index]
+    assert (answered["len"], answered["next"], answered["total"]) == ("6", "11", "11")  # type: ignore[index]
+
+
+def test_a_refusal_never_heard_puts_the_track_back_when_the_wait_ends() -> None:
+    got = _scene(
+        _CLOCK
+        + r"""
+fire("keydown", { target: endHandle, key: "ArrowRight" });
+advance(10000);
+out.settled = look();
+"""
+    )
+    settled = got["settled"]
+    assert (settled["len"], settled["next"], settled["total"]) == ("5", "10", "10")  # type: ignore[index]
+    assert (settled["max"], settled["text"]) == ("10", " \u00b7 5 s")  # type: ignore[index]
+    assert settled["marks"] == 11  # type: ignore[index]
+
+
 def test_a_key_shows_its_result_at_once_too() -> None:
     got = _scene(
         r"""

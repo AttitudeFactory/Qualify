@@ -29,6 +29,9 @@
 
   var SETTLE_MS = 160; // `.q-tl__item--settle`'s transition
   var GIVE_UP_MS = 2500; // no new order came back: put everything back
+  // the seconds handles show their result before the screen answers: a slow answer must not
+  // make it blink back, so they wait longer, then settle from what the screen serves
+  var SECS_GIVE_UP_MS = 10000;
 
   var drag = null;
   var swallowClick = false;
@@ -1322,6 +1325,13 @@
     optimistic = null;
     window.clearTimeout(o.timer);
     if (o.watch) o.watch.disconnect();
+    var served = secsServed(o);
+    // the screen bounded it to something else than the last key (or than where it was): rebuild
+    // from what it serves, off the same saved values, so no style of a later key is left behind
+    if (isFinite(served) && served !== o.len0) {
+      o.value = served;
+      secsApply(o);
+    }
     o.added.forEach(function (el) {
       if (el.parentElement) el.parentElement.removeChild(el);
     });
@@ -1331,7 +1341,6 @@
     o.cuts.forEach(function (el) {
       if (el) el.removeAttribute("data-tl-join-cut");
     });
-    var served = secsServed(o);
     // the screen left the part as it was (it refused, or never answered): so do we
     if (served === o.len0 || !isFinite(served)) {
       o.saved.forEach(function (rec) {
@@ -1366,7 +1375,13 @@
     });
     var item = found ? found.closest(".q-tl__item") : null;
     var lane = item ? item.parentElement : null;
-    if (!item || !lane) return;
+    if (!item || !lane) {
+      // nothing to show: the cuts `keepCuts` left hidden must not stay so
+      cuts.forEach(function (el) {
+        if (el) el.removeAttribute("data-tl-join-cut");
+      });
+      return;
+    }
     var o = optimistic;
     if (!o || o.root !== root || o.id !== id) {
       if (o) secsSettle(o);
@@ -1415,7 +1430,7 @@
     var mine = o;
     o.timer = window.setTimeout(function () {
       secsSettle(mine);
-    }, GIVE_UP_MS);
+    }, SECS_GIVE_UP_MS);
   }
 
   function parseSecs(text) {
