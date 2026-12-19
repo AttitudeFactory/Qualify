@@ -167,11 +167,12 @@ def test_the_flag_shows_on_the_form_and_sends_to_the_brand_kit() -> None:
 def test_generar_prints_the_prompt_it_sends() -> None:
     """§ 2026-10-08: no «¿Todo listo?» step any more — Generar itself prints the prompt
     (`preview_prompt`) right before the draft is created."""
-    import inspect
+    from .test_clip_avatar_track import _generar_order
 
-    source = inspect.getsource(CreativeState.submit_generator_form.fn)
-    assert "CreativeState.preview_prompt" in source
-    assert source.index("preview_prompt") < source.index("_create_draft(form")
+    # the plain brief and the one with avatars (`submit_clip_blocks_brief`): the same order
+    for with_avatar in (False, True):
+        order = _generar_order(with_avatar=with_avatar)
+        assert order == ["preview_prompt", "create"]
 
 
 def test_the_preview_renders_the_brief_generar_would_send(
@@ -506,7 +507,11 @@ def test_review_says_why_a_template_cannot_be_made(
 def test_generar_checks_the_template_before_creating_anything() -> None:
     """§ 2026-10-08: the template check moved from «¿Todo listo?» into Generar, before
     the draft exists — with what the piece really has."""
-    import inspect
+    from .test_clip_avatar_track import _generar_blocked_by_template
+
+    # a template the router cannot make stops Generar before anything is created (the
+    # avatars' path is a Clip's, never a template's: the check is the same call before both)
+    assert _generar_blocked_by_template() == []
 
     state = CreativeState()
     state.choose_category("template")
@@ -515,8 +520,6 @@ def test_generar_checks_the_template_before_creating_anything() -> None:
     form = state._template_form()
     assert form["product_keys"] == ["uploads/t/a.jpg"]
     assert form["content_format"] == state.effective_format
-    source = inspect.getsource(CreativeState.submit_generator_form.fn)
-    assert source.index("_template_blocker") < source.index("_create_draft(form")
 
 
 def test_a_template_still_is_published_as_what_it_is() -> None:

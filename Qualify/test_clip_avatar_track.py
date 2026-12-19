@@ -5,6 +5,7 @@ service replaced by a double. Nothing is created or paid."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -413,6 +414,73 @@ async def test_crear_waits_while_the_generation_queue_is_off(
             **state._generator_form(),
         )
     assert raised.value.text == provider.QUEUE_OFF_TEXT and service.calls == []
+
+
+# -- Generar's order, on every path ------------------------------------------------------------
+
+
+def _run_generar(
+    state: CreativeState, mp: pytest.MonkeyPatch, service: _Service, order: list[str]
+) -> None:
+    """Run the real `submit_generator_form` and note, in `order`, the prompt preview it
+    yields and each creation it makes (plain brief or the blocks' call)."""
+    _session(mp)
+    mp.setattr(provider, "clip_blocks_service", lambda: service)
+    mp.setattr(state_module, "submit_brief", lambda *a, **k: order.append("create") or uuid4())
+    original = service.create_clip_with_blocks
+
+    def blocks(**kwargs: Any) -> Any:
+        order.append("create")
+        return original(**kwargs)
+
+    service.create_clip_with_blocks = blocks  # type: ignore[method-assign]
+
+    async def go() -> None:
+        async for event in CreativeState.submit_generator_form.fn(_Proxy(state)):
+            if event is CreativeState.preview_prompt:
+                order.append("preview_prompt")
+
+    asyncio.run(go())
+
+
+def _generar_order(*, with_avatar: bool) -> list[str]:
+    """What Generar does, in order, with the plain brief or with an avatar."""
+    order: list[str] = []
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(state_module.clip_editor_vm, "CLIP_EDITOR_ON", True)
+        mp.setattr(state_module, "clip_avatar_kinds", lambda: dict(_ON))
+        mp.setattr(provider, "queue_enabled", lambda: True)
+        state = _state()
+        if with_avatar:
+            block = _add_avatar(state, 0.5)
+            _write(state, block, "Hola, hoy hay 2×1")
+        _run_generar(state, mp, _Service(), order)
+    return order
+
+
+def _generar_blocked_by_template() -> list[str]:
+    """A template the router cannot make: what gets created ([] = nothing)."""
+    created: list[str] = []
+    with pytest.MonkeyPatch.context() as mp:
+        _session(mp)
+        mp.setattr(state_module, "submit_brief", lambda *a, **k: created.append("x") or uuid4())
+
+        async def blocked(self: CreativeState, form: dict[str, object]) -> str:
+            return "no se puede"
+
+        mp.setattr(CreativeState, "_template_blocker", blocked)
+        state = CreativeState()
+        state.choose_category("template")
+        state.brief_topic = "Promo"
+        state.media_product_keys = ["uploads/t/a.jpg", "uploads/t/b.jpg"]
+
+        async def go() -> None:
+            async for _ in CreativeState.submit_generator_form.fn(_Proxy(state)):
+                pass
+
+        asyncio.run(go())
+        assert state.create_error.endswith("no se puede") and not state.is_submitting
+    return created
 
 
 # -- the free reads: nothing with the switches off ---------------------------------------------
