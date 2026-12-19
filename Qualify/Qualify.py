@@ -561,7 +561,7 @@ app.add_page(
     brand_connect_setup_index,
     route="/brand/connect/setup",
     on_load=[AuthState.require_brand_access],
-    title="Qualify · Crea tu cuenta",
+    title="Qualify · Primero, tu red social",
 )
 
 # The nine-step manual flow. No longer linked from the /brand fork (§ request
