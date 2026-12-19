@@ -1,0 +1,218 @@
+"""m-25205615 (D9), Deivid's 3140 on PR #944 (round 9): stretching the handles of an AI part not
+created yet on a DESKTOP track. The glass frame with its handles was drawn in px at the scale of
+the moment the handle was taken (`track width / total`), while the block, the ruler and the
+parts after it are drawn in seconds over the CURRENT total — and the total only changed at the
+release. So the frame grew past the block, the parts after it slid by a stale amount and left
+the track, and a shrunk part left seconds over.
+
+`assets/timeline-drag.js` run by `node` over the fake DOM of the other secs tests, plus a tiny
+layout engine: every element's box is worked out from what the stylesheet would resolve (the
+optimistic layer wins over the screen's own `--b-start` / `--b-len` / `--tl-total`) over a track
+1000 px wide. After EVERY frame of the drag and after the release it checks that:
+(a) the frame sits exactly on its block (same left and width), its handles ride the block;
+(b) nothing — block, row of references, frame — leaves the track [0, 1000];
+(c) the ruler's total equals the sum of the parts, the clock's `max` and the marks agree;
+(d) nothing overlaps and nothing starts before 0.
+Skipped where `node` is not installed."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from .test_timeline_drag_text_pointer_js import _HARNESS
+from .test_timeline_secs_react_js import _SCENE
+from .test_timeline_secs_release_js import _CLOCK
+
+_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+_NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(_NODE is None, reason="node is not installed")
+
+_LAYOUT = r"""
+// the fake DOM keeps `cls` apart from `className`: the script sets the latter on what it creates
+Object.defineProperty(El.prototype, "className", {
+  set: function (v) { this.cls = new Set(String(v).split(/\s+/).filter(Boolean)); },
+  get: function () { return Array.from(this.cls).join(" "); },
+});
+El.prototype.remove = function () {
+  var p = this.parentElement;
+  if (p) p.children = p.children.filter(function (x) { return x !== this; }, this);
+  this.parentElement = null;
+};
+// a computed custom property reads the cascade: the optimistic layer first (`!important`)
+global.getComputedStyle = function (el) {
+  return { getPropertyValue: function (n) {
+    if (el === root && n === "--tl-total" && "data-tl-opt-total" in el.attrs) {
+      return el.style.getPropertyValue("--o-total");
+    }
+    return el.style.getPropertyValue(n) || (el && el.css && el.css[n]) || "";
+  } };
+};
+var W = 1000;
+function shownOf(el, n, a, o) {
+  return parseFloat(el.style.getPropertyValue(a in el.attrs ? o : n));
+}
+function totalNow() { return shownOf(root, "--tl-total", "data-tl-opt-total", "--o-total"); }
+function boxAt(left, width) {
+  return { left: left, width: width, right: left + width, top: 240, bottom: 280, height: 40 };
+}
+function placed(el) {
+  var s = shownOf(el, "--b-start", "data-tl-opt-start", "--o-start");
+  var l = shownOf(el, "--b-len", "data-tl-opt-len", "--o-len");
+  var T = totalNow();
+  return { left: W * s / T, width: W * l / T };
+}
+function boxOf(el) {
+  return function () {
+    var b = placed(el);
+    return boxAt(b.left, b.width);
+  };
+}
+rows.forEach(function (r) {
+  r.item.getBoundingClientRect = boxOf(r.item);
+  r.block.getBoundingClientRect = r.item.getBoundingClientRect;
+  r.fold.getBoundingClientRect = boxOf(r.fold);
+  r.end.getBoundingClientRect = function () {
+    var b = placed(r.item);
+    return boxAt(b.left + b.width, 10);
+  };
+  r.start.getBoundingClientRect = function () {
+    var b = placed(r.item);
+    return boxAt(b.left - 10, 10);
+  };
+});
+// the frame (`.q-tl__trim`, a child of the item): px or % of the item's own box
+function frameBox(item) {
+  var f = item.children.filter(function (c) { return c.cls.has("q-tl__trim"); })[0];
+  if (!f) return null;
+  var host = item.getBoundingClientRect();
+  var w = f.style.width || "0px", l = f.style.left || "0px";
+  var width = /%$/.test(w) ? host.width * parseFloat(w) / 100 : parseFloat(w);
+  return boxAt(host.left + parseFloat(l), width);
+}
+var fits = [];
+window.__qTimeline = { fit: function (r) { fits.push(r); } };
+function frame(tag) {
+  var EPS = 0.51;
+  function bad(msg) { viol.push(tag + ": " + msg); }
+  rows.forEach(function (r, i) {
+    var it = r.item.getBoundingClientRect(), f = frameBox(r.item);
+    var n = "part " + (i + 1);
+    if (f && (Math.abs(f.left - it.left) > EPS || Math.abs(f.width - it.width) > EPS)) {
+      bad("the frame of " + n + " is at " + f.left.toFixed(1) + "+" + f.width.toFixed(1)
+        + ", its block at " + it.left.toFixed(1) + "+" + it.width.toFixed(1));
+    }
+    if (it.right > W + EPS || it.left < -EPS) {
+      bad(n + " leaves the track: " + it.left + ".." + it.right);
+    }
+    var fo = r.fold.getBoundingClientRect();
+    if (fo.right > W + EPS) bad("the row of " + n + " leaves the track: " + fo.right);
+    [r.end, r.start].forEach(function (h) {
+      if (h.style.transform) bad("a handle of " + n + " wears a transform: " + h.style.transform);
+    });
+    if (r.item.style.transform) bad(n + " wears a px transform: " + r.item.style.transform);
+  });
+  check(tag, false);
+}
+function press(i, edge) {
+  var r = rows[i], b = r.item.getBoundingClientRect();
+  var x = edge === "start" ? b.left - 5 : b.right + 5;
+  fire("pointerdown", { target: edge === "start" ? r.start : r.end, clientX: x, clientY: 260 });
+  return x;
+}
+// a drag that goes `path` seconds from where it was taken (66.7 px a second at 15 s), frame
+// by frame
+function stretch(i, edge, path) {
+  var x0 = press(i, edge), px = W / 15, h = edge === "start" ? rows[i].start : rows[i].end;
+  var sign = edge === "start" ? -1 : 1;
+  frame("down");
+  path.forEach(function (s, k) {
+    fire("pointermove", { target: h, clientX: x0 + sign * s * px, clientY: 260 });
+    frame("move " + (k + 1) + " (" + s + " s)");
+  });
+  var last = path[path.length - 1];
+  fire("pointerup", { target: h, clientX: x0 + sign * last * px, clientY: 260 });
+  frame("released");
+}
+"""
+
+
+def _scene(steps: str) -> dict[str, object]:
+    script = (
+        _HARNESS
+        + _CLOCK
+        + _SCENE
+        + _LAYOUT
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag-core.js'))});\n"
+        + f"require({json.dumps(str(_ASSETS / 'timeline-drag.js'))});\n"
+        + steps
+        + "\nconsole.log(JSON.stringify({ viol: viol, model: model, fits: fits.length }));"
+        + "\nprocess.exit(0);\n"
+    )
+    run = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr[-1500:]
+    return json.loads(run.stdout)
+
+
+def _clean(got: dict[str, object]) -> None:
+    assert got["viol"] == [], "\n".join(got["viol"])  # type: ignore[arg-type]
+
+
+def test_the_frame_stays_on_its_block_while_an_end_handle_is_stretched() -> None:
+    # part 2 from 5 s to 7, then 9, then back to 6: at 5 / 7 / 9 / 6 s the total is 15 / 17 /
+    # 19 / 16, so the scale (track width / total) changes with every step
+    got = _scene('stretch(1, "end", [1, 2, 4, 1]);')
+    _clean(got)
+
+
+def test_the_frame_stays_on_its_block_while_a_part_is_shrunk() -> None:
+    # Deivid's second capture: part 2 down to 2 s; what comes after slides left with it
+    got = _scene('stretch(1, "end", [-1, -2, -3]);')
+    _clean(got)
+
+
+def test_the_last_part_stretched_never_leaves_the_track() -> None:
+    got = _scene('stretch(2, "end", [2, 5]);')
+    _clean(got)
+
+
+def test_the_start_handle_stretches_the_same_part_and_the_frame_follows() -> None:
+    got = _scene('stretch(1, "start", [1, 3, 2]);')
+    _clean(got)
+
+
+def test_after_the_release_and_the_screens_answer_the_track_is_still_exact() -> None:
+    got = _scene(
+        r"""
+stretch(0, "end", [1, 3]);
+settleAll("answered");
+frame("after the answer");
+"""
+    )
+    _clean(got)
+
+
+def test_every_frame_of_the_drag_asks_the_timeline_to_fit_again() -> None:
+    # the glass lens under the block, the ruler's step and the clock follow the same frame
+    got = _scene('stretch(1, "end", [1, 2]);')
+    _clean(got)
+    assert got["fits"] >= 2  # type: ignore[operator]
+
+
+def test_a_drag_given_up_with_escape_leaves_nothing_of_the_live_layer() -> None:
+    got = _scene(
+        r"""
+var x0 = press(1, "end");
+fire("pointermove", { target: rows[1].end, clientX: x0 + 3 * (W / 15), clientY: 260 });
+frame("moving");
+fire("keydown", { target: rows[1].end, key: "Escape" });
+check("given up", true);
+frame("given up");
+"""
+    )
+    _clean(got)

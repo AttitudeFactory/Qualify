@@ -273,6 +273,36 @@ out.key = look();
     assert not [a for a in key["rootAttrs"] if "busy" in a or "trimming" in a]  # type: ignore[index]
 
 
+def test_the_start_handle_of_a_part_moved_by_another_answer_is_not_its_answer() -> None:
+    # PR #944, round 9: the server answers part B and moves part A, whose START handle's
+    # `aria-valuenow` changes — A's own pending stretch (7 s, not served yet) must keep showing
+    got = _scene(
+        _DROP
+        + r"""
+startHandle.setAttribute("aria-valuenow", "5");
+watchers.forEach(function (w) { if (w.fn) w.fn([{ target: startHandle }]); });
+out.moved = look();
+"""
+    )
+    moved = got["moved"]
+    assert (moved["len"], moved["next"], moved["total"]) == ("7", "12", "12")  # type: ignore[index]
+    assert moved["text"] == " \u00b7 7 s"  # type: ignore[index]
+
+
+def test_the_end_handle_or_the_block_changing_is_the_parts_answer() -> None:
+    for target in ("endHandle", "aiBlock"):
+        got = _scene(
+            _DROP
+            + f"""
+endHandle.setAttribute("aria-valuenow", "5");  // the screen answered: still 5 s
+watchers.forEach(function (w) {{ if (w.fn) w.fn([{{ target: {target} }}]); }});
+out.answered = look();
+"""
+        )
+        answered = got["answered"]
+        assert (answered["len"], answered["next"], answered["total"]) == ("5", "10", "10")  # type: ignore[index]
+
+
 # -- the ruler's numbers ----------------------------------------------------------------------
 
 

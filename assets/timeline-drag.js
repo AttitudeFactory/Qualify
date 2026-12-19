@@ -817,41 +817,26 @@
     }
   }
 
+  /* PR #944, round 9 (Deivid's 3140: the frame past its block, parts after it off the track):
+     the live value goes through the SAME layer as a release (`secsLive` → `secsPaint`), so the
+     block, the parts after it, their rows, the ruler, the clock and the total are all drawn
+     in seconds over the new total — on a desktop the scale itself follows it. Nothing here is
+     in px of a scale taken when the handle was grabbed: the frame is the block's own box
+     (`left: 0; width: 100%` of it), the handles ride the block's edges, and the dots read the
+     block's width as it is drawn now. */
   function paintSecs(t) {
+    secsLive(t);
     var box = trimBox(t);
     box.style.left = "0px";
-    box.style.width = t.value * t.px + "px";
-    var edges = drawEdges(t);
-    var shift = (t.value - t.value0) * t.px;
-    // the end handle follows the end of the part; the start one stays where the part starts
-    t.handle.style.transform =
-      t.edge === "end"
-        ? "translateX(" +
-          core().pinShift({
-            shift: shift,
-            handleLeft: t.handleLeft,
-            handleWidth: t.handleWidth,
-            viewLeft: canvasX(t, edges.left),
-            viewRight: canvasX(t, edges.right),
-          }) +
-          "px)"
-        : "";
-    t.later.concat(t.followers).forEach(function (el) {
-      el.classList.add("q-tl__item--shifting");
-      el.style.transform = shift ? "translateX(" + shift + "px)" : "";
-    });
-    t.own.forEach(function (el) {
-      el.style.width = t.value * t.px + "px";
-    });
+    box.style.width = "100%";
     t.handle.setAttribute(
       "data-tl-time",
       core().secondsBalloon({ value: t.value, start: t.start, hit: t.hit, words: t.words })
     );
     placeBubble(t);
-    secsDots(
-      t.item,
-      core().secondsDots({ value: t.value, max: t.max, px: t.px })
-    );
+    var width = t.item.getBoundingClientRect().width;
+    var px = t.value > 0 && width > 0 ? width / t.value : t.px;
+    secsDots(t.item, core().secondsDots({ value: t.value, max: t.max, px: px }));
     secsJoins(t);
   }
 
@@ -928,18 +913,17 @@
     var box = t.item.querySelector(":scope > .q-tl__trim");
     if (box) box.remove();
     if (t.secs) {
-      // m-25205615: what slid with the part, the dots and the joins' preview go with it
-      t.later.concat(t.followers).forEach(function (el) {
-        el.classList.remove("q-tl__item--shifting");
-        el.style.transform = "";
+      // m-25205615: the dots and the joins' preview go with it; the live layer too unless
+      // the drop took it over (`secsOptimistic`)
+      t.later.forEach(function (el) {
         // released: the cuts stay (the screen's answer takes them over) until it comes
         if (!t.keepCuts) el.removeAttribute("data-tl-join-cut");
       });
-      if (!t.keepCuts) t.item.removeAttribute("data-tl-join-cut");
+      if (!t.keepCuts) {
+        t.item.removeAttribute("data-tl-join-cut");
+        secsLiveEnd(t);
+      }
       t.root.removeAttribute("data-tl-secs-trim");
-      t.own.forEach(function (el) {
-        el.style.width = "";
-      });
       var dots = t.item.querySelector(":scope > .q-tl__dots");
       if (dots) dots.remove();
     }
@@ -1047,10 +1031,8 @@
         t.hit = "";
         var near = secsNeighbours(root, item, lane, t.id);
         t.later = near.later;
-        t.followers = near.followers;
-        t.own = near.own;
-        // m-25205615 (Deivid's 3140): what slides past the track's end never shows on the
-        // references' rows (the iris column of the last part was a purple strip there)
+        // m-25205615 (Deivid's 3140): a strip of the references' rows never shows past the
+        // track's end, whatever the live layer has not caught up with yet
         root.setAttribute("data-tl-secs-trim", "1");
       }
       t.seqRaw = "";
@@ -1420,6 +1402,14 @@
       }
       secsTicks(layer, total);
     }
+    secsFit(root);
+  }
+
+  // The timeline draws again what depends on the scale it just got: the lens under the chosen
+  // block, the clock, the ruler's label step, the joins' points (`timeline.js` `fit`).
+  function secsFit(root) {
+    var tl = window.__qTimeline;
+    if (tl && tl.fit) tl.fit(root);
   }
 
   // the layer has nothing pending: whatever it put on the screen's own things goes
@@ -1444,6 +1434,7 @@
     optimistic = optimistic.filter(function (l) {
       return l !== layer;
     });
+    secsFit(layer.root);
   }
 
   function secsDrop(layer, part) {
@@ -1471,10 +1462,15 @@
       records.forEach(function (r) {
         var el = r && r.target;
         var id = el && el.getAttribute ? el.getAttribute("data-tl-id") : null;
-        if (id) heard.push(id);
+        // PR #944, round 9: a part's answer is its block's `data-tl-len` or its end / step
+        // handle's `aria-valuenow`. The START handle's `aria-valuenow` also changes when
+        // the server answers ANOTHER part and moves this one: that is not its answer
+        // (the part would be taken as answered and blink back).
+        if (id && el.getAttribute("data-tl-handle") !== "start") heard.push(id);
       });
     }
     layer.parts.slice().forEach(function (part) {
+      if (part.live) return; // still held by the pointer: nothing answered it yet
       var served = secsServed(layer.root, part.id);
       if (!isFinite(served)) {
         secsDrop(layer, part); // the part is gone
@@ -1488,6 +1484,58 @@
     if (layer.parts.length) secsPaint(layer);
   }
 
+  function secsPart(layer, id) {
+    var found = null;
+    layer.parts.forEach(function (p) {
+      if (p.id === id) found = p;
+    });
+    return found;
+  }
+
+  // The live value of a handle still held (`paintSecs`): the same layer a release uses, one
+  // part per id, flagged `live` so no answer of the screen takes it for done meanwhile.
+  function secsLive(t) {
+    var layer = secsLayer(t.root);
+    var part = secsPart(layer, t.id);
+    if (!part) {
+      part = { id: t.id, value: t.value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
+      layer.parts.push(part);
+    }
+    if (!part.live) {
+      part.live = true;
+      // a release still waiting for its answer: given up, that is what shows again
+      part.prior = part.asks > 0 ? part.value : null;
+      window.clearTimeout(part.timer);
+    }
+    part.value = t.value;
+    secsPaint(layer);
+  }
+
+  // The handle was let go without a change, or given up: the live guess leaves with it.
+  function secsLiveEnd(t) {
+    var layer = null;
+    optimistic.forEach(function (l) {
+      if (l.root === t.root) layer = l;
+    });
+    var part = layer ? secsPart(layer, t.id) : null;
+    if (!layer || !part || !part.live) return;
+    part.live = false;
+    if (part.prior !== null && part.prior !== undefined) {
+      part.value = part.prior;
+      secsArm(layer, part);
+      secsPaint(layer);
+    } else {
+      secsDrop(layer, part);
+    }
+  }
+
+  function secsArm(layer, part) {
+    window.clearTimeout(part.timer);
+    part.timer = window.setTimeout(function () {
+      if (layer.parts.indexOf(part) >= 0) secsDrop(layer, part);
+    }, SECS_GIVE_UP_MS);
+  }
+
   function secsOptimistic(root, id, value, cuts) {
     var served = secsServed(root, id);
     var block = secsBlock(root, id);
@@ -1497,17 +1545,16 @@
       cuts.forEach(function (el) {
         if (el) el.removeAttribute("data-tl-join-cut");
       });
+      secsLiveEnd({ root: root, id: id });
       return;
     }
     var layer = secsLayer(root);
-    var part = null;
-    layer.parts.forEach(function (p) {
-      if (p.id === id) part = p;
-    });
+    var part = secsPart(layer, id);
     if (!part) {
-      part = { id: id, value: value, asks: 0, answers: 0, cuts: [], timer: 0 };
+      part = { id: id, value: value, asks: 0, answers: 0, cuts: [], timer: 0, live: false };
       layer.parts.push(part);
     }
+    part.live = false; // a release takes over what the drag painted
     if (!layer.watch && window.MutationObserver) {
       var current = layer;
       layer.watch = new MutationObserver(function (records) {
@@ -1526,11 +1573,7 @@
       if (el && part.cuts.indexOf(el) < 0) part.cuts.push(el);
     });
     secsPaint(layer);
-    window.clearTimeout(part.timer);
-    var mine = part;
-    part.timer = window.setTimeout(function () {
-      if (layer.parts.indexOf(mine) >= 0) secsDrop(layer, mine);
-    }, SECS_GIVE_UP_MS);
+    secsArm(layer, part);
   }
 
   function parseSecs(text) {

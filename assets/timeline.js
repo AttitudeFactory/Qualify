@@ -530,6 +530,19 @@
     if (root && root.isConnected) placeLens(root, !!instant);
   }
 
+  // `timeline-drag.js` (PR #944, round 9): the track got a new total — a seconds handle of an AI
+  // part still held, or let go before the screen answered. Everything drawn from the scale is
+  // measured again in the same frame: the clock, the ruler's label step, the lens under the
+  // chosen block (its box is the block's own, as drawn now) and the joins' points.
+  function fit(root) {
+    if (!root || !root.isConnected) return;
+    var p = parts(root);
+    paint(p);
+    paintTicks(p);
+    placeLens(root, true);
+    markJoins(root);
+  }
+
   // «Listo» / «Quitar» on a chosen block's panel: the panel goes away with the choice,
   // so the focus lands where the owner can go on — the block itself («Listo», as
   // Escape does), or the block now in the removed one's place («Quitar»), else «+»
@@ -649,6 +662,7 @@
     sweep: sweep,
     reveal: reveal,
     lens: lens,
+    fit: fit,
     focusAfter: focusAfter,
     focusJoin: focusJoin,
     revealJoin: revealJoin,

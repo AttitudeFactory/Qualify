@@ -392,7 +392,12 @@ def test_script_exists_and_owns_the_playhead() -> None:
 def test_css_phone_scale_handles_and_desktop_switch() -> None:
     assert "container: q-tl / inline-size" in _CSS
     assert "@container q-tl (min-width: 52rem)" in _CSS
-    assert "padding-inline: 50cqw" in _CSS  # the playhead can sit on 0:00 and the end
+    # round 9: a small margin before the first block (the playhead sits on it), the rest of
+    # the box after the last one so the end can reach the playhead; never half the box
+    assert "padding-inline: 50cqw" not in _CSS
+    assert "--tl-pad: 0.75rem;" in _CSS
+    assert "padding-inline: var(--tl-pad) calc(100cqw - var(--tl-pad));" in _CSS
+    assert ".q-tl__head--fixed { left: var(--tl-pad); }" in _CSS
     assert ".q-tl__scroller {\n  overflow-x: auto;" in _CSS
     handle = _CSS[_CSS.index(".q-tl__handle {") :]
     assert "width: 44px;" in handle[: handle.index("}")]  # a finger's target (§3.8)
