@@ -731,7 +731,7 @@ byteplus-llaves *args:
     PYTHONUTF8=1 uv run --no-sync python -m qualify_api.evals.byteplus_eval_guard {{args}}
 
 # --- Puerta de merge (infra/github/README.md) ---------------------------------------
-# Sin branch protection en GitHub Free, la regla "CI en verde para mergear" vive aquí:
+# La regla de GitHub exige `test` en verde; esta puerta cubre además lo que ella no mira:
 # `just merge 81` se niega si falta o falló alguno de los checks requeridos; un admin puede
 # forzar a propósito con `just merge 81 --admin` (queda un comentario en el PR).
 # `--check-only` corre toda la puerta (CI + migraciones) y para antes del merge.

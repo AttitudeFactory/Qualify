@@ -23,9 +23,9 @@ description: How a change reaches main in Qualify — Meegle ticket first, branc
 
 **Founder's rule (2026-10-05): nothing merges to `main` with CI red.** Since 2026-10-23 agents
 hold merge authority through the gate, and the `--admin` bypass only under the contingency of
-step 8. GitHub cannot enforce it on this plan (private
-repo, organization on GitHub Free → branch protection and rulesets answer 403), so the
-gate is `just merge <pr>`: it refuses unless `test` is green, and — **only when they reported** —
+step 8. GitHub enforces it too: the repo is public and the ruleset requiring `test` is active
+(verified 2026-12-20). The agents' gate, which also covers what the ruleset does not, is
+`just merge <pr>`: it refuses unless `test` is green, and — **only when they reported** —
 `docker-deploy`, `node-render` and `docker-render` too (they live in path-filtered workflows that
 start no runner on PRs that do not touch their inputs); `just merge <pr> --admin` forces it and leaves a comment on the PR.
 **Agents merge through `just merge`, never `gh pr merge` directly.** The recipe talks to GitHub over REST only (`gh api`): Claude Code cloud sessions have `gh` authenticated through an injected token but **GraphQL is blocked there**, so `gh pr view/checks/merge/comment` fail in the cloud while `gh api` works — keep any new gh tooling on REST. The ruleset to apply
