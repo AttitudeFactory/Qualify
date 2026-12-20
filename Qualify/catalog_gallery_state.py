@@ -167,6 +167,8 @@ class CatalogGalleryState(rx.State):
     draft_description: str = ""
     draft_tags: list[str] = []
     tag_input: str = ""
+    #: Why a typed tag was refused (by the tags box) / why «Guardar» failed (by it).
+    tag_error: str = ""
     detail_error: str = ""
     detail_saving: bool = False
 
@@ -758,6 +760,7 @@ class CatalogGalleryState(rx.State):
         self.draft_description = item.description
         self.draft_tags = list(item.tags)
         self.tag_input = ""
+        self.tag_error = ""
         self.detail_error = ""
 
     @rx.event
@@ -785,7 +788,7 @@ class CatalogGalleryState(rx.State):
         if not self.tag_input.strip():
             return
         tags, error = add_tags(self.draft_tags, self.tag_input)
-        self.detail_error = error
+        self.tag_error = error
         if not error:
             self.draft_tags = tags
             self.tag_input = ""
@@ -797,7 +800,7 @@ class CatalogGalleryState(rx.State):
         i = int(index)
         if 0 <= i < len(self.draft_tags):
             self.draft_tags = [t for n, t in enumerate(self.draft_tags) if n != i]
-        self.detail_error = ""
+        self.tag_error = ""
 
     @rx.event(background=True)
     async def save_detail(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -808,7 +811,7 @@ class CatalogGalleryState(rx.State):
                 return
             tags, error = add_tags(self.draft_tags, self.tag_input)
             if error:
-                self.detail_error = error
+                self.tag_error = error
                 return
             self.detail_saving = True
             self._process = _PROCESS

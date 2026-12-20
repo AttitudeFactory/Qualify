@@ -551,7 +551,7 @@ def test_a_tag_is_added_by_typing_and_removed_with_one_tap() -> None:
     state.set_tag_input("a" * 41)
     state.add_tag()
     assert state.draft_tags == ["cocina"]
-    assert state.detail_error.startswith("Cada etiqueta puede tener hasta 40")
+    assert state.tag_error.startswith("Cada etiqueta puede tener hasta 40")
 
 
 async def test_guardar_saves_the_form_rereads_and_closes(monkeypatch) -> None:

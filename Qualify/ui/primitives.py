@@ -250,12 +250,14 @@ def removable_pill(
     suggested: bool = False,
     remove_label: str = "Quitar",
     size: str = "2",
+    remove_target: str | None = None,
 ) -> rx.Component:
     """A value the operator curates — a hashtag, a banned word, an uploaded file — with
     its ✕. ``surface`` gray like a `tag` (it is a value, not a state); ``suggested=True``
     turns it ``soft`` accent for a value the product proposed and the operator has not
     typed. Never a tone: a pill that could be removed is not a verdict. ``icon`` is a
-    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning)."""
+    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning).
+    ``remove_target`` (e.g. ``T.TAP``) makes the ✕ a thumb-sized square on a phone."""
     children: list = []
     if icon:
         children.append(rx.icon(icon, size=12))
@@ -278,6 +280,15 @@ def removable_pill(
             color="inherit",
             cursor="pointer",
             flex_shrink="0",
+            **(
+                {
+                    "min_width": remove_target,
+                    "min_height": remove_target,
+                    "justify_content": "center",
+                }
+                if remove_target
+                else {}
+            ),
         )
     )
     look = {"variant": "soft"} if suggested else {"variant": "surface", "color_scheme": "gray"}
@@ -303,18 +314,24 @@ def pill_editor(
     empty_hint: str = "",
     show_items: bool = True,
     remove_label: str = "Quitar",
+    size: str = "2",
 ) -> rx.Component:
     """A list the operator builds one value at a time: the values as `removable_pill`s,
     and an input that adds one on Enter, on "+" or on leaving it (so a typed value is
     never lost by clicking elsewhere). ``on_remove`` gets the pill's index.
     ``show_items=False`` leaves only the input, for a flow that lists and edits the
     values on a later screen (the Brand Kit's ¿Todo correcto?). Each ✕ is named
-    ``remove_label`` + the value («Quitar cocina»), so a screen reader tells them apart."""
+    ``remove_label`` + the value («Quitar cocina»), so a screen reader tells them apart.
+    ``size="3"`` is the phone form's: the box, the "+" and every ✕ at 44 px."""
+    tap = {"min_height": T.TAP} if size == "3" else {}
     pills = rx.flex(
         rx.foreach(
             items,
             lambda item, index: removable_pill(
-                item, on_remove(index), remove_label=remove_label + " " + item
+                item,
+                on_remove(index),
+                remove_label=remove_label + " " + item,
+                remove_target=T.TAP if size == "3" else None,
             ),
         ),
         wrap="wrap",
@@ -336,15 +353,17 @@ def pill_editor(
                     on_blur=on_add,
                     placeholder=placeholder,
                     width="100%",
-                    size="2",
+                    size=size,
+                    **tap,
                 ),
                 rx.icon_button(
                     rx.icon("plus", size=T.ICON_SM),
                     type="submit",
                     variant="soft",
                     color_scheme="gray",
-                    size="2",
+                    size=size,
                     aria_label=add_label,
+                    **({"min_width": T.TAP} | tap if tap else {}),
                 ),
                 spacing="2",
                 width="100%",

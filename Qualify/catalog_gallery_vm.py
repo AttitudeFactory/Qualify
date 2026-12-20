@@ -500,11 +500,12 @@ _MONTHS = (
     "noviembre",
     "diciembre",
 )
-DETAIL_TITLE = "Datos del archivo"
+DETAIL_TITLE_PHOTO = "Tu foto"
+DETAIL_TITLE_VIDEO = "Tu video"
 TITLE_LABEL = "Nombre"
-TITLE_HINT = "Si lo dejas vacío, usamos el nombre del archivo."
+TITLE_HINT = "Si lo dejas vacío, usamos el nombre con que la subiste."
 DESCRIPTION_LABEL = "Descripción"
-DESCRIPTION_HINT = "Qué se ve, dónde y cuándo. Te ayuda a encontrarlo después."
+DESCRIPTION_HINT = "Qué se ve, dónde y cuándo."
 TAGS_LABEL = "Etiquetas"
 TAGS_HINT = "Escribe una etiqueta y toca +. Por ejemplo: local, equipo, cocina."
 TAG_PLACEHOLDER = "Nueva etiqueta"
@@ -513,10 +514,10 @@ NO_TAGS = "Todavía no tiene etiquetas."
 DETAIL_SAVE = "Guardar"
 DETAIL_CANCEL = "Cancelar"
 DETAIL_SAVED = "Listo, guardamos los cambios."
-DETAIL_GONE = "Ese archivo ya no está en tu Galería. Cierra esta ventana y revisa la lista."
+DETAIL_GONE = "Esa foto o video ya no está en tu Galería. Cierra esta ventana y revisa la lista."
 #: The accessible names: «Ver y editar los datos de fachada», «Quitar la etiqueta cocina».
 OPEN_DETAIL = "Ver y editar los datos de "
-REMOVE_TAG = "Quitar la etiqueta "
+REMOVE_TAG = "Quitar la etiqueta"
 
 
 def facts_text(is_video: bool, size: int | None, created_at: datetime, zone: tzinfo) -> str:
