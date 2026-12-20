@@ -23,8 +23,10 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterable
 from dataclasses import dataclass
+from datetime import UTC
 from functools import cache
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from qualify_api.catalog.business_media import (
     BusinessMediaService,
@@ -40,6 +42,7 @@ from qualify_api.catalog.business_media_staging import (
 )
 from qualify_api.catalog.service import CatalogError
 from qualify_api.creative.composition import media_root
+from qualify_api.planner.composition import tenant_timezone
 
 from .catalog_gallery_vm import (
     CutCardVM,
@@ -66,6 +69,7 @@ __all__ = [
     "load_gallery",
     "remove_media",
     "retry_cut",
+    "save_details",
     "start_cut",
     "stage_upload",
 ]
@@ -112,7 +116,9 @@ def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
     jobs = service.list_gallery_jobs(tenant_id=tenant_id, brand_id=brand_id)
     cuts = service.list_cut_jobs(tenant_id=tenant_id, brand_id=brand_id)
     mint = _url_for(tenant_id)
-    items = build_gallery_items(media, jobs, mint)
+    # the business's zone dates the detail sheet (m-25264112); no media, no read
+    zone = ZoneInfo(tenant_timezone(tenant_id)) if media else UTC
+    items = build_gallery_items(media, jobs, mint, zone)
     waiting = videos_waiting(jobs)
     cutting = any(j.status in ACTIVE_STATUSES for j in cuts)
     return GallerySnapshot(
@@ -207,3 +213,14 @@ def dismiss_job(tenant_id: UUID, job_id: UUID) -> None:
     """Blocking (DB): «Quitar» on a video that failed, or «Entendido» on a finished one.
     An active job raises `UnknownBusinessMedia` (a `KeyError`)."""
     _service().dismiss_gallery_job(tenant_id=tenant_id, job_id=job_id)
+
+
+def save_details(
+    tenant_id: UUID, media_id: UUID, title: str, description: str, tags: list[str]
+) -> None:
+    """Blocking (DB): «Guardar» on the detail sheet (m-25264112) — the name, description
+    and tags as one form. `CatalogError` with the owner's sentence over a limit;
+    `UnknownBusinessMedia` (a `KeyError`) for a medium that is gone."""
+    _service().update_business_media(
+        tenant_id=tenant_id, media_id=media_id, title=title, description=description, tags=tags
+    )
