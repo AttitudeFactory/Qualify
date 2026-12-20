@@ -1,17 +1,17 @@
 # Organización de agentes y skills de Qualify
 
-Mapa de los nueve roles de Qualify y sus skills compartidas en `.agents/skills/`.
+Mapa de los once roles de Qualify y sus skills compartidas en `.agents/skills/`.
 Los adaptadores nuevos de Codex viven en `.codex/agents/`; Claude conserva sus agentes
 y skills originales en `.claude/`.
 Documento vivo de organización interna, no de producto.
 
-**Actualizado 2026-10-28**: incorporación de instrucciones transversales entre proveedores.
+**Actualizado 2026-12-20**: `programador` y `lector` pasan a ser roles transversales (también en Codex), comprobación de arranque y regla «¿hay decisión de diseño?» para elegir agente y modelo. Antes, 2026-10-28: incorporación de instrucciones transversales entre proveedores.
 
 ## Usarlos desde Codex, Claude u otro cliente
 
 `AGENTS.md` contiene las reglas para los clientes que lo cargan. Cada rol transversal tiene su definición completa en
 `.agents/skills/<rol>/SKILL.md`: responsabilidades, límites, entregables y enlaces a las skills
-que debe leer. Se mantienen los nueve nombres de la tabla siguiente.
+que debe leer. Se mantienen los once nombres de la tabla siguiente.
 
 | Cliente | Cómo usarlo |
 |---|---|
@@ -77,6 +77,10 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 | `lector` | haiku | Ninguna: solo lee. Búsquedas, «dónde está / cómo funciona / quién llama», varios archivos, docs o logs largos; responde con `ruta:línea` | — |
 
 **Pareja para ahorrar tokens (fundador, 2026-12-03).** El hilo principal no escribe código ni hace lecturas amplias: el código ya decidido va a `programador` (Sonnet) y toda lectura que no sea corta va a `lector` (Haiku). Los agentes de área en Opus reciben código solo cuando el cambio todavía necesita decisiones de diseño. **Única excepción:** una lectura corta y puntual (una ruta conocida, solo las partes necesarias, menos de unas 200 líneas) de un archivo que el hilo principal va a editar o revisar la sigue haciendo él, porque delegarla cuesta más de lo que ahorra. Regla completa en `CLAUDE.md` y `qualify-lead`.
+
+**Comprobación al arrancar (2026-12-20).** Claude Code carga `.claude/agents/` y `.claude/skills/` desde el checkout en el que arranca la sesión. El 2026-12-20 el checkout principal (`~/dev/Qualify`) estaba en una rama del 2026-10-28, 2.692 commits por detrás de `origin/main`: `programador` y `lector` no existían en la sesión (se probó con una llamada real y respondió «Agent type not found») y `qualify-lead` era la copia de octubre. Así que, desde el 2026-12-03, la pareja probablemente no estuvo funcionando en ninguna sesión arrancada ahí. Mientras falten, `qualify-lead` §1 indica el respaldo: `general-purpose` con `model: sonnet` para código y `model: haiku` para lecturas, con el `.md` del agente como encargo. Se comprobó que funciona el mismo día. La solución de fondo es que el checkout principal siga a `main`. Eso lo decide el fundador: hay cambios sin commitear en esa rama.
+
+**Elegir agente y modelo por la decisión, no por la ruta.** La pregunta es: ¿queda alguna decisión de diseño abierta? Si no queda, el trabajo va a `programador` o `lector` aunque los archivos sean de un área. Si queda, va al agente de área en Opus. Criterio completo en `qualify-lead` §1. Cada fila nueva del ledger lleva `model=…; design=…; escalated=…;` para poder medirlo.
 
 Los nueve agentes de área precargan además `durable-findings`. `product-owner` es dueño de los tickets de Meegle y de `docs/backlog-*.md` / `docs/epica-*.md` (vía `qualify-backlog`); el hilo principal le delega y corre el desafío del arquitecto y datasci.
 

@@ -39,6 +39,13 @@ the modes can challenge each other — stay inside yours.
 7. **Never** write `docs/backlog-*.md`, `docs/arquitectura.md`, `CLAUDE.md` or code. Deliver
    through a PR per `qualify-pr` (or leave it to your squad lead);
    merging follows `qualify-pr`.
+8. **Step zero: the buyer's jurisdiction.** Before scoring any thesis, price ceiling, regulatory
+   risk or adjacency, write which country the buyer is in (Colombia, Venezuela, Uruguay unless
+   the brief says otherwise) and check every law, price and case you cite against *that*
+   country. A US or EU source is evidence about the US or EU only. Platform terms (Meta, TikTok)
+   are contracts and bind in every country. Why: on 2026-07-30 the top thesis of a session
+   rested on US housing law for a Uruguayan buyer, and the same fix was asked for three times
+   that day without landing in this charter.
 
 ## Mode OFERTA — the field as it is
 
