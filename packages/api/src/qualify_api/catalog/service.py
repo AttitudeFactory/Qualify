@@ -23,7 +23,7 @@ import io
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -278,6 +278,23 @@ class CatalogService:
 
     def remove_business_media(self, *, tenant_id: UUID, media_id: UUID) -> None:
         self._business().remove_business_media(tenant_id=tenant_id, media_id=media_id)
+
+    def update_business_media(
+        self,
+        *,
+        tenant_id: UUID,
+        media_id: UUID,
+        title: str,
+        description: str,
+        tags: Iterable[str],
+    ) -> BusinessMediaRecord:
+        return self._business().update_business_media(
+            tenant_id=tenant_id,
+            media_id=media_id,
+            title=title,
+            description=description,
+            tags=tags,
+        )
 
     def dismiss_gallery_job(self, *, tenant_id: UUID, job_id: UUID) -> None:
         self._business().dismiss_gallery_job(tenant_id=tenant_id, job_id=job_id)
