@@ -43,10 +43,12 @@ logger = logging.getLogger("qualify_api.larkbot.bot")
 
 EVENT_TTL_SECONDS = 24 * 3600
 CARD_TTL_SECONDS = 30 * 24 * 3600
+# While «Crear» runs: a restart that loses the job frees the card again after this.
+CREATING_TTL_SECONDS = 10 * 60
 
 HELP_TEXT = (
-    "Escríbeme qué pasa o qué quieres y te preparo el ticket de Meegle para que lo "
-    "confirmes. Solo leo mensajes de texto."
+    "Escríbeme qué pasa o qué necesitas y te preparo el ticket de Meegle. Solo lo creo "
+    "cuando tú lo confirmes. Por ahora leo solo texto (no audios ni fotos)."
 )
 DRAFT_FAILED_TEXT = (
     "No pude preparar el ticket con ese mensaje. Cuéntame un poco más: qué pasa o qué se "
@@ -62,6 +64,8 @@ class Unauthorized(Exception):
 class Claims(Protocol):
     def claim(self, key: str, ttl_seconds: int) -> bool: ...
 
+    def keep(self, key: str, ttl_seconds: int) -> None: ...
+
     def release(self, key: str) -> None: ...
 
 
@@ -71,6 +75,9 @@ class RedisClaims:
 
     def claim(self, key: str, ttl_seconds: int) -> bool:
         return bool(self._redis.set(key, "1", nx=True, ex=ttl_seconds))
+
+    def keep(self, key: str, ttl_seconds: int) -> None:
+        self._redis.expire(key, ttl_seconds)
 
     def release(self, key: str) -> None:
         self._redis.delete(key)
@@ -193,7 +200,13 @@ class LarkTicketBot:
     def _on_card(self, event: Mapping[str, Any], tenant: Any) -> Outcome:
         operator = _dict(event.get("operator"))
         if not tenant or operator.get("tenant_key") != tenant:
-            return Outcome({"toast": _toast("error", "No tienes permiso para esta acción.")})
+            return Outcome(
+                {
+                    "toast": _toast(
+                        "error", "Solo el equipo de Attitude Factory puede usar este botón."
+                    )
+                }
+            )
         value = _dict(_dict(event.get("action")).get("value"))
         message_id = _dict(event.get("context")).get("open_message_id")
         action = value.get("action")
@@ -204,9 +217,18 @@ class LarkTicketBot:
             try:
                 draft = parse_draft(_dict(value.get("draft")))
             except DraftError:
-                return Outcome({"toast": _toast("error", "Este borrador no se puede crear.")})
-        if not self._claims.claim(f"larkbot:card:{message_id}", CARD_TTL_SECONDS):
-            return Outcome({"toast": _toast("info", "Este borrador ya se usó.")})
+                return Outcome(
+                    {
+                        "toast": _toast(
+                            "error",
+                            "No pude leer este borrador. Escríbeme el mensaje otra vez y te "
+                            "preparo uno nuevo.",
+                        )
+                    }
+                )
+        ttl = CARD_TTL_SECONDS if draft is None else CREATING_TTL_SECONDS
+        if not self._claims.claim(f"larkbot:card:{message_id}", ttl):
+            return Outcome({"toast": _toast("info", "Este borrador ya se creó o se descartó.")})
         if draft is None:
             return Outcome(
                 {
@@ -250,6 +272,7 @@ class LarkTicketBot:
             self._claims.release(key)
             self._safe_update(message_id, draft_card(draft, note=CREATE_FAILED_NOTE))
             return
+        self._claims.keep(key, CARD_TTL_SECONDS)
         logger.info("larkbot: created m-%s from card %s", work_item_id, message_id)
         self._safe_update(message_id, created_card(draft, work_item_id))
 

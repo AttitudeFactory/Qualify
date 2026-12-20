@@ -117,7 +117,7 @@ class TicketDraft:
 def parse_draft(raw: Mapping[str, Any]) -> TicketDraft:
     """Validate a draft — Claude's tool input or the value the card hands back."""
     title = " ".join(str(raw.get("title") or "").split()).rstrip(".")
-    description = str(raw.get("description") or "").strip()
+    description = str(raw.get("description") or "").strip()[:MAX_DESCRIPTION]
     kind = str(raw.get("kind") or "")
     priority = str(raw.get("priority") or "P2")
     areas_raw = raw.get("areas") or []
@@ -139,7 +139,7 @@ def parse_draft(raw: Mapping[str, Any]) -> TicketDraft:
         kind=kind,
         areas=areas,
         priority=priority,
-        description=description[:MAX_DESCRIPTION],
+        description=description,
     )
 
 

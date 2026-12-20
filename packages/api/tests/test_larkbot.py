@@ -18,7 +18,12 @@ from fastapi.testclient import TestClient
 
 from qualify_api.http import lark_routes
 from qualify_api.http.app import create_app
-from qualify_api.larkbot.bot import HELP_TEXT, LarkTicketBot
+from qualify_api.larkbot.bot import (
+    CARD_TTL_SECONDS,
+    CREATING_TTL_SECONDS,
+    HELP_TEXT,
+    LarkTicketBot,
+)
 from qualify_api.larkbot.draft import (
     ClaudeTicketDrafter,
     DraftError,
@@ -68,12 +73,17 @@ def encrypt(clear: dict[str, Any]) -> bytes:
 class MemoryClaims:
     def __init__(self) -> None:
         self.keys: set[str] = set()
+        self.ttls: dict[str, int] = {}
 
     def claim(self, key: str, ttl_seconds: int) -> bool:
         if key in self.keys:
             return False
         self.keys.add(key)
+        self.ttls[key] = ttl_seconds
         return True
+
+    def keep(self, key: str, ttl_seconds: int) -> None:
+        self.ttls[key] = ttl_seconds
 
     def release(self, key: str) -> None:
         self.keys.discard(key)
@@ -247,7 +257,8 @@ def test_create_makes_exactly_one_issue_even_on_double_click() -> None:
     second = harness.post(card_event("ev-c2", CREATE))
     assert first.status_code == second.status_code == 200
     assert first.json()["card"]["data"]["header"]["title"]["content"] == "Creando el ticket…"
-    assert second.json()["toast"]["content"] == "Este borrador ya se usó."
+    assert second.json()["toast"]["content"] == "Este borrador ya se creó o se descartó."
+    assert harness.claims.ttls["larkbot:card:om_card"] == CARD_TTL_SECONDS
     assert harness.created == [DRAFT]
     [(message_id, card)] = harness.lark.updates
     assert message_id == "om_card"
@@ -391,3 +402,19 @@ def test_decrypt_round_trips_and_settings_stay_off_until_set(
 def test_the_default_dependency_refuses_until_wired() -> None:
     http = TestClient(create_app(configure_production=False), raise_server_exceptions=False)
     assert http.post("/api/lark/events", content=b"{}").status_code == 500
+
+
+def test_a_lost_create_job_only_holds_the_card_for_a_few_minutes() -> None:
+    claims = MemoryClaims()
+    bot = LarkTicketBot(
+        SETTINGS, lark=FakeLark(), drafter=None, create_issue=lambda d: 1, claims=claims
+    )  # type: ignore[arg-type]
+    raw = encrypt(card_event("ev-l", CREATE))
+    headers = {
+        "x-lark-request-timestamp": "1",
+        "x-lark-request-nonce": "n",
+        "x-lark-signature": signature(KEY, "1", "n", raw),
+    }
+    outcome = bot.handle(raw, headers)
+    assert outcome.job is not None  # the job is never run: the process "restarted"
+    assert claims.ttls["larkbot:card:om_card"] == CREATING_TTL_SECONDS
