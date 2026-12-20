@@ -540,7 +540,11 @@ def test_a_block_before_that_cannot_be_trimmed_turns_the_bar_off_with_its_reason
     media[0] = {**media[0], "kind": "avatar"}
     edge, off = state._clip_ai_edge_info(media, 1)
     assert edge is None
-    assert off == "El video 1 no cambia de largo. Para alargar esta, usa la barra del final."
+    # m-25112921: an avatar is named «el avatar 1», not «el video 1»
+    assert off == (
+        "El avatar 1 dura lo que tarde en decir su texto. "
+        "Para alargar esta, usa la barra del final."
+    )
     assert block
 
 

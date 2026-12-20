@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m-25112921 · Avatar en «Arma tu video» (PR A)</title>
+<style>
+  :root { color-scheme: dark; --bg: #14161a; --card: #1e2128; --line: #343944; --ink: #eef0f4;
+    --mute: #a4abb8; --accent: #7aa2ff; --warn: #f2b84b; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin: 32px 0 4px; }
+  .note { color: var(--mute); font-size: 14px; margin: 0 0 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
+    border-radius: 22px; border: 1px solid var(--line); background: #272b34; color: var(--ink); }
+  .pill[aria-disabled="true"] { background: #2a2d33; color: var(--mute); cursor: not-allowed; }
+  .track { position: relative; height: 56px; margin-top: 8px; display: grid;
+    grid-template-columns: 2fr 5fr 2fr; gap: 2px; }
+  .blk { background: #2c313b; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: var(--mute); }
+  .blk.av { background: #26324f; border: 2px solid var(--accent); color: var(--ink);
+    position: relative; }
+  .blk.av.warn { border-color: var(--warn); }
+  .handle { position: absolute; top: 8px; bottom: 8px; width: 12px; border-radius: 6px;
+    background: var(--accent); }
+  .handle.l { left: -7px; } .handle.r { right: -7px; }
+  .field { width: 100%; box-sizing: border-box; min-height: 88px; border-radius: 8px;
+    border: 1px solid var(--line); background: #15171c; color: var(--ink); padding: 8px; font: inherit; }
+  .fit { color: var(--mute); font-size: 13px; margin: 4px 0 0; }
+  .callout { margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--warn);
+    color: var(--warn); font-size: 14px; }
+  button.create { margin-top: 12px; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 0;
+    background: var(--accent); color: #0b1020; font-weight: 600; }
+  button.create[aria-disabled="true"] { background: #3a3f4a; color: var(--mute); cursor: not-allowed; }
+</style>
+</head>
+<body>
+<main>
+<h1>Avatar en «Arma tu video» — PR A (para revisar)</h1>
+<p class="note">Estático. Tres piezas: la barra «Agregar» con el avatar, el bloque con sus dos barras y el panel en tres pasos.</p>
+
+<h2>1 · «Agregar» con el avatar</h2>
+<p class="note">Con los interruptores apagados, «Avatar · Próximamente» sale apagado y su nombre accesible lo dice completo.</p>
+<div class="card"><div class="bar" role="group" aria-label="Agregar">
+  <span class="pill">Foto o video</span><span class="pill">Texto</span><span class="pill">Efecto</span>
+  <span class="pill">Pedir una idea</span><span class="pill">Avatar</span><span class="pill">Parte con IA</span>
+  <span class="pill" aria-disabled="true" aria-label="Avatar · Próximamente">Avatar · Próximamente</span>
+</div>
+<p class="fit">La última píldora es el estado con los interruptores apagados (en la pantalla real sale una sola «Avatar»).</p></div>
+
+<h2>2 · El bloque en la pista, con sus dos barras</h2>
+<p class="note">Las barras cambian el tiempo para que hable, de 1 en 1 s, de 1 a 30 s. El bloque dura lo que tarde en decir su texto, sin pasar de ese tiempo; sin texto, dura lo que dicen las barras.</p>
+<div class="card">
+  <div class="track" role="group" aria-label="Fotos y videos">
+    <div class="blk">Foto 1 · 2 s</div>
+    <div class="blk av" aria-label="Avatar 1, Presentador, dura 5 s. Se crea al tocar «Crear».">Avatar 1 · 5 s
+      <span class="handle l" role="slider" aria-label="Tiempo para que hable el avatar 1 (barra de inicio)" aria-valuetext="5 segundos, del segundo 2 al 7 de tu video" aria-valuemin="1" aria-valuemax="30" aria-valuenow="5" tabindex="0"></span>
+      <span class="handle r" role="slider" aria-label="Tiempo para que hable el avatar 1 (barra del final)" aria-valuetext="5 segundos, del segundo 2 al 7 de tu video" aria-valuemin="1" aria-valuemax="30" aria-valuenow="5" tabindex="0"></span>
+    </div>
+    <div class="blk">Foto 2 · 2 s</div>
+  </div>
+  <p class="fit">Vista previa: «Avatar 1 · se crea al tocar «Crear»».</p>
+</div>
+
+<h2>3 · El panel: ① ¿Quién habla? → ② ¿Qué dice? → ③ Tiempo para que hable</h2>
+<div class="card">
+  <p><b>① ¿Quién habla?</b></p>
+  <div class="bar"><span class="pill">Presentador</span><span class="pill">Avatar de tu marca</span></div>
+  <p class="fit">Un presentador que describes tú, que habla a cámara. (la ayuda de la opción elegida)</p>
+  <p class="fit">Habla el avatar de tu marca. (con su miniatura redonda)</p>
+  <p class="fit">Sin avatar en la marca: «Tu marca todavía no tiene avatar. Créalo en Tu marca y vuelve aquí.» y el botón «Ir a Tu marca».</p>
+
+  <label for="t"><b>② Escribe lo que dirá tu avatar</b></label>
+  <textarea id="t" class="field" aria-describedby="fit" placeholder="Ej.: ¡Hola! Hoy hay 2×1 en combos. Escríbenos y pide el tuyo.">Hola, hoy tenemos dos por uno en todos los combos de shawarma hasta las nueve de la noche. Escríbenos para pedir el tuyo.</textarea>
+  <p class="fit" id="fit">Caben unos 75 caracteres en 5 s</p>
+  <p class="fit">Llevas unos 8 s de 5 s.</p>
+  <div class="callout" role="status">Tu texto dura unos 8 s. Acórtalo o estira el bloque.</div>
+  <button class="pill">Darle 8 s</button>
+
+  <p><b>③ Tiempo para que hable</b></p>
+  <div class="bar"><button class="pill" aria-label="Quitar un segundo">− 1 s</button><b>5 s</b><button class="pill" aria-label="Poner un segundo más">+ 1 s</button></div>
+  <p class="fit">De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo.</p>
+  <p class="fit">Tu avatar dura lo que tarde en decir tu texto, sin pasar de este tiempo.</p>
+
+  <button class="create" aria-disabled="true">Crear</button>
+  <p class="fit">«Crear» está apagado mientras el texto no quepa; el motivo dice cuál avatar («El texto del avatar 2 dura unos 8 s…») y su botón lo elige. Con la cola de creación apagada, el motivo es el mismo de las partes por pasos.</p>
+</div>
+</main>
+</body>
+</html>

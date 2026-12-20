@@ -726,7 +726,7 @@ async def test_hacer_uno_parecido_opens_the_editor_with_the_blocks_laid(
     assert [s["kind"] for s in media["segments"]] == [AI_PART_KIND, AI_PART_KIND]  # type: ignore[index]
     assert media["segments"][1]["transition_in"]["effect_id"] == joins.FADE  # type: ignore[index]
     assert len(media["ai_parts"]) == 2  # type: ignore[arg-type]
-    assert state._clip_ai_create_off() != ""  # «Crear» waits for PR 2 (m-25129406)
+    assert state._clip_ai_create_off() == ""  # «Crear» sends them (m-25112921, PR A)
 
 
 @pytest.mark.usefixtures("ai_off")
@@ -1016,8 +1016,8 @@ async def test_pedir_una_idea_adds_the_parts_at_the_end_for_free(
     # the panel closes by itself
     CreativeState.finish_clip_idea.fn(creative)
     assert creative.clip_edit_block == "" and creative.clip_tl_flow == ""
-    # nothing created: «Crear» still waits for PR 2, and the brief carries the parts
-    assert creative._clip_ai_create_off() != ""
+    # nothing created yet: «Crear» is on (the call is wired), and the brief carries the parts
+    assert creative._clip_ai_create_off() == ""
     brief = build_brief(_BRAND, **creative._generator_form())  # type: ignore[arg-type]
     assert brief.media.clip_reference_mode == "local"
     assert len(brief.media.ai_parts) == 3

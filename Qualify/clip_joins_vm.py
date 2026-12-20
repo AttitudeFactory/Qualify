@@ -66,7 +66,8 @@ FADE = "fundido"
 WIPE = "barrido"
 #: In the order the join offers them.
 KINDS: tuple[str, ...] = (CUT, FADE, WIPE)
-#: A block kind whose joins stay «Corte» (the avatar is not on main yet: the rule waits).
+#: The avatar's block kind. The server lets any transition in beside it (ADR 50 §14.6), but
+#: the editor does not carry one yet: here the join stays «Corte» (`WITH_AVATAR`).
 AVATAR_KIND = "avatar"
 #: Frames per second of the Clip's blocks (the speed step's; the server counts in them).
 _FPS_FALLBACK = 30
@@ -118,8 +119,10 @@ def slower_line(kinds: Sequence[str]) -> str:
 NO_ROOM = (
     "Estos bloques son muy cortos para unirlos con fundido o barrido. Alárgalos para elegirlos."
 )
-#: A block of avatar on either side.
-WITH_AVATAR = "Con un bloque de avatar, la unión solo puede ser un corte."
+#: A block of avatar on either side (m-25112921): the server lets any transition in, but the
+#: editor cannot carry one to it yet (`ClipAvatarPlacement` has no field for it), so the join
+#: is a cut until it can — nothing is chosen and then lost.
+WITH_AVATAR = "Junto a un avatar la unión es un corte por ahora."
 #: The duration bar's accessible name, by kind.
 SECONDS_LABELS = {FADE: "Duración del fundido", WIPE: "Duración del barrido"}
 #: A wipe's directions (the library's `left|right|up|down`), as the owner reads them.
@@ -420,8 +423,9 @@ def options(
 ) -> tuple[str, ...]:
     """What the join INTO `block` (0-based, 1 or more) offers: always «Corte»; «Fundido»
     and «Barrido» only on a Clip made here (`local`), with no avatar on either side
-    (`kinds`: each block's kind), and only where the transition fits at the SHORTEST of
-    its range (`fit_seconds`). () for the first block or one out of range."""
+    (`kinds`: each block's kind; the editor cannot carry a transition to an avatar yet),
+    and only where the transition fits at the SHORTEST of its range (`fit_seconds`). ()
+    for the first block or one out of range."""
     if not 1 <= block < len(segments):
         return ()
     near = [kinds[at] for at in (block - 1, block) if at < len(kinds)]
@@ -532,7 +536,7 @@ def has_length(item: Mapping[str, object]) -> bool:
         if item.get("kind") == "photo":
             return round(float(item.get("dur") or 0.0), 2) > 0  # type: ignore[arg-type]
         if item.get("kind") == AVATAR_KIND:
-            return True  # not on main yet: kept, so the joins beside it stay «Corte»
+            return True  # the avatar is a stretch at its estimate
         start = round(float(item.get("src_start") or 0.0), 2)  # type: ignore[arg-type]
         return round(float(item.get("src_end") or 0.0), 2) > start  # type: ignore[arg-type]
     except (TypeError, ValueError):

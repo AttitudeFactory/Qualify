@@ -36,6 +36,7 @@ from .catalog_page import catalog_index
 from .catalog_state import CatalogState
 from .chat_settings_page import chat_settings_index
 from .chat_settings_state import ChatSettingsState
+from .clip_wait_state import ClipWaitState  # noqa: F401 (registers the state at start-up)
 from .connections_page import connections_index
 from .connections_state import ConnectionsState
 from .create_gallery_state import CreateGalleryState
