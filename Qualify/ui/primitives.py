@@ -302,14 +302,21 @@ def pill_editor(
     add_label: str = "Agregar",
     empty_hint: str = "",
     show_items: bool = True,
+    remove_label: str = "Quitar",
 ) -> rx.Component:
     """A list the operator builds one value at a time: the values as `removable_pill`s,
     and an input that adds one on Enter, on "+" or on leaving it (so a typed value is
     never lost by clicking elsewhere). ``on_remove`` gets the pill's index.
     ``show_items=False`` leaves only the input, for a flow that lists and edits the
-    values on a later screen (the Brand Kit's ¿Todo correcto?)."""
+    values on a later screen (the Brand Kit's ¿Todo correcto?). Each ✕ is named
+    ``remove_label`` + the value («Quitar cocina»), so a screen reader tells them apart."""
     pills = rx.flex(
-        rx.foreach(items, lambda item, index: removable_pill(item, on_remove(index))),
+        rx.foreach(
+            items,
+            lambda item, index: removable_pill(
+                item, on_remove(index), remove_label=remove_label + " " + item
+            ),
+        ),
         wrap="wrap",
         spacing="2",
         width="100%",

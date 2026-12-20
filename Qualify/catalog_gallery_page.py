@@ -33,14 +33,30 @@ from .catalog_gallery_state import DROP_ID, UPLOAD_ID, CatalogGalleryState
 from .catalog_gallery_vm import (
     ADD_LABEL,
     CUT_RETRY,
+    DESCRIPTION_HINT,
+    DESCRIPTION_LABEL,
+    DETAIL_CANCEL,
+    DETAIL_SAVE,
+    DETAIL_TITLE,
     DRAG_HINT,
     DROP_HINT,
     GALLERY_DESCRIPTION,
     GALLERY_EMPTY,
     GALLERY_MEDIA_ACCEPT,
     GALLERY_TITLE,
+    MAX_DESCRIPTION_CHARS,
+    MAX_TITLE_CHARS,
     MAX_UPLOAD_BYTES,
+    NO_TAGS,
+    OPEN_DETAIL,
     REMOVE_DESCRIPTION,
+    REMOVE_TAG,
+    TAG_ADD,
+    TAG_PLACEHOLDER,
+    TAGS_HINT,
+    TAGS_LABEL,
+    TITLE_HINT,
+    TITLE_LABEL,
     TRIMMED_DISMISS,
     TRIMMED_TEXT,
     VIDEOS_WAITING_NOTICE,
@@ -52,9 +68,12 @@ from .post_card import viewable_src
 from .ui import (
     callout,
     card,
+    drawer,
     dropzone,
+    form_field,
     loading_spinner,
     media_thumb,
+    pill_editor,
     progress_panel,
     section,
     skeleton_rows,
@@ -66,6 +85,10 @@ __all__ = ["gallery_dialogs", "gallery_section", "picked_files"]
 
 G = CatalogGalleryState
 _THUMB_H = "var(--q-catalog-thumb-h, 8rem)"
+#: m-25264112: the detail sheet rises from the bottom up to this window width, else
+#: slides in from the right — the app's phone width, asked at the tap as
+#: `discover_reels.PHONE_MEDIA` does (not imported: that module pulls the generator in).
+_PHONE_MEDIA = "window.matchMedia('(max-width: 640px)').matches"
 
 
 def _dropped_files() -> rx.Var:
@@ -367,6 +390,42 @@ def _picture(item: rx.Var[GalleryItemVM]) -> rx.Component:
     )
 
 
+def _open_detail(item: rx.Var[GalleryItemVM]) -> rx.event.EventSpec:
+    return rx.call_script(
+        _PHONE_MEDIA, callback=lambda bottom: G.open_detail(item.media_id, bottom)
+    )
+
+
+def _name_button(item: rx.Var[GalleryItemVM]) -> rx.Component:
+    """m-25264112: the file's name under the picture, with a pencil — the way into its
+    detail sheet (a video's own tap plays it, so the name is what opens it)."""
+    name = rx.cond(item.title != "", item.title, item.label)
+    return rx.button(
+        rx.text(
+            name,
+            as_="span",
+            size="2",
+            overflow="hidden",
+            text_overflow="ellipsis",
+            white_space="nowrap",
+            flex="1",
+            min_width="0",
+            text_align="left",
+        ),
+        rx.icon("pencil", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+        variant="ghost",
+        color_scheme=T.tone_scale("neutral"),
+        size="2",
+        type="button",
+        min_height=T.TAP,
+        width="100%",
+        margin="0",
+        on_click=_open_detail(item),
+        disabled=G.busy,
+        aria_label=OPEN_DETAIL + name,
+    )
+
+
 def _tile(item: rx.Var[GalleryItemVM]) -> rx.Component:
     remove = rx.button(
         rx.icon("trash-2", size=T.ICON_SM),
@@ -383,9 +442,17 @@ def _tile(item: rx.Var[GalleryItemVM]) -> rx.Component:
         aria_label="Quitar " + item.remove_label,
         **T.tone_scheme("error"),
     )
-    return rx.box(
+    ready = item.state == "ready"
+    picture = rx.cond(
+        ready & (item.media_type == "image"),
+        # a tap on a photo opens its sheet too; the name button is the keyboard's way
+        rx.box(_picture(item), on_click=_open_detail(item), cursor="pointer"),
         _picture(item),
+    )
+    return rx.box(
+        picture,
         rx.vstack(
+            rx.cond(ready, _name_button(item)),
             # the length is the badge on the picture; the footer only says what is
             # happening and offers «Quitar» (UX review: once, not three times)
             rx.cond(
@@ -553,7 +620,167 @@ def _remove_dialog() -> rx.Component:
     )
 
 
+def _detail_preview() -> rx.Component:
+    """The photo, or the video with its controls, at the top of the sheet."""
+    return rx.cond(
+        G.detail_is_video,
+        rx.el.video(
+            src=viewable_src(G.detail_video),
+            poster=rx.cond(G.detail_thumb != "", viewable_src(G.detail_thumb), ""),
+            controls=True,
+            preload="none",
+            plays_inline=True,
+            aria_label=G.detail_label,
+            width="100%",
+            max_height="16rem",
+            class_name="q-catalog-video",
+        ),
+        media_thumb(
+            viewable_src(G.detail_thumb),
+            has=G.detail_thumb != "",
+            size=None,
+            width="100%",
+            height="14rem",
+            alt=G.detail_label,
+        ),
+    )
+
+
+def _detail_actions() -> rx.Component:
+    """The sheet's actions row, under the facts. Empty for now: «Descargar» (m-25264115)
+    goes here, as a `soft` button, full width on a phone."""
+    return rx.fragment()
+
+
+def _detail_more() -> rx.Component:
+    """A section under the form. Empty for now: «Usada en» (m-25264116), the publications
+    that use this file, goes here as its own `section`."""
+    return rx.fragment()
+
+
+def _detail_form() -> rx.Component:
+    return rx.vstack(
+        form_field(
+            TITLE_LABEL,
+            rx.input(
+                value=G.draft_title,
+                on_change=G.set_draft_title,
+                max_length=MAX_TITLE_CHARS,
+                size="3",
+                min_height=T.TAP,
+                width="100%",
+                disabled=G.detail_saving,
+            ),
+            TITLE_HINT,
+            counter=G.title_count,
+        ),
+        form_field(
+            DESCRIPTION_LABEL,
+            rx.text_area(
+                value=G.draft_description,
+                on_change=G.set_draft_description,
+                max_length=MAX_DESCRIPTION_CHARS,
+                rows="3",
+                size="3",
+                width="100%",
+                disabled=G.detail_saving,
+            ),
+            DESCRIPTION_HINT,
+            counter=G.description_count,
+        ),
+        form_field(
+            TAGS_LABEL,
+            pill_editor(
+                G.draft_tags,
+                draft=G.tag_input,
+                on_draft_change=G.set_tag_input,
+                on_add=G.add_tag,
+                on_remove=G.remove_tag,
+                placeholder=TAG_PLACEHOLDER,
+                add_label=TAG_ADD,
+                empty_hint=NO_TAGS,
+                remove_label=REMOVE_TAG,
+            ),
+            TAGS_HINT,
+            counter=G.tags_count,
+        ),
+        spacing="4",
+        width="100%",
+    )
+
+
+def _detail_footer() -> rx.Component:
+    """Why it was not saved (the service's sentence), then «Cancelar» / «Guardar»;
+    stacked full width on a phone, «Guardar» on top under the thumb."""
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
+    return rx.vstack(
+        rx.cond(
+            G.detail_error != "",
+            rx.text(G.detail_error, size="2", color=T.tone_color("error", 11), role="alert"),
+        ),
+        rx.box(
+            rx.button(
+                rx.cond(G.detail_saving, loading_spinner("sm"), rx.icon("check", size=T.ICON_SM)),
+                DETAIL_SAVE,
+                type="button",
+                on_click=G.save_detail,
+                disabled=G.detail_saving,
+                order=rx.breakpoints(initial="0", sm="1"),
+                **big,
+            ),
+            rx.button(
+                DETAIL_CANCEL,
+                variant="soft",
+                color_scheme=T.tone_scale("neutral"),
+                type="button",
+                on_click=G.set_detail_open(False),
+                disabled=G.detail_saving,
+                **big,
+            ),
+            display="grid",
+            grid_template_columns=rx.breakpoints(
+                initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
+            ),
+            gap="0.75rem",
+            width="100%",
+        ),
+        spacing="2",
+        width="100%",
+    )
+
+
+def _detail_sheet(*, bottom: bool) -> rx.Component:
+    """m-25264112: a file's data — the picture, «Foto · 2,4 MB · subida el …», its name,
+    description and tags, saved as one form. From the bottom on a phone, from the right
+    on a wider window (the same content; the open one is the side the tap asked for)."""
+    body = rx.vstack(
+        _detail_preview(),
+        rx.text(G.detail_facts, size="2", color=T.TEXT_MUTED, class_name="q-nums"),
+        _detail_actions(),
+        _detail_form(),
+        _detail_more(),
+        spacing="4",
+        width="100%",
+        padding_bottom="1rem",
+    )
+    return drawer(
+        body,
+        open=G.detail_open & (G.detail_bottom if bottom else ~G.detail_bottom),
+        on_open_change=G.set_detail_open,
+        title=DETAIL_TITLE,
+        icon="image",
+        footer=_detail_footer(),
+        side="bottom" if bottom else "right",
+    )
+
+
 def gallery_dialogs() -> rx.Component:
     """The section's dialogs and the cutter (CM-4), mounted once at page level
     (outside any `rx.cond`)."""
-    return rx.fragment(_remove_dialog(), cut_drawer(), cut_dialogs())
+    return rx.fragment(
+        _remove_dialog(),
+        cut_drawer(),
+        cut_dialogs(),
+        _detail_sheet(bottom=True),
+        _detail_sheet(bottom=False),
+    )
