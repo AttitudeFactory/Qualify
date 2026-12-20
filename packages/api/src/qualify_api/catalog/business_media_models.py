@@ -14,7 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -58,6 +58,12 @@ class BusinessMedia(Base):
     has_audio: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     position: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     filename: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    # 0197 (m-25264111): what the owner wrote; empty title = «not named yet» (file name shown).
+    title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    tags: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")
+    )
     upload_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_media_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     cut_start_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

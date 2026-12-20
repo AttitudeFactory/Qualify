@@ -134,11 +134,13 @@ from sqlalchemy import and_, case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from qualify_api.catalog.business_media import (
+    MAX_TITLE_CHARS,
     POSTER_KEY,
     VIDEO_KEY,
     _live_by_digest,
     _lock_gallery,
     _next_position,
+    shown_title,
 )
 from qualify_api.catalog.business_media_models import (
     ACTIVE_STATUSES,
@@ -948,8 +950,10 @@ class MediaJobRunner:
                         .values(position=BusinessMedia.position + (len(parts) - 1))
                     )
                 base_name = (source.filename or "")[:180]
+                base_title = shown_title(source.title, source.filename or "")
                 for index, (part, size) in enumerate(zip(parts, sizes, strict=True)):
                     prefix = gallery_media_prefix(job.tenant_id, part_ids[index])
+                    part_suffix = f" (parte {index + 1})"
                     session.execute(
                         insert(BusinessMedia)
                         .values(
@@ -967,6 +971,13 @@ class MediaJobRunner:
                             has_audio=bool(part.has_audio),
                             position=source.position + index,
                             filename=f"{base_name} (parte {index + 1})".strip(),
+                            # The original is deleted: its words move to the parts (m-25264111).
+                            title=(
+                                base_title[: MAX_TITLE_CHARS - len(part_suffix)].rstrip()
+                                + part_suffix
+                            ).strip(),
+                            description=source.description,
+                            tags=list(source.tags),
                             upload_sha256=None,
                             source_media_id=source.id,
                             cut_start_ms=part.start_ms,
