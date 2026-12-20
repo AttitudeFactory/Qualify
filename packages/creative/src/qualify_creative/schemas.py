@@ -993,6 +993,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13: `VideoTextLayoutId` — an ADR 49 design or `shadow` («Sin fondo»).
     layout_id: VideoTextLayoutId | None = None
     layout_version: int | None = Field(default=None, ge=1)
+    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
+    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
+    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
+    suggested: bool = False
+    prompt_version: str | None = Field(default=None, max_length=60)
     #: EF-05: the fade in the owner chose (`VIDEO_TEXT_FADE_MIN_S`-`VIDEO_TEXT_FADE_MAX_S`);
     #: a stored text without it reads as `VIDEO_TEXT_FADE_DEFAULT_S`. ED-13: how long its
     #: entrance and its exit take («Tarda en entrar y salir»; «Letra por letra» times its own).
@@ -1056,6 +1061,10 @@ class VideoTextLayer(BaseModel):
                 data.pop("text_color", None)
             if self.text_size == "medium":
                 data.pop("text_size", None)
+            if not self.suggested:
+                data.pop("suggested", None)
+            if self.prompt_version is None:
+                data.pop("prompt_version", None)
         return data
 
     @property

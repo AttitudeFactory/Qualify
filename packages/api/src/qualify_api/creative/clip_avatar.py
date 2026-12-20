@@ -449,6 +449,10 @@ class AvatarBlockRequest(BaseModel):
     use_brand_avatar: bool = False
     background_key: str | None = None
     product_keys: tuple[str, ...] = ()
+    #: m-25367364: the owner accepted a «Mejorar con IA» script (and its prompt version): a
+    #: light provenance mark; the script is read word for word either way.
+    script_suggested: bool = False
+    script_prompt_version: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _who_speaks(self) -> AvatarBlockRequest:

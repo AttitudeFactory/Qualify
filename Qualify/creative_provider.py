@@ -36,6 +36,7 @@ from qualify_api.claude_tools import Attribution
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_service import BrandKitService
+from qualify_api.creative.clip_text_ai import ClipTextSuggestion
 from qualify_api.creative.composition import (
     PRESENTER_KEY_ENVS,
     VIDEO_ENGINE_ENV,
@@ -766,6 +767,54 @@ def enhance_generator_context(
     )
     attribution = Attribution(tenant_id=tenant_id, brand_id=brand_id, feature=CONTEXT_FEATURE)
     return enhance_context(data, kit, attribution=attribution)
+
+
+def clip_text_on() -> bool:
+    """Whether «Mejorar con IA» the Clip's texts is on (`QUALIFY_CLIP_TEXT_AI`, m-25367364)."""
+    from qualify_api.creative.clip_text_ai import switch_enabled
+
+    return switch_enabled()
+
+
+def suggest_clip_text(
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    *,
+    subject_key: UUID,
+    request_key: str,
+    target: str,
+    text: str = "",
+    about: str = "",
+    product_id: UUID | None = None,
+    draft_id: UUID | None = None,
+    seconds: float | None = None,
+) -> ClipTextSuggestion:
+    """«Mejorar con IA» / «Escribir con IA» (m-25367364): up to three versions of the
+    avatar's script, an on-screen text or the Clip's caption (`target`: `avatar_script`,
+    `on_screen`, `caption`). A refusal is `ClipTextRefused` (`code`, `owner_message`).
+    Nothing is created or stored: the owner picks one, edits it or discards them all."""
+    from qualify_api.creative.clip_text_ai import (
+        ClipTextAsk,
+        ClipTextTarget,
+        production_clip_text_service,
+    )
+
+    return production_clip_text_service().suggest(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        user_id=user_id,
+        subject_key=subject_key,
+        request_key=request_key,
+        ask=ClipTextAsk(
+            target=ClipTextTarget(target),
+            text=text,
+            about=about,
+            product_id=product_id,
+            draft_id=draft_id,
+            seconds=seconds,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

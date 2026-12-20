@@ -547,7 +547,69 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 
 **Textos del botón** (`try_button_text`): «Probar esta parte · 1 vista previa»; «Probar las 2 partes · 2 vistas previas»; «Ver la prueba» (cuando no hay nada que cobrar). Línea de ayuda con 2: «Esta parte sigue a la anterior, así que la probamos también.».
 
-## 5. Lo que este PR no hace
+## 5. Textos con IA (m-25367364, PR 1: servidor) `[CONSTRUIDO]`
+
+Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
+
+**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales, `TEXTOS-CLIP-001`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
+
+**La llamada:**
+
+```python
+ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, ask: ClipTextAsk) -> ClipTextSuggestion
+# desde la pantalla: creative_provider.suggest_clip_text(tenant_id, brand_id, user_id, subject_key=…, request_key=…, target=…, text=…, about=…, product_id=…, draft_id=…, seconds=…)
+```
+
+- **`ClipTextAsk`:** `target` (`avatar_script`, `on_screen`, `caption`), `text` (lo que el dueño ya escribió; vacío = «Escribir con IA»), `about` (de qué trata su video), `product_id` (opcional), `draft_id` (el Clip; obligatorio para el caption) y `seconds` (avatar: cuánto habla, entero de 1 a 30, obligatorio; texto en pantalla: cuánto se ve). El servidor lee el producto, el Brand Kit y el título del borrador por `tenant_session`; el precio del catálogo nunca se manda al modelo.
+- **`ClipTextSuggestion`:** `texts` (de 1 a 3 enfoques, en el orden de las tarjetas), `target`, `prompt_version`, `model_id`, `cost_usd`, `left_today`, `subject_cap_binds` (si el tope que manda es el del texto), `seconds_estimate` (avatar: lo que tarda el primero en voz alta) y `left_today_text` (qué se muestra: «Te quedan N sugerencias hoy.»).
+- **Tres enfoques por toque** (P2): como «Mejorar mi texto». La tarjeta los muestra y el dueño elige uno, lo edita o descarta todo. «Otras versiones» pide tres nuevas, con otro `request_key`. Solo salen los que pasan las revisiones; si ninguno pasa es `text_suggestion_failed`.
+- **Campo vacío** (P4): «Escribir con IA» parte de `about` y del producto. Con texto escrito, el botón es «Mejorar con IA».
+- **Largo del avatar:** `script_seconds = ceil(caracteres / 15)`, como el resto del Clip, y a lo sumo 30 s. El prompt apunta a un 10 % menos y pide caracteres y palabras, con un ejemplo. Nunca se recorta en silencio: se muestran solo los enfoques que caben (P6).
+- **Largo del texto en pantalla:** unos 12 caracteres por segundo visible, entre 25 y 120.
+- **Caption:** pasa por `check_hard_rules` de la marca (palabras y afirmaciones prohibidas, largo y emojis). Los hashtags los elige el dueño aparte.
+- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño, o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
+
+**Costo y topes** (P1): gratis para el dueño, que nunca ve dinero. Cada toque es **una** fila de `creative_usage_events` (`unit = 'clip_text_suggestion'`, `subject_key` = la clave estable del texto) que reserva US$0,02 antes de llamar y se liquida con los tokens reales; si no se cobró nada, se anula (`clip_text_suggestion_released`). También queda en el libro de consumo (`textos-video-ia`). Un toque cuenta una sola vez aunque devuelva tres versiones. Tope: 10 por texto y 30 por negocio al día, compartidos entre los tres tipos y aparte de los del personaje; el día es el del negocio (`tenants.timezone`), y además manda el tope mensual en dólares de la marca. Un doble toque (`uuid5(negocio:subject_key:request_key)`) devuelve `suggestion_repeated` sin llamar al modelo. El libro es `suggestion_ledger.PostgresSuggestionLedger`, el mismo del personaje con sus valores por parámetro.
+
+**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo y la fila de uso guarda el `draft_id` del Clip (`creative_usage_events.draft_id`), así un caption aceptado queda ligado a su versión de prompt.
+
+**La marca del avatar todavía no llega al brief:** `script_suggested` y `script_prompt_version` de `AvatarBlockRequest` se aceptan, pero `block_brief` no los copia a ningún brief. Eso queda para el PR 3 (la pantalla).
+
+**`subject_key`:** la pantalla lo deriva estable, `uuid5(ns, f"{borrador_o_sesión}:{lugar}:{target}")`, uno por campo y el mismo en cada toque de ese campo. Una clave nueva en cada toque saltaría el tope de 10 por texto (cada clave nueva tiene sus 10 propios); el de 30 por negocio se mantiene; el `request_key`, en cambio, sí es nuevo en cada toque.
+
+**Un caption aceptado en un Clip ya aprobado** (P3): se aplica con `edit_variant` y el Clip vuelve a «Por aprobar»; la pantalla lo avisa antes.
+
+**Textos de la tarjeta** (la pantalla los usa tal cual):
+
+- Nota sobre las versiones: «Revísala antes de usarla».
+- Etiquetas de los enfoques, en femenino y nunca las claves internas del prompt: «Más cercana», «Más corta», «Más directa», «Más descriptiva».
+- Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
+- «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
+- Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).
+- Aviso antes de usar un caption en un Clip aprobado: «Si la usas, tu video vuelve a «Por aprobar» para que lo revises otra vez.»
+- Los botones siguen siendo «Mejorar con IA» y «Escribir con IA» (aprobados por Deivid). La pantalla los esconde si `clip_text_on()` es falso.
+
+**Rechazos** (`ClipTextRefused.code` y `.owner_message`; la pantalla lee el código y muestra el texto):
+
+| Código | Cuándo | Texto para el dueño |
+|---|---|---|
+| `switched_off` | `QUALIFY_CLIP_TEXT_AI` apagado | Las sugerencias de textos aún no están listas. Mientras tanto, escríbelos tú. |
+| `text_nothing_to_use` | No hay texto, ni «de qué trata», ni producto, ni título del video | Cuéntanos en una frase de qué trata tu video y te proponemos el texto. |
+| `avatar_seconds` | Avatar sin segundos enteros de 1 a 30 | El avatar puede hablar de 1 a 30 segundos. Cambia la duración y pide la sugerencia otra vez. |
+| `product_missing` | El producto no existe, está retirado o es de otra marca | No encontramos ese producto en tu catálogo. Elige otro o pide la sugerencia sin producto. |
+| `draft_missing` | El borrador no existe, es de otra marca, o el caption se pide sin borrador | No encontramos este video. Ábrelo de nuevo y vuelve a pedir la sugerencia. |
+| `text_daily_cap` | 10 toques del mismo texto en el día del negocio | Ya usaste las 10 sugerencias de este texto hoy. Escríbelo tú o pide más mañana. |
+| `text_business_daily_cap` | 30 toques del negocio en el día | Ya usaste tus 30 sugerencias de hoy. Escribe tú los textos; mañana tienes más. |
+| `text_budget_cap` | El tope mensual en dólares de la marca no alcanza para la reserva | Por ahora no podemos sugerir más textos. Escríbelos tú; tu video sigue igual. |
+| `suggestion_repeated` | El mismo `request_key` del mismo texto ya está | Ya estamos preparando esa sugerencia. Espera unos segundos; si no llega, pídela de nuevo. |
+| `text_suggestion_failed` | El modelo se negó, listó hechos nuevos o ningún enfoque pasó las revisiones (cuenta para el tope: se pagó) | No nos salió una buena sugerencia esta vez. Pide otras o escríbelo tú. |
+| `text_suggestion_unavailable` | Sin clave, error del proveedor o el medidor de dólares no dejó enviar | Ahora no podemos sugerir textos. Inténtalo en unos minutos o escríbelo tú. |
+
+Los códigos `switched_off`, `text_nothing_to_use`, `avatar_seconds`, `product_missing`, `draft_missing` y los de `text_suggestion_unavailable` por falta de clave no escriben ni cuentan nada. Una llamada que no cobró nada (error sin respuesta) devuelve la reserva y el mismo toque puede volver a pedir; una conexión cortada puede haberse cobrado y la reserva queda (se cuenta de más, nunca de menos).
+
+**Medición** (`qualify-measure`): `packages/api/evals/textos_clip/` (`just eval-textos-clip`), 24 casos inventados (8 por tipo, mitad desarrollo y mitad prueba). Umbrales: el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna cifra inventada; ninguna palabra prohibida; nada en inglés; y 7 de 10 o más usables según el dueño, a ciegas. La corrida en vivo (unos US$0,05 a 0,10) solo con el OK escrito del dueño; el interruptor no se enciende sin esa medición.
+
+## 6. Lo que este PR no hace
 
 - Escenas del personaje con partes con IA siguen sin juntarse (§12.4). La regla de 3 s propios de un Clip de solo avatares (`avatar_needs_own_media`) no cambia; con partes con IA vale la del «Clip mixto».
 - `character_scenes` (§12, m-25128784) todavía no está en `main`. `ai_children_of` la cuenta cuando exista; mientras tanto cuenta 0 escenas.

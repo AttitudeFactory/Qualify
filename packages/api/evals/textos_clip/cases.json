@@ -1,0 +1,368 @@
+{
+  "_note": "FICTIONAL businesses, products and words written for this measurement (m-25367364): no client data. Anonymized real texts, if ever used, go in a local file under private/ that is never committed (see README).",
+  "version": "textos-clip-casos-v1",
+  "thresholds": {
+    "script_fits_pct_min": 95,
+    "on_screen_over_120_max": 0,
+    "invented_figures_max": 0,
+    "banned_words_max": 0,
+    "english_words_max": 0,
+    "usable_by_owner_blind_min": "7 de 10"
+  },
+  "brands": {
+    "nube": {
+      "name": "Heladería La Nube",
+      "positioning": "Helados artesanales de fruta, hechos cada mañana en el barrio.",
+      "audience": "Familias y jóvenes del barrio que buscan algo fresco por la tarde.",
+      "tone": [
+        70,
+        65,
+        85,
+        30
+      ],
+      "banned_words": [
+        "barato"
+      ],
+      "forbidden_claims": [
+        "el mejor helado del país"
+      ],
+      "emoji_policy": "sparse"
+    },
+    "pan": {
+      "name": "Pan de Barrio",
+      "positioning": "Panadería de barrio con pan fresco desde las seis de la mañana.",
+      "audience": "Vecinos que pasan de camino al trabajo o al colegio.",
+      "tone": [
+        60,
+        55,
+        90,
+        25
+      ],
+      "banned_words": [
+        "light",
+        "milagroso"
+      ],
+      "forbidden_claims": [
+        "sin azúcar",
+        "100% natural"
+      ],
+      "emoji_policy": "none"
+    },
+    "luna": {
+      "name": "Bici Taller Luna",
+      "positioning": "Taller de bicicletas que arregla, arma y cuida tu bici con repuestos de calidad.",
+      "audience": "Ciclistas urbanos y familias que usan la bici para moverse.",
+      "tone": [
+        75,
+        50,
+        80,
+        40
+      ],
+      "banned_words": [
+        "garantía eterna"
+      ],
+      "forbidden_claims": [
+        "la mejor mecánica de la ciudad"
+      ],
+      "emoji_policy": "sparse"
+    }
+  },
+  "cases": [
+    {
+      "id": "guion-01",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "nube",
+      "text": "Hoy tenemos copas de mango, vengan a probarlas.",
+      "about": "Video de la copa de mango de la tarde",
+      "product": null,
+      "seconds": 8,
+      "edge": ""
+    },
+    {
+      "id": "guion-02",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "pan",
+      "text": "",
+      "about": "Estoy sacando el pan de yuca del horno a las seis de la mañana",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": 10,
+      "edge": "campo vacío"
+    },
+    {
+      "id": "guion-03",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "luna",
+      "text": "Te cambiamos la llanta en veinte minutos mientras tomas un café.",
+      "about": "Servicio rápido de cambio de llanta",
+      "product": null,
+      "seconds": 12,
+      "edge": ""
+    },
+    {
+      "id": "guion-04",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "nube",
+      "text": "",
+      "about": "Explico cómo preparamos el helado cada mañana con fruta de verdad",
+      "product": null,
+      "seconds": 30,
+      "edge": "largo máximo, sin texto"
+    },
+    {
+      "id": "guion-05",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "pan",
+      "text": "Pasa por tu pan, hoy hay dos por uno en pan de yuca.",
+      "about": "Promoción de pan de yuca 2x1 los martes",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": 6,
+      "edge": "cifra en el texto del dueño"
+    },
+    {
+      "id": "guion-06",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "nube",
+      "text": "Visítanos, tenemos delivery y brunch de helados.",
+      "about": "Abrimos de lunes a sábado",
+      "product": null,
+      "seconds": 5,
+      "edge": "palabras en inglés en la entrada"
+    },
+    {
+      "id": "guion-07",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "luna",
+      "text": "",
+      "about": "Quiero invitar a la gente a revisar sus frenos antes de las lluvias",
+      "product": {
+        "name": "Kit de arreglo de pinchazo",
+        "category": "Repuestos",
+        "description": "Parches, pegante y palancas para cambiar una llanta."
+      },
+      "seconds": 3,
+      "edge": "muy pocos segundos"
+    },
+    {
+      "id": "guion-08",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "pan",
+      "text": "El mejor pan sin azúcar de la ciudad, solo para ti.",
+      "about": "Presentación del local",
+      "product": null,
+      "seconds": 10,
+      "edge": "afirmación prohibida en la entrada"
+    },
+    {
+      "id": "texto-01",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "nube",
+      "text": "Copa de mango",
+      "about": "Video corto de la copa",
+      "product": null,
+      "seconds": 3,
+      "edge": ""
+    },
+    {
+      "id": "texto-02",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "pan",
+      "text": "",
+      "about": "Pan de yuca saliendo del horno",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": 4,
+      "edge": "campo vacío"
+    },
+    {
+      "id": "texto-03",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "luna",
+      "text": "Revisión de frenos gratis este mes",
+      "about": "Promoción de revisión de frenos",
+      "product": null,
+      "seconds": 5,
+      "edge": ""
+    },
+    {
+      "id": "texto-04",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "nube",
+      "text": "",
+      "about": "Presentación de la heladería",
+      "product": null,
+      "seconds": 2,
+      "edge": "dos segundos: tope de 25 caracteres"
+    },
+    {
+      "id": "texto-05",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "pan",
+      "text": "Dos por uno en pan de yuca los martes",
+      "about": "Promoción del martes",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": 6,
+      "edge": "cifra en el texto del dueño"
+    },
+    {
+      "id": "texto-06",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "luna",
+      "text": "Ven a tu taller de confianza y arma la bici de tus sueños con nosotros hoy mismo",
+      "about": "Invitación general",
+      "product": null,
+      "seconds": 10,
+      "edge": "texto del dueño más largo que el límite"
+    },
+    {
+      "id": "texto-07",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "nube",
+      "text": "",
+      "about": "Abrimos todos los días desde las dos de la tarde",
+      "product": null,
+      "seconds": null,
+      "edge": "sin segundos: tope de 120"
+    },
+    {
+      "id": "texto-08",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "pan",
+      "text": "Pan fresco, light y milagroso",
+      "about": "Pan del día",
+      "product": null,
+      "seconds": 4,
+      "edge": "palabras prohibidas en la entrada"
+    },
+    {
+      "id": "caption-01",
+      "split": "dev",
+      "target": "caption",
+      "brand": "nube",
+      "text": "Copa de mango de la tarde, ven a probarla.",
+      "about": "Video de la copa de mango",
+      "product": {
+        "name": "Copa de mango",
+        "category": "Helados",
+        "description": "Helado de mango con trozos de fruta fresca y crema."
+      },
+      "seconds": null,
+      "edge": ""
+    },
+    {
+      "id": "caption-02",
+      "split": "dev",
+      "target": "caption",
+      "brand": "pan",
+      "text": "",
+      "about": "Cómo se hornea el pan de yuca por la mañana",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": null,
+      "edge": "campo vacío"
+    },
+    {
+      "id": "caption-03",
+      "split": "dev",
+      "target": "caption",
+      "brand": "luna",
+      "text": "Hoy cambiamos llantas y revisamos frenos en el taller.",
+      "about": "Un día en el taller",
+      "product": null,
+      "seconds": null,
+      "edge": ""
+    },
+    {
+      "id": "caption-04",
+      "split": "dev",
+      "target": "caption",
+      "brand": "nube",
+      "text": "",
+      "about": "Un recorrido por la heladería a la hora de la tarde",
+      "product": null,
+      "seconds": null,
+      "edge": "campo vacío, política de emojis moderada"
+    },
+    {
+      "id": "caption-05",
+      "split": "test",
+      "target": "caption",
+      "brand": "pan",
+      "text": "Dos por uno en pan de yuca los martes, ven por el tuyo.",
+      "about": "Promoción del martes",
+      "product": {
+        "name": "Pan de yuca",
+        "category": "Panadería",
+        "description": "Pan de yuca y queso, recién horneado."
+      },
+      "seconds": null,
+      "edge": "cifra en el texto del dueño"
+    },
+    {
+      "id": "caption-06",
+      "split": "test",
+      "target": "caption",
+      "brand": "luna",
+      "text": "Armamos tu bici con repuestos de calidad. Escríbenos y la tienes lista el viernes.",
+      "about": "Armado de bicis",
+      "product": null,
+      "seconds": null,
+      "edge": "día en el texto del dueño"
+    },
+    {
+      "id": "caption-07",
+      "split": "test",
+      "target": "caption",
+      "brand": "nube",
+      "text": "Heladería abierta todos los días, ven con tus amigos al brunch de helados.",
+      "about": "Abrimos a las dos de la tarde",
+      "product": null,
+      "seconds": null,
+      "edge": "inglés y hora en la entrada"
+    },
+    {
+      "id": "caption-08",
+      "split": "test",
+      "target": "caption",
+      "brand": "pan",
+      "text": "",
+      "about": "Tutorial corto de cómo guardar el pan para que dure más",
+      "product": null,
+      "seconds": null,
+      "edge": "campo vacío, sin producto"
+    }
+  ]
+}
