@@ -67,8 +67,8 @@ the ledger row (§5). Why: of the 29 ledger rows from 2026-10-25 to 2026-11-13, 
 area agents doing work with no open design (2026-10-30 selection/preview; 2026-11-06 ×5 SEO
 metadata, regression fix, alias registration, origin decoupling, post-deploy verification — a
 read; 2026-11-09 Pinterest reference; 2026-11-13 Caddy matcher), and 0 rows show a Sonnet or
-Haiku agent having to escalate (none of them existed before 2026-12-03). That is a classification from one-line notes, so treat it as `[H]`
-until rows carry the field.
+Haiku agent having to escalate (none of them existed before 2026-12-03). That is a
+classification from one-line notes, so treat it as `[H]` until rows carry the field.
 
 Small things stay in the main thread: answering from what is already loaded, a one-line config
 or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about

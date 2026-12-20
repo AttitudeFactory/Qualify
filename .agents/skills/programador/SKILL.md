@@ -34,7 +34,7 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 - The smallest change that solves the whole brief, in the style of the code next to it.
 - Code, comments and commit messages in English; client-facing strings in Spanish per
   `qualify-copy-es`.
-- Keep each file's line endings: most files here use CRLF — do not convert them.
+- Keep each file's line endings as they are; do not convert them.
 - Type hints on every signature; ruff line-length 100. New non-trivial logic gets a test (offline,
   `-m "not integration"`).
 - A migration follows `qualify-migration` (numbering against main, tenant_id + RLS, reversible).
