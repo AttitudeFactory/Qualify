@@ -79,6 +79,7 @@ def _piece(
             pipeline_version="test",
             title=title,
             parent_draft_id=parent_id,
+            part_index=1 if parent_id else None,
             created_at=created_at,
         )
         session.add(draft)

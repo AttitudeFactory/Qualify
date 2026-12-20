@@ -13,9 +13,13 @@ Galería medium today:
 
 - the piece's brief (`content_briefs.source_media_key`, `media`, `video_plan`,
   `constraints`) naming any file under the medium's folder `gallery/{tenant}/{media_id}/`
-  — Galería carousels (`gallery_piece.py` slides), video-by-parts stretches, Clip videos
-  (`clip_video_keys`): the plans that keep the R2 key as text (ADR 49 §2.6 open risk);
-- `piece_layers.base_media_ref = 'n:{media_id}'` (a layer composed over the medium).
+  — in practice the pieces «Crear publicación con estas» makes (`gallery_piece.py` slides
+  and single pieces), plus any plan that kept the original R2 key as text;
+- `piece_layers.base_media_ref = 'n:{media_id}'` (no writer yet; ready for «Usar mi foto»).
+
+NOT covered: the generator's «Elegir de tu Galería» (`Qualify/gen_gallery_pick_provider.py`)
+COPIES the medium to `t/{tenant}/uploads/gallery/<new>` and keeps no medium id, so a Clip or
+part that took a medium that way is not found. Removed parts (`part_removed_at`) do not count.
 
 A part (a Clip's AI part, a part of a video by parts) counts for its parent piece. When
 `piece_media_refs` lands, add it here so «used» means the same in both places.
@@ -42,6 +46,8 @@ BUSINESS_MEDIA_REF = "n:"
 def pieces_using(*, tenant_id: UUID, media_id: UUID) -> tuple[UUID, ...]:
     """Ids of the pieces (a part maps to its parent) that use the medium, newest first."""
     folder = gallery_media_prefix(tenant_id, media_id)  # UUIDs only: no LIKE wildcard
+    # shortcut: unindexed scan of the tenant's briefs per call; fine at today's volumes,
+    # replace with `piece_media_refs` (m-25017286) when it lands.
     brief_text = func.concat_ws(
         " ",
         ContentBrief.source_media_key,
@@ -57,7 +63,10 @@ def pieces_using(*, tenant_id: UUID, media_id: UUID) -> tuple[UUID, ...]:
         rows = session.execute(
             select(piece, func.max(ContentDraft.created_at))
             .join(ContentBrief, ContentBrief.id == ContentDraft.brief_id)
-            .where(or_(brief_text.contains(folder), ContentDraft.id.in_(in_layer)))
+            .where(
+                ContentDraft.part_removed_at.is_(None),
+                or_(brief_text.contains(folder), ContentDraft.id.in_(in_layer)),
+            )
             .group_by(piece)
             .order_by(func.max(ContentDraft.created_at).desc(), piece)
         ).all()
