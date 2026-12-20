@@ -16,7 +16,7 @@
 5. **Cero runtimes nuevos**: Python (`qualify_api.whatsapp`), Postgres (migración `0046`), el Caddy que ya enruta `/api/*`, y un worker al estilo `calendar-worker`. Sin Redis como cola, sin Node.
 6. **Reutiliza el núcleo de cuentas conectadas** (`social_connections` + `oauth_credentials` cifradas + FSM + `connection_events`) y la bandeja (`threads`/`messages`) añadiendo el canal `whatsapp` como **entidad con capacidades y estado propios**, la regla ya firmada en §6.4 del doc de integración.
 7. **Multi-tenant (otros clientes conectando su WhatsApp) es Tech Provider**: acceso avanzado a dos permisos + Embedded Signup v4. Entra en la épica P-QUA-8 como **envío 3**, con su video, cuando el flujo de Bianki funcione en producción (§7, fase 5).
-8. **Costo variable para Bianki**: servicio (responder dentro de 24 h) **gratis**; marketing/utilidad/autenticación por mensaje entregado, en COP desde 2026-04-01 (§8).
+8. **Costo variable para Bianki**: servicio (responder dentro de 24 h) **gratis hasta 1.000 mensajes al mes por número**; marketing/utilidad/autenticación por mensaje entregado, en COP desde 2026-04-01 (§8).
 9. **Cuatro verificaciones empíricas** antes de dar nada por hecho (§9.2): la primera es enviar un mensaje real desde la app en Development Mode con el token de system user.
 10. **Entregable de la fase 1 = paridad con Baileys** (recibir, responder, menú básico) para poder apagarlo; lo demás viene encima.
 
@@ -95,7 +95,7 @@ Esto es la respuesta a B0-5: WhatsApp **sí** tiene una exención equivalente a 
 ### 2.5 Precio (vigente)
 
 - **Por mensaje entregado, no por conversación**, desde el **2025-07-01**. Solo se cobran **plantillas** (marketing / utilidad / autenticación), según país del destinatario y volumen.
-- **Gratis**: todo mensaje de servicio (texto libre, media, interactivos, Flows) dentro de la **ventana de 24 h** que abre cada mensaje o llamada del usuario; las plantillas de **utilidad** dentro de esa ventana; las conversaciones iniciadas por anuncio Click-to-WhatsApp o botón de Página respondidas en 24 h (ventana de **72 h** gratis, plantillas incluidas).
+- **Gratis** (hasta 1.000 mensajes de servicio al mes por número; desde el 2026-10-01 Meta cobra los que pasen de ahí, ver [opciones-catalogo-whatsapp.md](opciones-catalogo-whatsapp.md) §2.3): todo mensaje de servicio (texto libre, media, interactivos, Flows) dentro de la **ventana de 24 h** que abre cada mensaje o llamada del usuario; las plantillas de **utilidad** dentro de esa ventana; las conversaciones iniciadas por anuncio Click-to-WhatsApp o botón de Página respondidas en 24 h (ventana de **72 h** gratis, plantillas incluidas).
 - **Colombia**: tarifas de utilidad/autenticación subieron el 2025-10-01; **moneda de facturación COP desde 2026-04-01**. Meta solo cambia precios el primer día de cada trimestre. El rate card concreto se descarga de la página de precios (§11); no se copia aquí para no congelar una cifra.
 - **Límite por usuario para marketing** (adaptativo, por lectura reciente): fallo con **error `131049`**; esperar 24 h antes de reintentar; dentro de la ventana de 24 h no cuenta. No aplica en EEE/UK/JP/KR; **no se entregan plantillas de marketing a números de EE. UU.**
 
@@ -112,7 +112,7 @@ Esto es la respuesta a B0-5: WhatsApp **sí** tiene una exención equivalente a 
 | Mensaje de bienvenida | Automatización por número | ídem | 2 |
 | Marcar leído / indicador de escritura | `mark as read`, typing | — | 1 |
 | **Plantillas** | Marketing, utilidad, autenticación; componentes header/body/footer/botones (quick reply, URL, teléfono, copiar código, **FLOW**, catálogo); parámetros con nombre | 250 → 6.000; calidad Alta/Media/Baja; pausado/deshabilitado por webhook `message_template_status_update` | 3 |
-| **Flows** | Formularios multi-pantalla nativos (Flow JSON); con o sin *endpoint* (intercambio de datos cifrado); estados Draft/Published/Throttled/Blocked/Deprecated; se envían como interactivo `type: flow` o plantilla con botón FLOW; respuesta por webhook (`nfm_reply`) | Throttled = 10 msg/h si el endpoint falla | 4 |
+| **Flows** | Formularios multi-pantalla nativos (Flow JSON); con o sin *endpoint* (intercambio de datos cifrado); estados Draft/Published/Throttled/Blocked/Deprecated; se envían como interactivo `type: flow` o plantilla con botón FLOW; respuesta por webhook (`nfm_reply`) | Throttled = 10 msg/h | Sin endpoint: ahora (WA-22 del backlog); con endpoint: parking-lot (§5.5) |
 | **Catálogo** | Mensaje de catálogo, producto único, multi-producto; requiere catálogo en Commerce Manager conectado a la WABA | body ≤1024 | 4 (ya existe `brand_products`) |
 | Perfil de negocio, QR codes | Gestión del número | — | 2 |
 | **Marketing Messages API** | Endpoint `/marketing_messages` con optimización de entrega y analítica; mismo precio | — | 3 (opcional) |
@@ -185,7 +185,7 @@ Motor **determinista** definido como **dato** (`whatsapp_menus`), ejecutado por 
 Entrada            → Nodo                      → Salida
 ice breaker /      → lista o botones           → siguiente nodo
 command /          → texto fijo + media        → cierra
-palabra clave /    → Flow (formulario)         → pedido/reserva (fase 4)
+palabra clave /    → Flow (formulario)         → pedido (WA-22, §5.5)
 primer mensaje     → handoff                   → abre hilo, asigna, pausa automatización
 ```
 
@@ -203,9 +203,14 @@ Por qué esto **no choca con ADR 21** ("respuestas autónomas fuera"): la ADR pr
 - `whatsapp_campaigns` + `whatsapp_campaign_sends`: audiencia = opt-ins vigentes filtrados; un envío por fila con estado, código de error (`131049` = usuario saturado → reintento ≥24 h), categoría de precio y costo estimado; ritmo respetando límite de par y de mensajería. Ejecuta el **worker** (`just whatsapp-worker --tenant <uuid>`, mismo patrón y misma advertencia que `calendar-worker`).
 - Marketing Messages API (`/marketing_messages`) como **segundo paso opcional**: mismo precio, optimización de entrega; no cambia el modelo de datos.
 
-### 5.5 Flows, catálogo, perfil (fase 4)
+### 5.5 Flows, catálogo, perfil
 
-- Flows sin endpoint primero (pedido simple, reserva, encuesta); con endpoint (precios en vivo) cuando haga falta, que exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
+- **Flows sin endpoint: ahora.** El pedido de Bianki como formulario de pantallas fijas, en la épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). Los tickets y su orden están en [WA-22 del backlog](backlog-modulo-whatsapp.md).
+- **Flows con endpoint: parking-lot** ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)). Precios y stock en vivo; exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
+- **Requisitos de Meta para Flows** (documentación leída el 2026-12-19):
+  - **Negocio verificado** y **calidad alta del número**: sin las dos cosas no se publica ni se envía a clientes; un borrador sí se puede mandar de prueba. La calidad se mira en WhatsApp Manager antes de publicar.
+  - **Campo `flows` del webhook** suscrito en la app, además de `messages` (en el panel revisado el 2026-10-16 no estaba, §10): por `flows` avisa Meta los cambios de estado (Published, Throttled, Blocked…) y por `messages` llega la respuesta del cliente.
+  - **WABAs ajenas:** hace falta ser **Tech Provider** ([m-24789561](https://project.larksuite.com/5h2wsx/issue/detail/24789561)). Bianki está en la WABA propia y no lo necesita. Estado de ese requisito: [arquitectura-meta-negocios-ajenos.md](arquitectura-meta-negocios-ajenos.md) §9.2.
 - Catálogo: `brand_products` + `product_media` (migración 0038) ya son el inventario; falta el **sync a un catálogo de Commerce Manager** conectado a la WABA para mandar mensajes de producto. Es un conector, no un modelo nuevo.
 - Perfil de negocio (descripción, dirección, horario, foto) editable desde Qualify.
 
@@ -289,7 +294,7 @@ Ningún runtime nuevo (sin Node, sin Lambda), Redis **no** como cola (el intake 
 
 ## 7. Fases e historias (`WA-00…WA-21`)
 
-> **Plan de ejecución (2026-10-14):** el orden operativo, los contratos técnicos por historia y las dependencias viven en [backlog-modulo-whatsapp.md](backlog-modulo-whatsapp.md), ordenado por D5 en cuatro entregas. Las tablas de abajo se conservan como referencia del alcance original; ante diferencia, manda el backlog.
+> **Plan de ejecución (2026-10-14):** el orden operativo, los contratos técnicos por historia y las dependencias viven en [backlog-modulo-whatsapp.md](backlog-modulo-whatsapp.md), ordenado por D5 en cinco entregas. Las tablas de abajo se conservan como referencia del alcance original; ante diferencia, manda el backlog.
 
 Cada fase termina con algo que Bianki **usa**. Los gates son de producción, no de laboratorio.
 
@@ -331,12 +336,14 @@ Cada fase termina con algo que Bianki **usa**. Los gates son de producción, no 
 | WA-16 | Campañas: audiencia, plantilla, programación, worker con ritmo y manejo de `131049`, costo estimado por envío en COP | Campaña de prueba a 20 contactos con reporte entregado/leído/fallido/costo |
 | WA-17 | Analítica de la WABA en la pestaña Conexión (mensajes, costo por categoría) | Coincide con WhatsApp Manager ±1 día |
 
-### Fase 4 — Flows y catálogo (semanas 6–7)
+### Fase 4 — Flows y catálogo (Flows sin endpoint, en curso desde 2026-12-18)
+
+Estos números son los de este plan: en el backlog, que es el que manda, WA-18 y WA-19 son otras historias y el Flow de pedido es **WA-22**.
 
 | # | Historia | Criterio |
 |---|---|---|
-| WA-18 | Flow de pedido sin endpoint (Flow JSON desde Qualify, publicar, enviar desde el menú, `nfm_reply` → hilo) | Un pedido real llega estructurado a la bandeja |
-| WA-19 | Flow con endpoint (precios/stock desde `brand_products`), claves cifradas en el número | Pantalla 2 trae datos en vivo |
+| WA-18 (backlog: WA-22) | **Ahora.** Flow de pedido sin endpoint (Flow JSON desde Qualify, publicar, enviar desde el menú, `nfm_reply` → hilo) | Un pedido real llega estructurado a la bandeja |
+| WA-19 (parking-lot, [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)) | Flow con endpoint (precios/stock desde `brand_products`), claves cifradas en el número | Pantalla 2 trae datos en vivo |
 | WA-20 | Sync `brand_products` → catálogo de Commerce Manager y mensajes de producto | Mensaje multi-producto con el catálogo real |
 
 ### Fase 5 — Multi-tenant (Tech Provider) — gate: fases 1–3 en producción + firma de ADR 29
@@ -351,7 +358,7 @@ Cada fase termina con algo que Bianki **usa**. Los gates son de producción, no 
 
 | Concepto | Costo | Nota |
 |---|---|---|
-| Atender chats (servicio, dentro de 24 h), menús, Flows, media | **0** | Todo lo que el bot Baileys hace hoy sigue siendo gratis |
+| Atender chats (servicio, dentro de 24 h), menús, Flows, media | **0** hasta 1.000 mensajes al mes por número | Desde el 2026-10-01 Meta cobra los que pasen de ahí (§2.5) |
 | Plantilla de utilidad (confirmación de pedido, aviso) | por mensaje, tarifa Colombia; **0 dentro de la ventana** | Preferir enviarla como respuesta dentro de ventana |
 | Plantilla de marketing | por mensaje, tarifa Colombia (la más alta de las tres) | Sujeta al límite por usuario |
 | Número | el que cueste la línea si es nueva; virtual permitido | — |
