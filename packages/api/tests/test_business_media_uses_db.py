@@ -55,6 +55,7 @@ def _piece(
     created_at: datetime,
     media: dict | None = None,
     parent_id: UUID | None = None,
+    removed_at: datetime | None = None,
 ) -> UUID:
     with tenant_session(tenant_id) as session:
         brief = creative.ContentBrief(
@@ -80,6 +81,7 @@ def _piece(
             title=title,
             parent_draft_id=parent_id,
             part_index=1 if parent_id else None,
+            part_removed_at=removed_at,
             created_at=created_at,
         )
         session.add(draft)
@@ -136,7 +138,7 @@ def test_another_tenants_medium_is_invisible() -> None:
 
 def test_a_part_counts_for_its_piece_and_a_layer_ref_counts() -> None:
     brand = _brand(TENANT_A)
-    clip_video, layered = uuid4(), uuid4()
+    clip_video, layered, removed = uuid4(), uuid4(), uuid4()
     root = _piece(TENANT_A, brand, title="Clip", created_at=T0)
     _piece(
         TENANT_A,
@@ -147,6 +149,16 @@ def test_a_part_counts_for_its_piece_and_a_layer_ref_counts() -> None:
         media={"parts": [{"media_key": f"gallery/{TENANT_A}/{clip_video}/video.mp4"}]},
     )
     assert pieces_using(tenant_id=TENANT_A, media_id=clip_video) == (root,)
+    _piece(
+        TENANT_A,
+        brand,
+        title="Parte quitada",
+        created_at=T0,
+        parent_id=_piece(TENANT_A, brand, title="Otro clip", created_at=T0),
+        removed_at=T0,
+        media={"parts": [{"media_key": f"gallery/{TENANT_A}/{removed}/video.mp4"}]},
+    )
+    assert pieces_using(tenant_id=TENANT_A, media_id=removed) == ()
 
     piece = _piece(TENANT_A, brand, title="Con capa", created_at=T0)
     version_id = uuid4()
