@@ -780,6 +780,7 @@ class CatalogGalleryState(rx.State):
     @rx.event
     def set_tag_input(self, value: str) -> None:
         self.tag_input = str(value)
+        self.tag_error = ""
 
     @rx.event
     def add_tag(self, _event: Any = None) -> None:
