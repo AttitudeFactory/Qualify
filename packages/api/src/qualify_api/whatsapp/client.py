@@ -30,6 +30,12 @@ never carries a token, a response body or a user's text.
 - `get_waba_analytics` → `GET /{WABA_ID}?fields=analytics.start().end().granularity()…`
   and `get_pricing_analytics` → `GET /{WABA_ID}?fields=currency,pricing_analytics.…`
   (WA-21; the only WABA-level calls here, so they take `waba_id` explicitly)
+- `create_flow` → `POST /{WABA_ID}/flows`; `upload_flow_json` → `POST /{FLOW_ID}/assets`
+  (multipart); `publish_flow` → `POST /{FLOW_ID}/publish`; `deprecate_flow` →
+  `POST /{FLOW_ID}/deprecate` (m-25362554, WhatsApp Flows without an endpoint). Sending a
+  Flow needs no method: `build_flow_body` builds the `interactive` body and the outbox
+  posts it through `send_payload`. `create_flow` shares the `waba_id` guard of the
+  templates.
 
 ## Evidence status
 
@@ -149,8 +155,27 @@ TEMPLATE_LIST_PAGE_SIZE: Final = 100
 MAX_TEMPLATE_LIST_PAGES: Final = 70  # 6,000 templates (the verified-WABA cap) / 100 + slack
 _TEMPLATE_NAME_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
+# WhatsApp Flows (guides/flowsapi + guides/sendingaflow, read 2026-12-19).
+FLOW_CATEGORIES: Final = (
+    "SIGN_UP",
+    "SIGN_IN",
+    "APPOINTMENT_BOOKING",
+    "LEAD_GENERATION",
+    "CONTACT_US",
+    "CUSTOMER_SUPPORT",
+    "SURVEY",
+    "OTHER",
+)
+FLOW_MESSAGE_VERSION: Final = "3"
+# Meta advises at most 30 characters and no emoji for the button; we enforce both.
+MAX_FLOW_CTA_CHARS: Final = 30
+# `POST /{FLOW_ID}/assets`: the JSON file is application/json, 10 MB at most.
+MAX_FLOW_JSON_BYTES: Final = 10 * 1024 * 1024
+
 MediaKind = Literal["image", "video", "document", "audio"]
 QrImageFormat = Literal["PNG", "SVG"]
+# `mode` of a Flow message: a DRAFT Flow is only sendable with "draft" (to test it).
+FlowMode = Literal["draft", "published"]
 
 # WABA analytics (whatsapp/analytics, read 2026-10-14). The page spells the SAME
 # granularity two ways: `analytics` takes `DAY`/`MONTH` (and `HALF_HOUR`), while
@@ -352,6 +377,15 @@ class TemplateCreateResult:
 
 
 @dataclass(frozen=True)
+class FlowCreateResult:
+    """[DOC] `POST /{WABA_ID}/flows` → `{id, success, validation_errors[]}`. `id` is Meta's
+    Flow id; `validation_errors` are Meta's own items verbatim (dicts)."""
+
+    id: str
+    validation_errors: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class TemplateInfo:
     """One template as `GET /{WABA_ID}/message_templates` lists it. `category` is
     lowercased; `quality` is the score string (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`) or
@@ -529,6 +563,27 @@ class WhatsAppClient(Protocol):
 
     async def delete_template(self, waba_id: str, name: str) -> None: ...
 
+    # -- WhatsApp Flows (m-25362554) --
+
+    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
+        """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`."""
+        ...
+
+    async def upload_flow_json(
+        self, flow_id: str, flow_json: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Upload the Flow JSON of a DRAFT; returns Meta's `validation_errors` (empty when
+        the JSON is valid)."""
+        ...
+
+    async def publish_flow(self, flow_id: str) -> None:
+        """DRAFT → PUBLISHED. Meta refuses (code 139002) while there are validation errors."""
+        ...
+
+    async def deprecate_flow(self, flow_id: str) -> None:
+        """PUBLISHED → DEPRECATED (Meta refuses another status with code 139003)."""
+        ...
+
     # -- WABA analytics (WA-21) --
 
     async def get_waba_analytics(
@@ -641,6 +696,31 @@ def _validate_list(body: str, button_label: str, sections: Sequence[ListSection]
             row_ids.append(row.id)
     if len(set(row_ids)) != len(row_ids):
         raise ValueError("row ids must be unique across sections")
+
+
+def _validate_flow_message(
+    body: str,
+    *,
+    flow_id: str,
+    flow_cta: str,
+    flow_token: str,
+    mode: str,
+    header: str | None,
+    footer: str | None,
+) -> None:
+    # Meta documents no body limit for `type: flow`: the stricter interactive one pinned
+    # above applies, and the shared header/footer 60.
+    _require_len(body, name="flow body", max_chars=MAX_BUTTONS_BODY_CHARS)
+    _validate_header_footer(header, footer)
+    _require_len(flow_cta, name="flow cta", max_chars=MAX_FLOW_CTA_CHARS)
+    if _contains_emoji(flow_cta):
+        raise ValueError("flow cta does not support emoji")
+    if not flow_id:
+        raise ValueError("flow_id must not be empty")
+    if not flow_token:
+        raise ValueError("flow_token must not be empty")
+    if mode not in ("draft", "published"):
+        raise ValueError("flow mode must be draft or published")
 
 
 def _validate_media(
@@ -814,6 +894,53 @@ def build_list_body(
         "type": "list",
         "body": {"text": body},
         "action": {"button": button_label, "sections": wire_sections},
+    }
+    if header is not None:
+        interactive["header"] = {"type": "text", "text": header}
+    if footer is not None:
+        interactive["footer"] = {"text": footer}
+    return {**_envelope(to, "interactive"), "interactive": interactive}
+
+
+def build_flow_body(
+    to: str,
+    body: str,
+    *,
+    flow_id: str,
+    flow_cta: str,
+    flow_token: str,
+    mode: FlowMode,
+    header: str | None = None,
+    footer: str | None = None,
+) -> dict[str, Any]:
+    """[DOC] guides/sendingaflow (read 2026-12-19): `interactive{type:'flow', header?{type:
+    'text', text}, body{text}, footer?{text}, action{name:'flow', parameters{
+    flow_message_version:'3', flow_token, flow_id, flow_cta, flow_action:'navigate',
+    mode}}}`. `flow_action_payload` is omitted: for `navigate` Meta opens the first entry
+    screen. `mode:'draft'` sends a DRAFT Flow (only to test it)."""
+    _validate_flow_message(
+        body,
+        flow_id=flow_id,
+        flow_cta=flow_cta,
+        flow_token=flow_token,
+        mode=mode,
+        header=header,
+        footer=footer,
+    )
+    interactive: dict[str, Any] = {
+        "type": "flow",
+        "body": {"text": body},
+        "action": {
+            "name": "flow",
+            "parameters": {
+                "flow_message_version": FLOW_MESSAGE_VERSION,
+                "flow_token": flow_token,
+                "flow_id": flow_id,
+                "flow_cta": flow_cta,
+                "flow_action": "navigate",
+                "mode": mode,
+            },
+        },
     }
     if header is not None:
         interactive["header"] = {"type": "text", "text": header}
@@ -1641,12 +1768,15 @@ class HttpWhatsAppClient:
 
     # -- message templates (WA-18) -------------------------------------------------------
 
-    def _templates_url(self, waba_id: str) -> str:
+    def _check_waba(self, waba_id: str) -> str:
         if not waba_id:
             raise ValueError("waba_id must not be empty")
         if self._waba_id is not None and waba_id != self._waba_id:
             raise ValueError("waba_id does not match the WABA this client was built for")
-        return self._url(f"{waba_id}/message_templates")
+        return waba_id
+
+    def _templates_url(self, waba_id: str) -> str:
+        return self._url(f"{self._check_waba(waba_id)}/message_templates")
 
     async def list_templates(self, waba_id: str) -> list[TemplateInfo]:
         url = self._templates_url(waba_id)
@@ -1690,6 +1820,50 @@ class HttpWhatsAppClient:
             ) from exc
         _raise_for_status(response, "delete_template")
         _parse_success(_json_object(response, "delete_template"), "delete_template")
+
+    # -- WhatsApp Flows (m-25362554) -----------------------------------------------------
+
+    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
+        body = build_flow_create_body(name, category)
+        payload = await self._post_json(
+            self._url(f"{self._check_waba(waba_id)}/flows"), body, "create_flow"
+        )
+        return _parse_flow_create(payload)
+
+    async def upload_flow_json(
+        self, flow_id: str, flow_json: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Multipart `file` (application/json) + `name=flow.json` + `asset_type=FLOW_JSON`.
+        Meta answers 200 with `validation_errors` when the JSON is invalid: they are
+        returned, not raised — the caller shows them."""
+        url = self._url(f"{_flow_path_id(flow_id)}/assets")
+        content = _flow_json_bytes(flow_json)
+        try:
+            response = await self._graph.post(
+                url,
+                data={"name": "flow.json", "asset_type": "FLOW_JSON"},
+                files={"file": ("flow.json", content, "application/json")},
+            )
+        except httpx.TransportError as exc:
+            raise WhatsAppApiError(
+                "transport failure during upload_flow_json", is_transport=True
+            ) from exc
+        _raise_for_status(response, "upload_flow_json")
+        payload = _json_object(response, "upload_flow_json")
+        _parse_success(payload, "upload_flow_json")
+        return _parse_validation_errors(payload)
+
+    async def publish_flow(self, flow_id: str) -> None:
+        payload = await self._post_json(
+            self._url(f"{_flow_path_id(flow_id)}/publish"), {}, "publish_flow"
+        )
+        _parse_success(payload, "publish_flow")
+
+    async def deprecate_flow(self, flow_id: str) -> None:
+        payload = await self._post_json(
+            self._url(f"{_flow_path_id(flow_id)}/deprecate"), {}, "deprecate_flow"
+        )
+        _parse_success(payload, "deprecate_flow")
 
     # -- WABA analytics (WA-21) ----------------------------------------------------------
 
@@ -1825,6 +1999,56 @@ def _parse_template_list(payload: dict[str, Any]) -> tuple[list[TemplateInfo], s
         if isinstance(cursors, dict):
             after = _opt_str(cursors.get("after"))
     return out, after
+
+
+# ======================================================================================
+# WhatsApp Flows (m-25362554): builders and parsers
+# ======================================================================================
+
+
+def build_flow_create_body(name: str, category: str) -> dict[str, Any]:
+    """[DOC] guides/flowsapi: `POST /{WABA_ID}/flows` JSON `{name, categories[]}`. No name
+    length limit is documented, so only blank is refused."""
+    if not name.strip():
+        raise ValueError("flow name must not be empty")
+    if category not in FLOW_CATEGORIES:
+        raise ValueError(f"flow category must be one of {FLOW_CATEGORIES}")
+    return {"name": name, "categories": [category]}
+
+
+def _flow_path_id(flow_id: str) -> str:
+    """A Flow id goes into a URL path: digits only (`isascii` because `isdigit` admits
+    other scripts' digits)."""
+    if not flow_id or not flow_id.isascii() or not flow_id.isdigit():
+        raise ValueError("flow_id must be a numeric Meta Flow id")
+    return flow_id
+
+
+def _flow_json_bytes(flow_json: dict[str, Any]) -> bytes:
+    if not isinstance(flow_json, dict) or not flow_json:
+        raise ValueError("flow_json must be a non-empty object")
+    content = json.dumps(flow_json, ensure_ascii=False).encode("utf-8")
+    if len(content) > MAX_FLOW_JSON_BYTES:
+        raise ValueError(f"flow JSON exceeds {MAX_FLOW_JSON_BYTES} bytes")
+    return content
+
+
+def _parse_validation_errors(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """[DOC] guides/flowsapi: `validation_errors[{error, error_type, message, line_start,
+    …, pointers[]}]`. Missing or malformed → `[]`; a non-object item is skipped."""
+    items = payload.get("validation_errors")
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict)]
+
+
+def _parse_flow_create(payload: dict[str, Any]) -> FlowCreateResult:
+    """[DOC] guides/flowsapi: `{"id": "<FLOW_ID>", "success": true, "validation_errors": []}`."""
+    _parse_success(payload, "create_flow")
+    flow_id = _opt_str(payload.get("id"))
+    if not flow_id:
+        raise WhatsAppApiError("create_flow response carried no id")
+    return FlowCreateResult(id=flow_id, validation_errors=_parse_validation_errors(payload))
 
 
 def _json_object(response: httpx.Response, what: str) -> dict[str, Any]:
