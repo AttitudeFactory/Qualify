@@ -244,7 +244,9 @@ def _draft_elements(draft: TicketDraft) -> list[dict[str, Any]]:
     ]
 
 
-def draft_card(draft: TicketDraft, *, note: str = "") -> dict[str, Any]:
+def draft_card(
+    draft: TicketDraft, *, note: str = "", title: str = "Borrador de ticket"
+) -> dict[str, Any]:
     elements = _draft_elements(draft)
     if note:
         elements.append({"tag": "div", "text": {"tag": "lark_md", "content": note}})
@@ -267,11 +269,13 @@ def draft_card(draft: TicketDraft, *, note: str = "") -> dict[str, Any]:
             ],
         }
     )
-    return _card("Borrador de ticket", "blue", elements)
+    return _card(title, "blue", elements)
 
 
 def creating_card(draft: TicketDraft) -> dict[str, Any]:
-    return _card("Creando el ticket…", "wathet", _draft_elements(draft))
+    """Keeps the buttons: if the job is lost (restart), «Crear» works again once the
+    short claim expires; until then a click only gets the «ya se creó» toast."""
+    return draft_card(draft, title="Creando el ticket…")
 
 
 def created_card(draft: TicketDraft, work_item_id: int) -> dict[str, Any]:

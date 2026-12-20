@@ -272,9 +272,9 @@ class LarkTicketBot:
             self._claims.release(key)
             self._safe_update(message_id, draft_card(draft, note=CREATE_FAILED_NOTE))
             return
-        self._claims.keep(key, CARD_TTL_SECONDS)
         logger.info("larkbot: created m-%s from card %s", work_item_id, message_id)
         self._safe_update(message_id, created_card(draft, work_item_id))
+        self._claims.keep(key, CARD_TTL_SECONDS)
 
     def _safe_update(self, message_id: str, card: Mapping[str, Any]) -> None:
         try:

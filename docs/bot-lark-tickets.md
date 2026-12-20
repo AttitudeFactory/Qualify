@@ -41,7 +41,8 @@ No se edita el borrador campo por campo: si no sirve, se descarta y se escribe o
 - **Sin repetidos:** el `event_id` de Lark y el id de la tarjeta se reservan en Redis
   (`SET NX` con caducidad). Dos clics en «Crear», o «Crear» después de «Descartar», crean
   como mucho un ticket. Si Meegle falla, la tarjeta vuelve con los botones para reintentar;
-  si el proceso se reinicia mientras crea, el borrador queda libre otra vez a los 10 minutos.
+  si el proceso se reinicia mientras crea, la tarjeta conserva los botones y «Crear» vuelve a
+  funcionar a los 10 minutos.
 - **Costo:** una llamada a Claude por mensaje, anotada «sin negocio» con la función
   `lark-ticket-bot`.
 
