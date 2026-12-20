@@ -127,6 +127,15 @@ Forma de la tabla (la escribe CM-1 con `qualify-migration`):
 - `tenant_id` + `ENABLE` + `FORCE ROW LEVEL SECURITY` + política `NULLIF(current_setting(
   'app.tenant_id', true), '')::uuid` en la misma revisión; grants como `product_media`; toda lectura
   filtra `deleted_at IS NULL`.
+- **Nombre, descripción y etiquetas** (`0197`, m-25264111, épica m-25264110): `title text`,
+  `description text` y `tags text[]` (índice GIN `ix_business_media_tags`), los tres `NOT NULL`
+  con valor vacío por defecto. Un `title` vacío significa «sin nombre todavía»: el servicio
+  muestra entonces el nombre del archivo sin su extensión, por eso ninguna fila se rellena en la
+  migración. `update_business_media` guarda los tres a la vez: nombre hasta 120 caracteres,
+  descripción hasta 1000, hasta 20 etiquetas de hasta 40 (en minúsculas, sin «#» al inicio ni repetidas); si algo
+  pasa el límite se rechaza con un texto en español, nunca se recorta. Al cortar un video (CM-3)
+  el original se borra, así que cada parte hereda `description` y `tags` y recibe como `title`
+  «<nombre mostrado> (parte N)», acortando el nombre para que quepa en 120.
 - `object_key` y `poster_key` entran en `_PROTECTED_KEYS` de `connections/purge.py` (la lista que
   usa la purga de conexiones de `0106`).
 
