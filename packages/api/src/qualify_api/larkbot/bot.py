@@ -288,19 +288,13 @@ def production_bot() -> LarkTicketBot:
     import redis  # noqa: PLC0415 — importing this module never needs a Redis
 
     from qualify_api.config import redis_url  # noqa: PLC0415
-    from qualify_api.meegle.client import MeegleClient  # noqa: PLC0415
-    from qualify_api.meegle.settings import MeegleSettings  # noqa: PLC0415
+    from qualify_api.meegle.issue_create import production_issue_creator  # noqa: PLC0415
 
     settings = LarkBotSettings.from_env()
-    meegle = MeegleClient(MeegleSettings.from_env())
+    create = production_issue_creator(work_item_type=ISSUE_TYPE, template_id=ISSUE_TEMPLATE_ID)
 
     def create_issue(draft: TicketDraft) -> int:
-        return meegle.create_workitem(
-            work_item_type=ISSUE_TYPE,
-            template_id=ISSUE_TEMPLATE_ID,
-            name=draft.title,
-            field_value_pairs=issue_fields(draft, settings.reporter_user_key),
-        )
+        return create(draft.title, issue_fields(draft, settings.reporter_user_key))
 
     return LarkTicketBot(
         settings,
