@@ -2278,9 +2278,11 @@ async def test_mejorar_passes_the_user_and_a_key_a_tap_and_shows_the_cap_texts(
     assert "30 mejoras" in state.context_enhance_error and not state.context_enhancing
     await CreativeState.enhance_context.fn(_Proxy(state))
     assert state.context_enhance_error == context_ai.REFUSAL_TEXT[context_ai.BUDGET_CAP]
+    assert not state.context_enhancing
     state.context_enhance_error = ""
     await CreativeState.enhance_context.fn(_Proxy(state))
     assert state.context_enhance_error == ""  # a repeated tap shows nothing new
+    assert not state.context_enhancing  # and gives the button back
     assert state.brief_topic == "smash doble con papas" and not state.context_versions
     assert {u for u, _ in sent} == {user}
     assert len({key for _, key in sent}) == 3 and all(key for _, key in sent)

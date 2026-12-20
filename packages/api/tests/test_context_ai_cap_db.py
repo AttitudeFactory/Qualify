@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from qualify_shared.db.admin import admin_session
@@ -61,7 +61,7 @@ def _reserve(tenant: UUID, brand: UUID, tap: str | None = None) -> Reserved:
     return ca.postgres_context_ledger().reserve(
         tenant_id=tenant,
         brand_id=brand,
-        subject_key=ca.SUBJECT_KEY,
+        subject_key=uuid5(ca.SUBJECT_KEY, str(tenant)),
         event_id=ca.usage_event_id(tenant, tap or str(uuid4())),
         bound_usd=BOUND,
         now=datetime.now(UTC),

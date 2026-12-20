@@ -133,8 +133,7 @@ def test_the_31st_press_of_the_day_is_refused_and_the_model_is_not_called() -> N
         press(client, book, "tap-31")
     assert refused.value.code == ca.DAILY_CAP
     assert refused.value.owner_message == (
-        "Hoy ya pediste 30 mejoras para tus textos, que es lo máximo por día. "
-        "Puedes crear con tu texto o pedir más mañana."
+        "Ya usaste tus 30 mejoras de hoy. Crea con tu texto tal como está o pide más mañana."
     )
     assert len(client.messages.calls) == 30  # nothing was sent
 
@@ -165,7 +164,8 @@ def test_the_brands_monthly_dollar_cap_refuses_before_the_call() -> None:
         press(client, book, "tap-1")
     assert refused.value.code == ca.BUDGET_CAP
     assert refused.value.owner_message == (
-        "Este mes ya no podemos mejorar tus textos. Puedes crear con tu texto tal como está."
+        "Por ahora no podemos mejorar más textos. "
+        "Crea con tu texto tal como está; tu pieza sigue igual."
     )
     assert client.messages.calls == [] and book.rows == {}
 

@@ -630,7 +630,8 @@ USAGE_UNIT: Final = "context_enhancement"
 RELEASED_UNIT: Final = "context_enhancement_released"
 LOCK_SPACE: Final = "context_enhance"
 SUBJECT_LOCK_SPACE: Final = "context_enhance_subject"
-#: The fixed subject of every press and the cap per subject that never binds.
+#: The subject of a business's presses is `uuid5(SUBJECT_KEY, tenant_id)` (one lock queue a
+#: business, not one for all); the cap per subject never binds.
 SUBJECT_KEY: Final = UUID("2d6a51c4-8b1e-4f0a-9c33-253673650001")
 _NO_SUBJECT_CAP: Final = 1_000_000_000
 REQUEST_KEY_MAX: Final = 100
@@ -643,11 +644,12 @@ REPEATED: Final = "enhance_repeated"
 #: What the owner reads (`qualify-copy-es`); a repeated press shows nothing new.
 REFUSAL_TEXT: Final[Mapping[str, str]] = {
     DAILY_CAP: (
-        f"Hoy ya pediste {BUSINESS_DAILY_ENHANCEMENTS} mejoras para tus textos, que es lo "
-        "máximo por día. Puedes crear con tu texto o pedir más mañana."
+        f"Ya usaste tus {BUSINESS_DAILY_ENHANCEMENTS} mejoras de hoy. Crea con tu texto tal "
+        "como está o pide más mañana."
     ),
     BUDGET_CAP: (
-        "Este mes ya no podemos mejorar tus textos. Puedes crear con tu texto tal como está."
+        "Por ahora no podemos mejorar más textos. Crea con tu texto tal como está; tu pieza "
+        "sigue igual."
     ),
     REPEATED: "",
 }
@@ -760,7 +762,7 @@ def enhance_context_capped(
         ledger.reserve(
             tenant_id=tenant_id,
             brand_id=brand_id,
-            subject_key=SUBJECT_KEY,
+            subject_key=uuid5(SUBJECT_KEY, str(tenant_id)),
             event_id=event_id,
             bound_usd=reservation_usd(data, kit),
             now=clock(),

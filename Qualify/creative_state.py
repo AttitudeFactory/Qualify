@@ -18784,10 +18784,9 @@ class CreativeState(rx.State):
                 # the cap said no (m-25367365) and the model was not called; a repeated tap
                 # shows nothing new: the run already in progress keeps the button
                 logger.info("context enhancement refused: %s", exc.code)
-                if exc.owner_message:
-                    async with self:
-                        if self._own_enhance(token):
-                            self.context_enhance_error = exc.owner_message
+                async with self:
+                    if self._own_enhance(token):
+                        self.context_enhance_error = exc.owner_message
                 return
             except ContextNoUsableVersion as exc:
                 # every version was dropped (a scene that showed text): the field stays,
