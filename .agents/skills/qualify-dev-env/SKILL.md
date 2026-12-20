@@ -24,8 +24,8 @@ just seed         # the two real tenants, via admin_session()
 just test         # uv run pytest -m "not integration"  — mirrors CI
 just test-db      # only the tests needing the compose Postgres/Redis
 just lint / fmt   # ruff check . / ruff format .
-just ci-lint      # the lint steps of the CI `test` job (ruff check + format --check), no sync
-just ci-test      # the offline-tests step of the CI `test` job: offline tests + coverage per package
+just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
+just ci-test      # the CI `offline` shards in one process: offline tests + coverage per package
 just audit        # pip-audit over the lock + npm audit (packages/render) — informational
 just down         # docker compose down -v — DROPS the pgdata volume
 just calendar-tick --tenant <uuid>     # QUA-111: one Planificador tick — PUBLISHES FOR REAL

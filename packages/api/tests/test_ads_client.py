@@ -615,6 +615,7 @@ async def test_http_debug_logs_and_logged_platform_error_redact_credentials(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     secret = "test-credential-that-must-not-escape"
+    caplog.set_level(logging.DEBUG, logger="httpx")  # importing the app quiets it
     replies = [{"id": "4"}, {"error": {"code": 190, "message": secret}}]
     with caplog.at_level(logging.DEBUG):
         async with httpx.AsyncClient(
