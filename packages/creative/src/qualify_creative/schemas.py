@@ -993,6 +993,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13: `VideoTextLayoutId` — an ADR 49 design or `shadow` («Sin fondo»).
     layout_id: VideoTextLayoutId | None = None
     layout_version: int | None = Field(default=None, ge=1)
+    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
+    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
+    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
+    suggested: bool = False
+    prompt_version: str | None = Field(default=None, max_length=60)
     #: EF-05: the fade in the owner chose (`VIDEO_TEXT_FADE_MIN_S`-`VIDEO_TEXT_FADE_MAX_S`);
     #: a stored text without it reads as `VIDEO_TEXT_FADE_DEFAULT_S`. ED-13: how long its
     #: entrance and its exit take («Tarda en entrar y salir»; «Letra por letra» times its own).
@@ -1002,11 +1007,6 @@ class VideoTextLayer(BaseModel):
     #: ED-13 (m-25029108): how it enters and leaves. Defaults = a text stored before them.
     motion_in: VideoTextMotionIn = "fade"
     motion_out: VideoTextMotionOut = "none"
-    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
-    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
-    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
-    suggested: bool = False
-    prompt_version: str | None = Field(default=None, max_length=60)
     #: ED-13 (m-25029108; Deivid, 2026-11-23): the colour the owner picked for «Franja» /
     #: «Recuadro de tu color» (`VIDEO_TEXT_BOX_COLOR_PATTERN`); None = that background's
     #: default. Ignored with `scrim`/`shadow`. Not serialized while None, so a stored text
