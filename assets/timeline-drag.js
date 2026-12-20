@@ -988,7 +988,7 @@
         min: t.min,
         max: t.max,
         step: t.step,
-        cap: t.cap,
+        cap: t.cap, // an avatar's handle reaches 30 s; a part's, 10
         made: t.made,
       });
     }
@@ -1273,6 +1273,8 @@
         t.made = secs.made ? secs.made[edge] : undefined;
         t.madeAll = secs.made ? secs.made.all : undefined;
         t.words = parseSecs(root.getAttribute("data-tl-secs-words")) || {};
+        // an avatar's own words (its bubble, its 30 s) come with the handle itself
+        if (secs.words) t.words = secs.words;
         t.start = parseFloat(block.getAttribute("data-tl-start")) || 0;
         t.hit = "";
         // D9 P1 = B: the START handle moves the border with the block before it (`edge`:

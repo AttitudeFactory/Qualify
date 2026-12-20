@@ -924,6 +924,8 @@ def _inside(span: Sequence[float], total: float | None) -> tuple[float, float] |
 #: docs/design-system.md §5.10.1) — the timeline's kind; its recipe stretch is
 #: `contract.AI_PART_KIND` (`ai_block_vm.timeline_items` builds it).
 AI_BLOCK_KIND = "ai"
+#: m-25112921: an avatar on «Fotos y videos» (`clip_avatar_vm.KIND`).
+AVATAR_BLOCK_KIND = "avatar"
 
 
 def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.SourceSegment, ...]:
@@ -935,6 +937,18 @@ def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.S
     for item in media:
         key = str(item.get("key") or "")
         if not key:
+            continue
+        if item.get("kind") == AVATAR_BLOCK_KIND:
+            # m-25112921: an avatar — a stretch at the seconds its bars give it, at ×1, of
+            # a placeholder key no file has (`clip_avatar_vm.split_segments` takes it out
+            # again at «Crear»); the server checks the same timeline (`virtual_brief`)
+            seconds = round(float(item.get("src_end") or 0.0), 2)  # type: ignore[arg-type]
+            if seconds > 0:
+                out.append(
+                    contract.SourceSegment(
+                        key, 0.0, seconds, 1.0, 0, "video", _joined_in(item, bool(out))
+                    )
+                )
             continue
         if item.get("kind") == AI_BLOCK_KIND:
             # ED-07 (m-25026638): a «parte con IA» — its entry of `media.ai_parts`
@@ -1217,6 +1231,8 @@ EDITOR_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "effect": ((REMOVE, "trash-2"),),
     # ED-07: a «parte con IA» — its panel holds the rest (mode, words, seconds…)
     AI_BLOCK_KIND: ((REMOVE, "trash-2"),),
+    # m-25112921: an avatar — its panel holds who speaks, what it says and its seconds
+    AVATAR_BLOCK_KIND: ((REMOVE, "trash-2"),),
     # m-25142725: a reference — «Quitar» on the bar, without asking (free to put back)
     "refphoto": ((REMOVE, "trash-2"),),
     "refvideo": ((REMOVE, "trash-2"),),
@@ -1707,7 +1723,13 @@ def block_slug(
     kind and its number as the owner reads it («Video 2 de 3» is `video-2`). ED-07: a
     «parte con IA» is `parte-ia-1`, counted among the AI parts only, as its name."""
     ai = 0
+    avatars = 0
     for n, item in enumerate(media, start=1):
+        if item.get("kind") == AVATAR_BLOCK_KIND:
+            avatars += 1
+            if item.get("id") == block_id:
+                return f"avatar-{avatars}"
+            continue
         if item.get("kind") == AI_BLOCK_KIND:
             ai += 1
             if item.get("id") == block_id:

@@ -37,6 +37,7 @@ from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
+from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.context_ai import (
     PREVIOUS_VERSIONS_SENT,
     PROPOSAL_MAX_CHARS,
@@ -58,6 +59,7 @@ from qualify_api.creative.parts import (
 )
 from qualify_api.creative.placement_ai import placement_enabled
 from qualify_api.creative.plan_blocks import ClipBlocks
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
     ApprovalBlocked,
@@ -106,6 +108,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import (
     ai_block_vm,
+    clip_avatar_vm,
     clip_editor_vm,
     clip_gallery_vm,
     clip_joins_vm,
@@ -172,6 +175,8 @@ from .creative_provider import (
     cancel_draft_queue,
     catalog_products,
     clip_ai_parts_read,
+    clip_avatar_kinds,
+    clip_avatar_reads,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -202,6 +207,7 @@ from .creative_provider import (
     route_options_for,
     save_kit,
     submit_brief,
+    submit_clip_blocks_brief,
     submit_parts_brief,
     template_blocker,
     trim_clip_ai_part,
@@ -2092,6 +2098,19 @@ class CreativeState(rx.State):
     #: (`ai_block_vm`). Only with `QUALIFY_CLIP_AI_PARTS` on and «Arma tu video» shown;
     #: kept at once, no «Deshacer». Always a new list.
     clip_ai_parts: list[dict[str, Any]] = []
+    #: m-25112921 (PR A): the Clip's avatars, each `{uid, kind, script, prompt, voice, brand,
+    #: image_key, rights, seconds}` as strings (`clip_avatar_vm.new_entry`); each one's place
+    #: in `clip_sequence` is its token `avatar-plan/<uid>`. Only «Arma tu video» shown and a
+    #: kind of avatar on; `seconds` is the SCREEN's (the bars; never sent). Always a new list.
+    clip_avatars: list[dict[str, str]] = []
+    #: What «Crear» may read of avatars before it asks the server — today's count and cap and
+    #: the brand's own avatar — read once when the timeline mounts, and only with a kind on.
+    _clip_avatar_used: int = 0
+    _clip_avatar_cap: int = 0
+    _clip_avatar_brand_ready: bool = False
+    _clip_avatar_read: bool = False
+    #: the seconds an avatar's bar had when a key began to move it (Escape gives them back)
+    _clip_avatar_secs_before: dict[str, int] = {}
     #: m-25142725: the reference tracks under «Fotos y videos» — each item a block of
     #: «Fotos / Videos / Audios de referencia» (`clip_refs_vm`). Only with the AI parts on;
     #: kept at once, as every change. Always a new list.
@@ -3411,8 +3430,10 @@ class CreativeState(rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
-            if self._clip_ai_create_off():
-                return True  # ED-07: AI parts are not created until PR 2 (its reason beside)
+            if self._clip_ai_create_off() or self._clip_blocks_queue_off():
+                return (
+                    True  # the generation queue is off for AI parts or avatars (its reason beside)
+                )
             return self.gen_exhausted != ""
         # UI-2: «Siguiente» waits for the reel's analysis (or for a way forward);
         # ED-13: on «Arma tu video», for texts that can be made (criterion 3)
@@ -3445,6 +3466,8 @@ class CreativeState(rx.State):
             return CAROUSEL_TOO_MANY
         if self.gen_is_last_view and self._clip_refs_over():
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
+        if self.gen_is_last_view and self._clip_blocks_queue_off():
+            return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -7236,16 +7259,37 @@ class CreativeState(rx.State):
             return []
         return [ai_block_vm.token(str(p["uid"])) for p in self.clip_ai_parts]
 
+    def _clip_avatar_on(self) -> bool:
+        """«Avatar» on the Clip's timeline: «Arma tu video» shown and at least one kind of
+        avatar on (its switches, read now as the server reads them — `clip_avatar_kinds`,
+        free). Without it nothing of avatars is read, shown or sent."""
+        return self.clip_editor_shown and any(clip_avatar_kinds().values())
+
+    def _clip_avatar_entries(self) -> list[dict[str, str]]:
+        """The avatars that are on the timeline ([] off the switches)."""
+        if not self.clip_avatars or not self._clip_avatar_on():
+            return []
+        return [dict(e) for e in self.clip_avatars]
+
+    def _clip_avatar_tokens(self) -> list[str]:
+        """The tokens of the avatars on the timeline, in the order the list holds them."""
+        return [clip_avatar_vm.token_of(str(e["uid"])) for e in self._clip_avatar_entries()]
+
+    def _clip_block_tokens(self) -> list[str]:
+        """Every token in the Clip's order that is not a file: the AI parts' and the
+        avatars' (`ai_block_vm.merge_order` places them all alike)."""
+        return [*self._clip_ai_tokens(), *self._clip_avatar_tokens()]
+
     def _clip_order_keys(self) -> list[str]:
         """The Clip's whole order — its files as `_clip_strip` orders them, each AI part's
-        token in its place (`ai_block_vm.merge_order`). Without AI parts: the strip's keys,
-        exactly as before ED-07."""
+        and avatar's token in its place (`ai_block_vm.merge_order`). Without either: the
+        strip's keys, exactly as before ED-07."""
         files = [item["key"] for item in self._clip_strip()]
-        return ai_block_vm.merge_order(files, self.clip_sequence, self._clip_ai_tokens())
+        return ai_block_vm.merge_order(files, self.clip_sequence, self._clip_block_tokens())
 
     def _clip_keep_ai_order(self, keys: list[str]) -> list[str]:
-        """`keys` (files only) with the AI parts' tokens kept in their places."""
-        return ai_block_vm.merge_order(keys, self.clip_sequence, self._clip_ai_tokens())
+        """`keys` (files only) with the AI parts' and avatars' tokens kept in their places."""
+        return ai_block_vm.merge_order(keys, self.clip_sequence, self._clip_block_tokens())
 
     def _clip_ai_index(self, block_id: str) -> int:
         """The place in `clip_ai_parts` of the AI part `block_id` names (-1 = none)."""
@@ -7325,8 +7369,14 @@ class CreativeState(rx.State):
             # when the timeline mounts) — never skipped in silence: «quítala y agrégala»
             return [ai_block_vm.no_business_problem()]
         found = ai_block_vm.preflight_problems(
-            self._clip_ai_segments(),
+            # m-25112921: the server checks the AI parts without the avatars' placeholders
+            [
+                s
+                for s in self._clip_ai_segments()
+                if not clip_avatar_vm.is_placeholder(str(s.get("key") or ""))
+            ],
             ai_block_vm.plans(self.clip_ai_parts, references=True),
+            other_ai_children=len(self._clip_avatar_entries()),  # m-25112921: they count
             tenant_id=self._clip_session_tenant,
         )
         # m-25205615 (PR 2): a created part plays what its trim keeps (half seconds), never its
@@ -7343,12 +7393,14 @@ class CreativeState(rx.State):
         ]
 
     @rx.event
-    async def remember_clip_tenant(self) -> None:
+    async def remember_clip_tenant(self) -> list[rx.event.EventSpec]:
         """The session's business for the AI parts' file checks — read here, on the
-        server, never from the browser (mounted with the timeline)."""
+        server, never from the browser (mounted with the timeline). m-25112921: with a kind
+        of avatar on, today's avatar count is read once after it; with none, nothing."""
         auth = await self.get_state(AuthState)
         tenant = tenant_uuid(auth.session_tenant_id)
         self._clip_session_tenant = str(tenant) if tenant is not None else ""
+        return [CreativeState.load_clip_avatar_reads] if self._clip_avatar_on() else []
 
     # -- m-25188444: what an AI part not made yet shows in the preview -------------------
 
@@ -7495,7 +7547,7 @@ class CreativeState(rx.State):
         if not self._clip_ai_on():
             return []
         segments = self._clip_ai_segments()
-        if ai_block_vm.add_reason(segments):
+        if ai_block_vm.add_reason(segments, avatars=len(self._clip_avatar_entries())):
             return []
         media = self._clip_tl_media()
         at = clip_editor_vm.index_after_playhead(media, self.clip_edit_playhead)
@@ -7551,6 +7603,307 @@ class CreativeState(rx.State):
             self._clip_with_gone(removed or ai_block_vm.removed_line(number), gone)
         )
         return self._clip_removed(track, place)
+
+    # -- m-25112921 (PR A): the avatar blocks on the track -------------------------------
+
+    def _clip_avatar_index(self, block_id: str) -> int:
+        """The place in `clip_avatars` of the avatar `block_id` names (-1 = none)."""
+        uid = clip_avatar_vm.token_uid(block_id)
+        if not uid:
+            return -1
+        return next((n for n, e in enumerate(self.clip_avatars) if e.get("uid") == uid), -1)
+
+    def _clip_avatar_entry(self, block_id: str) -> dict[str, str]:
+        at = self._clip_avatar_index(block_id)
+        return dict(self.clip_avatars[at]) if at >= 0 and self._clip_avatar_on() else {}
+
+    def _clip_avatar_put(self, block_id: str, entry: dict[str, str]) -> None:
+        at = self._clip_avatar_index(block_id)
+        if at < 0:
+            return
+        entries = [dict(e) for e in self.clip_avatars]
+        entries[at] = entry
+        self.clip_avatars = entries
+
+    def _clip_avatar_number(self, block_id: str) -> int:
+        """«Avatar n»'s n of `block_id` on the timeline now (0 = not there)."""
+        item = next((m for m in self._clip_tl_media() if m["id"] == block_id), None)
+        return int(item.get("avatar_n") or 0) if item else 0  # type: ignore[call-overload]
+
+    def _clip_avatar_add_off(self) -> str:
+        """Why «Agregar → Avatar» is off ("" = on), before any refusal."""
+        enabled = clip_avatar_kinds()
+        segments = self._clip_ai_segments() if self._clip_local() else []
+        total = ai_block_vm.laid_seconds(segments) if segments else 0.0
+        return clip_avatar_vm.add_off_reason(
+            enabled,
+            count=len(self.clip_avatars),
+            children=len(self._clip_ai_tokens()) + len(self.clip_avatars),
+            blocks=len(segments),
+            room_s=int(60.0 - total + 1e-6),
+            used=self._clip_avatar_used,
+            cap=self._clip_avatar_cap,
+            read=self._clip_avatar_read,
+        )
+
+    def _clip_add_avatar(self) -> list[Any]:
+        """«Agregar → Avatar»: a block goes on the track at the marker — after the block
+        under it —, with 5 s (the estimate of its text once it has one), and its panel opens.
+        Nothing is paid or created: it is made at «Crear». Off, the note above «Agregar»
+        says why (`clip_tl_add_note`)."""
+        if not self._clip_avatar_on() or self._clip_avatar_add_off():
+            return []
+        kind = next((k for k, on in clip_avatar_kinds().items() if on), clip_avatar_vm.PRESENTER)
+        entry = clip_avatar_vm.new_entry(self.clip_avatars, kind)
+        block = clip_avatar_vm.token_of(entry["uid"])
+        media = self._clip_tl_media()
+        at = clip_editor_vm.index_after_playhead(media, self.clip_edit_playhead)
+        before = self._clip_edit_snapshot()
+        self.clip_sequence = ai_block_vm.place_token(self._clip_order_keys(), media, at, block)
+        self.clip_avatars = [*self.clip_avatars, entry]
+        self._clip_edit_changed(before)
+        events: list[Any] = list(self._clip_choose(block))
+        placed = self._clip_tl_media()
+        spot = next((n for n, m in enumerate(placed) if m["id"] == block), len(placed))
+        self.clip_edit_playhead = clip_editor_vm.block_start(placed, spot)
+        events.append(rx.call_script(clip_editor_vm.jump_script(self.clip_edit_playhead)))
+        events.append(rx.call_script(clip_avatar_vm.focus_script_field()))
+        self._clip_say(clip_avatar_vm.ADDED_LINE)
+        return events
+
+    def _clip_remove_avatar(self, block_id: str) -> list[Any]:
+        """«Quitar» on an avatar: its block and its entry go; a text or an effect stuck to
+        it follows as with any block; the join into it goes."""
+        at = self._clip_avatar_index(block_id)
+        if at < 0:
+            return []
+        track, place = self._clip_track_place(block_id)
+        number = self._clip_avatar_number(block_id)
+        before = self._clip_edit_snapshot()
+        self.clip_avatars = [e for n, e in enumerate(self.clip_avatars) if n != at]
+        self.clip_sequence = [k for k in self.clip_sequence if k != block_id]
+        self._clip_avatar_secs_before.pop(block_id, None)
+        self._clip_keep_joins(
+            clip_joins_vm.clean_joins(self.clip_block_joins, self._clip_tl_media())
+        )
+        self._clip_fit_overlays()
+        gone = self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self.clip_edit_notice = self._clip_with_follow(
+            self._clip_with_gone(clip_avatar_vm.REMOVED_LINE.format(n=number), gone)
+        )
+        return self._clip_removed(track, place)
+
+    def _clip_avatar_set_seconds(
+        self, block: str, seconds: int, *, side: str = "", say: bool = True
+    ) -> bool:
+        """The ONE way an avatar's seconds on the track change (its two bars and the keys):
+        1 to 30 s and what the video's 60 s leave. The seconds are the SCREEN's — the server
+        takes none; they are the time the avatar has to speak and how much text fits. With a
+        text the block lasts what the text lasts (`block_seconds`), whatever these say."""
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return False
+        current = clip_avatar_vm.seconds_of(entry)
+        total = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        top = clip_avatar_vm.max_seconds(
+            current, total, block_s=clip_avatar_vm.block_seconds(entry)
+        )
+        seconds = min(clip_avatar_vm.clamp_seconds(seconds), top)
+        before = self._clip_edit_snapshot()
+        self._clip_avatar_put(block, {**entry, "seconds": str(seconds)})
+        said = self._clip_ai_fit_joins(block, side, seconds) if side else []
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        if say:
+            line = clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_avatar_handle(self, block: str, what: str, number: float) -> None:
+        """A bar of an avatar (`drop_clip_block`, from `assets/timeline-drag.js`): both bars
+        set the block's whole seconds. Released at `number` ("start" / "end"), a key (`step`),
+        Escape (`undo`) or the focus leaving the bar (`settle-…`)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry or not math.isfinite(number):
+            return
+        seconds = clip_avatar_vm.seconds_of(entry)
+        if what in ai_block_vm.HANDLE_RELEASE:
+            self._clip_avatar_secs_before.pop(block, None)
+            self._clip_avatar_set_seconds(block, round(number), side=what)
+        elif what == ai_block_vm.HANDLE_STEP:
+            self._clip_avatar_secs_before.setdefault(block, seconds)
+            self._clip_avatar_set_seconds(block, round(number), say=False)
+        elif what == ai_block_vm.HANDLE_UNDO:
+            back = self._clip_avatar_secs_before.pop(block, None)
+            if back is not None and back != seconds:
+                self._clip_avatar_set_seconds(block, back)
+        elif what in ai_block_vm.HANDLE_SETTLE:
+            began = self._clip_avatar_secs_before.pop(block, None)
+            before = self._clip_edit_snapshot()
+            said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], seconds)
+            if said:
+                self._clip_edit_changed(before)
+            line = (
+                [clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)]
+                if began not in (None, seconds)
+                else []
+            )
+            if line or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*line, *said]))
+
+    @rx.event
+    def set_clip_avatar_script(self, block: str, text: str) -> None:
+        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling; a new
+        block that has no text yet takes its estimate as its seconds (never one it already
+        has: the owner may have stretched it)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        words = str(text or "")[: clip_avatar_vm.MAX_SECONDS * clip_avatar_vm.CHARS_PER_SECOND * 2]
+        if words == entry.get("script", ""):
+            return
+        self._clip_notice_done()
+        grown = {**entry, "script": words}
+        if (
+            not entry.get("script", "").strip()
+            and words.strip()
+            and entry.get("seconds") == str(clip_avatar_vm.SECONDS_DEFAULT)
+        ):
+            grown["seconds"] = str(clip_avatar_vm.start_seconds(words))
+        self._clip_avatar_put(block, grown)
+
+    @rx.event
+    def set_clip_avatar_field(self, block: str, field: str, value: str) -> None:
+        """«¿Cómo es tu presentador?» and the kind of avatar (an animated one is always the
+        brand's in this PR: no checkbox, no upload)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry or field not in ("prompt", "kind"):
+            return
+        value = str(value or "")
+        if field == "kind" and not clip_avatar_kinds().get(value):
+            return  # an unknown kind, or one whose switch is off
+        self._clip_notice_done()
+        self._clip_avatar_put(block, {**entry, field: value[:400]})
+
+    @rx.event
+    def step_clip_avatar_seconds(self, delta: int) -> None:
+        """«− 1 s» / «+ 1 s» of the chosen avatar's panel: the time it has to speak."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        step = 1 if int(delta) > 0 else -1
+        self._clip_avatar_secs_before.pop(block, None)
+        self._clip_avatar_set_seconds(block, clip_avatar_vm.seconds_of(entry) + step, side="end")
+
+    @rx.event
+    def give_clip_avatar_seconds(self) -> None:
+        """«Darle {E} s» of the long-text warning: the time becomes what the text lasts,
+        inside 30 s and what the video's 60 s leave."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        total = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        give = clip_avatar_vm.give_seconds(entry, total)
+        if give:
+            self._clip_avatar_secs_before.pop(block, None)
+            self._clip_avatar_set_seconds(block, give, side="end")
+
+    @rx.event
+    def choose_clip_avatar(self, uid: str) -> list[Any]:
+        """The reason of «Crear» names an avatar: tapping it chooses that block."""
+        block = clip_avatar_vm.token_of(str(uid))
+        if self._clip_avatar_index(block) < 0:
+            return []
+        return list(self._clip_choose(block))
+
+    @rx.event(background=True)
+    async def load_clip_avatar_reads(self) -> None:
+        """What «Agregar → Avatar» and «Crear» know of today's avatars (count, cap, the
+        brand's own): read ONCE, free, and only with a kind of avatar on — with the switches
+        off nothing is read (`clip_avatar_reads` returns before touching the database)."""
+        async with self:
+            if not self._clip_avatar_on():
+                return
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        tenant_id, brand_id, _ = ids
+        reads = await asyncio.to_thread(clip_avatar_reads, tenant_id, brand_id)
+        async with self:
+            self._clip_avatar_used = reads.used
+            self._clip_avatar_cap = reads.cap
+            self._clip_avatar_brand_ready = reads.brand_ready
+            self._clip_avatar_read = reads.read
+
+    def _clip_avatar_placements(self) -> list[dict[str, Any]]:
+        """The avatars for «Crear»: `ClipAvatarPlacement`'s fields in the timeline's order,
+        each with the owner's stretches before it ([] without avatars on the timeline)."""
+        entries = self._clip_avatar_entries()
+        if not entries:
+            return []
+        _owner, places = clip_avatar_vm.split_segments(self._clip_edit_recipe().segments)
+        return clip_avatar_vm.placements(entries, places)
+
+    def _clip_avatar_effects(self) -> list[Any]:
+        return list(self._clip_edit_recipe().effects)
+
+    def _clip_avatar_problem(self) -> tuple[str, str]:
+        """Why «Crear» cannot take the avatars yet — `(words, uid)`: the rules the server
+        checks before it writes anything, said first and in its words ("" = none)."""
+        entries = self._clip_avatar_entries()
+        if not entries:
+            return "", ""
+        # each avatar's number on the track: the reasons name it, and tapping one chooses it
+        numbers = {
+            str(m["avatar"]): int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
+            for m in self._clip_tl_media()
+            if m.get("kind") == clip_avatar_vm.KIND
+        }
+        for entry in entries:
+            uid = str(entry["uid"])
+            if not str(entry.get("script") or "").strip():
+                return f"Escribe lo que dirá el avatar {numbers.get(uid, 1)}.", uid
+        recipe = self._clip_edit_recipe()
+        segments = tuple(recipe.segments)
+        ai_plans = ai_block_vm.plans(self.clip_ai_parts, references=True)
+        return clip_avatar_vm.track_problem(
+            entries,
+            segments,
+            self._clip_avatar_effects(),
+            enabled=clip_avatar_kinds(),
+            brand_ready=self._clip_avatar_brand_ready,
+            used=self._clip_avatar_used,
+            cap=self._clip_avatar_cap,
+            read=self._clip_avatar_read,
+            ai_parts=bool(self._clip_ai_tokens()),
+            extend_after=clip_avatar_vm.extend_follows_avatar(
+                [{"key": s.key} for s in segments], ai_plans
+            ),
+            numbers=numbers,
+        )
+
+    @rx.var
+    def clip_avatar_problem_uid(self) -> str:
+        """The avatar «Crear»'s reason is about ("" = none, or not about one): the reason's
+        button chooses that block (`choose_clip_avatar`)."""
+        if not self.clip_avatars or not self._clip_avatar_on():
+            return ""
+        words, tone = self._clip_edit_problem()
+        if not words or tone != "warn":
+            return ""
+        found = self._clip_avatar_problem()
+        return found[1] if found[0] == words else ""
+
+    def _clip_blocks_queue_off(self) -> str:
+        """Why «Crear» is off with AI parts or avatars on the timeline while the generation
+        queue is off ("" = it is not): with the queue off the server would make and charge
+        them inline, so nothing is sent — the same words as `submit_parts_brief`."""
+        blocks = bool(self._clip_ai_tokens()) or bool(self._clip_avatar_entries())
+        return QUEUE_OFF_TEXT if blocks and not parts_queue_on() else ""
 
     # -- ED-06 m-25026636 (PR 7): the plan's blocks on the track ----------------------
 
@@ -7701,7 +8054,9 @@ class CreativeState(rx.State):
             self._clip_idea_track()
         except ValidationError:
             return editor_idea_vm.TRACK_NOT_READY
-        cap = ai_block_vm.add_reason(self._clip_ai_segments())
+        cap = ai_block_vm.add_reason(
+            self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+        )
         if cap:
             return cap
         # the same test the proposal applies to what it sends (`clean_story`)
@@ -7847,7 +8202,93 @@ class CreativeState(rx.State):
         """«Parte con IA» off in «Agregar»: 8 blocks, 6 AI parts or 60 s already."""
         if not self._clip_ai_on():
             return True
-        return ai_block_vm.add_reason(self._clip_ai_segments()) != ""
+        return (
+            ai_block_vm.add_reason(
+                self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+            )
+            != ""
+        )
+
+    @rx.var
+    def clip_seconds_bars_on(self) -> bool:
+        """The timeline draws seconds bars: AI parts on, or a kind of avatar on."""
+        return self._clip_ai_on() or self._clip_avatar_on()
+
+    @rx.var
+    def clip_avatar_add_off(self) -> bool:
+        """«Agregar → Avatar» off: both kinds «Próximamente», or what `clip_tl_add_note` says
+        (3 on this video, today's cap, 6 children of IA, 8 blocks, 60 s)."""
+        if not self.clip_editor_shown or not any(clip_avatar_kinds().values()):
+            return True
+        return self._clip_avatar_add_off() != ""
+
+    @rx.var
+    def clip_avatar_soon(self) -> str:
+        """«Próximamente», beside «Avatar», while no kind of avatar is switched on."""
+        if self.clip_editor_shown and not any(clip_avatar_kinds().values()):
+            return clip_avatar_vm.SOON
+        return ""
+
+    @rx.var
+    def clip_avatar_chosen(self) -> dict[str, str]:
+        """The chosen avatar's panel ({} when the chosen block is not one): its text with
+        what fits in its seconds, the warning when the text lasts longer, and its who."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return {}
+        seconds = clip_avatar_vm.seconds_of(entry)
+        script = str(entry.get("script") or "")
+        need = clip_avatar_vm.estimate(script)
+        long_text = bool(script.strip()) and need > seconds
+        kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
+        enabled = clip_avatar_kinds()
+        give = (
+            clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
+            if long_text
+            else 0
+        )
+        plus_why = clip_avatar_vm.plus_why(
+            seconds,
+            ai_block_vm.laid_seconds(self._clip_ai_segments()),
+            block_s=clip_avatar_vm.block_seconds(entry),
+        )
+        return {
+            "id": block,
+            "name": clip_avatar_vm.name_of(self._clip_avatar_number(block)),
+            "script": script,
+            "key": f"{block}-{kind}",
+            "seconds": str(seconds),
+            "seconds_text": f"{seconds} s",
+            "fit": clip_avatar_vm.fit_line(seconds),
+            "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            "long": clip_avatar_vm.long_line(need) if long_text else "",
+            "give": str(give) if give else "",
+            "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
+            # the buttons off say why, in sight (`aria-describedby`): 1 s, 30 s or the 60 s
+            "minus_off": "1" if seconds <= clip_avatar_vm.SECONDS_MIN else "",
+            "plus_off": "1" if plus_why else "",
+            "step_why": (
+                clip_avatar_vm.MIN_LINE if seconds <= clip_avatar_vm.SECONDS_MIN else plus_why
+            ),
+            "not_created": clip_avatar_vm.NOT_CREATED_LINE,
+            "kind": kind,
+            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
+            "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
+            "prompt": str(entry.get("prompt") or ""),
+            "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
+            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
+            "brand_ready": "1" if self._clip_avatar_brand_ready else "",
+        }
+
+    @rx.var
+    def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
+        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        entry = self._clip_avatar_entry(self.clip_edit_block)
+        if not entry:
+            return []
+        kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
+        return clip_avatar_vm.kind_rows(clip_avatar_kinds(), kind)
 
     @rx.var
     def clip_ai_chosen(self) -> dict[str, str]:
@@ -7885,8 +8326,8 @@ class CreativeState(rx.State):
             previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
             renews=self.creations_renews,
         )
-        if not ai_block_vm.AI_CREATE_BUILT:
-            try_reason = ai_block_vm.TRY_OFF_LINE  # PR 2: nothing is created yet
+        if not ai_block_vm.AI_TRY_BUILT:
+            try_reason = ai_block_vm.TRY_OFF_LINE  # the free try of one part: not wired yet
         refs_problem = clip_refs_vm.part_problem(self._clip_refs_plan(), entry_at)
         return {
             "id": block,
@@ -8586,7 +9027,13 @@ class CreativeState(rx.State):
                     ),
                     "",
                 )
-        return None, ai_block_vm.edge_off(ai_block_vm.EDGE_OFF_OTHER, label)
+        # m-25112921: an avatar lasts what its text lasts — its own words, the pattern of #944
+        template = (
+            ai_block_vm.EDGE_OFF_AVATAR
+            if label.startswith("Avatar")
+            else ai_block_vm.EDGE_OFF_OTHER
+        )
+        return None, ai_block_vm.edge_off(template, label)
 
     def _clip_ai_at(self, block: str) -> int:
         """The place of the AI part `block` among «Fotos y videos» (-1 = not there)."""
@@ -9209,7 +9656,7 @@ class CreativeState(rx.State):
             seconds_left=self.videos_left,
             seconds_quota=self.videos_quota if wired else 0,
         )
-        return {**lines, "off": self._clip_ai_create_off()}
+        return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
     @rx.var
     def clip_ai_review_shown(self) -> bool:
@@ -10702,7 +11149,9 @@ class CreativeState(rx.State):
         if any(m.get("key") == key for m in media):
             self._clip_say(clip_refs_vm.ALREADY_IN_VIDEO[str(item["kind"])])
             return []
-        why = ai_block_vm.add_reason(self._clip_ai_segments())
+        why = ai_block_vm.add_reason(
+            self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+        )
         if clip_editor_vm.timeline_full(media):
             self._clip_say(clip_editor_vm.FULL_LINE)
             return []
@@ -11242,9 +11691,21 @@ class CreativeState(rx.State):
         media = clip_photos_vm.apply_photo_settings(
             media, self.clip_photo_seconds, self.clip_photo_turns
         )
-        # ED-07: the AI parts in their places — a block like any other from here on
-        if self.clip_ai_parts and self._clip_ai_on():
-            media = ai_block_vm.timeline_items(media, self._clip_order_keys(), self.clip_ai_parts)
+        # ED-07: the AI parts in their places — a block like any other from here on;
+        # m-25112921: and the avatars, built by their own module
+        parts = self.clip_ai_parts if self._clip_ai_on() else []
+        avatars = self._clip_avatar_entries()
+        if parts or avatars:
+            extra = {
+                clip_avatar_vm.token_of(str(e["uid"])): clip_avatar_vm.track_item(e, 1)
+                for e in avatars
+            }
+            media = ai_block_vm.timeline_items(media, self._clip_order_keys(), parts, extra)
+            count = 0
+            for item in media:
+                if item.get("kind") == clip_avatar_vm.KIND:
+                    count += 1
+                    item["avatar_n"] = count  # its number among the avatars, in track order
         # m-25114465: each join's choice, on the block after it (and its overlap on the
         # block before): every reader then lays the blocks as the video comes out
         return clip_joins_vm.apply_joins(
@@ -11485,7 +11946,7 @@ class CreativeState(rx.State):
         # where its 60 s do (only read when an AI part is on the timeline)
         laid = (
             sum(timeline_vm.media_length(m) for m in media)  # type: ignore[arg-type]
-            if any(m.get("kind") == ai_block_vm.TL_KIND for m in media)
+            if any(m.get("kind") in (ai_block_vm.TL_KIND, clip_avatar_vm.KIND) for m in media)
             else 0.0
         )
         for position, (row, item) in enumerate(zip(rows, media, strict=True)):
@@ -11516,6 +11977,21 @@ class CreativeState(rx.State):
             elif item.get("kind") == "photo":
                 # ED-14: a photo's end handle and the panel's line at its edges
                 row.update(self._clip_photo_fields(item, full, media))
+            elif item.get("kind") == clip_avatar_vm.KIND:
+                # m-25112921: an avatar — its name, its seconds and its two bars (the
+                # screen's seconds: the server takes none)
+                row.update(
+                    clip_avatar_vm.row_fields(
+                        item,
+                        self._clip_avatar_entry(str(item["id"])),
+                        start_s=float(row["start"]),
+                        clip_seconds=laid,
+                        before_frames=clip_joins_vm.frames_of(item.get("join_s")),
+                        after_frames=clip_joins_vm.frames_of(item.get("tail_s")),
+                        fps=clip_joins_vm.rate(),
+                        free_frames=clip_joins_vm.min_free_frames(),
+                    )
+                )
             elif item.get("kind") == ai_block_vm.TL_KIND:
                 # ED-07: a «parte con IA» — its badge, line, state and poster; no handles
                 plan = self._clip_ai_plan(str(item["id"]))
@@ -12533,6 +13009,9 @@ class CreativeState(rx.State):
         self.clip_ai_trim_alert = ""
         self._clip_ai_trim_spent = False
         self._clip_ai_secs_before = {}
+        # m-25112921: and the avatars (what was read of the day stays: it is the business's)
+        self.clip_avatars = []
+        self._clip_avatar_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []
         self._clip_ref_spans = {}
@@ -12670,8 +13149,16 @@ class CreativeState(rx.State):
             guides = self._clip_nfv_blocks()
             if guides:
                 return guides[0]["foot"], "warn"
-        if found[0] or not self._clip_ai_tokens():
+        if found[0]:
             return found
+        # m-25112921: what the server would refuse of the avatars (smoke over one, 3 a day,
+        # a text longer than its block…), in its words, before «Crear»
+        avatar = self._clip_avatar_problem()[0] if self.clip_avatars else ""
+        if avatar:
+            return avatar, "warn"
+        if not self._clip_ai_tokens():
+            queue = self._clip_blocks_queue_off()
+            return (queue, "info") if queue else found
         # ED-07: what the server would refuse of the AI parts (8 blocks, 6 AI parts, 60 s,
         # «Sigue a la anterior»…), in the contract's words, before «Crear»; then why
         # «Crear» is off for now (PR 2)
@@ -12680,7 +13167,7 @@ class CreativeState(rx.State):
             return problems[0]["text"], "warn"
         # m-25142725: an AI part over its cap is said by its own cards under the line
         # (`clip_ref_card_rows`), never twice here
-        off = self._clip_ai_create_off()
+        off = self._clip_ai_create_off() or self._clip_blocks_queue_off()
         return (off, "info") if off else ("", "")
 
     @rx.var
@@ -12709,6 +13196,21 @@ class CreativeState(rx.State):
         if not self._clip_local():
             return {}
         data = editor_contract.to_dict(self._clip_edit_recipe())
+        # m-25112921: the avatars' placeholders are the screen's — the brief carries the
+        # owner's stretches only; the avatars go beside it (`_clip_avatar_placements`)
+        # A join into an avatar's placeholder goes with it, and the stretch that comes right
+        # after one enters with a cut: `ClipAvatarPlacement` carries no transition (§14.6)
+        kept: list[dict[str, Any]] = []
+        after_avatar = False
+        for seg in data["segments"]:  # type: ignore[attr-defined]
+            if clip_avatar_vm.is_placeholder(str(seg["key"])):
+                after_avatar = True
+                continue
+            kept.append(
+                {k: v for k, v in seg.items() if k != "transition_in"} if after_avatar else seg
+            )
+            after_avatar = False
+        data["segments"] = kept
         # ED-07 (contract §2): the AI parts' entries go with their blocks — only while
         # they are on the timeline (the switches on), so off nothing changes
         ai: dict[str, object] = {}
@@ -13808,6 +14310,8 @@ class CreativeState(rx.State):
         ED-07: «Parte con IA» puts one on the track at the marker and opens its panel."""
         if flow == ai_block_vm.ADD_KEY:
             return self._clip_add_ai_part()
+        if flow == clip_avatar_vm.KIND:
+            return self._clip_add_avatar()  # m-25112921: «Avatar» goes on the track too
         if flow == clip_editor_vm.FLOW_REF:
             return self._clip_open_refs()  # m-25142725: «Mostrar a la IA»
         if flow == clip_editor_vm.FLOW_LEFT_OUT:
@@ -14024,8 +14528,22 @@ class CreativeState(rx.State):
             lines.append(clip_editor_vm.FULL_LINE)
         elif self._clip_ai_on():
             # ED-07: «Parte con IA» off — 6 AI parts or 60 s (8 blocks is the line above)
-            why = ai_block_vm.add_reason(self._clip_ai_segments())
+            why = ai_block_vm.add_reason(
+                self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+            )
             if why:
+                lines.append(why)
+        if self._clip_avatar_on() and not clip_editor_vm.timeline_full(self._clip_tl_media()):
+            # m-25112921: «Avatar» off — 3 on this video, today's cap, 6 children of IA, 60 s
+            why = self._clip_avatar_add_off()
+            if why == clip_avatar_vm.FULL_CHILDREN_LINE:
+                # the same cap said once: with avatars on the timeline the line that names
+                # parts and avatars, else the AI part's own
+                if self._clip_avatar_entries():
+                    lines = [x for x in lines if not x.startswith(ai_block_vm.FULL_AI_LINE)]
+                elif any(x.startswith(ai_block_vm.FULL_AI_LINE) for x in lines):
+                    why = ""
+            if why and why not in lines:
                 lines.append(why)
         if self._clip_ai_on() and not self._clip_ai_tokens() and not lines:
             lines.append(clip_refs_vm.NO_AI_PART)  # m-25142725: «Mostrar a la IA» off
@@ -14296,6 +14814,11 @@ class CreativeState(rx.State):
             if self._clip_ai_on():
                 self._clip_ai_handle(block_id, what, number)
             return []
+        if what in ai_block_vm.HANDLE_WHATS and clip_avatar_vm.is_placeholder(block_id):
+            # m-25112921: the two bars of an avatar set its seconds (the screen's only)
+            if self._clip_avatar_on():
+                self._clip_avatar_handle(block_id, what, number)
+            return []
         if what == "move" and block_id in self._clip_media_ids():
             self._clip_move_media(block_id, int(round(number)))
         elif what in ("start", "end") and self._clip_photo_place(block_id):
@@ -14442,6 +14965,8 @@ class CreativeState(rx.State):
             return []
         if ai_block_vm.is_token(block):
             return self._clip_remove_ai_part(block)  # ED-07: a «parte con IA»
+        if clip_avatar_vm.is_placeholder(block):
+            return self._clip_remove_avatar(block)  # m-25112921: an avatar
         if clip_refs_vm.is_ref(block):
             return self._clip_ref_remove(block)  # m-25142725: a reference
         key, index = clip_editor_vm.piece_of(block)
@@ -19167,6 +19692,11 @@ class CreativeState(rx.State):
             self.carried_text_kind = ""
             self._flush_phrase_drafts()
             form = self._generator_form()
+            # m-25112921: a Clip with AI parts and/or avatars goes to the server in ONE call
+            # (`submit_clip_blocks_brief`): both are checked and charged before anything is
+            # written. Without either it is the plain brief, exactly as before.
+            placements = self._clip_avatar_placements()
+            blocks_call = bool(placements) or bool(self._clip_ai_tokens())
             price_edit = self._price_edit_snapshot()
             template_form = self._template_form() if self.brief_kind == "template" else None
             campaign = (self.gen_campaign, self.gen_campaign_new_name, self.gen_campaign_new_color)
@@ -19186,7 +19716,12 @@ class CreativeState(rx.State):
         # m-24971284: «Crear» stays busy until the result shows — `_create_draft` keeps
         # the flag on success, and every exit below clears it (a refusal already did).
         try:
-            draft_id = await self._create_draft(form, keep_submitting=True)
+            draft_id = await self._create_draft(
+                form,
+                keep_submitting=True,
+                submit=submit_clip_blocks_brief if blocks_call else None,
+                submit_options={"avatar_blocks": placements} if blocks_call else None,
+            )
             if draft_id is None:
                 return
             campaign_notice = await self._assign_gen_campaign(draft_id, campaign)
@@ -19402,6 +19937,22 @@ class CreativeState(rx.State):
                     if ours
                     else _BRIEF_INVALID
                 )
+            return None
+        except ClipAvatarRefused as exc:
+            # m-25112921: an avatar (or an AI part beside one) refused before anything was
+            # written or paid, today's cap included — its owner words, never `str(exc)`
+            logger.warning("clip blocks refused: %s", exc.code)
+            await self._refresh_creations(tenant_id, brand_id)
+            async with self:
+                self.is_submitting = False
+                self.create_error = exc.owner_message
+            return None
+        except (PartsUnavailable, PartsOverBudget) as exc:
+            # the generation queue is off, or the team's cap cannot pay the parts: nothing
+            # was written (the server's own words)
+            async with self:
+                self.is_submitting = False
+                self.create_error = exc.text
             return None
         except (ValidationError, ValueError) as exc:
             # the validators' messages only — never `input_value`, which holds the form

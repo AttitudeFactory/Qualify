@@ -294,6 +294,8 @@ def _block(
         ("video", media_thumb("", icon="film", **thumb)),
         ("photo", media_thumb("", icon="image", **thumb)),
         ("text", rx.el.span("Aa", class_name="q-tl__aa")),
+        # m-25112921: an avatar — a person's icon, its name and seconds beside it
+        ("avatar", rx.icon("user-round", size=T.ICON_MD)),
         rx.icon("sparkles", size=T.ICON_SM),
     )
     if ref:
@@ -335,7 +337,7 @@ def _block(
     own = rx.fragment(
         rx.el.span(row["label"], class_name="q-tl__label", aria_hidden="true"),
         rx.cond(
-            pic & (row["secs"] != ""),
+            (pic | (row["kind"] == "avatar")) & (row["secs"] != ""),
             rx.el.span(row["secs"], class_name="q-tl__secs", aria_hidden="true"),
         ),
         rx.cond(
@@ -1259,6 +1261,7 @@ def timeline_add(
     note: rx.Var[str] | str = "",
     options: Sequence[tuple[str, str, str]] | None = None,
     shown: Mapping[str, Any] | None = None,
+    soon: Mapping[str, Any] | None = None,
 ) -> rx.Component:
     """«Agregar» with nothing chosen: the kit's `orbit_menu` — «+» turns into «×» and
     opens «Foto o video · Texto · Efecto · Idea» to its right. ``on_add(key)`` OPENS the
@@ -1269,6 +1272,7 @@ def timeline_add(
     agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`)."""
     shut = dict(off or {})
     drawn = dict(shown or {})  # ED-07: an option drawn only while its var is true
+    words = dict(soon or {})  # m-25112921: «Avatar» + «Próximamente» while its switches are off
     saying = rx.Var.create(note) != ""
     return rx.el.div(
         rx.cond(
@@ -1288,6 +1292,7 @@ def timeline_add(
                         on_add(key),
                         disabled=shut.get(key, False),
                         shown=drawn.get(key, True),
+                        note=words.get(key, ""),
                     )
                     for key, icon, text in (vm.ADD_OPTIONS if options is None else options)
                 ],
@@ -1313,6 +1318,7 @@ def timeline_actions(
     add_note: rx.Var[str] | str = "",
     add_options: Sequence[tuple[str, str, str]] | None = None,
     add_shown: Mapping[str, Any] | None = None,
+    add_soon: Mapping[str, Any] | None = None,
 ) -> rx.Component:
     """What the owner can do now (§2): with nothing chosen (``kind`` ""), «Agregar»
     (`timeline_add`); with a video, a photo, a text or an effect chosen, its up-to-4
@@ -1345,7 +1351,14 @@ def timeline_actions(
     return rx.match(
         kind,
         *((key, bar(key)) for key in kinds),
-        timeline_add(on_add, off=add_off, note=add_note, options=add_options, shown=add_shown),
+        timeline_add(
+            on_add,
+            off=add_off,
+            note=add_note,
+            options=add_options,
+            shown=add_shown,
+            soon=add_soon,
+        ),
     )
 
 

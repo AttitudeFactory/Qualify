@@ -44,6 +44,11 @@ _VIDEO = "video"
 _AI = "ai"
 _AI_NAME = "Parte con IA {n}"
 _AI_MARK = "{name} · se crea al tocar «Crear»"
+#: m-25112921: an avatar on the timeline (`ui.timeline_vm.AVATAR_KIND`) is not made yet
+#: either: it plays as an AI block's card — its name and the same mark (a test keeps this
+#: name equal to `clip_avatar_vm.NAME`).
+_AVATAR = "avatar"
+_AVATAR_NAME = "Avatar {n}"
 _DECIMALS = 3
 
 # -- m-25188444: what an AI part not made yet shows in the preview (design signed by
@@ -467,11 +472,18 @@ def from_timeline(
     with `{n}`). A row without it is as before."""
     raw: list[dict[str, Any]] = []
     ai = 0
+    avatars = 0
     for n, item in enumerate(media, start=1):
         key = str(item.get("key") or item["id"])
         noun = "Foto" if item["kind"] == _PHOTO else "Video"
         label, mark = f"{noun} {n}", ""
-        if item["kind"] == _AI:
+        if item["kind"] == _AVATAR:
+            # m-25112921: drawn as the card of a block not made yet, with its mark
+            avatars += 1
+            label = _AVATAR_NAME.format(n=avatars)
+            mark = _AI_MARK.format(name=label)
+            item = {**item, "kind": _AI}
+        elif item["kind"] == _AI:
             # ED-07: a «parte con IA» is not made yet: its poster (or its name on the
             # card) and the mark that says when it is made — never a playable address
             ai += 1

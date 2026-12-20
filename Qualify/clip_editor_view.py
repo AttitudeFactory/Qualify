@@ -49,6 +49,7 @@ import reflex as rx
 from qualify_creative.schemas import PART_DESCRIPTION_MAX
 
 from . import ai_block_vm as ai_vm
+from . import clip_avatar_vm as avatar_vm
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
 from . import clip_photos_vm as photos_vm
@@ -56,6 +57,7 @@ from . import clip_refs_vm as refs_vm
 from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
+from .catalog_vm import BRAND_KIT_PATH
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
@@ -78,6 +80,7 @@ from .ui.primitives import (
     choice_card_number,
     drawer,
     dropzone,
+    media_thumb,
     progress_panel,
     tone_badge,
 )
@@ -126,7 +129,8 @@ def _preview() -> rx.Component:
             region_label=vm.PREVIEW_REGION,
             clock=False,
             # ED-07: the AI part's mark, while the state says the switch is on
-            ai_mark=S.clip_ai_on,
+            # (m-25112921: and an avatar's, «Avatar 1 · se crea al tocar «Crear»»)
+            ai_mark=S.clip_seconds_bars_on,
         ),
         # the own R2 video has no playable path yet: ask for one (each time it is due)
         rx.cond(
@@ -2072,6 +2076,194 @@ def _ai_part() -> rx.Component:
     )
 
 
+_AVATAR_FIT_ID = "q-avatar-script-fit"
+_AVATAR_PROMPT_ID = "q-avatar-prompt"
+_AVATAR_STEP_WHY_ID = "q-avatar-step-why"
+
+
+def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
+    """«− 1 s» / «+ 1 s» of the avatar's time to speak (the pattern of `_ai_step`)."""
+    return rx.button(
+        label,
+        type="button",
+        variant="surface",
+        min_height="44px",
+        min_width="44px",
+        on_click=S.step_clip_avatar_seconds(delta),
+        aria_disabled=rx.cond(off != "", "true", "false"),
+        aria_describedby=rx.cond(off != "", _AVATAR_STEP_WHY_ID, ""),
+        class_name=rx.cond(off != "", "q-button-off", ""),
+    )
+
+
+def _avatar_who(row: rx.Var) -> rx.Component:
+    """«¿Quién habla?»: the kind (both when both switches are on), what the chosen one is
+    under it, and — for the animated one — the brand's avatar as a fixed line, or the way to
+    make one. A presenter is described in its own field. Never «sube la imagen»."""
+    return rx.vstack(
+        rx.text(avatar_vm.QUESTION, size="2", weight="bold", as_="div"),
+        rx.cond(
+            row["both_kinds"] == "1",
+            rx.hstack(
+                rx.foreach(
+                    S.clip_avatar_kind_rows,
+                    lambda kind: rx.button(
+                        kind["label"],
+                        type="button",
+                        size="2",
+                        min_height="44px",
+                        variant=rx.cond(kind["chosen"] == "1", "solid", "surface"),
+                        aria_pressed=rx.cond(kind["chosen"] == "1", "true", "false"),
+                        on_click=S.set_clip_avatar_field(row["id"], "kind", kind["kind"]),
+                    ),
+                ),
+                spacing="2",
+                wrap="wrap",
+            ),
+            rx.text(row["kind_label"], size="2"),
+        ),
+        rx.text(row["kind_help"], size="1", color=T.TEXT_MUTED),
+        rx.cond(
+            row["presenter"] == "1",
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.PROMPT_LABEL,
+                    html_for=_AVATAR_PROMPT_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                rx.text_area(
+                    default_value=row["prompt"],
+                    key=row["key"] + "-prompt",
+                    placeholder=avatar_vm.PROMPT_HELP,
+                    on_blur=lambda value: S.set_clip_avatar_field(row["id"], "prompt", value),
+                    id=_AVATAR_PROMPT_ID,
+                    width="100%",
+                    min_height="4rem",
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.cond(
+                row["brand_ready"] == "1",
+                rx.hstack(
+                    media_thumb("", round=True, icon="user-round", size="40px", icon_size=20),
+                    rx.text(avatar_vm.BRAND_LINE, size="2"),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.vstack(
+                    rx.text(avatar_vm.NO_BRAND_LINE, size="2"),
+                    rx.button(
+                        avatar_vm.GO_BRAND_LABEL,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=rx.redirect(BRAND_KIT_PATH),
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_panel() -> rx.Component:
+    """m-25112921 (PR A): the chosen avatar's panel — what it says, how much fits in its
+    seconds (its two bars on the track change them), the warning when the text lasts longer
+    (and «Crear» waits), who speaks, and «Se crea al tocar «Crear»»."""
+    row = S.clip_avatar_chosen
+    return rx.cond(
+        row["id"] != "",
+        rx.vstack(
+            rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+            # 1 · ¿Quién habla?, with what the chosen kind is under it
+            _avatar_who(row),
+            # 2 · ¿Qué dice?
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.SCRIPT_LABEL,
+                    html_for=avatar_vm.SCRIPT_FIELD_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                # uncontrolled, as the AI part's description: the echo never overwrites typing
+                rx.text_area(
+                    default_value=row["script"],
+                    key=row["key"],
+                    placeholder=avatar_vm.SCRIPT_EXAMPLE,
+                    on_change=lambda value: S.set_clip_avatar_script(row["id"], value).debounce(
+                        _AI_DESCRIPTION_DEBOUNCE_MS
+                    ),
+                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
+                    id=avatar_vm.SCRIPT_FIELD_ID,
+                    width="100%",
+                    min_height="5rem",
+                    aria_describedby=_AVATAR_FIT_ID,
+                ),
+                rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(row["used"] != "", rx.text(row["used"], size="1", color=T.TEXT_MUTED)),
+                rx.cond(
+                    row["long"] != "",
+                    rx.vstack(
+                        callout(row["long"], "warn"),
+                        rx.cond(
+                            row["give"] != "",
+                            rx.button(
+                                row["give_label"],
+                                type="button",
+                                variant="surface",
+                                min_height="44px",
+                                on_click=S.give_clip_avatar_seconds,
+                            ),
+                        ),
+                        spacing="2",
+                        align_items="start",
+                        width="100%",
+                    ),
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            # 3 · Tiempo para que hable
+            rx.vstack(
+                rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold", as_="div"),
+                rx.hstack(
+                    _avatar_step("− 1 s", -1, row["minus_off"]),
+                    rx.text(
+                        row["seconds_text"],
+                        size="3",
+                        weight="bold",
+                        class_name="q-nums",
+                        min_width="3rem",
+                        text_align="center",
+                    ),
+                    _avatar_step("+ 1 s", 1, row["plus_off"]),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.cond(
+                    row["step_why"] != "",
+                    rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
+                ),
+                rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
+            spacing="4",
+            width="100%",
+            align_items="start",
+            custom_attrs={"data-avatar-panel": row["id"]},
+        ),
+    )
+
+
 def _block_extra() -> rx.Component:
     """The chosen block's own fields, by what it is. m-25142725: a reference's panel, and
     «Usar también como referencia» in an own photo's or video's."""
@@ -2081,6 +2273,7 @@ def _block_extra() -> rx.Component:
         row["kind"],
         ("photo", rx.fragment(_not_for_video_panel(), _photo_block(), _use_as_ref())),
         (ai_vm.TL_KIND, _ai_part()),
+        (avatar_vm.KIND, _avatar_panel()),
         (
             "video",
             rx.fragment(
@@ -2406,7 +2599,7 @@ def _tracks() -> rx.Component:
         joins=S.clip_tl_joins,
         on_join=S.open_clip_join,
         # ED-07: a «parte con IA» is drawn while the state says the switch is on
-        ai_on=S.clip_ai_on,
+        ai_on=S.clip_seconds_bars_on,  # AI parts or avatars: both draw seconds bars
         # m-25142725: the reference tracks, only while the Clip has AI parts
         refs={
             "shown": S.clip_ref_shown,
@@ -2443,12 +2636,15 @@ def _actions() -> rx.Component:
             ai_vm.ADD_KEY: S.clip_ai_add_off,  # ED-07: 8 blocks, 6 AI parts or 60 s
             # m-25142725: «Mostrar a la IA» off without an AI part (signed)
             vm.FLOW_REF: S.clip_ref_add_off,
+            # m-25112921: «Avatar» — «Próximamente» with its switches off, else why not
+            avatar_vm.KIND: S.clip_avatar_add_off,
         },
+        add_soon={avatar_vm.KIND: S.clip_avatar_soon},
         # ED-07: «Parte con IA», drawn only while the state says the switch is on
         # (`clip_ai_on`, read on the server — as `clip_editor_shown` for the editor)
         # m-25142725: «Mostrar a la IA» after it, also behind the switch
         add_options=(
-            *ai_vm.add_options(tl_vm.ADD_OPTIONS, on=True),
+            *ai_vm.add_options((*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD), on=True),
             (vm.FLOW_REF, refs_vm.ADD_ICON, refs_vm.ADD_LABEL),
         ),
         add_shown={ai_vm.ADD_KEY: S.clip_ai_on, vm.FLOW_REF: S.clip_ai_on},
@@ -2463,7 +2659,23 @@ def _problem() -> rx.Component:
     words, tone = S.clip_edit_problem[0], S.clip_edit_problem[1]
     return rx.cond(
         words != "",
-        rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+        rx.vstack(
+            rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+            # m-25112921: a reason about one avatar: tapping chooses that block
+            rx.cond(
+                S.clip_avatar_problem_uid != "",
+                rx.button(
+                    avatar_vm.GO_TO_AVATAR_LABEL,
+                    type="button",
+                    variant="surface",
+                    min_height="44px",
+                    on_click=S.choose_clip_avatar(S.clip_avatar_problem_uid),
+                ),
+            ),
+            spacing="2",
+            align_items="start",
+            width="100%",
+        ),
     )
 
 

@@ -813,7 +813,7 @@ Si en la misma pasada fallan los dos tipos, sale **UN solo correo por Clip**. No
 
 **P5 cambia.** Una **parte con IA cuenta como material propio del dueño**. Un video puede ser **solo avatar más partes con IA**. Sigue sin existir un Clip hecho solo de avatares. *(Decisión de Deivid, 2026-12-17.)* Los textos y las pruebas de P5 se revisan en el PR de documentos.
 
-**Topes que no cambian:** 60 s en total; **8 bloques** (el avatar cuenta como un bloque, §13.2); **6 hijos de IA** (los avatares cuentan ahí, como ya dice el §13.2). Un Clip mixto necesita **los dos interruptores encendidos** (`QUALIFY_CLIP_AI_PARTS` y el del tipo de avatar que lleve); con cualquiera apagado se rechaza igual que hoy. Las **escenas del personaje** (§12) siguen rechazadas junto con partes o con avatar. Los efectos sobre un avatar siguen rechazados y las uniones junto a un avatar siguen siendo solo «Corte» (§11).
+**Topes que no cambian:** 60 s en total; **8 bloques** (el avatar cuenta como un bloque, §13.2); **6 hijos de IA** (los avatares cuentan ahí, como ya dice el §13.2). Un Clip mixto necesita **los dos interruptores encendidos** (`QUALIFY_CLIP_AI_PARTS` y el del tipo de avatar que lleve); con cualquiera apagado se rechaza igual que hoy. Las **escenas del personaje** (§12) siguen rechazadas junto con partes o con avatar. Los efectos sobre un avatar siguen rechazados. Junto a un avatar el **servidor permite cualquier transición** (§12.6, `clip_avatar.py`) y la antigua regla «solo Corte» del §11 ya no existe allí; pero el editor todavía no la transmite (`ClipAvatarPlacement` no tiene campo para ella), así que en pantalla va un **corte** hasta que lo lleve, y se dice por qué. *(Decisión de Deivid, 2026-12-19.)*
 
 ### 14.7 Qué cambia exactamente del §11 y del §13.2
 
