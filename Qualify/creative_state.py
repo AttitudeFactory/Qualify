@@ -42,6 +42,7 @@ from qualify_api.creative.context_ai import (
     PREVIOUS_VERSIONS_SENT,
     PROPOSAL_MAX_CHARS,
     ContextNoUsableVersion,
+    ContextRefused,
     ContextTooLong,
 )
 from qualify_api.creative.creations import NotEnoughCreations
@@ -18759,7 +18760,13 @@ class CreativeState(rx.State):
             try:
                 proposal = await asyncio.wait_for(
                     asyncio.to_thread(
-                        lambda: enhance_generator_context(ids[0], ids[1], **form)  # type: ignore[arg-type]
+                        lambda: enhance_generator_context(
+                            ids[0],
+                            ids[1],
+                            ids[2],
+                            token,  # one key a tap: the server never pays twice for it
+                            **form,  # type: ignore[arg-type]
+                        )
                     ),
                     timeout=ENHANCE_TIMEOUT_SECONDS,
                 )
@@ -18772,6 +18779,15 @@ class CreativeState(rx.State):
                 async with self:
                     if self._own_enhance(token):
                         self.context_enhance_error = str(exc)
+                return
+            except ContextRefused as exc:
+                # the cap said no (m-25367365) and the model was not called; a repeated tap
+                # shows nothing new: the run already in progress keeps the button
+                logger.info("context enhancement refused: %s", exc.code)
+                if exc.owner_message:
+                    async with self:
+                        if self._own_enhance(token):
+                            self.context_enhance_error = exc.owner_message
                 return
             except ContextNoUsableVersion as exc:
                 # every version was dropped (a scene that showed text): the field stays,
