@@ -28,9 +28,9 @@ description: How a change reaches main in Qualify — Meegle ticket, ticket-link
 **User authorization is required for every merge** (founder, 2026-10-27), and the linked
 Meegle ticket must be updated and read back before closing the PR. Green CI never grants
 merge authority. **Founder's rule (2026-10-05): nothing merges to `main` with CI red.**
-GitHub cannot enforce it on this plan (private
-repo, organization on GitHub Free → branch protection and rulesets answer 403), so the
-gate is `just merge <pr>`: it refuses unless `test` is green (a skipped `test`, a draft's, does not count) and no other job of `ci` is red or running, and — **only when they reported** —
+GitHub enforces it too: the repo is public and the
+ruleset «main: CI verde para mergear» is active (verified 2026-12-20; requires a PR and `test`, only repo admins bypass).
+Agents' gate is `just merge <pr>`, which also covers what the ruleset does not: it refuses unless `test` is green (a skipped `test`, a draft's, does not count) and no other job of `ci` is red or running, and — **only when they reported** —
 `docker-deploy`, `node-render` and `docker-render` too (they live in path-filtered workflows that
 start no runner on PRs that do not touch their inputs); a separately authorized contingency
 using `just merge <pr> --admin` forces it and leaves a comment on the PR. Before the merge it
@@ -41,8 +41,8 @@ if it edits or deletes a migration already on `main`, it refuses — merge main 
 renumber or write a new migration (`qualify-migration`). `just merge <pr> --check-only` runs the
 whole gate without merging; `git fetch origin && just migration-guard origin/main..HEAD` checks a local branch (it refuses a
 base that is behind origin).
-**Agents merge through `just merge`, never `gh pr merge` directly.** The recipe talks to GitHub over REST only (`gh api`): Claude Code cloud sessions have `gh` authenticated through an injected token but **GraphQL is blocked there**, so `gh pr view/checks/merge/comment` fail in the cloud while `gh api` works — keep any new gh tooling on REST. The ruleset to apply
-the day the plan allows it is `infra/github/ruleset-main.json` (`just protect-main`).
+**Agents merge through `just merge`, never `gh pr merge` directly.** The recipe talks to GitHub over REST only (`gh api`): Claude Code cloud sessions have `gh` authenticated through an injected token but **GraphQL is blocked there**, so `gh pr view/checks/merge/comment` fail in the cloud while `gh api` works — keep any new gh tooling on REST. The ruleset's definition
+is `infra/github/ruleset-main.json` (`just protect-main`).
 
 ### Every PR carries its Meegle ticket number
 
@@ -83,7 +83,7 @@ it may stop rendering once the org is back on GitHub Free (2026-11) — the Meeg
 
 ### CI (GitHub Actions, since 2026-10-05; minutes cut 2026-10-15)
 
-Triggered by `pull_request` → `main` (never on drafts) and `workflow_dispatch`. **`ci` does not run on push to `main`**: the PR already passed the same gate and `just merge` refuses a red PR. Only `render` (when `packages/render/**` changes), `sonar` (opt-in) and `deploy` react to pushes to main. Older runs of the same PR are cancelled. **Budget: GitHub Free from 2026-11 = 2,000 Actions min/month, every job billed rounded up to the whole minute** (the org is on GitHub Enterprise, 50,000 min, until then). 2026-10-01..15 measured **4,294 billed min (~8,600/month) with 94 merges** — mostly short jobs paying a full minute each, CI repeated on main, Docker on every PR and a deploy per merge. Hence the shape below: one blocking **workflow**, Docker/Node/security only when their inputs change, Claude review on demand, and deploys switched from per-merge to daily (`QUALIFY_AUTO_DEPLOY=daily`) on **2026-11-12**. **`ci` runs in parallel since 2026-12-20**: as one job it took 22-30 min and hit its timeout. The repo is **public today, where standard runners cost no minutes**; if it goes private again, each run bills 8 jobs, ~40 min (estimate) against ~30 for a single job — fold the shards back (the `matrix` of `offline`) if that hurts. On a docs-only PR only `scope` and `test` run. «Re-run failed jobs» repeats the red ones plus `test` and keeps the other shards' results. Every job has a timeout, uv/npm/Docker layers are cached, nothing uploads SARIF (needs Advanced Security). All actions are pinned to commit SHAs; Dependabot (`.github/dependabot.yml`, weekly, grouped) bumps uv, npm (`packages/render`), actions and the render Dockerfile base image.
+Triggered by `pull_request` → `main` (never on drafts) and `workflow_dispatch`. **`ci` does not run on push to `main`**: the PR already passed the same gate and `just merge` refuses a red PR. Only `render` (when `packages/render/**` changes), `sonar` (opt-in) and `deploy` react to pushes to main. Older runs of the same PR are cancelled. Only a non-draft PR event publishes the check named `test` (the required one); a manual dispatch skips gitleaks and tests the branch head, so its job is `test (manual)`, and a draft's `test (draft)`. **Budget: GitHub Free from 2026-11 = 2,000 Actions min/month, every job billed rounded up to the whole minute** (the org is on GitHub Enterprise, 50,000 min, until then). 2026-10-01..15 measured **4,294 billed min (~8,600/month) with 94 merges** — mostly short jobs paying a full minute each, CI repeated on main, Docker on every PR and a deploy per merge. Hence the shape below: one blocking **workflow**, Docker/Node/security only when their inputs change, Claude review on demand, and deploys switched from per-merge to daily (`QUALIFY_AUTO_DEPLOY=daily`) on **2026-11-12**. **`ci` runs in parallel since 2026-12-20**: as one job it took 22-30 min and hit its timeout. The repo is **public today, where standard runners cost no minutes**; if it goes private again, each run bills 8 jobs, ~30 min in all, about what the single job cost. On a docs-only PR only `scope` and `test` run. «Re-run failed jobs» repeats the red ones plus `test` and keeps the other shards' results. Every job has a timeout, uv/npm/Docker layers are cached, nothing uploads SARIF (needs Advanced Security). All actions are pinned to commit SHAs; Dependabot (`.github/dependabot.yml`, weekly, grouped) bumps uv, npm (`packages/render`), actions and the render Dockerfile base image.
 
 | Workflow / job | Runs | What | Blocks? |
 |---|---|---|---|

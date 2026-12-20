@@ -4,7 +4,8 @@
     uv run pytest @shard.txt ...
 
 Every file pytest would collect under pyproject's `testpaths` lands in exactly one shard,
-heaviest first, each to the lightest shard so far. `ci.yml` also proves it at run time: the
+heaviest first, each to the lightest shard so far; inside a shard the files keep the order of
+the unsharded run (`testpaths` order, sorted within each). `ci.yml` also proves it at run time: the
 tests run by the shards must add up to one unsharded `--collect-only`. Both numbers are
 written by this same file, loaded as a pytest plugin (`-p ci_shards`, see the bottom).
 """
@@ -23,26 +24,25 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_FILES = ("test_*.py", "*_test.py")
 NO_RECURSE = ("*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}")
 
-# Seconds on a GitHub runner, coverage on (run 50563079362, 2026-12-20). Only balance
+# Seconds on a GitHub runner, coverage (sysmon) on: run 50653329853, 2026-12-20. Only balance
 # depends on them: a stale number makes one shard longer, never loses a test.
-DEFAULT_SECONDS = 0.5
+DEFAULT_SECONDS = 0.4
 SECONDS = {
-    "packages/api/tests/test_video_pipeline_local.py": 304,
-    "packages/creative/tests/test_video_speed.py": 53,
-    "packages/api/tests/test_clip_avatar.py": 31,
-    "packages/api/tests/test_scrapecreators_gate_sanctity.py": 19,
-    "packages/creative/tests/test_video_join_transitions.py": 27,
-    "packages/api/tests/test_video_pipeline_local_heartbeat.py": 24,
-    "packages/api/tests/test_video_pipeline_local_sources.py": 22,
-    "Qualify/test_generator_voice_and_copy.py": 20,
-    "Qualify/test_assistant_panel.py": 15,
-    "packages/creative/tests/test_video_sound.py": 15,
-    "Qualify/test_nav_one_name.py": 14,
-    "packages/creative/tests/test_seasonal_sticker_c.py": 12,
-    "Qualify/test_whatsapp_page.py": 12,
-    "Qualify/test_business_states_registered.py": 11,
+    "packages/api/tests/test_video_pipeline_local.py": 40,
+    "packages/creative/tests/test_video_speed.py": 28,
+    "packages/api/tests/test_clip_avatar.py": 22,
+    "packages/creative/tests/test_video_join_transitions.py": 19,
+    "packages/api/tests/test_video_pipeline_local_heartbeat.py": 17,
+    "packages/creative/tests/test_seasonal_sticker_c.py": 15,
+    "packages/api/tests/test_video_pipeline_local_sources.py": 14,
+    "Qualify/test_business_states_registered.py": 12,
+    "Qualify/test_generator_voice_and_copy.py": 12,
     "Qualify/test_timeline_secs_js.py": 11,
-    "packages/api/tests/test_plans.py": 10,
+    "Qualify/test_assistant_panel.py": 10,
+    "packages/api/tests/test_scrapecreators_gate_sanctity.py": 10,
+    "packages/creative/tests/test_video_sound.py": 10,
+    "Qualify/test_whatsapp_page.py": 8,
+    "packages/api/tests/test_creative_media_byteplus.py": 8,
 }
 
 
@@ -52,10 +52,12 @@ def seconds(path: str) -> float:
 
 
 def test_files(root: Path = REPO_ROOT) -> list[str]:
-    """Repo-relative POSIX paths of every test file under `testpaths`, sorted."""
+    """Repo-relative POSIX paths of every test file under `testpaths`: in `testpaths` order
+    (as the unsharded run), sorted within each."""
     config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    found: set[str] = set()
+    ordered: list[str] = []
     for testpath in config["tool"]["pytest"]["ini_options"]["testpaths"]:
+        found: set[str] = set()
         for folder, folders, names in os.walk(root / testpath):
             folders[:] = [f for f in folders if not any(fnmatch(f, p) for p in NO_RECURSE)]
             found.update(
@@ -63,18 +65,20 @@ def test_files(root: Path = REPO_ROOT) -> list[str]:
                 for name in names
                 if any(fnmatch(name, pattern) for pattern in PYTHON_FILES)
             )
-    return sorted(found)
+        ordered += sorted(found - set(ordered))
+    return ordered
 
 
 def deal(files: list[str], shards: int) -> list[list[str]]:
-    """`files` split in `shards` lists of similar total seconds; same input, same output."""
+    """`files` split in `shards` lists of similar total seconds, each in the order of `files`."""
     dealt: list[list[str]] = [[] for _ in range(shards)]
     totals = [0.0] * shards
     for path in sorted(files, key=lambda p: (-seconds(p), p)):
         lightest = totals.index(min(totals))
         dealt[lightest].append(path)
         totals[lightest] += seconds(path)
-    return [sorted(shard) for shard in dealt]
+    position = {path: i for i, path in enumerate(files)}
+    return [sorted(shard, key=position.__getitem__) for shard in dealt]
 
 
 # --- pytest plugin: the number of tests run (or, with --collect-only, selected) goes to

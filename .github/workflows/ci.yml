@@ -16,12 +16,12 @@
 #     `lint` counted: a file no shard took is a red check, not a silent gap. Coverage report.
 #
 # Why parallel: in one job it took 22-30 min (2026-12-20: 24 of them one pytest process on a
-# 4-core runner) and hit its timeout. The slowest file (test_video_pipeline_local.py, ~5 min)
-# is the floor of a shard: more shards do not help until it is split.
+# 4-core runner) and hit its timeout. First parallel run: 7 min, of which `db` took 5 on its
+# own, so more shards alone would gain little.
 #
 # Minutes: the repo is PUBLIC today, where standard runners cost none. If it goes private
-# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 8 jobs, ~40 min
-# (estimate) against ~30 for a single job: each job repeats checkout + `uv sync` + imports.
+# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 8 jobs, ~30 min
+# in all, about what the single job cost: each job repeats checkout + `uv sync` + imports.
 # The shards are the matrix list below; `[1]` with a total of 1 is the old sequential suite.
 #   - PRs only. No run on push to main: the PR already ran this exact gate, and `just merge`
 #     refuses a red PR. Production is fed by deploy.yml, which builds the images of the tip of
@@ -70,9 +70,11 @@ jobs:
       # --- docs-only PRs: not a `paths-ignore`, on purpose. A skipped workflow would leave
       # `test` unreported (`just merge` refuses) and would skip the per-PR gitleaks scan, and a
       # secret pasted into docs/ is still a leak. Instead every other job is skipped and `test`
-      # reports green after gitleaks alone. Nothing under these
-      # paths is read by code or tests; CLAUDE.md is (test_whatsapp_worker.py), so it is NOT
-      # listed.
+      # reports green after gitleaks alone. Code and tests do not read what is under these
+      # paths, except the files in `tested` below (found by grepping the tests and the offline
+      # scripts for reads under docs/ and .claude/): those count as code. CLAUDE.md is read too
+      # (test_whatsapp_worker.py), so it is NOT in `docs`. `--no-renames`: code moved into docs/
+      # shows as a deletion of the code path, which counts.
       - name: Scope — docs-only PR?
         id: scope
         if: github.event_name == 'pull_request'
@@ -80,8 +82,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          code=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}" |
-            grep -vE '^(docs|bitacora|reference|\.claude|\.agents)/|^(README|AGENTS)\.md$|^mkdocs\.yml$' || true)
+          set -euo pipefail
+          docs='^(docs|bitacora|reference|\.claude|\.agents)/|^(README|AGENTS)\.md$|^mkdocs\.yml$'
+          tested='^(docs/(design-system|contrato-editor-unico|guia-etiquetado-sentimiento)\.md|docs/modelos-generativos/ve05-anotacion-cortes-rostros\.csv|\.claude/skills/qualify-dev-env/SKILL\.md|\.claude/settings\.json)$|^docs/mockups/editor-unico/'
+          # Its own statement: a git failure (bad SHA, missing history) must fail the step.
+          files=$(git diff --no-renames --name-only "${BASE_SHA}...${HEAD_SHA}")
+          code=$(grep -vE "$docs" <<<"$files" || true; grep -E "$tested" <<<"$files" || true)
           if [ -z "$code" ]; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Docs-only PR: lint, tests and the migration gate are skipped (gitleaks still runs)."
@@ -176,7 +182,7 @@ jobs:
           QUALIFY_CI_COUNT_FILE: tests-${{ matrix.shard }}.txt
           COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
           # Python 3.12's own line events instead of a trace function: the same lines covered,
-          # and the slowest file went from 83 s to 58 s (2026-12-20, a laptop).
+          # far cheaper (test_video_pipeline_local.py: ~300 s -> 40 s on a runner, 2026-12-20).
           COVERAGE_CORE: sysmon
         run: |
           uv run python .github/scripts/ci_shards.py "${SHARD}/${SHARDS}" > shard.txt
@@ -260,10 +266,13 @@ jobs:
         run: uv run pytest -m "db and not integration and not slow"
 
   test:
-    # On a draft this job is skipped, and GitHub (ruleset) reads a skipped required check as
-    # passed. `test` only appears once every other job ends, so that stale skip would stand in
-    # for it during the whole first run after «ready for review»: hence another name.
-    name: ${{ github.event.pull_request.draft && 'test (draft)' || 'test' }}
+    # Only a non-draft pull_request publishes the name `test`, the check the ruleset requires.
+    # On a draft this job is skipped, and GitHub reads a skipped required check as passed.
+    # `test` only appears once every other job ends, so that stale skip would stand in for it
+    # during the whole first run after «ready for review»: hence `test (draft)`. A manual
+    # dispatch skips gitleaks (`scope` only scans PRs) and tests the branch head, not its merge
+    # with main: its green check must not satisfy the required `test`, hence `test (manual)`.
+    name: ${{ github.event_name != 'pull_request' && 'test (manual)' || github.event.pull_request.draft && 'test (draft)' || 'test' }}
     needs: [scope, lint, offline, db]
     # always(): a skipped `test` would read as passed when a job it needs fails.
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)

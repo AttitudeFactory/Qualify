@@ -17,7 +17,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - `uv run reflex run` — launch the CRM. Reflex loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
 - `just ci-lint` then `just ci-test` — CI mirrors of the lint and offline-test steps; run both before pushing. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
-- `just merge <pr>` — the merge gate (GitHub Free has no branch protection): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
+- `just merge <pr>` — the merge gate (on top of the GitHub ruleset that requires `test`): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
 - Renderer: in `packages/render/`, `npm install`, `npm run typecheck`, `npm run bundle`; or `just render-dev` (Remotion Studio), `just render-smoke`.
 - Always `uv`, never `pip`/`conda`. Many justfile recipes use `uv run --no-sync` on purpose — a stray `uv sync` with different groups can disrupt the shared `.venv`.
 
@@ -26,7 +26,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - Root `conftest.py` **aborts any pytest run** whose DSN doesn't point at a `*_test` database or whose Redis URL is db 0. Tests default to `qualify_test` + Redis 15, never the dev `qualify` database. Data left behind is kept for inspection; reset explicitly (`just test-db-reset` or `--reset-test-db`).
 - Markers: `db` (needs compose Postgres/Redis), `integration` (external network/paid vendors — never in CI), `slow` (opt-in benchmarks). Default `addopts` excludes `integration` and `slow`.
 - `testpaths` in `pyproject.toml` is an **audited allow-list**: `packages/shared/tests/test_gate_coverage.py` fails if any `packages/*/tests` dir is neither listed there nor in the justified deny-list (`[[tool.qualify.test-gate.excluded]]`). Adding a package means deciding its gate status explicitly.
-- CI order in the `test` job: ruff check → ruff format --check → gitleaks (PR commits) → offline pytest with coverage → **migration reversibility gate** (`alembic upgrade head` → `downgrade base` → `upgrade head` must land clean) → `pytest -m db`. Any new migration must be fully reversible.
+- CI jobs (parallel; `test` goes green only if all pass): `scope` (gitleaks on the PR commits), `lint` (ruff check → ruff format --check → Reflex compile), `offline-1..4` (offline pytest with coverage), `db` (**migration reversibility gate**: `alembic upgrade head` → `downgrade base` → `upgrade head` must land clean; then `pytest -m db`). Any new migration must be fully reversible.
 - An autouse fixture strips Langfuse keys — tests never export traces; a test needing tracing configures its own client.
 
 ## Danger: workers act for real

@@ -22,12 +22,19 @@ def test_every_test_file_lands_in_exactly_one_shard(ci_shards: Any) -> None:
     files = ci_shards.test_files()
     assert Path(__file__).relative_to(ci_shards.REPO_ROOT).as_posix() in files
     dealt = [path for shard in ci_shards.deal(files, SHARDS) for path in shard]
-    assert sorted(dealt) == files and len(set(files)) == len(files)
+    assert sorted(dealt) == sorted(files) and len(set(files)) == len(files)
 
 
 def test_the_deal_does_not_depend_on_the_order_of_the_files(ci_shards: Any) -> None:
     files = ci_shards.test_files()
-    assert ci_shards.deal(files, SHARDS) == ci_shards.deal(files[::-1], SHARDS)
+    shards = [set(shard) for shard in ci_shards.deal(files, SHARDS)]
+    assert shards == [set(shard) for shard in ci_shards.deal(files[::-1], SHARDS)]
+
+
+def test_each_shard_keeps_the_order_of_the_unsharded_run(ci_shards: Any) -> None:
+    files = ci_shards.test_files()
+    for shard in ci_shards.deal(files, SHARDS):
+        assert shard == [path for path in files if path in set(shard)]
 
 
 def test_no_shard_is_longer_than_the_slowest_file_or_a_fair_share(ci_shards: Any) -> None:
@@ -59,3 +66,12 @@ def test_files_are_picked_as_pytest_does(ci_shards: Any, tmp_path: Path) -> None
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
     assert ci_shards.test_files(tmp_path) == ["a/deep/two_test.py", "a/test_one.py"]
+
+
+def test_files_follow_the_order_of_testpaths_then_sort(ci_shards: Any, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest.ini_options]\ntestpaths = ["z", "a"]\n')
+    for name in ("a/test_1.py", "z/test_9.py", "z/test_2.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    assert ci_shards.test_files(tmp_path) == ["z/test_2.py", "z/test_9.py", "a/test_1.py"]
