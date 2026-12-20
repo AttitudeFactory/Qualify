@@ -136,6 +136,13 @@ Forma de la tabla (la escribe CM-1 con `qualify-migration`):
   pasa el límite se rechaza con un texto en español, nunca se recorta. Al cortar un video (CM-3)
   el original se borra, así que cada parte hereda `description` y `tags` y recibe como `title`
   «<nombre mostrado> (parte N)», acortando el nombre para que quepa en 120.
+- **«Usada en»** (m-25264116, sin migración): `catalog/business_media_uses.media_uses` devuelve,
+  de la más nueva a la más vieja, las publicaciones (piezas de primer nivel; una parte cuenta para
+  su pieza) que usan un medio, como el mismo `PostSummary` de la galería del Planificador (título,
+  miniatura, estado, `detail_href`). «Usar» = el brief de la pieza nombra un archivo de la carpeta
+  `gallery/{tenant}/{media_id}/` (diapositivas de la Galería, tramos de video por partes, videos
+  del Clip, `source_media_key`) o una capa tiene `base_media_ref = 'n:{media_id}'`. El candado
+  `piece_media_refs` de ADR 49 §2.6 (m-25017286) aún no existe; cuando exista, se suma aquí.
 - `object_key` y `poster_key` entran en `_PROTECTED_KEYS` de `connections/purge.py` (la lista que
   usa la purga de conexiones de `0106`).
 
