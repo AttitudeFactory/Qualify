@@ -191,3 +191,10 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-21 | tickets | — | cierres m-25205601, m-25367365 y transiciones | success | model=haiku; design=none; escalated=no; un criterio devuelto para decidir |
 | 2026-12-21 | general-purpose | qualify-measure | casos reales anonimizados (un cliente de dev) | partial | model=sonnet; design=none; escalated=no; los clientes previstos no están en dev; sin texto en pantalla real |
 | 2026-12-21 | data-scientist-fde | qualify-measure | TEXTOS-CLIP-001 en vivo | failure | model=sonnet; design=none; escalated=no; clave de Anthropic inválida (401), sin gasto; falta modo --live-all |
+| 2026-12-21 | programador | qualify-measure, qualify-dev-env | eval textos_clip --live-all con tope | success | model=sonnet; design=none; escalated=no; sin red, 13 pruebas |
+| 2026-12-21 | tickets | — | crear m-25379485 (redondeo del tope) | partial | model=haiku; design=none; escalated=no; la etiqueta no se puede poner por CLI |
+| 2026-12-21 | data-scientist-fde | qualify-measure | TEXTOS-CLIP-001 en vivo (v2) | success | model=sonnet; design=none; escalated=no; US$0,1677 de 0,30 |
+| 2026-12-21 | programador | — | registrar el juicio a ciegas en pruebas.md | success | model=sonnet; design=none; escalated=no; 10 de 10 usables |
+| 2026-12-21 | ux-designer | qualify-ux, qualify-copy-es | UX del PR 2 de m-25367364 | success | model=sonnet; design=none; escalated=no; 3 bloqueantes para encender, ninguno para el PR |
+| 2026-12-21 | general-purpose (review-agent) | review-agent | review del PR 2 x3 | success | model=opus; design=none; escalated=no; 1 blocker del tope, arreglado |
+| 2026-12-21 | programador | qualify-measure | arreglos de la review del PR 2 (MeteredBaseline) | success | model=sonnet; design=none; escalated=no; 25 pruebas sin red |
