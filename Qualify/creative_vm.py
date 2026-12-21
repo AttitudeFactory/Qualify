@@ -1195,6 +1195,25 @@ class PieceVersionVM:
 
 
 @dataclass(frozen=True)
+class ImageTextSlideVM:
+    """m-25017288: one image whose words the owner can change. `layer_id` is what the change
+    is made over; a text the design does not carry has `has_*` False."""
+
+    position: int
+    button_label: str
+    layer_id: str
+    title: str = ""
+    has_title: bool = False
+    title_max: int = 0
+    subtitle: str = ""
+    has_subtitle: bool = False
+    subtitle_max: int = 0
+    call_phrase: str = ""
+    has_call_phrase: bool = False
+    call_phrase_max: int = 0
+
+
+@dataclass(frozen=True)
 class DraftVM:
     """The §6.6 contract, plus the display facts the detail screen renders."""
 
@@ -1277,6 +1296,8 @@ class DraftVM:
     has_ad_destination: bool = False
     revision: int = 1
     brand_ads_destination_url: str = ""
+    #: m-25017288: the images whose words can be changed now, () = none offered.
+    image_texts: tuple[ImageTextSlideVM, ...] = ()
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------
