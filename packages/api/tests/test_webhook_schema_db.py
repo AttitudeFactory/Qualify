@@ -281,6 +281,10 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_webhook_worker", "whatsapp_templates", c, "UPDATE")
         for c in ("status", "quality", "rejected_reason", "updated_at")
     } | {
+        # 0198 (m-25362556): the menu's order-form step reads the number's sendable Flow.
+        ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
+        for c in ("id", "tenant_id", "waba_id", "meta_flow_id", "status", "updated_at")
+    } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")
     } | {

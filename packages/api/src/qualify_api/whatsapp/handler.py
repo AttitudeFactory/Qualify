@@ -154,6 +154,15 @@ as a cart does, reason `FLOW_HANDOFF_REASON`). Anything else — a foreign or ta
 malformed JSON, a form with no product — stores the message and nothing more. The message
 text is the readable order (`orders.flow_order_text`), never the raw JSON.
 
+**The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
+it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
+sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read lazily,
+only when a step sends the form) with a `flow_token` signed for this tenant, that Flow and
+this thread — exactly what the completion branch above verifies. With no sendable Flow
+(deprecated or blocked since the menu was published) or no signing secret, the customer is
+told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason
+`FLOW_UNAVAILABLE_REASON`, automation paused) — never a silent step.
+
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
 
 Logging discipline is `wa_shapes.WAChangeSummary`'s: ids, types and enumerations only —
@@ -193,11 +202,17 @@ from qualify_api.whatsapp.client import (
     ListRow,
     ListSection,
     build_buttons_body,
+    build_flow_body,
     build_list_body,
     build_media_body,
     build_text_body,
 )
-from qualify_api.whatsapp.flow_token import verify_flow_token
+from qualify_api.whatsapp.flow_token import (
+    FlowTokenUnavailable,
+    sign_flow_token,
+    verify_flow_token,
+)
+from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
@@ -205,11 +220,13 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
+    ENGINE_VERSION,
     CatalogItem,
     Handoff,
     OutboundAction,
     PaymentOption,
     SendButtons,
+    SendFlow,
     SendList,
     SendPaymentCard,
     SendText,
@@ -280,6 +297,11 @@ CART_HANDOFF_REASON: Final = "catalog_cart"
 #: m-25362555: the inbound `interactive.type` of a completed Flow, and the `_handoff` reason.
 FLOW_REPLY_TYPE: Final = "nfm_reply"
 FLOW_HANDOFF_REASON: Final = "flow_order"
+#: m-25362556: the menu reached its order form and no Flow can be sent.
+FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
+FLOW_UNAVAILABLE_MESSAGE: Final = (
+    "Te paso con una persona del equipo para tomar tu pedido. Te responde lo antes posible."
+)
 #: The engine's working-cart keys a catalog cart closes (it supersedes the menu's cart).
 _CART_KEYS: Final = (
     CTX_ORDER,
@@ -321,6 +343,8 @@ PhoneResolver = Callable[[str], PhoneResolution]
 MenuLoader = Callable[[UUID], "tuple[MenuDefinition, UUID] | PublishedMenu | None"]
 CatalogLoader = Callable[[UUID], Sequence[CatalogItem]]  # by `phone_row_id`
 PaymentLoader = Callable[[UUID], Sequence[PaymentOption]]  # by `phone_row_id`
+# By `phone_row_id`; production: `flows.load_order_flow_for_phone` (m-25362556).
+FlowLoader = Callable[[UUID], OrderFlowRef | None]
 # By `phone_row_id` and product ids → products keyed by canonical UUID text.
 CartProductLoader = Callable[[UUID, Collection[UUID]], Mapping[str, CartProduct]]
 Clock = Callable[[], datetime]
@@ -358,6 +382,12 @@ def no_cart_products(
     """The offline default: no cart line links to a Galería product (production passes
     `whatsapp.catalog.load_cart_products_for_phone`, m-25018684)."""
     return {}
+
+
+def no_flow(phone_row_id: UUID) -> OrderFlowRef | None:
+    """The offline default: no number has an order Flow (production passes
+    `whatsapp.flows.load_order_flow_for_phone`, m-25362556)."""
+    return None
 
 
 def no_payments(phone_row_id: UUID) -> Sequence[PaymentOption]:
@@ -569,6 +599,7 @@ class _ChangeContext:
         menu_loader: MenuLoader,
         catalog_loader: CatalogLoader,
         payment_loader: PaymentLoader = no_payments,
+        flow_loader: FlowLoader = no_flow,
     ) -> None:
         assert resolution.tenant_id is not None
         assert resolution.connection_id is not None
@@ -582,6 +613,10 @@ class _ChangeContext:
         self._menu_loaded = False
         self._catalog: Sequence[CatalogItem] | None = None
         self._payments = _LazyOptions(lambda: payment_loader(self.phone_row_id))
+        self._flow_loader = flow_loader
+
+    def order_flow(self) -> OrderFlowRef | None:
+        return self._flow_loader(self.phone_row_id)
 
     def menu(self) -> PublishedMenu | None:
         if not self._menu_loaded:
@@ -606,6 +641,7 @@ def whatsapp_messages_handler(
     catalog_loader: CatalogLoader = no_catalog,
     payment_loader: PaymentLoader = no_payments,
     cart_product_loader: CartProductLoader = no_cart_products,
+    flow_loader: FlowLoader = no_flow,
     clock: Clock = _utcnow,
     attribute_ad: Callable[..., bool] | None = None,
     opt_outs: OptOutRepository | None = None,
@@ -683,6 +719,7 @@ def whatsapp_messages_handler(
         context = stored_context(result.state)
         new_payment_record = False
         archived = False
+        flow_unavailable = False
         payloads: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
         for action in result.actions:
             if isinstance(action, Handoff):
@@ -723,6 +760,18 @@ def whatsapp_messages_handler(
             if isinstance(action, SendPaymentCard):
                 payloads.append(payment_card_outbox(action, to=message.from_))
                 continue
+            if isinstance(action, SendFlow):
+                flow_payload = _flow_outbox(ctx, action, thread_id=thread_id, to=message.from_)
+                if flow_payload is None:
+                    flow_unavailable = True
+                    flow_payload = build_text_body(message.from_, FLOW_UNAVAILABLE_MESSAGE, False)
+                    context[CTX_HANDOFF] = {
+                        "reason": FLOW_UNAVAILABLE_REASON,
+                        "summary": {"engine_version": ENGINE_VERSION},
+                        "at": clock().isoformat(),
+                    }
+                payloads.append((flow_payload, None))
+                continue
             payload = outbox_payload(action, to=message.from_)
             if payload is not None:
                 payloads.append((payload, None))
@@ -736,9 +785,9 @@ def whatsapp_messages_handler(
             tenant_id=ctx.tenant_id,
             state=StoredThreadState(
                 menu_version_id=menu.version_id,
-                node_id=result.state.node_id,
+                node_id=None if flow_unavailable else result.state.node_id,
                 context=context,
-                paused_at=clock() if result.state.paused else None,
+                paused_at=clock() if result.state.paused or flow_unavailable else None,
                 attempts=result.state.attempts,
             ),
             # The payment record is written by guarded updates (review, «received»);
@@ -765,6 +814,29 @@ def whatsapp_messages_handler(
             result.state.node_id,
             len(payloads),
             result.handed_off,
+        )
+
+    def _flow_outbox(
+        ctx: _ChangeContext, action: SendFlow, *, thread_id: UUID, to: str
+    ) -> dict[str, Any] | None:
+        """The order form for this thread, or None when no Flow can be sent now."""
+        flow = ctx.order_flow()
+        if flow is None:
+            return None
+        try:
+            token = sign_flow_token(tenant_id=ctx.tenant_id, flow_id=flow.id, thread_id=thread_id)
+        except FlowTokenUnavailable:
+            logger.error("whatsapp webhook: tenant=%s flow token secret missing", ctx.tenant_id)
+            return None
+        return build_flow_body(
+            to,
+            action.body,
+            flow_id=flow.meta_flow_id,
+            flow_cta=action.cta,
+            flow_token=token,
+            mode="published",
+            header=action.header,
+            footer=action.footer,
         )
 
     def _cart(
@@ -1202,6 +1274,7 @@ def whatsapp_messages_handler(
             menu_loader=menu_loader,
             catalog_loader=catalog_loader,
             payment_loader=payment_loader,
+            flow_loader=flow_loader,
         )
         _inbound(ctx, value, event)
         _receipts(ctx, value.statuses)
@@ -1232,6 +1305,9 @@ __all__ = [
     "WHATSAPP_MESSAGES_HANDLER_KEY",
     "CatalogLoader",
     "Clock",
+    "FLOW_UNAVAILABLE_MESSAGE",
+    "FLOW_UNAVAILABLE_REASON",
+    "FlowLoader",
     "MenuLoader",
     "PhoneResolver",
     "PublishedMenu",
@@ -1243,6 +1319,7 @@ __all__ = [
     "PaymentLoader",
     "no_catalog",
     "no_cart_products",
+    "no_flow",
     "no_menu",
     "no_payments",
     "outbox_payload",
