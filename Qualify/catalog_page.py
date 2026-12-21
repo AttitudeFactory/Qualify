@@ -822,7 +822,7 @@ def _media_block() -> rx.Component:
             rx.vstack(
                 rx.text(CatalogState.upload_error, size="1", color=T.tone_color("error", 11)),
                 in_use_panel(
-                    CatalogState.in_use_pieces,
+                    CatalogState.in_use_shown,
                     CatalogState.ask_discard_holder,
                     label=CatalogState.discard_label_text,
                 ),

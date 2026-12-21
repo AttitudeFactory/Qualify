@@ -184,7 +184,7 @@ def _status() -> rx.Component:
             ),
         ),
         rx.cond(G.upload_error != "", callout(G.upload_error, "error")),
-        in_use_panel(G.in_use_pieces, G.ask_discard_holder, label=G.discard_label_text),
+        in_use_panel(G.in_use_shown, G.ask_discard_holder, label=G.discard_label_text),
         discard_dialog(
             G.discard_open,
             G.discard_text,

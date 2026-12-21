@@ -41,6 +41,7 @@ from typing import Any
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative import media_refs
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
@@ -93,10 +94,13 @@ from .catalog_vm import too_much_at_once, too_much_text
 from .creative_provider import default_brand_id
 from .media_in_use import (
     DISCARD_FAILED_TEXT,
+    NOT_DISCARDABLE_TEXT,
+    NotDiscardable,
     discard_confirm_text,
     discard_draft,
     discard_label,
     in_use_rows,
+    shown_rows,
 )
 from .process_token import PROCESS
 from .tenant import tenant_uuid
@@ -173,6 +177,8 @@ class CatalogGalleryState(rx.State):
     discard_draft_id: str = ""
     discard_draft_title: str = ""
     _in_use_media_id: str = ""
+    #: the refusal the rows came with: they show only while it is the error on screen
+    _in_use_text: str = ""
 
     #: m-25264112: the detail sheet — the medium shown ("" = closed), from the bottom
     #: on a phone, and the form as the owner edits it until «Guardar».
@@ -751,6 +757,7 @@ class CatalogGalleryState(rx.State):
                 async with self:
                     self.upload_error = str(exc.args[0]) if exc.args else SAVE_FAILED_TEXT
                     self.in_use_pieces = in_use_rows(exc.holders)
+                    self._in_use_text = self.upload_error
                     self.in_use_video = exc.video
                     self._in_use_media_id = str(media_id)
                 return
@@ -764,12 +771,16 @@ class CatalogGalleryState(rx.State):
                     self.upload_error = SAVE_FAILED_TEXT
                 return
             async with self:
-                self.in_use_pieces, self._in_use_media_id = [], ""
+                self.in_use_pieces, self._in_use_media_id, self._in_use_text = [], "", ""
             await self._read(tenant_id, brand_id)
             yield rx.toast.success(_REMOVED, duration=_TOAST_MS)
         finally:
             async with self:
                 self.busy = False
+
+    @rx.var
+    def in_use_shown(self) -> list[dict[str, str]]:
+        return shown_rows(self.in_use_pieces, self.upload_error, self._in_use_text)
 
     @rx.var
     def discard_open(self) -> bool:
@@ -786,7 +797,7 @@ class CatalogGalleryState(rx.State):
     @rx.event
     def ask_discard_holder(self, draft_id: str, title: str) -> None:
         """«Descartar borrador y quitar la foto» opens its confirmation first."""
-        if self.busy:
+        if self.busy or str(draft_id) not in {r["id"] for r in self.in_use_shown if r["discard"]}:
             return
         self.discard_draft_id, self.discard_draft_title = str(draft_id), str(title)
 
@@ -807,7 +818,19 @@ class CatalogGalleryState(rx.State):
         if ids is None:
             return
         try:
-            await asyncio.to_thread(discard_draft, ids[0], UUID(draft_id))
+            await asyncio.to_thread(
+                lambda: discard_draft(
+                    ids[0],
+                    UUID(draft_id),
+                    kind=media_refs.BUSINESS,
+                    media_id=UUID(media_id),
+                )
+            )
+        except NotDiscardable:
+            async with self:
+                self.upload_error = NOT_DISCARDABLE_TEXT
+                self.in_use_pieces, self._in_use_media_id, self._in_use_text = [], "", ""
+            return
         except Exception as exc:  # noqa: BLE001 - the owner reads one sentence, never a trace
             logger.warning("discard to remove media failed: %s", type(exc).__name__)
             async with self:
