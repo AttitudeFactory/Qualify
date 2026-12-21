@@ -96,8 +96,9 @@ LAYER_TENANTS_ENV = "QUALIFY_IMAGE_LAYER_TENANTS"
 LAYER_MODEL = ModelConfig("claude-sonnet-5-5", effort="low")
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger's prompt version).
 #: v1: CAPA-001; v2: CAPA-002; v3: per-piece slot table (CAPA-003); v4: review wording
-#: (no «nuevo horario» example, «escribe corto», blocks per photo) — not measured yet
-LAYER_PROMPT_VERSION = "capa-v4"
+#: (no «nuevo horario» example, «escribe corto», blocks per photo); v5: a priced single
+#: image is offered only the layouts that print a price (m-25042541) — v4, v5 not measured
+LAYER_PROMPT_VERSION = "capa-v5"
 #: The pipeline that writes `piece_layers` rows (`piece_layers.pipeline_version`).
 LAYER_PIPELINE_VERSION = "image-pipeline-layer-v1"
 LAYER_TOOL = "escribir_capa"
@@ -262,6 +263,9 @@ class LayerRequest:
     #: product (`layer_run.resolve_piece_price`), "" when the piece shows no price. Set, the
     #: piece carries it exactly once, where `price_slots` says (catalog §4).
     price_line: str = ""
+    #: m-25042541: the positions of the WHOLE piece that get a layer (a gallery's generated
+    #: stills; a rewrite sends fewer in `slides`). (): every position.
+    positions: tuple[int, ...] = ()
 
     @property
     def is_carousel(self) -> bool:
@@ -283,13 +287,16 @@ def price_slots(request: LayerRequest) -> tuple[int, ...]:
     none: a single image carries it on itself; a carousel on ONE of its development slides
     (2 … N-1), never on the cover nor the closing; a carousel with no development slide
     (cover + closing) on its cover — §4 excludes only «portada de carrusel con varios
-    productos», and the piece has one priced product."""
+    productos», and the piece has one priced product. Only an image that gets a layer can
+    carry it (`positions`): with no such development slide the cover does; with no such
+    cover either, () — no image can print it (`layer_run` then drops the price)."""
     if not price_required(request):
         return ()
     if not request.is_carousel:
         return tuple(s.position for s in request.slides)
-    development = tuple(range(1, request.count - 1))
-    return development or (0,)
+    drawable = request.positions or tuple(range(request.count))
+    development = tuple(p for p in range(1, request.count - 1) if p in drawable)
+    return development or ((0,) if 0 in drawable else ())
 
 
 def piece_price_problems(
@@ -503,12 +510,23 @@ def effective_request(request: LayerRequest) -> LayerRequest:
     return request
 
 
+def _printing_price(layouts: Sequence[str]) -> tuple[str, ...]:
+    return tuple(layout for layout in layouts if catalog()["layouts"][layout]["price"])
+
+
+def _coverage(request: LayerRequest) -> tuple[str, ...]:
+    """A single image's layouts (catalog §3); with a price, only those that print it, so a
+    priced piece never comes out without it (B5)."""
+    allowed = _COVERAGE.get(request.piece_type, _COVERAGE[FREE_IDEA])
+    return _printing_price(allowed) if price_required(request) else allowed
+
+
 def _allowed_layouts(request: LayerRequest) -> list[str]:
     """The layouts this piece may take, in the catalog's order (carousel: every role's)."""
     if request.is_carousel:
         wanted = {layout for role in catalog()["carousel_roles"].values() for layout in role}
     else:
-        wanted = set(_COVERAGE.get(request.piece_type, _COVERAGE[FREE_IDEA]))
+        wanted = set(_coverage(request))
     return [layout for layout in catalog()["layouts"] if layout in wanted]
 
 
@@ -582,7 +600,7 @@ def _coverage_text(request: LayerRequest) -> str:
             body=", ".join(roles["body"]),
             closing=", ".join(roles["closing"]),
         )
-    allowed = _COVERAGE.get(request.piece_type, _COVERAGE[FREE_IDEA])
+    allowed = _coverage(request)
     text = f"Es una sola imagen. Diseños posibles, del preferido al último: {', '.join(allowed)}."
     if request.piece_type == BUSINESS_INFO:
         text += " Es «Información de tu negocio»: info_card con los datos guardados."
@@ -722,8 +740,10 @@ def spec_from_answer(raw: dict[str, Any], request: LayerRequest, slide: SlideInp
     allowed = (
         catalog()["carousel_roles"][_role(slide.position, request.count).value]
         if request.is_carousel
-        else _COVERAGE.get(request.piece_type, _COVERAGE[FREE_IDEA])
+        else _coverage(request)
     )
+    if request.is_carousel and price_slots(request) == (slide.position,):
+        allowed = _printing_price(allowed)  # the one slide that can carry the price (B5)
     if layout not in allowed:
         problems.append(f"{layout} is not one of {', '.join(allowed)} for this image")
     info_blocks = []

@@ -4543,8 +4543,8 @@ def _section_topic() -> rx.Component:
         ),
         rx.cond(
             flyer,
-            "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. La imagen sale sin "
-            "letras ni precios: escríbelos en el texto de la publicación.",
+            "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. Si tu producto tiene "
+            "precio, lo ponemos en la imagen.",
             "Un contexto general: de qué trata, qué debe transmitir, a quién le habla y "
             "cualquier detalle que importe. Es lo único obligatorio.",
         ),

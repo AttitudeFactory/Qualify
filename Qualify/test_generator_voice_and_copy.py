@@ -2509,15 +2509,15 @@ def test_the_way_back_outlives_the_cards_and_the_notice_does_not() -> None:
     assert "context_text_edited" in panel[:note]
 
 
-def test_the_scene_field_says_the_image_carries_no_writing() -> None:
-    """m-25017274 UX review: the help says where prices go; the example no longer names
+def test_the_scene_field_says_the_price_goes_on_the_image() -> None:
+    """m-25017274 UX review, m-25042541: the help says where prices go; the example no longer names
     a label (it invited printed text into the scene)."""
     from .content_generator import _section_topic
 
     rendered = str(_section_topic())
     help_text = (
-        "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. La imagen sale sin "
-        "letras ni precios: escríbelos en el texto de la publicación."
+        "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. Si tu producto tiene "
+        "precio, lo ponemos en la imagen."
     )
     assert help_text in rendered or json.dumps(help_text) in rendered
     assert "la etiqueta de frente" not in rendered

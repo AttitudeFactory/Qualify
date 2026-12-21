@@ -428,3 +428,31 @@ def test_a_business_switch_starts_from_a_fresh_state() -> None:
     assert "location.replace(" in script
     # a new Reflex token is a new CreativeState: no other business's price rides along
     assert CreativeState().brief_highlights == []
+
+
+# -- m-25042541: the image prints the catalog's price -------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["static_flyer", "carousel"])
+def test_an_image_or_carousel_carries_the_catalog_price(kind: str) -> None:
+    state = _state()
+    state.brief_kind = kind
+    state.choose_product("p1")
+    state.set_highlight(0, "value", "$22000 hoy")  # the typed text never reaches the image
+    assert state._media_inputs()["price_line"] == "$25000"
+
+
+@pytest.mark.parametrize("product", ["", "p3"])
+def test_without_a_product_or_a_price_the_request_is_as_before(product: str) -> None:
+    state = _state()
+    state.brief_kind = "static_flyer"
+    if product:
+        state.choose_product(product)
+    assert "price_line" not in state._media_inputs()
+
+
+def test_other_kinds_get_no_price_line() -> None:
+    state = _state()
+    state.brief_kind = "template"
+    state.choose_product("p1")
+    assert "price_line" not in state._media_inputs()

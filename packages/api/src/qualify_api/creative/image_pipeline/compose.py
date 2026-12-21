@@ -641,6 +641,7 @@ def _gallery_layers(
         slide_count=total,
         usage=usage,  # m-25042157: the layer calls are part of the piece's cost
         title_font=kit.typeface,  # the face the render draws titles with (heading, else body)
+        price_line=brief.media.price_line,  # m-25042541: on one generated still (catalog §4)
     )
     composed = compose_slides(
         producer,
@@ -653,6 +654,7 @@ def _gallery_layers(
         logo_key=brief.media.brand_logo_key,
         save=save,
     )
+    require_price_drawn(outcome, composed)  # B5: never a priced gallery without its price
     for position, (_based, args, index) in generated.items():
         write = out[index]
         drawn = composed.get(position)

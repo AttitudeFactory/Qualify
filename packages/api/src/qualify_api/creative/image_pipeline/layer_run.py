@@ -72,6 +72,8 @@ from qualify_api.creative.image_pipeline.layer import (
     LayerResult,
     SlideInput,
     layer_enabled,
+    price_required,
+    price_slots,
     write_layers,
 )
 from qualify_api.creative.media import LayerWrite, MediaUsage, _MediaPending
@@ -151,7 +153,8 @@ class PiecePrice:
     «precio del catálogo»): `label` is the product's CURRENT catalog label ("" = the piece
     shows no price), `status` why, `brief_line` what the brief said when it was made."""
 
-    status: str  # hidden | matches | changed | product_not_found | ambiguous | no_price_today
+    #: hidden | matches | changed | product_not_found | ambiguous | no_price_today | no_slide
+    status: str
     brief_line: str = ""
     label: str = ""
     product_id: str = ""
@@ -477,7 +480,14 @@ def run_layer_stage(
             products=products,
             title_font=title_font,
             price_line=price.label,  # the catalog's label today, "" = no price
+            positions=tuple(sorted(scenes)),
         )
+        if price_required(request) and not price_slots(request):
+            # m-25042541: e.g. a gallery whose only generated still is its last slide
+            logger.warning("draft %s: no image can carry the price, printed without", draft_id)
+            price = PiecePrice("no_slide", price.brief_line, product_id=price.product_id)
+            products = tuple(replace(p, has_price=False) for p in products)
+            request = replace(request, products=products, price_line="")
 
         def first() -> dict[str, Any]:
             result = _paid(producer, usage, lambda: writer(request, budget=budget))

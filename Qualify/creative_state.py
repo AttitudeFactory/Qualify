@@ -102,6 +102,7 @@ from qualify_creative.schemas import (
     MAX_PRODUCT_IMAGES,
     PART_DESCRIPTION_MAX,
     PRESENTER_DESCRIPTIONS,
+    PRICE_LINE_MAX,
     VideoPartPlan,
 )
 from sqlalchemy.exc import SQLAlchemyError
@@ -19441,6 +19442,19 @@ class CreativeState(rx.State):
     def toggle_show_more(self) -> None:
         self.show_more_open = not self.show_more_open
 
+    def _catalog_price_line(self) -> str:
+        """The chosen catalog product's price as the catalog formats it — never the «Datos
+        clave» text; "" without a product or a price, or too long to print whole."""
+        label = next(
+            (
+                item.get("price_label", "").strip()
+                for item in self.catalog_items
+                if item.get("id") == self.selected_product_id
+            ),
+            "",
+        )
+        return label if len(label) <= PRICE_LINE_MAX else ""
+
     def _media_inputs(self) -> dict[str, object]:
         kind = self.brief_kind
         if kind == "clip":
@@ -19489,6 +19503,8 @@ class CreativeState(rx.State):
         if kind in REF_LIST_KINDS and product_keys:
             # m-24985141 round 11: «Producto» / «Estilo» of the single list
             media["product_image_roles"] = self._product_image_roles(product_keys)
+        if kind in ("static_flyer", "carousel") and (price := self._catalog_price_line()):
+            media["price_line"] = price  # m-25042541: the image prints it
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()

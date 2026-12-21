@@ -31,8 +31,10 @@ from qualify_api.creative.image_pipeline.base import BaseScene
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_BUDGET_USD,
     BusinessFacts,
+    CatalogProduct,
     LayerRequest,
     LayerResult,
+    price_slots,
 )
 from qualify_api.creative.media import _MediaPending
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
@@ -525,3 +527,75 @@ def test_no_router_call_follows_the_layer_stage(monkeypatch) -> None:  # noqa: A
     assert run2.step == 3
     assert [w.layer.spec_sha256 for w in second.media] == [w.layer.spec_sha256 for w in first.media]
     assert second.media[1].params["base_regenerated"] is True
+
+
+# -- m-25042541: the normal request's price ------------------------------------------------
+
+PRICED = CatalogProduct(uuid4(), "Shawarma mixto", has_price=True, price_text="$18.000")
+
+
+class PriceWriter(Writer):
+    """Puts the price on the slide that may carry it, as Claude is asked to."""
+
+    def __call__(self, request: LayerRequest, *, budget: DollarMeter) -> LayerResult:
+        result = super().__call__(request, budget=budget)
+        for position in price_slots(request)[:1]:
+            spec = result.specs[position].model_dump(mode="json")
+            spec["price_ref"] = {"product_id": str(PRICED.product_id)}
+            result.specs[position] = LayerSpec.model_validate(spec)
+        return result
+
+
+def _priced_gallery(monkeypatch: pytest.MonkeyPatch, writer: Writer) -> tuple[Any, Composer]:
+    monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
+    producer, brief, _ = gallery_setup(monkeypatch)
+    composer = _wire(producer, writer, [])
+    producer._layer_context = lambda tenant, brand, ref: (BusinessFacts(), (PRICED,))
+    media = brief.media.model_copy(update={"price_line": "$18.000"})
+    brief = brief.model_copy(update={"product_ref": PRICED.name, "media": media})
+    return _produce(producer, brief), composer
+
+
+def test_a_priced_gallery_draws_the_catalog_price(monkeypatch: pytest.MonkeyPatch) -> None:
+    writer = PriceWriter()
+    outcome, composer = _priced_gallery(monkeypatch, writer)
+    assert outcome.failure is None
+    assert writer.requests[0].price_line == "$18.000"
+    assert [r.price_text for r in composer.requests] == ["$18.000", ""]
+
+
+def test_a_priced_gallery_never_comes_out_without_its_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, _ = _priced_gallery(monkeypatch, Writer())  # never places it
+    assert outcome.failure == "price_does_not_fit"
+
+
+def test_a_price_no_image_can_carry_is_dropped() -> None:
+    """Only the last slide is a generated still: catalog §4 puts no price on a closing."""
+    producer = SimpleNamespace()
+    writer = Writer()
+    _wire(producer, writer, [])
+    producer._layer_context = lambda tenant, brand, ref: (BusinessFacts(), (PRICED,))
+    brief = _brief(
+        ContentKind.CAROUSEL,
+        slides=tuple(CarouselSlide(source=SlideSource.GENERATED) for _ in range(3)),
+        price_line="$18.000",
+    ).model_copy(update={"product_ref": PRICED.name})
+    outcome = layer_run.run_layer_stage(
+        producer,
+        tenant_id=TENANT_ID,
+        draft_id=DRAFT,
+        revision=1,
+        brief=brief,
+        copy=COPY,
+        brand="Korner",
+        scenes={2: BaseScene(b"c", "p2")},
+        regenerate=Regenerator(),
+        gallery=True,
+        slide_count=3,
+        price_line="$18.000",
+        env=ON,
+    )
+    assert outcome.price.status == "no_slide" and outcome.prices == {}
+    assert writer.requests[0].price_line == "" and not writer.requests[0].products[0].has_price
