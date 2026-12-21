@@ -34,7 +34,9 @@ from qualify_api.creative.brand_prefill_review import Notice, PrefillDecision, P
 from qualify_api.privacy import mask_phones_in
 
 from . import avatar_proxy, brand_documents, creator_discovery
+from . import brand_logo_vm as logo_vm
 from . import brand_proposal_vm as vm
+from .brand_logo_card import card_button, colour_dot, look, network_text
 from .creative_state import CreativeState
 from .creative_wizard_pages import (
     _AVATAR_BASE,
@@ -89,7 +91,7 @@ class BrandProposalState(rx.State):
     has_observed: bool = False
     city: str = ""
     country_code: str = ""
-    logo: bool = True
+    logo: bool = False
     place_source: str = ""
     colours_source: str = ""
     rubro_source: str = ""
@@ -98,7 +100,7 @@ class BrandProposalState(rx.State):
     edit_field: str = ""
     edit_label: str = ""
     edit_value: str = ""
-    edit_logo: bool = True
+    edit_logo: bool = False
     edit_error: str = ""
     #: «Listo. Guardamos tu identidad de marca.» stands until the owner moves on.
     approved: bool = False
@@ -130,10 +132,35 @@ class BrandProposalState(rx.State):
         if not self.busy:
             self.edit_value = value
 
-    @rx.event
-    def set_edit_logo(self, value: bool) -> None:
-        if not self.busy:
-            self.edit_logo = value
+    @rx.event(background=True)
+    async def choose_logo(self, use: bool) -> AsyncIterator[rx.event.EventSpec | None]:
+        """The correction's «Sí, es mi logo» / «Subir otro logo» (m-25195038): the answer
+        is saved at once. A picture too small for a logo is not accepted."""
+        async with self:
+            if self.busy or not self.edit_open or self.edit_field != "logo":
+                return
+            found = brand_prefill_review.picture_key(self._proposal)
+            account = {
+                "tenant_id": found[0] if found else None,
+                "kept_key": found[1] if found else "",
+                "network": self.network,
+                "handle": self.username,
+                "username": self.username,
+                "url": self.pic,
+            }
+        if use:
+            _data, problem = await look(account)
+            if problem:
+                async with self:
+                    self.edit_error = (
+                        logo_vm.SMALL_TEXT
+                        if problem == logo_vm.PROBLEM_SMALL
+                        else logo_vm.NO_PICTURE_TEXT
+                    )
+                return
+        async with self:
+            self.edit_logo = use
+        yield BrandProposalState.save_correction
 
     @rx.var
     def pending(self) -> bool:
@@ -216,7 +243,7 @@ class BrandProposalState(rx.State):
             "rubro_text": (vm.RUBRO_LABEL, self.rubro),
             "city": ("Ciudad", self.city),
             "country_code": ("País", self.country_code),
-            "logo": (vm.LOGO_LABEL, ""),
+            "logo": (logo_vm.TITLE, ""),
             "colors": (vm.COLOURS_LABEL, ", ".join(self.colours)),
         }
         if field not in values:
@@ -454,8 +481,8 @@ def _picture_view(proposal: Mapping[str, Any] | None) -> str:
 
 async def _into_wizard(state: rx.State, proposal: Mapping[str, Any]) -> None:
     """Put the proposal into the wizard's own states (caller holds the lock) — the same
-    fields `BrandConnectState.load_saved_details` fills from a saved draft, the colours
-    as «Usar mi foto de perfil» leaves them (`BrandWizardState.apply_logo_colours`)."""
+    fields `BrandConnectState.load_saved_details` fills from a saved draft. The profile
+    picture's logo and colours only when the owner said it is their logo."""
     # Older stored proposals may predate server-side masking. Wizard vars reach the
     # browser too, so sanitize again before hydrating any of its public state.
     proposal = mask_phones_in(dict(proposal))
@@ -480,11 +507,14 @@ async def _into_wizard(state: rx.State, proposal: Mapping[str, Any]) -> None:
     connect.profile_category = str(profile.get("category", ""))
     connect.profile_followers = str(profile.get("followers", ""))
     connect.profile_followers_count = int(profile.get("followers_count", 0) or 0)
-    use_profile_logo = profile.get("use_profile_logo") is not False
-    connect.profile_pic = str(profile.get("pic", "")) if use_profile_logo else ""
+    # m-25195038: the picture is the logo only if the owner said so; unanswered, it is
+    # kept to be asked about on Tu logo; turned down, Tu logo opens the upload
+    confirmed = profile.get("use_profile_logo") is True
+    rejected = profile.get("use_profile_logo") is False
+    connect.profile_pic = "" if rejected else str(profile.get("pic", ""))
     # m-24852537: the kept copy, already checked and viewed for the card
     connect.forget_kept_picture()
-    found = brand_prefill_review.picture_key(proposal) if use_profile_logo else None
+    found = None if rejected else brand_prefill_review.picture_key(proposal)
     if found is not None:
         _tenant, connect.profile_pic_key, connect.profile_pic_content_type = found
         connect.profile_pic_view = str(getattr(state, "pic_view", "") or "")
@@ -497,23 +527,35 @@ async def _into_wizard(state: rx.State, proposal: Mapping[str, Any]) -> None:
     connect.error = ""
     wizard = await state.get_state(BrandWizardState)
     has_picture = bool(found or connect.profile_pic)
-    connect.logo_from_profile = use_profile_logo and has_picture
-    connect.profile_pic_is_real = use_profile_logo and has_picture
-    wizard.has_logo = HAS_LOGO_PROFILE if connect.logo_from_profile else ""
+    connect.profile_pic_is_real = has_picture
+    connect.logo_from_profile = False
+    wizard.has_logo = "si" if rejected else ""
     wizard.logo_colors = []
     wizard.logo_source = ""
+    if confirmed and has_picture:
+        data, problem = await look(
+            {
+                "tenant_id": found[0] if found else None,
+                "kept_key": connect.profile_pic_key,
+                "network": connect.network,
+                "handle": connect.profile_username,
+                "username": connect.username,
+                "url": connect.profile_pic,
+            }
+        )
+        if data is not None and not problem and await wizard.stage_photo_logo(data):
+            connect.logo_from_profile = True
+            wizard.has_logo = HAS_LOGO_PROFILE
     colours = brand_prefill_review.palette_colours(proposal)
-    if colours:
+    owner_picked = (proposal.get("palette") or {}).get("logo_source") == "owner"
+    if colours and (confirmed or owner_picked):
         creative = await state.get_state(CreativeState)
         creative.kit_palette = ",".join(
             brand_prefill_review.merged_palette(
                 [c for c in creative.kit_palette.split(",") if c.strip()], colours
             )
         )
-        if (
-            connect.logo_from_profile
-            and (proposal.get("palette") or {}).get("logo_source") != "owner"
-        ):
+        if connect.logo_from_profile and not owner_picked:
             wizard.logo_colors = colours
             wizard.logo_source = LOGO_SOURCE_PROFILE
 
@@ -558,18 +600,6 @@ def _correct(field: str, label: str) -> rx.Component:
     )
 
 
-def _colour_dot(colour: rx.Var[str]) -> rx.Component:
-    """Decorative: the group says how many colours there are, not their codes."""
-    return rx.box(
-        width="2.25rem",
-        height="2.25rem",
-        border_radius="9999px",
-        background=colour,
-        border=T.BORDER,
-        aria_hidden="true",
-    )
-
-
 def _colours() -> rx.Component:
     return rx.cond(
         BrandProposalState.colours.length() > 0,
@@ -582,7 +612,7 @@ def _colours() -> rx.Component:
                 align="center",
             ),
             rx.hstack(
-                rx.foreach(BrandProposalState.colours, _colour_dot),
+                rx.foreach(BrandProposalState.colours, colour_dot),
                 spacing="2",
                 flex_wrap="wrap",
                 role="group",
@@ -759,6 +789,48 @@ def _top_tags() -> rx.Component:
     )
 
 
+def _logo_choice() -> rx.Component:
+    """The logo correction: the picture and the two answers, none chosen (m-25195038)."""
+    has_picture = (BrandProposalState.pic_view != "") | (BrandProposalState.pic != "")
+    return rx.vstack(
+        rx.cond(
+            has_picture,
+            rx.vstack(
+                media_thumb(
+                    _AVATAR_BASE + BrandProposalState.avatar_src,
+                    has=has_picture,
+                    size="5.5rem",
+                    round=True,
+                    icon="user",
+                    icon_size=28,
+                    custom_attrs={"referrerpolicy": "no-referrer", "draggable": "false"},
+                ),
+                network_text(
+                    logo_vm.ASK, BrandProposalState.network, size="3", text_align="center"
+                ),
+                card_button(
+                    logo_vm.YES_LABEL,
+                    BrandProposalState.choose_logo(True),
+                    variant="soft",
+                    disabled=BrandProposalState.busy != "",
+                ),
+                spacing="3",
+                align="center",
+                width="100%",
+            ),
+        ),
+        card_button(
+            logo_vm.OTHER_LABEL,
+            BrandProposalState.choose_logo(False),
+            variant="soft",
+            disabled=BrandProposalState.busy != "",
+        ),
+        spacing="3",
+        align="center",
+        width="100%",
+    )
+
+
 def _correction_drawer() -> rx.Component:
     country_input = rx.select.root(
         rx.select.trigger(
@@ -779,23 +851,12 @@ def _correction_drawer() -> rx.Component:
                 html_for=rx.cond(
                     BrandProposalState.edit_field == "country_code",
                     "proposal-correction-country",
-                    rx.cond(
-                        BrandProposalState.edit_field == "logo",
-                        "proposal-correction-logo",
-                        "proposal-correction",
-                    ),
+                    "proposal-correction",
                 ),
             ),
             rx.cond(
                 BrandProposalState.edit_field == "logo",
-                rx.checkbox(
-                    "Usar mi foto de perfil",
-                    checked=BrandProposalState.edit_logo,
-                    on_change=BrandProposalState.set_edit_logo,
-                    id="proposal-correction-logo",
-                    aria_label=BrandProposalState.edit_label,
-                    disabled=BrandProposalState.busy != "",
-                ),
+                _logo_choice(),
                 rx.cond(
                     BrandProposalState.edit_field == "country_code",
                     country_input,
@@ -828,12 +889,15 @@ def _correction_drawer() -> rx.Component:
                 disabled=BrandProposalState.busy != "",
             ),
             rx.spacer(),
-            rx.button(
-                vm.SAVE_LABEL,
-                min_height="44px",
-                on_click=BrandProposalState.save_correction,
-                loading=BrandProposalState.busy == "edit",
-                disabled=BrandProposalState.busy != "",
+            rx.cond(
+                BrandProposalState.edit_field != "logo",  # its two buttons save
+                rx.button(
+                    vm.SAVE_LABEL,
+                    min_height="44px",
+                    on_click=BrandProposalState.save_correction,
+                    loading=BrandProposalState.busy == "edit",
+                    disabled=BrandProposalState.busy != "",
+                ),
             ),
             width="100%",
         ),
@@ -885,7 +949,7 @@ def proposal_review() -> rx.Component:
             rx.hstack(
                 rx.text(BrandProposalState.logo_label, size="2", color=T.TEXT_MUTED),
                 rx.spacer(),
-                _correct("logo", vm.LOGO_LABEL),
+                _correct("logo", logo_vm.TITLE),
                 width="100%",
                 align="center",
             ),

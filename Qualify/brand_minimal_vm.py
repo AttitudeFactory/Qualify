@@ -297,11 +297,10 @@ def brand_left_label(missing: list[str]) -> str:
 
 
 def logo_answered(has_logo: str, *, has_files: bool, brief: str, from_profile: str) -> bool:
-    """Tu logo is answered: the profile picture as logo, an upload on «Sí», or the first
-    brief question on «Todavía no» — the page's own gate (`_can_continue`), in Python."""
-    if has_logo == from_profile:
-        return True
-    if has_logo == "si":
+    """Tu logo is answered: an upload on «Sí» or the profile picture confirmed as logo
+    (both a file), or the first brief question on «Todavía no» — the page's own gate
+    (`_can_continue`), in Python. The profile card alone answers nothing (m-25195038)."""
+    if has_logo in (from_profile, "si"):
         return has_files
     if has_logo == "no":
         return bool(brief.strip())
@@ -430,13 +429,13 @@ PREPARING_SKIP = "Empezar sin esperar"
 SLOW_HINT = "Esto está tardando más de lo normal."
 SLOW_RELOAD = "Volver a cargar"
 
-_NETWORK_LABELS = {"instagram": "Instagram", "tiktok": "TikTok"}
+NETWORK_LABELS = {"instagram": "Instagram", "tiktok": "TikTok"}
 
 
 def preparing_text(network: str) -> str:
     """What is happening, in the owner's words: the account is being read to propose
     the rubro, the colours and the logo — and that a slow answer is retried alone."""
-    label = _NETWORK_LABELS.get(network.strip().lower(), "")
+    label = NETWORK_LABELS.get(network.strip().lower(), "")
     account = f"tu cuenta de {label}" if label else "tu cuenta"
     return (
         f"Estamos leyendo {account} para proponerte tu rubro, tus colores y tu logo. "

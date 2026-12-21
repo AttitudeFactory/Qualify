@@ -369,10 +369,13 @@ class BrandWizardState(rx.State):
     #: extract_palette`), so replacing or removing the logo takes exactly those back
     #: out and never a colour picked by hand.
     logo_colors: list[str] = []
-    #: Where `logo_colors` came from — one of the `LOGO_SOURCE_*` constants, "" when
-    #: nothing contributed any. Drives the palette step's note ("de tu logo" / "de tu
-    #: foto de perfil") and lets choosing another logo source retire them.
+    #: Where `logo_colors` came from — one of the `LOGO_SOURCE_*` constants (an upload,
+    #: or the profile picture the owner confirmed), "" when nothing contributed any.
+    #: Lets choosing another logo source retire them.
     logo_source: str = ""
+    #: The staged logo version that IS the profile picture, after the owner said «Sí, es
+    #: mi logo» (m-25195038); "" otherwise. Session-only, like `logo_key`.
+    photo_logo_key: str = ""
     #: One staged file per version of the logo (`LOGO_VERSIONS` key → upload key),
     #: dropped on its own card on Tu brandboard (§ request 2026-09-29). Session-only,
     #: like `logo_key`.
@@ -588,6 +591,7 @@ class BrandWizardState(rx.State):
         self.logo_error = ""
         self.logo_colors = []
         self.logo_source = ""
+        self.photo_logo_key = ""
         self.logo_versions = {}
         self.logo_version_context = {}
         self.brand_extras = []
@@ -807,6 +811,8 @@ class BrandWizardState(rx.State):
         staged = await self._stage_logo_file(files, f"logo/{version}")
         if staged is None:
             return
+        if self.logo_versions.get(version) == self.photo_logo_key:
+            self.photo_logo_key = ""  # an upload takes the profile picture's place
         self.logo_versions = {**self.logo_versions, version: staged[0]}
         if self._palette_version() == version:
             await self.apply_logo_colours(staged[2], LOGO_SOURCE_UPLOAD)
@@ -820,6 +826,8 @@ class BrandWizardState(rx.State):
     @rx.event
     async def clear_logo_version(self, version: str) -> None:
         was_palette = self._palette_version() == version
+        if self.photo_logo_key and self.logo_versions.get(version) == self.photo_logo_key:
+            await self.drop_photo_logo()
         self.logo_versions = {k: v for k, v in self.logo_versions.items() if k != version}
         self.logo_version_context = {
             k: v for k, v in self.logo_version_context.items() if k != version
@@ -1087,6 +1095,51 @@ class BrandWizardState(rx.State):
             )
         self.logo_colors = []
         self.logo_source = ""
+
+    async def use_logo_colours(self, colours: list[str], source: str) -> None:
+        """`colours` become the logo's colours in the palette, in place of the previous
+        logo's; hand-picked ones stay (`logo_palette.merge_into_palette`)."""
+        creative = await self.get_state(CreativeState)
+        creative.kit_palette = logo_palette.merge_into_palette(
+            creative.kit_palette, self.logo_colors, colours
+        )
+        self.logo_colors = list(colours)
+        self.logo_source = source if colours else ""
+
+    async def stage_photo_logo(self, data: bytes) -> bool:
+        """Stage the profile picture as the logo — only ever after the owner said it is
+        (m-25195038). Colours are a second yes (`use_logo_colours`). False, with
+        `logo_error` set where there is something to say, when it could not be staged."""
+        auth = await self.get_state(AuthState)
+        tenant_id = tenant_uuid(brand_tenant_id(auth))
+        if tenant_id is None:
+            self.logo_error = _NO_SESSION
+            return False
+        sniffed = kept_pictures.sniff_image(data)
+        if sniffed is None:
+            self.logo_error = _UPLOAD_FAILED
+            return False
+        name, version = f"foto-de-perfil{sniffed[1]}", _PALETTE_VERSION_ORDER[0]
+        try:
+            key = await save_upload_bytes(tenant_id, data, name, folder=f"logo/{version}")
+        except UploadNotKept as exc:
+            self.logo_error = refusal_text(exc, name)
+            return False
+        self.logo_versions = {**self.logo_versions, version: key}
+        self.photo_logo_key = key
+        self.logo_error = ""
+        return True
+
+    async def drop_photo_logo(self) -> None:
+        """The profile picture stops being the logo: its staged file and the colours it
+        put in the palette go (hand-picked colours and uploaded files stay)."""
+        if self.photo_logo_key:
+            self.logo_versions = {
+                v: k for v, k in self.logo_versions.items() if k != self.photo_logo_key
+            }
+            self.photo_logo_key = ""
+        if self.logo_source == LOGO_SOURCE_PROFILE:
+            await self.retire_logo_colours()
 
     @rx.event
     async def clear_logo(self) -> None:
@@ -2522,11 +2575,7 @@ def _palette_editor() -> tuple[rx.Component, ...]:
                     rx.hstack(
                         rx.icon("sparkles", size=T.ICON_SM, color=T.TEXT_MUTED),
                         rx.text(
-                            rx.cond(
-                                BrandWizardState.logo_source == LOGO_SOURCE_PROFILE,
-                                "Tomamos estos colores de tu foto de perfil. ",
-                                "Tomamos estos colores de tu logo. ",
-                            ),
+                            "Tomamos estos colores de tu logo. ",
                             "Cámbialos o quítalos si no te convencen.",
                             size="1",
                             color=T.TEXT_MUTED,
@@ -4026,14 +4075,14 @@ class BrandConnectState(rx.State):
     profile_pic_key: str = ""
     profile_pic_content_type: str = ""
     profile_pic_view: str = ""
-    #: ¿Tienes logo? answered "Usar mi foto de perfil" (`answer_has_logo`). Mirrored
+    #: The owner said the profile picture is their logo (`brand_logo_card`). Mirrored
     #: here from `BrandWizardState.has_logo` because `_is_skipped` is synchronous and
     #: cannot `get_state`: it is what skips Tu logo.
     logo_from_profile: bool = False
     #: The read's picture is a REAL one: fetched, and not the grey "no picture"
     #: silhouette Instagram/TikTok show for an account without one
     #: (`logo_palette.is_placeholder_avatar`, § request 2026-09-16). Only then is
-    #: "Mi foto de perfil es mi logo" offered. Worked out by `analyze` right after the
+    #: "Usar mi foto de perfil" offered. Worked out by `analyze` right after the
     #: read; False until then, and whenever the picture cannot be fetched.
     profile_pic_is_real: bool = False
 
@@ -4687,60 +4736,24 @@ class BrandConnectState(rx.State):
         flow's handler directly would have advanced `BrandWizardState.step` instead —
         a cursor nothing in this flow reads.
 
-        "perfil" (§ request 2026-09-16) takes the scraped profile picture as the logo:
-        its colours go to the palette (`BrandWizardState.apply_logo_colours`) and Tu
-        logo is skipped — there is nothing left to upload or describe. The picture comes
-        through `avatar_proxy.resolve_avatar`, which reads it from disk when a previous
-        render already kept it and otherwise fetches it once from the vendor's CDN — no
-        Scrape Creators credit either way. A picture that cannot be fetched just leaves
-        the palette as it is. Any other answer retires colours the picture contributed."""
-        if value == HAS_LOGO_PROFILE and not self.profile_pic_is_real:
-            return  # not offered for a default or missing picture; nothing to take
+        The profile picture is never an answer here: it becomes the logo only when the
+        owner says so on «Tu marca»'s card (`brand_logo_card`, m-25195038)."""
+        if value == HAS_LOGO_PROFILE:
+            return
         wizard = await self.get_state(BrandWizardState)
         wizard.has_logo = value
-        self.logo_from_profile = value == HAS_LOGO_PROFILE
-        if self.logo_from_profile:
-            await self._apply_profile_picture_colours(wizard)
-        elif wizard.logo_source == LOGO_SOURCE_PROFILE:
-            await wizard.retire_logo_colours()
+        self.logo_from_profile = False
+        await wizard.drop_photo_logo()
         self.next_step()
 
-    async def _apply_profile_picture_colours(self, wizard: BrandWizardState) -> bool:
-        """Put the profile picture's colours in the palette. False when the picture cannot
-        be fetched (then the palette is left as it is). No Scrape Creators credit."""
-        found = await avatar_proxy.resolve_avatar(
-            self.network, self.profile_username, self.profile_pic
-        )
-        if found is None:
-            return False
-        await wizard.apply_logo_colours(found[0], LOGO_SOURCE_PROFILE)
-        return True
-
-    async def _use_profile_picture_as_logo(self) -> None:
-        """Detect that the profile picture is the logo and PRE-ANSWER ¿Tienes logo? with it
-        (§ request 2026-09-21: "que detecte 'mi foto de perfil es mi logo' cuando tenga
-        foto de perfil y no sea la predeterminada"). Only for a picture that passed
-        `_picture_is_real` and can be fetched now — otherwise nothing is set and the
-        question opens unanswered. A brand or "ambas" still sees the question with the
-        picture selected; an influencer, whose picture IS their logo, is not asked at all
-        (see `_is_skipped`). Setting `logo_from_profile` also skips Tu logo. Runs inside
-        the caller's `async with self`."""
-        wizard = await self.get_state(BrandWizardState)
-        if not await self._apply_profile_picture_colours(wizard):
-            return
-        wizard.has_logo = HAS_LOGO_PROFILE
-        self.logo_from_profile = True
-
     async def _forget_profile_picture_logo(self) -> None:
-        """A NEW profile read: what the previous read's picture put in the palette goes
-        back out, so a brand with no real picture is not left with another account's
-        colours and a "yes, profile picture" answer it never gave. Runs inside the
-        caller's `async with self`."""
+        """A NEW profile read: what the previous read's picture put in the kit goes back
+        out, so a brand is not left with another account's logo or colours. Runs inside
+        the caller's `async with self`."""
         wizard = await self.get_state(BrandWizardState)
         if wizard.has_logo == HAS_LOGO_PROFILE:
             wizard.has_logo = ""
-        if wizard.logo_source == LOGO_SOURCE_PROFILE:
-            await wizard.retire_logo_colours()
+        await wizard.drop_photo_logo()
 
     @rx.event
     def answer_account_kind(self, value: str) -> rx.event.EventSpec | None:

@@ -181,13 +181,33 @@ def test_approving_keeps_the_owners_other_answers_and_the_provenance() -> None:
     assert decided["reviewed_at"] == NOW.isoformat()
     assert decided["provenance"] == connect[PREFILL_KEY]["provenance"]
     assert decided["proposal"] == connect[PREFILL_KEY]["proposal"]
-    # unfinished, in the five steps, with the picture as the logo
+    # unfinished, in the five steps; the picture is still to be asked about (m-25195038)
     assert out["progress"] == {
         "flow": "minimo",
         "completed": False,
-        "logo_from_profile": True,
         "profile_pic_is_real": True,
     }
+
+
+def _confirmed(proposal: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The owner said the profile picture is their logo (m-25195038)."""
+    proposal = proposal or _proposal()
+    proposal["profile"]["use_profile_logo"] = True
+    return proposal
+
+
+def test_the_owners_yes_is_recorded_on_approval() -> None:
+    connect = {PREFILL_KEY: _document(proposal=_confirmed())}
+    proposal = review_of(connect, has_kit=False).proposal
+    out = brand_prefill_review.approved_connect(connect, proposal, USER, NOW)
+    assert out["progress"]["logo_from_profile"] is True
+
+
+def test_approving_without_a_yes_writes_no_colours() -> None:
+    world = World()
+    assert approve_prefill(TENANT, BRAND, USER, session_factory=world.session).done
+    assert world.kit is None and not world.added
+    assert "logo_from_profile" not in world.row.connect["progress"]
 
 
 def test_a_proposal_without_colours_does_not_take_the_picture_as_logo() -> None:
@@ -260,7 +280,7 @@ class World:
 
 
 def test_approve_promotes_the_proposal_and_creates_the_kits_colours() -> None:
-    world = World()
+    world = World({PREFILL_KEY: _document(proposal=_confirmed())})
     decision = approve_prefill(TENANT, BRAND, USER, session_factory=world.session)
     assert decision.done
     assert world.row.connect["rubro_text"] == "Heladería de yogur"
@@ -287,7 +307,8 @@ def test_approve_fills_the_empty_kit_the_wizard_saved_first() -> None:
         "brief_elaborate": 40,
     }
     kit.palette_rgb = []
-    world = World({PREFILL_KEY: _document(), "progress": {"completed": False}}, kit=kit)
+    document = _document(proposal=_confirmed())
+    world = World({PREFILL_KEY: document, "progress": {"completed": False}}, kit=kit)
     assert approve_prefill(TENANT, BRAND, USER, session_factory=world.session).done
     assert world.kit is kit and not world.added
     assert kit.palette_rgb == ["#0f766e", "#f8fafc"]
@@ -314,7 +335,7 @@ def test_approve_promotes_the_r2_copy_as_the_logos_picture() -> None:
     assert world.row.profile["pic_key"] == KEPT
     assert world.row.profile["pic_content_type"] == "image/jpeg"
     assert world.row.profile["pic"] == ""  # no CDN link reaches the Brand Kit
-    assert world.row.connect["progress"]["logo_from_profile"] is True
+    assert world.row.connect["progress"]["profile_pic_is_real"] is True
 
 
 def test_approve_clears_a_cdn_link_left_next_to_the_copy() -> None:
