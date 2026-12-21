@@ -681,8 +681,8 @@ def test_queue_off_refuses_before_writing_or_charging(
         assert refused.value.code == cap.QUEUE_OFF_CODE == "queue_off"
         assert refused.value.owner_message == QUEUE_OFF_TEXT
     assert QUEUE_OFF_TEXT == (
-        "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. "
-        "Inténtalo más tarde."
+        "Ahora no podemos crear con IA. Inténtalo más tarde; mientras, puedes armar tu video "
+        "con tus fotos y videos."
     )
     quote = _quote(world, brief, 1)
     assert quote.previews is None and quote.refusal is not None
