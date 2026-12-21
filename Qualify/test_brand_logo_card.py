@@ -11,7 +11,9 @@ from uuid import UUID
 
 import pytest
 from PIL import Image, ImageDraw
+from qualify_api.creative.brand_kit_store import BrandKitDetails
 
+from . import brand_finish
 from . import brand_logo_card as card_module
 from . import brand_logo_vm as vm
 from . import creative_wizard_pages as wiz
@@ -36,6 +38,7 @@ class _World:
         auth.session_tenant_id = str(_TENANT)
         self.creative = CreativeState()
         self.wizard = wiz.BrandWizardState()
+        self.creative._kit_draft_loaded = self.wizard._assets_loaded = True
         self.connect = wiz.BrandConnectState()
         self.card = LogoCardState()
         self.minimal = BrandMinimalState()
@@ -173,7 +176,7 @@ async def test_a_picture_that_cannot_be_had_is_not_offered(world: _World) -> Non
     assert world.nothing_saved()
 
 
-async def test_a_brand_with_a_logo_gets_no_editor_card(world: _World) -> None:
+async def test_a_brand_with_an_uploaded_logo_gets_no_editor_card(world: _World) -> None:
     world.wizard.logo_versions = {"isotipo": "t/x/own.png"}
     await LogoCardState.check_editor.fn(world.card)
     assert not world.card.offered
@@ -205,3 +208,59 @@ def test_both_pages_carry_the_cards_copy() -> None:
             vm.NO_PICTURE_TEXT,
         ):
             assert shown(text), text
+
+
+@pytest.mark.parametrize("unread", ["kit", "assets"])
+async def test_nothing_is_offered_or_applied_before_the_brand_is_loaded(
+    world: _World, unread: str
+) -> None:
+    """A save from a half-loaded session would delete stored files or blank the kit."""
+    if unread == "kit":
+        world.creative._kit_draft_loaded = False
+    else:
+        world.wizard._assets_loaded = False
+    await LogoCardState.check_editor.fn(world.card)
+    assert not world.card.offered
+    await LogoCardState.confirm.fn(world.card, True)
+    assert world.wizard.logo_error == vm.NOT_LOADED_TEXT
+    world.card.colours = ["#be123c"]
+    await LogoCardState.use_colours.fn(world.card, True)
+    assert world.nothing_saved() and world.card.busy is False
+
+
+@pytest.mark.parametrize("slot", ["imagotipo", "isotipo"])
+async def test_the_picture_never_replaces_an_uploaded_logo(world: _World, slot: str) -> None:
+    world.wizard.logo_versions = {slot: "t/x/own.png"}
+    world.wizard.has_logo = "si"
+    # «Cambiar mi respuesta» → «Usar mi foto de perfil» → «Sí»
+    await BrandMinimalState.answer_logo.fn(world.minimal, wiz.HAS_LOGO_PROFILE)
+    assert world.wizard.has_logo == "si"
+    await LogoCardState.confirm.fn(world.card, False)
+    await BrandMinimalState.answer_logo.fn(world.minimal, "no")
+    assert world.wizard.logo_versions == {slot: "t/x/own.png"}
+    assert world.uploads == [] and not world.connect.logo_from_profile
+
+
+async def test_a_stored_logo_read_later_wins_over_the_confirmed_picture(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Alta stages the picture before the brandboard is read."""
+    stored = brand_finish.StagedFile(
+        kind="logo_version", slot="imagotipo", key="t/x/own.png", name="own.png"
+    )
+
+    async def session_ids(_state: Any) -> tuple[UUID, UUID, UUID]:
+        return _TENANT, _TENANT, _TENANT
+
+    monkeypatch.setattr(brand_finish, "session_ids", session_ids)
+    monkeypatch.setattr(
+        brand_finish,
+        "load_saved",
+        lambda *_a: brand_finish.SavedBrandKit(files=[stored], views={}, details=BrandKitDetails()),
+    )
+    await LogoCardState.confirm.fn(world.card, False)
+    world.wizard.has_logo = wiz.HAS_LOGO_PROFILE
+    await wiz.BrandWizardState.load_saved_assets.fn(world.wizard)
+    assert world.wizard.logo_versions == {"imagotipo": "t/x/own.png"}
+    assert world.wizard.photo_logo_key == "" and world.wizard.has_logo == "si"
+    assert not world.connect.logo_from_profile

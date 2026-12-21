@@ -17,9 +17,11 @@ from qualify_api.creative import logo_palette
 
 from . import avatar_proxy, brand_documents
 from . import brand_logo_vm as vm
+from . import brand_proposal_vm as proposal_vm
 from .auth_state import AuthState, brand_tenant_id
 from .brand_finish import save_brand_kit
 from .brand_minimal_vm import NETWORK_LABELS
+from .creative_state import CreativeState
 from .creative_wizard_pages import (
     LOGO_SOURCE_PROFILE,
     BrandConnectState,
@@ -93,6 +95,23 @@ async def look(account: dict[str, Any]) -> tuple[bytes | None, str]:
     return data, problem
 
 
+async def _loaded(state: rx.State) -> bool:
+    """The stored kit and brandboard are in the session (caller holds the lock). A save
+    from anything less would delete stored files or write a blank kit over the stored
+    one."""
+    creative = await state.get_state(CreativeState)
+    wizard = await state.get_state(BrandWizardState)
+    return creative._kit_draft_loaded and wizard._assets_loaded
+
+
+async def _ready(state: rx.State) -> bool:
+    """`_loaded`, saying why on the card when it is not."""
+    if await _loaded(state):
+        return True
+    (await state.get_state(BrandWizardState)).logo_error = vm.NOT_LOADED_TEXT
+    return False
+
+
 class LogoCardState(rx.State):
     """The card's own state. What it saves lives where the logo and palette always have
     (`BrandWizardState`, `CreativeState`)."""
@@ -107,13 +126,17 @@ class LogoCardState(rx.State):
     offered: bool = False
     busy: bool = False
 
+    @rx.var
+    def colours_label(self) -> str:
+        return proposal_vm.colours_label(len(self.colours))
+
     @rx.event(background=True)
     async def check_editor(self) -> None:
         """«Tu marca» once loaded: a brand without a logo gets the card."""
         async with self:
             self.offered, self.problem, self.colours = False, "", []
             wizard = await self.get_state(BrandWizardState)
-            if wizard.logo_key or wizard.logo_versions:
+            if not await _loaded(self) or wizard.logo_key or wizard.logo_versions:
                 return
             account = await account_of(self)
             if self.declined == vm.photo_id(account["network"], account["handle"]):
@@ -126,7 +149,7 @@ class LogoCardState(rx.State):
     async def confirm(self, in_editor: bool) -> None:
         """«Sí, es mi logo»: the picture becomes the logo; its colours are only shown."""
         async with self:
-            if self.busy:
+            if self.busy or not await _ready(self):
                 return
             self.busy = True
             account = await account_of(self)
@@ -153,7 +176,7 @@ class LogoCardState(rx.State):
     async def use_colours(self, in_editor: bool) -> None:
         """«Usar estos colores»: into the palette, next to the ones picked by hand."""
         async with self:
-            if self.busy or not self.colours:
+            if self.busy or not self.colours or not await _ready(self):
                 return
             self.busy = True
             wizard = await self.get_state(BrandWizardState)
@@ -268,7 +291,12 @@ def logo_card_body(*, in_editor: bool) -> rx.Component:
                 _column(
                     _profile_avatar("5.5rem", 28),
                     network_text(vm.ASK, BrandConnectState.network, **_TEXT),
-                    _button(vm.YES_LABEL, LogoCardState.confirm(in_editor), variant="soft"),
+                    _button(
+                        vm.YES_LABEL,
+                        LogoCardState.confirm(in_editor),
+                        variant="soft",
+                        loading=LogoCardState.busy,
+                    ),
                     _button(vm.OTHER_LABEL, upload, variant="soft"),
                 ),
             ),
@@ -282,6 +310,8 @@ def logo_card_body(*, in_editor: bool) -> rx.Component:
                         flex_wrap="wrap",
                         justify="center",
                         width="100%",
+                        role="group",
+                        aria_label=LogoCardState.colours_label,
                     ),
                     _button(vm.USE_COLOURS_LABEL, LogoCardState.use_colours(in_editor)),
                     _button(

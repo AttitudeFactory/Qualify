@@ -544,9 +544,13 @@ def fresh_brands() -> tuple[tuple[UUID, UUID], tuple[UUID, UUID]]:
     return out[0], out[1]
 
 
-def _propose(store: Any, tenant: UUID, brand: UUID) -> None:
+def _propose(store: Any, tenant: UUID, brand: UUID, document: dict | None = None) -> None:
     store.set_document_key(
-        tenant_id=tenant, brand_id=brand, document="connect", key=PREFILL_KEY, value=_document()
+        tenant_id=tenant,
+        brand_id=brand,
+        document="connect",
+        key=PREFILL_KEY,
+        value=document or _document(),
     )
 
 
@@ -560,7 +564,7 @@ def test_approving_writes_only_the_own_tenants_brand_kit(fresh_brands: Any) -> N
 
     (tenant_a, brand_a), (tenant_b, brand_b) = fresh_brands
     store = BrandKitStore()
-    _propose(store, tenant_a, brand_a)
+    _propose(store, tenant_a, brand_a, _document(proposal=_confirmed()))
     _propose(store, tenant_b, brand_b)
 
     # tenant B's session cannot see, let alone approve, tenant A's proposal
@@ -593,6 +597,20 @@ def test_approving_writes_only_the_own_tenants_brand_kit(fresh_brands: Any) -> N
 
 
 @pytest.mark.db
+def test_approving_without_a_yes_writes_no_brand_kit_in_postgres(fresh_brands: Any) -> None:
+    from qualify_api.creative.brand_kit_store import BrandKitStore
+    from qualify_api.creative.brand_service import BrandKitService
+
+    (tenant, brand), _other = fresh_brands
+    store = BrandKitStore()
+    _propose(store, tenant, brand)
+    assert approve_prefill(tenant, brand, None).done
+    assert BrandKitService().get_kit(tenant_id=tenant, brand_id=brand) is None
+    progress = store.load_details(tenant_id=tenant, brand_id=brand).connect["progress"]
+    assert "logo_from_profile" not in progress
+
+
+@pytest.mark.db
 def test_discarding_in_postgres_keeps_the_proposal_and_promotes_nothing(
     fresh_brands: Any,
 ) -> None:
@@ -618,7 +636,7 @@ def test_a_second_tab_cannot_undo_an_approval_in_postgres(fresh_brands: Any) -> 
 
     (tenant, brand), _other = fresh_brands
     store = BrandKitStore()
-    _propose(store, tenant, brand)
+    _propose(store, tenant, brand, _document(proposal=_confirmed()))
     assert approve_prefill(tenant, brand, None).done
     approved = store.load_details(tenant_id=tenant, brand_id=brand)
     assert not change_prefill(tenant, brand, None).done

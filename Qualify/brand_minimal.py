@@ -486,7 +486,11 @@ class BrandMinimalState(rx.State):
         if value == HAS_LOGO_PROFILE:
             card_state = await self.get_state(LogoCardState)
             turned_down = logo_vm.photo_id(connect.network, connect.profile_username)
-            if not connect.profile_pic_is_real or card_state.declined == turned_down:
+            if (
+                not connect.profile_pic_is_real
+                or card_state.declined == turned_down
+                or wizard.has_uploaded_logo
+            ):
                 return
             wizard.has_logo = value
             _data, card_state.problem = await look(await account_of(self))
@@ -719,7 +723,7 @@ def _read_entry(tenant_id: UUID, *, with_preparing: bool = True) -> _Entry | Non
     answers_path = answers_vm.applies(
         state=answers_vm.prefill_state(connect),
         rubro=facts.rubro,
-        has_logo=facts.has_logo_answer,
+        has_logo=facts.logo_confirmed,
         palette=facts.palette,
     )
     return _Entry(
@@ -908,6 +912,7 @@ def _logo_question() -> rx.Component:
     )  # `brand_logo_vm.photo_id`, as Vars
     declined = LogoCardState.declined == photo
     offered = BrandConnectState.profile_pic_is_real & ~declined
+    uploaded = BrandWizardState.has_uploaded_logo  # their own file is never replaced
     unread = (
         (BrandConnectState.username != "")
         & (BrandConnectState.profile_username == "")
@@ -925,7 +930,7 @@ def _logo_question() -> rx.Component:
     ]
     return _step_body(
         rx.cond(
-            offered | declined,
+            offered | declined | uploaded,
             answers[0],
             upload_instead(
                 rx.cond(
@@ -938,7 +943,7 @@ def _logo_question() -> rx.Component:
         ),
         *answers[1:],
         rx.cond(
-            offered,
+            offered & ~uploaded,
             _choice_card(
                 _LOGO_FROM_PROFILE[1],
                 _LOGO_FROM_PROFILE[2],

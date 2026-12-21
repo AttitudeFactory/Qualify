@@ -601,6 +601,13 @@ class BrandWizardState(rx.State):
         self.asset_views = {}
         self.picker_color = "#0A3D2E"
 
+    @rx.var
+    def has_uploaded_logo(self) -> bool:
+        """The owner's own logo file, which the profile picture never replaces."""
+        return bool(self.logo_key) or any(
+            key != self.photo_logo_key for key in self.logo_versions.values()
+        )
+
     @rx.event(background=True)
     async def load_saved_assets(self) -> AsyncIterator[None]:
         """On entry: the brand's saved brandboard and logo brief (`brand_finish.
@@ -619,6 +626,13 @@ class BrandWizardState(rx.State):
                 logger.warning("brand kit assets unreadable: %s", type(exc).__name__)
                 return
             async with self:
+                stored = {f.key for f in saved.files if f.kind in ("logo", "logo_version")}
+                if self.photo_logo_key and stored and self.photo_logo_key not in stored:
+                    # a picture confirmed before this read never takes a stored logo's place
+                    await self.drop_photo_logo()
+                    (await self.get_state(BrandConnectState)).logo_from_profile = False
+                    if self.has_logo == HAS_LOGO_PROFILE:
+                        self.has_logo = ""
                 versions = dict(self.logo_versions)
                 contexts = dict(self.logo_version_context)
                 extras = list(self.brand_extras)
@@ -1114,6 +1128,8 @@ class BrandWizardState(rx.State):
         tenant_id = tenant_uuid(brand_tenant_id(auth))
         if tenant_id is None:
             self.logo_error = _NO_SESSION
+            return False
+        if self.has_uploaded_logo:
             return False
         sniffed = kept_pictures.sniff_image(data)
         if sniffed is None:

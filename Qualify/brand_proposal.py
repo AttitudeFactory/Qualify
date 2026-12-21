@@ -820,7 +820,7 @@ def _logo_choice() -> rx.Component:
             ),
         ),
         card_button(
-            logo_vm.OTHER_LABEL,
+            logo_vm.NOT_MINE_LABEL,
             BrandProposalState.choose_logo(False),
             variant="soft",
             disabled=BrandProposalState.busy != "",

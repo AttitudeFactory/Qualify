@@ -40,7 +40,7 @@ STEPS: tuple[tuple[str, str, str], ...] = (
     (
         STEP_SOCIALS,
         "Tus redes",
-        "Escribe tu usuario de Instagram o TikTok y tomamos de ahí tu logo, tus colores "
+        "Escribe tu usuario de Instagram o TikTok y te proponemos tu logo, tus colores "
         "y a qué te dedicas.",
     ),
     (
@@ -157,6 +157,7 @@ class KitFacts:
     positioning: str = ""
     audience: str = ""
     has_logo_answer: bool = False  # files, a brief, or the profile picture as logo
+    logo_confirmed: bool = False  # a logo file, or the picture the owner said is theirs
     palette: str = ""
     example: str = ""
 
@@ -407,6 +408,8 @@ def facts_from_saved(
         positioning=positioning,
         audience=audience,
         has_logo_answer=has_logo_answer,
+        logo_confirmed=any(kind in ("logo", "logo_version") for kind in file_kinds)
+        or bool(progress.get("logo_from_profile")),
         palette=palette,
         example=first_example(do_examples),
     )
