@@ -7,6 +7,10 @@ description: How a change reaches main in Qualify — Meegle ticket, ticket-link
 
 ## The procedure (every agent, every PR)
 
+**Documentation-only PRs** (founder, 2026-11-30): when the whole diff passes the gate in the
+`qualify-docs-pr` skill, follow that skill instead of steps 4 and 5 — no local checks, no UX
+review, no code review.
+
 1. **Ticket first.** Find or create the Meegle ticket with the `meegle-ticket` skill (format: `docs/formato-tickets-meegle.md`). No ticket, no PR.
 2. **Branch** `<type>/m-<id>-<slug>` off an up-to-date `origin/main` — the id must be right before the first push. Never commit or push to `main`.
 3. **Conventional Commits in English**; end commit messages with the attribution line the session gives you.
