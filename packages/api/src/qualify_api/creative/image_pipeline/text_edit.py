@@ -5,19 +5,20 @@ creation, and Pillow only converts the PNG.
 - **Same version.** A child of the current leaf layer (`source='owner_edit'`, `created_by`);
   the slide's `image_assets` row points at the new still. What the owner did not type — the
   photo reading, the layout, the data blocks, the price — comes from the parent as it is.
-- **Compose first, write after.** The still is drawn and stored under the new layer's id
-  (`uuid5(leaf, spec)`: a retry is the same job, the same key, the same row), then ONE
-  transaction writes the layer, moves the slide, voids the approval and takes the piece off
-  the calendar. A compose that fails leaves the publication exactly as it was. ADR 49 §2.4's
-  queued `compose` job needs a new `creative_jobs.kind`; the owner waits for the render here.
+- **Hold, compose, write.** Under the locks the piece is first held: the approval voided and
+  the `scheduled` events cancelled, so nothing publishes the old words while the still is
+  drawn. Then it is drawn and stored under the new layer's id (`uuid5(leaf, spec)`) and ONE
+  transaction writes the layer and moves the slide. A compose that fails puts the piece back
+  as it was. ADR 49 §2.4's queued `compose` job needs a new `creative_jobs.kind`; the owner
+  waits for the render here, so it is one attempt, short, and few at a time (`_RENDERS`).
 - **The price** is the one already printed (`catalog_price_label`, what the caption says),
   never typed and never read again: a text that would leave it out is refused.
 - **The owner's words are never rewritten** (founder D1): a text that does not fit comes back
   to the owner, not to Claude.
 - **Approval and schedule** (ADR 49 §2.3, founder D2): an approved piece goes back to «Por
-  aprobar» and its `scheduled` events are cancelled, remembered on the slide
-  (`params.unscheduled_events`); approving again (`schedule_restored`) puts back the ones
-  whose date has not passed.
+  aprobar» and the events taken off are remembered on the slide (`params.unscheduled_events`);
+  approving any version of the piece again (`approval_gate`) puts back the ones whose date has
+  not passed. An approval must carry what the owner saw (`images_seen`).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
   a change of layout.
@@ -27,11 +28,12 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -55,6 +57,7 @@ from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.layer_compose import (
     ComposedStill,
     LayerComposeRequest,
+    compose_layer,
     engine_revision,
 )
 from qualify_creative.schemas import BrandKit, ContentBrief, CopyPayload
@@ -73,8 +76,7 @@ from qualify_api.creative.fsm import (
 )
 from qualify_api.creative.image_pipeline.compose_run import (
     COMPOSE_PIPELINE,
-    MAX_ATTEMPTS,
-    _default_composer,
+    RenderUnavailable,
     _kind,
     compose_brand,
     compose_params,
@@ -94,13 +96,27 @@ logger = logging.getLogger(__name__)
 
 #: The texts the owner may change, in the order the image reads them.
 SLOTS = ("title", "subtitle", "call_phrase")
-SLOT_LABELS = {"title": "Título", "subtitle": "Subtítulo", "call_phrase": "Frase de llamado"}
+SLOT_LABELS = {
+    "title": "Título",
+    "subtitle": "Subtítulo",
+    "call_phrase": "Invitación a comprar",
+}
 #: The slide's params key with the calendar events its edits took off.
 UNSCHEDULED_KEY = "unscheduled_events"
 #: The price provenance a recomposed slide keeps from the still it replaces.
 _PRICE_KEYS = ("price_status", "brief_price_line", "catalog_price_label")
 #: Fixed namespace of the edited layers' ids (never change it).
 _EDIT_NAMESPACE = uuid.UUID("9a3e5c10-7f42-4a8b-8d16-2b0c4e9f7a31")
+#: The slide's params key while its still is being made again: nobody approves it meanwhile.
+HOLD_KEY = "text_edit_hold"
+#: The render, one attempt: the wait for the job and for each request to the service.
+RENDER_WAIT_SECONDS = 30.0
+RENDER_REQUEST_SECONDS = 15.0
+#: A hold nobody released (the process died) stops counting after this.
+HOLD_SECONDS = 180
+#: Edits drawing at once in this process: the owner waits on a shared thread, and the render
+#: service draws one at a time. Past this the answer is immediate.
+_RENDERS = threading.BoundedSemaphore(2)
 
 #: What the owner reads (qualify-copy-es).
 NOT_NOW_TEXT = "Ahora no se puede cambiar el texto de esta imagen."
@@ -112,14 +128,34 @@ PUBLISHING_TEXT = "Se está publicando ahora; espera un momento."
 CHANGED_TEXT = (
     "La publicación cambió mientras escribías. Vuelve a cargar la página e inténtalo de nuevo."
 )
-PHOTO_GONE_TEXT = "Ya no tenemos la foto de esta imagen, así que no podemos cambiar su texto."
+PHOTO_GONE_TEXT = (
+    "Ya no tenemos la foto de esta imagen, así que no podemos cambiar su texto. "
+    "Crea una publicación nueva con otra foto."
+)
+BUSY_TEXT = "Estamos cambiando otras imágenes. Inténtalo en un momento."
 UNAVAILABLE_TEXT = (
     "No pudimos rehacer la imagen ahora. Tu publicación sigue como estaba. "
     "Inténtalo de nuevo en unos minutos."
 )
 DOES_NOT_FIT_TEXT = "El texto no cabe en la imagen. Escríbelo más corto."
+_NOT_DRAWN_TEXT = {
+    "title": "El título no cabe en la imagen y no se vería. Escríbelo más corto.",
+    "subtitle": (
+        "El subtítulo no cabe en la imagen y no se vería. Escríbelo más corto o déjalo como estaba."
+    ),
+    "call_phrase": (
+        "La invitación a comprar no cabe en la imagen y no se vería. "
+        "Escríbela más corta o déjala como estaba."
+    ),
+}
+#: Why an approval is refused (`approval_gate`).
+SEEN_CHANGED_TEXT = "La imagen cambió desde que la abriste. Mírala y apruébala de nuevo."
+OPEN_IT_TEXT = (
+    "Cambiaste el texto de esta imagen. Abre la publicación, mírala y apruébala desde ahí."
+)
+HELD_TEXT = "Estamos cambiando el texto de esta imagen. Espera un momento y vuelve a mirarla."
 PRICE_DOES_NOT_FIT_TEXT = "Con ese texto el precio no cabe en la imagen. Escríbelo más corto."
-_PRICE_PROBLEM = "no escribas precios ni cifras de dinero; el precio sale de tu catálogo."
+_PRICE_PROBLEM = "no escribas precios aquí; el precio sale de tu producto en Galería."
 _FREE_TEXT_PROBLEMS = {
     "currency": _PRICE_PROBLEM,
     "price figure": _PRICE_PROBLEM,
@@ -133,6 +169,14 @@ _FREE_TEXT_PROBLEMS = {
 
 class TextEditRefused(ValueError):
     """The change is not made; the message is what the owner reads."""
+
+
+class ApprovalUnseen(ValueError):
+    """The approval is not of what the owner saw; nothing was approved."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -151,6 +195,10 @@ class TextSlide:
     position: int
     layer_id: UUID
     slots: tuple[TextSlot, ...]
+    #: the price printed on it: "" none, "product" the product's, "typed" the owner's own
+    price: str = ""
+    #: the design takes the subtitle or the call phrase, not both
+    one_of: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,6 +226,42 @@ class _Slide:
     prompt_version: str
     base_key: str
     base_sha256: str
+
+
+@dataclass(frozen=True)
+class _Hold:
+    """What the piece was before it was held, to put it back."""
+
+    id: str
+    status: str
+    held_status: str
+    revision: int
+    approved_revision: int | None
+    approved_by: UUID | None
+    approved_at: datetime | None
+    #: the events this hold took off the calendar (`{"id", "revision"}`)
+    events: tuple[dict[str, Any], ...]
+
+
+# -- what the owner saw --------------------------------------------------------------------
+
+
+def images_seen(media: Iterable[Any]) -> str:
+    """The fingerprint of the composed stills on screen ("" = none): what an approval must
+    carry, so a picture changed elsewhere is never approved unseen."""
+    rows = sorted(
+        (item.position, item.object_key or "")
+        for item in media
+        if (item.params or {}).get("composer") == COMPOSE_PIPELINE
+    )
+    if not rows:
+        return ""
+    return hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def _held(params: Mapping[str, Any] | None) -> bool:
+    hold = (params or {}).get(HOLD_KEY)
+    return bool(hold) and datetime.fromisoformat(hold["until"]) > datetime.now(UTC)
 
 
 # -- reading -------------------------------------------------------------------------------
@@ -252,6 +336,16 @@ def _needs_title(spec: Mapping[str, Any]) -> bool:
     return layout == LayoutId.INFO_CARD and len(spec.get("info_blocks") or ()) != 1
 
 
+def _one_of(spec: Mapping[str, Any]) -> bool:
+    return spec.get("layout_id") == "band" and spec.get("format") == "1:1"
+
+
+def _price_on(slide: _Slide) -> str:
+    if not slide.spec.get("price_ref"):
+        return ""
+    return "typed" if slide.params.get("price_status") == "edited" else "product"
+
+
 def _slots(spec: Mapping[str, Any], title_family: str) -> tuple[TextSlot, ...]:
     """The text slots the layer's layout has in its format, with their limits."""
     layout = catalog()["layouts"].get(str(spec.get("layout_id")), {})
@@ -294,7 +388,13 @@ def text_slides(brands: BrandService, *, tenant_id: UUID, draft_id: UUID) -> tup
     if kit is None:
         return ()
     return tuple(
-        TextSlide(position=position, layer_id=slide.leaf_id, slots=slots)
+        TextSlide(
+            position=position,
+            layer_id=slide.leaf_id,
+            slots=slots,
+            price=_price_on(slide),
+            one_of=_one_of(slide.spec),
+        )
         for position, slide in sorted(found.items())
         if (slots := _slots(slide.spec, kit.typeface))
     )
@@ -349,13 +449,8 @@ def _text_problems(new: Mapping[str, Any], old: Mapping[str, Any], kit: BrandKit
             problems.append(f"{label}: «{text}» no dice nada; escribe un título propio.")
     if sum(str(new.get(name) or "").count("¡") for name in SLOTS) > 1:
         problems.append("Usa «¡…!» una sola vez en la imagen.")
-    if (
-        new.get("layout_id") == "band"
-        and new.get("format") == "1:1"
-        and new.get("subtitle")
-        and new.get("call_phrase")
-    ):
-        problems.append("En este diseño cabe el subtítulo o la frase de llamado, no los dos.")
+    if _one_of(new) and new.get("subtitle") and new.get("call_phrase"):
+        problems.append("En este diseño cabe el subtítulo o la invitación a comprar, no los dos.")
     written = CopyPayload(
         hook="",
         caption="\n".join(str(new.get(n) or "") for n in ("title", "subtitle")),
@@ -405,27 +500,65 @@ def _read_base(producer: MediaProducer, slide: _Slide) -> bytes:
     return photo
 
 
+def _bounded_composer(
+    producer: MediaProducer,
+) -> Callable[[LayerComposeRequest, Callable[[str], bytes]], ComposedStill]:
+    """The render service with short waits: an owner is waiting on this one."""
+    remotion = getattr(producer, "_remotion", None)
+
+    def compose(request: LayerComposeRequest, read_media: Callable[[str], bytes]) -> ComposedStill:
+        if remotion is None:
+            raise RenderUnavailable("no render service configured")
+        return compose_layer(
+            remotion.client.bounded(RENDER_REQUEST_SECONDS),
+            request,
+            read_media=read_media,
+            timeout_seconds=RENDER_WAIT_SECONDS,
+        )
+
+    return compose
+
+
 def _draw(
     composer: Callable[[LayerComposeRequest, Callable[[str], bytes]], ComposedStill],
     request: LayerComposeRequest,
     read_media: Callable[[str], bytes],
-) -> tuple[ComposedStill, int]:
-    """The still and the attempt that made it. A render that ran and failed is tried again
-    as a new job; a refusal and an unreachable service go straight back to the owner."""
-    for attempt in range(MAX_ATTEMPTS):
-        try:
-            return composer(replace(request, attempt=attempt), read_media), attempt
-        except Exception as exc:  # noqa: BLE001 - classified right here
-            kind = _kind(exc)
-            logger.warning("recompose failed (%s): %s", kind, type(exc).__name__)
-            if kind == "refused":
-                price = getattr(exc, "slot", "") == "price"
-                raise TextEditRefused(
-                    PRICE_DOES_NOT_FIT_TEXT if price else DOES_NOT_FIT_TEXT
-                ) from exc
-            if kind != "transient":
-                raise TextEditRefused(UNAVAILABLE_TEXT) from exc
-    raise TextEditRefused(UNAVAILABLE_TEXT)
+) -> ComposedStill:
+    """The still, in one attempt: whatever fails goes straight back to the owner."""
+    try:
+        return composer(request, read_media)
+    except Exception as exc:  # noqa: BLE001 - classified right here
+        kind = _kind(exc)
+        logger.warning("recompose failed (%s): %s", kind, type(exc).__name__)
+        if kind == "refused":
+            price = getattr(exc, "slot", "") == "price"
+            raise TextEditRefused(PRICE_DOES_NOT_FIT_TEXT if price else DOES_NOT_FIT_TEXT) from exc
+        raise TextEditRefused(UNAVAILABLE_TEXT) from exc
+
+
+def _carries(layout_id: str, slot: str, fmt: str) -> bool:
+    slots = catalog()["layouts"].get(layout_id, {}).get("slots", {})
+    return bool((slots.get(slot) or {}).get(fmt))
+
+
+def _require_drawn(slide: _Slide, layer: LayerWrite, still: ComposedStill) -> None:
+    """Every text the owner wrote is on the picture, none that was there leaves it, and the
+    price stays. A layout the render fell back to may have no room for a slot and not say it."""
+    dropped = {str(s) for s in still.report.get("dropped_slots") or ()}
+    if "price" in dropped:
+        raise TextEditRefused(PRICE_DOES_NOT_FIT_TEXT)
+    before = set(slide.params.get("compose_dropped_slots") or ())
+    old_layout = str(slide.params.get("compose_layout_rendered") or slide.spec.get("layout_id"))
+    fmt = str(layer.spec.get("format"))
+    for name in SLOTS:
+        text = layer.spec.get(name)
+        if not text:
+            continue
+        missing = name in dropped or not _carries(still.layout_rendered, name, fmt)
+        was_drawn = name not in before and _carries(old_layout, name, fmt)
+        # a text that was never drawn and was left as it was is not this change's doing
+        if missing and (was_drawn or text != slide.spec.get(name)):
+            raise TextEditRefused(_NOT_DRAWN_TEXT[name])
 
 
 def _compose(
@@ -470,14 +603,10 @@ def _compose(
             return logo
         raise KeyError(f"compose read an unexpected key {key!r}")
 
-    composer = getattr(producer, "_layer_composer", None) or _default_composer(producer)
-    still, attempt = _draw(composer, request, read_media)
+    composer = getattr(producer, "_layer_composer", None) or _bounded_composer(producer)
+    still = _draw(composer, request, read_media)
+    _require_drawn(slide, layer, still)
     dropped = [str(s) for s in still.report.get("dropped_slots") or ()]
-    lost = set(dropped) - set(slide.params.get("compose_dropped_slots") or ())
-    if "price" in dropped:
-        raise TextEditRefused(PRICE_DOES_NOT_FIT_TEXT)
-    if any(layer.spec.get(name) and name in lost for name in SLOTS):
-        raise TextEditRefused(DOES_NOT_FIT_TEXT)
     jpeg = to_meta_jpeg(still.png)
     name = (
         f"compose/{layer_id}/{layer.spec_sha256[:16]}/{still.job_id}/slide-{slide.position + 1}.jpg"
@@ -488,7 +617,7 @@ def _compose(
         raise TextEditRefused(UNAVAILABLE_TEXT) from exc
     result = {
         "job_id": still.job_id,
-        "attempt": attempt,
+        "attempt": 0,
         "layer_ref": str(layer_id),
         "engine_revision": int(still.provenance.get("engine_revision") or engine_revision()),
         "layout_requested": still.layout_requested,
@@ -518,6 +647,110 @@ def _unschedule(events: list[CalendarEvent]) -> list[dict[str, Any]]:
     return out
 
 
+def _assets(session: Session, draft_id: UUID, *, lock: bool = False) -> list[orm.ImageAsset]:
+    """Every image of the piece, of every version."""
+    stmt = select(orm.ImageAsset).where(orm.ImageAsset.draft_id == draft_id)
+    stmt = stmt.order_by(orm.ImageAsset.id).execution_options(populate_existing=True)
+    return list(session.scalars(stmt.with_for_update() if lock else stmt))
+
+
+def _current(
+    session: Session, draft_id: UUID, slide: _Slide, layer_id: UUID
+) -> tuple[list[CalendarEvent], orm.ContentDraft, orm.PieceLayer | None]:
+    """The piece, locked in the calendar claim's order and still the one the owner edited.
+    The leaf is None when this same change is already written."""
+    events = _events(session, draft_id, lock=True)
+    draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+    if why := _refusal(draft, events):
+        raise TextEditRefused(why)
+    if draft.active_version_id != slide.version_id:
+        raise TextEditRefused(CHANGED_TEXT)
+    leaf = leaf_of(session, version_id=slide.version_id, position=slide.position)
+    if leaf is not None and leaf.id == layer_id:
+        return events, draft, None
+    if leaf is None or leaf.id != slide.leaf_id:
+        raise TextEditRefused(CHANGED_TEXT)
+    return events, draft, leaf
+
+
+def _clear_approval(draft: orm.ContentDraft) -> None:
+    draft.approved_revision = None
+    draft.approved_by = None
+    draft.approved_at = None
+
+
+def _hold(*, tenant_id: UUID, draft_id: UUID, slide: _Slide, layer_id: UUID) -> _Hold | None:
+    """Before drawing: nothing may publish or approve the words being replaced. None = this
+    change is already written."""
+    with tenant_session(tenant_id) as session:
+        events, draft, leaf = _current(session, draft_id, slide, layer_id)
+        if leaf is None:
+            return None
+        assets = _assets(session, draft_id, lock=True)
+        if any(_held(asset.params) for asset in assets):
+            raise TextEditRefused(BUSY_TEXT)
+        status, approved = draft.status, draft.status == APPROVED
+        hold_id = uuid.uuid4().hex
+        before = (draft.approved_revision, draft.approved_by, draft.approved_at)
+        removed = _unschedule(events)
+        asset = next(a for a in assets if a.id == slide.asset_id)
+        params = dict(asset.params or {})
+        until = datetime.now(UTC) + timedelta(seconds=HOLD_SECONDS)
+        params[HOLD_KEY] = {"id": hold_id, "until": until.isoformat()}
+        if removed:  # remembered now: a process that dies mid-render loses no date
+            params[UNSCHEDULED_KEY] = [*(params.get(UNSCHEDULED_KEY) or ()), *removed]
+        asset.params = params
+        draft.status = apply_transition(draft.status, DraftTrigger.EDIT)
+        if approved:
+            _clear_approval(draft)
+        return _Hold(
+            id=hold_id,
+            status=status,
+            held_status=draft.status,
+            revision=draft.revision,
+            approved_revision=before[0],
+            approved_by=before[1],
+            approved_at=before[2],
+            events=tuple(removed),
+        )
+
+
+def _release(tenant_id: UUID, draft_id: UUID, slide: _Slide, hold: _Hold) -> None:
+    """The change was not made: the piece goes back as it was — unless something else moved
+    it meanwhile, and then the dates wait for the next approval."""
+    with tenant_session(tenant_id) as session:
+        events = _events(session, draft_id, lock=True)
+        draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+        asset = session.get(orm.ImageAsset, slide.asset_id, with_for_update=True)
+        params = dict(asset.params or {}) if asset is not None else {}
+        if draft is None or (params.get(HOLD_KEY) or {}).get("id") != hold.id:
+            return
+        del params[HOLD_KEY]
+        untouched = (
+            draft.status == hold.held_status
+            and draft.revision == hold.revision
+            and draft.active_version_id == slide.version_id
+        )
+        if untouched:
+            draft.status = hold.status
+            draft.approved_revision = hold.approved_revision
+            draft.approved_by = hold.approved_by
+            draft.approved_at = hold.approved_at
+            taken = {entry["id"]: entry["revision"] for entry in hold.events}
+            for event in events:
+                if (
+                    taken.get(str(event.id)) == event.revision
+                    and event.status == EventStatus.CANCELLED.value
+                ):
+                    event.status = EventStatus.SCHEDULED.value
+                    event.updated_at = datetime.now(UTC)
+            kept = [e for e in params.get(UNSCHEDULED_KEY) or () if e not in hold.events]
+            params.pop(UNSCHEDULED_KEY, None)
+            if kept:
+                params[UNSCHEDULED_KEY] = kept
+        asset.params = params
+
+
 def _write(
     *,
     tenant_id: UUID,
@@ -526,20 +759,19 @@ def _write(
     slide: _Slide,
     layer: LayerWrite,
     layer_id: UUID,
+    hold: _Hold,
     key: str,
     params: dict[str, Any],
 ) -> TextEditResult:
     with tenant_session(tenant_id) as session:
-        events = _events(session, draft_id, lock=True)  # the calendar claim's lock order
-        draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
-        if why := _refusal(draft, events):
-            raise TextEditRefused(why)
-        if draft.active_version_id != slide.version_id:
-            raise TextEditRefused(CHANGED_TEXT)
-        leaf = leaf_of(session, version_id=slide.version_id, position=slide.position)
-        if leaf is not None and leaf.id == layer_id:
-            return TextEditResult(changed=True)  # the same change, already written
-        if leaf is None or leaf.id != slide.leaf_id:
+        events, draft, leaf = _current(session, draft_id, slide, layer_id)
+        if leaf is None:
+            return TextEditResult(changed=True)
+        asset = session.get(
+            orm.ImageAsset, slide.asset_id, with_for_update=True, populate_existing=True
+        )
+        current = dict(asset.params or {})
+        if (current.get(HOLD_KEY) or {}).get("id") != hold.id:
             raise TextEditRefused(CHANGED_TEXT)
         append_layer(
             session,
@@ -549,11 +781,9 @@ def _write(
             created_by=user_id,
             layer_id=layer_id,
         )
-        asset = session.get(orm.ImageAsset, slide.asset_id, with_for_update=True)
-        removed = _unschedule(events)
-        # read under the lock: an approval since the compose may have used the list
-        remembered = [*((asset.params or {}).get(UNSCHEDULED_KEY) or ()), *removed]
-        params = {k: v for k, v in params.items() if k != UNSCHEDULED_KEY}
+        removed = _unschedule(events)  # none, unless the hold ran out and it was approved
+        remembered = [*(current.get(UNSCHEDULED_KEY) or ()), *removed]
+        params = {k: v for k, v in params.items() if k not in (UNSCHEDULED_KEY, HOLD_KEY)}
         if remembered:
             params[UNSCHEDULED_KEY] = remembered
         if draft.preview_key == asset.object_key:
@@ -565,10 +795,12 @@ def _write(
         voided = draft.status == APPROVED
         draft.status = apply_transition(draft.status, DraftTrigger.EDIT)
         if voided:
-            draft.approved_revision = None
-            draft.approved_by = None
-            draft.approved_at = None
-    return TextEditResult(changed=True, approval_voided=voided, unscheduled=len(removed))
+            _clear_approval(draft)
+    return TextEditResult(
+        changed=True,
+        approval_voided=voided or hold.status == APPROVED,
+        unscheduled=len(hold.events) + len(removed),
+    )
 
 
 def edit_text(
@@ -607,54 +839,79 @@ def edit_text(
     if layer is None:
         return TextEditResult(changed=False)
     new_id = uuid.uuid5(_EDIT_NAMESPACE, f"{slide.leaf_id}|{layer.spec_sha256}")
-    key, params = _compose(
-        producer,
-        tenant_id=tenant_id,
-        draft_id=draft_id,
-        slide=slide,
-        layer=layer,
-        layer_id=new_id,
-        kit=kit,
-        brief=brief,
-    )
-    return _write(
-        tenant_id=tenant_id,
-        draft_id=draft_id,
-        user_id=user_id,
-        slide=slide,
-        layer=layer,
-        layer_id=new_id,
-        key=key,
-        params=params,
-    )
+    if not _RENDERS.acquire(blocking=False):
+        raise TextEditRefused(BUSY_TEXT)
+    try:
+        hold = _hold(tenant_id=tenant_id, draft_id=draft_id, slide=slide, layer_id=new_id)
+        if hold is None:
+            return TextEditResult(changed=True)
+        try:
+            key, params = _compose(
+                producer,
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                slide=slide,
+                layer=layer,
+                layer_id=new_id,
+                kit=kit,
+                brief=brief,
+            )
+            return _write(
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                user_id=user_id,
+                slide=slide,
+                layer=layer,
+                layer_id=new_id,
+                hold=hold,
+                key=key,
+                params=params,
+            )
+        except BaseException:
+            try:
+                _release(tenant_id, draft_id, slide, hold)
+            except Exception:  # the first failure is the one to report
+                logger.exception("draft %s: the held publication could not be put back", draft_id)
+            raise
+    finally:
+        _RENDERS.release()
 
 
-# -- approving again -----------------------------------------------------------------------
+# -- approving -----------------------------------------------------------------------------
+
+
+def _require_seen(draft: orm.ContentDraft, assets: list[orm.ImageAsset], seen: str | None) -> None:
+    if any(_held(asset.params) for asset in assets):
+        raise ApprovalUnseen(HELD_TEXT)
+    shown = [a for a in assets if a.version_id in (draft.active_version_id, None)]
+    if seen is None:  # a screen that cannot say what it showed
+        if any((a.params or {}).get("layer_source") == OWNER_EDIT for a in shown):
+            raise ApprovalUnseen(OPEN_IT_TEXT)
+    elif seen != images_seen(shown):
+        raise ApprovalUnseen(SEEN_CHANGED_TEXT)
 
 
 @contextmanager
-def schedule_restored(tenant_id: UUID, draft_id: UUID) -> Iterator[None]:
-    """Around the approval, in one transaction: once the piece is approved, the events an
-    edit took off the calendar come back — those still cancelled, untouched since, whose
-    date has not passed, and only if nothing else was planned for the piece meanwhile. A
-    passed date is never restored: the piece stays approved without it (founder D2)."""
+def approval_gate(tenant_id: UUID, draft_id: UUID, seen: str | None) -> Iterator[None]:
+    """Around the approval, in one transaction with the draft locked. Before: the images are
+    the ones the owner saw (`images_seen`) and none is being made again. After: the events an
+    edit took off the calendar come back — whichever version is approved, those still
+    cancelled, untouched since, whose date has not passed, and only if nothing else was
+    planned for the piece meanwhile. A passed date is never restored: the piece stays
+    approved without it (founder D2)."""
     with tenant_unit_of_work(tenant_id), tenant_session(tenant_id) as session:
         events = _events(session, draft_id, lock=True)
+        draft = session.get(
+            orm.ContentDraft, draft_id, with_for_update=True, populate_existing=True
+        )
+        if draft is not None:
+            _require_seen(draft, _assets(session, draft_id), seen)
         yield
         session.flush()
         draft = session.get(orm.ContentDraft, draft_id, populate_existing=True)
         if draft is None or draft.status != APPROVED:
             return
-        assets = [
-            asset
-            for asset in session.scalars(
-                select(orm.ImageAsset).where(
-                    orm.ImageAsset.draft_id == draft_id,
-                    orm.ImageAsset.version_id == draft.active_version_id,
-                )
-            )
-            if UNSCHEDULED_KEY in (asset.params or {})
-        ]
+        assets = [a for a in _assets(session, draft_id) if UNSCHEDULED_KEY in (a.params or {})]
         wanted = {
             entry["id"]: entry["revision"]
             for asset in assets

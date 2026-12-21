@@ -4,12 +4,13 @@ is made of. Offline: the compositor is a fake, the store is memory, no model any
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.layer_spec.schema import LayerSpec
-from qualify_creative.render.client import RenderServiceError
+from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.render.layer_compose import (
     ComposedStill,
     ComposeJobFailed,
@@ -67,10 +68,15 @@ class Composer:
     def __init__(self, *script: str) -> None:
         self.requests: list[LayerComposeRequest] = []
         self.script = list(script)
+        #: run once while the first still is being drawn
+        self.during: Any = None
 
     def __call__(self, request: LayerComposeRequest, read_media: Any) -> ComposedStill:
         self.requests.append(request)
         assert read_media(request.base_key) == PHOTO
+        if self.during is not None:
+            during, self.during = self.during, None
+            during()
         step = self.script.pop(0) if self.script else "ok"
         if step == "refuse_price":
             raise LayerRefused({"slot": "price", "reason": "price_does_not_fit"}, "no")
@@ -82,8 +88,13 @@ class Composer:
             raise ConnectionError("down")
         if step == "fatal":
             raise RenderServiceError("unauthorized", 401, "no")
-        dropped = {"drop_price": ["price"], "drop_subtitle": ["subtitle"]}.get(step, [])
+        dropped = {
+            "drop_price": ["price"],
+            "drop_subtitle": ["subtitle"],
+            "drop_call_phrase": ["call_phrase"],
+        }.get(step, [])
         layout = str(request.spec["layout_id"])
+        rendered = "photo_only" if step == "fall_back_to_photo_only" else layout
         return ComposedStill(
             job_id=request.job_id(),
             object_key=request.object_key(),
@@ -91,10 +102,10 @@ class Composer:
             width=1080,
             height=1350,
             layout_requested=layout,
-            layout_rendered=layout,
+            layout_rendered=rendered,
             anchor=None,
             fallbacks=(),
-            report={"layout_rendered": layout, "dropped_slots": dropped},
+            report={"layout_rendered": rendered, "dropped_slots": dropped},
             stored=False,
             provenance={"engine_revision": 4},
         )
@@ -190,7 +201,7 @@ def test_it_is_composed_over_the_same_photo_with_the_price_already_printed() -> 
         ("refuse_price", text_edit.PRICE_DOES_NOT_FIT_TEXT),
         ("drop_price", text_edit.PRICE_DOES_NOT_FIT_TEXT),
         ("refuse", text_edit.DOES_NOT_FIT_TEXT),
-        ("drop_subtitle", text_edit.DOES_NOT_FIT_TEXT),
+        ("drop_subtitle", text_edit._NOT_DRAWN_TEXT["subtitle"]),
         ("outage", text_edit.UNAVAILABLE_TEXT),
         ("fatal", text_edit.UNAVAILABLE_TEXT),
     ],
@@ -206,11 +217,45 @@ def test_a_compose_that_cannot_keep_the_words_or_the_price_writes_nothing(
     assert list(producer._store.files) == [BASE_KEY]
 
 
-def test_a_failed_render_is_a_new_job() -> None:
+def test_a_render_that_fails_is_not_tried_again_while_the_owner_waits() -> None:
     composer = Composer("transient")
-    compose(Producer(composer), slide(spec()), {"title": "Hoy sí hay"})
-    first, second = composer.requests
-    assert first.job_id() != second.job_id()
+    with pytest.raises(text_edit.TextEditRefused) as refused:
+        compose(Producer(composer), slide(spec()), {"title": "Hoy sí hay"})
+    assert str(refused.value) == text_edit.UNAVAILABLE_TEXT and len(composer.requests) == 1
+
+
+def test_the_render_waits_are_short(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake(client: Any, request: Any, *, read_media: Any, timeout_seconds: float) -> None:
+        seen.update(client=client, wait=timeout_seconds)
+
+    monkeypatch.setattr(text_edit, "compose_layer", fake)
+    producer = SimpleNamespace(_remotion=SimpleNamespace(client=RemotionRenderClient("http://r")))
+    text_edit._bounded_composer(producer)(None, None)
+    assert seen["wait"] == text_edit.RENDER_WAIT_SECONDS <= 30
+    assert seen["client"]._timeout == text_edit.RENDER_REQUEST_SECONDS <= 15
+
+
+@pytest.mark.parametrize("before", [[], ["call_phrase"]])
+def test_an_invitation_that_would_not_be_drawn_is_refused(before: list[str]) -> None:
+    made_of = slide(spec(call_phrase="Pide ya"), compose_dropped_slots=before)
+    producer = Producer(Composer("drop_call_phrase"))
+    with pytest.raises(text_edit.TextEditRefused, match="invitación a comprar no cabe"):
+        compose(producer, made_of, {"call_phrase": "Pídelo hoy"})
+    assert list(producer._store.files) == [BASE_KEY]
+
+
+def test_a_text_left_as_it_was_and_never_drawn_does_not_block_the_change() -> None:
+    made_of = slide(spec(call_phrase="Pide ya"), compose_dropped_slots=["call_phrase"])
+    compose(Producer(Composer("drop_call_phrase")), made_of, {"title": "Hoy sí hay"})
+
+
+def test_a_fallback_design_without_room_for_a_text_does_not_lose_it_silently() -> None:
+    made_of = slide(spec(subtitle="Con papas"), compose_layout_rendered="plate")
+    producer = Producer(Composer("fall_back_to_photo_only"))
+    with pytest.raises(text_edit.TextEditRefused, match="no cabe en la imagen"):
+        compose(producer, made_of, {"title": "Hoy sí hay"})
 
 
 def test_a_priced_image_without_its_price_label_is_not_drawn() -> None:

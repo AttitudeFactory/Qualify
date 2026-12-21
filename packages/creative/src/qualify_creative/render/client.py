@@ -182,6 +182,16 @@ class RemotionRenderClient:
         self._sleep = sleep
         self._clock = clock
 
+    def bounded(self, timeout_seconds: float) -> RemotionRenderClient:
+        """The same service with its own wait per request, for a caller someone waits on."""
+        return RemotionRenderClient(
+            self._base,
+            timeout_seconds=timeout_seconds,
+            http_factory=self._http_factory,
+            sleep=self._sleep,
+            clock=self._clock,
+        )
+
     # -- plumbing ----------------------------------------------------------------------
 
     def _client(self) -> Any:

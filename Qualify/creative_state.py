@@ -47,6 +47,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -20231,32 +20232,35 @@ class CreativeState(rx.State):
                 ("call_phrase", form.has_call_phrase, self.image_text_call),
             )
             texts = {name: value for name, offered, value in typed if offered}
-        ids = await self._session_ids()
         error, notice = "", ""
-        if ids is None or draft_id is None:
-            error = _NO_SESSION
-        else:
-            tenant_id, _, user_id = ids
-            try:
-                notice = await asyncio.to_thread(
-                    lambda: edit_image_text(
-                        tenant_id,
-                        draft_id,
-                        user_id,
-                        position=form.position,
-                        layer_id=UUID(layer_id),
-                        texts=texts,
+        try:
+            ids = await self._session_ids()
+            if ids is None or draft_id is None:
+                error = _NO_SESSION
+            else:
+                tenant_id, _, user_id = ids
+                try:
+                    notice = await asyncio.to_thread(
+                        lambda: edit_image_text(
+                            tenant_id,
+                            draft_id,
+                            user_id,
+                            position=form.position,
+                            layer_id=UUID(layer_id),
+                            texts=texts,
+                        )
                     )
-                )
-            except ValueError as exc:
-                error = str(exc)
-            except SQLAlchemyError as exc:
-                logger.error("image text edit failed: %s", type(exc).__name__)
-                error = _DB_ERROR
+                except ValueError as exc:
+                    error = str(exc)
+                except SQLAlchemyError as exc:
+                    logger.error("image text edit failed: %s", type(exc).__name__)
+                    error = _DB_ERROR
+        finally:
+            async with self:
+                self.image_text_saving = False
         async with self:
             if self._route_draft_id() != draft_id:
                 return
-            self.image_text_saving = False
             self.image_text_error = error
             if not error:
                 self.image_text_position = -1
@@ -20731,6 +20735,8 @@ class CreativeState(rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        # m-25017288: what is on screen goes with the approval
+        seen = (draft.images_seen,) if draft.images_seen else ()
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20740,11 +20746,22 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
+                    *seen,
                 )
             else:
                 vm = await asyncio.to_thread(
-                    approve_draft, tenant_id, draft_uuid, UUID(variant.variant_id), user_id
+                    approve_draft,
+                    tenant_id,
+                    draft_uuid,
+                    UUID(variant.variant_id),
+                    user_id,
+                    *seen,
                 )
+        except ApprovalUnseen as exc:
+            await self._reload_detail()  # the images as they are now, then the reason
+            async with self:
+                self.action_error = exc.detail
+            return
         except ValueError as exc:
             async with self:
                 self.action_error = str(exc)

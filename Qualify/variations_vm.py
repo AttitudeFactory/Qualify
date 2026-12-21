@@ -38,6 +38,7 @@ from qualify_api.creative.angle_sets import (
     UnknownAngle,
     UnknownAngleSet,
 )
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.service import BrandNotReady, DraftExpired
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
@@ -446,7 +447,14 @@ def variation_error_message(exc: BaseException) -> str:
     """What the operator reads when an action of the flow fails — Spanish, actionable,
     never a vendor's raw text."""
     if isinstance(
-        exc, (AngleGenerationFailed, AngleNotActionable, PresetNotAvailable, DraftExpired)
+        exc,
+        (
+            AngleGenerationFailed,
+            AngleNotActionable,
+            PresetNotAvailable,
+            DraftExpired,
+            ApprovalUnseen,
+        ),
     ):
         # DraftExpired (m-24820142): a 480p draft too old to make its final — regenerate
         return exc.detail

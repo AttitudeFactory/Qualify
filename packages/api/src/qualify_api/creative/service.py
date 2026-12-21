@@ -5212,12 +5212,17 @@ class ContentService:
         version_id: UUID,
         variant_id: UUID,
         user_id: UUID,
+        seen: str | None = None,
     ) -> DraftDetail:
         """Approve the selected saved variant; a refused approval restores nothing."""
         with tenant_unit_of_work(tenant_id):
             self.restore_version(tenant_id=tenant_id, draft_id=draft_id, version_id=version_id)
             return self.approve(
-                tenant_id=tenant_id, draft_id=draft_id, variant_id=variant_id, user_id=user_id
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                variant_id=variant_id,
+                user_id=user_id,
+                seen=seen,
             )
 
     def video_drafts_state(
@@ -5350,12 +5355,19 @@ class ContentService:
 
     @transactional_dispatch
     def approve(
-        self, *, tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        variant_id: UUID,
+        user_id: UUID,
+        seen: str | None = None,
     ) -> DraftDetail:
         """HITL #2 approval, through the FSM's guarded ``approve`` edge (a variant must
         be picked — the guard makes 'approved without a choice' unrepresentable). The
         copy approved (the operator's edit when there is one) must pass the approval
-        guard first — `ApprovalBlocked`, nothing written."""
+        guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
+        on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         if record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()
@@ -5400,7 +5412,7 @@ class ContentService:
         # m-25112920: the seconds of the Clip's avatar blocks, each once, on its own row
         blocks = self._charge_clip_blocks(tenant_id, record, charge_id)
         try:
-            with self._schedule_restored(tenant_id, draft_id):
+            with self._approval_gate(tenant_id, draft_id, seen):
                 self._repo.set_approved(
                     tenant_id=tenant_id,
                     draft_id=draft_id,
@@ -5443,14 +5455,17 @@ class ContentService:
 
     # -- the words on the image (m-25017288) ---------------------------------------------
 
-    def _schedule_restored(self, tenant_id: UUID, draft_id: UUID) -> AbstractContextManager[None]:
-        """Around the approval: the calendar dates an edit of the image took off come back
-        (`text_edit.schedule_restored`; nothing on an in-memory repository)."""
+    def _approval_gate(
+        self, tenant_id: UUID, draft_id: UUID, seen: str | None
+    ) -> AbstractContextManager[None]:
+        """Around the approval: it is of what the owner saw, and the calendar dates an edit
+        of the image took off come back (`text_edit.approval_gate`; nothing on an in-memory
+        repository)."""
         if not isinstance(self._repo, PostgresContentRepository):
             return nullcontext()
-        from qualify_api.creative.image_pipeline.text_edit import schedule_restored
+        from qualify_api.creative.image_pipeline.text_edit import approval_gate
 
-        return schedule_restored(tenant_id, draft_id)
+        return approval_gate(tenant_id, draft_id, seen)
 
     def image_text_slides(self, *, tenant_id: UUID, draft_id: UUID) -> tuple[Any, ...]:
         """The images of the piece whose words the owner can change now

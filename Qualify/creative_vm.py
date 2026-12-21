@@ -1211,6 +1211,10 @@ class ImageTextSlideVM:
     call_phrase: str = ""
     has_call_phrase: bool = False
     call_phrase_max: int = 0
+    #: the fixed line about the printed price, "" = none printed
+    price_note: str = ""
+    #: the design takes the subtitle or the call phrase, not both
+    one_of: bool = False
 
 
 @dataclass(frozen=True)
@@ -1298,6 +1302,8 @@ class DraftVM:
     brand_ads_destination_url: str = ""
     #: m-25017288: the images whose words can be changed now, () = none offered.
     image_texts: tuple[ImageTextSlideVM, ...] = ()
+    #: m-25017288: the composed images on screen; approving sends it back.
+    images_seen: str = ""
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------

@@ -157,8 +157,21 @@ def _event(w: Business, draft: UUID, at: datetime, status: str = "scheduled") ->
     return event_id
 
 
-def _approve(service: ContentService, w: Business, draft: UUID, variant: UUID) -> None:
-    service.approve(tenant_id=w.tenant, draft_id=draft, variant_id=variant, user_id=w.user)
+def _seen(service: ContentService, w: Business, draft: UUID) -> str:
+    """What the publication's screen shows now."""
+    return text_edit.images_seen(service._repo.media_for(tenant_id=w.tenant, draft_id=draft))
+
+
+def _approve(
+    service: ContentService, w: Business, draft: UUID, variant: UUID, seen: str | None = None
+) -> None:
+    service.approve(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        variant_id=variant,
+        user_id=w.user,
+        seen=_seen(service, w, draft) if seen is None else seen,
+    )
 
 
 def _state(w: Business, draft: UUID) -> SimpleNamespace:
@@ -229,6 +242,7 @@ def test_editing_voids_the_approval_and_approving_again_puts_the_date_back(world
     assert after.status == GENERATED and after.approved_revision is None
     assert after.revision == before.revision  # the same version
     assert after.key != before.key and after.preview_key == after.key and after.key in store.files
+    assert text_edit.HOLD_KEY not in after.params
     assert {status for status, _ in after.events.values()} == {"cancelled"}
 
     again = _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")  # a double tap
@@ -292,3 +306,141 @@ def test_another_business_sees_and_changes_nothing(world) -> None:
     with pytest.raises(text_edit.TextEditRefused):
         _edit(service, other, draft, shown.layer_id, "Otra cosa")
     assert composer.requests == [] and len(_state(w, draft).layers) == 1
+
+
+def test_the_old_words_cannot_go_out_while_the_new_ones_are_drawn(world) -> None:
+    w = world["a"]
+    store, composer = MemoryStore(), Composer()
+    service = _service(composer, store)
+    draft, variant = _piece(w, store)
+    _approve(service, w, draft, variant)
+    due = _event(w, draft, datetime.now(UTC) - timedelta(seconds=1))
+    old_screen = _seen(service, w, draft)
+    [shown] = _shown(service, w, draft)
+    during: dict = {}
+
+    def meanwhile() -> None:
+        during["state"] = _state(w, draft)
+        for act in (
+            lambda: _approve(service, w, draft, variant, seen=old_screen),
+            lambda: _edit(service, w, draft, shown.layer_id, "Otra más"),
+        ):
+            with pytest.raises(ValueError) as refused:
+                act()
+            during.setdefault("said", []).append(str(refused.value))
+
+    composer.during = meanwhile
+    _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+
+    held = during["state"]
+    assert held.status == GENERATED and held.approved_revision is None
+    assert held.events[due] == ("cancelled", 1)  # the calendar worker cannot claim it
+    assert during["said"] == [text_edit.HELD_TEXT, text_edit.BUSY_TEXT]
+
+
+@pytest.mark.parametrize("step", ["refuse", "outage", "drop_price"])
+def test_a_compose_that_fails_puts_the_held_publication_back(world, step: str) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(step), store)
+    draft, variant = _piece(w, store)
+    _approve(service, w, draft, variant)
+    _event(w, draft, datetime.now(UTC) + timedelta(days=1))
+    [shown] = _shown(service, w, draft)
+    before = _state(w, draft)
+    with pytest.raises(text_edit.TextEditRefused):
+        _edit(service, w, draft, shown.layer_id, "Otra cosa")
+    assert _state(w, draft) == before
+
+
+def test_an_image_changed_elsewhere_is_never_approved_unseen(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, variant = _piece(w, store)
+    old_screen = _seen(service, w, draft)
+    [shown] = _shown(service, w, draft)
+    event = _event(w, draft, datetime.now(UTC) + timedelta(days=1))
+    _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+
+    for seen, said in (
+        (old_screen, text_edit.SEEN_CHANGED_TEXT),
+        ("", text_edit.SEEN_CHANGED_TEXT),
+    ):
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            _approve(service, w, draft, variant, seen=seen)
+        assert refused.value.detail == said
+    with pytest.raises(text_edit.ApprovalUnseen) as refused:  # a card that sends nothing
+        service.approve(tenant_id=w.tenant, draft_id=draft, variant_id=variant, user_id=w.user)
+    assert refused.value.detail == text_edit.OPEN_IT_TEXT
+    refused_state = _state(w, draft)
+    assert refused_state.status == GENERATED and refused_state.events[event] == ("cancelled", 1)
+
+    _approve(service, w, draft, variant)
+    assert _state(w, draft).events[event] == ("scheduled", 2)
+
+
+@pytest.mark.parametrize("approve_the", ["new", "older"])
+def test_the_date_comes_back_with_whichever_version_is_approved(world, approve_the: str) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, variant = _piece(w, store)
+    _approve(service, w, draft, variant)
+    event = _event(w, draft, datetime.now(UTC) + timedelta(days=1))
+    with tenant_session(w.tenant) as session:
+        first = session.get(creative.ContentDraft, draft).active_version_id
+    [shown] = _shown(service, w, draft)
+    _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+
+    # «Pedir otra versión»: a new revision with its own picture
+    repo = service._repo
+    repo.bump_revision(tenant_id=w.tenant, draft_id=draft)
+    repo.update_status(
+        tenant_id=w.tenant, draft_id=draft, new_status="drafting", failure_reason=None
+    )
+    repo.finish_generation(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        brand_id=w.brand,
+        new_status=GENERATED,
+        failure_reason=None,
+        variants=(
+            VariantWrite(
+                ordinal=0,
+                copy={"hook": "Otra", "caption": "Ven", "cta": "Pide", "hashtags": []},
+                fidelity={},
+                model_id="claude-test",
+                model_revision="",
+            ),
+        ),
+        usage=(),
+        spent_usd=Decimal(0),
+        media=(_still(w.tenant, draft, 0),),
+    )
+    with tenant_session(w.tenant) as session:
+        latest = session.get(creative.ContentDraft, draft).active_version_id
+        by_version = dict(
+            session.execute(
+                select(creative.CopyVariant.version_id, creative.CopyVariant.id).where(
+                    creative.CopyVariant.draft_id == draft
+                )
+            ).all()
+        )
+    assert latest != first
+
+    if approve_the == "new":
+        _approve(service, w, draft, by_version[latest])
+    else:
+        screen = service.preview_version(tenant_id=w.tenant, draft_id=draft, version_id=first)
+        service.approve_version(
+            tenant_id=w.tenant,
+            draft_id=draft,
+            version_id=first,
+            variant_id=by_version[first],
+            user_id=w.user,
+            seen=text_edit.images_seen(screen.media),
+        )
+
+    with tenant_session(w.tenant) as session:
+        assert session.get(CalendarEvent, event).status == "scheduled"

@@ -2015,7 +2015,11 @@ def _edit_actions() -> rx.Component:
 
 
 def _image_text_field(
-    label: str, value: rx.Var, on_change: rx.EventHandler, max_length: rx.Var
+    label: str,
+    value: rx.Var,
+    on_change: rx.EventHandler,
+    max_length: rx.Var,
+    placeholder: str = "",
 ) -> rx.Component:
     return rx.vstack(
         rx.hstack(
@@ -2032,6 +2036,7 @@ def _image_text_field(
             value=value,
             on_change=on_change,
             max_length=max_length,
+            placeholder=placeholder,
             aria_label=label,
             width="100%",
             min_height=T.TAP,
@@ -2044,6 +2049,18 @@ def _image_text_field(
 def _image_text_form() -> rx.Component:
     form = CreativeState.image_text_form
     return rx.vstack(
+        rx.cond(
+            form.price_note != "",
+            rx.text(form.price_note, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
+            form.one_of,
+            rx.text(
+                "En este diseño cabe el subtítulo o la invitación a comprar, no los dos.",
+                size="1",
+                weight="medium",
+            ),
+        ),
         rx.cond(
             form.has_title,
             _image_text_field(
@@ -2065,17 +2082,17 @@ def _image_text_form() -> rx.Component:
         rx.cond(
             form.has_call_phrase,
             _image_text_field(
-                "Frase de llamado",
+                "Invitación a comprar",
                 CreativeState.image_text_call,
                 CreativeState.set_image_text_call,
                 form.call_phrase_max,
+                placeholder="Ej.: Pídelo hoy por WhatsApp",
             ),
         ),
         rx.text(
             rx.cond(
                 CreativeState.draft.status == "approved",
-                "Al guardar, la publicación vuelve a «Por aprobar». Si tenía fecha en el "
-                "calendario, la recupera cuando la apruebes, si todavía no ha pasado.",
+                "Al guardar, vuelve a «Por aprobar» para que la revises.",
                 "La foto se queda igual. Cambiar el texto no usa creaciones.",
             ),
             size="1",
@@ -2130,6 +2147,14 @@ def _image_text_editor() -> rx.Component:
                             disabled=CreativeState.edit_mode,
                             min_height=T.TAP,
                             width="100%",
+                        ),
+                    ),
+                    rx.cond(
+                        CreativeState.edit_mode,
+                        rx.text(
+                            "Termina de editar el texto de la publicación primero",
+                            size="1",
+                            color=T.TEXT_MUTED,
                         ),
                     ),
                     spacing="2",
