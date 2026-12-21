@@ -193,6 +193,22 @@ async def test_pickup_and_a_missing_note_and_a_numeric_quantity() -> None:
     assert order.lines[0].qty == 3
 
 
+async def test_home_delivery_keeps_its_labels() -> None:
+    world, thread_id = await _world_with_thread()
+    value = _value(
+        token=_token(thread_id),
+        response={"entrega": "envio", "notas": "sin queso", "cantidad": "2"},
+    )
+
+    await world.deliver(value)
+
+    assert world.repo.messages[(CONN, WAMID)]["text"] == (
+        "Pedido: 2 × Arepa · Envío a domicilio · Notas: sin queso"
+    )
+    order = read_order(world.state().context)
+    assert order is not None and order.collected == {"entrega": "A domicilio"}
+
+
 async def test_the_same_wamid_twice_is_one_order() -> None:
     world, thread_id = await _world_with_thread()
     value = _value(token=_token(thread_id))
