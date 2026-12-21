@@ -67,7 +67,9 @@ from .whatsapp_templates_vm import (
     NEXT_STEP_CONTACTS,
     NO_ORDER_FORMS,
     ORDER_FORM_HELP,
-    ORDER_FORM_HELP_HREF,
+    ORDER_FORM_HELP_MESSAGE,
+    ORDER_FORM_REVIEW,
+    ORDER_FORM_REVIEW_MESSAGE,
     REJECTED_HELP,
     RESTART_LABEL,
     RESUME_NOTICE,
@@ -562,7 +564,12 @@ def _flow_button_fields() -> rx.Component:
                 NO_ORDER_FORMS,
                 "Con un formulario tu cliente te pide sin escribir: elige, llena sus datos "
                 "y el pedido te llega al chat.",
-                order_form_help(ORDER_FORM_HELP, ORDER_FORM_HELP_HREF),
+                order_form_help(
+                    rx.cond(S.flow_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
+                    rx.cond(
+                        S.flow_notice != "", ORDER_FORM_REVIEW_MESSAGE, ORDER_FORM_HELP_MESSAGE
+                    ),
+                ),
                 compact=True,
             ),
             notice,

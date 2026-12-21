@@ -212,7 +212,12 @@ from .whatsapp_menu_vm import (
     SuggestVM,
 )
 from .whatsapp_state import WhatsAppState
-from .whatsapp_templates_vm import ORDER_FORM_HELP, ORDER_FORM_HELP_HREF
+from .whatsapp_templates_vm import (
+    ORDER_FORM_HELP,
+    ORDER_FORM_HELP_MESSAGE,
+    ORDER_FORM_REVIEW,
+    ORDER_FORM_REVIEW_MESSAGE,
+)
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
     STARTER_QUESTIONS_LINE,
@@ -1535,7 +1540,12 @@ def _flow_fields() -> rx.Component:
         rx.cond(
             S.order_form_ready,
             rx.fragment(),
-            order_form_help(ORDER_FORM_HELP, ORDER_FORM_HELP_HREF),
+            order_form_help(
+                rx.cond(S.order_form_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
+                rx.cond(
+                    S.order_form_notice != "", ORDER_FORM_REVIEW_MESSAGE, ORDER_FORM_HELP_MESSAGE
+                ),
+            ),
         ),
         spacing="3",
         width="100%",
@@ -1838,11 +1848,9 @@ def _step_detail() -> rx.Component:
                     "Tipo",
                     rx.select.root(
                         rx.select.trigger(width="100%", min_height=TARGET_MIN),
+                        # m-25362556 UX: the plain name here; «Agregar paso» says what is missing.
                         rx.select.content(
-                            *[
-                                rx.select.item(_kind_label(kind, label), value=kind)
-                                for kind, label in NODE_KINDS
-                            ]
+                            *[rx.select.item(label, value=kind) for kind, label in NODE_KINDS]
                         ),
                         value=node.kind,
                         on_change=S.set_node_kind,

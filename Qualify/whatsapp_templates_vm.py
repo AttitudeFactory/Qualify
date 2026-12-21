@@ -676,7 +676,9 @@ def validate_buttons(form: TemplateForm) -> str:
             return "Escribe el texto del botón."
         if len(text) > MAX_BUTTON_CHARS:
             return FLOW_TEXT_TOO_LONG
-        if not form.flow_id or not form.flow_screen:
+        if not form.flow_id:
+            return FLOW_BUTTON_NEEDS_FORM
+        if not form.flow_screen:
             return "Elige tu formulario de pedido."
     return ""
 
@@ -790,14 +792,17 @@ def preview_buttons(form: TemplateForm) -> list[str]:
 
 DEFAULT_FLOW_BUTTON_TEXT = "Hacer pedido"
 FLOW_TEXT_TOO_LONG = f"Usa un texto más corto: hasta {MAX_BUTTON_CHARS} letras y espacios"
-FLOW_BUTTON_NOT_PUBLISHED = (
-    "Ese formulario todavía no está publicado; publícalo antes de crear la plantilla"
+FLOW_BUTTON_NOT_PUBLISHED = "Ese formulario todavía no está listo. Escríbenos y lo revisamos."
+FLOW_BUTTON_NEEDS_FORM = (
+    "Sin formulario no puedes usar este botón. Elige otro tipo de botón o escríbenos."
 )
 NO_ORDER_FORMS = "Todavía no tienes formularios publicados"
+#: The way forward, through the app's «Pedir ayuda 1:1» drawer: no form yet → we set it
+#: up; a form WhatsApp blocked → we review it. Each with the request it files.
 ORDER_FORM_HELP = "Escríbenos y te lo dejamos listo"
-#: The support channel the app already uses: Cuentas conectadas' «Pedir ayuda 1:1»
-#: drawer, opened on arrival by `?ayuda=1` (`connections_state.SUPPORT_QUERY_PARAM`).
-ORDER_FORM_HELP_HREF = "/connections?ayuda=1"
+ORDER_FORM_HELP_MESSAGE = "Quiero que me dejen listo mi formulario de pedido de WhatsApp."
+ORDER_FORM_REVIEW = "Escríbenos y lo revisamos"
+ORDER_FORM_REVIEW_MESSAGE = "WhatsApp bloqueó mi formulario de pedido. Quiero revisarlo."
 
 
 @dataclass(frozen=True)

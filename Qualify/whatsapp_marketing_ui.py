@@ -19,18 +19,32 @@ from .ui import tokens as T
 _TONES = ("ok", "warn", "error", "info", "neutral")
 
 
-def order_form_help(label: str, href: str) -> rx.Component:
-    """m-25362556: «Escríbenos y te lo dejamos listo» — the order form is set up by us,
-    through the app's support drawer (Cuentas conectadas, «Pedir ayuda 1:1»)."""
-    return rx.link(
+def order_form_help(label: str | rx.Var, message: str | rx.Var) -> rx.Component:
+    """m-25362556: «Escríbenos y te lo dejamos listo» — the order form is set up by us.
+    Opens the app's «Pedir ayuda 1:1» drawer right here (like `reconnect_panel`), with
+    `message` written for the owner, so a menu or message being edited is never left."""
+    # Imported here: `connections_page` is a page module; keep this helper import-light.
+    from .connections_page import support_drawer  # noqa: PLC0415
+    from .connections_state import ConnectionsState  # noqa: PLC0415
+
+    return rx.fragment(
         rx.button(
             rx.icon("life-buoy", size=T.ICON_SM),
             label,
+            on_click=[
+                ConnectionsState.set_support_message(message),
+                ConnectionsState.open_support,
+            ],
             variant="soft",
             min_height="44px",
             **T.tone_scheme("neutral"),
         ),
-        href=href,
+        rx.cond(
+            ConnectionsState.support_notice != "",
+            callout(ConnectionsState.support_notice, "ok", icon="life-buoy"),
+            rx.fragment(),
+        ),
+        support_drawer(),
     )
 
 

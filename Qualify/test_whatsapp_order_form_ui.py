@@ -48,6 +48,7 @@ from .whatsapp_templates_vm import (
     BUTTONS_FLOW,
     EMPTY_FORM,
     FLOW_BUTTON_KIND_LABEL,
+    FLOW_BUTTON_NEEDS_FORM,
     FLOW_BUTTON_NOT_PUBLISHED,
     FLOW_BUTTON_UNSUPPORTED,
     FLOW_TEXT_TOO_LONG,
@@ -213,7 +214,7 @@ def test_the_flow_button_meta_receives() -> None:
     [
         ({"flow_text": "x" * 26}, FLOW_TEXT_TOO_LONG),
         ({"flow_text": " "}, "Escribe el texto del botón."),
-        ({"flow_id": ""}, "Elige tu formulario de pedido."),
+        ({"flow_id": ""}, FLOW_BUTTON_NEEDS_FORM),
         ({"flow_screen": ""}, "Elige tu formulario de pedido."),
     ],
 )
