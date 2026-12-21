@@ -15,9 +15,12 @@ exists** — `ls`, `git log`, `gh pr list` beat any paragraph here, including th
 
 ## 1. The business
 
-- **Who:** Attitude Factory (founder: Herwin). Qualify is its product. Team in Lark: Herwin
-  (founder), Darwin (cofounder), and developers Yesika, Deivid and Raul. Realtor-side clients sit
-  in a separate Lark department and stay out of internal channels.
+- **Who:** Attitude Factory (founder: Herwin). Qualify is its product. **The team is 3
+  people** (Deivid, 2026-11-20: «Somos 3») — the count that keeps Remotion on its free licence
+  (ADR 50 D1, `docs/adr-50-video-efectos-por-pasos.md`; it reopens if the team grows past 3).
+  Accounts in Lark: Herwin (founder), Darwin (cofounder), Yesika, Deivid and Raul — having an
+  account is not the same as being on the team. Realtor-side clients sit in a separate Lark
+  department and stay out of internal channels.
 - **Model (signed 2026-08-16):** the *multi-business operator* — one installation serving N
   businesses, each a tenant. The 2026-08-16 rule «`1 login = 1 tenant`, no switcher» was
   **reversed by the founder on 2026-10-23**: one login may own several businesses and switch
@@ -35,7 +38,11 @@ exists** — `ls`, `git log`, `gh pr list` beat any paragraph here, including th
   from Meegle — skill `meegle-altas`.
 - **Meta:** business portfolio **verified 2026-10-05**; the app is Live; App Review is the open
   administrative clock (publishing/messaging scopes, and now `ads_management` for ADR 38).
-  Standard access works for assets the founder administers (ADR 29).
+  Standard access works for assets the founder administers (ADR 29). Founder, 2026-11-13: (D1)
+  client assets live inside Qualify's portfolio («Model A») only for businesses the founder
+  operates; every other client keeps its own portfolio and delegates to the app; (D3)
+  `catalog_management` goes in the same App Review submission as third-party WhatsApp — see
+  `docs/arquitectura-meta-negocios-ajenos.md` and `docs/plan-video-app-review-catalog-management.md`.
 - **Domains:** product landing `qualify.la` (Vercel); company domain `attitudefactory.co`.
 
 ## 2. The application, as built
@@ -49,7 +56,7 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
 | Cuentas conectadas | `qualify_api.connections` | Meta OAuth (Facebook Login for Business), FSM, encrypted credentials |
 | Brand Kit | `qualify_api.creative.brand_*`, `Qualify/brand_*` | Logo, palette, typography, tone, avatar |
 | Catálogo | `qualify_api.catalog` | Products + photos/clips normalized at upload |
-| Crear pieza / generador | `qualify_api.creative`, `packages/creative`, `packages/render` | Angles proposed by Claude (ADR 32 «Motor de Ángulos»), images/video/voice via BytePlus (Seedream, Seedance, OmniHuman, Seed Speech), Remotion templates, Pixabay stock, Canva; pricing table versioned in `qualify_creative/pricing_data/` |
+| Crear pieza / generador | `qualify_api.creative`, `packages/creative`, `packages/render` | Angles proposed by Claude (ADR 32 «Motor de Ángulos»), images/video/voice via BytePlus (Seedream, Seedance, OmniHuman, Seed Speech), Remotion templates, Pixabay stock, Canva; pricing table versioned in `qualify_creative/pricing_data/`. **«Tu video, con efectos»** (ADR 50 §1.5, `creative/video_pipeline/local.py`): the `local` mode — the owner's own videos/photos with text (Remotion `video_text`) and the effect loops of the versioned library in `qualify_creative/effects_data/` (`effects.EFFECTS_LIBRARY_VERSION`), built in the `creative-worker` (never inline) at US$0, no quota; capped at **10 local builds per business per day** (ADR 50 §1.5, D3; `creative/local_cap.py`, `QUALIFY_LOCAL_DAILY_CAP`). **«Arma tu video»** (ADR 50 §1.7, `Qualify/clip_editor_view.py`, `Qualify/ui/timeline.py`): the Clip's step 1 as a guided editor with a timeline (preview, three tracks «Fotos y videos» / «Textos» / «Efectos», «Agregar»), behind `QUALIFY_CLIP_EDITOR` — **off in production** until the end-to-end test with Deivid (ADR 50 §6.1 #13; `off` in `deploy/.env.prod.example`) |
 | Planificador | `qualify_api.planner`, `publishing` | Calendar + worker that publishes approved pieces to IG/FB |
 | Interacciones | `qualify_api.inbox`, `intent`, `replies` | Comments on own media, commercial intent by Claude Haiku (golden set: `docs/intencion-comercial-medicion.md`) |
 | Conversaciones | `qualify_api.conversations`, `followups` | Instagram Direct, assisted replies through an approved outbox |
@@ -62,7 +69,9 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   `NULLIF(current_setting('app.tenant_id', true), '')::uuid`); DB access only through
   the `qualify_shared.db` doors (`tenant_session` / `admin_session` / `credential_session`, plus
   `webhook_session` / `webhook_worker_session` for the Meta webhook intake).
-  Media in Cloudflare R2. **There is no ClickHouse and no Celery**: background work is CLI loop
+  Media in Cloudflare R2; Galería business media goes to R2 (ADR 47) under
+  `gallery/{tenant}/{media_id}/`, deliberately outside the tenant `t/` prefix.
+  **There is no ClickHouse and no Celery**: background work is CLI loop
   workers (`just calendar-worker`, `whatsapp-worker`, `conversations-worker`, `webhook-worker`,
   and `creative-worker` — the generation queue of ADR 41, signed 2026-10-24; it takes generation
   when `QUALIFY_CREATIVE_DISPATCHER=queue`, otherwise `InlineDispatcher` threads run it).
@@ -86,7 +95,9 @@ ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones.
   approval (pick the angle, approve the piece) before publishing.
 - **TikTok scheduled publishing is blocked** (unaudited clients force private accounts).
 - **Paid ads are now in scope** — ADR 38 lifted ADR 21's organic-first rule for Meta ads.
-- **Provenance** on every derived signal (source id + model/prompt/pipeline version).
+- **Provenance** on every derived signal (source id + model/prompt/pipeline version); a row the
+  owner approves one by one (e.g. a product accepted from a menu photo) counts as manual input —
+  exception of 2026-11-04 in `docs/arquitectura.md` §1.6.
 - **Tenant isolation:** RLS on every table; nothing persisted client-side without a `tenant_id`
   namespace; logout destroys the Reflex state.
 

@@ -29,8 +29,14 @@ that limitation. The main thread keeps only conclusions.
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` |
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 |
-| Run the test suite / read a CI run / read long logs — verdict only | the client's general-purpose worker |
+| Targeted tests for the change / read a CI run / read long logs — verdict only | the client's general-purpose worker |
+| **Full regression gate** | the PR's CI `test` job (Linux), read by the client's general-purpose worker — not a local full-suite run |
 | Find where something is across many files | `lector` (the client's exploration agent only as a fallback) |
+
+Full-suite runs moved to CI (SAGE rebalance, 2026-12-20): the local «validation worker» was
+`partial` on the same subtask twice, 2026-11-06 (stalled at 15 %, memory-harness failures, no
+cause) and 2026-11-09 (Windows path failure after 348 passes), and both times the verdict ended
+as «Linux verification pending». Locally, run only the tests for the change.
 
 **Pick the agent by the decision, not by the path.** Before choosing, answer one question:
 *is there a design decision still open?* (a new module, table or schema change; a contract
@@ -40,6 +46,9 @@ founder or an ADR has not made).
 - **Yes** → the area role for that path settles the design and may write the code in the same
   brief; or settle it first, then hand the decided change to `programador`.
 - **Not sure** → `programador`, whose charter makes it stop and report a decision it cannot make.
+
+Write the answer in the brief («Diseño: ninguno, decidido en …» / «Diseño abierto: …») and in
+the ledger row (§5).
 
 Native client adapters load `.agents/skills/<role>/SKILL.md`. When spawning a generic worker,
 include that path and require it to read the role and its required skills before acting.
@@ -89,7 +98,14 @@ verdict and the failing lines, never the full log.
 - A decision, blocker or client request not in `docs/`, an ADR or Meegle should not evaporate:
   file the ticket (`meegle-ticket`) or note it for its owner.
 - When the business or app changes, update `qualify-context` (through a PR).
-- `sage-skill-evolution`: log delegated-task outcomes in `.claude/compass-sage/ledger.md`;
-  `compass-skill-synthesis` when a procedure is improvised twice — new procedures become
-  `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
-  the PR/merge rule).
+- **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
+  writing the synthesis (§4), append one row per delegated subagent to
+  `.claude/compass-sage/ledger.md`. Start the note with
+  `model=<model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  scan the last ~30 rows, and in the synthesis name any trigger that crossed:
+  the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
+  note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that
+  it was seen and why it was left.
+- `sage-skill-evolution` and `compass-skill-synthesis` own the procedures; new procedures
+  become `qualify-*` skills. Never "evolve" the protected invariants (AGENTS.md hard rules,
+  ownership, the PR/merge rule).
