@@ -1,0 +1,27 @@
+{
+  "_note": "shape from Meta docs (developers.facebook.com/docs/whatsapp/flows/reference/flowswebhooks, read 2026-12-21), not a capture; replace with a live one when the flows field is subscribed (m-25362557).",
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "time": 1684969340,
+      "changes": [
+        {
+          "field": "flows",
+          "value": {
+            "event": "CLIENT_ERROR_RATE",
+            "message": "The Flow client error rate has reached the 5% threshold in the last 60 minutes.",
+            "flow_id": "1197715005513495",
+            "error_rate": 5.0,
+            "threshold": 5,
+            "alert_state": "ACTIVATED",
+            "errors": [
+              {"error_type": "INVALID_SCREEN_TRANSITION", "error_rate": 3.0, "error_count": 3},
+              {"error_type": "PUBLIC_KEY_MISSING", "error_rate": 2.0, "error_count": 2}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -87,8 +87,8 @@ def reconnect_result_panel(
             rx.fragment(),
         ),
         rx.cond(
-            ConnectionsState.support_notice != "",
-            callout(ConnectionsState.support_notice, "info"),
+            ConnectionsState.connections_support_notice != "",
+            callout(ConnectionsState.connections_support_notice, "info"),
             rx.fragment(),
         ),
         support_drawer(),
