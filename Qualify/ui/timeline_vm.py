@@ -21,6 +21,7 @@ the keyboard edits of §3.7 (½ s steps, 1 s minimum, no gaps).
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -101,6 +102,9 @@ ADD_OPTIONS: tuple[tuple[str, str, str], ...] = (
     # ED-10: «Pedir una idea» fits the orbit's pill (≤ 16 characters, 44 px tall)
     ("idea", "lightbulb", "Pedir una idea"),
 )
+#: m-25112921: «Agregar → Avatar», put by «Arma tu video» (`clip_editor_view`) after these —
+#: «Próximamente» beside it while its switches are off.
+AVATAR_ADD: tuple[str, str, str] = ("avatar", "user-round", "Avatar")
 
 #: The chosen block's action bar (§4): label and lucide icon, at most 4, by its kind.
 #: «Velocidad» and «Duración» live in the block's panel only (ED-10 UX note: one place).
@@ -118,6 +122,45 @@ ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
 ACTIONS_PREFIX = "Acciones de "
 #: Said in the live line while a block is lifted (phone, §4).
 LIFT_HINT = "Suelta donde quieras ponerlo."
+
+#: m-25205615 (D9, signed 2026-12-18; `docs/mockups/tiradores-parte-ia/notas.md`): the two
+#: bars of an AI part not created yet change its whole seconds. Their words live here, in
+#: Spanish — the script (`assets/timeline-drag.js`) only fills the numbers in. The help is
+#: read once from a hidden span; the bubble shows over the bar while it moves.
+AI_SECONDS_HELP = "Usa las flechas para cambiar los segundos."
+AI_SECONDS_HELP_ID = "q-tl-help-ai-seconds"
+#: Under this many seconds the part is made of 4 s (`PART_GENERATION_MIN_SECONDS`, a test
+#: keeps both the same): the bubble says so.
+AI_MADE_FROM_S = 4
+AI_BUBBLE = "{n} s · {desde} a {hasta}"
+AI_BUBBLE_SHORT = f" · se crea de {AI_MADE_FROM_S} s"
+AI_BUBBLE_TEN = "10 s · lo más que dura una parte"
+AI_BUBBLE_ROOM = "Tu video llegó a 60 s"
+AI_BUBBLE_MIN = "1 s · lo mínimo"
+#: m-25205615 (D9, PR 2): once the part is created the same bars trim it — «Usas 2,5 s de
+#: 4 s», and where they stop (`made_end`, `made_start`: what was made), and the centre of
+#: the block sliding the stretch (`slide`).
+AI_TRIM_BUBBLE = "Usas {n} s de {m} s"
+AI_TRIM_END = "Hasta aquí llega lo que se creó"
+AI_TRIM_START = "Aquí empieza lo que se creó"
+AI_TRIM_SLIDE = "Mueve qué tramo se usa · {desde} a {hasta}"
+#: The same words as JSON, on the timeline (`data-tl-secs-words`).
+AI_SECONDS_WORDS = json.dumps(
+    {
+        "bubble": AI_BUBBLE,
+        "short": AI_BUBBLE_SHORT,
+        "below": AI_MADE_FROM_S,
+        "ten": AI_BUBBLE_TEN,
+        "room": AI_BUBBLE_ROOM,
+        "min": AI_BUBBLE_MIN,
+        "trim": AI_TRIM_BUBBLE,
+        "made_end": AI_TRIM_END,
+        "made_start": AI_TRIM_START,
+        "slide": AI_TRIM_SLIDE,
+    },
+    ensure_ascii=False,
+    separators=(",", ":"),
+)
 
 
 def actions_label(label: str) -> str:
@@ -261,12 +304,19 @@ def total_seconds(media: list[dict[str, Any]]) -> float:
 #: docs/design-system.md §5.10.1). Its name counts the AI parts only (`ai_n`).
 AI_KIND = "ai"
 AI_NAME = "Parte con IA {n}"
+#: m-25112921: an avatar on «Fotos y videos» (`data-tl-block="avatar"`). Its name counts the
+#: avatars only (`avatar_n`), and the live lines call it «el avatar 1».
+AVATAR_KIND = "avatar"
+AVATAR_NAME = "Avatar {n}"
 
 
 def media_label(item: Mapping[str, Any], n: int) -> str:
     """A «Fotos y videos» block's short name, as the track shows it: «Foto 2», «Video 1»
     (`n`: its place on the track, from 1). The joins' words name blocks with it. ED-07:
-    «Parte con IA 1» — counted among the AI parts only (its `ai_n`, else `n`)."""
+    «Parte con IA 1» — counted among the AI parts only (its `ai_n`, else `n`); m-25112921:
+    «Avatar 1», among the avatars only (its `avatar_n`)."""
+    if item.get("kind") == AVATAR_KIND:
+        return AVATAR_NAME.format(n=int(item.get("avatar_n") or n))
     if item.get("kind") == AI_KIND:
         return AI_NAME.format(n=int(item.get("ai_n") or n))
     return f"Foto {n}" if item.get("kind") == "photo" else f"Video {n}"
@@ -283,7 +333,7 @@ def _media_name(item: dict[str, Any], n: int, m: int) -> tuple[str, str, str]:
             f"Foto {n} · {length} s",
         )
     length = amount_tenth(media_length(item))
-    if item["kind"] == AI_KIND:
+    if item["kind"] in (AI_KIND, AVATAR_KIND):
         # ED-07: its full name (mode, span, state) is `ai_block_vm.track_block`'s `aria`
         label = media_label(item, n)
         return label, f"{label}, dura {length} s", f"{label} · {length} s"
@@ -308,6 +358,15 @@ NO_AI = {
     "ai_state_word": "",
     "ai_state_icon": "",
     "ai_tone": "",
+    # m-25205615: the script's data of the two seconds bars of a part not created yet
+    "secs_data": "",
+    # m-25205615 (PR 2): a created part's stretch, for sliding it with the block's centre
+    "slide_data": "",
+    # D9 P1 = B: a start bar the block before does not let move («true») and why
+    "start_off": "",
+    "start_off_why": "",
+    "end_off": "",
+    "end_off_why": "",
 }
 
 
@@ -673,7 +732,22 @@ def set_place(overlays: list[dict[str, Any]], block_id: str, value: str) -> list
 
 def ticks(total: float) -> list[dict[str, str]]:
     """The ruler: one mark per whole second, «0:00» … the end."""
-    return [{"at": str(s), "text": clock(s)} for s in range(int(math.floor(total)) + 1)]
+    return [
+        {"at": str(s), "text": clock(s), "steps": tick_steps(s)}
+        for s in range(int(math.floor(total)) + 1)
+    ]
+
+
+#: The label steps of the ruler (seconds): the script picks the smallest one that leaves
+#: `TICK_MIN_PX` between two numbers, and a mark shows its number when the step divides it.
+TICK_STEPS: tuple[int, ...] = (1, 2, 5, 10, 15, 30, 60)
+TICK_MIN_PX = 40
+
+
+def tick_steps(second: int) -> str:
+    """The label steps that show the number of this second, space separated (for the CSS
+    `[data-steps~="5"]`): 0 shows at every step, 7 only at 1, 30 at 1, 2, 5, 10, 15 and 30."""
+    return " ".join(str(step) for step in TICK_STEPS if second % step == 0)
 
 
 def find_block(rows: list[dict[str, str]], block_id: str) -> dict[str, str]:
@@ -803,7 +877,13 @@ def moved_text(media: list[dict[str, Any]], block_id: str, *, was: int = 0) -> s
     """The live line after a move (§4): «Moviste el video {n}.» / «Moviste la foto {n}.»,
     with ``n`` its new place."""
     ai = 0
+    avatars = 0
     for n, item in enumerate(media, start=1):
+        if item["kind"] == AVATAR_KIND:
+            avatars += 1  # m-25112921: counted among the avatars only
+            if item["id"] == block_id:
+                return f"Moviste el avatar {avatars}."
+            continue
         if item["kind"] == AI_KIND:
             ai += 1  # ED-07: counted among the AI parts; `was`: its number before the move
             if item["id"] == block_id:

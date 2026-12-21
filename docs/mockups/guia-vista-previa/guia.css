@@ -1,0 +1,97 @@
+/* m-25188444 · La guía en la vista previa de las partes con IA sin crear.
+   Se carga DESPUÉS de editor-unico.css (copia fiel de docs/mockups/editor-unico/ en main).
+   Ningún color nuevo: solo pasos de Radix que el sistema ya carga (iris, black-a, white-a)
+   y los tokens firmados del rol «hecho con IA» (--q-ai-*, docs/design-system.md §5.10.1).
+   Lo que es NUEVO (firmado el 2026-11-30) está marcado así. */
+
+/* ── Copias de tokens que ya existen en assets/qualify.css (no son colores nuevos) ── */
+:root {
+  --iris-a9: rgba(110, 106, 240, .86);
+  --black-a10: rgba(0, 0, 0, .8);
+  --white-a12: rgba(255, 255, 255, .95);
+  --q-ai-fill: var(--iris-a4);        /* velo sobre el póster */
+  --q-ai-edge-plan: var(--iris-a8);   /* borde punteado de lo que está sin crear */
+  --q-ai-ring: var(--iris-a9);        /* anillo de la marca de la vista previa */
+}
+
+/* ── El cuadro de la vista previa (edit_sequence_preview) ──────────────────────── */
+.pv { container: pv / inline-size; position: relative; flex: none; width: 168px; aspect-ratio: 9 / 16;
+  border-radius: 16px; overflow: hidden; background: var(--gray-1);
+  box-shadow: inset 0 0 0 1px var(--q-card-edge), var(--lq-shadow-soft); }
+@container dev (min-width: 700px) { .pv { width: 200px; } }
+.pv__base { position: absolute; inset: 0; display: block; }
+.pv__next { z-index: 1; }
+/* el recuadro oscuro de hoy (.q-edit-seq__card): sin referencia ni producto */
+.pv__base.pv__card { background: var(--accent-a4); }            /* el bloque que entra con un fundido, encima */
+
+/* NUEVO (firmado el 2026-11-30) · la guía del reel: el tramo del reel atenuado, sin sonido.
+   saturate(.4) es el atenuado firmado del póster de la pista (§5.10.1); la opacidad es
+   P1 · Firmado por Deivid (2026-11-30): B, opacidad .6 y poco color. Descartadas: A (.45) y C (blanco y negro). */
+.pv__base[data-guide] { filter: saturate(.4); opacity: .6; }
+.pv__veil { position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(180deg, var(--black-a6), transparent 45%), var(--q-ai-fill); }
+/* el borde punteado de «sin crear» (el mismo token del bloque en la pista) */
+.pv[data-plan]::after { content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit;
+  border: 2px dashed var(--q-ai-edge-plan); pointer-events: none; }
+
+/* ── Las cápsulas: la marca de hoy (.q-ai-mark, copia de qualify-creative.css) ───── */
+.pv__marks { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex;
+  flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.q-ai-mark { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box;
+  padding: 2px 8px; border-radius: .75rem; line-height: 1.3; background: var(--black-a10);
+  box-shadow: inset 0 0 0 1px var(--q-ai-ring); color: var(--white-a12); font-size: 11px; font-weight: 650; }
+.q-ai-mark svg { flex: none; width: 12px; height: 12px; }
+.q-ai-mark__t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* NUEVO (firmado el 2026-11-30) · la etiqueta de la guía: la misma cápsula, sin anillo iris
+   (el anillo queda para la marca de la parte) — una cápsula de lectura, no otra marca */
+.q-ai-mark.pv__guide { box-shadow: none; font-weight: 600; }
+.pv__guide .pv__stop { display: block; font-weight: 400; color: var(--white-a12); }
+/* frame angosto (< 9rem): la forma corta fija «Guía del reel» / «Idea del reel».
+   P3 · Firmado por Deivid (2026-11-30): A. Descartadas: B (frase cortada con «…») y C (sin etiqueta). */
+.pv .narrow { display: none; }
+@container pv (max-width: 9rem) {
+  .pv .wide { display: none; }
+  .pv .narrow { display: inline; }
+}
+
+/* NUEVO (firmado el 2026-11-30) · la descripción de una parte sin reel: letra del sistema (no la
+   de la marca: no se confunde con un texto del video), blanca sobre negro, en la mitad
+   de abajo (el ▶ queda en el centro, como la tarjeta de hoy .q-edit-seq__card). */
+.pv__brief { position: absolute; left: 8px; right: 8px; top: 56%; z-index: 2; padding: 8px 10px;
+  border-radius: 12px; background: var(--black-a8); color: var(--white-a12);
+  font-size: 13px; line-height: 1.35; }
+.pv__brief-k { display: block; font-size: 11px; font-weight: 650; color: var(--white-a12); margin-bottom: 2px; }
+.pv__brief-q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+@container pv (max-width: 9rem) { .pv__brief { top: 50%; font-size: 12px; } .pv__brief-q { -webkit-line-clamp: 3; } }
+.pv__brief[data-empty] .pv__brief-q { color: var(--white-a12); font-style: italic; }
+
+/* el texto del dueño sobre el video (de verdad, en la letra de su marca) */
+.pv .preview__text { z-index: 2; font-family: Georgia, "Times New Roman", serif; }
+.pv .preview__play { z-index: 3; }
+.pv .preview__smoke { z-index: 2; }
+
+/* ── Solo para el dibujo (no es diseño) ─────────────────────────────────────────── */
+.mk-signed { font-size: 12.5px; max-width: 70rem; margin: 0 0 14px; padding: 8px 12px; border-radius: 12px;
+  background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); color: var(--gray-12); }
+.mk-signed b { color: var(--grass-11); }
+.mk-signed s { color: var(--gray-11); }
+.mk-refs { font-size: 11.5px; color: var(--gray-11); display: flex; flex-direction: column; gap: 2px; }
+.mk-refs span { display: block; }
+.mk-refs .pick { color: var(--accent-11); font-weight: 650; }
+.mk-refs .skip { text-decoration: line-through; }
+
+.mk-moments { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin: 6px 0 4px; }
+.mk-moment { display: flex; flex-direction: column; gap: 6px; width: 150px; }
+.mk-moment .pv { width: 150px; }
+.mk-moment.is-narrow, .mk-moment.is-narrow .pv { width: 112px; }
+.mk-moment__t { font-size: 12px; font-weight: 700; color: var(--accent-11); font-variant-numeric: tabular-nums; }
+.mk-moment__c { font-size: 12px; color: var(--gray-11); }
+.mk-table { border-collapse: collapse; font-size: 13px; margin: 6px 0 12px; max-width: 1180px; }
+.mk-table th, .mk-table td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--gray-a4); }
+.mk-table th { color: var(--gray-11); font-weight: 600; }
+.mk-table code { font-size: 12px; }
+.mk-h3 { font-size: 15px; margin: 18px 0 6px; }
+.mk-p { color: var(--gray-11); font-size: 13px; max-width: 70rem; margin: 0 0 8px; }
+.sound-btn { position: absolute; right: 8px; bottom: 8px; z-index: 3; width: 32px; height: 32px; border-radius: 999px;
+  display: grid; place-items: center; background: var(--black-a6); color: #fff; }
+.sound-btn svg { width: 16px; height: 16px; }

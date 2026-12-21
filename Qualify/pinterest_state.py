@@ -27,6 +27,7 @@ class PinterestState(rx.State):
     importing: bool = False
     opened: bool = False
     error: str = ""
+    load_failed: bool = False
     notice: str = ""
     notice_tone: str = "info"
     board_items: list[BoardVM] = []
@@ -116,6 +117,7 @@ class PinterestState(rx.State):
                 self._owner = owner
             self.loading = True
             self.error = ""
+            self.load_failed = False
             self._request += 1
             request = self._request
             params = dict(self.router.url.query_parameters)
@@ -136,6 +138,8 @@ class PinterestState(rx.State):
             async with self:
                 if await self._current(owner, request, actor):
                     self._failed(exc)
+                    # Nothing was read: «Sin conectar» would be false.
+                    self.load_failed = True
                     self.loading = False
             return
         async with self:

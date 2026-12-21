@@ -42,6 +42,7 @@ from sqlalchemy import text
 from qualify_api.creative.draft_mode import draft_expired
 from qualify_api.creative.fsm import GENERATED, REJECTED
 from qualify_api.creative.part_progress import liked_mark, part_source, poster_key
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.versions import PURGED_FILES_TEXT
 
@@ -213,10 +214,10 @@ def versions_from_rows(rows: list[Mapping[str, Any]], now: float) -> tuple[PartV
 # ---------------------------------------------------------------------------
 # reads and writes (tenant_session, RLS)
 
-_CHILD = """
+_CHILD = f"""
     FROM content_drafts p
     JOIN content_drafts c ON c.parent_draft_id = p.id AND c.part_index = :i
-    WHERE p.id = :p AND p.parent_draft_id IS NULL
+    WHERE p.id = :p AND {top_level_piece("p")}
 """
 
 

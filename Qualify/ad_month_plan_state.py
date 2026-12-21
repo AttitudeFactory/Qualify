@@ -11,7 +11,7 @@ from qualify_api.ads.month_plan import MonthPlanUnavailable
 from qualify_api.tenancy.acting import acting_login
 
 from .ad_month_plan_provider import read_month_plans
-from .ad_month_plan_vm import LOAD_FAILED, MonthPlanVM
+from .ad_month_plan_vm import LOAD_FAILED, NO_SESSION, MonthPlanVM
 from .auth_state import AuthState
 from .creative_state import CreativeState
 from .investment_profile_provider import brand_for
@@ -61,7 +61,7 @@ class AdMonthPlanState(rx.State):
         months: list[MonthPlanVM] = []
         error = ""
         if not all(tenant_uuid(value) for value in context):
-            error = LOAD_FAILED
+            error = NO_SESSION
         else:
             try:
                 with acting_login(UUID(context[1])):

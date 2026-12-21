@@ -31,6 +31,7 @@ from typing import Any
 
 from qualify_api.creative.part_extend import extend_available
 from qualify_api.creative.parts import NOTICE_TEXTS, PartsExtendUnavailable, is_vertical
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT
 from qualify_api.creative.video_pipeline.mode_choice import MODE_REASON_TEXTS, proposed_mode
 from qualify_api.referentes.reel_analysis_types import OBSERVED, ReelAnalysis
 from qualify_creative.schemas import (
@@ -562,12 +563,8 @@ NO_PARTS_TEXT = "Tu video se quedó sin partes. Vuelve a «Qué mostrar» para r
 PARTS_UNAVAILABLE_TEXT = (
     "No pudimos crear las partes de tu video y no se usó ninguna vista previa. Inténtalo más tarde."
 )
-#: The generation queue is off (`QUALIFY_CREATIVE_DISPATCHER` is not `queue`, m-24993023):
-#: only the creative worker creates the parts, so a parent created now would wait forever.
-#: Nothing is created and nothing of the month is used.
-QUEUE_OFF_TEXT = (
-    "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde."
-)
+# `QUEUE_OFF_TEXT` (the generation queue is off, m-24993023) lives in the server, which also
+# refuses with it (`queue_dispatch.QUEUE_OFF_TEXT`); this module keeps exporting it.
 
 #: «Dos conservan el original…» — how many parts, in words up to ten (parts are «ellas»).
 _PART_WORDS = ("una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez")

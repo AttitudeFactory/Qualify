@@ -295,6 +295,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .catalog_whatsapp_state import CatalogWhatsAppState
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
+    from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
     from .conversations_pick_state import InstagramPickState
@@ -482,6 +483,10 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-25017861: «Ajustes de chats» — whether there is a number, the Instagram
         # accounts and the business's time zone
         ChatSettingsState,
+        # m-25112921: «Por aprobar»'s Clips waiting for their avatars (ids, words, buttons).
+        # Registered here so its state exists; PR B mounts it on the screen (nothing draws it
+        # in PR A).
+        ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block
@@ -792,12 +797,15 @@ class AuthState(rx.State):
 
     @rx.event
     def require_login(self) -> rx.event.EventSpec | None:
-        """First `on_load` event of every protected page. Without a session the first
-        view is the Brand Kit, never the login (§ request 2026-10-02: "/brand/start y
-        después /login"): its email screen links to /login for an existing account, and
-        a guest already in a draft goes back to it. A session whose business has no
-        finished Brand Kit is sent to make it (/brand: the question, or the wizard it
-        left halfway) — the Brand Kit's own pages use `require_brand_access`."""
+        """First `on_load` event of every protected page. Without a session a guest already
+        in a pre-login draft goes back to it (/brand); anyone else goes to /login, with
+        `?volver=` so the login returns to the page asked for. Founder, 2026-12-18
+        (m-25362514): only `/` sends an anonymous visitor to the Brand Kit first
+        (`require_login_or_brand_start`; 2026-10-02 "/brand/start y después /login"),
+        because an expired session on a saved link must not look like a lost account.
+        A session whose business has no finished Brand Kit is sent to make it (/brand: the
+        question, or the wizard it left halfway) — the Brand Kit's own pages use
+        `require_brand_access`."""
         if not self.session_tenant_id:
             from urllib.parse import urlencode
 
@@ -807,9 +815,12 @@ class AuthState(rx.State):
                 )
             except Exception:
                 destination = ""
+            # a piece/review email link still asks for the login, even with a draft open
+            if self.guest_tenant_id and not destination.startswith(("/drafts/", "/planner?")):
+                return rx.redirect("/brand")
             if destination:
                 return rx.redirect("/login?" + urlencode({"volver": destination}))
-            return rx.redirect("/brand" if self.guest_tenant_id else BRAND_START_ROUTE)
+            return rx.redirect("/login")
         if not self.brand_kit_complete:
             return rx.redirect(brand_gate_url(self.router.url.path))
         return None

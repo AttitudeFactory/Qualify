@@ -7,7 +7,7 @@ client, never a token. The number on screen is `WhatsAppState.selected_connectio
 **Loading.** The tab's root `on_mount` calls `ensure_loaded`; the shell keys the tab by
 the selected number, so it fires on tab entry and on every number switch. Guarded by
 `loaded_for`/`loading_for` (React may mount twice in dev). The list is the Postgres
-mirror (no Graph call); «Ver si ya las aprobaron» is the only read that reaches Meta.
+mirror (no Graph call); «Ver si ya los aprobaron» is the only read that reaches Meta.
 
 **The form** (m-24842997) is four steps — ¿Qué quieres avisar? → Escribe el mensaje →
 Botones → Así lo verá tu cliente — local and synchronous: every keystroke is a foreground
@@ -78,9 +78,9 @@ from .whatsapp_vm import TAB_CONTACTS, graph_error_notice
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_LOAD_FAILED = (
-    "No se pudieron cargar las plantillas de este número. Vuelve a intentarlo en un momento."
-)
+_LOAD_FAILED = "No pudimos cargar tus mensajes aprobados. Toca «Reintentar» en un momento."
+# Any other failure (sync, delete, create) has no «Reintentar» beside it.
+_ACTION_FAILED = "No pudimos completarlo. Vuelve a intentarlo en un momento."
 _NO_NUMBER = "Este número ya no está conectado. Actualizamos la lista de números."
 _NO_CREDENTIAL = (
     "Falta el acceso de Meta para este número. Pide al equipo de Qualify que vuelva a conectarlo."
@@ -88,9 +88,9 @@ _NO_CREDENTIAL = (
 _ALREADY_EXISTS = (
     "Ya hay un mensaje con ese nombre en este número. Cámbialo en «Más opciones» del paso 2."
 )
-_GONE = "Esa plantilla ya no está en este número. Actualizamos la lista."
+_GONE = "Ese mensaje ya no está en este número. Actualizamos la lista."
 _CREATED = SUBMITTED_MESSAGE
-_DELETED = "Plantilla eliminada en Meta (con todos sus idiomas)."
+_DELETED = "Mensaje eliminado en Meta (con todos sus idiomas)."
 _INVALID = "Revisa el mensaje: Meta no lo aceptaría así. Vuelve al paso 2 y corrígelo."
 
 _TEXT_FIELDS = frozenset({"label", "header", "body", "footer", "url_text", "url"})
@@ -98,8 +98,9 @@ _CATEGORY_TITLE: dict[str, str] = {key: label for key, label, _h in GUIDED_CATEG
 _INFRA_ERRORS = (httpx.HTTPError, SQLAlchemyError)
 
 
-def _failure_notice(exc: Exception) -> tuple[str, str]:
-    """Any failure of a Graph-backed action → (message, tone). Meta's code only."""
+def _failure_notice(exc: Exception, *, loading: bool = False) -> tuple[str, str]:
+    """Any failure of a Graph-backed action → (message, tone). Meta's code only.
+    `loading`: the list's own read, whose banner has «Reintentar» beside it."""
     if isinstance(exc, WhatsAppApiError):
         return graph_error_notice(
             code=exc.code, is_auth_error=exc.is_auth_error, is_transport=exc.is_transport
@@ -112,7 +113,7 @@ def _failure_notice(exc: Exception) -> tuple[str, str]:
         return _ALREADY_EXISTS, "warn"
     if isinstance(exc, TemplateNotFound):
         return _GONE, "warn"
-    return _LOAD_FAILED, "error"
+    return (_LOAD_FAILED if loading else _ACTION_FAILED), "error"
 
 
 class WhatsAppTemplatesState(rx.State):
@@ -123,6 +124,8 @@ class WhatsAppTemplatesState(rx.State):
     loading_for: str = ""
     banner: str = ""
     banner_tone: str = "info"
+    #: The list READ failed (its own message; `banner` keeps the results of actions).
+    load_error: str = ""
     syncing: bool = False
     deleting_id: str = ""
 
@@ -181,7 +184,7 @@ class WhatsAppTemplatesState(rx.State):
 
     @rx.var
     def failed(self) -> bool:
-        return self.loaded_for == "" and self.loading_for == "" and self.banner != ""
+        return self.loaded_for == "" and self.loading_for == "" and self.load_error != ""
 
     @rx.var
     def form_problem(self) -> str:
@@ -263,11 +266,12 @@ class WhatsAppTemplatesState(rx.State):
                 self.loaded_for = ""
                 self.banner = ""
                 self._reset_form()  # a draft belongs to the number it was written for
+            self.load_error = ""
             self.loading_for = connection_id
         if tenant_id is None:
             async with self:
                 self.loading_for = ""
-                self.banner, self.banner_tone = _NO_SESSION, "error"
+                self.load_error = _NO_SESSION
             return
         try:
             templates = await list_templates(tenant_id, UUID(connection_id))
@@ -275,17 +279,20 @@ class WhatsAppTemplatesState(rx.State):
             if not isinstance(exc, NoWhatsAppNumber):
                 logger.error("whatsapp templates load failed: %s", type(exc).__name__)
             async with self:
-                self.loading_for = ""
-                self.banner, self.banner_tone = _failure_notice(exc)
+                current, _tenant = await self._scope()
+                if self.loading_for == connection_id:
+                    self.loading_for = ""
+                if current == connection_id:
+                    self.load_error = _failure_notice(exc, loading=True)[0]
             return
         async with self:
             current, _tenant = await self._scope()
-            if current != connection_id:
+            if self.loading_for == connection_id:  # another number may be loading by now
                 self.loading_for = ""
+            if current != connection_id:
                 return
             self.templates = templates
             self.loaded_for = connection_id
-            self.loading_for = ""
             if flow_param(self.router.url.query_parameters, "mensaje-aprobado", len(STEPS)):
                 self.restore_flow()
 

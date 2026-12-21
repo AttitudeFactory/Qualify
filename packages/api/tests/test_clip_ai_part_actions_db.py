@@ -238,3 +238,48 @@ def test_the_owners_clock_starts_when_the_part_failed_not_at_its_old_row(
     (row,) = cap.PostgresAiPartsStore().parts_of(tenant_id=tenant, clip_id=made.clip_id)
     assert row.changed_at is not None
     assert row.changed_at > datetime.now(UTC) - timedelta(hours=1)
+
+
+def _asset_of(tenant: UUID, part: UUID) -> tuple[UUID, dict[str, Any]]:
+    with tenant_session(tenant) as session:
+        row = session.execute(
+            text("SELECT id, params FROM image_assets WHERE draft_id = :p"),
+            {"p": part},
+        ).one()
+    return row.id, row.params
+
+
+def test_set_part_trim_writes_only_the_trim_in_the_asset_and_never_across_businesses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25205615: `set_part_trim` puts `trim_start_s` / `trim_end_s` in the part file's
+    `params.part` and touches nothing else; another business cannot write it (RLS); the
+    same trim again leaves the row as it is."""
+    world = _world(monkeypatch)
+    tenant = world["tenant"]
+    made = _create(world)
+    part = made.part_ids[0]
+    _made(tenant, part)
+    asset, before = _asset_of(tenant, part)
+    store = cap.PostgresAiPartsStore()
+
+    store.set_part_trim(tenant_id=tenant, asset_id=asset, start_s=1.5, end_s=4.0)
+    _, after = _asset_of(tenant, part)
+    assert after["part"] == {**before["part"], "trim_start_s": 1.5, "trim_end_s": 4.0}
+    assert {k: v for k, v in after.items() if k != "part"} == {
+        k: v for k, v in before.items() if k != "part"
+    }
+    video = store.part_video(tenant_id=tenant, part_id=part)
+    assert video is not None
+    from qualify_api.creative.part_join import part_span
+
+    assert part_span(video.params)[0] == 1.5
+
+    # the same trim again: the row is the same
+    store.set_part_trim(tenant_id=tenant, asset_id=asset, start_s=1.5, end_s=4.0)
+    assert _asset_of(tenant, part)[1] == after
+
+    # another business: its session sees no such row, so nothing is written
+    other = _world(monkeypatch)["tenant"]
+    store.set_part_trim(tenant_id=other, asset_id=asset, start_s=0.0, end_s=1.0)
+    assert _asset_of(tenant, part)[1] == after

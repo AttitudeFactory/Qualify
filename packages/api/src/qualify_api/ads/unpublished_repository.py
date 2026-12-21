@@ -28,6 +28,7 @@ from qualify_api.catalog.models import MEDIA_TYPE_IMAGE
 from qualify_api.catalog.service import CatalogService, UnknownProduct
 from qualify_api.connections.ad_accounts import _connection, _permission_reason
 from qualify_api.creative.media import LocalMediaStore, owned_by
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.tenancy.acting import require_acting_member
 
 CHANGED = "La pieza o la cuenta cambió. Vuelve a preparar el anuncio."
@@ -100,7 +101,7 @@ def load_image_source(
               AND a.credential_version=c.current_credential_version AND c.status='active'
               AND c.purged_at IS NULL AND c.purge_started_at IS NULL
               AND d.status='approved' AND d.approved_revision=d.revision
-              AND {NOT_PUBLISHED_BY_QUALIFY} AND d.parent_draft_id IS NULL
+              AND {NOT_PUBLISHED_BY_QUALIFY} AND {top_level_piece("d")}
               AND d.media_purged_at IS NULL AND d.media_objects_pending_at IS NULL
               AND d.part_removed_at IS NULL FOR SHARE OF d,v,a,c"""),
                 {"draft": draft, "account": account, "story": feed_asset is None},

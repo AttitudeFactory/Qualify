@@ -499,3 +499,104 @@ def test_retry_cut_asks_for_the_same_timeline_again(monkeypatch) -> None:
         )
         with pytest.raises(KeyError):
             provider.retry_cut(_TENANT, UUID(int=1))
+
+
+# -- the detail sheet (m-25264112) -------------------------------------------------------------
+
+
+def _named(**kw: Any) -> GalleryItemVM:
+    return _tile(
+        media_type="image",
+        video_url="",
+        title="Fachada",
+        description="El local de noche",
+        tags=["local"],
+        facts="Foto · 2,4 MB · subida el 20 de diciembre de 2026",
+        **kw,
+    )
+
+
+def test_a_tap_opens_the_sheet_with_what_the_owner_wrote() -> None:
+    state = CatalogGalleryState()
+    state.items = [_named()]
+    state.open_detail(_MEDIA, True)
+    assert state.detail_open and state.detail_bottom
+    assert (state.draft_title, state.draft_description, state.draft_tags) == (
+        "Fachada",
+        "El local de noche",
+        ["local"],
+    )
+    assert state.detail_facts.startswith("Foto · 2,4 MB")
+    assert (state.title_count, state.tags_count) == ("7/120", "1/20")
+    state.set_detail_open(False)
+    assert state.detail_open is False
+
+
+def test_a_tile_on_its_way_never_opens_the_sheet() -> None:
+    state = CatalogGalleryState()
+    state.items = [_named(state="preparing")]
+    state.open_detail(_MEDIA, False)
+    assert state.detail_open is False
+
+
+def test_a_tag_is_added_by_typing_and_removed_with_one_tap() -> None:
+    state = CatalogGalleryState()
+    state.items = [_named()]
+    state.open_detail(_MEDIA, False)
+    state.set_tag_input("#Cocina")
+    state.add_tag({})  # the form's submit sends its data: ignored
+    assert state.draft_tags == ["local", "cocina"] and state.tag_input == ""
+    state.remove_tag(0)
+    assert state.draft_tags == ["cocina"]
+    state.set_tag_input("a" * 41)
+    state.add_tag()
+    assert state.draft_tags == ["cocina"]
+    assert state.tag_error.startswith("Cada etiqueta puede tener hasta 40")
+
+
+async def test_guardar_saves_the_form_rereads_and_closes(monkeypatch) -> None:
+    saved: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(module, "save_details", lambda *a: saved.append(a))
+    monkeypatch.setattr(module, "load_gallery", lambda *_a: _snapshot(_named()))
+    state = _state(monkeypatch)
+    state.items = [_named()]
+    state.open_detail(_MEDIA, True)
+    state.set_draft_title("Fachada nueva")
+    state.set_tag_input("noche")  # still in the box: saved too
+
+    events = await _drain(CatalogGalleryState.save_detail.fn(state))
+
+    assert saved == [
+        (_TENANT, UUID(_MEDIA), "Fachada nueva", "El local de noche", ["local", "noche"])
+    ]
+    assert state.detail_open is False and state.detail_saving is False
+    assert len(events) == 1  # «Listo, guardamos los cambios.»
+
+
+async def test_a_refused_save_keeps_the_sheet_with_the_services_sentence(monkeypatch) -> None:
+    def refuse(*_a: Any) -> None:
+        raise CatalogError("El nombre puede tener hasta 120 letras. Acórtalo e inténtalo otra vez.")
+
+    monkeypatch.setattr(module, "save_details", refuse)
+    state = _state(monkeypatch)
+    state.items = [_named()]
+    state.open_detail(_MEDIA, False)
+
+    events = await _drain(CatalogGalleryState.save_detail.fn(state))
+
+    assert events == [] and state.detail_open and state.detail_saving is False
+    assert state.detail_error.startswith("El nombre puede tener hasta 120 letras.")
+
+
+async def test_saving_a_file_removed_elsewhere_says_so(monkeypatch) -> None:
+    def gone(*_a: Any) -> None:
+        raise KeyError(_MEDIA)
+
+    monkeypatch.setattr(module, "save_details", gone)
+    state = _state(monkeypatch)
+    state.items = [_named()]
+    state.open_detail(_MEDIA, False)
+
+    await _drain(CatalogGalleryState.save_detail.fn(state))
+
+    assert state.detail_error == module.DETAIL_GONE and state.detail_saving is False

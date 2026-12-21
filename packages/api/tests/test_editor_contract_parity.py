@@ -100,7 +100,9 @@ def test_shared_field_names_are_the_backends(screen: ModuleType) -> None:
     # the screen's PartRecipe is the subset it writes; `text_layer` is v1's key, which the
     # backend still reads (as `text_layers` of one)
     check(screen.PartRecipe, schemas.PartRecipe, legacy={"text_layer"})
-    assert _fields(screen.VideoTextLayer) == list(schemas.VideoTextLayer.model_fields)
+    assert _fields(screen.VideoTextLayer) == [
+        f for f in schemas.VideoTextLayer.model_fields if f not in _TEXT_SERVER_ONLY
+    ]
     assert _fields(screen.EffectUse) == list(schemas.EffectUse.model_fields)
 
 
@@ -113,7 +115,12 @@ _SERVER_ONLY = (
     "mode_rule_version",
     "mode_reason",
     "mode_changed_by_owner",
+    # provenance of an AI suggestion; the screen mirrors them in m-25367364 PR 3
+    "suggested",
+    "prompt_version",
 )
+#: The `VideoTextLayer` fields the screen does not write yet (a subset of `_SERVER_ONLY`).
+_TEXT_SERVER_ONLY = ("suggested", "prompt_version")
 
 
 def test_what_the_screen_writes_validates_in_the_backend(screen: ModuleType) -> None:

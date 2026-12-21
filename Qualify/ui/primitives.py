@@ -94,14 +94,38 @@ def stat_card(
     )
 
 
-def kv(label: str, value: rx.Var | str, mono: bool = False) -> rx.Component:
-    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys."""
+def kv(label: str, value: rx.Var | str, mono: bool = False, stack: bool = False) -> rx.Component:
+    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys.
+    ``stack`` puts the label above the value below the ``sm`` breakpoint (a long value)."""
+    if stack:
+        return rx.flex(
+            _kv_label(label),
+            _kv_value(value, mono),
+            direction={"initial": "column", "sm": "row"},
+            align={"initial": "start", "sm": "baseline"},
+            spacing={"initial": "1", "sm": "3"},
+            width="100%",
+        )
     return rx.hstack(
-        rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        rx.text(value, size="2", class_name="q-mono" if mono else ""),
+        _kv_label(label),
+        _kv_value(value, mono),
         align="baseline",
         spacing="3",
         width="100%",
+    )
+
+
+def _kv_label(label: str) -> rx.Component:
+    return rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem", flex_shrink="0")
+
+
+def _kv_value(value: rx.Var | str, mono: bool) -> rx.Component:
+    return rx.text(
+        value,
+        size="2",
+        class_name="q-mono" if mono else "",
+        min_width="0",
+        overflow_wrap="anywhere",
     )
 
 
@@ -226,12 +250,14 @@ def removable_pill(
     suggested: bool = False,
     remove_label: str = "Quitar",
     size: str = "2",
+    remove_target: str | None = None,
 ) -> rx.Component:
     """A value the operator curates — a hashtag, a banned word, an uploaded file — with
     its ✕. ``surface`` gray like a `tag` (it is a value, not a state); ``suggested=True``
     turns it ``soft`` accent for a value the product proposed and the operator has not
     typed. Never a tone: a pill that could be removed is not a verdict. ``icon`` is a
-    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning)."""
+    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning).
+    ``remove_target`` (e.g. ``T.TAP``) makes the ✕ a thumb-sized square on a phone."""
     children: list = []
     if icon:
         children.append(rx.icon(icon, size=12))
@@ -254,6 +280,15 @@ def removable_pill(
             color="inherit",
             cursor="pointer",
             flex_shrink="0",
+            **(
+                {
+                    "min_width": remove_target,
+                    "min_height": remove_target,
+                    "justify_content": "center",
+                }
+                if remove_target
+                else {}
+            ),
         )
     )
     look = {"variant": "soft"} if suggested else {"variant": "surface", "color_scheme": "gray"}
@@ -278,14 +313,27 @@ def pill_editor(
     add_label: str = "Agregar",
     empty_hint: str = "",
     show_items: bool = True,
+    remove_label: str = "Quitar",
+    size: str = "2",
 ) -> rx.Component:
     """A list the operator builds one value at a time: the values as `removable_pill`s,
     and an input that adds one on Enter, on "+" or on leaving it (so a typed value is
     never lost by clicking elsewhere). ``on_remove`` gets the pill's index.
     ``show_items=False`` leaves only the input, for a flow that lists and edits the
-    values on a later screen (the Brand Kit's ¿Todo correcto?)."""
+    values on a later screen (the Brand Kit's ¿Todo correcto?). Each ✕ is named
+    ``remove_label`` + the value («Quitar cocina»), so a screen reader tells them apart.
+    ``size="3"`` is the phone form's: the box, the "+" and every ✕ at 44 px."""
+    tap = {"min_height": T.TAP} if size == "3" else {}
     pills = rx.flex(
-        rx.foreach(items, lambda item, index: removable_pill(item, on_remove(index))),
+        rx.foreach(
+            items,
+            lambda item, index: removable_pill(
+                item,
+                on_remove(index),
+                remove_label=remove_label + " " + item,
+                remove_target=T.TAP if size == "3" else None,
+            ),
+        ),
         wrap="wrap",
         spacing="2",
         width="100%",
@@ -305,15 +353,17 @@ def pill_editor(
                     on_blur=on_add,
                     placeholder=placeholder,
                     width="100%",
-                    size="2",
+                    size=size,
+                    **tap,
                 ),
                 rx.icon_button(
                     rx.icon("plus", size=T.ICON_SM),
                     type="submit",
                     variant="soft",
                     color_scheme="gray",
-                    size="2",
+                    size=size,
                     aria_label=add_label,
+                    **({"min_width": T.TAP} | tap if tap else {}),
                 ),
                 spacing="2",
                 width="100%",
@@ -589,7 +639,9 @@ def sort_handle(
 
 #: `orbit_menu`'s limits (spec `docs/ux-whatsapp-menu-orbit.md` §7).
 ORBIT_MIN_ITEMS = 2
-ORBIT_MAX_ITEMS = 6
+#: 7 since «Avatar» joined «Agregar» (m-25112921): Foto o video, Texto, Efecto, Pedir una
+#: idea, Avatar, Parte con IA and Mostrar a la IA.
+ORBIT_MAX_ITEMS = 7
 ORBIT_MAX_TEXT = 16
 #: Where the focus goes back when a flow an option opened is closed (`focus_orbit`).
 ORBIT_FOCUS_SCRIPT = (
@@ -614,6 +666,10 @@ class OrbitItem:
     on_select: Any
     disabled: Any = False
     shown: Any = True
+    #: m-25112921: a word after the text («Próximamente»), a `str` or a `Var[str]` that may
+    #: be "" — drawn muted and part of the option's accessible name («Avatar · Próximamente»).
+    #: "" (the default) draws nothing: the pill is exactly as before.
+    note: Any = ""
 
 
 def orbit_menu(
@@ -695,6 +751,13 @@ def _orbit_shown(shown: Any, pill: rx.Component) -> rx.Component:
     return pill if shown is True else rx.cond(shown, pill)
 
 
+def _orbit_note(item: OrbitItem) -> list[rx.Component]:
+    """The word after an option's text (`OrbitItem.note`), muted; none for a plain pill."""
+    if isinstance(item.note, str) and not item.note:
+        return []
+    return [rx.cond(item.note != "", rx.text(item.note, size="1", color=T.TEXT_MUTED))]
+
+
 def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
     return [
         rx.menu.item(
@@ -703,10 +766,23 @@ def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
                 class_name="q-orbit-dot",
             ),
             rx.text(item.text, size="2", weight="medium"),
+            *_orbit_note(item),
             on_click=item.on_select,
             disabled=item.disabled,
             class_name="q-orbit-pill",
-            custom_attrs={"data-orbit-key": item.key},
+            custom_attrs={
+                "data-orbit-key": item.key,
+                # «Avatar · Próximamente»: the word is part of the accessible name too
+                **(
+                    {
+                        "aria-label": rx.cond(
+                            item.note != "", item.text + " · " + item.note, item.text
+                        )
+                    }
+                    if not (isinstance(item.note, str) and not item.note)
+                    else {}
+                ),
+            },
             # the nearest to the button rises first, then each 30 ms (§5): a real
             # style mapping (React refuses a string `style`). Up, the nearest is
             # the last option; to the right, the first.

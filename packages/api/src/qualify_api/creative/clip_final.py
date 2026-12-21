@@ -62,6 +62,7 @@ from qualify_api.creative.draft_mode import (
     draft_state,
     final_retryable,
 )
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
 
 logger = logging.getLogger(__name__)
 
@@ -382,12 +383,12 @@ def open_clip_final(session: Any, clip_id: UUID) -> bool:
     from sqlalchemy import text  # noqa: PLC0415
 
     done = session.execute(
-        text("""
+        text(f"""
         INSERT INTO creative_pipeline_runs AS r
             (tenant_id, draft_id, revision, phase, pipeline_version)
         SELECT p.tenant_id, p.id, p.revision, :phase, p.pipeline_version
         FROM content_drafts p JOIN content_briefs b ON b.id = p.brief_id AND b.kind = 'clip'
-        WHERE p.id = :c AND p.parent_draft_id IS NULL AND p.status = 'approved'
+        WHERE p.id = :c AND {top_level_piece("p")} AND p.status = 'approved'
         ON CONFLICT (tenant_id, draft_id, revision, phase)
         DO UPDATE SET dirty_version = r.dirty_version + 1
         RETURNING r.draft_id
@@ -403,10 +404,10 @@ def clip_parent_of(session: Any, draft_id: UUID) -> UUID | None:
     from sqlalchemy import text  # noqa: PLC0415
 
     return session.execute(  # type: ignore[no-any-return]
-        text("""
+        text(f"""
         SELECT p.id FROM content_drafts d
         JOIN content_drafts p ON p.tenant_id = d.tenant_id AND p.id = d.parent_draft_id
-            AND p.parent_draft_id IS NULL
+            AND {top_level_piece("p")}
         JOIN content_briefs b ON b.id = p.brief_id AND b.kind = 'clip'
         WHERE d.id = :d
         """),
@@ -432,9 +433,9 @@ class PostgresClipFinalStore:
         if run is not None:
             PipelineStore().fence(session, run)  # a lost lease never writes
         clip = session.execute(
-            text("""
+            text(f"""
             SELECT status, revision, active_version_id FROM content_drafts
-            WHERE id = :c AND parent_draft_id IS NULL FOR UPDATE
+            WHERE id = :c AND {TOP_LEVEL_PIECE} FOR UPDATE
         """),
             {"c": clip_id},
         ).first()

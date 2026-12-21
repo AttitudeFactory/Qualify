@@ -268,3 +268,75 @@ def test_a_part_on_the_tracks_is_stored_with_the_references_it_took(
     assert stored.media.clip_image_keys == (photo.key,)
     assert stored.media.clip_references == () and stored.media.references_version == 0
     assert stored.media.part is not None and stored.media.part.references == (photo,)
+
+
+# -- m-25354788 (ADR 50 §14): avatars and AI parts in the same «Crear» ---------------------
+
+
+def _avatar(at: int = 0) -> ca.ClipAvatarPlacement:
+    request = ca.AvatarBlockRequest(
+        kind="presenter",
+        script="Hola, soy Ana. Hoy te traigo la arepa de chócolo recién hecha.",
+        avatar_prompt="Mujer latina de unos 30 años, sonriente",
+    )
+    return ca.ClipAvatarPlacement(block=request, at=at)
+
+
+def _mixed(world: dict[str, Any], *placements: ca.ClipAvatarPlacement, **kw: Any) -> Any:
+    return world["service"].create_clip_with_ai_parts(
+        tenant_id=world["tenant"],
+        brand_id=world["brand"],
+        user_id=world["user"],
+        brief=_clip(world["brand"], world["tenant"]),
+        avatar_blocks=placements or (_avatar(),),
+        **kw,
+    )
+
+
+def test_a_mixed_clip_is_one_transaction_with_one_charge_row_per_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ca.PRESENTER_SWITCH, "on")
+    world = _world(monkeypatch)
+    tenant = world["tenant"]
+    key = uuid4()
+    made = _mixed(world, request_key=key)
+    assert _mixed(world, request_key=key) == made  # the same «Crear» again: same answer
+    assert len(made.part_ids) == 1 and len(made.block_ids) == 1
+    slots = "SELECT part_index FROM content_drafts WHERE id = :d"
+    assert _count(tenant, slots, d=made.part_ids[0]) == 1  # AI parts first
+    assert _count(tenant, slots, d=made.block_ids[0]) == 2  # then the avatar
+    assert _count(tenant, "SELECT count(*) FROM content_drafts") == 3
+    assert _count(tenant, "SELECT count(*) FROM creation_charges") == 3  # one «Crear», no more
+    queued = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND status = 'queued'"
+    for draft in (made.clip_id, *made.part_ids, *made.block_ids):
+        assert _count(tenant, queued, d=draft) == 1
+    # the avatar is at weight 0: no video second held until the Clip is approved
+    videos = "SELECT videos FROM creation_charges WHERE draft_id = :d"
+    assert _count(tenant, videos, d=made.block_ids[0]) == 0
+    plan = (
+        "SELECT count(*) FROM content_briefs "
+        "WHERE jsonb_array_length(media->'clip_avatar_plan') > 0"
+    )
+    assert _count(tenant, plan) == 1  # the Clip's own brief only
+
+
+def test_a_refused_mixed_clip_writes_and_charges_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ca.PRESENTER_SWITCH, "on")
+    world = _world(monkeypatch)
+    tenant = world["tenant"]
+    # the avatar's daily cap is 3: three at once fill it, the next «Crear» is refused
+    _mixed(world, _avatar(0), _avatar(0), _avatar(0))
+    drafts = _count(tenant, "SELECT count(*) FROM content_drafts")
+    charges = _count(tenant, "SELECT count(*) FROM creation_charges")
+    jobs = _count(tenant, "SELECT count(*) FROM creative_jobs")
+    with pytest.raises(ca.AvatarDailyCapReached):
+        _mixed(world, _avatar())
+    assert _count(tenant, "SELECT count(*) FROM content_drafts") == drafts
+    assert _count(tenant, "SELECT count(*) FROM creation_charges") == charges
+    assert _count(tenant, "SELECT count(*) FROM creative_jobs") == jobs
+    # a switch off refuses the same way
+    monkeypatch.setenv(ca.PRESENTER_SWITCH, "off")
+    with pytest.raises(ca.ClipAvatarRefused):
+        _mixed(world)
+    assert _count(tenant, "SELECT count(*) FROM content_drafts") == drafts

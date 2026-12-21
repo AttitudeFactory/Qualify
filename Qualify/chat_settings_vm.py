@@ -167,8 +167,8 @@ NO_INSTAGRAM: Final = "Todavía no tienes una cuenta de Instagram conectada."
 NO_INSTAGRAM_ACTION: Final = "Conectar en Tus redes"
 CONNECTIONS_NOTE: Final = "¿Tu WhatsApp o tu Instagram dejó de funcionar?"
 CONNECTIONS_ACTION: Final = "Ir a Tus redes"
-LOAD_FAILED: Final = "No pudimos cargar tus cuentas. Revisa tu conexión y vuelve a intentarlo."
-RETRY: Final = "Volver a intentar"
+LOAD_FAILED: Final = "No pudimos cargar tus cuentas. Toca «Reintentar» en un momento."
+NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 
 
 def instagram_rows(accounts: list[tuple[str, str]]) -> list[InstagramRowVM]:

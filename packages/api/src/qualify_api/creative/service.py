@@ -142,6 +142,7 @@ from qualify_api.creative.media import (
     ai_generated_media,
     gallery_slide_is_paid,
 )
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.creative.pipeline import current_preparation, frozen_inputs, pipeline_assembly
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
@@ -308,6 +309,21 @@ class DuplicateDraftRequest(Exception):
         self.draft_id = draft_id
 
 
+#: m-25205601 (D8): a «Probar esta parte» draft is a loose AI part, never a piece: it is not
+#: approved or regenerated on its own; its Clip approves it with the rest, all or nothing.
+AI_PART_TRY_NOT_A_PIECE = "ai_part_try_not_a_piece"
+
+
+class TryNotAPiece(Exception):
+    """A tried part (`try_key`) was asked to be approved or regenerated on its own. Nothing
+    written; `code` is `AI_PART_TRY_NOT_A_PIECE`."""
+
+    code = AI_PART_TRY_NOT_A_PIECE
+
+    def __init__(self) -> None:
+        super().__init__("Una prueba no se aprueba sola: úsala dentro de tu video.")
+
+
 # ---------------------------------------------------------------------------
 # Read models and write shapes (plain frozen dataclasses — no ORM leaves this module)
 
@@ -343,6 +359,9 @@ class DraftRecord:
     #: in the parent's plan. Both None on every other piece.
     parent_draft_id: UUID | None = None
     part_index: int | None = None
+    #: m-25205601 (0195): the key of a loose AI part tried before its Clip exists; None
+    #: on every other draft.
+    try_key: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -687,6 +706,22 @@ class ContentRepository(Protocol):
 
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None: ...
 
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None: ...
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]: ...
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]: ...
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]: ...
+
     def get_draft(self, *, tenant_id: UUID, draft_id: UUID) -> DraftRecord | None: ...
 
     def get_brief(self, *, tenant_id: UUID, brief_id: UUID) -> ContentBrief | None: ...
@@ -884,6 +919,7 @@ def _draft_record(row: orm.ContentDraft) -> DraftRecord:
         active_version_id=row.active_version_id,
         parent_draft_id=row.parent_draft_id,
         part_index=row.part_index,
+        try_key=row.try_key,
     )
 
 
@@ -915,7 +951,10 @@ def refuse_local_without_queue(brief: ContentBrief) -> None:
 
 
 def check_part_link(
-    brief: ContentBrief, parent_draft_id: UUID | None, part_index: int | None
+    brief: ContentBrief,
+    parent_draft_id: UUID | None,
+    part_index: int | None,
+    try_key: UUID | None = None,
 ) -> None:
     """VE-08 (criterion 6): a child's brief names its part (`media.part`) exactly when the
     draft has a parent, and the part's index is the draft's `part_index` — a part never
@@ -923,7 +962,10 @@ def check_part_link(
 
     m-25112920: an avatar block of a Clip (`media.clip_avatar_block`, an avatar kind) is
     the other child: always under its Clip, in a slot (`part_index`), never with a part —
-    and a block is never created loose."""
+    and a block is never created loose.
+
+    m-25205601 «Probar esta parte»: an AI part tried before its Clip exists is the one
+    part that lives loose — no parent, no `part_index`, a `try_key` (and only then)."""
     part = brief.media.part
     if brief.kind is ContentKind.CHARACTER_SCENE:
         # m-25128784 (ADR 50 §12.2): a character's scene lives under its Clip, in a slot
@@ -937,6 +979,10 @@ def check_part_link(
             raise ValueError("an avatar block of a Clip is an avatar, never a part")
         if parent_draft_id is None or part_index is None:
             raise ValueError("an avatar block of a Clip lives under its Clip, in a slot")
+        return
+    if try_key is not None:
+        if part is None or parent_draft_id is not None or part_index is not None:
+            raise ValueError("a try is a loose part: a part with no parent and no place")
         return
     if (part is None) != (parent_draft_id is None) or (parent_draft_id is None) != (
         part_index is None
@@ -1081,9 +1127,11 @@ class PostgresContentRepository:
         draft_id: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
         """`draft_id`, `parent_draft_id` and `part_index` (VE-08): a part of a video by
-        parts is born with an id chosen by `parts.create_parts`, under its parent."""
+        parts is born with an id chosen by `parts.create_parts`, under its parent.
+        `try_key` (m-25205601): a loose AI part tried before its Clip exists."""
         try:
             return self._insert_brief_and_draft(
                 tenant_id=tenant_id,
@@ -1095,6 +1143,7 @@ class PostgresContentRepository:
                 draft_id=draft_id,
                 parent_draft_id=parent_draft_id,
                 part_index=part_index,
+                try_key=try_key,
             )
         except IntegrityError:
             # the whole transaction (brief + draft) rolled back; if the key is why, the
@@ -1112,6 +1161,93 @@ class PostgresContentRepository:
                 select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == request_key)
             )
 
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None:
+        """m-25205601: the brand's «Probar esta parte» draft made with `try_key`, if any."""
+        with tenant_session(tenant_id) as session:
+            row = session.scalar(
+                select(orm.ContentDraft).where(
+                    orm.ContentDraft.try_key == try_key, orm.ContentDraft.brand_id == brand_id
+                )
+            )
+            return _draft_record(row) if row is not None else None
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
+        """m-25205601: the brand's tries still worth reusing — made (or being made) since
+        `since`, with their files — newest first, each with the brief it was made from."""
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                select(orm.ContentDraft, orm.ContentBrief)
+                .join(orm.ContentBrief, orm.ContentBrief.id == orm.ContentDraft.brief_id)
+                .where(
+                    orm.ContentDraft.brand_id == brand_id,
+                    orm.ContentDraft.try_key.is_not(None),
+                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm.ContentDraft.status.in_((DRAFTING, GENERATED)),
+                    orm.ContentDraft.created_at >= since,
+                    orm.ContentDraft.media_purged_at.is_(None),
+                    orm.ContentDraft.part_removed_at.is_(None),
+                )
+                .order_by(orm.ContentDraft.created_at.desc(), orm.ContentDraft.id)
+            ).all()
+            return tuple((_draft_record(d), brief_from_row(b)) for d, b in rows)
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """m-25205601 (D10): lock `FOR UPDATE` ONLY the chosen tries (`ids`), checking again
+        under the lock that each is still live — loose, `drafting` or `generated`, made since
+        `since`, files kept. The ids that are returned are the ones that may be adopted; the
+        worker finishing or failing one of them waits for this transaction."""
+        if not ids:
+            return frozenset()
+        with tenant_session(tenant_id) as session:
+            found = session.scalars(
+                select(orm.ContentDraft.id)
+                .where(
+                    orm.ContentDraft.id.in_(list(ids)),
+                    orm.ContentDraft.brand_id == brand_id,
+                    orm.ContentDraft.try_key.is_not(None),
+                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm.ContentDraft.status.in_((DRAFTING, GENERATED)),
+                    orm.ContentDraft.created_at >= since,
+                    orm.ContentDraft.media_purged_at.is_(None),
+                    orm.ContentDraft.part_removed_at.is_(None),
+                )
+                .with_for_update()
+            ).all()
+            return frozenset(found)
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]:
+        """m-25205601 (D10): ONE statement that makes every try of `places` — `(draft id,
+        place)` — a part of the Clip, in its place: `parent_draft_id` and `part_index`
+        written together (the CHECK of 0119). Only a try still loose (no parent, a
+        `try_key`) turns; the ids that did are returned, so a caller finding fewer than it
+        asked rolls everything back."""
+        if not places:
+            return frozenset()
+        values = ", ".join(f"(CAST(:d{n} AS uuid), :s{n})" for n in range(len(places)))
+        params: dict[str, Any] = {"c": clip_id}
+        for n, (draft_id, slot) in enumerate(places):
+            params[f"d{n}"], params[f"s{n}"] = draft_id, slot
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                text(f"""
+                UPDATE content_drafts d SET parent_draft_id = :c, part_index = v.slot,
+                    updated_at = now()
+                FROM (VALUES {values}) AS v(id, slot)
+                WHERE d.id = v.id AND d.parent_draft_id IS NULL AND d.try_key IS NOT NULL
+                RETURNING d.id
+            """),  # noqa: S608 — only generated `(:dN, :sN)` placeholders are interpolated
+                params,
+            ).all()
+            return frozenset(row.id for row in rows)
+
     def _insert_brief_and_draft(
         self,
         *,
@@ -1124,8 +1260,9 @@ class PostgresContentRepository:
         draft_id: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
-        check_part_link(brief, parent_draft_id, part_index)
+        check_part_link(brief, parent_draft_id, part_index, try_key)
         with tenant_session(tenant_id) as session:
             brief_row = _brief_row(tenant_id, user_id, brief)
             session.add(brief_row)
@@ -1137,6 +1274,7 @@ class PostgresContentRepository:
                 brief_id=brief_row.id,
                 parent_draft_id=parent_draft_id,
                 part_index=part_index,
+                try_key=try_key,
                 status=DRAFTING,
                 voice_profile_version=voice_profile_version,
                 pipeline_version=pipeline_version,
@@ -1202,7 +1340,9 @@ class PostgresContentRepository:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
             if draft is None:
                 raise UnknownDraft(str(draft_id))
-            check_part_link(brief, draft.parent_draft_id, draft.part_index)
+            # a try adopted by its Clip keeps its `try_key` but is a part like any other
+            loose_try = draft.try_key if draft.parent_draft_id is None else None
+            check_part_link(brief, draft.parent_draft_id, draft.part_index, loose_try)
             row = _brief_row(tenant_id, user_id, brief)
             session.add(row)
             session.flush()
@@ -1401,7 +1541,7 @@ class PostgresContentRepository:
                 .where(
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part carries a copy of its parent's text — not another one
-                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm_top_level_piece(orm.ContentDraft),
                 )
                 .order_by(orm.CopyVariant.created_at.desc())
                 .limit(limit)
@@ -1632,6 +1772,13 @@ class PostgresContentRepository:
                 draft.status = new_status
                 draft.failure_reason = failure_reason
                 draft.failure_detail = failure_detail
+            if draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): a try settled — the «Sigue a la anterior» try that
+                # follows it, still waiting, runs its preparation again
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
@@ -1664,6 +1811,12 @@ class PostgresContentRepository:
                 raise UnknownDraft(str(draft_id))
             draft.status = new_status
             draft.failure_reason = failure_reason
+            if new_status == FAILED and draft.try_key is not None:
+                from qualify_api.creative.part_extend import release_next_try_extend
+
+                # m-25205601 (D15): the «Sigue a la anterior» try after it fails with it
+                session.flush()
+                release_next_try_extend(session, draft_id)
             if new_status == FAILED and draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
@@ -1743,7 +1896,7 @@ class PostgresContentRepository:
                 .where(
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part shows inside its video by parts, never loose
-                    orm.ContentDraft.parent_draft_id.is_(None),
+                    orm_top_level_piece(orm.ContentDraft),
                 )
                 .order_by(orm.ContentDraft.created_at.desc())
                 .limit(limit)
@@ -2566,6 +2719,7 @@ class ContentService:
         brand_id: UUID,
         brief: ContentBrief,
         recipe_brief: ContentBrief | None = None,
+        check_daily_cap: bool = True,
     ) -> NewDraftInputs:
         """Everything `create_draft` checks and stamps before a top-level draft's row
         exists — readiness, route policy, the parts' text cap, the recipe, the queue, the
@@ -2573,7 +2727,8 @@ class ContentService:
         price — refused with nothing written. m-25119867: `recipe_brief` is the recipe
         the owner sees when it differs from the stored one (a Clip whose avatar blocks are
         still to be made: their stretches at their estimated length); it is the one
-        `refuse_unbuilt_recipe` checks."""
+        `refuse_unbuilt_recipe` checks. m-25205601: `check_daily_cap=False` — a «Probar esta
+        parte» never counts in the day's local builds, so it is not refused by them."""
         kit = self._brand.kit(tenant_id=tenant_id, brand_id=brand_id)
         voice = self._voice.active(tenant_id=tenant_id, brand_id=brand_id)
         missing = tuple(
@@ -2603,7 +2758,7 @@ class ContentService:
         # `duration_s`). EF-06: a `local` Clip is made only in the creative worker.
         refuse_unbuilt_recipe(recipe_brief or brief, tenant_id=tenant_id)
         refuse_local_without_queue(brief)
-        if is_local_recipe(brief):
+        if check_daily_cap and is_local_recipe(brief):
             # EF-15 (m-25026575): a business builds at most `local_daily_cap()` local
             # pieces a day — before any row, charge or job, like `check_parent_text_cap`
             # (D3: a local piece uses no video seconds and no vista previa, so nothing
@@ -3122,7 +3277,9 @@ class ContentService:
                     revision=revision,
                     reason=after.failure_reason or "kept_previous_version",
                 )
-            if after.status == FAILED and after.parent_draft_id is None:
+            if after.status == FAILED and after.parent_draft_id is None and after.try_key is None:
+                # m-25205601 (D7): a failed try gave back its own vista previa above; the
+                # «Clip fallido» gives-back never apply to it (it is no Clip)
                 self._give_back_broken_scenes(tenant_id, after)
                 self._give_back_ai_parts_of_failed_clip(tenant_id, after)
         except Exception:
@@ -3289,24 +3446,18 @@ class ContentService:
             brief=brief,
             store=store,
             now=self._clip_avatar_clock(),
+            # m-25112921: a mixed Clip whose owner removed its last avatar while it waits is
+            # here with a derived brief and AI blocks, never made: not «a part added»
+            made=draft.active_version_id is not None,
         )
         if isinstance(verdict, AiPartsFailed):
-            try:
-                self._fail_waiting_clip(
-                    tenant_id,
-                    draft,
-                    reason=verdict.reason,
-                    detail=verdict.detail,
-                    give_back=[(part.id, part.revision) for part in verdict.parts],
-                    stop_children=True,
-                )
-            except CheckpointError:
-                raise
-            except Exception as exc:
-                # the failure and every give-back are ONE write: rolled back together,
-                # the run is tried again — never a Clip failed some other way with its
-                # parts' vistas previas kept (review of m-25129406)
-                raise CheckpointError("the Clip's failure and its give-backs") from exc
+            self._fail_clip_giving_back(
+                tenant_id,
+                draft,
+                reason=verdict.reason,
+                detail=verdict.detail,
+                parts=verdict.parts,
+            )
             logger.info(
                 "clip %s: an AI part failed; failed, %d vista(s) previa(s) given back",
                 draft.id,
@@ -3331,6 +3482,145 @@ class ContentService:
         if beat is not None:
             beat()
         raise ClipBlocksWait(f"clip {draft.id} waits for its AI parts ({verdict.reason})")
+
+    def _fail_clip_giving_back(
+        self,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        *,
+        reason: str,
+        detail: str,
+        parts: Sequence[Any],
+    ) -> None:
+        """A waiting Clip fails and the vistas previa of ALL its AI parts (`parts`) come
+        back in the SAME write (ADR 50 §13, §14.4; the avatars were charged nothing).
+        The failure and every give-back are ONE write: rolled back together, the run is
+        tried again — never a Clip failed some other way with its parts' vistas previas
+        kept (review of m-25129406)."""
+        try:
+            self._fail_waiting_clip(
+                tenant_id,
+                draft,
+                reason=reason,
+                detail=detail,
+                give_back=[(part.id, part.revision) for part in parts],
+                stop_children=True,
+            )
+        except CheckpointError:
+            raise
+        except Exception as exc:
+            raise CheckpointError("the Clip's failure and its give-backs") from exc
+
+    def _clip_children_ready(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[DraftRecord, ContentBrief] | None:
+        """m-25112921 (ADR 50 §14.3): a Clip with avatar blocks AND «parte con IA» blocks
+        in the same first «Crear». Each pass evaluates `plan_gate` and `ai_parts_gate` on
+        the SAME brief, with ONE sign of life and ONE `ClipBlocksWait`; nothing is written
+        for the wait but what each gate stamps (a failure seen for the first time).
+        Each kind keeps its own 72 h and the Clip fails when the first one runs out —
+        `avatar_block_failed`, or `ai_part_failed` / `ai_part_expired` — with the vistas
+        previas of ALL its parts given back in that write (the avatars were charged
+        nothing). Both kinds ready → ONE new brief and ONE assembly: `fit_plan` first
+        (the avatars' real lengths), then `resolve` on ITS result (the parts' videos; it
+        drops removed parts, which shifts every `at`). ONE email per pass for the
+        failures the pass saw, of either kind (`_replace_clip_brief`)."""
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            AiPartsFailed,
+            AiPartsReady,
+            PostgresAiPartsStore,
+            ai_parts_gate,
+            resolve,
+        )
+        from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+            AVATAR_BLOCK_FAILED,
+            AVATAR_BLOCK_FAILED_TEXT,
+            ClipBlocksWait,
+            PlanExpired,
+            PlanReady,
+            PlanRefused,
+            PostgresClipAvatarStore,
+            plan_gate,
+        )
+
+        postgres = isinstance(self._repo, PostgresContentRepository)
+        avatar_store = self._clip_avatar_store
+        parts_store = self._clip_ai_parts_store
+        if avatar_store is None or parts_store is None:
+            if not postgres:
+                raise RuntimeError(
+                    "a Clip waiting for avatar blocks and AI parts needs both stores"
+                )
+            avatar_store = avatar_store or PostgresClipAvatarStore()
+            parts_store = parts_store or PostgresAiPartsStore()
+        now = self._clip_avatar_clock()  # ONE moment: the stamps and the email share it
+        plan = plan_gate(
+            tenant_id=tenant_id, clip_id=draft.id, brief=brief, store=avatar_store, now=now
+        )
+        parts = ai_parts_gate(
+            tenant_id=tenant_id,
+            clip_id=draft.id,
+            brief=brief,
+            store=parts_store,
+            now=now,
+            made=draft.active_version_id is not None,
+        )
+        if isinstance(plan, PlanExpired):
+            self._fail_clip_giving_back(
+                tenant_id,
+                draft,
+                reason=AVATAR_BLOCK_FAILED,
+                detail=AVATAR_BLOCK_FAILED_TEXT,
+                parts=parts_store.parts_of(tenant_id=tenant_id, clip_id=draft.id),
+            )
+            logger.info("clip %s: its owner chose nothing for a failed avatar; failed", draft.id)
+            return None
+        if isinstance(parts, AiPartsFailed):
+            self._fail_clip_giving_back(
+                tenant_id, draft, reason=parts.reason, detail=parts.detail, parts=parts.parts
+            )
+            logger.info(
+                "clip %s: an AI part failed; failed, %d vista(s) previa(s) given back",
+                draft.id,
+                len(parts.parts),
+            )
+            return None
+        if isinstance(plan, PlanReady) and isinstance(parts, AiPartsReady):
+            resolved = resolve(plan.brief, parts.videos)
+            fresh, made_from = self._replace_clip_brief(tenant_id, draft, resolved.brief)
+            logger.info(
+                "clip %s: its avatar blocks and %d AI part(s) are made; assembled now "
+                "(%d moved, %d dropped)",
+                draft.id,
+                parts.parts,
+                plan.moved + resolved.moved,
+                plan.dropped + resolved.dropped,
+            )
+            return fresh, made_from
+        failed = (
+            getattr(parts, "failed", ()) if getattr(parts, "reason", "") == "part_failed" else ()
+        )
+        if isinstance(plan, PlanRefused):
+            failures: tuple[Any, ...] = ()
+            if plan.code in ("failure_seen", "clip_too_long"):
+                from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
+                    mailable_failures,
+                )
+
+                failures = mailable_failures(plan.seen)
+            # the avatars' stamp and the parts' failures of this pass: ONE email
+            self._replace_clip_brief(
+                tenant_id, draft, plan.brief, failures=failures, ai_failed=failed, moment=now
+            )
+        elif failed:
+            self._stage_ai_part_mail(tenant_id, draft, failed)
+        beat = self._heartbeat(tenant_id, draft.id)
+        if beat is not None:
+            beat()
+        raise ClipBlocksWait(
+            f"clip {draft.id} waits for its avatar blocks ({getattr(plan, 'reason', 'ready')}) "
+            f"and its AI parts ({getattr(parts, 'reason', 'ready')})"
+        )
 
     def _stage_ai_part_mail(
         self, tenant_id: UUID, draft: DraftRecord, failed: Sequence[Any]
@@ -3490,6 +3780,44 @@ class ContentService:
                     """),
                         {"s": new_status, "r": reason, "t": detail, "d": draft.id},
                     )
+                    # m-25205601 (D15): a loose «Sigue a la anterior» try waiting for one of
+                    # them is woken (it fails and gives its vista previa back)
+                    from qualify_api.creative.part_extend import release_followers_of_clip_parts
+
+                    release_followers_of_clip_parts(session, draft.id)
+                if stop_children and self._creations is not None:
+                    # review of m-25354788: the revisions to give back are read HERE, under
+                    # the children's lock — an «Intentar de nuevo» that charged r+1 before
+                    # this write would otherwise keep its charge (the caller read r). Every
+                    # preview still charged of an AI PART of the Clip comes back, in this same
+                    # transaction (idempotent: only a `charged` row turns; an avatar's weight-0
+                    # row is never touched). Only AI parts — `media->'part'`, the criterion of
+                    # `PostgresAiPartsStore.parts_of`: a character scene already made keeps its
+                    # own charge (P2, `character_scene.py`; the scenes' vendor-undelivered ones
+                    # come back through `give_back`). And never an approval charge
+                    # (`videos = 0`): the owner pays those by approving
+                    from qualify_api.creative.creations import (  # noqa: PLC0415
+                        refund_in_session,
+                    )
+
+                    session.execute(
+                        text("SELECT id FROM content_drafts WHERE parent_draft_id = :d FOR UPDATE"),
+                        {"d": draft.id},
+                    )
+                    charged = session.execute(
+                        text("""
+                        SELECT cc.draft_id, cc.revision FROM creation_charges cc
+                        JOIN content_drafts c ON c.id = cc.draft_id
+                        JOIN content_briefs b ON b.id = c.brief_id
+                        WHERE c.parent_draft_id = :d AND cc.status = 'charged'
+                          AND (cc.previews > 0 OR cc.weight > 0) AND cc.videos = 0
+                          AND jsonb_typeof(b.media->'part') = 'object'
+                    """),
+                        {"d": draft.id},
+                    ).all()
+                    refund_in_session(
+                        session, [(r.draft_id, int(r.revision)) for r in charged], reason
+                    )
                 self._give_back_parts(tenant_id, give_back, reason)
             return
         now = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
@@ -3536,6 +3864,8 @@ class ContentService:
         brief: ContentBrief,
         *,
         failures: Sequence[Any] = (),
+        ai_failed: Sequence[Any] = (),
+        moment: datetime | None = None,
     ) -> tuple[DraftRecord, ContentBrief]:
         """The Clip's new brief, in a transaction fenced by the worker's lease and the
         Clip's row (still `drafting`, same revision) — never a second writer. The brief
@@ -3543,9 +3873,16 @@ class ContentService:
         to it (`media.derived_from_brief_id`, provenance). The Clip as it reads now, and
         the brief as written. m-25120319: `failures` (avatars whose `failed_at` this
         brief stamps) stage their emails in the SAME transaction — the stamp and the
-        email commit together, or neither does."""
+        email commit together, or neither does. m-25112921: `ai_failed` — the failed AI
+        parts the same pass saw (`moment` is the pass's moment, the avatars' `failed_at`):
+        the parts no email was staged for yet join `failures` in the SAME staging, so a
+        Clip whose avatars and parts failed together gets ONE email."""
         outbox = self._clip_failure_outbox
-        if failures and outbox is None and isinstance(self._repo, PostgresContentRepository):
+        if (
+            (failures or ai_failed)
+            and outbox is None
+            and isinstance(self._repo, PostgresContentRepository)
+        ):
             from qualify_api.creative.clip_avatar_mail import (  # noqa: PLC0415
                 PostgresAvatarFailureOutbox,
             )
@@ -3585,30 +3922,62 @@ class ContentService:
                 repo.replace_brief(
                     tenant_id=tenant_id, draft_id=draft.id, user_id=row.created_by, brief=brief
                 )
-                if failures and outbox is not None:
-                    outbox.stage(
-                        session,
-                        tenant_id=tenant_id,
-                        clip_id=draft.id,
-                        user_id=row.created_by,
-                        failures=failures,
+                if (failures or ai_failed) and outbox is not None:
+                    staged = self._with_ai_part_failures(
+                        outbox, session, tenant_id, draft, failures, ai_failed, moment
                     )
+                    if staged:
+                        outbox.stage(
+                            session,
+                            tenant_id=tenant_id,
+                            clip_id=draft.id,
+                            user_id=row.created_by,
+                            failures=staged,
+                        )
         else:
             repo.replace_brief(  # type: ignore[attr-defined]
                 tenant_id=tenant_id, draft_id=draft.id, user_id=UUID(int=0), brief=brief
             )
-            if failures and outbox is not None:
-                outbox.stage(
-                    None,
-                    tenant_id=tenant_id,
-                    clip_id=draft.id,
-                    user_id=UUID(int=0),
-                    failures=failures,
+            if (failures or ai_failed) and outbox is not None:
+                staged = self._with_ai_part_failures(
+                    outbox, None, tenant_id, draft, failures, ai_failed, moment
                 )
+                if staged:
+                    outbox.stage(
+                        None,
+                        tenant_id=tenant_id,
+                        clip_id=draft.id,
+                        user_id=UUID(int=0),
+                        failures=staged,
+                    )
         fresh = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
         if fresh is None:
             raise UnknownDraft(str(draft.id))
         return fresh, brief
+
+    def _with_ai_part_failures(
+        self,
+        outbox: Any,
+        session: Any,
+        tenant_id: UUID,
+        draft: DraftRecord,
+        failures: Sequence[Any],
+        ai_failed: Sequence[Any],
+        moment: datetime | None,
+    ) -> tuple[Any, ...]:
+        """m-25112921: `failures` (avatars) plus the failed AI parts of the same pass that
+        no email was staged for yet (by (part, revision), read inside the Clip's fenced
+        write), stamped with the pass's `moment` — what `outbox.stage` groups into ONE
+        email (`clip_avatar_mail.mail_groups`)."""
+        if not ai_failed:
+            return tuple(failures)
+        from qualify_api.creative.clip_avatar_mail import mailable_ai_part_failures  # noqa: PLC0415
+
+        mailed = outbox.mailed_ai_parts(session, tenant_id=tenant_id, clip_id=draft.id)
+        return (
+            *failures,
+            *mailable_ai_part_failures(ai_failed, mailed, moment or self._clip_avatar_clock()),
+        )
 
     def _clip_scenes_ready(
         self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
@@ -3688,7 +4057,22 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft.id} has no readable brief")
-        if brief.media.clip_avatar_plan:
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            has_ai_part_blocks,
+            plays_ai_parts,
+        )
+
+        joint = bool(brief.media.clip_avatar_plan) and has_ai_part_blocks(brief)
+        if joint:
+            # m-25112921 (ADR 50 §14): avatar blocks AND AI parts in one Clip wait TOGETHER
+            # (one sign of life, one `ClipBlocksWait`) and are assembled ONCE — chaining
+            # the two waits would leave a brief the first one wrote that the second takes
+            # for a part added to a made Clip
+            ready = self._clip_children_ready(tenant_id, draft, brief)
+            if ready is None:
+                return  # a block or a part failed for good: the Clip failed, all given back
+            draft, brief = ready
+        elif brief.media.clip_avatar_plan:
             # m-25119867: a Clip waits for the avatar blocks chosen at its first «Crear»
             # (`ClipBlocksWait`, before any read or paid call), then is made ONCE from a
             # brief with their videos as stretches
@@ -3704,13 +4088,8 @@ class ContentService:
             if ready is None:
                 return  # failed waiting: its creations and undelivered vistas given back
             draft, brief = ready
-        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
-            has_ai_part_blocks,
-            plays_ai_parts,
-        )
-
         # m-25129407: a made Clip assembled again plays its parts' active versions
-        if has_ai_part_blocks(brief) or plays_ai_parts(brief, tenant_id):
+        if not joint and (has_ai_part_blocks(brief) or plays_ai_parts(brief, tenant_id)):
             # m-25129406 (ADR 50 §13): a Clip waits for its AI parts (`ClipBlocksWait`,
             # before any read or paid call of its own), then is made ONCE from a brief with
             # their videos as stretches
@@ -3876,7 +4255,7 @@ class ContentService:
         elif kept is not None:
             # the copy the kept slides were made with — never written (nor paid) again
             stage = (list(kept.variants), [], Decimal(0), kept.copy_passed)
-        elif draft.parent_draft_id is not None:
+        elif draft.parent_draft_id is not None or draft.try_key is not None:
             # VE-08: a part of a video by parts asks Claude nothing — it carries one of
             # its parent's texts (cost 0), which its approval with the parent selects
             stage = self._inherited_copy(tenant_id, draft, brief)
@@ -4002,6 +4381,24 @@ class ContentService:
         parent_brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=parent.brief_id)
         return parent_brief is not None and parent_brief.kind is ContentKind.CLIP
 
+    @staticmethod
+    def _part_without_text() -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool]:
+        """The empty text of an AI part made before its Clip has one (`clip_ai_part_without_text`):
+        no vendor call, no usage row, cost 0."""
+        empty = VariantWrite(
+            ordinal=0,
+            copy={"hook": "", "caption": "", "script": ""},
+            fidelity={
+                "passed": True,
+                "hard_failures": [],
+                "inherited_from": None,
+                "clip_ai_part_without_text": True,
+            },
+            model_id="none",
+            model_revision=None,
+        )
+        return [empty], [], Decimal(0), True
+
     def _inherited_copy(
         self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief | None = None
     ) -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool]:
@@ -4009,7 +4406,11 @@ class ContentService:
         merged over it), with the provenance of the call that wrote it. No vendor call,
         no usage row, cost 0. The parent's selected text when it has one, else its first
         that passed the hard rules."""
-        assert draft.parent_draft_id is not None
+        if draft.parent_draft_id is None:
+            # m-25205601: a «Probar esta parte» try has no parent and no text to carry — it
+            # takes the same empty one a Clip's AI part takes: no vendor call, cost 0
+            assert draft.try_key is not None
+            return self._part_without_text()
         parent = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft.parent_draft_id)
         variants = self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.parent_draft_id)
         chosen = next(
@@ -4062,19 +4463,7 @@ class ContentService:
             # m-25129406 (ADR 50 §13): a «parte con IA» of a Clip is made before its Clip
             # has a text, and is never published alone — the Clip carries the text. It
             # takes an empty one: no vendor call, cost 0.
-            empty = VariantWrite(
-                ordinal=0,
-                copy={"hook": "", "caption": "", "script": ""},
-                fidelity={
-                    "passed": True,
-                    "hard_failures": [],
-                    "inherited_from": None,
-                    "clip_ai_part_without_text": True,
-                },
-                model_id="none",
-                model_revision=None,
-            )
-            return [empty], [], Decimal(0), True
+            return self._part_without_text()
         if chosen is None:
             # `create_parts` refuses a parent without its text: a broken invariant
             raise ValueError(f"part {draft.id}: its video by parts has no text to carry")
@@ -4894,6 +5283,8 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if record.try_key is not None and record.parent_draft_id is None:
+            raise TryNotAPiece()
         kind_of = getattr(self._repo, "brief_kind", None)
         if record.parent_draft_id is not None or (
             callable(kind_of)
@@ -5935,6 +6326,8 @@ class ContentService:
         (`create_draft` charges and refuses as any creation). The expired one stays as it
         was: nothing is charged for it."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if record.try_key is not None and record.parent_draft_id is None:
+            raise TryNotAPiece()  # m-25205601: a try is not a piece to make again
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             raise UnknownDraft(f"draft {draft_id} has no readable brief")
@@ -6610,6 +7003,8 @@ class ContentService:
         ``user_id`` are logged — the schema carries no rejection-audit columns yet, and
         stuffing them into ``failure_reason`` (which belongs to ``FAILED``) would lie."""
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
+        if regenerate and record.try_key is not None and record.parent_draft_id is None:
+            raise TryNotAPiece()
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written
             self._refuse_own_media(tenant_id=tenant_id, draft_id=draft_id, brief_id=record.brief_id)

@@ -8,6 +8,7 @@ dicts and the videos are tiny files encoded here."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,7 +28,12 @@ from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.creations import InMemoryCreationsLedger, NotEnoughCreations
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED
-from qualify_api.creative.service import ContentService, DuplicateDraftRequest, check_part_link
+from qualify_api.creative.service import (
+    ContentService,
+    DraftRecord,
+    DuplicateDraftRequest,
+    check_part_link,
+)
 from qualify_api.creative.video_pipeline import local
 
 from . import test_video_pipeline_local as _local_tests
@@ -126,7 +132,16 @@ class BlockRepo(InMemoryRepository):
         super().__init__()
         self.parents: dict[UUID, tuple[UUID, int]] = {}
         self.keys: dict[UUID, UUID] = {}
+        #: m-25205601 (0195): the unique `(tenant_id, try_key)` index
+        self.tries: dict[UUID, UUID] = {}
         self.inserts = 0
+        #: m-25205601 PR 2: `lock_tries` rows, `adopt_tries` calls, and the
+        #: tries another «Crear» took between the lock and the UPDATE
+        self.locked = 0
+        self.adopt_calls = 0
+        self.stolen: set[UUID] = set()
+        #: tries that stopped being live between the read and the lock (`lock_tries` drops them)
+        self.moved: set[UUID] = set()
 
     def insert_brief_and_draft(  # type: ignore[override]
         self,
@@ -139,12 +154,15 @@ class BlockRepo(InMemoryRepository):
         request_key: UUID | None = None,
         parent_draft_id: UUID | None = None,
         part_index: int | None = None,
+        try_key: UUID | None = None,
     ) -> UUID:
         from sqlalchemy.exc import IntegrityError
 
-        check_part_link(brief, parent_draft_id, part_index)
+        check_part_link(brief, parent_draft_id, part_index, try_key)
         if request_key is not None and request_key in self.keys:
             raise DuplicateDraftRequest(self.keys[request_key])
+        if try_key is not None and try_key in self.tries:
+            raise IntegrityError("try key taken", {}, _UniqueViolation())
         if parent_draft_id is not None and (parent_draft_id, part_index) in self.parents.values():
             raise IntegrityError("slot taken", {}, _UniqueViolation())
         self.inserts += 1
@@ -161,10 +179,62 @@ class BlockRepo(InMemoryRepository):
             self.drafts[draft_id] = replace(self.drafts[draft_id], parent_draft_id=parent_draft_id)
         if request_key is not None:
             self.keys[request_key] = draft_id
+        if try_key is not None:
+            self.tries[try_key] = draft_id
+            self.drafts[draft_id] = replace(self.drafts[draft_id], try_key=try_key)
         return draft_id
 
     def draft_id_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None:
         return self.keys.get(request_key)
+
+    def draft_for_try(
+        self, *, tenant_id: UUID, brand_id: UUID, try_key: UUID
+    ) -> DraftRecord | None:
+        draft_id = self.tries.get(try_key)
+        found = self.drafts.get(draft_id) if draft_id is not None else None
+        return found if found is not None and found.brand_id == brand_id else None
+
+    def live_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, since: datetime
+    ) -> tuple[tuple[DraftRecord, ContentBrief], ...]:
+        live = [
+            (draft, self.briefs[draft.brief_id])
+            for draft in self.drafts.values()
+            if draft.try_key is not None
+            and draft.parent_draft_id is None
+            and draft.brand_id == brand_id
+            and draft.status in (DRAFTING, GENERATED)
+            and draft.created_at >= since
+        ]
+        return tuple(sorted(live, key=lambda pair: pair[0].created_at, reverse=True))
+
+    def lock_tries(
+        self, *, tenant_id: UUID, brand_id: UUID, ids: Sequence[UUID], since: datetime
+    ) -> frozenset[UUID]:
+        """`FOR UPDATE` of the chosen tries only, checked again under the lock."""
+        self.locked += len(ids)
+        again = {
+            d.id for d, _ in self.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
+        }
+        return frozenset(i for i in ids if i in again and i not in self.moved)
+
+    def adopt_tries(
+        self, *, tenant_id: UUID, clip_id: UUID, places: Sequence[tuple[UUID, int]]
+    ) -> frozenset[UUID]:
+        """The one `UPDATE … FROM (VALUES …)`: only a try still loose turns."""
+        self.adopt_calls += 1
+        turned: set[UUID] = set()
+        for draft_id, slot in places:
+            draft = self.drafts.get(draft_id)
+            if draft is None or draft.parent_draft_id is not None or draft.try_key is None:
+                continue
+            if draft_id in self.stolen:
+                continue
+            check_part_link(self.briefs[draft.brief_id], clip_id, slot)
+            self.parents[draft_id] = (clip_id, slot)
+            self.drafts[draft_id] = replace(draft, parent_draft_id=clip_id)
+            turned.add(draft_id)
+        return frozenset(turned)
 
     def replace_brief(
         self, *, tenant_id: UUID, draft_id: UUID, user_id: UUID, brief: ContentBrief
@@ -778,7 +848,9 @@ def _made_block(
     return block, key
 
 
-def test_placing_a_block_puts_its_video_at_x1_and_makes_the_clips_next_version() -> None:
+def test_placing_a_block_puts_its_video_at_x1_and_makes_the_clips_next_version(
+    queue_on: None,
+) -> None:
     service, _, repo, store, dispatcher, clip_id = _wired(env=PRESENTER_ON)
     block, key = _made_block(service, repo, store, clip_id)
     old_brief = repo.drafts[clip_id].brief_id

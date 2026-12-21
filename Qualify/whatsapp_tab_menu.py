@@ -62,6 +62,7 @@ from .ui import (
     dropzone,
     empty_state,
     mono,
+    retry_callout,
     signal_pill,
     skeleton_card,
     skeleton_rows,
@@ -73,6 +74,7 @@ from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_menu_state import (
+    _NO_SESSION,
     ANSWER_TEXT_ID,
     CARD_PUBLISH,
     IMPORT_REVIEW_HEADING_ID,
@@ -264,7 +266,7 @@ def _field(label: str | rx.Var, control: rx.Component, *below: rx.Component) -> 
 
 
 def _hint(text: str) -> rx.Component:
-    return rx.text(text, size="1", color=T.TEXT_FAINT)
+    return rx.text(text, size="1", color=T.TEXT_MUTED)
 
 
 def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx.Component:
@@ -306,7 +308,7 @@ def _node_select(
         return rx.select.item(choice.label, value=choice.node_id)
 
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige un paso", width="100%"),
+        rx.select.trigger(placeholder="Elige un paso", width="100%", min_height=TARGET_MIN),
         rx.select.content(
             *([rx.select.item(none_label, value=NONE_VALUE)] if none_label else []),
             rx.foreach(items, item),
@@ -388,12 +390,18 @@ def _new_menu_dialog() -> rx.Component:
                 ),
                 rx.flex(
                     rx.dialog.close(
-                        rx.button("Cancelar", variant="soft", **T.tone_scheme("neutral")),
+                        rx.button(
+                            "Cancelar",
+                            variant="soft",
+                            **T.tone_scheme("neutral"),
+                            min_height=TARGET_MIN,
+                        ),
                     ),
                     rx.button(
                         "Crear menú",
                         on_click=S.create_new_menu,
                         loading=S.creating,
+                        min_height=TARGET_MIN,
                     ),
                     spacing="3",
                     justify="end",
@@ -524,6 +532,7 @@ def _picker_select() -> rx.Component:
                 width="100%",
                 min_height=TARGET_MIN,
                 height="auto",
+                padding_y="0.5rem",
                 aria_label=PICKER_LABEL,
                 # «prueba 2 · Versión 3» wraps at 375 px instead of «…».
                 style={
@@ -946,6 +955,9 @@ def _menus_card() -> rx.Component:
                             on_click=S.set_new_open(True),
                             variant="soft",
                             size="3",
+                            height="auto",
+                            padding_y="0.5rem",
+                            min_height=TARGET_MIN,
                         ),
                     ),
                     spacing="3",
@@ -992,10 +1004,21 @@ def _publish_dialog() -> rx.Component:
             ),
             rx.flex(
                 rx.alert_dialog.cancel(
-                    rx.button("Cancelar", variant="soft", size="3", **T.tone_scheme("neutral")),
+                    rx.button(
+                        "Cancelar",
+                        variant="soft",
+                        size="3",
+                        **T.tone_scheme("neutral"),
+                        min_height=TARGET_MIN,
+                    ),
                 ),
                 rx.alert_dialog.action(
-                    rx.button(PUBLISH_CONFIRM_BUTTON, on_click=S.publish_current, size="3"),
+                    rx.button(
+                        PUBLISH_CONFIRM_BUTTON,
+                        on_click=S.publish_current,
+                        size="3",
+                        min_height=TARGET_MIN,
+                    ),
                 ),
                 spacing="3",
                 margin_top="1rem",
@@ -1024,6 +1047,7 @@ def _actions() -> rx.Component:
                 f"{PUBLISH_REASON_ID} {PUBLISH_DETAIL_ID}",
                 "",
             ),
+            min_height=TARGET_MIN,
         ),
         rx.button(
             rx.icon("play", size=T.ICON_SM),
@@ -1032,6 +1056,7 @@ def _actions() -> rx.Component:
             variant="soft",
             size="3",
             display=rx.breakpoints(initial="inline-flex", lg="none"),
+            min_height=TARGET_MIN,
         ),
         rx.button(
             rx.icon("save", size=T.ICON_SM),
@@ -1042,6 +1067,7 @@ def _actions() -> rx.Component:
             variant="soft",
             size="3",
             **T.tone_scheme("neutral"),
+            min_height=TARGET_MIN,
         ),
         # In «Más opciones» the main button says why it is off, never a silent block.
         rx.cond(
@@ -1098,6 +1124,7 @@ def _next_step() -> rx.Component:
                 "Crear mi código QR",
                 on_click=WhatsAppState.select_tab(TAB_QR),
                 size="3",
+                min_height=TARGET_MIN,
             ),
             rx.button(
                 "Seguir editando",
@@ -1105,6 +1132,7 @@ def _next_step() -> rx.Component:
                 variant="soft",
                 size="3",
                 **T.tone_scheme("neutral"),
+                min_height=TARGET_MIN,
             ),
             spacing="2",
             wrap="wrap",
@@ -1131,6 +1159,7 @@ def _published_but_paused() -> rx.Component:
                 on_click=S.toggle_pause(False),
                 loading=S.pausing,
                 size="3",
+                min_height=TARGET_MIN,
             ),
             rx.button(
                 "Seguir editando",
@@ -1138,6 +1167,7 @@ def _published_but_paused() -> rx.Component:
                 variant="soft",
                 size="3",
                 **T.tone_scheme("neutral"),
+                min_height=TARGET_MIN,
             ),
             spacing="2",
             wrap="wrap",
@@ -1265,6 +1295,7 @@ def _add_row_button(label: str, table: str, disabled: rx.Var[bool] | bool = Fals
         disabled=disabled,
         variant="ghost",
         size="1",
+        min_height=TARGET_MIN,
     )
 
 
@@ -1295,6 +1326,7 @@ def _entry_card() -> rx.Component:
                     checked=S.on_first_message,
                     on_change=S.set_on_first_message,
                     size="2",
+                    aria_label="Responder al primer mensaje",
                 ),
                 rx.text("Responder al primer mensaje", size="2", weight="medium"),
                 spacing="3",
@@ -1333,7 +1365,7 @@ def _entry_card() -> rx.Component:
             _section_title(
                 # m-25017861 (D5): one name in both channels, with the same line.
                 STARTER_QUESTIONS_TITLE,
-                rx.text(S.ice_breaker_count, size="1", color=T.TEXT_FAINT, class_name="q-nums"),
+                rx.text(S.ice_breaker_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
                 _add_row_button("Agregar pregunta", "ice_breakers", S.ice_breakers_full),
             ),
             _hint(f"{STARTER_QUESTIONS_LINE}. Hasta 4, de máximo 80 caracteres y sin emojis."),
@@ -1342,7 +1374,7 @@ def _entry_card() -> rx.Component:
             rx.divider(),
             _section_title(
                 "Comandos",
-                rx.text(S.command_count, size="1", color=T.TEXT_FAINT, class_name="q-nums"),
+                rx.text(S.command_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
                 _add_row_button("Agregar comando", "commands", S.commands_full),
             ),
             _hint("Hasta 30. El cliente escribe «/» y elige; la descripción es lo que ve."),
@@ -1439,6 +1471,7 @@ def _add_step_menu() -> rx.Component:
                 rx.icon("chevron-down", size=T.ICON_SM),
                 variant="soft",
                 size="1",
+                min_height=TARGET_MIN,
             ),
         ),
         rx.menu.content(
@@ -1546,7 +1579,7 @@ def _options_editor() -> rx.Component:
             rx.text(
                 rx.cond(node.kind == KIND_LIST, "hasta 10", "hasta 3"),
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
             rx.spacer(),
             rx.button(
@@ -1556,6 +1589,7 @@ def _options_editor() -> rx.Component:
                 disabled=S.options_full,
                 variant="ghost",
                 size="1",
+                min_height=TARGET_MIN,
             ),
             width="100%",
             align="center",
@@ -1666,7 +1700,7 @@ def _kind_fields() -> rx.Component:
                     _field(
                         "Qué dato pide",
                         rx.select.root(
-                            rx.select.trigger(width="100%"),
+                            rx.select.trigger(width="100%", min_height=TARGET_MIN),
                             rx.select.content(
                                 *[rx.select.item(lbl, value=key) for key, lbl in COLLECT_FIELDS]
                             ),
@@ -1678,7 +1712,7 @@ def _kind_fields() -> rx.Component:
                     _field(
                         "Qué se acepta",
                         rx.select.root(
-                            rx.select.trigger(width="100%"),
+                            rx.select.trigger(width="100%", min_height=TARGET_MIN),
                             rx.select.content(
                                 *[
                                     rx.select.item(lbl, value=key)
@@ -1716,7 +1750,7 @@ def _kind_fields() -> rx.Component:
             _field(
                 "Por qué te pasa el chat (lo ves en Chats)",
                 rx.select.root(
-                    rx.select.trigger(width="100%"),
+                    rx.select.trigger(width="100%", min_height=TARGET_MIN),
                     rx.select.content(
                         *[rx.select.item(lbl, value=key) for key, lbl in HANDOFF_REASONS]
                     ),
@@ -1739,7 +1773,7 @@ def _step_detail() -> rx.Component:
                 _field(
                     "Tipo",
                     rx.select.root(
-                        rx.select.trigger(width="100%"),
+                        rx.select.trigger(width="100%", min_height=TARGET_MIN),
                         rx.select.content(
                             *[rx.select.item(label, value=kind) for kind, label in NODE_KINDS]
                         ),
@@ -1955,6 +1989,7 @@ def _preview_start() -> rx.Component:
             variant="ghost",
             size="1",
             **T.tone_scheme("neutral"),
+            min_height=TARGET_MIN,
         ),
         spacing="2",
         width="100%",
@@ -1975,6 +2010,7 @@ def _preview_card() -> rx.Component:
                     variant="ghost",
                     size="1",
                     **T.tone_scheme("neutral"),
+                    min_height=TARGET_MIN,
                 ),
             ),
             rx.text(S.catalog_text, size="1", color=T.TEXT_MUTED),
@@ -2056,6 +2092,7 @@ def _preview_card() -> rx.Component:
                 size="3",
                 width="100%",
                 display=rx.breakpoints(initial="flex", lg="none"),
+                min_height=TARGET_MIN,
             ),
             spacing="3",
             width="100%",
@@ -2757,13 +2794,20 @@ def _strip_dialog() -> rx.Component:
             rx.alert_dialog.description(S.publish_gaps.strip_text, size="2"),
             rx.flex(
                 rx.alert_dialog.cancel(
-                    rx.button("Cancelar", variant="soft", size="3", **T.tone_scheme("neutral")),
+                    rx.button(
+                        "Cancelar",
+                        variant="soft",
+                        size="3",
+                        **T.tone_scheme("neutral"),
+                        min_height=TARGET_MIN,
+                    ),
                 ),
                 rx.alert_dialog.action(
                     rx.button(
                         "Sí, publicar sin ellas",
                         on_click=S.confirm_strip_and_publish,
                         size="3",
+                        min_height=TARGET_MIN,
                     ),
                 ),
                 spacing="3",
@@ -3304,7 +3348,7 @@ def _import_choose() -> rx.Component:
         ),
         _import_source_card(IMPORT_PHOTO, "camera", IMPORT_PHOTO_CARD, IMPORT_PHOTO_CARD_HELP),
         _import_source_card(IMPORT_PAGE, "globe", IMPORT_PAGE_CARD, IMPORT_PAGE_CARD_HELP),
-        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_FAINT),
+        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_MUTED),
         rx.button(
             rx.cond(S.import_offer, IMPORT_NOT_NOW, IMPORT_DONE),
             on_click=S.close_import,
@@ -3343,7 +3387,7 @@ def _import_photo() -> rx.Component:
             variant="bare",
             width="100%",
         ),
-        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_FAINT),
+        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_MUTED),
         spacing="3",
         width="100%",
         align_items="start",
@@ -3375,7 +3419,7 @@ def _import_page() -> rx.Component:
             size="3",
             min_height=TARGET_MIN,
         ),
-        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_FAINT),
+        rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_MUTED),
         spacing="3",
         width="100%",
         align_items="start",
@@ -3624,7 +3668,7 @@ def _import_category_field() -> rx.Component:
             rx.flex(
                 rx.foreach(S.import_category_choices, _import_category_choice),
                 wrap="wrap",
-                gap="2",
+                spacing="2",
                 role="group",
                 aria_label="Tus categorías",
             ),
@@ -3785,7 +3829,7 @@ def _import_review() -> rx.Component:
         ),
         rx.cond(
             r.source_line != "",
-            rx.text(r.source_line, size="1", color=T.TEXT_FAINT),
+            rx.text(r.source_line, size="1", color=T.TEXT_MUTED),
             rx.fragment(),
         ),
         rx.foreach(r.warnings, lambda w: callout(w, "warn")),
@@ -3918,25 +3962,24 @@ def _loaded() -> rx.Component:
 
 def menu_tab() -> rx.Component:
     ready = S.loaded_for == WhatsAppState.selected_connection_id
-    failed = ~ready & (S.loading_for == "") & (S.banner != "")
+    failed = ~ready & (S.loading_for == "") & (S.load_error != "")
     return rx.vstack(
         flow_sync(
             "menu", S.guided_step, ready=ready & S.has_menu & S.flow_ready, objeto=S.menu.menu_id
         ),
         _banner(S.banner, S.banner_tone),
+        # A failed read shows its error where the menus go; menus already read stay.
+        rx.cond(
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
+        ),
         rx.cond(
             ready,
             _loaded(),
             rx.cond(
                 failed,
-                rx.button(
-                    rx.icon("refresh-cw", size=T.ICON_SM),
-                    "Volver a leer los menús",
-                    on_click=S.reload,
-                    variant="soft",
-                    size="2",
-                    **T.tone_scheme("neutral"),
-                ),
+                rx.fragment(),
                 rx.vstack(skeleton_card(3), skeleton_rows(2, height="6rem"), width="100%"),
             ),
         ),

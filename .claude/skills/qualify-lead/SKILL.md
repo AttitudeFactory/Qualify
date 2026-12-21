@@ -11,8 +11,22 @@ Load `qualify-context` first if it is not loaded.
 ## 1. The delegation rule (founder, 2026-10-22)
 
 **Always send code generation, and any task that produces a lot of output (test runs, CI logs,
-builds, wide searches), to a subagent** — on Opus 5.5 for writing code, or the best-fit model for
-the task. The main thread keeps only conclusions.
+builds, wide searches), to a subagent** on the model the table below gives — Sonnet for
+decided code, Haiku for reads, Opus only where a design decision is still open. The main thread
+keeps only conclusions.
+
+**Preflight, once per session, before the first delegation.** Check that `programador` and
+`lector` appear in the Agent tool's list of types. Claude Code loads `.claude/agents/` and
+`.claude/skills/` from the checkout the session started in. On 2026-12-20 the main checkout
+`~/dev/Qualify` sat on a 2026-10-28 feature branch, 2,692 commits behind `origin/main`, so
+neither agent existed and this skill was the stale October copy (ledger, 2026-12-20). If they
+are missing:
+- tell the founder in one line («la sesión cargó agentes de un checkout desactualizado»);
+- **fall back without losing the model**: decided code → `general-purpose` with `model: sonnet`;
+  reads → `general-purpose` with `model: haiku` (or `Explore`). Start the brief with «Follow
+  `.claude/agents/<programador|lector>.md` as your charter». Both were verified on 2026-12-20
+  (`claude-sonnet-5-5`, `claude-haiku-5-5`);
+- never fall back to an Opus area agent just because it is the type on the list.
 
 | Work | Send to | Model |
 |---|---|---|
@@ -21,17 +35,40 @@ the task. The main thread keeps only conclusions.
 | Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` | opus |
 | Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` | opus |
 | Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` | opus |
-| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR that touches client-facing paths (`qualify-pr` step 5) | `ux-designer` | opus |
+| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR (`qualify-pr` step 5) | `ux-designer` | opus |
 | `deploy/`, `.github/`, `infra/`, compose, `justfile`, production questions | `platform-engineer` | opus |
 | Evals, golden sets, model/vendor tests, `packages/models` | `data-scientist-fde` | opus |
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` | opus |
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` | sonnet |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 | — |
-| Run the test suite / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
-| Find where something is across many files | `Explore` | — |
+| Targeted tests for the change / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
+| **Full regression gate** | the PR's CI `test` job (Linux), read by `general-purpose` with `model: haiku` — not a local full-suite run | — |
+| Find where something is across many files | `lector` (`Explore` only as the fallback above) | — |
 
-The area agents (opus) above take code only when the change still needs design decisions;
-once it is decided, `programador` writes it. `lector` replaces `Explore` for searches.
+Full-suite runs moved to CI (SAGE rebalance, 2026-12-20): the local «validation worker» was
+`partial` on the same subtask twice, 2026-11-06 (stalled at 15 %, memory-harness failures, no
+cause) and 2026-11-09 (Windows path failure after 348 passes), and both times the verdict ended
+as «Linux verification pending». Locally, run only the tests for the change.
+
+**Pick the agent by the decision, not by the path.** Before choosing, answer one question:
+*is there a design decision still open?* (a new module, table or schema change; a contract
+between modules; a flow or behaviour nobody has specified; a choice between options that the
+founder or an ADR has not made).
+- **No** → `programador` (code) or `lector` (read), whatever area the files belong to. A bug fix
+  with a known cause, a regression the CI named, a field added to a decided contract, metadata,
+  copy, a test for existing behaviour: all **no**.
+- **Yes** → the area agent (Opus) for that path settles the design, and in the same brief may
+  write the code; or settle it first, then hand the decided change to `programador`.
+- **Not sure** → `programador`, whose charter makes it stop and report a decision it cannot make.
+  An escalation costs one round trip; Opus on decided work costs that on every turn.
+
+Write the answer in the brief («Diseño: ninguno, decidido en …» / «Diseño abierto: …») and in
+the ledger row (§5). Why: of the 29 ledger rows from 2026-10-25 to 2026-11-13, 8 were Opus
+area agents doing work with no open design (2026-10-30 selection/preview; 2026-11-06 ×5 SEO
+metadata, regression fix, alias registration, origin decoupling, post-deploy verification — a
+read; 2026-11-09 Pinterest reference; 2026-11-13 Caddy matcher), and 0 rows show a Sonnet or
+Haiku agent having to escalate (none of them existed before 2026-12-03). That is a
+classification from one-line notes, so treat it as `[H]` until rows carry the field.
 
 Small things stay in the main thread: answering from what is already loaded, a one-line config
 or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about
@@ -77,7 +114,17 @@ verdict and the failing lines, never the full log.
 - A decision, blocker or client request not in `docs/`, an ADR or Meegle should not evaporate:
   file the ticket (`meegle-ticket`) or note it for its owner.
 - When the business or app changes, update `qualify-context` (through a PR).
-- `sage-skill-evolution`: log delegated-task outcomes in `.claude/compass-sage/ledger.md`;
-  `compass-skill-synthesis` when a procedure is improvised twice — new procedures become
-  `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
+- **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
+  writing the synthesis (§4), append one row per delegated subagent to
+  `.claude/compass-sage/ledger.md`. Start the note with
+  `model=<opus|sonnet|haiku>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  scan the last ~30 rows, and in the synthesis name any trigger that crossed:
+  the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
+  note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that
+  it was seen and why it was left. Why: there are 0 rows after 2026-11-13, against 370 PRs merged
+  from 2026-11-14 to 2026-12-20, and the 2026-07-30 jurisdiction step-zero was flagged three
+  times (2026-07-30 ×3) and never reached `market-analyst`. COMPASS and SAGE only work if the
+  rows exist.
+- `sage-skill-evolution` and `compass-skill-synthesis` own the procedures; new procedures
+  become `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
   the PR/merge rule).

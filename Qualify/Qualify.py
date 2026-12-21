@@ -36,6 +36,7 @@ from .catalog_page import catalog_index
 from .catalog_state import CatalogState
 from .chat_settings_page import chat_settings_index
 from .chat_settings_state import ChatSettingsState
+from .clip_wait_state import ClipWaitState  # noqa: F401 (registers the state at start-up)
 from .connections_page import connections_index
 from .connections_state import ConnectionsState
 from .create_gallery_state import CreateGalleryState
@@ -561,7 +562,7 @@ app.add_page(
     brand_connect_setup_index,
     route="/brand/connect/setup",
     on_load=[AuthState.require_brand_access],
-    title="Qualify · Crea tu cuenta",
+    title="Qualify · Primero, tu red social",
 )
 
 # The nine-step manual flow. No longer linked from the /brand fork (§ request

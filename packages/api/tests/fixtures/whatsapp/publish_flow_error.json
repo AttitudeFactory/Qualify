@@ -1,0 +1,9 @@
+{
+  "_fixture_note": "DOC-DERIVED, not recorded: error code 139002 and its description (publishing a Flow that has validation errors) read on 2026-12-19 from developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/error-codes. Meta documents the code and the description, NOT the body: the envelope is the one every Graph error uses (see error_window_131047.json). Not a recorded response.",
+  "error": {
+    "message": "Flow publishing failed",
+    "type": "OAuthException",
+    "code": 139002,
+    "fbtrace_id": "A0000000000000000000000"
+  }
+}

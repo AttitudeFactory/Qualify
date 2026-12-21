@@ -23,6 +23,7 @@ from qualify_api.ads.results import (
     PIPELINE_VERSION,
     STATUS_LABELS,
     DailyInsight,
+    PromotionNotFound,
     PromotionResults,
     PromotionResultSummary,
     ResultsUnavailable,
@@ -223,7 +224,7 @@ def _summary(row: Any) -> PromotionResultSummary:
         row["id"],
         row["brand_id"],
         status,
-        STATUS_LABELS.get(status, "Estado por comprobar"),
+        STATUS_LABELS.get(status, "Estado sin comprobar"),
         row["currency"],
         current_budget if current_budget is not None else row["budget_minor"],
         row["budget_kind"],
@@ -341,7 +342,7 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
             .first()
         )
         if row is None:
-            raise ResultsUnavailable("Esta promoción no está disponible en tu negocio.")
+            raise PromotionNotFound("Esta promoción no está disponible en tu negocio.")
         summary = _summary(row)
         daily = []
         if row["cache_current"]:

@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import models as orm
 from qualify_api.creative.draft_mode import draft_pending
+from qualify_api.creative.pieces import orm_top_level_piece
 
 _ARTIFACT_STATUSES: tuple[str, ...] = tuple(s.value for s in DraftStatus if s.is_artifact)
 
@@ -155,7 +156,7 @@ def list_approved(
             .where(
                 orm.ContentDraft.brand_id == brand_id,
                 orm.ContentDraft.status.in_(_ARTIFACT_STATUSES),
-                orm.ContentDraft.parent_draft_id.is_(None),  # VE-08: never a part alone
+                orm_top_level_piece(orm.ContentDraft),  # VE-08: never a part alone
             )
             .order_by(orm.ContentDraft.approved_at.desc())
         )

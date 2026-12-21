@@ -88,6 +88,7 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
+from qualify_api.creative.pieces import top_level_piece
 
 logger = logging.getLogger(__name__)
 
@@ -187,10 +188,14 @@ TOO_MANY_BLOCKS_TEXT = (
 )
 #: The owner's stretches and the avatars together pass `SEGMENTS_MAX` (8).
 TOO_MANY_SEGMENTS_TEXT = (
-    f"Tu video puede tener hasta {SEGMENTS_MAX} entre fotos, videos y avatares. "
+    f"Tu video puede tener hasta {SEGMENTS_MAX} entre fotos, videos, partes con IA y avatares. "
     "Quita alguno y vuelve a crear tu video."
 )
 NEEDS_OWN_MEDIA_TEXT = "Agrega al menos 3 segundos de tus fotos o videos para acompañar al avatar."
+#: m-25354788 (ADR 50 §14): a Clip with AI parts has one entry point — it carries its avatars.
+AI_PARTS_ENTRY_TEXT = (
+    "Tu video lleva partes con IA. Crea el avatar y las partes juntos, con un solo «Crear»."
+)
 FILE_NOT_OWNED_TEXT = "No pudimos usar una de las imágenes del avatar. Súbela de nuevo."
 #: `clip_wait`'s words (`ClipWait.owner_text`).
 WAITING_ONE_TEXT = (
@@ -273,6 +278,19 @@ class ClipAvatarRefused(ValueError):
         self.code = code
         self.owner_message = owner_message
         self.block = block
+
+
+def _refuse_without_queue() -> None:
+    """m-25205601: with the generation queue off (or a malformed switch) what is charged or
+    rebuilt here would run in a thread of the screen's process — `queue_off`, before any lock,
+    write or charge."""
+    from qualify_api.creative.queue_dispatch import (  # noqa: PLC0415
+        QUEUE_OFF_TEXT,
+        queue_on_or_off,
+    )
+
+    if not queue_on_or_off():
+        raise ClipAvatarRefused("queue_off", QUEUE_OFF_TEXT, raw="the queue is off")
 
 
 class AvatarDailyCapReached(ClipAvatarRefused):
@@ -431,6 +449,10 @@ class AvatarBlockRequest(BaseModel):
     use_brand_avatar: bool = False
     background_key: str | None = None
     product_keys: tuple[str, ...] = ()
+    #: m-25367364: the owner accepted a «Mejorar con IA» script (and its prompt version): a
+    #: light provenance mark; the script is read word for word either way.
+    script_suggested: bool = False
+    script_prompt_version: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _who_speaks(self) -> AvatarBlockRequest:
@@ -828,10 +850,10 @@ class PostgresClipAvatarStore:
 
         with tenant_session(tenant_id) as session:
             counted = session.scalar(
-                text("""
+                text(f"""
                 SELECT count(*) FROM content_drafts p
                 JOIN content_briefs pb ON pb.id = p.brief_id
-                WHERE p.parent_draft_id IS NULL AND p.status = 'drafting' AND pb.kind = 'clip'
+                WHERE {top_level_piece("p")} AND p.status = 'drafting' AND pb.kind = 'clip'
                   AND jsonb_array_length(COALESCE(pb.media->'clip_avatar_plan', '[]'::jsonb)) > 0
                   AND EXISTS (
                     SELECT 1 FROM jsonb_array_elements(pb.media->'clip_avatar_plan') e
@@ -1929,6 +1951,64 @@ class ClipAvatarService:
 
     # -- option B: the avatar at the Clip's first «Crear» (m-25119867) -------------------
 
+    def _check_placements(self, placements: Sequence[ClipAvatarPlacement]) -> None:
+        """What the avatars of a first «Crear» need no read for: how many, each kind's
+        switch and the 30 s of each script (ADR 50 §9). Shared by `create_clip_with_blocks`
+        and the mixed «Crear» of `ClipAiPartsService` (ADR 50 §14)."""
+        if len(placements) > BLOCKS_PER_CREATE:
+            raise ClipAvatarRefused(
+                "too_many_blocks", TOO_MANY_BLOCKS_TEXT, raw=f"{len(placements)} blocks"
+            )
+        for index, placement in enumerate(placements):
+            if not block_enabled(placement.block.kind, self._env):
+                raise ClipAvatarRefused(
+                    "switched_off",
+                    FIRST_CREATE_SWITCHED_OFF_TEXT,
+                    raw=f"clip avatar block {placement.block.kind!r} is off",
+                    block=index,
+                )
+        for index, placement in enumerate(placements):
+            seconds = script_seconds(placement.block.script)
+            if seconds > AVATAR_BLOCK_MAX_SECONDS:
+                raise ClipAvatarRefused(
+                    "too_long",
+                    TOO_LONG_TEXT,
+                    raw=f"script of ~{seconds}s > {AVATAR_BLOCK_MAX_SECONDS}s",
+                    block=index,
+                )
+
+    def _prepare_blocks(
+        self,
+        tenant_id: UUID,
+        brand_id: UUID,
+        clip_brief: ContentBrief,
+        placements: Sequence[ClipAvatarPlacement],
+    ) -> list[tuple[ContentBrief, int, str]]:
+        """Each avatar's own brief, its files checked to be the business's and stamped
+        (`prepare_new_generation`) — before any row."""
+        avatar_key = (
+            self._brand_avatar_key(tenant_id, brand_id)
+            if any(p.block.use_brand_avatar for p in placements)
+            else None
+        )
+        prepared: list[tuple[ContentBrief, int, str]] = []
+        for index, placement in enumerate(placements):
+            try:
+                block = block_brief(clip_brief, placement.block, brand_avatar_key=avatar_key)
+            except ClipAvatarRefused as refused:
+                raise ClipAvatarRefused(
+                    refused.code, refused.owner_message, block=index
+                ) from refused
+            self._refuse_foreign_files(tenant_id, block, index)
+            prepared.append(
+                self._content.prepare_new_generation(
+                    tenant_id=tenant_id, brand_id=brand_id, brief=block
+                )
+            )
+        if any(not stamped.media.clip_avatar_block for stamped, _, _ in prepared):
+            raise RuntimeError("a block's brief lost its mark while being prepared")
+        return prepared
+
     def create_clip_with_blocks(
         self,
         *,
@@ -1956,27 +2036,7 @@ class ClipAvatarService:
         # 1. what needs no read
         if not placements:
             raise ValueError("a Clip with avatars has at least one")
-        if len(placements) > BLOCKS_PER_CREATE:
-            raise ClipAvatarRefused(
-                "too_many_blocks", TOO_MANY_BLOCKS_TEXT, raw=f"{len(placements)} blocks"
-            )
-        for index, placement in enumerate(placements):
-            if not block_enabled(placement.block.kind, self._env):
-                raise ClipAvatarRefused(
-                    "switched_off",
-                    FIRST_CREATE_SWITCHED_OFF_TEXT,
-                    raw=f"clip avatar block {placement.block.kind!r} is off",
-                    block=index,
-                )
-        for index, placement in enumerate(placements):
-            seconds = script_seconds(placement.block.script)
-            if seconds > AVATAR_BLOCK_MAX_SECONDS:
-                raise ClipAvatarRefused(
-                    "too_long",
-                    TOO_LONG_TEXT,
-                    raw=f"script of ~{seconds}s > {AVATAR_BLOCK_MAX_SECONDS}s",
-                    block=index,
-                )
+        self._check_placements(placements)
         if brief.brand_id != brand_id:
             raise ValueError("brief.brand_id does not match brand_id")
         media = brief.media
@@ -1984,6 +2044,9 @@ class ClipAvatarService:
             raise ValueError("a Clip's avatar plan is the server's to write")
         if media.part is not None or not is_local_recipe(brief):
             raise ClipAvatarRefused("clip_not_local", CLIP_NOT_LOCAL_TEXT)
+        if any(segment.kind == "ai_part" for segment in media.segments):
+            # m-25354788 (ADR 50 §14): ONE entry point for a Clip with AI parts
+            raise ClipAvatarRefused("avatar_with_ai_parts", AI_PARTS_ENTRY_TEXT)
         own = sum(segment.output_seconds for segment in media.segments)
         if own < LOCAL_TOTAL_MIN_S:
             # P5 (Deivid 2026-11-25): never a Clip of avatars alone
@@ -2043,27 +2106,7 @@ class ClipAvatarService:
         clip_brief = inputs.brief
         if not clip_brief.media.clip_avatar_plan:  # the producer's stamp never drops it
             raise RuntimeError("a Clip's avatar plan was lost while being prepared")
-        avatar_key = (
-            self._brand_avatar_key(tenant_id, brand_id)
-            if any(p.block.use_brand_avatar for p in placements)
-            else None
-        )
-        prepared: list[tuple[ContentBrief, int, str]] = []
-        for index, placement in enumerate(placements):
-            try:
-                block = block_brief(clip_brief, placement.block, brand_avatar_key=avatar_key)
-            except ClipAvatarRefused as refused:
-                raise ClipAvatarRefused(
-                    refused.code, refused.owner_message, block=index
-                ) from refused
-            self._refuse_foreign_files(tenant_id, block, index)
-            prepared.append(
-                self._content.prepare_new_generation(
-                    tenant_id=tenant_id, brand_id=brand_id, brief=block
-                )
-            )
-        if any(not stamped.media.clip_avatar_block for stamped, _, _ in prepared):
-            raise RuntimeError("a block's brief lost its mark while being prepared")
+        prepared = self._prepare_blocks(tenant_id, brand_id, clip_brief, placements)
         seconds = plan_seconds(placements)
 
         # 3. one transaction under the business's lock
@@ -2334,7 +2377,9 @@ class ClipAvatarService:
         words last over 30 s, the recipe with the new estimate breaks a rule, today's cap
         is spent — ADR 50 §11 P1: every retry is one more avatar of the day — or the
         month cannot pay it. A block already being made again is the answer (a double
-        tap makes one attempt)."""
+        tap makes one attempt). With the generation queue off it is refused first
+        (`queue_off`, m-25205601)."""
+        _refuse_without_queue()
         if request is not None:
             seconds = script_seconds(request.script)
             if seconds > AVATAR_BLOCK_MAX_SECONDS:
@@ -2567,10 +2612,20 @@ class ClipAvatarService:
         """The recipe the owner sees with `plan` (avatars at their estimates): its joins,
         its effects and every rule of the editor's recipe — refused as at the first
         «Crear»."""
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            has_ai_part_blocks,
+        )
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            virtual_brief as ai_parts_virtual_brief,
+        )
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
             refuse_unbuilt_recipe,
         )
 
+        if has_ai_part_blocks(brief):
+            # m-25354788 (ADR 50 §14): a Clip with AI parts too — each AI block a stretch of
+            # its seconds first, as the mixed «Crear» checks it
+            brief = ai_parts_virtual_brief(brief, tenant_id)
         timeline = _ordered(brief.media.segments, plan)
         blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
         refuse_avatar_effects(
@@ -2777,7 +2832,10 @@ class ClipAvatarService:
     ) -> UUID:
         """The Clip's next version from `brief`, as «Pedir otra versión» makes one (the
         local cap, the charge row of 0, the revision, `drafting`, the dispatch after the
-        commit) — without scoring it as a rejection of the version the owner sees."""
+        commit) — without scoring it as a rejection of the version the owner sees. With the
+        generation queue off it is refused first (`queue_off`): the Clip would be built in a
+        thread of the screen's process."""
+        _refuse_without_queue()
         from qualify_api.creative.fsm import (  # noqa: PLC0415
             GENERATED,
             DraftTrigger,

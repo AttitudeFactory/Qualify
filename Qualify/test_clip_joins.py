@@ -296,7 +296,9 @@ def test_a_clip_not_made_here_offers_only_corte_and_carries_none() -> None:
     assert all(s.transition_in is None for s in vm.timeline_segments(applied))
 
 
-def test_a_join_beside_an_avatar_block_stays_corte() -> None:
+def test_a_join_beside_an_avatar_block_stays_corte_until_the_editor_carries_it() -> None:
+    # ADR 50 §14.6: the server allows any transition beside an avatar, but
+    # `ClipAvatarPlacement` has no field for it yet, so the editor offers a cut and says why
     media = _short_photos(3.0)
     media[1] = {**media[1], "kind": joins.AVATAR_KIND}
     segments = vm.timeline_segments(_short_photos(3.0))
@@ -306,6 +308,7 @@ def test_a_join_beside_an_avatar_block_stays_corte() -> None:
     chosen = {"p1": joins.FADE, "p2": joins.WIPE}
     applied = joins.apply_joins(media, chosen, enabled=True, local=True)
     assert all("join" not in item for item in applied)
+    assert joins.WITH_AVATAR == "Junto a un avatar la unión es un corte por ahora."
 
 
 # -- reordering and removing ---------------------------------------------------------------
@@ -1456,8 +1459,8 @@ def test_the_points_hide_while_blocks_are_reordered() -> None:
 def test_the_points_under_the_handles_are_measured_again_after_a_trim() -> None:
     assets = Path(__file__).parent.parent / "assets"
     drag = (assets / "timeline-drag.js").read_text("utf-8")
-    release = drag.split("function trimRelease", 1)[1].split("\n  }\n", 1)[0]
-    assert release.count("remarkJoins(t.root)") == 2  # once answered, and on giving up
+    # (an AI part's seconds mark the joins once, when the handle is let go: that is run, not
+    # read, in `test_timeline_secs_rest_js.py`)
     assert "remarkJoins(d.root)" in drag.split("function clearOnRender", 1)[1]
     timeline = (assets / "timeline.js").read_text("utf-8")
     assert "markJoins: markJoins" in timeline

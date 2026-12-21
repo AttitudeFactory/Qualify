@@ -43,6 +43,10 @@ class ResultsUnavailable(ValueError):
     """Safe client-readable failure; never contains remote response material."""
 
 
+class PromotionNotFound(ResultsUnavailable):
+    """The promotion is not this business's: retrying can never find it."""
+
+
 @dataclass(frozen=True)
 class PromotionResultSummary:
     id: UUID

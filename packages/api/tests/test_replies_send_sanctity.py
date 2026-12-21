@@ -24,6 +24,7 @@ The behavioural half (each entry point raises `ApprovalRequired` without one) li
 from __future__ import annotations
 
 import ast
+import unicodedata
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -51,6 +52,16 @@ def _sources() -> list[Path]:
         and p.name != "conftest.py"
         and "__pycache__" not in p.parts
         and ".web" not in p.parts
+    ]
+
+
+def _sources_naming(name: str) -> list[Path]:
+    """The sources whose text holds `name`: a call to it cannot be anywhere else, and
+    parsing the whole tree takes seconds. NFKC, as Python itself reads identifiers."""
+    return [
+        p
+        for p in _sources()
+        if name in unicodedata.normalize("NFKC", p.read_text(encoding="utf-8"))
     ]
 
 
@@ -86,7 +97,7 @@ def _parse(path: Path) -> ast.Module:
 def test_post_reply_is_called_only_from_the_approved_paths() -> None:
     offenders: list[str] = []
     seen: set[tuple[Path, str]] = set()
-    for path in _sources():
+    for path in _sources_naming("post_reply"):
         tree = _parse(path)
         owners = _enclosing_functions(tree)
         for node in ast.walk(tree):
@@ -143,7 +154,7 @@ def test_reply_service_send_checks_the_approval_before_anything_else() -> None:
 def test_every_send_draft_call_passes_an_approval() -> None:
     offenders: list[str] = []
     calls = 0
-    for path in _sources():
+    for path in _sources_naming("send_draft"):
         for node in ast.walk(_parse(path)):
             if isinstance(node, ast.Call) and _call_name(node) in ("send_draft", "_send_draft"):
                 calls += 1

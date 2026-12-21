@@ -24,7 +24,7 @@ HELP: Final = (
 SAME_FOR_ALL: Final = "Son las mismas para todos tus números."
 BUTTONS_OR_LIST: Final = "Con hasta 3, tu cliente las ve como botones; con más, en una lista."
 ADD: Final = "Agregar forma de pago"
-OFFERED: Final = "La ofreces"
+OFFERED: Final = "Ofrecer a tus clientes"
 NO_QR: Final = "Sin QR"
 EDIT: Final = "Editar"
 DELETE: Final = "Borrar"
@@ -35,6 +35,7 @@ EMPTY_TEXT: Final = (
     "llegan tus datos y tú solo confirmas el pago."
 )
 INCOMPLETE: Final = "Para ofrecerla, escribe cómo te pagan o sube tu QR."
+LOAD_FAILED: Final = "No pudimos cargar tus formas de pago. Toca «Reintentar» en un momento."
 SAVE_FAILED: Final = "No pudimos guardar la forma de pago. Inténtalo otra vez en un minuto."
 NO_BRAND: Final = (
     "Este número no tiene una marca. Conéctalo a tu marca en Estado y vuelve aquí para "
@@ -276,7 +277,7 @@ class PaymentRowVM:
     last_to: int
     handle_label: str  # «Mover «Pago móvil», posición 1 de 3»
     more_label: str  # «Más opciones para «Pago móvil»»
-    switch_label: str  # «La ofreces: Pago móvil»
+    switch_label: str  # «Ofrecer a tus clientes: Pago móvil»
     thumb_alt: str  # «QR de Pago móvil»
 
 

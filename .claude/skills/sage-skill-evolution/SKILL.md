@@ -16,7 +16,9 @@ The library of agents and skills is not static — it evolves against evidence. 
 ```
 
 - `outcome` ∈ `success` · `partial` · `failure` · `improvised` (no skill covered it — COMPASS signal).
-- **Who logs**: each squad lead logs their teammates' outcomes at end-of-session synthesis; `qualify-lead` logs outcomes of directly-delegated tasks; any agent may log its own `failure`/`improvised` immediately.
+- **Who logs**: each squad lead logs their teammates' outcomes at end-of-session synthesis; `qualify-lead` logs outcomes of directly-delegated tasks **as a step of every delegating session's synthesis** (`qualify-lead` §5), not when someone remembers; any agent may log its own `failure`/`improvised` immediately.
+- **Model routing fields** (since 2026-12-20): start the note with `model=<opus|sonnet|haiku>; design=<open|none>; escalated=<yes|no>;`. That is the evidence the per-task model rule in `qualify-lead` §1 is judged on: Opus rows with `design=none` are candidates for `programador`/`lector`, and Sonnet/Haiku rows with `escalated=yes` are cases where the cheap model was the wrong pick. Change no agent's `model` without ≥2 such rows.
+- A note that says «COMPASS candidate» counts as `improvised` for the ≥2 trigger, whatever its outcome column says.
 - Log *task-level* outcomes, not keystroke-level. A sprint task = one entry. Keep notes to one clause — why it failed, not a narrative.
 - Honest negatives are the point: a ledger of only successes teaches nothing. `partial` and `failure` entries are more valuable than `success` ones.
 

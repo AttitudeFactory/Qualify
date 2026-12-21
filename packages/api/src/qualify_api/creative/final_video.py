@@ -71,6 +71,7 @@ from qualify_api.creative.part_join import (
     join_transitions,
     ready_parts,
 )
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
 from qualify_api.creative.video_pipeline.local import is_local_recipe
 
 logger = logging.getLogger(__name__)
@@ -685,7 +686,7 @@ class FinalVideoReader:
         parts = PartsService(self._content)
         with tenant_unit_of_work(tenant_id) as session:
             known = session.execute(
-                text("SELECT 1 FROM content_drafts WHERE id = :p AND parent_draft_id IS NULL"),
+                text(f"SELECT 1 FROM content_drafts WHERE id = :p AND {TOP_LEVEL_PIECE}"),
                 {"p": parent_id},
             ).scalar()
             if known is None:
@@ -746,10 +747,10 @@ def rejoin(*, tenant_id: UUID, parent_id: UUID) -> bool:
 
     with tenant_unit_of_work(tenant_id) as session:
         row = session.execute(
-            text("""
+            text(f"""
             SELECT p.status, p.media_purged_at IS NOT NULL AS purged
             FROM content_drafts p JOIN content_briefs b ON b.id = p.brief_id
-            WHERE p.id = :p AND p.parent_draft_id IS NULL AND b.kind = 'shot_video'
+            WHERE p.id = :p AND {top_level_piece("p")} AND b.kind = 'shot_video'
               AND EXISTS (SELECT 1 FROM content_drafts c WHERE c.parent_draft_id = p.id)
             FOR UPDATE OF p
         """),

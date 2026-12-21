@@ -15,9 +15,9 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - `just dev` — docker compose up (Postgres 16, Redis 7, render) + `alembic upgrade head` + seed. `just down` **always drops the pgdata volume** (`down -v`).
 - `uv sync` — default groups are backend + crm + dev; **torch/`ml` is deliberately excluded**. Use `uv sync --group ml` only for `packages/models` work, and run its tests with `uv run --no-sync pytest packages/models/tests`.
 - `uv run reflex run` — launch the CRM. Reflex loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
-- `just ci-lint` then `just ci-test` — CI mirrors of the lint and offline-test steps; run both before pushing. `just lint` / `just fmt` modify files.
+- Before pushing: `just ci-lint` and the tests of what you changed. `just ci-test` mirrors the CI offline suite, which the PR's CI runs; run it locally only to reproduce a CI failure, or before an `--admin` merge with missing checks. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
-- `just merge <pr>` — the merge gate (GitHub Free has no branch protection): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
+- `just merge <pr>` — the merge gate (on top of the GitHub ruleset that requires `test`): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
 - Renderer: in `packages/render/`, `npm install`, `npm run typecheck`, `npm run bundle`; or `just render-dev` (Remotion Studio), `just render-smoke`.
 - Always `uv`, never `pip`/`conda`. Many justfile recipes use `uv run --no-sync` on purpose — a stray `uv sync` with different groups can disrupt the shared `.venv`.
 
@@ -26,7 +26,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - Root `conftest.py` **aborts any pytest run** whose DSN doesn't point at a `*_test` database or whose Redis URL is db 0. Tests default to `qualify_test` + Redis 15, never the dev `qualify` database. Data left behind is kept for inspection; reset explicitly (`just test-db-reset` or `--reset-test-db`).
 - Markers: `db` (needs compose Postgres/Redis), `integration` (external network/paid vendors — never in CI), `slow` (opt-in benchmarks). Default `addopts` excludes `integration` and `slow`.
 - `testpaths` in `pyproject.toml` is an **audited allow-list**: `packages/shared/tests/test_gate_coverage.py` fails if any `packages/*/tests` dir is neither listed there nor in the justified deny-list (`[[tool.qualify.test-gate.excluded]]`). Adding a package means deciding its gate status explicitly.
-- CI order in the `test` job: ruff check → ruff format --check → gitleaks (PR commits) → offline pytest with coverage → **migration reversibility gate** (`alembic upgrade head` → `downgrade base` → `upgrade head` must land clean) → `pytest -m db`. Any new migration must be fully reversible.
+- CI jobs (parallel; `test` goes green only if all pass): `scope` (gitleaks on the PR commits), `lint` (ruff check → ruff format --check → Reflex compile), `offline-1..4` (offline pytest with coverage), `db` (**migration reversibility gate**: `alembic upgrade head` → `downgrade base` → `upgrade head` must land clean; then `pytest -m db`). Any new migration must be fully reversible.
 - An autouse fixture strips Langfuse keys — tests never export traces; a test needing tracing configures its own client.
 
 ## Danger: workers act for real
@@ -62,16 +62,18 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 ## How to work here
 
 - **Delegate code generation and log-heavy work to a subagent when supported** (founder, 2026-10-22):
-  writing code → the Qualify area role with the active session model; test runs, CI logs,
-  builds, wide searches → a
-  subagent that returns only the verdict. The main thread routes, decides and summarizes. Routing
+  writing code → `programador` once the change is decided, the Qualify area role while a design
+  decision is still open (both on the active session model); test runs, CI logs, builds, wide
+  searches → a subagent that returns only the verdict. The main thread routes, decides and summarizes. Routing
   table and briefs: **`qualify-lead`** skill.
 - **Roles** (cross-client instructions: `.agents/skills/<role>/SKILL.md`; Codex adapters in
   `.codex/agents/`; existing Claude definitions remain in `.claude/agents/`): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR that
-  touches client-facing paths). Ownership map: `docs/equipo-agentes.md`.
+  research, mockups, and the mandatory local suggestions-only review before opening any PR),
+  and two cross-area roles: `programador` (writes any decided code
+  change) and `lector` (read-only searches and long reads). Pick by whether a design decision
+  is still open, not by path (`qualify-lead` §1). Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
 - **Every change ships as a PR with its Meegle ticket; agents may merge it with `just merge <pr>`

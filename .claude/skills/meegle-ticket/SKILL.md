@@ -31,8 +31,9 @@ work you are doing).
 ## Procedure
 
 1. **Load the tools.** The Meegle connector's tools are deferred: `ToolSearch` with
-   `select:mcp__Meegle__create_workitem,mcp__Meegle__search_by_mql,mcp__Meegle__search_user_info,mcp__Meegle__get_workitem_brief,mcp__Meegle__transition_state`.
-   If no `mcp__Meegle__*` tool exists, the connector is not connected for this user: say so (they
+   `select:mcp__meegle__create_workitem,mcp__meegle__search_by_mql,mcp__meegle__search_user_info,mcp__meegle__get_workitem_brief,mcp__meegle__transition_state`.
+   The server prefix depends on how Meegle was connected: if that returns nothing, search
+   `create_workitem`. If no Meegle tool exists, the connector is not connected for this user: say so (they
    connect it in claude.ai → Settings → Connectors), and hand them the drafted title + description
    to paste into the Meegle UI. Never invent an `m-<id>`.
 2. **Read `docs/formato-tickets-meegle.md`.**
@@ -62,7 +63,7 @@ work you are doing).
 8. **Verify** with `get_workitem_brief` (`fields: ["priority","tags"]`) that the template, roles,
    priority and labels landed — the create call answers 200 even when an optional field is dropped.
 9. **If work starts now**, move it to In Progress (`transition_state`; `get_transitable_states`
-   lists the legal targets). Meegle's own PR rules do not move tickets yet (see `CLAUDE.md`).
+   lists the legal targets). Meegle's own PR rules do not move tickets yet (see `qualify-pr`).
    Only the ticket's Reporter or Assignee may change its status: if the connector's user holds
    neither role, the call fails with `ErrWorkItemNoPermission` — tell the user to move it by hand.
 10. **Report** in one short block:

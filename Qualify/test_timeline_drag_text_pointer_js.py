@@ -55,7 +55,11 @@ class El {
     this.rect.bottom = this.rect.top + this.rect.height;
     this.children = [];
     this.parentElement = null;
-    this.style = {};
+    this.style = {
+      getPropertyValue: function (n) { return this[n] || ""; },
+      setProperty: function (n, v) { this[n] = String(v); },
+      removeProperty: function (n) { delete this[n]; },
+    };
     this.clientLeft = 0;
     this.clicks = 0;
     this.isConnected = true;

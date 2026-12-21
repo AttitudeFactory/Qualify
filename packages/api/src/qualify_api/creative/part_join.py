@@ -64,6 +64,7 @@ from qualify_api.creative.draft_mode import DRAFT_FAILED, DRAFT_READY, draft_exp
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_extend import extend_offset
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE
 from qualify_api.creative.pipeline import PipelineStore, current_preparation
 from qualify_api.creative.video_pipeline.recipe import BUILT_TRANSITIONS, DRAWN_TRANSITIONS
 
@@ -203,6 +204,20 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+def made_seconds(params: Mapping[str, Any] | None) -> float | None:
+    """m-25205615: the real length of a part's generated video — `part.made_seconds`
+    (measured when it was made), else `generation_seconds` (assets made before it, or one
+    whose length could not be measured), else None. Pure."""
+    part = (params or {}).get("part")
+    if not isinstance(part, Mapping):
+        return None
+    for key in ("made_seconds", "generation_seconds"):
+        value = _number(part.get(key))
+        if value is not None and value > 0:
+            return value
+    return None
+
+
 def part_span(params: Mapping[str, Any] | None) -> tuple[float, float | None]:
     """The interval of a part's preview the join keeps, `(start_s, end_s)` in seconds
     from its first frame (`end_s=None`: to its end). Pure.
@@ -223,13 +238,22 @@ def part_span(params: Mapping[str, Any] | None) -> tuple[float, float | None]:
     generated = _number(part.get("generation_seconds"))
     if seconds is None or seconds <= 0:
         return 0.0, None
-    whole = generated if generated is not None and generated > 0 else None
+    # m-25205615: the length the file really has (measured when it was made) bounds the
+    # interval; a part made before it was measured falls back to the length it asked for
+    measured = _number(part.get("made_seconds"))
+    measured = measured if measured is not None and measured > 0 else None
+    # measured > asked (5.2 s for 5): keeps the asked (0, 5.0), on purpose, not the whole file
+    whole = measured if measured is not None else generated
+    whole = whole if whole is not None and whole > 0 else None
     trim_start, trim_end = _number(part.get("trim_start_s")), _number(part.get("trim_end_s"))
     shift = extend_offset(part)
     if shift > 0:
         # VE-13: the vendor handed back the previous part followed by the new stretch:
         # only the new stretch is kept, so no frame of the previous part shows twice
-        new = whole if whole is not None else seconds
+        if measured is not None and measured - shift > 0:
+            new = measured - shift  # the file holds the previous part first
+        else:
+            new = generated if generated is not None and generated > 0 else seconds
         if trim_start is not None and trim_end is not None and trim_end - trim_start >= _MIN_SPAN_S:
             end = min(trim_end, new)
             if end - trim_start >= _MIN_SPAN_S:
@@ -982,9 +1006,9 @@ class DbPartJoins:
                 PipelineStore().fence(session, run)  # a lost lease never writes
             parent = (
                 session.execute(
-                    text("""
+                    text(f"""
                 SELECT revision, active_version_id, status FROM content_drafts
-                WHERE id = :p AND parent_draft_id IS NULL FOR UPDATE
+                WHERE id = :p AND {TOP_LEVEL_PIECE} FOR UPDATE
             """),
                     {"p": parent_id},
                 )

@@ -25,6 +25,7 @@ from qualify_api.connections.ad_accounts import (
     _connection,
     _permission_reason,
 )
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.story_covers import COVER_STATES, PIECE_FILES, cover_wait
 
 
@@ -49,13 +50,13 @@ VERTICAL = (9, 16)
 _COVER_BLOCKS = {"failed": StoryBlock.COVER_FAILED, "pending": StoryBlock.COVER_PENDING}
 _IMAGE_TYPES, _VIDEO_TYPES = {"image/jpeg", "image/png"}, {"video/mp4"}
 
-_PIECE = text("""SELECT d.brand_id,d.status,d.revision,d.approved_revision,d.media_purged_at,
+_PIECE = text(f"""SELECT d.brand_id,d.status,d.revision,d.approved_revision,d.media_purged_at,
   d.approved_at,pv.id AS version_id,COALESCE(v.edited_copy,v.copy) AS ad_copy
 FROM content_drafts d LEFT JOIN piece_versions pv ON pv.id=d.active_version_id
   AND pv.tenant_id=d.tenant_id AND pv.draft_id=d.id AND pv.status='active'
 LEFT JOIN copy_variants v ON v.id=d.selected_variant_id AND v.tenant_id=d.tenant_id
   AND v.draft_id=d.id
-WHERE d.id=:draft AND d.parent_draft_id IS NULL AND d.part_removed_at IS NULL""")
+WHERE d.id=:draft AND {top_level_piece("d")} AND d.part_removed_at IS NULL""")
 # N1 (m-25142900): with the automatic covers of the piece's videos.
 _ASSETS = text(f"""SELECT content_type,media_type,width,height FROM {PIECE_FILES}
 WHERE draft_id=:draft AND version_id=:version AND object_key IS NOT NULL""")

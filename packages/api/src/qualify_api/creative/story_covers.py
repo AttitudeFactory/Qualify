@@ -43,6 +43,8 @@ from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectNotFound
 from sqlalchemy import text
 
+from qualify_api.creative.pieces import top_level_piece
+
 logger = logging.getLogger(__name__)
 
 #: Which frame, how it is shaped and encoded — provenance. Bump on any change of the bytes.
@@ -63,11 +65,11 @@ PIECE_FILES = """(SELECT id,draft_id,version_id,object_key,content_type,media_ty
   c.height,1000,true FROM piece_story_covers c JOIN image_assets v ON v.id=c.source_asset_id
     AND v.tenant_id=c.tenant_id AND v.object_key=c.source_object_key) AS image_assets"""
 
-_CANDIDATES = """SELECT a.tenant_id,a.id AS asset_id,a.draft_id,a.version_id,a.object_key,
+_CANDIDATES = f"""SELECT a.tenant_id,a.id AS asset_id,a.draft_id,a.version_id,a.object_key,
   a.width,a.height
 FROM content_drafts d JOIN image_assets a ON a.tenant_id=d.tenant_id AND a.draft_id=d.id
   AND a.version_id=d.active_version_id
-WHERE d.status='approved' AND d.approved_revision=d.revision AND d.parent_draft_id IS NULL
+WHERE d.status='approved' AND d.approved_revision=d.revision AND {top_level_piece("d")}
   AND d.part_removed_at IS NULL AND d.media_purged_at IS NULL
   AND a.media_type='video' AND a.content_type='video/mp4' AND a.object_key IS NOT NULL
   AND a.width>0 AND a.width*16=a.height*9
