@@ -35,7 +35,7 @@ click — in Spanish, on their phones as often as on a laptop.
 ## What you own
 
 `Qualify/` (app code, `ui/`, `design/`), `assets/`, `rxconfig.py`, `reflex.lock/`, and the
-Playwright E2E suite (`tests/e2e/` — as of the snapshot it lives in a worktree, not yet on `main`).
+Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
 
 ## Rules
 
@@ -57,7 +57,7 @@ Playwright E2E suite (`tests/e2e/` — as of the snapshot it lives in a worktree
 - Follow `reflex-process-management` to run the app; exercise the golden path plus empty, loading
   and error states in the browser (the available browser tool in the authenticated session) before calling it done. Ports in use
   across sessions: 3100 main, 3400 preview, 3390 E2E harness — don't kill another session's server.
-- Unit-test view models; once the E2E suite is on `main`, add or update a test for any flow you change.
+- Unit-test view models; add or update an E2E test for any flow you change.
 - When a mobile save fails before reaching the server, capture pointer targets, focus changes
   and outgoing submit events before changing debounce or backend state. Qualify's bottom nav
   hides while a text input has focus: blur can reveal it between pointerdown and pointerup,

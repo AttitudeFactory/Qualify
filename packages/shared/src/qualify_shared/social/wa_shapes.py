@@ -119,14 +119,32 @@ class WAInteractiveReply(_Shape):
     description: str | None = None
 
 
+class WANfmReply(_Shape):
+    """`interactive.nfm_reply` of a completed WhatsApp Flow (m-25362555; doc-derived, see
+    `whatsapp_nfm_reply_doc.json`). `response_json` is a JSON **string** (the form fields
+    plus our `flow_token`); it stays raw here — the consumer parses it defensively."""
+
+    name: str | None = None
+    body: str | None = None
+    response_json: Any = None
+
+
 class WAInteractive(_Shape):
-    """`interactive.type` is `button_reply` or `list_reply`; exactly one of the two
-    reply objects is present. The `id` inside is the menu edge the WA-09 engine
-    follows — it is the one field here that is load-bearing for routing."""
+    """`interactive.type` is `button_reply`, `list_reply` or `nfm_reply`; exactly one of
+    the three objects is present. The `id` inside a button/list reply is the menu edge the
+    WA-09 engine follows — it is the one field here that is load-bearing for routing.
+    An `nfm_reply` is never menu input (`reply` stays `None` for it)."""
 
     type: str
     button_reply: WAInteractiveReply | None = None
     list_reply: WAInteractiveReply | None = None
+    nfm_reply: WANfmReply | None = None
+
+    @field_validator("nfm_reply", mode="before")
+    @classmethod
+    def _nfm_object(cls, value: Any) -> Any:
+        # A non-object reads as absent: the message still lands (type intact).
+        return value if isinstance(value, dict) else None
 
     @property
     def reply(self) -> WAInteractiveReply | None:
@@ -208,7 +226,7 @@ MEDIA_MESSAGE_TYPES: Final = ("image", "audio", "video", "document", "sticker")
 class WAMessage(_Shape):
     """One inbound message. Provisional (see module docstring) — only `id`, `from`,
     `timestamp`, `type` are asserted required; everything type-specific is optional
-    so an unmodelled type (`location`, `nfm_reply`…) still parses and reaches the sink
+    so an unmodelled type (`location`…) still parses and reaches the sink
     with its `type` intact. The five media types are modelled (`WAMedia`), and the
     catalog cart (`order`, `WAOrder`, m-25018684)."""
 
