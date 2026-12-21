@@ -58,16 +58,41 @@ def discard_label(*, video: bool = False) -> str:
     return f"Descartar borrador y quitar {'el video' if video else 'la foto'}"
 
 
-def discard_draft(tenant_id: UUID, draft_id: UUID) -> None:
-    """Blocking: the generator's «Descartar» (reject, no new version) for one draft."""
+class NotDiscardable(LookupError):
+    """The draft is no longer an unapproved draft holding that medium: nothing discarded."""
+
+
+#: What the owner reads when the offer no longer applies (approved, gone, or released).
+NOT_DISCARDABLE_TEXT = (
+    "Esa publicación ya no es un borrador que use esta foto. Vuelve a intentar quitarla."
+)
+
+
+def discard_draft(tenant_id: UUID, draft_id: UUID, *, kind: str, media_id: UUID) -> None:
+    """Blocking: the generator's «Descartar» (reject, no new version) for one draft — only
+    when, NOW and on the server, it is still a draft not yet approved and still holds the
+    medium (`media_refs.holders`, RLS). Raises `NotDiscardable` otherwise."""
+    from qualify_api.creative import media_refs  # noqa: PLC0415
+    from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
     from .creative_provider import acting_user_id, reject_draft  # noqa: PLC0415
 
+    with tenant_session(tenant_id) as session:
+        found = media_refs.holders(session, tenant_id=tenant_id, kind=kind, media_id=media_id)
+    if not any(h.draft_id == draft_id and h.status == _DISCARDABLE for h in found):
+        raise NotDiscardable(str(draft_id))
     user_id = acting_user_id(tenant_id)
     if user_id is None:
         raise LookupError("no acting user")
     reject_draft(
         tenant_id, draft_id, user_id, reason="discarded to remove its photo", regenerate=False
     )
+
+
+def shown_rows(rows: list[dict[str, str]], error: str, refusal: str) -> list[dict[str, str]]:
+    """The rows while the screen still shows the refusal they came with; [] once the error
+    changed (another product, another notice, a removal that worked)."""
+    return rows if refusal and error == refusal else []
 
 
 def in_use_panel(
@@ -133,6 +158,9 @@ def discard_dialog(
 
 
 __all__ = [
+    "NOT_DISCARDABLE_TEXT",
+    "NotDiscardable",
+    "shown_rows",
     "DISCARD_FAILED_TEXT",
     "discard_confirm_text",
     "discard_dialog",
