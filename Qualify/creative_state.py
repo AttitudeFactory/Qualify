@@ -37,6 +37,7 @@ from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
+from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.context_ai import (
     PREVIOUS_VERSIONS_SENT,
     PROPOSAL_MAX_CHARS,
@@ -46,6 +47,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.left_out import check_after_swap
+from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
 from qualify_api.creative.part_extend import extend_available as part_extend_available
 from qualify_api.creative.parts import (
@@ -57,6 +59,7 @@ from qualify_api.creative.parts import (
 )
 from qualify_api.creative.placement_ai import placement_enabled
 from qualify_api.creative.plan_blocks import ClipBlocks
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
     ApprovalBlocked,
@@ -105,6 +108,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import (
     ai_block_vm,
+    clip_avatar_vm,
     clip_editor_vm,
     clip_gallery_vm,
     clip_joins_vm,
@@ -150,8 +154,13 @@ from .catalog_vm import (
 )
 from .creative_provider import (
     FINAL_POLL_WINDOW_SECONDS,
+    TRIM_CAP,
+    TRIM_MOVED,
+    TRIM_OTHER,
+    TRIM_UNSAVED_TEXT,
     ClipPlacementRead,
     PartsPreviewsShort,
+    TrimOutcome,
     acting_user_id,
     approval_videos,
     approve_draft,
@@ -165,6 +174,9 @@ from .creative_provider import (
     business_kind,
     cancel_draft_queue,
     catalog_products,
+    clip_ai_parts_read,
+    clip_avatar_kinds,
+    clip_avatar_reads,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -178,8 +190,12 @@ from .creative_provider import (
     finish_gallery,
     list_drafts,
     load_kit_form,
+    load_piece_sounds,
     load_voice_screen,
+    make_piece_sound_reference,
     parts_queue_on,
+    piece_sound_limits,
+    piece_sound_seconds_left,
     preview_brief_prompt,
     preview_draft_version,
     propose_voice,
@@ -191,8 +207,10 @@ from .creative_provider import (
     route_options_for,
     save_kit,
     submit_brief,
+    submit_clip_blocks_brief,
     submit_parts_brief,
     template_blocker,
+    trim_clip_ai_part,
     voice_options,
 )
 from .creative_vm import (
@@ -299,6 +317,7 @@ from .pending_state import PendingState
 from .pinterest_vm import selected_sources
 from .planner_provider import load_gallery, times_published
 from .planner_vm import history_help, history_word
+from .process_token import PROCESS
 from .r2_media import VIEW_TTL_SECONDS, is_r2_key, issue_view_path
 from .reel_replication import (
     REPLICA_TEXT_OFF,
@@ -322,6 +341,7 @@ from .tenant import tenant_uuid
 from .ui import timeline_vm
 from .ui.steps import go_to_step, settle_step, step_entry_script, step_settle_script
 from .ui.steps_vm import DIR_BACK, DIR_NEXT, STEP_PARAM, parse_step_param, step_url
+from .ui.tokens import pinned_header_js
 from .upload_images import (
     PHOTO_MAX_BYTES,
     PhotoBusy,
@@ -351,7 +371,7 @@ _ALIGN_VIEW_JS = (
     "getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) {"
     " box = box.parentElement; }"
     " const scroller = box && box !== document.body ? box : document.scrollingElement;"
-    " const head = view.closest('main')?.querySelector('.q-page-header');"
+    " const head = " + pinned_header_js("view.closest('main')") + ";"
     " const floor = head ? head.getBoundingClientRect().bottom : 0;"
     " const delta = view.getBoundingClientRect().top - floor - 8;"
     " if (smooth || delta < 0) {"
@@ -389,11 +409,12 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         "getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) {"
         " box = box.parentElement; }"
         " const scroller = box && box !== document.body ? box : document.scrollingElement;"
-        " const head = field.closest('main')?.querySelector('.q-page-header');"
+        " const head = " + pinned_header_js("field.closest('main')") + ";"
         " const floor = head ? head.getBoundingClientRect().bottom : 0;"
         " const delta = field.getBoundingClientRect().top - floor - 12;"
+        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
         " if (smooth || Math.abs(delta) > 4) {"
-        " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
+        " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
         " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
     )
@@ -605,7 +626,13 @@ _PICKER_TARGETS: dict[str, tuple[str, bool]] = {
     "slide_style": ("image", False),
     #: round 13: the avatar's references — photos and its one reference video
     "avatar_refs": ("mixed", True),
+    #: m-25143472: «Mostrar a la IA»'s choice (`clip_ref_pending`), photos and videos —
+    #: the reused selectors pick into it, «Agregar N fotos» puts it on the tracks
+    "ref_photo": ("image", True),
+    "ref_video": ("video", True),
 }
+#: m-25143472: the picker targets of the reference tracks (`clip_refs_vm.PICK_TARGETS`).
+REF_PICK_TARGETS = tuple(clip_refs_vm.PICK_TARGETS.values())
 #: A mixed slot's file goes to the single-type slot of its type.
 _MIXED_SLOTS: dict[str, dict[str, str]] = {
     "slide_media": {"image": "slide", "video": "slide_reference"},
@@ -630,6 +657,9 @@ MEDIA_DRAWER_PRODUCT = "product"
 #: The Clip drawer's tabs (the same sources, every kind of file at once).
 CLIP_SOURCE_TABS = ("catalog", "gallery", "upload", "pieces", "inspiration")
 PINTEREST_IMAGE_TARGETS = ("products", "background", "slide", "slide_media", "clip_images")
+#: m-25143472: where a Pin's image can go — the slots, and «Mostrar a la IA»'s photos (a
+#: Pin's image only guides the AI; it never goes into a slot's own list).
+PINTEREST_TARGETS = (*PINTEREST_IMAGE_TARGETS, "ref_photo")
 #: The slots whose picker can search inspiration — every one (§ requests 2026-10-19:
 #: Flyer, Avatar's product photos and reference video too); the licence guard
 #: (`qualify_api.stock.guard`) allows stock in all of them.
@@ -644,6 +674,8 @@ _INSPIRATION_TARGETS = (
     "slide_media",
     "slide_style",
     "avatar_refs",
+    "ref_photo",
+    "ref_video",
 )
 #: The slots with no «Tus productos» tab (the catalog holds products, not places or
 #: motion): they open on «Tu Galería».
@@ -1374,6 +1406,65 @@ def _parts_start_reset() -> rx.event.EventHandler:
     return PartsStartState.reset_start
 
 
+def _upload_audio_seconds(file: Any) -> float | None:
+    """m-25143472 (PR B): an uploaded audio's seconds, from its header (PyAV reads only
+    the header), and the file back at its start for the upload; None when it cannot
+    tell. Blocking: run it in a worker thread."""
+    if file is None:
+        return None
+    try:
+        import av  # noqa: PLC0415 — the media extra, where the app runs
+
+        file.seek(0)
+        with av.open(file) as container:
+            seconds = container.duration / 1_000_000 if container.duration else None
+    except Exception:  # noqa: BLE001 — a length is a nicety; the upload goes on
+        seconds = None
+    try:
+        file.seek(0)
+    except Exception:  # noqa: BLE001
+        return None
+    return round(float(seconds), 2) if seconds and seconds > 0 else None
+
+
+#: m-25143472 (code review): the most a header read may take before it is given up.
+_AUDIO_SECONDS_TIMEOUT_S = 5.0
+
+
+async def _measure_upload_audio(file: Any) -> float | None:
+    """`_upload_audio_seconds` in a worker thread, given up after 5 s (None)."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_upload_audio_seconds, file), timeout=_AUDIO_SECONDS_TIMEOUT_S
+        )
+    except TimeoutError:
+        return None
+
+
+async def _clip_sound_pause(seconds: float) -> None:
+    """m-25143472 (PR B): the wait between two readings of the sounds (tests skip it)."""
+    await asyncio.sleep(seconds)
+
+
+async def _mint_sound_srcs(
+    tenant_id: UUID, rows: Sequence[Mapping[str, Any]], known: Mapping[str, str]
+) -> dict[str, str]:
+    """m-25143472 (PR B): the `/r2media` path ▶ plays for each piece video not minted yet
+    (`issue_view_path`, server-side with the session's business, off the event loop);
+    a video without sound gets none, one that cannot be minted "" (no ▶)."""
+    out: dict[str, str] = {}
+    for row in rows:
+        key = str(row.get("key") or "")
+        if not key or key in known or str(row.get("has_audio") or "") == "0":
+            continue
+        try:
+            out[key] = await asyncio.to_thread(issue_view_path, tenant_id, key, "video")
+        except Exception as exc:  # noqa: BLE001 — the row stays, without ▶
+            logger.warning("piece sound path not issued: %s", type(exc).__name__)
+            out[key] = ""
+    return out
+
+
 class CreativeState(rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
@@ -1384,6 +1475,9 @@ class CreativeState(rx.State):
     # -- /brand -------------------------------------------------------------
     kit_loading: bool = False
     kit_error: str = ""
+    # m-25249767: the last `load_brand` could not read the kit — the brand pages show
+    # «Reintentar» instead of empty steps (a save over them would erase the saved kit)
+    kit_load_failed: bool = False
     kit_notice: str = ""
     #: Draft vs. finalized (request 2026-09-08): the `brand_kits` row `load_brand`
     #: reads and `save_kit_form` writes is the ONE finalized copy — there is
@@ -1433,6 +1527,12 @@ class CreativeState(rx.State):
     #: lists themselves stay the newline-joined `kit_*` strings above.
     #: The whole Brand Kit is being saved (`brand_finish.save_brand_kit`).
     kit_saving: bool = False
+    #: The process that set `kit_saving` (`process_token.PROCESS`): a flag from another
+    #: process is a save that died with it, and `load_brand` clears it.
+    _kit_saving_process: str = ""
+    #: The process that last ran `load_brand` for this session: a different one means every
+    #: job this session had running (`_forget_dead_jobs`) died with its process.
+    _process: str = ""
     kit_pill_drafts: dict[str, str] = {key: "" for key in _KIT_PILL_FIELDS}
     #: The one pill being edited in place on ¿Todo correcto? (§ request 2026-09-30):
     #: its list (`_KIT_PILL_FIELDS` key, "" = none), its index and the text so far.
@@ -1998,6 +2098,19 @@ class CreativeState(rx.State):
     #: (`ai_block_vm`). Only with `QUALIFY_CLIP_AI_PARTS` on and «Arma tu video» shown;
     #: kept at once, no «Deshacer». Always a new list.
     clip_ai_parts: list[dict[str, Any]] = []
+    #: m-25112921 (PR A): the Clip's avatars, each `{uid, kind, script, prompt, voice, brand,
+    #: image_key, rights, seconds}` as strings (`clip_avatar_vm.new_entry`); each one's place
+    #: in `clip_sequence` is its token `avatar-plan/<uid>`. Only «Arma tu video» shown and a
+    #: kind of avatar on; `seconds` is the SCREEN's (the bars; never sent). Always a new list.
+    clip_avatars: list[dict[str, str]] = []
+    #: What «Crear» may read of avatars before it asks the server — today's count and cap and
+    #: the brand's own avatar — read once when the timeline mounts, and only with a kind on.
+    _clip_avatar_used: int = 0
+    _clip_avatar_cap: int = 0
+    _clip_avatar_brand_ready: bool = False
+    _clip_avatar_read: bool = False
+    #: the seconds an avatar's bar had when a key began to move it (Escape gives them back)
+    _clip_avatar_secs_before: dict[str, int] = {}
     #: m-25142725: the reference tracks under «Fotos y videos» — each item a block of
     #: «Fotos / Videos / Audios de referencia» (`clip_refs_vm`). Only with the AI parts on;
     #: kept at once, as every change. Always a new list.
@@ -2015,6 +2128,45 @@ class CreativeState(rx.State):
     #: the timeline (its id → [start, end]); every change compares with it, so a reference
     #: follows its part whatever moved it, and never twice.
     _clip_ref_spans: dict[str, list[float]] = {}
+    #: m-25142725 (plegar, Deivid 2026-11-30, question 3 = B): the video being edited has
+    #: its own key (minted the first time it is needed; a new video starts without one),
+    #: and the group «Para la IA» is folded while `_clip_refs_folded_for` holds that key —
+    #: the session's state, per video, never its position, never in the draft, the
+    #: browser or the account. Entering the screen lets it go (it always starts unfolded,
+    #: also on a phone, question 7).
+    _clip_video_key: str = ""
+    _clip_refs_folded_for: str = ""
+    #: despliegue por parte (Deivid, 2026-11-30): while folded, the parts unfolded again
+    #: one by one, by their stable key (`clip_refs_vm.fold_rows`' ``key``)
+    _clip_refs_open: list[str] = []
+    #: m-25143472 (P2=B): what is chosen in «Mostrar a la IA», in order — each
+    #: `{key, kind, origin, source_id, name, thumb, source}`; kept across sources, let go
+    #: when the kind changes, put on the tracks by «Agregar N fotos».
+    clip_ref_pending: list[dict[str, str]] = []
+    #: the source open in the list («¿De dónde?», `clip_refs_vm.SOURCES`; "" = none).
+    clip_ref_source: str = ""
+    #: the last source used this session: it opens by itself next time (§2.4).
+    _clip_ref_last_source: str = ""
+    #: «De tus publicaciones»: the carousel opened to choose its photos (its piece id).
+    clip_ref_piece_open: str = ""
+    #: what the tab said last (the kind changed and the choice was let go, a refusal).
+    clip_ref_tab_note: str = ""
+    #: m-25143472 (PR B): «Audio» · «De tus publicaciones» — the server's rows
+    #: (`load_piece_sounds`, every value text) with `src`, the video's `/r2media` path ▶
+    #: plays; how the list is (`""` never read, "loading", "ready", "failed"); the
+    #: watch's epoch (a newer watch, or the source closed, stops the asking again);
+    #: the paths already minted, by the video's key.
+    clip_ref_sounds: list[dict[str, str]] = []
+    clip_ref_sounds_state: str = ""
+    _clip_ref_sounds_epoch: int = 0
+    _clip_ref_sound_srcs: dict[str, str] = {}
+    #: the business the sounds were read for (code review: another one drops them).
+    _clip_ref_sounds_tenant: str = ""
+    #: the seconds of each owner's own audio uploaded in «De tu dispositivo», by its key,
+    #: when the file said them (the seconds still free under a part count them).
+    _clip_ref_audio_seconds: dict[str, float] = {}
+    #: «Agregar» is cutting the chosen sounds (the button waits).
+    clip_ref_adding: bool = False
     #: ED-06 (m-25026636, PR 7): «Hacer uno parecido» with `QUALIFY_CLIP_AI_PARTS` on — the
     #: reel's plan is on «Arma tu video»'s timeline as blocks (`plan_blocks`), under the
     #: «Video de inspiración» card, instead of «Orden del clip»'s list.
@@ -2061,6 +2213,33 @@ class CreativeState(rx.State):
     #: mounts (`remember_clip_tenant`), so the contract also checks that every AI part's
     #: files are this business's (`malformed_key` / `foreign_key`). Backend-only.
     _clip_session_tenant: str = ""
+    #: m-25188444: what the preview knows of each reel an AI part comes from, by
+    #: `analysis_id` (`reel_wait_provider.guide_entry`: its stored copy's signed path and
+    #: its cuts) — read once per analysis, off the render (`load_clip_ai_guides`), for
+    #: the business in `_clip_ai_guides_tenant`. Backend-only; emptied with the Clip's
+    #: media, so a draft opened again reads its reels again.
+    _clip_ai_guides: dict[str, dict[str, Any]] = {}
+    _clip_ai_guides_tenant: str = ""
+    #: m-25205615 (D9): the seconds an AI part had when the keys of its bars began (by
+    #: block id), so Escape gives them back and the joins are judged when the focus
+    #: leaves the bar, not at each key. Backend-only.
+    _clip_ai_secs_before: dict[str, int] = {}
+    #: m-25205615 (D9, PR 2): the stretch `[start, end]` a created AI part played when the keys
+    #: of its bars began (by block id), for Escape. Backend-only.
+    _clip_ai_trim_before: dict[str, list[float]] = {}
+    #: m-25205615 (PR 2): the made Clip whose AI parts `clip_ai_parts` carry the state of
+    #: (`load_clip_ai_made`; "" = none). Backend-only.
+    _clip_ai_made_clip: str = ""
+    #: m-25205615 (PR 2): why the server did not keep a part's trim, by block id — in the
+    #: owner's words, shown in the part's panel until he trims it again.
+    clip_ai_trim_says: dict[str, str] = {}
+    #: m-25205615 (PR 2): the same refusal, naming the part, at the top of the editor («Parte
+    #: con IA 2: …») — where the owner is when the save fails after he left the part.
+    clip_ai_trim_alert: str = ""
+    #: m-25205615 (PR 2): the blocks whose trim is being saved now (one call each, never two at
+    #: once), and whether the server already said today's changes are spent. Backend-only.
+    _clip_ai_trim_saving: list[str] = []
+    _clip_ai_trim_spent: bool = False
     #: ED-10's one text (legacy, see `clip_text_start`).
     clip_overlay_text: str = ""
     clip_text_place: str = "bottom"
@@ -2236,11 +2415,14 @@ class CreativeState(rx.State):
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
     edit_hashtag_query: str = ""
-    # «Sugerir con IA»: Claude reads the WHOLE caption and proposes a mix of popular,
+    # «Sugerir etiquetas»: Claude reads the WHOLE caption and proposes a mix of popular,
     # niche and local/brand hashtags, grounded in the catalog (`hashtags.caption`).
     ai_hashtags: list[HashtagIdeaVM] = []
     ai_hashtags_loading: bool = False
     ai_hashtags_note: str = ""
+    # Which call of «Sugerir etiquetas» may still land: every new call and every reset of
+    # the suggestions (`_fill_edit_fields`) moves it, so a late answer finds it changed.
+    _ai_hashtags_call: int = 0
     # The CTA field holds several calls to action (`cta_list`); this is the one typed.
     edit_cta_query: str = ""
     # The review decision asks before discarding: "reject" / "regenerate" while the
@@ -2393,7 +2575,7 @@ class CreativeState(rx.State):
 
     @rx.event(background=True)
     async def suggest_hashtags_ai(self):
-        """«Sugerir con IA»: the whole caption to Claude, with the catalog's real tags for
+        """«Sugerir etiquetas»: the whole caption to Claude, with the catalog's real tags for
         its words (and how often they were seen) as grounding."""
         async with self:
             if self.ai_hashtags_loading:
@@ -2404,12 +2586,25 @@ class CreativeState(rx.State):
                 return
             self.ai_hashtags_loading = True
             self.ai_hashtags_note = ""
-        ids = await self._session_ids()
+            self._ai_hashtags_call += 1
+            call = self._ai_hashtags_call
+        try:
+            ids = await self._session_ids()
+        except Exception as exc:  # noqa: BLE001 — the button must never stay stuck
+            logger.warning("caption hashtags: session failed: %s", type(exc).__name__)
+            async with self:
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
+            return
         api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
         if not api_key:
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = "Las sugerencias con IA no están disponibles ahora mismo."
+                if self._ai_hashtags_call == call:
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = "Las sugerencias no están disponibles ahora mismo."
             return
 
         def run() -> list[HashtagIdeaVM]:
@@ -2489,12 +2684,15 @@ class CreativeState(rx.State):
         except Exception as exc:  # noqa: BLE001 — the editor keeps working without it
             logger.warning("caption hashtags failed: %s", type(exc).__name__)
             async with self:
-                self.ai_hashtags_loading = False
-                self.ai_hashtags_note = (
-                    "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
-                )
+                if self._ai_hashtags_call == call:  # else: another text, nothing to say
+                    self.ai_hashtags_loading = False
+                    self.ai_hashtags_note = (
+                        "No se pudieron generar sugerencias ahora. Inténtalo de nuevo."
+                    )
             return
         async with self:
+            if self._ai_hashtags_call != call:  # the owner left this text meanwhile
+                return
             self.ai_hashtags = ideas
             self.ai_hashtags_loading = False
             self.ai_hashtags_note = "" if ideas else "No hubo sugerencias nuevas para este texto."
@@ -3232,8 +3430,10 @@ class CreativeState(rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
-            if self._clip_ai_create_off():
-                return True  # ED-07: AI parts are not created until PR 2 (its reason beside)
+            if self._clip_ai_create_off() or self._clip_blocks_queue_off():
+                return (
+                    True  # the generation queue is off for AI parts or avatars (its reason beside)
+                )
             return self.gen_exhausted != ""
         # UI-2: «Siguiente» waits for the reel's analysis (or for a way forward);
         # ED-13: on «Arma tu video», for texts that can be made (criterion 3)
@@ -3266,6 +3466,8 @@ class CreativeState(rx.State):
             return CAROUSEL_TOO_MANY
         if self.gen_is_last_view and self._clip_refs_over():
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
+        if self.gen_is_last_view and self._clip_blocks_queue_off():
+            return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -4067,8 +4269,16 @@ class CreativeState(rx.State):
         loaded" with nothing actually in state.
         """
         async with self:
+            if self.kit_saving and self._kit_saving_process != PROCESS:
+                self.kit_saving = False  # a save lost with its process; a live one stays
+            if self._process != PROCESS:
+                # Only the brand pages' buttons start these jobs, and every one of those
+                # pages runs this event first: none can be live and unseen here.
+                await self._forget_dead_jobs()
+                self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
+            self.kit_load_failed = False
             self.kit_notice = ""
             already_loaded = self._kit_draft_loaded
         ids = await self._session_ids()
@@ -4076,6 +4286,7 @@ class CreativeState(rx.State):
             async with self:
                 self.kit_loading = False
                 self.kit_error = _NO_SESSION if not self._brand_id else _NO_BRAND
+                self.kit_load_failed = True
             return
         tenant_id, brand_id, _ = ids
         try:
@@ -4090,6 +4301,7 @@ class CreativeState(rx.State):
             async with self:
                 self.kit_loading = False
                 self.kit_error = _DB_ERROR
+                self.kit_load_failed = True
             return
         async with self:
             self.readiness = verdict
@@ -4099,6 +4311,26 @@ class CreativeState(rx.State):
                 self._kit_draft_loaded = True
             self.tone_saved_custom = self.tone_is_custom()
             self.kit_loading = False
+
+    async def _forget_dead_jobs(self) -> None:
+        """A new process: what this session had «busy» (voice analysis, the brief and
+        brandboard reads, the account analysis, the etiquetas' suggestion) died with the
+        old one — and would keep «Guardar» and «Siguiente» disabled for good."""
+        from .brand_avatar_panel import BrandAvatarState
+        from .brand_documents import BrandDocumentState
+        from .creative_wizard_pages import BrandConnectState, BrandWizardState
+        from .voice_lab import VoiceLabState
+
+        # Resetting only returns the screen to idle: nothing here starts or repeats a job.
+        voice = await self.get_state(VoiceLabState)
+        voice.analyzing, voice.analysis_stage, voice.cloning = False, "", False
+        (await self.get_state(BrandWizardState)).detecting_fonts = False
+        (await self.get_state(BrandAvatarState)).working = False
+        docs = await self.get_state(BrandDocumentState)
+        docs.brief_busy, docs.brief_stage, docs.brandboard_busy = False, "", False
+        connect = await self.get_state(BrandConnectState)
+        connect.analyzing = connect.suggesting_hashtags = connect.adding_manual = False
+        connect.discovering, connect.discovery_running = False, ""
 
     @rx.event(background=True)
     async def save_kit_form(self) -> None:
@@ -4228,7 +4460,12 @@ class CreativeState(rx.State):
                 self._settle_stuck_enhance()
             # A part-sheet Back must keep the row mounted for Radix's return focus.
             # All authentication and data reads below still run for this navigation.
-            self.create_loading = not (warm_close or warm_editor)
+            # RF-10 (m-25119468): «Comparar cuentas» on the reels ideas has its own history
+            # step (`?comparar=`); opening, closing or the phone's «atrás» over it is a
+            # `popstate` on the page already loaded — the ideas screen stays mounted (its
+            # side, filters and list), never swapped for «Cargando el generador»
+            warm_ideas = not warm_close and not warm_editor and self._ideas_history_warm()
+            self.create_loading = not (warm_close or warm_editor or warm_ideas)
             self.create_error = ""
             if not warm_editor:
                 # m-25017273: a photo upload the network cut (or a reload) never reached
@@ -4330,9 +4567,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def configure_voice(self) -> rx.event.EventSpec:
-        """The flag's "Configurar voz": «Tu marca» shows «Mejora tu marca (opcional)»
-        first while the voice is still to prepare (`brand_kit_editor.needs_voice`)."""
-        return rx.redirect("/brand/kit")
+        """The flag's "Configurar voz": «Tu marca» with «Voz y tono» offered
+        (`?seccion=voz`, «Ir a «Voz y tono»») and the way back to the generator."""
+        return rx.redirect("/brand/kit?seccion=voz&volver=/create")
 
     def _select_default_route(self) -> None:
         """Preset the accordion on the content type's default route (§6.4: the first
@@ -4879,6 +5116,27 @@ class CreativeState(rx.State):
             and self.create_entered
             and not self.create_loading
             and self.clip_editor_on_screen
+            and identity[1:] == (self._brand_id, self._create_session_id())
+        )
+
+    def _ideas_history_warm(self) -> bool:
+        """RF-10: this `load_create` is a history step of «Ideas para tus reels» on the page
+        already loaded — the same business, the same socket, the ideas on screen and not
+        loading, and the address still the ideas' (`?modo=ideas`; «Comparar cuentas» keeps
+        it on both of its entries): the workspace stays (like `_clip_editor_history_warm`).
+        Another `modo` of /create loads as before (review)."""
+        identity = self._create_loaded_identity
+        try:
+            params = self.router.url.query_parameters
+        except AttributeError:  # no router outside a request (tests)
+            params = {}
+        return bool(
+            len(identity) == 3
+            and all(identity)
+            and self.create_entered
+            and not self.create_loading
+            and self.gen_mode == "discover"
+            and create_mode_from_query(params) == IDEAS_MODE
             and identity[1:] == (self._brand_id, self._create_session_id())
         )
 
@@ -5642,9 +5900,16 @@ class CreativeState(rx.State):
         return IDEAS_BACK_LABEL if self.from_reel_ideas else "Inicio"
 
     @rx.event
-    def exit_create(self) -> rx.event.EventSpec | rx.event.EventHandler:
+    def exit_create(self) -> Any:
         """The head's «‹»: a piece opened from «Ideas para tus reels» goes back to the ideas
-        (the piece stays as it was, like «Atrás»); any other is «Seguir después»."""
+        (the piece stays as it was, like «Atrás»); any other is «Seguir después».
+        m-25205615 (PR 2): leaving the editor saves the trim of a created part first."""
+        saves = self._clip_ai_trim_events()
+        if saves:
+            return [*saves, self._exit_create_core()]
+        return self._exit_create_core()
+
+    def _exit_create_core(self) -> rx.event.EventSpec | rx.event.EventHandler:
         if not self.from_reel_ideas:
             return CreativeState.save_for_later
         self._flush_phrase_drafts()
@@ -5675,8 +5940,10 @@ class CreativeState(rx.State):
         self._clear_clip_notes()
         self.clip_sequence = []
         self.clip_ai_parts = []  # ED-07: a reel's replica has no AI part of its own
+        self._clip_ai_made_clip = ""
         self.clip_refs = []  # m-25142725: …nor references for one
         self._clip_ref_spans = {}
+        self._clip_refs_new_video()
         self.clip_reel_blocks = False  # ED-06: its plan comes as blocks once it is read
         self.clip_reel_cut = ""
         self._clip_left_out_reset()
@@ -5965,6 +6232,9 @@ class CreativeState(rx.State):
             "slide_media": [current.get("photo_key", ""), current.get("ref_key", "")],
             "slide_style": [current.get("guide_key", "")],
             "avatar_refs": [*(i["key"] for i in self.ref_items), self.reference_video_key],
+            # m-25143472: what «Mostrar a la IA» has chosen, by kind
+            "ref_photo": [p["key"] for p in self.clip_ref_pending if p.get("kind") == "photo"],
+            "ref_video": [p["key"] for p in self.clip_ref_pending if p.get("kind") == "video"],
         }
 
     @rx.var
@@ -6251,6 +6521,17 @@ class CreativeState(rx.State):
                 return
             if not self._inspiration_allowed(target):
                 return
+            if target in REF_PICK_TARGETS:
+                # m-25143472 (code review): «Mostrar a la IA» refuses BEFORE importing —
+                # no tracks, another kind shown, or the part full (the foot says it)
+                kind = clip_refs_vm.KIND_OF_TARGET[target]
+                if not self._clip_refs_live() or kind != self.clip_ref_kind:
+                    return
+                known_ref = self.inspiration_hit_keys.get(inspiration_hit_ref(media, choice_id), "")
+                chosen = known_ref and known_ref in self._clip_ref_chosen_keys(kind)
+                if not chosen and self._clip_ref_full_line(kind):
+                    self.clip_ref_tab_note = ""
+                    return
             known = self.inspiration_hit_keys.get(inspiration_hit_ref(media, choice_id), "")
             if known and known in self._inspiration_files:
                 self._clip_cap_begin()  # ED-12 review: its own count, never an earlier one
@@ -6479,6 +6760,16 @@ class CreativeState(rx.State):
             return
         name = self._pickable(source, key, spec[0])
         if name is None:
+            return
+        if target in REF_PICK_TARGETS:
+            # m-25143472: «Mostrar a la IA» — into the choice, never into the Clip's media
+            self._clip_ref_toggle(
+                clip_refs_vm.KIND_OF_TARGET[target],
+                key,
+                name=name,
+                source=source,
+                source_id=self._clip_ref_source_id(source, key),
+            )
             return
         if target in ("part_images", "part_videos"):
             if not self.reel_edit_open:
@@ -6968,16 +7259,37 @@ class CreativeState(rx.State):
             return []
         return [ai_block_vm.token(str(p["uid"])) for p in self.clip_ai_parts]
 
+    def _clip_avatar_on(self) -> bool:
+        """«Avatar» on the Clip's timeline: «Arma tu video» shown and at least one kind of
+        avatar on (its switches, read now as the server reads them — `clip_avatar_kinds`,
+        free). Without it nothing of avatars is read, shown or sent."""
+        return self.clip_editor_shown and any(clip_avatar_kinds().values())
+
+    def _clip_avatar_entries(self) -> list[dict[str, str]]:
+        """The avatars that are on the timeline ([] off the switches)."""
+        if not self.clip_avatars or not self._clip_avatar_on():
+            return []
+        return [dict(e) for e in self.clip_avatars]
+
+    def _clip_avatar_tokens(self) -> list[str]:
+        """The tokens of the avatars on the timeline, in the order the list holds them."""
+        return [clip_avatar_vm.token_of(str(e["uid"])) for e in self._clip_avatar_entries()]
+
+    def _clip_block_tokens(self) -> list[str]:
+        """Every token in the Clip's order that is not a file: the AI parts' and the
+        avatars' (`ai_block_vm.merge_order` places them all alike)."""
+        return [*self._clip_ai_tokens(), *self._clip_avatar_tokens()]
+
     def _clip_order_keys(self) -> list[str]:
         """The Clip's whole order — its files as `_clip_strip` orders them, each AI part's
-        token in its place (`ai_block_vm.merge_order`). Without AI parts: the strip's keys,
-        exactly as before ED-07."""
+        and avatar's token in its place (`ai_block_vm.merge_order`). Without either: the
+        strip's keys, exactly as before ED-07."""
         files = [item["key"] for item in self._clip_strip()]
-        return ai_block_vm.merge_order(files, self.clip_sequence, self._clip_ai_tokens())
+        return ai_block_vm.merge_order(files, self.clip_sequence, self._clip_block_tokens())
 
     def _clip_keep_ai_order(self, keys: list[str]) -> list[str]:
-        """`keys` (files only) with the AI parts' tokens kept in their places."""
-        return ai_block_vm.merge_order(keys, self.clip_sequence, self._clip_ai_tokens())
+        """`keys` (files only) with the AI parts' and avatars' tokens kept in their places."""
+        return ai_block_vm.merge_order(keys, self.clip_sequence, self._clip_block_tokens())
 
     def _clip_ai_index(self, block_id: str) -> int:
         """The place in `clip_ai_parts` of the AI part `block_id` names (-1 = none)."""
@@ -7014,10 +7326,17 @@ class CreativeState(rx.State):
             i.get("source") == "catalog" for i in self.clip_images
         )
 
-    def _clip_ai_poster(self, plan: Mapping[str, Any], entry: int = -1) -> str:
+    def _clip_ai_poster(
+        self,
+        plan: Mapping[str, Any],
+        entry: int = -1,
+        *,
+        blocks: Mapping[str, str] | None = None,
+    ) -> str:
         """The AI part's poster before it is made (design §2): the first photo under it on
         «Fotos de referencia» (m-25142725), else the Clip's first — a backend path the
-        screen already holds ("" = the block's icon)."""
+        screen already holds ("" = the block's icon). `blocks`: `_clip_block_thumbs()`
+        when the caller already has it (m-25188444 review: one read per sequence)."""
         keys = [str(k) for k in plan.get("clip_image_keys") or ()]
         if entry >= 0 and self.clip_refs:
             plan_now = self._clip_refs_plan()
@@ -7029,7 +7348,8 @@ class CreativeState(rx.State):
         if not keys:
             return ""
         key = keys[0]
-        shown = self._clip_block_thumbs().get(key) or self.piece_views.get(key, "")
+        thumbs = self._clip_block_thumbs() if blocks is None else blocks
+        shown = thumbs.get(key) or self.piece_views.get(key, "")
         if shown:
             return str(shown)
         return clip_editor_vm.upload_path(key) if upload_served(key) else ""
@@ -7048,19 +7368,170 @@ class CreativeState(rx.State):
             # review: the files can't be checked without the session's business (read
             # when the timeline mounts) — never skipped in silence: «quítala y agrégala»
             return [ai_block_vm.no_business_problem()]
-        return ai_block_vm.preflight_problems(
-            self._clip_ai_segments(),
+        found = ai_block_vm.preflight_problems(
+            # m-25112921: the server checks the AI parts without the avatars' placeholders
+            [
+                s
+                for s in self._clip_ai_segments()
+                if not clip_avatar_vm.is_placeholder(str(s.get("key") or ""))
+            ],
             ai_block_vm.plans(self.clip_ai_parts, references=True),
+            other_ai_children=len(self._clip_avatar_entries()),  # m-25112921: they count
             tenant_id=self._clip_session_tenant,
         )
+        # m-25205615 (PR 2): a created part plays what its trim keeps (half seconds), never its
+        # plan's whole seconds — its block's length is not a mismatch
+        trimmed = tuple(
+            f"segments[{at}]"
+            for at, bid in enumerate(clip_joins_vm.segment_ids(self._clip_tl_media()))
+            if ai_block_vm.is_token(bid) and self._clip_ai_trim(bid) is not None
+        )
+        return [
+            p
+            for p in found
+            if not (p["code"] == "ai_part_length_mismatch" and p["field"].startswith(trimmed))
+        ]
 
     @rx.event
-    async def remember_clip_tenant(self) -> None:
+    async def remember_clip_tenant(self) -> list[rx.event.EventSpec]:
         """The session's business for the AI parts' file checks — read here, on the
-        server, never from the browser (mounted with the timeline)."""
+        server, never from the browser (mounted with the timeline). m-25112921: with a kind
+        of avatar on, today's avatar count is read once after it; with none, nothing."""
         auth = await self.get_state(AuthState)
         tenant = tenant_uuid(auth.session_tenant_id)
         self._clip_session_tenant = str(tenant) if tenant is not None else ""
+        return [CreativeState.load_clip_avatar_reads] if self._clip_avatar_on() else []
+
+    # -- m-25188444: what an AI part not made yet shows in the preview -------------------
+
+    def _clip_ai_reels(self) -> list[dict[str, Any]]:
+        """The AI parts' plans when they are on the timeline ([] off the switches)."""
+        if not self._clip_ai_tokens():
+            return []
+        return [dict(p.get("plan") or {}) for p in self.clip_ai_parts]
+
+    @rx.var
+    def clip_ai_guide_key(self) -> str:
+        """m-25188444: the hidden guide reader's React key — the reels the AI parts come
+        from — so laying a reel's plan, opening the editor again or a part that now
+        comes from another reel mounts it again (`load_clip_ai_guides`). "" = none."""
+        ids = {
+            str(plan.get("analysis_id") or "")
+            for plan in self._clip_ai_reels()
+            if plan.get("shot_indexes")
+        }
+        return "|".join(sorted(ids - {""}))
+
+    @rx.event
+    async def load_clip_ai_guides(self) -> None:
+        """m-25188444: reads, on the server and off the render, each reel an AI part
+        comes from that the preview does not know yet (`reel_wait_provider
+        .ai_part_guides`: one `get_analysis` per analysis, in a thread) for the session's
+        own business. The preview reads only what is kept here (`_clip_ai_guide`).
+
+        A read that fails is NOT retried here: the parts show their description until
+        the reader mounts again (`clip_ai_guide_key` changes, or the editor opens
+        again) — never a loop against a database that is down."""
+        plans = self._clip_ai_reels()
+        wanted = {
+            str(plan.get("analysis_id") or "") for plan in plans if plan.get("shot_indexes")
+        } - {""}
+        if not wanted:
+            return
+        try:
+            tenant_id = await self._clip_preview_tenant()
+        except Exception as exc:  # noqa: BLE001 — a guide is not worth failing the step
+            logger.warning("ai part guides tenant not read: %s", type(exc).__name__)
+            return
+        if tenant_id is None:
+            self._clip_ai_guides, self._clip_ai_guides_tenant = {}, ""
+            return
+        same = self._clip_ai_guides_tenant == str(tenant_id)
+        cache = dict(self._clip_ai_guides) if same else {}
+        try:
+            _guides, kept = await asyncio.to_thread(
+                reel_wait_provider.ai_part_guides, tenant_id, plans, cache
+            )
+        except Exception as exc:  # noqa: BLE001 — no guide: the preview shows the description
+            logger.warning("ai part guides not read: %s", type(exc).__name__)
+            return
+        self._clip_ai_guides = {k: v for k, v in kept.items() if k in wanted}
+        self._clip_ai_guides_tenant = str(tenant_id)
+
+    def _clip_ai_guide(self, plan: Mapping[str, Any]) -> tuple[str, float, float]:
+        """The reel's stretch of an AI part as already read (`("", 0, 0)` = none) —
+        only what was read for the session's own business (review)."""
+        tenant = self._clip_ai_guides_tenant
+        if not tenant or tenant != self._clip_session_tenant:
+            return ("", 0.0, 0.0)
+        entry = self._clip_ai_guides.get(str(plan.get("analysis_id") or ""))
+        if not entry:
+            return ("", 0.0, 0.0)
+        return reel_wait_provider.guide_of(entry, [int(i) for i in plan.get("shot_indexes") or ()])
+
+    def _clip_picture(self, key: str, blocks: Mapping[str, str]) -> str:
+        """A picture of `key` the screen already holds (`blocks` =
+        `_clip_block_thumbs()`), a backend path ("" = none) — never a new read."""
+        shown = blocks.get(key) or self.piece_views.get(key, "") or self._clip_posters.get(key, "")
+        if shown:
+            return str(shown)
+        if clip_refs_vm.kind_of_key(key) == "photo" and upload_served(key):
+            return clip_editor_vm.upload_path(key)
+        return ""
+
+    def _clip_backdrop_ctx(self, blocks: Mapping[str, str]) -> dict[str, Any]:
+        """What every AI part's backdrop reads, computed ONCE per sequence (review): the
+        blocks' pictures, the references, each one's first picture, those without one,
+        the contract's plan and the video's length."""
+        refs = [dict(i) for i in self.clip_refs]
+        first_pic = {
+            str(i.get("uid")): self._clip_picture(str((i.get("keys") or [""])[0]), blocks)
+            for i in refs
+            if i.get("keys")
+        }
+        return {
+            "blocks": blocks,
+            "refs": refs,
+            "first_pic": first_pic,
+            "skip": {uid for uid, pic in first_pic.items() if not pic},
+            "plan": self._clip_refs_plan() if refs else {},
+            "total": self._clip_refs_total() if refs else 0.0,
+        }
+
+    def _clip_ai_backdrop(
+        self, plan: Mapping[str, Any], entry: int, ctx: Mapping[str, Any] | None = None
+    ) -> str:
+        """m-25188444 D9 (Deivid, 2026-11-30): what sits, dimmed and still, behind an AI
+        part's description — the picture of its first reference
+        (`clip_refs_vm.first_reference`: a photo, or a video's poster; a video the screen
+        has no picture for is passed over like an audio), else the product's photo (its
+        block «De tu producto», else the plan's or the Clip's photos, as the poster of
+        today), else "" (the dark card). `ctx` is `_clip_backdrop_ctx` (built here when
+        not given). `_clip_ai_poster` stays as it is."""
+        if ctx is None:
+            ctx = self._clip_backdrop_ctx(self._clip_block_thumbs())
+        blocks = ctx["blocks"]
+        refs = ctx["refs"]
+        if refs:
+            first_pic = ctx["first_pic"]
+            uid = clip_refs_vm.first_reference(
+                ctx["plan"], refs, entry, ctx["total"], skip=ctx["skip"]
+            )
+            if uid:
+                return first_pic[uid]
+            for item in refs:
+                if item.get("origin") == "product":
+                    for key in item.get("keys") or ():
+                        pic = self._clip_picture(str(key), blocks)
+                        if pic:
+                            return pic
+        keys = [str(k) for k in plan.get("clip_image_keys") or ()]
+        keys += [str(i["key"]) for i in self.clip_images]
+        for key in keys:
+            pic = self._clip_picture(key, blocks)
+            if pic:
+                return pic
+        return ""
 
     def _clip_ai_number(self, block_id: str) -> int:
         """«Parte con IA n»'s n of `block_id` on the timeline now (0 = not there)."""
@@ -7076,7 +7547,7 @@ class CreativeState(rx.State):
         if not self._clip_ai_on():
             return []
         segments = self._clip_ai_segments()
-        if ai_block_vm.add_reason(segments):
+        if ai_block_vm.add_reason(segments, avatars=len(self._clip_avatar_entries())):
             return []
         media = self._clip_tl_media()
         at = clip_editor_vm.index_after_playhead(media, self.clip_edit_playhead)
@@ -7132,6 +7603,307 @@ class CreativeState(rx.State):
             self._clip_with_gone(removed or ai_block_vm.removed_line(number), gone)
         )
         return self._clip_removed(track, place)
+
+    # -- m-25112921 (PR A): the avatar blocks on the track -------------------------------
+
+    def _clip_avatar_index(self, block_id: str) -> int:
+        """The place in `clip_avatars` of the avatar `block_id` names (-1 = none)."""
+        uid = clip_avatar_vm.token_uid(block_id)
+        if not uid:
+            return -1
+        return next((n for n, e in enumerate(self.clip_avatars) if e.get("uid") == uid), -1)
+
+    def _clip_avatar_entry(self, block_id: str) -> dict[str, str]:
+        at = self._clip_avatar_index(block_id)
+        return dict(self.clip_avatars[at]) if at >= 0 and self._clip_avatar_on() else {}
+
+    def _clip_avatar_put(self, block_id: str, entry: dict[str, str]) -> None:
+        at = self._clip_avatar_index(block_id)
+        if at < 0:
+            return
+        entries = [dict(e) for e in self.clip_avatars]
+        entries[at] = entry
+        self.clip_avatars = entries
+
+    def _clip_avatar_number(self, block_id: str) -> int:
+        """«Avatar n»'s n of `block_id` on the timeline now (0 = not there)."""
+        item = next((m for m in self._clip_tl_media() if m["id"] == block_id), None)
+        return int(item.get("avatar_n") or 0) if item else 0  # type: ignore[call-overload]
+
+    def _clip_avatar_add_off(self) -> str:
+        """Why «Agregar → Avatar» is off ("" = on), before any refusal."""
+        enabled = clip_avatar_kinds()
+        segments = self._clip_ai_segments() if self._clip_local() else []
+        total = ai_block_vm.laid_seconds(segments) if segments else 0.0
+        return clip_avatar_vm.add_off_reason(
+            enabled,
+            count=len(self.clip_avatars),
+            children=len(self._clip_ai_tokens()) + len(self.clip_avatars),
+            blocks=len(segments),
+            room_s=int(60.0 - total + 1e-6),
+            used=self._clip_avatar_used,
+            cap=self._clip_avatar_cap,
+            read=self._clip_avatar_read,
+        )
+
+    def _clip_add_avatar(self) -> list[Any]:
+        """«Agregar → Avatar»: a block goes on the track at the marker — after the block
+        under it —, with 5 s (the estimate of its text once it has one), and its panel opens.
+        Nothing is paid or created: it is made at «Crear». Off, the note above «Agregar»
+        says why (`clip_tl_add_note`)."""
+        if not self._clip_avatar_on() or self._clip_avatar_add_off():
+            return []
+        kind = next((k for k, on in clip_avatar_kinds().items() if on), clip_avatar_vm.PRESENTER)
+        entry = clip_avatar_vm.new_entry(self.clip_avatars, kind)
+        block = clip_avatar_vm.token_of(entry["uid"])
+        media = self._clip_tl_media()
+        at = clip_editor_vm.index_after_playhead(media, self.clip_edit_playhead)
+        before = self._clip_edit_snapshot()
+        self.clip_sequence = ai_block_vm.place_token(self._clip_order_keys(), media, at, block)
+        self.clip_avatars = [*self.clip_avatars, entry]
+        self._clip_edit_changed(before)
+        events: list[Any] = list(self._clip_choose(block))
+        placed = self._clip_tl_media()
+        spot = next((n for n, m in enumerate(placed) if m["id"] == block), len(placed))
+        self.clip_edit_playhead = clip_editor_vm.block_start(placed, spot)
+        events.append(rx.call_script(clip_editor_vm.jump_script(self.clip_edit_playhead)))
+        events.append(rx.call_script(clip_avatar_vm.focus_script_field()))
+        self._clip_say(clip_avatar_vm.ADDED_LINE)
+        return events
+
+    def _clip_remove_avatar(self, block_id: str) -> list[Any]:
+        """«Quitar» on an avatar: its block and its entry go; a text or an effect stuck to
+        it follows as with any block; the join into it goes."""
+        at = self._clip_avatar_index(block_id)
+        if at < 0:
+            return []
+        track, place = self._clip_track_place(block_id)
+        number = self._clip_avatar_number(block_id)
+        before = self._clip_edit_snapshot()
+        self.clip_avatars = [e for n, e in enumerate(self.clip_avatars) if n != at]
+        self.clip_sequence = [k for k in self.clip_sequence if k != block_id]
+        self._clip_avatar_secs_before.pop(block_id, None)
+        self._clip_keep_joins(
+            clip_joins_vm.clean_joins(self.clip_block_joins, self._clip_tl_media())
+        )
+        self._clip_fit_overlays()
+        gone = self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self.clip_edit_notice = self._clip_with_follow(
+            self._clip_with_gone(clip_avatar_vm.REMOVED_LINE.format(n=number), gone)
+        )
+        return self._clip_removed(track, place)
+
+    def _clip_avatar_set_seconds(
+        self, block: str, seconds: int, *, side: str = "", say: bool = True
+    ) -> bool:
+        """The ONE way an avatar's seconds on the track change (its two bars and the keys):
+        1 to 30 s and what the video's 60 s leave. The seconds are the SCREEN's — the server
+        takes none; they are the time the avatar has to speak and how much text fits. With a
+        text the block lasts what the text lasts (`block_seconds`), whatever these say."""
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return False
+        current = clip_avatar_vm.seconds_of(entry)
+        total = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        top = clip_avatar_vm.max_seconds(
+            current, total, block_s=clip_avatar_vm.block_seconds(entry)
+        )
+        seconds = min(clip_avatar_vm.clamp_seconds(seconds), top)
+        before = self._clip_edit_snapshot()
+        self._clip_avatar_put(block, {**entry, "seconds": str(seconds)})
+        said = self._clip_ai_fit_joins(block, side, seconds) if side else []
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        if say:
+            line = clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_avatar_handle(self, block: str, what: str, number: float) -> None:
+        """A bar of an avatar (`drop_clip_block`, from `assets/timeline-drag.js`): both bars
+        set the block's whole seconds. Released at `number` ("start" / "end"), a key (`step`),
+        Escape (`undo`) or the focus leaving the bar (`settle-…`)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry or not math.isfinite(number):
+            return
+        seconds = clip_avatar_vm.seconds_of(entry)
+        if what in ai_block_vm.HANDLE_RELEASE:
+            self._clip_avatar_secs_before.pop(block, None)
+            self._clip_avatar_set_seconds(block, round(number), side=what)
+        elif what == ai_block_vm.HANDLE_STEP:
+            self._clip_avatar_secs_before.setdefault(block, seconds)
+            self._clip_avatar_set_seconds(block, round(number), say=False)
+        elif what == ai_block_vm.HANDLE_UNDO:
+            back = self._clip_avatar_secs_before.pop(block, None)
+            if back is not None and back != seconds:
+                self._clip_avatar_set_seconds(block, back)
+        elif what in ai_block_vm.HANDLE_SETTLE:
+            began = self._clip_avatar_secs_before.pop(block, None)
+            before = self._clip_edit_snapshot()
+            said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], seconds)
+            if said:
+                self._clip_edit_changed(before)
+            line = (
+                [clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)]
+                if began not in (None, seconds)
+                else []
+            )
+            if line or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*line, *said]))
+
+    @rx.event
+    def set_clip_avatar_script(self, block: str, text: str) -> None:
+        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling; a new
+        block that has no text yet takes its estimate as its seconds (never one it already
+        has: the owner may have stretched it)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        words = str(text or "")[: clip_avatar_vm.MAX_SECONDS * clip_avatar_vm.CHARS_PER_SECOND * 2]
+        if words == entry.get("script", ""):
+            return
+        self._clip_notice_done()
+        grown = {**entry, "script": words}
+        if (
+            not entry.get("script", "").strip()
+            and words.strip()
+            and entry.get("seconds") == str(clip_avatar_vm.SECONDS_DEFAULT)
+        ):
+            grown["seconds"] = str(clip_avatar_vm.start_seconds(words))
+        self._clip_avatar_put(block, grown)
+
+    @rx.event
+    def set_clip_avatar_field(self, block: str, field: str, value: str) -> None:
+        """«¿Cómo es tu presentador?» and the kind of avatar (an animated one is always the
+        brand's in this PR: no checkbox, no upload)."""
+        entry = self._clip_avatar_entry(block)
+        if not entry or field not in ("prompt", "kind"):
+            return
+        value = str(value or "")
+        if field == "kind" and not clip_avatar_kinds().get(value):
+            return  # an unknown kind, or one whose switch is off
+        self._clip_notice_done()
+        self._clip_avatar_put(block, {**entry, field: value[:400]})
+
+    @rx.event
+    def step_clip_avatar_seconds(self, delta: int) -> None:
+        """«− 1 s» / «+ 1 s» of the chosen avatar's panel: the time it has to speak."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        step = 1 if int(delta) > 0 else -1
+        self._clip_avatar_secs_before.pop(block, None)
+        self._clip_avatar_set_seconds(block, clip_avatar_vm.seconds_of(entry) + step, side="end")
+
+    @rx.event
+    def give_clip_avatar_seconds(self) -> None:
+        """«Darle {E} s» of the long-text warning: the time becomes what the text lasts,
+        inside 30 s and what the video's 60 s leave."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return
+        total = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        give = clip_avatar_vm.give_seconds(entry, total)
+        if give:
+            self._clip_avatar_secs_before.pop(block, None)
+            self._clip_avatar_set_seconds(block, give, side="end")
+
+    @rx.event
+    def choose_clip_avatar(self, uid: str) -> list[Any]:
+        """The reason of «Crear» names an avatar: tapping it chooses that block."""
+        block = clip_avatar_vm.token_of(str(uid))
+        if self._clip_avatar_index(block) < 0:
+            return []
+        return list(self._clip_choose(block))
+
+    @rx.event(background=True)
+    async def load_clip_avatar_reads(self) -> None:
+        """What «Agregar → Avatar» and «Crear» know of today's avatars (count, cap, the
+        brand's own): read ONCE, free, and only with a kind of avatar on — with the switches
+        off nothing is read (`clip_avatar_reads` returns before touching the database)."""
+        async with self:
+            if not self._clip_avatar_on():
+                return
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        tenant_id, brand_id, _ = ids
+        reads = await asyncio.to_thread(clip_avatar_reads, tenant_id, brand_id)
+        async with self:
+            self._clip_avatar_used = reads.used
+            self._clip_avatar_cap = reads.cap
+            self._clip_avatar_brand_ready = reads.brand_ready
+            self._clip_avatar_read = reads.read
+
+    def _clip_avatar_placements(self) -> list[dict[str, Any]]:
+        """The avatars for «Crear»: `ClipAvatarPlacement`'s fields in the timeline's order,
+        each with the owner's stretches before it ([] without avatars on the timeline)."""
+        entries = self._clip_avatar_entries()
+        if not entries:
+            return []
+        _owner, places = clip_avatar_vm.split_segments(self._clip_edit_recipe().segments)
+        return clip_avatar_vm.placements(entries, places)
+
+    def _clip_avatar_effects(self) -> list[Any]:
+        return list(self._clip_edit_recipe().effects)
+
+    def _clip_avatar_problem(self) -> tuple[str, str]:
+        """Why «Crear» cannot take the avatars yet — `(words, uid)`: the rules the server
+        checks before it writes anything, said first and in its words ("" = none)."""
+        entries = self._clip_avatar_entries()
+        if not entries:
+            return "", ""
+        # each avatar's number on the track: the reasons name it, and tapping one chooses it
+        numbers = {
+            str(m["avatar"]): int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
+            for m in self._clip_tl_media()
+            if m.get("kind") == clip_avatar_vm.KIND
+        }
+        for entry in entries:
+            uid = str(entry["uid"])
+            if not str(entry.get("script") or "").strip():
+                return f"Escribe lo que dirá el avatar {numbers.get(uid, 1)}.", uid
+        recipe = self._clip_edit_recipe()
+        segments = tuple(recipe.segments)
+        ai_plans = ai_block_vm.plans(self.clip_ai_parts, references=True)
+        return clip_avatar_vm.track_problem(
+            entries,
+            segments,
+            self._clip_avatar_effects(),
+            enabled=clip_avatar_kinds(),
+            brand_ready=self._clip_avatar_brand_ready,
+            used=self._clip_avatar_used,
+            cap=self._clip_avatar_cap,
+            read=self._clip_avatar_read,
+            ai_parts=bool(self._clip_ai_tokens()),
+            extend_after=clip_avatar_vm.extend_follows_avatar(
+                [{"key": s.key} for s in segments], ai_plans
+            ),
+            numbers=numbers,
+        )
+
+    @rx.var
+    def clip_avatar_problem_uid(self) -> str:
+        """The avatar «Crear»'s reason is about ("" = none, or not about one): the reason's
+        button chooses that block (`choose_clip_avatar`)."""
+        if not self.clip_avatars or not self._clip_avatar_on():
+            return ""
+        words, tone = self._clip_edit_problem()
+        if not words or tone != "warn":
+            return ""
+        found = self._clip_avatar_problem()
+        return found[1] if found[0] == words else ""
+
+    def _clip_blocks_queue_off(self) -> str:
+        """Why «Crear» is off with AI parts or avatars on the timeline while the generation
+        queue is off ("" = it is not): with the queue off the server would make and charge
+        them inline, so nothing is sent — the same words as `submit_parts_brief`."""
+        blocks = bool(self._clip_ai_tokens()) or bool(self._clip_avatar_entries())
+        return QUEUE_OFF_TEXT if blocks and not parts_queue_on() else ""
 
     # -- ED-06 m-25026636 (PR 7): the plan's blocks on the track ----------------------
 
@@ -7203,6 +7975,7 @@ class CreativeState(rx.State):
         self.clip_videos = [v for v in self.clip_videos if v.get("source") != "reel"]
         self.clip_sequence = []
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
         self._clip_keep_joins({})
         self.clip_reel_blocks = True
         self.clip_edit_block = ""
@@ -7281,7 +8054,9 @@ class CreativeState(rx.State):
             self._clip_idea_track()
         except ValidationError:
             return editor_idea_vm.TRACK_NOT_READY
-        cap = ai_block_vm.add_reason(self._clip_ai_segments())
+        cap = ai_block_vm.add_reason(
+            self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+        )
         if cap:
             return cap
         # the same test the proposal applies to what it sends (`clean_story`)
@@ -7392,7 +8167,18 @@ class CreativeState(rx.State):
         - Opened without one («Editar», a reload): its word is dropped (`replaceState`)
           before the step's own entry is written, which then never inherits `qBloque`.
 
-        Nothing open: `step` as it was."""
+        Nothing open: `step` as it was.
+
+        m-25205615 (PR 2): a step change also leaves the created parts — their trim is saved
+        first (`_clip_ai_trim_events`), whether or not the general panel is open."""
+        saves = self._clip_ai_trim_events()
+        moved = self._clip_general_leave_step_core(step, old=old)
+        if not saves:
+            return moved
+        return [*saves, *(moved if isinstance(moved, list) else [moved])]
+
+    def _clip_general_leave_step_core(self, step: rx.event.EventSpec, *, old: int) -> Any:
+        """`_clip_general_leave_step` without the saves."""
         if not self.clip_general_open:
             return step
         addressed = self._clip_general_addressed
@@ -7416,7 +8202,93 @@ class CreativeState(rx.State):
         """«Parte con IA» off in «Agregar»: 8 blocks, 6 AI parts or 60 s already."""
         if not self._clip_ai_on():
             return True
-        return ai_block_vm.add_reason(self._clip_ai_segments()) != ""
+        return (
+            ai_block_vm.add_reason(
+                self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+            )
+            != ""
+        )
+
+    @rx.var
+    def clip_seconds_bars_on(self) -> bool:
+        """The timeline draws seconds bars: AI parts on, or a kind of avatar on."""
+        return self._clip_ai_on() or self._clip_avatar_on()
+
+    @rx.var
+    def clip_avatar_add_off(self) -> bool:
+        """«Agregar → Avatar» off: both kinds «Próximamente», or what `clip_tl_add_note` says
+        (3 on this video, today's cap, 6 children of IA, 8 blocks, 60 s)."""
+        if not self.clip_editor_shown or not any(clip_avatar_kinds().values()):
+            return True
+        return self._clip_avatar_add_off() != ""
+
+    @rx.var
+    def clip_avatar_soon(self) -> str:
+        """«Próximamente», beside «Avatar», while no kind of avatar is switched on."""
+        if self.clip_editor_shown and not any(clip_avatar_kinds().values()):
+            return clip_avatar_vm.SOON
+        return ""
+
+    @rx.var
+    def clip_avatar_chosen(self) -> dict[str, str]:
+        """The chosen avatar's panel ({} when the chosen block is not one): its text with
+        what fits in its seconds, the warning when the text lasts longer, and its who."""
+        block = self.clip_edit_block
+        entry = self._clip_avatar_entry(block)
+        if not entry:
+            return {}
+        seconds = clip_avatar_vm.seconds_of(entry)
+        script = str(entry.get("script") or "")
+        need = clip_avatar_vm.estimate(script)
+        long_text = bool(script.strip()) and need > seconds
+        kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
+        enabled = clip_avatar_kinds()
+        give = (
+            clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
+            if long_text
+            else 0
+        )
+        plus_why = clip_avatar_vm.plus_why(
+            seconds,
+            ai_block_vm.laid_seconds(self._clip_ai_segments()),
+            block_s=clip_avatar_vm.block_seconds(entry),
+        )
+        return {
+            "id": block,
+            "name": clip_avatar_vm.name_of(self._clip_avatar_number(block)),
+            "script": script,
+            "key": f"{block}-{kind}",
+            "seconds": str(seconds),
+            "seconds_text": f"{seconds} s",
+            "fit": clip_avatar_vm.fit_line(seconds),
+            "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            "long": clip_avatar_vm.long_line(need) if long_text else "",
+            "give": str(give) if give else "",
+            "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
+            # the buttons off say why, in sight (`aria-describedby`): 1 s, 30 s or the 60 s
+            "minus_off": "1" if seconds <= clip_avatar_vm.SECONDS_MIN else "",
+            "plus_off": "1" if plus_why else "",
+            "step_why": (
+                clip_avatar_vm.MIN_LINE if seconds <= clip_avatar_vm.SECONDS_MIN else plus_why
+            ),
+            "not_created": clip_avatar_vm.NOT_CREATED_LINE,
+            "kind": kind,
+            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
+            "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
+            "prompt": str(entry.get("prompt") or ""),
+            "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
+            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
+            "brand_ready": "1" if self._clip_avatar_brand_ready else "",
+        }
+
+    @rx.var
+    def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
+        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        entry = self._clip_avatar_entry(self.clip_edit_block)
+        if not entry:
+            return []
+        kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
+        return clip_avatar_vm.kind_rows(clip_avatar_kinds(), kind)
 
     @rx.var
     def clip_ai_chosen(self) -> dict[str, str]:
@@ -7454,8 +8326,8 @@ class CreativeState(rx.State):
             previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
             renews=self.creations_renews,
         )
-        if not ai_block_vm.AI_CREATE_BUILT:
-            try_reason = ai_block_vm.TRY_OFF_LINE  # PR 2: nothing is created yet
+        if not ai_block_vm.AI_TRY_BUILT:
+            try_reason = ai_block_vm.TRY_OFF_LINE  # the free try of one part: not wired yet
         refs_problem = clip_refs_vm.part_problem(self._clip_refs_plan(), entry_at)
         return {
             "id": block,
@@ -7495,6 +8367,16 @@ class CreativeState(rx.State):
             "try_reason": try_reason,
             "problem": " ".join(problems),
         }
+
+    @rx.var
+    def clip_ai_trim_panel(self) -> dict[str, str]:
+        """m-25205615 (D9, PR 2): the chosen AI part's trim panel once it is created — «Qué
+        parte del video usar», «Correr», «Empieza», «Termina» and the free-of-charge notice
+        ({} = a part not created, or none chosen: the panel is the seconds' one)."""
+        block = self.clip_edit_block
+        if not block or not ai_block_vm.is_token(block) or not self._clip_ai_on():
+            return {}
+        return self._clip_ai_trim_panel(block)
 
     @rx.var
     def clip_ai_options(self) -> list[dict[str, str]]:
@@ -7552,8 +8434,21 @@ class CreativeState(rx.State):
             return
         number = self._clip_ai_number(block)
         self._clip_notice_done()
+        before = self._clip_refs_plan()
         self._clip_ai_put(block, ai_block_vm.with_owner_mode(self._clip_ai_plan(block), mode))
-        self.clip_edit_notice = ai_block_vm.mode_line(number, mode)
+        self.clip_edit_notice = self._clip_mode_said(ai_block_vm.mode_line(number, mode), before)
+
+    def _clip_mode_said(self, line: str, before: Mapping[str, Any]) -> str:
+        """The mode's own line, then (m-25142725, plegar §3) a video or audio of the part
+        no longer used — after that line without saying the way twice (UX review)."""
+        ignored = clip_refs_vm.mode_ignored_line(
+            self.clip_refs,
+            before,
+            self._clip_refs_plan(),
+            self._clip_refs_total(),
+            short=bool(line),
+        )
+        return f"{line} {ignored}" if line and ignored else line or ignored
 
     @rx.event
     def set_clip_ai_description(self, block: str, text: str) -> None:
@@ -7587,16 +8482,723 @@ class CreativeState(rx.State):
         step = 1 if int(delta) > 0 else -1
         if (step > 0 and row["plus_reason"]) or (step < 0 and row["minus_reason"]):
             return
+        self._clip_ai_secs_before.pop(block, None)
+        self._clip_ai_set_seconds(block, int(row["seconds"]) + step, side="end")
+
+    def _clip_ai_set_seconds(
+        self,
+        block: str,
+        seconds: int,
+        *,
+        side: str = "",
+        handles: bool = False,
+        say: bool = True,
+    ) -> bool:
+        """The ONE way the whole seconds of an AI part change (m-25205615): «− 1 s» /
+        «+ 1 s» of its panel and the two bars of the timeline both come here. Kept inside
+        1 s and the most it may last now (10 s, or what the video's 60 s leave); the texts
+        and effects past the new end come in; the references and what comes after follow.
+        `side` ("start" / "end"): the joins are judged now — the one on that side goes
+        to «Corte» first when a transition no longer fits; "" leaves them (the keys of a
+        bar: they are judged when the focus leaves it). `handles`: the change comes from a
+        bar — refused for a part already created — and says the bars' live line; `say`
+        False leaves the live line alone (the keys: it is said when the focus leaves)."""
         plan = self._clip_ai_plan(block)
-        seconds = ai_block_vm.clamp_seconds(int(row["seconds"]) + step)
+        if not plan or (handles and not ai_block_vm.seconds_editable(self._clip_ai_state(block))):
+            return False
+        current = ai_block_vm.clamp_seconds(plan.get("seconds"))
+        top = ai_block_vm.max_seconds(current, ai_block_vm.laid_seconds(self._clip_ai_segments()))
+        seconds = min(ai_block_vm.clamp_seconds(seconds), top)
         before = self._clip_edit_snapshot()
         self._clip_ai_put(block, ai_block_vm.with_seconds(plan, seconds))
+        said = self._clip_ai_fit_joins(block, side, seconds) if side else []
         self._clip_fit_overlays()
         self._clip_effects_follow()
         self._clip_edit_changed(before)
-        self.clip_edit_notice = self._clip_with_follow(
-            ai_block_vm.seconds_line(self._clip_ai_number(block), seconds)
+        if not say:
+            return True
+        number = self._clip_ai_number(block)
+        line = (
+            self._clip_ai_handles_line(block, seconds)
+            if handles
+            else ai_block_vm.seconds_line(number, seconds)
         )
+        self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_ai_state(self, block_id: str) -> str:
+        """The creation state of the AI part `block_id` names ("" = not created). A part of
+        a made Clip carries its `PartState` here (`load_clip_ai_made`)."""
+        at = self._clip_ai_index(block_id)
+        return str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+
+    # -- m-25205615 (D9, PR 2): the trim of a part already created -------------------------
+    #
+    # The bars (½ s), the centre of the block (desktop) and the panel's buttons (phone) change
+    # the stretch the part plays, on the screen only: the owner sees it at once (the live layer
+    # of `assets/timeline-drag.js`, the preview). It is SAVED once, with the final stretch,
+    # when the owner leaves the part (`save_clip_ai_trim`): another block chosen, the panel
+    # closed, the next step or the editor left — never at each step, so ten adjustments are
+    # one of the day's 10 changes. A reload before leaving loses it (nothing was asked of the
+    # server yet). A refusal gives the part back its saved stretch and says why.
+
+    def _clip_ai_trim(self, block_id: str) -> tuple[float, float, float] | None:
+        """`(start, end, made)` of the created part `block_id` names (the stretch it plays now
+        of what was made), None for a part that cannot be trimmed (not created, not measured)."""
+        at = self._clip_ai_index(block_id)
+        if at < 0:
+            return None
+        part = self.clip_ai_parts[at]
+        if not ai_block_vm.trim_editable(part.get("state")):
+            return None
+        return ai_block_vm.trim_data(part)
+
+    def _clip_ai_trim_put(self, block_id: str, start: float, end: float) -> None:
+        """The part's stretch changed on the screen (not saved yet)."""
+        at = self._clip_ai_index(block_id)
+        if at < 0:
+            return
+        parts = [dict(p) for p in self.clip_ai_parts]
+        parts[at] = {**parts[at], "trim_start": start, "trim_end": end}
+        self.clip_ai_parts = parts
+
+    def _clip_ai_trim_dirty(self, block_id: str) -> bool:
+        """The stretch on the screen is not the one the server has."""
+        trim = self._clip_ai_trim(block_id)
+        if trim is None:
+            return False
+        part = self.clip_ai_parts[self._clip_ai_index(block_id)]
+        served = (
+            ai_block_vm.half(part.get("served_start", trim[0])),
+            ai_block_vm.half(part.get("served_end", trim[1])),
+        )
+        return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
+
+    def _clip_ai_trim_room(self, length: float) -> float:
+        """The most a part playing `length` s may play now: what the video's 60 s leave."""
+        laid = ai_block_vm.laid_seconds(self._clip_ai_segments())
+        return length + max(ai_block_vm.CLIP_MAX_SECONDS - laid, 0.0)
+
+    def _clip_ai_set_trim(
+        self, block: str, edge: str, length: float, *, side: str = "", say: bool = True
+    ) -> bool:
+        """The ONE way a created part's bars change what it plays: the bar of `edge` asks it to
+        play `length` s (½ s steps, at least 1 s, inside what was made, never past the video's
+        60 s); the other end stays. What comes after slides, the texts and effects follow, the
+        joins are judged as before creating (`side`: now; "" leaves them for the focus
+        leaving). Whether anything changed."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return False
+        start, end, made = trim
+        length = min(ai_block_vm.half(length), self._clip_ai_trim_room(end - start))
+        new_start, new_end = ai_block_vm.trim_with_length(start, end, made, edge, length)
+        if (new_start, new_end) == (start, end):
+            return False
+        before = self._clip_edit_snapshot()
+        self._clip_ai_trim_put(block, new_start, new_end)
+        said = self._clip_ai_fit_joins(block, side, new_end - new_start) if side else []
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        if say:
+            line = ai_block_vm.trim_notice(self._clip_ai_number(block), new_end - new_start)
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_ai_slide(self, block: str, start: float, *, say: bool = True) -> bool:
+        """The stretch a created part plays slid to begin at `start` (½ s, inside what was
+        made): its length does not change, so nothing after it moves. Whether it changed."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return False
+        old_start, old_end, made = trim
+        new_start, new_end = ai_block_vm.trim_slide(old_start, old_end, made, start - old_start)
+        if (new_start, new_end) == (old_start, old_end):
+            return False
+        before = self._clip_edit_snapshot()
+        self._clip_ai_trim_put(block, new_start, new_end)
+        self._clip_edit_changed(before)
+        if say:
+            self.clip_edit_notice = ai_block_vm.slide_notice(new_start, new_end)
+        return True
+
+    def _clip_ai_trim_handle(self, block: str, what: str, number: float) -> None:
+        """A bar of a created part (`_clip_ai_handle`): released ("start" / "end": the seconds
+        it plays now), a key ("trim-start" / "trim-end"), Escape ("undo"), the focus leaving
+        ("settle-…": the joins are judged), or the centre slid ("slide": the stretch's new
+        start). Whatever the script says, the numbers are clamped here."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return
+        start, end, _made = trim
+        self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
+        if what in ai_block_vm.HANDLE_RELEASE:
+            self._clip_ai_trim_before.pop(block, None)
+            self._clip_ai_set_trim(block, what, number, side=what)
+        elif what in ai_block_vm.HANDLE_TRIM_STEP:
+            self._clip_ai_trim_before.setdefault(block, [start, end])
+            self._clip_ai_set_trim(block, ai_block_vm.HANDLE_TRIM_STEP[what], number, say=False)
+        elif what == ai_block_vm.HANDLE_SLIDE:
+            self._clip_ai_trim_before.pop(block, None)
+            self._clip_ai_slide(block, number)
+        elif what == ai_block_vm.HANDLE_UNDO:
+            back = self._clip_ai_trim_before.pop(block, None)
+            if back is not None and (back[0], back[1]) != (start, end):
+                self._clip_ai_trim_put(block, back[0], back[1])
+                self._clip_effects_follow()
+                self.clip_edit_notice = ai_block_vm.trim_notice(
+                    self._clip_ai_number(block), back[1] - back[0]
+                )
+        elif what in ai_block_vm.HANDLE_SETTLE:
+            began = self._clip_ai_trim_before.pop(block, None)
+            before = self._clip_edit_snapshot()
+            said = self._clip_ai_fit_joins(block, ai_block_vm.HANDLE_SETTLE[what], end - start)
+            if said:
+                self._clip_edit_changed(before)
+            lines = []
+            if began is not None and (began[0], began[1]) != (start, end):
+                lines.append(ai_block_vm.trim_notice(self._clip_ai_number(block), end - start))
+            if lines or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*lines, *said]))
+
+    @rx.event
+    def nudge_clip_ai_trim(self, action: str) -> None:
+        """The panel's buttons of the chosen created part (the only way on a phone, T12):
+        «← ½ s» / «½ s →» slide the stretch it plays; «Empieza» and «Termina» with «− ½ s» /
+        «+ ½ s» move that end. Each button says why it is off (`clip_ai_chosen`); a press
+        on one that is off does nothing."""
+        block = self.clip_edit_block
+        trim = self._clip_ai_trim(block)
+        if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
+            return
+        start, end, _made = trim
+        step = ai_block_vm.TRIM_STEP
+        self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
+        self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
+        self._clip_ai_trim_before.pop(block, None)
+        if action == "slide_back":
+            self._clip_ai_slide(block, start - step)
+        elif action == "slide_forward":
+            self._clip_ai_slide(block, start + step)
+        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
+            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
+        elif action == "start_more":
+            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
+        elif action == "end_less":
+            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
+        elif action == "end_more":
+            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+
+    def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
+        """The chosen created part's trim panel in strings ({} = none): «Qué parte del video
+        usar» (where the stretch sits inside what was made), what it plays, the buttons with
+        the reason each one is off, the free-of-charge notice and why the server did not
+        keep an earlier trim."""
+        trim = self._clip_ai_trim(block)
+        if trim is None:
+            return {}
+        start, end, made = trim
+        length = end - start
+        step = ai_block_vm.TRIM_STEP
+        room = self._clip_ai_trim_room(length)
+        edit = ai_block_vm
+        start_less = (
+            edit.TRIM_START_OFF
+            if start <= 0
+            else edit.TRIM_ROOM_OFF
+            if length + step > room + 1e-6
+            else ""
+        )
+        end_more = (
+            edit.TRIM_END_OFF
+            if end >= made
+            else edit.TRIM_ROOM_OFF
+            if length + step > room + 1e-6
+            else ""
+        )
+        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
+        offs = {
+            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
+            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
+            "start_less_off": start_less,
+            "start_more_off": shorter_off,
+            "end_less_off": shorter_off,
+            "end_more_off": end_more,
+        }
+        if self._clip_ai_trim_spent:
+            # the server already said today's changes are spent: every button says so
+            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
+        return {
+            "label": edit.TRIM_LABEL,
+            "use": edit.trim_use(length, made),
+            "hatch": edit.TRIM_HATCH,
+            "left": f"{start / made * 100:.2f}%",
+            "width": f"{length / made * 100:.2f}%",
+            "from": timeline_vm.clock_exact(start),
+            "to": timeline_vm.clock_exact(end),
+            # the value beside each pair of buttons (ED-10 note: see what each tap did)
+            "slide_value": edit.TRIM_SPAN.format(
+                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
+            ),
+            "start_value": timeline_vm.clock_exact(start),
+            "end_value": timeline_vm.clock_exact(end),
+            **offs,
+            "free": edit.trim_free(local_daily_cap()),
+            "says": self.clip_ai_trim_says.get(block, ""),
+        }
+
+    # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
+
+    def _clip_ai_apply_made(self, clip_id: str, reads: Sequence[Any]) -> None:
+        """The made Clip's parts as the server tells them (`clip_ai_parts_read`) laid on
+        `clip_ai_parts`, the n-th part of the Clip on the n-th entry (both in the order of
+        `media.ai_parts`): their state and, once made, what was made and the stretch played.
+        The stretch is also what the server has now (`served_*`). Nothing without the switch."""
+        if not self._clip_ai_on():
+            return
+        parts = [dict(p) for p in self.clip_ai_parts]
+        for entry, read in zip(parts, sorted(reads, key=lambda r: r.slot), strict=False):
+            entry.update(
+                {
+                    "state": read.state,
+                    "part_id": read.part_id,
+                    "made_s": read.made_s,
+                    "trim_start": read.trim_start,
+                    "trim_end": read.trim_end,
+                    "served_start": read.trim_start,
+                    "served_end": read.trim_end,
+                }
+            )
+        self.clip_ai_parts = parts
+        self._clip_ai_made_clip = clip_id
+        self.clip_ai_trim_says = {}
+        self._clip_ai_trim_before = {}
+        # parts read again: the day's changes are asked of the server afresh (a new day, or
+        # a cap that was raised, must not leave the buttons off for good)
+        self._clip_ai_trim_spent = False
+
+    @rx.event(background=True)
+    async def load_clip_ai_made(self, clip_id: str) -> None:
+        """A made Clip opened in the editor: what each of its AI parts is now (being made, for
+        review, ready, failed) and, once made, how long it is and what it plays. Free; nothing
+        is read with `QUALIFY_CLIP_AI_PARTS` off."""
+        async with self:
+            if not self._clip_ai_on():
+                return
+            auth = await self.get_state(AuthState)
+            tenant_id = tenant_uuid(auth.session_tenant_id)
+        if tenant_id is None:
+            return
+        try:
+            clip = UUID(str(clip_id))
+            reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip)
+        except (OSError, SQLAlchemyError, ValueError) as exc:
+            logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
+            return
+        async with self:
+            self._clip_ai_apply_made(str(clip), reads)
+
+    def _clip_ai_trim_events(self) -> list[Any]:
+        """ONE `save_clip_ai_trims` for every created part whose stretch on the screen is not
+        the server's — called wherever the owner leaves a part (another block, the panel
+        closed, the next step, the editor). What is saved (the Clip, each part's id and
+        stretch) is taken HERE, in the event that leaves, not after it: the screen may be
+        somewhere else when the save runs. A part already being saved is not asked twice
+        (`_clip_ai_trim_saving`), so two exits in a row make one call."""
+        clip_id = self._clip_ai_made_clip
+        if not clip_id or self._clip_ai_trim_spent:  # spent: nothing more can be kept today
+            return []
+        saves: list[dict[str, Any]] = []
+        for part in self.clip_ai_parts:
+            block = ai_block_vm.token(str(part["uid"]))
+            trim = self._clip_ai_trim(block)
+            part_id = str(part.get("part_id") or "")
+            if (
+                trim is None
+                or not part_id
+                or block in self._clip_ai_trim_saving
+                or not self._clip_ai_trim_dirty(block)
+            ):
+                continue
+            saves.append(
+                {
+                    "block": block,
+                    "clip_id": clip_id,
+                    "part_id": part_id,
+                    "start": trim[0],
+                    "end": trim[1],
+                    "number": self._clip_ai_number(block),
+                }
+            )
+        if not saves:
+            return []
+        self._clip_ai_trim_saving = [*self._clip_ai_trim_saving, *(s["block"] for s in saves)]
+        return [CreativeState.save_clip_ai_trims(saves)]
+
+    def _clip_ai_trim_refused(self, save: dict[str, Any], outcome: TrimOutcome) -> None:
+        """The server did not keep a part's trim: the part goes back to the stretch it has,
+        and the owner is told WHY, naming the part, where he is (`clip_ai_trim_alert`, the
+        part's own panel and the live line). Today's changes spent: the buttons say so."""
+        block = str(save["block"])
+        at = self._clip_ai_index(block)
+        if at >= 0:
+            parts = [dict(p) for p in self.clip_ai_parts]
+            back = (parts[at].get("served_start"), parts[at].get("served_end"))
+            parts[at] = {**parts[at], "trim_start": back[0], "trim_end": back[1]}
+            self.clip_ai_parts = parts
+            self._clip_fit_overlays()
+            self._clip_effects_follow()
+        line = ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+        self.clip_ai_trim_says = {**self.clip_ai_trim_says, block: outcome.text}
+        self.clip_ai_trim_alert = line
+        self.clip_edit_notice = line
+        if outcome.code == TRIM_CAP:
+            self._clip_ai_trim_spent = True
+
+    @rx.event(background=True)
+    async def save_clip_ai_trims(self, saves: list[dict[str, Any]]) -> Any:
+        """Keep the final trim of the created parts the owner left — ONE call to `trim_part`
+        per part, one after the other (a single queue for the Clip), each with the stretch as
+        it was when he left it. Free; 1 of the day's changes. Refused (the Clip or the part is
+        being made, the day's changes are spent…) or failed: the part goes back to the stretch
+        the server has and the owner is told why. The Clip moved meanwhile (`clip_moved`):
+        its parts are read again instead of guessing."""
+        toasts: list[Any] = []
+        try:
+            ids = await self._session_ids()
+            if ids is None:
+                return None
+            tenant_id, _brand, user_id = ids
+            for save in saves:
+                try:
+                    outcome = await asyncio.to_thread(
+                        trim_clip_ai_part,
+                        tenant_id,
+                        user_id,
+                        UUID(str(save["clip_id"])),
+                        UUID(str(save["part_id"])),
+                        float(save["start"]),
+                        float(save["end"]),
+                    )
+                except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                    logger.warning("ai part trim not saved (%s)", type(exc).__name__)
+                    outcome = TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+                reads: Sequence[Any] | None = None
+                if outcome.code == TRIM_MOVED:
+                    try:
+                        reads = await asyncio.to_thread(
+                            clip_ai_parts_read, tenant_id, UUID(str(save["clip_id"]))
+                        )
+                    except Exception as exc:  # noqa: BLE001 — the boundary of the event
+                        logger.warning("ai parts not read again (%s)", type(exc).__name__)
+                async with self:
+                    block = str(save["block"])
+                    if outcome.text:
+                        self._clip_ai_trim_refused(save, outcome)
+                        if reads is not None:
+                            self._clip_ai_apply_made(str(save["clip_id"]), reads)
+                        toasts.append(
+                            rx.toast.warning(
+                                ai_block_vm.TRIM_ALERT.format(n=save["number"], text=outcome.text)
+                            )
+                        )
+                        if outcome.code == TRIM_MOVED:
+                            # the Clip is another one now: what is left of the queue was taken
+                            # from the old one and would undo the new `served_*` — it is
+                            # dropped. The parts read again are clean; one that is still
+                            # dirty (the read failed) is saved at his next exit.
+                            break
+                        continue
+                    at = self._clip_ai_index(block)
+                    if at >= 0:
+                        parts = [dict(p) for p in self.clip_ai_parts]
+                        parts[at] = {
+                            **parts[at],
+                            "served_start": save["start"],
+                            "served_end": save["end"],
+                        }
+                        self.clip_ai_parts = parts
+                    self.clip_ai_trim_says = {
+                        k: v for k, v in self.clip_ai_trim_says.items() if k != block
+                    }
+                    # an alert about THIS part is old news now; another part's stays
+                    mine = ai_block_vm.TRIM_ALERT.format(n=save["number"], text="")
+                    if self.clip_ai_trim_alert.startswith(mine):
+                        self.clip_ai_trim_alert = ""
+        finally:
+            async with self:
+                done = {str(s["block"]) for s in saves}
+                self._clip_ai_trim_saving = [b for b in self._clip_ai_trim_saving if b not in done]
+        return toasts or None
+
+    def _clip_ai_handles_line(self, block: str, seconds: int) -> str:
+        """The bars' live line for the part `block`: it says the blocks after it slid only
+        when it is not the last block of the video."""
+        media = self._clip_tl_media()
+        last = bool(media) and media[-1]["id"] == block
+        return ai_block_vm.handles_line(self._clip_ai_number(block), seconds, last=last)
+
+    def _clip_ai_fit_joins(self, block_id: str, side: str, seconds: float) -> list[str]:
+        """What is on the timeline NOW decides (the owner's drop, or the focus leaving a
+        bar): while a transition into the AI part or into the block after it no longer
+        fits its seconds (`clip_joins_vm.room_problems`, the server's rule), one goes to
+        «Corte» — first the one on the side of the bar that moved — and the line says so.
+        Returns those lines ([] = everything still fits)."""
+        said: list[str] = []
+        blends = (clip_joins_vm.FADE, clip_joins_vm.WIPE)
+        while self.clip_block_joins:
+            media = self._clip_tl_media()
+            ids = clip_joins_vm.segment_ids(media)
+            if block_id not in ids:
+                break
+            at = ids.index(block_id)
+            if at not in clip_joins_vm.room_problems(clip_editor_vm.timeline_segments(media)):
+                break
+            after = ids[at + 1] if at + 1 < len(ids) else ""
+            order = (block_id, after) if side == "start" else (after, block_id)
+            pick = next(
+                (j for j in order if j and self.clip_block_joins.get(j) in blends),
+                "",
+            )
+            if not pick:
+                break
+            kind = self.clip_block_joins[pick]
+            other = ids[at - 1] if pick == block_id else pick
+            place = next((n for n, m in enumerate(media) if m["id"] == other), 0)
+            label = timeline_vm.media_label(media[place], place + 1)
+            self._clip_keep_joins({k: v for k, v in self.clip_block_joins.items() if k != pick})
+            said.append(
+                ai_block_vm.join_cut_line(
+                    ai_block_vm.the_block(label), seconds, clip_joins_vm.LABELS[kind].lower()
+                )
+            )
+        return said
+
+    # -- m-25205615 D9 P1 = B (2026-12-19): the START bar moves the border with the block
+    #    before it ---------------------------------------------------------------------------
+
+    def _clip_ai_edge_info(
+        self, media: list[dict[str, object]], at: int
+    ) -> tuple[dict[str, Any] | None, str]:
+        """The block before the AI part at `at` of `media`, as the start bar sees it:
+        `(edge, "")` when it can give or take whole seconds (a photo 1-5 s, a part not created
+        yet 1-10 s, a piece of the own video inside its material at its speed), `(None, why)`
+        when the bar is off (a part already created, an avatar, a video not measured…), and
+        `(None, "")` for the first block, whose start bar keeps changing the seconds."""
+        if at <= 0 or at >= len(media):
+            return None, ""
+        prev = media[at - 1]
+        kind, pid = str(prev.get("kind") or ""), str(prev["id"])
+        label = timeline_vm.media_label(prev, at)  # `at`: the block before's place, from 1
+        if kind == "photo":
+            now = float(prev.get("dur") or clip_photos_vm.DEFAULT_SECONDS)  # type: ignore[arg-type]
+            low, high = float(timeline_vm.PHOTO_MIN_S), float(timeline_vm.PHOTO_MAX_S)
+            return ai_block_vm.edge_data("photo", pid, now, low, high, label), ""
+        if kind == ai_block_vm.TL_KIND:
+            if not ai_block_vm.seconds_editable(self._clip_ai_state(pid)):
+                return None, ai_block_vm.edge_off(ai_block_vm.EDGE_OFF_CREATED, label)
+            now = float(ai_block_vm.clamp_seconds(self._clip_ai_plan(pid).get("seconds")))
+            low, high = float(ai_block_vm.SECONDS_MIN), float(ai_block_vm.SECONDS_MAX)
+            return ai_block_vm.edge_data("ai", pid, now, low, high, label), ""
+        if kind == "video" and self._clip_can_cut():
+            own = self._clip_edit_key()
+            key, index = clip_editor_vm.piece_of(pid)
+            pieces = self._clip_pieces()
+            if own and key == own and 0 <= index < len(pieces):
+                start, end, speed = pieces[index]
+                low_s, high_s = clip_editor_vm.trim_bounds(
+                    edge="end",
+                    start=start,
+                    end=end,
+                    length=self.clip_source_seconds,
+                    speed=speed,
+                )
+                step = speed if speed > 0 else 1.0
+                return (
+                    ai_block_vm.edge_data(
+                        "video",
+                        pid,
+                        (end - start) / step,
+                        (low_s - start) / step,
+                        (high_s - start) / step,
+                        label,
+                    ),
+                    "",
+                )
+        # m-25112921: an avatar lasts what its text lasts — its own words, the pattern of #944
+        template = (
+            ai_block_vm.EDGE_OFF_AVATAR
+            if label.startswith("Avatar")
+            else ai_block_vm.EDGE_OFF_OTHER
+        )
+        return None, ai_block_vm.edge_off(template, label)
+
+    def _clip_ai_at(self, block: str) -> int:
+        """The place of the AI part `block` among «Fotos y videos» (-1 = not there)."""
+        return next((n for n, m in enumerate(self._clip_tl_media()) if m["id"] == block), -1)
+
+    def _clip_ai_edge(self, block: str, want: int, *, step: bool = False) -> bool:
+        """D9 P1 = B: the START bar of the AI part `block`, not created yet, asks for `want`
+        seconds. The part takes them from the block before it (or gives them back): ONE
+        change for both, decided HERE from the state — never from what the script said: the
+        part stays in 1-10 s, the block before inside its own limits (a photo 1-5 s, another
+        part not created 1-10 s, a piece of the own video inside its material). What comes
+        after does not move and the total stays. The joins are judged now; with `step` (a
+        key) they are judged when the focus leaves. Whether anything changed."""
+        plan = self._clip_ai_plan(block)
+        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
+            return False
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at <= 0:
+            # the first block has nobody to take seconds from: it grows on its right, as before
+            return self._clip_ai_set_seconds(
+                block, want, side="" if step else "start", handles=True, say=not step
+            )
+        edge, off = self._clip_ai_edge_info(media, at)
+        if edge is None:
+            if step and off:  # an arrow on a bar that is off: the reason is said, not only shown
+                self.clip_edit_notice = off
+            return False
+        seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
+        gain = ai_block_vm.edge_gain(seconds, int(want), edge)
+        if not gain:
+            return False
+        self._clip_ref_change_starts()
+        before = self._clip_edit_snapshot()
+        prev = media[at - 1]
+        pid, kind = str(prev["id"]), str(prev.get("kind") or "")
+        now = float(edge["len"])
+        if kind == "photo":
+            self.clip_photo_seconds = clip_photos_vm.with_seconds(
+                self.clip_photo_seconds, pid, now - gain
+            )
+        elif kind == ai_block_vm.TL_KIND:
+            other = self._clip_ai_plan(pid)
+            self._clip_ai_put(pid, ai_block_vm.with_seconds(other, round(now - gain)))
+        else:
+            _key, index = clip_editor_vm.piece_of(pid)
+            pieces = [list(p) for p in self._clip_pieces()]
+            speed = float(pieces[index][2]) or 1.0
+            pieces[index][1] = round(float(pieces[index][1]) - gain * speed, 2)
+            self._clip_store_pieces(pieces)
+            # as `_clip_trim`: the trim the border made wins — back to normal speed keeps it,
+            # never the stretch from before the speed-up
+            self.clip_trim_hint_seen = True
+            self.clip_speed_refused = ""
+            self._clip_fast_before = {}
+        new = seconds + gain
+        self._clip_ai_put(block, ai_block_vm.with_seconds(plan, new))
+        said = [] if step else self._clip_ai_fit_edge_joins(block, new)
+        # (the settle after keys judges the joins; `_clip_ai_edge_line` names the block before)
+        self._clip_fit_overlays()
+        self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self._clip_refs_sync()
+        if not step:  # a key says its line once, when the focus leaves (as the old way)
+            label = timeline_vm.media_label(prev, at)
+            line = ai_block_vm.edge_line(
+                self._clip_ai_number(block), new, ai_block_vm.the_block(label), now - gain
+            )
+            self.clip_edit_notice = self._clip_with_follow(" ".join([line, *said]))
+        return True
+
+    def _clip_ai_edge_line(self, block: str, seconds: int) -> str:
+        """The live line after the border moved: the part and the block before it, as they
+        are now."""
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at <= 0:
+            return self._clip_ai_handles_line(block, seconds)
+        prev = media[at - 1]
+        label = timeline_vm.media_label(prev, at)
+        return ai_block_vm.edge_line(
+            self._clip_ai_number(block),
+            seconds,
+            ai_block_vm.the_block(label),
+            timeline_vm.media_length(prev),  # type: ignore[arg-type]
+        )
+
+    def _clip_ai_fit_edge_joins(self, block: str, seconds: int) -> list[str]:
+        """The joins after the border moved: the part's own (`_clip_ai_fit_joins`, on its
+        start side) and the block before's, on its end side."""
+        said = self._clip_ai_fit_joins(block, "start", seconds)
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at > 0:
+            prev = media[at - 1]
+            length = int(round(timeline_vm.media_length(prev)))  # type: ignore[arg-type]
+            said += self._clip_ai_fit_joins(str(prev["id"]), "end", length)
+        return said
+
+    def _clip_ai_handle(self, block: str, what: str, number: float) -> None:
+        """A bar of an AI part not created yet (`drop_clip_block`, from
+        `assets/timeline-drag.js`): released at `number` seconds ("start" / "end"), a key
+        (`step`: the seconds it takes the bar to), Escape (`undo`) or the focus leaving it
+        (`settle-…`)."""
+        plan = self._clip_ai_plan(block)
+        # a number that is not one (nan, inf) is no position
+        if not math.isfinite(number):
+            return
+        if plan and self._clip_ai_trim(block) is not None:
+            # m-25205615 (PR 2): a created part's bars trim it, in half seconds
+            self._clip_ai_trim_handle(block, what, number)
+            return
+        # review: a part already created has no seconds bars
+        if not plan or not ai_block_vm.seconds_editable(self._clip_ai_state(block)):
+            return
+        seconds = ai_block_vm.clamp_seconds(plan.get("seconds"))
+        if what in (ai_block_vm.HANDLE_EDGE, ai_block_vm.HANDLE_EDGE_STEP) or (
+            what == "start" and self._clip_ai_at(block) > 0
+        ):
+            # D9 P1 = B: a start bar of a part with a block before it — one change for both
+            step = what == ai_block_vm.HANDLE_EDGE_STEP
+            had = block in self._clip_ai_secs_before
+            if step:  # the focus leaving says the line once (`settle-start`)
+                self._clip_ai_secs_before.setdefault(block, seconds)
+            else:
+                self._clip_ai_secs_before.pop(block, None)
+            if not self._clip_ai_edge(block, round(number), step=step) and step and not had:
+                # nothing changed (a bar that is off, a limit): nothing is left stored
+                self._clip_ai_secs_before.pop(block, None)
+        elif what in ai_block_vm.HANDLE_RELEASE:
+            self._clip_ai_secs_before.pop(block, None)
+            self._clip_ai_set_seconds(block, round(number), side=what, handles=True)
+        elif what == ai_block_vm.HANDLE_STEP:
+            self._clip_ai_secs_before.setdefault(block, seconds)
+            # the script says where the key takes the bar (whole seconds), never how far:
+            # a key heard twice cannot add up twice
+            self._clip_ai_set_seconds(block, round(number), handles=True, say=False)
+        elif what == ai_block_vm.HANDLE_UNDO:
+            back = self._clip_ai_secs_before.pop(block, None)
+            # Escape says its line once when it really changes the seconds (the settle that
+            # follows finds `began` gone, so it does not repeat it); nothing to undo = silent
+            if back is not None and back != seconds:
+                self._clip_ai_set_seconds(block, back, handles=True)
+        elif what in ai_block_vm.HANDLE_SETTLE:
+            # the focus left the bar: the joins are judged now, like the release of a drag
+            # (undo and preview follow), and the live line of the keys is said once
+            began = self._clip_ai_secs_before.pop(block, None)
+            before = self._clip_edit_snapshot()
+            side = ai_block_vm.HANDLE_SETTLE[what]
+            said = (
+                self._clip_ai_fit_edge_joins(block, seconds)
+                if side == "start" and self._clip_ai_at(block) > 0
+                else self._clip_ai_fit_joins(block, side, seconds)
+            )
+            if said:
+                self._clip_edit_changed(before)
+            lines = []
+            if began not in (None, seconds):
+                lines.append(
+                    self._clip_ai_edge_line(block, seconds)
+                    if side == "start" and self._clip_ai_at(block) > 0
+                    else self._clip_ai_handles_line(block, seconds)
+                )
+            if lines or said:
+                self.clip_edit_notice = self._clip_with_follow(" ".join([*lines, *said]))
 
     def _clip_ai_next_id(self, block_id: str) -> str:
         """The id of the AI part right after `block_id` on the timeline ("" = none, or
@@ -8054,7 +9656,7 @@ class CreativeState(rx.State):
             seconds_left=self.videos_left,
             seconds_quota=self.videos_quota if wired else 0,
         )
-        return {**lines, "off": self._clip_ai_create_off()}
+        return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
     @rx.var
     def clip_ai_review_shown(self) -> bool:
@@ -8090,6 +9692,7 @@ class CreativeState(rx.State):
             ai_block_vm.plans(self.clip_ai_parts, references=True),
             clip_refs_vm.ai_spans(media),
             clip_editor_vm.media_total(media),
+            pins=self.source_pins,  # m-25143472: a Pin's image names its Pin
         )
 
     def _clip_ref_thumbs(self, keys: Sequence[str] = ()) -> dict[str, str]:
@@ -8123,6 +9726,10 @@ class CreativeState(rx.State):
         return next((dict(i) for i in self.clip_refs if str(i.get("uid")) == uid), {})
 
     def _clip_refs_store(self, items: list[dict[str, Any]]) -> None:
+        if not self.clip_refs or not items:
+            # m-25142725 (plegar): without references there is nothing folded — the next
+            # first one starts the group unfolded
+            self._clip_refs_unfold()
         now = self._clip_ai_span_map()
         pending = self._clip_ref_spans
         movers: set[str] = set()
@@ -8159,18 +9766,28 @@ class CreativeState(rx.State):
         """The group «✦ Para la IA · no sale en tu video» is drawn."""
         return self._clip_refs_live()
 
+    def _clip_ref_rows_shown(self) -> list[dict[str, str]]:
+        """The references the unfolded rows show: all of them, or — with some part folded
+        (despliegue por parte, Deivid 2026-11-30) — only those of the parts unfolded."""
+        rows = self._clip_ref_rows()
+        if not self._clip_refs_folded():
+            return rows
+        keep = clip_refs_vm.open_uids(self._clip_refs_fold_view()[0], self._clip_refs_open)
+        return [r for r in rows if clip_refs_vm.uid_of(str(r["id"])) in keep]
+
     @rx.var
     def clip_ref_lanes(self) -> list[list[dict[str, str]]]:
-        return clip_refs_vm.lanes(self._clip_ref_rows())[0]
+        return clip_refs_vm.lanes(self._clip_ref_rows_shown())[0]
 
     @rx.var
     def clip_ref_lane_names(self) -> list[dict[str, str]]:
-        return clip_refs_vm.lanes(self._clip_ref_rows())[1]
+        return clip_refs_vm.lanes(self._clip_ref_rows_shown())[1]
 
     @rx.var
     def clip_ref_folded(self) -> str:
-        """The one row for the kinds with nothing («Sin videos ni audios de referencia»)."""
-        if not self._clip_refs_live():
+        """The one row for the kinds with nothing («Sin videos ni audios de referencia»);
+        only with every part unfolded (it belongs to none)."""
+        if not self._clip_refs_live() or self._clip_refs_folded():
             return ""
         return clip_refs_vm.lanes(self._clip_ref_rows())[2]
 
@@ -8182,9 +9799,166 @@ class CreativeState(rx.State):
         return clip_refs_vm.columns(self._clip_ai_spans(), self._clip_refs_plan())
 
     @rx.var
-    def clip_ref_cards(self) -> list[str]:
-        """The card under the line for each AI part over a cap."""
-        return self._clip_refs_over()
+    def clip_ref_card_rows(self) -> list[dict[str, str]]:
+        """The card under the line for each AI part over a cap, with its way to the part
+        («Ver las fotos de esta parte»)."""
+        if not self._clip_refs_live():
+            return []
+        return clip_refs_vm.over_cards(self._clip_refs_plan(), self._clip_ai_spans())
+
+    # -- m-25142725 (plegar, Deivid 2026-11-30): the group «Para la IA» folded ----------
+
+    def _clip_refs_new_video(self) -> None:
+        """Another video: a new key when it is first needed, so it starts unfolded."""
+        self._clip_video_key = ""
+        self._clip_refs_unfold()
+
+    def _clip_video_id(self) -> str:
+        if not self._clip_video_key:
+            self._clip_video_key = uuid4().hex
+        return self._clip_video_key
+
+    def _clip_refs_unfold(self) -> None:
+        """Every part unfolded (the start: a new video, entering, no reference left)."""
+        self._clip_refs_folded_for = ""
+        self._clip_refs_open = []
+
+    def _clip_refs_folded(self) -> bool:
+        """Some part of THIS video is folded (the lane of short rows shows)."""
+        return bool(self._clip_refs_folded_for) and (
+            self._clip_refs_folded_for == self._clip_video_key
+        )
+
+    def _clip_refs_open_keys(self, keys: Sequence[str]) -> None:
+        """Those parts unfolded; once none is folded any more, everything is unfolded."""
+        if not self._clip_refs_folded():
+            return
+        self._clip_refs_open = list(dict.fromkeys([*self._clip_refs_open, *keys]))
+        rows = self._clip_refs_fold_view()[0]
+        if rows and all(r["key"] in self._clip_refs_open for r in rows):
+            self._clip_refs_unfold()
+
+    def _clip_refs_unfold_for(self, block_id: str) -> None:
+        """A reference just put: only the part(s) it falls in unfold (question 4)."""
+        keys = clip_refs_vm.keys_of(self._clip_refs_fold_view()[0], clip_refs_vm.uid_of(block_id))
+        self._clip_refs_open_keys(keys)
+
+    def _clip_refs_fold_view(
+        self,
+    ) -> tuple[list[dict[str, str]], list[list[dict[str, str]]]]:
+        if not self._clip_refs_live():
+            return [], []
+        return clip_refs_vm.fold_rows(
+            self.clip_refs,
+            self._clip_refs_plan(),
+            self._clip_refs_total(),
+            thumbs=self._clip_ref_thumbs(),
+            spans=self._clip_ai_spans(),
+        )
+
+    @rx.var
+    def clip_ref_has_refs(self) -> bool:
+        """At least one reference on the tracks: only then is there a toggle (§2.5)."""
+        return bool(self._clip_ref_rows())
+
+    @rx.var
+    def clip_refs_collapsed(self) -> bool:
+        """Some part is folded: the lane of short rows shows and the header says «Ver
+        más» (session state, per video — question 3)."""
+        return self._clip_refs_folded() and bool(self._clip_ref_rows())
+
+    @rx.var
+    def clip_refs_open_parts(self) -> list[str]:
+        """Despliegue por parte (Deivid, 2026-11-30): the parts unfolded, by their stable
+        key (`clip_refs_vm.OFF_KEY` for the rows under no part); every part when none is
+        folded."""
+        rows = self._clip_refs_fold_view()[0]
+        if not self._clip_refs_folded():
+            return [r["key"] for r in rows]
+        return [r["key"] for r in rows if r["key"] in self._clip_refs_open]
+
+    @rx.var
+    def clip_refs_lanes_hidden(self) -> bool:
+        """`#q-tl-refs` hidden: some part folded and none unfolded."""
+        return self.clip_refs_collapsed and not self._clip_ref_rows_shown()
+
+    @rx.var
+    def clip_ref_fold_rows(self) -> list[dict[str, str]]:
+        """Folded (Deivid after the live test, 2026-11-30): one short row under each AI
+        part, as long as the part, and one over the references under no part
+        (`clip_refs_vm.fold_rows`) — an unfolded part's row is its «Ver menos»."""
+        rows = self._clip_refs_fold_view()[0]
+        open_keys = set(self._clip_refs_open) if self._clip_refs_folded() else set()
+        return [{**r, "open": "1" if r["key"] in open_keys else ""} for r in rows]
+
+    @rx.var
+    def clip_ref_fold_bubbles(self) -> list[list[dict[str, str]]]:
+        """Each short row's bubbles, in the rows' order."""
+        return self._clip_refs_fold_view()[1]
+
+    @rx.event
+    def toggle_clip_refs(self) -> list[Any]:
+        """The header: with every part unfolded, «Ver menos» folds them all — the chosen
+        reference's panel closes (question 5), the live line says so and the focus goes to
+        the short row of the part at the playhead (else the first); with some part folded,
+        «Ver más» unfolds them all and the focus stays on the header."""
+        if not self._clip_refs_live() or not self._clip_ref_rows():
+            return []
+        if self._clip_refs_folded():
+            self._clip_refs_unfold()
+            if self.clip_edit_notice == clip_refs_vm.FOLD_LINE:
+                self.clip_edit_notice = ""  # unfolding says nothing (§3)
+            return [rx.call_script(clip_refs_vm.focus_script(clip_refs_vm.TOGGLE_ID))]
+        events: list[Any] = []
+        if clip_refs_vm.is_ref(self.clip_edit_block):
+            events += self._clip_choose("")
+        self._clip_refs_folded_for = self._clip_video_id()
+        self._clip_refs_open = []
+        self.clip_edit_notice = clip_refs_vm.FOLD_LINE
+        target = clip_refs_vm.fold_focus_id(self._clip_refs_fold_view()[0], self.clip_edit_playhead)
+        events.append(rx.call_script(clip_refs_vm.focus_script(target)))
+        return events
+
+    @rx.event
+    def toggle_clip_ref_part(self, key: str) -> list[Any]:
+        """A part's short row (despliegue por parte, Deivid 2026-11-30): folded, it unfolds
+        only that part — the focus on its first reference (top-most, then left-most), else
+        its «Ver menos»; unfolded («Ver menos»), it folds it again — its chosen reference's
+        panel closes and the focus goes back to its short row."""
+        if not self._clip_refs_live() or not self._clip_refs_folded():
+            return []
+        rows = self._clip_refs_fold_view()[0]
+        mine = [r for r in rows if r["key"] == key]
+        if not mine:
+            return []
+        row_id = mine[0]["id"]
+        uids = clip_refs_vm.open_uids(rows, [key])
+        if key in self._clip_refs_open:
+            self._clip_refs_open = [k for k in self._clip_refs_open if k != key]
+            events: list[Any] = []
+            block = self.clip_edit_block
+            if clip_refs_vm.is_ref(block) and clip_refs_vm.uid_of(block) in uids:
+                still = clip_refs_vm.open_uids(rows, self._clip_refs_open)
+                if clip_refs_vm.uid_of(block) not in still:
+                    events += self._clip_choose("")
+            events.append(rx.call_script(clip_refs_vm.focus_script(row_id)))
+            return events
+        first = clip_refs_vm.first_ref(self._clip_ref_rows(), uids)
+        self._clip_refs_open_keys([key])
+        if first:
+            return [rx.call_script(clip_refs_vm.focus_ref_script(first, row_id))]
+        return [rx.call_script(clip_refs_vm.focus_script(row_id))]
+
+    @rx.event
+    def show_clip_ref_part(self, block_id: str) -> list[Any]:
+        """The cap card's «Ver las fotos de esta parte»: that part unfolds (the owner asked
+        for it) and it is chosen, with «Lo que la IA mira aquí»."""
+        if not self._clip_refs_live() or not ai_block_vm.is_token(block_id):
+            return []
+        if not any(s["id"] == block_id for s in self._clip_ai_spans()):
+            return []
+        self._clip_refs_open_keys([block_id])
+        return self._clip_choose(block_id)
 
     @rx.var
     def clip_ref_chosen(self) -> dict[str, str]:
@@ -8267,10 +10041,32 @@ class CreativeState(rx.State):
         return clip_refs_vm.NO_PRODUCT_MEDIA.get(self.clip_ref_kind, "")
 
     @rx.event
-    def set_clip_ref_kind(self, value: str | list[str]) -> None:
+    def set_clip_ref_kind(self, value: str | list[str]) -> list[Any]:
+        """«Foto · Video · Audio». m-25143472: what was chosen of another kind is let go
+        and said (§2.5); the source open stays when the new kind offers it, else the
+        first one opens (§2.3)."""
         kind = value[0] if isinstance(value, list) and value else value
-        if kind in clip_refs_vm.KINDS:
-            self.clip_ref_kind = str(kind)
+        if kind not in clip_refs_vm.KINDS or kind == self.clip_ref_kind:
+            return []
+        self.clip_ref_kind = str(kind)
+        self.clip_ref_pending, line = clip_refs_vm.keep_kind(self.clip_ref_pending, str(kind))
+        self.clip_ref_tab_note = line
+        self.clip_ref_piece_open = ""
+        offered = self._clip_ref_sources()
+        if self.clip_ref_source not in offered:
+            return self._clip_ref_open_source(
+                clip_refs_vm.open_source(
+                    str(kind),
+                    self._clip_ref_last_source,
+                    has_catalog=bool(self.catalog_items),
+                    product_videos=self._clip_ref_product_videos(),
+                )
+            )
+        # m-25143472 (PR B): «De tus publicaciones» kept open reads what the new kind shows
+        # in it (the sounds in «Audio», the publications' files elsewhere)
+        if self.clip_ref_source == clip_refs_vm.SRC_PIECES:
+            return self._clip_ref_open_source(self.clip_ref_source)
+        return []
 
     @rx.event
     def open_clip_refs_folded(self) -> list[Any]:
@@ -8288,7 +10084,7 @@ class CreativeState(rx.State):
         """«Agregar → Mostrar a la IA» off without AI parts (its note says why)."""
         return self._clip_ai_on() and not self._clip_ai_tokens()
 
-    def _clip_open_refs(self, target: str = "") -> list[Any]:
+    def _clip_open_refs(self, target: str = "", source: str = "") -> list[Any]:
         """«Agregar → Referencia para la IA» (or the AI part's «Agregar una referencia»):
         the side panel on its tab; the products are read as «Tus productos» reads them."""
         if not self._clip_ai_on():
@@ -8298,6 +10094,16 @@ class CreativeState(rx.State):
         loads = self._tab_loads("catalog") if not self.catalog_items else None
         if loads is not None:
             events += loads if isinstance(loads, list) else [loads]
+        # m-25143472 (§2.4): the last source used opens by itself
+        events += self._clip_ref_open_source(
+            source
+            or clip_refs_vm.open_source(
+                self.clip_ref_kind,
+                self._clip_ref_last_source,
+                has_catalog=bool(self.catalog_items),
+                product_videos=self._clip_ref_product_videos(),
+            )
+        )
         return events
 
     @rx.event
@@ -8324,6 +10130,10 @@ class CreativeState(rx.State):
         item["source"] = source
         self._clip_refs_store([*self.clip_refs, item])
         self._clip_ref_target = ""
+        # m-25142725 (plegar, question 4 = A; despliegue por parte): adding one unfolds the
+        # part it falls in, the new one chosen with its panel — the only time a part
+        # unfolds without its row, with «Ver las fotos de esta parte»
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
         events = list(self._clip_close_flow())
         events += self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
         self._clip_say(clip_refs_vm.added_line(kind, int(span["n"])))
@@ -8363,29 +10173,806 @@ class CreativeState(rx.State):
         }
         if key not in known:
             return []
-        return self._clip_ref_put(kind, [key], source="catalog")
+        # m-25143472 (P2=B): chosen (or let go), with its number; «Agregar» puts them
+        name = next(
+            (
+                str(p.get("name") or "")
+                for p in self.catalog_items
+                if key in str(p.get("photo_keys") or "").split("\n")
+                or key in str(p.get("video_keys") or "").split("\n")
+            ),
+            "",
+        )
+        self._clip_ref_toggle(kind, key, name=name, source="catalog")
+        return []
 
     @rx.event
     async def handle_clip_ref_uploads(self, files: list[rx.UploadFile]) -> list[Any]:
-        """«Subir de tu teléfono»: the file stored as «Subir» stores it (the business's own
+        """«De tu dispositivo»: the file stored as «Subir» stores it (the business's own
         folder) and put under the AI part aimed at — only the types the contract takes
         (`reference_type`); another is said and never stored. Nothing is read nor paid."""
         if not files or not self._clip_ai_on():
             return []
         kind = self.clip_ref_kind
-        kept = [f for f in files if clip_refs_vm.kind_of_key(f.name or "") == kind][:1]
-        if not kept:
+        typed = [f for f in files if clip_refs_vm.kind_of_key(f.name or "") == kind]
+        if not typed:
             self._clip_say(clip_refs_vm.WRONG_TYPE)
             return []
         if self._clip_ref_room(kind) is None:
             return []  # nothing is stored that could not go in
+        # m-25143472 (UX review): several at once, up to what still fits — nothing is
+        # stored past the cap (the foot says it)
+        room = self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind))
+        kept = typed[: max(room, 0)]
+        if not kept:
+            return []
         self.upload_error = ""
         saved = await self._save_uploads(kept)
         if not saved:
             if self.upload_error:
                 self._clip_say(self.upload_error)
             return []
-        return self._clip_ref_put(kind, [saved[0][0]])
+        if kind == "audio":
+            # m-25143472 (PR B): each stored audio's seconds, from its header, paired with
+            # its file by position (None when it does not say them, or takes over 5 s) —
+            # the seconds still free under a part count them
+            known: dict[str, float] = {}
+            for (key, _name), upload in zip(saved, kept, strict=False):
+                seconds = await _measure_upload_audio(getattr(upload, "file", None))
+                if seconds is not None:
+                    known[key] = seconds
+            if known:
+                self._clip_ref_audio_seconds = {**self._clip_ref_audio_seconds, **known}
+        # m-25143472 (P2=B): each upload is chosen with the rest, «Agregar» puts them
+        for key, name in saved:
+            self._clip_ref_toggle(kind, key, name=name, source="upload")
+        self._clip_ref_used_source(clip_refs_vm.SRC_PHONE)
+        return []
+
+    @rx.var
+    def clip_ref_upload_room(self) -> int:
+        """How many files «De tu dispositivo» still takes (`max_files`, at least 1)."""
+        if not self._clip_refs_live():
+            return 1
+        kind = self.clip_ref_kind
+        return max(self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind)), 1)
+
+    @rx.var
+    def clip_ref_phone_picks(self) -> list[dict[str, str]]:
+        """«De tu dispositivo»: what was uploaded and chosen, shown under its zone with its
+        number (a tap lets it go)."""
+        return [
+            {
+                "key": str(p["key"]),
+                "name": str(p.get("name") or ""),
+                "thumb": str(p.get("thumb") or ""),
+            }
+            for p in clip_refs_vm.pending_of(self.clip_ref_pending, self.clip_ref_kind)
+            if p.get("source") == "upload"
+        ]
+
+    @rx.var
+    def clip_ref_held(self) -> list[str]:
+        """The files of the kind already under the AI part aimed at: their tiles show
+        «Ya está», drawn off."""
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        if span is None:
+            return []
+        return sorted(
+            clip_refs_vm.held_keys(
+                self.clip_refs, span, self.clip_ref_kind, self._clip_refs_total()
+            )
+        )
+
+    @rx.event
+    def drop_clip_ref_pick(self, key: str) -> None:
+        """A chosen tile of «De tu dispositivo» tapped: let go (the numbers close up)."""
+        self.drop_clip_ref_pending(str(key))
+        self.clip_ref_tab_note = ""
+
+    # -- m-25143472 (PR A): the sources of «Mostrar a la IA», several at once -----------
+
+    def _clip_ref_product_videos(self) -> bool:
+        """A product holds a video: «Video» offers «De tus productos» (§2.3)."""
+        return any(str(p.get("video_keys") or "").strip() for p in self.catalog_items)
+
+    def _clip_ref_sources(self) -> list[str]:
+        return clip_refs_vm.sources_for(
+            self.clip_ref_kind, product_videos=self._clip_ref_product_videos()
+        )
+
+    def _clip_ref_span(self) -> Mapping[str, Any] | None:
+        """The AI part what is chosen goes under: the panel's, else the playhead's."""
+        return clip_refs_vm.target_span(
+            self._clip_ai_spans(), self.clip_edit_playhead, self._clip_ref_target
+        )
+
+    def _clip_ref_cap(self, kind: str) -> int:
+        return int(clip_refs_vm.caps().get(kind) or 0)
+
+    def _clip_ref_left(self, kind: str) -> int:
+        """How many files of `kind` still fit under the AI part aimed at: the model's
+        cap less what is under it already, each key once (`clip_refs_vm.room_left`)."""
+        span = self._clip_ref_span()
+        if span is None:
+            return 0
+        return clip_refs_vm.room_left(
+            self.clip_refs, span, kind, self._clip_refs_total(), self._clip_ref_cap(kind)
+        )
+
+    def _clip_ref_chosen_keys(self, kind: str) -> list[str]:
+        return [str(p["key"]) for p in clip_refs_vm.pending_of(self.clip_ref_pending, kind)]
+
+    def _clip_ref_full_line(self, kind: str) -> str:
+        """Why nothing more of `kind` can be chosen ("" = it can): the signed «Llegaste a
+        9 fotos…» once the choice reached the cap, or «La parte con IA 1 ya tiene…» when
+        the part was full before."""
+        span = self._clip_ref_span()
+        if span is None:
+            return clip_refs_vm.NO_AI_PART
+        left = self._clip_ref_left(kind)
+        count = len(self._clip_ref_chosen_keys(kind))
+        if count < left:
+            return ""
+        cap = self._clip_ref_cap(kind) or clip_refs_vm.REFERENCES_MAX
+        if count == 0:
+            return clip_refs_vm.cap_full(kind, int(span["n"]), cap)
+        return clip_refs_vm.cap_reached_line(kind, cap, int(span["n"]))
+
+    def _clip_ref_source_id(self, source: str, key: str) -> str:
+        """What names a picked file's source: a publication's id, else ""."""
+        if source == "pieces":
+            item = next((i for i in self.piece_items if i.get("key") == key), {})
+            return str(item.get("piece") or "")
+        return ""
+
+    def _clip_ref_toggle(
+        self,
+        kind: str,
+        key: str,
+        *,
+        name: str = "",
+        source: str = "",
+        source_id: str = "",
+        thumb: str = "",
+    ) -> None:
+        """A file tapped in any source: chosen with its number, or let go; refused past
+        the cap or when it is under the part already («Ya está») — the tab says why."""
+        if kind != self.clip_ref_kind or self._clip_ref_span() is None:
+            return
+        origin = clip_refs_vm.ORIGIN_OF_SOURCE.get(source, "owner")
+        thumbs = self._clip_ref_thumbs([key])
+        pick = {
+            "key": key,
+            "kind": kind,
+            "origin": origin,
+            "source_id": source_id,
+            "name": name,
+            "thumb": thumb or thumbs.get(key, "") or self.piece_views.get(key, ""),
+            "source": source,
+        }
+        span = self._clip_ref_span()
+        held = (
+            clip_refs_vm.held_keys(self.clip_refs, span, kind, self._clip_refs_total())
+            if span is not None
+            else set()
+        )
+        self.clip_ref_pending, why = clip_refs_vm.toggle_pending(
+            self.clip_ref_pending, pick, room=self._clip_ref_left(kind), held=held
+        )
+        if why == "held":
+            self.clip_ref_tab_note = clip_refs_vm.ALREADY_HERE_LINE[kind].format(
+                n=span["n"] if span is not None else 1
+            )
+        elif why == "cap":
+            # UX review: the cap is said once, in the foot (`clip_ref_foot`)
+            self.clip_ref_tab_note = ""
+        else:
+            self.clip_ref_tab_note = ""
+            self._clip_ref_used_source(self.clip_ref_source)
+
+    def _clip_ref_used_source(self, source: str) -> None:
+        if source in clip_refs_vm.SOURCES:
+            self._clip_ref_last_source = source
+
+    def _clip_ref_open_source(self, source: str) -> list[Any]:
+        """The source `source` opens in the list (one at a time) and what it reads the
+        first time it shows (its publications, the Galería, the banks, the boards)."""
+        if not self._clip_ai_on():
+            return []
+        offered = self._clip_ref_sources()
+        if source not in offered:
+            source = ""
+        if not source and len(offered) == 1:
+            source = offered[0]  # UX review: a kind with one source keeps it open
+        self.clip_ref_source = source
+        self.clip_ref_piece_open = ""
+        if source == clip_refs_vm.SRC_PIECES and self.clip_ref_kind == "audio":
+            # m-25143472 (PR B): the sound of the videos — read now, and again while a
+            # video is still being measured (`watch_clip_ref_sounds`)
+            return self._clip_sounds_watch()
+        if source == clip_refs_vm.SRC_PINTEREST:
+            from .pinterest_state import PinterestState  # noqa: PLC0415
+
+            self._pinterest_context_epoch += 1
+            return [PinterestState.open_picker(clip_refs_vm.PICK_TARGETS["photo"])]
+        tab = {
+            clip_refs_vm.SRC_PIECES: "pieces",
+            clip_refs_vm.SRC_GALLERY: "gallery",
+            clip_refs_vm.SRC_STOCK: "inspiration",
+            clip_refs_vm.SRC_PRODUCTS: "catalog",
+        }.get(source, "")
+        loads = self._tab_loads(tab) if tab else None
+        events = [] if loads is None else (loads if isinstance(loads, list) else [loads])
+        if source == clip_refs_vm.SRC_GALLERY and self.clip_ref_kind in clip_refs_vm.PICK_TARGETS:
+            from .gen_gallery_pick_state import GenGalleryPickState  # noqa: PLC0415
+
+            # its tiles show what is chosen, with the numbers of the whole choice
+            events.append(
+                GenGalleryPickState.sync_for(clip_refs_vm.PICK_TARGETS[self.clip_ref_kind])
+            )
+        return events
+
+    @rx.event
+    def set_clip_ref_source(self, value: str | list[str]) -> list[Any]:
+        """A source's header tapped: it opens (the one before closes) or, open, closes.
+        What is chosen stays (§2.5)."""
+        if not self._clip_ai_on():
+            return []
+        source = value[0] if isinstance(value, list) and value else value
+        return self._clip_ref_open_source(str(source or ""))
+
+    @rx.var
+    def clip_ref_sources_offered(self) -> list[str]:
+        """The sources the kind shown offers (§2.3): the others are not drawn."""
+        return self._clip_ref_sources() if self._clip_ai_on() else []
+
+    @rx.var
+    def clip_ref_source_lines(self) -> dict[str, str]:
+        """Each source's line for the kind shown («Las fotos de tu catálogo»…)."""
+        return dict(clip_refs_vm.SOURCE_LINES.get(self.clip_ref_kind, {}))
+
+    @rx.var
+    def clip_ref_pin_numbers(self) -> dict[str, str]:
+        """«De Pinterest»: each chosen Pin's number, by the Pin's id (its tile)."""
+        numbers = clip_refs_vm.pending_numbers(self.clip_ref_pending, "photo")
+        return {
+            str(p["source_id"]): numbers[str(p["key"])]
+            for p in clip_refs_vm.pending_of(self.clip_ref_pending, "photo")
+            if p.get("origin") == "pinterest" and p.get("source_id")
+        }
+
+    @rx.var
+    def clip_ref_numbers(self) -> dict[str, str]:
+        """Each chosen file's number, by its key (the disc of `choice_card_number`)."""
+        return clip_refs_vm.pending_numbers(self.clip_ref_pending, self.clip_ref_kind)
+
+    @rx.var
+    def clip_ref_foot(self) -> dict[str, str]:
+        """The tab's foot: its live line, the button's words, whether it is off, the
+        cap's words above the grid (amber) and «Solo para guiar a la IA…» under the button
+        while something chosen comes from Inspiración or Pinterest."""
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        if span is None:
+            return {
+                "status": "",
+                "button": clip_refs_vm.ADD_NONE,
+                "off": "1",
+                "cap": "",
+                "guide": "",
+                "seconds": "",
+            }
+        kind = self.clip_ref_kind
+        chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
+        left = self._clip_ref_left(kind)
+        cap = self._clip_ref_cap(kind) or clip_refs_vm.REFERENCES_MAX
+        full = self._clip_ref_full_line(kind)
+        # code review: by the file's key, as the server judges it
+        pins = self._clip_pin_keys()
+        guide = any(clip_refs_vm.guide_only(str(p.get("key") or ""), pins) for p in chosen)
+        status = clip_refs_vm.foot_line(kind, len(chosen), left, int(span["n"]), cap)
+        seconds = ""
+        if kind == "audio":
+            # m-25143472 (PR B, UX review option A): the seconds of sound still free on a
+            # second line; with less than the model's minimum, only the cap's line
+            free = self._clip_sound_seconds_left(span)
+            if clip_refs_vm.sound_room_gone(free, self._clip_sound_min_s()):
+                status, seconds = clip_refs_vm.sound_no_room(), ""
+            else:
+                seconds = clip_refs_vm.seconds_line(free)
+        adding = self.clip_ref_adding and kind == "audio"
+        return {
+            "status": status,
+            "button": clip_refs_vm.ADDING_SOUNDS
+            if adding
+            else clip_refs_vm.foot_button(kind, len(chosen)),
+            "off": "" if chosen and not adding else "1",
+            "cap": full if chosen else "",
+            "guide": "1" if guide else "",
+            "seconds": seconds,
+        }
+
+    @rx.var
+    def clip_ref_full(self) -> bool:
+        """Nothing more of the kind fits: the tiles not chosen are drawn off."""
+        if not self._clip_refs_live():
+            return False
+        return bool(self._clip_ref_full_line(self.clip_ref_kind))
+
+    @rx.var
+    def clip_ref_where_many(self) -> str:
+        """The box on top (§3): where what is chosen goes, and that it is not in the video."""
+        span = self._clip_ref_span() if self._clip_ai_on() else None
+        if span is None:
+            return clip_refs_vm.NO_AI_PART if self._clip_ai_on() else ""
+        return clip_refs_vm.WHERE_MANY.format(n=span["n"])
+
+    @rx.var
+    def clip_ref_piece_tiles(self) -> list[dict[str, str]]:
+        """«De tus publicaciones»: one tile per publication with a file of the kind."""
+        if not self._clip_ai_on() or self.clip_ref_kind == "audio":
+            return []
+        return clip_refs_vm.piece_tiles(self.piece_items, self.clip_ref_kind, self.clip_ref_pending)
+
+    @rx.var
+    def clip_ref_piece_files(self) -> list[dict[str, str]]:
+        """The carousel opened (P4=A): its photos, each chosen one by one."""
+        if not self.clip_ref_piece_open:
+            return []
+        return clip_refs_vm.piece_files(
+            self.piece_items, self.clip_ref_piece_open, self.clip_ref_kind
+        )
+
+    @rx.var
+    def clip_ref_piece_title(self) -> str:
+        """«Combo Vecino · carrusel de 4 fotos»."""
+        tile = next(
+            (t for t in self.clip_ref_piece_tiles if t["piece"] == self.clip_ref_piece_open),
+            None,
+        )
+        return clip_refs_vm.carousel_line(tile["label"], int(tile["count"])) if tile else ""
+
+    @rx.event
+    def pick_clip_ref_piece(self, piece: str) -> None:
+        """A publication tapped: a carousel opens (or closes) to choose its photos one by
+        one (P4=A); a publication of one file is chosen (or let go) at once."""
+        files = clip_refs_vm.piece_files(self.piece_items, str(piece), self.clip_ref_kind)
+        if not files:
+            return
+        if len(files) > 1:
+            self.clip_ref_piece_open = "" if self.clip_ref_piece_open == piece else str(piece)
+            return
+        self.clip_ref_piece_open = ""
+        target = clip_refs_vm.PICK_TARGETS.get(self.clip_ref_kind)
+        if target is not None:
+            self._pick(target, "pieces", files[0]["key"])
+
+    @rx.event
+    def pick_clip_ref_piece_file(self, key: str) -> None:
+        """One photo (or video) of a publication, chosen or let go."""
+        target = clip_refs_vm.PICK_TARGETS.get(self.clip_ref_kind)
+        if target is not None:
+            self._pick(target, "pieces", str(key))
+
+    @rx.event
+    def add_clip_ref_pending(self) -> list[Any]:
+        """«Agregar N fotos»: one block per chosen file under the AI part aimed at, as
+        long as it, in the order of their numbers, stacked (§2.5); the panel closes and
+        the first is chosen. Refused past the part's cap or the 40 references."""
+        kind = self.clip_ref_kind
+        chosen = clip_refs_vm.pending_of(self.clip_ref_pending, kind)
+        if not chosen or not self._clip_refs_live():
+            return []
+        if self.clip_ref_adding:
+            return []  # PR B: the sounds of the last «Agregar» are still being cut
+        span = self._clip_ref_room(kind, len(chosen))
+        if span is None:
+            return []
+        if kind == "audio" and any(p.get("source") == "pieces" for p in chosen):
+            # m-25143472 (PR B): a piece's sound is cut first, off the event loop
+            self.clip_ref_adding = True
+            self.clip_ref_tab_note = ""
+            return [CreativeState.add_clip_ref_sounds(str(span["id"]))]
+        items, uids = clip_refs_vm.add_pending(self.clip_refs, chosen, kind, span)
+        self._clip_notice_done()
+        self._clip_refs_store(items)
+        # m-25142725 (plegar): the part they went under unfolds (they share it)
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(uids[0]))
+        self.clip_ref_pending = [p for p in self.clip_ref_pending if p.get("kind") != kind]
+        self.clip_ref_tab_note = ""
+        self._clip_ref_target = ""
+        self._prune_pinterest_sources()
+        events = list(self._clip_close_flow())
+        events += self._clip_choose(clip_refs_vm.ref_id(uids[0]))
+        self._clip_say(clip_refs_vm.added_many_line(kind, len(uids), int(span["n"])))
+        return events
+
+    def drop_clip_ref_pending(self, key: str) -> bool:
+        """«Tu Galería»: a chosen tile tapped again is let go."""
+        before = len(self.clip_ref_pending)
+        self.clip_ref_pending = [p for p in self.clip_ref_pending if p.get("key") != key]
+        return len(self.clip_ref_pending) != before
+
+    # -- m-25143472 (PR B): «Audio» · «De tus publicaciones», the sound of the pieces ----
+
+    def _clip_sounds_watching(self) -> bool:
+        """The sounds are on screen: «Mostrar a la IA» open, on «Audio», with «De tus
+        publicaciones» open — while it is, an unmeasured row asks for the list again."""
+        return (
+            self._clip_ai_on()
+            and clip_editor_vm.flow_of(self.clip_edit_block) == clip_editor_vm.FLOW_REF
+            and self.clip_ref_kind == "audio"
+            and self.clip_ref_source == clip_refs_vm.SRC_PIECES
+        )
+
+    def _clip_sounds_watch(self) -> list[Any]:
+        """A new watch of the sounds (an older one stops at its next turn)."""
+        self._clip_ref_sounds_epoch += 1
+        if not self.clip_ref_sounds or self.clip_ref_sounds_state == "failed":
+            self.clip_ref_sounds_state = "loading"
+        return [CreativeState.watch_clip_ref_sounds(self._clip_ref_sounds_epoch)]
+
+    @rx.event
+    def retry_clip_ref_sounds(self) -> list[Any]:
+        """«Probar de nuevo» after the list could not be read."""
+        if not self._clip_sounds_watching():
+            return []
+        return self._clip_sounds_watch()
+
+    async def _clip_sound_ids(self) -> tuple[UUID, UUID] | None:
+        """The session's business and brand, read on the server from `AuthState` —
+        never what the browser names. None without a session or a brand."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            tenant = auth.session_tenant_id
+            cached = self._brand_id
+        tenant_id = tenant_uuid(tenant) if tenant else None
+        if tenant_id is None:
+            return None
+        if cached:
+            return tenant_id, UUID(cached)
+        brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
+        if brand_id is None:
+            return None
+        async with self:
+            self._brand_id = str(brand_id)
+        return tenant_id, brand_id
+
+    @rx.event(background=True)
+    async def watch_clip_ref_sounds(self, epoch: int) -> None:
+        """«De tus publicaciones» in «Audio»: the sound of each video created in Qualify
+        (`load_piece_sounds`, off the event loop), with the path ▶ plays. While a row is
+        not measured yet («Revisando su sonido…») it asks again, waiting 4, 8, 16 and then
+        30 s; it stops when every row is measured, when the source, the kind or the panel
+        is closed, when a newer watch started — and, code review, when the rows not
+        measured stay the same for `SOUNDS_STALE_ROUNDS` readings or after
+        `SOUNDS_POLL_ROUNDS`: those then say «No pudimos revisar su sonido». A failure
+        anywhere ends in «failed» («Probar de nuevo»), never «loading». Without a brand
+        the list is empty (the empty state), never an error. A list read for another
+        business is dropped."""
+        rounds = 0
+        stale = 0
+        last: frozenset[str] = frozenset()
+        while True:
+            try:
+                ids = await self._clip_sound_ids()
+                rows: list[dict[str, str]] = []
+                if ids is not None:
+                    rows = [dict(r) for r in await load_piece_sounds(ids[0], ids[1])]
+                async with self:
+                    if self._clip_ref_sounds_epoch != epoch:
+                        return
+                    tenant = str(ids[0]) if ids is not None else ""
+                    if tenant != self._clip_ref_sounds_tenant:
+                        # another business: nothing of the last one stays
+                        self._clip_ref_sounds_tenant = tenant
+                        self._clip_ref_sound_srcs = {}
+                        self.clip_ref_sounds = []
+                    # each watch mints its paths again once (a token lives an hour)
+                    known = dict(self._clip_ref_sound_srcs) if rounds else {}
+                srcs = (
+                    await _mint_sound_srcs(ids[0], rows, known) if ids is not None and rows else {}
+                )
+            except Exception as exc:  # noqa: BLE001 — the phone stays a source
+                logger.warning("piece sounds unreadable: %s", type(exc).__name__)
+                async with self:
+                    if self._clip_ref_sounds_epoch == epoch:
+                        self.clip_ref_sounds_state = "failed"
+                return
+            waiting = clip_refs_vm.unmeasured_keys(rows)
+            stale = stale + 1 if waiting and waiting == last else (1 if waiting else 0)
+            last = waiting
+            stuck = bool(waiting) and (
+                stale >= clip_refs_vm.SOUNDS_STALE_ROUNDS
+                or rounds >= clip_refs_vm.SOUNDS_POLL_ROUNDS - 1
+            )
+            async with self:
+                if self._clip_ref_sounds_epoch != epoch:
+                    return
+                self._clip_ref_sound_srcs = {**known, **srcs}
+                shown = clip_refs_vm.mark_unreadable(rows, waiting) if stuck else rows
+                self.clip_ref_sounds = [
+                    {**r, "src": self._clip_ref_sound_srcs.get(str(r.get("key") or ""), "")}
+                    for r in shown
+                ]
+                self.clip_ref_sounds_state = "ready"
+                again = self._clip_sounds_watching() and bool(waiting) and not stuck
+            if not again:
+                return
+            await _clip_sound_pause(clip_refs_vm.poll_wait(rounds))
+            rounds += 1
+            async with self:
+                if self._clip_ref_sounds_epoch != epoch or not self._clip_sounds_watching():
+                    return
+
+    def _clip_sound_min_s(self) -> float:
+        """The active model's shortest reference audio, in seconds."""
+        try:
+            return float(piece_sound_limits()["min_s"])
+        except (KeyError, ValueError):
+            return 0.0
+
+    def _clip_sound_under(self, span: Mapping[str, Any]) -> list[str]:
+        """The audios already under the AI part `span`, each key once."""
+        return sorted(
+            clip_refs_vm.held_keys(self.clip_refs, span, "audio", self._clip_refs_total())
+        )
+
+    def _clip_sound_seconds_left(self, span: Mapping[str, Any]) -> float:
+        """The seconds of sound still free under `span` (`piece_sound_seconds_left`):
+        what is under it plus what is chosen — a piece's sound by its key, or by the
+        seconds its row says while chosen; an owner's audio by the seconds its file said
+        at upload (`_clip_ref_audio_seconds`), else 0, as the server counts it."""
+        chosen = [str(p["key"]) for p in clip_refs_vm.pending_of(self.clip_ref_pending, "audio")]
+        measured = {
+            **self._clip_ref_audio_seconds,
+            **clip_refs_vm.sound_measures(self.clip_ref_sounds, self.clip_ref_pending),
+        }
+        return float(
+            piece_sound_seconds_left([*self._clip_sound_under(span), *chosen], None, measured)
+        )
+
+    def _clip_sound_held_pieces(self, span: Mapping[str, Any]) -> set[str]:
+        """The pieces whose sound is already under `span` («Ya está»)."""
+        return {clip_refs_vm.piece_of_sound_key(k) for k in self._clip_sound_under(span)} - {""}
+
+    @rx.var
+    def clip_ref_sound_rows(self) -> list[dict[str, str]]:
+        """«De tus publicaciones» in «Audio»: each video's row (`clip_refs_vm.sound_rows`)
+        — the ones that cannot be chosen drawn off: no sound, a problem, already under
+        the part, or the part full (3 audios, or no seconds of sound left)."""
+        if not self._clip_ai_on() or self.clip_ref_kind != "audio":
+            return []
+        span = self._clip_ref_span() if self._clip_refs_live() else None
+        held: set[str] = set()
+        full = True
+        if span is not None:
+            held = self._clip_sound_held_pieces(span)
+            full = bool(self._clip_ref_full_line("audio")) or (
+                self._clip_sound_seconds_left(span) < self._clip_sound_min_s() - 0.05
+            )
+        return clip_refs_vm.sound_rows(
+            self.clip_ref_sounds, self.clip_ref_pending, held_pieces=held, full=full
+        )
+
+    @rx.var
+    def clip_ref_sounds_empty(self) -> dict[str, str]:
+        """The empty state (screen 2 G), only once the list was read and every video
+        measured: `{"line", "help"}` ("" while the list shows)."""
+        if self.clip_ref_sounds_state != "ready":
+            return {"line": "", "help": ""}
+        line, help_text = clip_refs_vm.sounds_empty(self.clip_ref_sounds)
+        return {"line": line, "help": help_text}
+
+    @rx.event
+    def pick_clip_ref_sound(self, key: str) -> None:
+        """A row's checkbox: the video's sound chosen with its number, or let go. One
+        that cannot be used says why; past the 3 audios or the seconds of the part, the
+        foot says it."""
+        if self.clip_ref_kind != "audio" or self.clip_ref_adding:
+            return
+        row = next((r for r in self.clip_ref_sounds if r.get("key") == key), None)
+        if row is None:
+            return
+        if str(key) not in self._clip_ref_chosen_keys("audio"):
+            if not clip_refs_vm.sound_pickable(row):
+                self.clip_ref_tab_note = str(row.get("problem") or "")
+                return
+            span = self._clip_ref_span() if self._clip_refs_live() else None
+            if span is None:
+                return
+            if str(row.get("piece") or "") in self._clip_sound_held_pieces(span):
+                self.clip_ref_tab_note = clip_refs_vm.ALREADY_HERE_LINE["audio"].format(n=span["n"])
+                return
+            if self._clip_sound_seconds_left(span) < self._clip_sound_min_s() - 0.05:
+                self.clip_ref_tab_note = ""  # the foot says it
+                return
+        self._clip_ref_toggle(
+            "audio",
+            str(key),
+            name=str(row.get("label") or ""),
+            source="pieces",
+            source_id=str(row.get("piece") or ""),
+            thumb=str(row.get("view") or ""),
+        )
+
+    @rx.event(background=True)
+    async def add_clip_ref_sounds(self, part_id: str) -> AsyncIterator[Any]:
+        """«Agregar N audios» with a piece's sound among them: each one is cut by the
+        server (`make_piece_sound_reference`: local, free; at most the seconds still free
+        under the part, on the first free row) and lands as its own block under the AI
+        part, in the order of their numbers, with the reference the server made
+        (`origin="piece"`, `source_id` the piece). A refused one is not added: its words
+        are said; a shortened one adds the server's notice to the live line. Code
+        review: whatever fails on the way says the server's «failed» words, and the
+        button never stays waiting (`clip_ref_adding` is let go in `finally`)."""
+        events: list[Any] = []
+        try:
+            async with self:
+                chosen = clip_refs_vm.pending_of(self.clip_ref_pending, "audio")
+                span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+                if not chosen or span is None or not self._clip_refs_live():
+                    return
+                start, end = clip_refs_vm.landing(span)
+                taken = self._clip_sound_under(span)
+                measured = dict(self._clip_ref_audio_seconds)
+                laid = [dict(i) for i in self.clip_refs]
+            ids = await self._clip_sound_ids()
+            results: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            for pick in chosen:
+                key = str(pick.get("key") or "")
+                if pick.get("source") != "pieces":
+                    results.append((pick, {"phone": True}))
+                    taken.append(key)
+                    laid.append(clip_refs_vm.new_item(laid, "audio", [key], start, end))
+                    continue
+                result: dict[str, Any]
+                if ids is None:
+                    result = {"error": clip_refs_vm.sound_failed()}
+                else:
+                    row = clip_refs_vm.new_item(laid, "audio", [key], start, end)["row"]
+                    try:
+                        result = dict(
+                            await make_piece_sound_reference(
+                                ids[0],
+                                ids[1],
+                                key,
+                                start_s=start,
+                                end_s=end,
+                                row=int(row),
+                                model=None,
+                                max_seconds=piece_sound_seconds_left(taken, None, measured),
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001 — said as the server's «failed»
+                        logger.warning("piece sound not cut: %s", type(exc).__name__)
+                        result = {"error": clip_refs_vm.sound_failed()}
+                reference = result.get("reference") if not result.get("error") else None
+                if isinstance(reference, Mapping) and reference.get("key"):
+                    taken.append(str(reference["key"]))
+                    laid.append(
+                        clip_refs_vm.new_item(laid, "audio", [str(reference["key"])], start, end)
+                    )
+                elif not result.get("error"):
+                    result = {"error": clip_refs_vm.sound_failed()}
+                results.append((pick, result))
+            async with self:
+                events = self._clip_sounds_land(part_id, results)
+        except Exception as exc:  # noqa: BLE001 — the owner reads the server's «failed»
+            logger.warning("piece sounds not added: %s", type(exc).__name__)
+            async with self:
+                self.clip_ref_tab_note = clip_refs_vm.sound_failed()
+        finally:
+            async with self:
+                self.clip_ref_adding = False
+        for event in events:
+            yield event
+
+    def _clip_sounds_land(
+        self, part_id: str, results: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]]
+    ) -> list[Any]:
+        """What `add_clip_ref_sounds` cut, on the tracks: one block per audio under the
+        AI part `part_id`, as long as it, stacked in their order; the panel closes on the
+        first. Code review: judged again against the tracks as they are NOW — one let go
+        meanwhile is skipped, and one past the cap of audios or the seconds still free is
+        not added («Ya no caben más audios en esta parte con IA.»). The live line:
+        «Agregaste 2 audios de referencia…» plus the server's notices (named by their
+        video when several were added) and the refusals; nothing added → the tab says
+        why."""
+        done = {str(pick.get("key") or "") for pick, _result in results}
+        still = {
+            str(p.get("key") or "") for p in clip_refs_vm.pending_of(self.clip_ref_pending, "audio")
+        }
+        span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+        if span is None or not self._clip_refs_live():
+            self.clip_ref_tab_note = clip_refs_vm.SOUNDS_PART_GONE
+            return []
+        start, end = clip_refs_vm.landing(span)
+        total = self._clip_refs_total()
+        cap = self._clip_ref_cap("audio")
+        known = dict(self._clip_ref_audio_seconds)
+        items = [dict(i) for i in self.clip_refs]
+        uids: list[str] = []
+        notices: list[tuple[str, str]] = []
+        refused: list[str] = []
+        for pick, result in results:
+            name = str(pick.get("name") or "")
+            if str(pick.get("key") or "") not in still:
+                continue  # let go while it was being cut
+            if result.get("error"):
+                refused.append(clip_refs_vm.sound_refused(name, str(result["error"])))
+                continue
+            phone = bool(result.get("phone"))
+            key = str(pick["key"]) if phone else str(result["reference"]["key"])
+            seconds = (
+                float(known.get(key) or 0.0)
+                if phone
+                else float(result.get("used_seconds") or clip_refs_vm.sound_key_seconds(key))
+            )
+            under = sorted(clip_refs_vm.held_keys(items, span, "audio", total))
+            free = float(piece_sound_seconds_left(under, None, known))
+            if (
+                clip_refs_vm.room_left(items, span, "audio", total, cap) < 1
+                or seconds > free + 0.05
+            ):
+                refused.append(clip_refs_vm.sound_refused(name, clip_refs_vm.sound_no_room()))
+                continue
+            if phone:
+                item = clip_refs_vm.new_item(
+                    items,
+                    "audio",
+                    [key],
+                    start,
+                    end,
+                    origin=str(pick.get("origin") or "owner"),
+                    source_id=str(pick.get("source_id") or ""),
+                    name=name,
+                )
+                item["source"] = str(pick.get("source") or "upload")
+            else:
+                reference = result["reference"]
+                item = clip_refs_vm.new_item(
+                    items,
+                    "audio",
+                    [key],
+                    start,
+                    end,
+                    origin=str(reference.get("origin") or "piece"),
+                    source_id=str(reference.get("source_id") or pick.get("source_id") or ""),
+                    name=name,
+                )
+                item["source"] = "pieces"
+                notice = str(result.get("notice") or "")
+                if not notice and result.get("trimmed"):
+                    notice = clip_refs_vm.trimmed_line(float(result.get("used_seconds") or 0))
+                if notice:
+                    notices.append((name, notice))
+            items.append(item)
+            uids.append(str(item["uid"]))
+        # what this «Agregar» took is let go: added, or refused (its words say why)
+        self.clip_ref_pending = [
+            p
+            for p in self.clip_ref_pending
+            if not (p.get("kind") == "audio" and str(p.get("key") or "") in done)
+        ]
+        if not uids:
+            self.clip_ref_tab_note = " ".join(refused)
+            return []
+        self._clip_notice_done()
+        self._clip_refs_store(items)
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(uids[0]))
+        self.clip_ref_tab_note = ""
+        self._clip_ref_target = ""
+        events = list(self._clip_close_flow())
+        events += self._clip_choose(clip_refs_vm.ref_id(uids[0]))
+        line = clip_refs_vm.added_many_line("audio", len(uids), int(span["n"]))
+        said = (
+            [clip_refs_vm.trimmed_named(title, notice) for title, notice in notices]
+            if len(uids) > 1
+            else list(dict.fromkeys(notice for _title, notice in notices))
+        )
+        self._clip_say(" ".join([line, *said, *refused]))
+        return events
 
     def _clip_refs_put_product(self, product_id: str, name: str, keys: list[str]) -> None:
         """Decision 2: the chosen product's photos as ONE block along the whole video,
@@ -8539,6 +11126,9 @@ class CreativeState(rx.State):
         if not self._clip_ref_item(block):
             events = self._clip_choose("")
             self.clip_edit_notice = clip_refs_vm.LAST_PHOTO_REMOVED_LINE.format(product=product)
+            if self._clip_ref_last_gone():
+                # m-25142725 (plegar, mockup 06): no reference left — «Agregar»
+                events.append(rx.call_script(clip_refs_vm.last_removed_focus_script(None)))
             return events
         self.clip_edit_notice = clip_refs_vm.PHOTO_REMOVED_LINE.format(product=product)
         return []
@@ -8559,7 +11149,9 @@ class CreativeState(rx.State):
         if any(m.get("key") == key for m in media):
             self._clip_say(clip_refs_vm.ALREADY_IN_VIDEO[str(item["kind"])])
             return []
-        why = ai_block_vm.add_reason(self._clip_ai_segments())
+        why = ai_block_vm.add_reason(
+            self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+        )
         if clip_editor_vm.timeline_full(media):
             self._clip_say(clip_editor_vm.FULL_LINE)
             return []
@@ -8618,28 +11210,32 @@ class CreativeState(rx.State):
         """«Usar también como referencia» in the panel of an own photo or video."""
         if not self._clip_refs_live():
             return False
-        return self.clip_tl_chosen.get("kind", "") in ("photo", "video")
+        chosen = self.clip_tl_chosen
+        # m-25143472: a block that only guides the AI is MOVED («Pasar a referencias»)
+        if chosen.get("nfv"):
+            return False
+        return chosen.get("kind", "") in ("photo", "video")
 
     @rx.event
-    def copy_clip_block_to_refs(self) -> None:
+    def copy_clip_block_to_refs(self) -> list[Any]:
         """Decision 5, «Usar también como referencia»: the chosen own photo or video
         copied JUST UNDER its block, on «Fotos/Videos de referencia» — under no AI part,
         the live line says so (`reference_unused`)."""
         if not self._clip_refs_live():
-            return
+            return []
         block = self.clip_edit_block
         row = next((r for r in self._clip_tl_rows() if r["id"] == block), None)
         media = next((m for m in self._clip_tl_media() if m["id"] == block), None)
         if row is None or media is None or row.get("kind") not in ("photo", "video"):
-            return
+            return []
         key = str(media.get("key") or "")
         kind = clip_refs_vm.kind_of_key(key)
         if kind not in ("photo", "video"):
             self._clip_say(clip_refs_vm.WRONG_TYPE)
-            return
+            return []
         if sum(len(i.get("keys") or ()) for i in self.clip_refs) >= clip_refs_vm.REFERENCES_MAX:
             self._clip_say(clip_refs_vm.TOO_MANY)
-            return
+            return []
         start = float(row["start"])
         end = start + float(row["length"])
         # code review: never past the cap of a part it would land under
@@ -8649,12 +11245,19 @@ class CreativeState(rx.State):
                 full = clip_refs_vm.room_for(plan_now, int(span["entry"]), kind)
                 if full:
                     self._clip_say(full)
-                    return
+                    return []
         item = clip_refs_vm.new_item(self.clip_refs, kind, [key], start, end)
         owned = next((i for i in (*self.clip_images, *self.clip_videos) if i.get("key") == key), {})
         item["source"] = str(owned.get("source") or "upload")
         self._clip_notice_done()
         self._clip_refs_store([*self.clip_refs, item])
+        # m-25142725 (plegar, question 4 = A): adding a reference — whatever the way —
+        # unfolds the part it falls in (despliegue por parte), the new one chosen with its
+        # panel open
+        events: list[Any] = []
+        if self._clip_refs_folded():
+            self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
+            events = self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
         used = (self._clip_refs_plan().get("used_by") or {}).get(item["uid"], [])
         article = "la" if row["kind"] == "photo" else "el"
         line = clip_refs_vm.COPIED_TO_REFS.format(
@@ -8662,6 +11265,307 @@ class CreativeState(rx.State):
             track=clip_refs_vm.TRACK_NAMES[kind],
         )
         self.clip_edit_notice = line if used else f"{line} {clip_refs_vm.COPIED_UNUSED}"
+        return events
+
+    # -- m-25143472: what only guides the AI, inside the video (P5, P6, P7, P9) ----------
+
+    def _clip_pin_keys(self) -> set[str]:
+        return {str(s.get("image_key") or "") for s in self.source_pins} - {""}
+
+    def _clip_nfv_keys(self, media: Sequence[Mapping[str, Any]] | None = None) -> dict[str, str]:
+        """The timeline's photos and videos that only guide the AI, by their KEY as the
+        server judges them (`clip_refs_vm.guide_only`: a stock key, a Pin's image) —
+        key → "stock"/"pinterest". Only with the AI parts on."""
+        if not self._clip_ai_on():
+            return {}
+        pins = self._clip_pin_keys()
+        out: dict[str, str] = {}
+        for item in media if media is not None else self._clip_tl_media():
+            if item.get("kind") not in ("photo", "video"):
+                continue
+            key = str(item.get("key") or "")
+            found = clip_refs_vm.guide_only(key, pins)
+            if found:
+                out[key] = found
+        return out
+
+    def _clip_nfv_blocks(self) -> list[dict[str, str]]:
+        """P9=A: each block `j` the server would refuse with `reference_not_for_video`
+        (`segments[j].key`, the contract's own `not_for_video_problems`), as the card
+        under the line names it — «La foto 3 de «Fotos y videos» es de Inspiración…» —
+        with its short words for «Siguiente» and what its buttons do."""
+        if not self._clip_ai_on():
+            return []
+        segments = self._clip_ai_segments()
+        pins = self._clip_pin_keys()
+        bad = clip_refs_vm.not_for_video_blocks(segments, pins)
+        if not bad:
+            return []
+        media = self._clip_tl_media()
+        with_ai = bool(self._clip_ai_tokens())
+        out: list[dict[str, str]] = []
+        # code review: the block is found by `segments[j].key` (never its position), and
+        # one card per file — a video cut in pieces is one file
+        seen: set[str] = set()
+        for at in bad:
+            key = str(segments[at].get("key") or "") if at < len(segments) else ""
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            place = next((n for n, m in enumerate(media) if str(m.get("key")) == key), -1)
+            if place < 0:
+                continue
+            item = media[place]
+            kind = "video" if item.get("kind") == "video" else "photo"
+            source = clip_refs_vm.guide_only(key, pins) or "stock"
+            n = place + 1
+            out.append(
+                {
+                    "id": str(item["id"]),
+                    "kind": kind,
+                    "text": clip_refs_vm.nfv_card(kind, n, source, ai_parts=with_ai),
+                    "foot": clip_refs_vm.nfv_foot(kind, n, source, ai_parts=with_ai),
+                    "see": clip_refs_vm.SEE_BLOCK[kind].format(n=n),
+                    "move": "1" if with_ai else "",
+                }
+            )
+        return out
+
+    @rx.var
+    def clip_nfv_cards(self) -> list[dict[str, str]]:
+        """The card under the line for each block that only guides the AI (P9=A), with
+        «Pasar a referencias» (with AI parts) and «Ver la foto n»."""
+        return self._clip_nfv_blocks()
+
+    @rx.var
+    def clip_nfv_chosen(self) -> dict[str, str]:
+        """The panel of the chosen block of «Fotos y videos» when it only guides the AI:
+        what it is and «Pasar a referencias» with the AI part it lands under; without AI
+        parts only how to fix it (every field "" for any other block)."""
+        none = {"text": "", "hint": "", "move": "", "move_help": ""}
+        block = self.clip_edit_block
+        if not block or not self._clip_ai_on():
+            return none
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at < 0:
+            return none
+        item = media[at]
+        source = self._clip_nfv_keys(media).get(str(item.get("key") or ""), "")
+        if not source:
+            return none
+        rows = timeline_vm.media_blocks([dict(m) for m in media])
+        start = float(rows[at]["start"])
+        span = clip_refs_vm.nearest_span(
+            self._clip_ai_spans(), start, start + float(rows[at]["length"])
+        )
+        kind = "video" if item.get("kind") == "video" else "photo"
+        return clip_refs_vm.nfv_panel(kind, source, n_part=int(span["n"]) if span else 0)
+
+    @rx.event
+    def move_clip_block_to_refs(self, block_id: str = "") -> list[Any]:
+        """P5=A, «Pasar a referencias»: the block of «Fotos y videos» that only guides the
+        AI leaves the video (what came after moves up, as when it is taken out) and goes
+        on «Fotos/Videos de referencia» under the nearest AI part, with its same length.
+        Moved, never copied. Free."""
+        block = str(block_id or self.clip_edit_block)
+        if not self._clip_refs_live():
+            return []
+        media = self._clip_tl_media()
+        at = next((n for n, m in enumerate(media) if m["id"] == block), -1)
+        if at < 0:
+            return []
+        item = media[at]
+        key = str(item.get("key") or "")
+        if not self._clip_nfv_keys(media).get(key):
+            return []
+        kind = "video" if item.get("kind") == "video" else "photo"
+        rows = timeline_vm.media_blocks([dict(m) for m in media])
+        start, length = float(rows[at]["start"]), float(rows[at]["length"])
+        span = clip_refs_vm.nearest_span(self._clip_ai_spans(), start, start + length)
+        if span is None:
+            return []
+        # code review: a piece of the own video cut with «Cortar» moves alone (the other
+        # pieces stay); otherwise the file leaves whole — every block it has, said
+        piece = (
+            len(self.clip_cut_pieces) > 1
+            and key == self._clip_edit_key()
+            and block in self._clip_media_ids()
+        )
+        seconds = (
+            length
+            if piece
+            else sum(
+                float(r["length"])
+                for r, m in zip(rows, media, strict=True)
+                if str(m.get("key")) == key
+            )
+        )
+        return self._clip_move_to_refs(
+            key,
+            kind,
+            str(span["id"]),
+            block_n=at + 1,
+            piece_block=block if piece else "",
+            seconds=seconds,
+        )
+
+    @rx.var
+    def clip_media_to_refs(self) -> bool:
+        """P6=A: the Clip has AI parts — «Foto o video» does not offer Inspiración nor
+        Pinterest, and a box at its end leads to «Mostrar a la IA»."""
+        return bool(self._clip_ai_tokens())
+
+    @rx.var
+    def clip_movable_refs(self) -> list[dict[str, str]]:
+        """P7=A: the Clip's Inspiración and Pinterest photos and videos (never drawn on the
+        timeline), each `{key, kind, name, tag, thumb}` — «Pasar a referencias» beside its
+        ✕, while the Clip has AI parts."""
+        if not self._clip_ai_tokens():
+            return []
+        out = []
+        for item in (*self.clip_images, *self.clip_videos):
+            source = str(item.get("source") or "")
+            if source not in ("stock", "inspiration", "pinterest") or not item.get("key"):
+                continue
+            key = str(item["key"])
+            kind = "video" if item in self.clip_videos else "photo"
+            # code review: only what really only guides the AI (by its key) is offered
+            guide = clip_refs_vm.guide_only(key, self._clip_pin_keys())
+            if not guide:
+                continue
+            out.append(
+                {
+                    "key": key,
+                    "kind": kind,
+                    "name": str(item.get("name") or ""),
+                    "tag": clip_refs_vm.TILE_ONLY_AI.format(
+                        source=clip_refs_vm.FOREIGN_WORDS[guide]
+                    ),
+                }
+            )
+        return out
+
+    @rx.event
+    def move_clip_media_to_refs(self, key: str) -> list[Any]:
+        """P7=A: an Inspiración or Pinterest file of «¿Con qué lo armamos?» passes to the
+        reference tracks under the AI part at the playhead (else the nearest), as long as
+        it — it was never a block of the video. Moved, never copied."""
+        if not self._clip_refs_live():
+            return []
+        # code review: only what really only guides the AI moves (by its key)
+        if not clip_refs_vm.guide_only(str(key), self._clip_pin_keys()):
+            return []
+        item = next((i for i in self.clip_images if i.get("key") == key), None)
+        kind = "photo"
+        if item is None:
+            item = next((i for i in self.clip_videos if i.get("key") == key), None)
+            kind = "video"
+        if item is None:
+            return []
+        span = clip_refs_vm.target_span(self._clip_ai_spans(), self.clip_edit_playhead)
+        if span is None:
+            return []
+        return self._clip_move_to_refs(str(key), kind, str(span["id"]), block_n=0)
+
+    def _clip_move_to_refs(
+        self,
+        key: str,
+        kind: str,
+        part_id: str,
+        *,
+        block_n: int,
+        piece_block: str = "",
+        seconds: float = 0.0,
+    ) -> list[Any]:
+        """Out of the Clip's media (a piece of the own video alone: `piece_block`), onto
+        the tracks under the AI part `part_id`, as long as it (P5=A, mockup 03 B), with
+        its origin by its key. Everything that can refuse is asked BEFORE anything is
+        taken out (code review): a refusal leaves the video as it was."""
+        if sum(len(i.get("keys") or ()) for i in self.clip_refs) >= clip_refs_vm.REFERENCES_MAX:
+            self._clip_say(clip_refs_vm.TOO_MANY)
+            return []
+        target = next((s for s in self._clip_ai_spans() if s["id"] == part_id), None)
+        if target is None:
+            return []
+        full = clip_refs_vm.room_for(self._clip_refs_plan(), int(target["entry"]), kind)
+        if full:
+            self._clip_say(full)
+            return []
+        source = clip_refs_vm.guide_only(key, self._clip_pin_keys()) or "stock"
+        held = next((i for i in (*self.clip_images, *self.clip_videos) if i.get("key") == key), {})
+        name = str(held.get("name") or "")
+        origin, source_id = clip_refs_vm.moved_origin(key, self.source_pins)
+        pin = next((dict(s) for s in self.source_pins if s.get("image_key") == key), None)
+        before = self._clip_edit_snapshot()
+        self._clip_ref_change_starts()
+        if piece_block:
+            # only that piece leaves, as the bar's «Quitar» takes it out
+            _key, index = clip_editor_vm.piece_of(piece_block)
+            count = len(self._clip_pieces())
+            pieces = [list(p) for n, p in enumerate(self._clip_pieces()) if n != index]
+            self._clip_store_pieces(pieces)
+            self._clip_fit_overlays()
+            gone = self._clip_effects_follow(clip_editor_vm.removed_mapping(key, count, index))
+        else:
+            # out of the video exactly as the bar's «Quitar» takes it out (the AI parts
+            # after it move up, their references with them; the effects follow)
+            if kind == "photo":
+                CreativeState.remove_clip_image.fn(self, key)
+            else:
+                CreativeState.remove_clip_video.fn(self, key)
+            self.clip_sequence = [k for k in self.clip_sequence if k != key]
+            self._clip_fit_overlays()  # a shorter video: what went past its end comes in
+            gone = self._clip_effects_follow()
+        self._clip_edit_changed(before)
+        self._clip_refs_sync()
+        # the part as it is now (a block before it left: it moved up)
+        span = next((s for s in self._clip_ai_spans() if s["id"] == part_id), target)
+        start, end = clip_refs_vm.landing(span)
+        item = clip_refs_vm.new_item(
+            self.clip_refs,
+            kind,
+            [key],
+            start,
+            end,
+            origin=origin,
+            source_id=source_id,
+            name=name,
+        )
+        item["source"] = "pinterest" if origin == "pinterest" else "inspiration"
+        self._clip_refs_store([*self.clip_refs, item])
+        # m-25142725 (plegar): the part it went under unfolds, so the chosen one shows
+        self._clip_refs_unfold_for(clip_refs_vm.ref_id(item["uid"]))
+        if pin is not None and origin == "pinterest":
+            # its Pin goes with it (the ✕ above let it go with the video's file)
+            self.source_pins = [
+                *(s for s in self.source_pins if s.get("image_key") != key),
+                pin,
+            ]
+        events = self._clip_choose(clip_refs_vm.ref_id(item["uid"]))
+        line = (
+            clip_refs_vm.moved_line(kind, block_n, int(span["n"]), seconds)
+            if block_n
+            else clip_refs_vm.MOVED_TILE_LINE[kind].format(
+                source=clip_refs_vm.FOREIGN_WORDS[source], m=span["n"]
+            )
+        )
+        # code review: as «Quitar», an effect that went with the block is said
+        self.clip_edit_notice = self._clip_with_follow(self._clip_with_gone(line, gone))
+        return events
+
+    @rx.event
+    def open_clip_refs_inspiration(self) -> list[Any]:
+        """P6=A, «Ir a «Mostrar a la IA»»: the tab, on «Foto», with «Inspiración gratis»
+        open."""
+        if not self._clip_refs_live():
+            return []
+        if self.clip_ref_kind != "photo":
+            self.clip_ref_kind = "photo"
+            self.clip_ref_pending, self.clip_ref_tab_note = clip_refs_vm.keep_kind(
+                self.clip_ref_pending, "photo"
+            )
+        return self._clip_open_refs(source=clip_refs_vm.SRC_STOCK)
 
     def _clip_ai_span_map(self) -> dict[str, list[float]]:
         return {s["id"]: [s["start"], s["end"]] for s in self._clip_ai_spans()}
@@ -8704,7 +11608,11 @@ class CreativeState(rx.State):
         self.clip_refs = items
         numbers = {s["id"]: int(s["n"]) for s in self._clip_ai_spans()}
         said = [clip_refs_vm.follow_line([numbers.get(p, 0) for p in went])] if went else []
-        if stayed:
+        if stayed and self._clip_refs_folded():
+            # m-25142725 (plegar §3): with the group folded, where to tap to check them —
+            # it never unfolds by itself
+            said.append(clip_refs_vm.stayed_folded_line(len(stayed)))
+        elif stayed:
             # UX review: only one stayed — it is named, with the parts it sits under
             still = [i for i in items if str(i.get("uid")) in stayed]
             under = [
@@ -8783,9 +11691,21 @@ class CreativeState(rx.State):
         media = clip_photos_vm.apply_photo_settings(
             media, self.clip_photo_seconds, self.clip_photo_turns
         )
-        # ED-07: the AI parts in their places — a block like any other from here on
-        if self.clip_ai_parts and self._clip_ai_on():
-            media = ai_block_vm.timeline_items(media, self._clip_order_keys(), self.clip_ai_parts)
+        # ED-07: the AI parts in their places — a block like any other from here on;
+        # m-25112921: and the avatars, built by their own module
+        parts = self.clip_ai_parts if self._clip_ai_on() else []
+        avatars = self._clip_avatar_entries()
+        if parts or avatars:
+            extra = {
+                clip_avatar_vm.token_of(str(e["uid"])): clip_avatar_vm.track_item(e, 1)
+                for e in avatars
+            }
+            media = ai_block_vm.timeline_items(media, self._clip_order_keys(), parts, extra)
+            count = 0
+            for item in media:
+                if item.get("kind") == clip_avatar_vm.KIND:
+                    count += 1
+                    item["avatar_n"] = count  # its number among the avatars, in track order
         # m-25114465: each join's choice, on the block after it (and its overlap on the
         # block before): every reader then lays the blocks as the video comes out
         return clip_joins_vm.apply_joins(
@@ -9021,9 +11941,24 @@ class CreativeState(rx.State):
         rows = timeline_vm.media_blocks(media)  # type: ignore[arg-type]
         full = clip_editor_vm.timeline_full(media)
         thumbs = self._clip_block_thumbs()
-        for row, item in zip(rows, media, strict=True):
+        guides = self._clip_nfv_keys(media)
+        # m-25205615: how long the video lasts now — the seconds bars of an AI part stop
+        # where its 60 s do (only read when an AI part is on the timeline)
+        laid = (
+            sum(timeline_vm.media_length(m) for m in media)  # type: ignore[arg-type]
+            if any(m.get("kind") in (ai_block_vm.TL_KIND, clip_avatar_vm.KIND) for m in media)
+            else 0.0
+        )
+        for position, (row, item) in enumerate(zip(rows, media, strict=True)):
             # ED-11: the file's picture (every piece of a file shows the same one)
             row["thumb"] = thumbs.get(str(item["key"]), "")
+            # m-25143472: a file that only guides the AI, judged by its key as the server
+            # does (a stock copy marked as the owner's too): amber, with its panel
+            row["nfv"] = guides.get(str(item["key"]), "")
+            if row["nfv"]:
+                row["warn"] = "1"
+                # UX review: «Foto 3 · Inspiración», and its name says why it is amber
+                row.update(clip_refs_vm.nfv_row(row, row["nfv"]))
             # ED-11b: an uploaded video's frame strip, once the server made it (its cells:
             # `clip_tl_frames`); until then the picture of before
             drawn = self._clip_strip_draw(item)
@@ -9042,9 +11977,26 @@ class CreativeState(rx.State):
             elif item.get("kind") == "photo":
                 # ED-14: a photo's end handle and the panel's line at its edges
                 row.update(self._clip_photo_fields(item, full, media))
+            elif item.get("kind") == clip_avatar_vm.KIND:
+                # m-25112921: an avatar — its name, its seconds and its two bars (the
+                # screen's seconds: the server takes none)
+                row.update(
+                    clip_avatar_vm.row_fields(
+                        item,
+                        self._clip_avatar_entry(str(item["id"])),
+                        start_s=float(row["start"]),
+                        clip_seconds=laid,
+                        before_frames=clip_joins_vm.frames_of(item.get("join_s")),
+                        after_frames=clip_joins_vm.frames_of(item.get("tail_s")),
+                        fps=clip_joins_vm.rate(),
+                        free_frames=clip_joins_vm.min_free_frames(),
+                    )
+                )
             elif item.get("kind") == ai_block_vm.TL_KIND:
                 # ED-07: a «parte con IA» — its badge, line, state and poster; no handles
                 plan = self._clip_ai_plan(str(item["id"]))
+                # D9 P1 = B: what the block before lets the start bar do
+                edge, off = self._clip_ai_edge_info(media, position)
                 row.update(
                     ai_block_vm.row_fields(
                         item,
@@ -9052,6 +12004,15 @@ class CreativeState(rx.State):
                         start_s=float(row["start"]),
                         poster=self._clip_ai_poster(plan, int(item.get("entry") or 0)),  # type: ignore[call-overload]
                         has_product=self._clip_has_product(),
+                        state=self._clip_ai_state(str(item["id"])),
+                        clip_seconds=laid,
+                        before_frames=clip_joins_vm.frames_of(item.get("join_s")),
+                        after_frames=clip_joins_vm.frames_of(item.get("tail_s")),
+                        fps=clip_joins_vm.rate(),
+                        free_frames=clip_joins_vm.min_free_frames(),
+                        edge=edge,
+                        off=off,
+                        trim=self._clip_ai_trim(str(item["id"])),
                     )
                 )
         return [
@@ -9606,20 +12567,38 @@ class CreativeState(rx.State):
                 keys.append(key)
         return keys
 
-    def _clip_sequence(self) -> edit_sequence.PreviewSequence:
+    def _clip_sequence(self, *, guides: bool = True) -> edit_sequence.PreviewSequence:
+        """The preview's sequence. `guides` False (the texts, effects and «slower»
+        vars, which never read them): the AI parts' guides and backdrops are skipped."""
         media, overlays, _total = self._clip_tl()
         # a video's poster: the same picture its timeline block shows (ED-11)
         thumbs = self._clip_block_thumbs()
+        ctx: dict[str, Any] | None = None  # m-25188444: built once, on the first AI part
         for item in media:
             if item["kind"] == "video" and thumbs.get(str(item["key"])):
                 item["thumb"] = clip_editor_vm.SEQ_BASE + thumbs[str(item["key"])]
             elif item["kind"] == ai_block_vm.TL_KIND:
                 # ED-07: an AI part not made yet shows its poster (design 01)
-                poster = self._clip_ai_poster(
-                    self._clip_ai_plan(str(item["id"])),
-                    int(item.get("entry") or 0),  # type: ignore[call-overload]
-                )
+                plan = self._clip_ai_plan(str(item["id"]))
+                entry = int(item.get("entry") or 0)  # type: ignore[call-overload]
+                poster = self._clip_ai_poster(plan, entry, blocks=thumbs)
                 item["thumb"] = clip_editor_vm.SEQ_BASE + poster if poster else ""
+                if not guides:
+                    continue
+                # m-25188444: its reel's stretch as a guide, else its description over
+                # the picture of D9 (also where the stretch does not load: D12)
+                if ctx is None:
+                    ctx = self._clip_backdrop_ctx(thumbs)
+                source, start, end = self._clip_ai_guide(plan)
+                backdrop = self._clip_ai_backdrop(plan, entry, ctx)
+                item["ai_guide"] = {
+                    "mode": str(plan.get("mode") or "reference"),
+                    "description": str(plan.get("description") or ""),
+                    "guide_url": clip_editor_vm.SEQ_BASE + source if source else "",
+                    "guide_start": start,
+                    "guide_end": end,
+                    "backdrop": clip_editor_vm.SEQ_BASE + backdrop if backdrop else "",
+                }
         urls = {}
         for effect_id in self._clip_used_effect_ids():
             effect = editor_contract.effect_of(effect_id)
@@ -9630,7 +12609,11 @@ class CreativeState(rx.State):
                     url = clip_editor_vm.SEQ_BASE + url
                 urls[effect_id] = url
         return edit_sequence.from_timeline(
-            media, overlays, self._clip_seq_sources(), effect_urls=urls
+            media,
+            overlays,
+            self._clip_seq_sources(),
+            effect_urls=urls,
+            missing_text=ai_block_vm.MISSING_DESCRIPTION,
         )
 
     @rx.var
@@ -9653,7 +12636,7 @@ class CreativeState(rx.State):
                 text_color=o.text_color,
                 size=o.size,
             )
-            for i, o in enumerate(self._clip_sequence().texts)
+            for i, o in enumerate(self._clip_sequence(guides=False).texts)
         ]
 
     @rx.var
@@ -9676,12 +12659,12 @@ class CreativeState(rx.State):
         # ED-04: each layer at the library's default intensity (the final video's)
         return [
             {"url": o.url, "index": str(i), "opacity": f"{o.opacity:g}"}
-            for i, o in enumerate(self._clip_sequence().effects)
+            for i, o in enumerate(self._clip_sequence(guides=False).effects)
         ]
 
     @rx.var
     def clip_seq_slower(self) -> bool:
-        return self._clip_sequence().slower
+        return self._clip_sequence(guides=False).slower
 
     @rx.var
     def clip_seq_resolve(self) -> bool:
@@ -10020,10 +13003,29 @@ class CreativeState(rx.State):
         self.clip_join_open = ""
         # ED-07: the AI parts go with the Clip they were put in
         self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
+        self._clip_ai_trim_saving = []
+        self.clip_ai_trim_says = {}
+        self.clip_ai_trim_alert = ""
+        self._clip_ai_trim_spent = False
+        self._clip_ai_secs_before = {}
+        # m-25112921: and the avatars (what was read of the day stays: it is the business's)
+        self.clip_avatars = []
+        self._clip_avatar_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []
         self._clip_ref_spans = {}
         self._clip_ref_target = ""
+        self._clip_refs_new_video()
+        # m-25143472: and what was chosen in «Mostrar a la IA»
+        self.clip_ref_pending = []
+        self.clip_ref_piece_open = ""
+        self.clip_ref_tab_note = ""
+        # m-25143472 (PR B): the seconds of the owner's audios go with them; a watch of
+        # the sounds stops at its next turn (the list itself is the business's, kept)
+        self._clip_ref_audio_seconds = {}
+        self._clip_ref_sounds_epoch += 1
+        self.clip_ref_adding = False
         # ED-06: and so do the reel's plan laid as blocks and the last idea's provenance
         self.clip_reel_blocks = False
         self.clip_reel_cut = ""
@@ -10093,7 +13095,9 @@ class CreativeState(rx.State):
         timeline (`_clip_local`) the video is made from them only, so «Inspiración» —
         a reference for the AI that would then block «Crear» (`NOT_IN_VIDEO`) — is not
         offered (B6 UX review); an empty timeline is the AI's Clip, which uses it."""
-        if self._clip_local():
+        if self._clip_local() or self._clip_ai_tokens():
+            # m-25143472 (P6=A): with AI parts, Inspiración and Pinterest go to «Mostrar a
+            # la IA» (`clip_media_to_refs`), never into «Fotos y videos»
             return tuple(tab for tab in CLIP_SOURCE_TABS if tab != "inspiration")
         return CLIP_SOURCE_TABS
 
@@ -10137,9 +13141,24 @@ class CreativeState(rx.State):
             ),
             speed_offered=self._clip_fast_allowed(),
             texts_line=self._clip_text_problem(media),
+            # m-25143472 (P7=A): with AI parts those files can pass to «Mostrar a la IA»
+            ai_parts=bool(self._clip_ai_tokens()),
         )
-        if found[0] or not self._clip_ai_tokens():
+        if not found[0] and self._clip_ai_on():
+            # m-25143472 (P9=A): the server's `reference_not_for_video`, said first
+            guides = self._clip_nfv_blocks()
+            if guides:
+                return guides[0]["foot"], "warn"
+        if found[0]:
             return found
+        # m-25112921: what the server would refuse of the avatars (smoke over one, 3 a day,
+        # a text longer than its block…), in its words, before «Crear»
+        avatar = self._clip_avatar_problem()[0] if self.clip_avatars else ""
+        if avatar:
+            return avatar, "warn"
+        if not self._clip_ai_tokens():
+            queue = self._clip_blocks_queue_off()
+            return (queue, "info") if queue else found
         # ED-07: what the server would refuse of the AI parts (8 blocks, 6 AI parts, 60 s,
         # «Sigue a la anterior»…), in the contract's words, before «Crear»; then why
         # «Crear» is off for now (PR 2)
@@ -10147,8 +13166,8 @@ class CreativeState(rx.State):
         if problems:
             return problems[0]["text"], "warn"
         # m-25142725: an AI part over its cap is said by its own cards under the line
-        # (`clip_ref_cards`), never twice here
-        off = self._clip_ai_create_off()
+        # (`clip_ref_card_rows`), never twice here
+        off = self._clip_ai_create_off() or self._clip_blocks_queue_off()
         return (off, "info") if off else ("", "")
 
     @rx.var
@@ -10177,6 +13196,21 @@ class CreativeState(rx.State):
         if not self._clip_local():
             return {}
         data = editor_contract.to_dict(self._clip_edit_recipe())
+        # m-25112921: the avatars' placeholders are the screen's — the brief carries the
+        # owner's stretches only; the avatars go beside it (`_clip_avatar_placements`)
+        # A join into an avatar's placeholder goes with it, and the stretch that comes right
+        # after one enters with a cut: `ClipAvatarPlacement` carries no transition (§14.6)
+        kept: list[dict[str, Any]] = []
+        after_avatar = False
+        for seg in data["segments"]:  # type: ignore[attr-defined]
+            if clip_avatar_vm.is_placeholder(str(seg["key"])):
+                after_avatar = True
+                continue
+            kept.append(
+                {k: v for k, v in seg.items() if k != "transition_in"} if after_avatar else seg
+            )
+            after_avatar = False
+        data["segments"] = kept
         # ED-07 (contract §2): the AI parts' entries go with their blocks — only while
         # they are on the timeline (the switches on), so off nothing changes
         ai: dict[str, object] = {}
@@ -10195,7 +13229,10 @@ class CreativeState(rx.State):
                 "clip_image_roles": [],
                 "clip_video_keys": [],
                 "clip_audio_keys": [],
-                "source_pins": [],
+                # m-25143472: the Pin behind each Pin's image on the tracks
+                "source_pins": clip_refs_vm.brief_pins(
+                    self.clip_refs, self.source_pins, self._clip_refs_total()
+                ),
             }
         return {
             "clip_reference_mode": "local",
@@ -10448,6 +13485,11 @@ class CreativeState(rx.State):
         says what happens in it — «Falta contar qué pasa en la parte con IA 1.» ("")."""
         if not self.clip_editor_on_screen or not self._clip_ai_tokens():
             return ""
+        # m-25143472 (P9=A): «Siguiente» off while a block of «Fotos y videos» only
+        # guides the AI, with its short words
+        guides = self._clip_nfv_blocks()
+        if guides:
+            return guides[0]["foot"]
         for item in self._clip_tl_media():
             if item.get("kind") != ai_block_vm.TL_KIND:
                 continue
@@ -11105,8 +14147,10 @@ class CreativeState(rx.State):
             self.clip_effect_error = ""
             # ED-13: a text let go says what typing changed; left empty, it goes
             shown = self._clip_text_let_go(self.clip_edit_block, block)
+        # m-25205615 (PR 2): leaving a created part saves its trim, once
+        events = [*self._clip_ai_trim_events()] if block != self.clip_edit_block else []
         self.clip_edit_block = block
-        events = [self._clip_block_url(block)]
+        events.append(self._clip_block_url(block))
         if block:
             events.append(rx.call_script(f"window.__qTimeline?.reveal({json.dumps(block)})"))
         if shown:
@@ -11162,11 +14206,24 @@ class CreativeState(rx.State):
                 return row["track"], same.index(block_id)
         return "", -1
 
+    def _clip_ref_last_gone(self, track: str = "") -> bool:
+        """A reference track lost its last block and the group still shows (thin line)."""
+        if track and track not in clip_refs_vm.KIND_OF_TL:
+            return False
+        return self._clip_refs_live() and not self._clip_ref_rows()
+
     def _clip_removed(self, track: str, index: int) -> list[Any]:
         """After «Quitar»: nothing chosen, and the focus on the block now in the removed
         one's place in its track (the next one), else on «+» (ED-10 UX review)."""
         same = [r["id"] for r in self._clip_tl_rows() if r["track"] == track]
         following = same[index] if 0 <= index < len(same) else ""
+        if self._clip_ref_last_gone(track):
+            # m-25142725 (plegar, mockup 06): the last reference went — «Agregar» of
+            # «Sin referencias todavía», else as before
+            return [
+                *self._clip_choose(""),
+                rx.call_script(clip_refs_vm.last_removed_focus_script(following)),
+            ]
         return [*self._clip_choose(""), self._clip_focus_after(following)]
 
     @rx.event
@@ -11253,6 +14310,8 @@ class CreativeState(rx.State):
         ED-07: «Parte con IA» puts one on the track at the marker and opens its panel."""
         if flow == ai_block_vm.ADD_KEY:
             return self._clip_add_ai_part()
+        if flow == clip_avatar_vm.KIND:
+            return self._clip_add_avatar()  # m-25112921: «Avatar» goes on the track too
         if flow == clip_editor_vm.FLOW_REF:
             return self._clip_open_refs()  # m-25142725: «Mostrar a la IA»
         if flow == clip_editor_vm.FLOW_LEFT_OUT:
@@ -11469,8 +14528,22 @@ class CreativeState(rx.State):
             lines.append(clip_editor_vm.FULL_LINE)
         elif self._clip_ai_on():
             # ED-07: «Parte con IA» off — 6 AI parts or 60 s (8 blocks is the line above)
-            why = ai_block_vm.add_reason(self._clip_ai_segments())
+            why = ai_block_vm.add_reason(
+                self._clip_ai_segments(), avatars=len(self._clip_avatar_entries())
+            )
             if why:
+                lines.append(why)
+        if self._clip_avatar_on() and not clip_editor_vm.timeline_full(self._clip_tl_media()):
+            # m-25112921: «Avatar» off — 3 on this video, today's cap, 6 children of IA, 60 s
+            why = self._clip_avatar_add_off()
+            if why == clip_avatar_vm.FULL_CHILDREN_LINE:
+                # the same cap said once: with avatars on the timeline the line that names
+                # parts and avatars, else the AI part's own
+                if self._clip_avatar_entries():
+                    lines = [x for x in lines if not x.startswith(ai_block_vm.FULL_AI_LINE)]
+                elif any(x.startswith(ai_block_vm.FULL_AI_LINE) for x in lines):
+                    why = ""
+            if why and why not in lines:
                 lines.append(why)
         if self._clip_ai_on() and not self._clip_ai_tokens() and not lines:
             lines.append(clip_refs_vm.NO_AI_PART)  # m-25142725: «Mostrar a la IA» off
@@ -11736,6 +14809,16 @@ class CreativeState(rx.State):
             # m-25142725: a reference moved or trimmed like a text or an effect
             self._clip_ref_drop(block_id, what, number)
             return [self._clip_block_url(self.clip_edit_block)] if self.clip_edit_block else []
+        if what in ai_block_vm.HANDLE_WHATS and ai_block_vm.is_token(block_id):
+            # m-25205615 (D9): the seconds bars of an AI part not created yet
+            if self._clip_ai_on():
+                self._clip_ai_handle(block_id, what, number)
+            return []
+        if what in ai_block_vm.HANDLE_WHATS and clip_avatar_vm.is_placeholder(block_id):
+            # m-25112921: the two bars of an avatar set its seconds (the screen's only)
+            if self._clip_avatar_on():
+                self._clip_avatar_handle(block_id, what, number)
+            return []
         if what == "move" and block_id in self._clip_media_ids():
             self._clip_move_media(block_id, int(round(number)))
         elif what in ("start", "end") and self._clip_photo_place(block_id):
@@ -11882,6 +14965,8 @@ class CreativeState(rx.State):
             return []
         if ai_block_vm.is_token(block):
             return self._clip_remove_ai_part(block)  # ED-07: a «parte con IA»
+        if clip_avatar_vm.is_placeholder(block):
+            return self._clip_remove_avatar(block)  # m-25112921: an avatar
         if clip_refs_vm.is_ref(block):
             return self._clip_ref_remove(block)  # m-25142725: a reference
         key, index = clip_editor_vm.piece_of(block)
@@ -12864,10 +15949,12 @@ class CreativeState(rx.State):
 
     def _pinterest_intent(self, target: str) -> tuple[str, ...]:
         """A server-held destination, never the slide index after a remote await."""
-        if target not in PINTEREST_IMAGE_TARGETS or self.brief_kind == "creator_script":
+        if target not in PINTEREST_TARGETS or self.brief_kind == "creator_script":
             return ()
-        if target == "clip_images" and self.brief_kind != "clip":
+        if target in ("clip_images", *REF_PICK_TARGETS) and self.brief_kind != "clip":
             return ()
+        if target in REF_PICK_TARGETS and not self._clip_refs_live():
+            return ()  # m-25143472: only while the Clip has AI parts
         slide = {}
         if target in ("slide", "slide_media"):
             index = self._carousel_index()
@@ -12896,6 +15983,9 @@ class CreativeState(rx.State):
         """Protect current media during one import while allowing edits between choices."""
         if target == "clip_images":
             return {"images": [dict(image) for image in self.clip_images]}
+        if target in REF_PICK_TARGETS:
+            # m-25143472: the import goes into the choice of the kind still shown
+            return {"kind": self.clip_ref_kind}
         if target == "products":
             return {
                 "keys": list(self.media_product_keys),
@@ -12912,6 +16002,8 @@ class CreativeState(rx.State):
             return "Elige el tipo de publicación y abre Pinterest en la foto que quieras usar."
         if target == "clip_images" and self.clip_image_room < 1:
             return "Ya tienes 9 imágenes. Quita una referencia antes de agregar otra."
+        if target in REF_PICK_TARGETS:
+            return self._clip_ref_full_line(clip_refs_vm.KIND_OF_TARGET[target])
         if target == "products" and len(self.media_product_keys) >= _MAX_PRODUCTS:
             return "Quita una foto antes de agregar otra referencia."
         return ""
@@ -12924,6 +16016,9 @@ class CreativeState(rx.State):
             self.clip_first_frame_key,
             self.clip_last_frame_key,
             *(slide.get("photo_key", "") for slide in self.carousel_slides),
+            # m-25143472: a Pin's image on the tracks, or chosen to go there
+            *clip_refs_vm.pin_keys_of(self.clip_refs),
+            *(p.get("key", "") for p in self.clip_ref_pending if p.get("origin") == "pinterest"),
         } - {""}
 
     def _prune_pinterest_sources(self) -> None:
@@ -12949,6 +16044,21 @@ class CreativeState(rx.State):
         self._clip_ref_change_starts()  # m-25142725: a new change starts
         if self._pinterest_problem(target) or source.get("image_key") != key:
             return False
+        if target in REF_PICK_TARGETS:
+            # m-25143472: chosen, with the Pin's id as its source; its provenance below
+            self.source_pins = [
+                *(item for item in self.source_pins if item.get("image_key") != key),
+                dict(source),
+            ]
+            self._clip_ref_toggle(
+                "photo",
+                key,
+                name=name,
+                source="pinterest",
+                source_id=str(source.get("pin_id") or ""),
+            )
+            self._prune_pinterest_sources()
+            return any(p.get("key") == key for p in self.clip_ref_pending)
         if target == "clip_images":
             self._clip_cap_begin()  # ED-12 review: its own count, never an earlier one
             self.clip_images = [
@@ -13166,6 +16276,8 @@ class CreativeState(rx.State):
         self.create_entry_epoch += 1
         self.create_entered = True
         self.create_resume_pending = False
+        # m-25142725 (question 7): entering — a resumed video too — starts unfolded
+        self._clip_refs_unfold()
         settle = rx.call_script(
             step_entry_script(
                 self._CREATE_ROUTE, self.create_step_n, self.create_entry_epoch, raw or None
@@ -13193,9 +16305,12 @@ class CreativeState(rx.State):
             self.media_drawer_open = False  # never two drawers
         # ED-10 (N3/N5): `?bloque=video-2` chooses that block of «Arma tu video»; an
         # address without it (the phone's «atrás») lets the chosen block go first
+        chosen_before = self.clip_edit_block
         reveal, sideways = self._clip_block_from_address(
             params.get(clip_editor_vm.BLOCK_PARAM, [""])[0], same_step=step == old
         )
+        # m-25205615 (PR 2): «atrás» lets a created part go too — its trim is saved, once
+        saves = self._clip_ai_trim_events() if self.clip_edit_block != chosen_before else []
         # a step reached through the history: the live line does not come back with it.
         # Only `?bloque=` changing (choosing or letting go a block — «Quitar», «Listo» walk
         # back through that entry) is the same step: the line stays.
@@ -13203,7 +16318,7 @@ class CreativeState(rx.State):
             self.clip_edit_notice = ""
         if self.gen_mode not in ("discover", "variations"):
             self._show_create_step(step)
-        events = []
+        events: list[Any] = [*saves]
         if self.create_step_n != old or step != self.create_step_n:
             self.gen_direction = DIR_BACK if self.create_step_n < old else DIR_NEXT
             self.create_entry_epoch += 1
@@ -14187,6 +17302,11 @@ class CreativeState(rx.State):
             return (1 if spec in ("image", "mixed") else 0), (
                 1 if spec in ("video", "mixed") else 0
             )
+        if target in REF_PICK_TARGETS:
+            # m-25143472: what still fits under the AI part, less what is chosen already
+            kind = clip_refs_vm.KIND_OF_TARGET[target]
+            left = max(self._clip_ref_left(kind) - len(self._clip_ref_chosen_keys(kind)), 0)
+            return (left, 0) if kind == "photo" else (0, left)
         if target == "part_images":
             return max(9 - len(self.reel_edit_images), 0), 0
         if target == "part_videos":
@@ -16423,6 +19543,9 @@ class CreativeState(rx.State):
         self._pinterest_context_epoch += 1
         self.gallery_pick_note = ""
         self._clip_posters = {}
+        # m-25188444: the reels' guides are read again (a stored copy may be purged)
+        self._clip_ai_guides = {}
+        self._clip_ai_guides_tenant = ""
         self._clip_frame_strips = {}
         self._clip_strip_watch = ""  # a reader still running stops
         self._clip_strip_beat = 0.0
@@ -16569,6 +19692,11 @@ class CreativeState(rx.State):
             self.carried_text_kind = ""
             self._flush_phrase_drafts()
             form = self._generator_form()
+            # m-25112921: a Clip with AI parts and/or avatars goes to the server in ONE call
+            # (`submit_clip_blocks_brief`): both are checked and charged before anything is
+            # written. Without either it is the plain brief, exactly as before.
+            placements = self._clip_avatar_placements()
+            blocks_call = bool(placements) or bool(self._clip_ai_tokens())
             price_edit = self._price_edit_snapshot()
             template_form = self._template_form() if self.brief_kind == "template" else None
             campaign = (self.gen_campaign, self.gen_campaign_new_name, self.gen_campaign_new_color)
@@ -16588,7 +19716,12 @@ class CreativeState(rx.State):
         # m-24971284: «Crear» stays busy until the result shows — `_create_draft` keeps
         # the flag on success, and every exit below clears it (a refusal already did).
         try:
-            draft_id = await self._create_draft(form, keep_submitting=True)
+            draft_id = await self._create_draft(
+                form,
+                keep_submitting=True,
+                submit=submit_clip_blocks_brief if blocks_call else None,
+                submit_options={"avatar_blocks": placements} if blocks_call else None,
+            )
             if draft_id is None:
                 return
             campaign_notice = await self._assign_gen_campaign(draft_id, campaign)
@@ -16805,6 +19938,22 @@ class CreativeState(rx.State):
                     else _BRIEF_INVALID
                 )
             return None
+        except ClipAvatarRefused as exc:
+            # m-25112921: an avatar (or an AI part beside one) refused before anything was
+            # written or paid, today's cap included — its owner words, never `str(exc)`
+            logger.warning("clip blocks refused: %s", exc.code)
+            await self._refresh_creations(tenant_id, brand_id)
+            async with self:
+                self.is_submitting = False
+                self.create_error = exc.owner_message
+            return None
+        except (PartsUnavailable, PartsOverBudget) as exc:
+            # the generation queue is off, or the team's cap cannot pay the parts: nothing
+            # was written (the server's own words)
+            async with self:
+                self.is_submitting = False
+                self.create_error = exc.text
+            return None
         except (ValidationError, ValueError) as exc:
             # the validators' messages only — never `input_value`, which holds the form
             why = (
@@ -17013,6 +20162,10 @@ class CreativeState(rx.State):
         )
 
     def _fill_edit_fields(self) -> None:
+        # Suggestions belong to the text they were made for: a call still on its way is
+        # dropped and the button freed (also heals a flag a server restart left on).
+        self._ai_hashtags_call += 1
+        self.ai_hashtags_loading = False
         for variant in self.draft.variants if self.draft is not None else ():
             if variant.variant_id == self.selected_variant_id:
                 self.edit_hook = variant.hook
@@ -17023,7 +20176,6 @@ class CreativeState(rx.State):
                 self.edit_ads_cta_type = variant.ads_cta_type
                 self.edit_ads_destination_url = variant.ads_destination_url
                 self.edit_blocking = list(variant.failure_labels)
-                # Suggestions belong to the text they were made for.
                 self.ai_hashtags = []
                 self.ai_hashtags_note = ""
                 self.edit_catalog_tags = []

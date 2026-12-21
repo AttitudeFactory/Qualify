@@ -8,7 +8,6 @@ from qualify_api.whatsapp.menus.engine import (
     Inbound,
     SendButtons,
     SendList,
-    SendText,
     ThreadMenuState,
     step,
 )
@@ -138,8 +137,9 @@ def test_the_layout_rule() -> None:
 def test_the_engine_walks_the_starter_menu() -> None:
     menu = build_starter_menu(StarterFacts(business_name="La Esquina"))
     result = step(menu, ThreadMenuState(), Inbound(kind="welcome", first_message=True))
-    assert isinstance(result.actions[0], SendText)
-    buttons = next(a for a in result.actions if isinstance(a, SendButtons))
+    # m-25192038: greeting and question in one message, the greeting first.
+    buttons = result.actions[0]
+    assert isinstance(buttons, SendButtons) and buttons.body.startswith("¡Hola!")
     assert [b.title for b in buttons.buttons] == ["Ver menú y pedir", "Horario", "Más preguntas"]
     more = step(menu, result.state, Inbound(kind="button_reply", value="mas_preguntas"))
     listing = next(a for a in more.actions if isinstance(a, SendList))

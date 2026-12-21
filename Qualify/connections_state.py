@@ -72,7 +72,7 @@ _SUPPORT_FAILED = (
     "contacto@attitudefactory.co."
 )
 
-_LOAD_FAILED = "No pudimos cargar tus redes. Recarga la página en un momento."
+_LOAD_FAILED = "No pudimos cargar tu Instagram ni tu WhatsApp. Toca «Reintentar» en un momento."
 _NO_TENANTS = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 _DISCONNECT_FAILED = "No pudimos desconectar la cuenta. Vuelve a intentarlo en un momento."
 # Deliberately says "not found", never "revoked": `ConnectionNotFound` also covers

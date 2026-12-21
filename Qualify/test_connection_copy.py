@@ -35,14 +35,10 @@ def test_all_whatsapp_error_paths_hide_internal_details(code, auth, transport) -
 
 
 def test_account_recovery_banners_offer_real_actions() -> None:
-    from .connections_page import (
-        _instagram_degraded_banner,
-        _instagram_revoked_banner,
-        _whatsapp_reconnect_hint,
-    )
+    from .connections_page import _reconnect_banner, _whatsapp_reconnect_hint
 
-    for banner in (_instagram_degraded_banner, _instagram_revoked_banner):
-        rendered = str(banner().render())
+    for banner in (_reconnect_banner("refresh-cw"), _reconnect_banner("plug", icon="circle-x")):
+        rendered = str(banner.render())
         assert "Volver a conectar" in rendered
         assert "start_connect_flow" in rendered
         assert "Pide ayuda" in rendered and "open_support" in rendered

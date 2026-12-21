@@ -21,8 +21,6 @@ from .ui import tokens as T
 
 _STORY_ID = "parts-start-story"
 _HINT_ID = "parts-start-hint"
-#: Every button here is a touch target (design-system §4.5).
-_TOUCH = "44px"
 
 
 def _typed_story() -> rx.Var[str]:
@@ -48,7 +46,7 @@ def _closed() -> rx.Component:
             on_click=PartsStartState.open_card,
             variant="soft",
             size="3",
-            min_height=_TOUCH,
+            min_height=T.TAP,
             width=["100%", "auto"],
         ),
         spacing="2",
@@ -63,7 +61,7 @@ def _manual_button() -> rx.Component:
         on_click=PartsStartState.choose_manual,
         variant="soft",
         size="3",
-        min_height=_TOUCH,
+        min_height=T.TAP,
         width=["100%", "auto"],
     )
 
@@ -101,7 +99,7 @@ def _question() -> rx.Component:
                 # right after typing would otherwise propose the previous sentence
                 on_click=PartsStartState.propose(_typed_story()),
                 size="3",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width=["100%", "auto"],
             ),
             # «Prefiero armarlas yo»: hidden until UI-4's sheet (`MANUAL_PARTS_ENABLED`)
@@ -112,7 +110,7 @@ def _question() -> rx.Component:
                 variant="ghost",
                 color_scheme="gray",
                 size="3",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width=["100%", "auto"],
             ),
             direction=rx.breakpoints(initial="column", sm="row"),

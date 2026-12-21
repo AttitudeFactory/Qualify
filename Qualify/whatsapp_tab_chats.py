@@ -31,24 +31,36 @@ from __future__ import annotations
 import reflex as rx
 
 from .chat_plus_picks import (
+    caption_editor,
     link_button,
     pick_directions,
     pick_grid_skeleton,
     pick_list,
     pick_load_error,
+    pick_offer,
     pick_payments,
+    pick_products,
+    product_card,
+    product_src,
+    video_mark,
 )
-from .chat_row import tone_pill as _tone_pill
 from .chat_row_vm import CHANNEL_WHATSAPP
+from .chat_sent_preview_vm import (
+    LESS_OPTIONS,
+    OPTION_SECTION,
+    OPTIONS_HINT,
+    PREVIEW_OPTIONS,
+    PREVIEW_STICKER,
+    PREVIEW_VIDEO,
+    SENT_IMAGE_ALT,
+    OptionVM,
+)
 from .chat_thread import (
-    TAP_MIN,
     back_button,
     bubble_meta,
     close_button,
     day_separator,
-    menu_item,
     message_row,
-    more_menu,
     order_strip,
     state_pill,
     thread_body,
@@ -61,6 +73,7 @@ from .chat_thread_vm import (
     ASSIGN_LABEL,
     BUBBLE_LINK_HIGH_CONTRAST,
     CLOSE_LABEL,
+    MORE_ACTIONS_LABEL,
     REOPEN_LABEL,
     SETTINGS_LABEL,
     UNASSIGNED_LABEL,
@@ -93,7 +106,9 @@ from .ui import (
     dropzone,
     empty_state,
     media_thumb,
+    menu_item,
     mono,
+    more_menu,
     signal_pill,
     skeleton_rows,
     tone_badge,
@@ -104,12 +119,8 @@ from .ui.steps import step_progress
 from .whatsapp_chats_state import UNASSIGNED, WhatsAppChatsState
 from .whatsapp_chats_vm import (
     ADD_PHOTO_LABEL,
-    ADD_PHOTOS_LABEL,
     ADD_PRODUCT_LABEL,
-    ALL_WITHOUT_PHOTO,
     ASK_CONSENT_LABEL,
-    CAPTION_LABEL,
-    CAPTION_SHORTENED,
     COMPOSE_BUTTONS,
     CREATE_AGAIN_LABEL,
     CREATE_APPROVED_LABEL,
@@ -117,7 +128,6 @@ from .whatsapp_chats_vm import (
     CREATE_PIECE_LABEL,
     CREATE_PIECE_ROUTE,
     CUSTOMER_NOTE_LABEL,
-    DRAFTS_ROUTE,
     MAX_BUTTON_TITLE_CHARS,
     MAX_PHOTO_BYTES,
     MEDIA_AUDIO,
@@ -134,16 +144,10 @@ from .whatsapp_chats_vm import (
     NO_FOLLOWUPS,
     NO_PERMISSION_NOTICE,
     NO_PHOTO_NOTICE,
-    NO_PHOTO_PILL,
     NO_PIECES_EMPTY,
-    NO_PRODUCTS_EMPTY,
     NO_UNAPPROVED_EMPTY,
     NOTE_MORE_LABEL,
     OFFER_BADGE,
-    OFFER_CHANGE,
-    OFFER_EMPTY,
-    OFFER_GO,
-    OFFER_GONE,
     PAYMENT_CONFIRM_HINT,
     PAYMENT_CONFIRM_NOT_YET,
     PAYMENT_CONFIRM_SEND,
@@ -172,10 +176,7 @@ from .whatsapp_chats_vm import (
     PIECES_APPROVED,
     PRICE_MISMATCH_HREF,
     PRICE_MISMATCH_LINK,
-    PRODUCTS_NO_MATCH,
     PRODUCTS_ROUTE,
-    PRODUCTS_SEARCH,
-    PRODUCTS_SHOW_ALL,
     PROMOTIONS_NEED_CONSENT,
     RETRY_LABEL,
     SEASONAL_CAPTION_LABEL,
@@ -198,7 +199,6 @@ from .whatsapp_chats_vm import (
     TEMPLATE_BACK_LABEL,
     TEMPLATE_FIELDS_LABEL,
     TEMPLATE_PREVIEW_LABEL,
-    TEXT_ONLY_LABEL,
     UNAPPROVED_WARNING,
     UNLINKED_CODE_LABEL,
     VIDEO_BADGE,
@@ -223,8 +223,7 @@ _TONES = ("ok", "warn", "error", "info", "neutral")
 
 #: Live chats refresh faster than /inbox's 45 s: 15 s, client-side, unmounted with the tab.
 _REFRESH_MS = 15_000
-#: N12: every tap target on this tab is at least 44 px tall.
-_TAP_MIN = TAP_MIN
+T.TAP = T.TAP
 #: WhatsApp gives no profile picture: the header shows the initials or the person icon.
 _NO_PICTURE: rx.Var[str] = rx.Var.create("")
 
@@ -289,7 +288,7 @@ def _assign_menu() -> rx.Component:
                         spacing="2",
                         align="center",
                     ),
-                    min_height=TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 rx.menu.sub_content(
                     menu_item(
@@ -338,6 +337,7 @@ def _more_menu() -> rx.Component:
             "settings",
             on_click=rx.redirect(WHATSAPP_SETTINGS_HREF),
         ),
+        label=MORE_ACTIONS_LABEL,
     )
 
 
@@ -352,7 +352,7 @@ def _action_button(
         disabled=(S.acting != "") & (S.acting != action),
         variant="soft",
         size="2",
-        min_height=TAP_MIN,
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
 
@@ -442,7 +442,7 @@ def _previous_order(entry: PreviousOrderVM) -> rx.Component:
             rx.text(entry.summary_label, size="1", class_name="q-nums"),
             rx.cond(
                 entry.payment_label != "",
-                _tone_pill(entry.payment_label, entry.payment_tone),
+                signal_pill(entry.payment_label, entry.payment_tone),
             ),
             spacing="2",
             align="center",
@@ -536,7 +536,7 @@ def _payment_block() -> rx.Component:
             rx.hstack(
                 rx.icon("wallet", size=T.ICON_SM, color=T.TEXT_MUTED),
                 rx.text(pay.method_line, size="2", weight="medium"),
-                rx.cond(pay.label != "", _tone_pill(pay.label, pay.tone), rx.fragment()),
+                rx.cond(pay.label != "", signal_pill(pay.label, pay.tone), rx.fragment()),
                 spacing="2",
                 align="center",
                 flex_wrap="wrap",
@@ -549,7 +549,7 @@ def _payment_block() -> rx.Component:
                         PAYMENT_RECEIVED_BUTTON,
                         on_click=S.open_payment_confirm,
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                     ),
                     rx.button(
                         PAYMENT_NOT_FOUND_BUTTON,
@@ -557,7 +557,7 @@ def _payment_block() -> rx.Component:
                         disabled=~S.can_compose,
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     spacing="2",
@@ -617,7 +617,7 @@ def _payment_confirm_dialog() -> rx.Component:
                         on_click=S.set_payment_confirm_open(False),
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         disabled=S.pay_busy,
                         **T.tone_scheme("neutral"),
                     ),
@@ -628,7 +628,7 @@ def _payment_confirm_dialog() -> rx.Component:
                             on_click=S.mark_paid_silent,
                             loading=S.pay_busy,
                             size="3",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                         ),
                         rx.button(
                             rx.icon("send", size=T.ICON_SM),
@@ -636,7 +636,7 @@ def _payment_confirm_dialog() -> rx.Component:
                             on_click=S.confirm_payment,
                             loading=S.pay_busy,
                             size="3",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                         ),
                     ),
                     spacing="2",
@@ -680,16 +680,23 @@ def _order_card_body() -> rx.Component:
                     spacing="2",
                     flex_wrap="wrap",
                 ),
+                rx.cond(
+                    order.pickup_label != "",
+                    tone_badge(order.pickup_label, "info", icon="store"),
+                ),
                 rx.vstack(rx.foreach(order.lines, _order_line), spacing="1", width="100%"),
                 rx.cond(
                     order.truncated_line != "",
                     rx.text(order.truncated_line, size="1", color=T.TEXT_MUTED),
                 ),
-                rx.hstack(
-                    rx.text("Total", size="2", weight="bold", flex="1"),
-                    rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
-                    width="100%",
-                    align="baseline",
+                rx.cond(
+                    order.total_label != "",
+                    rx.hstack(
+                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
+                        width="100%",
+                        align="baseline",
+                    ),
                 ),
                 rx.cond(
                     order.price_notice != "",
@@ -699,7 +706,7 @@ def _order_card_body() -> rx.Component:
                             PRICE_MISMATCH_LINK,
                             href=PRICE_MISMATCH_HREF,
                             size="2",
-                            min_height=_TAP_MIN,
+                            min_height=T.TAP,
                             display="inline-flex",
                             align_items="center",
                         ),
@@ -721,16 +728,20 @@ def _order_card_body() -> rx.Component:
                 rx.hstack(
                     rx.button(
                         rx.icon("package-check", size=T.ICON_SM),
-                        "Pedido listo",
+                        rx.cond(S.order_ready_sent, "Avisar de nuevo", "Pedido listo"),
                         on_click=S.send_order_ready,
                         loading=S.sending,
                         disabled=~S.can_compose,
                         variant="soft",
                         size="2",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                     ),
                     rx.text(
-                        "Envía al cliente el resumen y el total de su pedido.",
+                        rx.cond(
+                            S.order_ready_sent,
+                            "Ya le avisaste a este cliente.",
+                            order.ready_hint,
+                        ),
                         size="1",
                         color=T.TEXT_MUTED,
                     ),
@@ -873,6 +884,170 @@ def _media_block(m: MessageVM) -> rx.Component:
     )
 
 
+# --------------------------------------------------------------------------------------
+# What the customer received (founder's report 2026-11-30, `chat_sent_preview_vm`)
+# --------------------------------------------------------------------------------------
+
+
+def _option_line(option: OptionVM) -> rx.Component:
+    """One line of a menu message as the customer saw it — UX review of 72e5c85c: a plain
+    line «· Mixto» in the hint grey (no box, no accent), the row's description under it,
+    a section's title as a quiet heading. Nothing here is a control."""
+    return rx.match(
+        option.kind,
+        (
+            OPTION_SECTION,
+            rx.text(
+                option.title,
+                size="1",
+                weight="medium",
+                class_name="q-chat-option-section",
+                role="listitem",
+            ),
+        ),
+        rx.box(
+            rx.text("· " + option.title, size="2"),
+            rx.cond(
+                option.description != "",
+                rx.text(option.description, size="1", class_name="q-chat-option-detail"),
+                rx.fragment(),
+            ),
+            class_name="q-chat-option",
+            role="listitem",
+        ),
+    )
+
+
+def _sent_options(m: MessageVM) -> rx.Component:
+    """The list's button and its sections and rows, or the reply buttons — named
+    «Opciones que vio tu cliente» so the owner reads them as a copy, not as controls. The
+    first three show; «Ver las N opciones más» unfolds the rest (display only)."""
+    expanded = S.expanded_options.contains(m.message_id)
+    return rx.vstack(
+        rx.hstack(
+            rx.icon("eye", size=T.ICON_SM, aria_hidden="true"),
+            rx.text(OPTIONS_HINT, size="1"),
+            spacing="1",
+            align="center",
+            class_name="q-chat-options-hint",
+        ),
+        rx.cond(
+            m.preview_list_label != "",
+            rx.text("· " + m.preview_list_label, size="2", class_name="q-chat-option"),
+            rx.fragment(),
+        ),
+        rx.vstack(
+            rx.cond(
+                expanded,
+                rx.foreach(m.preview_options, _option_line),
+                rx.foreach(m.preview_options_head, _option_line),
+            ),
+            spacing="1",
+            width="100%",
+            role="list",
+            aria_label=OPTIONS_HINT,
+        ),
+        rx.cond(
+            m.preview_more_label != "",
+            rx.button(
+                rx.cond(expanded, LESS_OPTIONS, m.preview_more_label),
+                on_click=S.toggle_options(m.message_id),
+                variant="ghost",
+                size="1",
+                type="button",
+                min_height=T.TAP,
+                aria_expanded=rx.cond(expanded, "true", "false"),
+                **T.tone_scheme("neutral"),
+            ),
+            rx.fragment(),
+        ),
+        spacing="1",
+        width="100%",
+        class_name="q-chat-options",
+    )
+
+
+def _sent_file(m: MessageVM) -> rx.Component:
+    """The sticker (bare, animated when its file is), the photo (a real button → the
+    lightbox, so Enter and Space work) or the video (a player, muted until the owner plays
+    it); the placeholder line when the copy is gone or could not be checked."""
+    src = BACKEND_BASE + m.preview_src
+    view = rx.match(
+        m.preview_kind,
+        (
+            PREVIEW_STICKER,
+            rx.image(
+                src=src,
+                alt=m.preview_alt,
+                class_name="q-chat-sent-sticker",
+                loading="lazy",
+            ),
+        ),
+        (
+            PREVIEW_VIDEO,
+            rx.el.video(
+                src=src,
+                controls=True,
+                muted=True,
+                preload="metadata",
+                plays_inline=True,
+                aria_label=m.preview_alt,
+                class_name="q-chat-sent-media",
+            ),
+        ),
+        rx.el.button(
+            rx.image(
+                src=src,
+                alt=m.preview_alt,
+                class_name="q-chat-sent-media",
+                loading="lazy",
+            ),
+            type="button",
+            on_click=S.open_lightbox(m.message_id),
+            title="Ampliar foto",
+            class_name="q-chat-sent-open",
+        ),
+    )
+    return rx.cond(
+        m.preview_src != "",
+        view,
+        rx.hstack(
+            rx.icon("image-off", size=T.ICON_SM, flex_shrink="0", aria_hidden="true"),
+            rx.text(m.preview_notice, size="1"),
+            spacing="2",
+            align="center",
+            class_name="q-chat-options-hint",
+        ),
+    )
+
+
+def _sent_preview(m: MessageVM) -> rx.Component:
+    """Header · the file · the text · the options · footer, in the order WhatsApp
+    draws them."""
+    return rx.vstack(
+        rx.cond(
+            m.preview_header != "",
+            rx.text(m.preview_header, size="2", weight="bold", overflow_wrap="anywhere"),
+            rx.fragment(),
+        ),
+        rx.cond(m.preview_kind != PREVIEW_OPTIONS, _sent_file(m), rx.fragment()),
+        rx.cond(
+            m.text != "",
+            rx.text(m.text, size="2", white_space="pre-wrap", overflow_wrap="anywhere"),
+            rx.fragment(),
+        ),
+        rx.cond(
+            m.preview_footer != "",
+            rx.text(m.preview_footer, size="1", class_name="q-chat-options-hint"),
+            rx.fragment(),
+        ),
+        rx.cond(m.preview_kind == PREVIEW_OPTIONS, _sent_options(m), rx.fragment()),
+        spacing="2",
+        align_items="start",
+        width="100%",
+    )
+
+
 def _bubble_body(m: MessageVM) -> rx.Component:
     text = rx.cond(
         m.is_location,
@@ -926,10 +1101,20 @@ def _bubble_body(m: MessageVM) -> rx.Component:
         ),
     )
     return rx.cond(
-        m.media_control != "",
-        rx.vstack(_media_block(m), text, spacing="2", align_items="start"),
-        text,
+        m.preview_kind != "",
+        _sent_preview(m),
+        rx.cond(
+            m.media_control != "",
+            rx.vstack(_media_block(m), text, spacing="2", align_items="start"),
+            text,
+        ),
     )
+
+
+def _lightbox_src() -> rx.Var[str]:
+    """A sent photo's path is the app's own backend route; an inbound one is already a
+    full public-media URL."""
+    return rx.cond(S.lightbox_sent, BACKEND_BASE + S.lightbox_url, S.lightbox_url)
 
 
 def _lightbox() -> rx.Component:
@@ -939,7 +1124,11 @@ def _lightbox() -> rx.Component:
         rx.dialog.content(
             rx.vstack(
                 rx.hstack(
-                    rx.dialog.title("Imagen recibida", size="3", margin="0"),
+                    rx.dialog.title(
+                        rx.cond(S.lightbox_sent, "Foto que enviaste", "Imagen recibida"),
+                        size="3",
+                        margin="0",
+                    ),
                     rx.spacer(),
                     rx.link(
                         rx.hstack(
@@ -948,7 +1137,7 @@ def _lightbox() -> rx.Component:
                             spacing="1",
                             align="center",
                         ),
-                        href=S.lightbox_url,
+                        href=_lightbox_src(),
                         is_external=True,
                         rel="noopener noreferrer",
                     ),
@@ -966,8 +1155,8 @@ def _lightbox() -> rx.Component:
                     spacing="3",
                 ),
                 rx.image(
-                    src=S.lightbox_url,
-                    alt="Imagen recibida por WhatsApp",
+                    src=_lightbox_src(),
+                    alt=rx.cond(S.lightbox_sent, SENT_IMAGE_ALT, "Imagen recibida por WhatsApp"),
                     width="100%",
                     max_height="75vh",
                     object_fit="contain",
@@ -1020,6 +1209,8 @@ def _message(m: MessageVM) -> rx.Component:
             meta=_bubble_meta(m),
             before=(_ad_origin(m),),
             has_before=m.ad_origin_label != "",
+            # A sent sticker sits without the bubble's fill, as on the customer's phone.
+            bare=(m.preview_kind == PREVIEW_STICKER) & (m.preview_src != ""),
         ),
         spacing="1",
         width="100%",
@@ -1038,7 +1229,7 @@ def _messages() -> rx.Component:
                 loading=S.loading_older,
                 variant="ghost",
                 size="1",
-                min_height=TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             width="100%",
@@ -1100,7 +1291,7 @@ def _expired_composer() -> rx.Component:
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
             size="3",
-            min_height=_TAP_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
         ),
     )
@@ -1113,7 +1304,7 @@ def _template_choice(choice: TemplateChoiceVM) -> rx.Component:
             rx.hstack(
                 rx.text(choice.title, weight="medium", size="2"),
                 rx.spacer(),
-                _tone_pill(choice.kind_label, choice.kind_tone),
+                signal_pill(choice.kind_label, choice.kind_tone),
                 rx.cond(selected, choice_card_check()),
                 width="100%",
                 align="center",
@@ -1134,7 +1325,7 @@ def _template_choice(choice: TemplateChoiceVM) -> rx.Component:
         on_select=S.choose_template(choice.template_id),
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -1174,7 +1365,7 @@ def _promotions_notice() -> rx.Component:
                     on_click=S.ask_consent,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width=rx.breakpoints(initial="100%", sm="auto"),
                 ),
             ),
@@ -1195,7 +1386,7 @@ def _no_followups() -> rx.Component:
                     CREATE_APPROVED_LABEL,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                 ),
                 href=CREATE_APPROVED_ROUTE,
@@ -1274,7 +1465,7 @@ def _templates_footer() -> rx.Component:
                     on_click=S.back_to_templates,
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 rx.spacer(),
@@ -1285,7 +1476,7 @@ def _templates_footer() -> rx.Component:
                     loading=S.tpl_sending,
                     disabled=~S.can_send_template,
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 width="100%",
                 align="center",
@@ -1295,7 +1486,7 @@ def _templates_footer() -> rx.Component:
                     rx.cond(S.tpl_no_permission, "Cerrar", "Cancelar"),
                     variant="soft",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                     **T.tone_scheme("neutral"),
                 ),
@@ -1363,134 +1554,19 @@ def _pick_list(body: rx.Component) -> rx.Component:
 
 
 def _product_src(card: ProductCardVM) -> rx.Var:
-    """A public URL as it comes, else the upload-store key through `rx.get_upload_url`."""
-    return rx.cond(
-        card.thumb_url != "",
-        card.thumb_url,
-        rx.cond(card.thumb_key != "", rx.get_upload_url(card.thumb_key), ""),
-    )
+    return product_src(card)
 
 
 def _product_card(card: ProductCardVM) -> rx.Component:
-    return choice_card(
-        rx.vstack(
-            media_thumb(
-                _product_src(card),
-                size=None,
-                width="100%",
-                height="7.5rem",
-                alt=card.alt,
-                icon="package",
-                has=card.has_photo,
-            ),
-            rx.text(card.name, weight="medium", size="2", text_align="left"),
-            rx.hstack(
-                rx.text(card.price_label, size="2", color=T.TEXT_MUTED, class_name="q-nums"),
-                rx.cond(~card.has_photo, signal_pill(NO_PHOTO_PILL, "neutral")),
-                spacing="2",
-                align="center",
-                wrap="wrap",
-            ),
-            spacing="1",
-            align="start",
-            width="100%",
-        ),
-        selected=S.pick_selected == card.id,
-        on_select=S.choose_product(card.id),
-        padding="0.5rem",
-        width="100%",
-        min_height=_TAP_MIN,
-    )
+    return product_card(S, card)
 
 
 def _pick_products() -> rx.Component:
-    title, line = NO_PRODUCTS_EMPTY
-    grid = rx.vstack(
-        rx.cond(
-            S.pick_all_without_photo,
-            rx.vstack(
-                callout(ALL_WITHOUT_PHOTO, "info"),
-                _link_button(ADD_PHOTOS_LABEL, "image-plus", PRODUCTS_ROUTE),
-                spacing="2",
-                width="100%",
-            ),
-        ),
-        rx.cond(
-            S.pick_show_search,
-            rx.vstack(
-                rx.el.label(
-                    rx.text(PRODUCTS_SEARCH, size="2", weight="medium"),
-                    html_for=_SEARCH_ID,
-                ),
-                rx.input(
-                    rx.input.slot(rx.icon("search", size=T.ICON_SM)),
-                    id=_SEARCH_ID,
-                    value=S.pick_query,
-                    on_change=S.set_pick_query,
-                    size="3",
-                    width="100%",
-                ),
-                spacing="1",
-                width="100%",
-            ),
-        ),
-        rx.cond(
-            S.pick_visible_products.length() > 0,
-            rx.grid(
-                rx.foreach(S.pick_visible_products, _product_card),
-                columns="2",
-                spacing="2",
-                width="100%",
-            ),
-            rx.hstack(
-                rx.text(PRODUCTS_NO_MATCH, size="2", color=T.TEXT_MUTED),
-                rx.button(
-                    PRODUCTS_SHOW_ALL,
-                    on_click=S.clear_pick_query,
-                    variant="soft",
-                    size="3",
-                    min_height=_TAP_MIN,
-                    **T.tone_scheme("neutral"),
-                ),
-                spacing="3",
-                align="center",
-                wrap="wrap",
-            ),
-        ),
-        spacing="3",
-        width="100%",
-    )
-    return _pick_list(
-        rx.cond(
-            S.pick_products.length() == 0,
-            empty_state(
-                "package",
-                title,
-                line,
-                _link_button(ADD_PRODUCT_LABEL, "plus", NEW_PRODUCT_ROUTE),
-            ),
-            grid,
-        )
-    )
+    return pick_products(S, search_id=_SEARCH_ID)
 
 
 def _video_mark() -> rx.Component:
-    """The ▶ over a video's poster: a still picture, nothing plays in the grid
-    (m-24945889 §4)."""
-    return rx.center(
-        rx.icon("play", size=T.ICON_MD, aria_hidden="true"),
-        class_name="q-pick-play",
-        position="absolute",
-        top="50%",
-        left="50%",
-        transform="translate(-50%, -50%)",
-        width="2.5rem",
-        height="2.5rem",
-        border_radius="9999px",
-        background="rgba(0, 0, 0, 0.55)",
-        color="white",
-        pointer_events="none",
-    )
+    return video_mark()
 
 
 def _piece_thumb(card: PieceCardVM, height: str) -> rx.Component:
@@ -1514,7 +1590,7 @@ def _piece_card(card: PieceCardVM) -> rx.Component:
         rx.vstack(
             _piece_thumb(card, "7.5rem"),
             rx.flex(
-                _tone_pill(card.status_label, card.status_tone),
+                signal_pill(card.status_label, card.status_tone),
                 rx.cond(card.is_offer, tone_badge(OFFER_BADGE, "info", icon="tag")),
                 rx.cond(card.is_video, tone_badge(VIDEO_BADGE, "neutral", icon="film")),
                 rx.cond(card.too_large, signal_pill(VIDEO_HEAVY_PILL, "warn")),
@@ -1538,7 +1614,7 @@ def _piece_card(card: PieceCardVM) -> rx.Component:
         on_select=S.choose_piece(card.id),
         padding="0.5rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
     )
 
 
@@ -1565,7 +1641,7 @@ def _pieces_empty() -> rx.Component:
                         on_click=S.show_unapproved,
                         variant="soft",
                         size="3",
-                        min_height=_TAP_MIN,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     create(),
@@ -1681,7 +1757,7 @@ def _pick_photo_drop() -> rx.Component:
                     PHOTO_PICK_LABEL,
                     type="button",
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
                 rx.text(PHOTO_HELP, size="2", color=T.TEXT_MUTED, text_align="center"),
                 spacing="3",
@@ -1782,7 +1858,7 @@ def _pick_review() -> rx.Component:
                 on_click=S.pick_back,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -1805,55 +1881,7 @@ def _pick_review() -> rx.Component:
 
 
 def _caption_editor(label: str | None = None) -> rx.Component:
-    return rx.vstack(
-        rx.vstack(
-            rx.hstack(
-                rx.el.label(
-                    rx.text(
-                        label or rx.cond(S.pick_as_text, TEXT_ONLY_LABEL, CAPTION_LABEL),
-                        size="2",
-                        weight="medium",
-                    ),
-                    html_for=_CAPTION_ID,
-                ),
-                rx.spacer(),
-                rx.text(
-                    S.pick_caption_count,
-                    size="1",
-                    color=rx.cond(
-                        S.pick_caption_error != "", T.tone_color("error", 11), T.TEXT_MUTED
-                    ),
-                    class_name="q-nums",
-                    id=_CAPTION_COUNT_ID,
-                ),
-                width="100%",
-                align="center",
-            ),
-            rx.text_area(
-                id=_CAPTION_ID,
-                value=S.pick_caption,
-                on_change=S.set_pick_caption,
-                rows="4",
-                resize="vertical",
-                width="100%",
-                size="3",
-                custom_attrs={"aria-describedby": _CAPTION_COUNT_ID},
-            ),
-            rx.cond(
-                S.pick_caption_error != "",
-                rx.text(S.pick_caption_error, size="1", color=T.tone_color("error", 11)),
-            ),
-            rx.cond(
-                ((S.pick_source == PICK_PIECES) | (S.pick_source == PICK_OFFER))
-                & S.pick_selected_piece.shortened,
-                rx.text(CAPTION_SHORTENED, size="1", color=T.TEXT_MUTED),
-            ),
-            spacing="1",
-            width="100%",
-        ),
-        spacing="3",
-        width="100%",
-    )
+    return caption_editor(S, label, caption_id=_CAPTION_ID, count_id=_CAPTION_COUNT_ID)
 
 
 def _media_source_card(
@@ -1888,7 +1916,7 @@ def _media_source_card(
         on_select=S.choose_media_source(key),
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
         **props,
     )
 
@@ -1923,7 +1951,7 @@ def _pick_seasonal_failed() -> rx.Component:
             on_click=S.retry_pick_list,
             variant="soft",
             size="3",
-            min_height=_TAP_MIN,
+            min_height=T.TAP,
             **T.tone_scheme("neutral"),
         ),
         spacing="2",
@@ -1987,7 +2015,7 @@ def _seasonal_tile(pick: SeasonalPickVM) -> rx.Component:
         on_select=S.choose_seasonal(pick.id),
         padding="0.35rem",
         width="100%",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
         aria_label=pick.alt,
     )
 
@@ -2095,47 +2123,8 @@ def _pick_seasonal_review() -> rx.Component:
 
 
 def _pick_offer() -> rx.Component:
-    """«Tu oferta»: one step — the marked piece, how long ago it was marked, a soft
-    «¿Sigue vigente?» past 14 days (never blocking), and the usual review."""
-    offer = S.pick_offer
-    empty_title, empty_line = OFFER_EMPTY
-    gone_title, gone_line = OFFER_GONE
-    go = _link_button(OFFER_GO, "tag", DRAFTS_ROUTE)
-    return _pick_list(
-        rx.cond(
-            ~offer.present,
-            _pick_grid_skeleton(),
-            rx.cond(
-                ~offer.marked,
-                empty_state("tag", empty_title, empty_line, go),
-                rx.cond(
-                    offer.gone,
-                    empty_state("tag", gone_title, gone_line, go),
-                    rx.vstack(
-                        rx.hstack(
-                            tone_badge(OFFER_BADGE, "info", icon="tag"),
-                            rx.text(offer.marked_label, size="2", color=T.TEXT_MUTED),
-                            spacing="2",
-                            align="center",
-                            wrap="wrap",
-                        ),
-                        rx.cond(
-                            offer.stale_note != "",
-                            rx.vstack(
-                                callout(offer.stale_note, "warn"),
-                                rx.link(OFFER_CHANGE, href=DRAFTS_ROUTE, size="2"),
-                                spacing="1",
-                                width="100%",
-                            ),
-                        ),
-                        _pick_review(),
-                        spacing="3",
-                        width="100%",
-                    ),
-                ),
-            ),
-        )
-    )
+    """«Tu oferta»: one step — the marked piece and the usual review (shared step)."""
+    return pick_offer(S, _pick_review())
 
 
 def _pick_directions() -> rx.Component:
@@ -2207,7 +2196,7 @@ def _pick_footer() -> rx.Component:
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                     width="100%",
                 ),
                 spacing="2",
@@ -2226,7 +2215,7 @@ def _pick_footer() -> rx.Component:
                 on_click=S.pick_back,
                 variant="soft",
                 size="3",
-                min_height=_TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             rx.spacer(),
@@ -2241,7 +2230,7 @@ def _pick_footer() -> rx.Component:
                     disabled=~S.pick_can_send,
                     aria_busy=rx.cond(S.pick_sending, "true", "false"),
                     size="3",
-                    min_height=_TAP_MIN,
+                    min_height=T.TAP,
                 ),
             ),
             width="100%",
@@ -2262,7 +2251,7 @@ def _picker_drawer() -> rx.Component:
         step=rx.vstack(
             # «Paso N de M» only with more than one step (no «Paso 1 de 1», N6)
             rx.cond(S.pick_show_progress, step_progress(S.pick_step, S.pick_total)),
-            rx.cond(S.pick_closing_soon, _tone_pill(S.open_thread.window_label, "warn")),
+            rx.cond(S.pick_closing_soon, signal_pill(S.open_thread.window_label, "warn")),
             spacing="2",
             width="100%",
         ),

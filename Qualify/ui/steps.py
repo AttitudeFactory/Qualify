@@ -150,6 +150,7 @@ def step_head(
     on_exit: Any | None = None,
     below: rx.Component | None = None,
     show_progress: bool | rx.Var[bool] = True,
+    tools: rx.Component | None = None,
 ) -> rx.Component:
     """The frame's fixed head, in place of `page_header`: «‹ ``back_label``» (to
     ``back_href``, or the ``on_exit`` event when leaving needs a handler — on every
@@ -157,7 +158,8 @@ def step_head(
     toggle `page_header` carries too (`theme_toggle`, closing the first row), and ``title``
     — the step's name in the owner's words — as the page's one ``h1``. ``below`` is an
     optional desktop-only extra under the title (a `stepper()` when the steps can be
-    walked out of order); on a phone the bar replaces it."""
+    walked out of order); on a phone the bar replaces it. ``tools`` sits before the
+    counter: `assistant_toggle()` when the screen has an `assistant_panel` (§11.4)."""
     if (back_href is None) == (on_exit is None):
         raise ValueError("step_head needs exactly one of back_href or on_exit")
     count, bar = _progress_parts(step, total, COUNT_ID_PAGE)
@@ -173,6 +175,7 @@ def step_head(
         rx.hstack(
             _exit(back_label, back_href, on_exit),
             rx.hstack(
+                *([tools] if tools is not None else []),
                 count,
                 theme_toggle(),
                 align="center",

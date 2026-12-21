@@ -60,8 +60,6 @@ from .ui.primitives import (
 S = FinalVideoState
 P = PartProgressState
 
-#: N12: every tap target at least 44 px tall on a phone.
-_TAP = "2.75rem"
 CARD_ID = "q-final-video"
 APPROVE_WHY_ID = "q-final-video-approve-why"
 CHANGE_PANEL_ID = "q-final-video-change"
@@ -140,8 +138,6 @@ CHOOSE_LABEL = "Cambiar esta"
 CHOSEN_LABEL = "Elegida"
 #: a tile's width: two whole tiles and the edge of a third on a 375 px phone
 _TILE_W = rx.breakpoints(initial="8.5rem", md="8rem")
-#: The tones a part tile's pill can take.
-_TONES = ("ok", "warn", "error", "info", "neutral")
 
 
 def _player(layout: str) -> rx.Component:
@@ -200,7 +196,7 @@ def _approve_button() -> rx.Component:
         rx.icon("check", size=16),
         S.card.approve_label,
         size="3",
-        min_height=_TAP,
+        min_height=T.TAP,
         loading=S.busy == APPROVE,
         on_click=S.approve,
         aria_disabled=rx.cond(blocked, "true", "false"),
@@ -252,7 +248,7 @@ def _actions() -> rx.Component:
                     CHANGE_SUBMIT,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     disabled=S.working | S.review_loading,
                     loading=S.busy == CHANGE,
                     aria_disabled=rx.cond(waits, "true", "false"),
@@ -265,7 +261,7 @@ def _actions() -> rx.Component:
                     variant="ghost",
                     color_scheme="gray",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     on_click=S.cancel_change,
                 ),
             ),
@@ -287,7 +283,7 @@ def _create_missing() -> rx.Component:
             S.card.create_label,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             disabled=S.working,
             loading=S.busy == CREATE,
             on_click=S.create_missing,
@@ -306,15 +302,6 @@ def _note(text: rx.Var | str, tone: str, icon: str | None = None) -> rx.Componen
     note = callout(text, tone, icon=icon) if icon else callout(text, tone)
     note.role = rx.Var.create("note")
     return note
-
-
-def _pill(word: rx.Var, tone: rx.Var) -> rx.Component:
-    """`signal_pill` takes its tone at build time: one branch per tone."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(word, t)) for t in _TONES if t != "neutral"],
-        signal_pill(word, "neutral"),
-    )
 
 
 def _peeking(tile: rx.Var) -> rx.Var[bool]:
@@ -403,7 +390,7 @@ def _like_button(tile: rx.Var) -> rx.Component:
         variant=rx.cond(liked, "soft", "outline"),
         size="2",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
         aria_pressed=rx.cond(liked, "true", "false"),
         # a fixed name (UX review): the state is `aria-pressed` alone
         aria_label=RV.LIKE_LABEL + ": parte " + tile.number.to_string(),
@@ -428,7 +415,7 @@ def _part_card(tile: rx.Var) -> rx.Component:
                 spacing="0",
             ),
             # an approved video's parts are only to watch: no decision word
-            rx.cond((tile.word != "") & ~S.closed, _pill(tile.word, tile.tone)),
+            rx.cond((tile.word != "") & ~S.closed, signal_pill(tile.word, tile.tone)),
             # m-24921083 (Deivid, «A: en cada tarjeta»): «Me gusta así» above «Cambiar
             # esta»; liked, «✓ Lista» — a second tap takes it off. Never a condition of
             # «Aprobar»; an approved video has none.
@@ -442,7 +429,7 @@ def _part_card(tile: rx.Var) -> rx.Component:
                     variant=rx.cond(chosen, "soft", "outline"),
                     size="2",
                     width="100%",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     disabled=S.working,
                     aria_pressed=rx.cond(chosen, "true", "false"),
                     # the name starts with the visible words (WCAG 2.5.3)
@@ -527,7 +514,7 @@ def _versions() -> rx.Component:
                 RV.SEE_PREVIOUS,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 on_click=S.show_version(-1),
             ),
         ),
@@ -537,7 +524,7 @@ def _versions() -> rx.Component:
                 RV.SEE_NEXT,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 on_click=S.show_version(1),
             ),
         ),
@@ -553,7 +540,7 @@ def _versions() -> rx.Component:
             RV.USE_VERSION,
             variant="outline",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             loading=S.busy == USE,
             aria_disabled=rx.cond(off, "true", "false"),
             aria_describedby=USE_NOTE_ID,
@@ -696,7 +683,7 @@ def _review_failed() -> rx.Component:
             RV.REVIEW_RETRY,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             id=REVIEW_RETRY_ID,
             on_click=S.retry_review,
         ),
@@ -768,7 +755,7 @@ def _recreate() -> rx.Component:
             S.card.recreate_label,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             disabled=S.working,
             loading=S.busy == RECREATE,
             on_click=S.recreate,
@@ -792,7 +779,7 @@ def _failed() -> rx.Component:
             S.card.rejoin_label,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             disabled=S.working,
             loading=S.busy == REJOIN,
             on_click=S.rejoin,
@@ -829,7 +816,7 @@ def _approved() -> rx.Component:
                 rx.icon("calendar-clock", size=16),
                 APPROVED_SCHEDULE,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 on_click=S.go_schedule,
                 id=SCHEDULE_BUTTON_ID,  # focused right after approving
             ),

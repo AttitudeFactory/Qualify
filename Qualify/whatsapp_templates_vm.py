@@ -15,7 +15,7 @@ POSITIONAL parameters; `{{1}}` is also what the chat's approved-message drawer p
 with the person's first name (`qualify_api.whatsapp.template_reply.prefill`). Meta's
 internal name is chosen from the owner's words (`template_name`), never typed with an
 underscore. Templates authored in WhatsApp Manager with named parameters come back
-through «Ver si ya las aprobaron» untouched; `send_variables` reads both styles.
+through «Ver si ya los aprobaron» untouched; `send_variables` reads both styles.
 
 Meta's rules surfaced here (template-management, read 2026-10-14): name = lowercase
 letters, digits and `_`; header ≤ 60 chars, body ≤ 1024, footer ≤ 60; a body cannot start
@@ -99,13 +99,13 @@ BUTTON_KINDS: tuple[tuple[str, str], ...] = (
 BUTTON_KIND_KEYS: frozenset[str] = frozenset(key for key, _ in BUTTON_KINDS)
 
 REVIEW_NOTICE = (
-    "Meta revisa cada plantilla antes de que puedas usarla; la revisión puede tardar "
-    "hasta 24 h. El estado se actualiza solo, o con «Ver si ya las aprobaron»."
+    "Meta revisa cada mensaje antes de que puedas usarlo; la revisión puede tardar "
+    "hasta 24 h. El estado se actualiza solo, o con «Ver si ya los aprobaron»."
 )
 AUTHENTICATION_NOTICE = (
-    "Las plantillas de autenticación usan el formato fijo de Meta (un código de un solo "
-    "uso). Créalas desde tu cuenta de WhatsApp Business en Meta y luego pulsa «Ver si ya "
-    "las aprobaron»."
+    "Los mensajes de autenticación usan el formato fijo de Meta (un código de un solo "
+    "uso). Créalos desde tu cuenta de WhatsApp Business en Meta y luego pulsa «Ver si ya "
+    "los aprobaron»."
 )
 
 # --------------------------------------------------------------------------------------
@@ -113,20 +113,20 @@ AUTHENTICATION_NOTICE = (
 # --------------------------------------------------------------------------------------
 
 _STATUS: dict[str, tuple[str, str]] = {
-    "APPROVED": ("Aprobada", "ok"),
+    "APPROVED": ("Aprobado", "ok"),
     "PENDING": ("En revisión", "info"),
     "IN_APPEAL": ("En apelación", "info"),
-    "REJECTED": ("Rechazada", "error"),
-    "DISABLED": ("Desactivada", "error"),
-    "PAUSED": ("Pausada", "warn"),
+    "REJECTED": ("Rechazado", "error"),
+    "DISABLED": ("Desactivado", "error"),
+    "PAUSED": ("Pausado", "warn"),
     "LIMIT_EXCEEDED": ("Límite alcanzado", "warn"),
-    "FLAGGED": ("Marcada por Meta", "warn"),
+    "FLAGGED": ("Marcado por Meta", "warn"),
     "PENDING_DELETION": ("Eliminándose", "neutral"),
-    "DELETED": ("Eliminada", "neutral"),
-    "ARCHIVED": ("Archivada", "neutral"),
-    "LOCKED": ("Bloqueada", "warn"),
-    "REINSTATED": ("Restablecida", "info"),
-    "UNARCHIVED": ("Desarchivada", "info"),
+    "DELETED": ("Eliminado", "neutral"),
+    "ARCHIVED": ("Archivado", "neutral"),
+    "LOCKED": ("Bloqueado", "warn"),
+    "REINSTATED": ("Restablecido", "info"),
+    "UNARCHIVED": ("Desarchivado", "info"),
 }
 
 _QUALITY: dict[str, tuple[str, str]] = {
@@ -147,6 +147,9 @@ _REJECTION: dict[str, str] = {
 }
 
 _GONE_STATUSES = frozenset({"DELETED", "PENDING_DELETION"})
+
+
+REJECTED_HELP = "Meta no lo aprobó. Crea otro con el texto corregido."
 
 
 def status_display(status: str | None) -> tuple[str, str]:
@@ -290,7 +293,7 @@ _SENDABLE_BUTTONS = frozenset({"QUICK_REPLY", "URL", "PHONE_NUMBER"})
 def wizard_block(category: str, components: Sequence[Mapping[str, Any]]) -> str:
     """Why the campaign wizard cannot fill this template's send ("" when it can)."""
     if category == CATEGORY_AUTHENTICATION:
-        return "Las plantillas de autenticación no se usan en campañas."
+        return "Los mensajes de autenticación no se usan en promociones."
     header = _component(components, "HEADER")
     if header is not None and str(header.get("format", "TEXT")).upper() != "TEXT":
         return "Lleva un encabezado con imagen, video o documento; el asistente aún no lo admite."
@@ -731,5 +734,5 @@ def preview_buttons(form: TemplateForm) -> list[str]:
 
 def sync_report_message(listed: int, created: int, updated: int) -> str:
     if listed == 0:
-        return "Meta no tiene plantillas para este número todavía."
-    return f"Revisamos con Meta: {listed} plantillas ({created} nuevas, {updated} actualizadas)."
+        return "Meta no tiene mensajes para este número todavía."
+    return f"Revisamos con Meta: {listed} mensajes ({created} nuevos, {updated} actualizados)."

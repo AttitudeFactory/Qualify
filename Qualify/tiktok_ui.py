@@ -45,11 +45,18 @@ from .tiktok_vm import (
     UNAVAILABLE_NOTE,
     TikTokAccountVM,
 )
-from .ui import callout, card, loading_spinner, platform_badge, signal_pill, tone_badge
+from .ui import (
+    button_link,
+    callout,
+    card,
+    loading_spinner,
+    platform_badge,
+    retry_callout,
+    signal_pill,
+    skeleton_card,
+    tone_badge,
+)
 from .ui import tokens as T
-
-_TAP = "44px"
-
 
 # --- «Tus redes» ----------------------------------------------------------------------
 
@@ -81,17 +88,17 @@ def tiktok_connected_panel() -> rx.Component:
                     ConnectionsState.continue_label,
                     on_click=ConnectionsState.continue_after_connect,
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                 ),
                 rx.button(
                     SEE_ACCOUNT_ACTION,
                     on_click=TikTokConnectionsState.dismiss_connected,
                     variant="soft",
                     size="3",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
-                gap="3",
+                spacing="3",
                 wrap="wrap",
                 margin_top="0.25rem",
             ),
@@ -129,7 +136,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                 "Desconectar",
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 loading=TikTokConnectionsState.busy_ids.contains(account.id),
                 **T.tone_scheme("neutral"),
             ),
@@ -137,7 +144,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
         rx.alert_dialog.content(
             rx.alert_dialog.title(DISCONNECT_TITLE),
             rx.alert_dialog.description(
-                rx.text(rx.text.strong(account.name), ". ", DISCONNECT_BODY),
+                rx.text(rx.text.strong(account.name), ". ", DISCONNECT_BODY, as_="span"),
             ),
             rx.flex(
                 rx.alert_dialog.cancel(
@@ -145,7 +152,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                         "Cancelar",
                         variant="soft",
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                 ),
@@ -154,7 +161,7 @@ def _disconnect(account: TikTokAccountVM) -> rx.Component:
                         "Desconectar",
                         on_click=TikTokConnectionsState.disconnect(account.id),
                         size="3",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("error"),
                     ),
                 ),
@@ -180,12 +187,12 @@ def _problem(account: TikTokAccountVM) -> rx.Component:
                 disabled=~TikTokConnectionsState.available,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
             direction="column",
             align="start",
-            gap="3",
+            spacing="3",
             width="100%",
         ),
         "warn",
@@ -215,7 +222,7 @@ def tiktok_account_card(account: TikTokAccountVM) -> rx.Component:
                 justify="between",
                 align="center",
                 wrap="wrap",
-                gap="2",
+                spacing="2",
                 width="100%",
             ),
             rx.cond(
@@ -271,7 +278,7 @@ def _invite_card() -> rx.Component:
                 loading=TikTokConnectionsState.connecting,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             spacing="3",
             align_items="start",
@@ -292,7 +299,7 @@ def tiktok_section() -> rx.Component:
         rx.vstack(
             rx.cond(
                 TikTokConnectionsState.load_error != "",
-                callout(TikTokConnectionsState.load_error, "error"),
+                retry_callout(TikTokConnectionsState.load_error, TikTokConnectionsState.load),
                 rx.cond(
                     TikTokConnectionsState.has_accounts,
                     rx.vstack(
@@ -304,7 +311,12 @@ def tiktok_section() -> rx.Component:
                         spacing="4",
                         width="100%",
                     ),
-                    _invite_card(),
+                    rx.cond(
+                        # a retry is not an invitation to connect what may be connected
+                        TikTokConnectionsState.is_loading,
+                        skeleton_card(2),
+                        _invite_card(),
+                    ),
                 ),
             ),
             spacing="3",
@@ -366,7 +378,7 @@ def _send_button() -> rx.Component:
                 disabled=~TikTokDraftState.can_send,
                 variant="soft",
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
             rx.button(
                 rx.icon("send", size=16),
@@ -375,7 +387,7 @@ def _send_button() -> rx.Component:
                 loading=TikTokDraftState.sending,
                 disabled=~TikTokDraftState.can_send,
                 size="3",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
         ),
     )
@@ -395,15 +407,13 @@ def _final_wait() -> rx.Component:
         ),
         rx.cond(
             wait.review,
-            rx.link(
-                rx.button(
-                    rx.icon("eye", size=16),
-                    FINAL_WAIT_CONFIRM_ACTION,
-                    variant="soft",
-                    size="3",
-                    min_height=_TAP,
-                ),
+            button_link(
+                rx.icon("eye", size=16),
+                FINAL_WAIT_CONFIRM_ACTION,
                 href=TikTokDraftState.review_href,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
             ),
         ),
         spacing="2",
@@ -424,7 +434,7 @@ def _go_connect(hint: str, label: str, icon: str) -> rx.Component:
             loading=TikTokConnectionsState.connecting,
             variant="soft",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         rx.cond(
             TikTokConnectionsState.action_error != "",

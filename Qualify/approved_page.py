@@ -11,7 +11,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .creative_pages import _gallery_card, _gallery_reject_dialog, list_panel, list_tabs
+from .creative_pages import (
+    _gallery_card,
+    _gallery_reject_dialog,
+    list_panel,
+    list_tabs,
+    load_error,
+)
 from .gallery_state import GalleryState
 from .planner_drawer import own_upload_pick, own_upload_preview
 from .planner_state import PlannerState
@@ -24,7 +30,7 @@ from .story_mark_vm import (
     UPLOAD_STORY_SAVE,
     UPLOAD_STORY_TITLE,
 )
-from .ui import app_shell, callout, empty_state, page_body, page_header, skeleton_rows
+from .ui import app_shell, button_link, callout, empty_state, page_body, page_header, skeleton_rows
 from .ui import tokens as T
 
 KIND_LABEL = "Tipo"
@@ -37,7 +43,6 @@ FILTER_EMPTY_ACTION = "Ver todos"
 RETRY = "Reintentar"
 
 _KIND_ID = "approved-posts-kind"
-_TAP = "44px"
 
 
 def _kind_filter() -> rx.Component:
@@ -50,7 +55,7 @@ def _kind_filter() -> rx.Component:
             html_for=_KIND_ID,
         ),
         rx.select.root(
-            rx.select.trigger(id=_KIND_ID, min_height=_TAP, min_width="12rem"),
+            rx.select.trigger(id=_KIND_ID, min_height=T.TAP, min_width="12rem"),
             rx.select.content(
                 rx.select.item(ALL_KINDS, value=GALLERY_FILTER_ALL),
                 rx.foreach(
@@ -92,6 +97,7 @@ def _empty() -> rx.Component:
                 FILTER_EMPTY_ACTION,
                 variant="soft",
                 size="2",
+                min_height=T.TAP,
                 on_click=GalleryState.clear_approved_filters,
             ),
         ),
@@ -99,7 +105,7 @@ def _empty() -> rx.Component:
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
-            action=rx.link(rx.button(EMPTY_ACTION, size="3"), href="/drafts"),
+            action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
         ),
     )
 
@@ -111,22 +117,7 @@ def _approved_card(post) -> rx.Component:
 def _posts() -> rx.Component:
     return list_panel(
         VIEW_POSTS,
-        rx.cond(
-            GalleryState.error != "",
-            rx.vstack(
-                callout(GalleryState.error, "error"),
-                rx.button(
-                    rx.icon("refresh-cw", size=15),
-                    RETRY,
-                    variant="soft",
-                    size="2",
-                    min_height=_TAP,
-                    on_click=GalleryState.reload,
-                ),
-                spacing="2",
-                width="100%",
-            ),
-        ),
+        load_error(RETRY),
         rx.cond(
             GalleryState.approved_count > 0,
             _kind_filter(),
@@ -134,26 +125,22 @@ def _posts() -> rx.Component:
         rx.cond(
             GalleryState.loading,
             rx.box(
-                *[skeleton_rows(1, height="7rem", radius=T.RADIUS_CARD) for _ in range(6)],
-                class_name="q-gallery",
+                *[skeleton_rows(1, height="20rem", radius=T.RADIUS_CARD) for _ in range(6)],
+                class_name="q-gallery q-gallery--cards",
             ),
             rx.cond(
-                GalleryState.error != "",
-                rx.fragment(),
-                rx.cond(
-                    GalleryState.approved_visible_count > 0,
-                    rx.vstack(
-                        rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
-                        rx.box(
-                            rx.foreach(GalleryState.approved_visible, _approved_card),
-                            class_name="q-gallery q-gallery--cards",
-                        ),
-                        spacing="2",
-                        width="100%",
-                        align_items="start",
+                GalleryState.approved_visible_count > 0,
+                rx.vstack(
+                    rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    rx.box(
+                        rx.foreach(GalleryState.approved_visible, _approved_card),
+                        class_name="q-gallery q-gallery--cards",
                     ),
-                    _empty(),
+                    spacing="2",
+                    width="100%",
+                    align_items="start",
                 ),
+                rx.cond(GalleryState.error != "", rx.fragment(), _empty()),
             ),
         ),
     )
@@ -225,7 +212,7 @@ def approved_index() -> rx.Component:
                 UPLOAD_STORY_ENTRY,
                 variant="soft",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
             ),
         ),

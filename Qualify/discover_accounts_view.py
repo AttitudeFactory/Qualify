@@ -229,7 +229,10 @@ class DiscoverAccountsState(rx.State):
         self.drawer_open = False
         self.showing = True
         self._load_id += 1  # whatever was in flight no longer paints
-        return DiscoverAccountsState.show_new
+        # RF-10: a bar control — this view takes the place of «Comparar cuentas» too
+        from .account_compare_view import AccountCompareState  # it imports the screen
+
+        return [AccountCompareState.hide, DiscoverAccountsState.show_new]
 
     @rx.event
     def hide(self) -> None:
@@ -382,19 +385,22 @@ class DiscoverAccountsState(rx.State):
                     self.load_error = vm.LOAD_ERROR
             return
         wanted = vm.to_bring(shown.accounts, kept) if user_id is not None else []
+        # a candidate whose kept reels do not name the rubro never shows (round 10)
+        cards = [
+            card
+            for a in shown.accounts
+            if vm.shown_after_bring(a, kept.get(a.key, []), context.rubro, now=now)
+            and (card := vm.new_account_card(a, kept.get(a.key, []), now=now)) is not None
+        ]
+        # m-25205412: a reel whose video is kept in R2 plays that copy (one free read)
+        cards = await asyncio.to_thread(provider.with_stored_videos, tenant_id, cards)
         async with self:
             if not await _still_mine(self, load_id, tenant_id):
                 return
             self._keep_context(brand_id, context)
             self._search_cap = search_cap
             self._order = [vm.account_key(*a.key) for a in shown.accounts]
-            # a candidate whose kept reels do not name the rubro never shows (round 10)
-            self.cards = [
-                card
-                for a in shown.accounts
-                if vm.shown_after_bring(a, kept.get(a.key, []), context.rubro, now=now)
-                and (card := vm.new_account_card(a, kept.get(a.key, []), now=now)) is not None
-            ]
+            self.cards = cards
             self.total = shown.total
             self.loading = False
             self.bring_total = len(wanted)
@@ -431,7 +437,14 @@ class DiscoverAccountsState(rx.State):
                 if not vm.shown_after_bring(account, outcome.reels, context.rubro, now=now):
                     continue
                 card = vm.new_account_card(account, outcome.reels, now=now)
-                if card is not None and card["account_key"] in self._order:
+            if card is None:
+                continue
+            # m-25205412: the cards that arrive late read the R2 copy like the first ones
+            (card,) = await asyncio.to_thread(provider.with_stored_videos, tenant_id, [card])
+            async with self:
+                if not await _still_mine(self, load_id, tenant_id):
+                    return
+                if card["account_key"] in self._order:
                     order = {k: i for i, k in enumerate(self._order)}
                     self.cards = sorted(
                         [*self.cards, card], key=lambda c: order.get(c["account_key"], 0)
@@ -517,6 +530,8 @@ class DiscoverAccountsState(rx.State):
         try:
             kept = await asyncio.to_thread(provider.kept_reels, tenant_id, [pair])
             shown = vm.followed_cards(kept.get(pair, []), now=datetime.now(UTC))
+            # m-25205412: a reel whose video is kept in R2 plays that copy
+            shown = await asyncio.to_thread(provider.with_stored_videos, tenant_id, shown)
         except Exception as exc:  # noqa: BLE001 — only the notice shows then
             logger.warning("followed account reels unreadable: %s", type(exc).__name__)
             shown = []

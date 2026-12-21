@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from qualify_api.catalog.business_media import (
     GALLERY_FULL_TEXT,
@@ -42,13 +43,16 @@ from .catalog_gallery_vm import (
     TRIMMED_TEXT,
     UPLOAD_CUT_TEXT,
     OutcomeRow,
+    add_tags,
     build_cut_cards,
     build_gallery_items,
     count_videos,
+    counter,
     cut_steps,
     cut_title,
     duration_label,
     duration_spoken,
+    facts_text,
     outcome_messages,
     rejection_text,
     remove_title,
@@ -69,6 +73,10 @@ class _Media:
     poster_key: str | None = None
     duration_ms: int | None = None
     created_at: datetime = _T0
+    title: str = ""
+    description: str = ""
+    tags: tuple[str, ...] = ()
+    bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -493,3 +501,57 @@ def test_cortar_video_shows_on_every_ready_video_and_says_why_when_it_cannot() -
     assert not tile.cuttable and tile.cut_reason == NO_LENGTH_TO_CUT_TEXT
     (photo,) = build_gallery_items([_PHOTO], [], _url)
     assert not photo.cut_shown and photo.cut_reason == ""
+
+
+# -- the detail sheet (m-25264112) -------------------------------------------------------------
+
+
+def test_a_tile_carries_what_the_owner_wrote_and_the_files_facts() -> None:
+    """The sheet reads the tile: the service's shown name, the description, the tags, and
+    «Foto · 2,4 MB · subida el …» dated in the business's own zone."""
+    late = datetime(2026, 12, 21, 2, 30, tzinfo=UTC)  # still the 20th in Bogotá
+    photo = _Media(
+        UUID(int=3),
+        "image",
+        "gallery/x/3/fachada.jpg",
+        created_at=late,
+        title="Fachada",
+        description="El local de noche",
+        tags=("local", "noche"),
+        bytes=2_500_000,
+    )
+    (tile,) = build_gallery_items([photo], [], _url, ZoneInfo("America/Bogota"))
+    assert (tile.title, tile.description, tile.tags) == (
+        "Fachada",
+        "El local de noche",
+        ["local", "noche"],
+    )
+    assert tile.facts == "Foto · 2,4 MB · subida el 20 de diciembre de 2026"
+    (utc_tile,) = build_gallery_items([photo], [], _url)
+    assert utc_tile.facts.endswith("subida el 21 de diciembre de 2026")
+
+
+def test_the_facts_name_a_video_and_skip_an_unknown_size() -> None:
+    assert facts_text(True, None, _T0, UTC) == "Video · subido el 6 de noviembre de 2026"
+    assert facts_text(False, 300_000, _T0, UTC).startswith("Foto · 293 KB · ")
+
+
+def test_adding_tags_cleans_them_the_services_way() -> None:
+    assert add_tags(["local"], "#Cocina, equipo ,LOCAL") == (["local", "cocina", "equipo"], "")
+    assert add_tags([], "  ") == ([], "")
+
+
+def test_a_tag_over_a_limit_keeps_the_list_and_says_why() -> None:
+    tags = [f"t{n}" for n in range(20)]
+    assert add_tags(tags, "otra") == (
+        tags,
+        "Puedes poner hasta 20 etiquetas. Quita alguna e inténtalo otra vez.",
+    )
+    long_tag = "a" * 41
+    assert add_tags(["local"], long_tag)[0] == ["local"]
+    assert add_tags(["local"], long_tag)[1].startswith("Cada etiqueta puede tener hasta 40")
+
+
+def test_counters_count_letters_and_tags() -> None:
+    assert counter("Fachada", 120) == "7/120"
+    assert counter(["a", "b"], 20) == "2/20"

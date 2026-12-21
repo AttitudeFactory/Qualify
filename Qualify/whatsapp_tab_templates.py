@@ -1,5 +1,5 @@
 """`/whatsapp` → Plantillas tab (WA-18, QUA-217): the number's message templates, «Ver si
-ya las aprobaron», and «Crear un mensaje» — four guided steps with the preview at the end
+ya los aprobaron», and «Crear un mensaje» — four guided steps with the preview at the end
 (m-24842997): the owner never types `{{…}}` nor an underscore.
 
 Same hook as the other tabs: `templates_tab()` renders only while the tab is active,
@@ -20,6 +20,10 @@ from .ui import (
     choice_card_check,
     drawer,
     empty_state,
+    fold,
+    form_field,
+    retry_callout,
+    signal_pill,
     skeleton_rows,
     stepper,
     tag,
@@ -30,14 +34,12 @@ from .ui.steps import step_progress
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
-    retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
+from .whatsapp_templates_state import _NO_SESSION
 from .whatsapp_templates_state import WhatsAppTemplatesState as S
 from .whatsapp_templates_vm import (
     ADD_NAME_LABEL,
@@ -60,6 +62,7 @@ from .whatsapp_templates_vm import (
     NAME_HINT_UTILITY,
     NEXT_STEP_CHATS,
     NEXT_STEP_CONTACTS,
+    REJECTED_HELP,
     RESTART_LABEL,
     RESUME_NOTICE,
     REVIEW_NOTICE,
@@ -76,7 +79,7 @@ from .whatsapp_templates_vm import (
 )
 
 # N12: every target is thumb-sized at 360 px.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 
 # ======================================================================================
 # The list
@@ -105,6 +108,15 @@ def _delete_action(t: TemplateVM) -> rx.Component:
     )
 
 
+def _rejected_help(t: TemplateVM, size: str) -> rx.Component:
+    """Under a rejected message's reason: what to do next (only REJECTED, not a pause)."""
+    return rx.cond(
+        t.status == "REJECTED",
+        rx.text(REJECTED_HELP, size=size, color=T.TEXT_MUTED),
+        rx.fragment(),
+    )
+
+
 def _template_row(t: TemplateVM) -> rx.Component:
     return rx.table.row(
         rx.table.cell(
@@ -124,14 +136,15 @@ def _template_row(t: TemplateVM) -> rx.Component:
                     rx.text(t.rejected_reason, size="1", color=T.tone_color("error", 11)),
                     rx.fragment(),
                 ),
+                _rejected_help(t, "1"),
                 spacing="1",
                 align_items="start",
             )
         ),
         rx.table.cell(rx.text(t.language_label, size="2")),
         rx.table.cell(tag(t.category_label)),
-        rx.table.cell(tone_pill(t.status_label, t.status_tone)),
-        rx.table.cell(tone_pill(t.quality_label, t.quality_tone)),
+        rx.table.cell(signal_pill(t.status_label, t.status_tone)),
+        rx.table.cell(signal_pill(t.quality_label, t.quality_tone)),
         rx.table.cell(rx.text(t.updated_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(rx.cond(t.can_delete, _delete_action(t), rx.fragment())),
         align="center",
@@ -143,13 +156,14 @@ def _template_card(t: TemplateVM) -> rx.Component:
     return card(
         rx.vstack(
             rx.text(t.display_name, size="3", weight="medium"),
-            card_line(tone_pill(t.status_label, t.status_tone), tag(t.category_label)),
+            card_line(signal_pill(t.status_label, t.status_tone), tag(t.category_label)),
             rx.text(t.body_preview, size="2", color=T.TEXT_MUTED),
             rx.cond(
                 t.rejected_reason != "",
                 rx.text(t.rejected_reason, size="2", color=T.tone_color("error", 11)),
                 rx.fragment(),
             ),
+            _rejected_help(t, "2"),
             rx.text(
                 t.language_label + " · " + t.updated_at,
                 size="1",
@@ -196,27 +210,43 @@ def _templates_table() -> rx.Component:
 
 
 def _list() -> rx.Component:
-    return rx.cond(
-        S.ready,
+    return rx.fragment(
         rx.cond(
-            S.has_templates,
-            _templates_list(),
-            empty_state(
-                "file-text",
-                "Aún no tienes mensajes aprobados en este número",
-                "Estos mensajes, una vez que Meta los aprueba, te sirven para escribirle a un "
-                "cliente después de 24 horas o para enviar una promoción. Crea el primero. "
-                "Si ya tienes mensajes aprobados en Meta, toca «Ver si ya las aprobaron» y "
-                "aparecerán aquí.",
-                action=rx.button(
-                    rx.icon("plus", size=16), FORM_TITLE, on_click=S.open_form, size="3", **_TAP
-                ),
-            ),
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
         ),
         rx.cond(
-            S.failed,
-            retry_button("Volver a leer los mensajes aprobados", S.reload),
-            skeleton_rows(4, height="3.5rem"),
+            S.ready,
+            rx.cond(
+                S.has_templates,
+                _templates_list(),
+                rx.cond(
+                    S.load_error != "",
+                    rx.fragment(),
+                    empty_state(
+                        "file-text",
+                        "Aún no tienes mensajes aprobados en este número",
+                        "Estos mensajes, una vez que Meta los aprueba, te sirven para escribirle a "
+                        "un cliente después de 24 horas o para enviar una promoción. Crea el "
+                        "primero. Si ya tienes mensajes aprobados en Meta, toca «Ver si ya los "
+                        "aprobaron» y aparecerán aquí.",
+                        action=rx.button(
+                            rx.icon("plus", size=16),
+                            FORM_TITLE,
+                            on_click=S.open_form,
+                            variant="soft",
+                            size="3",
+                            **_TAP,
+                        ),
+                    ),
+                ),
+            ),
+            rx.cond(
+                S.failed,
+                rx.fragment(),
+                skeleton_rows(4, height="3.5rem"),
+            ),
         ),
     )
 
@@ -224,20 +254,6 @@ def _list() -> rx.Component:
 # ======================================================================================
 # «Crear un mensaje» (m-24842997): four steps, the preview at the end
 # ======================================================================================
-
-
-def _fold(title: str, value: str, content: rx.Component) -> rx.Component:
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=title,
-            content=content,
-            value=value,
-            style={"& button": {"min_height": "44px", "width": "100%"}},
-        ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
-    )
 
 
 def _step_heading(step: int, hint: str) -> rx.Component:
@@ -295,7 +311,7 @@ def _more_options() -> rx.Component:
     """«Más opciones»: the name to recognise it by, the language and the extras — all
     filled in already, so the owner can skip them."""
     return rx.vstack(
-        field(
+        form_field(
             "Nombre para reconocerlo",
             rx.input(
                 value=S.form_label,
@@ -308,17 +324,17 @@ def _more_options() -> rx.Component:
             "Solo lo ves tú, en la lista de mensajes. Si no escribes nada, usamos el que "
             "aparece en gris.",
         ),
-        field(
+        form_field(
             "Idioma",
             rx.select.root(
-                rx.select.trigger(width="100%", **_TAP),
+                rx.select.trigger(width="100%", aria_label="Idioma", **_TAP),
                 rx.select.content(*[rx.select.item(label, value=key) for key, label in LANGUAGES]),
                 value=S.form_language,
                 on_change=S.set_language,
                 size="3",
             ),
         ),
-        field(
+        form_field(
             "Título en negrita (opcional)",
             rx.input(
                 value=S.form_header,
@@ -330,7 +346,7 @@ def _more_options() -> rx.Component:
             ),
             f"Va arriba del mensaje. Hasta {MAX_HEADER_CHARS} caracteres.",
         ),
-        field(
+        form_field(
             "Texto pequeño al final (opcional)",
             rx.input(
                 value=S.form_footer,
@@ -376,7 +392,7 @@ def _step_message() -> rx.Component:
                 **_TAP,
             ),
             rx.spacer(),
-            rx.text(S.body_count, size="1", color=T.TEXT_FAINT, class_name="q-nums"),
+            rx.text(S.body_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
             align="center",
             width="100%",
             wrap="wrap",
@@ -387,7 +403,7 @@ def _step_message() -> rx.Component:
             size="1",
             color=T.TEXT_MUTED,
         ),
-        _fold("Más opciones", "more", _more_options()),
+        fold("Más opciones", _more_options(), value="more"),
         spacing="3",
         width="100%",
         align_items="start",
@@ -431,7 +447,7 @@ def _step_buttons() -> rx.Component:
             S.form_button_kind,
             (
                 BUTTONS_QUICK,
-                field(
+                form_field(
                     "Respuestas que puede tocar tu cliente",
                     rx.vstack(
                         *[
@@ -459,7 +475,7 @@ def _step_buttons() -> rx.Component:
             (
                 BUTTONS_URL,
                 rx.vstack(
-                    field(
+                    form_field(
                         "Texto del botón",
                         rx.input(
                             value=S.form_url_text,
@@ -470,7 +486,7 @@ def _step_buttons() -> rx.Component:
                             size="3",
                         ),
                     ),
-                    field(
+                    form_field(
                         "Enlace que abre",
                         rx.input(
                             value=S.form_url,
@@ -750,7 +766,7 @@ def templates_tab() -> rx.Component:
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Mensajes aprobados",
-            ghost_refresh("Ver si ya las aprobaron", S.sync, loading=S.syncing),
+            ghost_refresh("Ver si ya los aprobaron", S.sync, loading=S.syncing),
             rx.button(rx.icon("plus", size=16), FORM_TITLE, on_click=S.open_form, size="3", **_TAP),
         ),
         rx.text(

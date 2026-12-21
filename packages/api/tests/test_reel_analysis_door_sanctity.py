@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "qualify_api"
@@ -62,9 +63,13 @@ _PUBLIC_METHODS_OF = {
 }
 
 
-def _imports(path: Path) -> set[str]:
+@cache
+def _scan(path: Path) -> tuple[frozenset[str], frozenset[str]]:
+    """(imported names, public-door methods named), one parse per file: several tests
+    scan the whole tree."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     names: set[str] = set()
+    calls: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             names.update(alias.name for alias in node.names)
@@ -72,16 +77,17 @@ def _imports(path: Path) -> set[str]:
                 names.add(node.module)
         elif isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
-    return names
+        elif isinstance(node, ast.Attribute) and node.attr in _PUBLIC_METHODS:
+            calls.add(node.attr)
+    return frozenset(names), frozenset(calls)
 
 
-def _public_calls(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    return {
-        node.attr
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and node.attr in _PUBLIC_METHODS
-    }
+def _imports(path: Path) -> frozenset[str]:
+    return _scan(path)[0]
+
+
+def _public_calls(path: Path) -> frozenset[str]:
+    return _scan(path)[1]
 
 
 def _every_source() -> list[Path]:
@@ -188,6 +194,8 @@ def test_the_analysis_charges_no_business_and_calls_no_vendor() -> None:
         *(_SRC / "referentes").glob("reel_analysis*.py"),
         _SRC / "referentes" / "reel_retention.py",
         _SRC / "referentes" / "reel_covers.py",
+        # m-25205412: the copies of the reviewed reels' covers and videos
+        _SRC / "referentes" / "reel_keep.py",
         _SRC / "vendors" / "cdn_media.py",
     ]
     for path in paths:

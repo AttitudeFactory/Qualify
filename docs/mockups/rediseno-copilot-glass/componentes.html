@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Componentes del rediseño por paneles</title>
+<!-- Maqueta estática: todos los componentes de docs/design-system.md §11 (m-25240445) en sus
+     estados reales. NO es código de la app. Colores aproximados a los pasos de Radix del sistema
+     (teal / slate / iris, claro y oscuro). Textos y productos de ejemplo. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="glass.css">
+<style>
+  :root { --err-11: #ff977d; --err-a3: rgba(255,151,125,.12); --err-a6: rgba(255,151,125,.4);
+          --info-11: #70b8ff; --info-a3: rgba(112,184,255,.12); --info-a6: rgba(112,184,255,.4);
+          --ok-a6: rgba(61,214,140,.4); --warn-a6: rgba(255,202,22,.4); --head-fill: rgba(24,25,27,.62); }
+  /* claro: mismos roles, pasos claros de Radix y el material lechoso de §3.4 */
+  html[data-theme="light"] {
+    --bg: #f9f9fb; --gray-3: #f0f0f3; --gray-5: #e0e1e6; --panel: #ffffff;
+    --card: rgba(255,255,255,.7); --card-edge: rgba(28,32,36,.1); --field: #f0f0f3;
+    --text: #1c2024; --muted: #60646c; --faint: #8b8d98;
+    --accent-11: #008573; --accent-8: #53b9ab; --accent-a3: rgba(18,165,148,.1); --accent-a4: rgba(18,165,148,.16); --accent-a6: rgba(18,165,148,.32);
+    --iris-11: #5753c6; --iris-a3: rgba(110,106,222,.1); --iris-a6: rgba(110,106,222,.32);
+    --warn-11: #ab6400; --warn-a3: rgba(255,197,61,.18); --warn-a6: rgba(171,100,0,.35);
+    --ok-11: #2a7e3b; --ok-a3: rgba(48,164,108,.12); --ok-a6: rgba(42,126,59,.35);
+    --err-11: #d13415; --err-a3: rgba(229,77,46,.1); --err-a6: rgba(209,52,21,.35);
+    --info-11: #0d74ce; --info-a3: rgba(0,144,255,.1); --info-a6: rgba(13,116,206,.35);
+    --glass-fill: linear-gradient(145deg, rgba(255,255,255,.64), color-mix(in srgb, var(--accent) 4%, rgba(255,255,255,.4)));
+    --glass-edge: rgba(28,32,36,.14); --glass-hi: inset 0 1px 0 rgba(255,255,255,.9);
+    --shadow-soft: 0 14px 36px rgba(15,23,42,.08); --shadow: 0 24px 64px rgba(15,23,42,.14);
+    --head-fill: rgba(255,255,255,.62);
+  }
+  html[data-theme="light"] .head { background: var(--head-fill); }
+  html[data-theme="light"] .input { border-color: rgba(28,32,36,.12); box-shadow: inset 0 2px 4px rgba(15,23,42,.06); }
+  html[data-theme="light"] .btn.surface, html[data-theme="light"] .icon-btn:hover { background: rgba(28,32,36,.04); border-color: rgba(28,32,36,.14); }
+  html[data-theme="light"] .phones, html[data-theme="light"] .phone { background: transparent; }
+  code, .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .92em; }
+  body { overflow-x: hidden; }
+  .page { display: grid; grid-template-columns: 15rem minmax(0,1fr); gap: var(--gap); padding: var(--gap); min-height: 100vh; }
+  .toc { position: sticky; top: var(--gap); align-self: start; max-height: calc(100vh - 2 * var(--gap)); overflow-y: auto;
+         border-radius: var(--r-island); background: var(--glass-fill); border: 1px solid var(--glass-edge); box-shadow: var(--glass-hi), var(--shadow-soft); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .toc strong { padding: 4px 10px 10px; }
+  .toc a { min-height: 40px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--r-control); text-decoration: none; color: var(--muted); }
+  .toc a:hover, .toc a:focus-visible { background: var(--accent-a3); color: var(--text); }
+  .content { min-width: 0; background: var(--panel); border: 1px solid var(--gray-5); border-radius: var(--r-island); box-shadow: var(--shadow-soft); }
+  .content > .head { border-radius: var(--r-island) var(--r-island) 0 0; }
+  .sec { padding: 8px 32px 32px; scroll-margin-top: 110px; display: flex; flex-direction: column; gap: 16px; }
+  .sec > h2 { margin: 24px 0 0; font-size: 20px; font-weight: 600; }
+  .demo { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--card-edge); padding-top: 16px; }
+  .cap { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+  .cap code { font-weight: 500; color: var(--text); }
+  .cap span.what { color: var(--muted); flex: 1 1 18rem; }
+  .tag-new, .tag-chg, .tag-ok { font-size: 11px; font-weight: 650; letter-spacing: .03em; padding: 2px 8px; border-radius: 999px; }
+  .tag-new { background: var(--iris-a3); color: var(--iris-11); box-shadow: inset 0 0 0 1px var(--iris-a6); }
+  .tag-chg { background: var(--warn-a3); color: var(--warn-11); box-shadow: inset 0 0 0 1px var(--warn-a6); }
+  .tag-ok  { background: rgba(127,127,127,.12); color: var(--muted); box-shadow: inset 0 0 0 1px var(--card-edge); }
+  .states { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .state { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .state > .lbl { font-size: 11px; color: var(--muted); letter-spacing: .04em; }
+  .sw { width: 9.5rem; border-radius: var(--r-control); overflow: hidden; border: 1px solid var(--card-edge); }
+  .sw i { display: block; height: 44px; }
+  .sw div { padding: 8px; font-size: 12px; }
+  .btn.outline { border-color: var(--accent-a6); color: var(--accent-11); }
+  .btn.sm { min-height: 32px; padding: 0 12px; border-radius: 10px; font-size: 12px; }
+  .btn.lg { min-height: 48px; padding: 0 22px; font-size: 16px; }
+  .btn[disabled] { opacity: 1; background: rgba(127,127,127,.12); color: var(--faint); border-color: rgba(127,127,127,.2); box-shadow: none; cursor: not-allowed; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: rot 1s linear infinite; }
+  .spin.big { width: 36px; height: 36px; border-width: 3px; border-color: var(--accent-a4); border-top-color: var(--accent-11); }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .badge.err { background: var(--err-a3); color: var(--err-11); } .badge.info { background: var(--info-a3); color: var(--info-11); }
+  .badge.neutral { background: rgba(127,127,127,.14); color: var(--muted); }
+  .badge.tag { background: rgba(127,127,127,.08); color: var(--muted); box-shadow: inset 0 0 0 1px var(--card-edge); }
+  .w { width: 20rem; max-width: 100%; }
+  .field .err { font-size: 12px; color: var(--err-11); display: flex; gap: 6px; align-items: center; }
+  .input.bad { border-color: var(--err-a6); }
+  .count-line { display: flex; justify-content: space-between; gap: 8px; }
+  .select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 36px; }
+  .drop { border: 1.5px dashed var(--card-edge); border-radius: var(--r-card); background: var(--field); padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--muted); }
+  .drop.on { border-color: var(--accent); background: var(--accent-a3); color: var(--accent-11); }
+  .stat .num { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent-11); }
+  .tile { width: 11rem; padding: 0; overflow: hidden; gap: 0; }
+  .tile .ph { aspect-ratio: 1; display: grid; place-items: center; font-size: 40px; position: relative; background: linear-gradient(135deg, #3a2a1a, #6b4a24); }
+  .tile .ph.vid { background: linear-gradient(135deg, #1d2b3a, #2f4b63); }
+  .tile .ph.none { background: var(--field); color: var(--faint); }
+  .tile .ph .play { position: absolute; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; color: #fff; }
+  .tile .meta { padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .grid-demo { width: 100%; }
+  .menu-pop { border-radius: var(--r-card); background: var(--glass-fill); border: 1px solid var(--glass-edge); box-shadow: var(--glass-hi), var(--shadow); backdrop-filter: blur(28px) saturate(150%); padding: 6px; display: flex; flex-direction: column; width: 14rem; }
+  .menu-pop button { min-height: 44px; text-align: left; padding: 0 12px; border: 0; background: none; color: var(--text); font: inherit; border-radius: var(--r-control); }
+  .menu-pop button:hover { background: var(--accent-a3); }
+  .menu-pop button.danger { color: var(--err-11); }
+  .demo .nav { position: static; height: auto; max-height: none; }
+  .demo .assist { position: static; height: 30rem; }
+  .callout { display: flex; gap: 10px; padding: 12px 14px; border-radius: 16px; border: 1px solid; align-items: flex-start; }
+  .callout.info { background: var(--info-a3); border-color: var(--info-a6); } .callout.info svg { color: var(--info-11); }
+  .callout.ok { background: var(--ok-a3); border-color: var(--ok-a6); } .callout.ok svg { color: var(--ok-11); }
+  .callout.warn { background: var(--warn-a3); border-color: var(--warn-a6); } .callout.warn svg { color: var(--warn-11); }
+  .callout.error { background: var(--err-a3); border-color: var(--err-a6); } .callout.error svg { color: var(--err-11); }
+  .sk { background: rgba(127,127,127,.14); border-radius: var(--r-control); position: relative; overflow: hidden; }
+  .sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); animation: shim 1.7s infinite; }
+  @keyframes shim { to { transform: translateX(100%); } }
+  .empty { align-items: center; text-align: center; padding: 32px 20px; }
+  .empty .ic { color: var(--accent-11); }
+  .empty.compact { padding: 16px; }
+  details.fold { border: 1px solid var(--card-edge); border-radius: var(--r-card); background: var(--card); }
+  details.fold summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; cursor: pointer; font-weight: 600; list-style: none; }
+  details.fold summary::after { content: "+"; color: var(--muted); font-size: 20px; }
+  details.fold[open] summary::after { content: "–"; }
+  details.fold > div { padding: 0 16px 16px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--field); border-radius: 15px; flex-wrap: wrap; }
+  .tabs a { min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 11px; text-decoration: none; color: var(--muted); font-weight: 500; }
+  .tabs a[aria-current="page"] { background: rgba(127,127,127,.16); color: var(--text); font-weight: 600; }
+  .bubble .meta { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); text-align: right; }
+  .mini-phone { width: 375px; max-width: 100%; height: 30rem; position: relative; border-radius: 32px; overflow: hidden; border: 1px solid var(--gray-5); background: var(--bg); }
+  .mini-phone .work { position: absolute; inset: 6px; height: auto; border-radius: 26px; padding: 16px; }
+  .mini-bar { position: relative; height: var(--bottom-bar-h); width: 375px; max-width: 100%; }
+  .mini-bar .bbar { position: absolute; inset: 0; }
+  .head-demo { position: relative; border: 1px solid var(--gray-5); border-radius: var(--r-card); overflow: hidden; background: var(--panel); width: 100%; }
+  .head-demo .head { position: static; }
+  @media (max-width: 900px) {
+    .page { grid-template-columns: 1fr; padding: 6px; --gap: 6px; }
+    .toc { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; }
+    .toc strong { width: 100%; }
+    .sec { padding: 8px 16px 24px; }
+    .content > .head { padding: 14px 16px; flex-wrap: wrap; position: static; }
+    .content > .head h1 { font-size: 20px; }
+    .sec { scroll-margin-top: 8px; }
+    .demo .assist { width: 100%; flex-basis: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="ground" style="display:block; padding:0">
+<div class="page">
+  <nav class="toc" aria-label="Índice de componentes">
+    <strong>Componentes</strong>
+    <a href="#fundamentos">Fundamentos</a>
+    <a href="#botones">Botones y señales</a>
+    <a href="#formularios">Formularios</a>
+    <a href="#tarjetas">Tarjetas</a>
+    <a href="#navegacion">Navegación</a>
+    <a href="#asistente">Sugerencias</a>
+    <a href="#estados">Estados</a>
+    <a href="#conversacion">Conversación</a>
+    <a href="index.html">‹ Volver a las maquetas</a>
+  </nav>
+
+  <main class="content" aria-labelledby="h1">
+    <header class="head">
+      <div class="titles">
+        <h1 id="h1">Componentes del rediseño</h1>
+        <p class="sub">Cada pieza en sus estados reales. <span class="tag-new">nuevo</span> lo construye la historia 2 · <span class="tag-chg">cambia</span> existe y se ajusta · <span class="tag-ok">existe</span> sin cambios.</p>
+      </div>
+      <div class="actions"><button id="theme" class="btn surface" aria-pressed="false"><span data-i="sun"></span><span id="theme-l">Modo claro</span></button></div>
+    </header>
+
+    <!-- ===================== FUNDAMENTOS ===================== -->
+    <section class="sec" id="fundamentos" aria-labelledby="t-fund">
+      <h2 id="t-fund">Fundamentos</h2>
+
+      <div class="demo">
+        <div class="cap"><code>T.TONE_SCALE · T.AI_SCALE</code><span class="what">Color por rol. Nunca por valor; nunca solo (P1).</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="sw"><i style="background:linear-gradient(135deg,var(--accent),var(--accent-8))"></i><div><b>Acento · teal</b><br>acción principal, lugar activo</div></div>
+          <div class="sw"><i style="background:var(--iris-a6)"></i><div><b>✦ IA · iris</b><br>lo que propone la IA, con ✦ y palabra</div></div>
+          <div class="sw"><i style="background:var(--ok-11)"></i><div><b>ok · grass</b><br>sano, publicado</div></div>
+          <div class="sw"><i style="background:var(--warn-11)"></i><div><b>warn · amber</b><br>atención, espera respuesta</div></div>
+          <div class="sw"><i style="background:var(--err-11)"></i><div><b>error · tomato</b><br>fallo, desconectada</div></div>
+          <div class="sw"><i style="background:var(--info-11)"></i><div><b>info · blue</b><br>en curso, aviso</div></div>
+          <div class="sw"><i style="background:var(--muted)"></i><div><b>neutral · slate</b><br>todo lo demás</div></div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <div class="cap"><code>--q-text-read · page_header</code><span class="what">Escala de texto: escritorio vs. celular. Menos tamaños = más sobrio.</span><span class="tag-chg">cambia</span></div>
+        <div class="states">
+          <div class="card w"><span class="lbl muted small">ESCRITORIO</span>
+            <div style="font-size:24px;font-weight:600">Título de página · 24</div>
+            <div style="font-size:18px;font-weight:600">Título de sección · 18</div>
+            <div style="font-size:16px;font-weight:600">Título de tarjeta · 16</div>
+            <div style="font-size:14px">Texto que se lee · 14</div>
+            <div class="small muted">Ayuda y hora · 12</div></div>
+          <div class="card w"><span class="lbl muted small">CELULAR</span>
+            <div style="font-size:20px;font-weight:600">Título de página · 20</div>
+            <div style="font-size:18px;font-weight:600">Título de sección · 18</div>
+            <div style="font-size:16px;font-weight:600">Título de tarjeta · 16</div>
+            <div style="font-size:16px">Texto que se lee · 16</div>
+            <div class="small muted">Ayuda y hora · 12</div></div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <div class="cap"><code>spacing 3 · 4 · 6</code><span class="what">Dentro de una tarjeta 12 px, entre tarjetas 16 px, entre secciones 32 px.</span><span class="tag-ok">existe</span></div>
+        <div class="states" style="align-items:flex-end">
+          <div class="state"><span class="lbl">12 px</span><i style="display:block;width:12px;height:40px;background:var(--accent-a6);border-radius:3px"></i></div>
+          <div class="state"><span class="lbl">16 px</span><i style="display:block;width:16px;height:40px;background:var(--accent-a6);border-radius:3px"></i></div>
+          <div class="state"><span class="lbl">32 px</span><i style="display:block;width:32px;height:40px;background:var(--accent-a6);border-radius:3px"></i></div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <div class="cap"><code>T.RADIUS_* · T.ELEV_*</code><span class="what">Radios 12 / 20 / 32 px y las dos elevaciones: reposo y «esto responde».</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">CONTROL · 12</span><div style="width:6rem;height:4rem;border-radius:12px;background:var(--card);border:1px solid var(--card-edge)"></div></div>
+          <div class="state"><span class="lbl">TARJETA · 20</span><div style="width:6rem;height:4rem;border-radius:20px;background:var(--card);border:1px solid var(--card-edge)"></div></div>
+          <div class="state"><span class="lbl">ISLA · 32</span><div style="width:6rem;height:4rem;border-radius:32px;background:var(--card);border:1px solid var(--card-edge)"></div></div>
+          <div class="state"><span class="lbl">REPOSO</span><div style="width:6rem;height:4rem;border-radius:20px;background:var(--card);border:1px solid var(--card-edge);box-shadow:var(--shadow-soft)"></div></div>
+          <div class="state"><span class="lbl">ELEVADA</span><div style="width:6rem;height:4rem;border-radius:20px;background:var(--card);border:1px solid var(--card-edge);box-shadow:var(--shadow);transform:translateY(-2px)"></div></div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <div class="cap"><code>material: island · card · control · opaco</code><span class="what">Dónde hay vidrio. Con la isla única del menú, el shell usa 2 capas de vidrio, no 7.</span><span class="tag-chg">cambia</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">ISLAND · VIDRIO</span><div style="width:9rem;height:5rem;border-radius:20px;background:var(--glass-fill);border:1px solid var(--glass-edge);box-shadow:var(--glass-hi),var(--shadow-soft);backdrop-filter:saturate(120%);display:grid;place-items:center" class="small">menú, header</div></div>
+          <div class="state"><span class="lbl">CARD · SIN BLUR</span><div class="card small" style="width:9rem;height:5rem;padding:12px;justify-content:center">tarjetas</div></div>
+          <div class="state"><span class="lbl">CONTROL · POZO</span><div class="input small" style="width:9rem;height:5rem;display:grid;place-items:center">campos</div></div>
+          <div class="state"><span class="lbl">OPACO</span><div class="small" style="width:9rem;height:5rem;border-radius:20px;background:var(--panel);border:1px solid var(--gray-5);display:grid;place-items:center;text-align:center">trabajo, sugerencias,<br>barra inferior</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== BOTONES Y SEÑALES ===================== -->
+    <section class="sec" id="botones" aria-labelledby="t-bot">
+      <h2 id="t-bot">Botones y señales</h2>
+      <div class="demo">
+        <div class="cap"><code>rx.button</code><span class="what">Una sola acción sólida por pantalla; lo demás suave, contorno, superficie o fantasma.</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <button class="btn solid">Publicar</button>
+          <button class="btn soft">Usar esta idea</button>
+          <button class="btn outline">Ver ejemplo</button>
+          <button class="btn surface">Atrás</button>
+          <button class="btn ghost">Seguir después</button>
+        </div>
+        <div class="states" style="align-items:center">
+          <button class="btn solid sm">Tamaño 1</button>
+          <button class="btn solid">Tamaño 2</button>
+          <button class="btn solid lg">Tamaño 3</button>
+          <button class="btn solid" disabled>Siguiente</button><span class="small muted">Elige qué quieres lograr para seguir.</span>
+          <button class="btn solid" aria-busy="true"><span class="spin" aria-hidden="true"></span>Publicando…</button>
+          <button class="btn soft" style="color:var(--err-11);background:var(--err-a3);border-color:var(--err-a6)">Desconectar</button>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>signal_pill · tone_badge · tag · status_dot</code><span class="what">Estado = color + punto o icono + palabra. Etiqueta = gris.</span><span class="tag-ok">existe</span></div>
+        <div class="states" style="align-items:center">
+          <span class="badge ok"><span class="dot"></span>Publicado</span>
+          <span class="badge warn"><span class="dot"></span>Espera tu respuesta</span>
+          <span class="badge err"><span class="dot"></span>Desconectada</span>
+          <span class="badge info"><span class="dot"></span>Sincronizando</span>
+          <span class="badge neutral"><span class="dot"></span>Sin analizar</span>
+          <span class="badge neutral">Pronto</span>
+          <span class="badge ai"><span data-i="spark" data-s="12"></span>Sugerida</span>
+          <span class="badge tag">almuerzo</span>
+          <span class="badge ig">Instagram</span><span class="badge wa">WhatsApp</span>
+          <span style="display:inline-flex;gap:6px;align-items:center" class="small"><span class="dot" style="color:var(--ok-11)"></span>status_dot (solo dentro de otra pieza)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== FORMULARIOS ===================== -->
+    <section class="sec" id="formularios" aria-labelledby="t-form">
+      <h2 id="t-form">Formularios</h2>
+      <div class="demo">
+        <div class="cap"><code>form_field</code><span class="what">Etiqueta arriba, ejemplo debajo, error con icono y palabra, contador si hay tope.</span><span class="tag-new">nuevo</span></div>
+        <div class="states">
+          <div class="state w"><span class="lbl">EN REPOSO</span><div class="field"><label for="f1">Nombre del producto</label><input id="f1" class="input" aria-describedby="f1h"><span id="f1h" class="help">Por ejemplo: Combo Vecino</span></div></div>
+          <div class="state w"><span class="lbl">CON CONTADOR</span><div class="field"><label for="f2">Lo que no puede faltar</label><textarea id="f2" class="input" aria-describedby="f2h">2x1 los martes</textarea><span id="f2h" class="help count-line"><span>Por ejemplo: el precio o el horario.</span><span class="mono">14 / 120</span></span></div></div>
+          <div class="state w"><span class="lbl">CON ERROR</span><div class="field"><label for="f3">Precio</label><input id="f3" class="input bad" value="doce" aria-invalid="true" aria-describedby="f3e"><span id="f3e" class="err"><span data-i="x" data-s="14"></span>Escribe el precio con números, por ejemplo 12000.</span></div></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>rx.select</code><span class="what">Elegir entre opciones conocidas, con el pozo del sistema.</span><span class="tag-ok">existe</span></div>
+        <div class="field w"><label for="tipo">Tipo</label><select id="tipo" class="input select"><option>Imagen</option><option>Carrusel</option><option>Reel (video corto)</option><option>Historia</option></select><span class="help">Qué vas a crear.</span></div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>choice_card</code><span class="what">Una opción que se elige entre varias; elegida = anillo + lavado + marca.</span><span class="tag-ok">existe</span></div>
+        <div class="states" role="radiogroup" aria-label="Qué quieres lograr">
+          <button class="choice w" role="radio" aria-checked="true"><span class="dot" style="color:var(--accent-11)"></span><span><strong>Que vengan hoy</strong><br><span class="muted small">Elegida</span></span></button>
+          <button class="choice w" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><span><strong>Que te conozcan</strong><br><span class="muted small">Sin elegir</span></span></button>
+          <button class="choice w" role="radio" aria-checked="false" aria-disabled="true" style="border-style:dashed;opacity:.7;cursor:not-allowed"><span class="dot" style="color:var(--faint)"></span><span><strong>Video con tu voz</strong><br><span class="muted small">Graba tu voz en Tu marca para usarlo.</span></span></button>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>dropzone</code><span class="what">Toda subida de archivos: tocar o arrastrar.</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="state w"><span class="lbl">EN REPOSO</span><div class="drop"><span data-i="upload" data-s="28"></span><strong>Sube fotos o videos</strong><span class="small">Toca para elegir o arrástralos aquí</span></div></div>
+          <div class="state w"><span class="lbl">ARCHIVO ENCIMA</span><div class="drop on"><span data-i="upload" data-s="28"></span><strong>Suelta para subir</strong><span class="small">3 archivos</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TARJETAS ===================== -->
+    <section class="sec" id="tarjetas" aria-labelledby="t-tar">
+      <h2 id="t-tar">Tarjetas</h2>
+      <div class="demo">
+        <div class="cap"><code>card</code><span class="what">Todo bloque del trabajo. Solo sube al pasar si al tocarla pasa algo.</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="card w"><h3>Vas a mostrar</h3><span class="muted">Tarjeta quieta: no se toca.</span></div>
+          <a class="card w" href="#tarjetas" style="text-decoration:none;box-shadow:var(--shadow);transform:translateY(-2px)"><h3>Tu marca</h3><span class="muted">Tarjeta que se toca (aquí, al pasar).</span></a>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>stat_card</code><span class="what">Una cifra con su etiqueta, números tabulares.</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="card stat" style="width:12rem"><span class="muted small">Personas que te escribieron</span><span class="num">48</span><span class="small muted">esta semana</span></div>
+          <div class="card stat" style="width:12rem"><span class="muted small">Publicaciones listas</span><span class="num" style="color:var(--ok-11)">6</span><span class="small muted">para la semana</span></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>product_tile · media_tile</code><span class="what">Un producto o una foto/video de tu Galería, con su respaldo si falta la imagen.</span><span class="tag-new">nuevo</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">PRODUCTO</span><div class="card tile"><div class="ph" aria-hidden="true">🥙</div><div class="meta"><strong>Combo Vecino</strong><span class="small muted mono">$ 18.000</span></div></div></div>
+          <div class="state"><span class="lbl">FOTO</span><div class="card tile"><div class="ph" aria-hidden="true">🍦</div><div class="meta"><strong>Vitrina de toppings</strong><span class="small muted">Foto</span></div></div></div>
+          <div class="state"><span class="lbl">VIDEO</span><div class="card tile"><div class="ph vid"><span class="play" aria-label="Reproducir"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div><div class="meta"><strong>Así lo armamos</strong><span class="small muted mono">0:24</span></div></div></div>
+          <div class="state"><span class="lbl">SIN IMAGEN</span><div class="card tile"><div class="ph none"><span data-i="images" data-s="36"></span></div><div class="meta"><strong>Ensalada fresca</strong><span class="small muted">Agrega una foto</span></div></div></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>card_grid</code><span class="what">La cuadrícula de tarjetas: columnas de 18 rem como mínimo; una sola en el celular.</span><span class="tag-new">nuevo</span></div>
+        <div class="card-grid grid-demo">
+          <div class="card"><h3>Galería</h3><span class="muted small">24 fotos y videos</span></div>
+          <div class="card"><h3>Por aprobar</h3><span class="muted small">2 publicaciones</span></div>
+          <div class="card"><h3>Tu semana</h3><span class="muted small">4 programadas</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== NAVEGACIÓN ===================== -->
+    <section class="sec" id="navegacion" aria-labelledby="t-nav">
+      <h2 id="t-nav">Navegación</h2>
+      <div class="demo">
+        <div class="cap"><code>sidebar</code><span class="what">Menú fijo: abierto (232 px) y contraído (72 px), en una sola isla de vidrio.</span><span class="tag-chg">cambia</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">ABIERTO</span><nav id="nav" class="nav" aria-label="Secciones (muestra)" data-current="Crear publicación"></nav></div>
+          <div class="state zen"><span class="lbl">CONTRAÍDO</span><nav id="nav-zen" class="nav" aria-label="Secciones contraídas (muestra)"></nav></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>_bottom_bar</code><span class="what">Celular: 4 accesos y «Más», al alcance del pulgar.</span><span class="tag-ok">existe</span></div>
+        <div class="mini-bar"><nav class="bbar" aria-label="Accesos rápidos (muestra)">
+          <a href="#navegacion"><span data-i="house"></span>Inicio</a>
+          <a href="#navegacion" aria-current="page"><span data-i="msg"></span>Por<br>responder<span class="count">3</span></a>
+          <a href="#navegacion"><span data-i="wand"></span>Crear</a>
+          <a href="#navegacion"><span data-i="cal"></span>Tu<br>semana</a>
+          <button aria-expanded="false"><span data-i="menu"></span>Más</button></nav></div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>page_header</code><span class="what">Título, subtítulo, acciones y el botón de sugerencias; fijo arriba, de vidrio.</span><span class="tag-chg">cambia</span></div>
+        <div class="head-demo"><header class="head" style="flex-wrap:wrap"><div class="titles"><div style="font-size:24px;font-weight:600">Por responder <span class="badge warn" style="vertical-align:middle">3</span></div><p class="sub">Nadie se queda sin respuesta: tus mensajes y comentarios en un solo lugar.</p></div><div class="actions"><button class="btn surface" aria-expanded="false"><span data-i="spark"></span>Sugerencias</button><button class="icon-btn" aria-label="Cambiar de modo"><span data-i="sun"></span></button></div></header></div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>rx.dropdown_menu «⋯»</code><span class="what">Acciones de una fila o tarjeta. Abierto se ve así; destructivo al final, en rojo.</span><span class="tag-ok">existe</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">CERRADO</span><button class="icon-btn" aria-label="Más acciones" aria-expanded="false" style="border:1px solid var(--card-edge)">⋯</button></div>
+          <div class="state"><span class="lbl">ABIERTO</span><button class="icon-btn" aria-label="Más acciones" aria-expanded="true" style="border:1px solid var(--accent-a6);color:var(--accent-11)">⋯</button>
+            <div class="menu-pop" role="menu"><button role="menuitem">Editar</button><button role="menuitem">Duplicar</button><button role="menuitem">Mover a Tu semana</button><button role="menuitem" class="danger">Borrar</button></div></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>tabs («Estás viendo»)</code><span class="what">Pestañas de una pantalla, como las de Por responder.</span><span class="tag-ok">existe</span></div>
+        <nav class="tabs" aria-label="Estás viendo (muestra)"><a href="#navegacion" aria-current="page">Mensajes</a><a href="#navegacion">Quieren comprar</a><a href="#navegacion">Comentarios</a><a href="#navegacion">Interesados</a></nav>
+      </div>
+    </section>
+
+    <!-- ===================== SUGERENCIAS ===================== -->
+    <section class="sec" id="asistente" aria-labelledby="t-asis">
+      <h2 id="t-asis">Panel de sugerencias</h2>
+      <div class="demo">
+        <div class="cap"><code>assistant_toggle</code><span class="what">El botón «Sugerencias» del encabezado: cerrado, con novedades y abierto.</span><span class="tag-new">nuevo</span></div>
+        <div class="states" style="align-items:center">
+          <div class="state"><span class="lbl">CERRADO</span><button class="btn surface" aria-expanded="false"><span data-i="spark"></span>Sugerencias</button></div>
+          <div class="state"><span class="lbl">CON NOVEDADES</span><button class="btn surface" aria-expanded="false"><span data-i="spark"></span>Sugerencias <span class="badge ai">2</span></button></div>
+          <div class="state"><span class="lbl">ABIERTO</span><button class="btn surface" aria-expanded="true"><span data-i="spark"></span>Sugerencias</button></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>assistant_panel · suggestion_card</code><span class="what">Escritorio: columna opaca de 360 px al lado del trabajo. Cerrado, no ocupa lugar.</span><span class="tag-new">nuevo</span></div>
+        <div class="states">
+          <div class="state"><span class="lbl">ABIERTO</span>
+            <aside class="assist" aria-label="Sugerencias de Qualify (muestra)">
+              <div class="assist-head"><h3 style="margin:0;font-size:16px;font-weight:600;flex:1;display:flex;gap:8px;align-items:center"><span style="color:var(--iris-11)" data-i="spark"></span>Qualify te sugiere</h3><button class="icon-btn" aria-label="Cerrar sugerencias"><span data-i="x"></span></button></div>
+              <div class="assist-body">
+                <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Respuesta sugerida</span><div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m.</div><div class="row-btns"><button class="btn soft">Usar esta respuesta</button><button class="btn ghost">Otra sugerencia</button></div></div>
+                <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 1</span><p><strong>El almuerzo resuelto.</strong> Hoy el Combo Vecino te espera.</p><button class="btn soft" style="align-self:flex-start">Usar esta idea</button></div>
+              </div>
+            </aside></div>
+          <div class="state w"><span class="lbl">SIN NADA QUE SUGERIR</span>
+            <div class="card empty compact"><span class="ic" data-i="spark" data-s="20"></span><strong>Elige una conversación</strong><span class="muted small">y aquí verás una respuesta sugerida.</span></div>
+            <span class="lbl" style="margin-top:12px">PENSANDO</span>
+            <div class="sugg"><span style="display:flex;gap:8px;align-items:center"><span class="spin big" style="width:18px;height:18px;border-width:2px" aria-hidden="true"></span>Pensando una respuesta…</span></div>
+            <span class="lbl" style="margin-top:12px">CERRADO</span>
+            <span class="muted small">El panel no se dibuja; el trabajo ocupa su lugar y «Sugerencias» queda sin marcar.</span></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>assistant_panel (celular)</code><span class="what">Hoja acoplada sobre la barra inferior: plegada (franja de 52 px) y abierta (45 %). Toca la franja.</span><span class="tag-new">nuevo</span></div>
+        <div class="states">
+          <div class="mini-phone"><div class="work"><strong>Laura M.</strong><div class="bubble in" style="margin-top:8px">¿Hasta qué hora atienden hoy?</div></div>
+            <section class="sheet" style="bottom:calc(var(--bottom-bar-h) + 10px)" aria-label="Sugerencias de Qualify"><div class="grab" aria-hidden="true"></div><button class="peek" aria-expanded="false"><span class="spark" data-i="spark"></span>Qualify te sugiere · 1<span class="chev" data-i="up"></span></button><div class="assist-body"><div class="sugg"><div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m.</div><button class="btn soft wide">Usar esta respuesta</button></div></div></section>
+            <nav class="bbar" aria-label="Accesos rápidos (muestra)"><a href="#asistente"><span data-i="house"></span>Inicio</a><a href="#asistente" aria-current="page"><span data-i="msg"></span>Por<br>responder</a><a href="#asistente"><span data-i="wand"></span>Crear</a><a href="#asistente"><span data-i="cal"></span>Tu<br>semana</a><button><span data-i="menu"></span>Más</button></nav></div>
+          <div class="mini-phone"><div class="work"><strong>Laura M.</strong><div class="bubble in" style="margin-top:8px">¿Hasta qué hora atienden hoy?</div></div>
+            <section class="sheet open" style="bottom:calc(var(--bottom-bar-h) + 10px)" aria-label="Sugerencias de Qualify"><div class="grab" aria-hidden="true"></div><button class="peek" aria-expanded="true"><span class="spark" data-i="spark"></span>Qualify te sugiere · 1<span class="chev" data-i="up"></span></button><div class="assist-body"><div class="sugg"><div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m.</div><button class="btn soft wide">Usar esta respuesta</button></div></div></section>
+            <nav class="bbar" aria-label="Accesos rápidos (muestra)"><a href="#asistente"><span data-i="house"></span>Inicio</a><a href="#asistente" aria-current="page"><span data-i="msg"></span>Por<br>responder</a><a href="#asistente"><span data-i="wand"></span>Crear</a><a href="#asistente"><span data-i="cal"></span>Tu<br>semana</a><button><span data-i="menu"></span>Más</button></nav></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ESTADOS ===================== -->
+    <section class="sec" id="estados" aria-labelledby="t-est">
+      <h2 id="t-est">Estados de pantalla</h2>
+      <div class="demo">
+        <div class="cap"><code>empty_state</code><span class="what">Vacío que invita a actuar: el hecho, por qué importa y el botón que lo resuelve.</span><span class="tag-chg">cambia</span></div>
+        <div class="states">
+          <div class="card empty w"><span class="ic" data-i="msg" data-s="40"></span><h3>¡Al día! No hay nadie esperando tu respuesta.</h3><span class="muted">Cuando alguien te escriba o comente, lo verás aquí.</span><a class="btn solid" href="#estados">Crear publicación</a></div>
+          <div class="card empty compact w"><span class="ic" data-i="spark" data-s="20"></span><strong>Compacto (panel de sugerencias)</strong><span class="muted small">Sin botón sólido.</span></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>callout</code><span class="what">Aviso que se queda en su lugar y dice qué hacer.</span><span class="tag-ok">existe</span></div>
+        <div class="states" style="flex-direction:column">
+          <div class="callout info" role="status"><span data-i="bell"></span><span>Te quedan 7 creaciones este mes.</span></div>
+          <div class="callout ok" role="status"><span data-i="checks"></span><span>Listo: tu Instagram está conectado otra vez.</span></div>
+          <div class="callout warn" role="status"><span data-i="bell"></span><span>No pudimos traer las sugerencias. Tu trabajo sigue guardado. <a href="#estados">Reintentar</a></span></div>
+          <div class="callout error" role="alert"><span data-i="x"></span><span>No pudimos publicar porque Instagram pidió volver a conectar la cuenta. Conéctala de nuevo en Tus redes.</span></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>skeleton_card · skeleton_grid</code><span class="what">Mientras carga algo que va a aparecer: la forma de lo que viene, nunca un anillo.</span><span class="tag-new">nuevo</span> <span class="small muted">(skeleton_card existe; skeleton_grid es nuevo)</span></div>
+        <div class="states">
+          <div class="card w" aria-busy="true"><div class="sk" style="height:16px;width:60%"></div><div class="sk" style="height:12px"></div><div class="sk" style="height:12px;width:80%"></div></div>
+          <div class="card-grid" style="flex:1 1 20rem;grid-template-columns:repeat(auto-fill,minmax(7rem,9rem))" aria-busy="true"><div class="sk" style="aspect-ratio:1"></div><div class="sk" style="aspect-ratio:1"></div><div class="sk" style="aspect-ratio:1"></div></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>loading_spinner · progress_panel</code><span class="what">Trabajo en curso: el anillo junto a la frase; si bloquea el paso, la barra con su etapa.</span><span class="tag-ok">existe</span></div>
+        <div class="states" style="align-items:center">
+          <span style="display:inline-flex;gap:10px;align-items:center" role="status"><span class="spin big" aria-hidden="true"></span>Creando tu publicación…</span>
+          <div class="card w"><strong>Analizando tu voz</strong><span class="muted small">Escuchando cómo hablas</span><div class="progress" style="height:8px"><i style="width:62%"></i></div><span class="small muted mono">62 %</span></div>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="cap"><code>more_options</code><span class="what">Plegable «Más opciones»: lo opcional, fuera del camino principal.</span><span class="tag-new">nuevo</span></div>
+        <div class="states">
+          <div class="state w"><span class="lbl">CERRADO</span><details class="fold"><summary>Más opciones</summary><div>Datos clave: precio, descuento, lo que se debe evitar decir.</div></details></div>
+          <div class="state w"><span class="lbl">ABIERTO</span><details class="fold" open><summary>Más opciones</summary><div>Datos clave: precio, descuento, lo que se debe evitar decir.</div></details></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CONVERSACIÓN ===================== -->
+    <section class="sec" id="conversacion" aria-labelledby="t-conv">
+      <h2 id="t-conv">Conversación</h2>
+      <div class="demo">
+        <div class="cap"><code>chat_bubble</code><span class="what">Lo que te dijeron (gris, izquierda) y lo que respondes tú (acento, derecha), con hora y estado.</span><span class="tag-ok">existe</span></div>
+        <div class="card" style="max-width:32rem">
+          <div class="bubble in">Hola! ¿Hasta qué hora atienden hoy?<span class="meta">11:42 a. m.</span></div>
+          <div class="bubble" style="align-self:flex-end;border-radius:16px 16px 4px 16px">¡Hola! Hasta las 10 p. m.<span class="meta">11:45 a. m. · Enviado</span></div>
+          <div class="bubble" style="align-self:flex-end;border-radius:16px 16px 4px 16px;border-style:dashed">¿Te guardamos un Combo Vecino?<span class="meta">Borrador · sin enviar</span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  // el menú contraído es una copia del abierto (la muestra; en la app es una sola pieza)
+  const z = document.getElementById("nav-zen"); z.innerHTML = document.getElementById("nav").innerHTML;
+  z.querySelectorAll('[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
+  const t = document.getElementById("theme"), l = document.getElementById("theme-l");
+  t.addEventListener("click", () => {
+    const light = document.documentElement.dataset.theme !== "light";
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    t.setAttribute("aria-pressed", String(light)); l.textContent = light ? "Modo oscuro" : "Modo claro";
+  });
+</script>
+</body>
+</html>

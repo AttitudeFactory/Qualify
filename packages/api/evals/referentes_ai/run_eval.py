@@ -87,7 +87,47 @@ def _items(case: dict[str, Any]) -> list[AccountToReview]:
     ]
 
 
-def run_case(config: ModelConfig, case: dict[str, Any], api_key: str) -> dict[str, Any]:
+class Budget:
+    """A hard cap on what one run may spend (RF-12, 2026-11-30): before each batch, the
+    batch's estimated cost (the cost per account so far, x1.3) must fit. Run the cases
+    sequentially when a budget is set, so the check sees every batch paid before it."""
+
+    #: before the first paid batch (REFERENTES-PAIS-001 measured ≈ US$ 0.0015–0.0019).
+    FIRST_GUESS_PER_ACCOUNT = 0.003
+
+    def __init__(self, cap: float | None) -> None:
+        self.cap = cap
+        self.spent = 0.0
+        self.accounts = 0
+        self.stopped = ""
+
+    def allows(self, size: int) -> bool:
+        if self.cap is None:
+            return True
+        per = self.spent / self.accounts if self.accounts else self.FIRST_GUESS_PER_ACCOUNT
+        estimate = per * size * 1.3
+        if self.spent + estimate > self.cap:
+            self.stopped = (
+                f"stopped: spent ${self.spent:.4f} + estimate ${estimate:.4f} > ${self.cap:.2f}"
+            )
+            return False
+        return True
+
+    def paid(self, cost: float, size: int) -> None:
+        self.spent += cost
+        self.accounts += size
+
+
+def only_split(case: dict[str, Any], split: str | None) -> dict[str, Any]:
+    """The case with only the accounts of one gold split (`None` = all of them)."""
+    if not split:
+        return case
+    return {**case, "accounts": [a for a in case["accounts"] if a.get("split") == split]}
+
+
+def run_case(
+    config: ModelConfig, case: dict[str, Any], api_key: str, budget: Budget | None = None
+) -> dict[str, Any]:
     brief = BrandBrief(**case["brand"])
     items = _items(case)
     started = time.time()
@@ -96,6 +136,9 @@ def run_case(config: ModelConfig, case: dict[str, Any], api_key: str) -> dict[st
     error = ""
     for start in range(0, len(items), REVIEW_BATCH):
         batch = items[start : start + REVIEW_BATCH]
+        if budget is not None and not budget.allows(len(batch)):
+            error = budget.stopped
+            break
         try:
             reviews, stats = review_accounts(
                 brief,
@@ -108,6 +151,8 @@ def run_case(config: ModelConfig, case: dict[str, Any], api_key: str) -> dict[st
             error = str(exc)
             continue
         cost += stats.cost_usd
+        if budget is not None:
+            budget.paid(stats.cost_usd, len(batch))
         answers.update(
             {
                 r.id: {
@@ -116,6 +161,8 @@ def run_case(config: ModelConfig, case: dict[str, Any], api_key: str) -> dict[st
                     "reason": r.reason,
                     "rubro": r.rubro,
                     "country": r.country,
+                    "claimed_country": r.claimed_country,
+                    "country_evidence": r.country_evidence,
                 }
                 for r in reviews
             }
@@ -222,6 +269,36 @@ def score_rubro_pais(
     }
 
 
+def fit_by_split(
+    cases: list[dict[str, Any]], rows: list[dict[str, Any]], split: str
+) -> dict[str, Any]:
+    """`score` (encaja / tipo / trampas) over the accounts of one gold split only, summed
+    over `rows` — to compare a run on one split with a saved run on all of them."""
+    by_id = {case["id"]: case for case in cases}
+    y = y_kept = traps = traps_of = kind_total = kind_ok = 0
+    for row in rows:
+        case = only_split(by_id[row["case"]], split)
+        answers = row["answers"]
+        s = score(case, answers)
+        for account in case["accounts"]:
+            account_id = f"{account['network']}:{account['handle']}"
+            answer = answers.get(account_id)
+            if account["kinds"] and answer is not None:
+                kind_total += 1
+                kind_ok += answer["kind"] in account["kinds"]
+        y += sum(1 for a in case["accounts"] if a["fit"] == "y")
+        y_kept += sum(1 for a in case["accounts"] if a["fit"] == "y") - len(s["missed_ids"])
+        traps += s["traps"]
+        traps_of += s["traps_of"]
+    kept = y_kept + traps
+    return {
+        "precision": round(y_kept / kept, 3) if kept else 1.0,
+        "recall": round(y_kept / y, 3) if y else 1.0,
+        "traps": f"{traps}/{traps_of}",
+        "kind": round(kind_ok / kind_total, 3) if kind_total else None,
+    }
+
+
 def rescore(paths: list[Path]) -> int:
     """Score the rubro / country again from SAVED results against the current gold —
     no model call, no cost (the gold was corrected after the runs, 2026-11-25). Prints
@@ -235,7 +312,10 @@ def rescore(paths: list[Path]) -> int:
                 split or "all": score_rubro_pais(cases, agg["runs"], split)
                 for split in ("dev", "test", None)
             }
-            out[f"{path.name}/{name}"] = scores
+            fit = {split: fit_by_split(cases, agg["runs"], split) for split in ("dev", "test")}
+            out[f"{path.name}/{name}"] = {**scores, "fit": fit}
+            for split, f in fit.items():
+                print(f"{path.name} {name} {split:4} fit {f}")
             for split, rp in scores.items():
                 classes = ", ".join(
                     f"{k} {v['accuracy']} (n={v['n']})" for k, v in rp["rubro_per_class"].items()
@@ -262,6 +342,10 @@ def main() -> int:
         metavar="RESULTS_JSON",
         help="re-score saved results against the current gold; calls no model",
     )
+    parser.add_argument("--split", choices=("dev", "test"), help="only the accounts of a split")
+    parser.add_argument(
+        "--budget-usd", type=float, help="hard cap for the run; runs the cases one by one"
+    )
     args = parser.parse_args()
     if args.rescore:
         return rescore(args.rescore)
@@ -271,15 +355,21 @@ def main() -> int:
         print("QUALIFY_ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 2
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))["cases"]
+    cases = [only_split(case, args.split) for case in cases]
+    budget = Budget(args.budget_usd)
     jobs = [
         (name, case, repeat)
         for name in args.configs
         for case in cases
         for repeat in range(args.repeats)
     ]
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    workers = 1 if args.budget_usd is not None else 6
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(
-            pool.map(lambda job: (job[0], job[2], run_case(CONFIGS[job[0]], job[1], api_key)), jobs)
+            pool.map(
+                lambda job: (job[0], job[2], run_case(CONFIGS[job[0]], job[1], api_key, budget)),
+                jobs,
+            )
         )
 
     report: dict[str, Any] = {}

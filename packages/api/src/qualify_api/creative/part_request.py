@@ -76,6 +76,7 @@ from qualify_api.creative.parts import (
     PartsUnavailable,
     removed_part_indexes,
 )
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.service import (
     BrandNotReady,
     ContentService,
@@ -184,10 +185,10 @@ class PartsRequestStore(Protocol):
     def fail(self, *, tenant_id: UUID, parent_id: UUID, attempt: int) -> bool: ...
 
 
-_PARENT_BRIEF = """
+_PARENT_BRIEF = f"""
 SELECT p.brief_id, b.kind, b.media ? 'parts_request' AS asked FROM content_drafts p
 JOIN content_briefs b ON b.id = p.brief_id
-WHERE p.id = :p AND p.parent_draft_id IS NULL FOR UPDATE OF p
+WHERE p.id = :p AND {top_level_piece("p")} FOR UPDATE OF p
 """
 #: the stored attempt number (0 when none was started)
 _ATTEMPT = "COALESCE(CAST(media->'parts_request'->>'attempt' AS integer), 0)"
@@ -203,10 +204,10 @@ class PostgresPartsRequestStore:
     def requester(self, *, tenant_id: UUID, parent_id: UUID) -> UUID | None:
         with tenant_session(tenant_id) as session:
             return session.execute(
-                text("""
+                text(f"""
                 SELECT b.created_by FROM content_drafts p
                 JOIN content_briefs b ON b.id = p.brief_id
-                WHERE p.id = :p AND p.parent_draft_id IS NULL
+                WHERE p.id = :p AND {top_level_piece("p")}
                 """),
                 {"p": parent_id},
             ).scalar()

@@ -36,6 +36,7 @@ from .catalog_page import catalog_index
 from .catalog_state import CatalogState
 from .chat_settings_page import chat_settings_index
 from .chat_settings_state import ChatSettingsState
+from .clip_wait_state import ClipWaitState  # noqa: F401 (registers the state at start-up)
 from .connections_page import connections_index
 from .connections_state import ConnectionsState
 from .create_gallery_state import CreateGalleryState
@@ -87,6 +88,7 @@ from .signals_page import signals_index
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tiktok_state import TikTokConnectionsState, TikTokDraftState
+from .ui.layout import ASSIST_POP_HOOK
 from .upload_route import upload_fallback
 from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
@@ -181,6 +183,8 @@ app = QualifyApp(
     # itself (`ui.layout.sidebar`, an async `<script>` React hoists), independent of
     # the Reflex version.
     head_components=[
+        # inline and first: it must listen before the router does (m-25249767)
+        rx.el.script(ASSIST_POP_HOOK),
         rx.script(src="/deck-drag.js"),
         rx.script(src="/rank-drag.js"),
         # m-24842964 (NAV-7): Reflex's own viewport meta plus `viewport-fit=cover`, so
@@ -558,7 +562,7 @@ app.add_page(
     brand_connect_setup_index,
     route="/brand/connect/setup",
     on_load=[AuthState.require_brand_access],
-    title="Qualify · Crea tu cuenta",
+    title="Qualify · Primero, tu red social",
 )
 
 # The nine-step manual flow. No longer linked from the /brand fork (§ request

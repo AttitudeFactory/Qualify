@@ -203,7 +203,8 @@ def test_a_shortlist_goes_out_as_parallel_calls_of_ten() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# RF-04 (m-25119461): the review's rubro reaches the shared pool; its country never
+# RF-04 (m-25119461) + RF-12 (m-25119986): the review's rubro and its VERIFIED country
+# reach the shared pool
 # --------------------------------------------------------------------------------------
 
 
@@ -225,7 +226,7 @@ class RubroReview(FakeReview):
         return out, CallStats(kwargs["config"].model_id, None, 100, 20)
 
 
-def test_the_reviewer_hands_the_rubro_to_the_pool_but_never_the_country() -> None:
+def test_the_reviewer_hands_the_rubro_and_the_verified_country_to_the_pool() -> None:
     bianki = _candidate("instagram", "Bianki", 5_000, bio="Shawarma en San Cristóbal")
     quiet = _candidate("tiktok", "callado", 100)
     hand = _candidate("tiktok", "nada", 100)
@@ -251,15 +252,16 @@ def test_the_reviewer_hands_the_rubro_to_the_pool_but_never_the_country() -> Non
     assert len(fake.calls) == 1  # the same call as the verdict, nothing extra
     tenant, rows = stored[0]
     assert tenant == TENANT
-    # an answer without a rubro stores nothing, whatever country it gave; and the
-    # country the model gave is never handed over (free sources only, 2026-11-25)
-    assert [(r.network, r.handle, r.rubro) for r in rows] == [
-        ("instagram", "bianki", "food_drink"),
-        ("tiktok", "callado", "otro"),
+    # the rubro and the country `verify_country` kept go to the pool (which ranks the
+    # country by `REGION_SOURCES`, above `sightings`); an answer with a country and no rubro
+    # still teaches the country
+    assert [(r.network, r.handle, r.rubro, r.country) for r in rows] == [
+        ("instagram", "bianki", "food_drink", "VE"),
+        ("tiktok", "callado", "otro", ""),
+        ("tiktok", "nada", "", "CO"),
     ]
-    assert not any(hasattr(r, "country") for r in rows)
     assert {r.model for r in rows} == {"claude-sonnet-5"}
-    assert {r.version for r in rows} == {"referentes-review-3"}
+    assert {r.version for r in rows} == {"referentes-review-4"}
     assert all(r.source_ref.startswith("review-input:") for r in rows)
 
 

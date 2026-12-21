@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 · Arrastrar con todo plegado — plegar referencias</title>
+<link rel="stylesheet" href="../referencias/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="plegar.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<div class="mk">
+  <nav class="mk-nav"><a href="index.html">← Índice</a> · <a href="01-plegar.html">1 · Desplegado y plegado</a> · <a href="02-muchas.html">2 · Muchas referencias</a> · <a href="03-varias-partes.html">3 · Varias partes con IA</a> · <a href="04-avisos.html">4 · Avisos</a> · <b>5 · Arrastrar</b> · <a href="06-accesibilidad.html">6 · Accesibilidad y memoria</a></nav>
+  <h1 class="mk-title">5 · Mover una parte con IA con todo plegado</h1>
+  <p class="mk-sub">El dueño mantiene y arrastra la parte con IA 2 para ponerla antes del Video 1. Con el grupo plegado no ve las filas de referencias, pero sí tiene que saber que las suyas <b>van con ella</b> (decidido: la referencia que está toda debajo de una sola parte la sigue; las que tocan varias se quedan en su hora). Cómo se ve (no estaba entre las 7 preguntas; sale de las decisiones firmadas). Desde la prueba en vivo de Deivid (2026-11-30) cada parte tiene su fila corta, del largo de la parte: esa fila es la que viaja con ella, con su globo.</p>
+  <ul class="mk-sub" style="padding-left:20px">
+    <li><b>Mientras arrastra:</b> la fila corta de la parte levantada (del largo de la parte, con <b>sus</b> burbujas, las del producto incluidas porque también aplican a ella) se mueve con ella; las de las otras partes se corren con sus partes. El globo dice la hora y «sus referencias van con ella».</li>
+    <li><b>Al soltar:</b> la línea viva dice lo que pasó, como hoy. Si alguna referencia se quedó en su hora, la línea viva le dice cómo revisarla sin desplegar sola.</li>
+    <li><b>Nunca se despliega sola al arrastrar</b>: las filas que aparecen mueven el punto donde el dedo va a soltar.</li>
+  </ul>
+
+  <div class="mk-variants">
+  <section class="mk-variant">
+    <h2>A · Mientras arrastra</h2>
+    <template id="s5a">
+      <div class="step-body"><div class="ed">
+        <script type="application/json" data-tl>
+        {"total":17,"t":7,"chosen":"","collapsed":true,"fold":true,
+         "drag":{"id":"ai2","to":7,"balloon":"0:07 · sus referencias van con ella"},
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"v1","kind":"video","name":"Video 1","start":11,"len":4,"pic":"pic-b"},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":11,"len":4},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 2 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":2},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp3","name":"Foto de referencia 2","start":11,"len":4,"row":1,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":11,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],"status":"Suelta donde quieras ponerla."}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s5a"
+      data-note-phone="La fila corta de la parte 2 viaja con ella, con sus burbujas. Las uniones se esconden mientras se arrastra, como hoy."
+      data-note-desk="Con el ratón es igual. Con el teclado la parte se mueve con ←/→ y la fila corta se mueve con ella: la línea viva dice al final adónde fueron sus referencias."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>B · Al soltar: sus referencias la siguieron</h2>
+    <template id="s5b">
+      <div class="step-body"><div class="ed">
+        <script type="application/json" data-tl>
+        {"total":17,"t":7,"chosen":"ai2","collapsed":true,"fold":true,
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":7,"len":4},{"id":"v1","kind":"video","name":"Video 1","start":11,"len":4,"pic":"pic-b"},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "joins":[{"at":2,"kind":"corte","label":"Unión: Corte"},{"at":7,"kind":"corte","label":"Unión: Corte"},{"at":11,"kind":"corte","label":"Unión: Corte"},{"at":15,"kind":"corte","label":"Unión: Corte"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 2 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":2},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp3","name":"Foto de referencia 2","start":7,"len":4,"row":1,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":7,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],"status":"Las referencias de la parte con IA 2 se movieron con ella."}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s5b"
+      data-note-phone="La línea viva ya existe (FOLLOW_ONE_LINE). La fila plegada no cambia: el total es el mismo."
+      data-note-desk="La columna iris detrás de la fila ya está en el nuevo lugar de la parte 2."></div>
+  </section>
+
+  <section class="mk-variant">
+    <h2>C · Al soltar: una referencia se quedó en su hora</h2>
+    <template id="s5c">
+      <div class="step-body"><div class="ed">
+        <script type="application/json" data-tl>
+        {"total":17,"t":7,"chosen":"ai2","collapsed":true,"fold":true,
+         "media":[{"id":"f1","kind":"photo","name":"Foto 1","start":0,"len":2,"pic":"pic-a"},{"id":"ai1","kind":"ai","name":"Parte con IA 1","mode":"new","start":2,"len":5},{"id":"ai2","kind":"ai","name":"Parte con IA 2","mode":"new","start":7,"len":4},{"id":"v1","kind":"video","name":"Video 1","start":11,"len":4,"pic":"pic-b"},{"id":"f2","kind":"photo","name":"Foto 2","start":15,"len":2,"pic":"pic-c"}],
+         "joins":[{"at":2,"kind":"corte","label":"Unión: Corte"},{"at":7,"kind":"corte","label":"Unión: Corte"},{"at":11,"kind":"corte","label":"Unión: Corte"},{"at":15,"kind":"corte","label":"Unión: Corte"}],
+         "refs":{"photo":[{"id":"rp0","name":"Combo Vecino · 2 fotos","start":0,"len":17,"row":0,"pic":"pic-c","prod":true,"count":2},{"id":"rp1","name":"Foto de referencia 1","start":2,"len":5,"row":1,"pic":"pic-d"},{"id":"rp4","name":"Foto de referencia 3","start":5,"len":8,"row":2,"pic":"pic-a"}],
+                 "video":[{"id":"rv1","name":"Video de referencia 1","start":7,"len":4,"row":0,"pic":"pic-b"}],"audio":[]},
+         "texts":[],"effects":[],
+         "status":"Una referencia no se movió porque estaba debajo de varias partes con IA. Toca «Para la IA» para revisarla."}
+        </script>
+      </div></div>
+    </template>
+    <div class="mk-row" data-pair="s5c"
+      data-note-phone="La foto de referencia 3 iba de 0:05 a 0:13, debajo de las partes 1 y 2: no se movió. La línea viva dice dónde tocar para revisarla, sin desplegar sola. Si lo que se quedó ya no estuviera debajo de ninguna parte, la fila plegada pasaría a aviso (pantalla 4 B)."
+      data-note-desk="Texto nuevo solo para el caso plegado. Desplegado se queda el de hoy (STAYED_LINE: «… Revisa en qué partes se usan ahora.»)."></div>
+  </section>
+  </div>
+</div>
+</body>
+</html>

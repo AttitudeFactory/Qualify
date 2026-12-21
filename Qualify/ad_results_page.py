@@ -10,6 +10,9 @@ from .ad_results_state import AdResultsState as S
 from .ad_results_vm import (
     ADVICE_NOTE,
     EDIT_STOP_SPEND,
+    LOAD_FAILED,
+    NO_SESSION,
+    NOT_FOUND,
     PAUSE_HERE,
     URGENT_PAUSE,
     AdDayVM,
@@ -20,11 +23,14 @@ from .investment_profile_page import investment_profile_card
 from .promotion_vm import STORY_AD_LABEL, STORY_SEE_PIECE
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
+    card_grid,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     signal_pill,
     skeleton_card,
 )
@@ -134,8 +140,11 @@ def _alert_account(row: rx.Var[AlertAccountVM]) -> rx.Component:
             on_click=S.ask_alerts(row.id),
             disabled=S.alerts_busy,
             loading=S.alerts_busy & (S.alert_target.id == row.id),
-            variant="outline",
+            variant="soft",
+            size="3",
             min_height="44px",
+            white_space="normal",
+            height="auto",
             width=rx.breakpoints(initial="100%", sm="auto"),
         ),
     )
@@ -188,63 +197,69 @@ def _alerts() -> rx.Component:
     )
 
 
+def _forms_entry() -> rx.Component:
+    return card(
+        rx.vstack(
+            rx.text("Formularios para clientes interesados", weight="medium"),
+            rx.text(
+                "Las preguntas que llenan quienes quieren cotizar o que los contactes.",
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
+            button_link(
+                "Ver formularios",
+                href="/promotions/forms",
+                variant="soft",
+                size="3",
+                min_height="44px",
+            ),
+            spacing="2",
+            align_items="start",
+            width="100%",
+        ),
+        width="100%",
+    )
+
+
+def _ads_list() -> rx.Component:
+    """The ads, or what happened: a failed read has its own «Reintentar» (or «Iniciar
+    sesión») and is never drawn as «no ads yet» (m-25249767)."""
+    return rx.cond(
+        S.loading,
+        skeleton_card(4),
+        rx.cond(
+            S.error != "",
+            retry_callout(S.error, S.load_list, session_lost=S.error == NO_SESSION),
+            rx.cond(
+                S.ads.length() > 0,
+                card_grid(rx.foreach(S.ads, _ad), min_col="20rem"),
+                empty_state(
+                    "megaphone",
+                    "Todavía no tienes anuncios aquí",
+                    "Promociona una publicación de Instagram y aquí verás su estado y en qué "
+                    "se fue tu dinero.",
+                    action=button_link(
+                        "Ver tus publicaciones", href="/drafts", size="3", min_height="44px"
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def ad_results_index() -> rx.Component:
     return app_shell(
         page_header("Anuncios", "Revisa el estado de tus promociones y en qué se fue tu dinero."),
         page_body(
-            card(
-                rx.vstack(
-                    rx.link(
-                        "Formularios para clientes interesados",
-                        href="/promotions/forms",
-                        weight="medium",
-                        min_height="44px",
-                        display="inline-flex",
-                        align_items="center",
-                    ),
-                    rx.text(
-                        "Las preguntas que llenan quienes quieren cotizar o que los contactes.",
-                        size="2",
-                        color=T.TEXT_MUTED,
-                    ),
-                    spacing="1",
-                    align_items="start",
-                    width="100%",
-                ),
-                width="100%",
-            ),
-            investment_profile_card(),
-            rx.cond(S.error != "", callout(S.error, "error")),
+            _ads_list(),
             rx.cond(S.loading, rx.fragment(), _alerts()),
-            month_plan_card(),
+            # a closed session: only the list's «Iniciar sesión», one solid button (P3)
             rx.cond(
-                S.loading,
-                skeleton_card(4),
-                rx.cond(
-                    S.ads.length() > 0,
-                    rx.vstack(rx.foreach(S.ads, _ad), spacing="4", width="100%"),
-                    rx.cond(
-                        S.error != "",
-                        rx.button(
-                            "Volver a consultar",
-                            on_click=S.load_list,
-                            min_height="44px",
-                            variant="outline",
-                        ),
-                        empty_state(
-                            "megaphone",
-                            "Todavía no tienes anuncios aquí",
-                            "Cuando prepares una promoción desde una publicación de Instagram, "
-                            "podrás consultar aquí su estado y sus resultados.",
-                            action=rx.link(
-                                "Ver tus publicaciones",
-                                href="/drafts",
-                                min_height="44px",
-                                display="inline-flex",
-                                align_items="center",
-                            ),
-                        ),
-                    ),
+                S.error == NO_SESSION,
+                rx.fragment(),
+                rx.fragment(
+                    month_plan_card(),
+                    card_grid(investment_profile_card(), _forms_entry(), min_col="20rem"),
                 ),
             ),
         ),
@@ -466,6 +481,7 @@ def _edit_confirmation() -> rx.Component:
                                 on_change=S.set_edit_consent,
                                 disabled=S.busy | S.change_pending,
                                 min_height="44px",
+                                class_name="q-check-tall",
                             ),
                             width="100%",
                             align_items="start",
@@ -603,27 +619,28 @@ def _advice() -> rx.Component:
                         advice.raise_label,
                         on_click=S.open_advised_raise,
                         disabled=S.busy | ~S.detail.promotion.can_manage | S.change_pending,
+                        variant="soft",
                         min_height="44px",
                         size="3",
+                        white_space="normal",
+                        height="auto",
                         width=rx.breakpoints(initial="100%", sm="auto"),
                     ),
                 ),
                 rx.cond(
                     advice.new_piece,
-                    rx.link(
-                        rx.button("Crear publicación", variant="outline", min_height="44px"),
-                        href="/create",
-                    ),
+                    button_link("Crear publicación", href="/create", variant="soft", size="3"),
                 ),
                 rx.cond(
                     advice.profile_link,
-                    rx.link(
-                        rx.button(
-                            "Calcular cuánto puedo pagar por cliente",
-                            variant="outline",
-                            min_height="44px",
-                        ),
+                    button_link(
+                        "Calcular cuánto puedo pagar por cliente",
                         href="/promotions/perfil",
+                        variant="soft",
+                        size="3",
+                        white_space="normal",
+                        height="auto",
+                        min_height="44px",
                     ),
                 ),
                 rx.text(ADVICE_NOTE, size="1", color=T.TEXT_MUTED),
@@ -639,8 +656,18 @@ def _advice() -> rx.Component:
 def _detail_facts() -> rx.Component:
     return rx.vstack(
         _fact("Cuenta para anuncios", S.detail.promotion.account),
-        _fact("Presupuesto total actual comprobado", S.detail.promotion.current_budget),
-        _fact("Final actual comprobado", S.detail.promotion.current_end_label),
+        _fact(
+            rx.cond(
+                S.detail.promotion.stale,
+                "Presupuesto total guardado",
+                "Presupuesto total actual comprobado",
+            ),
+            S.detail.promotion.current_budget,
+        ),
+        _fact(
+            rx.cond(S.detail.promotion.stale, "Final guardado", "Final actual comprobado"),
+            S.detail.promotion.current_end_label,
+        ),
         _fact("Presupuesto aprobado al crear", S.detail.promotion.approved_budget),
         rx.text(
             "El presupuesto aprobado es el original; no confirma cambios hechos en Meta.",
@@ -655,17 +682,47 @@ def _detail_facts() -> rx.Component:
     )
 
 
+def _stale() -> rx.Var[bool]:
+    return S.detail.promotion.stale | S.detail.promotion.refresh_failed
+
+
+def _refresh() -> rx.Component:
+    return rx.vstack(
+        rx.button(
+            "Actualizar con Meta",
+            on_click=S.refresh,
+            disabled=S.busy,
+            loading=S.busy,
+            variant=rx.cond(S.detail.promotion.rejected, "outline", "solid"),
+            min_height="44px",
+            size="3",
+        ),
+        rx.text(
+            "Consulta el estado y los resultados. No activa anuncios ni cambia su presupuesto.",
+            size="2",
+            color=T.TEXT_MUTED,
+        ),
+        spacing="2",
+        align_items="start",
+        width="100%",
+    )
+
+
 def _detail() -> rx.Component:
     return rx.vstack(
         card(
             rx.vstack(
                 signal_pill(S.detail.promotion.status_label, S.detail.promotion.tone),
                 rx.cond(
-                    S.detail.promotion.stale | S.detail.promotion.refresh_failed,
-                    callout(
-                        "Este es el último estado guardado. "
-                        "Actualiza con Meta para comprobar si cambió.",
-                        "warn",
+                    _stale(),
+                    # the way out right under the notice, on screen on a phone too
+                    rx.fragment(
+                        callout(
+                            "Este es el último estado guardado. "
+                            "Actualiza con Meta para comprobar si cambió.",
+                            "warn",
+                        ),
+                        _refresh(),
                     ),
                 ),
                 rx.heading(S.detail.promotion.title, size="4", as_="h2", overflow_wrap="anywhere"),
@@ -698,9 +755,11 @@ def _detail() -> rx.Component:
                             "texto de la publicación y prepara una promoción nueva.",
                             size="2",
                         ),
-                        rx.link(
-                            rx.button("Cambiar imagen o texto", min_height="44px", size="3"),
+                        button_link(
+                            "Cambiar imagen o texto",
                             href=S.detail.promotion.fix_href,
+                            size="3",
+                            min_height="44px",
                         ),
                         rx.el.details(
                             rx.el.summary("Más detalles", min_height="44px"),
@@ -713,21 +772,7 @@ def _detail() -> rx.Component:
                     ),
                     _detail_facts(),
                 ),
-                rx.button(
-                    "Actualizar con Meta",
-                    on_click=S.refresh,
-                    disabled=S.busy,
-                    loading=S.busy,
-                    variant=rx.cond(S.detail.promotion.rejected, "outline", "solid"),
-                    min_height="44px",
-                    size="3",
-                ),
-                rx.text(
-                    "Consulta el estado y los resultados. "
-                    "No activa anuncios ni cambia su presupuesto.",
-                    size="2",
-                    color=T.TEXT_MUTED,
-                ),
+                rx.cond(_stale(), rx.fragment(), _refresh()),
                 spacing="3",
                 align_items="start",
                 width="100%",
@@ -780,7 +825,7 @@ def _detail() -> rx.Component:
         ),
         rx.cond(
             S.detail.days.length() > 0,
-            rx.vstack(rx.foreach(S.detail.days, _daily), spacing="4", width="100%"),
+            card_grid(rx.foreach(S.detail.days, _daily), min_col="20rem"),
             callout(
                 "Todavía no hay resultados diarios disponibles. Actualiza con Meta. "
                 "La falta de datos no significa que el gasto sea cero.",
@@ -796,32 +841,52 @@ def _detail() -> rx.Component:
     )
 
 
+def _detail_unread() -> rx.Component:
+    """No ad on screen: a wrong address only goes back; a failed read retries."""
+    return rx.cond(
+        S.error == NOT_FOUND,
+        empty_state(
+            "megaphone",
+            "No encontramos este anuncio",
+            "Puede que la dirección esté mal o que el anuncio no sea de tu negocio. "
+            "En Anuncios están todos los tuyos.",
+            action=button_link("Ir a Anuncios", href="/promotions", size="3", min_height="44px"),
+        ),
+        retry_callout(
+            rx.cond(S.error != "", S.error, LOAD_FAILED),
+            S.load_detail,
+            session_lost=S.error == NO_SESSION,
+        ),
+    )
+
+
 def ad_result_detail_index() -> rx.Component:
     return app_shell(
         page_header("Anuncios", "Estado y resultados de esta promoción."),
         page_body(
-            rx.link(
-                "← Volver a Anuncios",
+            button_link(
+                rx.icon("arrow-left", size=T.ICON_MD),
+                "Volver a Anuncios",
                 href="/promotions",
+                variant="ghost",
+                size="3",
                 min_height="44px",
-                display="inline-flex",
-                align_items="center",
             ),
-            rx.cond(S.error != "", callout(S.error, "error")),
-            rx.cond(S.notice != "", callout(S.notice, "ok")),
-            rx.cond(S.edit_warning != "", callout(S.edit_warning, "warn")),
             rx.cond(
                 S.loading,
                 skeleton_card(5),
                 rx.cond(
                     S.detail.promotion.id != "",
-                    _detail(),
-                    rx.button(
-                        "Volver a consultar",
-                        on_click=S.load_detail,
-                        min_height="44px",
-                        variant="outline",
+                    rx.vstack(
+                        # an action's error (refresh, pause, change) sits above what was read
+                        rx.cond(S.error != "", callout(S.error, "error")),
+                        rx.cond(S.notice != "", callout(S.notice, "ok")),
+                        rx.cond(S.edit_warning != "", callout(S.edit_warning, "warn")),
+                        _detail(),
+                        spacing="4",
+                        width="100%",
                     ),
+                    _detail_unread(),
                 ),
             ),
         ),

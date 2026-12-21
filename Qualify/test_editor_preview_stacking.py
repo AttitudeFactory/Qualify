@@ -117,17 +117,10 @@ def test_the_bar_pins_under_the_preview_and_the_band_still_covers() -> None:
     box = _rule(".q-edit__preview")
     assert "pointer-events" not in box
     assert "background: var(--color-panel-solid);" in box and _z(".q-edit__preview") == 3
-    stacked = _CSS[_CSS.index("@container edit-host (max-width: 45.99rem) {") :]
-    bar = _rule(".q-edit--timeline > .q-edit__bar", stacked)
-    assert "position: sticky;" in bar
-    assert "top: calc(var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px));" in bar
-    assert "z-index: 3;" in bar and "background: var(--color-panel-solid);" in bar
+    # stacked, nothing is pinned any more (m-25362402): see the tests of section 8
     # its own place in the editor's grid, between the tracks and the panel
     assert '"preview" "timeline" "bar" "main" "parts"' in _CSS
     assert ".q-edit--timeline > .q-edit__bar { grid-area: bar; min-width: 0; }" in _CSS
-    # a panel brought into view stops under the pinned bar too
-    rule = _rule(".q-edit--timeline > .q-edit__main,\n.q-edit--timeline > .q-edit__main *")
-    assert "var(--q-edit-bar-h, 0px)" in rule
 
 
 def test_the_bar_is_the_editor_s_own_child_after_the_timeline() -> None:
@@ -175,9 +168,8 @@ function runBar(scrolled) {
 
 @_needs_node
 def test_the_room_script_reads_the_pinned_bar_from_the_flow() -> None:
-    """The bar's height goes in `--q-edit-bar-h`, and the frame's height is the same
-    whether the page is at its top or scrolled with the bar pinned (its flow position is
-    read from the timeline above it, never from where it is stuck)."""
+    """The bar's height goes in `--q-edit-bar-h`, the same whether the page is at its top
+    or scrolled with the bar pinned; the script no longer sizes the frame (m-25362402)."""
     src = _ROOM.read_text(encoding="utf-8")
     script = (
         f"const SRC = {json.dumps(src)};\n{_ROOM_HARNESS}\n{_BAR_HARNESS}\n"
@@ -185,9 +177,8 @@ def test_the_room_script_reads_the_pinned_bar_from_the_flow() -> None:
     )
     at_top, scrolled = _node(script)
     assert at_top[0] == "52px" and at_top == scrolled
-    # the frame (280) grows by what is left from the actions' flow bottom (540 + 16 + 44)
-    # to the window less 8 px (892): 280 + 292
-    assert at_top[1] == "572px"
+    # the preview has its own height now: the script writes none
+    assert at_top[1] == ""
 
 
 # -- 7. a panel or a field scrolled into view stops under the pinned preview --------------
@@ -197,7 +188,8 @@ def test_a_panel_scrolled_into_view_stops_under_the_preview() -> None:
     rule = _rule(".q-edit--timeline > .q-edit__main,\n.q-edit--timeline > .q-edit__main *")
     assert "scroll-margin-top: calc(" in rule
     assert "var(--q-sticky-header-height, 0px)" in rule
-    assert "var(--q-edit-preview-h, 0px)" in rule
+    # nothing else is pinned stacked: no preview or bar height to clear
+    assert "--q-edit-preview-h" not in rule and "--q-edit-bar-h" not in rule
 
 
 _ROOM_HARNESS = """
@@ -469,3 +461,118 @@ def test_after_its_window_the_field_lets_the_focus_go() -> None:
         [vm.focus_script(vm.TOPIC_FIELD_ID)],
     )
     assert isinstance(got, dict) and got["active"] == "title"
+
+
+# -- 8. the preview's own height (Deivid, 2026-12-18, m-25362402) -------------------------
+
+_FRAME = ".q-edit--timeline .q-edit-seq .q-edit-preview__frame"
+
+
+def test_the_preview_has_its_own_height_from_the_screen() -> None:
+    rule = _rule(_FRAME)
+    assert "height: min(62svh, 40rem, 100cqw * 16 / 9);" in rule
+    assert not re.search(r"var\(--q-edit-frame-h", _CSS)
+    phone = re.search(
+        r"@media \(max-width: 767px\) \{\s*" + re.escape(_FRAME) + r" \{([^}]*)\}", _CSS
+    )
+    assert phone and "min(60svh, 100cqw * 16 / 9)" in phone.group(1)
+
+
+def test_a_chosen_block_gives_the_preview_40svh_and_typing_never_shrinks_it() -> None:
+    sel = '.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame'
+    chosen = _rule(sel)
+    assert "min(40svh, 100cqw * 16 / 9)" in chosen
+    # only while stacked: the rule sits inside the stacked container query
+    assert re.search(r"@container edit-host \(max-width: 45\.99rem\) \{\s*" + re.escape(sel), _CSS)
+    assert not re.search(r"height:\s*20svh", _CSS)
+    assert not re.search(r"input:focus[^{]*\.q-edit-preview__frame\s*\{[^}]*height", _CSS)
+
+
+def _stacked_css() -> str:
+    """The editor's stacked container query, up to its closing brace."""
+    tail = _CSS.split("@container edit-host (max-width: 45.99rem) {")[1]
+    return tail.split("\n}\n")[0]
+
+
+def test_stacked_the_preview_and_the_bar_are_in_the_flow_without_resizing() -> None:
+    """Deivid, 2026-12-18: the 62svh preview pinned under the head left the tracks behind it.
+    Stacked, preview and bar scroll with the page (same size), the tracks under them."""
+    stacked = _stacked_css()
+    preview = _rule(".q-edit--timeline > .q-edit__preview", stacked)
+    bar = _rule(".q-edit--timeline > .q-edit__bar", stacked)
+    for body in (preview, bar):
+        assert "position: static;" in body and "z-index: auto;" in body
+        assert "position: sticky" not in body and "height" not in body
+    assert "position: sticky" not in stacked
+
+
+def test_nothing_in_the_editor_s_column_has_a_z_index_that_covers_the_timeline() -> None:
+    """A static preview or bar has no stacking of its own, and what follows the preview is a
+    z 0 context: the timeline cannot end up under anything stacked."""
+    stacked = _stacked_css()
+    assert "z-index: 3" not in stacked and "z-index: 5" not in stacked
+    context = _rule(".q-edit > :is(.q-edit__timeline, .q-edit__main, .q-edit__parts)")
+    assert "z-index: 0;" in context
+    wide = _CSS.split("@container edit-host (min-width: 46rem) {")[1].split("\n}\n")[0]
+    assert "> .q-edit__preview { position: static; }" in wide
+
+
+def test_the_room_script_no_longer_sizes_the_frame() -> None:
+    src = _ROOM.read_text(encoding="utf-8")
+    assert 'setProperty("--q-edit-frame-h"' not in src and "MIN_PX" not in src
+    assert "--q-edit-preview-h" in src and "--q-edit-bar-h" in src
+
+
+def test_the_inspiration_card_is_a_size_container_that_wraps_its_buttons() -> None:
+    assert "container-type: inline-size" in _rule(".q-insp-card")
+    assert "@container (max-width: 28rem)" in _CSS
+    assert "flex-direction: column" in _CSS.split("@container (max-width: 28rem)")[1][:400]
+
+
+def test_the_inspiration_card_never_stretches_and_its_text_has_no_height_base_in_a_column() -> None:
+    """The text's `1 1 12rem` is a width base in a row but a 12rem HEIGHT in a column: the
+    empty gap between the text and «Ver qué quedó fuera» (m-25362402, live test)."""
+    card = _rule(".q-insp-card")
+    assert "height: auto;" in card and "align-self: start;" in card
+    narrow = _CSS.split("@container (max-width: 28rem) {")[1].split("\n}\n")[0]
+    assert "height: auto;" in _rule(".q-insp-card .q-insp-card__row", narrow)
+    assert ".q-insp-card .q-insp-card__row > .q-insp-card__text" in narrow
+    assert ".q-edit__topic-row > .q-edit__topic-text { flex: 0 0 auto; }" in narrow
+
+
+def test_the_inspiration_card_text_has_a_base_and_the_buttons_their_own_wrapping_flex() -> None:
+    import reflex as rx  # noqa: PLC0415
+
+    from . import content_generator  # noqa: PLC0415
+
+    html = str(content_generator._clip_inspiration().render())
+    assert "q-insp-card" in html
+    assert "1 1 12rem" in html
+    assert "q-insp-card__actions" in html
+    actions = html[html.index("q-insp-card__actions") :]
+    assert "flexWrap" in actions[:600] or "wrap" in actions[:600]
+    assert "flexShrink" in actions[:600] or "flex_shrink" in actions[:600]
+    assert rx  # the component tree renders without a state
+
+
+def test_the_timeline_s_hidden_readers_have_distinct_keys_when_empty() -> None:
+    """Both read "" with no videos; sibling boxes with equal keys make React warn."""
+    from . import clip_editor_view  # noqa: PLC0415
+
+    keys = {
+        clip_editor_view.PLACEMENT_KEY_PREFIX + "",
+        clip_editor_view.STRIPS_KEY_PREFIX + "",
+        clip_editor_view.GUIDE_KEY_PREFIX + "",
+    }
+    assert len(keys) == 3
+    html = str(clip_editor_view._timeline_body().render())
+    assert clip_editor_view.PLACEMENT_KEY_PREFIX in html
+    assert clip_editor_view.STRIPS_KEY_PREFIX in html
+    assert clip_editor_view.GUIDE_KEY_PREFIX in html
+
+
+def test_the_topic_row_text_has_a_base_and_the_row_wraps() -> None:
+    from . import clip_editor_view  # noqa: PLC0415
+
+    html = str(clip_editor_view._topic_row().render())
+    assert "1 1 12rem" in html and "wrap" in html

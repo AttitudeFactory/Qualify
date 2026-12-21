@@ -119,6 +119,22 @@ def _enqueue(repo: PostgresOutboxRepository, seeded: dict[str, UUID], body: str)
     )
 
 
+def _another_thread(seeded: dict[str, UUID]) -> UUID:
+    """A second chat on the same number (one chat = one customer)."""
+    with tenant_session(TENANT) as session:
+        thread = Thread(
+            tenant_id=TENANT,
+            connection_id=seeded["connection"],
+            channel="whatsapp",
+            external_thread_id=f"wa-{uuid4().hex[:10]}",
+            status="open",
+            last_inbound_at=datetime.now(UTC) - timedelta(hours=1),
+        )
+        session.add(thread)
+        session.flush()
+        return thread.id
+
+
 def _row(item_id: UUID) -> WhatsAppOutboxItem:
     with tenant_session(TENANT) as session:
         row = session.get(WhatsAppOutboxItem, item_id)
@@ -178,18 +194,79 @@ def test_rows_queued_in_one_transaction_are_claimed_in_the_order_they_were_queue
         ]
     assert len({_row(item_id).created_at for item_id in queued}) == 1  # the tie is real
 
-    claimed = PostgresOutboxRepository().claim(
-        tenant_id=TENANT, worker_id="w:order", now=datetime.now(UTC), limit=LIMIT
-    )
+    # m-25192038: one chat's rows leave one at a time, head first — each claim hands back
+    # exactly the next queued row of this chat, never a later one.
+    repo = PostgresOutboxRepository()
     mine = set(queued)
-    assert [c.id for c in claimed if c.id in mine] == queued
+    order: list[UUID] = []
+    for _ in queued:
+        claimed = [
+            c.id
+            for c in repo.claim(
+                tenant_id=TENANT, worker_id="w:order", now=datetime.now(UTC), limit=LIMIT
+            )
+            if c.id in mine
+        ]
+        assert len(claimed) == 1
+        order.append(claimed[0])
+        repo.mark_sent(
+            tenant_id=TENANT,
+            item_id=claimed[0],
+            wamid=f"wamid.{uuid4().hex}",
+            now=datetime.now(UTC),
+        )
+    assert order == queued
+
+
+def test_a_later_row_of_a_chat_waits_behind_an_earlier_one_backing_off(seeded) -> None:
+    """m-25192038: a retried greeting must not be overtaken by the menu queued after it
+    (Bianki, 2026-11-30: the greeting arrived after «¿En qué te ayudamos?»)."""
+    repo = PostgresOutboxRepository()
+    first = _enqueue(repo, seeded, "Hola")
+    second = _enqueue(repo, seeded, "¿En qué te ayudamos?")
+    other_chat = repo.enqueue(
+        tenant_id=TENANT,
+        connection_id=seeded["connection"],
+        thread_id=_another_thread(seeded),
+        kind="reply",
+        payload=build_text_body("+573009999999", "otro", False),
+        created_by_user_id=seeded["user"],
+    )
+    now = datetime.now(UTC)
+    (claimed,) = [
+        c.id
+        for c in repo.claim(tenant_id=TENANT, worker_id="w:1", now=now, limit=LIMIT)
+        if c.id in {first, second}
+    ]
+    assert claimed == first
+    repo.mark_retry(
+        tenant_id=TENANT,
+        item_id=first,
+        attempts=1,
+        error_code="503",
+        next_attempt_at=now + timedelta(minutes=5),
+    )
+    later = {c.id for c in repo.claim(tenant_id=TENANT, worker_id="w:2", now=now, limit=LIMIT)}
+    assert second not in later  # waits behind the pending greeting
+    assert _row(other_chat).status == "sending"  # another chat is never held up
 
 
 def test_skip_locked_never_hands_one_row_to_two_workers(seeded, app_engine: Engine) -> None:
     """Worker A claims inside a transaction it keeps OPEN; worker B, concurrently, claims
     with its own connection. B must get none of A's rows, and nothing B gets may be A's."""
     repo = PostgresOutboxRepository()
-    ids = {_enqueue(repo, seeded, f"m{n}") for n in range(3)}
+    # One row per chat: rows of ONE chat are claimed one at a time (m-25192038).
+    ids = {
+        repo.enqueue(
+            tenant_id=TENANT,
+            connection_id=seeded["connection"],
+            thread_id=_another_thread(seeded),
+            kind="reply",
+            payload=build_text_body(TO, f"m{n}", False),
+            created_by_user_id=seeded["user"],
+        )
+        for n in range(3)
+    }
     now = datetime.now(UTC)
     stale = now - timedelta(minutes=10)
     # The repository's own statement, run on raw connections so A's transaction can be

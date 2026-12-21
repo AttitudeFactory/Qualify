@@ -508,7 +508,7 @@ def refusal_text(code: str) -> str:
 
 
 LOW_RES_HORIZONTAL = "Si puedes, grábalo en vertical."
-LOW_RES_UPLOAD = "Sube el video original desde tu teléfono."
+LOW_RES_UPLOAD = "Sube el video original desde tu dispositivo."
 
 
 def low_resolution_line(*, horizontal: bool = False) -> str:
@@ -924,6 +924,8 @@ def _inside(span: Sequence[float], total: float | None) -> tuple[float, float] |
 #: docs/design-system.md §5.10.1) — the timeline's kind; its recipe stretch is
 #: `contract.AI_PART_KIND` (`ai_block_vm.timeline_items` builds it).
 AI_BLOCK_KIND = "ai"
+#: m-25112921: an avatar on «Fotos y videos» (`clip_avatar_vm.KIND`).
+AVATAR_BLOCK_KIND = "avatar"
 
 
 def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.SourceSegment, ...]:
@@ -935,6 +937,18 @@ def timeline_segments(media: Sequence[Mapping[str, object]]) -> tuple[contract.S
     for item in media:
         key = str(item.get("key") or "")
         if not key:
+            continue
+        if item.get("kind") == AVATAR_BLOCK_KIND:
+            # m-25112921: an avatar — a stretch at the seconds its bars give it, at ×1, of
+            # a placeholder key no file has (`clip_avatar_vm.split_segments` takes it out
+            # again at «Crear»); the server checks the same timeline (`virtual_brief`)
+            seconds = round(float(item.get("src_end") or 0.0), 2)  # type: ignore[arg-type]
+            if seconds > 0:
+                out.append(
+                    contract.SourceSegment(
+                        key, 0.0, seconds, 1.0, 0, "video", _joined_in(item, bool(out))
+                    )
+                )
             continue
         if item.get("kind") == AI_BLOCK_KIND:
             # ED-07 (m-25026638): a «parte con IA» — its entry of `media.ai_parts`
@@ -1037,6 +1051,12 @@ NOT_IN_VIDEO = (
     "Tu video se arma solo con tus fotos y videos. En «Agregar», quita las fotos y videos "
     "de Inspiración o Pinterest y la música para poder crearlo."
 )
+#: m-25143472 (P7=A): the same with AI parts — those files can pass to «Mostrar a la IA».
+NOT_IN_VIDEO_AI = (
+    "Tu video se arma solo con tus fotos y videos. En «Agregar», pasa las fotos y videos de "
+    "Inspiración o Pinterest a «Mostrar a la IA» o quítalas, y quita la música, para poder "
+    "crearlo."
+)
 #: The generation queue is off (`local_unavailable`): only the creative worker builds it.
 LOCAL_UNAVAILABLE = (
     "Por ahora no podemos armar tu video. Tus cambios siguen aquí: inténtalo más tarde."
@@ -1083,6 +1103,7 @@ def recipe_problem(
     not_in_video: bool = False,
     speed_offered: bool = True,
     texts_line: str = "",
+    ai_parts: bool = False,
 ) -> tuple[str, str]:
     """B6 (m-25048789): why «Crear» cannot make the editor's video yet — `(words, tone)`,
     ("", "") when it can. Said in the editor before «Crear» and by «Crear» itself, with
@@ -1093,7 +1114,9 @@ def recipe_problem(
     else it cannot (`LENGTH_UNKNOWN`). `not_in_video`: the Clip also holds what only an
     AI reads (a reference image, an audio) — it would not come out. `texts_line`: what
     stops the texts (ED-13, `clip_texts_vm.texts_problem`: two in one place at once, or
-    more than 3) — it stops «Siguiente» too."""
+    more than 3) — it stops «Siguiente» too. `ai_parts` (m-25143472, P7=A): the Clip has
+    AI parts, so its Inspiración and Pinterest files can pass to «Mostrar a la IA»
+    (`NOT_IN_VIDEO_AI`)."""
     has_overlay = bool(recipe.text_layers or recipe.effects)
     if not recipe.segments:
         return (NEEDS_MEDIA, "warn") if has_overlay else ("", "")
@@ -1117,7 +1140,7 @@ def recipe_problem(
     if texts_line:
         return texts_line, "warn"
     if not_in_video:
-        return NOT_IN_VIDEO, "warn"
+        return (NOT_IN_VIDEO_AI if ai_parts else NOT_IN_VIDEO), "warn"
     return "", ""
 
 
@@ -1208,6 +1231,8 @@ EDITOR_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "effect": ((REMOVE, "trash-2"),),
     # ED-07: a «parte con IA» — its panel holds the rest (mode, words, seconds…)
     AI_BLOCK_KIND: ((REMOVE, "trash-2"),),
+    # m-25112921: an avatar — its panel holds who speaks, what it says and its seconds
+    AVATAR_BLOCK_KIND: ((REMOVE, "trash-2"),),
     # m-25142725: a reference — «Quitar» on the bar, without asking (free to put back)
     "refphoto": ((REMOVE, "trash-2"),),
     "refvideo": ((REMOVE, "trash-2"),),
@@ -1698,7 +1723,13 @@ def block_slug(
     kind and its number as the owner reads it («Video 2 de 3» is `video-2`). ED-07: a
     «parte con IA» is `parte-ia-1`, counted among the AI parts only, as its name."""
     ai = 0
+    avatars = 0
     for n, item in enumerate(media, start=1):
+        if item.get("kind") == AVATAR_BLOCK_KIND:
+            avatars += 1
+            if item.get("id") == block_id:
+                return f"avatar-{avatars}"
+            continue
         if item.get("kind") == AI_BLOCK_KIND:
             ai += 1
             if item.get("id") == block_id:

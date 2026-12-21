@@ -23,6 +23,7 @@ from .ui import (
     dropzone,
     empty_state,
     media_thumb,
+    retry_callout,
     skeleton_rows,
     sort_handle,
     tone_badge,
@@ -30,7 +31,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_chats_vm import MAX_PHOTO_BYTES
-from .whatsapp_payments_state import WhatsAppPaymentsState
+from .whatsapp_payments_state import _NO_SESSION, WhatsAppPaymentsState
 from .whatsapp_payments_vm import (
     ADD,
     BACK,
@@ -72,8 +73,7 @@ from .whatsapp_payments_vm import (
 from .whatsapp_state import WhatsAppState
 
 P = WhatsAppPaymentsState
-_TOUCH = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH}
+_BIG = {"size": "3", "min_height": T.TAP}
 _QR_UPLOAD_ID = "q-payment-qr"
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
@@ -92,8 +92,8 @@ def _row_menu(row: rx.Var[PaymentRowVM]) -> rx.Component:
                 size="3",
                 type="button",
                 aria_label=row.more_label,
-                min_width=_TOUCH,
-                min_height=_TOUCH,
+                min_width=T.TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -170,7 +170,7 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
                             rx.text(OFFERED, size="2"),
                             spacing="2",
                             align="center",
-                            min_height=_TOUCH,
+                            min_height=T.TAP,
                         ),
                     ),
                     width="100%",
@@ -186,6 +186,7 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
             align="start",
             spacing="2",
             width="100%",
+            padding_y="0.5rem",  # `.q-order-row` sets the card's own padding to 0
         ),
         class_name="q-rank-card q-order-row",
         custom_attrs={
@@ -197,7 +198,6 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
         on_drop=P.drop(row.method_id),
         key=row.method_id,
         width="100%",
-        padding_y="0.25rem",
     )
 
 
@@ -296,7 +296,7 @@ def _shortcut(key: str, name: str) -> rx.Component:
         selected=selected,
         on_select=P.pick_shortcut(key),
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH,
+        min_height=T.TAP,
         width="100%",
     )
 
@@ -336,7 +336,7 @@ def _step_name() -> rx.Component:
         ),
         _label(CURRENCY_LABEL, "q-pay-currency"),
         rx.select.root(
-            rx.select.trigger(id="q-pay-currency", width="100%", min_height=_TOUCH),
+            rx.select.trigger(id="q-pay-currency", width="100%", min_height=T.TAP),
             rx.select.content(*[rx.select.item(name, value=code) for code, name in CURRENCIES]),
             value=P.f_currency,
             on_change=P.set_f_currency,
@@ -349,7 +349,7 @@ def _step_name() -> rx.Component:
                 selected=~P.f_on_delivery,
                 on_select=P.set_f_on_delivery("antes"),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width="100%",
             ),
             choice_card(
@@ -357,7 +357,7 @@ def _step_name() -> rx.Component:
                 selected=P.f_on_delivery,
                 on_select=P.set_f_on_delivery("entrega"),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 width="100%",
             ),
             spacing="2",
@@ -451,7 +451,7 @@ def _change(step: int, label: str) -> rx.Component:
         on_click=P.go_step(step),
         variant="ghost",
         size="2",
-        min_height=_TOUCH,
+        min_height=T.TAP,
         type="button",
         aria_label=f"{CHANGE}: {label}",
     )
@@ -510,7 +510,7 @@ def _step_preview() -> rx.Component:
                 rx.text(OFFER_NOW, size="2"),
                 spacing="2",
                 align="center",
-                min_height=_TOUCH,
+                min_height=T.TAP,
             ),
         ),
         spacing="3",
@@ -627,7 +627,7 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
                 as_child=True,
                 variant="ghost",
                 size="2",
-                min_height=_TOUCH,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -643,17 +643,35 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
         rx.cond(
             P.no_brand,
             callout(NO_BRAND, "warn"),
+            # Not being able to read the methods is not having none: only the way out.
             rx.fragment(
-                _incomplete_notice(),
                 rx.cond(
-                    P.loading,
-                    skeleton_rows(rows=3, height="4.5rem"),
+                    P.load_error != "",
+                    retry_callout(
+                        P.load_error, P.ensure_loaded, session_lost=P.load_error == _NO_SESSION
+                    ),
+                    rx.fragment(),
+                ),
+                _incomplete_notice(),
+                # m-25249767: the list (or «no methods yet») only once it was read for
+                # the number on screen — before the first read lands, a skeleton.
+                rx.cond(
+                    P.loading | (P.loaded_for != WhatsAppState.selected_connection_id),
+                    rx.cond(
+                        P.load_error != "",
+                        rx.fragment(),
+                        skeleton_rows(rows=3, height="4.5rem"),
+                    ),
                     rx.cond(
                         P.has_methods,
                         _list(),
-                        card(
-                            empty_state("wallet", EMPTY_TITLE, EMPTY_TEXT, _add_button()),
-                            padding="1rem",
+                        rx.cond(
+                            P.load_error != "",
+                            rx.fragment(),
+                            card(
+                                empty_state("wallet", EMPTY_TITLE, EMPTY_TEXT, _add_button()),
+                                padding="1rem",
+                            ),
                         ),
                     ),
                 ),

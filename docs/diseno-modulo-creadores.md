@@ -389,7 +389,7 @@ El dueño **nunca ve créditos ni dinero** (ADR 42 §2.9): al tope ve la última
 |---|---|---|
 | `referentes/reels.py:622` `engagement_label` | (likes + comentarios + compartidos + guardados) / vistas, por reel | vistas |
 | `referentes/reels.py:632` `daily_views_label` | vistas / días desde la publicación | días |
-| `referentes/reels.py:672` `account_lifts` | vistas / mediana de vistas de su cuenta | mediana propia |
+| ~~`referentes/reels.py:672` `account_lifts`~~ (retirada en RF-09, m-25119466: la tarjeta de reels muestra la cifra de la insignia «En ascenso», `creators/metrics.lift` cm-1) | vistas / mediana de vistas de su cuenta | mediana propia |
 | `vendors/scrapecreators.py:1703` `profile_metrics` | media(likes + comentarios) / seguidores, últimos 7 días | seguidores |
 | `Qualify/creator_discovery.py:416` | (likes vistos + comentarios vistos) / publicaciones / seguidores | seguidores |
 
@@ -399,7 +399,7 @@ Tres de ellas se llaman «interacción» y miden cosas distintas: una sobre vist
 
 - **Sobre vistas y no sobre seguidores:** un reel se reparte a no seguidores; dividir por seguidores castiga al creador pequeño que hace un reel que se mueve, y premia a la cuenta grande y dormida. La relación con los seguidores tiene su propia fila, con su propio nombre: «vistas por seguidor».
 - **Solo likes y comentarios:** son los dos que Instagram da de una cuenta ajena; así un mismo número significa lo mismo en las dos redes cuando llegue TikTok.
-- **Mediana de cocientes y no cociente de sumas:** un reel viral no debe arrastrar la cifra de toda la cuenta (el mismo principio de `account_lifts`).
+- **Mediana de cocientes y no cociente de sumas:** un reel viral no debe arrastrar la cifra de toda la cuenta (el mismo principio que seguía `account_lifts`, hoy retirada; lo conserva `lift` de cm-1).
 
 Las otras cuatro siguen donde están **y no se usan en Creadores**. `profile_metrics` (la cuenta propia en el Brand Kit) y `creator_discovery.py` (un spike sin ruta) quedan como deuda: cuando se toquen, se renombran a «interacción por seguidor» o se pasan a `creators.metrics`. Ticket aparte; no bloquea E1.
 

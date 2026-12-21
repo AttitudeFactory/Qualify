@@ -17,11 +17,20 @@ from .access_vm import ACCESS_NOTICE, CONSENT_LABEL, INTEREST_SENT, INTEREST_SEN
 from .auth_state import AuthState
 from .business_vm import CHOOSE_HELP, CHOOSE_TITLE, LEAVE_LABEL
 from .settings_vm import country_options
-from .ui import brand_mark, callout, card, loading_spinner
+from .ui import (
+    brand_mark,
+    button_link,
+    callout,
+    card,
+    form_field,
+    loading_spinner,
+    retry_callout,
+)
 from .ui import tokens as T
 
-# N12 (m-24842967): every control on the access screens is at least 44 px tall.
-_TAP = "2.75rem"
+CHOOSE_LOAD_FAILED = (
+    "No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: tus negocios siguen ahí."
+)
 
 
 def _auth_card(*children: rx.Component) -> rx.Component:
@@ -63,7 +72,7 @@ def email_field(placeholder: str = "Correo", **props) -> rx.Component:
         required=True,
         width="100%",
         size="3",
-        height=_TAP,
+        height=T.TAP,
         **props,
     )
 
@@ -105,39 +114,21 @@ def password_field(
         required=True,
         width="100%",
         size="3",
-        height=_TAP,
+        height=T.TAP,
         **props,
     )
 
 
-def _hint_text(text: str) -> rx.Component:
-    """The small muted help line under a field."""
-    return rx.text(text, size="1", color=T.TEXT_MUTED)
-
-
 def labeled_field(
-    label: str, field_id: str, control: rx.Component, *, hint: str | rx.Component = ""
+    label: str, field_id: str, control: rx.Component, *, hint: str | rx.Var = ""
 ) -> rx.Component:
     """A field with its label visible above it (m-24842967): a placeholder disappears
-    the moment the owner starts typing, a label does not. `html_for` ties the two, so
-    tapping the label focuses the field and screen readers announce it. `hint` is a plain
-    string, or a component when it depends on state (e.g. an `rx.cond`)."""
-    if isinstance(hint, rx.Component):
-        hint_component: rx.Component = hint
-    elif hint:
-        hint_component = _hint_text(hint)
-    else:
-        hint_component = rx.fragment()
-    return rx.vstack(
-        rx.el.label(
-            rx.text(label, size="2", weight="medium", color=T.TEXT_STRONG),
-            html_for=field_id,
-        ),
-        control,
-        hint_component,
-        spacing="1",
-        width="100%",
-        align_items="start",
+    the moment the owner starts typing, a label does not. The design system's
+    `form_field` with `html_for`, so tapping the label focuses the field, screen readers
+    announce it and the help is tied to it (`aria-describedby`). `hint` is a plain
+    string, or a string Var when it depends on state (e.g. an `rx.cond`)."""
+    return form_field(
+        label, control, hint if isinstance(hint, rx.Var) or hint else None, html_for=field_id
     )
 
 
@@ -145,7 +136,7 @@ def country_select(field_id: str, **props) -> rx.Component:
     """«¿En qué país está tu negocio?»: the three markets, posted as `country` (ISO code).
     Zone and currency are deduced from it (`qualify_api.tenancy.locale`)."""
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige tu país", id=field_id, width="100%", height=_TAP),
+        rx.select.trigger(placeholder="Elige tu país", id=field_id, width="100%", height=T.TAP),
         rx.select.content(
             *[
                 rx.select.item(option["label"], value=option["value"])
@@ -167,7 +158,7 @@ def _footer_link(prompt: str, label: str, href: str) -> rx.Component:
             href=href,
             display="inline-flex",
             align_items="center",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         size="2",
         color=T.TEXT_MUTED,
@@ -189,24 +180,48 @@ def login_index() -> rx.Component:
         ),
         # ADR 43: why the selector or a business switch sent the owner back here.
         rx.cond(AuthState.login_notice != "", callout(AuthState.login_notice, "info")),
+        # m-25362514: a saved link sent here must not read as a lost account
+        rx.cond(
+            (AuthState.login_return != "")
+            & (AuthState.login_notice == "")
+            & (AuthState.login_email_hint == ""),
+            callout(
+                "Para abrir esa página, entra a tu cuenta. Al entrar, te llevamos de vuelta.",
+                "info",
+            ),
+        ),
         _error_banner(),
         rx.form(
             rx.vstack(
                 rx.el.input(type="hidden", name="next", value=AuthState.login_return),
-                email_field(default_value=AuthState.login_email_hint, auto_focus=True),
-                password_field(),
+                labeled_field(
+                    "Correo",
+                    "login-email",
+                    email_field(
+                        "tu@negocio.com",
+                        id="login-email",
+                        default_value=AuthState.login_email_hint,
+                        auto_focus=True,
+                    ),
+                ),
+                labeled_field(
+                    "Contraseña", "login-password", password_field("", id="login-password")
+                ),
                 rx.link(
                     "¿Olvidaste tu contraseña?",
                     href="/forgot",
                     size="2",
                     align_self="end",
+                    display="inline-flex",
+                    align_items="center",
+                    min_height=T.TAP,
                 ),
                 rx.button(
                     "Entrar",
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -217,17 +232,14 @@ def login_index() -> rx.Component:
         ),
         # § request 2026-10-05: a way back to the Brand Kit from the login (it had been
         # removed on 2026-10-02). Not solid — Entrar stays the screen's one solid action.
-        rx.link(
-            rx.button(
-                rx.icon("palette", size=T.ICON_SM),
-                "Crear mi marca",
-                variant="soft",
-                width="100%",
-                size="3",
-                height=_TAP,
-            ),
+        button_link(
+            rx.icon("palette", size=T.ICON_SM),
+            "Crear mi marca",
             href="/brand/start",
+            variant="soft",
             width="100%",
+            size="3",
+            min_height=T.TAP,
         ),
         rx.cond(
             AuthState.signup_open,
@@ -270,16 +282,13 @@ def forgot_index() -> rx.Component:
                     size="2",
                     color=T.TEXT_MUTED,
                 ),
-                rx.link(
-                    rx.button(
-                        "Volver a iniciar sesión",
-                        variant="soft",
-                        width="100%",
-                        size="3",
-                        height=_TAP,
-                    ),
+                # the only action left on this face: solid (one primary in every state)
+                button_link(
+                    "Volver a iniciar sesión",
                     href="/login",
                     width="100%",
+                    size="3",
+                    min_height=T.TAP,
                 ),
                 spacing="3",
                 width="100%",
@@ -294,13 +303,17 @@ def forgot_index() -> rx.Component:
                 _error_banner(),
                 rx.form(
                     rx.vstack(
-                        email_field("tu@negocio.com", auto_focus=True),
+                        labeled_field(
+                            "Correo",
+                            "forgot-email",
+                            email_field("tu@negocio.com", id="forgot-email", auto_focus=True),
+                        ),
                         rx.button(
                             "Enviarme el enlace",
                             type="submit",
                             width="100%",
                             size="3",
-                            height=_TAP,
+                            height=T.TAP,
                             loading=AuthState.is_authenticating,
                         ),
                         spacing="3",
@@ -335,14 +348,23 @@ def reset_index() -> rx.Component:
                     _error_banner(),
                     rx.form(
                         rx.vstack(
-                            password_field("Nueva contraseña (mínimo 8)", new=True),
-                            password_field("Repite la contraseña", name="confirm", new=True),
+                            labeled_field(
+                                "Nueva contraseña",
+                                "reset-password",
+                                password_field("", new=True, id="reset-password"),
+                                hint="Mínimo 8 caracteres.",
+                            ),
+                            labeled_field(
+                                "Repite la contraseña",
+                                "reset-confirm",
+                                password_field("", name="confirm", new=True, id="reset-confirm"),
+                            ),
                             rx.button(
                                 "Guardar y entrar",
                                 type="submit",
                                 width="100%",
                                 size="3",
-                                height=_TAP,
+                                height=T.TAP,
                                 loading=AuthState.is_authenticating,
                             ),
                             spacing="3",
@@ -359,10 +381,12 @@ def reset_index() -> rx.Component:
                 "invalid",
                 rx.vstack(
                     _error_banner(),
-                    rx.link(
-                        rx.button("Pedir un enlace nuevo", width="100%", size="3", height=_TAP),
+                    button_link(
+                        "Pedir un enlace nuevo",
                         href="/forgot",
                         width="100%",
+                        size="3",
+                        min_height=T.TAP,
                     ),
                     _footer_link("¿Ya la tienes?", "Inicia sesión", "/login"),
                     spacing="4",
@@ -401,7 +425,7 @@ def _code_form(next_step: str) -> rx.Component:
                         required=True,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={
                             "autoComplete": "off",
                             "autoCapitalize": "none",
@@ -417,7 +441,7 @@ def _code_form(next_step: str) -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -432,7 +456,7 @@ def _code_form(next_step: str) -> rx.Component:
             variant="soft",
             width="100%",
             size="3",
-            height=_TAP,
+            height=T.TAP,
             on_click=AccessInterestState.open_form,
         ),
         spacing="3",
@@ -480,7 +504,7 @@ def _interest_form() -> rx.Component:
                         max_length=120,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "name"},
                     ),
                 ),
@@ -495,7 +519,7 @@ def _interest_form() -> rx.Component:
                         max_length=120,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "organization"},
                     ),
                 ),
@@ -511,7 +535,7 @@ def _interest_form() -> rx.Component:
                         max_length=32,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "tel", "inputMode": "tel"},
                     ),
                     hint="Con el código de tu país: +57 Colombia, +58 Venezuela, +598 Uruguay.",
@@ -531,7 +555,7 @@ def _interest_form() -> rx.Component:
                         CONSENT_LABEL,
                         spacing="2",
                         align="center",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                     ),
                     as_="label",
                     size="2",
@@ -548,7 +572,7 @@ def _interest_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AccessInterestState.sending,
                 ),
                 spacing="3",
@@ -564,7 +588,7 @@ def _interest_form() -> rx.Component:
             variant="ghost",
             width="100%",
             size="3",
-            height=_TAP,
+            height=T.TAP,
             on_click=AccessInterestState.back_to_code,
         ),
         spacing="3",
@@ -583,12 +607,12 @@ def access_gate(next_step: str) -> rx.Component:
             MODE_SENT,
             rx.vstack(
                 callout(INTEREST_SENT, "ok", icon="message-circle"),
+                # the only action on this face: solid (one primary in every state)
                 rx.button(
                     "Ya tengo mi código",
-                    variant="soft",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     on_click=AccessInterestState.back_to_code,
                 ),
                 spacing="3",
@@ -619,22 +643,27 @@ def _brand_start_email_form() -> rx.Component:
         ),
         rx.form(
             rx.vstack(
-                rx.input(
-                    placeholder="tu@negocio.com",
-                    name="email",
-                    type="email",
-                    required=True,
-                    auto_focus=True,
-                    width="100%",
-                    size="3",
-                    height=_TAP,
+                labeled_field(
+                    "Tu correo",
+                    "brand-start-email",
+                    rx.input(
+                        id="brand-start-email",
+                        placeholder="tu@negocio.com",
+                        name="email",
+                        type="email",
+                        required=True,
+                        auto_focus=True,
+                        width="100%",
+                        size="3",
+                        height=T.TAP,
+                    ),
                 ),
                 rx.button(
                     "Empezar",
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -763,7 +792,7 @@ def _signup_form() -> rx.Component:
                         required=True,
                         width="100%",
                         size="3",
-                        height=_TAP,
+                        height=T.TAP,
                         custom_attrs={"autoComplete": "organization"},
                         # Remount when the invite resolves (see the email field below).
                         key=AuthState.invite_business,
@@ -788,8 +817,8 @@ def _signup_form() -> rx.Component:
                     ),
                     hint=rx.cond(
                         invited,
-                        _hint_text("Es el correo de tu invitación: con él entras siempre."),
-                        _hint_text("Uno por negocio: con este correo entras siempre."),
+                        "Es el correo de tu invitación: con él entras siempre.",
+                        "Uno por negocio: con este correo entras siempre.",
                     ),
                 ),
                 labeled_field(
@@ -810,7 +839,7 @@ def _signup_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -859,7 +888,7 @@ def _add_business_form() -> rx.Component:
                     type="submit",
                     width="100%",
                     size="3",
-                    height=_TAP,
+                    height=T.TAP,
                     loading=AuthState.is_authenticating,
                 ),
                 spacing="3",
@@ -872,7 +901,7 @@ def _add_business_form() -> rx.Component:
         _footer_link("¿Olvidaste tu contraseña?", "Recupérala", "/forgot"),
         rx.cond(
             AuthState.is_authenticated,
-            rx.button("Cerrar sesión", on_click=AuthState.logout, variant="ghost", height=_TAP),
+            rx.button("Cerrar sesión", on_click=AuthState.logout, variant="ghost", height=T.TAP),
         ),
         spacing="4",
         width="100%",
@@ -894,11 +923,13 @@ def _added_business() -> rx.Component:
             "ok",
             icon="check",
         ),
-        rx.link(
-            rx.button("Continuar", width="100%", size="3", height=_TAP),
+        button_link(
+            "Continuar",
             # ADR 43 S3: a login with 2+ businesses chooses one first
             href=AuthState.added_business_next,
             width="100%",
+            size="3",
+            min_height=T.TAP,
         ),
         spacing="4",
         width="100%",
@@ -947,7 +978,7 @@ def _business_button(option: rx.Var) -> rx.Component:
         variant="soft",
         size="3",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
         justify_content="start",
     )
 
@@ -960,12 +991,29 @@ def choose_business_index() -> rx.Component:
         rx.heading(CHOOSE_TITLE, size="5", as_="h1"),
         rx.text(CHOOSE_HELP, size="2", color=T.TEXT_MUTED),
         _error_banner(),
-        rx.vstack(
-            rx.foreach(AuthState.business_choices, _business_button),
-            spacing="2",
-            width="100%",
-            role="group",
-            aria_label="Tus negocios",
+        rx.cond(
+            ~rx.State.is_hydrated,
+            # Before the browser syncs, the state holds its defaults (an empty list): that
+            # is waiting, not a failed read.
+            rx.hstack(
+                loading_spinner("sm"),
+                rx.text("Buscando tus negocios…", size="2", color=T.TEXT_MUTED),
+                spacing="2",
+                align="center",
+                role="status",
+            ),
+            rx.cond(
+                AuthState.business_choices.length() == 0,
+                # Synced and still empty is a failed read, never «no tienes negocios».
+                retry_callout(CHOOSE_LOAD_FAILED, rx.call_script("window.location.reload()")),
+                rx.vstack(
+                    rx.foreach(AuthState.business_choices, _business_button),
+                    spacing="2",
+                    width="100%",
+                    role="group",
+                    aria_label="Tus negocios",
+                ),
+            ),
         ),
         rx.cond(
             AuthState.opening_business != "",
@@ -984,7 +1032,7 @@ def choose_business_index() -> rx.Component:
             variant="ghost",
             color_scheme="gray",
             size="3",
-            min_height=_TAP,
+            min_height=T.TAP,
             align_self="center",
         ),
     )

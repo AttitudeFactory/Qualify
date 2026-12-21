@@ -38,6 +38,7 @@ from .creators_vm import (
     FIELD_HELP,
     FIELD_LABEL,
     FIELD_PLACEHOLDER,
+    NO_SESSION,
     PICK_HEAD,
     PROGRESS_DETAIL,
     REVIEW_ONE,
@@ -50,8 +51,10 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
+    card_grid,
     choice_card,
     choice_card_check,
     drawer,
@@ -61,14 +64,14 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
-    skeleton_card,
+    retry_callout,
+    skeleton_grid,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
 
-TOUCH_MIN = "44px"
 _FIELD_ID = "q-creator-handle"
 
 # The «Pronto» screen of before (founder decision 4, NAV-1 m-24842957), unchanged for a
@@ -89,16 +92,29 @@ SOON_BODY = (
 
 def back_link(label: str = BACK_TO_LIST, href: str | rx.Var = "/creadores") -> rx.Component:
     """«‹ Creadores»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return rx.link(
-        rx.button(
-            rx.icon("chevron-left", size=T.ICON_MD),
-            label,
-            variant="ghost",
-            size="3",
-            min_height=TOUCH_MIN,
-        ),
+    return button_link(
+        rx.icon("chevron-left", size=T.ICON_MD),
+        label,
         href=href,
+        variant="ghost",
+        size="3",
+        min_height=T.TAP,
     )
+
+
+def soon_body() -> rx.Component:
+    """The «Pronto» screen of a business off the switch, the same on the three screens."""
+    return empty_state(
+        "users",
+        SOON_TITLE,
+        SOON_BODY,
+        action=button_link("Crear publicación", href="/create", size="3", min_height=T.TAP),
+    )
+
+
+def session_lost(error: rx.Var[str]) -> rx.Var[bool]:
+    """The read failed because the session is gone: one «Iniciar sesión», no retry."""
+    return error == NO_SESSION
 
 
 def creator_avatar(src: rx.Var[str], fallback: rx.Var[str], size: str = "4") -> rx.Component:
@@ -124,8 +140,8 @@ def help_popover(label: rx.Var[str] | str, text: rx.Var[str] | str) -> rx.Compon
                 color_scheme="gray",
                 size="2",
                 aria_label="Qué quiere decir " + label,
-                min_width=TOUCH_MIN,
-                min_height=TOUCH_MIN,
+                min_width=T.TAP,
+                min_height=T.TAP,
             ),
         ),
         rx.popover.content(
@@ -226,10 +242,10 @@ def _ready_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
             role="checkbox",
             position="relative",
             width="100%",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
         ),
         rx.link(
-            card(_card_body(c), interactive=True, min_height=TOUCH_MIN),
+            card(_card_body(c), interactive=True, min_height=T.TAP),
             href=c.href,
             underline="none",
             width="100%",
@@ -274,7 +290,7 @@ def _problem_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
                 rx.cond(c.state == "pending", "Revisar ahora", TRY_AGAIN),
                 variant="soft",
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.retry_card(c.tracked_id),
             ),
             spacing="3",
@@ -291,15 +307,6 @@ def _creator_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
         ("failed", _problem_card(c)),
         ("pending", _problem_card(c)),
         _ready_card(c),
-    )
-
-
-def _grid(*children: rx.Component) -> rx.Component:
-    return rx.grid(
-        *children,
-        columns=rx.breakpoints(initial="1", sm="2", lg="3"),
-        spacing="3",
-        width="100%",
     )
 
 
@@ -338,13 +345,13 @@ def _pick_foot() -> rx.Component:
                     variant="soft",
                     color_scheme="gray",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.cancel_pick,
                 ),
                 rx.button(
                     CreatorsState.pick_label,
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     disabled=~CreatorsState.pick_ready,
                     on_click=CreatorsState.go_compare,
                 ),
@@ -391,7 +398,7 @@ def _list_view() -> rx.Component:
                     BACK_TO_LIST,
                     variant="ghost",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.cancel_pick,
                 ),
                 rx.text(PICK_HEAD, size="3", weight="medium"),
@@ -400,7 +407,7 @@ def _list_view() -> rx.Component:
             ),
         ),
         rx.cond(CreatorsState.show_search, _search()),
-        _grid(rx.foreach(CreatorsState.shown_cards, _creator_card)),
+        card_grid(rx.foreach(CreatorsState.shown_cards, _creator_card)),
         rx.cond(
             (CreatorsState.query != "") & (CreatorsState.shown_cards.length() == 0),
             rx.text(
@@ -422,7 +429,7 @@ def _empty() -> rx.Component:
             EMPTY_TITLE,
             EMPTY_BODY,
             action=rx.button(
-                REVIEW_ONE, size="3", min_height=TOUCH_MIN, on_click=CreatorsState.open_drawer
+                REVIEW_ONE, size="3", min_height=T.TAP, on_click=CreatorsState.open_drawer
             ),
         ),
         rx.text(EMPTY_HELP, size="2", color=T.TEXT_MUTED, text_align="center", width="100%"),
@@ -440,9 +447,12 @@ def _notice() -> rx.Component:
             callout(CreatorsState.notice, "info", flex="1"),
             rx.cond(
                 CreatorsState.notice_href != "",
-                rx.link(
-                    rx.button(SEE_RESULTS, variant="soft", size="3", min_height=TOUCH_MIN),
+                button_link(
+                    SEE_RESULTS,
                     href=CreatorsState.notice_href,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                 ),
             ),
             rx.icon_button(
@@ -451,6 +461,8 @@ def _notice() -> rx.Component:
                 color_scheme="gray",
                 size="3",
                 aria_label="Cerrar aviso",
+                min_width=T.TAP,
+                min_height=T.TAP,
                 on_click=CreatorsState.dismiss_notice,
             ),
             align="center",
@@ -462,10 +474,15 @@ def _notice() -> rx.Component:
 
 
 def _loading() -> rx.Component:
-    return rx.box(
-        _grid(skeleton_card(3), skeleton_card(3), skeleton_card(3)),
-        aria_busy="true",
-        width="100%",
+    return skeleton_grid(3)
+
+
+def _list_unread() -> rx.Component:
+    """A failed read: its own way out, never «Todavía no revisaste a ningún creador»."""
+    return retry_callout(
+        CreatorsState.load_error,
+        CreatorsState.load,
+        session_lost=session_lost(CreatorsState.load_error),
     )
 
 
@@ -474,7 +491,7 @@ def _module_body() -> rx.Component:
         _notice(),
         rx.cond(
             CreatorsState.load_error != "",
-            callout(CreatorsState.load_error, "error"),
+            _list_unread(),
             rx.cond(
                 CreatorsState.loading,
                 _loading(),
@@ -485,18 +502,12 @@ def _module_body() -> rx.Component:
     )
 
 
-def _soon_body() -> rx.Component:
-    return empty_state(
-        "users",
-        SOON_TITLE,
-        SOON_BODY,
-        action=rx.link(rx.button("Crear publicación", size="3"), href="/create"),
-    )
-
-
 def _header_actions() -> rx.Component:
     return rx.cond(
-        CreatorsAccessState.enabled & CreatorsState.has_cards & ~CreatorsState.picking,
+        CreatorsAccessState.enabled
+        & CreatorsState.has_cards
+        & ~CreatorsState.picking
+        & (CreatorsState.load_error == ""),
         rx.hstack(
             rx.cond(
                 CreatorsState.can_compare,
@@ -504,7 +515,7 @@ def _header_actions() -> rx.Component:
                     COMPARE_ENTER,
                     variant="outline",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     on_click=CreatorsState.start_pick,
                 ),
             ),
@@ -512,7 +523,7 @@ def _header_actions() -> rx.Component:
                 rx.icon("user-search", size=T.ICON_MD),
                 REVIEW_ONE,
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.open_drawer,
             ),
             spacing="2",
@@ -553,9 +564,11 @@ def _drawer_form() -> rx.Component:
                 rx.hstack(
                     rx.cond(
                         CreatorsState.existing_href != "",
-                        rx.link(
-                            rx.button(SEE_RESULTS, size="3", min_height=TOUCH_MIN),
+                        button_link(
+                            SEE_RESULTS,
                             href=CreatorsState.existing_href,
+                            size="3",
+                            min_height=T.TAP,
                         ),
                     ),
                     rx.cond(
@@ -564,7 +577,7 @@ def _drawer_form() -> rx.Component:
                             CreatorsState.action_label,
                             variant="soft",
                             size="3",
-                            min_height=TOUCH_MIN,
+                            min_height=T.TAP,
                             on_click=CreatorsState.on_action,
                         ),
                     ),
@@ -611,13 +624,13 @@ def _drawer_footer() -> rx.Component:
                 variant="soft",
                 color_scheme="gray",
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 on_click=CreatorsState.close_drawer,
             ),
             rx.button(
                 DRAWER_SUBMIT,
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 loading=CreatorsState.adding,
                 disabled=CreatorsState.submit_disabled,
                 on_click=CreatorsState.submit,
@@ -664,7 +677,7 @@ def creators_index() -> rx.Component:
             _header_actions(),
             badge=rx.cond(off, tone_badge("Pronto", "neutral")),
         ),
-        page_body(rx.cond(off, _soon_body(), _module_body())),
+        page_body(rx.cond(off, soon_body(), _module_body())),
     )
 
 
@@ -674,6 +687,8 @@ __all__ = [
     "creator_avatar",
     "creators_index",
     "help_popover",
+    "session_lost",
+    "soon_body",
     "stale_badge",
     "toned_callout",
 ]

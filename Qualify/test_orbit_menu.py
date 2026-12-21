@@ -40,10 +40,10 @@ def _items(n: int, text: str = "Opción") -> list[OrbitItem]:
     return [OrbitItem(key=f"k{i}", icon="package", text=text, on_select=None) for i in range(n)]
 
 
-def test_the_primitive_takes_two_to_six_options() -> None:
-    for n in (2, 6):
+def test_the_primitive_takes_two_to_seven_options() -> None:
+    for n in (2, 7):
         orbit_menu("Enviar algo", _items(n))
-    for n in (1, 7):
+    for n in (1, 8):
         with pytest.raises(ValueError):
             orbit_menu("Enviar algo", _items(n))
 

@@ -617,6 +617,23 @@ class PlannerState(rx.State):
     def waiting_action(self) -> str:
         return waiting_copy(self.waiting_count).action
 
+    # -- «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-e) ----------
+
+    @rx.var
+    def assist_count(self) -> str:
+        """How many suggestions the panel holds: the waiting publications and the
+        season notice, one card each ("" when none, so no badge shows)."""
+        count = int(self.has_waiting) + int(self.season_notice.season_key != "")
+        return str(count) if count else ""
+
+    @rx.var
+    def assist_idle(self) -> bool:
+        """Nothing to suggest: the desktop column starts closed (§11.12-c). Never during
+        the first load: it would open late and shove the week."""
+        if self.loading and not self.rows:
+            return False
+        return self.assist_count == ""
+
     @rx.var
     def unscheduled_auto(self) -> bool:
         return self.unscheduled_pref == ""

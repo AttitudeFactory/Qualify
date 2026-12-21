@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 
 from qualify_api.home import ResultsCounts
 
+from .clarity_vm import es_int
 from .nav_url import WHATSAPP_CHATS_HREF
 
 RESULTS_ROUTE = "/resultados"
@@ -147,6 +148,11 @@ class ResultStatVM:
     value: int
     hint: str
     href: str
+    #: `value` with the thousands dot («1.171»), what the card prints.
+    value_label: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "value_label", es_int(self.value))
 
 
 @dataclass(frozen=True)
@@ -163,12 +169,8 @@ class ResultsVM:
     instagram_connected: bool = False
 
 
-def _plural(n: int, one: str, many: str) -> str:
-    return (one if n == 1 else many).format(n=n)
-
-
 def people_hint(n: int) -> str:
-    return _plural(n, "{n} persona", "{n} personas")
+    return f"{es_int(n)} persona" if n == 1 else f"{es_int(n)} personas"
 
 
 def _social(counts: ResultsCounts) -> list[ResultStatVM]:

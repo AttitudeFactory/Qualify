@@ -769,6 +769,12 @@ RecipeRefusal = Literal[
     "references_and_old_fields",  # reference tracks together with the old per-part keys
     # m-25143472 (Deivid, 2026-11-14): appended, never reordered
     "reference_not_for_video",  # a stock file or a Pin's image used as a block of the video
+    # m-25143472 (the sound of a piece, 2026-11-30): appended, never reordered
+    "reference_audio_too_short",  # an audio reference under the model's minimum seconds
+    "reference_audio_too_long",  # an audio reference over the model's seconds for one audio
+    "reference_audios_too_long",  # an AI part's audio references over the model's total
+    # m-25188613: appended, never reordered — said by the producer before any spend
+    "extend_own_video_past_end",  # «Sigue a la anterior» after an own video marked past its end
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 
@@ -987,6 +993,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13: `VideoTextLayoutId` — an ADR 49 design or `shadow` («Sin fondo»).
     layout_id: VideoTextLayoutId | None = None
     layout_version: int | None = Field(default=None, ge=1)
+    #: m-25367364: the owner accepted a «Mejorar con IA» suggestion for this text (a light
+    #: provenance mark — accepting counts as manual input) and the prompt version that wrote
+    #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
+    suggested: bool = False
+    prompt_version: str | None = Field(default=None, max_length=60)
     #: EF-05: the fade in the owner chose (`VIDEO_TEXT_FADE_MIN_S`-`VIDEO_TEXT_FADE_MAX_S`);
     #: a stored text without it reads as `VIDEO_TEXT_FADE_DEFAULT_S`. ED-13: how long its
     #: entrance and its exit take («Tarda en entrar y salir»; «Letra por letra» times its own).
@@ -1050,6 +1061,10 @@ class VideoTextLayer(BaseModel):
                 data.pop("text_color", None)
             if self.text_size == "medium":
                 data.pop("text_size", None)
+            if not self.suggested:
+                data.pop("suggested", None)
+            if self.prompt_version is None:
+                data.pop("prompt_version", None)
         return data
 
     @property
@@ -1517,11 +1532,13 @@ REFERENCE_ORIGINS: tuple[str, ...] = get_args(ReferenceOrigin)
 #: m-25143472: the origins whose `source_id` must be given; `gallery` may carry one.
 _SOURCE_REQUIRED: frozenset[str] = frozenset({"piece", "stock", "pinterest"})
 _SOURCE_ALLOWED: frozenset[str] = _SOURCE_REQUIRED | {"gallery"}
-#: m-25143472: what each origin may be — audio is only the owner's, a Pin is an image.
+#: m-25143472: what each origin may be — audio is the owner's or a piece's (the sound of
+#: one of the business's videos, cut by `qualify_api.creative.piece_sounds`); a Pin is
+#: an image.
 REFERENCE_ORIGIN_KINDS: dict[str, frozenset[str]] = {
     "owner": frozenset({"photo", "video", "audio"}),
     "product": frozenset({"photo"}),
-    "piece": frozenset({"photo", "video"}),
+    "piece": frozenset({"photo", "video", "audio"}),
     "gallery": frozenset({"photo", "video"}),
     "stock": frozenset({"photo", "video"}),
     "pinterest": frozenset({"photo"}),
@@ -1548,7 +1565,8 @@ class ClipReference(BaseModel):
     source (`source_id`, free text as the screen has it: the piece's id, the stock
     file's, the Pin's) and `gallery` may (the Galería file's id); `owner` names neither,
     as every reference stored before. A stock key is only ever `origin` `stock`, so a
-    stock file cannot pass as the owner's. Audio is only the owner's; a Pin is a photo.
+    stock file cannot pass as the owner's. Audio is the owner's or a piece's sound; a Pin
+    is a photo.
     Which part takes it is `video_pipeline.ai_parts.references_for_parts`'."""
 
     model_config = ConfigDict(frozen=True)
@@ -1604,6 +1622,10 @@ class PartRef(_PartSource):
     #: an `extend` child of a Clip, written by the server (`clip_ai_parts`), behind
     #: `QUALIFY_CLIP_EXTEND_OWN_VIDEO` (off) until a paid measurement Deivid approves.
     extend_own: SourceSegment | None = None
+    #: m-25205601 (D13): the loose try of the AI part right before this one that a «Sigue a la
+    #: anterior» try continues (`DbPreviousParts` reads its file while neither has a Clip).
+    #: Written only by the server, only on an `extend` part, and only on a try.
+    follows_try: UUID | None = None
     #: m-25142725 (PR B): the items of its Clip's reference tracks this part took when it
     #: was created (`video_pipeline.ai_parts.references_for_parts`), as provenance. Its
     #: `clip_*_keys` are derived from them; empty on every part before the tracks.
@@ -1611,11 +1633,21 @@ class PartRef(_PartSource):
 
     @model_serializer(mode="wrap")
     def _without_empty_references(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """A part without references dumps exactly as one stored before the field."""
+        """A part without references (or a try to follow) dumps exactly as one stored
+        before the fields."""
         data = handler(self)
-        if isinstance(data, dict) and not self.references:
-            data.pop("references", None)
+        if isinstance(data, dict):
+            if not self.references:
+                data.pop("references", None)
+            if self.follows_try is None:
+                data.pop("follows_try", None)
         return data
+
+    @model_validator(mode="after")
+    def _follows_try_only_extends(self) -> PartRef:
+        if self.follows_try is not None and self.mode != "extend":
+            raise ValueError("only «Sigue a la anterior» follows the try of another part")
+        return self
 
     @model_validator(mode="after")
     def _extend_own_only_extends(self) -> PartRef:

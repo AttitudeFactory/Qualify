@@ -226,10 +226,10 @@ def test_products_list_in_menu_order_with_the_ones_without_photo_last(world: Wor
 
     assert [p.name for p in picks] == ["Shawarma mixto", "Ensalada César", "Limonada"]
     shawarma, ensalada, limonada = picks
-    assert (shawarma.price_label, shawarma.has_photo) == ("$5", True)
+    assert (shawarma.price_label, shawarma.has_photo) == ("USD 5", True)
     # A local upload-store photo: no token URL, the page resolves the key.
     assert shawarma.thumb_url == "" and shawarma.thumb_key.startswith("uploads/")
-    assert ensalada.thumb_url.startswith("https://") and ensalada.price_label == "$4,50"
+    assert ensalada.thumb_url.startswith("https://") and ensalada.price_label == "USD 4,50"
     assert (limonada.has_photo, limonada.thumb_url) == (False, "")
     assert world.linker.calls == [r2]
 
@@ -295,7 +295,7 @@ def test_a_product_without_photo_goes_as_text(world: World) -> None:
 
     row = world.only_row()
     assert row.payload["type"] == "text"
-    assert row.payload["text"]["body"] == "Limonada — $1\nNatural"
+    assert row.payload["text"]["body"] == "Limonada — USD 1\nNatural"
     assert row.attachment["fallback"] == "text" and "object_key" not in row.attachment
     assert world.blobs.objects == {}
 

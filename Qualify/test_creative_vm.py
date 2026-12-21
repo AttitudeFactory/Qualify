@@ -235,6 +235,18 @@ def test_a_parts_failure_has_a_short_label_and_no_dead_action() -> None:
     assert vm.action_label == "" and vm.action_route == ""
 
 
+def test_an_own_video_parts_failure_has_its_short_label_after_the_ux_review() -> None:
+    """m-25188613 (ux-designer, 2026-12-01): the owner's own video named as hers, and no
+    action — the way on is the part's «¿Cómo la hacemos?» or «Quitar parte»."""
+    short = failure_vm("extend_own_video_short")
+    past_end = failure_vm("extend_own_video_past_end")
+    assert short is not None and past_end is not None
+    assert short.label == "El tramo que usas dura menos de 2 segundos"
+    assert past_end.label == "El video que subiste termina antes del tramo"
+    for vm in (short, past_end):
+        assert vm.action_label == "" and vm.action_route == ""
+
+
 def test_failure_vm_none_and_unknown() -> None:
     assert failure_vm(None) is None
     assert failure_vm("") is None

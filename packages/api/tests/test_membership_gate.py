@@ -185,6 +185,7 @@ def _gated() -> list[object]:
     from qualify_api.publishing import composition
     from qualify_api.replies.service import ReplyService
     from qualify_api.whatsapp.campaigns import CampaignService
+    from qualify_api.whatsapp.flows import FlowService
     from qualify_api.whatsapp.menus.repository import PostgresMenuRepository
     from qualify_api.whatsapp.outbox import PostgresOutboxRepository
     from qualify_api.whatsapp.template_reply import TemplateReplyService
@@ -205,6 +206,10 @@ def _gated() -> list[object]:
         CampaignService.launch,
         TemplateService.create,
         TemplateService.delete,
+        FlowService.create,
+        FlowService.upload_json,
+        FlowService.publish,
+        FlowService.deprecate,
         PostgresMenuRepository.publish_version,
         PostgresMenuRepository.archive_menu,
         IceBreakerService.publish,

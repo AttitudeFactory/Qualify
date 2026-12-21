@@ -33,7 +33,7 @@ from .ui import (
     callout,
     card,
     loading_spinner,
-    media_thumb,
+    media_tile,
     page_body,
     page_header,
     section,
@@ -45,40 +45,17 @@ from .ui import tokens as T
 __all__ = ["create_gallery_view"]
 
 S = CreateGalleryState
-_TOUCH_MIN = "44px"
 _THUMB_H = "6.5rem"
 _CHOSEN = "Lo que elegiste"
 
 
 def _picture(t: rx.Var[ChosenVM]) -> rx.Component:
-    return rx.cond(
-        t.thumb != "",
-        media_thumb(viewable_src(t.thumb), size=None, width="100%", height=_THUMB_H),
-        rx.cond(
-            t.video != "",
-            rx.box(
-                rx.el.video(
-                    src=viewable_src(t.video) + "#t=0.1",
-                    preload="metadata",
-                    muted=True,
-                    plays_inline=True,
-                    aria_hidden="true",
-                    width="100%",
-                    height="100%",
-                ),
-                class_name="q-catalog-video",
-                height=_THUMB_H,
-                width="100%",
-            ),
-            media_thumb(
-                "",
-                has=rx.Var.create(False),
-                size=None,
-                width="100%",
-                height=_THUMB_H,
-                icon=rx.cond(t.media_type == "video", "film", "image"),
-            ),
-        ),
+    return media_tile(
+        t.thumb,
+        t.video,
+        height=_THUMB_H,
+        icon=rx.cond(t.media_type == "video", "film", "image"),
+        resolve=viewable_src,
     )
 
 
@@ -137,7 +114,7 @@ def _chosen() -> rx.Component:
             color_scheme=T.tone_scale("neutral"),
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             on_click=S.change,
             aria_label="Cambiar lo que elegiste",
@@ -162,7 +139,7 @@ def _sound() -> rx.Component:
                         rx.text(SOUND_LABEL, size="3", weight="medium"),
                         align="center",
                         spacing="3",
-                        min_height=_TOUCH_MIN,
+                        min_height=T.TAP,
                     ),
                 ),
                 rx.text(S.sound_text, size="2", color=T.TEXT_MUTED, role="status"),
@@ -186,7 +163,7 @@ def _topic() -> rx.Component:
             variant="ghost",
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.open_topic,
         ),
     )
@@ -224,7 +201,7 @@ def _create_button() -> rx.Component:
             CREATE,
             size="3",
             type="button",
-            min_height=_TOUCH_MIN,
+            min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
             disabled=S.creating | ~S.has_media | none_left,
             on_click=S.create,
@@ -248,7 +225,7 @@ def _create_button() -> rx.Component:
 
 
 def _way_out(label: str, **props: object) -> rx.Component:
-    return rx.button(label, size="3", type="button", min_height=_TOUCH_MIN, **props)
+    return rx.button(label, size="3", type="button", min_height=T.TAP, **props)
 
 
 def _body() -> rx.Component:
@@ -311,7 +288,7 @@ def create_gallery_view() -> rx.Component:
                     variant="ghost",
                     color_scheme=T.tone_scale("neutral"),
                     size="3",
-                    min_height=_TOUCH_MIN,
+                    min_height=T.TAP,
                 ),
                 # back to the same choice in Galería, not a blank one (UX review)
                 href=S.change_link,

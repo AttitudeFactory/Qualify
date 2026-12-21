@@ -23,10 +23,11 @@ from uuid import UUID
 
 import reflex as rx
 
+from . import clip_refs_vm
 from .auth_state import AuthState
 from .catalog_choose_vm import ChoiceVM, ProductChoicesVM, spoken_label, with_order
 from .creative_provider import default_brand_id
-from .creative_state import MEDIA_DRAWER_CLIP, CreativeState
+from .creative_state import MEDIA_DRAWER_CLIP, REF_PICK_TARGETS, CreativeState
 from .gen_gallery_pick_provider import gallery_choices, resolve_picks
 from .gen_gallery_pick_vm import (
     FAILED,
@@ -41,6 +42,19 @@ from .tenant import tenant_uuid
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
+
+
+def _on_tap(target: str) -> bool:
+    """The selectors that add on the tap: the Clip editor's panel (ED-03) and, m-25143472,
+    «Mostrar a la IA» (it chooses on the tap; its own foot puts them on the tracks)."""
+    return target == MEDIA_DRAWER_CLIP or target in REF_PICK_TARGETS
+
+
+def _drop(creative: CreativeState, target: str, key: str) -> bool:
+    """A held tile tapped again leaves where it is held."""
+    if target in REF_PICK_TARGETS:
+        return creative.drop_clip_ref_pending(key)
+    return creative.drop_clip_reference(key)
 
 
 class GenGalleryPickState(rx.State):
@@ -64,6 +78,8 @@ class GenGalleryPickState(rx.State):
     held: list[str] = []
     #: token → the slot's key it is held as (`_sync_held`), to take it out on a tap.
     _held_keys: dict[str, str] = {}
+    #: m-25143472: token → its number in «Mostrar a la IA»'s order ({} elsewhere).
+    held_numbers: dict[str, str] = {}
     #: ED-03: the Clip editor's panel adds on the tap — the tokens being added right now,
     #: and the ones tapped again meanwhile (they leave once they are in).
     _in_flight: list[str] = []
@@ -114,6 +130,27 @@ class GenGalleryPickState(rx.State):
                 held[c.token] = key
         self.held = list(held)
         self._held_keys = held
+        # m-25143472: «Mostrar a la IA» — each held tile's number in the order it goes
+        # on the track (the choice spans every source: read from the creative state)
+        numbers: dict[str, str] = {}
+        if target in REF_PICK_TARGETS:
+            kind = clip_refs_vm.KIND_OF_TARGET[target]
+            order = clip_refs_vm.pending_numbers(creative.clip_ref_pending, kind)
+            numbers = {t: order[k] for t, k in held.items() if k in order}
+        self.held_numbers = numbers
+
+    @rx.event
+    async def sync_for(self, target: str) -> None:
+        """m-25143472: «Mostrar a la IA» opened its «De tu Galería» for `target`: the
+        tiles it holds and their numbers, as they are now (the choice spans every
+        source, so they are read again each time it opens)."""
+        if target not in REF_PICK_TARGETS:
+            return
+        creative = await self.get_state(CreativeState)
+        if self._target != target:
+            self._target = target
+            self.chosen = []
+        self._sync_held(creative, target)
 
     @rx.event
     async def reset_choice(self) -> None:
@@ -193,7 +230,8 @@ class GenGalleryPickState(rx.State):
         editor's ONE side panel (`target` = the Clip's, in line) a tap puts the file in
         the Clip — and on the timeline — at once (`finish`), with no «Agregar» nor
         «Listo»; tapped again it leaves (it is held). Every other selector is as it was."""
-        now = target == MEDIA_DRAWER_CLIP
+        # m-25143472: «Mostrar a la IA»'s Galería chooses on the tap too
+        now = _on_tap(target)
         if token not in self._media_of or (self.adding and not now):
             return None
         if now and token in self._in_flight:
@@ -209,13 +247,13 @@ class GenGalleryPickState(rx.State):
         if target != self._target:
             self._target = target
             self.chosen = []
-        if token in self.held and target == MEDIA_DRAWER_CLIP:
+        if token in self.held and _on_tap(target):
             # m-25026648 (Deivid: «no aparecen seleccionadas»): a tile already among the
             # Clip's references is drawn chosen, and a tap takes it out — as a tap does
             # in «Tus productos» and «Publicaciones» — instead of choosing it twice
             self.chosen = [t for t in self.chosen if t != token]
             self.error = ""
-            if creative.drop_clip_reference(self._held_keys.get(token, "")):
+            if _drop(creative, target, self._held_keys.get(token, "")):
                 self._sync_held(creative, target)
             return None
         photo_room, video_room = creative.gallery_room(target)
@@ -225,19 +263,19 @@ class GenGalleryPickState(rx.State):
             token,
             photo_room=photo_room,
             video_room=video_room,
-            clip=target == MEDIA_DRAWER_CLIP,
+            clip=_on_tap(target),
         )
         if now and token in self.chosen:
             return GenGalleryPickState.finish(target)
         return None
 
-    def _settle_clip_now(self, tokens: list[str]) -> list[Any]:
+    def _settle_clip_now(self, tokens: list[str], target: str = MEDIA_DRAWER_CLIP) -> list[Any]:
         """ED-03, the Clip editor's panel (adds on the tap): what was being added is done
         — added or failed, it is not chosen any more (a failure keeps its error); a tap
         made meanwhile goes in next (`finish` again)."""
         self.chosen = [t for t in self.chosen if t not in tokens]
         self._in_flight = []
-        return [GenGalleryPickState.finish(MEDIA_DRAWER_CLIP)] if self.chosen else []
+        return [GenGalleryPickState.finish(target)] if self.chosen else []
 
     @rx.event(background=True)
     async def finish(self, target: str = "") -> AsyncIterator[Any]:
@@ -251,7 +289,7 @@ class GenGalleryPickState(rx.State):
         meanwhile goes in next, never twice; a file tapped again while it was added
         leaves once it is in."""
         inline = bool(target)
-        now = target == MEDIA_DRAWER_CLIP
+        now = _on_tap(target)
         async with self:
             if self.adding:
                 return
@@ -273,7 +311,7 @@ class GenGalleryPickState(rx.State):
             async with self:
                 self.adding = False
                 self.error = _NO_SESSION
-                follow: list[Any] = self._settle_clip_now(tokens) if now else []
+                follow: list[Any] = self._settle_clip_now(tokens, target) if now else []
                 self._unpick = []
             for event in follow:
                 yield event
@@ -285,7 +323,7 @@ class GenGalleryPickState(rx.State):
             async with self:
                 self.adding = False
                 self.error = FAILED
-                follow = self._settle_clip_now(tokens) if now else []
+                follow = self._settle_clip_now(tokens, target) if now else []
                 self._unpick = []
             for event in follow:
                 yield event
@@ -299,7 +337,7 @@ class GenGalleryPickState(rx.State):
             note = creative._clip_cap_note() or added_note(len(tokens), added)
             if added == 0:
                 self.error = note
-                follow = self._settle_clip_now(tokens) if now else []
+                follow = self._settle_clip_now(tokens, target) if now else []
                 self._unpick = []
                 if not now:
                     return
@@ -307,7 +345,7 @@ class GenGalleryPickState(rx.State):
                 creative.gallery_pick_note = note
                 self.error = ""
                 if now:
-                    follow = self._settle_clip_now(tokens)
+                    follow = self._settle_clip_now(tokens, target)
                 else:
                     self.chosen = []
                     follow = [] if inline else [creative.close_media_drawer()]
@@ -316,7 +354,7 @@ class GenGalleryPickState(rx.State):
                 gone = [t for t in self._unpick if t in tokens]
                 self._unpick = [t for t in self._unpick if t not in tokens]
                 for token in gone:
-                    creative.drop_clip_reference(self._held_keys.get(token, ""))
+                    _drop(creative, target, self._held_keys.get(token, ""))
                 if gone:
                     self._sync_held(creative, target)
         if target in ("part_images", "part_videos"):

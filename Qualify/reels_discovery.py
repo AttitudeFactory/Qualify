@@ -7,11 +7,13 @@ the `reels-worker`'s) is the only door that pays, and the screen reads what it s
 
 - `stored_ideas` — the latest run and the latest `ok` one with its ideas
   (`reel_runs.view`), how many accounts the brand follows, whether something says what it
-  sells, the business's zone and the stored reels each idea's lift is measured against.
+  sells and the business's zone.
   Postgres only, never a write. RF-02 (m-25119460): the ideas and the first page of the reviewed
   reels after them (RF-13) come narrowed by the owner's filters through RF-01's read
   (`reviewed_reels.reviewed_reels`) — filtering reads only what is stored, never pays;
 - `more_reviewed` — the next page of the reviewed reels after the ideas (RF-13), the same read;
+- RF-09 (m-25119466): both lists come with their badges, «En ascenso» and «Top 10 % de tu
+  rubro» (`reels_badges_provider`): read from what is stored, free;
 - RF-05 (m-25119465): `competitor_rows` (the panel over the filter bar, Postgres only),
   `choose_competitors` (which 6 the Monday run reads, the brand's own labels) and
   `read_competitor_now` («Ver sus reels ahora»: it only QUEUES the read, inside the daily
@@ -33,7 +35,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -48,10 +50,17 @@ from qualify_api.referentes import (
     reviewed_reels,
 )
 from qualify_api.referentes.reel_analysis_types import AnalysisRef, ReelSource
-from qualify_api.referentes.reel_store import ReelRunStore
+from qualify_api.referentes.reel_store import PublicReel, ReelRunStore
 from qualify_api.referentes.reviewed_reels import ReelFilters, ReviewedReelsStore
 
-from . import reels_competitors_vm, reels_filters_vm, reels_ideas_vm, referentes_provider
+from . import (
+    reels_badges_provider,
+    reels_badges_vm,
+    reels_competitors_vm,
+    reels_filters_vm,
+    reels_ideas_vm,
+    referentes_provider,
+)
 from .avatar_proxy import reel_cover_path
 
 logger = logging.getLogger(__name__)
@@ -158,19 +167,11 @@ def stored_ideas(
         library=library,
         now=now,
     )
-    seen = reviewed.view
-    account_reels: Sequence[Any] = ()
-    if seen.shown is not None and seen.ideas:
-        # each idea's lift is against its account's reels of the run's window, as stored
-        since = reels_ideas_vm.run_moment(seen.shown) - timedelta(days=seen.shown.days)
-        wanted = sorted({(idea.reel.network, idea.reel.handle) for idea in seen.ideas})
-        account_reels = tuple(runs.reels_of(tenant_id, wanted, since=since))
     return reels_ideas_vm.StoredIdeas(
-        view=seen,
+        view=reviewed.view,
         accounts=len(reels.brand_referentes(tenant_id, brand_id, repository=repo)),
         has_brief=has_brief(tenant_id, brand_id, repository=repo),
         timezone=timezone if timezone is not None else _business_timezone(tenant_id),
-        account_reels=account_reels,
         reviewed=reviewed,
     )
 
@@ -227,9 +228,32 @@ def load_ideas(
         ensure_first_run(tenant_id, brand_id, store=store)
         stored = replace(stored, view=reel_runs.view(tenant_id, brand_id, store=store, now=moment))
     shown = reels_ideas_vm.ideas_screen(stored, now=moment)
+    # RF-09: «En ascenso» / «Top 10 % de tu rubro» on every card, read from what is stored
+    # — one read for both lists
+    behind = reels_badges_provider.shown_reels(_shown_reels(stored), shown.cards, shown.more_cards)
+    badges = reels_badges_provider.read_badges(tenant_id, brand_id, behind, now=moment)
+    # m-25205412: the cards with a copy of their video in R2 play it — one read for both
+    kept = stored_videos(tenant_id, [*shown.cards, *shown.more_cards])
+    shown = replace(
+        shown,
+        cards=reels_ideas_vm.with_stored_videos(
+            reels_badges_vm.with_reel_badges(shown.cards, badges), kept
+        ),
+        more_cards=reels_ideas_vm.with_stored_videos(
+            reels_badges_vm.with_reel_badges(shown.more_cards, badges), kept
+        ),
+    )
     if not shown.cards:
         return shown
     return replace(shown, cards=with_badges(tenant_id, shown.cards))
+
+
+def _shown_reels(stored: reels_ideas_vm.StoredIdeas) -> list[PublicReel]:
+    """The stored reels the screen's cards come from: the (filtered) ideas and the first
+    page of the reviewed reels after them."""
+    if stored.reviewed is None:
+        return [idea.reel for idea in stored.view.ideas]
+    return [idea.reel for idea in stored.reviewed.ideas] + [m.reel for m in stored.reviewed.more]
 
 
 def more_reviewed(
@@ -257,7 +281,12 @@ def more_reviewed(
         library=library,
         now=moment,
     )
-    return reels_ideas_vm.more_cards(page.more, now=moment), page.has_more
+    cards = reels_ideas_vm.more_cards(page.more, now=moment)
+    # RF-09: the next page's badges, read from what is stored like the first page's
+    behind = [item.reel for item in page.more]
+    cards = reels_badges_provider.with_reel_badges(tenant_id, brand_id, cards, behind, now=moment)
+    # m-25205412: «Ver más» plays the copies in R2 too
+    return reels_ideas_vm.with_stored_videos(cards, stored_videos(tenant_id, cards)), page.has_more
 
 
 # --------------------------------------------------------------------------------------
@@ -332,6 +361,20 @@ def with_badges(tenant_id: UUID, cards: Sequence[dict[str, str]]) -> list[dict[s
         logger.warning("reel analysis badges unreadable: %s: %s", type(exc).__name__, exc)
         badges = {}
     return reels_ideas_vm.with_analysis_badges(cards, badges)
+
+
+def stored_videos(tenant_id: UUID, cards: Sequence[dict[str, str]]) -> dict[tuple[str, str], UUID]:
+    """m-25205412: `(network, id)` → the analysis that keeps the card's video in R2, for
+    every card at once (`reel_analysis.stored_sources`, one query). Never raises: an
+    unreadable analysis leaves the cards on their CDN link or the network's embed."""
+    keys = [(c.get("network", ""), c.get("id", "")) for c in cards if c.get("id")]
+    if not keys:
+        return {}
+    try:
+        return reel_analysis.stored_sources(tenant_id, keys)
+    except Exception as exc:  # noqa: BLE001 — the cards still play from the CDN or the embed
+        logger.warning("stored reel videos unreadable: %s: %s", type(exc).__name__, exc)
+        return {}
 
 
 def reel_source(card: dict[str, str]) -> ReelSource:

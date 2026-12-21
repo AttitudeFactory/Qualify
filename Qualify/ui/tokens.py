@@ -27,12 +27,27 @@ PAGE_X = "var(--q-page-x)"
 SCROLL_MARGIN_TOP = "var(--q-sticky-header-height, 8rem)"
 """Measured sticky header height of the nearest page or drawer; safe before JS loads."""
 
+
+def pinned_header_js(root: str) -> str:
+    """A JS expression: the part of the page header in ``root`` (a JS expression for an
+    element, may be null) that stays pinned while the panel scrolls — the whole
+    `.q-page-header` sheet, or on a phone only its bar (m-25142793: the sheet has no box
+    there, so its rect is empty). Null when ``root`` has no page header."""
+    return (
+        "((h) => h && h.getClientRects && !h.getClientRects().length"
+        " ? h.querySelector('.q-page-head-bar') : h)"
+        f"({root}?.querySelector('.q-page-header'))"
+    )
+
+
 GAP = "var(--q-gap)"
 """Air between the floating blocks — sidebar islands, main panel, page edge."""
 
 SIDEBAR_W = "var(--q-sidebar-w)"
 SIDEBAR_ZEN_W = "var(--q-sidebar-zen-w)"
 CONTENT_MAX = "var(--q-content-max)"
+#: §11.3: a form or a wizard step never reads wider than this, however wide the panel.
+READ_MAX = "45rem"
 
 PAD_HEADER = f"1.5rem {PAGE_X} 1rem {PAGE_X}"
 """Page header block: title row + subtitle."""
@@ -44,6 +59,40 @@ PAD_BODY = f"1.25rem {PAGE_X} 2rem {PAGE_X}"
 
 PAD_EMPTY = f"4rem {PAGE_X}"
 """Empty states sit lower and centred; the extra top space is deliberate."""
+
+TAP = "var(--q-tap)"
+"""The smallest target a thumb can hit (44 px, N12 / WCAG 2.5.5): ``min_height=T.TAP``
+on a button or row a phone taps. The one value the screens' old ``_TAP``/``TAP_MIN``/
+``_TOUCH_MIN`` copies held (m-25249765)."""
+
+ASSIST_W = "var(--q-assist-w)"
+"""Width of the «Qualify te sugiere» column on a wide desktop (360 px, §11.1)."""
+
+ASSIST_PEEK_H = "var(--q-assist-peek-h)"
+"""Height of the folded suggestions sheet — the strip that opens it (52 px, §11.4)."""
+
+# ---------------------------------------------------------------------------------------
+# Text
+# ---------------------------------------------------------------------------------------
+
+TEXT_READ = "var(--q-text-read)"
+"""Font size of text the owner reads through (messages, suggestions, a piece's copy):
+14 px on a desktop, 16 px on a phone (docs/design-system.md §11.9)."""
+
+ONE_LINE: dict[str, str] = {
+    "overflow": "hidden",
+    "text_overflow": "ellipsis",
+    "white_space": "nowrap",
+}
+"""Style props that cut a text to one line with «…». Spread it: ``**T.ONE_LINE``."""
+
+CLAMP_2: dict[str, str] = {
+    "display": "-webkit-box",
+    "-webkit-line-clamp": "2",
+    "-webkit-box-orient": "vertical",
+    "overflow": "hidden",
+}
+"""Style props that cut a text to two lines with «…». Spread it: ``**T.CLAMP_2``."""
 
 # ---------------------------------------------------------------------------------------
 # Shape and elevation
@@ -166,8 +215,9 @@ def zone_line(zone: str) -> rx.Var:
 
 
 def zone_ink(zone: str) -> rx.Var:
-    """The zone's eyebrow label — step 11 so it stays readable on its own tint."""
-    return rx.color(ZONE_SCALE.get(zone, "gray"), 11)
+    """The zone's eyebrow label — step 12: on the light glass with its own tint, teal
+    step 11 measured 4.1:1, under the 4.5:1 a 12 px label needs (m-25249766)."""
+    return rx.color(ZONE_SCALE.get(zone, "gray"), 12)
 
 
 # ---------------------------------------------------------------------------------------

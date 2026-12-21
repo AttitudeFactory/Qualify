@@ -158,11 +158,34 @@ def test_no_quota_wired_never_shows_the_zero_state(on_summary) -> None:  # noqa:
 
 
 def test_crear_disables_its_button_and_offers_pedir_mas() -> None:
+    """m-25249767: in Crear «Pedir más» is the last card of «Qualify te sugiere», for
+    whichever counter is at 0 (the summary's or the parts')."""
+    from .content_generator import _create_assistant
+
     page = (_HERE / "content_generator.py").read_text(encoding="utf-8")
     assert 'CreativeState.gen_exhausted != ""' in page
-    for kind in ("videos", "previews", "creations"):
-        assert f'ask_more_block("{kind}")' in page
+    # below the column the panel is a folded sheet: the work keeps its own button there
+    assert page.count("_ask_more_phone(") == 3  # def + summary + parts' reason
+    assert '"q-ask-more-phone"' in page and "NavState.assist_closed" in page
+    css = (_HERE.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    assert ".q-ask-more-phone { display: none; }" in css
+    panel = str(_create_assistant())
+    assert "gen_exhausted" in panel and "reel_exhausted" in panel
+    assert panel.rindex("ask_more_state.request") > panel.rindex("choose_context_version")
     assert "en su lugar" not in page
+
+
+def test_crear_card_has_no_ai_mark() -> None:
+    import reflex as rx
+
+    from .ask_more_ui import ask_more_card
+
+    card = str(ask_more_card(rx.Var.create("creations")))
+    assert "LucideSparkles" not in card and 'color:"iris"' not in card
+    assert "equipo de Qualify" in card  # ASK_MORE_CARD_TEXT
+    # same lock as ask_more_block, and one load on mount (the block's), not two
+    assert "requesting" in card and "sent" in card and "disabled" in card
+    assert "onMount" not in card
 
 
 def test_configuracion_always_has_pedir_mas() -> None:

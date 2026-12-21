@@ -1,0 +1,162 @@
+{
+ "20261130-165210.json/sonnet-5@low": {
+  "dev": {
+   "n": 0,
+   "rubro_accuracy": null,
+   "rubro_per_class": {},
+   "rubro_confusion": {},
+   "pais_given": 0,
+   "pais_precision": null,
+   "pais_precision_known": null,
+   "pais_coverage": null,
+   "pais_known": 0,
+   "pais_wrong": []
+  },
+  "test": {
+   "n": 85,
+   "rubro_accuracy": 0.882,
+   "rubro_per_class": {
+    "education": {
+     "accuracy": 0.846,
+     "n": 13
+    },
+    "entertainment": {
+     "accuracy": 0.9,
+     "n": 10
+    },
+    "food_drink": {
+     "accuracy": 0.958,
+     "n": 24
+    },
+    "otro": {
+     "accuracy": 1.0,
+     "n": 6
+    },
+    "technology": {
+     "accuracy": 0.96,
+     "n": 25
+    },
+    "travel_lifestyle": {
+     "accuracy": 0.286,
+     "n": 7
+    }
+   },
+   "rubro_confusion": {
+    "technology": {
+     "technology": 24,
+     "education": 1
+    },
+    "travel_lifestyle": {
+     "education": 3,
+     "otro": 1,
+     "travel_lifestyle": 2,
+     "entertainment": 1
+    },
+    "education": {
+     "technology": 1,
+     "education": 11,
+     "otro": 1
+    },
+    "entertainment": {
+     "entertainment": 9,
+     "technology": 1
+    },
+    "otro": {
+     "otro": 6
+    },
+    "food_drink": {
+     "food_drink": 23,
+     "fitness_health": 1
+    }
+   },
+   "pais_given": 32,
+   "pais_precision": 0.969,
+   "pais_precision_known": 1.0,
+   "pais_coverage": 0.689,
+   "pais_known": 45,
+   "pais_wrong": [
+    "phone-store-caracas/tiktok:diegolesrecomienda: VE (gold -)"
+   ]
+  },
+  "all": {
+   "n": 85,
+   "rubro_accuracy": 0.882,
+   "rubro_per_class": {
+    "education": {
+     "accuracy": 0.846,
+     "n": 13
+    },
+    "entertainment": {
+     "accuracy": 0.9,
+     "n": 10
+    },
+    "food_drink": {
+     "accuracy": 0.958,
+     "n": 24
+    },
+    "otro": {
+     "accuracy": 1.0,
+     "n": 6
+    },
+    "technology": {
+     "accuracy": 0.96,
+     "n": 25
+    },
+    "travel_lifestyle": {
+     "accuracy": 0.286,
+     "n": 7
+    }
+   },
+   "rubro_confusion": {
+    "technology": {
+     "technology": 24,
+     "education": 1
+    },
+    "travel_lifestyle": {
+     "education": 3,
+     "otro": 1,
+     "travel_lifestyle": 2,
+     "entertainment": 1
+    },
+    "education": {
+     "technology": 1,
+     "education": 11,
+     "otro": 1
+    },
+    "entertainment": {
+     "entertainment": 9,
+     "technology": 1
+    },
+    "otro": {
+     "otro": 6
+    },
+    "food_drink": {
+     "food_drink": 23,
+     "fitness_health": 1
+    }
+   },
+   "pais_given": 32,
+   "pais_precision": 0.969,
+   "pais_precision_known": 1.0,
+   "pais_coverage": 0.689,
+   "pais_known": 45,
+   "pais_wrong": [
+    "phone-store-caracas/tiktok:diegolesrecomienda: VE (gold -)"
+   ]
+  },
+  "fit": {
+   "dev": {
+    "precision": 0.246,
+    "recall": 1.0,
+    "traps": "52/52",
+    "kind": null
+   },
+   "test": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "traps": "0/54",
+    "kind": 0.918
+   }
+  }
+ }
+}

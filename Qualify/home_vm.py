@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from qualify_api.home import HomeCounts
 
+from .clarity_vm import es_int
 from .nav_url import WHATSAPP_CHATS_HREF
 
 # Destinations. A query names the filter the list opens with (N11); the receiving
@@ -73,6 +74,11 @@ class WeekStatVM:
     value: int
     hint: str
     href: str
+    #: `value` with the thousands dot («1.171»), what the card prints.
+    value_label: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "value_label", es_int(self.value))
 
 
 @dataclass(frozen=True)
@@ -238,7 +244,8 @@ def _first_steps(
 
 
 def _messages_hint(counts: HomeCounts) -> str:
-    return f"{counts.messages_week_dm} por Instagram · {counts.messages_week_whatsapp} por WhatsApp"
+    dm, whatsapp = es_int(counts.messages_week_dm), es_int(counts.messages_week_whatsapp)
+    return f"{dm} por Instagram · {whatsapp} por WhatsApp"
 
 
 def _week(counts: HomeCounts) -> list[WeekStatVM]:

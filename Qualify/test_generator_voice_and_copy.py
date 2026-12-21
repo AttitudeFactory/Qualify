@@ -151,7 +151,12 @@ def test_the_flag_shows_on_the_form_and_sends_to_the_brand_kit() -> None:
     assert "kit_voice_missing" in str(generator_page())
     flag = str(_voice_flag())
     assert "Preparar mi voz" in flag and "no tiene su voz" in flag
-    assert CreativeState.configure_voice.fn(CreativeState()) is not None  # rx.redirect
+    from .brand_kit_editor import VOICE_SECTION
+    from .catalog_vm import return_path_from_query
+
+    redirect = str(CreativeState.configure_voice.fn(CreativeState()))
+    assert f"/brand/kit?seccion={VOICE_SECTION}&volver=/create" in redirect
+    assert return_path_from_query({"volver": "/create"}) == "/create"  # survives the check
 
 
 # --------------------------------------------------------------------------------------
@@ -162,11 +167,12 @@ def test_the_flag_shows_on_the_form_and_sends_to_the_brand_kit() -> None:
 def test_generar_prints_the_prompt_it_sends() -> None:
     """§ 2026-10-08: no «¿Todo listo?» step any more — Generar itself prints the prompt
     (`preview_prompt`) right before the draft is created."""
-    import inspect
+    from .test_clip_avatar_track import _generar_order
 
-    source = inspect.getsource(CreativeState.submit_generator_form.fn)
-    assert "CreativeState.preview_prompt" in source
-    assert source.index("preview_prompt") < source.index("_create_draft(form")
+    # the plain brief and the one with avatars (`submit_clip_blocks_brief`): the same order
+    for with_avatar in (False, True):
+        order = _generar_order(with_avatar=with_avatar)
+        assert order == ["preview_prompt", "create"]
 
 
 def test_the_preview_renders_the_brief_generar_would_send(
@@ -501,7 +507,11 @@ def test_review_says_why_a_template_cannot_be_made(
 def test_generar_checks_the_template_before_creating_anything() -> None:
     """§ 2026-10-08: the template check moved from «¿Todo listo?» into Generar, before
     the draft exists — with what the piece really has."""
-    import inspect
+    from .test_clip_avatar_track import _generar_blocked_by_template
+
+    # a template the router cannot make stops Generar before anything is created (the
+    # avatars' path is a Clip's, never a template's: the check is the same call before both)
+    assert _generar_blocked_by_template() == []
 
     state = CreativeState()
     state.choose_category("template")
@@ -510,8 +520,6 @@ def test_generar_checks_the_template_before_creating_anything() -> None:
     form = state._template_form()
     assert form["product_keys"] == ["uploads/t/a.jpg"]
     assert form["content_format"] == state.effective_format
-    source = inspect.getsource(CreativeState.submit_generator_form.fn)
-    assert source.index("_template_blocker") < source.index("_create_draft(form")
 
 
 def test_a_template_still_is_published_as_what_it_is() -> None:
@@ -2314,19 +2322,18 @@ def test_the_version_cards_read_in_spanish_on_one_column() -> None:
         ENHANCE_LABEL,
         ENHANCE_PICK_TITLE,
         ENHANCE_RESTORE_LABEL,
+        ENHANCE_USE_LABEL,
         _context_ai_tools,
+        _context_suggestions,
     )
 
-    rendered = str(_context_ai_tools())
-    for text in (
-        ENHANCE_LABEL,
-        ENHANCE_HINT,
-        ENHANCE_PICK_TITLE,
-        ENHANCE_AGAIN_LABEL,
-        ENHANCE_RESTORE_LABEL,
-    ):
+    # m-25249767: the versions live in «Qualify te sugiere»; the field keeps the way back
+    rendered = str(_context_suggestions())
+    for text in (ENHANCE_LABEL, ENHANCE_HINT, ENHANCE_PICK_TITLE, ENHANCE_AGAIN_LABEL):
         assert text in rendered or json.dumps(text) in rendered, text
-    assert "radiogroup" in rendered and "No gasta creaciones" in ENHANCE_HINT
+    assert ENHANCE_USE_LABEL in rendered or json.dumps(ENHANCE_USE_LABEL) in rendered
+    assert ENHANCE_RESTORE_LABEL in str(_context_ai_tools())
+    assert "No gasta creaciones" in ENHANCE_HINT
     # UX review: no promised count, the new button name, a polite live region
     assert "tres" not in ENHANCE_HINT and ENHANCE_AGAIN_LABEL == "Ver otras versiones"
     assert "polite" in rendered and "context_text_edited" in rendered
@@ -2450,11 +2457,12 @@ def test_the_piece_review_says_etiquetas_not_hashtags() -> None:
 
 
 def test_the_tag_suggestions_agree_with_etiquetas() -> None:
-    """CREAR-7 UX review: the suggestions block speaks of «etiquetas» in the feminine."""
-    from .creative_pages import _ai_hashtags
+    """CREAR-7 UX review: the suggestions card speaks of «etiquetas» in the feminine."""
+    from .creative_pages import draft_assistant
 
-    rendered = str(_ai_hashtags())
-    assert "Sugeridas para tu texto" in rendered
+    rendered = str(draft_assistant())
+    assert "Etiquetas para tu texto" in rendered
+    assert "Sugeridas para tu texto" not in rendered and "Sugerir con IA" not in rendered
     assert "Sugeridos" not in rendered
     assert "de nicho" not in rendered and "La IA" not in rendered
     # m-25032581 (UX review): the group heading speaks like the explanation above it
@@ -2465,9 +2473,9 @@ def test_the_tag_suggestions_agree_with_etiquetas() -> None:
 def test_each_ai_idea_opens_its_reason_by_touch_and_keyboard() -> None:
     """m-25032581 (UX review): the reason is not only a `title` (never shown on a phone):
     a real button next to each chip, with an accessible name, opens it in a popover."""
-    from .creative_pages import _ai_hashtags
+    from .creative_pages import draft_assistant
 
-    rendered = str(_ai_hashtags())
+    rendered = str(draft_assistant())
     assert 'className:"q-rv-chip-why",type:"button"' in rendered
     assert "Por qu\\u00e9 te sugerimos #" in rendered  # the compiled JS escapes «é»
     assert "RadixThemesPopover.Trigger" in rendered
@@ -2490,13 +2498,15 @@ def test_the_way_back_outlives_the_cards_and_the_notice_does_not() -> None:
     """Re-review: «Volver a mi texto» hangs on the original alone (it stays after an
     edit hides the cards); the added-data notice names «estas versiones», so it hides
     with them."""
-    from .content_generator import _context_ai_tools, _context_versions
+    from .content_generator import _context_ai_tools, _context_suggestions
 
-    assert "Volver a mi texto" not in str(_context_versions())
+    panel = str(_context_suggestions())
+    assert "Volver a mi texto" not in panel
     rendered = str(_context_ai_tools())
     assert "Volver a mi texto" in rendered and "context_before_enhance" in rendered
-    note = rendered.index("context_enhance_note")
-    assert "context_text_edited" in rendered[max(0, note - 600) : note + 600]
+    # the note sits among the cards, which hide once the text is edited
+    note = panel.index("context_enhance_note")
+    assert "context_text_edited" in panel[:note]
 
 
 def test_the_scene_field_says_the_image_carries_no_writing() -> None:
@@ -2514,12 +2524,14 @@ def test_the_scene_field_says_the_image_carries_no_writing() -> None:
     assert "sosteniendo el vaso a la altura del pecho, de frente, con el local" in rendered
 
 
-def test_volver_a_mi_texto_sits_above_the_cards() -> None:
-    """UX review: right under the field, so it is in view after a card is chosen."""
-    from .content_generator import ENHANCE_RESTORE_LABEL, _context_ai_tools
+def test_volver_a_mi_texto_sits_under_the_field() -> None:
+    """UX review: right under the field, so it is in view after a card is chosen; the
+    cards themselves are in the panel since m-25249767."""
+    from .content_generator import ENHANCE_RESTORE_LABEL, _section_topic
 
-    rendered = str(_context_ai_tools())
-    assert rendered.index(ENHANCE_RESTORE_LABEL) < rendered.index("radiogroup")
+    rendered = str(_section_topic())
+    assert rendered.index("q-context-field") < rendered.index(ENHANCE_RESTORE_LABEL)
+    assert "choose_context_version" not in rendered
 
 
 async def test_no_surviving_version_keeps_the_text_and_remembers_the_rejected(

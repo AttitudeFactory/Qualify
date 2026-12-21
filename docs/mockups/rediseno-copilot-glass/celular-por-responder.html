@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qualify · Por responder</title>
+<!-- Maqueta estática, celular 375 px (docs/design-system.md §11.4). NO es código de la app.
+     Dos estados de la misma pantalla: hoja plegada y hoja abierta a media altura. Toca la franja
+     «Qualify te sugiere» para plegar o abrir. Textos y personas de ejemplo. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="phones">
+  <div class="phone-wrap"><div class="phone"><div class="ground">
+      <main class="work" aria-labelledby="h1-a">
+        <header class="head" style="flex-direction:column; gap:4px">
+          <div style="display:flex; width:100%; align-items:center; gap:8px"><a class="back" href="#"><span data-i="left"></span>Por responder</a><span style="flex:1"></span><button class="icon-btn" aria-label="Cambiar a modo claro"><span data-i="sun"></span></button></div>
+          <h1 id="h1-a" style="font-size:20px">Laura M. <span class="badge ig" style="vertical-align:middle">Instagram</span></h1>
+          <span class="muted small">Te escribió hace 12 min · Espera tu respuesta</span>
+        </header>
+        <div class="body">
+          <div class="bubble in">Hola! ¿Hasta qué hora atienden hoy? ¿Sigue el 2x1?</div>
+          <div class="field" style="margin-top:8px"><label for="r-a">Tu respuesta</label>
+            <div class="replybox"><textarea id="r-a" class="input" placeholder="Por ejemplo: Hoy atendemos hasta las 10 p. m."></textarea><button class="btn solid" style="min-height:44px" aria-label="Enviar"><span data-i="send" data-s="16"></span></button></div>
+            <span class="help">Sale cuando tocas «Enviar». Nada se envía solo.</span></div>
+        </div>
+      </main><nav class="bbar" aria-label="Accesos rápidos"><a href="#"><span data-i="house"></span>Inicio</a><a href="#" aria-current="page"><span data-i="msg"></span>Por<br>responder<span class="count">3</span></a><a href="#"><span data-i="wand"></span>Crear</a><a href="#"><span data-i="cal"></span>Tu<br>semana</a><button aria-expanded="false" aria-label="Más: 2 publicaciones por aprobar"><span data-i="menu"></span>Más</button></nav><section class="sheet" style="bottom:76px" aria-label="Sugerencias de Qualify">
+        <div class="grab" aria-hidden="true"></div>
+        <button class="peek" aria-expanded="false"><span class="spark" data-i="spark"></span>Qualify te sugiere · 1 respuesta<span class="chev" data-i="up"></span></button>
+        <div class="assist-body"><div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Respuesta sugerida</span><div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m. y sí, el 2x1 sigue los martes. ¿Te guardamos un Combo Vecino?</div><button class="btn soft wide">Usar esta respuesta</button><button class="btn ghost wide">Otra sugerencia</button></div>
+          <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Lo que notamos</span><p>Pregunta por el 2x1: puede querer comprar hoy.</p></div></div>
+      </section>
+    </div></div><p class="phone-cap">Hoja plegada sobre la barra inferior; «Por responder» encendido en la barra (N1). El cuadro de respuesta queda a la vista.</p></div>
+  <div class="phone-wrap"><div class="phone"><div class="ground">
+      <main class="work" aria-labelledby="h1-b">
+        <header class="head" style="flex-direction:column; gap:4px">
+          <div style="display:flex; width:100%; align-items:center; gap:8px"><a class="back" href="#"><span data-i="left"></span>Por responder</a><span style="flex:1"></span><button class="icon-btn" aria-label="Cambiar a modo claro"><span data-i="sun"></span></button></div>
+          <h1 id="h1-b" style="font-size:20px">Laura M. <span class="badge ig" style="vertical-align:middle">Instagram</span></h1>
+          <span class="muted small">Te escribió hace 12 min · Espera tu respuesta</span>
+        </header>
+        <div class="body">
+          <div class="bubble in">Hola! ¿Hasta qué hora atienden hoy? ¿Sigue el 2x1?</div>
+          <div class="field" style="margin-top:8px"><label for="r-b">Tu respuesta</label>
+            <div class="replybox"><textarea id="r-b" class="input" placeholder="Por ejemplo: Hoy atendemos hasta las 10 p. m."></textarea><button class="btn solid" style="min-height:44px" aria-label="Enviar"><span data-i="send" data-s="16"></span></button></div>
+            <span class="help">Sale cuando tocas «Enviar». Nada se envía solo.</span></div>
+        </div>
+      </main><nav class="bbar" aria-label="Accesos rápidos"><a href="#"><span data-i="house"></span>Inicio</a><a href="#" aria-current="page"><span data-i="msg"></span>Por<br>responder<span class="count">3</span></a><a href="#"><span data-i="wand"></span>Crear</a><a href="#"><span data-i="cal"></span>Tu<br>semana</a><button aria-expanded="false" aria-label="Más: 2 publicaciones por aprobar"><span data-i="menu"></span>Más</button></nav><section class="sheet open" style="bottom:76px" aria-label="Sugerencias de Qualify">
+        <div class="grab" aria-hidden="true"></div>
+        <button class="peek" aria-expanded="false"><span class="spark" data-i="spark"></span>Qualify te sugiere · 1 respuesta<span class="chev" data-i="up"></span></button>
+        <div class="assist-body"><div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Respuesta sugerida</span><div class="bubble">¡Hola, Laura! Hoy atendemos hasta las 10 p. m. y sí, el 2x1 sigue los martes. ¿Te guardamos un Combo Vecino?</div><button class="btn soft wide">Usar esta respuesta</button><button class="btn ghost wide">Otra sugerencia</button></div>
+          <div class="sugg"><span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Lo que notamos</span><p>Pregunta por el 2x1: puede querer comprar hoy.</p></div></div>
+      </section>
+    </div></div><p class="phone-cap">Hoja abierta: el mensaje de Laura y el cuadro siguen arriba. «Usar esta respuesta» la pone en el cuadro, pliega la hoja y lleva el foco al cuadro; enviar lo haces tú.</p></div>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>

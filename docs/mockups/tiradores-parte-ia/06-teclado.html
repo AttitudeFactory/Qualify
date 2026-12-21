@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m-25205615 · 6 · Teclado y lector de pantalla — Tiradores de la parte con IA</title>
+<link rel="stylesheet" href="../editor-unico/editor-unico.css">
+<link rel="stylesheet" href="../referencias/referencias.css">
+<link rel="stylesheet" href="tiradores.css">
+</head>
+<body>
+<main class="mk">
+<h1 class="mk-title">m-25205615 · Tiradores de segundos de la parte con IA (D9) — 6 · Teclado y lector de pantalla</h1>
+<p class="mk-sub">Mockup para firmar. Es interactivo: elige la parte con IA, arrastra sus barras o usa el teclado. Celular (375 px) a la izquierda o arriba; escritorio al lado o abajo.</p>
+<nav class="mk-nav" aria-label="Pantallas">
+  <a href="index.html">Inicio</a>
+  <a href="01-antes-de-crear.html">1 · Antes de crear</a>
+  <a href="02-menos-de-4.html">2 · Menos de 4 s</a>
+  <a href="03-topes.html">3 · Los topes</a>
+  <a href="04-despues-de-crear.html">4 · Después de crear</a>
+  <a href="05-uniones.html">5 · Uniones y fundidos</a>
+  <a href="06-teclado.html" aria-current="page">6 · Teclado y lector de pantalla</a>
+  <a href="07-referencias.html">7 · Referencias plegadas y desplegadas</a>
+  <a href="08-correr-tramo.html">8 · Correr el tramo que se usa</a>
+</nav>
+<div class="mk-signed">
+  <span><b>Firmado por Deivid (2026-12-18).</b> 3. Con teclado, el cambio de una unión cuenta al salir del tirador (al perder el foco), no con cada flecha.</span>
+  <span>Descartado: <del>Cuenta con cada flecha.</del></span>
+</div>
+<div class="mk-signed">
+  <span><b>Firmado por Deivid (2026-12-18).</b> 4. Correr el tramo con teclado: un control deslizante en el panel («Tramo que se usa») y los botones «← ½ s / ½ s →».</span>
+</div>
+<section class="mk-scene">
+  <h2>Los tiradores son controles deslizantes</h2>
+  <p class="mk-note wide">Llega con Tab al tirador. ←/↓ y →/↑ cambian 1 s antes de crear y ½ s después; Inicio y Fin van al mínimo y al máximo; Escape suelta la parte. Si una unión deja de caber se ve «Corte» al momento, pero cuenta al salir del tirador. El panel repite lo mismo con «− 1 s / + 1 s» (o «− ½ s / + ½ s» al recortar). Prueba las uniones aquí con la pantalla 5.</p>
+  <div class="mk-row">
+    <div class="mk-col"><span class="mk-cap">Celular · 375 px</span><div data-scene="teclado" data-device="phone"></div></div>
+    <div class="mk-col"><span class="mk-cap">Escritorio</span><div data-scene="teclado" data-device="desk"></div></div>
+  </div>
+</section>
+<section class="mk-scene">
+  <h2>Lo que dice cada control</h2>
+  <table class="mk-table">
+    <thead><tr><th>Momento</th><th>Nombre (<code>aria-label</code>)</th><th>Valor (<code>aria-valuetext</code>)</th><th>Teclas</th></tr></thead>
+    <tbody>
+      <tr><td>Sin crear, tirador de final</td><td>«Cuánto dura la parte con IA 1 (tirador de final)»</td><td>«3 s, de 0:04 a 0:07 de tu video»</td><td>→/↑ +1 s · ←/↓ −1 s · Inicio 1 s · Fin 10 s (o lo que quepa)</td></tr>
+      <tr><td>Sin crear, tirador de inicio</td><td>«Cuánto dura la parte con IA 1 (tirador de inicio)»</td><td>igual que el de final</td><td>igual: →/↑ alarga, ←/↓ acorta (el valor son los segundos, no el lugar)</td></tr>
+      <tr><td>Creada, inicio</td><td>«Dónde empieza lo que usas de la parte con IA 1»</td><td>«Empieza en el segundo 1 de la parte hecha; usas 2 s de 4 s»</td><td>→/↑ +½ s · ←/↓ −½ s · Inicio 0 · Fin 1 s antes del final</td></tr>
+      <tr><td>Creada, final</td><td>«Dónde termina lo que usas de la parte con IA 1»</td><td>«Termina en el segundo 3 de la parte hecha; usas 2 s de 4 s»</td><td>→/↑ +½ s · ←/↓ −½ s · Fin: final de lo creado</td></tr>
+      <tr><td>Creada, tramo (panel, nuevo)</td><td>«Tramo que se usa de la parte con IA 1»</td><td>«Usas de 0:01 a 0:03 de lo creado»</td><td>→/↑ corre ½ s más tarde · ←/↓ ½ s antes · Inicio: desde 0:00 · Fin: hasta el final de lo creado. No cambia cuánto dura. Botones: «← ½ s / ½ s →»</td></tr>
+    </tbody>
+  </table>
+  <p class="mk-note wide">Ayudas, una sola vez cada una, en un <code>span</code> oculto señalado con <code>aria-describedby</code>: «Usa las flechas para cambiar los segundos.» y «Usa las flechas para correr el tramo que se usa. No cambia cuánto dura.» Cada cambio se anuncia una vez en la línea <code>role="status"</code>. Una unión que pasa a «Corte» se anuncia al salir del tirador (firmado, respuesta 3). El globo es <code>aria-hidden</code>. La parte se sigue moviendo de lugar como hoy: con el foco en el bloque, ←/→ (§5.10).</p>
+</section>
+</main>
+<script src="tiradores.js"></script>
+</body>
+</html>

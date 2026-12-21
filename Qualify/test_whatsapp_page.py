@@ -155,8 +155,8 @@ def test_vms_are_frozen_and_carry_strings_only() -> None:
 
 def test_number_vm_preformats_dates_with_fallbacks() -> None:
     vm = _number()
-    assert vm.last_health_checked_at == "14 Oct 2026, 09:30"
-    assert vm.last_synced_at == "14 Oct 2026, 09:31"
+    assert vm.last_health_checked_at == "14 oct 2026, 09:30"
+    assert vm.last_synced_at == "14 oct 2026, 09:31"
     assert vm.last_inbound_at == NO_INBOUND
     never = _number(last_health_checked_at=None)
     assert never.last_health_checked_at == NEVER_CHECKED
@@ -680,7 +680,7 @@ def test_the_strips_fit_a_phone() -> None:
     block = source[start : source.index("\n\n\n", start)]
     assert "_PHONE_ONLY" in block and "_DESKTOP_ONLY" in block
     assert "def tab_strip(" not in source  # m-25029799: one section, no section strip
-    assert '_TAP = {"min_height": "44px"}' in source
+    assert '_TAP = {"min_height": T.TAP}' in source
 
 
 @pytest.mark.parametrize(

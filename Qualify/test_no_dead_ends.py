@@ -14,10 +14,20 @@ _APP = Path(__file__).parent
 # state on the same screen, so a button inside it would duplicate it.
 #   - stock search: the search box above IS the action («Busca una imagen…»);
 #   - QR codes: the «Crear código» form sits directly above the empty list;
-#   - the design guide (`styleguide_page.py`) and the primitive itself.
+#   - the design guide (`styleguide_page.py`) and the primitive itself;
+#   - «Qualify te sugiere» on a Crear step without the text field (m-25249767): a compact
+#     empty state that only says what will appear (§11.7); the work beside it is the way.
+#     Same in Por responder: with no chat open the chat list beside it is the way; when the
+#     chat can't be answered, the chat's own notice («Volver a conectar») is (§11.12-d).
+#   - Inicio without Instagram: the pending «Conecta tu Instagram…» step sits right above and
+#     opens the same place (§11.12-j).
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("whatsapp_page.py", "Aún no tienes códigos QR"),
+        ("content_generator.py", "ENHANCE_IDLE_TITLE"),
+        ("conversations_page.py", "SUGGEST_PICK_TITLE"),
+        ("conversations_page.py", "SUGGEST_LOCKED_TITLE"),
+        ("home_page.py", "Conecta tu Instagram para ver esto"),
     }
 )
 _SKIP_FILES = frozenset({"styleguide_page.py"})

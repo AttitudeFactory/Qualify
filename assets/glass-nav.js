@@ -6,7 +6,8 @@
  * `Qualify/ui/layout.py`'s vertical islands. The styles live in assets/qualify.css,
  * "Liquid glass menu"; this file only measures rows and moves two elements:
  *
- *   - `.q-glass-blob`, ONE PER ISLAND, appended to the island itself. It has to be a
+ *   - `.q-glass-blob`, ONE PER ISLAND, appended to the island itself. Since m-25249766
+ *     the menu is a single island, so in practice one capsule per menu. It has to be a
  *     child of its island: `backdrop-filter` makes every island a stacking context, so
  *     a capsule outside could only paint over a whole island or under it, never
  *     between the island's fill and its rows. Crossing islands hands over: the old
@@ -170,7 +171,9 @@
   function showLabel(row, token) {
     if (token !== sequence) return;
     var nav = navOf(row);
-    if (!nav || !nav.classList.contains('q-zen') || coarsePointer) return;
+    // Collapsed = zen, or the 72 px rail an open suggestions column forces at 900–1279 px
+    // (m-25249766, no `.q-zen` class then): read the width, not the class.
+    if (!nav || !(nav.classList.contains('q-zen') || nav.offsetWidth < 120) || coarsePointer) return;
     var text = row.getAttribute('data-label') || row.textContent.trim();
     if (!text) return;
     var el = ensureLabel();
@@ -360,12 +363,19 @@
       var height = 0;
       scope.querySelectorAll(selector).forEach(function (head) {
         if (head.closest(scopeSelector) !== scope) return;
-        active.add(head);
-        if (!watched.has(head)) {
-          watched.add(head);
-          if (resize) resize.observe(head);
-        }
-        if (head.getClientRects().length) height += head.getBoundingClientRect().height;
+        // m-25142793: on a phone the page header's sheet has no box (`display:
+        // contents`) and only its bar is pinned — that is what covers the content.
+        var bar = head.getClientRects().length ? null : head.querySelector('.q-page-head-bar');
+        [head, bar].forEach(function (node) {
+          if (!node) return;
+          active.add(node);
+          if (!watched.has(node)) {
+            watched.add(node);
+            if (resize) resize.observe(node);
+          }
+        });
+        var pinned = bar || head;
+        if (pinned.getClientRects().length) height += pinned.getBoundingClientRect().height;
       });
       if (height > 0) scope.style.setProperty('--q-sticky-header-height', Math.ceil(height) + 'px');
       else scope.style.removeProperty('--q-sticky-header-height');

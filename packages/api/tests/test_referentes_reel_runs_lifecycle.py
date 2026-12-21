@@ -244,6 +244,10 @@ def test_an_interrupted_read_releases_the_run_and_the_account_and_keeps_its_stat
     assert account.status == ACCOUNT_OK and account.page1_at is None  # nothing faked
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="os.kill(SIGTERM) on Windows terminates the process: it would end the pytest run",
+)
 def test_a_stop_during_the_claude_check_releases_at_once_and_keeps_the_answer() -> None:
     """Review of R8: a SIGTERM while Claude answers. The run goes back to the queue AT
     ONCE (not after the call in flight, which could outlive the grace period), and the

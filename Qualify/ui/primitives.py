@@ -14,16 +14,27 @@ it. The rules, in short (full text in docs/design-system.md §5):
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 import reflex as rx
+from reflex_components_core.react_router.dom import ReactRouterLink
 
 from . import tokens as T
+from .state import NavState
 
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
+
+
+def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -> rx.Component:
+    """A link that looks like a button, as ONE element: a button inside a link is two tab
+    stops and invalid HTML. Uses react-router's own link (client-side navigation) rather
+    than `rx.link`, so no Radix link colour, underline or hover leaks into the button."""
+    return rx.button(ReactRouterLink.create(*children, to=href), as_child=True, **button_props)
+
 
 # ---------------------------------------------------------------------------------------
 # Surfaces
@@ -78,19 +89,43 @@ def stat_card(
             class_name="q-nums",
             line_height="1.2",
         ),
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint is not None else []),
+        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
         padding="1rem 1.25rem",
     )
 
 
-def kv(label: str, value: rx.Var | str, mono: bool = False) -> rx.Component:
-    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys."""
+def kv(label: str, value: rx.Var | str, mono: bool = False, stack: bool = False) -> rx.Component:
+    """A label/value pair for detail panels. ``mono`` for identifiers, handles, keys.
+    ``stack`` puts the label above the value below the ``sm`` breakpoint (a long value)."""
+    if stack:
+        return rx.flex(
+            _kv_label(label),
+            _kv_value(value, mono),
+            direction={"initial": "column", "sm": "row"},
+            align={"initial": "start", "sm": "baseline"},
+            spacing={"initial": "1", "sm": "3"},
+            width="100%",
+        )
     return rx.hstack(
-        rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        rx.text(value, size="2", class_name="q-mono" if mono else ""),
+        _kv_label(label),
+        _kv_value(value, mono),
         align="baseline",
         spacing="3",
         width="100%",
+    )
+
+
+def _kv_label(label: str) -> rx.Component:
+    return rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem", flex_shrink="0")
+
+
+def _kv_value(value: rx.Var | str, mono: bool) -> rx.Component:
+    return rx.text(
+        value,
+        size="2",
+        class_name="q-mono" if mono else "",
+        min_width="0",
+        overflow_wrap="anywhere",
     )
 
 
@@ -118,9 +153,21 @@ def status_dot(tone: str = "neutral", size: str = "8px") -> rx.Component:
     )
 
 
-def signal_pill(label: str | rx.Var, tone: str = "neutral", size: str = "1") -> rx.Component:
+def signal_pill(
+    label: str | rx.Var, tone: str | rx.Var[str] = "neutral", size: str = "1"
+) -> rx.Component:
     """The product's status unit: dot + word in a soft badge. Used for connection
-    health, publish attempts, sentiment, sync state — anything with a lifecycle."""
+    health, publish attempts, sentiment, sync state — anything with a lifecycle.
+
+    ``tone`` may be a Var (a VM decides it per row): the pill is then matched over the
+    known tones at build time, anything else neutral (m-25249765 — it replaced six
+    private `tone_pill`/`_pill` copies)."""
+    if isinstance(tone, rx.Var):
+        return rx.match(
+            tone,
+            *[(t, signal_pill(label, t, size)) for t in T.TONE_SCALE if t != "neutral"],
+            signal_pill(label, "neutral", size),
+        )
     return rx.badge(
         status_dot(tone),
         label,
@@ -203,12 +250,14 @@ def removable_pill(
     suggested: bool = False,
     remove_label: str = "Quitar",
     size: str = "2",
+    remove_target: str | None = None,
 ) -> rx.Component:
     """A value the operator curates — a hashtag, a banned word, an uploaded file — with
     its ✕. ``surface`` gray like a `tag` (it is a value, not a state); ``suggested=True``
     turns it ``soft`` accent for a value the product proposed and the operator has not
     typed. Never a tone: a pill that could be removed is not a verdict. ``icon`` is a
-    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning)."""
+    fixed lucide icon; ``leading`` is any component (e.g. a conditional warning).
+    ``remove_target`` (e.g. ``T.TAP``) makes the ✕ a thumb-sized square on a phone."""
     children: list = []
     if icon:
         children.append(rx.icon(icon, size=12))
@@ -231,6 +280,15 @@ def removable_pill(
             color="inherit",
             cursor="pointer",
             flex_shrink="0",
+            **(
+                {
+                    "min_width": remove_target,
+                    "min_height": remove_target,
+                    "justify_content": "center",
+                }
+                if remove_target
+                else {}
+            ),
         )
     )
     look = {"variant": "soft"} if suggested else {"variant": "surface", "color_scheme": "gray"}
@@ -238,7 +296,6 @@ def removable_pill(
         *children,
         size=size,
         radius="full",
-        gap="1",
         align_items="center",
         max_width="100%",
         **look,
@@ -256,16 +313,29 @@ def pill_editor(
     add_label: str = "Agregar",
     empty_hint: str = "",
     show_items: bool = True,
+    remove_label: str = "Quitar",
+    size: str = "2",
 ) -> rx.Component:
     """A list the operator builds one value at a time: the values as `removable_pill`s,
     and an input that adds one on Enter, on "+" or on leaving it (so a typed value is
     never lost by clicking elsewhere). ``on_remove`` gets the pill's index.
     ``show_items=False`` leaves only the input, for a flow that lists and edits the
-    values on a later screen (the Brand Kit's ¿Todo correcto?)."""
+    values on a later screen (the Brand Kit's ¿Todo correcto?). Each ✕ is named
+    ``remove_label`` + the value («Quitar cocina»), so a screen reader tells them apart.
+    ``size="3"`` is the phone form's: the box, the "+" and every ✕ at 44 px."""
+    tap = {"min_height": T.TAP} if size == "3" else {}
     pills = rx.flex(
-        rx.foreach(items, lambda item, index: removable_pill(item, on_remove(index))),
+        rx.foreach(
+            items,
+            lambda item, index: removable_pill(
+                item,
+                on_remove(index),
+                remove_label=remove_label + " " + item,
+                remove_target=T.TAP if size == "3" else None,
+            ),
+        ),
         wrap="wrap",
-        gap="2",
+        spacing="2",
         width="100%",
     )
     listed = rx.cond(
@@ -283,15 +353,17 @@ def pill_editor(
                     on_blur=on_add,
                     placeholder=placeholder,
                     width="100%",
-                    size="2",
+                    size=size,
+                    **tap,
                 ),
                 rx.icon_button(
                     rx.icon("plus", size=T.ICON_SM),
                     type="submit",
                     variant="soft",
                     color_scheme="gray",
-                    size="2",
+                    size=size,
                     aria_label=add_label,
+                    **({"min_width": T.TAP} | tap if tap else {}),
                 ),
                 spacing="2",
                 width="100%",
@@ -365,18 +437,57 @@ def callout(
     )
 
 
+def retry_callout(
+    message: str | rx.Var, on_retry: Any, *, session_lost: rx.Var | None = None
+) -> rx.Component:
+    """A failed load with its way out: the error and «Reintentar» (or «Iniciar sesión» when
+    the session is gone), so a screen never ends in an error without a button."""
+    retry = rx.button(
+        rx.icon("refresh-cw", size=T.ICON_MD),
+        "Reintentar",
+        on_click=on_retry,
+        variant="soft",
+        size="3",
+        min_height="44px",
+    )
+    if session_lost is not None:
+        retry = rx.cond(
+            session_lost,
+            button_link(
+                rx.icon("log-in", size=T.ICON_MD),
+                "Iniciar sesión",
+                href="/login",
+                size="3",
+                min_height="44px",
+            ),
+            retry,
+        )
+    return rx.vstack(
+        callout(message, "error"), retry, spacing="3", align_items="start", width="100%"
+    )
+
+
 def empty_state(
     icon: str,
     title: str,
     description: str,
     action: rx.Component | None = None,
+    *,
+    compact: bool = False,
 ) -> rx.Component:
     """Centred invitation to act: what is missing, why, and (optionally) the one button
-    that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step."""
+    that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step.
+    ``compact`` (§11.7) is the suggestions panel's: smaller icon and title (an h3 under
+    the panel's h2), little padding, and never a `solid` action (§11.6)."""
     return rx.center(
         rx.vstack(
-            rx.icon(icon, size=T.ICON_LG, color=T.TEXT_FAINT),
-            rx.heading(title, size="5", as_="h2"),
+            rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
+            rx.heading(
+                title,
+                size="3" if compact else "5",
+                as_="h3" if compact else "h2",
+                text_align="center",
+            ),
             rx.text(
                 description,
                 size="2",
@@ -385,10 +496,10 @@ def empty_state(
                 max_width="440px",
             ),
             *([action] if action is not None else []),
-            spacing="3",
+            spacing="2" if compact else "3",
             align="center",
         ),
-        padding=T.PAD_EMPTY,
+        padding="1.5rem 1rem" if compact else T.PAD_EMPTY,
         width="100%",
         class_name="q-empty",  # the icon pops in (assets/qualify.css)
     )
@@ -528,7 +639,9 @@ def sort_handle(
 
 #: `orbit_menu`'s limits (spec `docs/ux-whatsapp-menu-orbit.md` §7).
 ORBIT_MIN_ITEMS = 2
-ORBIT_MAX_ITEMS = 6
+#: 7 since «Avatar» joined «Agregar» (m-25112921): Foto o video, Texto, Efecto, Pedir una
+#: idea, Avatar, Parte con IA and Mostrar a la IA.
+ORBIT_MAX_ITEMS = 7
 ORBIT_MAX_TEXT = 16
 #: Where the focus goes back when a flow an option opened is closed (`focus_orbit`).
 ORBIT_FOCUS_SCRIPT = (
@@ -553,6 +666,10 @@ class OrbitItem:
     on_select: Any
     disabled: Any = False
     shown: Any = True
+    #: m-25112921: a word after the text («Próximamente»), a `str` or a `Var[str]` that may
+    #: be "" — drawn muted and part of the option's accessible name («Avatar · Próximamente»).
+    #: "" (the default) draws nothing: the pill is exactly as before.
+    note: Any = ""
 
 
 def orbit_menu(
@@ -634,6 +751,13 @@ def _orbit_shown(shown: Any, pill: rx.Component) -> rx.Component:
     return pill if shown is True else rx.cond(shown, pill)
 
 
+def _orbit_note(item: OrbitItem) -> list[rx.Component]:
+    """The word after an option's text (`OrbitItem.note`), muted; none for a plain pill."""
+    if isinstance(item.note, str) and not item.note:
+        return []
+    return [rx.cond(item.note != "", rx.text(item.note, size="1", color=T.TEXT_MUTED))]
+
+
 def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
     return [
         rx.menu.item(
@@ -642,10 +766,23 @@ def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
                 class_name="q-orbit-dot",
             ),
             rx.text(item.text, size="2", weight="medium"),
+            *_orbit_note(item),
             on_click=item.on_select,
             disabled=item.disabled,
             class_name="q-orbit-pill",
-            custom_attrs={"data-orbit-key": item.key},
+            custom_attrs={
+                "data-orbit-key": item.key,
+                # «Avatar · Próximamente»: the word is part of the accessible name too
+                **(
+                    {
+                        "aria-label": rx.cond(
+                            item.note != "", item.text + " · " + item.note, item.text
+                        )
+                    }
+                    if not (isinstance(item.note, str) and not item.note)
+                    else {}
+                ),
+            },
             # the nearest to the button rises first, then each 30 ms (§5): a real
             # style mapping (React refuses a string `style`). Up, the nearest is
             # the last option; to the right, the first.
@@ -1033,6 +1170,320 @@ def chat_bubble(
 
 
 # ---------------------------------------------------------------------------------------
+# Recipes the screens rebuilt by hand (m-25249765, docs/design-system.md §11: «lo que
+# debería ser un componente, se vuelve componente»). Each one only gathers pieces that
+# already exist — tokens, materials, Radix.
+# ---------------------------------------------------------------------------------------
+
+
+#: Reflex classes of a single control a wrapping ``<label>`` names (`form_field`).
+#: Not a select: a label click cannot open a Radix select and wrapping would rename its
+#: combobox (name it with ``aria_label``).
+_LABELLED_ONE = frozenset({"TextFieldRoot", "TextArea", "Input", "Textarea"})
+
+
+def form_field(
+    label: str | rx.Var,
+    control: rx.Component,
+    hint: str | rx.Var | None = None,
+    *,
+    error: str | rx.Var | None = None,
+    counter: str | rx.Var | None = None,
+    html_for: str | None = None,
+) -> rx.Component:
+    """One field (§11.5): its visible label above (size 2, 500), the control, the help
+    below (size 1, muted) and the error under the help (tomato 11, icon and words — P1).
+    ``counter`` («12/60») sits at the right of the label.
+
+    The label is a real ``<label>``. With ``html_for`` (the control's own ``id``) it
+    points at it, and when ``control`` is the element with that id it also gets
+    ``aria-describedby`` towards the help and the error. Without ``html_for`` the label
+    wraps the control when it is ONE text field, text area or select — the association
+    needs no id, so it also holds inside ``rx.foreach``. A group (radios, a segmented
+    control, a row of several controls) is never wrapped: a click on its label would
+    pick its first option. It keeps a plain title; name the group itself
+    (``aria_label`` / ``role="radiogroup"``)."""
+    name = rx.text(label, as_="span", size="2", weight="medium")
+    # aria-hidden: wherever a <label> contains the counter it would join the control's name
+    count = (
+        rx.text(counter, size="1", color=T.TEXT_MUTED, class_name="q-nums", aria_hidden="true")
+        if counter is not None
+        else None
+    )
+    head = (
+        rx.hstack(name, rx.spacer(), count, width="100%", align="center")
+        if count is not None
+        else name
+    )
+    below: list[rx.Component] = []
+    described: list[str] = []
+    if hint is not None:
+        hint_id = f"{html_for}-hint" if html_for else None
+        below.append(
+            rx.text(hint, size="1", color=T.TEXT_MUTED, **({"id": hint_id} if hint_id else {}))
+        )
+        if hint_id:
+            described.append(hint_id)
+    if error is not None:
+        error_id = f"{html_for}-error" if html_for else None
+        line = rx.hstack(
+            rx.icon("circle-alert", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+            rx.text(error, size="1"),
+            spacing="1",
+            align="center",
+            color=T.tone_color("error", 11),
+            **({"id": error_id} if error_id else {}),
+        )
+        below.append(rx.cond(error != "", line) if isinstance(error, rx.Var) else line)
+        if error_id:
+            described.append(error_id)
+    column = {"spacing": "1", "width": "100%", "align_items": "start", "min_width": "0"}
+    if html_for is None and type(control).__name__ not in _LABELLED_ONE:
+        return rx.vstack(head, control, *below, **column)
+    if html_for is None:
+        return rx.vstack(
+            rx.el.label(
+                head,
+                control,
+                display="flex",
+                flex_direction="column",
+                align_items="start",
+                gap="var(--space-1)",
+                width="100%",
+                min_width="0",
+            ),
+            *below,
+            **column,
+        )
+    if described and getattr(control, "id", None) == html_for:
+        control.custom_attrs.setdefault("aria-describedby", " ".join(described))
+    label_el = rx.el.label(name, html_for=html_for)  # the counter stays outside the name
+    top = (
+        rx.hstack(label_el, rx.spacer(), count, width="100%", align="center")
+        if count is not None
+        else label_el
+    )
+    return rx.vstack(top, control, *below, **column)
+
+
+MORE_ACTIONS_LABEL = "Más acciones"
+
+
+def more_menu(*items: rx.Component, label: str | rx.Var[str] = MORE_ACTIONS_LABEL) -> rx.Component:
+    """«⋯»: what is used seldom. A 44 px ghost icon button named ``label`` for the
+    keyboard and the screen reader; Radix's dropdown brings the arrows, Esc and the
+    focus return. Opens aligned to its end and does not lock the page (``modal=False``).
+    Entries are `menu_item`s. Moved from `chat_thread.py` (m-25249765): the
+    `.q-chat-more`/`.q-chat-menu` classes stay so the chat's own rules keep applying."""
+    return rx.menu.root(
+        rx.menu.trigger(
+            rx.icon_button(
+                rx.icon("ellipsis", size=T.ICON_MD),
+                variant="ghost",
+                size="3",
+                type="button",
+                aria_label=label,
+                title=label,
+                min_width=T.TAP,
+                min_height=T.TAP,
+                class_name="q-chat-more",
+                **T.tone_scheme("neutral"),
+            ),
+        ),
+        rx.menu.content(*items, align="end", class_name="q-chat-menu"),
+        modal=False,
+    )
+
+
+def menu_item(label: rx.Var[str] | str, icon: str | rx.Component, **props: Any) -> rx.Component:
+    """One «⋯» entry: its icon and its words, at least 44 px tall (N12)."""
+    glyph = rx.icon(icon, size=T.ICON_SM) if isinstance(icon, str) else icon
+    return rx.menu.item(
+        rx.hstack(glyph, rx.text(label), spacing="2", align="center"),
+        min_height=T.TAP,
+        **props,
+    )
+
+
+def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold") -> rx.Component:
+    """A section folded until the owner opens it: a Radix accordion of one item, ghost,
+    closed by default, its header a full-width 44 px target (N12). Radix brings the
+    button, `aria-expanded` and the keyboard."""
+    return rx.accordion.root(
+        rx.accordion.item(
+            header=title,
+            content=content,
+            value=value,
+            style={"& button": {"min_height": T.TAP, "width": "100%"}},
+        ),
+        collapsible=True,
+        variant="ghost",
+        width="100%",
+    )
+
+
+def media_tile(
+    src: rx.Var[str],
+    video: rx.Var[str],
+    *,
+    height: str,
+    icon: str | rx.Var[str] = "image",
+    resolve: Callable[[rx.Var[str]], rx.Var[str]] | None = None,
+) -> rx.Component:
+    """A piece of media at the top of a tile, full width and ``height`` tall: the
+    picture (``src``) if there is one, else the video's first frame standing in for a
+    poster (a product video has none), else `media_thumb`'s frame with ``icon``. ``src``
+    and ``video`` are the raw keys (``""`` = none); ``resolve`` turns one into a URL the
+    browser loads (the screens' `post_card.viewable_src`). A `media_thumb` with a video
+    branch rather than a variant of it: a `<video>` is not an `<img>`."""
+    url = resolve or (lambda key: key)
+    return rx.cond(
+        src != "",
+        media_thumb(url(src), size=None, width="100%", height=height),
+        rx.cond(
+            video != "",
+            rx.box(
+                rx.el.video(
+                    src=url(video) + "#t=0.1",
+                    preload="metadata",
+                    muted=True,
+                    plays_inline=True,
+                    aria_hidden="true",
+                    width="100%",
+                    height="100%",
+                ),
+                class_name="q-catalog-video",
+                height=height,
+                width="100%",
+            ),
+            media_thumb(
+                "",
+                has=rx.Var.create(False),
+                size=None,
+                width="100%",
+                height=height,
+                icon=icon,
+            ),
+        ),
+    )
+
+
+def product_tile(
+    picture: rx.Component,
+    title: str | rx.Var[str],
+    detail: str | rx.Var[str] | None = None,
+    *,
+    selected: rx.Var[bool] | bool,
+    on_select: Any,
+    corner: rx.Component | None = None,
+    corner_side: Literal["left", "right"] = "right",
+    **props: Any,
+) -> rx.Component:
+    """A product to pick: its picture on top (a `media_thumb`, full width), the name in
+    two lines at most and an optional ``detail`` (price, counts) under it, on a
+    `choice_card`. ``corner`` sits over the picture — `choice_card_check()` or
+    `choice_card_number(...)` under an ``rx.cond``. The content is pinned to the top so a
+    row's pictures line up when one name wraps. ``props`` reach the `choice_card`
+    (``role``, ``disabled``, ``aria_label``, ``padding``…)."""
+    props.setdefault("padding", "0.4rem")
+    return choice_card(
+        rx.vstack(
+            rx.box(
+                picture,
+                *(
+                    [rx.box(corner, position="absolute", top="0.35rem", **{corner_side: "0.35rem"})]
+                    if corner is not None
+                    else []
+                ),
+                position="relative",
+                width="100%",
+            ),
+            rx.text(title, size="2", weight="medium", **T.CLAMP_2),
+            *(
+                [rx.text(detail, size="1", color=T.TEXT_MUTED, class_name="q-nums")]
+                if detail is not None
+                else []
+            ),
+            spacing="1",
+            width="100%",
+            align_items="start",
+        ),
+        selected=selected,
+        on_select=on_select,
+        min_width="0",
+        text_align="left",
+        display="flex",
+        flex_direction="column",
+        justify_content="flex-start",
+        **props,
+    )
+
+
+MORE_OPTIONS_LABEL = "Más opciones"
+
+
+def more_options(
+    *children: rx.Component,
+    is_open: rx.Var[bool],
+    on_toggle: Any,
+    hint: str | rx.Var | None = None,
+    label: str | rx.Var = MORE_OPTIONS_LABEL,
+) -> rx.Component:
+    """«Más opciones» (§11.5, N6): a step's optional fields, folded until the owner opens
+    them, with ``hint`` — what is inside — while closed. The screen owns the open state
+    (``is_open`` / ``on_toggle``), so a handler can open it, e.g. to show an error."""
+    return rx.vstack(
+        rx.button(
+            rx.icon(rx.cond(is_open, "chevron-up", "chevron-down"), size=T.ICON_SM),
+            label,
+            variant="ghost",
+            color_scheme="gray",
+            size="3",
+            min_height=T.TAP,
+            on_click=on_toggle,
+            aria_expanded=rx.cond(is_open, "true", "false"),
+        ),
+        *(
+            [rx.cond(~is_open, rx.text(hint, size="1", color=T.TEXT_MUTED))]
+            if hint is not None
+            else []
+        ),
+        rx.cond(is_open, rx.fragment(*children)),
+        spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
+def card_grid(*children: rx.Component, min_col: str = "18rem", **props: Any) -> rx.Component:
+    """The work area's grid of cards (§11.3): as many columns of at least ``min_col``
+    as fit, 16 px apart, one column when the panel is narrower than ``min_col``."""
+    return rx.grid(
+        *children,
+        grid_template_columns=f"repeat(auto-fill, minmax(min({min_col}, 100%), 1fr))",
+        spacing="4",
+        width="100%",
+        **props,
+    )
+
+
+def skeleton_grid(
+    count: int = 3,
+    *,
+    lines: int = 3,
+    columns: Any = None,
+    spacing: str = "3",
+) -> rx.Component:
+    """A grid of cards still loading: ``count`` `skeleton_card`s of ``lines`` lines.
+    ``columns`` is the real grid's own (``rx.breakpoints(...)``) so the placeholder has
+    the shape of what is coming; without it, `card_grid`'s columns."""
+    cards = [skeleton_card(lines) for _ in range(count)]
+    if columns is None:
+        return card_grid(*cards, aria_busy="true")
+    return rx.grid(*cards, columns=columns, spacing=spacing, width="100%", aria_busy="true")
+
+
+# ---------------------------------------------------------------------------------------
 # Overlays and multi-step flows (QUA-118)
 # ---------------------------------------------------------------------------------------
 
@@ -1124,7 +1575,12 @@ def drawer(
             width="100%",
         ),
         *(
-            [rx.dialog.description(description, size="2", color=T.TEXT_MUTED, margin="0")]
+            # DialogDescription declares no Text props either: `size` would become CSS
+            [
+                rx.dialog.description(
+                    description, color=T.TEXT_MUTED, margin="0", custom_attrs={"size": "2"}
+                )
+            ]
             if description is not None
             else []
         ),
@@ -1138,7 +1594,7 @@ def drawer(
         parts.append(rx.box(footer, class_name="q-drawer-foot", width="100%"))
     return rx.dialog.root(
         rx.dialog.content(
-            rx.flex(*parts, direction="column", height="100%", width="100%", gap="0"),
+            rx.flex(*parts, direction="column", height="100%", width="100%", spacing="0"),
             class_name="q-drawer q-drawer--bottom" if side == "bottom" else "q-drawer",
             style={"--q-drawer-w": width},
             **(
@@ -1228,4 +1684,230 @@ def stepper(
         role="list",
         aria_label="Pasos",
         width="100%",
+    )
+
+
+# ---------------------------------------------------------------------------------------
+# «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4): the header's toggle and
+# the card each suggestion sits on. The panel itself is `layout.assistant_panel`.
+# ---------------------------------------------------------------------------------------
+
+#: The panel's landmark id (the toggle's `aria-controls`) and the toggle's own id (where
+#: the focus goes back when the panel's × closes it).
+ASSIST_ID = "q-assist"
+ASSIST_TOGGLE_ID = "q-assist-toggle"
+ASSIST_TOGGLE_LABEL = "Sugerencias"
+USE_IDEA_LABEL = "Usar esta idea"
+OTHER_SUGGESTION_LABEL = "Otra sugerencia"
+
+
+def focus_field_script(field_id: str) -> str:
+    """JS that, once the folded sheet and the new text have painted (two frames), puts the
+    owner on ``field_id``. A fine pointer (desktop): focus it, no scroll of its own (the
+    screen's handler places the field). A touch screen: focusing opens the keyboard over
+    the chosen text and hides the step's foot, so only light the field for a moment
+    (the screen's handler already placed it, §11.4)."""
+    return (
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
+        f" const f = document.getElementById({json.dumps(field_id)});"
+        " if (!f) return;"
+        " if (window.matchMedia('(pointer: coarse)').matches) {"
+        " f.classList.remove('q-filled-flash'); void f.offsetWidth;"
+        " f.classList.add('q-filled-flash');"
+        " setTimeout(() => f.classList.remove('q-filled-flash'), 1500);"
+        " } else { f.focus({preventScroll: true}); } }));"
+    )
+
+
+def _count_tag(count: rx.Var | str | None) -> list[rx.Component]:
+    """A small neutral count, never drawn at 0 or empty."""
+    if count is None:
+        return []
+    if isinstance(count, str):
+        return [tone_badge(count, "neutral")] if count not in ("", "0") else []
+    return [rx.cond((count != "") & (count != "0"), tone_badge(count, "neutral"))]
+
+
+def assist_shown_closed(idle: rx.Var | None = None) -> rx.Var:
+    """The column as the owner sees it: closed by the owner, or — with ``idle`` (the
+    page has nothing to suggest yet, m-25249767) — never opened on purpose."""
+    if idle is None:
+        return NavState.assist_closed
+    return NavState.assist_closed | (idle & ~NavState.assist_opened)
+
+
+def assistant_toggle(count: rx.Var | str | None = None, idle: rx.Var | None = None) -> rx.Component:
+    """«Sugerencias»: opens and closes the desktop column of `assistant_panel`. Goes in
+    `page_header`'s actions; only a screen that passes `app_shell(assistant=…)` draws
+    it. Shown on a wide desktop only (`.q-assist-toggle`): narrower, the sheet's own
+    strip is the control. Never `solid` — the screen's one main action lives in the work
+    area (P3, §11.6)."""
+    return rx.button(
+        rx.icon("sparkles", size=T.ICON_SM, color=rx.color(T.AI_SCALE, 11)),
+        ASSIST_TOGGLE_LABEL,
+        *_count_tag(count),
+        id=ASSIST_TOGGLE_ID,
+        type="button",
+        variant="surface",
+        color_scheme="gray",
+        size="2",
+        min_height=T.TAP,
+        class_name="q-assist-toggle",
+        aria_controls=ASSIST_ID,
+        aria_expanded=rx.cond(assist_shown_closed(idle), "false", "true"),
+        title=f"{ASSIST_TOGGLE_LABEL} (Alt+S)",
+        aria_keyshortcuts="Alt+S",
+        # On a Mac the page swaps the tooltip (layout._ZEN_SHORTCUT).
+        custom_attrs={"data-mac-title": f"{ASSIST_TOGGLE_LABEL} (⌥ S)"},
+        on_click=(
+            NavState.toggle_assist
+            if idle is None
+            else NavState.toggle_assist_shown(assist_shown_closed(idle))
+        ),
+    )
+
+
+def suggestion_card(
+    label: str | rx.Var,
+    *body: rx.Component,
+    use_label: str | rx.Var = USE_IDEA_LABEL,
+    on_use: Any = None,
+    on_other: Any = None,
+    other_label: str | rx.Var = OTHER_SUGGESTION_LABEL,
+    ai: bool = True,
+    fills: str | None = None,
+    disabled: Any = False,
+    loading: Any = False,
+) -> rx.Component:
+    """One suggestion of the panel: its label (with ✦ and the iris of «hecho con IA»
+    when ``ai``), the suggested text, «Usar …» (`soft`, accent) and «Otra sugerencia»
+    (`ghost`). Using never sends or publishes: it fills the work, and the owner still
+    presses the screen's own button (N13). ``ai=False`` is for a card that is not a
+    proposal of the AI — «Pedir más a Qualify» (founder, 2026-12-06, decision 2): no ✦,
+    a neutral label. Without ``on_use``/``on_other`` the row is not drawn.
+
+    ``fills`` is the ``id`` of the field «Usar…» fills (§11.4): after ``on_use`` the
+    phone's sheet folds and the focus moves to that field, so the owner sees what
+    changed and keeps editing. ``disabled`` / ``loading`` (Vars welcome) lock «Usar…», so
+    the ``fills`` chain never runs while the handler would ignore the press."""
+    tag = (
+        rx.badge(
+            rx.icon("sparkles", size=12),
+            label,
+            variant="soft",
+            size="1",
+            color_scheme=T.AI_SCALE,
+        )
+        if ai
+        else tone_badge(label, "neutral")
+    )
+    buttons: list[rx.Component] = []
+    if on_use is not None:
+        if fills is not None:
+            on_use = [
+                *(on_use if isinstance(on_use, list) else [on_use]),
+                NavState.fold_assist_sheet,
+                rx.call_script(focus_field_script(fills)),
+            ]
+        buttons.append(
+            rx.button(
+                use_label,
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=on_use,
+                disabled=disabled,
+                loading=loading,
+            )
+        )
+    if on_other is not None:
+        buttons.append(
+            rx.button(
+                other_label,
+                variant="ghost",
+                color_scheme="gray",
+                size="2",
+                min_height=T.TAP,
+                # Radix trims a ghost button's padding with negative margins; beside
+                # «Usar…» that glued the two labels together.
+                margin="0",
+                on_click=on_other,
+            )
+        )
+    return card(
+        rx.vstack(
+            rx.box(tag),
+            rx.box(*body, font_size=T.TEXT_READ, width="100%"),
+            *([rx.flex(*buttons, gap="2", wrap="wrap", width="100%")] if buttons else []),
+            spacing="3",
+            align_items="start",
+            width="100%",
+        ),
+        padding="1rem",
+        class_name="q-card q-suggestion",
+    )
+
+
+def unsaved_dialog(
+    title: str,
+    description: str | rx.Var,
+    *,
+    stay: str,
+    discard: str,
+    save: str,
+    open: rx.Var | bool,  # noqa: A002 — Radix's own prop name
+    on_open_change: Any,
+    on_discard: Any,
+    on_save: Any,
+    save_disabled: Any = None,
+) -> rx.Component:
+    """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
+    save as the verb, leaving the changes as the destructive one. Stacked full-width on a
+    phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
+    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
+    save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(title),
+            rx.alert_dialog.description(description, size="2"),
+            rx.box(
+                rx.alert_dialog.cancel(
+                    rx.button(
+                        rx.icon("arrow-left", size=T.ICON_SM),
+                        stay,
+                        variant="soft",
+                        color_scheme="gray",
+                        type="button",
+                        **big,
+                    ),
+                ),
+                rx.button(
+                    rx.icon("trash-2", size=T.ICON_SM),
+                    discard,
+                    variant="soft",
+                    type="button",
+                    on_click=on_discard,
+                    **T.tone_scheme("error"),
+                    **big,
+                ),
+                rx.button(
+                    rx.icon("save", size=T.ICON_SM),
+                    save,
+                    type="button",
+                    on_click=on_save,
+                    **save_extra,
+                    **big,
+                ),
+                display="grid",
+                grid_template_columns=rx.breakpoints(
+                    initial="minmax(0, 1fr)", sm="repeat(3, minmax(0, 1fr))"
+                ),
+                gap="0.75rem",
+                margin_top="1.25rem",
+                width="100%",
+            ),
+            max_width="42rem",
+        ),
+        open=open,
+        on_open_change=on_open_change,
     )

@@ -16,6 +16,7 @@ from qualify_creative.schemas import AI_PART_KIND
 from . import ai_block_vm as ai_vm
 from . import clip_editor_vm
 from . import clip_joins_vm as joins
+from . import creative_provider as provider
 from . import editor_preview_contract as contract
 from .creative_provider import build_brief
 from .creative_state import CreativeState
@@ -35,6 +36,8 @@ def editor_on(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def ai_on(monkeypatch: pytest.MonkeyPatch, editor_on: None) -> None:
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    # the generation queue is on: with it off «Crear» waits (`test_crear_waits_…queue_is_off`)
+    monkeypatch.setattr(provider, "queue_enabled", lambda: True)
 
 
 @pytest.fixture
@@ -137,14 +140,14 @@ def test_agregar_puts_it_at_the_marker_and_opens_its_panel() -> None:
     assert row["seconds_text"] == "5 s"
     assert row["missing"] == "Falta contar qué pasa en la parte con IA 1."
     assert row["try_reason"] == ai_vm.TRY_OFF_LINE  # until PR 2
-    # the track's row: the AI block, its badge, its line, no handles
+    # the track's row: the AI block, its badge, its line, the two seconds bars (m-25205615)
     media_rows = [r for r in state.clip_tl_media_rows if r["kind"] == "ai"]
     (ai_row,) = media_rows
     assert ai_row["label"] == "Parte con IA 1"
     assert ai_row["ai_badge"] == "Nueva"
     assert ai_row["ai_state"] == "plan"
     assert ai_row["ai_secs"] == "5 s"
-    assert ai_row["handles"] == ""
+    assert ai_row["handles"] == "1"
     assert ai_row["name"] == "Parte con IA 1, Nueva, de 0:02 a 0:07, sin crear"
     # every row reads the same AI keys (the track's foreach)
     assert all("ai_state" in r for r in state._clip_tl_rows())
@@ -382,20 +385,43 @@ def test_the_clip_keeps_it_in_its_recipe_and_the_servers_validator_takes_it(
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_crear_stays_off_with_ai_parts_until_pr2(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_crear_is_on_with_ai_parts_since_the_call_is_wired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # m-25112921 (PR A): «Crear» sends AI parts and avatars in one call, so the old
+    # «todavía no podemos crear…» lines are gone; «Probar esta parte» stays off
     state, _block = _between_two_photos(monkeypatch)
-    assert not ai_vm.AI_CREATE_BUILT
-    assert state.clip_edit_problem == [ai_vm.CREATE_OFF_LINE, "info"]
-    assert state._form_problem() == ai_vm.CREATE_OFF_LINE  # «Crear» refuses too
+    assert ai_vm.AI_CREATE_BUILT
+    assert not ai_vm.AI_TRY_BUILT
+    assert state._clip_ai_create_off() == ""
+    assert state.clip_edit_problem == ["", ""]
+    assert state._form_problem() == ""
     review = state.clip_ai_review
     assert review["now"].startswith("Ahora, al crear: 1 vista previa, la de tu parte con IA.")
     assert review["later"].startswith("Después, al aprobar: 5 s de video")
-    assert review["off"] == ai_vm.CREATE_OFF_LINE
+    assert review["off"] == ""
     assert "try_reason" not in review  # «Probar esta parte» is in each part's panel
     state.gen_step = len(state._gen_steps()) - 1  # «Revisa y crea»
     assert state.gen_is_last_view
+    assert state.create_reason == ""
+    assert not state.create_primary_disabled
+
+
+@pytest.mark.usefixtures("ai_on")
+def test_crear_waits_with_ai_parts_while_the_generation_queue_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # with the queue off the server would make and charge the parts inline: nothing is sent,
+    # «Crear» is off and says why — the words `submit_parts_brief` uses
+    state, _block = _between_two_photos(monkeypatch)
+    monkeypatch.setattr(provider, "queue_enabled", lambda: False)
+    assert provider.QUEUE_OFF_TEXT
+    assert state._form_problem() == provider.QUEUE_OFF_TEXT
+    assert state.clip_edit_problem == [provider.QUEUE_OFF_TEXT, "info"]
+    state.gen_step = len(state._gen_steps()) - 1
     assert state.create_primary_disabled
-    assert state.create_reason == ai_vm.CREATE_OFF_SHORT  # the long words once, above
+    assert state.create_reason == provider.QUEUE_OFF_TEXT
+    assert state.clip_ai_review["off"] == provider.QUEUE_OFF_TEXT
 
 
 @pytest.mark.usefixtures("ai_on")

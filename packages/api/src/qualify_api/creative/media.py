@@ -111,6 +111,7 @@ from qualify_creative.compose import (
 )
 from qualify_creative.effects import measured_on_model
 from qualify_creative.enums import (
+    OWN_VIDEO_FAILED_TEXTS,
     AdImageMode,
     AvatarSource,
     AwarenessLevel,
@@ -223,7 +224,6 @@ from qualify_api.creative.part_extend import (
     PreviousLookup,
     extend_available,
     extend_output,
-    own_tail_seconds,
 )
 from qualify_api.creative.pipeline import current_preparation, frozen_brand_references
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
@@ -6665,6 +6665,8 @@ class MediaProducer:
                                 brief, part, opening_frame=references and prepared is not None
                             ),
                             extend=extend_source,
+                            sounds=media.clip_audio_keys,
+                            video=video,
                         ),
                         "logo": logo_laid,
                         # the subtitles laid (founder, 2026-11-03): its final lays the same
@@ -6865,8 +6867,15 @@ class MediaProducer:
         `EXTEND_OWN_SOURCE_MAX_S`, whole seconds, upright, no audio: `cut_window`), saved
         in THIS part's revision folder, are what Seedance continues. Behind
         `QUALIFY_CLIP_EXTEND_OWN_VIDEO` (off) until a paid measurement Deivid approves:
-        BytePlus may refuse a real face that is not one of its own outputs. Refused before
-        any spend (`part_failed`): the switch off, a file of another business, a file that
+        BytePlus may refuse a real face that is not one of its own outputs.
+
+        m-25188613: the file is measured FIRST (its video track, `own_video_ends`) and
+        the tail, the cut and the quote (`input_seconds`) all come from that one end
+        (`part_extend.own_tail`): an `end_s` a few ms past the picture is held to it.
+        Refused before any spend, in the owner's words and with that code as the part's
+        `failure_reason`: an `end_s` further past the file (`extend_own_video_past_end`)
+        or a stretch under 2 s (`extend_own_video_short`).
+        Refused as `part_failed`: the switch off, a file of another business, a file that
         cannot be read or cut."""
         import tempfile  # noqa: PLC0415
         from pathlib import Path  # noqa: PLC0415
@@ -6874,6 +6883,11 @@ class MediaProducer:
         from qualify_creative.video._source import VideoSourceError  # noqa: PLC0415
         from qualify_creative.video.cut import cut_window  # noqa: PLC0415
 
+        from qualify_api.creative.part_extend import (  # noqa: PLC0415
+            OwnTailRefused,
+            own_tail,
+            own_video_ends,
+        )
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
             clip_extend_own_video_on,
         )
@@ -6895,24 +6909,39 @@ class MediaProducer:
                 PART_FAILED_TEXT,
                 raw=f"own video unreadable: {type(exc).__name__}",
             ) from exc
-        try:
-            # m-25129406: whole seconds rounded DOWN — a 4.71 s phone video sends its last
-            # 4 s; rounded up it asked for 5 s the file does not have and the part failed
-            tail_s = own_tail_seconds(own.end_s - own.start_s)
-        except ValueError as exc:
-            raise _MediaFailed(
-                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw=f"own video short: {exc}"
-            ) from exc
-        start = max(0.0, own.end_s - tail_s)
         with tempfile.TemporaryDirectory(prefix="qualify-extend-own-") as folder:
             source = Path(folder) / "own.mp4"
             source.write_bytes(data)
             out = Path(folder) / "tail.mp4"
             try:
+                video_end_s, container_s = own_video_ends(source)
+                # m-25188613: whole seconds rounded DOWN (m-25129406) of the stretch held
+                # to the measured picture — what is cut is what is quoted
+                tail = own_tail(
+                    own.start_s, own.end_s, video_end_s=video_end_s, container_s=container_s
+                )
+            except OwnTailRefused as exc:
+                logger.info("part %s: own video refused (%s): %s", draft_id, exc.code, exc)
+                # the contract's code (m-25188613): the same video fails again, so the
+                # part offers no «Reintentar» (`part_progress.failed_part`). Its detail
+                # says why and promises no action: on a failed part the editor's
+                # «Alarga el tramo» is no longer there (ux-designer)
+                raise _MediaFailed(
+                    FailureReason(exc.code).value,
+                    OWN_VIDEO_FAILED_TEXTS.get(exc.code) or PART_FAILED_TEXT,
+                    raw=f"{exc.code}: {exc}",
+                ) from exc
+            except VideoSourceError as exc:
+                raise _MediaFailed(
+                    FailureReason.PART_FAILED.value,
+                    PART_FAILED_TEXT,
+                    raw=f"own video not measured: {exc}",
+                ) from exc
+            try:
                 window = cut_window(
                     source,
-                    start,
-                    own.end_s,
+                    tail.start_s,
+                    tail.end_s,
                     out=out,
                     toward="previous",
                     min_seconds=int(EXTEND_SOURCE_MIN_S),
@@ -6925,8 +6954,18 @@ class MediaProducer:
                     PART_FAILED_TEXT,
                     raw=f"own video not cut: {exc}",
                 ) from exc
-            tail = out.read_bytes()
-        sent_key = save(f"extend-source-own-{hashlib.sha256(data).hexdigest()[:16]}.mp4", tail, MP4)
+            cut = out.read_bytes()
+        if window.seconds != tail.seconds:
+            # one rule for the cut and the quote: never a part priced on other seconds
+            logger.error(
+                "part %s: own tail cut %s s, quoted %s s", draft_id, window.seconds, tail.seconds
+            )
+            raise _MediaFailed(
+                FailureReason.PART_FAILED.value,
+                PART_FAILED_TEXT,
+                raw=f"own tail cut {window.seconds} s, quoted {tail.seconds} s",
+            )
+        sent_key = save(f"extend-source-own-{hashlib.sha256(data).hexdigest()[:16]}.mp4", cut, MP4)
         return {
             "source_kind": "own_video",
             "source_draft_id": None,
@@ -6937,7 +6976,7 @@ class MediaProducer:
             "source_made_at": None,
             "sent_key": sent_key,
             "input_seconds": round(window.duration_sec, 3),
-            "sha256": hashlib.sha256(tail).hexdigest(),
+            "sha256": hashlib.sha256(cut).hexdigest(),
         }
 
     def _new_extend_source(self, tenant_id: UUID, draft_id: UUID, save: _Saver) -> dict[str, Any]:
@@ -6954,8 +6993,11 @@ class MediaProducer:
         source = lookup.source
         if lookup.state != "ready" or source is None:
             logger.error("part %s: «Sigue a la anterior» has no part before it", draft_id)
+            # m-25205601 (D15): a try whose previous try did not come out says so
             raise _MediaFailed(
-                FailureReason.PART_FAILED.value, PART_FAILED_TEXT, raw="no previous part"
+                FailureReason.PART_FAILED.value,
+                lookup.detail or PART_FAILED_TEXT,
+                raw="no previous part",
             )
         if not owned_by(tenant_id, source.key) or f"/{source.draft_id}/" not in source.key:
             logger.error("part %s: the previous part's file is not its own", draft_id)
@@ -11167,13 +11209,28 @@ def _part_provenance(
     logo: Mapping[str, Any] | None = None,
     prompt_version: int,
     extend: Mapping[str, Any] | None = None,
+    sounds: Sequence[str] = (),
+    video: bytes | None = None,
 ) -> dict[str, Any]:
     """Rule 6 / VE-09: what a part was made from — the analysis and its cuts, the
     window of the original it edited, the part prompt's version (`part_prompt_version`,
     chosen by the caller from the part's brief) and the worker's raw file. Empty on any
-    other clip."""
+    other clip.
+
+    m-25143472: each of `sounds` (the part's reference audios) that is a piece's sound
+    adds its provenance under `piece_sounds` — the piece, the sha of its video, `start_s`
+    and seconds, as its `params["sound"]["files"][N]` entry records them.
+
+    m-25205615: `made_seconds` is the real length of the generated `video` (measured from
+    the bytes already in memory); left out when it cannot be measured."""
     if part is None:
         return {}
+    made = _media_seconds(video) if video else None
+    from qualify_api.creative.piece_sound_keys import (  # noqa: PLC0415
+        piece_sound_provenance,
+    )
+
+    piece_sounds = [p for p in map(piece_sound_provenance, sounds) if p is not None]
     if window is not None:
         cut: dict[str, Any] | None = {
             "key": window.key,
@@ -11191,6 +11248,7 @@ def _part_provenance(
             "mode": part.mode,
             "seconds": part.seconds,
             "generation_seconds": part.generation_seconds,
+            **({"made_seconds": round(made, 3)} if made is not None and made > 0 else {}),
             "analysis_id": str(part.analysis_id) if part.analysis_id else None,
             "shot_indexes": list(part.shot_indexes),
             # VE-10a: the interval the join keeps when the plan set one (VE-06)
@@ -11206,6 +11264,7 @@ def _part_provenance(
             # VE-13: the previous part's file a «Sigue a la anterior» part continued,
             # what was sent, and what came back (`segment` / `whole`, its lengths)
             **({"extend": dict(extend)} if extend else {}),
+            **({"piece_sounds": piece_sounds} if piece_sounds else {}),
         },
         "part_prompt_version": prompt_version,
     }

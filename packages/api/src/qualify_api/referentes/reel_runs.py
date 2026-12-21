@@ -350,10 +350,12 @@ def view(
     now = now or _utc(time.time())
     ideas = active.ideas(tenant_id, brand_id, shown.id) if shown is not None else []
     ideas = [*ideas, *_account_ideas(active, tenant_id, brand_id, ideas, now)]
+    ideas = [replace(i, can_replicate=can_replicate(i, now)) for i in ideas]
+    log_lost_copies(tenant_id, brand_id, ideas, now)
     return RunView(
         latest=latest,
         shown=shown,
-        ideas=[replace(i, can_replicate=can_replicate(i, now)) for i in ideas],
+        ideas=ideas,
         next_retry_at=next_retry_at(latest, now),
         waiting_since=waiting_since(latest),
     )
@@ -392,21 +394,81 @@ def _account_ideas(
     return out
 
 
-def can_replicate(idea: Idea, now: datetime) -> bool:
-    """«Replicar con mi marca» can work for `idea` now (R8): the shared analysis stored its
-    source in R2 (not purged yet), or the vendor's CDN URL is still usable — on the
-    network's CDN, read under 20 h ago and not past the expiry the CDN signed (VE-04a's
-    `url_is_stale`, the rule the download itself applies)."""
-    if idea.source_available:
-        return True
-    url, read_at = idea.reel.video_url, idea.reel.video_url_at
+def fresh_video_url(reel: PublicReel, now: datetime) -> str:
+    """The reel's CDN video link while it is still usable — on the network's CDN, read
+    under 20 h ago and not past the expiry the CDN signed (VE-04a's `url_is_stale`, the
+    rule the download itself applies) — else "". What «Replicar» and the card's own
+    player (m-25205412) fall back to when no copy is stored in R2."""
+    url, read_at = reel.video_url, reel.video_url_at
     if not url or read_at is None:
-        return False
+        return ""
     # imported on use: they pull httpx and the video fitter, which the screen rarely needs
     from qualify_api.referentes.reel_analysis_source import url_is_stale  # noqa: PLC0415
     from qualify_api.referentes.reel_reference import source_allowed  # noqa: PLC0415
 
-    return source_allowed(idea.reel.network, url) and not url_is_stale(url, read_at, now)
+    if source_allowed(reel.network, url) and not url_is_stale(url, read_at, now):
+        return url
+    return ""
+
+
+def can_replicate(idea: Idea, now: datetime) -> bool:
+    """«Replicar con mi marca» can work for `idea` now (R8): the shared analysis stored its
+    source in R2 (not purged yet), or the vendor's CDN URL is still usable
+    (`fresh_video_url`)."""
+    if idea.source_available:
+        return True
+    return bool(fresh_video_url(idea.reel, now))
+
+
+#: m-25205412: an idea whose video was never stored in R2 loses «Hacer uno parecido» once
+#: its CDN link is 20 h old. Logged once per reel per process (`log_lost_copies`), so the
+#: case is seen in production without a line on every screen read.
+_LOST_LOGGED: set[tuple[str, str]] = set()
+_LOST_LOGGED_MAX = 5000
+_lost_guard = threading.Lock()
+
+
+def log_lost_copies(
+    tenant_id: UUID, brand_id: UUID, ideas: Sequence[Idea], now: datetime
+) -> list[Idea]:
+    """Log (`reels.idea.no_source`, a warning) every idea shown without a copy of its
+    video in R2 whose CDN link already expired: «Hacer uno parecido» disappeared for it
+    and never comes back. Mostly case 1 of m-25205412 (the download did not happen within
+    20 h — CDN expired, over 80 MiB, a network error); an idea whose copy was purged at
+    30 days (case 2) reads the same here, and `link_age_h` tells them apart (over 720 h).
+    A `--tenant` worker never downloads, so locally every idea logs once past 20 h. Once
+    per reel per process; returns the ideas it logged now. Never raises."""
+    lost = [
+        i
+        for i in ideas
+        if not i.source_available and not i.can_replicate and i.reel.video_url_at is not None
+    ]
+    logged: list[Idea] = []
+    try:
+        with _lost_guard:
+            for idea in lost:
+                key = (idea.reel.network, idea.reel.reel_id)
+                if key in _LOST_LOGGED:
+                    continue
+                if len(_LOST_LOGGED) >= _LOST_LOGGED_MAX:
+                    _LOST_LOGGED.clear()
+                _LOST_LOGGED.add(key)
+                logged.append(idea)
+        for idea in logged:
+            read_at = idea.reel.video_url_at
+            hours = (now - read_at).total_seconds() / 3600 if read_at else -1.0
+            logger.warning(
+                "reels.idea.no_source tenant_id=%s brand_id=%s network=%s reel_id=%s "
+                "link_age_h=%.1f",
+                tenant_id,
+                brand_id,
+                idea.reel.network,
+                idea.reel.reel_id,
+                hours,
+            )
+    except Exception:  # noqa: BLE001 — a log line must never cost the owner the screen
+        logger.debug("reels: lost copies not logged", exc_info=True)
+    return logged
 
 
 # --------------------------------------------------------------------------------------
@@ -654,7 +716,7 @@ def _public_reel(reel: dict[str, Any], now: datetime) -> PublicReel:
 
 def _reel_dict(reel: PublicReel, ref: reels.Referente | None, caption_url: str) -> dict[str, Any]:
     """A stored reel in the shape the pipeline's helpers read (`reels._candidates`,
-    `reels.transcribe_one`, `reels.account_lifts`)."""
+    `reels.transcribe_one`)."""
     if reel.network == "instagram":
         url = f"https://www.instagram.com/reel/{reel.reel_id}/"
     else:
@@ -1655,6 +1717,8 @@ __all__ = [
     "RunView",
     "brief_hash",
     "can_replicate",
+    "fresh_video_url",
+    "log_lost_copies",
     "days_for",
     "default_store",
     "enqueue_run",

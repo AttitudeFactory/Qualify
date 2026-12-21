@@ -54,6 +54,39 @@
    gigante que tapa todo»): a 4:5 picture never spans a desktop page. */
 .q-rv-stage { width: 100%; max-width: 30rem; margin-inline: auto; }
 @media (min-width: 768px) { .q-rv-stage { max-width: none; margin-inline: 0; } }
+/* Piece review: the columns follow the room the work has, not the window — the assistant
+   column eats 360 px at 900–1279 px. One column under 42rem; media 20rem + 2rem gap from
+   there; 24rem + 2.5rem from 60rem. The stage's own viewport rules (sticky, uncapped) switch
+   at the same point, only inside this screen (the video card and the generator keep theirs). */
+.q-rv-review { container-type: inline-size; width: 100%; }
+/* m-25362402: the «Video de inspiración» card sits outside `.q-edit-host`, so it is its own
+   size container: under 28rem the text, then the buttons full width, never on top. */
+.q-insp-card { container-type: inline-size; width: 100%; height: auto; align-self: start; }
+@container (max-width: 28rem) {
+  .q-insp-card .q-insp-card__row { flex-direction: column; align-items: stretch; height: auto; }
+  /* the text's `1 1 12rem` is a WIDTH base in a row; in a column it became a 12rem-tall
+     box (an empty gap above the buttons): here it is as tall as its text */
+  .q-insp-card .q-insp-card__row > .q-insp-card__text,
+  .q-edit__topic-row > .q-edit__topic-text { flex: 0 0 auto; }
+  .q-insp-card .q-insp-card__actions { flex-direction: column; align-items: stretch; width: 100%; }
+  .q-insp-card .q-insp-card__actions > * { width: 100%; min-height: 44px; justify-content: center; }
+  .q-insp-card .q-edit__topic-row > button { width: 100%; min-height: 44px; }
+}
+.q-rv-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; align-items: start; width: 100%; }
+.q-rv-review .q-rv-stage { position: static; max-width: 30rem; margin-inline: auto; }
+@container (min-width: 42rem) {
+  .q-rv-review-grid { grid-template-columns: 20rem minmax(0, 1fr); column-gap: 2rem; }
+  .q-rv-review .q-rv-stage { position: sticky; top: 1rem; max-width: none; margin-inline: 0; }
+}
+@container (min-width: 60rem) {
+  .q-rv-review-grid { grid-template-columns: 24rem minmax(0, 1fr); column-gap: 2.5rem; }
+}
+/* «Cancelar» and «Guardar cambios» share one row on a phone, labels intact. */
+@media (max-width: 480px) {
+  .q-rv-save-actions { width: 100%; flex-wrap: nowrap; }
+  .q-rv-save-actions > button { flex: 1 1 auto; min-width: 0; padding-inline: 0.5rem; white-space: nowrap; }
+  .q-rv-save-icon { display: none; }
+}
 .q-rv-media {
   display: block;
   width: 100%;
@@ -151,14 +184,6 @@
 .q-rv-chip-why::after { content: ""; position: absolute; inset: -0.5rem -0.35rem -0.5rem 0; }
 .q-rv-chip-why:hover, .q-rv-chip-why[data-state="open"] { color: var(--accent-11); background: var(--accent-a3); }
 .q-rv-chip-why:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
-.q-rv-suggest {
-  display: flex; flex-direction: column; gap: 0.5rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: var(--q-radius-control);
-  background: linear-gradient(135deg, var(--accent-a2), transparent 70%);
-  border: 1px dashed var(--accent-a6);
-}
-.q-rv-suggest-head { color: var(--accent-11); }
 .q-rv-pill {
   display: inline-flex; align-items: center; gap: 0.35rem;
   min-height: 1.75rem;
@@ -238,7 +263,7 @@
 .q-gcard-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, var(--black-a7), transparent 35%, transparent 65%, var(--black-a7)); }
 .q-gcard-tl { position: absolute; top: 0.6rem; left: 0.6rem; }
 .q-gcard-bl { position: absolute; bottom: 0.6rem; left: 0.6rem; }
-.q-gcard-media .q-temp--big { position: absolute; top: 0.6rem; right: 0.6rem; }
+.q-gcard-media .q-temp--big { position: absolute; bottom: 0.6rem; right: 0.6rem; }
 .q-temp--big { padding: 0.3rem 0.7rem 0.3rem 0.55rem; font-size: 0.8rem; gap: 0.3rem; }
 
 /* The chips laid over a card's picture. No backdrop blur anywhere in the grid (plan D5):
@@ -253,9 +278,8 @@
 }
 .q-gstate--schedulable { background: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
 .q-gstate--needs_action { color: var(--amber-9); }
-.q-gstate--draft { color: var(--gray-5); }
-.q-gstate--used { color: var(--blue-8); }
-.q-gstate--discarded { color: var(--tomato-8); }
+.q-gstate--used { color: var(--blue-9); }
+.q-gstate--discarded { color: var(--tomato-9); }
 .q-gcard .q-kind-chip--glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -263,6 +287,10 @@
 }
 
 .q-gcard-body { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.8rem 0.9rem 0.4rem; flex: 1; }
+/* A badge keeps its own width instead of stretching across the column. */
+.q-gcard-body > :is(.rt-Badge, .q-dest-badge, .q-campaign-badge, .q-gcard-occasion) {
+  align-self: flex-start; max-width: 100%;
+}
 .q-gcard-title { font-size: 0.95rem; font-weight: 700; line-height: 1.3; color: var(--gray-12); }
 .q-gmeta {
   display: inline-flex; align-items: center; gap: 0.25rem;
@@ -274,6 +302,7 @@
 /* m-25120706: the date label may be long («Para el Día de los Enamorados (14 de febrero)»):
    it wraps on a narrow card instead of overflowing. */
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
+.q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
 .q-gcard-note { color: var(--amber-11); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
@@ -285,7 +314,10 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
+  .rt-SegmentedControlRoot.q-list-tabs { height: 44px; }
 }
+/* Same width as `.q-bottom-bar`, which already has «Crear». */
+@media (max-width: 640px) { .q-list-create.rt-Button { display: none; } }
 
 
 /* The file bar under the review media. */
@@ -667,8 +699,43 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-dr-play { position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; border-radius: 999px; background: var(--black-a9); color: white; opacity: 0; transition: opacity var(--q-dur) var(--q-ease); }
 .q-dr-cover-button:hover .q-dr-play, .q-dr-cover-button:focus-visible .q-dr-play { opacity: 1; }
 @media (hover: none) { .q-dr-play { opacity: 0.85; } }
-.q-dr-lift { position: absolute; top: 0.45rem; left: 0.45rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--black-a9); color: white; }
-.q-dr-lift--ok { background: var(--grass-9); color: white; }
+/* RF-09 (m-25119466): the reel's badges, one per line in the picture's top-left corner
+   («En ascenso · x2,4 vistas», then «Top 10 % de tu rubro»); the network and the length
+   share the bottom line. Each badge is one line (`nowrap`): the widest, «En ascenso ·
+   x1250 vistas» with its icon, is ~12 rem and the badges get ~13,9 rem of the cover (the
+   grid's 16 rem card minus its 0,6 rem padding a side and the corner's insets; from x10
+   the figure is whole, so «x12,5» never shows).
+   Solid colour pills (Deivid, 2026-11-27): an opaque light step with the family's step 12
+   for text and icon. The view adds Radix's `light` class, which scopes every scale to its
+   light values, so the pill is the same in both themes and over any photo (opaque: the
+   picture never touches the contrast). «En ascenso» grass-7 + grass-12 (~6,7:1),
+   «Top 10 %» amber-9 + amber-12 (~7,2:1) — both AA for 12 px bold. */
+.q-dr-badges { position: absolute; top: 0.45rem; left: 0.45rem; max-width: calc(100% - 0.9rem); display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.q-dr-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.q-dr-badge--ok { background: var(--grass-7); color: var(--grass-12); }
+.q-dr-badge--gold { background: var(--amber-9); color: var(--amber-12); }
+.q-dr-badge-icon { color: currentColor; flex-shrink: 0; }
+/* Large text (UX review, 2026-11-30): the green pill is never cut. The cover is a size
+   container whose font is the pills' (`--font-size-1`, px), so `em` in the query follows
+   the text the browser actually paints: when the widest pill («En ascenso · x1250
+   vistas», ~16,2 em with its icon and padding, plus the corner's 1,2 em) no longer fits,
+   the figure hides and the pill says only «En ascenso» — the figure stays in «Detalles».
+   At the normal size the narrowest cover (14,8 rem) is ~19,7 em, so the figure shows.
+   It fires when the text grows faster than the card: a phone's text scaling (Chrome on
+   Android) or a root font smaller than ~14 px. The browser's own font-size setting grows
+   the card (rem) and not the pill (px), and zoom grows both alike: neither cuts it. */
+.q-dr-cover { container: q-dr-cover / inline-size; font-size: var(--font-size-1); }
+@container q-dr-cover (max-width: 17.5em) { .q-dr-badge-figure { display: none; } }
+/* While the reel plays (Deivid, 2026-11-30): nothing over the player, so the badges and
+   «TikTok · 130 s» sit on a line under the video. The pills are one group that wraps as a
+   whole (never one pill apart on the line with the network); when the two do not fit side
+   by side (a 375 px phone, a 16 rem card) they stack, as on the cover. The line is the
+   same named container as the cover, so large text hides the figure here too. */
+.q-dr-playing-line { container: q-dr-cover / inline-size; font-size: var(--font-size-1); width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.q-dr-playing-badges { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.25rem; max-width: 100%; }
+.q-dr-playing-meta { white-space: nowrap; }
+.q-dr-marks { position: absolute; left: 0.45rem; right: 0.45rem; bottom: 0.45rem; display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
+.q-dr-marks .q-cr-mark { position: static; padding: 0.1rem 0.45rem; }
 .q-dr-tag { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--accent-a3); color: var(--accent-11); }
 .q-dr-tag--muted { background: var(--gray-a3); color: var(--gray-11); }
 .q-dr-more { width: 100%; }
@@ -951,8 +1018,8 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 
 /* ── «Arma tu video» (ED-01…ED-05): the Clip's first step as an editor ─────────────
-   The live preview on top (fixed while the panel scrolls; ~20svh while a field of the
-   editor has the focus, so the keyboard leaves room), then — ED-10 — the timeline, its
+   The live preview on top (fixed while the panel scrolls; it never shrinks when a field
+   has the focus — m-25362402), then — ED-10 — the timeline, its
    bar and the chosen block's panel (`.q-edit--timeline`, below). Preview and panel
    sit side by side only when the STEP is wide enough (`.q-edit-host` is the size
    container, never the window: a narrow desktop with the side panel stacks them).
@@ -980,15 +1047,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   z-index: 0;
 }
 /* … and a panel or a field brought into view (`__qTimeline.reveal`, a field's focus)
-   stops under the step's head and the pinned preview, never behind them
-   (`--q-edit-preview-h`: the preview's height while it is sticky, `assets/edit-room.js`;
-   0 on a wide step, where the preview scrolls with the page). */
+   stops under the step's head, never behind it. Nothing else is pinned any more (the
+   preview and the bar scroll with the page, below): no preview or bar height to add. */
 .q-edit--timeline > .q-edit__main,
 .q-edit--timeline > .q-edit__main * {
-  scroll-margin-top: calc(
-    var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px)
-      + var(--q-edit-bar-h, 0px) + var(--space-2)
-  );
+  scroll-margin-top: calc(var(--q-sticky-header-height, 0px) + var(--space-2));
 }
 .q-edit__main {
   container: edit-main / inline-size;
@@ -1019,30 +1082,34 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-edit--timeline { grid-template-columns: minmax(0, 1fr); }
   .q-edit--timeline > .q-edit__preview { position: static; }
 }
-/* a field of the editor with the focus (the keyboard is up on a phone): the frame
-   shrinks and the note hides, only while stacked */
+/* a field of the editor with the focus (the keyboard is up on a phone): the note hides and
+   the preview and the bar stop being pinned (same size), only while stacked */
 @container edit-host (max-width: 45.99rem) {
-  /* m-25026636 (live test): the timeline's bar («Agregar», or the chosen block's
-     actions) slid half under the pinned preview while the panel scrolled — the top of
-     the «+» hidden and untappable. It is the editor's own grid child (`_timeline_bar`),
-     pinned right under the preview (`--q-edit-preview-h`, `assets/edit-room.js`), over
-     the tracks that scroll under it (z 3, solid like the preview): what shows is what
-     takes the tap. On a wide step the preview scrolls with the page: so does the bar. */
-  .q-edit--timeline > .q-edit__bar {
-    position: sticky;
-    top: calc(var(--q-sticky-header-height, 0px) + var(--q-edit-preview-h, 0px));
-    z-index: 3;
-    padding-bottom: var(--space-2);
-    background: var(--color-panel-solid);
+  /* m-25362402 (Deivid, second live test): the preview is 62svh tall now, so pinned under
+     the step's head it left no room: the tracks scrolled BEHIND it. Stacked, the preview
+     and the bar scroll with the page (same size): the tracks and «Agregar» always sit
+     under the preview, in the flow, never behind it. Nothing here has a z-index. */
+  .q-edit--timeline > .q-edit__preview {
+    position: static;
+    top: auto;
+    z-index: auto;
   }
-  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__frame {
-    height: 20svh;
+  .q-edit--timeline > .q-edit__bar {
+    position: static;
+    top: auto;
+    z-index: auto;
+    padding-bottom: var(--space-2);
   }
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-preview__note {
     display: none;
   }
   /* m-25026638 (UX review): the AI mark hides with the note */
   .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__ai {
+    display: none;
+  }
+  /* m-25188444: and so do the guide's capsule and the description */
+  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__guide-mark,
+  .q-edit:has(.q-edit__main input:focus, .q-edit__main textarea:focus) .q-edit-seq__brief {
     display: none;
   }
 }
@@ -1277,12 +1344,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 /* ── The timeline of «Arma tu video» (ED-00b m-25029104; ED-10 takes it): ruler, three
    tracks and the playhead. `ui.timeline` + `assets/timeline.js`. Phone by default: 1 s
    = `--tl-px` (44 px), the tracks slide INSIDE `.q-tl__scroller` under a playhead fixed
-   at the centre (the canvas has half the box of padding on each side, so 0:00 and the
-   end can reach it). From 52rem (832 px) of its OWN width — the step's 900 px of the
+   `--tl-pad` (1.5rem, the margin the first block starts at — enough for its 44 px start handle
+   to show whole at `scrollLeft` 0; Deivid's pick of 2026-12-18: «margen menor en la pista
+   angosta») from the left edge. The canvas has that margin before
+   the tracks and the rest of the box after them, so 0:00 sits under the playhead at rest
+   and the end can reach it; the canvas' own width is exactly the total (`scrollLeft` =
+   second × `--tl-px`, whatever the margin). From 52rem (832 px) of its OWN width — the step's 900 px of the
    proposal §1.4 minus the step's padding — the tracks fill the width and the names show.
    Blocks are placed by their `--b-start` / `--b-len` (seconds); the desktop playhead by
    `--tl-t` (the script). */
-.q-tl { container: q-tl / inline-size; display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; }
+.q-tl { --tl-pad: 1.5rem; container: q-tl / inline-size; display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; }
 .q-tl__top { display: flex; justify-content: center; min-height: 1.25rem; }
 .q-tl__clock { font-size: var(--font-size-1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gray-12); }
 .q-tl__frame { --tl-mode: phone; position: relative; min-width: 0; }
@@ -1299,7 +1370,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   position: relative;
   box-sizing: content-box;
   width: calc(var(--tl-total) * var(--tl-px));
-  padding-inline: 50cqw;
+  padding-inline: var(--tl-pad) calc(100cqw - var(--tl-pad));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1318,6 +1389,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   color: var(--gray-11);
   white-space: nowrap;
 }
+/* The ruler's numbers thin out with the scale (`timeline.js` writes `data-tl-tick-step`, the
+   smallest of 1/2/5/10/15/30/60 s that leaves 40 px between two numbers): a mark keeps its
+   line at every second and shows its number only when the step divides it (`data-steps`
+   lists the steps that do). */
+.q-tl[data-tl-tick-step="2"] .q-tl__tick:not([data-steps~="2"]),
+.q-tl[data-tl-tick-step="5"] .q-tl__tick:not([data-steps~="5"]),
+.q-tl[data-tl-tick-step="10"] .q-tl__tick:not([data-steps~="10"]),
+.q-tl[data-tl-tick-step="15"] .q-tl__tick:not([data-steps~="15"]),
+.q-tl[data-tl-tick-step="30"] .q-tl__tick:not([data-steps~="30"]),
+.q-tl[data-tl-tick-step="60"] .q-tl__tick:not([data-steps~="60"]) { color: transparent; }
 /* The playhead's slider: over the ruler, invisible (the line is the picture). On a phone
    the finger slides the tracks instead, so only the keyboard reaches it. */
 .q-tl__scrub {
@@ -1484,6 +1565,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   cursor: ew-resize;
   touch-action: none;
 }
+.q-tl__handle[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .q-tl__handle--start { right: 100%; justify-content: flex-end; }
 .q-tl__handle--end { left: 100%; justify-content: flex-start; }
 /* ED-14 (Deivid 2026-11-24: «no me gusta que el slider pueda salir de pantalla y de la
@@ -1556,7 +1638,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   transform: translateX(-50%);
   background: var(--accent-9);
 }
-.q-tl__head--fixed { left: 50%; }
+.q-tl__head--fixed { left: var(--tl-pad); }
 .q-tl__head--move { display: none; left: calc(var(--tl-t, 0) / var(--tl-total) * 100%); }
 .q-tl:has(.q-tl__scrub:focus-visible) .q-tl__head { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 .q-tl:has(.q-tl__scrub:focus-visible) .q-tl__clock { text-decoration: underline; }
@@ -1683,6 +1765,188 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__ref-fold-add:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
 .q-tl__names-refs { display: flex; flex-direction: column; gap: 4px; }
 .q-tl__name--ref-sep { height: 20px !important; }
+/* m-25142725 «plegar» (Deivid 2026-11-30, docs/mockups/plegar-referencias/, design-system
+   §5.10.1): with at least one reference, unfolded, the thin line is ONE <button> of 44 px,
+   the whole row its target — the group's header «✦ Para la IA · no sale en tu video» with
+   «Ver menos». Folded (Deivid after the live test, 2026-11-30): ONE lane of 44 px with a
+   short row under each AI part, AS LONG AS THE PART (`--b-start`/`--b-len`, as the
+   blocks), each a button that unfolds the group: the product row's bubbles
+   (`.q-avatar-stack`, §5.6), «Para la IA» over the total, «Ver más». Its edge is the
+   AI's (`--q-ai-edge`), amber with a warning; a row over references under no AI part is
+   dashed amber. No new token. */
+.q-tl__ref-lanes { display: flex; flex-direction: column; gap: 4px; }
+.q-tl__ref-lanes[hidden] { display: none; }
+.q-tl__refs[data-has-refs="1"] .q-tl__ref-cols { inset: 48px 0 0 0; }
+/* despliegue por parte (Deivid 2026-11-30): the header stays on top while some part is
+   folded too, so the columns always start under it */
+.q-tl__refs[data-folded="1"] .q-tl__ref-col { opacity: 0.6; }
+.q-tl__refs[data-folded="1"] .q-tl__ref-cap { display: none; }
+.q-tl__ref-toggle {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--q-ai-edge);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.q-tl__ref-toggle:hover { background: var(--iris-a3); }
+.q-tl__ref-toggle:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 1px; }
+/* the header's content stays in view while a phone's tracks slide (as `.q-tl__ref-fold-in`) */
+.q-tl__ref-toggle-in {
+  position: sticky;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  width: calc(100cqw - 16px);
+  max-width: 100%;
+  padding: 0 6px 0 4px;
+  box-sizing: border-box;
+}
+.q-tl__ref-toggle-sep {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--q-ai-ink, var(--iris-11));
+}
+.q-tl__ref-toggle-word,
+.q-tl__ref-toggle-value,
+.q-tl__ref-toggle-warn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* «Ver más» / «Ver menos»: drawn as a soft button, part of the one button */
+.q-tl__ref-toggle-more {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--q-radius-control);
+  background: var(--q-control-fill);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
+  color: var(--gray-12);
+  font-size: var(--font-size-1);
+  font-weight: 600;
+}
+.q-tl__ref-toggle-txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; line-height: 1.2; }
+.q-tl__ref-toggle-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--q-ai-ink, var(--iris-11));
+}
+.q-tl__ref-toggle-value { font-size: var(--font-size-1); font-weight: 600; color: var(--gray-12); }
+.q-tl__ref-toggle-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--amber-11);
+}
+.q-tl__ref-toggle-warn-long { display: none; }
+/* the folded lane and its short rows: each under its part, as long as it */
+.q-tl__ref-fold-lane { position: relative; z-index: 2; height: 44px; }
+.q-tl__ref-fold-row {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--b-start) * var(--tl-px));
+  /* code review: at least 44 px, but never past its room (`--b-room`: seconds to the next
+     row or the video's end) — a row never covers the next one */
+  width: min(max(calc(var(--b-len) * var(--tl-px)), 44px), calc(var(--b-room) * var(--tl-px)));
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--q-ai-edge);
+  border-radius: var(--q-radius-control);
+  background: var(--color-panel-solid);
+  container: q-tl-fold / inline-size;
+}
+.q-tl__ref-fold-row:hover { background: linear-gradient(var(--iris-a3), var(--iris-a3)), var(--color-panel-solid); }
+.q-tl__ref-fold-row[data-warn="1"] { border-color: var(--amber-a8); }
+.q-tl__ref-fold-row[data-off="1"] { border: 1px dashed var(--amber-9); }
+/* an unfolded part's short row: «Ver menos», which folds it again (its references show
+   in the rows below) */
+.q-tl__ref-fold-row[data-open="1"] { background: var(--gray-a2); border-style: dashed; }
+.q-tl__ref-fold-row[data-open="1"] .q-tl__ref-toggle-in { justify-content: center; }
+.q-tl__ref-toggle-less {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  color: var(--gray-12);
+  white-space: nowrap;
+}
+@container q-tl-fold (max-width: 6rem) {
+  .q-tl__ref-toggle-less-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+.q-tl__ref-fold-row .q-tl__ref-toggle-in { position: static; width: 100%; gap: 6px; padding: 0 4px; }
+/* «Ver más» keeps only its chevron and, with a warning, the warning takes the total's
+   line — the words stay for a screen reader (the row's name says them all) */
+.q-tl__ref-fold-row .q-tl__ref-toggle-more { width: 32px; padding: 0; justify-content: center; }
+.q-tl__ref-fold-row .q-tl__ref-toggle-more-word,
+.q-tl__ref-fold-row[data-warn="1"] .q-tl__ref-toggle-value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* the bubbles: what the AI does not use, dashed in amber (it also goes first) */
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-off="1"] { border-style: dashed; border-color: var(--amber-9); opacity: 0.7; }
+/* m-25143472: an Inspiración or Pinterest reference — the AI's ring (its row's name says it) */
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="stock"],
+.radix-themes .q-tl__ref-stack .rt-AvatarRoot[data-origin="pinterest"] { border-color: var(--q-ai-ring); }
+.q-tl__ref-stack .q-avatar-more--narrow { display: none; }
+/* a narrow row (under `NARROW_REM` = 10rem: a 2 s part, 88 px on a phone, or one that does
+   not fit): ONE bubble and «+N» of the rest, centred; the words go to its name */
+@container q-tl-fold (max-width: 10rem) {
+  .q-tl__ref-fold-row .q-tl__ref-toggle-in { justify-content: center; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-txt,
+  .q-tl__ref-fold-row .q-tl__ref-toggle-more { display: none; }
+  .q-tl__ref-stack > .q-avatar-thumb:nth-child(n + 2),
+  .q-tl__ref-stack .q-avatar-more--wide { display: none; }
+  .q-tl__ref-stack .q-avatar-more--narrow { display: inline-flex; }
+}
+/* squeezed under 44 px by the next row (a short part on a long video): one bubble, no
+   «+N»; the whole total is in its name */
+@container q-tl-fold (max-width: 43.98px) {
+  .q-tl__ref-fold-row .q-tl__ref-toggle-in { padding: 0; }
+  .q-tl__ref-stack .q-avatar-more--narrow { display: none; }
+}
+/* a wide row: «Ver más» says its word and the warning is whole, after the total */
+@container q-tl-fold (min-width: 24rem) {
+  .q-tl__ref-fold-row .q-tl__ref-toggle-more { width: auto; padding: 0 10px; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-more-word,
+  .q-tl__ref-fold-row[data-warn="1"] .q-tl__ref-toggle-value { position: static; width: auto; height: auto; clip: auto; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-warn-short { display: none; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-warn-long { display: inline; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-warn::before { content: "·"; margin-right: 6px; color: var(--gray-11); }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-txt { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  .q-tl__ref-fold-row .q-tl__ref-toggle-key { flex-basis: 100%; }
+}
+.q-tl__name--ref-toggle { color: var(--q-ai-ink, var(--iris-11)) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .q-tl__ref-toggle,
+  .q-tl__ref-fold-row { transition: none; }
+}
 .q-ref-box { display: flex; flex-direction: column; gap: 0.5rem; width: 100%; }
 .q-ref-off { text-decoration: line-through; color: var(--gray-11); }
 .q-ref-thumb { display: grid; place-items: center; flex: none; border-radius: var(--q-radius-control); background: var(--gray-a3); color: var(--gray-11); }
@@ -1702,6 +1966,49 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 .q-ref-pick:hover { border-color: var(--q-ai-edge); }
 .q-ref-pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+/* m-25143472: «¿De dónde?», the sources of «Mostrar a la IA» (ux-designer's block; the
+   accordion is `variant="ghost"`, its material is this) */
+.q-ref-sources { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; background: transparent; box-shadow: none; padding: 0; }
+.q-ref-sources .AccordionItem { border-radius: var(--q-radius-card); overflow: hidden; background: var(--q-control-fill); box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionItem[data-state="open"] { box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi); }
+.q-ref-sources .AccordionHeader { margin: 0; }
+.q-ref-sources .AccordionTrigger { min-height: 56px; width: 100%; padding: var(--space-2) var(--space-3); gap: var(--space-3); color: var(--gray-12); background: transparent; text-align: left; line-height: 1.25; cursor: pointer; }
+@media (hover: hover) { .q-ref-sources .AccordionTrigger:hover { background: var(--gray-a2); } }
+.q-ref-sources .AccordionTrigger:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-ref-sources .AccordionChevron { flex: none; color: var(--gray-11); }
+.q-ref-sources .AccordionContent { color: var(--gray-12); background: transparent; }
+.q-ref-sources .AccordionContent > * { padding: var(--space-3); border-top: 1px solid var(--gray-a4); }
+.q-ref-src-ic { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--q-radius-control); background: var(--gray-a3); color: var(--gray-12); }
+.q-ref-src-ic[data-ai="1"] { background: var(--q-ai-fill); color: var(--q-ai-icon); }
+.q-ref-pick { position: relative; }
+.q-ref-pick[aria-pressed="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+.q-ref-pick[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.q-ref-pick .q-choice-card-number, .q-ref-slide .q-choice-card-number { position: absolute; top: 4px; right: 4px; }
+.q-ref-slide { position: relative; }
+/* m-25143472 (PR B): «Audio» · «De tus publicaciones» — a row per video: ▶ on its cover,
+   and apart the checkbox that chooses it (mockup 01 C, `.aud`) */
+.q-ref-sounds { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; margin: 0; padding: 0; list-style: none; }
+.q-ref-sound { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.q-ref-sound__play { position: relative; flex: none; width: 56px; height: 56px; border-radius: var(--q-radius-control); overflow: hidden; }
+.q-ref-sound__pick { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; min-height: 56px; padding: var(--space-2) var(--space-3); border: 1px solid var(--gray-a6); border-radius: var(--q-radius-control); background: var(--color-panel-solid); color: var(--gray-12); text-align: left; cursor: pointer; }
+.q-ref-sound__pick:hover { border-color: var(--q-ai-edge); }
+.q-ref-sound__pick:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-ref-sound__pick[aria-checked="true"] { border-color: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-a4); }
+/* UX review: off, only the picture fades — the reason («Sin sonido», «Ya está», the
+   server's problem) keeps full contrast (gray-11 on the panel, AA) */
+.q-ref-sound__pick[aria-disabled="true"] { cursor: not-allowed; border-style: dashed; }
+.q-ref-sound[data-off="1"] .q-ref-sound__play { opacity: .45; }
+.q-ref-sound[data-off="1"] .q-ref-sound__title { color: var(--gray-11); }
+/* «Escuchar» plays WITH sound (`sound_on`): no sound toggle on this small cover */
+.q-ref-sound__play .q-clip__sound { display: none !important; }
+/* signed «Sonando…»: while its ▶ plays (`data-clip-state`, written by clip-player.js) */
+.q-ref-sound__playing { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__line { display: none; }
+.q-ref-sound:has(.q-clip[data-clip-state="playing"]) .q-ref-sound__playing { display: block; }
+.q-ref-sound__box { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--gray-a8); border-radius: 6px; }
+.q-ref-sound__box .q-choice-card-number { position: static; }
+.q-ref-sound__notice { padding-left: calc(56px + var(--space-3)); }
+.q-ref-slide[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 @container q-tl (min-width: 52rem) {
   .q-tl__top { justify-content: flex-end; }
@@ -1715,6 +2022,13 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-tl__tick { left: calc(var(--b-start) / var(--tl-total) * 100%); }
   .q-tl__item { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
   .q-tl__ref-col { left: calc(var(--b-start) / var(--tl-total) * 100%); width: calc(var(--b-len) / var(--tl-total) * 100%); }
+  /* m-25142725 (plegar): the header's content fills the row; each folded short row sits
+     under its part, as long as it, in % of the video (as the blocks) */
+  .q-tl__ref-toggle-in { position: static; width: 100%; }
+  .q-tl__ref-fold-row {
+    left: calc(var(--b-start) / var(--tl-total) * 100%);
+    width: min(max(calc(var(--b-len) / var(--tl-total) * 100%), 44px), calc(var(--b-room) / var(--tl-total) * 100%));
+  }
   .q-tl__scrub { pointer-events: auto; }
   .q-tl__head--fixed { display: none; }
   .q-tl__head--move { display: block; }
@@ -2108,12 +2422,15 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 
 /* ── ED-10 m-25026648: the timeline in «Arma tu video» (`clip_editor_view`) ──────────
    Phone (stacked): preview · timeline (tracks, then the bar) · the chosen block's
-   panel. The preview takes the height the step leaves (`--q-edit-frame-h`, measured by
-   `assets/edit-room.js`; the fallback guesses the rest of the step at ~38rem), never
-   under 9rem: head, preview, tracks, bar and foot without scrolling the page. With a
-   block chosen it gives room to its panel (30svh). Wide step (Deivid, 2026-11-16): the
-   same column, the preview centred and min(62svh, 40rem) tall whatever is chosen; what
-   «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
+   panel. The preview has its OWN height, from the screen's and never the step's width
+   (Deivid, 2026-12-18, m-25362402), 9:16 always, centred, the same stacked or wide:
+   min(62svh, 40rem) on a desktop; on a phone almost the whole width, at most 60svh.
+   Stacked, with a block chosen it gives room to its panel (40svh); on a wide step the panel
+   goes in the side and the preview keeps its size. The tracks and the bar go
+   under it and the page scrolls if they do not fit; the bar stays pinned under the
+   preview (`--q-edit-preview-h`, `assets/edit-room.js`, measures it, never sizes it).
+   `cqw` is the preview box's own width, so the height keeps 9:16 inside the panel.
+   What «Agregar» opens goes in the side panel (`ui.drawer`), never beside the preview. */
 .q-edit--timeline { grid-template-areas: "preview" "timeline" "bar" "main" "parts"; }
 .q-edit--timeline > .q-edit__bar { grid-area: bar; min-width: 0; }
 /* ED-12 (m-25029107): files of the computer dragged over «Fotos y videos» — the line
@@ -2135,19 +2452,17 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-edit--timeline > .q-edit__main { grid-area: main; }
 .q-edit--timeline > .q-edit__timeline { grid-area: timeline; min-width: 0; }
 .q-edit--timeline .q-edit-seq .q-edit-preview__frame {
-  height: var(--q-edit-frame-h, clamp(9rem, calc(100dvh - 38rem), 70svh));
-  max-height: calc(100cqw * 16 / 9);
+  /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
+  width: auto;
+  height: min(62svh, 40rem, 100cqw * 16 / 9);
+  max-height: none;
 }
-.q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-  height: min(var(--q-edit-frame-h, 30svh), 30svh);
+@media (max-width: 767px) {
+  .q-edit--timeline .q-edit-seq .q-edit-preview__frame { height: min(60svh, 100cqw * 16 / 9); }
 }
-@container edit-host (min-width: 46rem) {
-  .q-edit--timeline .q-edit-seq .q-edit-preview__frame,
+@container edit-host (max-width: 45.99rem) {
   .q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
-    /* `width: auto`: the wide step's `width: 100%` would stretch the 9:16 frame */
-    width: auto;
-    height: min(62svh, 40rem, 100cqw * 16 / 9);
-    max-height: none;
+    height: min(40svh, 100cqw * 16 / 9);
   }
 }
 /* A chosen block's panel scrolled into view clears a phone's fixed foot. */
@@ -2208,6 +2523,25 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   background: var(--accent-a5);
   pointer-events: none;
 }
+/* m-25205615 (D9): a transition that would not fit the new seconds is shown as a cut. */
+.q-tl__item[data-tl-join-cut] > .q-tl__overlap { opacity: 0; }
+/* While a seconds bar moves, what comes after slides right and may pass the track's end: the
+   references' rows (the iris column of the last part, the folded rows) stop at it — never a
+   strip of colour beside the empty row (Deivid's 3140, «no quiero esto»). */
+[data-q-timeline][data-tl-secs-trim] .q-tl__refs { overflow-x: clip; }
+/* Round 12 (Deivid's 3140: the strip came back at the release, until the server answered): the
+   trim mark goes away when the handle is let go, but the guess of the layer lives on until the
+   answer — so the clip lives as long as ANY of its marks is on the page, not only while the
+   handle is held. (Always-on would cut the end handle of a reference at the track's end.) */
+[data-q-timeline]:has([data-tl-opt-start], [data-tl-opt-len], [data-tl-opt-total]) .q-tl__refs { overflow-x: clip; }
+/* m-25205615 (D9, review of the first PR): the guess of a seconds change before the part exists
+   (`timeline-drag.js`, `secsPaint`) is a layer of its own: `--o-start` / `--o-len` /
+   `--o-total` and a mark. `!important` wins over the screen's inline `--b-start` /
+   `--b-len` / `--tl-total`, which are never written by the script; no mark, the screen's
+   own values show. */
+[data-tl-opt-start] { --b-start: var(--o-start) !important; }
+[data-tl-opt-len] { --b-len: var(--o-len) !important; }
+[data-q-timeline][data-tl-opt-total] { --tl-total: var(--o-total) !important; }
 /* «Desde 0:06» over the handle: the panel's colour, accent text and border (UX review).
    ED-14 (Deivid 2026-11-24): `--tl-bubble-x` (`timeline-drag.js`, `core.bubbleShift`)
    moves it sideways so it never leaves the screen, also at 375 px. */
@@ -2432,6 +2766,112 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-edit-seq__ai .q-edit-seq__ai-rest { display: none; }
 }
 .q-edit-seq__ai:not([data-on]) { display: none; }
+/* m-25188444 (design signed by Deivid on 2026-11-30, docs/mockups/guia-vista-previa):
+   what an AI part not made yet shows under its mark. The two capsules stack in the
+   corner (D5: the mark of today, then the guide's capsule); the mark keeps its look. */
+.q-edit-seq__marks {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+.q-edit-seq__marks > .q-edit-seq__ai { position: static; max-width: 100%; }
+/* the guide's capsule: the same `.q-ai-mark`, without the iris ring (a capsule to read,
+   not another mark); «Guía del reel» / «Idea del reel» under 9rem (P3-A); «No es tu video
+   final.» only while paused (P6-A); the «sin sonido» icon only with the sound on (P4-A) */
+.q-edit-seq__guide-mark {
+  box-sizing: border-box;
+  max-width: 100%;
+  border-radius: 0.75rem;
+  line-height: 1.3;
+  box-shadow: none;
+  font-weight: 600;
+}
+.q-edit-seq__guide-mark:not([data-on]) { display: none; }
+.q-edit-seq__guide-text { min-width: 0; display: flex; flex-direction: column; overflow-wrap: break-word; }
+.q-edit-seq__guide-narrow { display: none; }
+.q-edit-seq__guide-stop { font-weight: 400; }
+.q-edit-seq[data-edit-state="playing"] .q-edit-seq__guide-stop { display: none; }
+.q-edit-seq__guide-quiet { display: none; }
+.q-edit-seq:has([data-edit-sound][aria-pressed="true"]) .q-edit-seq__guide-quiet { display: inline-block; }
+@container (max-width: 9rem) {
+  .q-edit-seq__guide-wide { display: none; }
+  .q-edit-seq__guide-narrow { display: inline; }
+}
+/* the reel's stretch and the description's backdrop: dimmed (P1-B: saturate .4, the
+   timeline poster's, and opacity .6), under the «sin crear» veil (D3) */
+.q-edit-seq .q-edit-seq__guide[data-on],
+.q-edit-seq [data-edit-seq-photo][data-guide],
+.q-edit-seq [data-edit-seq-under][data-guide] { filter: saturate(0.4); opacity: 0.6; }
+.q-edit-seq__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--black-a6), transparent 45%), var(--q-ai-fill);
+}
+/* D4: the dashed edge of «sin crear» (the timeline block's token) while the clock is on
+   an AI part not made yet */
+.q-edit-preview__frame[data-edit-seq-plan]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  border: 2px dashed var(--q-ai-edge-plan);
+  pointer-events: none;
+}
+/* D9b: the owner's description, still, in the lower half (where the card's name goes;
+   the ▶ stays free), white on black-a8, up to 4 lines (3 under 9rem) */
+.q-edit-seq__brief {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 56%;
+  z-index: 2;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--black-a8);
+  color: var(--white-a12);
+  font-size: var(--font-size-2);
+  line-height: 1.35;
+  pointer-events: none;
+}
+.q-edit-seq__brief-k {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--font-size-1);
+  font-weight: 650;
+  color: var(--white-a12);
+}
+.q-edit-seq__brief-k:empty { display: none; }
+.q-edit-seq__brief-q {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.q-edit-seq__brief[data-empty] .q-edit-seq__brief-q { color: var(--white-a12); font-style: italic; }
+@container (max-width: 9rem) {
+  .q-edit-seq__brief { top: 50%; font-size: var(--font-size-1); }
+  .q-edit-seq__brief-q { -webkit-line-clamp: 3; line-clamp: 3; }
+}
+/* D14: nothing of it fades in or out */
+@media (prefers-reduced-motion: reduce) {
+  .q-edit-seq__marks,
+  .q-edit-seq__marks *,
+  .q-edit-seq__brief,
+  .q-edit-seq__veil { transition: none; animation: none; }
+}
 /* ED-07: the «i» of the mode's reason in the AI part's panel (§5.10.1, `--q-ai-icon`) */
 .q-ai-why { color: var(--q-ai-icon); flex: none; }
 /* the /design sample (m-25026602): each block in a box as wide as its seconds on a phone
@@ -2443,4 +2883,42 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 @media (forced-colors: active) {
   .q-tl__block[data-tl-block="ai"] .q-tl__pic::after { display: none; }
   .q-tl__state-dot { background: CanvasText; }
+}
+/* RF-10 (m-25119468) «Comparar cuentas»: one card per figure while the view is narrow (a
+   phone: the 2-3 accounts in rows, never a sideways scroll), the system's surface table
+   from 640 px of the VIEW's own width (a size container, like the filter bar). */
+.q-compare { container-type: inline-size; width: 100%; }
+.q-compare .q-compare__table { display: none; }
+.q-compare .q-compare__cards { display: flex; }
+@container (min-width: 640px) {
+  .q-compare .q-compare__table { display: block; }
+  .q-compare .q-compare__cards { display: none; }
+}
+/* An account's row inside a figure's card: its handle (breaking after «.» or «_») and the
+   figure with «Mejor» as one unit on the right — never a word alone on a line. */
+.q-compare__line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; width: 100%; }
+.q-compare__unit { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.q-compare__reel { width: 7rem; max-width: 100%; }
+/* A created AI part (trim, D9 PR 2): on a desktop the centre of its chosen block slides what it
+   plays (the cursor says so) and its capsule, the mode, stays the grip that moves the part. */
+@media (hover: hover) and (pointer: fine) {
+  .q-tl__block[data-tl-block="ai"][aria-pressed="true"]:not([data-tl-slide=""]) { cursor: ew-resize; }
+  .q-tl__block[data-tl-block="ai"][aria-pressed="true"]:not([data-tl-slide=""]) .q-tl__mode { cursor: grab; }
+}
+.q-tl__item--sliding .q-tl__block { cursor: ew-resize; }
+/* The panel's strip «Qué parte del video usar»: all that was made, hatched; what is used, solid. */
+.q-ai-trim__strip {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--q-radius-control);
+  overflow: hidden;
+  background: repeating-linear-gradient(135deg, var(--gray-4), var(--gray-4) 6px, var(--gray-3) 6px, var(--gray-3) 12px);
+}
+.q-ai-trim__use {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-9);
+  opacity: 0.85;
 }

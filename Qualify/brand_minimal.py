@@ -73,6 +73,7 @@ from .creative_wizard_pages import (  # the wizards' own controls, shared on pur
     _tone_sliders,
     _wizard_shell,
     exit_label,
+    kit_load_failed_card,
     leave_flow,
     step_param,
 )
@@ -158,6 +159,9 @@ class BrandMinimalState(rx.State):
     #: queued, retrying or running): «Tu marca todavía se está preparando» instead of
     #: empty steps the proposal would later be refused over (`owner_started`).
     preparing: bool = False
+    #: m-25249767: `enter` could not read what is saved — «Reintentar», never Tus redes
+    #: as if the owner had nothing (save-as-you-go would then write over the real kit).
+    entry_failed: bool = False
     preparing_network: str = ""
     #: «Empezar sin esperar»: this session no longer waits on the proposal.
     _skip_preparing: bool = False
@@ -302,6 +306,12 @@ class BrandMinimalState(rx.State):
                     account_country = await asyncio.to_thread(_read_account_country, tenant_id)
             except SQLAlchemyError as exc:
                 logger.warning("brand minimal: entry unreadable: %s", type(exc).__name__)
+                async with self:
+                    self.entry_failed = True
+                    self.entered = True
+                return
+        async with self:
+            self.entry_failed = False
         if entry is not None and entry.finished:
             async with self:
                 self.entered = True
@@ -1160,7 +1170,7 @@ def _notices() -> rx.Component:
             callout(BrandMinimalState.gate_notice, "info"),
         ),
         rx.cond(
-            CreativeState.kit_error != "",
+            (CreativeState.kit_error != "") & ~CreativeState.kit_load_failed,
             callout(CreativeState.kit_error, "error"),
         ),
         approved_notice(BrandMinimalState.step),
@@ -1274,14 +1284,17 @@ def page_faces() -> dict[str, rx.Var[bool]]:
     own `synced` (m-24973636: the frame's unmount cleared it, which hid the review card
     and froze the page on its loading card). Exactly one is true once decided."""
     decided = BrandMinimalState.entered & ~CreativeState.kit_loading
-    ready = BrandWizardState.brand_ready & (CreativeState.kit_error == "")
+    # m-25249767: a failed read is its own face, never empty steps or a stale «lista»
+    failed = decided & (BrandMinimalState.entry_failed | CreativeState.kit_load_failed)
+    ready = ~failed & BrandWizardState.brand_ready & (CreativeState.kit_error == "")
     # m-24854331: after «Aprobar», the three questions only the owner can answer
-    answers = ~ready & BrandAnswersState.active & decided & ~BrandProposalState.pending
+    answers = ~failed & ~ready & BrandAnswersState.active & decided & ~BrandProposalState.pending
     # m-24852199: a pending proposal is reviewed before any step is shown
-    review = ~ready & BrandProposalState.pending & decided
-    preparing = ~ready & ~answers & ~review & BrandMinimalState.preparing & decided
-    steps = ~ready & ~answers & ~review & ~preparing
+    review = ~failed & ~ready & BrandProposalState.pending & decided
+    preparing = ~failed & ~ready & ~answers & ~review & BrandMinimalState.preparing & decided
+    steps = ~failed & ~ready & ~answers & ~review & ~preparing
     return {
+        "failed": failed,
         "ready": ready,
         "answers": answers,
         "review": review,
@@ -1380,20 +1393,29 @@ def brand_minimal_index() -> rx.Component:
             class_name=rx.cond(faces["steps"], "", "q-step-frame-off"),
         ),
         rx.cond(
-            faces["ready"],
-            rx.fragment(page_header("Tu marca", title_size="8"), page_body(_brand_ready_card())),
+            faces["failed"],
+            rx.fragment(
+                page_header("Tu marca", title_size="8"),
+                page_body(kit_load_failed_card()),
+            ),
             rx.cond(
-                faces["answers"],
-                rx.fragment(answers_header(), answers_body()),
+                faces["ready"],
+                rx.fragment(
+                    page_header("Tu marca", title_size="8"), page_body(_brand_ready_card())
+                ),
                 rx.cond(
-                    faces["review"],
-                    rx.fragment(
-                        page_header(BrandProposalState.review_title, title_size="8"),
-                        page_body(
-                            rx.vstack(_notices(), proposal_review(), spacing="4", width="100%")
+                    faces["answers"],
+                    rx.fragment(answers_header(), answers_body()),
+                    rx.cond(
+                        faces["review"],
+                        rx.fragment(
+                            page_header(BrandProposalState.review_title, title_size="8"),
+                            page_body(
+                                rx.vstack(_notices(), proposal_review(), spacing="4", width="100%")
+                            ),
                         ),
+                        rx.cond(faces["preparing"], _preparing_face()),
                     ),
-                    rx.cond(faces["preparing"], _preparing_face()),
                 ),
             ),
         ),

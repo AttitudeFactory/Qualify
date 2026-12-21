@@ -7,10 +7,13 @@ Routes: `/chats/ajustes` and `/chats/ajustes/instagram` (the same hub, with an a
 «Preguntas iniciales» open — the Instagram chat's «Ajustes de este canal»). The WhatsApp
 menu has its own page, `/chats/ajustes/whatsapp` (`whatsapp_page.whatsapp_settings_index`).
 
-Design system only: `page_header` / `page_body` / `section` / `card`, rows of Radix
-links and ghost buttons with the 44 px target, loading as a skeleton, failure as a
-`callout` with the next step. The page reads `ChatSettingsState` (and opens the drawer
-of `IceBreakersState`).
+Design system only: `page_header` / `page_body` / `card_grid` / `section` / `card`, rows
+of Radix links and ghost buttons with the 44 px target, loading as a skeleton, failure as
+a `retry_callout` («Reintentar», or a single «Iniciar sesión» when the session is gone).
+A setting not read yet is never drawn: «Formas de pago» and «Cómo llegar» wait for the
+read as a skeleton row, and a failed read never says «no WhatsApp» or «no Instagram»
+(m-25249767). The page reads `ChatSettingsState` (and opens the drawer of
+`IceBreakersState`).
 """
 
 from __future__ import annotations
@@ -33,7 +36,6 @@ from .chat_settings_vm import (
     NO_WHATSAPP,
     NO_WHATSAPP_ACTION,
     NO_WHATSAPP_HREF,
-    RETRY,
     WHATSAPP_NUMBER_ROWS,
     WHATSAPP_ROWS,
     WHATSAPP_TITLE,
@@ -42,7 +44,18 @@ from .chat_settings_vm import (
 )
 from .ice_breakers_panel import ice_breakers_panel
 from .ice_breakers_state import IceBreakersState
-from .ui import app_shell, callout, card, page_body, page_header, section, skeleton_rows
+from .message_sound_ui import message_sound_settings
+from .ui import (
+    app_shell,
+    button_link,
+    card,
+    card_grid,
+    page_body,
+    page_header,
+    retry_callout,
+    section,
+    skeleton_rows,
+)
 from .ui import tokens as T
 
 S = ChatSettingsState
@@ -115,17 +128,19 @@ def _instagram_row(row: InstagramRowVM) -> rx.Component:
 
 
 def _plain_line(text: str, action: str, href: str) -> rx.Component:
-    """No account of a channel: what is missing and the one link that fixes it (N8)."""
+    """No account of a channel: what is missing and the one way that fixes it (N8) —
+    a `soft` `button_link`, never the page's solid."""
     return rx.vstack(
         rx.text(text, size="2", color=T.TEXT_MUTED),
-        rx.link(
+        button_link(
             action,
+            rx.icon("chevron-right", size=T.ICON_SM),
             href=href,
+            variant="soft",
             size="2",
-            weight="medium",
-            display="inline-flex",
-            align_items="center",
             min_height=TARGET_MIN,
+            height="auto",
+            white_space="normal",
         ),
         spacing="1",
         padding_y="0.75rem",
@@ -135,14 +150,19 @@ def _plain_line(text: str, action: str, href: str) -> rx.Component:
 
 def _all_chats_rows() -> rx.Component:
     """«Mensajes guardados» always; «Formas de pago» and «Cómo llegar» only with a
-    WhatsApp number (UX review U2: without one they would open «Conecta tu WhatsApp»)."""
+    WhatsApp number (UX review U2: without one they would open «Conecta tu WhatsApp»).
+    m-25249767: while the number is being read, a skeleton row in their place."""
     return card(
         rx.vstack(
             *[_link_row(row) for row in ALWAYS_ROWS],
             rx.cond(
-                S.has_whatsapp,
-                rx.fragment(*[_link_row(row) for row in WHATSAPP_NUMBER_ROWS]),
-                rx.fragment(),
+                S.loaded & (S.load_error == ""),
+                rx.cond(
+                    S.has_whatsapp,
+                    rx.fragment(*[_link_row(row) for row in WHATSAPP_NUMBER_ROWS]),
+                    rx.fragment(),
+                ),
+                rx.cond(S.load_error == "", skeleton_rows(1, height="3rem"), rx.fragment()),
             ),
             spacing="1",
             width="100%",
@@ -174,27 +194,21 @@ def _instagram_card() -> rx.Component:
     )
 
 
+def _load_failed() -> rx.Component:
+    """m-25249767: a failed read with its way out, never «no WhatsApp» nor «no Instagram»."""
+    return retry_callout(S.load_error, ChatSettingsState.load, session_lost=S.session_lost)
+
+
 def _channels() -> rx.Component:
-    """The two channel cards: a skeleton while loading, the error with its retry."""
+    """The two channel cards, each a cell of the grid: a skeleton while loading; a failed
+    read shows only its error, across the grid, where the cards go."""
     return rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            rx.button(
-                RETRY,
-                on_click=ChatSettingsState.load,
-                variant="soft",
-                size="2",
-                min_height="44px",
-                type="button",
-            ),
-            spacing="3",
-            width="100%",
-        ),
+        rx.box(_load_failed(), grid_column="1 / -1", width="100%"),
         rx.cond(
             S.loaded,
-            rx.vstack(_whatsapp_card(), _instagram_card(), spacing="5", width="100%"),
-            skeleton_rows(4, height="3.5rem"),
+            rx.fragment(_whatsapp_card(), _instagram_card()),
+            rx.fragment(skeleton_rows(2, height="3.5rem"), skeleton_rows(2, height="3.5rem")),
         ),
     )
 
@@ -223,29 +237,39 @@ def chat_settings_index() -> rx.Component:
         # The menu's own word (N1); `test_nav_one_name` reads it here, as a literal.
         page_header("Ajustes de chats", CHAT_SETTINGS_SUBTITLE, kicker=_back_to_chats()),
         page_body(
-            rx.vstack(
-                section(ALL_CHATS_TITLE, _all_chats_rows()),
-                _channels(),
-                rx.hstack(
-                    rx.text(CONNECTIONS_NOTE, size="2", color=T.TEXT_MUTED),
-                    rx.link(
-                        CONNECTIONS_ACTION,
-                        href=CONNECTIONS_HREF,
-                        size="2",
-                        display="inline-flex",
-                        align_items="center",
-                        min_height=TARGET_MIN,
-                    ),
-                    spacing="1",
-                    align="center",
-                    wrap="wrap",
-                ),
-                spacing="5",
-                width="100%",
-                max_width="720px",
-            ),
+            # m-25249767: with the session gone, only «Iniciar sesión» — no rows that
+            # would lead to screens that cannot read anything either.
+            rx.cond(S.session_lost, _load_failed(), _hub()),
             ice_breakers_panel(),
         ),
+    )
+
+
+def _hub() -> rx.Component:
+    """The four blocks in `card_grid`: two columns on the computer, one on the phone."""
+    return rx.vstack(
+        card_grid(
+            section(ALL_CHATS_TITLE, _all_chats_rows()),
+            message_sound_settings(),  # m-25192045
+            _channels(),
+            min_col="26rem",
+        ),
+        rx.hstack(
+            rx.text(CONNECTIONS_NOTE, size="2", color=T.TEXT_MUTED),
+            rx.link(
+                CONNECTIONS_ACTION,
+                href=CONNECTIONS_HREF,
+                size="2",
+                display="inline-flex",
+                align_items="center",
+                min_height=TARGET_MIN,
+            ),
+            spacing="1",
+            align="center",
+            wrap="wrap",
+        ),
+        spacing="5",
+        width="100%",
     )
 
 

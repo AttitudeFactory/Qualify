@@ -377,14 +377,14 @@ y probar `GET /{waba_id}/product_catalogs`. Medio día, sin código.
 | Tipo / plantilla | Feature (`story`) · Product Feature Request (`617476`) |
 | Prioridad | **P2** — regla de `docs/formato-tickets-meegle.md` §3: no hay producción rota ni un cliente bloqueado (el menú de WA-15 ya toma pedidos en Bianki), ni bloquea otro trabajo de esta semana → «lo normal». |
 | Etiquetas | La épica no lleva etiqueta principal (§1); las historias llevan `Feature` (+ `UI` donde aplica). |
-| Relación | Hija temática de m-24789424 «Épica — WhatsApp (Cloud API), Bianki primero»; continúa WA-23 de `docs/backlog-modulo-whatsapp.md` §6. |
+| Relación | Hija temática de m-24789424 «Épica — WhatsApp (Cloud API), Bianki primero»; continúa WA-23 de `docs/backlog-modulo-whatsapp.md` §7. |
 | Reporter / Assignee | Herwin / por asignar al crear las historias (sin Assignee el equipo no puede moverlas). |
 
 **Objetivo (como lo diría el dueño; redacción nuestra, hipótesis `[H]`, no una cita de cliente).** «Tengo cientos de productos y no quiero escribirlos uno por uno en el chat. Quiero que mi cliente vea mis productos con foto y precio dentro de WhatsApp, arme su carrito y me llegue el pedido completo; y si cambio un precio en Qualify, que cambie también en WhatsApp sin hacerlo dos veces.»
 
 **Evidencia.**
 - Decisión/pedido del fundador (2026-11-03): evaluar el catálogo nativo de WhatsApp por las dos vías (a mano en Commerce Manager y carga en lote desde Qualify con re-sincronización de precios), pensando en negocios con muchas referencias — **ferreterías** —, no solo comida. `[F]`
-- `docs/backlog-modulo-whatsapp.md` §6, WA-23 «Catálogo nativo» (planificado «después»). `[V]`
+- `docs/backlog-modulo-whatsapp.md` §7, WA-23 «Catálogo nativo» (planificado «después»). `[V]`
 - Lo construido: WA-15 (m-24789631, Done) — menú desde `brand_products` en listas de 10 filas con «Ver más» y tarjeta de pedido arriba del chat (`whatsapp/catalog.py`, `whatsapp/orders.py`). Número real de Bianki en producción desde 2026-11-03. `[V]`
 - **Hipótesis `[H]`:** que una ferretería quiera y use el catálogo nativo. Hoy no hay ninguna ferretería entre los clientes; Bianki y Polette son negocios del fundador (banco de prueba, no mercado). La Fase 1 está pensada para validarlo barato antes de construir la sincronización.
 

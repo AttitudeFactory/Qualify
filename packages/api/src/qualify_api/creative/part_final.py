@@ -95,6 +95,7 @@ from qualify_api.creative.part_join import (
     ready_parts,
     transitions_record,
 )
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE
 from qualify_api.creative.pipeline import CheckpointError, PipelineStore, current_preparation
 
 logger = logging.getLogger(__name__)
@@ -910,9 +911,9 @@ def save_final(*, tenant_id: UUID, parent_id: UUID, write: MediaWrite) -> bool:
             PipelineStore().fence(session, run)  # a lost lease never writes
         parent = (
             session.execute(
-                text("""
+                text(f"""
             SELECT revision, active_version_id, status FROM content_drafts
-            WHERE id = :p AND parent_draft_id IS NULL FOR UPDATE
+            WHERE id = :p AND {TOP_LEVEL_PIECE} FOR UPDATE
         """),
                 {"p": parent_id},
             )

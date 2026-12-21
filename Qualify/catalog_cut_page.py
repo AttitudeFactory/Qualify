@@ -63,12 +63,11 @@ __all__ = ["cut_dialogs", "cut_drawer", "cut_part_thumbs"]
 
 C = CatalogCutState
 G = CatalogGalleryState
-_TOUCH_MIN = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH_MIN, "width": "100%"}
+_BIG = {"size": "3", "min_height": T.TAP, "width": "100%"}
 #: Three to a row at 360 px: a size smaller, still 44 px tall.
 _ROW = {
     "size": "2",
-    "min_height": _TOUCH_MIN,
+    "min_height": T.TAP,
     "width": "100%",
     "padding_x": "0.4rem",
     # a larger system font wraps the word instead of cutting it (UX review)
@@ -256,7 +255,7 @@ def _part_row(row: rx.Var[PartRow]) -> rx.Component:
         aria_label=row.spoken,
         on_click=C.select_part(row.index),
         class_name=rx.cond(on, "q-choice-card q-choice-card--on", "q-choice-card"),
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         padding="0.6rem 0.9rem",
         width="100%",
         key=row.label,

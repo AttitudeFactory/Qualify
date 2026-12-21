@@ -85,7 +85,7 @@ NOT_CONNECTED_BODY = (
 )
 GO_TO_SETTINGS = "Ir a Configuración"
 NO_DATA_TITLE = "Todavía no hay datos de tu página web"
-NO_DATA_BODY = "Los traemos solos una vez al día. Vuelve a mirar mañana."
+NO_DATA_BODY = "Se actualizan solos una vez al día. Vuelve mañana."
 BACK_HOME = "Volver al inicio"
 LOOKING_TODAY = "Buscando los datos de hoy…"
 HOME_PAGE = "tu página de inicio"

@@ -22,9 +22,11 @@ from qualify_api.referentes.ai import (
     RUBROS,
     AccountToReview,
     BrandBrief,
+    account_texts,
     normalize_country,
     review_accounts,
     review_input_ref,
+    verify_country,
 )
 
 #: m-24955649: who pays for the faked Claude calls of this module.
@@ -281,11 +283,16 @@ def test_the_tool_asks_for_a_catalog_rubro_and_a_country_per_account() -> None:
     item = request["tools"][0]["input_schema"]["properties"]["resultados"]["items"]
     assert item["properties"]["rubro"]["enum"] == list(RUBROS)
     assert item["properties"]["pais"] == {"type": "string"}
-    assert {"rubro", "pais"} <= set(item["required"])
+    assert item["properties"]["pais_evidencia"] == {"type": "string"}
+    assert {"rubro", "pais", "pais_evidencia"} <= set(item["required"])
     system = str(request["system"])
     # the catalog keys are spelled out, with the Brand Kit's own labels
     assert "food_drink (comida y bebida)" in system and "real_estate (inmobiliaria)" in system
-    assert "Nunca supongas el país de la marca" in system
+    # RF-12: written evidence only, the forbidden sources named
+    assert "evidencia ESCRITA" in system
+    for forbidden in ("idioma", "lo que ya sabes", "abreviaturas", "país de la marca", "viaje"):
+        assert forbidden in system
+    assert "pais_evidencia" in system
     assert len(client.calls) == 1  # no second call for it
 
 
@@ -302,6 +309,7 @@ def test_rubro_and_country_come_back_validated() -> None:
                             "razon": "Chef.",
                             "rubro": "food_drink",
                             "pais": "co",
+                            "pais_evidencia": "#bogota",
                         },
                         {
                             "id": "2",
@@ -352,7 +360,7 @@ def test_the_ledger_books_the_call_with_the_prompt_version(
         client_factory=_factory(client, []),
         attribution=TEST_ATTRIBUTION,
     )
-    assert seen[0].prompt_version == REVIEW_PROMPT_VERSION == "referentes-review-3"
+    assert seen[0].prompt_version == REVIEW_PROMPT_VERSION == "referentes-review-4"
     assert seen[0].feature == TEST_ATTRIBUTION.feature
 
 
@@ -362,3 +370,119 @@ def test_the_input_ref_follows_what_the_model_read() -> None:
     assert review_input_ref(first) != review_input_ref(second)
     assert review_input_ref(first).startswith("review-input:")
     assert normalize_country(" uy ") == "UY" and normalize_country("URY") == ""
+
+
+# --------------------------------------------------------------------------------------
+# RF-12 (m-25119986): the country only with its evidence in the account's own texts
+# --------------------------------------------------------------------------------------
+
+
+def _account(**fields: Any) -> AccountToReview:
+    return AccountToReview(
+        id="tiktok:x", network="TikTok", handle=fields.pop("handle", "x"), **fields
+    )
+
+
+def test_a_country_holds_only_when_its_words_are_in_the_account_texts() -> None:
+    account = _account(
+        handle="smashack.ve",
+        name="Smashack Burgers",
+        bio="📍Bella Vista - Maracaibo 🇻🇪 pedidos +58 ••• ••• ••42",
+        captions=("La mejor smash de San Cristóbal",),
+        hashtags=("tachira",),
+    )
+    assert verify_country("VE", "Maracaibo", account) == "VE"
+    assert verify_country("ve", "maracaibo", account) == "VE"  # case and code normalized
+    assert verify_country("VE", "#Tachira", account) == "VE"  # a hashtag, with or without #
+    assert verify_country("VE", "San Cristobal", account) == "VE"  # accents do not matter
+    assert verify_country("VE", "+58", account) == "VE"  # the phone prefix survives masking
+    assert verify_country("VE", "🇻🇪", account) == "VE"
+    assert verify_country("VE", "Maracaibo | #tachira", account) == "VE"
+
+
+def test_a_country_without_its_evidence_is_dropped() -> None:
+    account = _account(handle="smashack.ve", bio="Smash burgers 🇻🇪", note="Está en Caracas")
+    assert verify_country("VE", "", account) == ""  # no evidence, no country
+    assert verify_country("VE", "Caracas", account) == ""  # the operator's note is not it
+    assert verify_country("VE", "smashack.ve", account) == ""  # nor the handle
+    assert verify_country("VE", "ve", account) == ""  # two letters prove nothing
+    assert verify_country("CO", "🇻🇪", account) == ""  # a flag of another country
+    assert verify_country("VE", "🇻🇪 | Caracas", account) == ""  # every fragment must hold
+    assert verify_country("Venezuela", "🇻🇪", account) == ""  # not a code
+
+
+def test_the_evidence_must_be_whole_words() -> None:
+    # review finding (2026-11-30): a substring match let these through
+    assert verify_country("CO", "Cali", _account(bio="Best tacos in California")) == ""
+    # «Mexico» in «New Mexico» IS a whole word: the check proves the words are there, not
+    # what they mean — that is the prompt's job (and the eval's)
+    assert verify_country("MX", "Mexico", _account(bio="Albuquerque, New Mexico")) == "MX"
+    assert verify_country("CL", "Chile", _account(bio="Los mejores chiles en nogada")) == ""
+    assert verify_country("CO", "Cali", _account(bio="Desde Cali, Colombia")) == "CO"
+    assert (
+        verify_country("VE", "#tachira_venezuela", _account(hashtags=("tachira_venezuela",)))
+        == "VE"
+    )
+
+
+def test_flags_of_two_countries_are_no_country() -> None:
+    account = _account(bio="🇻🇪🇺🇸 venezolano en Miami")
+    assert verify_country("VE", "🇻🇪🇺🇸", account) == ""
+
+
+def test_the_account_texts_are_what_the_model_read_minus_handle_and_note() -> None:
+    account = _account(
+        handle="casa.co",
+        name="Casa",
+        category="Restaurante",
+        bio="Bio",
+        captions=("uno", "dos", "tres", "cuatro"),
+        hashtags=("bogota", "bogota"),
+        note="nota privada",
+    )
+    texts = account_texts(account)
+    assert texts.splitlines() == ["Casa", "Restaurante", "Bio", "uno", "dos", "tres", "#bogota"]
+    assert "casa.co" not in texts and "nota" not in texts
+
+
+def test_the_review_keeps_the_claim_and_the_evidence_of_a_verified_country() -> None:
+    client = ScriptedClient(
+        [
+            _use(
+                {
+                    "resultados": [
+                        {
+                            "id": "1",
+                            "tipo": "creador",
+                            "encaja": True,
+                            "razon": "Chef.",
+                            "rubro": "food_drink",
+                            "pais": "CO",
+                            "pais_evidencia": "#bogota",
+                        },
+                        {
+                            "id": "2",
+                            "tipo": "marca",
+                            "encaja": True,
+                            "razon": "Perros.",
+                            "rubro": "food_drink",
+                            "pais": "CO",  # from the brand: nothing in its texts says it
+                            "pais_evidencia": "Bogotá",
+                        },
+                    ]
+                }
+            )
+        ]
+    )
+    reviews, _ = review_accounts(
+        BRAND,
+        _accounts(),
+        api_key="k",
+        client_factory=_factory(client, []),
+        attribution=TEST_ATTRIBUTION,
+    )
+    got = {r.id: (r.country, r.claimed_country, r.country_evidence) for r in reviews}
+    assert got == {
+        "instagram:elchefbogota": ("CO", "CO", "#bogota"),
+        "tiktok:perrosya": ("", "CO", ""),
+    }

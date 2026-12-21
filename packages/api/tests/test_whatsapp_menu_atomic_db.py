@@ -54,6 +54,7 @@ from qualify_api.whatsapp.handler import (
     whatsapp_messages_handler,
 )
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.models import (
     WhatsAppOutboxItem,
     WhatsAppPhoneNumber,
@@ -66,7 +67,27 @@ pytestmark = pytest.mark.db
 
 TENANT = UUID("a0000000-0000-4000-8000-000025017846")
 OTHER_TENANT = UUID("b0000000-0000-4000-8000-000025017846")
-MENU = PublishedMenu(BIANKI_DEMO_MENU)
+
+
+def _two_message_menu() -> MenuDefinition:
+    """The demo menu opening on a text that chains into the start buttons: the first
+    reply is TWO outbox rows, so a crash can land between them (since m-25192038 the
+    demo's greeting rides on its first message, a single row)."""
+    data = BIANKI_DEMO_MENU.model_dump(mode="json")
+    data["nodes"]["saludo"] = {
+        "kind": "text",
+        "title": "Saludo",
+        "body": "Estamos atendiendo.",
+        "next": "inicio",
+    }
+    data["start_node"] = "saludo"
+    data["entry"]["keywords"] = {
+        k: ("saludo" if v == "inicio" else v) for k, v in data["entry"]["keywords"].items()
+    }
+    return MenuDefinition.model_validate(data)
+
+
+MENU = PublishedMenu(_two_message_menu())
 
 
 class InjectedCrash(RuntimeError):

@@ -33,21 +33,15 @@ from typing import Any
 import reflex as rx
 
 from .chat_row import chat_avatar, instagram_glyph
-from .chat_row import tone_pill as _tone_pill
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, INBOX_BACK_LABEL
 from .chat_thread_vm import (
     CLOSE_CHAT_LABEL,
-    MORE_ACTIONS_LABEL,
     NO_MESSAGES,
     channel_name,
     thread_style,
 )
-from .ui import callout, card, chat_bubble, skeleton_rows, tag
+from .ui import callout, card, chat_bubble, signal_pill, skeleton_rows, tag
 from .ui import tokens as T
-
-#: N12: every tap target in the thread is at least 44 px.
-TAP_MIN = "2.75rem"
-
 
 # ======================================================================================
 # Frame
@@ -86,7 +80,7 @@ def thread_body(
                 on_click=on_retry,
                 variant="soft",
                 size="2",
-                min_height=TAP_MIN,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             width="100%",
@@ -162,29 +156,6 @@ def window_text(text: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     )
 
 
-def more_menu(*items: rx.Component) -> rx.Component:
-    """«⋯»: what is used seldom. A 44 px icon button with its name for the keyboard and
-    the screen reader; Radix's menu brings arrows, Esc and the focus return."""
-    return rx.menu.root(
-        rx.menu.trigger(
-            rx.icon_button(
-                rx.icon("ellipsis", size=T.ICON_MD),
-                variant="ghost",
-                size="3",
-                type="button",
-                aria_label=MORE_ACTIONS_LABEL,
-                title=MORE_ACTIONS_LABEL,
-                min_width=TAP_MIN,
-                min_height=TAP_MIN,
-                class_name="q-chat-more",
-                **T.tone_scheme("neutral"),
-            ),
-        ),
-        rx.menu.content(*items, align="end", class_name="q-chat-menu"),
-        modal=False,
-    )
-
-
 def close_button(on_click: Any) -> rx.Component:
     """m-25029798: «✕» at the far right of the header on a desk (≥ 1024 px, where the
     «‹ Por responder» row hides): the same handler as that row, so the list keeps its
@@ -197,20 +168,10 @@ def close_button(on_click: Any) -> rx.Component:
         type="button",
         aria_label=CLOSE_CHAT_LABEL,
         title=CLOSE_CHAT_LABEL,
-        min_width=TAP_MIN,
-        min_height=TAP_MIN,
+        min_width=T.TAP,
+        min_height=T.TAP,
         class_name="q-chat-close",
         **T.tone_scheme("neutral"),
-    )
-
-
-def menu_item(label: rx.Var[str] | str, icon: str | rx.Component, **props: Any) -> rx.Component:
-    """One «⋯» entry, at least 44 px tall (N12)."""
-    glyph = rx.icon(icon, size=T.ICON_SM) if isinstance(icon, str) else icon
-    return rx.menu.item(
-        rx.hstack(glyph, rx.text(label), spacing="2", align="center"),
-        min_height=TAP_MIN,
-        **props,
     )
 
 
@@ -293,7 +254,7 @@ def thread_header(
 
 def state_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     """A state pill whose tone is data; nothing when there is no label."""
-    return rx.cond(label != "", _tone_pill(label, tone), rx.fragment())
+    return rx.cond(label != "", signal_pill(label, tone), rx.fragment())
 
 
 # ======================================================================================

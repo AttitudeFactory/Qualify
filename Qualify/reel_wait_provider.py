@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -203,17 +203,102 @@ def part_stretch(analysis: ReelAnalysis, shot_indexes: Sequence[int]) -> tuple[f
     """Where a part made of `shot_indexes` sits in the original reel: the first cut's
     start and the last cut's end, in seconds (rounded to the tenth). None when the part
     names no cut the analysis knows (a part not taken from the reel). Pure."""
-    wanted = set(shot_indexes)
-    cuts = [shot for shot in analysis.shots if shot.shot_index in wanted]
+    return _stretch([(s.shot_index, s.start_s, s.end_s) for s in analysis.shots], shot_indexes)
+
+
+def _stretch(
+    shots: Sequence[Sequence[float]], shot_indexes: Sequence[int]
+) -> tuple[float, float] | None:
+    """`part_stretch` over `(shot_index, start_s, end_s)` rows (what `ai_part_guides`
+    keeps of an analysis). Pure."""
+    wanted = {int(i) for i in shot_indexes}
+    cuts = [row for row in shots if int(row[0]) in wanted]
     if not cuts:
         return None
-    start = round(min(shot.start_s for shot in cuts), 1)
-    end = round(max(shot.end_s for shot in cuts), 1)
+    start = round(min(float(row[1]) for row in cuts), 1)
+    end = round(max(float(row[2]) for row in cuts), 1)
     return (start, end) if end > start else None
+
+
+# -- m-25188444: the reel's stretch as the guide of an AI part not made yet --------------
+
+#: What `ai_part_guides` remembers of one analysis: its stored copy's signed path ("" =
+#: gone) and its cuts as `[shot_index, start_s, end_s]` — never the analysis' JSON.
+GuideCache = dict[str, dict[str, Any]]
+#: How long a remembered analysis is trusted before it is read again (its stored copy
+#: may be purged meanwhile; reopening the editor later reads it again).
+GUIDE_CACHE_SECONDS = 3600.0
+
+
+def guide_entry(tenant_id: UUID, analysis_id: str) -> dict[str, Any]:
+    """ONE read of an analysis (`reel_analysis.get_analysis`, the current version only)
+    kept small: `source` (`part_source_path`, "" once the copy is purged, or for an
+    analysis not `ok` any more) and `shots`. Blocking."""
+    try:
+        wanted = UUID(str(analysis_id))
+    except ValueError:
+        return {"source": "", "shots": []}
+    analysis = reel_analysis.get_analysis(tenant_id, wanted)
+    if analysis is None:
+        return {"source": "", "shots": []}
+    return {
+        "source": part_source_path(analysis),
+        "shots": [[s.shot_index, float(s.start_s), float(s.end_s)] for s in analysis.shots],
+    }
+
+
+def guide_of(entry: Mapping[str, Any], shot_indexes: Sequence[int]) -> tuple[str, float, float]:
+    """One part's guide from a remembered analysis (`guide_entry`): `(source, start_s,
+    end_s)`, or `("", 0.0, 0.0)` without a stored copy or a known cut. Pure."""
+    source = str(entry.get("source") or "")
+    stretch = _stretch(entry.get("shots") or (), shot_indexes) if source else None
+    if stretch is None:
+        return ("", 0.0, 0.0)
+    return (source, stretch[0], stretch[1])
+
+
+def ai_part_guides(
+    tenant_id: UUID,
+    plans: Sequence[Mapping[str, Any]],
+    cache: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> tuple[list[tuple[str, float, float]], GuideCache]:
+    """m-25188444: each AI part's guide in the preview — `(source, start_s, end_s)`, the
+    stretch of the reel its plan covers (`analysis_id` + `shot_indexes`, as
+    `reel_plan`'s entries: `part_source_path` + `part_stretch`), or `("", 0.0, 0.0)`
+    when it has none (not from a reel, its cuts unknown, or the stored copy gone: the
+    preview then shows its description). Read only, never the vendor: one
+    `get_analysis` per analysis NOT already in `cache` (`analysis_id → guide_entry`),
+    returned with that cache plus what was read. An entry older than
+    `GUIDE_CACHE_SECONDS` is read again (the copy is purged at 30 days; the signed path
+    itself does not expire). Blocking: run it in a thread."""
+    now = clock()
+    kept: GuideCache = {
+        str(k): dict(v)
+        for k, v in (cache or {}).items()
+        if now - float(v.get("at") or 0.0) < GUIDE_CACHE_SECONDS
+    }
+    guides: list[tuple[str, float, float]] = []
+    for plan in plans:
+        analysis_id = str(plan.get("analysis_id") or "")
+        cuts = [int(i) for i in plan.get("shot_indexes") or ()]
+        if not analysis_id or not cuts:
+            guides.append(("", 0.0, 0.0))
+            continue
+        if analysis_id not in kept:
+            kept[analysis_id] = {**guide_entry(tenant_id, analysis_id), "at": now}
+        guides.append(guide_of(kept[analysis_id], cuts))
+    return guides, kept
 
 
 __all__ = [
     "FLEET_CACHE_SECONDS",
+    "GUIDE_CACHE_SECONDS",
+    "GuideCache",
+    "ai_part_guides",
+    "guide_entry",
+    "guide_of",
     "REEL_CUT_SLACK_S",
     "analysis_status",
     "part_stretch",

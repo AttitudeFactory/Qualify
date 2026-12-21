@@ -391,6 +391,17 @@ CLAIM_SQL = text(
                 WHERE connection.id = whatsapp_outbox.connection_id
                   AND connection.tenant_id = whatsapp_outbox.tenant_id
                   AND connection.status = 'active')
+           -- m-25192038: one chat's messages leave in the order they were queued. A row
+           -- waits while an EARLIER row of the same thread is still pending or sending
+           -- (deferred by pacing, backing off after a 429, in flight): before this, a
+           -- retried greeting reached the phone after the menu question queued behind it.
+           AND NOT EXISTS (
+               SELECT 1 FROM whatsapp_outbox AS earlier
+                WHERE whatsapp_outbox.thread_id IS NOT NULL
+                  AND earlier.thread_id = whatsapp_outbox.thread_id
+                  AND earlier.status IN ('pending', 'sending')
+                  AND (earlier.created_at, earlier.seq)
+                      < (whatsapp_outbox.created_at, whatsapp_outbox.seq))
          ORDER BY created_at, seq
          LIMIT :limit
          FOR UPDATE SKIP LOCKED)
@@ -749,8 +760,22 @@ class MemoryOutboxRepository:
     ) -> list[ClaimedOutboxItem]:
         stale = now - STALE_AFTER
         claimed: list[ClaimedOutboxItem] = []
+        # Threads with an earlier pending/sending row, as CLAIM_SQL's NOT EXISTS sees them
+        # (the statement's snapshot: rows claimed in this pass still count as pending).
+        ahead: set[UUID] = set()
         for row in sorted(self.rows.values(), key=lambda r: (r.created_at, r.seq)):
-            if row.tenant_id != tenant_id or len(claimed) >= limit:
+            if row.tenant_id != tenant_id:
+                continue
+            waits = row.thread_id is not None and row.thread_id in ahead
+            exhausted = (
+                row.status == "sending"
+                and row.locked_at is not None
+                and row.locked_at < stale
+                and row.attempts >= MAX_ATTEMPTS
+            )  # goes dead first, as `_CLAIM_DEAD_STALE` runs before the claim
+            if row.thread_id is not None and row.status in ("pending", "sending") and not exhausted:
+                ahead.add(row.thread_id)
+            if waits or len(claimed) >= limit:
                 continue
             is_stale = (
                 row.status == "sending" and row.locked_at is not None and row.locked_at < stale

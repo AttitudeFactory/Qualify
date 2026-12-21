@@ -26,10 +26,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
+
 from . import creative_state as creative_state_module
 from .creative_state import CreativeState
 from .creative_vm import CopyVariantVM, DraftVM, GapVM, KitFormVM, ReadinessVM
 from .pending_state import PendingState
+from .process_token import PROCESS
 
 _TENANT_ID = UUID("a0000000-0000-4000-8000-000000000001")
 _BRAND_ID = UUID("b0000000-0000-4000-8000-000000000001")
@@ -92,7 +95,9 @@ def _state(monkeypatch) -> CreativeState:
     such restriction. Every test wires its own `brand_readiness`/`load_kit_form`
     stand-ins via monkeypatch too; this only removes the `get_state(AuthState)` step."""
     monkeypatch.setattr(CreativeState, "_session_ids", _fake_session_ids)
-    return CreativeState()
+    state = CreativeState()
+    state._process = PROCESS  # not a new process: the busy flags of other states stay
+    return state
 
 
 def _stub_provider(monkeypatch, *, form: KitFormVM | None, readiness: ReadinessVM = _READY):
@@ -590,7 +595,7 @@ def test_the_review_screen_swaps_the_decision_for_the_approved_card() -> None:
         # the compiled JSX escapes non-ASCII («í» → «í»)
         assert json.dumps(text)[1:-1] in rendered, text
     # N12: ≥ 44 px tap targets on a phone — both card buttons and the three decisions
-    assert rendered.count("2.75rem") >= 5
+    assert rendered.count("var(--q-tap)") >= 5
 
 
 def test_the_gallery_card_offers_the_same_name_as_the_approved_card() -> None:
@@ -1180,3 +1185,88 @@ async def test_a_watched_pick_the_text_does_not_name_is_shown_without_best(monke
     ]
     assert state.ai_best_to_add == [h.tag for h in state.ai_hashtags if h.best]
     assert state.ai_best_button_label == "Agregar las 5 mejores"
+
+
+def _suggesting_while(monkeypatch, during, *, fail: bool = False) -> CreativeState:
+    """A review state editing «Caption guardado» whose model call runs `during(state)` (the
+    owner doing something) before it answers, or fails after it."""
+    from qualify_api.hashtags import caption as caption_module
+    from qualify_api.hashtags.caption import CaptionHashtag
+
+    _catalog(monkeypatch)
+    state = _review_state(monkeypatch)
+    state.start_edit()
+
+    def fake_suggest(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        during(state)
+        if fail:
+            raise RuntimeError("model down")
+        return [CaptionHashtag("postres", "popular", "Amplio")]
+
+    monkeypatch.setattr(caption_module, "suggest_for_caption", fake_suggest)
+    monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test-key-not-used")
+    return state
+
+
+@pytest.mark.parametrize("fail", [False, True], ids=["answer", "error"])
+@pytest.mark.parametrize("leave", ["cancel_edit", "select_variant"])
+async def test_a_late_etiquetas_answer_is_dropped_when_the_owner_left_the_text(
+    monkeypatch, leave: str, fail: bool
+) -> None:
+    def during(state: CreativeState) -> None:
+        state.cancel_edit() if leave == "cancel_edit" else state.select_variant("v1")
+
+    state = _suggesting_while(monkeypatch, during, fail=fail)
+    await _suggest(state)
+    assert state.ai_hashtags == [] and state.ai_hashtags_note == ""
+    assert state.ai_hashtags_loading is False  # freed by the reset, not left on
+
+
+async def test_a_dropped_call_does_not_free_the_newer_calls_flag(monkeypatch) -> None:
+    def during(state: CreativeState) -> None:
+        state.cancel_edit()
+        state.start_edit()
+        state._ai_hashtags_call += 1  # a newer call of the new session is under way
+        state.ai_hashtags_loading = True
+
+    state = _suggesting_while(monkeypatch, during)
+    await _suggest(state)
+    assert state.ai_hashtags == [] and state.ai_hashtags_loading is True
+
+
+async def test_a_flag_left_on_by_a_restart_heals_when_the_draft_is_opened(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.ai_hashtags_loading = True  # a call lost with the server
+    state._apply_detail(state.draft)  # what `load_draft` does with the freshly read piece
+    assert state.ai_hashtags_loading is False
+    # …and an edit session started after that is not blocked by the old call
+    monkeypatch.setattr(CreativeState, "_session_ids", _fake_session_ids)
+    state.ai_hashtags_loading = True
+    state.cancel_edit()
+    state.start_edit()
+    state.edit_caption = ""
+    await _suggest(state)
+    assert state.ai_hashtags_note == "Escribe primero el texto de la publicación."
+
+
+async def test_a_poll_in_the_middle_of_an_edit_keeps_the_call_alive(monkeypatch) -> None:
+    """`_apply_detail` (the draft poll) keeps a live edit as it is: it must not reset a call."""
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state._ai_hashtags_call = 4
+    state.ai_hashtags_loading = True
+    state._apply_detail(state.draft)
+    assert state.ai_hashtags_loading is True and state._ai_hashtags_call == 4
+
+
+async def test_a_session_failure_frees_the_etiquetas_button(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+
+    async def broken(self):  # noqa: ANN001, ANN202
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(CreativeState, "_session_ids", broken)
+    await _suggest(state)
+    assert state.ai_hashtags_loading is False
+    assert state.ai_hashtags_note.startswith("No se pudieron generar")

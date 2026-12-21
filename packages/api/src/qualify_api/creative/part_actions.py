@@ -32,6 +32,7 @@ from typing import Any
 from uuid import UUID
 
 from qualify_creative.creations import weight_for
+from qualify_creative.enums import OWN_VIDEO_REASONS
 from qualify_creative.schemas import ContentBrief, VideoPartPlan
 from sqlalchemy import text
 
@@ -107,6 +108,13 @@ PART_SAME_PHOTOS_TEXT = "Con las mismas fotos no saldría. Cambia las fotos de e
 PART_ONLY_NEW_TEXT = "Esta parte no puede quedar igual al original. Puedes hacerla nueva."
 #: «Hacerla nueva» on an «Igual al original» part that failed for another reason.
 PART_RETRY_AS_IS_TEXT = "Esta parte se puede intentar de nuevo tal como está."
+#: «Intentar de nuevo» / «Cambiar» on a «Sigue a la anterior» part that cannot continue the
+#: owner's own video (m-25188613): neither its description nor its photos change that video.
+#: The way on is the part's «¿Cómo la hacemos?» on the Clip's screen (there is no button
+#: named after `change_mode`: the owner picks «Nueva» there) — ux-designer, 2026-12-01.
+PART_OWN_VIDEO_TEXT = (
+    "Con el video que subiste no saldría. En «¿Cómo la hacemos?» elige «Nueva», o quita esta parte."
+)
 
 
 #: The part states whose part came out («Para revisar», «Lista»).
@@ -123,6 +131,8 @@ def _refusal(action: PartAction, mode: str, failure_reason: str | None) -> str |
     _, allowed = failed_part(mode, failure_reason)
     if action in allowed:
         return None
+    if failure_reason in OWN_VIDEO_REASONS:
+        return PART_OWN_VIDEO_TEXT
     if action is PartAction.MAKE_NEW:
         return PART_ALREADY_NEW_TEXT if mode != EDIT else PART_RETRY_AS_IS_TEXT
     if PartAction.MAKE_NEW in allowed:
@@ -639,6 +649,7 @@ __all__ = [
     "PART_NOT_FAILED_TEXT",
     "PART_NOT_REMOVABLE_TEXT",
     "PART_ONLY_NEW_TEXT",
+    "PART_OWN_VIDEO_TEXT",
     "PART_RETRY_AS_IS_TEXT",
     "PART_SAME_PHOTOS_TEXT",
     "PartRecovery",

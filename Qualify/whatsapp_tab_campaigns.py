@@ -17,9 +17,13 @@ from .ui import (
     choice_card_check,
     drawer,
     empty_state,
+    fold,
+    form_field,
     kv,
     loading_spinner,
     mono,
+    retry_callout,
+    signal_pill,
     skeleton_card,
     skeleton_rows,
     stat_card,
@@ -28,6 +32,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_progress
+from .whatsapp_campaigns_state import _NO_SESSION
 from .whatsapp_campaigns_state import WhatsAppCampaignsState as S
 from .whatsapp_campaigns_vm import (
     PACE_OPTIONS,
@@ -54,13 +59,10 @@ from .whatsapp_contacts_vm import SOURCES
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
-    retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
 from .whatsapp_templates_vm import TemplateVM
 
@@ -69,6 +71,15 @@ _NUM = {"class_name": "q-nums", "text_align": "right"}
 # ======================================================================================
 # The list
 # ======================================================================================
+
+
+def _open_label(c: CampaignRowVM) -> rx.Var[str]:
+    """A draft is reviewed and sent from its detail; any other promotion shows its results."""
+    return rx.cond(c.status == "draft", "Revisar y enviar", "Ver resultados")
+
+
+def _open_aria(c: CampaignRowVM) -> rx.Var[str]:
+    return rx.cond(c.status == "draft", "Revisar y enviar ", "Ver resultados de ") + c.name
 
 
 def _num_cell(value: rx.Var[str]) -> rx.Component:
@@ -85,7 +96,7 @@ def _campaign_row(c: CampaignRowVM) -> rx.Component:
                 align_items="start",
             )
         ),
-        rx.table.cell(tone_pill(c.status_label, c.status_tone)),
+        rx.table.cell(signal_pill(c.status_label, c.status_tone)),
         _num_cell(c.sent),
         _num_cell(c.delivered),
         _num_cell(c.read),
@@ -95,12 +106,14 @@ def _campaign_row(c: CampaignRowVM) -> rx.Component:
         rx.table.cell(rx.text(c.created_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(
             rx.button(
-                "Ver resultados",
+                _open_label(c),
                 rx.icon("chevron-right", size=T.ICON_SM),
                 on_click=S.open_detail(c.campaign_id),
-                custom_attrs={"aria-label": "Ver resultados de " + c.name},
+                custom_attrs={"aria-label": _open_aria(c)},
                 variant="ghost",
                 size="1",
+                white_space="nowrap",
+                min_height="44px",
                 **T.tone_scheme("neutral"),
             )
         ),
@@ -119,7 +132,7 @@ def _campaign_card(c: CampaignRowVM) -> rx.Component:
         rx.vstack(
             rx.text(c.name, size="3", weight="medium"),
             card_line(
-                tone_pill(c.status_label, c.status_tone),
+                signal_pill(c.status_label, c.status_tone),
                 rx.cond(
                     c.reach_label != "",
                     rx.text(c.reach_label, size="2", class_name="q-nums"),
@@ -132,10 +145,10 @@ def _campaign_card(c: CampaignRowVM) -> rx.Component:
                 ),
             ),
             rx.button(
-                "Ver resultados",
+                _open_label(c),
                 rx.icon("chevron-right", size=T.ICON_SM),
                 on_click=S.open_detail(c.campaign_id),
-                custom_attrs={"aria-label": "Ver resultados de " + c.name},
+                custom_attrs={"aria-label": _open_aria(c)},
                 variant="soft",
                 size="2",
                 width="100%",
@@ -184,29 +197,41 @@ def _campaigns_table() -> rx.Component:
 
 
 def _list() -> rx.Component:
-    return rx.cond(
-        S.ready,
+    return rx.fragment(
         rx.cond(
-            S.has_campaigns,
-            _campaigns_list(),
-            empty_state(
-                "megaphone",
-                "Aún no enviaste promociones desde este número",
-                "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
-                "promociones y mira cuántos lo recibieron y leyeron.",
-                action=rx.button(
-                    rx.icon("plus", size=16),
-                    "Enviar una promoción",
-                    on_click=S.open_wizard,
-                    size="3",
-                    **_TAP,
-                ),
-            ),
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
         ),
         rx.cond(
-            S.failed,
-            retry_button("Volver a leer las promociones", S.reload),
-            skeleton_rows(3, height="3.5rem"),
+            S.ready,
+            rx.cond(
+                S.has_campaigns,
+                _campaigns_list(),
+                rx.cond(
+                    S.load_error != "",
+                    rx.fragment(),
+                    empty_state(
+                        "megaphone",
+                        "Aún no enviaste promociones desde este número",
+                        "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
+                        "promociones y mira cuántos lo recibieron y leyeron.",
+                        action=rx.button(
+                            rx.icon("plus", size=16),
+                            "Enviar una promoción",
+                            on_click=S.open_wizard,
+                            variant="soft",
+                            size="3",
+                            **_TAP,
+                        ),
+                    ),
+                ),
+            ),
+            rx.cond(
+                S.failed,
+                rx.fragment(),
+                skeleton_rows(3, height="3.5rem"),
+            ),
         ),
     )
 
@@ -216,7 +241,7 @@ def _list() -> rx.Component:
 # ======================================================================================
 
 # N12: every target of the wizard is at least 44 px tall on a phone.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 
 
 def _estimate_block(e: EstimateVM, duration: rx.Var[str] | None = None) -> rx.Component:
@@ -284,7 +309,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
                 ),
                 rx.hstack(
                     rx.text(t.display_name, size="1", color=T.TEXT_MUTED),
-                    rx.text(t.language_label, size="1", color=T.TEXT_FAINT),
+                    rx.text(t.language_label, size="1", color=T.TEXT_MUTED),
                     spacing="2",
                     align="center",
                     wrap="wrap",
@@ -298,7 +323,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
                             "Aún no está aprobado por WhatsApp.",
                         ),
                         size="1",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                     rx.fragment(),
                 ),
@@ -323,7 +348,7 @@ def _template_choice(t: TemplateVM) -> rx.Component:
 
 
 def _variable_input(v: VariableFieldVM) -> rx.Component:
-    return field(
+    return form_field(
         v.label,
         rx.input(
             value=v.value,
@@ -401,7 +426,7 @@ def _step_message() -> rx.Component:
         ),
         rx.cond(
             S.w_template_id != "",
-            field(
+            form_field(
                 "Nombre para reconocerla (opcional)",
                 rx.input(
                     value=S.w_name,
@@ -451,36 +476,37 @@ def _source_check(key: str, label: str) -> rx.Component:
         on_change=lambda _checked: S.toggle_source(key),
         size="3",
         min_height="44px",
+        class_name="q-check-tall",
     )
 
 
 def _more_filters() -> rx.Component:
     """«Más filtros»: brand, where they joined from, until when, country prefixes."""
     return rx.vstack(
-        field(
+        form_field(
             "Marca",
             rx.select.root(
-                rx.select.trigger(width="100%"),
+                rx.select.trigger(width="100%", aria_label="Marca"),
                 rx.select.content(rx.foreach(S.brand_options, _brand_item)),
                 value=S.w_brand,
                 on_change=S.set_brand,
                 size="3",
             ),
         ),
-        field(
+        form_field(
             "Cómo se sumaron",
             rx.flex(
                 *[_source_check(key, label) for key, label in SOURCES],
                 direction="column",
-                gap="1",
+                spacing="1",
             ),
             "Sin marcar ninguno, entran todos.",
         ),
-        field(
+        form_field(
             "Se sumaron hasta",
             rx.input(type="date", value=S.w_to, on_change=S.set_w_to, width="100%", size="3"),
         ),
-        field(
+        form_field(
             "Solo números de estos países",
             rx.input(
                 value=S.w_prefixes,
@@ -538,21 +564,6 @@ def _more_options() -> rx.Component:
     )
 
 
-def _fold(title: rx.Var[str] | str, value: str, content: rx.Component) -> rx.Component:
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=title,
-            content=content,
-            value=value,
-            # N12: the fold's header is a thumb-sized target at 360 px.
-            style={"& button": {"min_height": "44px", "width": "100%"}},
-        ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
-    )
-
-
 def _step_audience() -> rx.Component:
     """② ¿A quién? — everyone who accepted by default; the rest folded away."""
     return rx.vstack(
@@ -572,7 +583,7 @@ def _step_audience() -> rx.Component:
         ),
         rx.cond(
             S.w_scope == SCOPE_SINCE,
-            field(
+            form_field(
                 "Se sumaron desde",
                 rx.input(
                     type="date", value=S.w_from, on_change=S.set_w_from, width="100%", size="3"
@@ -580,12 +591,12 @@ def _step_audience() -> rx.Component:
             ),
             rx.fragment(),
         ),
-        _fold(
+        fold(
             rx.cond(S.has_more_filters, "Más filtros (en uso)", "Más filtros"),
-            "filters",
             _more_filters(),
+            value="filters",
         ),
-        _fold("Más opciones", "options", _more_options()),
+        fold("Más opciones", _more_options(), value="options"),
         card(
             rx.hstack(
                 rx.cond(S.counting, loading_spinner("sm"), rx.icon("users", size=T.ICON_MD)),
@@ -746,7 +757,7 @@ def campaign_wizard() -> rx.Component:
 def _send_row(s: SendVM) -> rx.Component:
     return rx.table.row(
         rx.table.cell(mono(s.phone, size="2")),
-        rx.table.cell(tone_pill(s.status_label, s.status_tone)),
+        rx.table.cell(signal_pill(s.status_label, s.status_tone)),
         rx.table.cell(
             rx.vstack(
                 rx.text(s.note, size="1"),
@@ -783,7 +794,7 @@ def _detail_body() -> rx.Component:
             rx.fragment(),
         ),
         rx.hstack(
-            tone_pill(row.status_label, row.status_tone),
+            signal_pill(row.status_label, row.status_tone),
             mono(row.template_label, size="1", color=T.TEXT_MUTED),
             rx.text("Creada " + row.created_at, size="1", color=T.TEXT_MUTED),
             spacing="3",
@@ -837,7 +848,7 @@ def _send_card(s: SendVM) -> rx.Component:
     """Phone: one send per card — number, state, the note and the cost."""
     return card(
         rx.vstack(
-            card_line(mono(s.phone, size="2"), tone_pill(s.status_label, s.status_tone)),
+            card_line(mono(s.phone, size="2"), signal_pill(s.status_label, s.status_tone)),
             rx.cond(s.note != "", rx.text(s.note, size="1"), rx.fragment()),
             rx.cond(
                 s.retry_after != "",
@@ -873,6 +884,16 @@ def _sends_table() -> rx.Component:
     )
 
 
+def _spend_line(e: EstimateVM) -> rx.Component:
+    """«Personas: 128. Costo aproximado: USD 1,62.» with the caveats of `_estimate_block`."""
+    return rx.fragment(
+        "Personas: " + e.recipients + ". ",
+        rx.cond(e.cost_label != "—", "Costo aproximado: " + e.cost_label + ". ", ""),
+        rx.cond(e.unpriced != "", e.unpriced + ". ", ""),
+        rx.cond(e.placeholder, "Es una idea del costo, no lo que Meta cobrará. ", ""),
+    )
+
+
 def _detail_footer() -> rx.Component:
     d = S.detail
     return rx.hstack(
@@ -903,13 +924,26 @@ def _detail_footer() -> rx.Component:
         ),
         rx.cond(
             d.can_launch,
-            rx.button(
-                rx.icon("send", size=16),
-                "Enviar ahora",
-                on_click=S.launch_campaign(S.detail_id),
-                loading=S.launching,
-                size="3",
-                **_TAP,
+            # Unlike the wizard's review, this button may be days away from the draft's
+            # numbers: it says them again before spending (owner, 2026-12-14).
+            confirm_action(
+                rx.button(
+                    rx.icon("send", size=16),
+                    "Enviar ahora",
+                    loading=S.launching,
+                    size="3",
+                    **_TAP,
+                ),
+                title="¿Enviar esta promoción?",
+                description=rx.fragment(
+                    rx.cond(S.detail_has_estimate, _spend_line(S.detail_estimate), ""),
+                    "Meta cobra por cada mensaje entregado, y lo que ya salió "
+                    "no se puede deshacer.",
+                ),
+                verb="Sí, enviar",
+                dismiss="Todavía no",
+                on_confirm=S.launch_campaign(S.detail_id),
+                tone="accent",
             ),
             rx.fragment(),
         ),

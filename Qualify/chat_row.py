@@ -28,9 +28,6 @@ from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .ui import media_thumb, signal_pill, tag
 from .ui import tokens as T
 
-_TONES = ("ok", "warn", "error", "info", "neutral")
-#: N12: the row is one tap target of at least 44 px.
-_TAP_MIN = "2.75rem"
 #: The Radix avatar size "4" (40 px), for the person icon in the same frame.
 _AVATAR_SIZE = "2.5rem"
 
@@ -43,15 +40,6 @@ ROW_KEY_HANDLER: Var = Var(
         "{ e.preventDefault(); e.currentTarget.click(); } })"
     )
 )
-
-
-def tone_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """`signal_pill` for a tone that is data (the VM ships it): matched at build time."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES[:-1]],
-        signal_pill(label, "neutral"),
-    )
 
 
 def instagram_glyph(color: str | None = None) -> rx.Component:
@@ -158,7 +146,7 @@ def _avatar(row: ChatRowVM) -> rx.Component:
 
 
 def _pill(row: ChatRowVM) -> rx.Component:
-    return rx.cond(row.pill_label != "", tone_pill(row.pill_label, row.pill_tone), rx.fragment())
+    return rx.cond(row.pill_label != "", signal_pill(row.pill_label, row.pill_tone), rx.fragment())
 
 
 def _agent_chip(row: ChatRowVM) -> rx.Component:
@@ -258,6 +246,6 @@ def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSp
             "onKeyDown": ROW_KEY_HANDLER,
         },
         cursor="pointer",
-        min_height=_TAP_MIN,
+        min_height=T.TAP,
         width="100%",
     )

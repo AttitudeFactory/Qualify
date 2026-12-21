@@ -228,7 +228,9 @@ def test_create_publicacion_panel_uses_the_visible_viewport_height_on_a_phone() 
     phone = _phone_css()
     assert ".q-ground:has(.q-create-frame) { height: 100dvh !important; }" in phone
     assert (
-        ".q-ground:has(.q-create-frame) main.q-panel {\n"
+        # `>`: the shell's own page panel only; inside `.q-work` (a suggestions panel,
+        # m-25249766) the work box owns the height.
+        ".q-ground:has(.q-create-frame) > main.q-panel {\n"
         "    height: calc(100dvh - 2 * var(--q-gap)) !important;"
     ) in phone
     assert _CSS.count(".q-create-frame") == phone.count(".q-create-frame") == 2

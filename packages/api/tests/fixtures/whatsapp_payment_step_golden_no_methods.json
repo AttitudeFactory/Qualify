@@ -9,7 +9,8 @@
         "reason": "order_confirmed",
         "summary": {
           "collected": {
-            "direccion": "Calle 5 #12"
+            "direccion": "Calle 5 #12",
+            "entrega": "A domicilio"
           },
           "currency": "USD",
           "engine_version": "wa-menu-engine-0.1.0",
@@ -31,7 +32,8 @@
       {
         "context": {
           "collected": {
-            "direccion": "Calle 5 #12"
+            "direccion": "Calle 5 #12",
+            "entrega": "A domicilio"
           },
           "order": [
             {
@@ -52,7 +54,8 @@
       "attempts": 0,
       "context": {
         "collected": {
-          "direccion": "Calle 5 #12"
+          "direccion": "Calle 5 #12",
+          "entrega": "A domicilio"
         },
         "order": [
           {
@@ -73,7 +76,15 @@
     "actions": [
       {
         "body": "¿A qué dirección te lo llevamos? Escríbela completa, con barrio.",
-        "type": "SendText"
+        "buttons": [
+          {
+            "id": "pickup",
+            "title": "Paso a buscarlo"
+          }
+        ],
+        "footer": null,
+        "header": null,
+        "type": "SendButtons"
       },
       {
         "context": {

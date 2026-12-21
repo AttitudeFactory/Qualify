@@ -178,7 +178,7 @@ def test_order_ready_text() -> None:
 
 def test_order_ready_text_omits_the_amount_of_unpriced_lines() -> None:
     order = OrderSummary(
-        lines=(OrderLine("p1", "Salsa", 1), OrderLine("p2", "Agua", 2, Decimal("2500.50"))),
+        lines=(OrderLine("p1", "Salsa", 1), OrderLine("p2", "Agua", 2, Decimal("2500.50"), "COP")),
         total=Decimal("5001"),
         currency="COP",
     )

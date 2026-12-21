@@ -17,6 +17,8 @@ Photos and videos of the business that are not a product's. Rules this module up
   the tombstone stays and the reconciler finishes.
 - **Limits:** 60 media per business (live rows + pending ingest jobs + the extra parts
   of cuts in flight) and at most 3 videos waiting, checked before an upload is accepted.
+- **Details** (m-25264111): `update_business_media` saves the owner's title, description and
+  tags as one form; an empty title shows the file name, and a cut's parts inherit them.
 - **Cut** (m-24955923, CM-3): `start_cut` validates the owner's spans, creates ONE `cut`
   job (`cut:{source}:{sha256 of the kept spans}:{version}`) and returns at once;
   `media-worker` encodes only the kept spans. Repeating the same request gives the same
@@ -33,7 +35,9 @@ import hashlib
 import io
 import json
 import logging
-from collections.abc import AsyncIterable, Callable, Sequence
+import re
+import unicodedata
+from collections.abc import AsyncIterable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -115,6 +119,24 @@ PHOTO_TOO_HEAVY_TEXT = "Esa foto es muy pesada. Prueba con otra."
 EMPTY_FILE_TEXT = "No nos llegó nada de ese archivo. Vuelve a elegirlo o prueba con otro."
 CUTTING_TEXT = "Estamos cortando este video. Podrás quitarlo cuando termine."
 
+#: Details the owner writes on a medium (m-25264111). Over a limit is refused, never cut.
+MAX_TITLE_CHARS = 120
+MAX_DESCRIPTION_CHARS = 1000
+MAX_TAGS = 20
+MAX_TAG_CHARS = 40
+TITLE_TOO_LONG_TEXT = (
+    f"El nombre puede tener hasta {MAX_TITLE_CHARS} letras. Acórtalo e inténtalo otra vez."
+)
+DESCRIPTION_TOO_LONG_TEXT = (
+    f"La descripción puede tener hasta {MAX_DESCRIPTION_CHARS} letras. "
+    "Acórtala e inténtalo otra vez."
+)
+TOO_MANY_TAGS_TEXT = f"Puedes poner hasta {MAX_TAGS} etiquetas. Quita alguna e inténtalo otra vez."
+TAG_TOO_LONG_TEXT = (
+    f"Cada etiqueta puede tener hasta {MAX_TAG_CHARS} letras. Acorta las que se pasen e "
+    "inténtalo otra vez."
+)
+
 #: The cut (CM-3). The first two are CM-4's exact texts.
 MIN_PART_MS = 3_000  # [H] epic §5 CM-3: what Instagram accepts in a video
 PART_TOO_SHORT_TEXT = "Cada parte debe durar al menos 3 segundos."
@@ -180,6 +202,32 @@ def cut_idempotency_key(source_media_id: UUID, kept: Sequence[tuple[int, int]]) 
     return f"{JOB_CUT}:{source_media_id}:{digest}:{CUT_PIPELINE_VERSION}"
 
 
+def normalize_tags(tags: Iterable[str]) -> tuple[str, ...]:
+    """The owner's tags as stored: NFC, lowercase (accents kept), inner spaces collapsed, a
+    leading «#» dropped («#Fachada» is «fachada»), empties and repeats dropped (first-seen
+    order). `CatalogError` past 20 tags or 40 letters (counted after cleaning)."""
+    seen: dict[str, None] = {}
+    for raw in tags:
+        tag = " ".join(unicodedata.normalize("NFC", raw).lower().split()).lstrip("# ")
+        if len(tag) > MAX_TAG_CHARS:
+            raise CatalogError(TAG_TOO_LONG_TEXT)
+        if tag:
+            seen.setdefault(tag, None)
+    if len(seen) > MAX_TAGS:
+        raise CatalogError(TOO_MANY_TAGS_TEXT)
+    return tuple(seen)
+
+
+_EXTENSION = re.compile(r"\.\w{1,5}(?=(?: \(parte \d+\))*$)")
+
+
+def shown_title(title: str, filename: str) -> str:
+    """What the owner sees as the name: the stored title, or the file name without its
+    extension («foto.jpg» → «foto», «x.mp4 (parte 1)» → «x (parte 1)») while it is empty, short
+    enough to be saved back as a title."""
+    return title or _EXTENSION.sub("", filename, count=1)[:MAX_TITLE_CHARS]
+
+
 @dataclass(frozen=True)
 class BusinessMediaRecord:
     id: UUID
@@ -199,6 +247,10 @@ class BusinessMediaRecord:
     cut_start_ms: int | None
     cut_end_ms: int | None
     created_at: datetime
+    #: The shown title (`shown_title`), the owner's description and normalized tags.
+    title: str
+    description: str
+    tags: tuple[str, ...]
 
     @property
     def thumbnail_key(self) -> str:
@@ -642,6 +694,36 @@ class BusinessMediaService:
             assert created is not None
             return _job_record(created)
 
+    def update_business_media(
+        self,
+        *,
+        tenant_id: UUID,
+        media_id: UUID,
+        title: str,
+        description: str,
+        tags: Iterable[str],
+    ) -> BusinessMediaRecord:
+        """Save the owner's title, description and tags as one form (m-25264111). The title
+        has its spaces collapsed (empty = back to the file name), the description is trimmed
+        (line breaks kept). Over a limit raises `CatalogError`, nothing is cut; checked before
+        the session opens. `UnknownBusinessMedia` for a medium this tenant does not see."""
+        title = " ".join(title.split())
+        description = description.strip()
+        if len(title) > MAX_TITLE_CHARS:
+            raise CatalogError(TITLE_TOO_LONG_TEXT)
+        if len(description) > MAX_DESCRIPTION_CHARS:
+            raise CatalogError(DESCRIPTION_TOO_LONG_TEXT)
+        clean_tags = normalize_tags(tags)
+        with tenant_session(tenant_id) as session:
+            row = session.get(BusinessMedia, media_id, with_for_update=True)
+            if row is None or row.deleted_at is not None:
+                raise UnknownBusinessMedia(str(media_id))
+            row.title = title
+            row.description = description
+            row.tags = list(clean_tags)
+            session.flush()
+            return _media_record(row)
+
     def remove_business_media(self, *, tenant_id: UUID, media_id: UUID) -> None:
         """«Quitar»: tombstone → delete the R2 folder → delete the row (ADR 39 amendment,
         rule 4). Refused with `CUTTING_TEXT` while the video has an active cut job.
@@ -820,6 +902,9 @@ def _media_record(m: BusinessMedia) -> BusinessMediaRecord:
         cut_start_ms=m.cut_start_ms,
         cut_end_ms=m.cut_end_ms,
         created_at=m.created_at,
+        title=shown_title(m.title, m.filename),
+        description=m.description,
+        tags=tuple(m.tags),
     )
 
 
@@ -875,6 +960,8 @@ __all__ = [
     "GalleryJobRecord",
     "UnknownBusinessMedia",
     "cut_idempotency_key",
+    "normalize_tags",
     "production_business_media_service",
+    "shown_title",
     "validate_cut_spans",
 ]

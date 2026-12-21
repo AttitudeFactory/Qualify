@@ -206,7 +206,7 @@ def test_the_bar_controls_are_thumb_sized() -> None:
 
     bar = str(_week_bar())
     # Two arrows (width and height) + «Hoy» + the two «Por programar» buttons.
-    assert bar.count("44px") >= 7
+    assert bar.count("var(--q-tap)") >= 7
 
 
 def test_the_draft_ficha_reads_the_way_back_on_load() -> None:

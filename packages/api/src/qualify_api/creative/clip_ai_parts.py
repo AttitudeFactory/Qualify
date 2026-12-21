@@ -69,26 +69,32 @@ such a Clip exist and be assembled:
   a part under no photo takes none — it no longer inherits the Clip's. A brief with
   `references_version` 0 makes its children exactly as before.
 
-Seconds of video are charged when the Clip is approved — PR 4 (§13.4, with §12.4). Until
-then a Clip with AI parts cannot be approved (`approve_unavailable`): nothing is ever
-given away. Tenant isolation: every read through `tenant_session` (RLS); every file of an
+Seconds of video are charged when the Clip is approved (§13.4, with §12.4): approval already
+works for a Clip with AI parts and avatars, all or nothing (`ContentService.approve`, #871;
+`test_clip_mixed_db.py`). `refuse_ai_parts_approval` is the old PR 3 guard, no longer called
+from production. Tenant isolation: every read through `tenant_session` (RLS); every file of an
 entry is checked to be the business's before any row. No migration: the children are the
 `CLIP` drafts of migration 0119 under a `CLIP` parent.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 from uuid import UUID, uuid5
 
-from qualify_creative.creations import weight_for
+from qualify_creative.creations import CreationNotOffered, CreationPrice, load_weights, weight_for
+from qualify_creative.effects import RecipeProblem
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.scene_plan import unroled_image_role
 from qualify_creative.schemas import (
+    SEGMENTS_MAX,
+    ClipAvatarSlot,
     ClipReference,
     ContentBrief,
     PartRef,
@@ -97,11 +103,22 @@ from qualify_creative.schemas import (
 )
 
 from qualify_api.creative.clip_avatar import (
+    TOO_MANY_SEGMENTS_TEXT,
+    ClipAvatarPlacement,
     ClipAvatarRefused,
     ClipAvatarService,
     _mapper,
+    _ordered,
+    block_windows,
+    check_avatar_daily_cap,
+    plan_seconds,
+    refuse_avatar_effects,
+    script_seconds,
 )
+from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
+from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, queue_on_or_off
 from qualify_api.creative.video_pipeline.ai_parts import (
+    AI_CHILDREN_MAX,
     PartReferences,
     ai_part_blocks,
     ai_part_slots,
@@ -166,6 +183,133 @@ class ClipWithAiParts:
 
     clip_id: UUID
     part_ids: tuple[UUID, ...]
+    #: ADR 50 §14: the avatar blocks of a mixed Clip, by slot (after the AI parts)
+    block_ids: tuple[UUID, ...] = ()
+
+
+#: m-25205601 «Probar esta parte» (ADR 50 §13): how long a try waits to be used by its Clip,
+#: from its own creation — after it the try is no longer adopted (and nothing is given back:
+#: the owner got the video). Its files are purged with the retention's 90 days.
+#: 2 days of margin under the provider's 7-day draft window (`DRAFT_TTL_SECONDS`), so an adopted
+#: try can still go to 1080p — Deivid, 2026-12-19
+CLIP_AI_PART_TRY_TTL = timedelta(days=5)
+
+#: m-25205601 (PR 3, D18-D21): a part that follows another AI part («Sigue a la anterior») is
+#: tried chained to the try of the part before it — one touch makes at most this many tries
+#: (Deivid, P4 = B); a longer stretch asks for its first untried part to be tried first.
+AI_PART_TRY_CHAIN_MAX = 2
+AI_PART_TRY_CHAIN_TOO_LONG = "ai_part_try_chain_too_long"
+AI_PART_TRY_QUOTE_CHANGED = "ai_part_try_quote_changed"
+#: m-25205601 (Deivid, 2026-12-19): with the queue off the parts would be made in a thread of the
+#: screen's process, charged but out of the worker's hands — refused before anything is charged
+QUEUE_OFF_CODE = "queue_off"
+#: the derived keys of the links a touch makes behind the touched one (D20)
+TRY_CHAIN_NAMESPACE = UUID("4f1c2b7e-2512-4940-8a6c-251294060002")
+TRY_CHAIN_HINT = "Esta parte sigue a la anterior, así que la probamos también."
+
+
+def chain_too_long_text(first_untried: int) -> str:
+    """What the owner reads when a touch would need more than `AI_PART_TRY_CHAIN_MAX` tries:
+    `first_untried` is the number the editor shows on the first untried part of the stretch."""
+    return f"Primero prueba la parte {first_untried}; después podrás probar esta."
+
+
+def quote_changed_text(previews: int) -> str:
+    """What the owner reads when the cost the screen showed is not the one at the touch."""
+    if previews == 1:
+        return "El costo cambió: ahora es 1 vista previa. Revísalo y vuelve a tocar."
+    return f"El costo cambió: ahora son {previews} vistas previas. Revísalo y vuelve a tocar."
+
+
+def try_button_text(previews: int) -> str:
+    """The label of the «Probar esta parte» button for a quote of `previews` (D21)."""
+    if previews == 0:
+        return "Ver la prueba"
+    if previews == 1:
+        return "Probar esta parte · 1 vista previa"
+    return f"Probar las {previews} partes · {previews} vistas previas"
+
+
+#: m-25205601 (PR 2): «Crear» found its try taken by another «Crear» made at the same time,
+#: and the same `try_key` asked again once its try is a part of a Clip.
+AI_PART_TRY_TAKEN = "ai_part_try_taken"
+AI_PART_TRY_TAKEN_TEXT = "Otra creación usó esta prueba al mismo tiempo. Vuelve a tocar «Crear»."
+AI_PART_TRY_ADOPTED = "ai_part_try_adopted"
+AI_PART_TRY_ADOPTED_TEXT = "Esta prueba ya está en tu video."
+
+
+@dataclass(frozen=True)
+class AiPartTry:
+    """What `try_ai_part` gives back: the loose draft that holds the tried part, the
+    fingerprint of what it was made from (`part_fingerprint`), its status and when it stops
+    being adoptable (`CLIP_AI_PART_TRY_TTL` from its creation)."""
+
+    draft_id: UUID
+    fingerprint: str
+    status: str
+    expires_at: datetime
+    #: m-25205601 (PR 3, D19): the vistas previas THIS call charged (0 when it found the try
+    #: already made, or its key again), and the loose drafts of the chain it belongs to,
+    #: from its root to this one (just this one for a part that follows no AI part)
+    charged_previews: int = 0
+    chain: tuple[UUID, ...] = ()
+
+
+@dataclass(frozen=True)
+class TryChainRefusal:
+    """Why a touch cannot be made, read for free: more tries than `AI_PART_TRY_CHAIN_MAX`
+    (`first_untried` is the number the editor shows on the first part of the stretch with no
+    try — the one to try first, which never needs more than one), or the generation queue
+    being off (`queue_off`, no `first_untried`)."""
+
+    code: str
+    text: str
+    first_untried: int | None = None
+
+
+@dataclass(frozen=True)
+class TryQuote:
+    """What a touch of «Probar esta parte» would do, read for free (`try_quote`): the vistas
+    previas it charges (`previews`; None when `refusal` says why not), the places of the parts
+    it makes (`slots`) and the live try it starts from or returns (`reused`)."""
+
+    previews: int | None
+    slots: tuple[int, ...] = ()
+    reused: UUID | None = None
+    refusal: TryChainRefusal | None = None
+
+
+@dataclass(frozen=True)
+class ChainWalk:
+    """`walk_chain`'s answer: the links to make (their positions in the chain, root first),
+    the live try right before the first of them (or the touched one when none is made) and the
+    refusal when they are too many."""
+
+    made: tuple[int, ...]
+    anchor: UUID | None
+    refusal_at: int | None = None
+
+    def quote(self, links: Sequence[PlannedPart]) -> TryQuote:
+        if self.refusal_at is not None:
+            first = links[self.refusal_at].slot
+            return TryQuote(
+                None,
+                reused=self.anchor,
+                refusal=TryChainRefusal(
+                    AI_PART_TRY_CHAIN_TOO_LONG, chain_too_long_text(first), first
+                ),
+            )
+        return TryQuote(len(self.made), tuple(links[k].slot for k in self.made), reused=self.anchor)
+
+
+@dataclass(frozen=True)
+class PreparedAiParts:
+    """`_prepare_ai_parts`' answer: the Clip's stamp, its stamped brief, and each part's
+    stamped brief with the voice and pipeline versions it is born with."""
+
+    inputs: Any
+    clip_brief: ContentBrief
+    prepared: tuple[tuple[PlannedPart, ContentBrief, int, str], ...]
 
 
 # -- what the database tells -------------------------------------------------------------
@@ -207,6 +351,13 @@ class AiPartsStore(Protocol):
     def parts_of(self, *, tenant_id: UUID, clip_id: UUID) -> tuple[AiPartRow, ...]: ...
 
     def part_video(self, *, tenant_id: UUID, part_id: UUID) -> AiPartVideo | None: ...
+
+    def set_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float, end_s: float
+    ) -> None:
+        """m-25205615: the interval of a part's file the owner keeps, written in its
+        asset's `params.part` (`trim_start_s` / `trim_end_s`, what `part_span` reads)."""
+        ...
 
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]) -> dict[str, UUID]:
         """m-25129407: of `keys`, the ones that are a video (of any version) of one of the
@@ -305,6 +456,25 @@ class PostgresAiPartsStore:
             asset_id=row.id, object_key=str(row.object_key), seconds=float(seconds), params=params
         )
 
+    def set_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float, end_s: float
+    ) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(
+                    jsonb_set(params, '{part,trim_start_s}', to_jsonb(CAST(:s AS float8))),
+                    '{part,trim_end_s}', to_jsonb(CAST(:e AS float8))
+                )
+                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+            """),
+                {"a": asset_id, "s": round(start_s, 3), "e": round(end_s, 3)},
+            )
+
 
 # -- pure ----------------------------------------------------------------------------------
 
@@ -371,13 +541,16 @@ class PlannedPart:
     entry: VideoPartPlan
 
 
-def is_added_part_brief(brief: ContentBrief) -> bool:
+def is_added_part_brief(brief: ContentBrief, *, made: bool = True) -> bool:
     """m-25142982: a MADE Clip's brief with an AI block added by its owner
     (`clip_ai_part_actions.add_part`) — AI blocks in a brief the server derived
-    (`derived_from_brief_id`, which «Crear» always clears). Pure."""
+    (`derived_from_brief_id`, which «Crear» always clears). m-25112921 (ADR 50 §14):
+    `made` — the Clip already has a done version; a brief the server derived while the
+    Clip was still on its first «Crear» can never count as an added part. Pure."""
     media = brief.media
     return (
-        has_ai_part_blocks(brief)
+        made
+        and has_ai_part_blocks(brief)
         and media.derived_from_brief_id is not None
         # review of m-25142982: never a Clip of another path the server derived
         and not media.clip_avatar_plan
@@ -386,7 +559,9 @@ def is_added_part_brief(brief: ContentBrief) -> bool:
     )
 
 
-def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int, int]:
+def entry_slots(
+    brief: ContentBrief, rows: Sequence[AiPartRow] = (), *, made: bool = True
+) -> dict[int, int]:
     """Each AI block's child place (`part_index`), `{entry_at: slot}`. A «Crear» brief:
     by the order of its blocks on the timeline (`ai_part_slots`). m-25142982: a made Clip
     with a part added (`is_added_part_brief`) — its parts made before are stretches of
@@ -395,7 +570,7 @@ def entry_slots(brief: ContentBrief, rows: Sequence[AiPartRow] = ()) -> dict[int
     part always takes the place after every child the Clip has, and nothing else is
     added while the Clip waits for it. Pure."""
     slots = ai_part_slots(brief.media.segments)
-    if not slots or not is_added_part_brief(brief) or not rows:
+    if not slots or not is_added_part_brief(brief, made=made) or not rows:
         return slots
     newest = sorted(row.slot for row in rows)[-len(slots) :]
     if len(newest) < len(slots):
@@ -422,11 +597,136 @@ def planned_parts(
     return tuple(found)
 
 
+def follows_ai_part(brief: ContentBrief, planned: PlannedPart) -> bool:
+    """«Sigue a la anterior» right after ANOTHER AI part (D13 case a): an `extend` whose
+    previous block of the timeline is an AI block. After the owner's own video (case b) it
+    needs no previous try. Pure."""
+    return (
+        planned.entry.mode == "extend"
+        and planned.at > 0
+        and brief.media.segments[planned.at - 1].ai_part_at is not None
+    )
+
+
+def chain_links(brief: ContentBrief, planned: PlannedPart) -> tuple[PlannedPart, ...]:
+    """m-25205601 (D18): the parts a try of `planned` may need, from the chain's root to
+    `planned`: walking back while a part follows another AI part, the root being an AI part
+    that is not an `extend`, or an `extend` right after the owner's own video. Pure."""
+    every = {p.entry_at: p for p in planned_parts(brief)}
+    links = [planned]
+    while follows_ai_part(brief, links[0]):
+        before = brief.media.segments[links[0].at - 1].ai_part_at
+        previous = every.get(before) if before is not None else None
+        if previous is None or any(p.entry_at == previous.entry_at for p in links):
+            raise ValueError("an AI part follows a block with no AI part")
+        links.insert(0, previous)
+    return tuple(links)
+
+
+def walk_chain(fingerprints: Sequence[str], live: Mapping[str, UUID]) -> ChainWalk:
+    """m-25205601 (D18): which links of a chain (`fingerprints`, root first, each already
+    chained to the one before it) a touch has to make, given the LIVE tries by fingerprint.
+    Back from the touched link, the first live try is the anchor (reused, never charged); the
+    links after it are made. More than `AI_PART_TRY_CHAIN_MAX` of them are refused, naming
+    the first (`refusal_at`). The touched link live: nothing is made. Pure."""
+    at = len(fingerprints) - 1
+    while at >= 0 and fingerprints[at] not in live:
+        at -= 1
+    made = tuple(range(at + 1, len(fingerprints)))
+    anchor = live[fingerprints[at]] if at >= 0 else None
+    if len(made) > AI_PART_TRY_CHAIN_MAX:
+        return ChainWalk(made, anchor, refusal_at=made[0])
+    return ChainWalk(made, anchor)
+
+
 def part_references(clip: ContentBrief, entry_at: int) -> PartReferences | None:
     """m-25142725: what the AI part of `clip`'s entry `entry_at` takes from the reference
     tracks (`references_for_parts`, the active video model's caps), None when its block
     is not on the timeline. Pure."""
     return next((r for r in references_for_parts(clip) if r.entry_at == entry_at), None)
+
+
+def _references_of(brief: ContentBrief) -> dict[int, PartReferences]:
+    """m-25142725 (PR B): each part's items of the reference tracks, on the owner's timeline,
+    once — over a cap the Clip is refused here (`RecipeRefused`), before any read or write.
+    Empty on a brief with `references_version` 0. Pure."""
+    from qualify_api.creative.video_pipeline.recipe import RecipeRefused  # noqa: PLC0415
+
+    references: dict[int, PartReferences] = {}
+    if brief.media.references_version >= 1:
+        references = {r.entry_at: r for r in references_for_parts(brief)}
+        over = tuple(p for r in references.values() for p in r.problems)
+        if over:
+            raise RecipeRefused(over)
+    return references
+
+
+#: The brief fields a row stores (`service._brief_row`): what a fingerprint reads, so a stored
+#: brief and the stamped one it came from give the same one.
+_FINGERPRINT_FIELDS = frozenset(
+    {
+        "brand_id",
+        "objective",
+        "content_type",
+        "topic",
+        "product_ref",
+        "platform",
+        "format",
+        "intent",
+        "image_route",
+        "source_media_key",
+        "video_plan",
+        "constraints",
+        "variants_requested",
+        "kind",
+        "media",
+        "awareness_level",
+    }
+)
+
+
+def part_fingerprint(
+    child: ContentBrief,
+    *,
+    voice_version: int,
+    pipeline_version: str,
+    price: CreationPrice,
+    weights_version: str | None = None,
+    previous: str | None = None,
+) -> str:
+    """m-25205601 (D5, D16): what a tried part was made from, as a sha256 of the canonical JSON of
+    its stamped child brief WITHOUT its place on the timeline (`media.part.index`, and
+    `follows_try`), with the voice and pipeline versions, its price (`weight_for`) and the
+    version of the price table. Two parts with the same fingerprint make the same video at the
+    same cost, wherever they sit — so «Crear» can take a try as its own part instead of making
+    and charging it again. Pure and deterministic; a change of anything the recipe, the brand
+    or the price table says gives another one.
+
+    `previous`: the fingerprint of the try an `extend` part right after another AI part
+    continues — part of the answer, so a change in the previous part changes this one too."""
+    dumped = child.model_dump(mode="json", include=set(_FINGERPRINT_FIELDS))
+    part = (dumped.get("media") or {}).get("part")
+    if isinstance(part, dict):
+        part.pop("index", None)
+        part.pop("follows_try", None)
+    weights = load_weights() if weights_version is None else load_weights(weights_version)
+    payload = {
+        "brief": dumped,
+        "voice_version": voice_version,
+        "pipeline_version": pipeline_version,
+        "price": [
+            price.request_kind,
+            price.weight,
+            price.presenter_seconds,
+            price.videos,
+            price.video_seconds,
+        ],
+        "weights": [weights.version, weights.pricing_table_version],
+    }
+    if previous is not None:
+        payload["previous"] = previous
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _entry_from_references(
@@ -539,7 +839,10 @@ def child_brief(
         before = clip.media.segments[planned.at - 1]
         if before.kind == "video":
             own = before.model_copy(update={"transition_in": None})
-    parent = clip.model_copy(update={"media": clip.media.model_copy(update={"ai_parts": ()})})
+    # never the Clip's AI plan, nor the avatar plan it also waits for (ADR 50 §14)
+    parent = clip.model_copy(
+        update={"media": clip.media.model_copy(update={"ai_parts": (), "clip_avatar_plan": ()})}
+    )
     if on_tracks:
         # the child's tracks are resolved into its own keys (provenance on `PartRef`): it
         # is a brief before the tracks, never one whose keys `references_and_old_fields`
@@ -729,6 +1032,10 @@ class AiPartsReady:
     moved: int = 0
     dropped: int = 0
     changed: bool = True
+    #: m-25112921 (ADR 50 §14): each part's video by its entry, as `resolve` takes them —
+    #: so a Clip with avatar blocks too is assembled once: `fit_plan`, then `resolve` on
+    #: ITS brief. Empty when nothing was resolved.
+    videos: Mapping[int, AiPartVideo] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -799,6 +1106,7 @@ def ai_parts_gate(
     brief: ContentBrief,
     store: AiPartsStore,
     now: datetime | None = None,
+    made: bool = True,
 ) -> AiPartsWait | AiPartsReady | AiPartsFailed:
     """What a Clip with AI parts does on this pass. With AI blocks still in its recipe
     (its first «Crear»): fail at once when a part is broken (never created, made without
@@ -809,17 +1117,18 @@ def ai_parts_gate(
     anterior» after a failed part waits for it, and the owner's clock must run anyway.
     A made Clip (`plays_ai_parts`): `refresh_gate`. m-25142982: a made Clip waiting for a
     part its owner added (`is_added_part_brief`) leaves that part out instead of failing.
-    Reads the parts once (and each made part's video); writes nothing."""
+    `made` (m-25112921): the Clip already has a done version — without it no brief is an
+    added part's. Reads the parts once (and each made part's video); writes nothing."""
     if not has_ai_part_blocks(brief):
         return refresh_gate(tenant_id=tenant_id, clip_id=clip_id, brief=brief, store=store)
     moment = now or datetime.now(UTC)
     found = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    planned = planned_parts(brief, entry_slots(brief, found))
+    planned = planned_parts(brief, entry_slots(brief, found, made=made))
     # m-25142982: a made Clip waiting for a part its owner added never fails for it — the
     # video it had is kept: that part is left out (its block dropped) once the owner's
     # time runs out, or when it is broken; the vistas previas of its other parts were
     # spent on the video the owner already has, so none comes back
-    added = is_added_part_brief(brief)
+    added = is_added_part_brief(brief, made=made)
     rows = {row.slot: row for row in found}
     states = [(p, rows.get(p.slot), part_state(rows.get(p.slot))) for p in planned]
     if any(row is None for _, row, _ in states):
@@ -852,7 +1161,11 @@ def ai_parts_gate(
         videos[part.entry_at] = video
     resolved = resolve(brief, videos)
     return AiPartsReady(
-        resolved.brief, parts=len(videos), moved=resolved.moved, dropped=resolved.dropped
+        resolved.brief,
+        parts=len(videos),
+        moved=resolved.moved,
+        dropped=resolved.dropped,
+        videos=videos,
     )
 
 
@@ -901,6 +1214,29 @@ def refresh_gate(
     )
 
 
+@dataclass(frozen=True)
+class _PreparedTry:
+    """A try's chain as «Crear» would make it: each link's `(part, stamped brief, voice
+    version, pipeline version)` and its chained fingerprint, root first."""
+
+    items: tuple[tuple[PlannedPart, ContentBrief, int, str], ...]
+    fingerprints: tuple[str, ...]
+
+    def stamped(self, k: int) -> ContentBrief:
+        return self.items[k][1]
+
+
+class _LiveTry(NamedTuple):
+    """A live try with what a chain says of it: its draft, its brief, its chained fingerprint,
+    when it stops being adoptable and its chain's drafts from the root."""
+
+    record: Any
+    stored: ContentBrief
+    fingerprint: str
+    expires_at: datetime
+    chain: tuple[UUID, ...]
+
+
 # -- the service ---------------------------------------------------------------------------
 
 
@@ -916,9 +1252,13 @@ class ClipAiPartsService(ClipAvatarService):
         parts_store: AiPartsStore | None = None,
         store: Any = None,
         env: Mapping[str, str] | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         super().__init__(content, store=store, env=env)
         self._parts = parts_store or PostgresAiPartsStore()
+        self._clock = (
+            clock or getattr(content, "_clip_avatar_clock", None) or (lambda: datetime.now(UTC))
+        )
 
     def create_clip_with_ai_parts(
         self,
@@ -928,70 +1268,33 @@ class ClipAiPartsService(ClipAvatarService):
         user_id: UUID,
         brief: ContentBrief,
         request_key: UUID | None = None,
+        avatar_blocks: Sequence[ClipAvatarPlacement] = (),
     ) -> ClipWithAiParts:
-        """A `local` Clip and its AI parts, born together (module docstring). Refused with
+        """A `local` Clip and its AI parts, born together (module docstring). ADR 50 §14:
+        `avatar_blocks` — the Clip's avatars in the same «Crear» (before which of the
+        owner's blocks each goes, `ClipAvatarPlacement.at`): the AI parts take the places
+        1..M in timeline order, the avatars M+1..M+A; ONE transaction, lock, daily cap,
+        month check and `charge_many` (the Clip's price and one vista previa per part,
+        avatars at weight 0). Both switches must be on. Refused with
         nothing written nor paid: `RecipeRefused` (the switch first, then the contract's
         and the recipe's rules), `ClipAiPartsRefused`, `PartsExtendUnavailable`,
         `PartsSourceInvalid`, `PartsOverBudget`, `LocalDailyCapReached`,
         `NotEnoughCreations`, `BrandNotReady`, `RouteBlockedByPolicy`."""
         from qualify_api.creative.creations import PreviewCharge, summed_price  # noqa: PLC0415
         from qualify_api.creative.local_cap import check_local_daily_cap  # noqa: PLC0415
-        from qualify_api.creative.part_extend import extend_available  # noqa: PLC0415
-        from qualify_api.creative.parts import (  # noqa: PLC0415
-            PartsExtendUnavailable,
-            PartsOverBudget,
-            PartsService,
-            check_split_parts_for_tenant,
-        )
         from qualify_api.creative.service import DuplicateDraftRequest  # noqa: PLC0415
-        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
-            RecipeRefused,
-            validate_brief_recipe,
-        )
 
         # 1. what needs no read: the switch and every rule of the contract, then ours
-        if brief.brand_id != brand_id:
-            raise ValueError("brief.brand_id does not match brand_id")
-        media = brief.media
-        if media.clip_avatar_plan or media.clip_avatar_block:
-            raise ValueError("a Clip's avatar plan is the server's to write")
-        if media.character_scenes:
-            # review of m-25129406: this service makes no scene child, so such a Clip
-            # would pay its previews and wait for scenes that never come — until PR 4
-            # joins both paths (§12.4 + §13.4), not both in one video
-            raise ClipAiPartsRefused(
-                WITH_SCENES_CODE,
-                WITH_SCENES_TEXT,
-                raw=f"{len(media.character_scenes)} character scene(s)",
-            )
-        problems = validate_brief_recipe(brief, tenant_id=tenant_id)
-        if problems:
-            raise RecipeRefused(problems)
-        # m-25142725 (PR B): each part's items of the reference tracks, on the owner's
-        # timeline, once — over a cap the Clip is refused here, before any read or write
-        references: dict[int, PartReferences] = {}
-        if media.references_version >= 1:
-            references = {r.entry_at: r for r in references_for_parts(brief)}
-            over = tuple(p for r in references.values() for p in r.problems)
-            if over:
-                raise RecipeRefused(over)
+        placements = tuple(avatar_blocks)
+        brief, plan = self._prepare_recipe(
+            tenant_id=tenant_id, brand_id=brand_id, brief=brief, placements=placements
+        )
+        self._refuse_without_queue()
+        references = _references_of(brief)
         planned = planned_parts(brief)
         if not planned:
             raise ValueError("a Clip with AI parts has at least one")
-        if brief.format is not ContentFormat.REELS_9_16:
-            # a part is always 9:16 (`parts._child_brief`): so is the Clip it goes into
-            raise ClipAiPartsRefused(
-                "ai_part_outside_clip",
-                NOT_VERTICAL_TEXT,
-                raw=f"clip format {brief.format.value}",
-            )
-        if any(p.entry.mode == "extend" for p in planned) and not extend_available():
-            raise PartsExtendUnavailable()
-        for p in planned:
-            if not p.entry.description.strip() and p.entry.analysis_id is None:
-                raise ClipAiPartsRefused(NEEDS_DESCRIPTION_CODE, NEEDS_DESCRIPTION_TEXT, block=p.at)
-            if "describe_it" in p.entry.notices and not p.entry.description.strip():
-                raise ClipAiPartsRefused(NEEDS_DESCRIPTION_CODE, NEEDS_DESCRIPTION_TEXT, block=p.at)
+        self._refuse_unmakable(brief, planned)
         # 2. reads, nothing written: the same request again, the reel's split cuts, the
         # brand, the recipe as the owner sees it, the queue, today's local cap, the Clip's
         # price — then each part's brief, its files and the dollar cap
@@ -1000,35 +1303,29 @@ class ClipAiPartsService(ClipAvatarService):
             existing = repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return self._made_parts(tenant_id, existing)
-        check_split_parts_for_tenant(tenant_id=tenant_id, parts=[p.entry for p in planned])
-        inputs = self._content.new_draft_inputs(
+        prepared_parts = self._prepare_ai_parts(
             tenant_id=tenant_id,
             brand_id=brand_id,
             brief=brief,
-            recipe_brief=virtual_brief(brief, tenant_id),
+            planned=planned,
+            references=references,
+            recipe_brief=(
+                avatar_virtual_brief(virtual_brief(brief, tenant_id), plan, tenant_id)
+                if plan
+                else virtual_brief(brief, tenant_id)
+            ),
+            expect_avatar_plan=bool(plan),
         )
-        clip_brief = inputs.brief
-        if not has_ai_part_blocks(clip_brief):  # the producer's stamp never drops them
-            raise RuntimeError("a Clip's AI parts were lost while being prepared")
-        prepared: list[tuple[PlannedPart, ContentBrief, int, str]] = []
-        for p in planned:
-            # a part missing from `references` (v0, or no span) is worked out by
-            # `child_brief` itself: on v1 the same `references_for_parts`, no item
-            child = child_brief(clip_brief, p, references.get(p.entry_at))
-            stamped, voice_version, pipeline_version = self._content.prepare_new_generation(
-                tenant_id=tenant_id, brand_id=brand_id, brief=child
-            )
-            if stamped.media.part is None or stamped.media.part.index != p.slot:
-                raise RuntimeError("an AI part's place was lost while being prepared")
-            prepared.append((p, stamped, voice_version, pipeline_version))
-        budget = repo.budget_state(tenant_id=tenant_id, brand_id=brand_id)
-        if budget is not None and budget.hard_stop:
-            estimate = PartsService(self._content).estimated_usd([c for _, c, _, _ in prepared])
-            if estimate > budget.remaining_usd:
-                raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
+        inputs, clip_brief = prepared_parts.inputs, prepared_parts.clip_brief
+        prepared = list(prepared_parts.prepared)
         prices = [weight_for(stamped) for _, stamped, _, _ in prepared]
+        blocks = self._prepare_blocks(tenant_id, brand_id, clip_brief, placements)
+        block_prices = [weight_for(stamped) for stamped, _, _ in blocks]
+        seconds = plan_seconds(placements)
 
         # 3. one transaction under the business's lock
+        made_parts: list[UUID] = []
+
         def write() -> list[UUID]:
             if request_key is not None:
                 existing = repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
@@ -1036,8 +1333,27 @@ class ClipAiPartsService(ClipAvatarService):
                     raise DuplicateDraftRequest(existing)
             # the «Crear» is one local build of the day: checked again under the lock
             check_local_daily_cap(repo, tenant_id=tenant_id)
+            if placements:
+                check_avatar_daily_cap(
+                    self._store, tenant_id=tenant_id, asking=len(placements), first_create=True
+                )
+                self._refuse_without_quota(tenant_id, brand_id, seconds, blocks=len(placements))
+            # m-25205601 (D10): the tries this «Crear» takes as its own parts, found and
+            # locked (`FOR UPDATE`) under the business's lock — what they cost was paid
+            adopting = self._adoptable_tries(tenant_id, brand_id, brief, prepared, prices)
             creations = self._content.creations
-            charges_needed = [*prices, *([inputs.price] if inputs.price is not None else [])]
+            # (D11) what is charged and checked is what is NOT adopted — the dollar cap too:
+            # an adopted part makes no new call to the provider
+            self._refuse_over_budget(
+                tenant_id,
+                brand_id,
+                [stamped for n, (_, stamped, _, _) in enumerate(prepared) if n not in adopting],
+            )
+            charges_needed = [
+                *(price for n, price in enumerate(prices) if n not in adopting),
+                *block_prices,
+                *([inputs.price] if inputs.price is not None else []),
+            ]
             if creations is not None:
                 # all or nothing, before any row: the Clip and one vista previa per part
                 short = creations.balance(tenant_id=tenant_id, brand_id=brand_id).shortfall(
@@ -1059,8 +1375,12 @@ class ClipAiPartsService(ClipAvatarService):
                 pipeline_version=inputs.pipeline_version,
                 request_key=request_key,
             )
+            self._adopt_tries(tenant_id, user_id, clip_id, adopting, prepared)
             made: list[UUID] = []
-            for p, stamped, voice_version, pipeline_version in prepared:
+            for n, (p, stamped, voice_version, pipeline_version) in enumerate(prepared):
+                if n in adopting:
+                    made.append(adopting[n][0].id)
+                    continue
                 made.append(
                     insert(
                         tenant_id=tenant_id,
@@ -1073,40 +1393,790 @@ class ClipAiPartsService(ClipAvatarService):
                         part_index=p.slot,
                     )
                 )
+            made_blocks: list[UUID] = []
+            for entry, (stamped, voice_version, pipeline_version) in zip(plan, blocks, strict=True):
+                made_blocks.append(
+                    insert(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        brief=stamped,
+                        voice_profile_version=voice_version,
+                        pipeline_version=pipeline_version,
+                        request_key=None,
+                        parent_draft_id=clip_id,
+                        part_index=entry.slot,
+                    )
+                )
             if creations is not None:
                 charges = [
                     PreviewCharge(draft_id=part_id, revision=1, price=price)
-                    for part_id, price in zip(made, prices, strict=True)
+                    for n, (part_id, price) in enumerate(zip(made, prices, strict=True))
+                    if n not in adopting
                 ]
+                charges.extend(
+                    PreviewCharge(draft_id=block_id, revision=1, price=price)
+                    for block_id, price in zip(made_blocks, block_prices, strict=True)
+                )
                 if inputs.price is not None:
                     charges.append(PreviewCharge(draft_id=clip_id, revision=1, price=inputs.price))
                 creations.charge_many(tenant_id=tenant_id, brand_id=brand_id, charges=charges)
-            # the parts first, then the Clip (it waits for them)
-            return [*made, clip_id]
+            made_parts[:] = made
+            # the parts and avatars first, then the Clip (it waits for them); a part taken
+            # from a try is not sent again: it was dispatched when it was tried
+            fresh = [part_id for n, part_id in enumerate(made) if n not in adopting]
+            return [*fresh, *made_blocks, clip_id]
 
         try:
             ids = self._write_and_dispatch(tenant_id, write)
         except DuplicateDraftRequest as duplicate:
             return self._made_parts(tenant_id, duplicate.draft_id)
-        clip_id, part_ids = ids[-1], tuple(ids[:-1])
-        logger.info("clip %s: created with %d AI part(s) it waits for", clip_id, len(part_ids))
-        return ClipWithAiParts(clip_id=clip_id, part_ids=part_ids)
+        clip_id = ids[-1]
+        part_ids = tuple(made_parts)
+        block_ids = tuple(ids[len(ids) - 1 - len(blocks) : -1])
+        logger.info(
+            "clip %s: created with %d AI part(s) and %d avatar(s) it waits for",
+            clip_id,
+            len(part_ids),
+            len(block_ids),
+        )
+        return ClipWithAiParts(clip_id=clip_id, part_ids=part_ids, block_ids=block_ids)
+
+    def try_ai_part(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        user_id: UUID,
+        brief: ContentBrief,
+        entry_at: int,
+        try_key: UUID,
+        avatar_blocks: Sequence[ClipAvatarPlacement] = (),
+        expected_previews: int | None = None,
+    ) -> AiPartTry:
+        """m-25205601 «Probar esta parte» (ADR 50 §13): make ONE AI part of a Clip the owner is
+        still editing — `brief` as the editor holds it, `entry_at` the part's entry in
+        `ai_parts`, `avatar_blocks` as «Crear» takes them — before the Clip exists: one
+        loose `CLIP` draft (no parent, no `part_index`, `try_key`), the SAME child «Crear»
+        would make (`_prepare_ai_parts`), charged ONE vista previa in the same transaction
+        under the business's lock, dispatched after the commit. No daily cap, and it never
+        counts in the day's 10 local builds. `try_key` is its idempotency key: the same key
+        again returns what it made, without charging or dispatching; so does a LIVE try of
+        the same fingerprint (`part_fingerprint`, made under another key).
+
+        «Sigue a la anterior» right after another AI part (D13 a) is tried chained to the try of
+        the part before it (D18-D21): the chain is walked back (`walk_chain`) to the first live
+        try (reused, never charged) or to its root, and the parts after it are made together —
+        at most `AI_PART_TRY_CHAIN_MAX` per touch — in ONE transaction, with ONE `charge_many`,
+        each linked to the one before (`media.part.follows_try`). The links behind the touched
+        one get a key derived from `try_key` and their fingerprint (`TRY_CHAIN_NAMESPACE`), so
+        the same touch again finds them. `expected_previews`: what the screen showed
+        (`try_quote`) — another number refuses with `ai_part_try_quote_changed`, nothing written.
+
+        Refused with nothing written or paid: `RecipeRefused` (the switch first),
+        `ClipAiPartsRefused` (`ai_part_try_chain_too_long`, `ai_part_try_quote_changed`,
+        `extend_needs_block_before`, …), `PartsExtendUnavailable`, `PartsOverBudget`,
+        `NotEnoughCreations`, `BrandNotReady`, `RouteBlockedByPolicy`."""
+        from qualify_api.creative.creations import PreviewCharge, summed_price  # noqa: PLC0415
+
+        brief, plan, links, references = self._try_links(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            entry_at=entry_at,
+            placements=tuple(avatar_blocks),
+        )
+        self._refuse_without_queue()
+        repo = self._content.repository
+        known = repo.draft_for_try(tenant_id=tenant_id, brand_id=brand_id, try_key=try_key)
+        if known is not None:
+            return self._tried(tenant_id, known)
+        prepared = self._try_prepare(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            plan=plan,
+            links=links,
+            references=references,
+        )
+        walk = walk_chain(prepared.fingerprints, self._live_fingerprints(tenant_id, brand_id))
+        self._refuse_chain(walk, links)
+        self._refuse_over_budget(tenant_id, brand_id, [prepared.stamped(k) for k in walk.made])
+        checked = walk.made
+        outcome: list[AiPartTry] = []
+
+        def write() -> list[UUID]:
+            # under the lock: the same key again, or what another touch made meanwhile
+            again = repo.draft_for_try(tenant_id=tenant_id, brand_id=brand_id, try_key=try_key)
+            if again is not None:
+                outcome.append(self._tried(tenant_id, again))
+                return []
+            live = walk_chain(prepared.fingerprints, self._live_fingerprints(tenant_id, brand_id))
+            self._refuse_chain(live, links)
+            made = live.made
+            if made and expected_previews is not None and expected_previews != len(made):
+                raise ClipAiPartsRefused(
+                    AI_PART_TRY_QUOTE_CHANGED,
+                    quote_changed_text(len(made)),
+                    raw=f"quote {expected_previews} became {len(made)}",
+                    block=links[-1].at,
+                )
+            if not made:
+                # P5 = A: the same try is alive («Ver la prueba», whatever the screen
+                # expected) — nothing is made, nothing is charged
+                found = (
+                    repo.get_draft(tenant_id=tenant_id, draft_id=live.anchor)
+                    if live.anchor is not None
+                    else None
+                )
+                if found is None:
+                    raise RuntimeError("a live try was not found under the lock")
+                outcome.append(self._tried(tenant_id, found))
+                return []
+            if made != checked:
+                self._refuse_over_budget(tenant_id, brand_id, [prepared.stamped(k) for k in made])
+            creations = self._content.creations
+            prices = [weight_for(prepared.stamped(k)) for k in made]
+            if creations is not None:
+                # all or nothing, before any row: the vistas previa of every link
+                short = creations.balance(tenant_id=tenant_id, brand_id=brand_id).shortfall(
+                    summed_price(
+                        [
+                            PreviewCharge(draft_id=UUID(int=n), revision=1, price=price)
+                            for n, price in enumerate(prices)
+                        ]
+                    )
+                )
+                if short is not None:
+                    raise short
+            insert = self._bare_insert()
+            previous_id = live.anchor
+            made_ids: list[UUID] = []
+            for k in made:
+                _, stamped, voice_version, pipeline_version = prepared.items[k]
+                part = stamped.media.part
+                if k > 0 and part is not None:
+                    # linked to the try before it: the anchor, or the one made a moment ago
+                    linked = part.model_copy(update={"follows_try": previous_id})
+                    stamped = stamped.model_copy(
+                        update={"media": stamped.media.model_copy(update={"part": linked})}
+                    )
+                last = k == len(links) - 1
+                made_ids.append(
+                    insert(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        brief=stamped,
+                        voice_profile_version=voice_version,
+                        pipeline_version=pipeline_version,
+                        request_key=None,
+                        try_key=(
+                            try_key
+                            if last
+                            else uuid5(TRY_CHAIN_NAMESPACE, f"{try_key}:{prepared.fingerprints[k]}")
+                        ),
+                    )
+                )
+                previous_id = made_ids[-1]
+            if creations is not None:
+                creations.charge_many(
+                    tenant_id=tenant_id,
+                    brand_id=brand_id,
+                    charges=[
+                        PreviewCharge(draft_id=draft_id, revision=1, price=price)
+                        for draft_id, price in zip(made_ids, prices, strict=True)
+                    ],
+                )
+            record = repo.get_draft(tenant_id=tenant_id, draft_id=made_ids[-1])
+            if record is None:
+                raise RuntimeError("a try was not found right after it was made")
+            outcome.append(replace(self._tried(tenant_id, record), charged_previews=len(made)))
+            return made_ids
+
+        self._write_and_dispatch(tenant_id, write)
+        made_try = outcome[0]
+        logger.info(
+            "try %s: AI part %s of a Clip being edited (%d charged)",
+            made_try.draft_id,
+            entry_at,
+            made_try.charged_previews,
+        )
+        return made_try
+
+    def try_quote(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        entry_at: int,
+        avatar_blocks: Sequence[ClipAvatarPlacement] = (),
+    ) -> TryQuote:
+        """m-25205601 (D21): what a touch of «Probar esta parte» on `entry_at` would do, read
+        for free — the same recipe checks and the same chain walk as `try_ai_part`, nothing
+        written or charged, no lock. The screen shows `try_button_text(previews)` (and
+        `TRY_CHAIN_HINT` with 2), or the refusal's text when the stretch is too long; the
+        touch sends `previews` back as `expected_previews`."""
+        brief, plan, links, references = self._try_links(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            entry_at=entry_at,
+            placements=tuple(avatar_blocks),
+        )
+        if not queue_on_or_off():
+            return TryQuote(None, refusal=TryChainRefusal(QUEUE_OFF_CODE, QUEUE_OFF_TEXT))
+        prepared = self._try_prepare(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            plan=plan,
+            links=links,
+            references=references,
+        )
+        walk = walk_chain(prepared.fingerprints, self._live_fingerprints(tenant_id, brand_id))
+        return walk.quote(links)
+
+    def _try_links(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        entry_at: int,
+        placements: tuple[ClipAvatarPlacement, ...],
+    ) -> tuple[
+        ContentBrief,
+        tuple[ClipAvatarSlot, ...],
+        tuple[PlannedPart, ...],
+        dict[int, PartReferences],
+    ]:
+        """What a try checks before any read: the recipe (`_prepare_recipe`), the part and the
+        chain it may need (`chain_links`), the tracks' items, and that every link can be made.
+        Nothing read, nothing written."""
+        brief, plan = self._prepare_recipe(
+            tenant_id=tenant_id, brand_id=brand_id, brief=brief, placements=placements
+        )
+        planned = next((p for p in planned_parts(brief) if p.entry_at == entry_at), None)
+        if planned is None:
+            raise ValueError("there is no AI part at that entry")
+        links = chain_links(brief, planned)
+        references = _references_of(brief)
+        self._refuse_unmakable(brief, links)
+        return brief, plan, links, references
+
+    def _try_prepare(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        plan: tuple[ClipAvatarSlot, ...],
+        links: tuple[PlannedPart, ...],
+        references: Mapping[int, PartReferences],
+    ) -> _PreparedTry:
+        """Every link of the chain as «Crear» would make it (`_prepare_ai_parts`, no daily cap)
+        and its fingerprint, each chained to the one before it (D16)."""
+        prepared_parts = self._prepare_ai_parts(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            planned=links,
+            references=references,
+            recipe_brief=(
+                avatar_virtual_brief(virtual_brief(brief, tenant_id), plan, tenant_id)
+                if plan
+                else virtual_brief(brief, tenant_id)
+            ),
+            expect_avatar_plan=bool(plan),
+            check_daily_cap=False,
+        )
+        fingerprints: list[str] = []
+        for _, stamped, voice_version, pipeline_version in prepared_parts.prepared:
+            fingerprints.append(
+                part_fingerprint(
+                    stamped,
+                    voice_version=voice_version,
+                    pipeline_version=pipeline_version,
+                    price=weight_for(stamped),
+                    previous=fingerprints[-1] if fingerprints else None,
+                )
+            )
+        return _PreparedTry(prepared_parts.prepared, tuple(fingerprints))
+
+    @staticmethod
+    def _refuse_without_queue() -> None:
+        """«Crear» with AI parts or avatars, and «Probar esta parte», charge and then generate;
+        with the queue off that would run in a thread of the screen's process, out of the
+        worker's hands. Refused before anything is written or charged (a malformed switch
+        counts as off)."""
+        if not queue_on_or_off():
+            raise ClipAiPartsRefused(QUEUE_OFF_CODE, QUEUE_OFF_TEXT, raw="the queue is off")
+
+    @staticmethod
+    def _refuse_chain(walk: ChainWalk, links: Sequence[PlannedPart]) -> None:
+        """A touch that would make more than `AI_PART_TRY_CHAIN_MAX` tries, refused with the
+        part to try first (D18)."""
+        if walk.refusal_at is None:
+            return
+        refusal = walk.quote(links).refusal
+        if refusal is None:
+            raise RuntimeError("a chain refusal without its text")
+        raise ClipAiPartsRefused(
+            refusal.code,
+            refusal.text,
+            raw=f"{len(walk.made)} untried parts, the first is part {refusal.first_untried}",
+            block=links[walk.refusal_at].at,
+        )
+
+    def tries_of(self, tenant_id: UUID, brand_id: UUID) -> tuple[AiPartTry, ...]:
+        """m-25205601 (for ED-08a): the brand's LIVE tries — being made or made, within their
+        5 days, files kept, not yet taken by a Clip — newest first, each with its
+        fingerprint, when it stops being adoptable and its chain. A «Sigue a la anterior» try
+        counts only while the try before it does, and stops being adoptable with the first of
+        its chain (D17). A failed, expired or adopted try is not in it. One read through
+        `tenant_session` (RLS: this business's only)."""
+        return tuple(
+            AiPartTry(
+                draft_id=live.record.id,
+                fingerprint=live.fingerprint,
+                status=live.record.status,
+                expires_at=live.expires_at,
+                chain=live.chain,
+            )
+            for live in self._live_chain(tenant_id, brand_id)
+        )
+
+    def _live_chain(self, tenant_id: UUID, brand_id: UUID) -> list[_LiveTry]:
+        """The brand's live tries (newest first) whose chain holds: one that follows another
+        try needs it live too (a failed, adopted or expired one before it leaves it out)."""
+        since = self._clock() - CLIP_AI_PART_TRY_TTL
+        repo = self._content.repository
+        live = repo.live_tries(tenant_id=tenant_id, brand_id=brand_id, since=since)
+        by_id = {record.id: stored for record, stored in live}
+        now = self._clock()
+        sound: dict[UUID, bool] = {}
+
+        def holds(draft_id: UUID, depth: int = 0) -> bool:
+            # every link of its chain is live too, down to the root
+            if draft_id not in sound:
+                part = by_id[draft_id].media.part
+                before = part.follows_try if part is not None else None
+                sound[draft_id] = before is None or (
+                    before in by_id and depth < AI_CHILDREN_MAX and holds(before, depth + 1)
+                )
+            return sound[draft_id]
+
+        found: list[_LiveTry] = []
+        for record, stored in live:
+            if not holds(record.id):
+                continue
+            info = self._chain_info(tenant_id, record, stored)
+            # the chain stops being adoptable with its first link (D17)
+            if info is not None and info[1] > now:
+                found.append(_LiveTry(record, stored, *info))
+        return found
+
+    def _live_fingerprints(self, tenant_id: UUID, brand_id: UUID) -> dict[str, UUID]:
+        """`{fingerprint: draft id}` of the brand's live tries; the newest one of a
+        fingerprint."""
+        by_fingerprint: dict[str, UUID] = {}
+        for live in self._live_chain(tenant_id, brand_id):
+            by_fingerprint.setdefault(live.fingerprint, live.record.id)
+        return by_fingerprint
+
+    def _chain_info(
+        self, tenant_id: UUID, record: Any, stored: ContentBrief, depth: int = 0
+    ) -> tuple[str, datetime, tuple[UUID, ...]] | None:
+        """A stored try's chained fingerprint (as `part_fingerprint` reads it back from its
+        row, with the one of the try its brief follows), when it stops being adoptable (the
+        first expiry of its chain, D17) and its chain's drafts from the root. None for a draft
+        that is not an AI part, a price not offered now, or a chain that is broken."""
+        part = stored.media.part
+        if part is None:
+            return None
+        before: tuple[str, datetime, tuple[UUID, ...]] | None = None
+        if part.follows_try is not None:
+            repo = self._content.repository
+            previous = repo.get_draft(tenant_id=tenant_id, draft_id=part.follows_try)
+            previous_brief = (
+                repo.get_brief(tenant_id=tenant_id, brief_id=previous.brief_id)
+                if previous is not None
+                else None
+            )
+            if previous is None or previous_brief is None or depth >= AI_CHILDREN_MAX:
+                return None
+            before = self._chain_info(tenant_id, previous, previous_brief, depth + 1)
+            if before is None:
+                return None
+        try:
+            fingerprint = part_fingerprint(
+                stored,
+                voice_version=record.voice_profile_version or 0,
+                pipeline_version=record.pipeline_version,
+                price=weight_for(stored),
+                previous=before[0] if before is not None else None,
+            )
+        except CreationNotOffered:
+            return None
+        expires = record.created_at + CLIP_AI_PART_TRY_TTL
+        if before is not None:
+            expires = min(expires, before[1])
+        chain = (*(before[2] if before is not None else ()), record.id)
+        return fingerprint, expires, chain
+
+    def _adoptable_tries(
+        self,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        prepared: Sequence[tuple[PlannedPart, ContentBrief, int, str]],
+        prices: Sequence[CreationPrice],
+    ) -> dict[int, tuple[Any, ContentBrief]]:
+        """m-25205601 (D10, D16): for each part «Crear» is about to make, the live try of the
+        same fingerprint it takes instead — `{index in prepared: (the try's draft, its brief)}`.
+        Called under the business's lock: the candidates (same brand, `try_key`, no parent,
+        `drafting` or `generated`, under 5 days, files kept) are read `FOR UPDATE`, so the
+        worker finishing or failing one waits for this transaction. A try goes to ONE part;
+        each part takes the newest. A part that follows another AI part takes a try only if
+        that try follows the one taken for the part before it, in this same Clip: a chain is
+        taken by its longest valid prefix, never from the middle. Nothing written."""
+        wanted: dict[int, str] = {}
+        after: dict[int, int | None] = {}
+        place = {p.at: n for n, (p, _, _, _) in enumerate(prepared)}
+        for n, (p, stamped, voice_version, pipeline_version) in enumerate(prepared):
+            before: int | None = None
+            if follows_ai_part(brief, p):
+                before = place.get(p.at - 1)
+                if before is None or before not in wanted:
+                    continue  # nothing to chain it to: made anew
+            wanted[n] = part_fingerprint(
+                stamped,
+                voice_version=voice_version,
+                pipeline_version=pipeline_version,
+                price=prices[n],
+                previous=wanted[before] if before is not None else None,
+            )
+            after[n] = before
+        if not wanted:
+            return {}
+        since = self._clock() - CLIP_AI_PART_TRY_TTL
+        repo = self._content.repository
+        tried = self._live_chain(tenant_id, brand_id)
+        taken: set[UUID] = set()
+        chosen: dict[int, tuple[Any, ContentBrief]] = {}
+        for n, fingerprint in wanted.items():
+            before = after[n]
+            if before is not None and before not in chosen:
+                continue
+            for live in tried:
+                if live.fingerprint != fingerprint or live.record.id in taken:
+                    continue
+                part = live.stored.media.part
+                if before is not None and (
+                    part is None or part.follows_try != chosen[before][0].id
+                ):
+                    continue
+                chosen[n] = (live.record, live.stored)
+                taken.add(live.record.id)
+                break
+        # lock only the chosen ones, and check them again under the lock: one that moved
+        # since the read (failed, purged, taken) is made anew — and so is what follows it
+        still = repo.lock_tries(
+            tenant_id=tenant_id, brand_id=brand_id, ids=sorted(taken), since=since
+        )
+        kept: dict[int, tuple[Any, ContentBrief]] = {}
+        for n, pair in chosen.items():
+            before = after[n]
+            if pair[0].id in still and (before is None or before in kept):
+                kept[n] = pair
+        return kept
+
+    def _adopt_tries(
+        self,
+        tenant_id: UUID,
+        user_id: UUID,
+        clip_id: UUID,
+        adopting: Mapping[int, tuple[Any, ContentBrief]],
+        prepared: Sequence[tuple[PlannedPart, ContentBrief, int, str]],
+    ) -> None:
+        """m-25205601 (D10, D11): the chosen tries become parts of the Clip, in their places,
+        ALL in one `UPDATE … FROM (VALUES …) RETURNING` — every one or none: fewer rows back
+        than asked (another «Crear» took one) is `ClipAiPartsRefused("ai_part_try_taken")`,
+        and the whole transaction rolls back. A try whose place on the timeline changed first
+        gets its brief rewritten with the new `media.part.index` (what `replace_brief` does
+        for a part's new version), so `check_part_link` holds once it has a parent. Under the
+        business's lock, inside the «Crear» transaction."""
+        if not adopting:
+            return
+        repo = self._content.repository
+        places: list[tuple[UUID, int]] = []
+        for n, (record, stored) in adopting.items():
+            slot = prepared[n][0].slot
+            part = stored.media.part
+            if part is not None and part.index != slot:
+                moved = stored.model_copy(
+                    update={
+                        "media": stored.media.model_copy(
+                            update={"part": part.model_copy(update={"index": slot})}
+                        )
+                    }
+                )
+                repo.replace_brief(
+                    tenant_id=tenant_id, draft_id=record.id, user_id=user_id, brief=moved
+                )
+            places.append((record.id, slot))
+        taken = repo.adopt_tries(tenant_id=tenant_id, clip_id=clip_id, places=places)
+        if taken != {draft_id for draft_id, _ in places}:
+            raise ClipAiPartsRefused(
+                AI_PART_TRY_TAKEN, AI_PART_TRY_TAKEN_TEXT, raw="a try was taken meanwhile"
+            )
+
+    def _tried(self, tenant_id: UUID, record: Any) -> AiPartTry:
+        """The try an earlier call with the same key made (or the live one a touch found), as
+        `AiPartTry` with its chain; it charged nothing now. Once a Clip took it (it has a
+        parent) the key is spent: `ClipAiPartsRefused("ai_part_try_adopted")`, nothing charged
+        or sent."""
+        if getattr(record, "parent_draft_id", None) is not None:
+            raise ClipAiPartsRefused(
+                AI_PART_TRY_ADOPTED, AI_PART_TRY_ADOPTED_TEXT, raw=f"try {record.id} adopted"
+            )
+        stored = self._content.repository.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+        info = self._chain_info(tenant_id, record, stored) if stored is not None else None
+        return AiPartTry(
+            draft_id=record.id,
+            fingerprint=info[0] if info is not None else "",
+            status=record.status,
+            expires_at=info[1] if info is not None else record.created_at + CLIP_AI_PART_TRY_TTL,
+            chain=info[2] if info is not None else (record.id,),
+        )
+
+    def _prepare_recipe(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        placements: Sequence[ClipAvatarPlacement],
+    ) -> tuple[ContentBrief, tuple[ClipAvatarSlot, ...]]:
+        """What a first «Crear» (and a «Probar esta parte», m-25205601) checks of the recipe
+        before any read: the Clip's own rules, the avatars' (`_check_placements`), the
+        contract (`validate_brief_recipe`) and «Sigue a la anterior» after an avatar. Returns
+        the brief carrying the avatar plan, and the plan. Nothing read, nothing written."""
+        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            RecipeRefused,
+            validate_brief_recipe,
+        )
+
+        if brief.brand_id != brand_id:
+            raise ValueError("brief.brand_id does not match brand_id")
+        media = brief.media
+        if media.clip_avatar_plan or media.clip_avatar_block:
+            raise ValueError("a Clip's avatar plan is the server's to write")
+        if media.part is not None and media.part.follows_try is not None:
+            # m-25205601 (D13): the link between two tries is the server's to write
+            raise ValueError("the try a part follows is the server's to write")
+        if placements:
+            # the avatar kind's own switch (QUALIFY_CLIP_AI_PARTS is `validate_brief_recipe`'s)
+            self._check_placements(placements)
+        if media.character_scenes:
+            # review of m-25129406: this service makes no scene child, so such a Clip
+            # would pay its previews and wait for scenes that never come — until PR 4
+            # joins both paths (§12.4 + §13.4), not both in one video
+            raise ClipAiPartsRefused(
+                WITH_SCENES_CODE,
+                WITH_SCENES_TEXT,
+                raw=f"{len(media.character_scenes)} character scene(s)",
+            )
+        if any(p.at > len(media.segments) for p in placements):
+            raise ValueError("an avatar goes before one of the blocks, or at the end")
+        if len(media.segments) + len(placements) > SEGMENTS_MAX:
+            raise ClipAvatarRefused(
+                "too_many_segments",
+                TOO_MANY_SEGMENTS_TEXT,
+                raw=f"{len(media.segments)} blocks + {len(placements)} avatars",
+            )
+        # the AI parts take 1..M; the avatars M+1..M+A (ADR 50 §14.2)
+        first_slot = len(ai_part_slots(media.segments)) + 1
+        if first_slot - 1 + len(placements) > AI_CHILDREN_MAX:
+            raise RecipeRefused(
+                (RecipeProblem(code="too_many_ai_children", part=None, field="ai_parts"),)
+            )
+        plan = tuple(
+            ClipAvatarSlot(
+                slot=first_slot + n,
+                at=placement.at,
+                seconds_estimate=max(1, script_seconds(placement.block.script)),
+            )
+            for n, placement in enumerate(placements)
+        )
+        if plan:
+            brief = brief.model_copy(
+                update={"media": media.model_copy(update={"clip_avatar_plan": plan})}
+            )
+            media = brief.media
+        problems = validate_brief_recipe(brief, tenant_id=tenant_id)
+        if problems:
+            raise RecipeRefused(problems)
+        if plan:
+            timeline = _ordered(media.segments, plan)
+            # «Sigue a la anterior» right after an avatar: no AI part comes before it (the
+            # contract reads an avatar as the owner's own media) — refused with the code
+            # and text `add_part` gives it on a made Clip, before anything is charged
+            from qualify_api.creative.clip_ai_part_actions import (  # noqa: PLC0415
+                EXTEND_NEEDS_PART_TEXT,
+            )
+
+            for n, (segment, _entry) in enumerate(timeline):
+                at_entry = segment.ai_part_at if segment is not None else None
+                if (
+                    n > 0
+                    and timeline[n - 1][1] is not None
+                    and at_entry is not None
+                    and at_entry < len(media.ai_parts)
+                    and media.ai_parts[at_entry].mode == "extend"
+                ):
+                    raise ClipAiPartsRefused(
+                        "extend_needs_block_before",
+                        EXTEND_NEEDS_PART_TEXT,
+                        raw=f"extend part {at_entry} right after an avatar",
+                    )
+            # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
+            refuse_avatar_effects(
+                media.effects,
+                block_windows(
+                    [
+                        segment.output_seconds if segment is not None else entry.seconds_estimate
+                        for segment, entry in timeline
+                        if segment is not None or entry is not None
+                    ],
+                    [i for i, (_, entry) in enumerate(timeline) if entry is not None],
+                ),
+            )
+        return brief, plan
+
+    def _refuse_unmakable(self, brief: ContentBrief, planned: Sequence[PlannedPart]) -> None:
+        """A Clip's AI parts that cannot be made as asked: not vertical, «Sigue a la anterior"
+        unavailable, or a part with nothing to make it from. Shared by «Crear» and «Probar
+        esta parte». Nothing read, nothing written."""
+        from qualify_api.creative.part_extend import extend_available  # noqa: PLC0415
+        from qualify_api.creative.parts import PartsExtendUnavailable  # noqa: PLC0415
+
+        if brief.format is not ContentFormat.REELS_9_16:
+            # a part is always 9:16 (`parts._child_brief`): so is the Clip it goes into
+            raise ClipAiPartsRefused(
+                "ai_part_outside_clip",
+                NOT_VERTICAL_TEXT,
+                raw=f"clip format {brief.format.value}",
+            )
+        if any(p.entry.mode == "extend" for p in planned) and not extend_available():
+            raise PartsExtendUnavailable()
+        for p in planned:
+            if not p.entry.description.strip() and p.entry.analysis_id is None:
+                raise ClipAiPartsRefused(NEEDS_DESCRIPTION_CODE, NEEDS_DESCRIPTION_TEXT, block=p.at)
+            if "describe_it" in p.entry.notices and not p.entry.description.strip():
+                raise ClipAiPartsRefused(NEEDS_DESCRIPTION_CODE, NEEDS_DESCRIPTION_TEXT, block=p.at)
+
+    def _prepare_ai_parts(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        brief: ContentBrief,
+        planned: Sequence[PlannedPart],
+        references: Mapping[int, PartReferences],
+        recipe_brief: ContentBrief,
+        expect_avatar_plan: bool = False,
+        check_daily_cap: bool = True,
+    ) -> PreparedAiParts:
+        """Each of `planned`'s own brief, as the Clip would create it — the reel's split cuts,
+        the Clip's stamp (`new_draft_inputs`, `check_daily_cap`), then each part's brief
+        (`child_brief`) stamped (`prepare_new_generation`) with the place it has on the
+        timeline. The one place a part's brief is made: «Crear», and «Probar esta parte»
+        (m-25205601, whose fingerprint must equal the one «Crear» would compute). Refused with
+        nothing written."""
+        from qualify_api.creative.parts import check_split_parts_for_tenant  # noqa: PLC0415
+
+        check_split_parts_for_tenant(tenant_id=tenant_id, parts=[p.entry for p in planned])
+        inputs = self._content.new_draft_inputs(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief=brief,
+            recipe_brief=recipe_brief,
+            check_daily_cap=check_daily_cap,
+        )
+        clip_brief = inputs.brief
+        if not has_ai_part_blocks(clip_brief):  # the producer's stamp never drops them
+            raise RuntimeError("a Clip's AI parts were lost while being prepared")
+        if expect_avatar_plan and not clip_brief.media.clip_avatar_plan:
+            raise RuntimeError("a Clip's avatar plan was lost while being prepared")
+        prepared: list[tuple[PlannedPart, ContentBrief, int, str]] = []
+        for p in planned:
+            # a part missing from `references` (v0, or no span) is worked out by
+            # `child_brief` itself: on v1 the same `references_for_parts`, no item
+            child = child_brief(clip_brief, p, references.get(p.entry_at))
+            stamped, voice_version, pipeline_version = self._content.prepare_new_generation(
+                tenant_id=tenant_id, brand_id=brand_id, brief=child
+            )
+            if stamped.media.part is None or stamped.media.part.index != p.slot:
+                raise RuntimeError("an AI part's place was lost while being prepared")
+            prepared.append((p, stamped, voice_version, pipeline_version))
+        return PreparedAiParts(inputs, clip_brief, tuple(prepared))
+
+    def _refuse_over_budget(
+        self, tenant_id: UUID, brand_id: UUID, briefs: Sequence[ContentBrief]
+    ) -> None:
+        """The dollar cap: what these parts would cost against what the brand has left.
+        `PartsOverBudget` before anything is written or paid."""
+        from qualify_api.creative.parts import PartsOverBudget, PartsService  # noqa: PLC0415
+
+        budget = self._content.repository.budget_state(tenant_id=tenant_id, brand_id=brand_id)
+        if budget is not None and budget.hard_stop:
+            estimate = PartsService(self._content).estimated_usd(list(briefs))
+            if estimate > budget.remaining_usd:
+                raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
 
     def _made_parts(self, tenant_id: UUID, clip_id: UUID) -> ClipWithAiParts:
         """What an earlier «Crear» with the same key made: the Clip and its parts."""
         rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
-        return ClipWithAiParts(clip_id=clip_id, part_ids=tuple(row.id for row in rows))
+        blocks_of = getattr(self._store, "blocks_of", None)
+        blocks = blocks_of(tenant_id=tenant_id, clip_id=clip_id) if blocks_of else ()
+        return ClipWithAiParts(
+            clip_id=clip_id,
+            part_ids=tuple(row.id for row in rows),
+            block_ids=tuple(row.id for row in blocks),
+        )
 
 
 def refuse_ai_parts_approval(store: AiPartsStore, *, tenant_id: UUID, clip_id: UUID) -> None:
-    """Until PR 4 charges their seconds and asks their finals (§13.4), a Clip with AI parts
-    is never approved (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`), nothing
-    written: no video second is ever given away (`ContentService.approve`)."""
+    """The PR 3 guard: refuses (`ClipAiPartsRefused`, `ai_parts_approve_unavailable`) to
+    approve a Clip with AI parts. Not called from production any more: `ContentService.approve`
+    now charges and approves them all or nothing (#871). Kept, with its test, as the guard."""
     if store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         raise ClipAiPartsRefused(APPROVE_UNAVAILABLE_CODE, APPROVE_UNAVAILABLE_TEXT)
 
 
 __all__ = [
+    "AI_PART_TRY_ADOPTED",
+    "AI_PART_TRY_ADOPTED_TEXT",
+    "AI_PART_TRY_TAKEN",
+    "AI_PART_TRY_TAKEN_TEXT",
+    "AI_PART_TRY_CHAIN_MAX",
+    "AI_PART_TRY_CHAIN_TOO_LONG",
+    "AI_PART_TRY_QUOTE_CHANGED",
+    "QUEUE_OFF_CODE",
+    "TRY_CHAIN_HINT",
+    "TRY_CHAIN_NAMESPACE",
+    "ChainWalk",
+    "TryChainRefusal",
+    "TryQuote",
+    "chain_links",
+    "chain_too_long_text",
+    "follows_ai_part",
+    "quote_changed_text",
+    "try_button_text",
+    "walk_chain",
+    "CLIP_AI_PART_TRY_TTL",
+    "AiPartTry",
     "AI_PART_EXPIRED",
     "AI_PART_EXPIRED_TEXT",
     "AI_PART_FAILED",
@@ -1143,6 +2213,7 @@ __all__ = [
     "entry_in_mode",
     "has_ai_part_blocks",
     "is_added_part_brief",
+    "part_fingerprint",
     "part_stretch",
     "part_references",
     "planned_parts",

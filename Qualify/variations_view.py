@@ -35,6 +35,7 @@ from .ui import (
     empty_state,
     loading_spinner,
     media_thumb,
+    product_tile,
     skeleton_card,
     tag,
     tone_badge,
@@ -105,41 +106,19 @@ def _step_heading(number: str, title: str, hint: str = "") -> rx.Component:
 
 def _product_tile(row: rx.Var[dict[str, str]]) -> rx.Component:
     selected = VariationsState.product_id == row["id"]
-    return choice_card(
-        rx.vstack(
-            rx.box(
-                media_thumb(
-                    rx.get_upload_url(row["photo_key"]),
-                    has=row["photo_key"] != "",
-                    width="100%",
-                    height="5.5rem",
-                    alt=row["name"],
-                ),
-                rx.cond(
-                    selected,
-                    rx.box(
-                        choice_card_check(),
-                        position="absolute",
-                        top="0.35rem",
-                        right="0.35rem",
-                    ),
-                ),
-                position="relative",
-                width="100%",
-            ),
-            rx.vstack(
-                rx.text(row["name"], size="2", weight="bold"),
-                rx.text(row["counts_label"], size="1", color=T.TEXT_MUTED),
-                spacing="0",
-                align_items="start",
-                width="100%",
-            ),
-            spacing="2",
-            align_items="start",
+    return product_tile(
+        media_thumb(
+            rx.get_upload_url(row["photo_key"]),
+            has=row["photo_key"] != "",
             width="100%",
+            height="5.5rem",
+            alt=row["name"],
         ),
+        row["name"],
+        row["counts_label"],
         selected=selected,
         on_select=VariationsState.choose_product(row["id"]),
+        corner=rx.cond(selected, choice_card_check()),
         padding="0.75rem",
         width="100%",
     )

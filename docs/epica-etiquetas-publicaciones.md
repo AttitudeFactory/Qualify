@@ -151,8 +151,9 @@ que el dueño tenga que investigarlas y sin subir el costo. Qualify sugiere; el 
   un máximo de 5 por defecto (`HashtagPolicy.maximum`); una marca que ya guardó su máximo lo
   conserva (D2).
 - En el editor: sugerencias al instante del catálogo y del texto (`Qualify/creative_vm.py`,
-  `caption_hashtag_suggestions`) y «Sugerir con IA» (`qualify_api/hashtags/caption.py`, Claude
-  Haiku, hasta 12 en popular / nicho / marca); «Sugerir con IA» marca las 5 mejores y con más de
+  `caption_hashtag_suggestions`) y «Sugerir etiquetas» (`qualify_api/hashtags/caption.py`, Claude
+  Haiku, hasta 12 en popular / nicho / marca; desde m-25249767 vive en el panel «Qualify te sugiere»,
+  docs/design-system.md §11.12-h, antes «Sugerir con IA» bajo el campo); marca las 5 mejores y con más de
   5 el editor avisa en una línea y deja publicar (PR #642). El editor acepta hasta 30
   (`HASHTAG_LIMIT`, lo que admite la API de Meta), también al guardar en el servidor.
 - El catálogo compartido (`hashtags`, `hashtag_terms`, migración 0023) aprende de las búsquedas de

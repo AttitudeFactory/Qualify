@@ -40,6 +40,7 @@ from qualify_api.whatsapp.outbox import (
 TENANT = UUID("a0000000-0000-4000-8000-0000000000a8")
 CONNECTION = UUID("b0000000-0000-4000-8000-0000000000b8")
 THREAD = UUID("c0000000-0000-4000-8000-0000000000c8")
+OTHER_THREAD = UUID("c0000000-0000-4000-8000-0000000000c9")
 USER = UUID("d0000000-0000-4000-8000-0000000000d8")
 T0 = datetime(2026, 10, 14, 15, 0, tzinfo=UTC)
 TO = "+573001234567"
@@ -290,12 +291,16 @@ async def test_a_second_message_to_the_same_recipient_is_deferred_not_failed() -
     rig.clock.now = T0 + PACING  # both are due; the sender runs them in creation order
     report = await rig.tick()
 
-    assert (report.sent, report.deferred) == (1, 1)
-    # Creation order decides: the older row goes out, the newer one waits for the pair gap.
+    # m-25192038: the newer row of the same chat waits BEHIND the older one (not claimed
+    # while it is pending), so creation order is also the order on the phone.
+    assert (report.claimed, report.sent, report.deferred) == (1, 1, 0)
     assert [rig.repo.rows[i].status for i in (first, second)] == ["sent", "pending"]
     assert rig.client.payloads == [build_text_body(TO, "1", False)]
     sent_at = rig.repo.rows[first].sent_at
     assert sent_at == T0 + PACING
+
+    report = await rig.tick()  # now it is the head: claimed, and paced against the first
+    assert (report.claimed, report.deferred) == (1, 1)
     deferred = rig.repo.rows[second]
     assert (deferred.status, deferred.attempts, deferred.error_code) == ("pending", 0, None)
     assert deferred.next_attempt_at == sent_at + PACING
@@ -307,10 +312,31 @@ async def test_a_second_message_to_the_same_recipient_is_deferred_not_failed() -
     assert report.sent == 1 and rig.repo.rows[second].wamid == "wamid.second"
 
 
+async def test_a_retried_message_is_never_overtaken_by_a_later_one_of_its_chat() -> None:
+    # Bianki, 2026-11-30: the greeting arrived after «¿En qué te ayudamos?».
+    rig = Rig(FakeClient(_api_error(503), "wamid.greet", "wamid.menu"))
+    greeting = rig.enqueue("automation", build_text_body(TO, "Hola", False))
+    rig.clock.advance(timedelta(milliseconds=1))
+    menu = rig.enqueue("automation", build_text_body(TO, "¿En qué te ayudamos?", False))
+    report = await rig.tick()
+    assert (report.claimed, report.retried) == (1, 1)
+    assert rig.repo.rows[menu].status == "pending"
+
+    rig.clock.advance(timedelta(minutes=1))
+    await rig.tick()
+    assert rig.repo.rows[greeting].wamid == "wamid.greet"
+    assert rig.repo.rows[menu].status == "pending"  # paced behind the greeting
+    rig.clock.advance(PACING)
+    await rig.tick()
+    texts = [p["text"]["body"] for p in rig.client.payloads]
+    assert texts == ["Hola", "Hola", "¿En qué te ayudamos?"]
+
+
 async def test_different_recipients_are_not_paced_against_each_other() -> None:
     rig = Rig()
+    rig.repo.threads[OTHER_THREAD] = T0 - timedelta(hours=1)
     rig.enqueue(payload=build_text_body(TO, "1", False))
-    rig.enqueue(payload=build_text_body("+573009999999", "2", False))
+    rig.enqueue(payload=build_text_body("+573009999999", "2", False), thread_id=OTHER_THREAD)
     report = await rig.tick()
     assert (report.sent, report.deferred) == (2, 0)
 
@@ -320,8 +346,11 @@ async def test_different_recipients_are_not_paced_against_each_other() -> None:
 
 async def test_an_auth_error_degrades_the_connection_and_kills_the_batch_for_it() -> None:
     rig = Rig(FakeClient(_api_error(401, 190)))
+    rig.repo.threads[OTHER_THREAD] = T0 - timedelta(hours=1)
     first = rig.enqueue(payload=build_text_body(TO, "1", False))
-    second = rig.enqueue(payload=build_text_body("+573009999999", "2", False))
+    second = rig.enqueue(
+        payload=build_text_body("+573009999999", "2", False), thread_id=OTHER_THREAD
+    )
     report = await rig.tick()
 
     assert report.dead == 2 and report.sent == 0
@@ -453,7 +482,10 @@ async def test_the_batch_limit_is_respected_in_creation_order() -> None:
     rig = Rig()
     ids: list[UUID] = []
     for n in range(3):
-        ids.append(rig.enqueue(payload=build_text_body(f"+5730000000{n:02d}", "x", False)))
+        chat = uuid4()  # one chat per recipient, as real rows have
+        rig.repo.threads[chat] = T0 - timedelta(hours=1)
+        body = build_text_body(f"+5730000000{n:02d}", "x", False)
+        ids.append(rig.enqueue(payload=body, thread_id=chat))
         rig.clock.advance(timedelta(milliseconds=1))  # distinct created_at, as real rows have
     report = await rig.sender.run_once(TENANT, limit=2)
     assert report.claimed == 2
@@ -572,6 +604,7 @@ async def test_reconnect_between_rows_rebuilds_cached_client() -> None:
     rig.sender._connection_available = lambda **kwargs: True
     rig.sender._connection_version = lambda **kwargs: version[0]
     rig.enqueue()
-    rig.enqueue(payload=build_text_body("+573001234568", "hola", False))
+    rig.repo.threads[OTHER_THREAD] = T0 - timedelta(hours=1)
+    rig.enqueue(payload=build_text_body("+573001234568", "hola", False), thread_id=OTHER_THREAD)
     report = await rig.tick()
     assert report.sent == 2 and factories == [1, 2]

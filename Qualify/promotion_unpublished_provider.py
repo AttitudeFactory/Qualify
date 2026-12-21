@@ -19,6 +19,7 @@ from qualify_api.ads.story_readiness import StoryBlock, files_block
 from qualify_api.ads.unpublished import ImageAdForm
 from qualify_api.ads.unpublished_repository import NOT_PUBLISHED_BY_QUALIFY
 from qualify_api.ads.wizard import _saved_ad_destination
+from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.story_covers import (
     COVER_STATES,
     PIECE_FILES,
@@ -61,7 +62,7 @@ FROM content_drafts d JOIN piece_versions pv ON pv.id=d.active_version_id
 LEFT JOIN copy_variants v ON v.id=d.selected_variant_id AND v.tenant_id=d.tenant_id
   AND v.draft_id=d.id
 WHERE d.id=:draft AND d.status='approved' AND d.approved_revision=d.revision
-  AND {NOT_PUBLISHED_BY_QUALIFY} AND d.parent_draft_id IS NULL
+  AND {NOT_PUBLISHED_BY_QUALIFY} AND {top_level_piece("d")}
   AND d.media_purged_at IS NULL AND d.media_objects_pending_at IS NULL
   AND d.part_removed_at IS NULL""")
 # The unpublished-piece flow stays in pesos in the backend (unpublished_service checks COP).

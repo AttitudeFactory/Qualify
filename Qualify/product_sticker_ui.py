@@ -81,7 +81,6 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_progress
 
 P = ProductStickerState
-_TAP = "44px"
 _OWN_ID = "product-sticker-own"
 _OWN_COUNT_ID = "product-sticker-own-count"
 _OWN_ERROR_ID = "product-sticker-own-error"
@@ -96,7 +95,7 @@ def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **
         on_click=on_click,
         variant="solid" if solid else "soft",
         size="2",
-        min_height=_TAP,
+        min_height=T.TAP,
         **({} if solid else T.tone_scheme("neutral")),
         **props,
     )
@@ -108,7 +107,7 @@ def _link_button(label: str, href: str, icon: str) -> rx.Component:
         as_child=True,
         variant="soft",
         size="2",
-        min_height=_TAP,
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
 
@@ -184,7 +183,7 @@ def _product_tile(product: ProductVM) -> rx.Component:
         on_select=P.choose_product(product.id),
         padding="0.4rem",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
         display="flex",
         flex_direction="column",
         gap="0.35rem",
@@ -340,7 +339,7 @@ def _discard_action(drawing: DrawingVM, busy: rx.Var[bool]) -> rx.Component:
         on_click=P.discard_drawing(drawing.id),
         variant="ghost",
         size="1",
-        min_height=_TAP,
+        min_height=T.TAP,
         disabled=busy,
         aria_label=DISCARD_LABEL + ": " + drawing.alt,
         **T.tone_scheme("neutral"),
@@ -383,7 +382,7 @@ def _ask_block() -> rx.Component:
                 variant=rx.cond(P.has_usable_drawing, "soft", "solid"),
                 color_scheme=rx.cond(P.has_usable_drawing, "gray", "teal"),
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 disabled=~P.can_ask_drawing,
                 aria_busy=rx.cond(P.asking, "true", "false"),
                 white_space="nowrap",
@@ -474,7 +473,7 @@ def _check_row(title, selected, on_select, line: str | None = None) -> rx.Compon
         role="checkbox",
         padding="0.75rem 1rem",
         width="100%",
-        min_height=_TAP,
+        min_height=T.TAP,
     )
 
 

@@ -2,8 +2,33 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
+
+# Plain internal pages (m-25362514): lowercase path, no `//`, scheme, `..`, `%` or `\\`.
+_PLAIN_PATH = re.compile(r"^/[a-z0-9][a-z0-9/_-]*$")
+# Auth/onboarding/callback routes are never a return destination.
+_NOT_A_RETURN = (
+    "/login",
+    "/registro",
+    "/signup",
+    "/forgot",
+    "/reset",
+    "/logout",
+    "/brand/start",
+    "/cambiar",
+    "/elegir-negocio",
+)
+
+
+def _plain_destination(path: str) -> str:
+    path = path.removesuffix("/")
+    if not _PLAIN_PATH.match(path) or "//" in path:
+        return ""
+    if path in _NOT_A_RETURN or path.startswith("/canva/"):
+        return ""
+    return path
 
 
 def review_destination(raw: str) -> str:
@@ -18,10 +43,8 @@ def review_destination(raw: str) -> str:
             # paths/actions; query parameters are never forwarded to the detail page.
             piece_id = UUID(url.path.removeprefix("/drafts/").removesuffix("/"))
             return f"/drafts/{piece_id}"
-        if url.path not in {"/planner", "/planner/"}:
-            return ""
-        if values.get("revisar") != ["videos"]:
-            return ""
+        if url.path not in {"/planner", "/planner/"} or values.get("revisar") != ["videos"]:
+            return _plain_destination(url.path)
         query = {"revisar": "videos"}
         for key in ("pieza", "evento"):
             value = values.get(key, [])

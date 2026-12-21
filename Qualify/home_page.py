@@ -24,10 +24,11 @@ import reflex as rx
 from .auth_state import AuthState
 from .creative_state import CreativeState
 from .home_state import HomeState
-from .home_vm import CONNECTIONS_URL, CREATE_URL, FirstStepVM, TodayCardVM, WeekStatVM
+from .home_vm import CREATE_URL, FirstStepVM, TodayCardVM, WeekStatVM
 from .publish_hub_state import PublishHubState
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     empty_state,
@@ -51,10 +52,11 @@ def _card_link(href: rx.Var[str] | str, *children: rx.Component) -> rx.Component
 
     No `aria_label`: the visible text — figure included — already names the link."""
     return rx.link(
-        card(*children, interactive=True, min_height=_MIN_TARGET),
+        card(*children, interactive=True, min_height=_MIN_TARGET, height="100%"),
         href=href,
         underline="none",
         width="100%",
+        height="100%",
         display="block",
         color="inherit",
     )
@@ -70,6 +72,7 @@ def _today_card(item: rx.Var[TodayCardVM]) -> rx.Component:
             align="center",
             spacing="3",
             width="100%",
+            height="100%",
         ),
     )
 
@@ -137,19 +140,16 @@ def _first_steps() -> rx.Component:
     )
 
 
-def _full_width_button(label: str, icon: str, href: str) -> rx.Component:
-    return rx.link(
-        rx.button(
-            rx.icon(icon, size=T.ICON_MD),
-            label,
-            size="3",
-            width="100%",
-            min_height=_MIN_TARGET,
-        ),
+def _full_width_button(label: str, icon: str, href: rx.Var[str] | str) -> rx.Component:
+    # One element (`as_child`): a button inside a link is two tab stops and invalid HTML.
+    return button_link(
+        rx.icon(icon, size=T.ICON_MD),
+        label,
         href=href,
-        underline="none",
+        size="3",
         width="100%",
         max_width="20rem",
+        min_height=_MIN_TARGET,
     )
 
 
@@ -171,9 +171,15 @@ def _week_stat(stat: rx.Var[WeekStatVM]) -> rx.Component:
     # The figure in the accent, the words in text tokens (same anatomy as `stat_card`).
     return _card_link(
         stat.href,
-        rx.text(stat.label, size="2", color=T.TEXT_MUTED),
+        rx.hstack(
+            rx.text(stat.label, size="2", color=T.TEXT_MUTED),
+            rx.icon("chevron-right", size=T.ICON_MD, color=T.TEXT_MUTED),
+            justify="between",
+            align="center",
+            width="100%",
+        ),
         rx.text(
-            stat.value.to_string(),
+            stat.value_label,
             size="7",
             weight="bold",
             color=T.tone_color("accent", 10),
@@ -193,8 +199,8 @@ def _week() -> rx.Component:
                 empty_state(
                     "link",
                     "Conecta tu Instagram para ver esto",
+                    # No button: the pending step above already opens «Tus redes».
                     "Aquí verás cuántas personas te escribieron, comentaron y hablaron de ti.",
-                    action=_full_width_button("Conectar mi Instagram", "link", CONNECTIONS_URL),
                 ),
             ),
             rx.cond(
@@ -204,7 +210,11 @@ def _week() -> rx.Component:
                         "message-circle",
                         "Esta semana todavía nadie te escribió",
                         "Una publicación nueva ayuda a que te escriban.",
-                        action=_full_width_button("Crear publicación", "wand-sparkles", CREATE_URL),
+                        # «Todo al día» already offers this button: one at a time.
+                        action=rx.cond(
+                            ~HomeState.all_clear,
+                            _full_width_button("Crear publicación", "wand-sparkles", CREATE_URL),
+                        ),
                     ),
                 ),
                 rx.grid(

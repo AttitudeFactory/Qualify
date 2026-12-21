@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Qualify · Crear publicación</title>
+<!-- Maqueta estática, escritorio 1440 px (docs/design-system.md §11). NO es código de la app.
+     Prueba: ?panel=abierto (por defecto) · ?panel=cerrado · ?menu=contraido · ⌘/Ctrl + / abre y cierra
+     las sugerencias · ⌘/Ctrl + . contrae el menú. Textos, negocio y productos son de ejemplo. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="ground">
+  <nav id="nav" class="nav" aria-label="Secciones" data-current="Crear publicación"></nav>
+
+  <main class="work" aria-labelledby="h1">
+    <!-- marco de paso a paso (§4.5): la cabeza reemplaza a page_header mientras dura el asistente -->
+    <header class="head">
+      <div class="titles step-head">
+        <div class="step-top">
+          <a class="back" href="#"><span data-i="left"></span>Inicio</a>
+          <span class="muted">Paso 2 de 4</span>
+        </div>
+        <div class="progress" aria-hidden="true"><i style="width:50%"></i></div>
+        <h1 id="h1" tabindex="-1">Qué decir</h1>
+        <p class="sub">Elige qué quieres lograr con esta publicación. Lo demás lo pensamos contigo.</p>
+      </div>
+      <div class="actions" style="align-self:flex-start; margin-top:4px">
+        <button id="assist-toggle" class="btn surface" aria-controls="assist" aria-expanded="true"><span data-i="spark"></span>Sugerencias</button>
+        <button class="icon-btn" aria-label="Cambiar a modo claro"><span data-i="sun"></span></button>
+      </div>
+    </header>
+
+    <div class="body read">
+      <div class="card">
+        <h3>Vas a mostrar</h3>
+        <div style="display:flex; gap:12px; align-items:center">
+          <span class="thumb" aria-hidden="true">🥙</span>
+          <div style="flex:1"><strong>Combo Vecino</strong><div class="muted small">Shawarma mixto, papas y bebida · de tu Galería</div></div>
+          <a class="btn ghost" href="#">Cambiar</a>
+        </div>
+      </div>
+
+      <div class="card" role="radiogroup" aria-labelledby="goal">
+        <h3 id="goal">¿Qué quieres lograr?</h3>
+        <button class="choice" role="radio" aria-checked="true"><span class="dot" style="color:var(--accent-11)"></span><span><strong>Que vengan hoy</strong><br><span class="muted small">Una invitación a pasar o pedir hoy mismo</span></span></button>
+        <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><span><strong>Que te conozcan</strong><br><span class="muted small">Para gente de tu zona que todavía no te conoce</span></span></button>
+        <button class="choice" role="radio" aria-checked="false"><span class="dot" style="color:var(--faint)"></span><span><strong>Contar algo nuevo</strong><br><span class="muted small">Un producto, un horario o una promoción que empieza</span></span></button>
+      </div>
+
+      <div class="card">
+        <div class="field">
+          <label for="must">Lo que no puede faltar <span class="muted small">(opcional)</span></label>
+          <textarea id="must" class="input" aria-describedby="must-help">2x1 los martes</textarea>
+          <span id="must-help" class="help">Por ejemplo: el precio, una promoción o el horario. Si lo dejas vacío, usamos lo de tu marca.</span>
+        </div>
+        <details>
+          <summary class="btn ghost" style="padding:0">Más opciones</summary>
+          <p class="muted small">Datos clave: precio, descuento, lo que se debe evitar decir.</p>
+        </details>
+      </div>
+    </div>
+
+    <footer class="step-foot">
+      <button class="btn surface">Atrás</button>
+      <a class="btn ghost" href="#">Seguir después</a>
+      <button class="btn solid">Siguiente</button>
+    </footer>
+  </main>
+
+  <aside id="assist" class="assist" aria-labelledby="assist-title">
+    <div class="assist-head">
+      <h2 id="assist-title" tabindex="-1"><span class="spark" data-i="spark"></span>Qualify te sugiere</h2>
+      <button class="icon-btn" aria-label="Cerrar sugerencias" data-close-assist><span data-i="x"></span></button>
+    </div>
+    <div class="assist-body">
+      <p class="assist-note">Ideas para decirlo, pensadas con tu marca y con «Que vengan hoy». Tú eliges; nada se publica sin tu aprobación.</p>
+
+      <div class="sugg">
+        <span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 1</span>
+        <p><strong>El almuerzo resuelto.</strong> Hoy el Combo Vecino te espera con papas y bebida, y los martes es 2x1.</p>
+        <div class="row-btns"><button class="btn soft">Usar esta idea</button></div>
+      </div>
+      <div class="sugg">
+        <span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 2</span>
+        <p><strong>Trae a tu vecino.</strong> Martes de 2x1: uno para ti y otro para quien te acompañe.</p>
+        <div class="row-btns"><button class="btn soft">Usar esta idea</button></div>
+      </div>
+      <div class="sugg">
+        <span class="badge ai" style="align-self:flex-start"><span data-i="spark" data-s="12"></span>Idea 3</span>
+        <p><strong>Recién salido.</strong> Mostrar cómo se arma el shawarma, con el 2x1 al final.</p>
+        <div class="row-btns"><button class="btn soft">Usar esta idea</button></div>
+      </div>
+      <button class="btn ghost" style="align-self:flex-start">Ver otras ideas</button>
+
+      <p class="annot">Usar una idea la pone en el paso «Qué decir»; el botón «Siguiente» sigue siendo tuyo. Cuando se acaban las creaciones del mes, al final aparece «Pedir más a Qualify» (sin ✦: es un pedido al equipo, no una idea de la IA).</p>
+      <p class="muted small">Te quedan 7 creaciones este mes.</p>
+    </div>
+  </aside>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>

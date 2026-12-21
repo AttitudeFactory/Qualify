@@ -1087,7 +1087,7 @@ def test_the_morning_mail_never_lists_a_part() -> None:
 
     from qualify_api.mail import final_summary
 
-    assert inspect.getsource(final_summary).count("d.parent_draft_id IS NULL") == 2
+    assert inspect.getsource(final_summary).count('top_level_piece("d")') == 2
 
 
 def test_the_month_limit_names_the_business() -> None:

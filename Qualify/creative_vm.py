@@ -193,6 +193,18 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     "analysis_not_ready": ("Todavía estamos mirando el reel", "", ""),
     "window_unavailable": ("No pudimos tomar este momento del reel", "", ""),
     "part_failed": ("No pudimos crear esta parte", "", ""),
+    # m-25112921 (contract §1.4): a Clip whose avatar failed and waited 72 h for the owner.
+    # The full sentence is the draft's `failure_detail`; the video is made again from the
+    # editor, never «Crearla otra vez» (`avatar_clip_from_editor`).
+    "avatar_block_failed": (
+        "Tu video no se armó porque uno de tus avatares no se pudo crear y no elegiste qué "
+        "hacer en 3 días. No se cobró nada de los avatares.",
+        "Crear el video de nuevo",
+        "/create",
+    ),
+    # m-25188613: a «Sigue a la anterior» part after an own video it cannot continue
+    "extend_own_video_short": ("El tramo que usas dura menos de 2 segundos", "", ""),
+    "extend_own_video_past_end": ("El video que subiste termina antes del tramo", "", ""),
     # m-25128784 (ADR 50 §12, R7): the saved character needs a new drawing. No route to
     # «tus personajes» yet (lane B): until it exists the action makes the video again
     "character_needs_redraw": (
@@ -2364,8 +2376,8 @@ def remove_phrase(current: str, phrase: str) -> str:
 
 HASHTAG_KIND_LABELS: dict[str, str] = {
     "popular": "Populares",
-    "nicho": "De tu tipo de negocio",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
-    "marca": "De tu zona y tu marca",  # m-25032581: the words BEST_IDEAS_EXPLAINED uses
+    "nicho": "De tu tipo de negocio",  # m-25032581: the words the card's intro uses
+    "marca": "De tu zona y tu marca",  # m-25032581: the words the card's intro uses
 }
 
 
@@ -2428,11 +2440,6 @@ def best_ideas_button_label(count: int) -> str:
 #: an icon alone).
 BEST_IDEA_HINT = "Una de las que más te sirven"
 BEST_IDEA_MARK = "Mejor"
-#: What the panel says about the mark — no number: fewer than five may come back.
-BEST_IDEAS_EXPLAINED = (
-    "Leemos tu texto y te proponemos etiquetas populares, de tu tipo de negocio y de tu "
-    "zona. Las marcadas como «Mejor» son las que más te sirven."
-)
 
 
 def hashtag_count_label(count: int, recommended: int = HASHTAG_RECOMMENDED) -> str:

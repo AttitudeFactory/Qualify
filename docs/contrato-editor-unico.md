@@ -77,10 +77,11 @@ Todas viven en `validate_recipe` y en `validate_brief_recipe` (la que llama el s
 | `extend_after_own_media` | Una parte «Sigue a la anterior» justo después de una foto o un video del dueño: hoy no se puede continuar material propio (§3.2) | `ai_parts[n].mode` | «Sigue a la anterior» solo continúa una parte con IA, no una foto o un video tuyo. Pon una parte con IA justo antes o elige «Nueva». |
 | `extend_not_same_moment` | Una parte «Sigue a la anterior» que el plan no partió del mismo momento del reel que la parte con IA de antes (§3.2). Solo se ofrece «Nueva»: «Igual al original» no es una salida segura aquí (§3.2) | `ai_parts[n].mode` | «Sigue a la anterior» solo sirve si esta parte y la anterior salen del mismo momento del video de inspiración. Elige «Nueva». |
 | `extend_own_video_speed` | Con `QUALIFY_CLIP_EXTEND_OWN_VIDEO` encendido (PR 2): una parte «Sigue a la anterior» justo después de un video propio que no va a ×1 | `ai_parts[n].mode` | Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo. |
-| `extend_own_video_short` | Con `QUALIFY_CLIP_EXTEND_OWN_VIDEO` encendido (PR 2): una parte «Sigue a la anterior» justo después de un video propio de menos de 2 s | `ai_parts[n].mode` | Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva». |
+| `extend_own_video_short` | Con `QUALIFY_CLIP_EXTEND_OWN_VIDEO` encendido (PR 2): una parte «Sigue a la anterior» justo después de un video propio de menos de 2 s | `ai_parts[n].mode` | El tramo que usas del video que subiste dura menos de 2 segundos. Alarga el tramo o elige «Nueva». |
+| `extend_own_video_past_end` | m-25188613: lo dice el productor antes de gastar — el final marcado del video propio pasa más de 50 ms del final del archivo | `ai_parts[n].mode` | El video que subiste termina antes del final del tramo que marcaste. Acorta el tramo o elige «Nueva». |
 | `edit_needs_reel_window` | Una parte «Igual al original» sin el análisis del reel y sus cortes (`analysis_id` y `shot_indexes`) | `ai_parts[n].shot_indexes` | «Igual al original» solo sirve con partes que vienen de un video de inspiración. Elige «Nueva». |
 | `ai_part_with_speed` | Un bloque con IA a otra velocidad que ×1 | `segments[i].speed` | Las partes con IA siempre van a velocidad normal. Quita la cámara rápida de esta parte. |
-| `own_media_too_short` | El Clip lleva partes con IA **y** escenas o avatares, y menos de 3 s de fotos y videos propios. Un Clip hecho solo de partes con IA es válido | `segments` (con `duration_s`) | Con un personaje en tu video necesitas al menos 3 segundos de tus fotos o videos. Agrega más o alarga los que ya tienes. |
+| `own_media_too_short` | El Clip lleva partes con IA **y** escenas o avatares, y menos de 3 s entre sus fotos y videos propios **y** sus partes con IA (§14.6 del ADR 50: una parte con IA cuenta como material propio). Un Clip de solo partes con IA, o de avatar más partes con IA, es válido; uno de solo avatares sigue rechazado (`avatar_needs_own_media`) | `segments` (con `duration_s`) | Con un personaje en tu video necesitas al menos 3 segundos de tus fotos o videos. Agrega más o alarga los que ya tienes. |
 | `ai_parts_mismatch` | Un bloque apunta a una entrada que no existe o que ya usa otro bloque, o una entrada no tiene bloque | `segments[i]` o `ai_parts[n]` | Tuvimos un problema con una de tus partes con IA. Quítala y agrégala de nuevo. |
 | `ai_part_length_mismatch` | El bloque no dura los `seconds` de su entrada | `segments[i].end_s` (con `duration_s`) | Una parte con IA no dura lo que marcaste. Cambia sus segundos para que coincidan. |
 | `ai_part_outside_clip` | Un bloque con IA o `ai_parts` fuera de un Clip normal armado con bloques (`clip_reference_mode="local"`): en una parte de un video por partes, en un Clip hecho por Seedance o en otro tipo de pieza | `segments[i]` o `ai_parts` | Las partes con IA solo se pueden usar en un video que armas con tus fotos y videos. Quita esta parte para seguir. |
@@ -196,7 +197,7 @@ Debajo del Clip, el dueño pone fotos, videos y audios en pistas, en segundos de
 **Qué recibe cada parte** (`ai_parts.references_for_parts(brief, model=None)`, pura; la pantalla la puede llamar antes de «Crear»):
 
 - El tramo de la parte es el de su bloque `ai_part`, en segundos del video que sale: los bloques en orden y a su velocidad, como los pone `clip_avatar.virtual_brief` (los avatares que el Clip espera cuentan con su largo estimado), y cada bloque empieza donde termina el anterior menos lo que se come su unión. El final del Clip es el de `recipe.clip_seconds`.
-- **Al crear (PR B):** las referencias de cada hijo se calculan una sola vez en «Crear», sobre ese mismo tramo (`references_for_parts`). `clip_avatar.fit_plan` y el armado (`clip_ai_parts.resolve`) mueven los textos y efectos a los largos reales, pero no mueven `clip_references`: las referencias nunca se vuelven a calcular sobre el brief ya ajustado. Hoy un Clip con partes con IA no lleva avatares ni escenas del personaje (se rechaza), así que el tramo es el de `segments`.
+- **Al crear (PR B):** las referencias de cada hijo se calculan una sola vez en «Crear», sobre ese mismo tramo (`references_for_parts`). `clip_avatar.fit_plan` y el armado (`clip_ai_parts.resolve`) mueven los textos y efectos a los largos reales, pero no mueven `clip_references`: las referencias nunca se vuelven a calcular sobre el brief ya ajustado. Con avatares (Clip mixto, ver «Clip mixto» más abajo) el tramo se calcula sobre el brief virtual con los avatares puestos; las escenas del personaje siguen rechazadas, así que sin avatares el tramo es el de `segments`.
 - Una referencia aplica si se solapa con la parte más de 0,05 s (`REFERENCE_OVERLAP_MIN_S`).
 - Las fotos aplican en todos los modos. Los videos y audios, solo en «Nueva» (`reference`).
 - Orden: `(start_s, row, posición en la lista)`. La misma clave del mismo tipo cuenta una sola vez.
@@ -311,14 +312,14 @@ ClipAiPartsService(content).create_clip_with_ai_parts(
 - `produce_local` nunca recibe un bloque con IA sin resolver: si llega uno, falla cerrado. Por eso los dos `validate_recipe` que nombraba el review-agent (`clip_avatar.place_block` y `produce_local`) no cambian: después de resolver, el brief ya no tiene bloques con IA ni `ai_parts`.
 - `media._key_problems` ya recorre los archivos de `media.ai_parts` y salta las claves `ai_part:<n>`.
 
-**Aprobar: todavía no.** Hasta el PR 4, un Clip con partes con IA **no se aprueba** (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`: «Por ahora no se puede aprobar un video con partes con IA. Tu video queda guardado como está.»). Así no se regala ningún segundo de video.
+**Aprobar: ya funciona.** Un Clip con partes con IA y avatares se aprueba y se cobra todo o nada en `ContentService.approve` (#871, `test_clip_mixed_db.py`); no se regala ningún segundo de video. `refuse_ai_parts_approval` (`ClipAiPartsRefused` · `ai_parts_approve_unavailable`) era la guarda del PR 3: ya no se llama desde producción y queda solo como función con su prueba.
 
 **Texto de cada hijo.** Un hijo de un Clip se hace antes de que el Clip tenga texto: lleva uno vacío, sin llamar a Claude y a costo 0 (`clip_ai_part_without_text`). El Clip lleva el texto.
 
 **«Sigue a la anterior» después de un video propio** (decisión de Deivid, 2026-11-26: «Construirlo ya en el PR2»). Construido detrás de un interruptor nuevo, `QUALIFY_CLIP_EXTEND_OWN_VIDEO`, **apagado** en `.env.example` y `deploy/.env.prod.example`:
 
 - Apagado, nada cambia: `extend_after_own_media` como en el PR 1.
-- Encendido, una parte «Sigue a la anterior» justo después de un **video** propio vale si ese video va a ×1 y dura al menos 2 s; si no, `extend_own_video_speed` («Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo.») o `extend_own_video_short` («Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva».»). Después de una **foto**, sigue `extend_after_own_media`, con el texto «"Sigue a la anterior" no puede continuar una foto. Pon una parte con IA o un video tuyo justo antes, o elige «Nueva».» (`ai_part_text` lo elige con el interruptor encendido).
+- Encendido, una parte «Sigue a la anterior» justo después de un **video** propio vale si ese video va a ×1 y dura al menos 2 s; si no, `extend_own_video_speed` («Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo.») o `extend_own_video_short` («El tramo que usas del video que subiste dura menos de 2 segundos. Alarga el tramo o elige «Nueva».»). Una parte que **falló** por `extend_own_video_short` o `extend_own_video_past_end` no lee estos textos sino uno sin acción (`qualify_creative.enums.OWN_VIDEO_FAILED_TEXTS`, m-25188613): «El tramo que usas del video que subiste dura menos de 2 segundos y no se puede continuar.» / «El video que subiste termina antes del final del tramo que marcaste y no se puede continuar.» Después de una **foto**, sigue `extend_after_own_media`, con el texto «"Sigue a la anterior" no puede continuar una foto. Pon una parte con IA o un video tuyo justo antes, o elige «Nueva».» (`ai_part_text` lo elige con el interruptor encendido).
 - El hijo guarda ese tramo en `media.part.extend_own`. El productor corta **los últimos segundos** de ese video (hasta 10 s, segundos enteros, derecho y sin audio, con `cut_window`), los guarda en la carpeta del hijo y Seedance los continúa (`extend`). La procedencia queda en `extend-source.json` y en `params.part.extend` con `source_kind="own_video"`.
 - **No se enciende** hasta la medición pagada que Deivid apruebe: BytePlus puede rechazar una cara real que no salió de sus propios videos. Medida el 2026-11-30 como [EXTPROPIO-001](modelos-generativos/pruebas.md#extpropio-001): un solo caso (`producto`, sin personas), aceptado por US$0,55; faltan los juicios de Deivid y Herwin, y los casos con una persona y del local no se corrieron. Banco: `just eval-extender-propio` (`packages/api/evals/extender_video_propio/`). Tres videos del negocio (con una persona, solo el producto, solo el local), una tarea `extend` de 5 s a 480p (borrador de Seedance 2.5) cada uno. Cotización con la guarda de precios y la tabla `v10`: US$0,92 por tarea con 10 s de entrada, **US$2,77 en total** (reserva con 10 % de margen: US$3,04; tope propuesto: US$3,10).
 
@@ -336,6 +337,7 @@ Código: `qualify_api.creative.clip_ai_part_actions` (`ClipAiPartActions`, sobre
 | `change_part_mode` | Clip esperando (parte fallida) o Clip armado (parte hecha) | Otro modo; ver reglas abajo | 1 vista previa | Cuenta solo con el Clip armado |
 | `remove_part` «Quitar» | Clip esperando, parte fallida | Se marca quitada (`part_removed_at`), el Clip se arma sin su bloque | 0 | No cuenta |
 | `redo_part` «Rehacer esta parte» | Clip armado, parte hecha (o una versión rehecha que quedó fallida) y en el video | Otra versión de la parte (descripción o fotos; nunca el modo) y otra versión del Clip que la espera | 1 vista previa | Cuenta 1 |
+| `trim_part` «Recortar parte» (m-25205615) | Clip armado (`generated` o `rejected`; aprobado: `clip_busy`), parte hecha y en el video | El tramo que el video toca de esa parte: inicio y fin en pasos de ½ s, dentro de lo que se creó (`made_seconds`), de 1 s como mínimo (una parte `extend` sin largo medido no se recorta: `trim_unknown_length`, «Si la rehaces con «Rehacer esta parte» (usa 1 vista previa), luego podrás recortarla»); deslizar mantiene el largo, acortar lo cambia (textos y efectos se mueven; el video sigue en 60 s o menos). El intervalo queda en `params.part` del archivo y el Clip se arma de nuevo con sus partes reusadas | 0 | Cuenta 1 |
 | `rearrange` | Clip armado | Orden, recortes, uniones, quitar un bloque, textos y efectos | 0 | Cuenta 1 |
 | `parts_view` | Siempre | Lo que la pantalla muestra de cada parte y qué botones ofrece | Gratis | — |
 
@@ -433,7 +435,7 @@ Qué puede quedar fuera de «Hacer uno parecido»: lo que pasa del tope de 6 par
 - **`LeftOutSpan`**: `id`, `start_s`, `end_s` (segundos del reel), `seconds` (lo que duraría la parte), `description`, `reason`, `mode_hint` (`edit`, `reference` o `extend`; None si no se analizó), `thumbnail_key` y `shot_indexes`. También tiene `swappable`.
   - `id` estable mientras el reel original siga guardado: `cut:<corte>` para una parte (si junta varios cortes, el índice del primero), `cut:<corte>.<k>` para la cola k de un corte de más de 10 s, y `uncovered:start` / `uncovered:end` para lo que no se analizó. Cuando se purga el original (`source_available` en falso), ningún corte puede ser «Igual al original», los cortes se agrupan distinto y los ids pueden cambiar: la pantalla vuelve a pedir la lista y no guarda ids viejos.
   - Las colas no llevan número propio (un `VideoPartPlan` dice el corte, no qué pedazo es), así que **se cuentan**: un Clip con n colas de un corte usa sus n primeras colas. Es exacto para «Sigue a la anterior» (cada una sigue a la parte de antes) y para las colas nuevas (son la misma parte, hecha de nuevo con la misma descripción).
-  - `reason`: `parts_cap` (una parte del plan que no está en el Clip, porque pasó el tope o porque el dueño la quitó), `split_tail` (una cola; como «Sigue a la anterior» solo entra justo después del pedazo anterior) o `not_analyzed` (se muestra, pero no se puede cambiar). Los textos propuestos para la pantalla están en `LEFT_OUT_REASON_TEXTS`: «No está en tu video.», «Sigue al tramo anterior. Va justo después de él.» y «Este tramo del reel no lo revisamos, así que no se puede usar.». `mode_hint` se muestra con las etiquetas que el dueño ya conoce («Igual al original», «Sigue a la anterior»…). Vocabulario: **tramo** es del reel y **parte** es del video del dueño («Usar este tramo en la parte 3»).
+  - `reason`: `parts_cap` (una parte del plan que no está en el Clip, porque pasó el tope o porque el dueño la quitó), `split_tail` (una cola; como «Sigue a la anterior» solo entra justo después del pedazo anterior) o `not_analyzed` (se muestra, pero no se puede cambiar). Los textos de la pantalla están en `LEFT_OUT_REASON_TEXTS` (aprobados por Deivid, m-25143223): «No cupo en tu video, o lo quitaste.», «Es la continuación del tramo anterior: solo puede ir justo después de él.» y «No revisamos este tramo del reel, así que no se puede usar.». `mode_hint` se muestra con las etiquetas que el dueño ya conoce («Igual al original», «Sigue a la anterior»…). Vocabulario: **tramo** es del reel y **parte** es del video del dueño («Usar este tramo en la parte 3»).
   - `thumbnail_key`: la clave en R2 de un cuadro que el análisis ya guardó dentro de los segundos del tramo (el del medio; si ninguno cae ahí, el de `representative_frame` de sus cortes). Si no hay, o si se purgaron, es None. La pantalla firma la miniatura con `part_thumbnail_path(analysis, span.shot_indexes)`.
 - **`span_entry`** arma la parte con `_parts_for_group`: «Igual al original» (`edit`) con su ventana del reel (`analysis_id` + `shot_indexes`), o nueva, con sus `seconds`, descripción, avisos y `mode_reason`. Cumple el contrato v1: sin referencias propias, `clip_video_keys` solo como la ventana del reel en `edit` (`REEL_WINDOW_ENTRY_FIELD`) y sin receta propia. **La pantalla la pone en el lugar de la parte que reemplaza** (la entrada de `ai_parts` y el `end_s` de su bloque); el servidor no rehace el plan ni los bloques. Para `used` se pasa el Clip **sin** la parte que sale.
 - **Después de poner la parte**, la pantalla llama `check_after_swap(blocks)` (o `blocks.problems()`). Ahí salen los 60 s (`local_length_out_of_range`), los 8 bloques, los 6 hijos de IA y «Sigue a la anterior» fuera de lugar, con sus textos de siempre.
@@ -444,8 +446,171 @@ Qué puede quedar fuera de «Hacer uno parecido»: lo que pasa del tope de 6 par
 | `span_in_clip` | Con `used`: el Clip ya usa ese tramo | Ese tramo ya está en tu video. Elige otro. |
 | `extend_order` | Con `used`: una cola «Sigue a la anterior» (`mode` `extend`) cuyo pedazo anterior no está en el Clip. Una cola hecha nueva (interruptor apagado) entra sola. | Ese tramo continúa otro que no está en tu video. Pon primero el tramo anterior. |
 
-## 5. Lo que este PR no hace
+### Clip mixto: avatar y partes con IA (m-25354788) `[CONSTRUIDO]`
 
-- No crea hijos, no cobra, no arma videos y no cambia `clip_avatar.py`. La regla de 3 s propios del avatar (`avatar_needs_own_media` en `clip_avatar.py`) sigue sumando todos los tramos. Cuando un Clip tenga avatares o escenas y partes con IA, debe usar `own_seconds`: queda para el PR que junte esos caminos (PR 4 con el §12.4).
+Amparado por el §14 del ADR 50 (firmado el 2026-12-17). Sin migración. Un mismo Clip lleva bloques de avatar y partes con IA a la vez.
+
+- **Un solo «Crear»:** `ClipAiPartsService.create_clip_with_ai_parts(..., avatar_blocks=[ClipAvatarPlacement…])`. `ClipAvatarService.create_clip_with_blocks` rechaza un Clip con bloques `ai_part` (`ClipAvatarRefused` · `avatar_with_ai_parts`): para un Clip mixto o con partes se entra siempre por `create_clip_with_ai_parts`. Una transacción, un candado, un tope diario, una revisión del saldo del mes.
+- **Lugares (`part_index`):** las partes con IA ocupan 1..M en el orden de la línea de tiempo; los avatares, M+1..M+A. Así un «Sigue a la anterior» nunca queda detrás de un avatar.
+- **Una sola espera conjunta:** el Clip espera en `drafting` a sus partes y a sus avatares y se arma **una vez**, cuando los dos tipos están listos (primero `fit_plan`, después `resolve`; `fit_plan` no toca los bloques `ai_part`). No se escribe ningún brief intermedio. Dos relojes de 72 h, uno por tipo: el Clip falla cuando vence el primero (`avatar_block_failed` o `ai_part_expired`).
+- **Dinero:**
+  - **Al crear:** un solo `charge_many`, todo o nada: el precio del Clip más 1 vista previa por parte con IA (el avatar va con peso 0 y no cobra nada). Se conservan el tope diario de avatares (3) y la revisión del saldo del mes; el armado local cuenta una sola vez.
+  - **Si falla una parte:** se devuelve solo la vista previa de esa parte; el avatar no se toca.
+  - **Si falla el Clip entero** (por ejemplo, venció un avatar): se devuelven las vistas previas de **todas** las partes, también las que salieron bien, y las creaciones del Clip.
+  - **Al aprobar:** los segundos del avatar y los de las partes se cobran juntos en **un solo cobro todo o nada**. Los finales de 1080p son solo de las partes; el tramo del avatar queda como está. Aprobar otra versión no vuelve a cobrar.
+- **Un correo mixto por Clip y por pasada:** si en la misma pasada fallan avatares y partes, sale **un** correo (`mixed_failure_mail`, `qualify_api.mail.clip_ai_part`) que nombra las dos fallas, cada una con sus acciones. Clave de idempotencia por Clip y por pasada. Usa los tipos de correo que ya existen (0186 y 0193).
+- **P5:** una parte con IA cuenta como material propio del dueño. Avatar más partes con IA es válido sin 3 s de fotos o videos; un Clip de solo avatares sigue rechazado.
+- **Topes e interruptores:** 60 s, 8 bloques (el avatar cuenta como bloque) y 6 hijos de IA (los avatares cuentan ahí: `too_many_ai_children`). Se piden encendidos `QUALIFY_CLIP_AI_PARTS` **y** el interruptor del avatar; con cualquiera apagado se rechaza como hoy. Las escenas del personaje siguen rechazadas con partes o con avatar (`ai_parts_with_scenes`). Los efectos sobre un avatar siguen rechazados y las uniones junto a un avatar son solo «Corte».
+- **Acciones sobre un Clip mixto:** `ClipAiPartActions.add_part` y las demás (rehacer, quitar, cambiar modo, reordenar) valen con los dos tipos presentes; ya no se rechaza añadir una parte a un Clip con avatares.
+
+### «Probar esta parte» (m-25205601, PR 1: servidor) `[CONSTRUIDO]`
+
+Amparado por el §13 del ADR 50. Migración `0195` (`content_drafts.try_key`). El dueño crea **una sola** parte con IA (un borrador de 480p, 1 vista previa) **antes** de que exista el Clip. Este PR hace la prueba y su cobro; que «Crear» la adopte, el vencimiento y la cadena de «Sigue a la anterior» son los PR 2 y 3 (`[PROPUESTO]`).
+
+```python
+ClipAiPartsService(content).try_ai_part(
+    tenant_id=..., brand_id=..., user_id=..., brief=clip_brief, entry_at=n, try_key=uuid,
+    avatar_blocks=[ClipAvatarPlacement…],   # los mismos que «Crear»
+) -> AiPartTry(draft_id, fingerprint, status, expires_at)
+```
+
+- `brief` es el Clip tal como lo tiene el editor; `entry_at` es la entrada de `media.ai_parts` que se prueba. Hace el **mismo hijo** que haría «Crear» (`_prepare_ai_parts`, con el lugar que el bloque tiene hoy en la línea de tiempo en `media.part.index`).
+- **Qué es una prueba:** un borrador `CLIP` **sin padre y sin `part_index`**, con `try_key` (la CHECK de la 0119 ya lo permite). `service.check_part_link(..., try_key)` solo deja una parte suelta con `try_key`. La prueba **no es una pieza**: ninguna lista ni contador del dueño la ve (`creative.pieces.top_level_piece` / `TOP_LEVEL_PIECE` / `orm_top_level_piece`; la prueba estática `test_top_level_piece_guard.py` impide volver a escribir `parent_draft_id IS NULL` a mano). La purga de retención **sí** la barre, como a cualquier borrador.
+- **Cobro:** 1 vista previa (`charge_many`, una fila) en la misma transacción que el borrador, bajo el candado del negocio; el despacho va después de confirmar. **Sin tope diario**, y no cuenta en los 10 armados locales. Sin vistas previas, nada se escribe (`NotEnoughCreations`).
+- **Idempotencia:** `try_key` es la clave (índice único `(tenant_id, try_key)`). La misma clave otra vez devuelve la misma prueba, sin cobrar ni despachar, aunque el brief haya cambiado. Una prueba **viva** (haciéndose o hecha, de menos de 5 días, con sus archivos) con la misma huella (`part_fingerprint`) también se devuelve sin cobrar: la pantalla dice «Ver la prueba».
+- **Huella (`part_fingerprint`):** sha256 del brief hijo estampado, sin su lugar en la línea de tiempo, con las versiones de voz y de proceso, el peso de precio y la versión de la tabla de precios. Se calcula, no se guarda.
+- **Si falla** (proveedor, moderación, segador) se devuelve su vista previa, como la de cualquier parte; los reembolsos de «Clip fallido» no le aplican. **Si sale bien y no se usa**, vence a los 5 días (`CLIP_AI_PART_TRY_TTL`, `AiPartTry.expires_at`); no se devuelve nada (el dueño recibió su video) y los archivos se purgan a los 90 días.
+- **Una prueba no se aprueba, ni se regenera, ni se «crea otra vez» sola** (`TryNotAPiece`, código `ai_part_try_not_a_piece`, lanzada por `approve`, `reject(regenerate=True)` y `recreate`): se aprueba con su Clip. El repositorio no tiene un manejador de errores de la API para los rechazos de creative (la pantalla Reflex llama al servicio directo y atrapa las excepciones por tipo): la pantalla de la prueba debe atrapar `TryNotAPiece`; si algún día hay API HTTP, es un 409.
+- **Sin texto y como parte:** la prueba no le pide texto a Claude (toma el texto vacío de una parte con IA, costo 0), y las reglas VE-09 de «solo partes» (el rechazo `refused: <código>`, el código de falla de Seedance, `raw_key`) la cubren igual que a una parte.
+
+**Rechazos, todos antes de escribir y de pagar:** los de «Crear» para esa parte (interruptor apagado → `RecipeRefused`; regla de la receta; `PartsExtendUnavailable`; `PartsOverBudget`; `BrandNotReady`; `RouteBlockedByPolicy`) y estos:
+
+| Qué | Código | Texto para el dueño |
+|---|---|---|
+| «Sigue a la anterior» justo después de un avatar | `extend_needs_block_before` | «Sigue a la anterior» necesita una parte con IA justo antes. Elige «Nueva». |
+| «Sigue a la anterior» justo después de otra parte con IA, con más de 2 pruebas por hacer (PR 3) | `ai_part_try_chain_too_long` | Primero prueba la parte N; después podrás probar esta. |
+| Aprobar o regenerar una prueba suelta | `ai_part_try_not_a_piece` | Una prueba no se aprueba sola: úsala dentro de tu video. |
+
+«Sigue a la anterior» tras un video propio del dueño se prueba sin cadena (y se rechaza antes de cobrar con el interruptor apagado, como en «Crear»).
+
+### «Probar esta parte» (m-25205601, PR 2: «Crear» la adopta) `[CONSTRUIDO]`
+
+Sin migración. Al tocar «Crear», las pruebas que no cambiaron **entran al Clip sin cobrarse otra vez**. Lo hace `create_clip_with_ai_parts`, dentro de su transacción, bajo el candado del negocio (D10 y D11 del plan):
+
+1. **Candidatas, con candado de fila.** `SELECT … FOR UPDATE` (`live_tries` y `lock_tries`) de las pruebas de la misma marca con `try_key`, sin padre, en `drafting` o `generated`, de menos de 5 días (`CLIP_AI_PART_TRY_TTL`), con sus archivos (`media_purged_at` vacío). El candado también detiene al worker que termina o falla una prueba en ese momento. Cada parte que «Crear» iba a hacer toma la candidata de **su misma huella** (`part_fingerprint`, la del hijo que haría «Crear»); una prueba sirve a **una** parte. Nada la ofrece el cliente: el servidor decide qué se adopta.
+2. **Cobro de lo que no se adopta.** `prices`, el saldo (`shortfall`) y `charge_many` se arman **después** de elegir: lo adoptado no se cobra ni se vuelve a despachar (ya tiene su fila de cobro y su trabajo). Con saldo para N−1 partes y 1 prueba, «Crear» pasa.
+3. **Un solo `UPDATE`.** Si el dueño reordenó, el brief de la prueba se escribe de nuevo con el `media.part.index` nuevo (`replace_brief`, igual que «Crear otra versión»). Después, **un** `UPDATE content_drafts SET parent_draft_id = :clip, part_index = v.slot FROM (VALUES …) v(id, slot) WHERE d.id = v.id AND d.parent_draft_id IS NULL AND d.try_key IS NOT NULL RETURNING d.id` (`adopt_tries`). Si devuelve menos filas de las elegidas (otro «Crear» la tomó), `CheckpointError` y la transacción se deshace entera: nunca queda media adopción. Un «Crear» rechazado (saldo, tope del avatar, un fallo al cobrar) deja la prueba suelta y sin tocar.
+4. **Qué pasa después.** La prueba adoptada es una parte más del Clip (`parts_of` la ve; conserva su `try_key`, pero tiene padre, así que ya no se trata como suelta: se puede pedir «otra versión» y ninguna regla de «una prueba no es una pieza» la rechaza). Si estaba `drafting`, el Clip la espera como a cualquier parte. Si falla, vuelve su vista previa y el Clip espera la elección del dueño (72 h). **Si el Clip falla o vence, su vista previa vuelve con las demás partes**, una sola vez (`_fail_waiting_clip` y `_give_back_ai_parts_of_failed_clip` leen las partes por el padre). Una prueba **no adoptada** queda fuera de esos filtros: no tiene padre, nada la devuelve ni la toca. Al aprobar el Clip se cobran los segundos como a toda parte; su vista previa ya estaba pagada.
+5. **Se repite el mismo «Crear»** (`request_key`): no cobra ni despacha nada; responde con el Clip y sus partes, la adoptada incluida.
+6. **Vencimiento:** una prueba de más de 5 días no se adopta; «Crear» hace la parte de nuevo. No se devuelve nada de la vencida.
+7. **Dos textos nuevos** (`qualify-copy-es`): si otro «Crear» tomó la prueba al mismo tiempo, `ClipAiPartsRefused` con código `ai_part_try_taken` y «Otra creación usó esta prueba al mismo tiempo. Vuelve a tocar «Crear».» (la transacción se deshace entera); si se pide `try_ai_part` con la `try_key` de una prueba que ya es parte de un Clip, `ai_part_try_adopted` y «Esta prueba ya está en tu video.», sin cobrar ni despachar.
+8. **El tope en dólares** de «Crear» cuenta solo las partes que no se adoptan (una adoptada no hace otra llamada al proveedor). El candado de fila (`lock_tries`) toca solo las pruebas elegidas y vuelve a comprobar su estado y su edad bajo el candado.
+9. **Una parte que sigue a otra parte con IA** se adopta junto con su anterior (la cadena, PR 3, más abajo).
+
+**Lectura para la pantalla (ED-08a):**
+
+```python
+ClipAiPartsService(content).tries_of(tenant_id, brand_id) -> tuple[AiPartTry, ...]
+```
+
+Las pruebas **vivas** de la marca (haciéndose o hechas, de menos de 5 días, con archivos, sin Clip), la más nueva primero, cada una con `draft_id`, `fingerprint`, `status` y `expires_at` (`created_at` + 5 días). Una fallida, vencida o ya adoptada no sale. La pantalla compara la `fingerprint` con la que da `try_ai_part` para decir «Ver la prueba» o «Esta prueba ya no coincide». Una sola lectura por `tenant_session`.
+
+**Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Primero prueba la parte N; después podrás probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.». El PR 3 los deja como constantes y funciones puras (`try_button_text`, `TRY_CHAIN_HINT`, `chain_too_long_text`, `quote_changed_text`).
+
+### «Probar esta parte» (m-25205601, PR 3: «Sigue a la anterior» probada) `[CONSTRUIDO]`
+
+Sin migración. Una parte en modo «Sigue a la anterior» justo después de **otra parte con IA** se prueba **encadenada** a la prueba de esa parte (decisiones D13 a D21 del plan; respuestas P2 a P6 de Deivid). Después de un video propio del dueño no hay cadena (se prueba suelta, como en el PR 1); después de un avatar sigue rechazada (`extend_needs_block_before`).
+
+```python
+service.try_quote(tenant_id=..., brand_id=..., brief=clip_brief, entry_at=n, avatar_blocks=[…]) -> TryQuote(previews, slots, reused, refusal)
+service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id, fingerprint, status, expires_at, charged_previews, chain)
+```
+
+1. **El vínculo.** `PartRef.follows_try: UUID | None`, válido **solo** con `mode == "extend"`. Lo escribe solo el servidor: un brief del cliente que lo traiga se rechaza (`ValueError`) antes de leer o cobrar nada. Una parte sin vínculo se guarda exactamente como antes.
+2. **El recorrido (`chain_links` y `walk_chain`, puros).** Desde el bloque tocado se camina hacia atrás mientras la parte sea un «Sigue a la anterior» justo después de otra parte con IA. Se para en la **primera prueba viva con la huella encadenada igual** (el ancla: se reusa y no se cobra) o en la raíz (una parte que no es «Sigue a la anterior», o uno que sigue a un video propio). Se hacen las partes que quedan entre el ancla y el bloque tocado. **Tope: 2 por toque.** Con más se rechaza antes de cobrar y sin escribir (`ai_part_try_chain_too_long`, «Primero prueba la parte N; después podrás probar esta.», con **N** el número que el editor muestra en la **primera parte sin probar del tramo**; probarla cuesta 1 vista previa y nunca se rechaza). Con una prueba viva idéntica del bloque tocado no se hace nada (P5 = A): se devuelve y el botón dice «Ver la prueba».
+3. **La huella encadenada.** La de un «Sigue a la anterior» lleva además la huella de la anterior (`part_fingerprint(..., previous=)`): un cambio en la anterior cambia las dos. Una prueba que sigue a otra solo cuenta como **viva** mientras la otra lo está (`tries_of`).
+4. **Una sola transacción, todo o nada.** Bajo el candado del negocio se vuelve a recorrer la cadena (otro toque pudo crear un ancla), se revisa el saldo de las N vistas previas, se escriben los N borradores de la raíz al tocado —cada uno con `follows_try` = el anterior— y **un** `charge_many` de N filas. Sin saldo para todas: `NotEnoughCreations` y nada escrito. `expected_previews` (lo que mostró la pantalla) distinto de N: `ai_part_try_quote_changed` y nada escrito; si ya no queda nada por hacer (otro toque la hizo), se devuelve la prueba viva sin cobrar, sea cual sea `expected_previews`. El despacho va después, en orden.
+5. **Claves.** El eslabón tocado lleva la `try_key` del toque; los que se crean detrás, `uuid5(TRY_CHAIN_NAMESPACE, f"{try_key}:{huella}")`. Repetir el toque da las mismas claves: devuelve la cadena entera (`chain`, de la raíz al tocado), sin cobrar ni despachar (`charged_previews == 0`). Dos toques a la vez con otra clave sobre la misma cadena: el segundo, bajo el candado, encuentra las pruebas del primero y las reusa.
+6. **El archivo anterior.** `DbPreviousParts` sin padre lee la prueba que nombra `follows_try` como la única parte anterior (`pick_previous_of_try`); con padre (ya adoptada) usa el camino de siempre por hermanos, que encuentra el mismo borrador y el mismo archivo porque la adopción deja a la anterior justo antes. Mientras la anterior se hace, la prueba espera sin llamar al proveedor; cuando se asienta, el gancho de «parte asentada» (`release_next_try_extend`, solo si el borrador tiene `try_key`) la despierta.
+7. **Si la anterior no salió** (falló, se purgó o venció) la prueba falla **sin llamar al proveedor** y su vista previa vuelve **una sola vez**; en una cadena larga cae en cascada, cada eslabón devuelve lo suyo. Quien falla una prueba despierta a la que la espera: el gancho de FAILED, el segador (`reap_stale_drafts`) y un Clip que detiene sus partes (`stop_children`, `release_try_followers`). Una anterior ya hecha cuyo borrador del proveedor venció, o sin archivo, también cuenta como no disponible. Texto para el dueño: «La parte anterior ya no está disponible, así que esta no se pudo hacer. No se descontó nada de tu plan.».
+8. **«Crear».** Adopta cada cadena por su **prefijo válido más largo**, en el mismo `UPDATE … FROM (VALUES …)` de las pruebas sueltas: un «Sigue a la anterior» solo es candidato si su `follows_try` es **exactamente** la prueba elegida para la parte anterior en ese mismo «Crear». Si la anterior cambió, venció, falló o la tomó otro, ni ella ni nada después se adopta y esas partes se hacen y se cobran. Si el `UPDATE` devuelve menos filas de las pedidas, `ai_part_try_taken` y todo se deshace: nunca un Clip con media cadena.
+9. **Vencimiento.** Cada eslabón tiene sus 5 días (`CLIP_AI_PART_TRY_TTL`) desde su creación; `AiPartTry.expires_at` de un eslabón es el **mínimo** entre el suyo y el de todos los anteriores. Si vence la anterior y la siguiente no, la siguiente ya no se adopta (no se devuelve nada: salió bien) y «Crear» hace y cobra las dos.
+10. **Devoluciones.** Una prueba adoptada vuelve con el Clip si este falla o vence (D12), una vez cada eslabón; si el último seguía esperando, `_fail_waiting_clip` lo marca fallido y cancela su trabajo en la misma transacción.
+
+| Qué | Código | Texto para el dueño |
+|---|---|---|
+| Más de 2 pruebas por hacer en un toque | `ai_part_try_chain_too_long` | Primero prueba la parte N; después podrás probar esta. |
+| La cola de generación está apagada (`QUALIFY_CREATIVE_DISPATCHER` no es `queue`, o tiene un valor inválido): vale para «Probar esta parte» y para «Crear» con partes con IA o avatares, que se rechazan antes de escribir o cobrar; `try_quote` la devuelve como `refusal` para esconder el botón | `queue_off` | Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde. (el texto vive en `queue_dispatch.QUEUE_OFF_TEXT`; la pantalla lo importa de ahí) |
+| La cola de generación está apagada: también en las acciones sobre un Clip ya hecho (`add_part`, `retry_part`, `make_part_new`, `change_part_mode`, `redo_part`, `trim_part`, `remove_part`, `rearrange`, `retry_block`), que cobran o rearman el video dentro del proceso de la pantalla | `queue_off` | El mismo texto de arriba |
+| El costo ya no es el que mostró la pantalla | `ai_part_try_quote_changed` | El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar. (con 1: «ahora es 1 vista previa») |
+| La anterior no salió (la prueba falla sola) | `part_failed` | La parte anterior ya no está disponible, así que esta no se pudo hacer. No se descontó nada de tu plan. |
+
+**Textos del botón** (`try_button_text`): «Probar esta parte · 1 vista previa»; «Probar las 2 partes · 2 vistas previas»; «Ver la prueba» (cuando no hay nada que cobrar). Línea de ayuda con 2: «Esta parte sigue a la anterior, así que la probamos también.».
+
+## 5. Textos con IA (m-25367364, PR 1: servidor) `[CONSTRUIDO]`
+
+Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
+
+**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales, `TEXTOS-CLIP-001`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
+
+**La llamada:**
+
+```python
+ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, ask: ClipTextAsk) -> ClipTextSuggestion
+# desde la pantalla: creative_provider.suggest_clip_text(tenant_id, brand_id, user_id, subject_key=…, request_key=…, target=…, text=…, about=…, product_id=…, draft_id=…, seconds=…)
+```
+
+- **`ClipTextAsk`:** `target` (`avatar_script`, `on_screen`, `caption`), `text` (lo que el dueño ya escribió; vacío = «Escribir con IA»), `about` (de qué trata su video), `product_id` (opcional), `draft_id` (el Clip; obligatorio para el caption) y `seconds` (avatar: cuánto habla, entero de 1 a 30, obligatorio; texto en pantalla: cuánto se ve). El servidor lee el producto, el Brand Kit y el título del borrador por `tenant_session`; el precio del catálogo nunca se manda al modelo.
+- **`ClipTextSuggestion`:** `texts` (de 1 a 3 enfoques, en el orden de las tarjetas), `target`, `prompt_version`, `model_id`, `cost_usd`, `left_today`, `subject_cap_binds` (si el tope que manda es el del texto), `seconds_estimate` (avatar: lo que tarda el primero en voz alta) y `left_today_text` (qué se muestra: «Te quedan N sugerencias hoy.»).
+- **Tres enfoques por toque** (P2): como «Mejorar mi texto». La tarjeta los muestra y el dueño elige uno, lo edita o descarta todo. «Otras versiones» pide tres nuevas, con otro `request_key`. Solo salen los que pasan las revisiones; si ninguno pasa es `text_suggestion_failed`.
+- **Campo vacío** (P4): «Escribir con IA» parte de `about` y del producto. Con texto escrito, el botón es «Mejorar con IA».
+- **Largo del avatar:** `script_seconds = ceil(caracteres / 15)`, como el resto del Clip, y a lo sumo 30 s. El prompt apunta a un 10 % menos y pide caracteres y palabras, con un ejemplo. Nunca se recorta en silencio: se muestran solo los enfoques que caben (P6).
+- **Largo del texto en pantalla:** unos 12 caracteres por segundo visible, entre 25 y 120.
+- **Caption:** pasa por `check_hard_rules` de la marca (palabras y afirmaciones prohibidas, largo y emojis). Los hashtags los elige el dueño aparte.
+- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño, o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
+
+**Costo y topes** (P1): gratis para el dueño, que nunca ve dinero. Cada toque es **una** fila de `creative_usage_events` (`unit = 'clip_text_suggestion'`, `subject_key` = la clave estable del texto) que reserva US$0,02 antes de llamar y se liquida con los tokens reales; si no se cobró nada, se anula (`clip_text_suggestion_released`). También queda en el libro de consumo (`textos-video-ia`). Un toque cuenta una sola vez aunque devuelva tres versiones. Tope: 10 por texto y 30 por negocio al día, compartidos entre los tres tipos y aparte de los del personaje; el día es el del negocio (`tenants.timezone`), y además manda el tope mensual en dólares de la marca. Un doble toque (`uuid5(negocio:subject_key:request_key)`) devuelve `suggestion_repeated` sin llamar al modelo. El libro es `suggestion_ledger.PostgresSuggestionLedger`, el mismo del personaje con sus valores por parámetro.
+
+**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo y la fila de uso guarda el `draft_id` del Clip (`creative_usage_events.draft_id`), así un caption aceptado queda ligado a su versión de prompt.
+
+**La marca del avatar todavía no llega al brief:** `script_suggested` y `script_prompt_version` de `AvatarBlockRequest` se aceptan, pero `block_brief` no los copia a ningún brief. Eso queda para el PR 3 (la pantalla).
+
+**`subject_key`:** la pantalla lo deriva estable, `uuid5(ns, f"{borrador_o_sesión}:{lugar}:{target}")`, uno por campo y el mismo en cada toque de ese campo. Una clave nueva en cada toque saltaría el tope de 10 por texto (cada clave nueva tiene sus 10 propios); el de 30 por negocio se mantiene; el `request_key`, en cambio, sí es nuevo en cada toque.
+
+**Un caption aceptado en un Clip ya aprobado** (P3): se aplica con `edit_variant` y el Clip vuelve a «Por aprobar»; la pantalla lo avisa antes.
+
+**Textos de la tarjeta** (la pantalla los usa tal cual):
+
+- Nota sobre las versiones: «Revísala antes de usarla».
+- Etiquetas de los enfoques, en femenino y nunca las claves internas del prompt: «Más cercana», «Más corta», «Más directa», «Más descriptiva».
+- Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
+- «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
+- Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).
+- Aviso antes de usar un caption en un Clip aprobado: «Si la usas, tu video vuelve a «Por aprobar» para que lo revises otra vez.»
+- Los botones siguen siendo «Mejorar con IA» y «Escribir con IA» (aprobados por Deivid). La pantalla los esconde si `clip_text_on()` es falso.
+
+**Rechazos** (`ClipTextRefused.code` y `.owner_message`; la pantalla lee el código y muestra el texto):
+
+| Código | Cuándo | Texto para el dueño |
+|---|---|---|
+| `switched_off` | `QUALIFY_CLIP_TEXT_AI` apagado | Las sugerencias de textos aún no están listas. Mientras tanto, escríbelos tú. |
+| `text_nothing_to_use` | No hay texto, ni «de qué trata», ni producto, ni título del video | Cuéntanos en una frase de qué trata tu video y te proponemos el texto. |
+| `avatar_seconds` | Avatar sin segundos enteros de 1 a 30 | El avatar puede hablar de 1 a 30 segundos. Cambia la duración y pide la sugerencia otra vez. |
+| `product_missing` | El producto no existe, está retirado o es de otra marca | No encontramos ese producto en tu catálogo. Elige otro o pide la sugerencia sin producto. |
+| `draft_missing` | El borrador no existe, es de otra marca, o el caption se pide sin borrador | No encontramos este video. Ábrelo de nuevo y vuelve a pedir la sugerencia. |
+| `text_daily_cap` | 10 toques del mismo texto en el día del negocio | Ya usaste las 10 sugerencias de este texto hoy. Escríbelo tú o pide más mañana. |
+| `text_business_daily_cap` | 30 toques del negocio en el día | Ya usaste tus 30 sugerencias de hoy. Escribe tú los textos; mañana tienes más. |
+| `text_budget_cap` | El tope mensual en dólares de la marca no alcanza para la reserva | Por ahora no podemos sugerir más textos. Escríbelos tú; tu video sigue igual. |
+| `suggestion_repeated` | El mismo `request_key` del mismo texto ya está | Ya estamos preparando esa sugerencia. Espera unos segundos; si no llega, pídela de nuevo. |
+| `text_suggestion_failed` | El modelo se negó, listó hechos nuevos o ningún enfoque pasó las revisiones (cuenta para el tope: se pagó) | No nos salió una buena sugerencia esta vez. Pide otras o escríbelo tú. |
+| `text_suggestion_unavailable` | Sin clave, error del proveedor o el medidor de dólares no dejó enviar | Ahora no podemos sugerir textos. Inténtalo en unos minutos o escríbelo tú. |
+
+Los códigos `switched_off`, `text_nothing_to_use`, `avatar_seconds`, `product_missing`, `draft_missing` y los de `text_suggestion_unavailable` por falta de clave no escriben ni cuentan nada. Una llamada que no cobró nada (error sin respuesta) devuelve la reserva y el mismo toque puede volver a pedir; una conexión cortada puede haberse cobrado y la reserva queda (se cuenta de más, nunca de menos).
+
+**Medición** (`qualify-measure`): `packages/api/evals/textos_clip/` (`just eval-textos-clip`), 24 casos inventados (8 por tipo, mitad desarrollo y mitad prueba). Umbrales: el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna cifra inventada; ninguna palabra prohibida; nada en inglés; y 7 de 10 o más usables según el dueño, a ciegas. La corrida en vivo (unos US$0,05 a 0,10) solo con el OK escrito del dueño; el interruptor no se enciende sin esa medición.
+
+## 6. Lo que este PR no hace
+
+- Escenas del personaje con partes con IA siguen sin juntarse (§12.4). La regla de 3 s propios de un Clip de solo avatares (`avatar_needs_own_media`) no cambia; con partes con IA vale la del «Clip mixto».
 - `character_scenes` (§12, m-25128784) todavía no está en `main`. `ai_children_of` la cuenta cuando exista; mientras tanto cuenta 0 escenas.
 - `PartRecipe.has_own_video` sigue siendo «tiene bloques». Un Clip hecho solo de partes con IA lo pasa, como decidió Deivid (§13.10, respuesta 3).

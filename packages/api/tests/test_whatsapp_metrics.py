@@ -123,7 +123,15 @@ def order_ctx(when: datetime, total: str, currency: str | None = "COP") -> dict[
     record = order_record_from_handoff(
         {
             "order_confirmed": True,
-            "order": [{"product_id": "p1", "name": "Combo", "qty": 1, "price": total}],
+            "order": [
+                {
+                    "product_id": "p1",
+                    "name": "Combo",
+                    "qty": 1,
+                    "price": total,
+                    "currency": currency,
+                }
+            ],
             "total": total,
             "currency": currency,
         },

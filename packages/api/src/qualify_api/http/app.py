@@ -27,6 +27,7 @@ from qualify_api.http import (
     creative_routes,
     deps,
     inbox_routes,
+    lark_routes,
     leads_routes,
     meegle_routes,
     mentions_routes,
@@ -311,6 +312,7 @@ def create_app(*, configure_production: bool = True) -> FastAPI:
     app.include_router(replies_routes.router)
     app.include_router(whatsapp_routes.router)
     app.include_router(meegle_routes.router)
+    app.include_router(lark_routes.router)
     app.include_router(mail_routes.router)
     if configure_production:
         app.dependency_overrides[connections_routes.get_connect_service] = build_production_service
@@ -397,6 +399,7 @@ def create_app(*, configure_production: bool = True) -> FastAPI:
         app.dependency_overrides[meegle_routes.get_delivery_recorder] = (
             build_production_meegle_delivery_recorder
         )
+        app.dependency_overrides[lark_routes.get_bot] = lark_routes.build_production_bot
         app.dependency_overrides[mail_routes.get_webhook_settings] = (
             mail_routes.build_production_resend_webhook_settings
         )

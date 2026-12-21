@@ -338,7 +338,8 @@ def test_low_resolution_warns_with_width_and_height(editor_on: None) -> None:
     ]
     CreativeState.rotate_clip_video.fn(state)  # 360×640 upright: still narrow, vertical
     assert state.clip_cut_check[1] == (
-        "Al ponerlo vertical, tu video se vería borroso. Sube el video original desde tu teléfono."
+        "Al ponerlo vertical, tu video se vería borroso. "
+        "Sube el video original desde tu dispositivo."
     )
 
 

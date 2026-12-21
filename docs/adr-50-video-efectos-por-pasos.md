@@ -673,6 +673,8 @@ Se construye **una sola vez** para todos los hijos de IA del Clip (escenas del �
 3. **Los finales a 1080p:** después de cobrar se pide el final de cada hijo (`part_final` para las partes; el final del §12.4 para las escenas), y el Clip se vuelve a armar con ellos. Si falla un final, vuelven sus segundos, sale el correo de falla y el Clip queda aprobado esperando ese final, con «Intentar de nuevo» (D9 de `docs/diseno-video-por-planos.md`).
 4. **El Clip queda «listo»** con los finales y el dueño lo ve antes de programarlo. Nada se publica solo.
 
+> **`[PROPUESTO]` · m-25205601 «Probar esta parte» (hasta que firme Deivid):** una prueba se adopta solo si tiene menos de 5 días (dos de margen bajo los 7 del borrador del proveedor, para que llegue a 1080p; Deivid, 2026-12-19); la vista previa de una prueba adoptada ya está pagada; vuelve con el Clip si este falla o vence, y «Crear» no la cobra otra vez.
+
 - **Bloques propios:** US$0 (armado local, §1.5).
 - **Costo de proveedor por parte con IA:** el mismo de hoy en «Video por partes» (vista previa de Seedance al crear, final 1080p al aprobar, tabla de precios `v10`). Juntar los dos editores **no agrega ninguna llamada pagada**: cambia el contenedor, no el proveedor. Las cifras por escena siguen en la tabla del §12.4.
 - **Guarda de precio e idempotencia:** cada tarea de Seedance (vista previa y final) pasa por la guarda de precio con la tabla vigente y deja su evento en `creative_usage_events`. El final lleva la clave `(hijo, revisión)`, así que aprobar dos veces o reintentar no genera ni cobra dos veces.
@@ -769,3 +771,72 @@ Primero el servidor, en PR chicos, cada uno con su ticket en la épica m-2502656
 
 - `.claude/skills/qualify-context/SKILL.md` §2, fila «Crear pieza / generador»: decir que «Arma tu video» es el único editor de video con línea de tiempo, que admite partes con IA detrás de `QUALIFY_CLIP_AI_PARTS` (apagado) y que «Video por partes» (`SHOT_VIDEO`) queda solo para las piezas ya creadas desde el PR 9. Hoy el skill no nombra «Video por partes» ni el §12; conviene sumar también la escena del personaje (`QUALIFY_CLIP_CHARACTER_SCENE`, apagado).
 - `docs/diseno-video-por-planos.md` y `docs/epica-video-por-partes.md`: una nota arriba que apunte a este §13.
+
+## 14. Enmienda `[APROBADO — firmado por Deivid Vargas el 2026-12-17]`: avatar y partes con IA en el mismo Clip
+
+**Estado:** `[APROBADO — firmado por Deivid Vargas el 2026-12-17]` · redactada el 2026-12-17 (m-25112921) a partir del plan del servidor «avatar y partes con IA en el mismo Clip» y de las tres respuestas de Deivid del mismo día, que llegaron por «creacion de tickets» (§14.7). Base: `main` en `f5fa2c49`. Firmada por Deivid el 2026-12-17.
+
+**Firma de Deivid:** `[x]` «Firmo el §14», escrito por Deivid en la sesión «quailify-deivid» · fecha: 2026-12-17. Firmar no enciende nada: el Clip mixto pide `QUALIFY_CLIP_AI_PARTS` y los interruptores del avatar encendidos, y encenderlos es otra decisión.
+
+**Ticket:** m-25112921. **Migración:** ninguna; la `0195` queda libre.
+
+### 14.1 Decisión y qué impide hoy
+
+**Decisión.** Un mismo Clip puede llevar **bloques de avatar y partes con IA a la vez**. Hay **un solo «Crear»**, **una sola espera conjunta** y **un solo armado**.
+
+Hoy lo impiden tres cosas: el servidor rechaza un brief con plan de avatar cuando trae partes con IA (`clip_ai_parts.py`, y esa línea se queda; lo que falta es pasarle los avatares a esa función); `_add_unavailable` rechaza añadir una parte a un Clip con avatares; y `_generate` encadena dos esperas, primero el avatar y después las partes. Al terminar los avatares se escribe un brief intermedio que aún lleva bloques `ai_part`, y `is_added_part_brief` lo toma por «parte añadida»: los lugares salen mal asignados y el Clip nunca falla por sus partes. Por eso la espera tiene que ser una sola.
+
+### 14.2 Lugares de hijo (sin migración)
+
+Las partes con IA ocupan los lugares **1 a M, en el orden de la línea de tiempo**, y los avatares los lugares **M+1 a M+A**. Así un «Sigue a la anterior» nunca queda detrás de un avatar. Todo sigue en el JSON del brief y en `part_index` (1 a 6): no hay tabla ni columna nuevas.
+
+### 14.3 La espera conjunta y el armado
+
+- `plan_gate` (avatares) y `ai_parts_gate` (partes) se evalúan **sobre el mismo brief**, con una sola señal de vida.
+- **Cada tipo tiene su propio reloj de 72 h.** El Clip falla cuando vence **el primero** de los dos.
+- Cuando **los dos tipos están listos** se escribe **un solo brief** y se arma **una sola vez**: primero `fit_plan` y después `resolve`. `fit_plan` no toca los bloques `ai_part`; el tope de 60 s se sigue revisando ahí, y las referencias de cada parte ya están en `PartRef.references` (§13.2).
+- `is_added_part_brief` pide además que el Clip ya tenga una versión hecha, para no tomar por «parte añadida» el brief de la espera.
+- No se escribe ningún brief intermedio con `derived_from_brief_id`.
+
+### 14.4 El dinero
+
+1. **Al crear:** un solo `charge_many`, todo o nada, con **el precio del Clip más 1 vista previa por cada parte con IA** (§13.4). El avatar conserva su **tope diario** de 3 (§9) y su **revisión del saldo del mes** (§9); no cobra nada al crear. El armado local se paga una sola vez.
+2. **Si falla una parte:** se devuelve **solo la vista previa de esa parte**. No se toca nada del avatar.
+3. **Si falla el Clip entero** (por ejemplo, porque venció un avatar a las 72 h) **se devuelven las vistas previas de TODAS las partes**, también las que ya salieron bien. Es la regla del 2026-11-26 (el dueño no recibió video) y el avatar no tiene nada cobrado. *(Decisión de Deivid, 2026-12-17.)* Criterio: cada falla devuelve lo suyo, y si falla el Clip entero se devuelven todas las vistas previas.
+4. **Al aprobar:** los **segundos del avatar se cobran solo ahora**, junto con los de las partes, en **un solo cobro todo o nada** (el de `_approve_clip_children_locked`, #871). Los finales de 1080p son solo de las partes; el tramo del avatar queda tal cual. Aprobar otra versión no vuelve a cobrar lo ya cobrado.
+
+### 14.5 El correo: uno por Clip y por pasada
+
+Si en la misma pasada fallan los dos tipos, sale **UN solo correo por Clip**. Nombra las dos fallas y cada una trae **sus propias acciones**. Su clave de idempotencia del outbox es **por Clip y por pasada**, igual que el correo de parte fallida. Se usan los tipos de correo que ya existen (`0186` y `0193`), sin migración. *(Decisión de Deivid, 2026-12-17.)*
+
+### 14.6 La regla P5 y los topes
+
+**P5 cambia.** Una **parte con IA cuenta como material propio del dueño**. Un video puede ser **solo avatar más partes con IA**. Sigue sin existir un Clip hecho solo de avatares. *(Decisión de Deivid, 2026-12-17.)* Los textos y las pruebas de P5 se revisan en el PR de documentos.
+
+**Topes que no cambian:** 60 s en total; **8 bloques** (el avatar cuenta como un bloque, §13.2); **6 hijos de IA** (los avatares cuentan ahí, como ya dice el §13.2). Un Clip mixto necesita **los dos interruptores encendidos** (`QUALIFY_CLIP_AI_PARTS` y el del tipo de avatar que lleve); con cualquiera apagado se rechaza igual que hoy. Las **escenas del personaje** (§12) siguen rechazadas junto con partes o con avatar. Los efectos sobre un avatar siguen rechazados. Junto a un avatar el **servidor permite cualquier transición** (§12.6, `clip_avatar.py`) y la antigua regla «solo Corte» del §11 ya no existe allí; pero el editor todavía no la transmite (`ClipAvatarPlacement` no tiene campo para ella), así que en pantalla va un **corte** hasta que lo lleve, y se dice por qué. *(Decisión de Deivid, 2026-12-19.)*
+
+### 14.7 Qué cambia exactamente del §11 y del §13.2
+
+| Texto | Decía | Con el §14 |
+|---|---|---|
+| §11, P5 | «No hay Clip hecho solo de avatares: las fotos y videos del dueño tienen que sumar **3 s o más** por sí solos.» | Una parte con IA cuenta como material propio. Los 3 s propios ya no se exigen cuando el Clip lleva avatar y partes con IA; un Clip solo de avatares sigue rechazado. |
+| §11, opción B | Los bloques se hacen primero; el Clip espera en `drafting` y se arma una vez al terminar los avatares. | Si el Clip también lleva partes con IA, la espera es **una sola, conjunta** (§14.3). Sin partes, nada cambia. |
+| §11, P2 | 72 h para elegir si un avatar falló; después falla con `avatar_block_failed` y se devuelve lo cobrado. | Igual, y además el Clip falla cuando vence el primer reloj de los dos tipos, con la devolución de todas las vistas previas (§14.4). |
+| §13.1 y §13.10 (resp. 3) | «3 s propios» solo si hay escenas o avatares; Clip solo de partes con IA válido. | Se añade: avatar más partes con IA válido (§14.6). |
+| §13.2, lugares | Escenas, avatares y partes comparten `part_index` 1 a 6. | Con avatar y partes: partes en 1..M, avatares en M+1..M+A (§14.2). |
+| §13.2, lista de validaciones | Un avatar y una parte con IA no se podían mezclar en la creación. | Se pueden, con los mismos topes (§14.6). |
+| §13.4 | Cobro común de hijos de IA al crear y al aprobar. | Se suma el avatar al cobro de aprobación; al crear el avatar no cobra (§14.4). |
+
+No cambia el §12 (escenas), el §9 salvo lo dicho, ni el §10.
+
+### 14.8 Plan de entrega
+
+1. **Espera conjunta** (`_clip_children_ready` en `service._generate`; `is_added_part_brief`). Pruebas offline.
+2. **Crear mixto** (`create_clip_with_ai_parts(..., avatar_blocks=())`): reutiliza los chequeos del avatar, una transacción, un candado y un cobro. `create_clip_with_blocks` rechaza los bloques `ai_part`.
+3. **Acciones** (`_add_unavailable` acepta avatares; rehacer, quitar, cambiar y reordenar con los dos tipos).
+4. **Dinero y aprobación, en base de datos** (cobro mixto, devolución de una parte sin tocar al avatar, Clip que falla por el avatar, aprobación conjunta, correo único; `test_clip_mixed_db.py`).
+5. **Documentos:** `docs/contrato-editor-unico.md` y los textos de P5.
+
+### 14.9 Qué lo reabriría
+
+Que el correo único deje al dueño sin saber qué hacer con alguno de los dos tipos (se revisa la plantilla); que más del 10 % de los Clips mixtos fallen por un avatar vencido en un mes (se revisa el reloj de 72 h); o que el tope de 6 hijos frene a los Clips mixtos (ya está reservado el `0189`, §13.2).

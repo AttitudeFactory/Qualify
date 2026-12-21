@@ -27,6 +27,7 @@ class PinterestState(rx.State):
     importing: bool = False
     opened: bool = False
     error: str = ""
+    load_failed: bool = False
     notice: str = ""
     notice_tone: str = "info"
     board_items: list[BoardVM] = []
@@ -116,6 +117,7 @@ class PinterestState(rx.State):
                 self._owner = owner
             self.loading = True
             self.error = ""
+            self.load_failed = False
             self._request += 1
             request = self._request
             params = dict(self.router.url.query_parameters)
@@ -136,6 +138,8 @@ class PinterestState(rx.State):
             async with self:
                 if await self._current(owner, request, actor):
                     self._failed(exc)
+                    # Nothing was read: «Sin conectar» would be false.
+                    self.load_failed = True
                     self.loading = False
             return
         async with self:
@@ -221,9 +225,9 @@ class PinterestState(rx.State):
 
     @rx.event
     async def open_picker(self, target: str = "gallery") -> list[rx.event.EventSpec]:
-        from .creative_state import PINTEREST_IMAGE_TARGETS, CreativeState
+        from .creative_state import PINTEREST_TARGETS, CreativeState
 
-        if self.importing or target not in (*PINTEREST_IMAGE_TARGETS, "gallery"):
+        if self.importing or target not in (*PINTEREST_TARGETS, "gallery"):
             return []
         auth = await self.get_state(AuthState)
         if self._owner and self._owner != auth.session_tenant_id:
@@ -241,6 +245,8 @@ class PinterestState(rx.State):
             "slide": "Para la foto de esta diapositiva",
             "slide_media": "Para la foto de esta diapositiva",
             "clip_images": "Como referencia de estilo del clip",
+            # m-25143472: «Mostrar a la IA» — a Pin's image only guides the AI
+            "ref_photo": "Para mostrarle a la IA",
             "gallery": "Elige una idea y continúa en Crear publicación",
         }[target]
         if not self._pending_selection:
@@ -478,5 +484,10 @@ class PinterestState(rx.State):
                 return
             # Selecting changed the held images: the next explicit choice starts from here.
             self._intent = creative._pinterest_intent(target)
-            self.notice = "Referencia de Pinterest agregada a la foto que elegiste."
+            self.notice = (
+                # m-25143472: chosen, with its number; «Agregar» puts it on the tracks
+                "Elegiste esta idea de Pinterest. Toca «Agregar» para que la IA la mire."
+                if target == "ref_photo"
+                else "Referencia de Pinterest agregada a la foto que elegiste."
+            )
             self.notice_tone = "ok"

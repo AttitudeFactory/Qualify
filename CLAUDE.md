@@ -55,6 +55,9 @@ Then proceed with the user's request.
 When you need to compile, run, reload, or debug a Reflex application, follow the **reflex-process-management** skill for the correct sequence and error investigation steps.
 <!-- reflex managed end -->
 
+> In this repo the Reflex app already exists (`rxconfig.py`, `Qualify/`): never run `reflex init`.
+> Local setup is under «Commands» below.
+
 # CLAUDE.md
 
 Guidance for Claude Code in this repository. **Kept short on purpose** (Anthropic recommends
@@ -76,14 +79,23 @@ module by module, the signed decisions and the house rules.
 ## How to work here
 
 - **Always delegate code generation and log-heavy work to a subagent** (founder, 2026-10-22):
-  writing code → the Qualify area agent on Opus; test runs, CI logs, builds, wide searches → a
-  subagent that returns only the verdict. The main thread routes, decides and summarizes. Routing
-  table and briefs: **`qualify-lead`** skill.
+  test runs, CI logs, builds → a subagent that returns only the verdict. The main thread routes,
+  decides and summarizes. Routing table and briefs: **`qualify-lead`** skill.
+- **Token-saving pair** (founder, 2026-12-03) — the main thread does neither job itself:
+  - **Writing code → `programador` (Sonnet)**, always, once the change is decided: code, tests,
+    the docs it touches. Send to an Opus area agent instead only when the change still needs
+    design decisions (new module or schema, architecture, a flow nobody has specified).
+  - **Reading → `lector` (Haiku)**: any search, "where/how/who calls", reading more than one
+    file, docs or long logs. It returns the answer with `path:line`, not the files.
+  - **The one exception:** a short targeted read (one known path, the ranges you need, roughly
+    under 200 lines) of a file the main thread is about to edit or review stays in the main
+    thread — sending it to an agent costs more than it saves. Anything wider goes to `lector`.
+    The same holds for a one-line config or doc edit (`qualify-lead` §1).
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR that
-  touches client-facing paths). Ownership map: `docs/equipo-agentes.md`.
+  research, mockups, and the mandatory local suggestions-only review before opening any PR).
+  Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
 - **Every change ships as a PR with its Meegle ticket; agents may merge it with `just merge <pr>`

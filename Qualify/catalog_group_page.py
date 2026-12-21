@@ -1,4 +1,5 @@
-"""«Agrupa tus productos» (m-24955838): the notice and the two-step drawer.
+"""«Agrupa tus productos» (m-24955838): the two-step drawer (the notice is a card of
+«Qualify te sugiere», `catalog_page.catalog_assistant`).
 
 Spec: `docs/ux-categorias-de-productos.md`. Only design-system pieces: `callout`,
 `card`, `choice_card` (a real button: the whole 44 px row toggles a checkbox or picks a
@@ -16,7 +17,6 @@ from .catalog_group_vm import (
     BACK_TO_GROUPS,
     DONE_HELP,
     FLOW_TITLE,
-    GROUP_BUTTON,
     LEAVE_REST,
     NAME_HELP,
     NAME_LABEL,
@@ -40,37 +40,12 @@ from .catalog_group_vm import (
     LeftoverVM,
 )
 from .catalog_order_vm import BACK_TO_GALLERY, BACK_TO_WHATSAPP, ORDER_BUTTON
-from .catalog_state import CatalogState
 from .ui import callout, card, choice_card, choice_card_check, drawer, skeleton_rows, tone_badge
 from .ui import tokens as T
 from .ui.steps import step_progress
 
 _G = CatalogGroupState
-_TOUCH_MIN = "44px"
-_BIG = {"size": "3", "min_height": _TOUCH_MIN}
-
-
-def group_notice() -> rx.Component:
-    """«Tienes N productos sin categoría…» + «Agruparlos», above «Tus productos» — a
-    suggestion (`info`), shown when `CatalogService.uncategorized_notice` says so and
-    not after «Dejar el resto en «Otros»» in this session."""
-    return rx.cond(
-        CatalogState.group_notice_count > 0,
-        rx.vstack(
-            callout(CatalogState.group_notice_text, "info", icon="layers"),
-            rx.button(
-                rx.icon("layers", size=T.ICON_SM),
-                GROUP_BUTTON,
-                type="button",
-                on_click=_G.open_flow,
-                width=rx.breakpoints(initial="100%", sm="auto"),
-                **_BIG,
-            ),
-            spacing="2",
-            width="100%",
-            align_items="start",
-        ),
-    )
+_BIG = {"size": "3", "min_height": T.TAP}
 
 
 def _name_field(
@@ -113,7 +88,7 @@ def _name_field(
 
 
 def _group_card(group: rx.Var[GroupCardVM]) -> rx.Component:
-    ghost = {"variant": "ghost", "size": "2", "min_height": _TOUCH_MIN, "type": "button"}
+    ghost = {"variant": "ghost", "size": "2", "min_height": T.TAP, "type": "button"}
     return card(
         rx.vstack(
             rx.hstack(
@@ -152,7 +127,7 @@ def _group_card(group: rx.Var[GroupCardVM]) -> rx.Component:
                             on_click=_G.save_rename,
                             size="2",
                             type="button",
-                            min_height=_TOUCH_MIN,
+                            min_height=T.TAP,
                         ),
                         justify="end",
                         width="100%",
@@ -234,7 +209,7 @@ def _leftover_row(row: rx.Var[LeftoverVM]) -> rx.Component:
         on_select=_G.toggle_leftover(row.product_id),
         role="checkbox",
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width="100%",
         key=row.product_id,
     )
@@ -250,7 +225,7 @@ def _step_leftovers() -> rx.Component:
                 on_click=_G.back_to_groups,
                 variant="ghost",
                 size="2",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 type="button",
                 **T.tone_scheme("neutral"),
             ),
@@ -293,7 +268,7 @@ def _category_choice(name: rx.Var[str]) -> rx.Component:
         selected=selected,
         on_select=_G.set_sheet_choice(name),
         padding="0.5rem 0.75rem",
-        min_height=_TOUCH_MIN,
+        min_height=T.TAP,
         width="100%",
     )
 
@@ -316,7 +291,7 @@ def _put_sheet() -> rx.Component:
                 selected=new_selected,
                 on_select=_G.set_sheet_choice(NEW_CHOICE),
                 padding="0.5rem 0.75rem",
-                min_height=_TOUCH_MIN,
+                min_height=T.TAP,
                 width="100%",
             ),
             spacing="2",

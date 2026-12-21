@@ -10,32 +10,44 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import callout, card, drawer, empty_state, mono, skeleton_rows, tag
+from .ui import (
+    callout,
+    card,
+    drawer,
+    empty_state,
+    form_field,
+    mono,
+    retry_callout,
+    signal_pill,
+    skeleton_rows,
+    tag,
+)
 from .ui import tokens as T
+from .whatsapp_contacts_state import _NO_SESSION
 from .whatsapp_contacts_state import WhatsAppContactsState as S
 from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    field,
     ghost_refresh,
-    retry_button,
     section_head,
     table_or_cards,
     tone_banner,
-    tone_pill,
 )
 
 
 def _revoke_action(o: OptInVM, *, tap: bool = False) -> rx.Component:
     """`tap=True` on a phone card: a full-width, 44 px target (N12)."""
-    sizing = {"size": "2", "width": "100%", "min_height": "44px"} if tap else {"size": "1"}
+    sizing = (
+        {"size": "2", "width": "100%", "min_height": "44px", "variant": "ghost", "margin": "0"}
+        if tap
+        else {"size": "1", "white_space": "nowrap", "min_height": "44px", "variant": "soft"}
+    )
     return confirm_action(
         rx.button(
             rx.icon("user-x", size=T.ICON_SM),
             "Quitar de la lista",
             loading=S.revoking_phone == o.phone,
-            variant="soft",
             **sizing,
             **T.tone_scheme("neutral"),
         ),
@@ -66,7 +78,7 @@ def _row(o: OptInVM) -> rx.Component:
         rx.table.cell(rx.text(o.captured_at, size="1", color=T.TEXT_MUTED, class_name="q-nums")),
         rx.table.cell(
             rx.vstack(
-                tone_pill(o.status_label, o.status_tone),
+                signal_pill(o.status_label, o.status_tone),
                 rx.cond(
                     o.revoked_detail != "",
                     rx.text(o.revoked_detail, size="1", color=T.TEXT_MUTED),
@@ -96,7 +108,7 @@ def _contact_card(o: OptInVM) -> rx.Component:
     person accepted, in full (no tooltip: nothing only on hover, N12)."""
     return card(
         rx.vstack(
-            card_line(mono(o.phone, weight="medium"), tone_pill(o.status_label, o.status_tone)),
+            card_line(mono(o.phone, weight="medium"), signal_pill(o.status_label, o.status_tone)),
             rx.cond(o.brand != "", rx.text(o.brand, size="1", color=T.TEXT_MUTED), rx.fragment()),
             card_line(
                 tag(o.source_label),
@@ -151,31 +163,43 @@ def _table() -> rx.Component:
 
 
 def _list() -> rx.Component:
-    return rx.cond(
-        S.ready,
+    return rx.fragment(
         rx.cond(
-            S.has_opt_ins,
-            _contacts_list(),
-            empty_state(
-                "users",
-                "Aún no tienes clientes que aceptaron recibir tus promociones",
-                "Solo puedes enviar promociones a quien aceptó recibir mensajes de WhatsApp "
-                "de tu negocio. Impórtalos del formulario de clientes interesados o agrégalos "
-                "a mano.",
-                # N8 (m-24842961).
-                action=rx.button(
-                    rx.icon("user-plus", size=16),
-                    "Agregar cliente",
-                    on_click=S.open_add,
-                    variant="soft",
-                    size="3",
-                ),
-            ),
+            S.load_error != "",
+            retry_callout(S.load_error, S.reload, session_lost=S.load_error == _NO_SESSION),
+            rx.fragment(),
         ),
         rx.cond(
-            S.failed,
-            retry_button("Volver a leer la lista", S.reload),
-            skeleton_rows(4, height="3rem"),
+            S.ready,
+            rx.cond(
+                S.has_opt_ins,
+                _contacts_list(),
+                rx.cond(
+                    S.load_error != "",
+                    rx.fragment(),
+                    empty_state(
+                        "users",
+                        "Aún no tienes clientes que aceptaron recibir tus promociones",
+                        "Solo puedes enviar promociones a quien aceptó recibir mensajes de "
+                        "WhatsApp de tu negocio. Impórtalos del formulario de clientes "
+                        "interesados o agrégalos a mano.",
+                        # N8 (m-24842961).
+                        action=rx.button(
+                            rx.icon("user-plus", size=16),
+                            "Agregar cliente",
+                            on_click=S.open_add,
+                            variant="soft",
+                            size="3",
+                            min_height="44px",
+                        ),
+                    ),
+                ),
+            ),
+            rx.cond(
+                S.failed,
+                rx.fragment(),
+                skeleton_rows(4, height="3rem"),
+            ),
         ),
     )
 
@@ -190,6 +214,10 @@ def _import_action() -> rx.Component:
             variant="soft",
             size="2",
             min_height="44px",
+            height="auto",
+            padding_y="0.5rem",
+            max_width="100%",
+            flex_shrink="1",
             white_space="normal",
             **T.tone_scheme("neutral"),
         ),
@@ -233,7 +261,7 @@ def _add_drawer() -> rx.Component:
                 "negocio, nombrándolo. Guarda aquí el texto exacto que aceptó.",
                 "info",
             ),
-            field(
+            form_field(
                 "Número de WhatsApp",
                 rx.input(
                     value=S.add_phone,
@@ -244,7 +272,7 @@ def _add_drawer() -> rx.Component:
                 ),
                 "Con el indicativo del país.",
             ),
-            field(
+            form_field(
                 "Texto que aceptó",
                 rx.text_area(
                     value=S.add_consent,
@@ -305,6 +333,7 @@ def contacts_tab() -> rx.Component:
             value=S.view_filter,
             on_change=S.set_filter,
             size="2",
+            class_name="q-list-tabs",
         ),
         _list(),
         _add_drawer(),

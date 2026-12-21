@@ -52,7 +52,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from qualify_creative.enums import FailureReason
+from qualify_creative.enums import NO_RETRY_REASONS, OWN_VIDEO_REASONS, FailureReason
 from qualify_creative.schemas import PartsRequest
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
@@ -279,7 +279,12 @@ def failed_part(mode: str, failure_reason: str | None) -> tuple[PartState, tuple
     reason = _reason(failure_reason)
     if reason is not None and reason.can_make_part_new and mode == EDIT:
         return PartState.ORIGINAL_REFUSED, (PartAction.MAKE_NEW, PartAction.REMOVE)
-    if reason is FailureReason.REFUSED_FACE:
+    if reason in OWN_VIDEO_REASONS:
+        # a «Sigue a la anterior» after an own video it cannot continue (m-25188613): no
+        # description or photo changes that video — take the part out (the Clip's screen
+        # also offers another mode, «Nueva»)
+        return PartState.FAILED, (PartAction.REMOVE,)
+    if reason in NO_RETRY_REASONS:
         # a «Nueva» part refused for a person in ITS photos: the same photos would be
         # refused again (VE-09 note for UI-7) — change them or take the part out
         return PartState.FAILED, (PartAction.CHANGE, PartAction.REMOVE)

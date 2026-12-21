@@ -78,6 +78,8 @@ CODES = (
     "extend_own_video_speed",
     "extend_own_video_short",
 )
+#: m-25188613: the codes the producer says with this contract's words, appended later.
+PRODUCER_CODES = ("extend_own_video_past_end",)
 
 
 @pytest.fixture
@@ -380,11 +382,15 @@ def test_an_ai_block_lasts_its_entrys_seconds() -> None:
 def test_own_material_is_needed_only_with_scenes_or_avatars() -> None:
     blocks = (_ai(0), _photo(2.0))
     assert _check(blocks, (_entry(),)) == []
+    # ADR 50 §14.6: an AI part counts as the owner's own material (5 s + 2 s here)
+    assert _check(blocks, (_entry(),), other_ai_children=1) == []
+    short = (_ai(0, 1.0), _photo(1.0))
     found = validate_recipe(
-        (_part(*blocks),), video_by_parts=False, ai_parts=(_entry(),), other_ai_children=1
+        (_part(*short),), video_by_parts=False, ai_parts=(_entry(seconds=1),), other_ai_children=1
     )
-    assert _codes(found) == [("own_media_too_short", "segments")]
-    assert found[0].duration_s == 2.0
+    # P5 now counts the AI part, so it only fires where the whole video is under 3 s too
+    assert ("own_media_too_short", "segments") in _codes(found)
+    assert next(p for p in found if p.code == "own_media_too_short").duration_s == 2.0
     assert _check((_ai(0), _video(0, 3)), (_entry(),), other_ai_children=1) == []
     assert own_seconds((_ai(0), _photo(2.0), _video(0, 4))) == 6.0
 
@@ -532,11 +538,14 @@ def test_the_codes_are_appended_in_order() -> None:
     at = RECIPE_REFUSALS.index(CODES[0])
     assert RECIPE_REFUSALS[at : at + len(CODES)] == CODES
     assert RECIPE_REFUSALS[at - 1] == "transitions_longer_than_block"
+    # m-25188613: appended after m-25143472's codes (others may follow)
+    after = RECIPE_REFUSALS.index("reference_audios_too_long") + 1
+    assert RECIPE_REFUSALS[after : after + len(PRODUCER_CODES)] == PRODUCER_CODES
 
 
 def test_every_code_has_its_spanish_words() -> None:
-    assert set(AI_PART_TEXTS) == set(CODES)
-    for code in CODES:
+    assert set(AI_PART_TEXTS) == set(CODES) | set(PRODUCER_CODES)
+    for code in (*CODES, *PRODUCER_CODES):
         text = ai_part_text(code)
         assert text and text.lstrip("«")[0].isupper() and text.endswith("."), code
         # no English words the owner would read (`qualify-copy-es`)

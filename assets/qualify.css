@@ -25,6 +25,11 @@
   --q-sidebar-zen-w: 72px;    /* sidebar, zen (icons only) */
   --q-gap: 10px;              /* air between the floating blocks */
   --q-content-max: 1440px;
+  --q-tap: 44px;              /* smallest thumb target (N12), T.TAP */
+  --q-text-read: var(--font-size-2); /* text read through: 14px desktop, 16px phone (§11.9) */
+  --q-assist-w: 360px;        /* «Qualify te sugiere» column, wide desktop (§11.1), T.ASSIST_W */
+  --q-assist-peek-h: 52px;    /* the folded sheet's strip (§11.4), T.ASSIST_PEEK_H */
+  --q-assist-sheet-max: 45dvh; /* the open sheet, at most (§11.4) */
 
   /* Shape. An island is the product's surface unit; a control is anything inside it.
      Since the Liquid Glass migration (2026-10-08) the three radii are the kit's:
@@ -66,6 +71,12 @@
   .radix-themes {
     --q-page-x: 1rem;
     --q-gap: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .radix-themes {
+    --q-text-read: var(--font-size-3);
   }
 }
 
@@ -308,7 +319,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-zen .q-credit { display: none; }
 /* The header's «Estás en {negocio}»: only where the rail is a closed drawer. */
 .q-business-chip { display: none; }
-.q-zen .q-zone-head { justify-content: center; }
+.q-zen .q-zone-head { display: none; }
 
 /* Name on hover only while collapsed — expanded, the label is already there. It is the
    glass label of the "Liquid glass menu" below (`.q-glass-label`, placed by
@@ -753,7 +764,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-sidebar.q-zen .q-rail-expand { display: none; }
   .q-sidebar .q-rail-collapse { display: none; }
   .q-sidebar .q-rail-close { display: grid; }
-  .q-sidebar.q-zen .q-credit { display: flex; }
+  .q-sidebar.q-zen .q-credit,
+  .q-sidebar.q-zen .q-zone-head { display: flex; }
   /* A rail collapsed on a desktop and then narrowed stays readable as a drawer. */
   .q-sidebar.q-zen .q-label {
     max-width: none;
@@ -894,9 +906,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
   /* The phone's keyboard already takes half the screen: while a text field has the
      focus the bar steps aside, and comes back when the focus leaves. */
-  /* Keep the ad form's actions clear while focus moves from its input to Save/Cancel.
-     Restoring the bar between pointerdown and pointerup would intercept the action. */
-  .q-ground:has(.q-ad-destination-editor:focus-within)
+  /* Keep the actions of the ad form and of Tu marca's open section clear while focus
+     moves from a field to Save/Cancel. Restoring the bar between pointerdown and
+     pointerup would intercept the action. */
+  .q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open, .q-rv-editbar):focus-within)
     :is(.q-bottom-bar, .q-step-slot),
   .q-ground:has(
       input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
@@ -1068,6 +1081,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; min-height: 40px; }
   .q-step-head-below { display: none; }
+  /* The step's head is as opaque as its foot: the page scrolls under it and the words
+     that pass there must not show through the glass (UX review m-25249767). */
+  .q-step-head.q-page-header {
+    background: var(--color-panel-solid);
+  }
   /* While a frame is mounted the foot IS the bottom island: the accesses bar hides
      (never two islands at the bottom), the foot takes its slot and its safe area, and
      `--q-bottom-bar-h` becomes the foot's two-row height, so the panel's reserve
@@ -1099,7 +1117,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
      it hides and shows. The `100vh` inline heights from `app_shell` stay as the fallback
      for browsers without dynamic units; the marker class confines this to this screen. */
   .q-ground:has(.q-create-frame) { height: 100dvh !important; }
-  .q-ground:has(.q-create-frame) main.q-panel {
+  /* `>`: with a suggestions panel the page panel lives in `.q-work`, which owns the
+     height (m-25249766); this rule would otherwise pin it to the full screen. */
+  .q-ground:has(.q-create-frame) > main.q-panel {
     height: calc(100dvh - 2 * var(--q-gap)) !important;
   }
 }
@@ -2498,6 +2518,136 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   backdrop-filter: blur(18px) saturate(140%);
 }
 
+/* m-25142793 — the page header's layout (`page_header`, Qualify/ui/layout.py;
+   docs/design-system.md «Encabezado de página»). `.q-page-head` scopes it: the
+   wizard's `step_head` shares `.q-page-header` (the sheet) but not this structure.
+
+   Above 640 px the bar IS the old row, item for item: the title column (kicker, title,
+   subtitle, 4 px apart), a spacer, each action and the toggle, 12 px apart, wrapping
+   below the column when they do not fit. The phone-only copies (`.q-page-head-top`,
+   `.q-page-head-sub`) are not drawn. */
+.q-page-head {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 1.5rem var(--q-page-x) 1rem;
+}
+.q-page-head-top,
+.q-page-head-sub { display: none; }
+.q-page-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.q-page-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  /* a long business name or title never pushes the page sideways (ADR 43 S3) */
+  min-width: 0;
+  max-width: 100%;
+}
+/* a flex box, as the kicker was in the old column: no line box around it */
+.q-page-head-kicker { display: flex; }
+.q-page-head-title > :not(h1) { flex-shrink: 0; }
+.q-page-head-spacer {
+  flex: 1;
+  align-self: stretch;
+}
+.q-page-head-actions,
+.q-page-head-toggle { display: contents; }
+
+/* A phone (≤ 640 px): only the bar stays pinned. The sheet gives up its box
+   (`display: contents`), so its pieces are children of the panel's column and the bar
+   sticks for the whole page, not just inside the header. The bar is the one glass
+   surface (same fill, same blur as the sheet); the chip/kicker above it and the
+   subtitle below it wear the same fill without blur and scroll away under it. In the
+   bar: the title (wraps, never cut), the actions (on the title's line when they fit,
+   else on a row of their own, filling it), and the toggle in the top-right corner —
+   out of the flow, so it never wraps. */
+@media (max-width: 640px) {
+  .q-page-head {
+    display: contents;
+    position: static;
+  }
+  .q-page-head-wide,
+  .q-page-head-spacer { display: none; }
+  .q-page-head-top,
+  .q-page-head-bar,
+  .q-page-head-sub {
+    align-self: stretch;
+    box-sizing: border-box;
+    background: var(--q-header-fill);
+  }
+  .q-page-head-top {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+    max-width: 100%;
+    padding: 1rem var(--q-page-x) 0;
+  }
+  .q-page-head-top:empty { display: none; }
+  .q-page-head-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    gap: var(--space-1) var(--space-2);
+    /* `viewport-fit=cover` (Qualify.py): clear of a notch in a home-screen app */
+    padding:
+      calc(0.5rem + env(safe-area-inset-top, 0px))
+      calc(var(--q-page-x) + 44px + var(--space-2))
+      0.5rem
+      var(--q-page-x);
+    /* the header's hairline: the pinned line keeps its edge over the content */
+    box-shadow: inset 0 -1px 0 var(--q-card-edge);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+  }
+  .q-page-head-main {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .q-page-head-title h1 { min-width: 0; overflow-wrap: break-word; }
+  /* Beside the title they end at the toggle; on a row of their own they take the row,
+     so a selector sized `100%` gets the row's width, not its own label's. */
+  .q-page-head-actions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
+  .q-page-head-actions:empty { display: none; }
+  /* A selector in the header (WhatsApp's number, Instagram's account) takes the row:
+     its own width props are sized against the old row, which also held the toggle. */
+  .q-page-head-actions > .rt-SelectTrigger { width: 100%; }
+  .q-page-head-toggle {
+    display: block;
+    position: absolute;
+    top: calc(0.5rem + env(safe-area-inset-top, 0px));
+    right: var(--q-page-x);
+  }
+  /* 44 px outside (the thumb target), not 44 + Radix's 6 px padding a side */
+  .q-page-head-toggle .rt-IconButton.q-theme-toggle {
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+  }
+  .q-page-head-sub {
+    display: block;
+    margin: 0;
+    padding: var(--space-2) var(--q-page-x) 0.75rem;
+    box-shadow: inset 0 -1px 0 var(--q-card-edge);
+  }
+}
+
 /* The stepper and the capsule take the accent gradient too. */
 .q-step-dot--done,
 .q-step-dot--icon.q-step-dot--current {
@@ -2880,4 +3030,277 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   0%, 100% { transform: rotate(0deg); }
   25% { transform: rotate(-8deg); }
   75% { transform: rotate(8deg); }
+}
+
+/* ── One island for the menu (m-25249766, docs/design-system.md §11.2) ─────────
+   The whole sidebar is ONE `.q-island` (founder, 2026-12-06, decision 3): the shell
+   spends 2 backdrop-filters (menu + page header) instead of 7. The island fills the
+   rail's height and grows past it on a short window (the nav scrolls); the groups are
+   separated by air and «Tu negocio» sits at the foot. A zone keeps its wash and line
+   as a band inside the island, with no glass of its own.
+   The band is mostly opaque (the page panel's colour at 70 %, then the zone wash):
+   in one tall island the glass's pointer light, sheen and depth layer all fall on the
+   bands, and over the teal glow of the dark ground gray-11 measured ≈ 1:1 there.
+   `position: relative` paints it above the island's depth layer (`::before`, z 0)
+   and still under the capsule (z 1) and the rows (z 2). */
+.q-rail-island { flex: 1 0 auto; }
+.q-nav-foot { margin-top: auto; }
+.q-nav-group--zone {
+  position: relative;
+  padding: 0.15rem 0;
+  border: 1px solid var(--q-zone-line);
+  border-radius: var(--q-radius-control);
+  background:
+    linear-gradient(var(--q-zone-tint), var(--q-zone-tint)),
+    color-mix(in srgb, var(--color-panel-solid) 70%, transparent);
+}
+/* Dark: every menu row reads at gray-12 (≥ 6.1:1 on the band at the lightest point of the
+   ground; gray-11 stays under 4.5:1 there). Founder 2026-12-10: Inicio read faded on the
+   glass's top sheen. */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-nav-group,
+.radix-themes:is(.dark, .dark-theme) .q-sidebar .q-nav-group { --gray-11: var(--gray-12); }
+
+/* Muted words on the shell's glass (the credit line, the header's subtitle) read at
+   gray step 11: step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1
+   (m-25249766). Scoped to the two glass surfaces; the opaque panel is unchanged. */
+.q-sidebar,
+.q-page-header { --gray-10: var(--gray-11); }
+
+/* A header with «Sugerencias» keeps its actions on the title's row, at the right: the
+   column opening narrows the header, and the subtitle wraps instead of the actions
+   falling to a second row (UX review, m-25249766). Same query as the column: the
+   toggle only shows there. */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
+  .q-page-head-bar:has(.q-assist-toggle) { flex-wrap: nowrap; align-items: flex-start; }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-main { flex: 1 1 0; min-width: min(16rem, 40%); }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
+}
+
+/* ── «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4) ───────────
+   `app_shell(assistant=…)` puts the page panel and `assistant_panel` in `.q-work`.
+   One tree, two layouts:
+   · ≥ 900 px — a 360 px column beside the work, which it pushes (never floats over
+     it); `data-open` (NavState.assist_closed) shows or hides it, «Sugerencias» in the
+     header is its control. From 900 to 1279 px the open column folds the menu to its
+     72 px rail (below), without touching NavState.zen.
+   · narrower — a sheet docked under the work: the strip (52 px) folded, at most 45 %
+     of the screen open (`data-sheet`, folded again on every page). The work above
+     shrinks and keeps scrolling, so nothing is ever covered. A column closed on a
+     desktop arrives here folded (`close_assist` folds the sheet too).
+   Opaque material, like the page panel: long text is read in it, and it spends no
+   backdrop-filter. The head carries the iris wash of «hecho con IA» (§11.8). */
+.q-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--q-gap);
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.q-assist {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-panel-solid);
+  border: 1px solid var(--q-glass-edge);
+  border-radius: var(--q-radius-island);
+  box-shadow: var(--q-elev-island);
+}
+.q-assist-spark { color: var(--iris-11); flex-shrink: 0; }
+.q-assist-peek {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--q-assist-peek-h);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: var(--iris-a3);
+  color: var(--gray-12);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.q-assist[data-sheet="true"] .q-assist-peek { border-bottom: 1px solid var(--iris-a6); }
+.q-assist-chev {
+  margin-left: auto;
+  color: var(--gray-11);
+  transition: transform var(--q-dur) var(--q-ease);
+}
+.q-assist[data-sheet="true"] .q-assist-chev { transform: rotate(180deg); }
+.q-assist-grab {
+  display: none;
+  width: 36px;
+  height: 4px;
+  margin: 6px auto 0;
+  border-radius: 4px;
+  background: var(--gray-a6);
+}
+.q-assist-head {
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--iris-a3);
+  border-bottom: 1px solid var(--iris-a6);
+}
+.q-assist-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  margin: 0;
+}
+.q-assist-body {
+  display: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+}
+.q-assist-peek:focus-visible,
+.q-assist-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-assist-toggle { display: none !important; }
+/* «Pedir más a Qualify» in the work area (m-25249767): only while the panel is a folded
+   sheet; the column carries the card. */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
+  .q-ask-more-phone { display: none; }
+}
+/* A checkbox drawn 44 px tall for the finger (`min_height`) keeps its box level with its
+   text; the others stay with Radix, on the first line of a long text. */
+label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
+/* The field «Usar esta versión» just filled, on a touch screen: scrolled into view and
+   lit for a moment instead of focused (no keyboard, the step's foot stays). */
+@keyframes q-filled-flash {
+  from { box-shadow: 0 0 0 3px var(--accent-8); }
+  to { box-shadow: 0 0 0 3px transparent; }
+}
+.q-filled-flash { animation: q-filled-flash 1.4s var(--q-ease) 1; }
+@media (prefers-reduced-motion: reduce) {
+  .q-filled-flash { animation: none; box-shadow: 0 0 0 3px var(--accent-8); }
+}
+
+/* The sheet (< 900 px, and a touch tablet up to 1279 px — see the column). */
+.q-assist[data-sheet="true"] {
+  height: 45vh; /* fallback for browsers without dynamic units */
+  height: var(--q-assist-sheet-max);
+  border-radius: var(--q-radius-island) var(--q-radius-island) var(--q-radius-card) var(--q-radius-card);
+}
+.q-assist[data-sheet="true"] .q-assist-grab { display: block; }
+.q-assist[data-sheet="true"] .q-assist-body { display: flex; }
+
+@media (max-width: 640px) {
+  /* The bottom bar is `position: fixed` over the foot of the screen. Without a panel,
+     `.q-page-body` reserves its height inside the page panel; with one, the page panel
+     sits in `.q-work` (that rule no longer matches), so `.q-work` reserves it instead
+     and the sheet ends just above the bar. */
+  .q-sidebar ~ .q-work {
+    padding-bottom: calc(var(--q-bottom-bar-h) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px));
+  }
+  /* The keyboard rule above hides the step's foot while a text field has the focus:
+     its reserve goes with it (no empty gap under the work). Same condition. */
+  .q-ground:has(
+      input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
+        [type="reset"], [type="range"], [type="file"], [type="color"]):focus,
+      textarea:focus,
+      [contenteditable="true"]:focus,
+      :is(.q-kit-section--open, .q-rv-editbar):focus-within
+    )
+    .q-sidebar ~ .q-work {
+    padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
+  }
+  .q-ground:has(.q-work) { height: 100dvh !important; }
+  .q-work { height: calc(100dvh - 2 * var(--q-gap)) !important; }
+  /* With the phone's keyboard up, the sheet folds back to its strip. */
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist { height: auto; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist-body,
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist-grab { display: none; }
+}
+
+/* The column (≥ 900 px with a pointer that hovers; ≥ 1280 px on any device). A touch
+   tablet at 900–1279 px gets the sheet: the column would fold its menu to a rail of
+   icons with no hover to name them (UX re-check N1, m-25249766). */
+@media (min-width: 1280px), (min-width: 900px) and (hover: hover) {
+  .q-work { flex-direction: row; }
+  .q-assist,
+  .q-assist[data-sheet="true"] {
+    width: var(--q-assist-w);
+    height: auto;
+    border-radius: var(--q-radius-island);
+    transition:
+      width var(--q-dur-slow) var(--q-spring),
+      opacity var(--q-dur) var(--q-ease),
+      margin var(--q-dur-slow) var(--q-spring);
+  }
+  .q-assist-peek,
+  .q-assist[data-sheet="true"] .q-assist-grab { display: none; }
+  .q-assist-head { display: flex; }
+  .q-assist-body,
+  .q-assist[data-sheet="true"] .q-assist-body { display: flex; }
+  .q-assist-toggle { display: inline-flex !important; }
+  /* Closed: no width, no border, out of the tab order (visibility), and the gap it
+     leaves is taken back so the work reaches the edge. */
+  .q-assist[data-open="false"] {
+    width: 0;
+    opacity: 0;
+    border-width: 0;
+    visibility: hidden;
+    margin-left: calc(-1 * var(--q-gap));
+  }
+}
+
+/* 900–1279 px with the column open: the menu folds to its 72 px rail — the zen rules
+   above, keyed on the open panel instead of `.q-zen`, so NavState.zen is untouched and
+   the menu comes back as it was when the panel closes. Its logo (`#q-zen-expand`)
+   closes the panel there (`layout._ASSIST_KEYS`, same query as `RAIL_MQ`). */
+@media (min-width: 900px) and (max-width: 1279px) and (hover: hover) {
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar {
+    width: var(--q-sidebar-zen-w);
+    min-width: var(--q-sidebar-zen-w);
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-label {
+    max-width: 0;
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-island {
+    border-radius: var(--q-radius-island-zen);
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-nav-item {
+    gap: 0;
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar :is(.q-soon, .q-biz-row, .q-credit) { display: none; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-dot { position: absolute; top: 7px; right: 12px; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-rail-expand { display: grid; }
+  .q-ground:has(.q-assist[data-open="true"]) .q-sidebar .q-zone-head { display: none; }
+}
+/* The menu scrolls without a visible bar (wheel, touch, keyboard focus); on the 72 px rail
+   a bar would also eat 15 of its 52 px and clip the icons. */
+.q-sidebar { scrollbar-width: none; }
+.q-sidebar::-webkit-scrollbar { display: none; }
+/* Desktop menu rows are 32 px; under a finger they keep the 44 px target (N12). */
+@media (pointer: coarse) {
+  .q-sidebar .q-nav-item { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .q-assist,
+  .q-assist[data-sheet="true"],
+  .q-assist-chev { transition: none; }
 }

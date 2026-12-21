@@ -49,6 +49,7 @@ import reflex as rx
 from qualify_creative.schemas import PART_DESCRIPTION_MAX
 
 from . import ai_block_vm as ai_vm
+from . import clip_avatar_vm as avatar_vm
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
 from . import clip_photos_vm as photos_vm
@@ -56,13 +57,19 @@ from . import clip_refs_vm as refs_vm
 from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
+from .catalog_vm import BRAND_KIT_PATH
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
 from .r2_media import BACKEND_BASE
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
-from .ui.clip_player import SOUND_LABEL
+from .ui.clip_player import (
+    SOUND_LABEL,
+    clip_player,
+    clip_player_notice,
+    clip_player_script,
+)
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
 from .ui.primitives import (
     ai_mode_tag,
@@ -70,8 +77,10 @@ from .ui.primitives import (
     callout,
     choice_card,
     choice_card_check,
+    choice_card_number,
     drawer,
     dropzone,
+    media_thumb,
     progress_panel,
     tone_badge,
 )
@@ -89,8 +98,12 @@ S = CreativeState
 
 #: The sound button's name while the sound is on (ED-01b's demo words).
 MUTE_LABEL = "Quitar sonido"
-#: Sizes the phone's preview to the room the step leaves (`assets/edit-room.js`).
+#: Measures what the preview and the bar need (`assets/edit-room.js`).
 ROOM_SCRIPT = "edit-room.js"
+#: React key prefixes of the timeline's hidden readers (siblings: their keys must differ).
+PLACEMENT_KEY_PREFIX = "placement:"
+STRIPS_KEY_PREFIX = "strips:"
+GUIDE_KEY_PREFIX = "guide:"
 
 
 def _preview() -> rx.Component:
@@ -116,7 +129,8 @@ def _preview() -> rx.Component:
             region_label=vm.PREVIEW_REGION,
             clock=False,
             # ED-07: the AI part's mark, while the state says the switch is on
-            ai_mark=S.clip_ai_on,
+            # (m-25112921: and an avatar's, «Avatar 1 · se crea al tocar «Crear»»)
+            ai_mark=S.clip_seconds_bars_on,
         ),
         # the own R2 video has no playable path yet: ask for one (each time it is due)
         rx.cond(
@@ -296,13 +310,18 @@ def _topic_row() -> rx.Component:
     """ED-06 (design D21): with nothing chosen, ONE folded row under the timeline — «Tu
     video trata de: «…»» · «Cambiar», or «Cuenta de qué trata tu video: guía el texto.» ·
     «Escribir»."""
-    return rx.flex(
+    row = rx.flex(
         rx.icon("film", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
         rx.text(
-            S.clip_topic_row, size="2", flex="1", min_width="0", class_name="q-edit__whole-value"
+            S.clip_topic_row,
+            size="2",
+            flex="1 1 12rem",
+            min_width="0",
+            class_name="q-edit__whole-value q-edit__topic-text",
         ),
         _topic_button(idea_vm.ROW_BUTTON_ID),
         align="center",
+        wrap="wrap",
         gap="0.75rem",
         width="100%",
         border=T.BORDER,
@@ -310,6 +329,8 @@ def _topic_row() -> rx.Component:
         padding="0.25rem 0.25rem 0.25rem 1rem",
         class_name="q-edit__topic-row",
     )
+    # the card's size container: under 28rem the button is full width (assets CSS)
+    return rx.box(row, class_name="q-insp-card")
 
 
 def _general_panel(general: rx.Component) -> rx.Component:
@@ -930,7 +951,7 @@ def _ai_seconds() -> rx.Component:
 
 # -- m-25142725: the reference tracks — the AI part's box, a reference's panel, the tab --
 
-#: «Subir de tu teléfono»'s upload in «Mostrar a la IA» (the business's own folder).
+#: «De tu dispositivo»'s upload in «Mostrar a la IA» (the business's own folder).
 REF_UPLOAD_ID = "clip_ref_upload"
 #: «Pone una copia en «{track}» para que la IA la mire. Gratis.», around its track.
 _AS_REF_HEAD, _, _AS_REF_TAIL = refs_vm.USE_AS_REF_HELP.partition("{track}")
@@ -1022,6 +1043,25 @@ def _ai_refs_box() -> rx.Component:
     )
 
 
+def _ref_card(card: rx.Var) -> rx.Component:
+    """m-25142725: an AI part over its cap — the card and «Ver las fotos de esta parte»,
+    which unfolds the group «Para la IA» and chooses that part (signed mockup 04)."""
+    return rx.vstack(
+        callout(card["text"], "warn"),
+        rx.button(
+            card["see"],
+            type="button",
+            variant="soft",
+            min_height="44px",
+            aria_label=card["see_name"],
+            on_click=S.show_clip_ref_part(card["part"]),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _ref_photo(photo: rx.Var) -> rx.Component:
     return rx.hstack(
         _ref_thumb({"thumb": photo["thumb"], "kind": "photo"}),  # type: ignore[arg-type]
@@ -1067,6 +1107,12 @@ def _ref_panel() -> rx.Component:
                 align_items="start",
             ),
         ),
+        # m-25143472 (P8=A): an Inspiración or Pinterest reference says why it has no
+        # «Usar también en el video»
+        rx.cond(
+            row["foreign"] != "",
+            rx.text(row["foreign"], size="1", color=T.TEXT_MUTED),
+        ),
         rx.cond(
             row["copy"] == "1",
             rx.vstack(
@@ -1087,6 +1133,76 @@ def _ref_panel() -> rx.Component:
         width="100%",
         align_items="start",
         custom_attrs={"data-ref-panel": row["id"]},
+    )
+
+
+def _not_for_video_panel() -> rx.Component:
+    """m-25143472 (P5=A): a block of «Fotos y videos» that only guides the AI — what it
+    is and «Pasar a referencias» (it MOVES it under the nearest AI part, with its same
+    length); without AI parts, only how to fix it."""
+    row = S.clip_nfv_chosen
+    return rx.cond(
+        row["text"] != "",
+        rx.vstack(
+            callout(row["text"], "warn"),
+            rx.cond(
+                row["move"] == "1",
+                rx.vstack(
+                    rx.button(
+                        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                        refs_vm.MOVE_LABEL,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=S.move_clip_block_to_refs(""),
+                    ),
+                    rx.text(row["move_help"], size="1", color=T.TEXT_MUTED),
+                    spacing="1",
+                    align_items="start",
+                ),
+                rx.text(row["hint"], size="1", color=T.TEXT_MUTED),
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
+def _not_for_video_card(card: rx.Var) -> rx.Component:
+    """P9=A: the card under the line for a block the server refuses with
+    `reference_not_for_video`, naming the block, its track and its source; «Pasar a
+    referencias» (with AI parts) and «Ver la foto n»."""
+    return rx.vstack(
+        callout(card["text"], "warn"),
+        rx.hstack(
+            rx.cond(
+                card["move"] == "1",
+                rx.button(
+                    refs_vm.MOVE_LABEL,
+                    type="button",
+                    variant="surface",
+                    size="1",
+                    min_height="44px",
+                    on_click=S.move_clip_block_to_refs(card["id"]),
+                ),
+            ),
+            rx.button(
+                card["see"],
+                type="button",
+                variant="soft",
+                color_scheme="gray",
+                size="1",
+                min_height="44px",
+                on_click=S.select_clip_block(card["id"]),
+            ),
+            spacing="2",
+            wrap="wrap",
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-nfv-card": card["id"]},
     )
 
 
@@ -1143,64 +1259,404 @@ def _ref_seg(
     )
 
 
-def _ref_pick(item: rx.Var) -> rx.Component:
-    """A product's photo or video, put under the AI part in one tap."""
+def _ref_pick(item: rx.Var, on_click: Any = None) -> rx.Component:
+    """A product's photo or video (or an upload), chosen (or let go) in one tap —
+    m-25143472 (P2=B): with its number (`choice_card_number`, `aria-pressed`); past the
+    cap the others are drawn off (`aria-disabled`, still focusable: the cap's words say
+    why); one already under the part shows «Ya está», drawn off too."""
+    numbers = S.clip_ref_numbers
+    chosen = numbers.contains(item["key"])
+    held = S.clip_ref_held.contains(item["key"])
     return rx.el.button(
-        _ref_thumb(
-            {"thumb": item["thumb"], "kind": S.clip_ref_kind},  # type: ignore[arg-type]
-            "56px",
+        rx.box(
+            _ref_thumb(
+                {"thumb": item["thumb"], "kind": S.clip_ref_kind},  # type: ignore[arg-type]
+                "56px",
+            ),
+            rx.cond(chosen, choice_card_number(numbers[item["key"]].to(str))),
+            position="relative",
         ),
         rx.text(item["name"], size="1", class_name="q-truncate"),
+        rx.cond(held, rx.text(refs_vm.ALREADY_HERE, size="1", color=T.TEXT_MUTED)),
         type="button",
-        class_name="q-ref-pick",
-        on_click=S.add_clip_ref_key(item["key"]),
+        class_name=rx.cond(chosen, "q-ref-pick q-choice-card--on", "q-ref-pick"),
+        on_click=on_click if on_click is not None else S.add_clip_ref_key(item["key"]),
+        aria_pressed=rx.cond(chosen, "true", "false"),
+        aria_disabled=rx.cond((~chosen & S.clip_ref_full) | held, "true", "false"),
         aria_label=rx.cond(
-            S.clip_ref_kind == "video",
-            refs_vm.PICK_LABEL["video"],
-            refs_vm.PICK_LABEL["photo"],
-        )
-        + ": "
-        + item["name"],
+            chosen,
+            item["name"]
+            + rx.cond(S.clip_ref_kind == "photo", ", elegida, número ", ", elegido, número ")
+            + numbers[item["key"]].to(str),
+            item["name"] + rx.cond(held, refs_vm.ALREADY_HERE_NAME, ""),
+        ),
     )
 
 
 def _ref_upload(kind: str) -> rx.Component:
+    """«De tu dispositivo»: several files at once, up to what still fits (UX review)."""
     return dropzone(
         rx.hstack(
             rx.icon("upload", size=T.ICON_SM, aria_hidden="true"),
-            rx.text(refs_vm.UPLOAD_LABELS[kind], size="2"),
+            rx.text(refs_vm.UPLOAD_MANY_LABELS[kind], size="2"),
             spacing="2",
             align="center",
         ),
         upload_id=REF_UPLOAD_ID,
         accept=dict(refs_vm.ACCEPT[kind]),
-        max_files=1,
+        max_files=S.clip_ref_upload_room,
         variant="compact",
-        multiple=False,
+        multiple=True,
         on_drop=S.handle_clip_ref_uploads(  # type: ignore[call-arg]
             rx.upload_files(upload_id=REF_UPLOAD_ID)
         ),
     )
 
 
-def _ref_tab() -> rx.Component:
-    """«Mostrar a la IA» (notas §9, UX review): where it goes and that it is not in the
-    video, «Foto · Video · Audio», then the two sources one under the other — «De tus
-    productos» with their pictures and «De tu teléfono» to upload (an audio only from the
-    phone). Without an AI part it only says why."""
-    products = rx.cond(
-        S.clip_ref_products.length() > 0,  # type: ignore[attr-defined]
-        rx.el.div(rx.foreach(S.clip_ref_products, _ref_pick), class_name="q-ref-picks"),
-        rx.text(S.clip_ref_products_none, size="1", color=T.TEXT_MUTED),
+def _ref_sound_picture(row: rx.Var) -> rx.Component:
+    """The video's cover (decorative: the row names it), else the film glyph."""
+    return rx.cond(
+        row["view"] != "",
+        rx.image(
+            src=BACKEND_BASE + row["view"],
+            alt="",
+            width="56px",
+            height="56px",
+            object_fit="cover",
+            border_radius=T.RADIUS_CONTROL,
+            flex="none",
+        ),
+        rx.box(
+            rx.icon("film", size=T.ICON_MD, aria_hidden="true"),
+            class_name="q-ref-thumb",
+            width="56px",
+            height="56px",
+        ),
     )
-    upload = rx.match(
-        S.clip_ref_kind,
-        ("video", _ref_upload("video")),
-        ("audio", _ref_upload("audio")),
-        _ref_upload("photo"),
+
+
+def _ref_sound_row(row: rx.Var, index: rx.Var) -> rx.Component:
+    """One video of «De tus publicaciones» in «Audio» (§2.6, mockup 01 C): its cover with
+    ▶ «Escuchar el sonido de …» (`clip_player`, small, WITH sound — its sound toggle is
+    hidden; one sound at a time) and, apart, the checkbox that chooses it — name,
+    «0:12 · Con sonido» («Sonando…» while it plays, by CSS) and the box with its number.
+    One without sound, with a problem or already under the part is drawn off
+    (`aria-disabled`, still focusable: its line says why, at full contrast). The
+    server's notice («La IA usa solo los primeros 15 segundos…») goes under the row,
+    tied to the checkbox (`aria-describedby`)."""
+    chosen = row["number"] != ""
+    note_id = "q-ref-sound-note-" + index.to(str)
+    return rx.el.li(
+        rx.hstack(
+            rx.box(
+                rx.cond(
+                    row["src"] != "",
+                    clip_player(
+                        _ref_sound_picture(row),
+                        src=BACKEND_BASE + row["src"],
+                        label=row["play"],
+                        pause_label=row["pause"],
+                        small=True,
+                        sound_on=True,
+                        key=row["key"],
+                        width="56px",
+                        height="56px",
+                    ),
+                    _ref_sound_picture(row),
+                ),
+                class_name="q-ref-sound__play",
+            ),
+            rx.el.button(
+                rx.vstack(
+                    rx.text(
+                        row["label"],
+                        size="2",
+                        weight="medium",
+                        class_name="q-truncate q-ref-sound__title",
+                    ),
+                    rx.text(
+                        row["line"],
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-nums q-ref-sound__line",
+                    ),
+                    # signed «Sonando…»: shown by CSS while its ▶ plays
+                    rx.text(
+                        refs_vm.SOUND_PLAYING,
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-ref-sound__playing",
+                    ),
+                    spacing="0",
+                    align_items="start",
+                    min_width="0",
+                    flex="1",
+                ),
+                rx.box(
+                    rx.cond(chosen, choice_card_number(row["number"])),
+                    class_name="q-ref-sound__box",
+                    aria_hidden="true",
+                ),
+                type="button",
+                role="checkbox",
+                aria_checked=rx.cond(chosen, "true", "false"),
+                aria_disabled=rx.cond(row["off"] == "1", "true", "false"),
+                aria_label=row["name"],
+                aria_describedby=rx.cond(row["notice"] != "", note_id, ""),
+                on_click=S.pick_clip_ref_sound(row["key"]),
+                class_name="q-ref-sound__pick",
+            ),
+            spacing="3",
+            align="center",
+            width="100%",
+        ),
+        rx.cond(
+            row["notice"] != "",
+            rx.text(
+                row["notice"],
+                id=note_id,
+                size="1",
+                color=T.TEXT_MUTED,
+                class_name="q-ref-sound__notice",
+            ),
+        ),
+        class_name="q-ref-sound",
+        custom_attrs={"data-off": row["off"]},
     )
+
+
+def _ref_sounds() -> rx.Component:
+    """«Audio» · «De tus publicaciones» (m-25143472 PR B, signed P3=B): the videos
+    created in Qualify with their sound. While the first list is read it says so; once
+    every video was measured, the empty state (screen 2 G); a list that cannot be read
+    offers «Probar de nuevo». «De tu dispositivo» stays one tap above."""
+    empty = S.clip_ref_sounds_empty
     return rx.vstack(
-        rx.text(S.clip_ref_where, size="2"),
+        clip_player_script(),
+        rx.match(
+            S.clip_ref_sounds_state,
+            (
+                "failed",
+                rx.vstack(
+                    rx.text(refs_vm.SOUNDS_FAILED, size="2", role="status"),
+                    rx.button(
+                        rx.icon("rotate-ccw", size=T.ICON_SM, aria_hidden="true"),
+                        refs_vm.SOUNDS_RETRY,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=S.retry_clip_ref_sounds,
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+            (
+                "ready",
+                rx.cond(
+                    empty["line"] != "",
+                    rx.vstack(
+                        rx.text(empty["line"], size="2"),
+                        rx.cond(
+                            empty["help"] != "",
+                            rx.text(empty["help"], size="1", color=T.TEXT_MUTED),
+                        ),
+                        spacing="1",
+                        align_items="start",
+                    ),
+                    rx.vstack(
+                        rx.el.ul(
+                            rx.foreach(S.clip_ref_sound_rows, _ref_sound_row),
+                            class_name="q-ref-sounds",
+                            aria_label=refs_vm.SOURCE_TITLES[refs_vm.SRC_PIECES],
+                        ),
+                        clip_player_notice(),
+                        rx.text(refs_vm.SOUNDS_NOTE, size="1", color=T.TEXT_MUTED),
+                        spacing="2",
+                        width="100%",
+                        align_items="start",
+                    ),
+                ),
+            ),
+            rx.text(refs_vm.SOUNDS_LOADING, size="1", color=T.TEXT_MUTED, role="status"),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _ref_source_body(source: str) -> rx.Component:
+    """One source's selector (m-25143472, §5): the Clip's own — «De tus publicaciones»
+    (`_clip_pieces_tab`, a carousel opens), «Tu Galería» (`gallery_tab`), «Inspiración»
+    (`_inspiration_search`, photo and video) and Pinterest (`pinterest_picker` with its
+    `_connect_hint`) —, each with the tracks' target of the kind shown."""
+    # the selectors live with the generator's drawer (it imports this module)
+    from .content_generator import _clip_pieces_tab, _inspiration_search  # noqa: PLC0415
+    from .gen_gallery_pick_page import gallery_tab  # noqa: PLC0415
+    from .pinterest_ui import pinterest_picker  # noqa: PLC0415
+
+    photo, video = refs_vm.PICK_TARGETS["photo"], refs_vm.PICK_TARGETS["video"]
+    if source == refs_vm.SRC_PRODUCTS:
+        return rx.cond(
+            S.clip_ref_products.length() > 0,  # type: ignore[attr-defined]
+            rx.el.div(
+                # one argument: `rx.foreach` would pass the index as `on_click`
+                rx.foreach(S.clip_ref_products, lambda item: _ref_pick(item)),
+                class_name="q-ref-picks",
+            ),
+            rx.text(S.clip_ref_products_none, size="1", color=T.TEXT_MUTED),
+        )
+    if source == refs_vm.SRC_PHONE:
+        return rx.vstack(
+            rx.cond(
+                S.clip_ref_kind == "photo",
+                rx.text(refs_vm.PHONE_EXAMPLE, size="1", color=T.TEXT_MUTED),
+            ),
+            rx.match(
+                S.clip_ref_kind,
+                ("video", _ref_upload("video")),
+                ("audio", _ref_upload("audio")),
+                _ref_upload("photo"),
+            ),
+            # UX review: what was uploaded shows here, chosen with its number
+            rx.cond(
+                S.clip_ref_phone_picks.length() > 0,  # type: ignore[attr-defined]
+                rx.el.div(
+                    rx.foreach(
+                        S.clip_ref_phone_picks,
+                        lambda item: _ref_pick(item, S.drop_clip_ref_pick(item["key"])),
+                    ),
+                    class_name="q-ref-picks",
+                ),
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        )
+    if source == refs_vm.SRC_PIECES:
+        # m-25143472 (PR B): in «Audio», the sound of each video created in Qualify
+        return rx.cond(S.clip_ref_kind == "audio", _ref_sounds(), _clip_pieces_tab(refs=True))
+    if source == refs_vm.SRC_GALLERY:
+        return rx.cond(
+            S.clip_ref_kind == "video",
+            gallery_tab(inline=video),
+            gallery_tab(inline=photo),
+        )
+    if source == refs_vm.SRC_STOCK:
+        return rx.vstack(
+            rx.cond(
+                S.clip_ref_kind == "video",
+                _inspiration_search(video, False),
+                _inspiration_search(photo, True),
+            ),
+            rx.link(
+                rx.cond(
+                    S.clip_ref_kind == "video", refs_vm.STOCK_CREDIT[1], refs_vm.STOCK_CREDIT[0]
+                ),
+                href=refs_vm.STOCK_CREDIT_URL,
+                is_external=True,
+                size="1",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        )
+    return pinterest_picker(photo)
+
+
+def _ref_source(row: dict[str, str]) -> rx.Component:
+    """One source of «¿De dónde?»: its header — a 56 px `<button>` with `aria-expanded`
+    (the Radix trigger) — names it and what it is for; its body mounts only open."""
+    source = row["value"]
+    # Inspiración and Pinterest only guide the AI: their icon in iris (§2.1, never alone:
+    # their line says it too)
+    icon = rx.box(
+        rx.icon(refs_vm.SOURCE_ICONS[source], size=T.ICON_MD, aria_hidden="true"),
+        class_name="q-ref-src-ic",
+        aria_hidden="true",
+        custom_attrs={"data-ai": "1"} if source in refs_vm.GUIDE_SOURCES else {},
+    )
+    header = rx.hstack(
+        icon,
+        rx.vstack(
+            rx.text(refs_vm.SOURCE_TITLES[source], size="2", weight="medium"),
+            rx.text(
+                S.clip_ref_source_lines[source].to(str),
+                size="1",
+                color=T.TEXT_MUTED,
+                text_align="left",
+            ),
+            spacing="0",
+            align_items="start",
+            min_width="0",
+        ),
+        spacing="3",
+        align="center",
+        min_height="56px",
+        width="100%",
+    )
+    return rx.cond(
+        S.clip_ref_sources_offered.contains(source),
+        rx.accordion.item(
+            header=header,
+            content=rx.cond(S.clip_ref_source == source, _ref_source_body(source), rx.fragment()),
+            value=source,
+            custom_attrs={"data-ref-source": source},
+        ),
+    )
+
+
+def _ref_foot() -> rx.Component:
+    """The tab's foot (§2.5), the side panel's fixed foot while «Mostrar a la IA» is open
+    (UX review: no «Listo» there — ✕ and Esc close the panel): the cap's amber words
+    (said only here), the line that says what is chosen and how much more fits
+    (`role="status"`), «Agregar N fotos» the whole width and, with Inspiración or
+    Pinterest chosen, that they only guide the AI."""
+    foot = S.clip_ref_foot
+    return rx.vstack(
+        rx.cond(foot["cap"] != "", callout(foot["cap"], "warn")),
+        rx.text(
+            foot["status"],
+            size="2",
+            role="status",
+            aria_live="polite",
+            class_name="q-nums",
+        ),
+        # m-25143472 (PR B, UX review option A): an audio's seconds of sound still free
+        # («Quedan 7,5 segundos de sonido.»); the status line above is what is read aloud
+        rx.cond(
+            foot["seconds"] != "",
+            rx.text(foot["seconds"], size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+        ),
+        rx.button(
+            rx.icon("plus", size=T.ICON_SM, aria_hidden="true"),
+            foot["button"],
+            type="button",
+            min_height="44px",
+            width="100%",
+            disabled=foot["off"] == "1",
+            on_click=S.add_clip_ref_pending,
+        ),
+        rx.cond(
+            foot["guide"] == "1",
+            rx.text(refs_vm.ONLY_AI_NOTE, size="1", color=T.TEXT_MUTED),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        class_name="q-ref-foot",
+    )
+
+
+def _ref_tab() -> rx.Component:
+    """«Mostrar a la IA» (m-25143472, signed 2026-11-30): where what is chosen goes and
+    that it is not in the video, «Foto · Video · Audio», then «¿De dónde?» — the kind's
+    sources as a list that opens one at a time (`rx.accordion`, single, collapsible; the
+    last one used opens by itself) — and the foot: choose several, «Agregar N fotos».
+    Without an AI part it only says why."""
+    return rx.vstack(
+        rx.cond(S.clip_ref_where_many != "", callout(S.clip_ref_where_many, "info")),
         rx.cond(
             S.clip_ref_can_add,
             rx.vstack(
@@ -1208,31 +1664,22 @@ def _ref_tab() -> rx.Component:
                     refs_vm.KIND_OPTIONS, S.clip_ref_kind, S.set_clip_ref_kind, refs_vm.KIND_LABEL
                 ),
                 rx.cond(
-                    S.clip_ref_kind != "audio",
-                    rx.vstack(
-                        rx.text(refs_vm.FROM_PRODUCTS, size="2", weight="bold", as_="div"),
-                        products,
-                        spacing="2",
-                        width="100%",
-                        align_items="start",
-                    ),
+                    S.clip_ref_tab_note != "",
+                    rx.text(S.clip_ref_tab_note, size="1", color=T.TEXT_MUTED, role="status"),
                 ),
-                rx.vstack(
-                    rx.text(refs_vm.FROM_PHONE, size="2", weight="bold", as_="div"),
-                    rx.cond(
-                        S.clip_ref_kind == "audio",
-                        rx.text(refs_vm.NO_PRODUCT_MEDIA["audio"], size="1", color=T.TEXT_MUTED),
-                        rx.cond(
-                            S.clip_ref_kind == "photo",
-                            rx.text(refs_vm.PHONE_EXAMPLE, size="1", color=T.TEXT_MUTED),
-                        ),
-                    ),
-                    upload,
-                    spacing="2",
+                rx.text(refs_vm.SOURCES_LABEL, size="2", weight="bold", as_="div"),
+                rx.accordion.root(
+                    *(_ref_source({"value": s}) for s in refs_vm.SOURCES),
+                    type="single",
+                    collapsible=True,
+                    value=S.clip_ref_source,
+                    on_value_change=S.set_clip_ref_source,
+                    # ghost: the list's material is `.q-ref-sources`'s (qualify-creative.css)
+                    variant="ghost",
                     width="100%",
-                    align_items="start",
+                    class_name="q-ref-sources",
                 ),
-                spacing="4",
+                spacing="3",
                 width="100%",
                 align_items="start",
             ),
@@ -1483,6 +1930,122 @@ def _ai_actions() -> rx.Component:
     )
 
 
+def _trim_why_id(action: str) -> str:
+    return f"q-ai-trim-why-{action.replace('_', '-')}"
+
+
+def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> rx.Component:
+    """One of the created part's trim buttons: off with its reason (focusable,
+    `aria-disabled`, the reason below it, linked with `aria-describedby`) — a press on it
+    does nothing. Its name says which way it moves, for a screen reader."""
+    return rx.button(
+        label,
+        type="button",
+        variant="soft",
+        color_scheme="gray",
+        class_name=rx.cond(off != "", "q-tl-actions__btn q-button-off", "q-tl-actions__btn"),
+        on_click=S.nudge_clip_ai_trim(action),
+        aria_label=ai_vm.TRIM_BUTTON_NAMES[action],
+        aria_disabled=rx.cond(off != "", "true", "false"),
+        aria_describedby=rx.cond(off != "", why_id, ""),
+    )
+
+
+def _trim_why(action: str, off: rx.Var, same_as: rx.Var | None = None) -> rx.Component:
+    """The reason a button is off, in words under its row (and what its `aria-describedby`
+    points at). Said once when both buttons of the row have the same one."""
+    shown = off != ""
+    if same_as is not None:
+        shown = shown & (off != same_as)
+    return rx.text(
+        off,
+        size="1",
+        id=_trim_why_id(action),
+        class_name="q-choice-reason",
+        display=rx.cond(shown, "block", "none"),
+    )
+
+
+def _trim_row(
+    key: str,
+    label: str,
+    value: rx.Var,
+    left: tuple[str, str, rx.Var],
+    right: tuple[str, str, rx.Var],
+) -> rx.Component:
+    """«Correr  De 0:01 a 0:03  [← ½ s] [½ s →]» (the `_nudge_row` pattern of the timeline's
+    panel): the value beside its two buttons, the group named for a screen reader, and under
+    it why a button is off (its `aria-describedby`)."""
+    left_id, right_id = _trim_why_id(left[1]), _trim_why_id(right[1])
+    return rx.vstack(
+        rx.el.div(
+            rx.text(label, size="2", weight="bold"),
+            rx.text(value, size="2", weight="medium", class_name="q-tl-panel__label q-nums"),
+            _trim_button(left[0], left[1], left[2], left_id),
+            _trim_button(
+                right[0], right[1], right[2], rx.cond(right[2] == left[2], left_id, right_id)
+            ),
+            class_name="q-tl-panel__row",
+            role="group",
+            aria_label=ai_vm.TRIM_GROUP_NAMES[key],
+        ),
+        _trim_why(left[1], left[2]),
+        _trim_why(right[1], right[2], same_as=left[2]),
+        spacing="1",
+        align_items="start",
+        width="100%",
+    )
+
+
+def _ai_trim() -> rx.Component:
+    """m-25205615 (D9, PR 2; T8, T10, T12): the panel of a part already created — «Qué parte
+    del video usar» (where its stretch sits inside what was made; what is left out hatched),
+    «Correr» (slide it, the only way on a phone), «Empieza» and «Termina» (½ s each) and that
+    trimming is free. The bars and the centre of the block do the same on the track."""
+    trim = S.clip_ai_trim_panel
+    return rx.vstack(
+        rx.text(trim["label"], size="2", weight="bold", as_="div"),
+        rx.box(
+            rx.box(
+                class_name="q-ai-trim__use",
+                style={"left": trim["left"], "width": trim["width"]},
+            ),
+            class_name="q-ai-trim__strip",
+            role="img",
+            aria_label=trim["use"],
+        ),
+        rx.text(trim["hatch"], size="1", color=T.TEXT_MUTED),
+        rx.text(trim["use"], size="3", weight="bold", class_name="q-nums"),
+        _trim_row(
+            "slide",
+            ai_vm.SLIDE_LABEL,
+            trim["slide_value"],
+            (ai_vm.SLIDE_BACK_LABEL, "slide_back", trim["slide_back_off"]),
+            (ai_vm.SLIDE_FORWARD_LABEL, "slide_forward", trim["slide_forward_off"]),
+        ),
+        _trim_row(
+            "start",
+            ai_vm.START_LABEL,
+            trim["start_value"],
+            (ai_vm.LESS_LABEL, "start_less", trim["start_less_off"]),
+            (ai_vm.MORE_LABEL, "start_more", trim["start_more_off"]),
+        ),
+        _trim_row(
+            "end",
+            ai_vm.END_LABEL,
+            trim["end_value"],
+            (ai_vm.LESS_LABEL, "end_less", trim["end_less_off"]),
+            (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
+        ),
+        rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
+        rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-ai-trim": trim["label"]},
+    )
+
+
 def _ai_part() -> rx.Component:
     """ED-07 (m-25026638): the chosen «parte con IA»'s panel (design 02): «Sin crear ·
     gratis hasta «Crear»», «¿Qué pasa en esta parte?», m-25142725's «Lo que la IA mira
@@ -1491,22 +2054,212 @@ def _ai_part() -> rx.Component:
     hacemos?» and its actions. No «Velocidad», «Girar» nor «Cortar»: an AI part goes at
     ×1 (contract §2)."""
     row = S.clip_ai_chosen
+    made = S.clip_ai_trim_panel["label"] != ""
     return rx.cond(
         row["id"] != "",
         rx.vstack(
             # ED-06 (design D6): the whole video's context first, folded to its line
             _whole_video(),
-            rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
-            # ux review: what happens first, then what it looks at and its seconds
+            rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
+            # ux review: what happens first, then what it looks at and its seconds; once it
+            # is created (m-25205615, PR 2) its stretch is trimmed instead
             _ai_description(),
             _ai_refs_box(),
-            _ai_seconds(),
+            rx.cond(made, _ai_trim(), _ai_seconds()),
             _ai_mode(),
             _ai_actions(),
             spacing="4",
             width="100%",
             align_items="start",
             custom_attrs={"data-ai-panel": row["id"]},
+        ),
+    )
+
+
+_AVATAR_FIT_ID = "q-avatar-script-fit"
+_AVATAR_PROMPT_ID = "q-avatar-prompt"
+_AVATAR_STEP_WHY_ID = "q-avatar-step-why"
+
+
+def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
+    """«− 1 s» / «+ 1 s» of the avatar's time to speak (the pattern of `_ai_step`)."""
+    return rx.button(
+        label,
+        type="button",
+        variant="surface",
+        min_height="44px",
+        min_width="44px",
+        on_click=S.step_clip_avatar_seconds(delta),
+        aria_disabled=rx.cond(off != "", "true", "false"),
+        aria_describedby=rx.cond(off != "", _AVATAR_STEP_WHY_ID, ""),
+        class_name=rx.cond(off != "", "q-button-off", ""),
+    )
+
+
+def _avatar_who(row: rx.Var) -> rx.Component:
+    """«¿Quién habla?»: the kind (both when both switches are on), what the chosen one is
+    under it, and — for the animated one — the brand's avatar as a fixed line, or the way to
+    make one. A presenter is described in its own field. Never «sube la imagen»."""
+    return rx.vstack(
+        rx.text(avatar_vm.QUESTION, size="2", weight="bold", as_="div"),
+        rx.cond(
+            row["both_kinds"] == "1",
+            rx.hstack(
+                rx.foreach(
+                    S.clip_avatar_kind_rows,
+                    lambda kind: rx.button(
+                        kind["label"],
+                        type="button",
+                        size="2",
+                        min_height="44px",
+                        variant=rx.cond(kind["chosen"] == "1", "solid", "surface"),
+                        aria_pressed=rx.cond(kind["chosen"] == "1", "true", "false"),
+                        on_click=S.set_clip_avatar_field(row["id"], "kind", kind["kind"]),
+                    ),
+                ),
+                spacing="2",
+                wrap="wrap",
+            ),
+            rx.text(row["kind_label"], size="2"),
+        ),
+        rx.text(row["kind_help"], size="1", color=T.TEXT_MUTED),
+        rx.cond(
+            row["presenter"] == "1",
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.PROMPT_LABEL,
+                    html_for=_AVATAR_PROMPT_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                rx.text_area(
+                    default_value=row["prompt"],
+                    key=row["key"] + "-prompt",
+                    placeholder=avatar_vm.PROMPT_HELP,
+                    on_blur=lambda value: S.set_clip_avatar_field(row["id"], "prompt", value),
+                    id=_AVATAR_PROMPT_ID,
+                    width="100%",
+                    min_height="4rem",
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.cond(
+                row["brand_ready"] == "1",
+                rx.hstack(
+                    media_thumb("", round=True, icon="user-round", size="40px", icon_size=20),
+                    rx.text(avatar_vm.BRAND_LINE, size="2"),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.vstack(
+                    rx.text(avatar_vm.NO_BRAND_LINE, size="2"),
+                    rx.button(
+                        avatar_vm.GO_BRAND_LABEL,
+                        type="button",
+                        variant="surface",
+                        min_height="44px",
+                        on_click=rx.redirect(BRAND_KIT_PATH),
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+            ),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _avatar_panel() -> rx.Component:
+    """m-25112921 (PR A): the chosen avatar's panel — what it says, how much fits in its
+    seconds (its two bars on the track change them), the warning when the text lasts longer
+    (and «Crear» waits), who speaks, and «Se crea al tocar «Crear»»."""
+    row = S.clip_avatar_chosen
+    return rx.cond(
+        row["id"] != "",
+        rx.vstack(
+            rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+            # 1 · ¿Quién habla?, with what the chosen kind is under it
+            _avatar_who(row),
+            # 2 · ¿Qué dice?
+            rx.vstack(
+                rx.el.label(
+                    avatar_vm.SCRIPT_LABEL,
+                    html_for=avatar_vm.SCRIPT_FIELD_ID,
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+                ),
+                # uncontrolled, as the AI part's description: the echo never overwrites typing
+                rx.text_area(
+                    default_value=row["script"],
+                    key=row["key"],
+                    placeholder=avatar_vm.SCRIPT_EXAMPLE,
+                    on_change=lambda value: S.set_clip_avatar_script(row["id"], value).debounce(
+                        _AI_DESCRIPTION_DEBOUNCE_MS
+                    ),
+                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
+                    id=avatar_vm.SCRIPT_FIELD_ID,
+                    width="100%",
+                    min_height="5rem",
+                    aria_describedby=_AVATAR_FIT_ID,
+                ),
+                rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(row["used"] != "", rx.text(row["used"], size="1", color=T.TEXT_MUTED)),
+                rx.cond(
+                    row["long"] != "",
+                    rx.vstack(
+                        callout(row["long"], "warn"),
+                        rx.cond(
+                            row["give"] != "",
+                            rx.button(
+                                row["give_label"],
+                                type="button",
+                                variant="surface",
+                                min_height="44px",
+                                on_click=S.give_clip_avatar_seconds,
+                            ),
+                        ),
+                        spacing="2",
+                        align_items="start",
+                        width="100%",
+                    ),
+                ),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            # 3 · Tiempo para que hable
+            rx.vstack(
+                rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold", as_="div"),
+                rx.hstack(
+                    _avatar_step("− 1 s", -1, row["minus_off"]),
+                    rx.text(
+                        row["seconds_text"],
+                        size="3",
+                        weight="bold",
+                        class_name="q-nums",
+                        min_width="3rem",
+                        text_align="center",
+                    ),
+                    _avatar_step("+ 1 s", 1, row["plus_off"]),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.cond(
+                    row["step_why"] != "",
+                    rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
+                ),
+                rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+            rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
+            spacing="4",
+            width="100%",
+            align_items="start",
+            custom_attrs={"data-avatar-panel": row["id"]},
         ),
     )
 
@@ -1518,11 +2271,13 @@ def _block_extra() -> rx.Component:
     ref = _ref_panel()
     return rx.match(
         row["kind"],
-        ("photo", rx.fragment(_photo_block(), _use_as_ref())),
+        ("photo", rx.fragment(_not_for_video_panel(), _photo_block(), _use_as_ref())),
         (ai_vm.TL_KIND, _ai_part()),
+        (avatar_vm.KIND, _avatar_panel()),
         (
             "video",
             rx.fragment(
+                _not_for_video_panel(),  # m-25143472
                 rx.cond(
                     row["own"] == "1",
                     _own_video(),
@@ -1693,27 +2448,33 @@ def _flow_drawer(media_body: rx.Component) -> rx.Component:
         on_open_change=S.set_clip_flow_drawer_open,
         title=vm.FLOW_PANEL_TITLE,
         icon="plus",
-        footer=rx.el.div(
-            # what the video holds, at the foot where the eye is: a pick from any source
-            # («Inspiración» too, which is never a block of the timeline) shows here
-            rx.text(
-                rx.cond(S.clip_tl_flow == vm.FLOW_MEDIA, S.clip_refs_summary, ""),
-                size="2",
-                weight="medium",
-                role="status",
-                aria_live="polite",
-                class_name="q-nums",
-                flex="1",
-                min_width="0",
+        # m-25143472 (UX review): «Mostrar a la IA»'s own foot, fixed — «Agregar N fotos»
+        # is its only action (no «Listo»: ✕ and Esc close the panel)
+        footer=rx.cond(
+            (S.clip_tl_flow == vm.FLOW_REF) & S.clip_ref_can_add,
+            rx.el.div(_ref_foot(), class_name="q-tl-panel__done", width="100%"),
+            rx.el.div(
+                # what the video holds, at the foot where the eye is: a pick from any
+                # source («Inspiración» too, which is never a block of the timeline)
+                rx.text(
+                    rx.cond(S.clip_tl_flow == vm.FLOW_MEDIA, S.clip_refs_summary, ""),
+                    size="2",
+                    weight="medium",
+                    role="status",
+                    aria_live="polite",
+                    class_name="q-nums",
+                    flex="1",
+                    min_width="0",
+                ),
+                rx.button(
+                    tl_vm.DONE_LABEL,
+                    type="button",
+                    on_click=S.done_clip_block,
+                    class_name="q-tl-actions__btn",
+                ),
+                class_name="q-tl-panel__done",
+                style={"alignItems": "center", "gap": "0.75rem"},
             ),
-            rx.button(
-                tl_vm.DONE_LABEL,
-                type="button",
-                on_click=S.done_clip_block,
-                class_name="q-tl-actions__btn",
-            ),
-            class_name="q-tl-panel__done",
-            style={"alignItems": "center", "gap": "0.75rem"},
         ),
         on_close_auto_focus=rx.call_script(FLOW_FOCUS_SCRIPT).prevent_default,
     )
@@ -1765,13 +2526,30 @@ def _timeline_body() -> rx.Component:
     # EF-20 decision A: the Clip's placement advice is read with the timeline (only when
     # due: once per Clip, `load_clip_placement`), so «+ Texto» already knows where the
     # product shows and puts the new text where it does not cover it
-    reader = rx.box(display="none", key=S.clip_placement_videos, on_mount=S.load_clip_placement)
+    # m-25362402: each key has its own prefix — both are "" with no videos, and two
+    # sibling boxes with the same key make React warn about duplicate children
+    reader = rx.box(
+        display="none",
+        key=PLACEMENT_KEY_PREFIX + S.clip_placement_videos,
+        on_mount=S.load_clip_placement,
+    )
     # ED-11b: the frame strips' reader, mounted again when the Clip's videos change
-    strips = rx.box(display="none", key=S.clip_strip_videos, on_mount=S.watch_clip_frame_strips)
+    strips = rx.box(
+        display="none",
+        key=STRIPS_KEY_PREFIX + S.clip_strip_videos,
+        on_mount=S.watch_clip_frame_strips,
+    )
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
-    return rx.fragment(_timeline_layout(), reader, strips, tenant)
+    # m-25188444: the reels the AI parts come from, read once each on the server (never
+    # in a var), mounted again when the parts come from other reels
+    guides = rx.box(
+        display="none",
+        key=GUIDE_KEY_PREFIX + S.clip_ai_guide_key,
+        on_mount=S.load_clip_ai_guides,
+    )
+    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
 
 
 def _timeline_layout() -> rx.Component:
@@ -1821,7 +2599,7 @@ def _tracks() -> rx.Component:
         joins=S.clip_tl_joins,
         on_join=S.open_clip_join,
         # ED-07: a «parte con IA» is drawn while the state says the switch is on
-        ai_on=S.clip_ai_on,
+        ai_on=S.clip_seconds_bars_on,  # AI parts or avatars: both draw seconds bars
         # m-25142725: the reference tracks, only while the Clip has AI parts
         refs={
             "shown": S.clip_ref_shown,
@@ -1830,6 +2608,16 @@ def _tracks() -> rx.Component:
             "folded": S.clip_ref_folded,
             "columns": S.clip_ref_columns,
             "on_add": S.open_clip_refs_folded,
+            # m-25142725 (plegar, Deivid 2026-11-30): the header «Ver menos» unfolded; one
+            # short row per AI part, as long as the part, folded
+            "has_refs": S.clip_ref_has_refs,
+            "collapsed": S.clip_refs_collapsed,
+            "fold_rows": S.clip_ref_fold_rows,
+            "fold_bubbles": S.clip_ref_fold_bubbles,
+            "on_toggle": S.toggle_clip_refs,
+            # despliegue por parte (Deivid 2026-11-30): each short row unfolds / folds its part
+            "on_part": S.toggle_clip_ref_part,
+            "lanes_hidden": S.clip_refs_lanes_hidden,
         },
     )
 
@@ -1848,12 +2636,15 @@ def _actions() -> rx.Component:
             ai_vm.ADD_KEY: S.clip_ai_add_off,  # ED-07: 8 blocks, 6 AI parts or 60 s
             # m-25142725: «Mostrar a la IA» off without an AI part (signed)
             vm.FLOW_REF: S.clip_ref_add_off,
+            # m-25112921: «Avatar» — «Próximamente» with its switches off, else why not
+            avatar_vm.KIND: S.clip_avatar_add_off,
         },
+        add_soon={avatar_vm.KIND: S.clip_avatar_soon},
         # ED-07: «Parte con IA», drawn only while the state says the switch is on
         # (`clip_ai_on`, read on the server — as `clip_editor_shown` for the editor)
         # m-25142725: «Mostrar a la IA» after it, also behind the switch
         add_options=(
-            *ai_vm.add_options(tl_vm.ADD_OPTIONS, on=True),
+            *ai_vm.add_options((*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD), on=True),
             (vm.FLOW_REF, refs_vm.ADD_ICON, refs_vm.ADD_LABEL),
         ),
         add_shown={ai_vm.ADD_KEY: S.clip_ai_on, vm.FLOW_REF: S.clip_ai_on},
@@ -1868,7 +2659,23 @@ def _problem() -> rx.Component:
     words, tone = S.clip_edit_problem[0], S.clip_edit_problem[1]
     return rx.cond(
         words != "",
-        rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+        rx.vstack(
+            rx.cond(tone == "info", callout(words, "info"), callout(words, "warn")),
+            # m-25112921: a reason about one avatar: tapping chooses that block
+            rx.cond(
+                S.clip_avatar_problem_uid != "",
+                rx.button(
+                    avatar_vm.GO_TO_AVATAR_LABEL,
+                    type="button",
+                    variant="surface",
+                    min_height="44px",
+                    on_click=S.choose_clip_avatar(S.clip_avatar_problem_uid),
+                ),
+            ),
+            spacing="2",
+            align_items="start",
+            width="100%",
+        ),
     )
 
 
@@ -1905,8 +2712,17 @@ def arma_tu_video(media_body: rx.Component, general: rx.Component | None = None)
                 else []
             ),
             # m-25142725: a card under the line for each AI part over its cap
-            rx.foreach(S.clip_ref_cards, lambda card: callout(card, "warn")),
+            # (plegar, signed mockup 04): with its way to the part, which unfolds the group
+            rx.foreach(S.clip_ref_card_rows, _ref_card),
+            # m-25143472 (P9=A): a card for each block that only guides the AI
+            rx.foreach(S.clip_nfv_cards, _not_for_video_card),
             _problem(),
+            # m-25205615 (PR 2): a trim the server did not keep, naming the part, here — where
+            # the owner is when he left the part before the save failed
+            rx.cond(
+                S.clip_ai_trim_alert != "",
+                callout(S.clip_ai_trim_alert, "warn"),
+            ),
             rx.text(vm.PREVIEW_FREE, size="1", color=T.TEXT_MUTED),
             # m-25114465 (ux review): how to find the joins, until the first one; and,
             # with any join that is not «Corte», that the video takes longer — the line

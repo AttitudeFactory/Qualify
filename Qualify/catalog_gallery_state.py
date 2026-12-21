@@ -38,7 +38,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import reflex as rx
 from sqlalchemy.exc import SQLAlchemyError
@@ -55,13 +55,19 @@ from .catalog_gallery_provider import (
     load_gallery,
     remove_media,
     retry_cut,
+    save_details,
     stage_upload,
 )
 from .catalog_gallery_vm import (
     CUT_LEAVE_OK,
     CUT_LEAVE_OK_ONE,
     CUT_STAGES,
+    DETAIL_GONE,
+    DETAIL_SAVED,
     GALLERY_FULL_TEXT,
+    MAX_DESCRIPTION_CHARS,
+    MAX_TAGS,
+    MAX_TITLE_CHARS,
     MAX_WAITING_VIDEOS,
     SAVE_FAILED_TEXT,
     UPLOAD_CUT_TEXT,
@@ -70,7 +76,9 @@ from .catalog_gallery_vm import (
     CutCardVM,
     GalleryItemVM,
     OutcomeRow,
+    add_tags,
     count_videos,
+    counter,
     cut_steps,
     cut_title,
     more_label,
@@ -82,6 +90,7 @@ from .catalog_gallery_vm import (
 )
 from .catalog_vm import too_much_at_once, too_much_text
 from .creative_provider import default_brand_id
+from .process_token import PROCESS
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -104,7 +113,7 @@ _REMOVED = "Listo, lo quitamos de tu Galería."
 #: This process. The tab's state outlives the process (it is saved between events): an
 #: «uploading», «busy» or «watching» flag written by another process (before a deploy, a
 #: restart or a crash) belongs to work that died with it, and `arrive` clears it.
-_PROCESS = uuid4().hex
+_PROCESS = PROCESS
 
 
 class CatalogGalleryState(rx.State):
@@ -149,6 +158,19 @@ class CatalogGalleryState(rx.State):
     #: «Quitar» asks first: the medium waiting for «Sí, quitar» ("" = no dialog).
     remove_id: str = ""
     busy: bool = False
+
+    #: m-25264112: the detail sheet — the medium shown ("" = closed), from the bottom
+    #: on a phone, and the form as the owner edits it until «Guardar».
+    detail_id: str = ""
+    detail_bottom: bool = False
+    draft_title: str = ""
+    draft_description: str = ""
+    draft_tags: list[str] = []
+    tag_input: str = ""
+    #: Why a typed tag was refused (by the tags box) / why «Guardar» failed (by it).
+    tag_error: str = ""
+    detail_error: str = ""
+    detail_saving: bool = False
 
     _brand_id: str = ""
     #: The section is on screen (between `arrive` and `leave`): `watch` runs only then.
@@ -236,6 +258,49 @@ class CatalogGalleryState(rx.State):
     def panel_thumbs(self) -> list[str]:
         card = self._panel_card()
         return card.part_thumbs if card is not None else []
+
+    # -- the detail sheet (m-25264112) -----------------------------------------------------
+
+    @rx.var
+    def detail_open(self) -> bool:
+        return self._item(self.detail_id) is not None
+
+    @rx.var
+    def detail_is_video(self) -> bool:
+        item = self._item(self.detail_id)
+        return item is not None and item.media_type == "video"
+
+    @rx.var
+    def detail_thumb(self) -> str:
+        item = self._item(self.detail_id)
+        return item.thumb_url if item is not None else ""
+
+    @rx.var
+    def detail_video(self) -> str:
+        item = self._item(self.detail_id)
+        return item.video_url if item is not None else ""
+
+    @rx.var
+    def detail_label(self) -> str:
+        item = self._item(self.detail_id)
+        return item.label if item is not None else ""
+
+    @rx.var
+    def detail_facts(self) -> str:
+        item = self._item(self.detail_id)
+        return item.facts if item is not None else ""
+
+    @rx.var
+    def title_count(self) -> str:
+        return counter(self.draft_title, MAX_TITLE_CHARS)
+
+    @rx.var
+    def description_count(self) -> str:
+        return counter(self.draft_description, MAX_DESCRIPTION_CHARS)
+
+    @rx.var
+    def tags_count(self) -> str:
+        return counter(self.draft_tags, MAX_TAGS)
 
     def _item(self, media_id: str) -> GalleryItemVM | None:
         if not media_id:
@@ -326,6 +391,7 @@ class CatalogGalleryState(rx.State):
             self.uploading = False
             self.busy = False
             self.retrying = False
+            self.detail_saving = False
             self._watching = False
             self._process = _PROCESS
         if not self.uploading and not stale:
@@ -680,6 +746,109 @@ class CatalogGalleryState(rx.State):
         finally:
             async with self:
                 self.busy = False
+
+    @rx.event
+    def open_detail(self, media_id: str, bottom: bool = False) -> None:
+        """A tap on a photo or its name: the sheet with what the owner wrote, from the
+        bottom when `bottom` (the browser's `PHONE_MEDIA` answer)."""
+        item = self._item(str(media_id))
+        if item is None or item.state != "ready" or self.detail_saving:
+            return
+        self.detail_id = item.media_id
+        self.detail_bottom = bool(bottom)
+        self.draft_title = item.title
+        self.draft_description = item.description
+        self.draft_tags = list(item.tags)
+        self.tag_input = ""
+        self.tag_error = ""
+        self.detail_error = ""
+
+    @rx.event
+    def set_detail_open(self, value: bool) -> None:
+        """Esc, the backdrop, «Cerrar» or «Cancelar»: nothing is saved."""
+        if not value and not self.detail_saving:
+            self.detail_id = ""
+
+    @rx.event
+    def set_draft_title(self, value: str) -> None:
+        self.draft_title = str(value)
+
+    @rx.event
+    def set_draft_description(self, value: str) -> None:
+        self.draft_description = str(value)
+
+    @rx.event
+    def set_tag_input(self, value: str) -> None:
+        self.tag_input = str(value)
+        self.tag_error = ""
+
+    @rx.event
+    def add_tag(self, _event: Any = None) -> None:
+        """«+», Enter or leaving the box (`pill_editor`; the form's data or the blur's
+        value is ignored): the typed tag joins the list, or the service's reason."""
+        if not self.tag_input.strip():
+            return
+        tags, error = add_tags(self.draft_tags, self.tag_input)
+        self.tag_error = error
+        if not error:
+            self.draft_tags = tags
+            self.tag_input = ""
+
+    @rx.event
+    def remove_tag(self, index: int) -> None:
+        """The ✕ of a tag (`pill_editor` sends its index): gone at once, kept until
+        «Guardar» like the rest of the form."""
+        i = int(index)
+        if 0 <= i < len(self.draft_tags):
+            self.draft_tags = [t for n, t in enumerate(self.draft_tags) if n != i]
+        self.tag_error = ""
+
+    @rx.event(background=True)
+    async def save_detail(self) -> AsyncIterator[rx.event.EventSpec]:
+        """«Guardar»: the three as one form (a tag still in the box goes too); the
+        service's sentence stays on the sheet when it refuses, else the sheet closes."""
+        async with self:
+            if self.detail_saving or not self.detail_id:
+                return
+            tags, error = add_tags(self.draft_tags, self.tag_input)
+            if error:
+                self.tag_error = error
+                return
+            self.detail_saving = True
+            self._process = _PROCESS
+            self.detail_error = ""
+            media_id = self.detail_id
+            title, description = self.draft_title, self.draft_description
+        try:
+            ids = await self._session_ids()
+            if ids is None:
+                return
+            tenant_id, brand_id = ids
+            try:
+                await asyncio.to_thread(
+                    save_details, tenant_id, UUID(media_id), title, description, tags
+                )
+            except CatalogError as exc:  # over a limit: the service's own sentence
+                async with self:
+                    self.detail_error = str(exc.args[0]) if exc.args else SAVE_FAILED_TEXT
+                return
+            except KeyError:  # removed meanwhile (another tab)
+                async with self:
+                    self.detail_error = DETAIL_GONE
+                return
+            except (SQLAlchemyError, ValueError) as exc:
+                logger.error("gallery details save failed: %s", type(exc).__name__)
+                async with self:
+                    self.detail_error = SAVE_FAILED_TEXT
+                return
+            await self._read(tenant_id, brand_id)
+            async with self:
+                self.detail_id = ""
+                self.tag_input = ""
+            yield rx.toast.success(DETAIL_SAVED, duration=_TOAST_MS)
+        finally:
+            async with self:
+                self.detail_saving = False
 
     @rx.event(background=True)
     async def dismiss(self, job_id: str) -> None:

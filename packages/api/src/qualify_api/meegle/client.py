@@ -29,6 +29,7 @@ Paths (`docs/plan-altas-meegle.md` §1, verified against the Go SDK):
     POST /open_api/{project_key}/work_item/{type}/query                query
     POST /open_api/{project_key}/field/all                             fields_meta
     POST /open_api/projects/detail                                     space_simple_name
+    POST /open_api/{project_key}/work_item/create                      create_workitem
 """
 
 from __future__ import annotations
@@ -224,6 +225,31 @@ class MeegleClient:
             ]
         }
         self._call("PUT", self._item_path(work_item_id), json=body, what="update_fields")
+
+    def create_workitem(
+        self,
+        *,
+        work_item_type: str,
+        template_id: int,
+        name: str,
+        field_value_pairs: list[dict[str, Any]],
+    ) -> int:
+        """Create one item (the Lark ticket bot, m-25369456); Meegle answers its id."""
+        s = self._settings
+        data = self._call(
+            "POST",
+            f"/open_api/{s.project_key}/work_item/create",
+            json={
+                "work_item_type_key": work_item_type,
+                "template_id": template_id,
+                "name": name,
+                "field_value_pairs": field_value_pairs,
+            },
+            what="create_workitem",
+        )
+        if not isinstance(data, int) or isinstance(data, bool):
+            raise MeegleApiError("create answered no work item id")
+        return data
 
     def operate_node(
         self,

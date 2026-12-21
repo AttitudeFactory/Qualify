@@ -25,11 +25,12 @@ import reflex as rx
 
 from .creators_access import CreatorsAccessState
 from .creators_page import (
-    TOUCH_MIN,
     action_callout,
     back_link,
     creator_avatar,
     help_popover,
+    session_lost,
+    soon_body,
     stale_badge,
     toned_callout,
 )
@@ -37,6 +38,7 @@ from .creators_state import CreatorSheetState
 from .creators_vm import (
     ARCHIVE,
     ARCHIVE_CONFIRM,
+    BACK_TO_LIST,
     CANCEL,
     COMPARE_WITH_OTHER,
     FLOW_RATE,
@@ -55,6 +57,7 @@ from .creators_vm import (
     RATE_TITLE,
     REVIEW_ANOTHER,
     SHEET_COAUTHORS,
+    SHEET_GONE,
     SHEET_PAID,
     SHEET_STANDOUT,
     SHEET_TOP,
@@ -66,8 +69,8 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
-    card,
     drawer,
     empty_state,
     loading_spinner,
@@ -75,8 +78,9 @@ from .ui import (
     mono,
     page_body,
     page_header,
+    retry_callout,
     section,
-    skeleton_card,
+    skeleton_grid,
     skeleton_rows,
     stat_card,
     tag,
@@ -141,7 +145,7 @@ def _reel_row(r: rx.Var[ReelVM]) -> rx.Component:
             spacing="3",
             align="center",
             width="100%",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
         ),
         href=r.url,
         is_external=True,
@@ -214,7 +218,7 @@ def _update_button() -> rx.Component:
         S.update_label,
         variant="soft",
         size="3",
-        min_height=TOUCH_MIN,
+        min_height=T.TAP,
         loading=S.refreshing,
         on_click=S.refresh,
     )
@@ -338,32 +342,29 @@ def _coauthors_section() -> rx.Component:
     )
 
 
-def _foot() -> rx.Component:
+def _foot(solid: bool = True) -> rx.Component:
+    """The next step after a sheet; ``solid=False`` where the screen already has its one
+    solid button («Revisar ahora» on a creator never read)."""
     sheet = S.sheet
+    big = {"size": "3", "min_height": T.TAP, "width": "100%", "max_width": "26rem"}
+    if not solid:
+        big["variant"] = "soft"
     return rx.vstack(
         rx.cond(sheet.trust != "", rx.text(sheet.trust, size="1", color=T.TEXT_MUTED)),
         rx.cond(sheet.hidden_note != "", rx.text(sheet.hidden_note, size="1", color=T.TEXT_MUTED)),
         rx.cond(
             S.primary_compare,
-            rx.link(
-                rx.button(COMPARE_WITH_OTHER, size="3", min_height=TOUCH_MIN, width="100%"),
-                href=S.compare_href,
-                width="100%",
-                max_width="26rem",
-            ),
-            rx.link(
-                rx.button(REVIEW_ANOTHER, size="3", min_height=TOUCH_MIN, width="100%"),
-                href="/creadores?flujo=agregar&paso=1",
-                width="100%",
-                max_width="26rem",
-            ),
+            button_link(COMPARE_WITH_OTHER, href=S.compare_href, **big),
+            button_link(REVIEW_ANOTHER, href="/creadores?flujo=agregar&paso=1", **big),
         ),
         rx.button(
+            # outline, not ghost: a grey ghost read as a loose heading (UX review, m-25249767)
+            rx.icon("trash-2", size=16),
             ARCHIVE,
-            variant="ghost",
+            variant="outline",
             color_scheme="gray",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.ask_archive,
         ),
         spacing="3",
@@ -372,7 +373,7 @@ def _foot() -> rx.Component:
 
 
 def _archive_dialog() -> rx.Component:
-    big = {"size": "3", "min_height": TOUCH_MIN}
+    big = {"size": "3", "min_height": T.TAP}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(ARCHIVE),
@@ -439,7 +440,7 @@ def _rate_section() -> rx.Component:
             rx.cond(rate.has_rate, RATE_CHANGE, RATE_ADD),
             variant="soft",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.open_rate,
         ),
     )
@@ -478,7 +479,7 @@ def _rate_form() -> rx.Component:
                     placeholder=RATE_AMOUNT_PLACEHOLDER,
                     input_mode="decimal",
                     size="3",
-                    min_height=TOUCH_MIN,
+                    min_height=T.TAP,
                     flex="1 1 9rem",
                     min_width="0",
                     custom_attrs={
@@ -491,7 +492,7 @@ def _rate_form() -> rx.Component:
                     rx.select.trigger(
                         id=_CURRENCY_ID,
                         aria_label=RATE_CURRENCY_LABEL,
-                        min_height=TOUCH_MIN,
+                        min_height=T.TAP,
                         width="100%",
                     ),
                     rx.select.content(
@@ -547,13 +548,13 @@ def _rate_footer() -> rx.Component:
             variant="soft",
             color_scheme="gray",
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             on_click=S.close_rate,
         ),
         rx.button(
             RATE_SAVE,
             size="3",
-            min_height=TOUCH_MIN,
+            min_height=T.TAP,
             loading=S.rate_saving,
             on_click=S.save_rate,
         ),
@@ -622,13 +623,13 @@ def _not_read_yet() -> rx.Component:
             action=rx.button(
                 rx.cond(S.refreshing, "Revisando…", "Revisar ahora"),
                 size="3",
-                min_height=TOUCH_MIN,
+                min_height=T.TAP,
                 loading=S.refreshing,
                 on_click=S.refresh,
             ),
         ),
         _rate_section(),
-        _foot(),
+        _foot(solid=False),
         _archive_dialog(),
         spacing="4",
         width="100%",
@@ -638,19 +639,33 @@ def _not_read_yet() -> rx.Component:
 def _loading() -> rx.Component:
     return rx.vstack(
         skeleton_rows(1, height="4rem"),
-        rx.grid(
-            skeleton_card(2),
-            skeleton_card(2),
-            skeleton_card(2),
-            skeleton_card(2),
-            columns=rx.breakpoints(initial="2", lg="4"),
-            spacing="3",
-            width="100%",
-        ),
+        skeleton_grid(4, lines=2, columns=rx.breakpoints(initial="2", lg="4")),
         skeleton_rows(3),
         spacing="4",
         width="100%",
         aria_busy="true",
+    )
+
+
+def _sheet_unread() -> rx.Component:
+    """A wrong or foreign address is «not found» with the way back (never a retry); a
+    failed read retries (or one «Iniciar sesión»), never an empty sheet."""
+    return rx.cond(
+        S.load_error == SHEET_GONE,
+        empty_state(
+            "user-x",
+            "No encontramos a este creador",
+            "Ya no está en tu lista o el enlace está incompleto. Vuelve a Creadores para "
+            "ver a los que tienes.",
+            action=button_link(
+                rx.icon("chevron-left", size=T.ICON_MD),
+                "Volver a " + BACK_TO_LIST,
+                href="/creadores",
+                size="3",
+                min_height=T.TAP,
+            ),
+        ),
+        retry_callout(S.load_error, S.load, session_lost=session_lost(S.load_error)),
     )
 
 
@@ -660,16 +675,7 @@ def _module_body() -> rx.Component:
         _loading(),
         rx.cond(
             S.load_error != "",
-            card(
-                rx.vstack(
-                    callout(S.load_error, "error"),
-                    rx.link(
-                        rx.button("Ir a tus creadores", size="3", min_height=TOUCH_MIN),
-                        href="/creadores",
-                    ),
-                    spacing="3",
-                ),
-            ),
+            _sheet_unread(),
             rx.fragment(
                 rx.cond(S.has_read, _sheet_view(), _not_read_yet()),
                 _rate_drawer(),
@@ -685,20 +691,18 @@ def creator_sheet_index() -> rx.Component:
         page_header(
             rx.cond(off, "Creadores", S.title),
             None,
-            rx.cond(S.has_read & ~off, _update_button()),
+            # one «Actualizar»: inside the old-data notice when there is one, else up here
+            rx.cond(
+                S.has_read & ~off & (S.load_error == "") & ~(S.sheet.stale & ~S.refreshing),
+                _update_button(),
+            ),
             # N7: the way back is on top in every state, loaded or not.
             kicker=back_link(),
         ),
         page_body(
             rx.cond(
                 off,
-                empty_state(
-                    "users",
-                    "Esto viene pronto",
-                    "Estamos preparando esta parte para que encuentres creadores de tu "
-                    "ciudad. Mientras tanto, prepara tu próxima publicación.",
-                    action=rx.link(rx.button("Crear publicación", size="3"), href="/create"),
-                ),
+                soon_body(),
                 _module_body(),
             ),
         ),

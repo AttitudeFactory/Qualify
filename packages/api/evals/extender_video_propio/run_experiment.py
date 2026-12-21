@@ -181,7 +181,9 @@ def cmd_preparar(args: argparse.Namespace) -> int:
     from qualify_api.creative.part_extend import (
         EXTEND_OWN_SOURCE_MAX_S,
         EXTEND_SOURCE_MIN_S,
-        own_tail_seconds,
+        OwnTailRefused,
+        own_tail,
+        own_video_ends,
     )
     from qualify_api.evals.extend_own_video_bench import CASE_IDS
 
@@ -193,22 +195,19 @@ def cmd_preparar(args: argparse.Namespace) -> int:
         if not entry or entry["file"] is None:
             print(f"- {case_id}: sin video en el material, queda fuera")
             continue
-        from qualify_creative.video._source import open_video, probe
-
-        with open_video(entry["file"]) as (container, stream):
-            end = probe(container, stream).end_s or 0.0
-        # m-25129406: the producer's own rule — whole seconds rounded down, at most 10
+        # m-25188613: the producer's own rule (`own_tail`) — the whole file, measured by its
+        # video track; whole seconds rounded down, at most 10, never under 2
+        end, container_s = own_video_ends(entry["file"])
         try:
-            tail_s = own_tail_seconds(end)
-        except ValueError:
+            tail = own_tail(0.0, end, video_end_s=end, container_s=container_s)
+        except OwnTailRefused:
             print(f"- {case_id}: el video dura {end:.2f} s, menos de 2 s; queda fuera")
             continue
-        start = max(0.0, end - tail_s)
         out = run / f"cola-{case_id}.mp4"
         cut = cut_window(
             entry["file"],
-            start,
-            end,
+            tail.start_s,
+            tail.end_s,
             out=out,
             toward="previous",
             min_seconds=int(EXTEND_SOURCE_MIN_S),

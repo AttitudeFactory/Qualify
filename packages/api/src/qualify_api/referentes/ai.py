@@ -20,12 +20,18 @@ answer as one `revisar_cuentas` tool call. Per account:
   (m-25119461, prompt version 2; the rubro rules in version 3) to the SAME call, no
   extra one. The caller stores the
   RUBRO on the global `creators` row with provenance (`creators.region_rubro`) for the
-  Nicho filter. The `pais` is returned but NEVER stored: REFERENTES-RUBRO-001 measured it
-  at 0.82 precision against a 0.95 bar (the model writes the brand's country, the
-  language's, or what it already knows), so Deivid decided on 2026-11-25 that the
-  country comes from free sources only. The field stays in the prompt on purpose: the
-  rubro was measured WITH it, and dropping it would ship an unmeasured prompt; a country
-  by AI is RF-12 (`referentes-review-4`, with its evidence checked in code).
+  Nicho filter. Version 3's `pais` was never stored: REFERENTES-RUBRO-001 measured it at
+  0.82 precision against a 0.95 bar (the model wrote the brand's country, the
+  language's, or what it already knew), so Deivid decided on 2026-11-25 that the
+  country comes from free sources.
+- `pais_evidencia` (RF-12, m-25119986, prompt version 4) — the exact words of THAT
+  account's texts that prove its `pais`. `verify_country` drops the country when those
+  words are not in the account's own texts (the handle does not count: a handle
+  abbreviation is not evidence), or when the evidence is only flags of another country.
+  REFERENTES-PAIS-001 (`docs/modelos-generativos/referentes-pais-001.md`) measured the
+  verified country at 1.00 / 0.97 precision on test, so the caller stores it as a region
+  source (`ai`, above the search's country `sightings`, Deivid 2026-11-30;
+  `creators.region_rubro`).
 
 A judgement about one brand's accounts, returned to the caller and never written back
 anywhere as a rule: nothing accumulates per rubro, and the prompt carries principles,
@@ -38,6 +44,8 @@ API facts pinned from the `claude-api` skill (2026-09) — see `qualify_api.clau
 from __future__ import annotations
 
 import hashlib
+import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -73,9 +81,11 @@ REVIEW_TOOL = "revisar_cuentas"
 #: `prompt_version`, `creators.rubro_version`). 2 = RF-04 (m-25119461): `rubro` and
 #: `pais` per account. 3 = Deivid's rubro rules (2026-11-25): the rubro is what the account
 #: IS; teaching is education; sport and general news media are entertainment, a one-topic
-#: medium goes to its topic; no evidence is otro. `pais` is unchanged (RF-12). Bump on
-#: any change to `REVIEW_SYSTEM` or the tool.
-REVIEW_PROMPT_VERSION = "referentes-review-3"
+#: medium goes to its topic; no evidence is otro. 4 = RF-12 (m-25119986): `pais` only
+#: with written evidence of THAT account, the forbidden sources named, and
+#: `pais_evidencia` checked in code (`verify_country`). Bump on any change to
+#: `REVIEW_SYSTEM` or the tool.
+REVIEW_PROMPT_VERSION = "referentes-review-4"
 
 #: Accounts per call: a phase's shortlist fits in one (`creator_discovery.REVIEW_PER_NETWORK`
 #: × 2 networks), plus room for a few manual ones.
@@ -152,9 +162,14 @@ class AccountReview:
     reason: str
     #: A `RUBROS` key, or "" when the model gave none (an answer from before version 2).
     rubro: str = ""
-    #: ISO 3166-1 alpha-2, or "" when the account's texts do not make it clear. Read by
-    #: the eval only: never stored (country from free sources only, 2026-11-25).
+    #: ISO 3166-1 alpha-2, or "" when the account's texts do not make it clear — only
+    #: after `verify_country` found its evidence in the account's own texts. Stored as the
+    #: region source `ai`, ranked in `creators.region_rubro.REGION_SOURCES` (RF-12).
     country: str = ""
+    #: The words that prove `country`, as the model quoted them ("" with no country).
+    country_evidence: str = ""
+    #: What the model answered before the check — the eval counts what the code dropped.
+    claimed_country: str = ""
 
 
 # --------------------------------------------------------------------------------------
@@ -214,10 +229,24 @@ education, aunque el tema sea tecnología.
 ese tema.
 5. Si los datos de la cuenta no dejan ver su rubro, otro.
 
-pais — el país de la cuenta, como código ISO de dos letras en mayúsculas (CO, VE, UY, MX, \
-ES…), solo si lo que la cuenta dice lo deja claro: una ciudad o un país en la bio, el \
-nombre o las publicaciones, o hashtags de lugar. Si no hay esa evidencia, "" (cadena \
-vacía). Nunca supongas el país de la marca.
+pais — el país donde está la cuenta (su negocio o la persona), como código ISO de dos \
+letras en mayúsculas (CO, VE, UY, MX, ES…). Solo con evidencia ESCRITA en los textos de \
+ESA cuenta (nombre, bio, categoría, publicaciones, hashtags): una ciudad, un estado o \
+región, el nombre del país o su gentilicio, una dirección, la bandera, el prefijo \
+telefónico (+57, +58, +598) o la moneda del país (COP, Bs, pesos uruguayos). Reglas:
+1. Prohibido deducirlo del idioma, el acento o las palabras típicas; de lo que ya sabes \
+de la cuenta o de la persona; del usuario o sus abreviaturas (@algo.ve, sc); del país de \
+la marca o de otras cuentas del lote; de marcas o patrocinadores.
+2. El lugar de un viaje no es el país de la cuenta: si la cuenta dice que viaja, recorre \
+el mundo, está de visita o habla de un destino, ese lugar no cuenta.
+3. Si la evidencia apunta a dos países (sedes en dos países, «LA / Sídney») o el lugar \
+existe en varios países sin otra pista (Valencia, San Cristóbal), "".
+4. Ante la duda, "": es mejor dejarlo vacío que inventarlo.
+
+pais_evidencia — si diste un país, las palabras exactas de los textos de esa cuenta que \
+lo prueban, copiadas tal cual (por ejemplo "Táriba - Táchira", "#caracas", "🇻🇪", "+58"); \
+si son varias, sepáralas con " | ". Si pais es "", "". El sistema descarta el país si \
+esas palabras no están en los textos de la cuenta.
 """.format(rubros=", ".join(f"{key} ({label.lower()})" for key, label in NICHE_LABELS.items()))
 
 
@@ -237,8 +266,17 @@ def _review_tool() -> dict:
                         "razon": {"type": "string"},
                         "rubro": {"type": "string", "enum": list(RUBROS)},
                         "pais": {"type": "string"},
+                        "pais_evidencia": {"type": "string"},
                     },
-                    "required": ["id", "tipo", "encaja", "razon", "rubro", "pais"],
+                    "required": [
+                        "id",
+                        "tipo",
+                        "encaja",
+                        "razon",
+                        "rubro",
+                        "pais",
+                        "pais_evidencia",
+                    ],
                     "additionalProperties": False,
                 },
             }
@@ -346,9 +384,10 @@ def review_accounts(
         messages=[{"role": "user", "content": _review_message(brand, accounts)}],
         tools=[_review_tool()],
         tool_choice=forced_or_auto(config, REVIEW_TOOL),
-        # ~90 output tokens per account (+ ~12 for rubro and pais, version 2); with
-        # thinking on, the ceiling the SDK allows without streaming covers the reasoning.
-        max_tokens=16000 if config.thinks else max(2048, 140 * len(accounts)),
+        # ~90 output tokens per account (+ ~12 for rubro and pais, version 2; + ~15 for
+        # pais_evidencia, version 4); with thinking on, the ceiling the SDK allows without
+        # streaming covers the reasoning.
+        max_tokens=16000 if config.thinks else max(2048, 160 * len(accounts)),
         attribution=attribution.versioned(REVIEW_PROMPT_VERSION),
     )
     calls = [b for b in tool_uses(response) if b.name == REVIEW_TOOL]
@@ -359,7 +398,8 @@ def review_accounts(
     # (`otro:pasteleria-dona-rosa`) came back mangled — measured 2026-09-25, the prefix
     # dropped. The caller's own id is still accepted verbatim.
     by_number = {str(n): a.id for n, a in enumerate(accounts, 1)}
-    wanted = {a.id for a in accounts}
+    by_id = {a.id: a for a in accounts}
+    wanted = set(by_id)
     out: list[AccountReview] = []
     seen: set[str] = set()
     for item in (calls[0].input or {}).get("resultados") or []:
@@ -374,6 +414,9 @@ def review_accounts(
         if kind not in KINDS or not isinstance(fits, bool):
             continue
         seen.add(account_id)
+        claimed = normalize_country(item.get("pais"))
+        evidence = _clip(str(item.get("pais_evidencia") or ""), EVIDENCE_CHARS) if claimed else ""
+        country = verify_country(claimed, evidence, by_id[account_id])
         out.append(
             AccountReview(
                 id=account_id,
@@ -381,7 +424,9 @@ def review_accounts(
                 fits=fits,
                 reason=_clip(str(item.get("razon") or ""), 240),
                 rubro=_rubro(item.get("rubro")),
-                country=normalize_country(item.get("pais")),
+                country=country,
+                country_evidence=evidence if country else "",
+                claimed_country=claimed,
             )
         )
     return out, meter.stats()
@@ -398,6 +443,79 @@ def normalize_country(value: object) -> str:
     """Two ASCII letters, upper case — or "" (an empty, long or non-letter answer)."""
     code = str(value or "").strip().upper()
     return code if len(code) == 2 and code.isascii() and code.isalpha() else ""
+
+
+#: Longest `pais_evidencia` kept; separator between its fragments.
+EVIDENCE_CHARS = 160
+EVIDENCE_SEPARATOR = "|"
+
+_REGIONAL_A = 0x1F1E6  # REGIONAL INDICATOR SYMBOL LETTER A
+
+
+def _fold(text: str) -> str:
+    """Case-, accent- and spacing-insensitive form for the evidence match. Flags and
+    other symbols survive (only combining marks are dropped)."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    bare = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(bare.split())
+
+
+def _flags(text: str) -> list[str]:
+    """The country codes of the flag emoji in `text` (pairs of regional indicators)."""
+    letters = [ch for ch in text if _REGIONAL_A <= ord(ch) <= _REGIONAL_A + 25]
+    return [
+        "".join(chr(ord(ch) - _REGIONAL_A + ord("A")) for ch in letters[i : i + 2])
+        for i in range(0, len(letters) - 1, 2)
+    ]
+
+
+def account_texts(account: AccountToReview) -> str:
+    """What the account itself says, as the model read it (same clipping as
+    `_account_block`): name, category, bio, captions, hashtags. NOT the handle (a handle
+    abbreviation is not evidence, RF-12) and NOT the operator's note (the business's own
+    words, never the account's)."""
+    parts = [_clip(account.name, 80), _clip(account.category, 80), _clip(account.bio, BIO_CHARS)]
+    parts += [_clip(c, CAPTION_CHARS) for c in list(account.captions)[:MAX_CAPTIONS]]
+    tags = list(dict.fromkeys(account.hashtags))[:MAX_HASHTAGS]
+    parts += [f"#{t}" for t in tags]
+    return "\n".join(p for p in parts if p)
+
+
+def verify_country(country: str, evidence: str, account: AccountToReview) -> str:
+    """`country` when its written evidence holds, else "" (RF-12, `referentes-review-4`).
+
+    It holds when every fragment of `evidence` (split on `|`) appears in the account's
+    own texts (`account_texts`, case/accent/spacing-insensitive, a leading `#` ignored),
+    and the evidence is not only flags of OTHER countries. The model's knowledge, the
+    language, the handle or the brand's country leave no quotable words in the
+    account's texts, so a country inferred from them is dropped here."""
+    code = normalize_country(country)
+    fragments = [f.strip() for f in str(evidence or "").split(EVIDENCE_SEPARATOR)]
+    fragments = [f for f in fragments if f]
+    if not code or not fragments:
+        return ""
+    haystack = _fold(account_texts(account))
+    for fragment in fragments:
+        needle = _fold(fragment).lstrip("#").strip()
+        # two letters ("ve", "sc") match inside any word: too short to prove anything
+        too_short = len(needle.replace(" ", "")) < 3 and not _flags(needle)
+        if too_short or not _contains(haystack, needle):
+            return ""
+    flags = _flags(evidence)
+    only_flags = bool(flags) and not any(ch.isalnum() for ch in evidence)
+    # only flags: they must all be this country's (two flags are two countries, rule 3)
+    if only_flags and set(flags) != {code}:
+        return ""
+    return code
+
+
+def _contains(haystack: str, needle: str) -> bool:
+    """`needle` in `haystack` as whole words where it starts or ends with a letter or digit
+    («Cali» is not in «California», «Chile» not in «chiles»); flags, `+58` and the like
+    keep a plain match."""
+    head = r"(?<!\w)" if needle[0].isalnum() else ""
+    tail = r"(?!\w)" if needle[-1].isalnum() else ""
+    return re.search(head + re.escape(needle) + tail, haystack) is not None
 
 
 def review_input_ref(account: AccountToReview) -> str:

@@ -110,6 +110,7 @@ from .business_vm import (
 )
 from .pending_vm import FORGET_TITLE_BUSINESS_JS
 from .review_links import review_destination
+from .state_keepalive import forget_tab
 
 logger = logging.getLogger(__name__)
 
@@ -270,6 +271,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
 
     Imported here, not at module top: these modules read AuthState, and a top-level
     import would be circular."""
+    from .account_compare_view import AccountCompareState
     from .ad_accounts_state import AdAccountsState
     from .ad_enhancements_state import AdEnhancementsState
     from .ad_forms_state import AdFormsState
@@ -293,6 +295,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .catalog_whatsapp_state import CatalogWhatsAppState
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
+    from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
     from .conversations_pick_state import InstagramPickState
@@ -316,6 +319,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .inbox_state import InboxState
     from .investment_profile_state import InvestmentProfileState
     from .leads_state import LeadsState
+    from .message_sound_state import MessageSoundState
     from .monthly_post_state import MonthlyPostState
     from .offer_mark_state import OfferMarkState
     from .part_progress_state import PartProgressState
@@ -378,6 +382,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         LeadsState,
         # m-24842990 «Por responder»: the open tab and the tenant's pending counts
         ResponderState,
+        # m-25192045: the newest customer instant this tab saw (the «new message» sound)
+        MessageSoundState,
         ClarityState,
         InboxState,
         PublishState,
@@ -397,6 +403,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         DiscoverReelsState,
         # RF-07a / RF-07b: the suggested accounts and filters of «Descubrir cuentas nuevas»
         DiscoverAccountsState,
+        # RF-10: «Comparar cuentas» — the compared accounts and their figures
+        AccountCompareState,
         # The Brand Kit wizard's OWN draft fields (request 2026-09-08) — step, chosen
         # plan, staged logo, the connect flow's read profile. None of this lives in
         # `CreativeState`, so it was never covered by the reset above: without these
@@ -475,6 +483,10 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-25017861: «Ajustes de chats» — whether there is a number, the Instagram
         # accounts and the business's time zone
         ChatSettingsState,
+        # m-25112921: «Por aprobar»'s Clips waiting for their avatars (ids, words, buttons).
+        # Registered here so its state exists; PR B mounts it on the screen (nothing draws it
+        # in PR A).
+        ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block
@@ -785,12 +797,15 @@ class AuthState(rx.State):
 
     @rx.event
     def require_login(self) -> rx.event.EventSpec | None:
-        """First `on_load` event of every protected page. Without a session the first
-        view is the Brand Kit, never the login (§ request 2026-10-02: "/brand/start y
-        después /login"): its email screen links to /login for an existing account, and
-        a guest already in a draft goes back to it. A session whose business has no
-        finished Brand Kit is sent to make it (/brand: the question, or the wizard it
-        left halfway) — the Brand Kit's own pages use `require_brand_access`."""
+        """First `on_load` event of every protected page. Without a session a guest already
+        in a pre-login draft goes back to it (/brand); anyone else goes to /login, with
+        `?volver=` so the login returns to the page asked for. Founder, 2026-12-18
+        (m-25362514): only `/` sends an anonymous visitor to the Brand Kit first
+        (`require_login_or_brand_start`; 2026-10-02 "/brand/start y después /login"),
+        because an expired session on a saved link must not look like a lost account.
+        A session whose business has no finished Brand Kit is sent to make it (/brand: the
+        question, or the wizard it left halfway) — the Brand Kit's own pages use
+        `require_brand_access`."""
         if not self.session_tenant_id:
             from urllib.parse import urlencode
 
@@ -800,9 +815,12 @@ class AuthState(rx.State):
                 )
             except Exception:
                 destination = ""
+            # a piece/review email link still asks for the login, even with a draft open
+            if self.guest_tenant_id and not destination.startswith(("/drafts/", "/planner?")):
+                return rx.redirect("/brand")
             if destination:
                 return rx.redirect("/login?" + urlencode({"volver": destination}))
-            return rx.redirect("/brand" if self.guest_tenant_id else BRAND_START_ROUTE)
+            return rx.redirect("/login")
         if not self.brand_kit_complete:
             return rx.redirect(brand_gate_url(self.router.url.path))
         return None
@@ -1302,8 +1320,11 @@ class AuthState(rx.State):
         if token:
             await asyncio.to_thread(_sign_out_blocking, token)
         async with self:
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # As in `logout`: the saved files go now, not after the write debounce.
+        await asyncio.to_thread(forget_tab, client_token)
         yield rx.call_script(FORGET_TITLE_BUSINESS_JS)
         yield rx.redirect("/login")
 
@@ -1887,8 +1908,12 @@ class AuthState(rx.State):
         async with self:
             # Destroy every business substate so no stale tenant data survives into
             # the next login on this browser (`business_state_classes`).
+            client_token = self.router.session.client_token
             await self._reset_business_states()
             self.reset()
+        # The reset reaches disk only after Reflex's write debounce: delete the tab's
+        # saved files now, so a crash in that window cannot bring the login back.
+        await asyncio.to_thread(forget_tab, client_token)
         # A toast still on screen (e.g. a sync result) must not follow the person out.
         yield rx.toast.dismiss()
         # The redirect is a client-side navigation: the tab title script keeps the

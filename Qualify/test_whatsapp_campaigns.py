@@ -156,7 +156,7 @@ def test_send_vm_retry_time() -> None:
         cost_estimate=Decimal("0.0125"),
         currency="USD",
     )
-    assert vm.status_tone == "warn" and vm.retry_after.startswith("Reintentar desde 15 Oct")
+    assert vm.status_tone == "warn" and vm.retry_after.startswith("Reintentar desde 15 oct")
     assert vm.cost_label == "USD 0,0125"
 
 
@@ -439,7 +439,8 @@ def test_ux_review_names_and_jumps() -> None:
     tab = (here / "whatsapp_tab_campaigns.py").read_text()
     assert '"Promociones enviadas"' in tab and '"Campañas"' not in tab
     assert "«Plantillas»" not in tab and "on_click=S.create_approved_message" in tab
-    assert tab.count('"aria-label": "Ver resultados de " + c.name') == 2
+    assert tab.count('"aria-label": _open_aria(c)') == 2
+    assert '"Revisar y enviar ", "Ver resultados de "' in tab
     state = (here / "whatsapp_campaigns_state.py").read_text()
     start = state.index("def create_approved_message(")
     assert "WhatsAppState.select_tab(TAB_TEMPLATES)" in state[start : start + 800]

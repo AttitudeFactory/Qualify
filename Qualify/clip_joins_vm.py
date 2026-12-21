@@ -66,7 +66,8 @@ FADE = "fundido"
 WIPE = "barrido"
 #: In the order the join offers them.
 KINDS: tuple[str, ...] = (CUT, FADE, WIPE)
-#: A block kind whose joins stay «Corte» (the avatar is not on main yet: the rule waits).
+#: The avatar's block kind. The server lets any transition in beside it (ADR 50 §14.6), but
+#: the editor does not carry one yet: here the join stays «Corte» (`WITH_AVATAR`).
 AVATAR_KIND = "avatar"
 #: Frames per second of the Clip's blocks (the speed step's; the server counts in them).
 _FPS_FALLBACK = 30
@@ -118,8 +119,10 @@ def slower_line(kinds: Sequence[str]) -> str:
 NO_ROOM = (
     "Estos bloques son muy cortos para unirlos con fundido o barrido. Alárgalos para elegirlos."
 )
-#: A block of avatar on either side.
-WITH_AVATAR = "Con un bloque de avatar, la unión solo puede ser un corte."
+#: A block of avatar on either side (m-25112921): the server lets any transition in, but the
+#: editor cannot carry one to it yet (`ClipAvatarPlacement` has no field for it), so the join
+#: is a cut until it can — nothing is chosen and then lost.
+WITH_AVATAR = "Junto a un avatar la unión es un corte por ahora."
 #: The duration bar's accessible name, by kind.
 SECONDS_LABELS = {FADE: "Duración del fundido", WIPE: "Duración del barrido"}
 #: A wipe's directions (the library's `left|right|up|down`), as the owner reads them.
@@ -318,6 +321,32 @@ def _fps() -> int:
         return _FPS_FALLBACK
 
 
+def frames_of(seconds: object) -> int:
+    """The frames `seconds` of overlap take at the speed step's rate (0 for nothing)."""
+    try:
+        return max(round(float(seconds or 0.0) * _fps()), 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def min_free_frames() -> int:
+    """The frames a block keeps of its own beside its transitions (the server's
+    `BLOCK_MIN_FREE_FRAMES`, 9 when it cannot be read)."""
+    try:
+        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            BLOCK_MIN_FREE_FRAMES,
+        )
+
+        return int(BLOCK_MIN_FREE_FRAMES)
+    except Exception:  # noqa: BLE001
+        return 9
+
+
+def rate() -> int:
+    """The rate the Clip's blocks are joined at (frames a second)."""
+    return _fps()
+
+
 def _server_use(use: contract.EffectUse) -> Any:
     from qualify_creative.schemas import EffectUse  # noqa: PLC0415
 
@@ -394,8 +423,9 @@ def options(
 ) -> tuple[str, ...]:
     """What the join INTO `block` (0-based, 1 or more) offers: always «Corte»; «Fundido»
     and «Barrido» only on a Clip made here (`local`), with no avatar on either side
-    (`kinds`: each block's kind), and only where the transition fits at the SHORTEST of
-    its range (`fit_seconds`). () for the first block or one out of range."""
+    (`kinds`: each block's kind; the editor cannot carry a transition to an avatar yet),
+    and only where the transition fits at the SHORTEST of its range (`fit_seconds`). ()
+    for the first block or one out of range."""
     if not 1 <= block < len(segments):
         return ()
     near = [kinds[at] for at in (block - 1, block) if at < len(kinds)]
@@ -506,7 +536,7 @@ def has_length(item: Mapping[str, object]) -> bool:
         if item.get("kind") == "photo":
             return round(float(item.get("dur") or 0.0), 2) > 0  # type: ignore[arg-type]
         if item.get("kind") == AVATAR_KIND:
-            return True  # not on main yet: kept, so the joins beside it stay «Corte»
+            return True  # the avatar is a stretch at its estimate
         start = round(float(item.get("src_start") or 0.0), 2)  # type: ignore[arg-type]
         return round(float(item.get("src_end") or 0.0), 2) > start  # type: ignore[arg-type]
     except (TypeError, ValueError):

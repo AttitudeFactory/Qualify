@@ -17,7 +17,6 @@ from .offer_mark_vm import (
 from .ui import callout, tone_badge
 from .ui import tokens as T
 
-_TAP = "44px"
 M = OfferMarkState
 
 
@@ -44,7 +43,7 @@ def offer_mark_control(draft_id: rx.Var[str], approved: rx.Var[bool]) -> rx.Comp
                         disabled=M.busy,
                         variant="ghost",
                         size="2",
-                        min_height=_TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     gap="2",
@@ -58,7 +57,7 @@ def offer_mark_control(draft_id: rx.Var[str], approved: rx.Var[bool]) -> rx.Comp
                     disabled=M.busy | ~mine,
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
             ),
@@ -69,7 +68,7 @@ def offer_mark_control(draft_id: rx.Var[str], approved: rx.Var[bool]) -> rx.Comp
                     disabled=True,
                     variant="soft",
                     size="2",
-                    min_height=_TAP,
+                    min_height=T.TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 rx.text(NOT_APPROVED_HINT, size="1", color=T.TEXT_MUTED),

@@ -81,7 +81,13 @@ CONTRACT_TABLE = {
         "Ese video va rápido o lento. Déjalo a velocidad normal para continuarlo."
     ),
     "extend_own_video_short": (
-        "Ese video dura menos de 2 segundos. Usa uno más largo o elige «Nueva»."
+        "El tramo que usas del video que subiste dura menos de 2 segundos. Alarga el tramo "
+        "o elige «Nueva»."
+    ),
+    # m-25188613: said by the producer before any spend
+    "extend_own_video_past_end": (
+        "El video que subiste termina antes del final del tramo que marcaste. Acorta el "
+        "tramo o elige «Nueva»."
     ),
 }
 
@@ -449,21 +455,23 @@ def test_seconds_control() -> None:
         "value": "5",
         "text": "5 s",
         "label": "Cuánto dura en tu video",
-        "help": "De 1 a 10 s.",
+        "help": "De 1 a 10 s. También puedes arrastrar sus barras en la línea de tiempo.",
         "minus_reason": "",
         "plus_reason": "",
         "note": "",
     }
     one = vm.seconds_control(1, 20)
-    assert one["minus_reason"] == "Una parte con IA dura al menos 1 s."
+    assert one["minus_reason"] == "1 s es lo mínimo."
     assert one["note"] == (
         "Se crea de 4 s y usa 4 s de tu mes. Cuando esté lista, eliges qué 1 s usar "
         "arrastrando sus barras."
     )
     assert vm.seconds_control(3, 20)["note"].endswith("eliges qué 3 s usar arrastrando sus barras.")
     assert vm.seconds_control(4, 20)["note"] == ""
-    assert vm.seconds_control(10, 20)["plus_reason"] == "Una parte con IA dura 10 s como máximo."
-    assert vm.seconds_control(5, 59.5)["plus_reason"] == "Tu video pasaría de 60 s."
+    assert vm.seconds_control(10, 20)["plus_reason"] == "Una parte con IA dura hasta 10 s."
+    assert vm.seconds_control(5, 59.5)["plus_reason"] == (
+        "Tu video pasaría de 60 s. Acorta otra parte para darle más."
+    )
     assert vm.seconds_control(5, 59)["plus_reason"] == ""
     assert vm.seconds_control(99, 20)["value"] == "10"
 
@@ -601,12 +609,15 @@ def test_preflight_caps_use_the_contract_words() -> None:
 
 
 def test_preflight_own_media_rule_only_with_scenes() -> None:
-    clip = [photo(2), ai(0)]
-    assert vm.preflight_problems(clip, [entry()]) == []
-    problems = vm.preflight_problems(clip, [entry()], other_ai_children=1)
-    assert _codes(problems) == [("own_media_too_short", "segments")]
-    assert problems[0]["text"] == CONTRACT_TABLE["own_media_too_short"]
-    assert vm.preflight_problems([photo(3), ai(0)], [entry()], other_ai_children=1) == []
+    clip = [photo(1), ai(0, 1)]
+    assert vm.preflight_problems([photo(2), ai(0, 1)], [entry(1)]) == []
+    # ADR 50 §14.6: an AI part counts as own material, so 5 s of part is enough
+    assert vm.preflight_problems([photo(2), ai(0)], [entry()], other_ai_children=1) == []
+    problems = vm.preflight_problems(clip, [entry(1)], other_ai_children=1)
+    assert ("own_media_too_short", "segments") in _codes(problems)
+    short = next(p for p in problems if p["code"] == "own_media_too_short")
+    assert short["text"] == CONTRACT_TABLE["own_media_too_short"]
+    assert vm.preflight_problems([photo(3), ai(0, 1)], [entry(1)], other_ai_children=1) == []
 
 
 def test_preflight_per_block_rules() -> None:

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import callout, skeleton_rows, tone_badge
+from .ui import callout, retry_callout, skeleton_rows, tone_badge
 from .ui import tokens as T
 from .whatsapp_location_state import WhatsAppLocationState
 from .whatsapp_location_vm import (
@@ -20,6 +20,7 @@ from .whatsapp_location_vm import (
     LINK_SAVE,
     MAP_HELP,
     MAP_TITLE,
+    NO_SESSION,
     NOT_ON_MAP,
     REMOVE,
     SAVED,
@@ -28,7 +29,6 @@ from .whatsapp_location_vm import (
 )
 
 L = WhatsAppLocationState
-_TAP = "44px"
 _LINK_ID = "wa-map-link"
 _LINK_HELP_ID = "wa-map-link-help"
 
@@ -50,7 +50,7 @@ def back_to_chat_link() -> rx.Component:
                 as_child=True,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -65,17 +65,20 @@ def _on_map() -> rx.Component:
         ),
         rx.text(L.point_label, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
         rx.flex(
-            rx.link(
-                rx.button(
+            # `button_link` cannot open a tab: one anchor under the button, as above.
+            rx.button(
+                rx.el.a(
                     rx.icon("map", size=T.ICON_SM),
                     VIEW_ON_MAP,
-                    variant="soft",
-                    size="2",
-                    min_height=_TAP,
-                    **T.tone_scheme("neutral"),
+                    href=L.map_href,
+                    target="_blank",
+                    rel="noopener noreferrer",
                 ),
-                href=L.map_href,
-                is_external=True,
+                as_child=True,
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                **T.tone_scheme("neutral"),
             ),
             rx.button(
                 rx.icon("trash-2", size=T.ICON_SM),
@@ -84,10 +87,13 @@ def _on_map() -> rx.Component:
                 disabled=L.busy,
                 variant="ghost",
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
+                # a ghost button pulls itself out by its padding: keep it clear of
+                # «Ver en el mapa» beside it
+                margin="0",
                 **T.tone_scheme("neutral"),
             ),
-            gap="2",
+            spacing="2",
             wrap="wrap",
         ),
         spacing="2",
@@ -106,7 +112,7 @@ def _ways_in() -> rx.Component:
             disabled=L.busy | L.locating,
             variant="soft",
             size="2",
-            min_height=_TAP,
+            min_height=T.TAP,
         ),
         rx.text(GEO_EXPLAIN, size="1", color=T.TEXT_MUTED),
         rx.el.label(
@@ -121,6 +127,7 @@ def _ways_in() -> rx.Component:
                 type="url",
                 inputmode="url",
                 size="2",
+                min_height=T.TAP,
                 flex="1 1 14rem",
                 custom_attrs={"aria-describedby": _LINK_HELP_ID},
             ),
@@ -130,9 +137,9 @@ def _ways_in() -> rx.Component:
                 disabled=L.busy | L.reading | (L.link_text == ""),
                 aria_busy=rx.cond(L.reading | L.busy, "true", "false"),
                 size="2",
-                min_height=_TAP,
+                min_height=T.TAP,
             ),
-            gap="2",
+            spacing="2",
             wrap="wrap",
             width="100%",
         ),
@@ -157,7 +164,9 @@ def map_point_block() -> rx.Component:
             skeleton_rows(rows=2, height="2.5rem"),
             rx.cond(
                 L.load_error != "",
-                callout(L.load_error, "error"),
+                retry_callout(
+                    L.load_error, L.ensure_loaded, session_lost=L.load_error == NO_SESSION
+                ),
                 rx.cond(L.has_point, _on_map(), _ways_in()),
             ),
         ),

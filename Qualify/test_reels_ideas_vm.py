@@ -120,19 +120,12 @@ def _stored(
     accounts: int = 4,
     has_brief: bool = True,
     timezone: str = BOGOTA,
-    account_reels: tuple[PublicReel, ...] = (),
     next_retry_at: datetime | None = None,
 ) -> vm.StoredIdeas:
     view = RunView(
         latest=latest or shown, shown=shown, ideas=ideas or [], next_retry_at=next_retry_at
     )
-    return vm.StoredIdeas(
-        view=view,
-        accounts=accounts,
-        has_brief=has_brief,
-        timezone=timezone,
-        account_reels=account_reels,
-    )
+    return vm.StoredIdeas(view=view, accounts=accounts, has_brief=has_brief, timezone=timezone)
 
 
 def _with_ideas(run: RunRecord, **kwargs: object) -> vm.StoredIdeas:
@@ -464,14 +457,14 @@ def test_an_idea_becomes_the_card_the_view_renders() -> None:
         transcript="Hoy probamos el helado de yogur",
         transcript_at=NOW - timedelta(days=1),
     )
-    card = vm.idea_card(_idea(1, reel), now=NOW, lift=3.2)
+    card = vm.idea_card(_idea(1, reel), now=NOW)
     assert card["key"] == "instagram:DecE2c8x7c_" and card["handle"] == "@heladosdonde"
     assert card["url"] == "https://www.instagram.com/reel/DecE2c8x7c_/"
     assert card["embed"] == "https://www.instagram.com/reel/DecE2c8x7c_/embed/"
     assert card["views"] == "12K"
     assert card["per_day"] == "3K/día"  # 12 000 views over the 4 days it had when counted
     assert card["age"] == "hace 5 días"  # published, as of now
-    assert (card["lift"], card["lift_tone"]) == ("x3.2 sobre su media", "ok")
+    assert card["lift"] == ""  # RF-09: the figure is the badge's, filled later
     assert (card["affinity"], card["format"], card["hook"]) == ("producto", "receta", "pregunta")
     assert card["reason"] == "Es un helado de yogur como el tuyo."
     assert card["transcript"] == "Hoy probamos el helado de yogur"
@@ -560,13 +553,14 @@ def test_the_transcript_is_the_stored_one_never_fetched() -> None:
     assert (unknown["transcript"], unknown["transcript_state"]) == ("", "")
 
 
-def test_the_lift_is_measured_on_the_stored_reels_of_the_account() -> None:
-    peers = tuple(_reel(f"P{n}", views=v) for n, v in enumerate((1_000, 1_000, 1_200)))
-    star = _reel("A", views=4_400)
+def test_the_card_carries_no_figure_of_its_own() -> None:
+    """RF-09: the only «sobre su media» a card shows is its «En ascenso» badge's
+    (`reels_badges_vm`); the run's ~30-day median is no longer measured here."""
     run = _run(NOW - timedelta(hours=3))
-    stored = _stored(shown=run, ideas=[_idea(1, star)], account_reels=(*peers, star))
+    stored = _stored(shown=run, ideas=[_idea(1, _reel("A", views=4_400))])
     (card,) = vm.ideas_screen(stored, now=NOW).cards
-    assert card["lift"] == "x4 sobre su media"  # 4 400 over the median of 1 000-4 400
+    assert card["lift"] == "" and "lift_tone" not in card
+    assert not hasattr(vm, "idea_lifts")
 
 
 def test_only_the_product_and_its_category_reach_the_cards() -> None:

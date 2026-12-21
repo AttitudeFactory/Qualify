@@ -47,16 +47,19 @@ import reflex as rx
 
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     dropzone,
     empty_state,
+    form_field,
     kv,
     media_thumb,
     mono,
     page_body,
     page_header,
     platform_badge,
+    retry_callout,
     signal_pill,
     skeleton_card,
     skeleton_rows,
@@ -69,7 +72,7 @@ from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_metrics_block import metrics_block
 from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
-from .whatsapp_state import WhatsAppState
+from .whatsapp_state import _NO_SESSION, WhatsAppState
 from .whatsapp_tab_campaigns import campaigns_tab
 from .whatsapp_tab_contacts import contacts_tab
 from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
@@ -121,7 +124,7 @@ from .whatsapp_vm import (
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
 # N12: every target of the strips and the no-number state is at least 44 px tall.
-_TAP = {"min_height": "44px"}
+_TAP = {"min_height": T.TAP}
 _DESKTOP_ONLY = rx.breakpoints(initial="none", md="flex")
 _PHONE_ONLY = rx.breakpoints(initial="grid", md="none")
 _PHOTO_UPLOAD_ID = "whatsapp_profile_photo"
@@ -131,15 +134,6 @@ _PHOTO_ACCEPT = {"image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"]}
 # ======================================================================================
 # Tone helpers — the VM ships the tone as data, the system needs it at build time.
 # ======================================================================================
-
-
-def tone_pill(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """`signal_pill` for a tone that is a Var (the VM decides it per row)."""
-    return rx.match(
-        tone,
-        *[(t, signal_pill(label, t)) for t in _TONES[:-1]],
-        signal_pill(label, "neutral"),
-    )
 
 
 def banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
@@ -152,18 +146,6 @@ def banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
             callout(message, "neutral"),
         ),
         rx.fragment(),
-    )
-
-
-def retry_button(label: str, on_click: rx.event.EventHandler) -> rx.Component:
-    """Shown in place of a tab's content when its read failed (the banner says why)."""
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        variant="soft",
-        size="2",
-        **T.tone_scheme("neutral"),
     )
 
 
@@ -183,6 +165,9 @@ def number_selector() -> rx.Component:
         rx.select.root(
             # m-25029799 (UX review): on a phone the column's width, leaving room for
             # the theme button on the same row; 280 px from `sm` up. 44 px tall (N12).
+            # m-25142793: at ≤ 640 px the header's pinned bar already keeps the toggle's
+            # corner, and `.q-page-head-actions > .rt-SelectTrigger` (qualify.css) gives
+            # the trigger its whole row; the calc below holds from 641 to 767 px.
             rx.select.trigger(
                 placeholder="Elige un número",
                 width=rx.breakpoints(initial="calc(100% - 4.5rem)", sm="280px"),
@@ -291,7 +276,7 @@ _LAND_SCRIPT = """if (window.__qActivityLanding) { window.__qActivityLanding = f
  } }""".replace("ANCHOR", ACTIVITY_ANCHOR)
 
 
-def whatsapp_activity() -> rx.Component:
+def whatsapp_activity(hide_error: rx.Var | bool = False) -> rx.Component:
     """m-25143230: «Actividad» — the number's metrics (WA-14/WA-17/WA-21) — inside
     «Resultados › WhatsApp», where the owner looks for how the business is doing. The
     same block and state as on its old page, with the number selector when there are
@@ -302,7 +287,9 @@ def whatsapp_activity() -> rx.Component:
     from our own table. Without a number nothing is drawn — the tab keeps its own
     «not connected yet» state — and nothing reads Meta: the block (whose reads go to
     Meta through the number's credential) only mounts once a number of this business
-    is selected, keyed by it so a switch remounts and reloads it."""
+    is selected, keyed by it so a switch remounts and reloads it.
+
+    `hide_error`: the screen around it already shows one notice that retries this load."""
     return rx.box(
         rx.box(
             display="none",
@@ -319,7 +306,15 @@ def whatsapp_activity() -> rx.Component:
             ),
             rx.cond(
                 WhatsAppState.load_error != "",
-                callout(WhatsAppState.load_error, "error"),
+                rx.cond(
+                    hide_error,
+                    rx.fragment(),
+                    retry_callout(
+                        WhatsAppState.load_error,
+                        WhatsAppState.load_numbers,
+                        session_lost=WhatsAppState.load_error == _NO_SESSION,
+                    ),
+                ),
                 rx.cond(WhatsAppState.is_loading, skeleton_card(4), rx.fragment()),
             ),
         ),
@@ -382,6 +377,8 @@ def _no_numbers_state() -> rx.Component:
                     loading=WhatsAppState.connect_request_sending,
                     size="3",
                     width=rx.breakpoints(initial="100%", sm="auto"),
+                    height="auto",
+                    padding_y="0.5rem",
                     **_TAP,
                 ),
             ),
@@ -421,6 +418,8 @@ def whatsapp_invite_card() -> rx.Component:
                     variant="soft",
                     size="3",
                     width=rx.breakpoints(initial="100%", sm="auto"),
+                    height="auto",
+                    padding_y="0.5rem",
                     **_TAP,
                 ),
             ),
@@ -458,9 +457,15 @@ def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
     return page_body(
         rx.cond(
             WhatsAppState.load_error != "",
-            callout(WhatsAppState.load_error, "error"),
+            retry_callout(
+                WhatsAppState.load_error,
+                WhatsAppState.load_numbers,
+                session_lost=WhatsAppState.load_error == _NO_SESSION,
+            ),
             rx.cond(
-                WhatsAppState.is_loading & ~WhatsAppState.has_numbers,
+                # m-25249767: not read yet is not «no number»: the skeleton, never the
+                # «Conecta tu WhatsApp» invitation, until the numbers were read.
+                ~WhatsAppState.numbers_loaded & ~WhatsAppState.has_numbers,
                 rx.vstack(skeleton_rows(1, height="2.25rem"), skeleton_card(5), width="100%"),
                 rx.cond(
                     WhatsAppState.show_empty_state,
@@ -667,7 +672,7 @@ def verify_button(number: WhatsAppNumberVM) -> rx.Component:
 def _kv_pill(label: str, value: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     return rx.hstack(
         rx.text(label, size="2", color=T.TEXT_MUTED, min_width="9rem"),
-        tone_pill(value, tone),
+        signal_pill(value, tone),
         align="center",
         spacing="3",
         width="100%",
@@ -847,21 +852,17 @@ def activity_href(connection_id: rx.Var[str]) -> rx.Var[str]:
 def number_card_activity_link(connection_id: rx.Var[str]) -> rx.Component:
     """«Actividad»: the number's metrics, in «Resultados › WhatsApp» on that number
     (m-25143230)."""
-    return rx.link(
-        rx.button(
-            rx.icon("chart-no-axes-column", size=15),
-            ACTIVITY_TITLE,
-            variant="ghost",
-            size="2",
-            color_scheme="gray",
-            type="button",
-            # a ghost button pulls itself out by its padding: keep it clear of the
-            # «Más detalles» beside it (seen at 360 px)
-            margin="0",
-            **_TAP,
-        ),
+    return button_link(
+        rx.icon("chart-no-axes-column", size=15),
+        ACTIVITY_TITLE,
         href=activity_href(connection_id),
-        underline="none",
+        variant="ghost",
+        size="2",
+        color_scheme="gray",
+        # a ghost button pulls itself out by its padding: keep it clear of the
+        # «Más detalles» beside it (seen at 360 px)
+        margin="0",
+        **_TAP,
     )
 
 
@@ -870,23 +871,13 @@ def number_card_activity_link(connection_id: rx.Var[str]) -> rx.Component:
 # ======================================================================================
 
 
-def _field(label: str, control: rx.Component, hint: str | None = None) -> rx.Component:
-    return rx.vstack(
-        rx.text(label, size="2", weight="medium"),
-        control,
-        *([rx.text(hint, size="1", color=T.TEXT_FAINT)] if hint else []),
-        spacing="1",
-        width="100%",
-        align_items="start",
-    )
-
-
 def _text_input(field: str, value: rx.Var[str], max_length: int, **props: object) -> rx.Component:
     return rx.input(
         value=value,
         on_change=lambda v: WhatsAppState.set_profile_field(field, v),
         max_length=max_length,
         width="100%",
+        min_height="44px",
         **props,
     )
 
@@ -933,7 +924,12 @@ def _photo_block() -> rx.Component:
 
 def _vertical_select() -> rx.Component:
     return rx.select.root(
-        rx.select.trigger(placeholder="Elige una categoría", width="100%"),
+        rx.select.trigger(
+            placeholder="Elige una categoría",
+            width="100%",
+            aria_label="Categoría",
+            min_height="44px",
+        ),
         rx.select.content(*[rx.select.item(label, value=key) for key, label in VERTICALS]),
         value=WhatsAppState.form_vertical,
         on_change=lambda v: WhatsAppState.set_profile_field("vertical", v),
@@ -946,22 +942,22 @@ def profile_form() -> rx.Component:
             _photo_block(),
             rx.divider(),
             rx.grid(
-                _field(
+                form_field(
                     "Descripción corta",
                     _text_input("about", WhatsAppState.form_about, MAX_ABOUT_CHARS),
                     f"Lo primero que ve el cliente bajo tu nombre. Hasta {MAX_ABOUT_CHARS} "
                     "caracteres.",
                 ),
-                _field("Categoría", _vertical_select()),
-                _field(
+                form_field("Categoría", _vertical_select()),
+                form_field(
                     "Correo",
                     _text_input("email", WhatsAppState.form_email, MAX_EMAIL_CHARS, type="email"),
                 ),
-                _field(
+                form_field(
                     "Dirección",
                     _text_input("address", WhatsAppState.form_address, MAX_ADDRESS_CHARS),
                 ),
-                _field(
+                form_field(
                     "Web",
                     _text_input(
                         "website_1",
@@ -970,7 +966,7 @@ def profile_form() -> rx.Component:
                         placeholder="https://",
                     ),
                 ),
-                _field(
+                form_field(
                     "Otra web (opcional)",
                     _text_input(
                         "website_2",
@@ -987,7 +983,7 @@ def profile_form() -> rx.Component:
             rx.divider(),
             map_point_block(),
             rx.divider(),
-            _field(
+            form_field(
                 "Descripción",
                 rx.text_area(
                     value=WhatsAppState.form_description,
@@ -1005,6 +1001,7 @@ def profile_form() -> rx.Component:
                     on_click=WhatsAppState.reload_profile,
                     variant="ghost",
                     size="2",
+                    **_TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 rx.spacer(),
@@ -1013,6 +1010,7 @@ def profile_form() -> rx.Component:
                     on_click=WhatsAppState.reset_profile_form,
                     variant="soft",
                     size="2",
+                    **_TAP,
                     **T.tone_scheme("neutral"),
                 ),
                 rx.button(
@@ -1021,6 +1019,7 @@ def profile_form() -> rx.Component:
                     on_click=WhatsAppState.save_profile_form,
                     loading=WhatsAppState.profile_saving,
                     size="2",
+                    **_TAP,
                 ),
                 width="100%",
                 align="center",
@@ -1039,14 +1038,20 @@ def profile_tab() -> rx.Component:
     return rx.vstack(
         back_to_chat_link(),
         banner(WhatsAppState.profile_banner, WhatsAppState.profile_banner_tone),
+        # A failed read shows its error where the form goes; a form already read stays.
+        rx.cond(
+            WhatsAppState.profile_load_error != "",
+            retry_callout(
+                WhatsAppState.profile_load_error,
+                WhatsAppState.reload_profile,
+                session_lost=WhatsAppState.profile_load_error == _NO_SESSION,
+            ),
+            rx.fragment(),
+        ),
         rx.cond(
             WhatsAppState.profile_ready,
             profile_form(),
-            rx.cond(
-                WhatsAppState.profile_failed,
-                retry_button("Volver a leer el perfil", WhatsAppState.reload_profile),
-                skeleton_card(5),
-            ),
+            rx.cond(WhatsAppState.profile_failed, rx.fragment(), skeleton_card(5)),
         ),
         spacing="4",
         width="100%",
@@ -1071,10 +1076,10 @@ def _qr_create_card() -> rx.Component:
                 color=T.TEXT_MUTED,
             ),
             rx.grid(
-                _field(
+                form_field(
                     "Canal",
                     rx.select.root(
-                        rx.select.trigger(width="100%"),
+                        rx.select.trigger(width="100%", aria_label="Canal", min_height="44px"),
                         rx.select.content(
                             *[rx.select.item(label, value=key) for key, label, _ in QR_CHANNELS]
                         ),
@@ -1082,7 +1087,7 @@ def _qr_create_card() -> rx.Component:
                         on_change=WhatsAppState.set_qr_channel,
                     ),
                 ),
-                _field(
+                form_field(
                     "Mensaje (opcional)",
                     rx.input(
                         value=WhatsAppState.qr_text,
@@ -1090,6 +1095,7 @@ def _qr_create_card() -> rx.Component:
                         max_length=MAX_QR_MESSAGE_CHARS,
                         placeholder="Ej.: quiero ver el menú",
                         width="100%",
+                        min_height="44px",
                     ),
                 ),
                 columns=rx.breakpoints(initial="1", md="2"),
@@ -1110,7 +1116,7 @@ def _qr_create_card() -> rx.Component:
                 rx.text(
                     WhatsAppState.qr_preview_count,
                     size="1",
-                    color=T.TEXT_FAINT,
+                    color=T.TEXT_MUTED,
                     class_name="q-nums",
                 ),
                 rx.button(
@@ -1119,6 +1125,7 @@ def _qr_create_card() -> rx.Component:
                     on_click=WhatsAppState.create_qr,
                     loading=WhatsAppState.qr_creating,
                     size="2",
+                    **_TAP,
                 ),
                 width="100%",
                 align="center",
@@ -1141,7 +1148,8 @@ def _qr_delete_action(qr: QrCodeVM) -> rx.Component:
                 "Eliminar",
                 loading=WhatsAppState.qr_deleting_code == qr.code,
                 variant="soft",
-                size="1",
+                size="2",
+                **_TAP,
                 **T.tone_scheme("neutral"),
             ),
         ),
@@ -1153,12 +1161,13 @@ def _qr_delete_action(qr: QrCodeVM) -> rx.Component:
             ),
             rx.flex(
                 rx.alert_dialog.cancel(
-                    rx.button("Cancelar", variant="soft", **T.tone_scheme("neutral")),
+                    rx.button("Cancelar", variant="soft", **_TAP, **T.tone_scheme("neutral")),
                 ),
                 rx.alert_dialog.action(
                     rx.button(
                         "Eliminar",
                         on_click=WhatsAppState.delete_qr(qr.code),
+                        **_TAP,
                         **T.tone_scheme("error"),
                     ),
                 ),
@@ -1174,41 +1183,47 @@ def _qr_card(qr: QrCodeVM) -> rx.Component:
     has_image = qr.image_url != ""
     return card(
         rx.hstack(
-            media_thumb(qr.image_url, size="112px", icon="qr-code", alt="Código QR", fit="contain"),
-            rx.vstack(
-                rx.hstack(
-                    rx.cond(qr.channel_label != "", tag(qr.channel_label), rx.fragment()),
-                    mono(qr.code, size="1", color=T.TEXT_FAINT),
-                    spacing="2",
-                    align="center",
-                    wrap="wrap",
+            # Only a real image: a drawing of a QR looks like one nobody can scan.
+            rx.cond(
+                has_image,
+                media_thumb(
+                    qr.image_url, size="112px", icon="qr-code", alt="Código QR", fit="contain"
                 ),
+                rx.fragment(),
+            ),
+            rx.vstack(
+                rx.cond(qr.channel_label != "", tag(qr.channel_label), rx.fragment()),
                 rx.text(qr.prefilled_message, size="2", weight="medium"),
                 mono(qr.deep_link_url, size="1", overflow_wrap="anywhere", color=T.TEXT_MUTED),
                 rx.cond(
                     has_image,
                     rx.fragment(),
                     rx.text(
-                        "WhatsApp solo entrega la imagen al crear el código. Usa el enlace, o "
-                        "crea el código de nuevo para descargarla.",
+                        "La imagen solo se puede descargar al crear el código. Copia el enlace o "
+                        "crea un código nuevo.",
                         size="1",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                 ),
                 rx.hstack(
                     rx.cond(
                         has_image,
-                        rx.link(
-                            rx.button(
+                        # `button_link` cannot open a tab or download: one anchor under the
+                        # button, as `back_to_chat_link` does.
+                        rx.button(
+                            rx.el.a(
                                 rx.icon("download", size=T.ICON_SM),
                                 "Descargar PNG",
-                                variant="soft",
-                                size="1",
-                                **T.tone_scheme("neutral"),
+                                href=qr.image_url,
+                                target="_blank",
+                                rel="noopener noreferrer",
+                                download="qr-whatsapp.png",
                             ),
-                            href=qr.image_url,
-                            is_external=True,
-                            custom_attrs={"download": "qr-whatsapp.png"},
+                            as_child=True,
+                            variant="soft",
+                            size="2",
+                            **_TAP,
+                            **T.tone_scheme("neutral"),
                         ),
                         rx.fragment(),
                     ),
@@ -1220,7 +1235,8 @@ def _qr_card(qr: QrCodeVM) -> rx.Component:
                             rx.toast.success("Enlace copiado"),
                         ],
                         variant="soft",
-                        size="1",
+                        size="2",
+                        **_TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     _qr_delete_action(qr),
@@ -1241,22 +1257,39 @@ def _qr_card(qr: QrCodeVM) -> rx.Component:
 
 
 def _qr_list() -> rx.Component:
-    return rx.cond(
-        WhatsAppState.qr_ready,
+    failed = WhatsAppState.qr_load_error != ""
+    return rx.fragment(
+        # A failed read shows its error with its «Reintentar»; codes already read stay.
         rx.cond(
-            WhatsAppState.qr_codes.length() > 0,
-            rx.vstack(rx.foreach(WhatsAppState.qr_codes, _qr_card), spacing="3", width="100%"),
-            empty_state(
-                "qr-code",
-                "Aún no tienes códigos QR",
-                "Crea uno por cada lugar donde te encuentran tus clientes: el mostrador, el "
-                "empaque, la bio de Instagram.",
+            failed,
+            retry_callout(
+                WhatsAppState.qr_load_error,
+                WhatsAppState.reload_qr,
+                session_lost=WhatsAppState.qr_load_error == _NO_SESSION,
             ),
+            rx.fragment(),
         ),
         rx.cond(
-            WhatsAppState.qr_failed,
-            retry_button("Volver a leer los códigos", WhatsAppState.reload_qr),
-            skeleton_rows(3, height="8rem", radius=T.RADIUS_CARD),
+            WhatsAppState.qr_ready,
+            rx.cond(
+                WhatsAppState.qr_codes.length() > 0,
+                rx.vstack(rx.foreach(WhatsAppState.qr_codes, _qr_card), spacing="3", width="100%"),
+                rx.cond(
+                    failed,
+                    rx.fragment(),
+                    empty_state(
+                        "qr-code",
+                        "Aún no tienes códigos QR",
+                        "Crea uno por cada lugar donde te encuentran tus clientes: el mostrador, "
+                        "el empaque, la bio de Instagram.",
+                    ),
+                ),
+            ),
+            rx.cond(
+                WhatsAppState.qr_failed,
+                rx.fragment(),
+                skeleton_rows(3, height="8rem", radius=T.RADIUS_CARD),
+            ),
         ),
     )
 
@@ -1273,7 +1306,8 @@ def qr_tab() -> rx.Component:
                 "Actualizar",
                 on_click=WhatsAppState.reload_qr,
                 variant="ghost",
-                size="1",
+                size="2",
+                **_TAP,
                 **T.tone_scheme("neutral"),
             ),
             width="100%",

@@ -68,14 +68,17 @@ def _service() -> PaymentMethodService:
 
 
 def example_amount(currency: str, amount: int = 18) -> str:
-    """«Bs.18», «$18», «18 USDT» — the catalog's own price format (pure, no conversion)."""
+    """«VES 18», «USD 18», «USDT 18» — exactly how the card the customer gets writes the
+    total (the menu's `format_money`: pesos and dollars never both read «$»; pure, no
+    conversion)."""
     from decimal import Decimal  # noqa: PLC0415
 
-    from qualify_api.catalog.read import price_label  # noqa: PLC0415
+    from qualify_api.whatsapp.menus.engine import format_money  # noqa: PLC0415
 
-    if not (currency or "").strip():
+    code = (currency or "").strip().upper()
+    if not code:
         return ""  # no currency: the caller falls back to `EXAMPLE_TOTAL`
-    return price_label(Decimal(amount), (currency or "").upper())
+    return format_money(Decimal(amount), code)
 
 
 def instruction_gaps(text: str) -> tuple[str, ...]:

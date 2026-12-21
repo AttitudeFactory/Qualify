@@ -240,6 +240,11 @@ class SeedanceFamily:
     #: create-video-generation-task docs give them (2.0: 2-15 s each, 15 s in all; 2.5:
     #: 2-30 s each, 30 s in all). The generator trims a clip's references to fit.
     reference_video_seconds: tuple[float, float, float] = (2.0, 15.0, 15.0)
+    #: m-25143472: each reference audio's (min, max) seconds and their total's max — 2.0:
+    #: 2-15 s each, 15 s in all; 2.5: 2-30 s each, 30 s in all
+    #: (docs/voz-clonada-en-modelos-de-video.md:85, «Audio input requirements» of
+    #: create-video-generation-task). `ai_parts.reference_problems` refuses outside them.
+    reference_audio_seconds: tuple[float, float, float] = (2.0, 15.0, 15.0)
 
     @property
     def adaptive(self) -> bool:
@@ -300,6 +305,7 @@ SEEDANCE_FAMILIES: dict[str, SeedanceFamily] = {
         max_references=(30, 10, 10),
         omni_task_types=True,
         reference_video_seconds=(2.0, 30.0, 30.0),
+        reference_audio_seconds=(2.0, 30.0, 30.0),
     ),
 }
 

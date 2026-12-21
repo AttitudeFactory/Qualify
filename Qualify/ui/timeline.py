@@ -13,7 +13,8 @@ Anatomy (the proposal `.claude/epica-efectos-propuesta-linea-de-tiempo.md` §1, 
 **Phone** (the component narrower than 52rem — the step's 900 px of §1.4 minus its padding,
 measured on the component's own container, never the window): 1 s = 44 px, the tracks slide
 horizontally INSIDE their box (the page never scrolls sideways) and the playhead stays
-fixed at the centre; sliding the tracks moves the playhead. **Desktop**: the tracks fill
+fixed 1.5 rem from the left edge (the first block starts there); sliding the tracks moves
+the playhead. **Desktop**: the tracks fill
 the width, the track names show on the left, a click on the ruler moves the playhead.
 
 The playhead lives in the browser (`assets/timeline.js`): it is the same clock as the
@@ -30,6 +31,7 @@ import reflex as rx
 
 from . import timeline_vm as vm
 from . import tokens as T
+from .expandable_text import LESS_LABEL, MORE_LABEL
 from .primitives import OrbitItem, asset_script, media_thumb, orbit_menu
 
 #: The script's name under `assets/`.
@@ -117,6 +119,12 @@ def _handle(row: Any, edge: str) -> rx.Component:
     the track."""
     return rx.el.div(
         rx.el.span(class_name="q-tl__grip", aria_hidden="true"),
+        # D9 P1 = B: a bar that is off says why to the screen reader too — the reason is a
+        # hidden word the bar's `aria-describedby` points at (`{edge}_why` is its id then)
+        rx.cond(
+            row[f"{edge}_off"] != "",
+            rx.el.span(row[f"{edge}_off_why"], id=row[f"{edge}_why"], hidden=True),
+        ),
         tab_index=0,
         class_name=f"q-tl__handle q-tl__handle--{edge}",
         custom_attrs={
@@ -138,6 +146,14 @@ def _handle(row: Any, edge: str) -> rx.Component:
             "data-tl-speed": row["speed"],
             # the bubble's word while it is dragged («Desde», «Hasta», «Empieza»…)
             "data-tl-word": row[f"{edge}_label"],
+            # m-25205615 (D9): a part with AI not created yet — the handle moves whole
+            # seconds (the script reads the joins' frames here; "" on any other handle)
+            "data-tl-secs": row["secs_data"],
+            # D9 P1 = B: the start bar the block before does not let move is off, and its
+            # reason is its tooltip («La parte de antes ya está creada»)
+            "aria-disabled": row[f"{edge}_off"],
+            "data-tl-off": row[f"{edge}_off_why"],
+            "title": row[f"{edge}_off_why"],
         },
     )
 
@@ -278,6 +294,8 @@ def _block(
         ("video", media_thumb("", icon="film", **thumb)),
         ("photo", media_thumb("", icon="image", **thumb)),
         ("text", rx.el.span("Aa", class_name="q-tl__aa")),
+        # m-25112921: an avatar — a person's icon, its name and seconds beside it
+        ("avatar", rx.icon("user-round", size=T.ICON_MD)),
         rx.icon("sparkles", size=T.ICON_SM),
     )
     if ref:
@@ -319,7 +337,7 @@ def _block(
     own = rx.fragment(
         rx.el.span(row["label"], class_name="q-tl__label", aria_hidden="true"),
         rx.cond(
-            pic & (row["secs"] != ""),
+            (pic | (row["kind"] == "avatar")) & (row["secs"] != ""),
             rx.el.span(row["secs"], class_name="q-tl__secs", aria_hidden="true"),
         ),
         rx.cond(
@@ -367,6 +385,8 @@ def _block(
             "data-tl-warn": rx.cond(row["warn"] == "1", "1", "0"),
             # ED-07: a «parte con IA»'s state (`plan` before «Crear»; "" on other blocks)
             **({"data-ai-state": rx.cond(is_ai, row["ai_state"], "")} if is_ai is not None else {}),
+            # m-25205615 (PR 2): a created part's stretch — dragging its centre slides it
+            **({"data-tl-slide": row["slide_data"]} if is_ai is not None else {}),
             # m-25142725: a reference under no AI part that uses it
             **({"data-ref-off": row["ref_off"]} if ref else {}),
         },
@@ -488,6 +508,178 @@ def _ref_column(column: Any) -> rx.Component:
     )
 
 
+def _ref_bubble(bubble: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
+    """m-25142725 (plegar): one reference as the product row's bubble (`.q-avatar-stack`,
+    design-system §5.6) — a photo's picture, a video's (its «▶» without one), an audio's
+    «♪»; what the AI does not use is dashed in amber (`data-off`, never colour alone: it
+    goes first and the row's words say it). Pictures only: the toggle's name says it all."""
+    props: dict[str, Any] = {
+        "size": "2",
+        "radius": "full",
+        "aria_hidden": "true",
+        "class_name": "q-avatar-thumb",
+        # m-25143472: an Inspiración or Pinterest reference wears the AI's ring
+        # (`data-origin`; the row's name says it in words)
+        "custom_attrs": {"data-off": bubble["off"], "data-origin": bubble["origin"]},
+    }
+
+    def mark(glyph: str) -> rx.Component:
+        return rx.avatar(fallback=glyph, **props)
+
+    pic = rx.avatar(src=thumb_base + bubble["thumb"], fallback="", **props)
+    return rx.match(
+        bubble["kind"],
+        ("photo", rx.cond(bubble["thumb"] != "", pic, mark(""))),
+        (
+            "video",
+            rx.cond(
+                bubble["thumb"] != "",
+                rx.avatar(src=thumb_base + bubble["thumb"], fallback="▶", **props),
+                mark("▶"),
+            ),
+        ),
+        mark("♪"),
+    )
+
+
+def _ref_stack(bubbles: Any, row: Any, thumb_base: rx.Var[str] | str) -> rx.Component:
+    """Up to 4 bubbles, or 3 and «+N» (`.q-avatar-more--wide`) — the server already cut
+    them; a narrow row (`q-tl-fold` container under `NARROW_REM`) shows only the first
+    and «+N» of all the rest (`.q-avatar-more--narrow`, ``row["more_narrow"]``)."""
+
+    def more(count: Any, cls: str) -> rx.Component:
+        return rx.cond(
+            count != "",
+            rx.avatar(
+                fallback="+" + count,
+                size="2",
+                radius="full",
+                aria_hidden="true",
+                class_name=f"q-avatar-more {cls}",
+            ),
+        )
+
+    return rx.el.span(
+        rx.foreach(bubbles, lambda b: _ref_bubble(b, thumb_base)),
+        more(row["more"], "q-avatar-more--wide"),
+        more(row["more_narrow"], "q-avatar-more--narrow"),
+        class_name="q-avatar-stack q-tl__ref-stack",
+        aria_hidden="true",
+    )
+
+
+def _ref_toggle(refs: Mapping[str, Any]) -> rx.Component:
+    """m-25142725 (plegar, question 2 = A): the group's header — ONE `<button>` of 44 px,
+    the whole row its target, fixed id: «✦ Para la IA · no sale en tu video» and, with
+    every part unfolded, «Ver menos», which folds them all (`aria-expanded="true"`); with
+    some part folded (despliegue por parte, Deivid 2026-11-30), «Ver más», which unfolds
+    them all (`aria-expanded="false"`). Its content changes, never the button: the focus
+    stays on it."""
+    collapsed = refs.get("collapsed", False)
+    more = rx.el.span(
+        rx.el.span(
+            rx.cond(collapsed, MORE_LABEL, LESS_LABEL), class_name="q-tl__ref-toggle-more-word"
+        ),
+        rx.cond(
+            collapsed,
+            rx.icon("chevron-down", size=T.ICON_SM, aria_hidden="true"),
+            rx.icon("chevron-up", size=T.ICON_SM, aria_hidden="true"),
+        ),
+        class_name="q-tl__ref-toggle-more",
+    )
+    return rx.el.button(
+        rx.el.span(
+            rx.el.span(
+                rx.el.span(vm.REF_SEPARATOR, class_name="q-tl__ref-toggle-word"),
+                class_name="q-tl__ref-toggle-sep",
+            ),
+            more,
+            class_name="q-tl__ref-toggle-in",
+        ),
+        type="button",
+        id=vm.REF_TOGGLE_ID,
+        class_name="q-tl__ref-toggle",
+        on_click=refs["on_toggle"],
+        aria_label=rx.cond(collapsed, vm.REF_TOGGLE_MORE_NAME, vm.REF_TOGGLE_OPEN_NAME),
+        custom_attrs={
+            "aria-expanded": rx.cond(collapsed, "false", "true"),
+            "aria-controls": vm.REF_LANES_ID,
+        },
+    )
+
+
+def _ref_fold_row(
+    row: Any, bubbles: Any, on_part: Any, thumb_base: rx.Var[str] | str
+) -> rx.Component:
+    """Folded (Deivid after the live test, 2026-11-30): ONE short row under an AI part, as
+    long as the part (`--b-start`/`--b-len`, as the blocks: px on a phone, % on a desktop;
+    never past `--b-room`), a button for THAT part (despliegue por parte, Deivid
+    2026-11-30, `aria-controls`): folded, its bubbles, «Para la IA» over the total (or the
+    warning) and «Ver más» — it unfolds only that part (`aria-expanded="false"`); unfolded,
+    «Ver menos», which folds it again (`aria-expanded="true"`). Its name is the server's
+    («Para la IA en la parte con IA 2: 3 fotos y 1 video. Ver más» / «Ver menos de la
+    parte con IA 2»), so a narrow row still says it all. It slides with its part while
+    that part is dragged (`data-tl-follow`, `data-tl-balloon`). A row over the references
+    under no AI part (``off``) is dashed amber."""
+    warn = row["warn_short"].to(str) != ""
+    is_open = row["open"].to(str) == "1"
+    folded_face = rx.el.span(
+        _ref_stack(bubbles, row, thumb_base),
+        rx.el.span(
+            rx.el.span(
+                rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
+                vm.REF_FOLD_KEY,
+                class_name="q-tl__ref-toggle-key",
+            ),
+            rx.el.span(row["summary"], class_name="q-tl__ref-toggle-value"),
+            rx.cond(
+                warn,
+                rx.el.span(
+                    rx.icon("triangle-alert", size=12, aria_hidden="true"),
+                    rx.el.span(row["warn_short"], class_name="q-tl__ref-toggle-warn-short"),
+                    rx.el.span(row["warn_long"], class_name="q-tl__ref-toggle-warn-long"),
+                    class_name="q-tl__ref-toggle-warn",
+                ),
+            ),
+            class_name="q-tl__ref-toggle-txt",
+        ),
+        rx.el.span(
+            rx.el.span(MORE_LABEL, class_name="q-tl__ref-toggle-more-word"),
+            rx.icon("chevron-down", size=T.ICON_SM, aria_hidden="true"),
+            class_name="q-tl__ref-toggle-more",
+        ),
+        class_name="q-tl__ref-toggle-in",
+    )
+    open_face = rx.el.span(
+        rx.el.span(
+            rx.el.span(LESS_LABEL, class_name="q-tl__ref-toggle-less-word"),
+            rx.icon("chevron-up", size=T.ICON_SM, aria_hidden="true"),
+            class_name="q-tl__ref-toggle-less",
+        ),
+        class_name="q-tl__ref-toggle-in",
+    )
+    return rx.el.button(
+        rx.cond(is_open, open_face, folded_face),
+        type="button",
+        id=row["id"],
+        class_name="q-tl__ref-toggle q-tl__ref-fold-row",
+        on_click=on_part(row["key"]),
+        aria_label=rx.cond(is_open, row["less_name"], row["name"]),
+        # its room (seconds to the next row or the end): never drawn over the next row
+        style={"--b-start": row["start"], "--b-len": row["length"], "--b-room": row["room"]},
+        custom_attrs={
+            "aria-expanded": rx.cond(is_open, "true", "false"),
+            "aria-controls": vm.REF_LANES_ID,
+            "data-folded": "1",
+            "data-open": row["open"],
+            "data-warn": rx.cond(warn & ~is_open, "1", ""),
+            "data-off": row["off"],
+            "data-tl-follow": row["part"],
+            "data-tl-balloon": row["balloon"],
+        },
+    )
+
+
 def _ref_group(
     lanes: rx.Var[list[list[dict[str, str]]]],
     names: rx.Var[list[dict[str, str]]],
@@ -495,12 +687,21 @@ def _ref_group(
     columns: Rows,
     on_add: Any,
     block_props: Mapping[str, Any],
+    refs: Mapping[str, Any] | None = None,
 ) -> rx.Component:
     """m-25142725 (Deivid 2026-11-27, decision 1): under «Fotos y videos», the thin line
     «✦ Para la IA · no sale en tu video», one column per AI part, the rows of
     «Fotos / Videos / Audios de referencia» that hold something and ONE folded row for
     the kinds that hold nothing («Sin videos ni audios de referencia · Agregar»), 44 px.
-    Outside the AI parts' columns the tracks are striped: nothing there is used."""
+    Outside the AI parts' columns the tracks are striped: nothing there is used.
+
+    Plegar (Deivid 2026-11-30, `docs/mockups/plegar-referencias/`): with at least one
+    reference (``refs["has_refs"]``) the thin line is the 44 px header «Ver menos»
+    (`_ref_toggle`) and the rows live in `#q-tl-refs` (`role="group"`, `hidden` while
+    folded: neither Tab nor a screen reader enters what is not shown). Folded, one lane of
+    44 px holds a short row under each AI part, as long as the part (`_ref_fold_row`),
+    over the columns. Without any reference it stays the thin line and «Sin referencias
+    todavía · Agregar» — nothing to fold."""
     fold = rx.cond(
         folded != "",
         rx.el.div(
@@ -521,24 +722,66 @@ def _ref_group(
             class_name="q-tl__lane q-tl__ref-fold",
         ),
     )
-    return rx.el.div(
-        rx.el.div(
-            rx.el.span(vm.REF_SEPARATOR, class_name="q-tl__ref-sep-text"),
-            class_name="q-tl__ref-sep",
-            aria_hidden="true",
-        ),
-        rx.el.div(
-            rx.foreach(columns, _ref_column), class_name="q-tl__ref-cols", aria_hidden="true"
-        ),
+    sep = rx.el.div(
+        rx.el.span(vm.REF_SEPARATOR, class_name="q-tl__ref-sep-text"),
+        class_name="q-tl__ref-sep",
+        aria_hidden="true",
+    )
+    cols = rx.el.div(
+        rx.foreach(columns, _ref_column), class_name="q-tl__ref-cols", aria_hidden="true"
+    )
+    rows = rx.foreach(
+        lanes,
+        lambda rows, i: _ref_lane(rows, names[i], **block_props),  # type: ignore[index]
+    )
+    help_span = rx.el.span(vm.REF_HELP, id=vm.REF_HELP_ID, class_name="q-edit-sr")
+    if refs is None or "has_refs" not in refs:
+        return rx.el.div(
+            sep,
+            cols,
+            rows,
+            fold,
+            help_span,
+            role="group",
+            aria_label=vm.REF_GROUP_LABEL,
+            class_name="q-tl__refs",
+        )
+    has_refs = refs["has_refs"]
+    collapsed = refs["collapsed"]
+    thumb_base = block_props.get("thumb_base", "")
+    fold_lane = rx.el.div(
         rx.foreach(
-            lanes,
-            lambda rows, i: _ref_lane(rows, names[i], **block_props),  # type: ignore[index]
+            refs["fold_rows"],
+            lambda row, i: _ref_fold_row(
+                row,
+                refs["fold_bubbles"][i],
+                refs["on_part"],
+                thumb_base,
+            ),
         ),
-        fold,
-        rx.el.span(vm.REF_HELP, id=vm.REF_HELP_ID, class_name="q-edit-sr"),
-        role="group",
-        aria_label=vm.REF_GROUP_LABEL,
+        class_name="q-tl__ref-fold-lane",
+    )
+    return rx.el.div(
+        # the header (it folds or unfolds every part) and, while some part is folded, the
+        # lane of short rows (despliegue por parte, Deivid 2026-11-30)
+        rx.cond(has_refs, rx.fragment(_ref_toggle(refs), rx.cond(collapsed, fold_lane)), sep),
+        cols,
+        rx.el.div(
+            rows,
+            fold,
+            id=vm.REF_LANES_ID,
+            role="group",
+            aria_label=vm.REF_GROUP_LABEL,
+            class_name="q-tl__ref-lanes",
+            # only the unfolded parts' references show; none unfolded: hidden
+            hidden=refs.get("lanes_hidden", collapsed),
+        ),
+        help_span,
         class_name="q-tl__refs",
+        custom_attrs={
+            "data-has-refs": rx.cond(has_refs, "1", ""),
+            "data-folded": rx.cond(collapsed, "1", ""),
+        },
     )
 
 
@@ -843,21 +1086,34 @@ def timeline(
     ref_names: list[rx.Component] = []
     if refs is not None:
         # m-25142725: the reference rows' names, under «Fotos y videos» (desktop)
+        row_names = rx.fragment(
+            rx.foreach(
+                refs["names"],
+                lambda names: rx.el.span(names["name"], class_name="q-tl__name"),
+            ),
+            rx.cond(
+                refs["folded"] != "",
+                rx.el.span(class_name="q-tl__name"),
+            ),
+        )
+        sep_name = rx.el.span(class_name="q-tl__name q-tl__name--ref-sep")
+        if "has_refs" in refs:
+            # plegar: «Para la IA» level with the toggle; folded, nothing else
+            head_name: rx.Component = rx.cond(
+                refs["has_refs"],
+                rx.el.span(vm.REF_FOLD_KEY, class_name="q-tl__name q-tl__name--ref-toggle"),
+                sep_name,
+            )
+            # despliegue por parte: the lane of short rows, then the rows shown
+            row_names = rx.fragment(
+                rx.cond(refs["collapsed"], rx.el.span(class_name="q-tl__name")), row_names
+            )
+        else:
+            head_name = sep_name
         ref_names.append(
             rx.cond(
                 refs["shown"],
-                rx.el.div(
-                    rx.el.span(class_name="q-tl__name q-tl__name--ref-sep"),
-                    rx.foreach(
-                        refs["names"],
-                        lambda names: rx.el.span(names["name"], class_name="q-tl__name"),
-                    ),
-                    rx.cond(
-                        refs["folded"] != "",
-                        rx.el.span(class_name="q-tl__name"),
-                    ),
-                    class_name="q-tl__names-refs",
-                ),
+                rx.el.div(head_name, row_names, class_name="q-tl__names-refs"),
             )
         )
     names = rx.el.div(
@@ -885,7 +1141,10 @@ def timeline(
         rx.foreach(
             ticks,
             lambda tick: rx.el.span(
-                tick["text"], class_name="q-tl__tick", style={"--b-start": tick["at"]}
+                tick["text"],
+                class_name="q-tl__tick",
+                style={"--b-start": tick["at"]},
+                custom_attrs={"data-steps": tick["steps"]},
             ),
         ),
         class_name="q-tl__ruler",
@@ -919,6 +1178,7 @@ def timeline(
                     refs["columns"],
                     refs["on_add"],
                     block_props,
+                    refs,
                 ),
             )
         )
@@ -952,6 +1212,12 @@ def timeline(
         # the blocks' help, read through `aria-describedby` (never shown)
         rx.el.div(
             *(rx.el.span(text, id=help_id) for text, help_id in vm.HELP_IDS.items()),
+            # m-25205615: the seconds bars of an AI part, only where AI parts are on
+            *(
+                [rx.cond(ai_on, rx.el.span(vm.AI_SECONDS_HELP, id=vm.AI_SECONDS_HELP_ID))]
+                if isinstance(ai_on, rx.Var)
+                else []
+            ),
             class_name="q-edit-sr",
         ),
         *([_key_trigger(on_key)] if on_key is not None else []),
@@ -963,6 +1229,12 @@ def timeline(
         custom_attrs={
             "data-q-timeline": "",
             "data-tl-lift-text": vm.LIFT_HINT,
+            # m-25205615: the words of the seconds bars' bubble (the script fills numbers in)
+            **(
+                {"data-tl-secs-words": rx.cond(ai_on, vm.AI_SECONDS_WORDS, "")}
+                if isinstance(ai_on, rx.Var)
+                else {}
+            ),
             **({} if on_drag is not None else {"data-tl-no-drag": ""}),
         },
     )
@@ -989,6 +1261,7 @@ def timeline_add(
     note: rx.Var[str] | str = "",
     options: Sequence[tuple[str, str, str]] | None = None,
     shown: Mapping[str, Any] | None = None,
+    soon: Mapping[str, Any] | None = None,
 ) -> rx.Component:
     """«Agregar» with nothing chosen: the kit's `orbit_menu` — «+» turns into «×» and
     opens «Foto o video · Texto · Efecto · Idea» to its right. ``on_add(key)`` OPENS the
@@ -999,6 +1272,7 @@ def timeline_add(
     agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`)."""
     shut = dict(off or {})
     drawn = dict(shown or {})  # ED-07: an option drawn only while its var is true
+    words = dict(soon or {})  # m-25112921: «Avatar» + «Próximamente» while its switches are off
     saying = rx.Var.create(note) != ""
     return rx.el.div(
         rx.cond(
@@ -1018,6 +1292,7 @@ def timeline_add(
                         on_add(key),
                         disabled=shut.get(key, False),
                         shown=drawn.get(key, True),
+                        note=words.get(key, ""),
                     )
                     for key, icon, text in (vm.ADD_OPTIONS if options is None else options)
                 ],
@@ -1043,6 +1318,7 @@ def timeline_actions(
     add_note: rx.Var[str] | str = "",
     add_options: Sequence[tuple[str, str, str]] | None = None,
     add_shown: Mapping[str, Any] | None = None,
+    add_soon: Mapping[str, Any] | None = None,
 ) -> rx.Component:
     """What the owner can do now (§2): with nothing chosen (``kind`` ""), «Agregar»
     (`timeline_add`); with a video, a photo, a text or an effect chosen, its up-to-4
@@ -1075,7 +1351,14 @@ def timeline_actions(
     return rx.match(
         kind,
         *((key, bar(key)) for key in kinds),
-        timeline_add(on_add, off=add_off, note=add_note, options=add_options, shown=add_shown),
+        timeline_add(
+            on_add,
+            off=add_off,
+            note=add_note,
+            options=add_options,
+            shown=add_shown,
+            soon=add_soon,
+        ),
     )
 
 

@@ -46,6 +46,7 @@ from qualify_api.creative.part_progress import (
     PartState,
     derive_progress,
     derive_state,
+    failed_part,
 )
 from qualify_api.creative.parts import (
     PartChangeRefused,
@@ -161,6 +162,24 @@ def test_a_new_part_refused_for_its_photos_is_not_retried_as_is() -> None:
     row = derive_state(facts(status=FAILED, failure_reason="refused_face"), None, now=NOW)
     assert row.state is PartState.FAILED
     assert row.actions == (PartAction.CHANGE, PartAction.REMOVE)
+
+
+@pytest.mark.parametrize("mode", ["reference", "extend"])
+@pytest.mark.parametrize(
+    ("reason", "actions"),
+    [
+        ("refused_face", (PartAction.CHANGE, PartAction.REMOVE)),
+        ("extend_own_video_short", (PartAction.REMOVE,)),
+        ("extend_own_video_past_end", (PartAction.REMOVE,)),
+    ],
+)
+def test_a_part_that_would_fail_the_same_way_offers_no_retry(
+    mode: str, reason: str, actions: tuple[PartAction, ...]
+) -> None:
+    """m-25188613: the same photos fail again — change them or remove the part; the same
+    own video a «Sigue a la anterior» cannot continue is not changed by a new description
+    or photos either — remove it (or another mode, on the Clip's screen)."""
+    assert failed_part(mode, reason) == (PartState.FAILED, actions)
 
 
 @pytest.mark.parametrize(

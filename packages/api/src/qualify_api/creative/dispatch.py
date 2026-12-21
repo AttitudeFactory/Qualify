@@ -213,6 +213,14 @@ def reap_stale_drafts(
             refund_in_session(
                 session, ((draft.id, draft.revision) for draft in stale), REAP_FAILURE_REASON, now
             )
+            # m-25205601 (D15): a «Sigue a la anterior» try waiting for a reaped try is woken
+            # (it fails and gives its vista previa back); only tries have followers
+            tries = [draft.id for draft in stale if draft.try_key is not None]
+            if tries:
+                from qualify_api.creative.part_extend import release_try_followers
+
+                session.flush()
+                release_try_followers(session, tries)
             # a task given up with its piece is never resumed
             session.execute(
                 update(CreativeVendorTask)

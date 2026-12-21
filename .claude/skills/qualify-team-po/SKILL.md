@@ -13,7 +13,8 @@ scope (e.g. "docs/epica-anuncios-meta.md — entrega 1"). If empty, list the rec
 
 1. **Draft** the stories in the main thread with `qualify-backlog` (this is writing, not code):
    historia, criteria with Spanish copy, evidence, priority/size, dependencies, owner area,
-   parking lot. Write the draft to `docs/backlog-<tema>.md` or `docs/epica-<tema>.md`.
+   parking lot. Send any reading of code or docs beyond a short known file to `lector` (Haiku)
+   and work from its `path:line` answer. Write the draft to `docs/backlog-<tema>.md` or `docs/epica-<tema>.md`.
 2. **Challenge in parallel** (one message):
    - `principal-architect`: "Read this draft file. For each item: what already exists on disk,
      consistency with signed ADRs and hard rules, hidden dependencies (migrations, App Review,

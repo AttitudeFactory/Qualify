@@ -185,7 +185,7 @@ Cosas que fallan si se olvidan:
 
 **Minutos de Actions.** Hasta noviembre la organización está en GitHub Enterprise (50.000 minutos al mes); después vuelve a GitHub Free (2.000). GitHub cobra cada trabajo redondeado al minuto. Para caber en Free, desde el 2026-10-15:
 
-- **`ci`** es un solo trabajo, `test`, y corre solo en PRs que no sean borradores.
+- **`ci`** corre en paralelo (`scope`, `lint`, `offline-1..4`, `db`); el trabajo `test`, el que exige la regla de `main`, solo queda verde si todos pasan. Corre solo en PRs que no sean borradores.
 - **La imagen Docker en el PR** solo se construye si cambian `deploy/`, el Dockerfile o las dependencias. Si un PR de código rompe la imagen, falla el `deploy` y producción sigue en la versión anterior.
 - **El escaneo de seguridad** corre en PRs que tocan dependencias, flujos o `deploy/`, y además una vez por semana.
 - **La revisión de Claude** se pide poniendo la etiqueta `claude-review` en el PR, o escribiendo `@claude` en un comentario.

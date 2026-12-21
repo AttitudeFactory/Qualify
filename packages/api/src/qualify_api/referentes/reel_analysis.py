@@ -321,6 +321,20 @@ def analysis_badges(
     return active.badges(tenant_id, unique, ANALYSIS_VERSION)
 
 
+def stored_sources(
+    tenant_id: UUID,
+    keys: Sequence[tuple[str, str]],
+    *,
+    store: AnalysisRequests | None = None,
+) -> dict[tuple[str, str], UUID]:
+    """m-25205412: `(network, post_id)` → the analysis whose copy of the reel's video is
+    in R2 (not purged), for a whole list of cards in one query — what the card's own
+    player plays first. Only reads; reels without a stored copy are absent."""
+    active = store or default_store()
+    unique = list(dict.fromkeys((n, p) for n, p in keys))
+    return active.stored_sources(tenant_id, unique)
+
+
 __all__ = [
     "DEFAULT_FLEET_DAILY",
     "DEFAULT_ON_DEMAND_DAILY",
@@ -333,5 +347,6 @@ __all__ = [
     "get_analysis_status",
     "on_demand_daily",
     "request_analysis",
+    "stored_sources",
     "usable_video_url",
 ]
