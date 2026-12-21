@@ -10,7 +10,29 @@ modelo `claude-haiku-5-5` con esfuerzo bajo.
 just eval-textos-clip --check-cases                   # gratis, sin red: valida los casos
 just eval-textos-clip --count-tokens                  # gratis: contador de Anthropic
 just eval-textos-clip --live-once --case guion-01     # PAGA (<= US$0,02): solo con OK escrito
+just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10   # PAGA, con tope: ver abajo
 ```
+
+`--live-all` (`just eval-textos-clip-all`) corre todos los casos de `cases.json` más los de
+`--private-cases` (la receta ya pasa `private/real_cases.json`), una llamada por caso a
+`ClipTextService` con Haiku. `--max-usd` es obligatorio y no tiene valor por defecto: un medidor
+suma los tokens reales de cada llamada con la tabla de precios versionada (`claude_tools.PRICES`)
+y, ANTES de cada llamada, se detiene si el gasto acumulado más su peor caso pasaría el tope (Haiku:
+la reserva de US$0,02 del servicio; la base: el prompt a dos caracteres por token más
+2 500 tokens de salida, dos turnos por el reintento de largo del adaptador). `--baseline-captions N`
+corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-5`, con las mismas
+funciones del repositorio; solo cambia `max_tokens` a 2 500) en N captions, la mitad reales y la
+otra mitad inventados, con el mismo medidor y el mismo tope.
+
+Por caso se guarda qué enfoques salieron, cuáles se descartaron y por qué (largo, cifra inventada,
+regla dura, datos añadidos), si hubo `text_suggestion_failed`, tokens y costo; al final se agrega
+por conjunto (inventados y reales por separado) y por tipo contra los umbrales. «Nada en inglés»
+es una heurística simple: una lista corta de anglicismos y de palabras funcionales inglesas
+(`ENGLISH_WORDS`); no detecta una frase en inglés hecha de otras palabras, eso lo ve la lectura a
+ciegas. Salidas: `results_fixed.json` (solo inventados, en esta carpeta) y, solo en `private/`
+(ignorada por git), `results_real.json`, `blind_key.json` (la clave de la tabla) y
+`blind_table.md` (10 filas mezcladas de guiones y captions, sin modelo ni origen, para la lectura
+del dueño). Si algo real llegara al archivo de inventados, no se escribe nada.
 
 Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna
 cifra inventada; ninguna palabra prohibida; nada en inglés (`score` los lee sin red); y que 7 de

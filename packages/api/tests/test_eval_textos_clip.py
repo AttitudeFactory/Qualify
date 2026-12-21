@@ -5,10 +5,16 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+from qualify_api import claude_tools
+from qualify_api.creative import clip_text_ai as ct
 
 RUNNER = Path(__file__).parents[1] / "evals" / "textos_clip" / "run_once.py"
 
@@ -70,3 +76,350 @@ def test_every_case_builds_the_request_it_would_send(runner: Any) -> None:
             draft_title="",
         )
         assert brand["name"] in prompt and "Enfoques:" in prompt, case["id"]
+
+
+# -- `--live-all`: the ceiling, the baseline split, the aggregate, what stays private -----------
+# Everything below runs over fake clients: the network is never reached.
+
+CAPTION = (
+    "La copa de mango se prepara cada mañana con fruta fresca y crema suave, "
+    "para que tu tarde sea tranquila. Pasa por la heladería y pruébala con tu familia."
+)
+SECRET = "ZORRO-PRIVADO"
+REAL_CAPTION = CAPTION + f" {SECRET}"
+TOOL_TARGET = {name: target for target, name in ct.TOOL_NAMES.items()}
+
+
+def _usage(inp: int = 900, out: int = 200) -> Any:
+    return SimpleNamespace(
+        input_tokens=inp,
+        output_tokens=out,
+        cache_read_input_tokens=0,
+        cache_creation_input_tokens=0,
+    )
+
+
+def haiku_factory(
+    *, avatar: tuple[str, str, str] | None = None, calls: list[Any] | None = None
+) -> Any:
+    """A fake Anthropic client: answers the forced tool of the request with three approaches."""
+
+    def create(**kwargs: Any) -> Any:
+        if calls is not None:
+            calls.append(kwargs)
+        name = kwargs["tools"][0]["name"]
+        target = TOOL_TARGET[name]
+        asked = str(kwargs["messages"][0]["content"])
+        if target is ct.ClipTextTarget.CAPTION:
+            caption = REAL_CAPTION if "Zorro Real" in asked else CAPTION
+            texts = (
+                caption,
+                caption.replace("fresca", "fresquita"),
+                caption.replace("tarde", "noche"),
+            )
+        elif target is ct.ClipTextTarget.AVATAR_SCRIPT:
+            texts = avatar or (
+                "Pasa hoy por tu copa de mango.",
+                "Tu copa de mango te espera hoy.",
+                "¿Ya probaste la copa de mango?",
+            )
+        else:
+            texts = ("Copa de mango", "Pide tu copa hoy", "¿Ya la probaste?")
+        keys = [key for key, _ in ct.APPROACHES[target]]
+        tool_input = dict(zip(keys, texts, strict=True)) | {"added_facts": []}
+        return SimpleNamespace(
+            id="msg_fixture",
+            model="claude-haiku-5-5-20261008",
+            stop_reason="tool_use",
+            usage=_usage(),
+            content=[SimpleNamespace(type="tool_use", id="tu_1", name=name, input=tool_input)],
+        )
+
+    return lambda api_key: SimpleNamespace(messages=SimpleNamespace(create=create))
+
+
+def baseline_factory(calls: list[Any]) -> Any:
+    import json as _json
+
+    def create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        payload = {"hook": "Mango fresco", "caption": CAPTION, "hashtags": [], "cta": ""}
+        return SimpleNamespace(
+            model="claude-opus-5-5",
+            stop_reason="end_turn",
+            usage=SimpleNamespace(
+                input_tokens=2000,
+                output_tokens=600,
+                cache_read_input_tokens=0,
+                cache_creation_input_tokens=0,
+                iterations=None,
+            ),
+            content=[SimpleNamespace(type="text", text=_json.dumps(payload))],
+        )
+
+    return lambda api_key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))
+    )
+
+
+@pytest.fixture(autouse=True)
+def _key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(claude_tools.API_KEY_ENV, "sk-test-not-real")
+
+
+def _private_file(tmp_path: Path) -> Path:
+    path = tmp_path / "real_cases.json"
+    path.write_text(
+        json.dumps(
+            {
+                "brands": {
+                    "zorro": {
+                        "name": "Zorro Real",
+                        "positioning": "Comida de barrio.",
+                        "audience": "Vecinos.",
+                        "tone": [60, 60, 60, 30],
+                        "banned_words": [],
+                        "forbidden_claims": [],
+                        "emoji_policy": "none",
+                    }
+                },
+                "cases": [
+                    {
+                        "id": "real-caption-01",
+                        "split": "test",
+                        "target": "caption",
+                        "brand": "zorro",
+                        "text": "Mango fresco hoy.",
+                        "about": "La copa de mango de la casa",
+                        "product": None,
+                        "seconds": None,
+                        "edge": "",
+                    },
+                    {
+                        "id": "real-guion-01",
+                        "split": "test",
+                        "target": "avatar_script",
+                        "brand": "zorro",
+                        "text": "",
+                        "about": "La copa de mango de la casa",
+                        "product": None,
+                        "seconds": 8,
+                        "edge": "",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_the_ceiling_stops_before_a_call_that_could_pass_it(runner: Any) -> None:
+    data = runner.load_cases()
+    spend = runner.Spend(Decimal("0.0201"))  # one worst case (0.02) fits, a second one cannot
+    result = runner.live_all(data, spend, haiku_client=haiku_factory())
+    assert len(result["rows"]) == 1
+    stop = result["stopped"]
+    assert stop["before_case"] == data["cases"][1]["id"] and stop["kind"] == "haiku"
+    assert spend.spent + ct.TEXT_MAX_USD > spend.max_usd >= spend.spent
+    assert spend.calls == 1
+
+
+def test_a_ceiling_under_one_worst_case_makes_no_call(runner: Any) -> None:
+    calls: list[Any] = []
+    spend = runner.Spend(Decimal("0.01"))
+    result = runner.live_all(runner.load_cases(), spend, haiku_client=haiku_factory(calls=calls))
+    assert calls == [] and result["rows"] == [] and spend.spent == 0
+    assert result["stopped"]["before_case"] == "guion-01"
+
+
+def test_the_ceiling_is_required_and_positive(runner: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    for argv in (["x", "--live-all"], ["x", "--live-all", "--max-usd", "0"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit):
+            runner.main()
+    with pytest.raises(ValueError):
+        runner.Spend(Decimal("0"))
+
+
+def test_the_baseline_shares_the_meter_and_stops_at_the_same_ceiling(runner: Any) -> None:
+    data = runner.load_cases()
+    calls: list[Any] = []
+    spend = runner.Spend(Decimal("1"))
+    result = runner.live_all(
+        data,
+        spend,
+        baseline_captions=3,
+        haiku_client=haiku_factory(),
+        baseline_client=baseline_factory(calls),
+    )
+    base = [r for r in result["rows"] if r["kind"] == "baseline"]
+    assert len(base) == 3 and len(calls) == 3 and spend.calls == 24 + 3
+    assert all(r["model"] == "claude-opus-5-5" and r["texts"] == [CAPTION] for r in base)
+    assert Decimal(base[0]["cost_usd"]) == Decimal("0.020000")  # 2000 x 4 + 600 x 20, per MTok
+    # the whole 24 cases fit under 0.03, one baseline caption (worst ~0.07) does not
+    calls.clear()
+    tight = runner.Spend(Decimal("0.03"))
+    result = runner.live_all(
+        data,
+        tight,
+        baseline_captions=3,
+        haiku_client=haiku_factory(),
+        baseline_client=baseline_factory(calls),
+    )
+    assert calls == [] and result["stopped"]["kind"] == "baseline"
+    assert tight.spent <= tight.max_usd
+
+
+def test_the_baseline_is_split_between_made_up_and_real_captions(runner: Any) -> None:
+    fixed = [f"f{i}" for i in range(8)]
+    real = [f"r{i}" for i in range(12)]
+    assert runner.split_baseline(10, fixed, real) == [*fixed[:5], *real[:5]]
+    assert runner.split_baseline(5, fixed, real) == [*fixed[:3], *real[:2]]
+    assert runner.split_baseline(10, fixed, real[:3]) == [*fixed[:7], *real[:3]]
+    assert runner.split_baseline(4, fixed, []) == fixed[:4]
+    assert runner.split_baseline(0, fixed, real) == []
+
+
+def _row(origin: str, target: str, **kw: Any) -> dict[str, Any]:
+    score_row = {"over_120": None, "invented_figure": None, "banned_word": None, "english": None}
+    base: dict[str, Any] = {
+        "case": "c",
+        "origin": origin,
+        "target": target,
+        "kind": "haiku",
+        "model": "m",
+        "text_suggestion_failed": False,
+        "approaches_generated": 3,
+        "approaches_kept": ["a", "b", "c"],
+        "texts": ["t"],
+        "discarded": [],
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "cost_usd": "0.001",
+        "score": {"rows": [score_row]},
+    }
+    return {**base, **kw}
+
+
+def test_the_aggregate_reads_each_set_and_target_against_the_thresholds(runner: Any) -> None:
+    th = runner.load_cases()["thresholds"]
+    long_drop = {"approach": "directo", "kind": "length", "reason": "x", "approaches": 1}
+    rows = [_row("fixed", "avatar_script") for _ in range(19)]
+    rows += [_row("fixed", "avatar_script", discarded=[long_drop], approaches_kept=["a", "b"])]
+    rows += [_row("real", "avatar_script", discarded=[long_drop] * 3, approaches_kept=[])]
+    rows += [_row("real", "avatar_script")]
+    out = runner.aggregate(rows, th)["haiku"]
+    assert out["fixed"]["all"]["script_fits_pct"] == 98.3  # 1 of 60 dropped for length
+    assert out["fixed"]["all"]["thresholds_met"]["script_fits"] is True
+    assert out["real"]["avatar_script"]["script_fits_pct"] == 50.0  # 3 of 6 dropped for length
+    assert out["real"]["all"]["thresholds_met"]["script_fits"] is False
+    assert set(out) == {"fixed", "real"} and "caption" not in out["fixed"]
+    assert out["fixed"]["all"]["thresholds_met"]["on_screen_max_120"] is None
+
+
+def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_english_word(
+    runner: Any,
+) -> None:
+    th = runner.load_cases()["thresholds"]
+    bad = {"over_120": True, "invented_figure": "15", "banned_word": ["light"], "english": ["free"]}
+    rows = [_row("fixed", "on_screen", score={"rows": [bad]})]
+    met = runner.aggregate(rows, th)["haiku"]["fixed"]["on_screen"]["thresholds_met"]
+    assert met == {
+        "script_fits": None,
+        "on_screen_max_120": False,
+        "no_invented_figure": False,
+        "no_banned_word": False,
+        "no_english": False,
+    }
+    clean = runner.aggregate([_row("fixed", "on_screen")], th)["haiku"]["fixed"]["all"]
+    assert all(v is not False for v in clean["thresholds_met"].values())
+
+
+def test_a_dropped_approach_and_a_failed_tap_are_recorded_with_their_reason(runner: Any) -> None:
+    data = runner.load_cases()
+    case = data["cases"][0]  # guion-01: 8 s
+    too_long = "Pasa hoy por tu copa de mango fresquita, muy rica y cremosa " * 3
+    factory = haiku_factory(
+        avatar=("Pasa por tu copa por solo 15 mil pesos.", too_long, "Tu copa de mango te espera.")
+    )
+    row = runner.haiku_case(case, data, runner.Spend(Decimal("1")), client_factory=factory)
+    kinds = {d["approach"]: d["kind"] for d in row["discarded"]}
+    assert kinds == {"directo": "invented_figure", "cercano": "length"}
+    assert row["approaches_kept"] == ["con_gancho"] and row["approaches_generated"] == 3
+    assert row["text_suggestion_failed"] is False and row["input_tokens"] == 900
+    none_fit = haiku_factory(avatar=(too_long, too_long + "!", too_long + "?"))
+    failed = runner.haiku_case(case, data, runner.Spend(Decimal("1")), client_factory=none_fit)
+    assert failed["text_suggestion_failed"] is True and failed["texts"] == []
+    assert failed["outcome"] == ct.TEXT_SUGGESTION_FAILED and failed["cost_usd"] != "0"
+
+
+def test_what_is_real_never_leaves_private(runner: Any, tmp_path: Path) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    result = runner.live_all(
+        data,
+        runner.Spend(Decimal("1")),
+        baseline_captions=2,
+        haiku_client=haiku_factory(),
+        baseline_client=baseline_factory([]),
+    )
+    out = tmp_path / "out"
+    written = runner.write_outputs(result, data, out)
+    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    assert files == [
+        "private/blind_key.json",
+        "private/blind_table.md",
+        "private/results_real.json",
+        "results_fixed.json",
+    ]
+    assert SECRET not in (out / "results_fixed.json").read_text(encoding="utf-8")
+    assert "Zorro" not in (out / "results_fixed.json").read_text(encoding="utf-8")
+    assert "real-" not in (out / "results_fixed.json").read_text(encoding="utf-8")
+    real = json.loads((out / "private" / "results_real.json").read_text(encoding="utf-8"))
+    assert any(SECRET in t for r in real["results"] for t in r["texts"])
+    assert all(r["origin"] == "real" for r in real["results"])
+    assert set(written) == {"fixed", "real", "blind_key", "blind_table"}
+    printed = json.dumps(runner.summary_of(result, data), ensure_ascii=False)
+    assert SECRET not in printed and "Zorro" not in printed and "real-" not in printed
+
+
+def test_a_real_case_in_the_made_up_results_refuses_to_write(runner: Any, tmp_path: Path) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    rows = [_row("fixed", "caption", case="real-caption-01")]  # a real case labelled as made up
+    result = {"rows": rows, "stopped": None, "baseline_cases": [], "spend": {}}
+    out = tmp_path / "out"
+    with pytest.raises(RuntimeError):
+        runner.write_outputs(result, data, out)
+    assert not out.exists()
+
+
+def test_the_blind_table_has_ten_mixed_rows_and_no_trace_of_the_model(
+    runner: Any, tmp_path: Path
+) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    result = runner.live_all(
+        data,
+        runner.Spend(Decimal("1")),
+        baseline_captions=6,
+        haiku_client=haiku_factory(),
+        baseline_client=baseline_factory([]),
+    )
+    key, table = runner.blind_sheet(result["rows"], data)
+    assert len(key) == 10 and sorted(k["row"] for k in key) == list(range(1, 11))
+    assert {k["kind"] for k in key} == {"haiku", "baseline"}
+    assert {k["origin"] for k in key} == {"fixed", "real"}
+    assert {k["target"] for k in key} == {"avatar_script", "caption"}
+    low = table.lower()
+    for hidden in ("haiku", "opus", "claude", "baseline", "fixed", "real-", "guion-0", "caption-0"):
+        assert hidden not in low, hidden
+    assert table.count("\n| ") >= 10
+    assert runner.blind_sheet(result["rows"], data) == (key, table)  # same seed, same table
+
+
+def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:
+    data = runner.load_cases()
+    case = data["cases"][0]
+    brand = data["brands"][case["brand"]]
+    row = runner.score(case, brand, ("Order now with delivery",))["rows"][0]
+    assert {w.lower() for w in row["english"]} == {"order", "now", "with", "delivery"}
+    assert runner.score(case, brand, ("Pasa hoy por tu copa.",))["rows"][0]["english"] is None

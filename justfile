@@ -637,6 +637,12 @@ eval-hashtags-caption *args:
 eval-textos-clip *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env {{args}}
 
+# m-25367364 TEXTOS-CLIP-001: todos los casos (+ los reales de private/) con Haiku y, si se pide,
+# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio (p. ej.
+# `just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10`); solo con el OK escrito.
+eval-textos-clip-all *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all --private-cases packages/api/evals/textos_clip/private/real_cases.json {{args}}
+
 # Fase 6 (plan §7): referentes (real labelled accounts), Brand Kit documents (fictional),
 # ad-image scenes (Seedream, images go to the review queue) and local Whisper (needs `ml`).
 eval-referentes *args:

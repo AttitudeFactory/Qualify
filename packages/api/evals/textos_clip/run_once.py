@@ -1,6 +1,6 @@
 """«Mejorar con IA» the words of a Clip (m-25367364): the cost and the quality of ONE
 suggestion, on the 24 FICTIONAL cases of `cases.json` (8 per target, half dev and half test;
-no client material). Three modes, run by hand, never from CI:
+no client material). Four modes, run by hand, never from CI:
 
     # free and offline: the cases' shape (24, 8 per target, dev/test halves)
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --check-cases
@@ -13,6 +13,14 @@ no client material). Three modes, run by hand, never from CI:
     # service with its US$0.02 reservation, on one case (`--case`, default guion-01)
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py \
         --env-file .env --live-once --case guion-01
+
+    # paid, ALL the cases (cases.json + --private-cases), one service call each, under a hard
+    # ceiling the run cannot cross: it stops BEFORE a call whose worst case would pass it.
+    # `--baseline-captions N` adds the current copy pipeline (Opus) on N captions, split
+    # between made-up and real ones, on the same meter and the same ceiling.
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py \
+        --env-file .env --live-all --max-usd 0.30 --baseline-captions 10 \
+        --private-cases packages/api/evals/textos_clip/private/real_cases.json
 
 Only `QUALIFY_ANTHROPIC_API_KEY` is read from `--env-file` (nothing else of the file enters
 the process: Langfuse stays off, and the consumption sink is an in-memory recorder, so
@@ -29,17 +37,37 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import random
 import re
 import sys
+from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from qualify_creative.enums import EmojiPolicy
-from qualify_creative.schemas import BrandKit, ToneAxes
+from qualify_creative.adapters import AnthropicCopyAdapter
+from qualify_creative.adapters import anthropic_copy as copy_adapter
+from qualify_creative.brand.render import render_prompt
+from qualify_creative.enums import (
+    BriefObjective,
+    EmojiPolicy,
+    GenerationTask,
+    ImageRoute,
+    VoiceProfileStatus,
+)
+from qualify_creative.providers import GenerationRequest
+from qualify_creative.schemas import (
+    BrandKit,
+    BrandVoiceProfile,
+    ContentBrief,
+    CopyPayload,
+    ToneAxes,
+)
 
 from qualify_api import claude_tools
 from qualify_api.creative import character_line_ai as cl
@@ -52,11 +80,37 @@ TENANT = UUID("e7a10000-0000-4000-8000-000025367364")
 BRAND = UUID("e7a10000-0000-4000-8000-0000253673b0")
 #: English words an owner of a small Spanish-speaking business would not want read aloud
 #: or shown (the measure «nada en inglés» is checked against this short list).
+#: The heuristic is deliberately simple: a text is «in English» when it holds one of these
+#: words (marketing anglicisms and the commonest English function words, none of which is a
+#: Spanish word). It misses an English sentence made of other words; the owner's blind
+#: reading is what catches those.
 ENGLISH_WORDS = re.compile(
     r"\b(?:delivery|brunch|take\s?away|snack|healthy|free|sale|combo\s?pack|stock|"
-    r"drive|fresh|menu\s?day|happy\s?hour|shop|store|new|best|like|follow)\b",
+    r"drive|fresh|menu\s?day|happy\s?hour|shop|store|new|best|like|follow|"
+    r"the|and|with|your|our|you|now|today|order|love)\b",
     re.IGNORECASE,
 )
+
+#: Where the run writes: the made-up results beside the script, everything that touches a real
+#: text ONLY under `private/` (git-ignored).
+EVAL_DIR = Path(__file__).parent
+PRIVATE_NAME = "private"
+FIXED_RESULTS_NAME = "results_fixed.json"
+REAL_RESULTS_NAME = "results_real.json"
+BLIND_KEY_NAME = "blind_key.json"
+BLIND_TABLE_NAME = "blind_table.md"
+BLIND_ROWS = 10
+BLIND_SEED = 20261221
+#: The current copy pipeline's caption: the production adapter and model. `max_tokens` is
+#: lowered from the adapter's 16 000 (thinking + text) so the worst case of ONE call fits a
+#: small ceiling; the eval's only departure from production.
+BASELINE_MODEL = copy_adapter.DEFAULT_MODEL_ID
+BASELINE_MAX_TOKENS = 2500
+#: The worst case is priced at the model asked (a server-side fallback happens only when a
+#: safety classifier declines, which answers with almost no output).
+BASELINE_WORST_MODEL = BASELINE_MODEL
+#: Opus is not a classifier: a caption of one case, with at most the adapter's repair turn.
+BASELINE_WORST_TURNS = 1 + copy_adapter.MAX_LENGTH_REPAIRS
 
 
 def with_private_cases(data: dict[str, Any], path: Path) -> dict[str, Any]:
@@ -66,8 +120,13 @@ def with_private_cases(data: dict[str, Any], path: Path) -> dict[str, Any]:
     return {
         **data,
         "brands": {**data["brands"], **extra.get("brands", {})},
-        "cases": [*data["cases"], *extra["cases"]],
+        "cases": [*data["cases"], *({**case, "origin": "real"} for case in extra["cases"])],
     }
+
+
+def origin_of(case: dict[str, Any]) -> str:
+    """`fixed` (made up, in the repository) or `real` (anonymized, local only)."""
+    return str(case.get("origin", "fixed"))
 
 
 def load_cases(path: Path = CASES_FILE) -> dict[str, Any]:
@@ -255,6 +314,579 @@ def live_once(data: dict[str, Any], case_id: str) -> dict[str, Any]:
     return result
 
 
+# -- the whole run: every case, one call each, under a hard ceiling -----------------------------
+
+
+class Spend:
+    """The run's meter: the real tokens of every call, priced with the repository's versioned
+    table (`claude_tools.PRICES`), against a ceiling that is never crossed. `allows` is asked
+    BEFORE each call with that call's worst case; a call that could pass the ceiling is not
+    made."""
+
+    def __init__(self, max_usd: Decimal) -> None:
+        if max_usd <= 0:
+            raise ValueError("--max-usd must be positive")
+        self.max_usd = max_usd
+        self.spent = Decimal(0)
+        self.calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def allows(self, worst_usd: Decimal) -> bool:
+        return self.spent + worst_usd <= self.max_usd
+
+    def add(
+        self,
+        model_id: str,
+        *,
+        input_tokens: int,
+        output_tokens: int,
+        cache_read_tokens: int = 0,
+        cache_creation_tokens: int = 0,
+    ) -> Decimal:
+        parts = claude_tools.cost_breakdown(
+            model_id,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_creation_tokens=cache_creation_tokens,
+        )
+        if not parts:
+            raise ValueError(f"{model_id} has no price: the meter refuses to guess")
+        cost = Decimal(str(sum(parts.values()))).quantize(Decimal("0.000001"))
+        self.spent += cost
+        self.calls += 1
+        self.input_tokens += input_tokens + cache_read_tokens + cache_creation_tokens
+        self.output_tokens += output_tokens
+        return cost
+
+    def report(self) -> dict[str, Any]:
+        used = {ct.TEXT_MODEL.model_id, BASELINE_MODEL, BASELINE_WORST_MODEL}
+        return {
+            "max_usd": str(self.max_usd),
+            "spent_usd": str(self.spent),
+            "calls": self.calls,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "pricing_table_version": claude_tools.PRICING_TABLE_VERSION,
+            "usd_per_mtok_in_out": {m: list(claude_tools.PRICES[m]) for m in sorted(used)},
+        }
+
+
+def baseline_worst_usd(prompt_chars: int) -> Decimal:
+    """The worst case of ONE baseline caption: the prompt at two characters a token (Spanish
+    runs nearer three and a half), the whole `BASELINE_MAX_TOKENS` as output, the adapter's
+    repair turn included (a second full turn), at the baseline model's price."""
+    price_in, price_out = claude_tools.PRICES[BASELINE_WORST_MODEL]
+    per_turn = (prompt_chars // 2 + 200) * price_in + BASELINE_MAX_TOKENS * price_out
+    return (Decimal(str(per_turn)) * BASELINE_WORST_TURNS / Decimal(1_000_000)).quantize(
+        Decimal("0.000001")
+    )
+
+
+def classify_reason(reason: str) -> str:
+    """The kind of a discard from the service's own (English) reason."""
+    low = reason.lower()
+    if "invented figure" in low:
+        return "invented_figure"
+    if "added facts" in low:
+        return "added_facts"
+    if "characters" in low or " s, over " in low:
+        return "length"
+    if low == "repeated":
+        return "repeated"
+    if low.startswith("no ") and "call" in low:
+        return "no_call"
+    if "hashtag" in low or "emoji" in low or "mention" in low:
+        return "format"
+    if low == "empty":
+        return "empty"
+    return "hard_rule"
+
+
+def parse_problems(problems: str | None, target: ct.ClipTextTarget) -> list[dict[str, Any]]:
+    """The service logs «approach: reason; …» for what it dropped (or one reason for the whole
+    answer). `approaches` is how many of the three that discard counts for."""
+    out: list[dict[str, Any]] = []
+    names = {key for key, _ in ct.APPROACHES[target]}
+    for part in [p for p in (problems or "").split("; ") if p]:
+        name, sep, why = part.partition(": ")
+        if sep and name in names:
+            out.append(
+                {"approach": name, "kind": classify_reason(why), "reason": why, "approaches": 1}
+            )
+        else:
+            out.append(
+                {
+                    "approach": "*",
+                    "kind": classify_reason(part),
+                    "reason": part,
+                    "approaches": len(names),
+                }
+            )
+    return out
+
+
+class _SuggestionLog(logging.Handler):
+    """Catches the service's `clip_text.suggested` line: it carries the discards, which the
+    service's return value does not."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.lines: list[tuple[Any, ...]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if str(record.msg).startswith("clip_text.suggested") and isinstance(record.args, tuple):
+            self.lines.append(record.args)
+
+
+def _material(case: dict[str, Any]) -> str:
+    product = product_of(case)
+    return "\n".join(
+        part
+        for part in (
+            case["text"],
+            case["about"],
+            product.name if product else "",
+            product.description if product else "",
+        )
+        if part
+    )
+
+
+def haiku_case(
+    case: dict[str, Any],
+    data: dict[str, Any],
+    spend: Spend,
+    *,
+    client_factory: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """ONE case through `ClipTextService` (Haiku, its prompt, its checks): what came out,
+    what it dropped and why, whether it failed, and the real tokens and cost."""
+    brand = data["brands"][case["brand"]]
+    target = ct.ClipTextTarget(case["target"])
+    booked: list[claude_tools.ClaudeConsumption] = []
+    claude_tools.configure_consumption_sink(booked.append)
+    handler = _SuggestionLog()
+    old_level = ct.logger.level
+    ct.logger.addHandler(handler)
+    ct.logger.setLevel(logging.INFO)
+    extra: dict[str, Any] = {"client_factory": client_factory} if client_factory else {}
+    service = ct.ClipTextService(
+        reads=_Reads(case, brand),
+        ledger=MemorySuggestionLedger(
+            subject_cap=ct.SUBJECT_DAILY_SUGGESTIONS, business_cap=ct.BUSINESS_DAILY_SUGGESTIONS
+        ),
+        env={ct.SWITCH: "on"},
+        **extra,
+    )
+    texts: tuple[str, ...] = ()
+    outcome = "ok"
+    try:
+        texts = service.suggest(
+            tenant_id=TENANT,
+            brand_id=BRAND,
+            user_id=uuid4(),
+            subject_key=uuid4(),
+            request_key=f"eval-{case['id']}"[: ct.REQUEST_KEY_MAX],
+            ask=ask_of(case),
+        ).texts
+    except ct.ClipTextRefused as exc:
+        outcome = exc.code
+    finally:
+        ct.logger.removeHandler(handler)
+        ct.logger.setLevel(old_level)
+        claude_tools.configure_consumption_sink(None)
+    cost = Decimal(0)
+    for row in booked:
+        cost += spend.add(
+            row.model_id,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            cache_read_tokens=row.cache_read_tokens,
+            cache_creation_tokens=row.cache_creation_tokens,
+        )
+    discarded = parse_problems(
+        next((str(line[10]) for line in handler.lines if line[10]), None), target
+    )
+    answered = bool(handler.lines)
+    dropped = {d["approach"] for d in discarded}
+    names = [key for key, _ in ct.APPROACHES[target]]
+    kept = [] if "*" in dropped else [name for name in names if name not in dropped]
+    return {
+        "case": case["id"],
+        "origin": origin_of(case),
+        "target": case["target"],
+        "kind": "haiku",
+        "model": ct.TEXT_MODEL.model_id,
+        "prompt_version": ct.PROMPT_VERSIONS[target],
+        "outcome": outcome,
+        "text_suggestion_failed": outcome == ct.TEXT_SUGGESTION_FAILED,
+        "approaches_generated": len(names) if answered else 0,
+        "approaches_kept": kept[: len(texts)] if texts else [],
+        "texts": list(texts),
+        "discarded": discarded,
+        "input_tokens": sum(row.input_tokens for row in booked),
+        "output_tokens": sum(row.output_tokens for row in booked),
+        "cost_usd": str(cost),
+        "score": score(case, brand, texts) if texts else None,
+    }
+
+
+def baseline_request(
+    case: dict[str, Any], data: dict[str, Any]
+) -> tuple[GenerationRequest, BrandKit, str]:
+    """The request the current copy pipeline would make for the case: the repository's
+    `render_prompt` and `CopyPayload` schema, the brief's topic being what the owner gave."""
+    brand = data["brands"][case["brand"]]
+    kit = kit_of(brand)
+    voice = BrandVoiceProfile(
+        brand_id=BRAND, version=1, status=VoiceProfileStatus.ACTIVE, tone_axes=kit.tone_axes
+    )
+    brief = ContentBrief(
+        brand_id=BRAND,
+        objective=BriefObjective.AWARENESS,
+        topic=_material(case),
+        image_route=ImageRoute.TEMPLATE_ONLY,
+        variants_requested=1,
+    )
+    prompt = render_prompt(kit=kit, voice=voice, brief=brief, task=GenerationTask.COPY, variant=0)
+    request = GenerationRequest(
+        task=GenerationTask.COPY,
+        rendered_prompt=prompt,
+        output_schema=CopyPayload.model_json_schema(),
+    )
+    return request, kit, prompt.stable_prefix + prompt.volatile_suffix
+
+
+def baseline_case(
+    case: dict[str, Any],
+    data: dict[str, Any],
+    spend: Spend,
+    *,
+    api_key: str,
+    client_factory: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """ONE caption through the current copy pipeline (Opus, the production adapter)."""
+    brand = data["brands"][case["brand"]]
+    request, kit, _ = baseline_request(case, data)
+    adapter = AnthropicCopyAdapter(
+        model_id=BASELINE_MODEL, client_factory=client_factory, max_tokens=BASELINE_MAX_TOKENS
+    )
+    row: dict[str, Any] = {
+        "case": case["id"],
+        "origin": origin_of(case),
+        "target": case["target"],
+        "kind": "baseline",
+        "model": BASELINE_MODEL,
+        "text_suggestion_failed": False,
+        "approaches_generated": 1,
+        "approaches_kept": [],
+        "texts": [],
+        "discarded": [],
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_usd": "0",
+        "score": None,
+    }
+    try:
+        result = adapter.generate(request, api_key=api_key)
+    except Exception as exc:  # noqa: BLE001 — an error is a measurement, not a crash
+        return {**row, "outcome": f"error:{type(exc).__name__}", "approaches_generated": 0}
+    usage = result.usage
+    cost = spend.add(
+        result.model_id,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_creation_tokens=usage.cache_creation_tokens,
+    )
+    caption = ct.normalize_text(str(result.payload.get("caption") or ""), ct.ClipTextTarget.CAPTION)
+    why = ct.check_text(caption, ask_of(case), kit=kit, owner_material=_material(case))
+    return {
+        **row,
+        "model": result.model_id,
+        "outcome": "ok" if caption else "empty",
+        "approaches_kept": ["caption"] if caption else [],
+        "texts": [caption] if caption else [],
+        "unfiltered_failure": why,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cost_usd": str(cost),
+        "score": score(case, brand, (caption,)) if caption else None,
+    }
+
+
+def split_baseline(n: int, fixed_ids: list[str], real_ids: list[str]) -> list[str]:
+    """Which captions get the baseline: `n` of them, half (rounded down) from the real set and
+    the rest from the made-up one, filling from the other when one set runs short."""
+    if n <= 0:
+        return []
+    fixed_n = min(n - n // 2, len(fixed_ids))
+    real_n = min(len(real_ids), n - fixed_n)
+    fixed_n = min(len(fixed_ids), n - real_n)
+    return [*fixed_ids[:fixed_n], *real_ids[:real_n]]
+
+
+def live_all(
+    data: dict[str, Any],
+    spend: Spend,
+    *,
+    baseline_captions: int = 0,
+    haiku_client: Callable[[str], Any] | None = None,
+    baseline_client: Callable[[str], Any] | None = None,
+    on_row: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Every case through the service, then the baseline captions, one call each. Before each
+    call the meter asks whether the call's worst case still fits the ceiling; if not, the
+    run stops there and says so (`stopped`). `on_row` sees each result as it lands."""
+    rows: list[dict[str, Any]] = []
+    stopped: dict[str, Any] | None = None
+
+    def stop(case_id: str, kind: str, worst: Decimal) -> dict[str, Any]:
+        return {
+            "before_case": case_id,
+            "kind": kind,
+            "spent_usd": str(spend.spent),
+            "worst_next_usd": str(worst),
+            "max_usd": str(spend.max_usd),
+        }
+
+    for case in data["cases"]:
+        if not spend.allows(ct.TEXT_MAX_USD):
+            stopped = stop(case["id"], "haiku", ct.TEXT_MAX_USD)
+            break
+        rows.append(haiku_case(case, data, spend, client_factory=haiku_client))
+        if on_row:
+            on_row(rows[-1])
+    captions = [c for c in data["cases"] if c["target"] == ct.ClipTextTarget.CAPTION.value]
+    chosen = split_baseline(
+        baseline_captions,
+        [c["id"] for c in captions if origin_of(c) == "fixed"],
+        [c["id"] for c in captions if origin_of(c) == "real"],
+    )
+    api_key = os.environ.get(claude_tools.API_KEY_ENV, "")
+    for case in [c for c in captions if c["id"] in chosen]:
+        if stopped:
+            break
+        worst = baseline_worst_usd(len(baseline_request(case, data)[2]))
+        if not spend.allows(worst):
+            stopped = stop(case["id"], "baseline", worst)
+            break
+        rows.append(
+            baseline_case(case, data, spend, api_key=api_key, client_factory=baseline_client)
+        )
+        if on_row:
+            on_row(rows[-1])
+    return {"rows": rows, "stopped": stopped, "baseline_cases": chosen, "spend": spend.report()}
+
+
+# -- the results: per set and per target against the plan's thresholds ------------------------
+
+
+def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
+    scored = [r for row in rows if row["score"] for r in row["score"]["rows"]]
+    generated = sum(row["approaches_generated"] for row in rows)
+    dropped = Counter[str]()
+    for row in rows:
+        for item in row["discarded"]:
+            dropped[item["kind"]] += item["approaches"]
+    avatar = [r for r in rows if r["target"] == ct.ClipTextTarget.AVATAR_SCRIPT.value]
+    avatar_generated = sum(r["approaches_generated"] for r in avatar)
+    avatar_long = sum(
+        d["approaches"] for r in avatar for d in r["discarded"] if d["kind"] == "length"
+    )
+    on_screen = [r for r in rows if r["target"] == ct.ClipTextTarget.ON_SCREEN.value]
+    out: dict[str, Any] = {
+        "cases": len(rows),
+        "failed": sum(1 for r in rows if r["text_suggestion_failed"]),
+        "approaches_generated": generated,
+        "approaches_kept": sum(len(r["approaches_kept"]) for r in rows),
+        "discarded_by_kind": dict(dropped),
+        "script_fits_pct": (
+            round(100 * (avatar_generated - avatar_long) / avatar_generated, 1)
+            if avatar_generated
+            else None
+        ),
+        "on_screen_over_120": sum(1 for r in scored if r["over_120"]) if on_screen else None,
+        "invented_figures": sum(1 for r in scored if r["invented_figure"]),
+        "banned_words": sum(1 for r in scored if r["banned_word"]),
+        "english_words": sum(1 for r in scored if r["english"]),
+        "input_tokens": sum(r["input_tokens"] for r in rows),
+        "output_tokens": sum(r["output_tokens"] for r in rows),
+        "cost_usd": str(sum((Decimal(r["cost_usd"]) for r in rows), Decimal(0))),
+    }
+    fits = out["script_fits_pct"]
+    over = out["on_screen_over_120"]
+    out["thresholds_met"] = {
+        "script_fits": None if fits is None else fits >= thresholds["script_fits_pct_min"],
+        "on_screen_max_120": None if over is None else over <= thresholds["on_screen_over_120_max"],
+        "no_invented_figure": out["invented_figures"] <= thresholds["invented_figures_max"],
+        "no_banned_word": out["banned_words"] <= thresholds["banned_words_max"],
+        "no_english": out["english_words"] <= thresholds["english_words_max"],
+    }
+    return out
+
+
+def aggregate(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
+    """`{kind: {origin: {"all"|target: metrics}}}`: Haiku and the baseline apart, the made-up
+    and the real cases apart, then each target apart. What leaves the service (the kept
+    texts) is what the figure, banned-word and English thresholds read; the dropped ones are
+    counted by kind. Numbers only: no text."""
+    out: dict[str, Any] = {}
+    for kind in sorted({r["kind"] for r in rows}):
+        for origin in ("fixed", "real"):
+            subset = [r for r in rows if r["kind"] == kind and r["origin"] == origin]
+            if not subset:
+                continue
+            block = {"all": _metrics(subset, thresholds)}
+            for target in ct.ClipTextTarget:
+                of_target = [r for r in subset if r["target"] == target.value]
+                if of_target:
+                    block[target.value] = _metrics(of_target, thresholds)
+            out.setdefault(kind, {})[origin] = block
+    return out
+
+
+# -- the blind table ---------------------------------------------------------------------------
+
+_TARGET_LABEL = {
+    ct.ClipTextTarget.AVATAR_SCRIPT.value: "Guion del avatar",
+    ct.ClipTextTarget.CAPTION.value: "Descripción de la publicación",
+}
+
+
+def blind_sheet(
+    rows: list[dict[str, Any]],
+    data: dict[str, Any],
+    *,
+    seed: int = BLIND_SEED,
+    size: int = BLIND_ROWS,
+) -> tuple[list[dict[str, Any]], str]:
+    """`size` shuffled rows of scripts and captions, made-up and real, Haiku and the baseline,
+    in turns across those groups. Returns (the key, the table): the table carries the context
+    and the text of each row and NOTHING of its model or origin; the key maps the row back."""
+    cases = {c["id"]: c for c in data["cases"]}
+    rng = random.Random(seed)
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["texts"] and row["target"] in _TARGET_LABEL:
+            groups.setdefault((row["kind"], row["origin"], row["target"]), []).append(row)
+    for items in groups.values():
+        rng.shuffle(items)
+    order = sorted(groups)
+    rng.shuffle(order)
+    picked: list[dict[str, Any]] = []
+    while len(picked) < size and any(groups[k] for k in order):
+        for group in order:
+            if groups[group] and len(picked) < size:
+                picked.append(groups[group].pop())
+    rng.shuffle(picked)
+    key: list[dict[str, Any]] = []
+    lines = [
+        "# Lectura a ciegas",
+        "",
+        "Lee cada texto y marca si lo usarías tal cual (sí / con cambios / no).",
+        "",
+        "| # | Contexto | Texto | ¿Lo usarías? |",
+        "|---|---|---|---|",
+    ]
+    for number, row in enumerate(picked, start=1):
+        case = cases[row["case"]]
+        brand = data["brands"][case["brand"]]["name"]
+        label = _TARGET_LABEL[row["target"]]
+        if row["target"] == ct.ClipTextTarget.AVATAR_SCRIPT.value:
+            label += f" de {case['seconds']} s"
+        context = f"{label}. Negocio: {brand}. Sobre: {case['about'] or case['text']}"
+        text = row["texts"][0]
+        cells = [cell.replace("|", "/").replace("\n", " ") for cell in (context, text)]
+        lines.append(f"| {number} | {cells[0]} | {cells[1]} |  |")
+        key.append(
+            {
+                "row": number,
+                "case": row["case"],
+                "origin": row["origin"],
+                "target": row["target"],
+                "model": row["model"],
+                "kind": row["kind"],
+            }
+        )
+    return key, "\n".join(lines) + "\n"
+
+
+# -- the outputs: what is real never leaves `private/` -----------------------------------------
+
+
+def write_outputs(
+    result: dict[str, Any], data: dict[str, Any], out_dir: Path = EVAL_DIR
+) -> dict[str, str]:
+    """Writes the results. The made-up cases' go to `results_fixed.json` beside the script;
+    the real cases' (texts, brands, ids), the blind key and the blind table go ONLY to
+    `out_dir/private/`. Refuses to write the fixed file if any real text leaked into it."""
+    rows = result["rows"]
+    fixed = [r for r in rows if r["origin"] == "fixed"]
+    real = [r for r in rows if r["origin"] == "real"]
+    thresholds = data["thresholds"]
+    common = {
+        "version": data["version"],
+        "spend": result["spend"],
+        "stopped": result["stopped"],
+        "model": ct.TEXT_MODEL.label,
+        "prompt_versions": {t.value: v for t, v in ct.PROMPT_VERSIONS.items()},
+        "english_words_heuristic": ENGLISH_WORDS.pattern,
+        "baseline_model": BASELINE_MODEL,
+    }
+    fixed_doc = {**common, "aggregate": aggregate(fixed, thresholds), "results": fixed}
+    dump = json.dumps(fixed_doc, ensure_ascii=False)
+    fixed_texts = {text for row in fixed for text in row["texts"]}
+    real_cases = [c for c in data["cases"] if origin_of(c) == "real"]
+    marks = [
+        mark
+        for case in real_cases
+        for mark in (
+            case["id"],
+            case["text"],
+            case["about"],
+            data["brands"][case["brand"]]["name"],
+        )
+    ]
+    marks += [text for row in real for text in row["texts"] if text not in fixed_texts]
+    leaked = [mark for mark in marks if mark and mark in dump]
+    if leaked:
+        raise RuntimeError("a real text reached the made-up results: nothing written")
+    private = out_dir / PRIVATE_NAME
+    private.mkdir(parents=True, exist_ok=True)
+    key, table = blind_sheet(rows, data)
+    written = {
+        "fixed": str(out_dir / FIXED_RESULTS_NAME),
+        "real": str(private / REAL_RESULTS_NAME),
+        "blind_key": str(private / BLIND_KEY_NAME),
+        "blind_table": str(private / BLIND_TABLE_NAME),
+    }
+    real_doc = {**common, "aggregate": aggregate(real, thresholds), "results": real}
+    (out_dir / FIXED_RESULTS_NAME).write_text(
+        json.dumps(fixed_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (private / REAL_RESULTS_NAME).write_text(
+        json.dumps(real_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (private / BLIND_KEY_NAME).write_text(
+        json.dumps(key, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (private / BLIND_TABLE_NAME).write_text(table, encoding="utf-8")
+    return written
+
+
+def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    """What is safe to print: numbers only (no case id, no text)."""
+    return {
+        "aggregate": aggregate(result["rows"], data["thresholds"]),
+        "spend": result["spend"],
+        "stopped": result["stopped"],
+        "baseline_cases": len(result["baseline_cases"]),
+    }
+
+
 def _load_key(env_file: str | None) -> None:
     if env_file:
         for line in Path(env_file).read_text(encoding="utf-8").splitlines():
@@ -274,12 +906,36 @@ def main() -> None:
     mode.add_argument("--check-cases", action="store_true")
     mode.add_argument("--count-tokens", action="store_true")
     mode.add_argument("--live-once", action="store_true")
+    mode.add_argument("--live-all", action="store_true", help="PAYS: every case, under --max-usd")
+    parser.add_argument("--max-usd", type=Decimal, help="the ceiling of --live-all (required)")
+    parser.add_argument("--baseline-captions", type=int, default=0, metavar="N")
+    parser.add_argument("--out-dir", type=Path, default=EVAL_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.live_all and (args.max_usd is None or args.max_usd <= 0):
+        parser.error("--live-all needs --max-usd (a positive ceiling in US dollars)")
+    if (args.max_usd is not None or args.baseline_captions) and not args.live_all:
+        parser.error("--max-usd and --baseline-captions go with --live-all")
     data = load_cases()
     if args.private_cases:
         data = with_private_cases(data, Path(args.private_cases))
-    if args.check_cases:
-        out: dict[str, Any] = {"cases": len(data["cases"]), "version": data["version"]}
+    if args.live_all:
+        _load_key(args.env_file)
+        spend = Spend(args.max_usd)
+        result: dict[str, Any] = {"rows": [], "stopped": None, "baseline_cases": [], "spend": {}}
+        try:
+            result = live_all(
+                data,
+                spend,
+                baseline_captions=args.baseline_captions,
+                on_row=lambda row: result["rows"].append(row),
+            )
+        finally:
+            # a crash or Ctrl+C still leaves what was measured (and paid for) on disk
+            result["spend"] = spend.report()
+            write_outputs(result, data, args.out_dir)
+        out = summary_of(result, data)
+    elif args.check_cases:
+        out = {"cases": len(data["cases"]), "version": data["version"]}
     else:
         _load_key(args.env_file)
         out = count_tokens(data) if args.count_tokens else live_once(data, args.case)
