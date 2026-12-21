@@ -197,6 +197,11 @@ class OrderSummary:
         return self.source == SOURCE_CART
 
     @property
+    def has_prices(self) -> bool:
+        """Some line has a unit price (a Flow order has none: no total to show or send)."""
+        return any(line.unit_price is not None for line in self.lines)
+
+    @property
     def mixed_currency(self) -> bool:
         return len(self.totals_by_currency) > 1
 
@@ -937,7 +942,8 @@ def order_ready_request_key(thread_id: UUID, order: OrderSummary) -> str:
 
 
 def order_ready_text(order: OrderSummary) -> str:
-    """The «Pedido listo» quick reply: headline, one line per product, the total. A cart
+    """The «Pedido listo» quick reply: headline, one line per product, the total (when
+    the order has prices). A cart
     product not in Galería is named by its catalog code; an order in several currencies
     gets one amount per currency."""
     out = [ORDER_READY_HEADLINE, ""]
@@ -951,7 +957,9 @@ def order_ready_text(order: OrderSummary) -> str:
             # must not read USD).
             text += f" — {format_money(line.line_total, line.currency)}"
         out.append(text)
-    out += ["", f"Total: {order_total_label(order)}", ORDER_READY_CLOSING]
+    # An order with no price at all (a Flow order) has no total to send.
+    out += ["", f"Total: {order_total_label(order)}"] if order.has_prices else [""]
+    out.append(ORDER_READY_CLOSING)
     return "\n".join(out)
 
 

@@ -72,3 +72,24 @@ def test_a_flow_order_card_has_no_zero_total_and_says_pickup() -> None:
     assert [line.label for line in card.lines] == ["2 × Arepa"]
     assert card.total_label == ""
     assert card.pickup_label == PICKUP_LABEL and card.note == "sin queso"
+
+
+def test_an_unpriced_flow_order_has_no_total_in_its_summary_and_a_plain_ready_hint() -> None:
+    from .whatsapp_chats_vm import READY_HINT_PRICED, READY_HINT_UNPRICED, order_summary_label
+
+    flow = read_order(
+        {
+            "_order": {
+                "items": [{"product_id": "Arepa", "name": "Arepa", "qty": 1, "linked": False}],
+                "total": "0",
+                "confirmed_at": NOW.isoformat(),
+            }
+        }
+    )
+    assert flow is not None
+    assert order_summary_label(flow) == "1 producto"
+    assert build_order_card(flow, now=NOW, zone=ZONE).ready_hint == READY_HINT_UNPRICED
+    priced = read_order(_record({}))
+    assert priced is not None
+    assert order_summary_label(priced) == "1 producto · USD 7"
+    assert build_order_card(priced, now=NOW, zone=ZONE).ready_hint == READY_HINT_PRICED

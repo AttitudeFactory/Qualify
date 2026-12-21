@@ -740,7 +740,7 @@ def _order_card_body() -> rx.Component:
                         rx.cond(
                             S.order_ready_sent,
                             "Ya le avisaste a este cliente.",
-                            "Envía al cliente el resumen y el total de su pedido.",
+                            order.ready_hint,
                         ),
                         size="1",
                         color=T.TEXT_MUTED,

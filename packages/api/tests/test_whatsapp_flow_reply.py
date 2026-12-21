@@ -280,3 +280,22 @@ async def test_a_second_flow_order_archives_the_first() -> None:
     order = read_order(world.state().context)
     assert order is not None and order.lines[0].name == "Empanada"
     assert world.state().context["_orders_previous"][0]["order"]["source_message_id"] == WAMID
+
+
+def test_order_ready_text_has_no_total_for_an_unpriced_flow_order() -> None:
+    from qualify_api.whatsapp.orders import OrderLine, OrderSummary, order_ready_text
+
+    flow = OrderSummary(lines=(OrderLine("Arepa", "Arepa", 2, linked=False),), total=Decimal("0"))
+    assert not flow.has_prices
+    assert order_ready_text(flow) == (
+        "¡Tu pedido está listo!\n\n2 x Arepa\n\nGracias por tu pedido."
+    )
+    priced = OrderSummary(
+        lines=(OrderLine("p", "Arepa", 2, Decimal("5"), "USD"),),
+        total=Decimal("10"),
+        currency="USD",
+    )
+    assert priced.has_prices
+    assert order_ready_text(priced) == (
+        "¡Tu pedido está listo!\n\n2 x Arepa — USD 10\n\nTotal: USD 10\nGracias por tu pedido."
+    )
