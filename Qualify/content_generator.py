@@ -4543,8 +4543,8 @@ def _section_topic() -> rx.Component:
         ),
         rx.cond(
             flyer,
-            "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. La imagen sale sin "
-            "letras ni precios: escríbelos en el texto de la publicación.",
+            "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. Si tu producto tiene "
+            "precio, lo ponemos en la imagen.",
             "Un contexto general: de qué trata, qué debe transmitir, a quién le habla y "
             "cualquier detalle que importe. Es lo único obligatorio.",
         ),
@@ -5347,10 +5347,11 @@ def _section_rules() -> rx.Component:
         rx.vstack(
             rx.heading("Datos clave (opcional)", size="4", as_="h3"),
             rx.text(
-                # m-25017279: from prompt compiler 5 they no longer shape the image
+                # m-25042541: of these, only the product's catalog price reaches the image
                 "Lo que el texto de la publicación debe decir tal cual: el precio, un "
-                "descuento, una fecha, un código… La IA no los cambia ni inventa otros. Por "
-                "ahora no se dibujan sobre la imagen; revisa el texto antes de aprobar.",
+                "descuento, una fecha, un código… La IA no los cambia ni inventa otros. Sobre "
+                "la imagen solo va el precio de tu producto en la Galería; los demás datos van "
+                "en el texto. Revisa los dos antes de aprobar.",
                 size="1",
                 color=T.TEXT_MUTED,
             ),

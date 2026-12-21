@@ -135,8 +135,7 @@ def test_the_view_hides_quitar_and_locks_the_name_for_the_catalog_row() -> None:
     assert "highlight_notes" in rendered  # the note comes from `highlight_notes`
     assert PRICE_FACT_HINT == (
         "Viene de la Galería. Si lo cambias, allí también cambia al crear la publicación. "
-        "El precio no se dibuja sobre la imagen. Si quieres que se vea, escríbelo en el texto "
-        "de la publicación."
+        "En «Imagen» y «Carrusel» lo ponemos sobre la imagen; revísalo antes de aprobar."
     )
 
 
@@ -428,3 +427,63 @@ def test_a_business_switch_starts_from_a_fresh_state() -> None:
     assert "location.replace(" in script
     # a new Reflex token is a new CreativeState: no other business's price rides along
     assert CreativeState().brief_highlights == []
+
+
+# -- m-25042541: the image prints the catalog's price -------------------------------------
+
+
+def _priced_state(kind: str = "static_flyer") -> CreativeState:
+    state = CreativeState()
+    state.catalog_items = [
+        {"id": "p1", "name": "Shawarma", "price_label": "$25.000", "price_currency": "COP"}
+    ]
+    state.brief_kind = kind
+    state.choose_product("p1")
+    return state
+
+
+@pytest.mark.parametrize("kind", ["static_flyer", "carousel"])
+def test_an_image_or_carousel_carries_the_catalog_price(kind: str) -> None:
+    media = _priced_state(kind)._media_inputs()
+    assert media["price_line"] == "$25.000" and "price_edited" not in media
+
+
+@pytest.mark.parametrize(
+    ("typed", "printed", "edited"),
+    [
+        ("22000", "$22.000", True),  # the caption's price, in the catalog's format
+        ("$22.000", "$22.000", True),
+        ("25000", "$25.000", False),  # the same amount written otherwise
+        ("   ", "$25.000", False),  # emptied: the catalog's
+    ],
+)
+def test_the_image_prints_the_price_the_caption_uses(
+    typed: str, printed: str, edited: bool
+) -> None:
+    state = _priced_state()
+    state.set_highlight(0, "value", typed)
+    media = state._media_inputs()
+    assert media["price_line"] == printed and media.get("price_edited", False) is edited
+
+
+@pytest.mark.parametrize("typed", ["$22000 hoy", "2x1", "consultar"])
+def test_a_typed_text_that_is_no_price_prints_no_figure(typed: str) -> None:
+    state = _priced_state()
+    state.set_highlight(0, "value", typed)
+    assert "price_line" not in state._media_inputs()
+
+
+@pytest.mark.parametrize("product", ["", "p3"])
+def test_without_a_product_or_a_price_the_request_is_as_before(product: str) -> None:
+    state = _state()
+    state.brief_kind = "static_flyer"
+    if product:
+        state.choose_product(product)
+    assert "price_line" not in state._media_inputs()
+
+
+def test_other_kinds_get_no_price_line() -> None:
+    state = _state()
+    state.brief_kind = "template"
+    state.choose_product("p1")
+    assert "price_line" not in state._media_inputs()

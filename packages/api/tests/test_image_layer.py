@@ -439,3 +439,41 @@ def test_the_piece_price_problem_is_added_to_a_slide_s_own() -> None:
     repair = str(client.requests[1]["messages"][-1]["content"])
     assert "nope is not one of" in repair and "price goes on this image" in repair
     assert result.specs[0].price_ref is not None
+
+
+@pytest.mark.parametrize("layout_id", ["scrim", "photo_only", "brand_fill", "highlight_circle"])
+def test_a_priced_image_takes_only_a_layout_that_prints_the_price(layout_id: str) -> None:
+    """m-25042541 (B5): the layouts without a price are refused, so Claude rewrites."""
+    bad = _slide(layout_id=layout_id, price_product_id="")
+    result, client = _run(
+        _request(price_line="$12.000"), _response([bad]), _response([_slide()], "toolu_2")
+    )
+    repair = str(client.requests[1]["messages"][-1]["content"])
+    assert f"{layout_id} is not one of plate, band" in repair
+    assert result.specs[0].layout_id.value == "plate" and result.specs[0].price_ref
+
+
+def test_a_priced_image_never_gets_a_layer_without_a_price_layout() -> None:
+    bad = _slide(layout_id="scrim", anchor="bottom", price_product_id="")
+    result, _ = _run(_request(price_line="$12.000"), _response([bad]), _response([bad], "t2"))
+    assert 0 not in result.specs and "scrim is not one of" in result.failed[0]
+
+
+def test_only_a_priced_image_is_offered_fewer_layouts() -> None:
+    _, priced = _tool_and_text(_request(price_line="$12.000"))
+    _, plain = _tool_and_text(_request())
+    assert "- scrim:" not in priced and "del preferido al último: plate, band." in priced
+    assert "- scrim:" in plain and "del preferido al último: plate, band, scrim." in plain
+
+
+def test_the_price_goes_only_on_an_image_that_gets_a_layer() -> None:
+    """m-25042541: a gallery's own photos get no layer. No development slide to draw it:
+    the cover; no cover either: nowhere."""
+
+    def slots(*positions: int) -> tuple[int, ...]:
+        return layer.price_slots(_request(count=4, price_line="$12.000", positions=positions))
+
+    assert slots(0, 1, 2, 3) == (1, 2)
+    assert slots(0, 2) == (2,)
+    assert slots(0, 3) == (0,)
+    assert slots(3) == ()
