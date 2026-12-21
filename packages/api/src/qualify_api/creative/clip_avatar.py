@@ -2028,10 +2028,13 @@ class ClipAvatarService:
         number of blocks, an own-video Clip with 3 s of the owner's own, the recipe with
         the blocks at their estimated length, the brand, today's cap, the month's video
         for every uncharged block, the Clip's own price. `request_key`: the same «Crear»
-        again returns what it made and dispatches nothing."""
+        again returns what it made and dispatches nothing. With the generation queue off (or
+        a malformed switch) it is refused first (`queue_off`, as `retry_block`): before any
+        read, write, charge or dispatch, with the same words as every other path."""
         from qualify_api.creative.service import DuplicateDraftRequest  # noqa: PLC0415
         from qualify_api.creative.video_pipeline.local import is_local_recipe  # noqa: PLC0415
 
+        _refuse_without_queue()
         placements = tuple(blocks)
         # 1. what needs no read
         if not placements:

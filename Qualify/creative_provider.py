@@ -671,8 +671,8 @@ def submit_clip_blocks_brief(
 
     With the generation queue off the server refuses before it writes or charges, so the
     guard is not repeated here: with AI parts, `ClipAiPartsRefused` (`queue_off`, with
-    `QUEUE_OFF_TEXT`; a `ClipAvatarRefused`); with avatars only, `RecipeRefused`
-    (`local_unavailable`, from `refuse_local_without_queue` in `new_draft_inputs`). The screen
+    `QUEUE_OFF_TEXT`; a `ClipAvatarRefused`); with avatars only, `ClipAvatarRefused`
+    (`queue_off`, the same words, first thing in `create_clip_with_blocks`). The screen
     only mirrors it (`CreativeState._clip_blocks_queue_off`) to keep «Crear» off."""
     from qualify_api.creative.clip_avatar import ClipAvatarPlacement  # noqa: PLC0415
 
@@ -2126,6 +2126,14 @@ def clip_avatar_day(tenant_id: UUID, *, service: Any = None) -> tuple[int, int] 
         logger.warning("clip avatar day unreadable: %s", type(exc).__name__)
         return None
     return int(used), int(cap)
+
+
+def clip_queue_on() -> bool:
+    """Whether the generation queue is on (`queue_on_or_off`, a free read of the server's
+    switch): with it off `retry_block` refuses (`queue_off`), so the button is off."""
+    from qualify_api.creative.queue_dispatch import queue_on_or_off  # noqa: PLC0415
+
+    return bool(queue_on_or_off())
 
 
 def retry_clip_avatar(
