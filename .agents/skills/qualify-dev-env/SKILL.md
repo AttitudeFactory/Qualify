@@ -8,6 +8,7 @@ description: Qualify's local development environment — every `just` recipe (de
 Run `just --list` for the live recipe list; the notes below are what the list does not say.
 
 **Workers that act for real** (`calendar-tick`, `whatsapp-tick`, `conversations-tick` and their `*-worker` loops) publish or send through the real Meta/WhatsApp APIs. Locally always pass `--tenant <uuid>`, never `--all-tenants`: the dev database holds dozens of test tenants.
+Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it fills missing Instagram permalinks of published attempts, up to 50 reads/hour per connection): with real credentials in the local database those are real Meta calls on the account's budget.
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
@@ -17,17 +18,19 @@ A `justfile` is the entry point for everything backend. Prefer it over ad-hoc co
 
 ```bash
 just dev          # up + migrate + seed — the full local stack from cold
-just up           # docker compose up -d --wait (postgres + redis)
+just up           # docker compose up -d --wait (postgres + redis + render)
 just migrate      # alembic upgrade head, as qualify_owner
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
-just test         # uv run pytest -m "not integration"  — mirrors CI
+just test         # uv run pytest -m "not integration"  — also runs db and slow tests; CI's mirror is ci-test
 just test-db      # only the tests needing the compose Postgres/Redis
 just lint / fmt   # ruff check . / ruff format .
 just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
 just ci-test      # the CI `offline` shards in one process: offline tests + coverage per package
 just audit        # pip-audit over the lock + npm audit (packages/render) — informational
 just down         # docker compose down -v — DROPS the pgdata volume
+just graph-sync   # link this worktree to the CI-built code graph and download it if main moved (never `graphify update` locally)
+just graph-build [true]  # dispatch code-graph.yml now over REST (true = rebuild even if current)
 just calendar-tick --tenant <uuid>     # QUA-111: one Planificador tick — PUBLISHES FOR REAL
 just calendar-worker --tenant <uuid>   # QUA-111: a tick every 60 s until Ctrl+C
 just whatsapp-tick --tenant <uuid>     # WA-08: one pass of the WhatsApp outbox sender — SENDS FOR REAL
@@ -51,8 +54,6 @@ Four operational traps worth knowing before you touch this stack:
   - **Measured later the same day, in a worktree under `.claude/worktrees/`: the flag returns in under 2 seconds and covers the ENTIRE `.venv` tree (225/225 entries in site-packages, plus every ancestor up to the worktree root)** — consistent with something recursively hiding every dot-directory (`.claude/`, `.venv/`) and re-asserting it continuously. In that situation `chflags` is a losing race. **The bypass that does not depend on the flag at all: `PYTHONPATH=packages/api/src:packages/shared/src:packages/scraper/src:packages/models/src`** — Python 3.12 skips hidden `.pth` files but never skips `PYTHONPATH`. `.claude/launch.json` (`qualify-crm`) sets it for `reflex run`; export it likewise before `uv run --no-sync pytest` when a worktree venv is affected.
 - **`jiwer` is missing from the shared root venv — and a full fresh sync does NOT fix it.** Re-measured 2026-08-08 immediately after a clean `rm -rf .venv && uv sync --group ml` (the C3 ritual): `import jiwer` still fails. This **disproves** the earlier "partial-sync gap" diagnosis — the real cause is that a workspace-root `uv sync` installs member packages' *dependencies* but **not their `[dependency-groups]`** (`jiwer` lives in `packages/models/pyproject.toml` `[dependency-groups].eval`). Do not "fix" this by experimenting with `--all-packages`/group flags — that risks the alternation trap above. Working, measured workaround: `uv run --no-sync --with jiwer pytest packages/models/tests -m "not integration" -q` → **288/288 green (2026-08-08)**. Does not touch CI (the root gate does not collect that directory).
 
-For the Reflex UI specifically, follow the **reflex-process-management** skill (see Agents section above) rather than running `reflex` commands ad hoc.
+For the Reflex UI specifically, follow the **reflex-process-management** skill (see `AGENTS.md`) rather than running `reflex` commands ad hoc.
 
-**Test state as of 2026-08-08** (re-measured after the Sprint 3 overnight run + C3): **398/398 green offline** (`uv run --no-sync pytest -m "not integration" -q`) and **40/40 against live Docker** (`-m db`). The shared venv was rebuilt clean via the C3 ritual on 2026-08-08: the bare interpreter now imports all four packages (`.venv/bin/python -c "import qualify_models, qualify_shared, qualify_api, qualify_scraper"` passes), `boto3`/`botocore` are declared in `qualify-shared` and `uvicorn` in `qualify-api`, and `s3.py`'s lazy import moved to module level (the static guard in `test_object_store_sanctity.py` remains). The previously-known non-idempotent query in `test_connections_schema.py` is fixed (it now filters by `connection_id`), so the `db` suite can be re-run without a `docker compose down -v` in between.
-
-**Both numbers cover the root `testpaths` only** (`packages/api|shared|scraper/tests` + `Qualify/`). `packages/models/tests` is deliberately excluded from the root gate (R11(b) — collecting it would drag the `ml`/torch group into the default run), so **neither number says anything about the models suite** — see the `jiwer` trap above before claiming it passes (with the `--with jiwer` workaround it measured 288/288 offline on 2026-08-08).
+**The root gate covers `testpaths` only.** `packages/models/tests` is deliberately excluded (R11(b) — collecting it would drag the `ml`/torch group into the default run), so a green root run says nothing about the models suite: see the `jiwer` trap above before claiming it passes.
