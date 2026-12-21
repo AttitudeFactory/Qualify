@@ -3046,6 +3046,57 @@ Un reintento suma unos US$0,024 por Alta con el perfil en caché. Una cuenta vac
 
 <a id="sinprod-001"></a>
 
+## TEXTOS-CLIP-001 — «Mejorar con IA» los textos del video: guion, texto en pantalla y descripción (m-25367364, PR 2) — 2026-12-21
+
+- **Modelos y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v1`, `clip-texto-pantalla-v1` y `clip-caption-v1` (tres enfoques por llamada). Base de la descripción: `claude-opus-5-5`, la pipeline de copy actual, con `max_tokens` 2 500. Tabla de precios `v7` (Haiku US$0,10 / 0,50 y Opus US$4 / 20 por millón de tokens de entrada / salida).
+- **Material:** 48 casos. 24 inventados (`cases.json`: 8 por tipo, 4 de desarrollo y 4 de prueba) y 24 reales anonimizados (12 guiones y 12 descripciones; no hay texto en pantalla real), que no salen de `private/` (ignorada por git). Una llamada por caso; cifras agregadas solamente.
+- **Cómo:** `run_once.py --env-file <.env> --live-all --private-cases private/real_cases.json --max-usd 0.30 --baseline-captions 6`, una sola vez, autorizada por escrito por el dueño (tope US$0,30). El contador gratuito `--count-tokens` respondió sin error con la clave nueva: 84 772 tokens de entrada en los 48 casos (US$0,0085); peor caso de Haiku con todo al máximo de salida US$0,107.
+- **Costo real:** **US$0,1677** de US$0,30 (54 llamadas: 48 de Haiku y 6 de la base; 103 072 tokens de entrada y 76 519 de salida).
+  - Haiku: US$0,0409 en 48 casos (US$0,00085 por llamada de tres enfoques; inventados US$0,00062 y reales US$0,00108 por caso).
+  - Base (Opus): US$0,1267 en 6 descripciones, unos US$0,021 cada una. Entraron las 6 pedidas (3 inventadas y 3 reales); el medidor no cortó.
+  - Mes de un negocio con el tope de 30 sugerencias al día (900): unos US$0,97 con el costo real medio de Haiku (peor caso medido por caso ≈ US$1,9).
+
+### Resultado contra los umbrales (Haiku)
+
+| Umbral | Inventados (24) | Reales (24) |
+|---|---|---|
+| Guion cabe en el 95 % o más | 100 % (8 casos, uno falló, ver abajo) — cumple | 100 % — cumple |
+| Texto en pantalla nunca pasa de 120 | 0 de 22 — cumple | sin casos reales de este tipo |
+| Ninguna cifra inventada (en lo que se entrega) | 0 — cumple | 0 — cumple |
+| Ninguna palabra prohibida | 0 — cumple | 0 — cumple |
+| Nada en inglés (heurística) | 1 coincidencia: «sale» — **no cumple por la heurística** | 8 coincidencias — **no cumple por la heurística** |
+| 7 de 10 usables, a ciegas | **pendiente** (juicio del dueño) | **pendiente** |
+
+- **Inglés, a mano:** «sale» (3 veces en total) es el verbo español «sale del horno»: falso positivo de la lista `ENGLISH_WORDS`. «delivery» (6 veces, en 2 casos reales) lo escribió el propio dueño en su texto de entrada y el modelo lo repitió: es un anglicismo real según `qualify-copy-es`, pero no lo inventa el modelo. Ninguna frase entera en inglés. Hay que decidir si «delivery» se acepta cuando viene del dueño.
+- **Cifras, a mano:** revisé las cifras de los textos que se entregan de Haiku en los 24 inventados: «seis» (guion-02), «veinte minutos» (guion-03) y «dos por uno» (guion-05) están en la entrada; «a más de uno» (caption-08) es una expresión, no una cifra. Ninguna inventada.
+- **Descartes por motivo (Haiku):** inventados, 72 enfoques generados y 63 entregados: 7 `invented_figure` (3 en guion-08 y 4 en caption-02 y caption-08) y 2 `repeated` (texto-03 y texto-05). Reales: 72 de 72 entregados, 0 descartes. `text_suggestion_failed`: **1 de 24 en inventados (4,2 %: guion-08, sus tres enfoques descartados); 0 de 24 en reales; 1 de 48 en total (2,1 %)**.
+- **Hallazgo, las 7 `invented_figure` son la misma cifra «6»:** el posicionamiento de la marca de prueba dice «pan fresco desde las seis de la mañana». El modelo la usó (la escribió como «6» o la repitió) y el verificador solo permite cifras que estén en el texto del caso, no en la marca. La base de Opus sufre lo mismo (caption-02, «6»). No es una cifra inventada: es un dato del Brand Kit. Efecto: sin descarte habría 72 de 72, y guion-08 no habría fallado.
+
+### Comparación con la base (6 descripciones: 3 inventadas, 3 reales)
+
+| | Haiku (descripción) | Opus (base) |
+|---|---|---|
+| Largo, inventadas (caracteres) | mediana 209 (84 a 297) | 317 a 385 |
+| Largo, reales | mediana 322 (182 a 428) | 410 a 466 |
+| Costo por descripción (tres enfoques) | US$0,00063 inventadas, US$0,00078 reales | unos US$0,019 inventadas, US$0,023 reales (un enfoque) |
+| Palabras prohibidas | 0 | 0 |
+| Cifra inventada | 0 entregadas (4 descartadas) | 1 de 3 inventadas («6», la misma de la marca) y 0 de 3 reales |
+| Inglés (heurística) | 0 inventadas, 5 reales («delivery» del dueño y «sale») | 1 («sale», falso positivo), 0 reales |
+
+Haiku sale unas 25 a 30 veces más barato por descripción y más corto. La base entrega un enfoque; Haiku, tres. Con 3 descripciones por origen la comparación de calidad es solo una referencia; la calidad la dice la lectura a ciegas.
+
+### Lectura a ciegas
+
+`private/blind_table.md` (10 filas mezcladas de guiones y descripciones, sin modelo ni origen) y `private/blind_key.json` (la clave) existen y `git status` no muestra nada de `private/`. **Juicio del dueño: pendiente** (umbral: 7 de 10 usables).
+
+### Conclusión
+
+- Largo: cumple en inventados y reales (100 %). Palabras prohibidas y cifras inventadas: cumple en lo que llega al dueño.
+- **No se puede decir que cumpla todo:** (1) el juicio a ciegas está pendiente; (2) la heurística de inglés marca 1 y 8 coincidencias, todas explicables (falso positivo «sale»; «delivery» viene del dueño), pero el umbral escrito es 0; (3) el verificador de cifras descarta cifras que vienen del Brand Kit (7 enfoques, un fallo completo); (4) no hay texto en pantalla real, así que ese tipo solo está medido con inventados.
+- `QUALIFY_CLIP_TEXT_AI` sigue apagado hasta el juicio del dueño. No se escribieron prompts v2.
+- **Cambios propuestos (sin aplicar):** (a) en `ClipTextService`, permitir las cifras del posicionamiento y del público de la marca además de las del caso; (b) sacar «sale» de `ENGLISH_WORDS` o contar solo las palabras inglesas que no estén en la entrada del dueño, y decidir lo de «delivery»; (c) añadir 8 a 12 textos en pantalla reales antes de encender el interruptor. Cualquier cambio de prompt o servicio, con el ingeniero dueño del módulo.
+- Salida de la corrida: `packages/api/evals/textos_clip/results_fixed.json` (solo inventados); los resultados reales quedan en `private/results_real.json`, fuera de git.
+
 ## SINPROD-001 — Prompts sin producto y en palabras generales, compilador 5 (m-24985141) — 2026-11-12
 
 **Qué cambió.** Desde ahora se puede crear sin elegir un producto del catálogo. El compilador de prompts sube de 4 a **5** (`PROMPT_COMPILER_VERSION`; el 4 es m-25017275, que ya estaba en main). Los briefs congelados con 0–4 siguen compilando igual que en main, byte por byte: se compararon 270 prompts y no hubo diferencias. Con el compilador 5:
