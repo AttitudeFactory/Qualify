@@ -15,7 +15,8 @@ published version can never produce a message the Cloud API rejects at send time
 - reply buttons: at most 3, title at most 20;
 - lists: at most 10 sections, at most 10 rows in total, row title at most 24,
   row description at most 72, section title at most 24, button label at most 20;
-- body at most 1024, header text and footer at most 60.
+- body at most 1024, header text and footer at most 60;
+- a Flow message's button (`flow_cta`) at most 30, no emoji (m-25362556).
 
 Structural invariants are enforced by `MenuDefinition` as a whole: every `next` and
 every node reference resolves to an existing node, `start_node` exists, option ids are
@@ -55,6 +56,8 @@ FOOTER_MAX_LEN = 60
 # A step's display name (m-24848536): what the owner reads and renames; never sent to
 # WhatsApp and never used for routing — the node id is the stable key.
 STEP_TITLE_MAX_LEN = 60
+# The button that opens a WhatsApp Flow (`flow_cta`; `client.MAX_FLOW_CTA_CHARS`).
+FLOW_CTA_MAX_LEN = 30
 
 # Reserved option ids the engine owns inside `order_summary` and `collect` nodes.
 ORDER_CONFIRM_ID = "confirm"
@@ -366,8 +369,37 @@ class HandoffNode(_Step):
         return set()
 
 
+class FlowNode(_InteractiveNode):
+    """«Formulario de pedido» (m-25362556): sends the business's published WhatsApp Flow
+    (`flows.find_order_flow`) as an interactive `flow` message — `body`, and `cta` on the
+    button that opens the form. Terminal: it has no edge, because the form's answer
+    (`nfm_reply`) never reaches the engine — the handler records it as the order and hands
+    the chat to a person (m-25362555). While it waits, the customer's typed text counts as
+    unknown input (the form is sent again with a help line), and global entries still
+    route. A menu with this node is not published while the business has no published
+    Flow (`MenuNeedsOrderFlow`)."""
+
+    kind: Literal["flow"]
+    cta: str = Field(min_length=1, max_length=FLOW_CTA_MAX_LEN)
+
+    @field_validator("cta")
+    @classmethod
+    def _cta_no_emoji(cls, value: str) -> str:
+        return _no_emoji("flow cta", value)
+
+    def references(self) -> set[str]:
+        return set()
+
+
 Node = Annotated[
-    TextNode | ButtonsNode | ListNode | ProductsNode | OrderSummaryNode | CollectNode | HandoffNode,
+    TextNode
+    | ButtonsNode
+    | ListNode
+    | ProductsNode
+    | OrderSummaryNode
+    | CollectNode
+    | HandoffNode
+    | FlowNode,
     Field(discriminator="kind"),
 ]
 
@@ -459,6 +491,10 @@ class MenuDefinition(_Model):
             "(directly or through text/collect nodes)"
         )
 
+    def uses_order_flow(self) -> bool:
+        """True when a step sends the order form (publishing then needs a published Flow)."""
+        return any(isinstance(n, FlowNode) for n in self.nodes.values())
+
     def node(self, node_id: str) -> Node:
         """Look a node up; `KeyError` here is an engine bug, never user input."""
         return self.nodes[node_id]
@@ -469,6 +505,7 @@ __all__ = [
     "BUTTON_TITLE_MAX_LEN",
     "COMMAND_HINT_MAX_LEN",
     "COMMAND_NAME_MAX_LEN",
+    "FLOW_CTA_MAX_LEN",
     "FOOTER_MAX_LEN",
     "HEADER_MAX_LEN",
     "ICE_BREAKER_MAX_LEN",
@@ -491,6 +528,7 @@ __all__ = [
     "CollectNode",
     "Command",
     "EntryConfig",
+    "FlowNode",
     "HandoffNode",
     "IceBreaker",
     "ListNode",

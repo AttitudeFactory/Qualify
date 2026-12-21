@@ -1,5 +1,5 @@
-"""Migration 0196 (m-25362553): `whatsapp_flows` — grants per real role, RLS, the checks and
-`PostgresFlowRepository` through the production doors. Same method as
+"""Migrations 0196 (m-25362553) and 0198 (m-25362556): `whatsapp_flows` — grants per real
+role, RLS, the checks and `PostgresFlowRepository` through the production doors. Same method as
 `test_whatsapp_marketing_schema_db.py`. Every Flow gets fresh ids, so a database that keeps
 data between runs does not collide.
 """
@@ -22,7 +22,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
-from qualify_api.whatsapp.flows import FlowRecord, PostgresFlowRepository
+from qualify_api.whatsapp.flows import (
+    FlowRecord,
+    PostgresFlowRepository,
+    has_order_flow,
+    load_order_flow_for_phone,
+)
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
 
 pytestmark = pytest.mark.db
@@ -96,9 +101,22 @@ def test_admin_reads_only(engines) -> None:
     )
 
 
-@pytest.mark.parametrize("role", ["worker", "credential"])
-def test_worker_and_credential_are_denied_everything(engines, role: str) -> None:
+def test_credential_is_denied_everything(engines) -> None:
+    role = "credential"
     assert _attempt(engines[role], "SELECT 1 FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], _INSERT) == "denied"
+    assert _attempt(engines[role], "UPDATE whatsapp_flows SET name = name WHERE false") == (
+        "denied"
+    )
+
+
+def test_worker_reads_only_the_lookup_columns(engines) -> None:
+    """0198: the order-form lookup's columns; never the JSON, the name or a write."""
+    role = "worker"
+    sql = "SELECT id, tenant_id, waba_id, meta_flow_id, status, updated_at FROM whatsapp_flows"
+    assert _attempt(engines[role], sql + " LIMIT 1") == "ok"
+    assert _attempt(engines[role], "SELECT flow_json FROM whatsapp_flows LIMIT 1") == "denied"
     assert _attempt(engines[role], "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
     assert _attempt(engines[role], _INSERT) == "denied"
     assert _attempt(engines[role], "UPDATE whatsapp_flows SET name = name WHERE false") == (
@@ -135,8 +153,11 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_app", "UPDATE"),
         ("qualify_admin", "SELECT"),
     }
-    # Every column privilege is the expansion of a table-level one: no column-only grant.
-    assert {row for row in column_level if row[:2] not in table_level} == set()
+    # Every column privilege is the expansion of a table-level one, except 0198's.
+    assert {row for row in column_level if row[:2] not in table_level} == {
+        ("qualify_webhook_worker", "SELECT", c)
+        for c in ("id", "tenant_id", "waba_id", "meta_flow_id", "status", "updated_at")
+    }
 
 
 def test_rls_is_enabled_forced_and_the_policy_is_the_house_one(engines) -> None:
@@ -378,3 +399,64 @@ def test_set_status_without_json_is_refused_by_the_check(seeded) -> None:
         repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")
     assert "ck_wa_flow_published_json" in str(exc.value.orig)
     assert repo.get(tenant_id=TENANT, flow_id=draft.id) == draft
+
+
+# --- the menu's order form (m-25362556) -----------------------------------------------------
+
+
+def test_order_flow_is_the_numbers_sendable_flow_for_both_doors(seeded) -> None:
+    phone_a = seeded["phone_a"]
+    assert not has_order_flow(TENANT, phone_a)
+    assert load_order_flow_for_phone(phone_a) is None
+    draft = repo.save(_flow(TENANT, seeded["waba_a"], flow_json=_FLOW_JSON, json_version="7.3"))
+    assert not has_order_flow(TENANT, phone_a)  # a DRAFT is not sendable
+    repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")
+    assert has_order_flow(TENANT, phone_a)
+    found = load_order_flow_for_phone(phone_a)  # as qualify_webhook_worker
+    assert found is not None
+    assert (found.id, found.tenant_id, found.meta_flow_id) == (
+        draft.id,
+        TENANT,
+        draft.meta_flow_id,
+    )
+    repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="BLOCKED")
+    assert load_order_flow_for_phone(phone_a) is None
+
+
+def test_order_flow_of_another_tenant_or_waba_is_never_found(seeded) -> None:
+    other = repo.save(
+        _flow(OTHER_TENANT, seeded["waba_b"], flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    repo.set_status(tenant_id=OTHER_TENANT, flow_id=other.id, status="PUBLISHED")
+    elsewhere = repo.save(
+        _flow(TENANT, f"waba-{uuid4()}", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    repo.set_status(tenant_id=TENANT, flow_id=elsewhere.id, status="PUBLISHED")
+    assert load_order_flow_for_phone(seeded["phone_a"]) is None  # a fresh WABA per test
+    assert not has_order_flow(TENANT, seeded["phone_b"])  # RLS: B's number is invisible to A
+
+
+def test_publishing_a_menu_with_the_order_form_needs_a_published_flow(seeded) -> None:
+    from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, PostgresMenuRepository
+
+    definition = {
+        "nodes": {"pedido": {"kind": "flow", "body": "Llena tu pedido.", "cta": "Hacer pedido"}},
+        "start_node": "pedido",
+    }
+    menus = PostgresMenuRepository()
+    menu = menus.create_menu(
+        tenant_id=TENANT, phone_number_row_id=seeded["phone_a"], name=f"m-{uuid4()}"
+    )
+    version = menus.save_version(tenant_id=TENANT, menu_id=menu.id, definition=definition)
+    with pytest.raises(MenuNeedsOrderFlow):
+        menus.publish_version(
+            tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
+        )
+    assert menus.get_menu(tenant_id=TENANT, menu_id=menu.id).published_version_id is None
+
+    flow = repo.save(_flow(TENANT, seeded["waba_a"], flow_json=_FLOW_JSON, json_version="7.3"))
+    repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    published = menus.publish_version(
+        tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
+    )
+    assert published.published_version_id == version.id
