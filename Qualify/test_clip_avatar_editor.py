@@ -84,12 +84,11 @@ def test_the_waiting_text_and_the_retry_question() -> None:
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
     assert vm.CREATED_TOAST == vm.LEARNING_LINE
-    assert vm.RETRY_CONFIRM == "¿Lo intentamos de nuevo? Usa 1 de tus 3 avatares de hoy."
-    assert vm.retry_confirm(5) == "¿Lo intentamos de nuevo? Usa 1 de tus 5 avatares de hoy."
-    assert vm.RETRY_CONFIRM_YES == "Sí, intentar"
-    assert vm.RETRY_CONFIRM_NO == "Cancelar"
+    assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar"
+    assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
     # the 3 is the server's cap, not a number written by hand
-    assert vm.RETRY_CONFIRM == vm.retry_confirm(server.AVATAR_DAILY_CAP)
+    assert vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 de tus 3 avatares de hoy"
+    assert not hasattr(vm, "RETRY_CONFIRM")  # D5: no confirmation window
 
 
 def test_the_tickets_exact_words() -> None:
@@ -114,8 +113,6 @@ def test_todays_cap_is_the_servers_never_a_three_by_hand() -> None:
     )
     assert vm.add_reason({"presenter": True}, count=0, used=3, cap=3) == vm.daily_left_line(3, 3)
     assert vm.add_reason({"presenter": True}, count=0, used=3, cap=3, read=False) == ""
-    cap = server.AVATAR_DAILY_CAP
-    assert vm.retry_note(cap) == "Intentarlo de nuevo cuenta como uno de tus 3 avatares de hoy."
 
 
 # -- the timeline: any join beside an avatar --------------------------------------------------
@@ -392,29 +389,27 @@ def _auth(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ClipWaitState, "get_state", get_state)
 
 
-async def test_retry_charges_only_after_si_intentar(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_retry_goes_through_once_without_a_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clip, block = str(uuid4()), str(uuid4())
     done: list[tuple[UUID, UUID]] = []
     monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
     monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda t, u, c, b: done.append((c, b)))
     state = ClipWaitState()
     state.blocks = [_failed_row(clip, block)]
+    state.day_left = 2
     proxy = _WaitProxy(state)
-
-    # a tap on «Intentar de nuevo» only asks
-    ClipWaitState.ask_retry.fn(state, block)
-    assert state.confirm_block == block and done == []
-    # «Sí, intentar» without a question open charges nothing (another block's id)
-    [e async for e in ClipWaitState.confirm_retry.fn(proxy, clip, str(uuid4()))]  # type: ignore[arg-type]
-    assert done == []
-    # «Sí, intentar»: now it goes through, once
-    events = [e async for e in ClipWaitState.confirm_retry.fn(proxy, clip, block)]  # type: ignore[arg-type]
-    assert done == [(UUID(clip), UUID(block))] and state.confirm_block == ""
-    assert ClipWaitState.watch in events
-    assert state.announcement == vm.RETRIED_LINE
+    events = [e async for e in ClipWaitState.retry.fn(proxy, clip, block)]  # type: ignore[arg-type]
+    assert done == [(UUID(clip), UUID(block))]
+    assert ClipWaitState.watch in events and state.announcement == vm.RETRIED_LINE
+    assert state.day_left == 1 and state.busy_block == ""
+    # a second tap (the card still on screen): nothing to retry any more, no second charge
+    [e async for e in ClipWaitState.retry.fn(proxy, clip, block)]  # type: ignore[arg-type]
+    assert len(done) == 1
 
 
-async def test_cancelar_charges_nothing_and_gives_the_focus_back(
+async def test_a_tap_while_one_runs_does_not_charge_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clip, block = str(uuid4()), str(uuid4())
@@ -423,19 +418,79 @@ async def test_cancelar_charges_nothing_and_gives_the_focus_back(
     monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda *a: done.append(a))
     state = ClipWaitState()
     state.blocks = [_failed_row(clip, block)]
-    ClipWaitState.ask_retry.fn(state, block)
-    focus = ClipWaitState.cancel_retry.fn(state)
-    assert state.confirm_block == "" and done == []
-    assert focus is not None and f"{wait_module.RETRY_ID_PREFIX}{block}" in str(focus)
-    # nothing left open: «Sí, intentar» of the same block no longer charges
-    [e async for e in ClipWaitState.confirm_retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    state.busy_block = block  # the first tap is in flight
+    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
     assert done == []
 
 
-def test_no_question_when_today_has_none_left() -> None:
+@pytest.mark.parametrize(
+    ("day_left", "queue_on", "expected"),
+    [
+        (0, True, vm.retry_spent(3)),
+        (2, False, vm.queue_off_text()),
+        (0, False, vm.queue_off_text()),
+        (2, True, ""),
+        (-1, True, ""),  # not read: the server decides
+    ],
+)
+async def test_an_off_retry_says_why_and_never_calls_the_server(
+    day_left: int, queue_on: bool, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    done: list[object] = []
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda *a: done.append(a))
     state = ClipWaitState()
-    state.day_left = 0
-    assert ClipWaitState.ask_retry.fn(state, "b") is None and state.confirm_block == ""
+    state.blocks = [_failed_row(clip, block)]
+    state.day_left, state.queue_on = day_left, queue_on
+    assert state.retry_off == expected
+    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    assert (done == []) is bool(expected)
+
+
+def test_the_queue_off_text_is_the_servers_and_the_note_follows_the_state() -> None:
+    from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT
+
+    assert vm.queue_off_text() == QUEUE_OFF_TEXT
+    state = ClipWaitState()
+    state.day_cap = 3
+    assert state.retry_note == "Usa 1 de tus 3 avatares de hoy"
+    state.queue_on = False
+    assert state.retry_note == QUEUE_OFF_TEXT
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        ("queue_off", "Por ahora no podemos crear videos por partes."),
+        ("too_long", server.TOO_LONG_TEXT),
+        ("kind_change", server.KIND_CHANGE_TEXT),
+        ("switched_off", server.FIRST_CREATE_SWITCHED_OFF_TEXT),
+        ("block_not_failed", server.BLOCK_NOT_FAILED_TEXT),
+        ("avatar_daily_cap_reached", server.DAILY_CAP_TEXT),
+    ],
+)
+def test_each_refusal_has_its_text(code: str, text: str) -> None:
+    exc = ClipAvatarRefused(code, "")
+    assert vm.action_refusal_text(exc).startswith(text)
+    assert vm.action_refusal_text(server.AvatarDailyCapReached(used=3)) == server.DAILY_CAP_TEXT
+
+
+def test_not_enough_creations_has_its_own_words() -> None:
+    from qualify_api.creative.creations import NotEnoughCreations
+
+    assert vm.action_refusal_text(NotEnoughCreations(weight=1)) == vm.NOT_ENOUGH_CREATIONS_TEXT
+
+
+def test_a_clip_without_avatars_is_not_touched() -> None:
+    state = ClipWaitState()
+    state._show({})  # the server answered None for it: it is left out of the read
+    assert state.cards == {} and state.blocks == []
+    # and the card draws nothing for an id that is not in `cards`
+    assert (
+        wait_module.waiting_ids([SimpleNamespace(post_id="1", card_state="review", kind="video")])
+        == []
+    )
 
 
 @pytest.mark.parametrize("retry", [False])

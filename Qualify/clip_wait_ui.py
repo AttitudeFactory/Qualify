@@ -10,7 +10,7 @@ from typing import Any
 import reflex as rx
 
 from . import clip_avatar_vm as vm
-from .clip_wait_state import CONFIRM_YES_ID, RETRY_ID_PREFIX, ClipWaitState
+from .clip_wait_state import RETRY_ID_PREFIX, RETRY_NOTE_ID_PREFIX, ClipWaitState
 from .gallery_state import GalleryState
 from .ui import tokens as T
 from .ui.primitives import tone_badge
@@ -54,16 +54,37 @@ def _avatar_row(row: Any) -> rx.Component:
             rx.flex(
                 rx.cond(
                     row["retry"] == "1",
-                    rx.button(
-                        rx.icon("refresh-cw", size=15),
-                        rx.cond(busy, vm.BUSY, vm.RETRY),
-                        id=RETRY_ID_PREFIX + row["block_id"],
-                        size="2",
+                    rx.flex(
+                        rx.button(
+                            rx.icon("refresh-cw", size=15),
+                            rx.cond(busy, vm.BUSY, vm.RETRY),
+                            id=RETRY_ID_PREFIX + row["block_id"],
+                            size="2",
+                            min_height="44px",
+                            aria_label=vm.RETRY_ARIA.format(name="") + row["name"],
+                            # off (cap spent / queue off): aria-disabled, never `disabled`,
+                            # so the reason stays reachable; the tap does nothing
+                            aria_disabled=rx.cond(
+                                (S.retry_off != "") | (S.busy_block != ""), "true", "false"
+                            ),
+                            aria_describedby=RETRY_NOTE_ID_PREFIX + row["block_id"],
+                            # no confirmation window (D5): the cost is said beside it
+                            on_click=rx.cond(
+                                (S.retry_off != "") | (S.busy_block != ""),
+                                rx.noop(),
+                                S.retry(row["clip_id"], row["block_id"]),
+                            ),
+                        ),
+                        rx.text(
+                            S.retry_note,
+                            id=RETRY_NOTE_ID_PREFIX + row["block_id"],
+                            size="1",
+                            color=T.TEXT_MUTED,
+                        ),
+                        align="center",
+                        gap="0.5rem",
+                        wrap="wrap",
                         min_height="44px",
-                        # a try counts for today's cap — none left, it is off
-                        disabled=(S.busy_block != "") | (S.day_left == 0),
-                        # it asks first (P2): «Sí, intentar» is what charges
-                        on_click=S.ask_retry(row["block_id"]),
                     ),
                 ),
                 rx.cond(
@@ -75,43 +96,14 @@ def _avatar_row(row: Any) -> rx.Component:
                         min_height="44px",
                         variant="soft",
                         color_scheme="gray",
+                        aria_label=vm.REMOVE_ARIA.format(name="") + row["name"],
                         disabled=S.busy_block != "",
                         on_click=S.remove(row["clip_id"], row["block_id"]),
                     ),
                 ),
                 gap="0.5rem",
                 wrap="wrap",
-            ),
-            rx.cond(
-                S.confirm_block == row["block_id"],
-                rx.vstack(
-                    rx.text(S.retry_confirm, size="2", weight="medium", role="alert"),
-                    rx.flex(
-                        rx.button(
-                            vm.RETRY_CONFIRM_YES,
-                            id=CONFIRM_YES_ID,
-                            size="2",
-                            min_height="44px",
-                            on_click=S.confirm_retry(row["clip_id"], row["block_id"]),
-                        ),
-                        rx.button(
-                            vm.RETRY_CONFIRM_NO,
-                            size="2",
-                            min_height="44px",
-                            variant="soft",
-                            color_scheme="gray",
-                            on_click=S.cancel_retry,
-                        ),
-                        gap="0.5rem",
-                        wrap="wrap",
-                    ),
-                    spacing="2",
-                    align_items="start",
-                ),
-            ),
-            rx.cond(
-                row["retry"] == "1",
-                rx.text(S.retry_note, size="1", color=T.TEXT_MUTED),
+                align="center",
             ),
             spacing="1",
             width="100%",

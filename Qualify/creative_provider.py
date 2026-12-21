@@ -2107,6 +2107,14 @@ def clip_avatar_day(tenant_id: UUID, *, service: Any = None) -> tuple[int, int] 
     return int(used), int(cap)
 
 
+def clip_queue_on() -> bool:
+    """Whether the generation queue is on (`queue_on_or_off`, a free read of the server's
+    switch): with it off `retry_block` refuses (`queue_off`), so the button is off."""
+    from qualify_api.creative.queue_dispatch import queue_on_or_off  # noqa: PLC0415
+
+    return bool(queue_on_or_off())
+
+
 def retry_clip_avatar(
     tenant_id: UUID, user_id: UUID, clip_id: UUID, block_id: UUID, *, service: Any = None
 ) -> UUID:
