@@ -46,6 +46,7 @@ from qualify_api.creative.context_ai import (
 )
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.image_pipeline.layer import layer_enabled, layer_tenants
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -379,6 +380,12 @@ _ALIGN_VIEW_JS = (
     " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
     " };"
 )
+
+
+def _image_layer_offered() -> bool:
+    """Whether «Usar mi foto» may be shown: the image layer is on for every business, or a
+    pilot list exists (the server then refuses a business outside it, before charging)."""
+    return layer_enabled() or bool(layer_tenants())
 
 
 def _scroll_to_view() -> rx.event.EventSpec:
@@ -1806,6 +1813,9 @@ class CreativeState(rx.State):
     #: (product, background) are optional since 2026-10-12 — the mode (`AdImageMode`)
     #: is derived from what was uploaded (`_ad_mode`), not picked.
     ad_scene_prompt: str = ""
+    #: «Usar mi foto» (m-25017286): the advertising image is the owner's one photo with
+    #: the text on it — no image model (`AdImageMode.OWN_PHOTO`). Off by default.
+    ad_own_photo: bool = False
     voice_id: str = ""
     avatar_source: str = "ai"
     avatar_prompt: str = ""
@@ -17747,11 +17757,41 @@ class CreativeState(rx.State):
             self.voice_gender = value
         self._sync_voice()
 
+    @rx.var
+    def own_photo_offered(self) -> bool:
+        """«Usar mi foto» is offered for an advertising image with exactly one photo, while
+        the image layer is on (the text goes on the photo only through it). The server
+        checks again for this business (`ContentService._resolve_own_photo`)."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered()
+        )
+
+    @rx.var
+    def own_photo_on(self) -> bool:
+        return self.ad_own_photo and self.own_photo_offered
+
+    @rx.event
+    def set_ad_own_photo(self, value: bool) -> None:
+        self.ad_own_photo = bool(value)
+
+    def _own_photo_in(self) -> bool:
+        return (
+            self.ad_own_photo
+            and self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered()
+        )
+
     def _ad_mode(self) -> str:
         """`AdImageMode` for the advertising image, from the photos it has: both, one
         of them, or the scene alone (§ 2026-10-12: no photo is required). The catalog
         product chosen first counts as its product photo (2026-10-14) — before, with no
-        upload the mode was the scene alone and the catalog's photos were dropped."""
+        upload the mode was the scene alone and the catalog's photos were dropped.
+        «Usar mi foto» on, with its one photo: `own_photo`."""
+        if self._own_photo_in():
+            return "own_photo"
         has_product = bool(self.media_product_keys or self._catalog_photos_in())
         if has_product and self.media_background_key:
             return "both"
@@ -19525,6 +19565,9 @@ class CreativeState(rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            if media["ad_mode"] == "own_photo":
+                # the owner's photo as it is: no background, no other image (m-25017286)
+                media["background_key"] = None
         if kind == "carousel":
             # round 12: «Tus fotos» shared out among the slides (`_carousel_brief_slides`)
             photos, roles, slides = self._carousel_brief_slides(bool(media["background_key"]))
@@ -19609,6 +19652,7 @@ class CreativeState(rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
         self.avatar_image_name = ""

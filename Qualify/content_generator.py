@@ -4523,6 +4523,20 @@ def _catalog_card(item: rx.Var[dict[str, str]]) -> rx.Component:
     )
 
 
+def _own_photo_switch() -> rx.Component:
+    """«Usar mi foto» (m-25017286): the text goes on the owner's one photo, unchanged."""
+    return rx.vstack(
+        _switch_row("Usar mi foto", CreativeState.own_photo_on, CreativeState.set_ad_own_photo),
+        rx.text(
+            "Pondremos el texto sobre tu foto, sin cambiarla.",
+            size="1",
+            color=T.TEXT_MUTED,
+        ),
+        spacing="0",
+        width="100%",
+    )
+
+
 def _section_topic() -> rx.Component:
     # § request 2026-10-06: not a topic or a product name — the general context of what
     # the operator wants, in their own words. Objetivo was asked here until 2026-10-05;
@@ -4549,6 +4563,7 @@ def _section_topic() -> rx.Component:
             "cualquier detalle que importe. Es lo único obligatorio.",
         ),
         _carried_text_notice(),
+        rx.cond(flyer & CreativeState.own_photo_offered, _own_photo_switch()),
         rx.cond(
             flyer,
             rx.text_area(

@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_references import BrandReferenceError
 
 #: The constraint name the 0198 trigger raises with (SQLSTATE 23001).
 IN_USE_CONSTRAINT = "piece_media_refs_in_use"
@@ -39,14 +40,16 @@ _KIND_PREFIX = {kind: prefix for prefix, kind in _PREFIX.items()}
 
 #: What the owner reads (qualify-copy-es).
 OWN_PHOTO_GONE_TEXT = "La foto que elegiste ya no está. Elige otra para crear tu publicación."
+OWN_PHOTO_OFF_TEXT = "«Usar mi foto» todavía no está disponible para tu negocio."
 UNTITLED = "sin título"
 #: At most this many titles are named; the rest is «y N más».
 _NAMED = 2
 
 
-class OwnPhotoGone(ValueError):
+class OwnPhotoGone(BrandReferenceError):
     """The photo a «Usar mi foto» piece asked for was removed (or is another business's):
-    nothing referenced. `args[0]` is the Spanish text the screen shows."""
+    nothing referenced. `detail` is the Spanish text the screen shows (the wizard shows a
+    `BrandReferenceError`'s detail as it is)."""
 
     def __init__(self) -> None:
         super().__init__(OWN_PHOTO_GONE_TEXT)

@@ -169,7 +169,9 @@ def _root_rows(
             "layout_version": item.layer.layout_version,
             "spec": item.layer.spec,
             "spec_sha256": item.layer.spec_sha256,
-            "base_asset_id": bases.get(item.position),
+            # «Usar mi foto» (m-25017286): the owner's photo, never both (ck_piece_layers_one_base)
+            "base_asset_id": None if item.base_media_ref else bases.get(item.position),
+            "base_media_ref": item.base_media_ref,
             "source": MODEL_SOURCE,
             "model_id": item.layer.model_id,
             "prompt_version": item.layer.prompt_version,
@@ -190,7 +192,8 @@ def record_layers(
     media: Sequence[MediaWrite],
 ) -> int:
     """The ROOT layer of each file that carries one, at its version and position, its base
-    the `piece_base_photos` row of the same position. Never raises: a refusal rolls back
+    the `piece_base_photos` row of the same position — or the owner's photo it was composed
+    over (`MediaWrite.base_media_ref`, «Usar mi foto»). Never raises: a refusal rolls back
     its savepoint only, and the piece is committed without its layers."""
     if not any(item.layer is not None for item in media):
         return 0
