@@ -720,6 +720,24 @@ just deploy-logs qualify-prod calendar-worker   # render.watch.unhealthy reason=
 
 **Destino del mensaje:** el bot de Qualify-devs si el servidor tiene `QUALIFY_DEVOPS_WEBHOOK_URL` (copia en `.env.prod` del secreto `DEVOPS_WEBHOOK_URL` de GitHub, que la app no hereda); si no, `QUALIFY_SUPPORT_WEBHOOK_URL`; sin ninguna, solo queda en el log (`render.watch.alert_not_sent`) y se reintenta cada minuto. Si el bot exige palabras clave («Deploy»), añadir «render» o Lark rechaza el mensaje. Solo se vigila cuando `render` está en `COMPOSE_PROFILES`: con el perfil apagado no hay servicio y no es una caída.
 
+### 10.2 Monitoreo de la infraestructura (m-25377742)
+
+El 2026-12-21 se llenó el disco del servidor, Postgres estuvo horas reiniciándose en bucle, Redis rechazó las escrituras y nadie se enteró. Desde entonces el `calendar-worker` vigila, en un hilo propio (un tick o una tarea colgada no lo frena) y cada minuto (`qualify_api/support/infra_watch.py`):
+
+| Qué | Cuándo avisa |
+|---|---|
+| Postgres (`SELECT 1`) | Fallan 3 de las últimas 5 revisiones (un bucle de reinicios contesta a ratos). Se da por recuperado con 5 seguidas correctas |
+| Redis no responde | La misma regla de 3 de 5 |
+| Redis no puede guardar (`INFO persistence`) | El último guardado en disco falló |
+| Disco bajo | Menos de `QUALIFY_DISK_ALERT_FREE_GB` libres (8 por defecto: un deploy necesita unos 7,5) |
+| Disco crítico | Menos de 2 GB libres |
+
+Manda un mensaje cuando empieza el problema, lo repite cada 4 h mientras dure y manda otro cuando se resuelve. Si el envío falla, reintenta al minuto. El estado vive en la memoria del proceso (no depende de Postgres ni de Redis), así que un reinicio del `calendar-worker` puede repetir un aviso. Solo corre con `--all-tenants` (producción).
+
+**Hay que configurar el destino:** `QUALIFY_DEVOPS_WEBHOOK_URL` (y `_SECRET`) en `.env.prod`; si falta, usa `QUALIFY_SUPPORT_WEBHOOK_URL`; sin ninguna, solo queda en el log (`infra.watch.no_channel` al arrancar, `infra.watch.active` mientras dure el problema).
+
+**Qué NO cubre:** el servidor entero caído, el `calendar-worker` muerto (o que no llegó a arrancar: un deploy con Postgres caído no lo levanta) y la falta de red de salida. No hay un monitor externo que vigile desde fuera (§11, punto 6).
+
 ## 11. Pendientes conocidos (no bloquean el despliegue)
 
 1. ~~**El callback OAuth termina en JSON.**~~ **Resuelto (QUA-123, 2026-10-06).** `/api/connections/callback` responde siempre `303` a `/connections?connect=<código>` (`active`, `degraded`, `link_required`, `page_access_required`, `invalid_state`, `denied`) y la pantalla muestra el aviso correspondiente. En la URL sólo viaja ese código: ni ids, ni usuario, ni conteos (los conteos de páginas siguen en el log del servicio `api`). El destino sale de `QUALIFY_APP_URL` o, si no está, de `REFLEX_DEPLOY_URL`, que el compose ya fija a `QUALIFY_PUBLIC_URL`.
@@ -727,7 +745,7 @@ just deploy-logs qualify-prod calendar-worker   # render.watch.unhealthy reason=
 3. **La API HTTP no tiene login real.** Las rutas `/api/*` que exigen `Principal` usan `QUALIFY_DEV_PRINCIPALS`; vacío = 401 (seguro). La UI no las necesita (llama a los servicios en proceso). El callback OAuth y `/public/media/*` no la usan.
 4. **Nombres `DEV` en la llave maestra** (`QUALIFY_DEV_FERNET_KEY`, `QUALIFY_DEV_KEY_ID`) y default commiteado en `crypto.py`: el compose lo vuelve obligatorio, pero el código sigue cayendo a la llave de desarrollo si se ejecuta fuera de este compose. Renombrar + fail-closed en código es trabajo aparte (también lo pide `plan-cicd-staging.md` §5.4).
 5. **Divergencias con [`plan-cicd-staging.md`](plan-cicd-staging.md)** (plan del mismo día, aún sin firmar): ese plan propone construir las imágenes en GitHub Actions, publicarlas en GHCR y desplegar por SSH con llave forzada desde Actions; este PR construye **en el servidor** a partir de un `git archive` lanzado desde el Mac (lo que se pidió: el fundador despliega desde su Mac, sin depender de CI ni de secretos en GitHub). El compose ya está parametrizado por `QUALIFY_IMAGE_TAG`, así que migrar a imágenes de GHCR después es cambiar `build:` por `image: ghcr.io/...` y `build` por `pull` en `deploy.sh`. Tampoco hay aún `GET /api/health` (el healthcheck usa `/openapi.json`) ni respaldo a R2.
-6. **Monitoreo externo** (un ping HTTP cada 5 min desde un servicio gratuito) — no configurado.
+6. **Monitoreo externo** (un ping HTTP cada 5 min desde un servicio gratuito) — no configurado. El aviso interno de §10.2 no lo reemplaza: si el servidor entero cae, nadie avisa.
 
 ## 12. Cómo se verificó (2026-10-05, en el Mac, sin servidor)
 

@@ -11,8 +11,11 @@ import base64
 import hashlib
 import hmac
 import logging
+import os
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
+from typing import Protocol
 
 import httpx
 
@@ -33,6 +36,12 @@ class _RedactWebhookURL(logging.Filter):
 
 
 logging.getLogger("httpx").addFilter(_RedactWebhookURL())
+
+
+class TeamChannel(Protocol):
+    def send(self, text: str) -> bool:
+        """True when the channel accepted the message. Must not raise."""
+        ...
 
 
 class TextWebhook:
@@ -85,3 +94,15 @@ class TextWebhook:
                 return True
         logger.error("Lark webhook did not confirm acceptance")
         return False
+
+
+def production_channel(environ: Mapping[str, str] = os.environ) -> TeamChannel | None:
+    """The Qualify-devs bot when configured, else the internal channel, else none."""
+    for url_env, secret_env in (
+        ("QUALIFY_DEVOPS_WEBHOOK_URL", "QUALIFY_DEVOPS_WEBHOOK_SECRET"),
+        ("QUALIFY_SUPPORT_WEBHOOK_URL", "QUALIFY_SUPPORT_WEBHOOK_SECRET"),
+    ):
+        url = environ.get(url_env, "").strip()
+        if url:
+            return TextWebhook(url, secret=environ.get(secret_env, "").strip())
+    return None
