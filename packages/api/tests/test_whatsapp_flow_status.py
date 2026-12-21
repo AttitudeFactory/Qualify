@@ -21,7 +21,6 @@ from qualify_api.whatsapp.flow_status import (
     WEBHOOK_TARGET_STATUSES,
     flow_status_handler,
     flow_status_notice,
-    is_flow_usable,
 )
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
@@ -133,20 +132,6 @@ async def test_off_contract_is_dead_and_other_fields_unsupported() -> None:
     other = _event("whatsapp_flows_status_blocked_doc.json")
     other = ClaimedEvent(**{**other.__dict__, "field": "account_update"})
     assert (await handler(other)).status == STATUS_UNSUPPORTED
-
-
-@pytest.mark.parametrize(
-    ("status", "usable"),
-    [
-        ("PUBLISHED", True),
-        ("THROTTLED", True),
-        ("BLOCKED", False),
-        ("DEPRECATED", False),
-        ("DRAFT", False),
-    ],
-)
-def test_is_flow_usable(status: str, usable: bool) -> None:
-    assert is_flow_usable(status) is usable
 
 
 def test_notice_only_while_slowed_or_blocked() -> None:

@@ -55,7 +55,6 @@ from qualify_api.webhooks.repository import (
     STATUS_UNSUPPORTED,
     ClaimedEvent,
 )
-from qualify_api.whatsapp.flows import SENDABLE_FLOW_STATUSES
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
 logger = logging.getLogger(__name__)
@@ -77,12 +76,6 @@ _NOTICES: Final = {
         "Escríbenos por WhatsApp y lo revisamos contigo."
     ),
 }
-
-
-def is_flow_usable(status: str) -> bool:
-    """Whether a Flow in this status can still be offered to a customer (a menu skips it
-    otherwise). THROTTLED still delivers, up to 10 an hour."""
-    return status in SENDABLE_FLOW_STATUSES
 
 
 def flow_status_notice(status: str, name: str) -> str | None:
@@ -218,6 +211,5 @@ __all__ = [
     "PostgresFlowStatusRepository",
     "flow_status_handler",
     "flow_status_notice",
-    "is_flow_usable",
     "production_flow_status_handler",
 ]
