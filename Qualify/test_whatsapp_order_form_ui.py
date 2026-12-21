@@ -49,6 +49,7 @@ from .whatsapp_templates_vm import (
     EMPTY_FORM,
     FLOW_BUTTON_KIND_LABEL,
     FLOW_BUTTON_NOT_PUBLISHED,
+    FLOW_BUTTON_UNSUPPORTED,
     FLOW_TEXT_TOO_LONG,
     OrderFormVM,
     TemplateForm,
@@ -288,3 +289,43 @@ async def test_create_refuses_a_form_that_is_not_published() -> None:
     with pytest.raises(FlowButtonNotPublished):
         await create_template(TENANT, CONNECTION, _flow_form(), service=service)
     assert client.created == []
+
+
+def test_the_wizard_refuses_flow_buttons_a_campaign_cannot_send() -> None:
+    body = {"type": "BODY", "text": "Hola"}
+    button = build_components(_flow_form())[-1]["buttons"][0]
+    two = {"type": "BUTTONS", "buttons": [button, {**button, "text": "Otro"}]}
+    assert wizard_block("marketing", [body, two]) == FLOW_BUTTON_UNSUPPORTED
+    data_exchange = {"type": "BUTTONS", "buttons": [{**button, "flow_action": "data_exchange"}]}
+    assert wizard_block("marketing", [body, data_exchange]) == FLOW_BUTTON_UNSUPPORTED
+
+
+def test_the_order_forms_are_read_for_the_templates_own_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from . import whatsapp_templates_provider as provider
+
+    phone = uuid4()
+    seen: list[UUID] = []
+
+    class _Repo:
+        def waba_for_connection(self, *, tenant_id: UUID, connection_id: UUID) -> object:
+            return SimpleNamespace(waba_id="waba-1", phone_number_row_id=phone)
+
+    def listed(tenant_id: UUID, phone_row_id: UUID) -> list[object]:
+        seen.append(phone_row_id)
+        return [
+            SimpleNamespace(
+                meta_flow_id="m1",
+                name="Pedidos",
+                status="THROTTLED",
+                flow_json={"screens": [{"id": "PEDIDO"}]},
+            )
+        ]
+
+    monkeypatch.setattr(provider, "PostgresTemplateRepository", _Repo)
+    monkeypatch.setattr(provider, "list_order_flows", listed)
+    (form,) = provider.connection_order_forms(TENANT, CONNECTION)
+    assert seen == [phone]
+    assert (form.first_screen, form.sendable) == ("PEDIDO", True)
+    assert "10 clientes por hora" in form.notice

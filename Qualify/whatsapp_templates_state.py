@@ -44,9 +44,9 @@ from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
 from .whatsapp_state import WhatsAppState
 from .whatsapp_templates_provider import (
+    connection_order_forms,
     create_template,
     delete_template,
-    list_order_forms,
     list_templates,
     sync_templates,
 )
@@ -301,6 +301,7 @@ class WhatsAppTemplatesState(rx.State):
                 return
             if self.loaded_for != connection_id:
                 self.templates = []
+                self.order_forms = []
                 self.loaded_for = ""
                 self.banner = ""
                 self._reset_form()  # a draft belongs to the number it was written for
@@ -312,7 +313,7 @@ class WhatsAppTemplatesState(rx.State):
                 self.load_error = _NO_SESSION
             return
         try:
-            forms = await asyncio.to_thread(list_order_forms, tenant_id, UUID(connection_id))
+            forms = await asyncio.to_thread(connection_order_forms, tenant_id, UUID(connection_id))
         except _INFRA_ERRORS as exc:  # the list still loads; only the form button is missing
             logger.error("whatsapp order forms load failed: %s", type(exc).__name__)
             forms = []

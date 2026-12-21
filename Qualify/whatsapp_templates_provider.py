@@ -27,16 +27,13 @@ from uuid import UUID
 from qualify_api.connections.composition import degrade_connection_on_auth_error
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.flow_status import flow_status_notice
-from qualify_api.whatsapp.flows import SENDABLE_FLOW_STATUSES
-from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
+from qualify_api.whatsapp.flows import SENDABLE_FLOW_STATUSES, list_order_flows
 from qualify_api.whatsapp.templates import (
     PostgresTemplateRepository,
     SyncReport,
     TemplateRecord,
     TemplateService,
 )
-from qualify_shared.db.session import tenant_session
-from sqlalchemy import and_, select
 
 from .whatsapp_templates_vm import (
     OrderFormVM,
@@ -174,44 +171,27 @@ async def delete_template(
     )
 
 
-#: A Flow the owner hears about: sendable, or blocked by WhatsApp (DRAFT/DEPRECATED are not
-#: order forms the business has).
-_SHOWN_FLOW_STATUSES = (*SENDABLE_FLOW_STATUSES, "BLOCKED")
-
-
-def list_order_forms(tenant_id: UUID, connection_id: UUID) -> list[OrderFormVM]:
-    """The order forms (WhatsApp Flows) of this number's WABA, newest first — read
-    through `tenant_session` (RLS scopes both tables), joined like
-    `flows.find_order_flow`. Blocking: callers on the event loop run it off-thread."""
-    with tenant_session(tenant_id) as session:
-        rows = session.execute(
-            select(
-                WhatsAppFlow.meta_flow_id,
-                WhatsAppFlow.name,
-                WhatsAppFlow.status,
-                WhatsAppFlow.flow_json,
-            )
-            .join(
-                WhatsAppPhoneNumber,
-                and_(
-                    WhatsAppPhoneNumber.tenant_id == WhatsAppFlow.tenant_id,
-                    WhatsAppPhoneNumber.waba_id == WhatsAppFlow.waba_id,
-                ),
-            )
-            .where(
-                WhatsAppPhoneNumber.connection_id == connection_id,
-                WhatsAppFlow.status.in_(_SHOWN_FLOW_STATUSES),
-            )
-            .order_by(WhatsAppFlow.updated_at.desc(), WhatsAppFlow.id)
-        ).all()
+def list_order_forms(tenant_id: UUID, phone_row_id: UUID) -> list[OrderFormVM]:
+    """The number's order forms (WhatsApp Flows), newest first, through
+    `flows.list_order_flows` (`tenant_session`, `find_order_flow`'s join). Blocking:
+    callers on the event loop run it off-thread."""
     return [
         OrderFormVM(
-            flow_id=meta_flow_id,
-            name=name,
-            status=status,
-            first_screen=first_screen(flow_json),
-            notice=flow_status_notice(status, name) or "",
-            sendable=status in SENDABLE_FLOW_STATUSES,
+            flow_id=f.meta_flow_id,
+            name=f.name,
+            status=f.status,
+            first_screen=first_screen(f.flow_json),
+            notice=flow_status_notice(f.status, f.name) or "",
+            sendable=f.status in SENDABLE_FLOW_STATUSES,
         )
-        for meta_flow_id, name, status, flow_json in rows
+        for f in list_order_flows(tenant_id, phone_row_id)
     ]
+
+
+def connection_order_forms(tenant_id: UUID, connection_id: UUID) -> list[OrderFormVM]:
+    """`list_order_forms` for the number a template is created on — the row
+    `TemplateService` itself resolves (`waba_for_connection`). Blocking."""
+    ref = PostgresTemplateRepository().waba_for_connection(
+        tenant_id=tenant_id, connection_id=connection_id
+    )
+    return list_order_forms(tenant_id, ref.phone_number_row_id) if ref else []

@@ -1224,7 +1224,7 @@ class WhatsAppMenuState(rx.State):
             notice_show = await asyncio.to_thread(_notice_show_for, tenant_id, scope.brand_id)
             options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
             form_ready = await asyncio.to_thread(has_order_flow, tenant_id, scope.phone_row_id)
-            forms = await asyncio.to_thread(list_order_forms, tenant_id, UUID(connection_id))
+            forms = await asyncio.to_thread(list_order_forms, tenant_id, scope.phone_row_id)
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:

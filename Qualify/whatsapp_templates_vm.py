@@ -24,7 +24,8 @@ button (≤ 25 chars of text); review "can take up to 24 h". Authentication temp
 fixed one-time-code format the guided form does not build — they are created in WhatsApp
 Manager and synced.
 
-Pure module: no Reflex, network or database import (plain unit tests).
+Pure module: no Reflex, network or database import (plain unit tests); the FLOW button
+shape is `client.template_flow_buttons`, a pure function.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from qualify_api.whatsapp.client import template_flow_buttons
 
 from .whatsapp_vm import format_timestamp
 
@@ -309,7 +312,21 @@ def wizard_block(category: str, components: Sequence[Mapping[str, Any]]) -> str:
         url = button.get("url")
         if kind == "URL" and isinstance(url, str) and "{{" in url:
             return "Lleva un botón con enlace variable; el asistente aún no lo admite."
+    # The campaign send's own rule (`campaigns._flow_buttons`): one FLOW button that opens
+    # a Flow by id on a screen — anything else would be refused at send time.
+    try:
+        flow_buttons = template_flow_buttons(list(components))
+    except ValueError:
+        return FLOW_BUTTON_UNSUPPORTED
+    if len(flow_buttons) > 1:
+        return FLOW_BUTTON_UNSUPPORTED
     return ""
+
+
+FLOW_BUTTON_UNSUPPORTED = (
+    "Lleva un botón de formulario que el asistente aún no admite (más de uno, o uno que no "
+    "abre el formulario)."
+)
 
 
 def build_send_components(
