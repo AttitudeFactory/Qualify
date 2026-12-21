@@ -42,6 +42,7 @@ from qualify_api.whatsapp.menus.engine import (
     Inbound,
     OutboundAction,
     SendButtons,
+    SendFlow,
     SendList,
     SendText,
     ThreadMenuState,
@@ -52,6 +53,7 @@ from qualify_api.whatsapp.menus.engine import (
 from qualify_api.whatsapp.menus.ids import new_node_id, new_option_id
 from qualify_api.whatsapp.menus.import_ai import MAX_UPLOAD_BYTES, REASON_TOO_BIG, fact_kind
 from qualify_api.whatsapp.menus.schema import (
+    FLOW_CTA_MAX_LEN,
     MAX_BUTTONS,
     MAX_COMMANDS,
     MAX_ICE_BREAKERS,
@@ -59,6 +61,7 @@ from qualify_api.whatsapp.menus.schema import (
     MAX_LIST_SECTIONS,
     ButtonsNode,
     CollectNode,
+    FlowNode,
     HandoffNode,
     ListNode,
     MenuDefinition,
@@ -102,6 +105,7 @@ KIND_PRODUCTS = "products"
 KIND_ORDER_SUMMARY = "order_summary"
 KIND_COLLECT = "collect"
 KIND_HANDOFF = "handoff"
+KIND_FLOW = "flow"  # «Formulario de pedido» (m-25362556): sends the WhatsApp Flow, ends here
 
 # Order = the «Agregar paso» menu's order.
 NODE_KINDS: tuple[tuple[str, str], ...] = (
@@ -111,6 +115,7 @@ NODE_KINDS: tuple[tuple[str, str], ...] = (
     (KIND_PRODUCTS, "Productos del catálogo"),
     (KIND_ORDER_SUMMARY, "Resumen del pedido"),
     (KIND_COLLECT, "Pregunta"),
+    (KIND_FLOW, "Formulario de pedido"),
     (KIND_HANDOFF, "Pasar a una persona"),
 )
 KIND_LABELS: dict[str, str] = dict(NODE_KINDS)
@@ -146,6 +151,12 @@ _DEFAULT_YES = "Sí"
 _DEFAULT_NO = "No"
 _DEFAULT_REASON = "customer_request"
 _DEFAULT_FIELD = "respuesta"
+DEFAULT_FLOW_CTA = "Hacer pedido"
+#: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
+FLOW_STEP_ENDS = (
+    "Aquí termina el menú: tu cliente llena el formulario, el pedido te llega al chat y "
+    "una persona sigue la conversación."
+)
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an
 # identifier). The keys are the ones Chats already labels (`whatsapp_chats_vm.
@@ -305,6 +316,8 @@ def apply_kind_defaults(node: NodeForm) -> NodeForm:
         )
     if kind == KIND_HANDOFF:
         return replace(node, reason=keep(node.reason, _DEFAULT_REASON))
+    if kind == KIND_FLOW:
+        return replace(node, button_label=keep(node.button_label, DEFAULT_FLOW_CTA))
     return node
 
 
@@ -431,6 +444,14 @@ def _node_to_form(node_id: str, node: Any) -> NodeForm:
         )
     elif isinstance(node, HandoffNode):
         base = replace(base, body=node.message, reason=node.reason)
+    elif isinstance(node, FlowNode):
+        base = replace(
+            base,
+            body=node.body,
+            header=_s(node.header),
+            footer=_s(node.footer),
+            button_label=node.cta,
+        )
     return apply_kind_defaults(base)
 
 
@@ -613,6 +634,8 @@ def _node_payload(node: NodeForm) -> tuple[dict[str, Any], dict, dict]:
             "no_label": node.no_label,
             "next": node.next,
         }
+    elif kind == KIND_FLOW:
+        payload = {"kind": kind, **interactive, "cta": node.button_label}
     else:  # handoff, or an unknown kind the schema will refuse
         payload = {"kind": kind, "message": node.body, "reason": node.reason}
     payload["title"] = _opt(node.title)
@@ -690,6 +713,7 @@ _NODE_FIELD_ALIASES: dict[str, str] = {
     "message": "body",
     "field": "field_name",
     "sections": "options",
+    "cta": "button_label",
 }
 _OPTION_FIELD_ALIASES: dict[str, str] = {"id": "option_id", "title": "label"}
 
@@ -1104,6 +1128,9 @@ def change_kind(node: NodeForm, kind: str) -> NodeForm:
     options = node.options
     if kind == KIND_LIST:
         options = [replace(o, section=o.section or _DEFAULT_SECTION) for o in options]
+    if KIND_FLOW in (kind, node.kind):
+        # «Ver opciones» is no order button, nor «Hacer pedido» a list's: each its own default.
+        node = replace(node, button_label="")
     return apply_kind_defaults(replace(node, kind=kind, options=options))
 
 
@@ -1116,6 +1143,7 @@ _KIND_FALLBACK_TITLES: dict[str, str] = {
     KIND_ORDER_SUMMARY: "Resumen del pedido",
     KIND_HANDOFF: "Pasar a una persona",
     KIND_COLLECT: "Pregunta",
+    KIND_FLOW: "Formulario de pedido",
 }
 _EXCERPT_LEN = 40
 
@@ -2960,9 +2988,22 @@ def actions_to_messages(
                     list_label=action.button_label,
                 )
             )
+        elif isinstance(action, SendFlow):
+            messages.append(
+                PreviewMessageVM(key=key, direction="out", text=f"{action.body}\n\n[{action.cta}]")
+            )
+            messages.append(
+                PreviewMessageVM(key=f"{key}n", direction="note", text=FLOW_PREVIEW_NOTE)
+            )
         elif isinstance(action, Handoff):
             messages.append(PreviewMessageVM(key=key, direction="note", text=handoff_note(action)))
     return messages
+
+
+FLOW_PREVIEW_NOTE = (
+    "Tu cliente toca el botón y llena el formulario en WhatsApp. El pedido te llega al chat "
+    "y una persona lo sigue desde ahí."
+)
 
 
 @dataclass(frozen=True)
@@ -4543,6 +4584,10 @@ __all__ = [
     "KIND_BUTTONS",
     "KIND_COLLECT",
     "KIND_HANDOFF",
+    "KIND_FLOW",
+    "DEFAULT_FLOW_CTA",
+    "FLOW_CTA_MAX_LEN",
+    "FLOW_STEP_ENDS",
     "KIND_LABELS",
     "KIND_LIST",
     "KIND_ORDER_SUMMARY",
