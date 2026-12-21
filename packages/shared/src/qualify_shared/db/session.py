@@ -33,6 +33,7 @@ from uuid import UUID
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from qualify_shared.db.config import app_dsn
 
@@ -94,6 +95,39 @@ def _get_engine() -> Engine:
     if _engine is None:
         _engine = create_engine(app_dsn(), pool_pre_ping=True)
     return _engine
+
+
+PING_TIMEOUT_SECONDS = 5
+_ping_engine: Engine | None = None
+
+
+def _get_ping_engine() -> Engine:
+    """Apart from `_engine` so these limits touch no other caller, and unpooled so a probe
+    never reuses a connection an earlier outage left half open."""
+    global _ping_engine
+    if _ping_engine is None:
+        milliseconds = PING_TIMEOUT_SECONDS * 1000
+        _ping_engine = create_engine(
+            app_dsn(),
+            poolclass=NullPool,
+            connect_args={
+                "connect_timeout": PING_TIMEOUT_SECONDS,
+                "options": f"-c statement_timeout={milliseconds}",
+                "keepalives": 1,
+                "keepalives_idle": PING_TIMEOUT_SECONDS,
+                "keepalives_interval": 2,
+                "keepalives_count": 3,
+                "tcp_user_timeout": milliseconds,
+            },
+        )
+    return _ping_engine
+
+
+def ping_database() -> None:
+    """`SELECT 1` as `qualify_app`, with short timeouts, for health probes only
+    (`support.infra_watch`). No tenant and no table; raises when Postgres does not answer."""
+    with _get_ping_engine().connect() as conn:
+        conn.execute(text("SELECT 1"))
 
 
 @contextmanager

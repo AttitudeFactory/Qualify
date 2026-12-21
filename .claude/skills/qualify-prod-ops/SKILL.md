@@ -58,6 +58,13 @@ relevant part before acting; this skill holds the rules around it.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
 
+## Infrastructure watchdog (m-25377742)
+
+- `calendar-worker` (`--all-tenants`) alerts the devops channel (`QUALIFY_DEVOPS_WEBHOOK_URL`,
+  else `QUALIFY_SUPPORT_WEBHOOK_URL`) when Postgres or Redis fail, Redis cannot save, or the
+  disk is under `QUALIFY_DISK_ALERT_FREE_GB` (8) / 2 GB. It does not cover the whole server
+  down or a dead calendar-worker; there is no external monitor (runbook §10.2).
+
 ## In an outage
 
 Status and logs first, then the last deploy (`gh run list --workflow deploy --limit 5`), then
