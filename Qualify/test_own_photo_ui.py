@@ -55,4 +55,56 @@ def test_the_switch_says_what_it_does() -> None:
 
     rendered = str(_own_photo_switch().render())
     assert "Usar mi foto" in rendered
-    assert "Pondremos el texto sobre tu foto, sin cambiarla." in rendered
+    assert "Pondremos el texto sobre tu foto, sin cambiarla. No gasta creaciones." in rendered
+
+
+def test_it_is_offered_only_where_the_layer_is_on_for_this_business(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uuid import uuid4
+
+    monkeypatch.delenv("QUALIFY_IMAGE_LAYER", raising=False)
+    mine, other = uuid4(), uuid4()
+    monkeypatch.setenv("QUALIFY_IMAGE_LAYER_TENANTS", str(other))
+    state = _flyer("uploads/t/vaso.png")
+    state._create_loaded_identity = (str(mine), str(uuid4()), "s")
+    assert not state.own_photo_offered  # the pilot is another business: never refused later
+    state._create_loaded_identity = (str(other), str(uuid4()), "s")
+    assert state.own_photo_offered
+
+
+@pytest.mark.usefixtures("layer_on")
+def test_two_photos_say_how_to_get_it() -> None:
+    from .content_generator import OWN_PHOTO_ONE_TEXT, _own_photo_lead
+
+    state = _flyer("uploads/t/a.png", "uploads/t/b.png")
+    assert state.own_photo_needs_one and not state.own_photo_offered
+    assert OWN_PHOTO_ONE_TEXT == "Para usarla tal cual, deja solo una foto."
+    assert OWN_PHOTO_ONE_TEXT in str(_own_photo_lead().render())
+
+
+@pytest.mark.usefixtures("layer_on")
+def test_it_uses_no_creation_even_with_none_left() -> None:
+    state = _flyer("uploads/t/vaso.png")
+    state.creations_left, state.creations_quota = 0, 30
+    assert state._creations_price().weight == 1
+    state.set_ad_own_photo(True)
+    price = state._creations_price()
+    assert price is not None and price.weight == 0 and price.videos == 0
+    assert state._creations_problem() == ""
+
+
+def test_the_topic_says_what_goes_on_the_photo() -> None:
+    import json
+
+    from .content_generator import _section_topic
+
+    rendered = str(_section_topic().render())
+    for text in (
+        "¿Qué dice tu publicación?",
+        "Escribe lo que va encima de tu foto: el producto, la promoción o cómo pedir. "
+        "Tu foto queda igual.",
+        "Ej.: Shawarma mixto + bebida, solo este viernes. Pide por WhatsApp.",
+    ):
+        escaped = json.dumps(text)[1:-1]
+        assert text in rendered or escaped.replace("\\", "\\\\") in rendered, text

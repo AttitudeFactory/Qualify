@@ -46,7 +46,7 @@ from qualify_api.creative.context_ai import (
 )
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
-from qualify_api.creative.image_pipeline.layer import layer_enabled, layer_tenants
+from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -76,6 +76,7 @@ from qualify_api.creative.voice_service import NotProposed, UnknownBrandKit, Unk
 from qualify_api.stock.keys import is_stock_key
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.creations import (
+    REQUEST_OWN_PHOTO,
     CreationNotOffered,
     CreationPrice,
     is_presenter_request,
@@ -382,10 +383,13 @@ _ALIGN_VIEW_JS = (
 )
 
 
-def _image_layer_offered() -> bool:
-    """Whether «Usar mi foto» may be shown: the image layer is on for every business, or a
-    pilot list exists (the server then refuses a business outside it, before charging)."""
-    return layer_enabled() or bool(layer_tenants())
+def _image_layer_offered(tenant_id: str) -> bool:
+    """Whether «Usar mi foto» may be shown: the image layer is on for THIS business (the
+    same rule the server refuses with, `ContentService._resolve_own_photo`)."""
+    try:
+        return layer_enabled(tenant_id=UUID(tenant_id)) if tenant_id else layer_enabled()
+    except ValueError:
+        return False
 
 
 def _scroll_to_view() -> rx.event.EventSpec:
@@ -17765,7 +17769,16 @@ class CreativeState(rx.State):
         return (
             self.brief_kind == "static_flyer"
             and len(self._product_keys_in("static_flyer")) == 1
-            and _image_layer_offered()
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_needs_one(self) -> bool:
+        """An advertising image with two or more photos: «Usar mi foto» takes only one."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) > 1
+            and _image_layer_offered(self._loaded_tenant())
         )
 
     @rx.var
@@ -17776,12 +17789,17 @@ class CreativeState(rx.State):
     def set_ad_own_photo(self, value: bool) -> None:
         self.ad_own_photo = bool(value)
 
+    def _loaded_tenant(self) -> str:
+        """The business the creation screen was loaded for ("" before it loaded)."""
+        identity = self._create_loaded_identity
+        return str(identity[0]) if identity else ""
+
     def _own_photo_in(self) -> bool:
         return (
             self.ad_own_photo
             and self.brief_kind == "static_flyer"
             and len(self._product_keys_in("static_flyer")) == 1
-            and _image_layer_offered()
+            and _image_layer_offered(self._loaded_tenant())
         )
 
     def _ad_mode(self) -> str:
@@ -19018,6 +19036,10 @@ class CreativeState(rx.State):
         clip is priced at ITS length (`clip_duration`, m-24851828), with its reference
         videos and sound as the brief will carry them."""
         kind = self.brief_kind
+        if self._own_photo_in():
+            # m-25017286 (ADR 49 #12): «Usar mi foto» uses no creation — the same rule
+            # `weight_for` charges with
+            return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
         clip = kind == "clip"
         slides = self.carousel_slides if kind == "carousel" else []
         animated = [s for s in slides if s.get("source") == "animated"]

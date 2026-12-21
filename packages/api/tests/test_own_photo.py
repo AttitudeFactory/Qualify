@@ -9,12 +9,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from qualify_creative.creations import weight_for
+from qualify_creative.creations import REQUEST_OWN_PHOTO, weight_for
 from qualify_creative.enums import AdImageMode, ContentKind
 from qualify_creative.schemas import MediaInputs
 
 from qualify_api.creative.brand_references import BrandReferencesSet
-from qualify_api.creative.gallery_media import GalleryMedium, GalleryRef
+from qualify_api.creative.gallery_media import GalleryRef
 from qualify_api.creative.image_pipeline.own_photo import NO_TEXT_ON_PHOTO_TEXT, OWN_PHOTO_OFF_TEXT
 from qualify_api.creative.media_refs import OWN_PHOTO_GONE_TEXT
 
@@ -32,25 +32,15 @@ MEDIUM = uuid4()
 
 
 class Gallery:
-    def __init__(self, live: bool = True, key: str = KEY) -> None:
-        self.live, self.key, self.asked = live, key, 0
+    """Stands for `media_refs.DbOwnPhotoRefs` as the producer asks it again: the photo's
+    key still resolves to `answer` (None: the photo is gone)."""
 
-    def resolve(self, *, tenant_id: UUID, brand_id: UUID, refs: Any) -> dict:
+    def __init__(self, answer: str | None = f"p:{MEDIUM}") -> None:
+        self.answer, self.asked = answer, 0
+
+    def resolve(self, *, tenant_id: UUID, brand_id: UUID, object_key: str) -> str | None:
         self.asked += 1
-        if not self.live:
-            return {}
-        ref = refs[0]
-        return {
-            ref: GalleryMedium(
-                origin=ref.origin,
-                media_id=ref.media_id,
-                media_type="image",
-                object_key=self.key,
-                poster_key=None,
-                duration_ms=None,
-                has_audio=False,
-            )
-        }
+        return self.answer
 
 
 def _own_brief(ref: str | None = f"p:{MEDIUM}") -> Any:
@@ -67,7 +57,7 @@ def _own_brief(ref: str | None = f"p:{MEDIUM}") -> Any:
 def _run(monkeypatch: pytest.MonkeyPatch, brief: Any, gallery: Gallery | None = None):  # noqa: ANN202
     vendor = Capture()
     producer = _producer(MemoryStore({KEY: PHOTO}), seedream=vendor)
-    producer._gallery = gallery if gallery is not None else Gallery()
+    producer._own_photo_refs = gallery if gallery is not None else Gallery()
     writer = Writer()
     composer = _wire(producer, writer, [])
     refs = BrandReferencesSet(block_version=9)
@@ -108,7 +98,7 @@ def test_an_upload_has_no_reference_and_still_no_model(monkeypatch: pytest.Monke
     assert outcome.media[0].base_media_ref is None
 
 
-@pytest.mark.parametrize("gallery", [Gallery(live=False), Gallery(key="t/x/other.jpg")])
+@pytest.mark.parametrize("gallery", [Gallery(None), Gallery(f"n:{uuid4()}")])
 def test_a_photo_gone_since_fails_before_anything_is_written(
     monkeypatch: pytest.MonkeyPatch, gallery: Gallery
 ) -> None:
@@ -130,7 +120,7 @@ def test_a_failed_layer_fails_the_piece(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
     vendor = Capture()
     producer = _producer(MemoryStore({KEY: PHOTO}), seedream=vendor)
-    producer._gallery = Gallery()
+    producer._own_photo_refs = Gallery()
     _wire(producer, Writer(fail=True), [])
     outcome = producer.produce(
         tenant_id=TENANT_ID,
@@ -146,11 +136,13 @@ def test_a_failed_layer_fails_the_piece(monkeypatch: pytest.MonkeyPatch) -> None
     assert vendor.requests == []
 
 
-def test_the_creation_rule_is_unchanged() -> None:
-    """Quota (criterion d): the rule in force — an image is one creation — is not changed."""
-    own = _own_brief()
+def test_own_photo_uses_no_creation() -> None:
+    """ADR 49 #12: «Usar mi foto» uses no creation, also when made again."""
+    price = weight_for(_own_brief())
+    assert (price.request_kind, price.weight, price.videos) == (REQUEST_OWN_PHOTO, 0, 0)
+    assert weight_for(_own_brief(), redo=True).weight == 0
     product = _brief(ContentKind.STATIC_FLYER, product_keys=(KEY,), ad_mode=AdImageMode.PRODUCT)
-    assert weight_for(own) == weight_for(product)
+    assert weight_for(product).weight == 1
 
 
 def test_own_photo_is_not_marked_as_made_by_ai() -> None:
@@ -290,3 +282,22 @@ def test_with_the_layer_off_nothing_is_created_nor_charged(monkeypatch: pytest.M
         )
     assert refused.value.detail == OWN_PHOTO_OFF_TEXT
     assert repo.drafts == {} and dispatcher.calls == [] and refs.resolved == []
+
+
+@pytest.mark.usefixtures("layer_on")
+def test_an_owner_with_no_creations_left_can_still_use_it() -> None:
+    """ADR 49 #12: no creation charged, the month's balance unchanged — even at 0 left."""
+    from qualify_api.creative.creations import InMemoryCreationsLedger
+
+    from .test_content_service import BRAND_ID, TENANT_ID, USER_ID
+
+    service, repo, dispatcher = _service(Refs())
+    ledger = InMemoryCreationsLedger(used=30)
+    service._creations = ledger
+    before = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).left
+    draft_id = service.create_draft(
+        tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=_service_brief(), user_id=USER_ID
+    )
+    assert before == 0 and ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).left == 0
+    assert ledger.rows[(draft_id, 1)].price.weight == 0
+    assert dispatcher.calls == [(TENANT_ID, draft_id)]

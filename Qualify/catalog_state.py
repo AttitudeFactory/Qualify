@@ -35,6 +35,7 @@ from .auth_state import AuthState
 from .catalog_group_vm import is_uncategorized, notice_count, notice_text
 from .catalog_provider import (
     CatalogError,
+    MediaInUse,
     add_media,
     business_currency,
     create_product,
@@ -78,6 +79,13 @@ from .catalog_vm import (
 )
 from .creative_provider import acting_user_id, default_brand_id
 from .heavy_media import heavy_media_slot, run_heavy_in_thread
+from .media_in_use import (
+    DISCARD_FAILED_TEXT,
+    discard_confirm_text,
+    discard_draft,
+    discard_label,
+    in_use_rows,
+)
 from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
 from .ui.route_history import history_ack_value, route_history_ready
@@ -201,6 +209,14 @@ class CatalogState(rx.State):
     #: is selected when its turn comes.
     _pending: list[list[str]] = []
     media_busy: bool = False
+    #: m-25017286 (ADR 49 6a): the publications that keep «Quitar» from removing a photo
+    #: (`media_in_use.in_use_rows`), the draft the owner is about to discard to remove it,
+    #: and the medium that discard is for.
+    in_use_pieces: list[dict[str, str]] = []
+    in_use_video: bool = False
+    discard_draft_id: str = ""
+    discard_draft_title: str = ""
+    _in_use_media_id: str = ""
     #: The tile lifted by `assets/rank-drag.js` (`media_pick`), until `media_drop`.
     media_dragging: str = ""
     #: The order a drop (or «Hacer principal») asked for, waiting for `sync_media_order`.
@@ -732,6 +748,52 @@ class CatalogState(rx.State):
     @rx.event
     def dismiss_upload_error(self) -> None:
         self.upload_error = ""
+        self.in_use_pieces = []
+
+    @rx.var
+    def discard_open(self) -> bool:
+        return self.discard_draft_id != ""
+
+    @rx.var
+    def discard_text(self) -> str:
+        return discard_confirm_text(self.discard_draft_title, video=self.in_use_video)
+
+    @rx.var
+    def discard_label_text(self) -> str:
+        return discard_label(video=self.in_use_video)
+
+    @rx.event
+    def ask_discard_holder(self, draft_id: str, title: str) -> None:
+        """«Descartar borrador y quitar la foto» opens its confirmation first."""
+        if self.media_busy:
+            return
+        self.discard_draft_id, self.discard_draft_title = str(draft_id), str(title)
+
+    @rx.event
+    def set_discard_open(self, value: bool) -> None:
+        if not value:
+            self.discard_draft_id = self.discard_draft_title = ""
+
+    @rx.event(background=True)
+    async def confirm_discard_holder(self) -> None:
+        """The draft is discarded (the generator's «Descartar»), then the photo removed."""
+        async with self:
+            draft_id, media_id = self.discard_draft_id, self._in_use_media_id
+            self.discard_draft_id = self.discard_draft_title = ""
+            if not draft_id or not media_id or self.media_busy:
+                return
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        tenant_id = ids[0]
+        try:
+            await asyncio.to_thread(discard_draft, tenant_id, UUID(draft_id))
+        except Exception as exc:  # noqa: BLE001 - the owner reads one sentence, never a trace
+            logger.warning("discard to remove media failed: %s", type(exc).__name__)
+            async with self:
+                self.upload_error = DISCARD_FAILED_TEXT
+            return
+        await self._media_action(media_id, remove_media)
 
     @rx.event
     def check_upload_size(
@@ -1083,6 +1145,11 @@ class CatalogState(rx.State):
             async with self:
                 self.edit_saving = False
                 self.edit_error = _PRODUCT_GONE
+            return
+        except CatalogError as exc:  # the service's own sentence, in Spanish
+            async with self:
+                self.edit_saving = False
+                self.edit_error = str(exc.args[0]) if exc.args else _DB_ERROR
             return
         except SQLAlchemyError as exc:
             logger.error("product delete failed: %s", type(exc).__name__)
@@ -1459,17 +1526,30 @@ class CatalogState(rx.State):
             return
         tenant_id, brand_id, _ = ids
         try:
-            await asyncio.to_thread(action, tenant_id, product_id, UUID(media_id))  # type: ignore[arg-type]
-        except KeyError:
+            try:
+                await asyncio.to_thread(action, tenant_id, product_id, UUID(media_id))  # type: ignore[arg-type]
+                async with self:
+                    self.in_use_pieces, self._in_use_media_id = [], ""
+            except MediaInUse as exc:  # m-25017286: a publication uses it — say which
+                async with self:
+                    self.upload_error = str(exc.args[0]) if exc.args else _DB_ERROR
+                    self.in_use_pieces = in_use_rows(exc.holders)
+                    self.in_use_video = exc.video
+                    self._in_use_media_id = media_id
+            except KeyError:
+                async with self:
+                    self.upload_error = _PRODUCT_GONE
+            except CatalogError as exc:  # the service's own sentence, in Spanish
+                async with self:
+                    self.upload_error = str(exc.args[0]) if exc.args else _DB_ERROR
+            except SQLAlchemyError as exc:
+                logger.error("media action failed: %s", type(exc).__name__)
+                async with self:
+                    self.upload_error = _DB_ERROR
+            await self._refresh(tenant_id, brand_id)
+        finally:
             async with self:
-                self.upload_error = _PRODUCT_GONE
-        except SQLAlchemyError as exc:
-            logger.error("media action failed: %s", type(exc).__name__)
-            async with self:
-                self.upload_error = _DB_ERROR
-        await self._refresh(tenant_id, brand_id)
-        async with self:
-            self.media_busy = False
+                self.media_busy = False
 
 
 _BROWSER_IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}

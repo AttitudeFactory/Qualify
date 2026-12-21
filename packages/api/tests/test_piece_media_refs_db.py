@@ -260,7 +260,7 @@ def test_an_unapproved_draft_keeps_its_gallery_photo_until_it_is_deleted(world) 
         service.remove_business_media(tenant_id=TENANT_A, media_id=photo)
     assert quitar.value.args[0] == (
         "No puedes quitar esta foto todavía: la usa tu publicación «Copa de fresa». "
-        "Cuando borres esa publicación o le cambies la foto, podrás quitarla."
+        "Cuando borres esa publicación, podrás quitarla."
     )
     assert [h.draft_id for h in quitar.value.holders] == [draft]
     assert gate.deleted == []  # nothing left R2
@@ -390,3 +390,45 @@ def test_a_removed_or_tombstoned_photo_cannot_be_referenced(world) -> None:
         _ref(TENANT_A, brand, _piece(TENANT_A, brand), f"n:{photo}")
     with pytest.raises(media_refs.OwnPhotoGone):
         _ref(TENANT_A, brand, _piece(TENANT_A, brand), f"p:{uuid4()}")
+
+
+def test_a_galeria_copy_references_the_medium_it_came_from(world) -> None:
+    """«Elegir de tu Galería» copies a business medium into the uploads under its id
+    (`gen_gallery_pick_provider._copy`): the copy resolves to the Galería item — checked
+    live, this brand's and this business's — so the item cannot go while the piece uses it."""
+    brand_a, brand_b = world["a"][0], world["b"][0]
+    photo = _photo(TENANT_A, brand_a)
+    copy = f"t/{TENANT_A}/uploads/gallery/{photo}/{uuid4().hex}_photo.jpg"
+    other_b = _photo(TENANT_B, brand_b)
+    with tenant_session(TENANT_A) as session:
+        assert media_refs.resolve_own_photo(session, brand_id=brand_a, object_key=copy) == (
+            f"n:{photo}"
+        )
+        # a key naming another business's medium, or under another tenant, resolves nothing
+        forged = f"t/{TENANT_A}/uploads/gallery/{other_b}/{uuid4().hex}_x.jpg"
+        assert media_refs.resolve_own_photo(session, brand_id=brand_a, object_key=forged) is None
+        wrong = f"t/{TENANT_B}/uploads/gallery/{photo}/{uuid4().hex}_x.jpg"
+        assert media_refs.resolve_own_photo(session, brand_id=brand_a, object_key=wrong) is None
+    draft = _piece(TENANT_A, brand_a)
+    _ref(TENANT_A, brand_a, draft, f"n:{photo}")
+    with pytest.raises(IntegrityError):
+        _tombstone(TENANT_A, photo)
+    _discard(TENANT_A, draft)
+    _tombstone(TENANT_A, photo)
+    with tenant_session(TENANT_A) as session:  # gone: the copy no longer resolves
+        assert media_refs.resolve_own_photo(session, brand_id=brand_a, object_key=copy) is None
+
+
+def test_an_archived_product_s_photo_still_resolves(world) -> None:
+    """Regenerating after the product was archived: the photo is still there and still the
+    one locked (`own_photo._live_photo` asks the same rule)."""
+    brand = world["a"][0]
+    product, media_id, key = _product_photo(TENANT_A, brand)
+    with tenant_session(TENANT_A) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE id = :p"), {"p": product}
+        )
+    assert (
+        media_refs.DbOwnPhotoRefs().resolve(tenant_id=TENANT_A, brand_id=brand, object_key=key)
+        == f"p:{media_id}"
+    )

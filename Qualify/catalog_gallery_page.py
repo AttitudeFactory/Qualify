@@ -65,6 +65,7 @@ from .catalog_gallery_vm import (
     GalleryItemVM,
 )
 from .catalog_vm import REMOVE_CONFIRM, REMOVE_MEDIA, REMOVE_STAY
+from .media_in_use import discard_dialog, in_use_panel
 from .post_card import viewable_src
 from .ui import (
     callout,
@@ -183,6 +184,14 @@ def _status() -> rx.Component:
             ),
         ),
         rx.cond(G.upload_error != "", callout(G.upload_error, "error")),
+        in_use_panel(G.in_use_pieces, G.ask_discard_holder, label=G.discard_label_text),
+        discard_dialog(
+            G.discard_open,
+            G.discard_text,
+            G.set_discard_open,
+            G.confirm_discard_holder,
+            label=G.discard_label_text,
+        ),
         rx.cond(
             # not twice: the red refusal may already say the same sentence
             G.videos_full & ~G.uploading & (G.upload_error != VIDEOS_WAITING_NOTICE),

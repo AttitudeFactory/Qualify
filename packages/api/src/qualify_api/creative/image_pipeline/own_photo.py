@@ -7,8 +7,8 @@ goes straight to the text layer (Claude, told it is the owner's photo, so it is 
 here calls the router: no Seedream, no Seedance, no paid image.
 
 - **The photo must still be there.** When the brief carries `own_photo_ref` (the catalog or
-  Galería row `ContentService.create_draft` locked in `piece_media_refs`) the medium is asked
-  again (live, this brand's, the same file); gone → the piece fails with
+  Galería row `ContentService.create_draft` locked in `piece_media_refs`) the file key is
+  resolved again by the same rule; another answer → the piece fails with
   `OWN_PHOTO_GONE_TEXT`, nothing composed.
 - **Only with the layer on** (`QUALIFY_IMAGE_LAYER`): without it there is no Remotion text,
   and Pillow never composes (founder, 2026-11-12). Off → `OWN_PHOTO_OFF_TEXT`.
@@ -16,9 +16,8 @@ here calls the router: no Seedream, no Seedance, no paid image.
   passed off as a publication with text).
 - **Provenance:** the asset records the photo's key and reference, `ai_generated=False`, and
   carries `base_media_ref`, which `finish_generation` writes on the root `piece_layers` row.
-- **Creations:** the rule in force (`qualify_creative.creations.weight_for`: an image is one
-  creation) is not changed here; the layer calls are booked in the piece's usage with their
-  dollars, like any piece's.
+- **Creations:** none (ADR 49 #12, `weight_for` → `REQUEST_OWN_PHOTO`, weight 0); the layer
+  calls are booked in the piece's usage with their dollars, like any piece's.
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ from uuid import UUID
 from qualify_creative.enums import ContentFormat, FailureReason
 from qualify_creative.schemas import BrandKit, ContentBrief, CopyPayload
 
-from qualify_api.creative.gallery_media import GalleryRef
 from qualify_api.creative.image_pipeline.base import BaseScene
 from qualify_api.creative.image_pipeline.compose_run import compose_slides, require_price_drawn
 from qualify_api.creative.image_pipeline.layer import layer_enabled
@@ -43,7 +41,7 @@ from qualify_api.creative.media import (
     _MediaFailed,
     _Saver,
 )
-from qualify_api.creative.media_refs import OWN_PHOTO_GONE_TEXT, OWN_PHOTO_OFF_TEXT, parse_ref
+from qualify_api.creative.media_refs import OWN_PHOTO_GONE_TEXT, OWN_PHOTO_OFF_TEXT, DbOwnPhotoRefs
 
 if TYPE_CHECKING:
     from qualify_api.creative.media import MediaProducer
@@ -58,18 +56,17 @@ OWN_PHOTO_PROVIDER = "qualify"
 
 
 def _live_photo(producer: MediaProducer, tenant_id: UUID, brief: ContentBrief) -> str:
-    """The key of the photo to use, after checking its locked medium is still the one."""
+    """The key of the photo to use, after checking it still resolves to the medium the
+    piece locked — by the SAME rule `create_draft` resolved it with
+    (`media_refs.resolve_own_photo`), so an archived product's photo still serves."""
     media = brief.media
     key = media.product_keys[0]
     if not media.own_photo_ref:
         return key  # the piece's own copy (an upload): nothing to check
-    parsed = parse_ref(media.own_photo_ref)
-    reader = getattr(producer, "_gallery", None)
-    if parsed is None or reader is None:
-        raise _MediaFailed(FailureReason.ROUTE_BLOCKED_BY_POLICY.value, OWN_PHOTO_GONE_TEXT)
-    ref = GalleryRef(parsed[0], parsed[1])
-    medium = reader.resolve(tenant_id=tenant_id, brand_id=brief.brand_id, refs=(ref,)).get(ref)
-    if medium is None or medium.object_key != key or medium.is_video:
+    refs = getattr(producer, "_own_photo_refs", None) or DbOwnPhotoRefs()
+    if refs.resolve(tenant_id=tenant_id, brand_id=brief.brand_id, object_key=key) != (
+        media.own_photo_ref
+    ):
         raise _MediaFailed(FailureReason.ROUTE_BLOCKED_BY_POLICY.value, OWN_PHOTO_GONE_TEXT)
     return key
 

@@ -47,6 +47,7 @@ from .auth_state import AuthState
 from .catalog_gallery_provider import (
     CatalogError,
     GallerySnapshot,
+    MediaInUse,
     add_staged,
     check_upload,
     discard_staged_files,
@@ -90,6 +91,13 @@ from .catalog_gallery_vm import (
 )
 from .catalog_vm import too_much_at_once, too_much_text
 from .creative_provider import default_brand_id
+from .media_in_use import (
+    DISCARD_FAILED_TEXT,
+    discard_confirm_text,
+    discard_draft,
+    discard_label,
+    in_use_rows,
+)
 from .process_token import PROCESS
 from .tenant import tenant_uuid
 
@@ -158,6 +166,13 @@ class CatalogGalleryState(rx.State):
     #: «Quitar» asks first: the medium waiting for «Sí, quitar» ("" = no dialog).
     remove_id: str = ""
     busy: bool = False
+    #: m-25017286 (ADR 49 6a): the publications that keep «Quitar» from removing a medium,
+    #: the draft the owner is about to discard to remove it, and that medium.
+    in_use_pieces: list[dict[str, str]] = []
+    in_use_video: bool = False
+    discard_draft_id: str = ""
+    discard_draft_title: str = ""
+    _in_use_media_id: str = ""
 
     #: m-25264112: the detail sheet — the medium shown ("" = closed), from the bottom
     #: on a phone, and the form as the owner edits it until «Guardar».
@@ -732,6 +747,13 @@ class CatalogGalleryState(rx.State):
             tenant_id, brand_id = ids
             try:
                 await asyncio.to_thread(remove_media, tenant_id, UUID(str(media_id)))
+            except MediaInUse as exc:  # m-25017286: a publication uses it — say which
+                async with self:
+                    self.upload_error = str(exc.args[0]) if exc.args else SAVE_FAILED_TEXT
+                    self.in_use_pieces = in_use_rows(exc.holders)
+                    self.in_use_video = exc.video
+                    self._in_use_media_id = str(media_id)
+                return
             except CatalogError as exc:  # being cut (CM-3)
                 async with self:
                     self.upload_error = str(exc.args[0]) if exc.args else SAVE_FAILED_TEXT
@@ -741,11 +763,57 @@ class CatalogGalleryState(rx.State):
                 async with self:
                     self.upload_error = SAVE_FAILED_TEXT
                 return
+            async with self:
+                self.in_use_pieces, self._in_use_media_id = [], ""
             await self._read(tenant_id, brand_id)
             yield rx.toast.success(_REMOVED, duration=_TOAST_MS)
         finally:
             async with self:
                 self.busy = False
+
+    @rx.var
+    def discard_open(self) -> bool:
+        return self.discard_draft_id != ""
+
+    @rx.var
+    def discard_text(self) -> str:
+        return discard_confirm_text(self.discard_draft_title, video=self.in_use_video)
+
+    @rx.var
+    def discard_label_text(self) -> str:
+        return discard_label(video=self.in_use_video)
+
+    @rx.event
+    def ask_discard_holder(self, draft_id: str, title: str) -> None:
+        """«Descartar borrador y quitar la foto» opens its confirmation first."""
+        if self.busy:
+            return
+        self.discard_draft_id, self.discard_draft_title = str(draft_id), str(title)
+
+    @rx.event
+    def set_discard_open(self, value: bool) -> None:
+        if not value:
+            self.discard_draft_id = self.discard_draft_title = ""
+
+    @rx.event(background=True)
+    async def confirm_discard_holder(self) -> AsyncIterator[rx.event.EventSpec]:
+        """The draft is discarded (the generator's «Descartar»), then the medium removed."""
+        async with self:
+            draft_id, media_id = self.discard_draft_id, self._in_use_media_id
+            self.discard_draft_id = self.discard_draft_title = ""
+            if not draft_id or not media_id or self.busy:
+                return
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        try:
+            await asyncio.to_thread(discard_draft, ids[0], UUID(draft_id))
+        except Exception as exc:  # noqa: BLE001 - the owner reads one sentence, never a trace
+            logger.warning("discard to remove media failed: %s", type(exc).__name__)
+            async with self:
+                self.upload_error = DISCARD_FAILED_TEXT
+            return
+        yield CatalogGalleryState.remove(media_id)
 
     @rx.event
     def open_detail(self, media_id: str, bottom: bool = False) -> None:

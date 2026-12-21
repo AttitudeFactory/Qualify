@@ -4426,13 +4426,15 @@ def _section(
     title: str | rx.Var,
     subtitle: str | rx.Var,
     *body: rx.Component,
+    lead: rx.Component | None = None,
 ) -> rx.Component:
     """One section: its title and help, then its fields. It is the body of its own view
     since 2026-10-14 (the view's card frames it and the step bar numbers it); shown only
-    when the chosen kind uses it."""
+    when the chosen kind uses it. `lead`, when given, goes above the title."""
     return rx.cond(
         CreativeState.gen_sections.contains(key),
         rx.vstack(
+            *([lead] if lead is not None else []),
             rx.vstack(
                 rx.heading(title, size="4", as_="h3"),
                 rx.text(subtitle, size="1", color=T.TEXT_MUTED),
@@ -4524,17 +4526,35 @@ def _catalog_card(item: rx.Var[dict[str, str]]) -> rx.Component:
 
 
 def _own_photo_switch() -> rx.Component:
-    """«Usar mi foto» (m-25017286): the text goes on the owner's one photo, unchanged."""
+    """«Usar mi foto» (m-25017286): the text goes on the owner's one photo, unchanged, and
+    it uses no creation (ADR 49 #12)."""
     return rx.vstack(
         _switch_row("Usar mi foto", CreativeState.own_photo_on, CreativeState.set_ad_own_photo),
         rx.text(
-            "Pondremos el texto sobre tu foto, sin cambiarla.",
+            "Pondremos el texto sobre tu foto, sin cambiarla. No gasta creaciones.",
             size="1",
             color=T.TEXT_MUTED,
         ),
         spacing="0",
         width="100%",
     )
+
+
+def _own_photo_lead() -> rx.Component:
+    """Above the advertising image's title: the switch with one photo; with several, how
+    to get it."""
+    return rx.cond(
+        CreativeState.own_photo_offered,
+        _own_photo_switch(),
+        rx.cond(
+            CreativeState.own_photo_needs_one,
+            rx.text(OWN_PHOTO_ONE_TEXT, size="1", color=T.TEXT_MUTED),
+        ),
+    )
+
+
+#: m-25017286: the switch is hidden with two or more photos — how to get it back.
+OWN_PHOTO_ONE_TEXT = "Para usarla tal cual, deja solo una foto."
 
 
 def _section_topic() -> rx.Component:
@@ -4544,35 +4564,46 @@ def _section_topic() -> rx.Component:
     # § request 2026-10-20: the second-to-last view of every option (after «Datos
     # clave»); the flyer's context is its scene, asked here too since that day
     flyer = CreativeState.brief_kind == "static_flyer"
+    own = flyer & CreativeState.own_photo_on
     return _section(
         "topic",
-        rx.match(
-            CreativeState.gen_category,
-            ("script", "¿Qué quieres en el guion?"),
-            ("image", "Describe la escena"),
-            ("template", "¿Qué quieres en la publicación?"),
-            ("carousel", "¿De qué trata el carrusel?"),
-            ("clip", "¿Qué quieres en el clip?"),
-            "¿Qué quieres en el video?",
+        rx.cond(
+            own,
+            "¿Qué dice tu publicación?",
+            rx.match(
+                CreativeState.gen_category,
+                ("script", "¿Qué quieres en el guion?"),
+                ("image", "Describe la escena"),
+                ("template", "¿Qué quieres en la publicación?"),
+                ("carousel", "¿De qué trata el carrusel?"),
+                ("clip", "¿Qué quieres en el clip?"),
+                "¿Qué quieres en el video?",
+            ),
         ),
         rx.cond(
-            flyer,
-            "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. Si tu producto tiene "
-            "precio, lo ponemos en la imagen.",
-            "Un contexto general: de qué trata, qué debe transmitir, a quién le habla y "
-            "cualquier detalle que importe. Es lo único obligatorio.",
+            own,
+            "Escribe lo que va encima de tu foto: el producto, la promoción o cómo pedir. "
+            "Tu foto queda igual.",
+            rx.cond(
+                flyer,
+                "Qué se ve, dónde y cómo se siente. Es lo único obligatorio. Si tu producto "
+                "tiene precio, lo ponemos en la imagen.",
+                "Un contexto general: de qué trata, qué debe transmitir, a quién le habla y "
+                "cualquier detalle que importe. Es lo único obligatorio.",
+            ),
         ),
         _carried_text_notice(),
-        rx.cond(flyer & CreativeState.own_photo_offered, _own_photo_switch()),
         rx.cond(
             flyer,
             rx.text_area(
                 value=CreativeState.ad_scene_prompt,
                 on_change=CreativeState.set_ad_scene_prompt,
                 id=CONTEXT_FIELD_ID,
-                placeholder=(
+                placeholder=rx.cond(
+                    own,
+                    "Ej.: Shawarma mixto + bebida, solo este viernes. Pide por WhatsApp.",
                     "Una mano sosteniendo el vaso a la altura del pecho, de frente, con el "
-                    "local desenfocado detrás y luz cálida…"
+                    "local desenfocado detrás y luz cálida…",
                 ),
                 width="100%",
                 rows="5",
@@ -4597,6 +4628,7 @@ def _section_topic() -> rx.Component:
         rx.cond(
             CreativeState.brief_kind == "clip", audience_question("clip-audience", closable=True)
         ),
+        lead=_own_photo_lead(),
     )
 
 

@@ -122,9 +122,10 @@ class MediaInUse(CatalogError):
     (`creative.media_refs.MediaHolder`), so the screen can link them or offer to discard an
     unapproved one (6a)."""
 
-    def __init__(self, text: str, holders: Sequence[Any] = ()) -> None:
+    def __init__(self, text: str, holders: Sequence[Any] = (), *, video: bool = False) -> None:
         super().__init__(text)
         self.holders = tuple(holders)
+        self.video = video
 
 
 #: What the owner reads for each refusal (qualify-copy-es; NAV-11, m-24849129).
@@ -611,6 +612,7 @@ class CatalogService:
                 raise MediaInUse(
                     media_refs.in_use_text(found, video=row.media_type == MEDIA_TYPE_VIDEO),
                     found,
+                    video=row.media_type == MEDIA_TYPE_VIDEO,
                 )
             was_primary = row.is_primary
             session.delete(row)

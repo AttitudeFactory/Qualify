@@ -758,6 +758,7 @@ class BusinessMediaService:
                     raise MediaInUse(
                         media_refs.in_use_text(found, video=row.media_type == MEDIA_TYPE_VIDEO),
                         found,
+                        video=row.media_type == MEDIA_TYPE_VIDEO,
                     )
                 row.deleted_at = self._clock()
         try:

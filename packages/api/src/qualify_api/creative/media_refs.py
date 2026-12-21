@@ -3,9 +3,10 @@
 
 - `resolve_own_photo` — the reference (`p:<product_media id>` / `n:<business_media id>`, the
   `gallery_piece.py` format) of the photo a piece was asked to use, from its file key: a
-  catalog product photo or a live Galería medium of the brand. None for any other file (an
-  upload, a Galería medium the generator copied into the upload store): such a file is the
-  piece's own copy and needs no lock.
+  catalog product photo, a live Galería medium of the brand, or the copy «Elegir de tu
+  Galería» made of one (`t/{tenant}/uploads/gallery/{medium id}/…`, the medium checked live
+  and this brand's here — a key never vouches for itself). None for any other file (an
+  upload of the piece's own): it needs no lock.
 - `reference` — the `piece_media_refs` row, written when the draft is created (a draft not
   yet approved already holds its photo, 6a). It locks the medium row `FOR KEY SHARE` (the
   key does) and refuses a medium that is gone or tombstoned (`OwnPhotoGone`).
@@ -18,6 +19,7 @@ Everything runs through `tenant_session`: another business's medium matches noth
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -38,10 +40,16 @@ PRODUCT = "product"
 _PREFIX = {"n": BUSINESS, "p": PRODUCT}
 _KIND_PREFIX = {kind: prefix for prefix, kind in _PREFIX.items()}
 
+#: The copy «Elegir de tu Galería» makes of a business medium (`gen_gallery_pick_provider`):
+#: `t/{tenant}/uploads/gallery/{medium id}/{uuid}_{name}`.
+_GALLERY_COPY = re.compile(
+    r"^t/(?P<tenant>[0-9a-f-]{36})/uploads/gallery/(?P<medium>[0-9a-f-]{36})/[^/]+$"
+)
+
 #: What the owner reads (qualify-copy-es).
 OWN_PHOTO_GONE_TEXT = "La foto que elegiste ya no está. Elige otra para crear tu publicación."
 OWN_PHOTO_OFF_TEXT = "«Usar mi foto» todavía no está disponible para tu negocio."
-UNTITLED = "sin título"
+UNTITLED = "una publicación sin título"
 #: At most this many titles are named; the rest is «y N más».
 _NAMED = 2
 
@@ -102,16 +110,24 @@ def resolve_own_photo(session: Session, *, brand_id: UUID, object_key: str) -> s
     )
     if product is not None:
         return format_ref(PRODUCT, product)
-    business = session.scalar(
-        select(BusinessMedia.id)
-        .where(
-            BusinessMedia.object_key == object_key,
-            BusinessMedia.brand_id == brand_id,
-            BusinessMedia.media_type == MEDIA_TYPE_IMAGE,
-            BusinessMedia.deleted_at.is_(None),
-        )
-        .limit(1)
+    live = (
+        BusinessMedia.brand_id == brand_id,
+        BusinessMedia.media_type == MEDIA_TYPE_IMAGE,
+        BusinessMedia.deleted_at.is_(None),
     )
+    business = session.scalar(
+        select(BusinessMedia.id).where(BusinessMedia.object_key == object_key, *live).limit(1)
+    )
+    if business is None and (copy := _GALLERY_COPY.match(object_key)) is not None:
+        try:
+            tenant, medium = UUID(copy["tenant"]), UUID(copy["medium"])
+        except ValueError:
+            return None
+        business = session.scalar(
+            select(BusinessMedia.id).where(
+                BusinessMedia.id == medium, BusinessMedia.tenant_id == tenant, *live
+            )
+        )
     return format_ref(BUSINESS, business) if business is not None else None
 
 
@@ -175,24 +191,27 @@ def holders(
 
 def in_use_text(found: Sequence[MediaHolder], *, video: bool = False) -> str:
     """«No puedes quitar esta foto todavía: la usa tu publicación «…».» (ADR 49 §2.6),
-    naming at most two publications. Never says «referencia», «pieza» nor «borrador»."""
+    naming at most two publications. Never says «referencia», «pieza» nor «borrador». A
+    «Usar mi foto» piece cannot change its photo, so the way out is to delete it (or to
+    discard a draft, which the screen offers under the sentence)."""
     what = "este video" if video else "esta foto"
-    the = "el video" if video else "la foto"
     it = "lo" if video else "la"
-    titles = [f"«{h.title.strip() or UNTITLED}»" for h in found]
-    if len(titles) <= 1:
-        who = f"{it} usa tu publicación {titles[0] if titles else ''}".rstrip()
-        undo = f"Cuando borres esa publicación o le cambies {the}, podrás quitar{it}."
+    names = [f"«{h.title.strip()}»" if h.title.strip() else UNTITLED for h in found]
+    if len(names) <= 1:
+        name = names[0] if names else ""
+        who = f"{it} usa tu publicación {name}" if name.startswith("«") else f"{it} usa {name}"
+        who = who.rstrip()
+        undo = f"Cuando borres esa publicación, podrás quitar{it}."
     else:
-        named = titles[:_NAMED]
-        rest = len(titles) - len(named)
+        named = names[:_NAMED]
+        rest = len(names) - len(named)
         listed = (
             f"{named[0]} y {named[1]}"
             if rest == 0
             else f"{', '.join(named)} y {'otra más' if rest == 1 else f'{rest} más'}"
         )
-        who = f"{it} usan {len(titles)} de tus publicaciones: {listed}"
-        undo = f"Cuando borres esas publicaciones o les cambies {the}, podrás quitar{it}."
+        who = f"{it} usan {len(names)} de tus publicaciones: {listed}"
+        undo = f"Cuando borres esas publicaciones, podrás quitar{it}."
     return f"No puedes quitar {what} todavía: {who}. {undo}"
 
 
