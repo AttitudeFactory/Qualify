@@ -25,23 +25,23 @@ def order_form_help(label: str | rx.Var, message: str | rx.Var) -> rx.Component:
     `message` written for the owner, so a menu or message being edited is never left."""
     # Imported here: `connections_page` is a page module; keep this helper import-light.
     from .connections_page import support_drawer  # noqa: PLC0415
-    from .connections_state import ConnectionsState  # noqa: PLC0415
+    from .connections_state import (  # noqa: PLC0415
+        SUPPORT_SCREEN_ORDER_FORM,
+        ConnectionsState,
+    )
 
     return rx.fragment(
         rx.button(
             rx.icon("life-buoy", size=T.ICON_SM),
             label,
-            on_click=[
-                ConnectionsState.set_support_message(message),
-                ConnectionsState.open_support,
-            ],
+            on_click=ConnectionsState.open_support_for(SUPPORT_SCREEN_ORDER_FORM, message),
             variant="soft",
             min_height="44px",
             **T.tone_scheme("neutral"),
         ),
         rx.cond(
-            ConnectionsState.support_notice != "",
-            callout(ConnectionsState.support_notice, "ok", icon="life-buoy"),
+            ConnectionsState.order_form_support_notice != "",
+            callout(ConnectionsState.order_form_support_notice, "ok", icon="life-buoy"),
             rx.fragment(),
         ),
         support_drawer(),

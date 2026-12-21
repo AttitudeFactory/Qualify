@@ -330,3 +330,86 @@ def test_the_order_forms_are_read_for_the_templates_own_number(
     assert seen == [phone]
     assert (form.first_screen, form.sendable) == ("PEDIDO", True)
     assert "10 clientes por hora" in form.notice
+
+
+# --- «Escríbenos…»: the shared «Pedir ayuda 1:1» drawer, scoped by its opener ---------
+
+
+class _SupportProxy:
+    """Reflex's StateProxy in a test: `async with self` is a no-op lock."""
+
+    def __init__(self, state: object) -> None:
+        object.__setattr__(self, "_state", state)
+
+    async def __aenter__(self) -> _SupportProxy:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._state, name)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        setattr(self._state, name, value)
+
+
+def _support_state(monkeypatch: pytest.MonkeyPatch, seen: list[dict]) -> Any:
+    from . import connections_state as module
+    from .connections_state import ConnectionsState
+
+    auth = SimpleNamespace(user_email="duena@example.com", session_tenant_id=str(TENANT))
+
+    async def get_state(self: object, cls: object) -> object:
+        return auth
+
+    def request_support(tenant_id: UUID, **kw: Any) -> object:
+        seen.append(kw["context"])
+        return SimpleNamespace(notified=True, reference="Q-1")
+
+    monkeypatch.setattr(ConnectionsState, "get_state", get_state)
+    monkeypatch.setattr(module, "request_support", request_support)
+    state = ConnectionsState()
+    state.guidance_code, state.guidance_pages = "link_required", 2  # an old connect try
+    return state
+
+
+async def test_the_order_form_request_names_its_screen_and_skips_the_connect_try(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from .connections_state import SUPPORT_SCREEN_ORDER_FORM, ConnectionsState
+
+    seen: list[dict] = []
+    state = _support_state(monkeypatch, seen)
+    await ConnectionsState.open_support_for.fn(state, SUPPORT_SCREEN_ORDER_FORM, "Mi formulario")
+    assert state.support_open and state.support_message == "Mi formulario"
+    assert not state.support_has_guidance  # no «Adjuntamos el resultado de tu último intento»
+    await ConnectionsState.submit_support.fn(_SupportProxy(state))
+    assert seen == [{"screen": SUPPORT_SCREEN_ORDER_FORM}]
+    assert state.order_form_support_notice != "" and state.connections_support_notice == ""
+
+
+async def test_connections_keeps_its_context_and_never_inherits_the_prefill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from .connections_state import SUPPORT_SCREEN_ORDER_FORM, ConnectionsState
+
+    seen: list[dict] = []
+    state = _support_state(monkeypatch, seen)
+    await ConnectionsState.open_support_for.fn(state, SUPPORT_SCREEN_ORDER_FORM, "Mi formulario")
+    ConnectionsState.set_support_open.fn(state, False)
+    await ConnectionsState.open_support.fn(state)
+    assert state.support_message == "" and state.support_has_guidance
+    await ConnectionsState.submit_support.fn(_SupportProxy(state))
+    assert seen == [{"screen": "connections", "outcome": "link_required", "pages": 2}]
+    assert state.connections_support_notice != "" and state.order_form_support_notice == ""
+    ConnectionsState.set_support_open.fn(state, False)
+    assert state.support_notice == ""
+
+
+async def test_an_unknown_screen_opens_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from .connections_state import ConnectionsState
+
+    state = _support_state(monkeypatch, [])
+    await ConnectionsState.open_support_for.fn(state, "otra", "x")
+    assert state.support_screen == "connections" and state.support_message == ""
