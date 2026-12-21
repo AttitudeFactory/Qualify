@@ -15,7 +15,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - `just dev` — docker compose up (Postgres 16, Redis 7, render) + `alembic upgrade head` + seed. `just down` **always drops the pgdata volume** (`down -v`).
 - `uv sync` — default groups are backend + crm + dev; **torch/`ml` is deliberately excluded**. Use `uv sync --group ml` only for `packages/models` work, and run its tests with `uv run --no-sync pytest packages/models/tests`.
 - `uv run reflex run` — launch the CRM. Reflex loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
-- `just ci-lint` then `just ci-test` — CI mirrors of the lint and offline-test steps; run both before pushing. `just lint` / `just fmt` modify files.
+- Before pushing: `just ci-lint` and the tests of what you changed. `just ci-test` mirrors the CI offline suite, which the PR's CI runs; run it locally only to reproduce a CI failure. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
 - `just merge <pr>` — the merge gate (on top of the GitHub ruleset that requires `test`): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
 - Renderer: in `packages/render/`, `npm install`, `npm run typecheck`, `npm run bundle`; or `just render-dev` (Remotion Studio), `just render-smoke`.
@@ -70,8 +70,8 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   `.codex/agents/`; existing Claude definitions remain in `.claude/agents/`): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR that
-  touches client-facing paths), and two cross-area roles: `programador` (writes any decided code
+  research, mockups, and the mandatory local suggestions-only review before opening any PR),
+  and two cross-area roles: `programador` (writes any decided code
   change) and `lector` (read-only searches and long reads). Pick by whether a design decision
   is still open, not by path (`qualify-lead` §1). Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,

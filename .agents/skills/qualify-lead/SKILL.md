@@ -23,7 +23,7 @@ that limitation. The main thread keeps only conclusions.
 | Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` |
 | Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` |
 | Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` |
-| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR that touches client-facing paths (`qualify-pr` step 5) | `ux-designer` |
+| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR (`qualify-pr` step 5) | `ux-designer` |
 | `deploy/`, `.github/`, `infra/`, compose, `justfile`, production questions | `platform-engineer` |
 | Evals, golden sets, model/vendor tests, `packages/models` | `data-scientist-fde` |
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` |

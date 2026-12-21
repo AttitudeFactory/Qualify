@@ -1,6 +1,6 @@
 ---
 name: qualify-ux
-description: The UX checklist for anything a Qualify client sees — who the user is (small-business owner in CO/VE/UY, on the phone, short on time), benefit language instead of feature language, the banned-words list, splitting multi-input screens into guided atomic steps by domain, accessibility and mobile basics, and how to report UX suggestions for a PR's «Sugerencias de UX» section. Use when reviewing or designing a screen, flow, empty state, email or message template, and before opening every PR that touches client-facing paths.
+description: The UX checklist for anything a Qualify client sees — who the user is (small-business owner in CO/VE/UY, on the phone, short on time), benefit language instead of feature language, the banned-words list, splitting multi-input screens into guided atomic steps by domain, accessibility and mobile basics, and how to report UX suggestions for a PR's «Sugerencias de UX» section. Use when reviewing or designing a screen, flow, empty state, email or message template, and before opening every PR.
 ---
 
 # Qualify — UX checklist
@@ -139,7 +139,7 @@ A review that skipped this section says so in its first line.
 ## 6. Reporting on a PR
 
 The UX review runs **locally, before the PR is opened** (never in GitHub Actions — founder,
-2026-10-23); `qualify-pr` step 5 makes it mandatory for every PR that touches client-facing paths.
+2026-10-23); `qualify-pr` step 5 makes it mandatory for every PR.
 
 - **Suggest, never block.** No approve/request-changes; the founder decides.
 - **Return the suggestions to the caller**, who shows them to the founder in the same turn and
