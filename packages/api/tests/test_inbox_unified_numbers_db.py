@@ -76,7 +76,7 @@ def _seed(biz: _Biz, now: datetime) -> tuple[UUID, UUID]:
         chat(owner, "whatsapp").inbound(base)  # waits
         chat(owner, "whatsapp").inbound(base).reply(base + timedelta(minutes=1))  # answered
         chat(owner, "whatsapp", status="closed").inbound(base)  # closed
-        chat(owner, "whatsapp")  # no messages yet: open, listed under «Todos»
+        chat(owner, "whatsapp")  # no message yet (m-25362558): hidden even from «Todos»
     chat(second, "whatsapp").inbound(base - timedelta(days=3))  # a second one waiting there
     chat(biz, "dm").inbound(base)  # Instagram waits
     chat(biz, "dm").inbound(base).reply(base + timedelta(minutes=1))  # Instagram answered
@@ -112,11 +112,12 @@ def test_every_filter_per_number_agrees_with_its_list_and_adds_up() -> None:
             )
             per_number += n
         assert per_number == chips.count(f, "whatsapp"), f  # type: ignore[arg-type]
-    # The figures this seed fixes: 2 + 1 waiting, 3 + 2 open, 1 + 1 closed.
+    # The figures this seed fixes: 1 + 2 waiting, 2 + 3 open (each number's empty chat
+    # hidden), 1 + 1 closed.
     assert chips.count("por_responder", connection_id=first) == 1
     assert chips.count("por_responder", connection_id=second) == 2
-    assert chips.count("todos", connection_id=first) == 3
-    assert chips.count("todos", connection_id=second) == 4
+    assert chips.count("todos", connection_id=first) == 2
+    assert chips.count("todos", connection_id=second) == 3
     assert chips.count("cerrados", connection_id=second) == 1
 
 

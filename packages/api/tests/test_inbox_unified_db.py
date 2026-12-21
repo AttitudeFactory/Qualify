@@ -340,7 +340,9 @@ def test_one_statement_per_page_newest_first_across_channels() -> None:
     oldest = _thread(biz, "whatsapp", at=T0)
     middle = _thread(biz, "dm", at=T0 + timedelta(minutes=1), name="Ana")
     newest = _Chat(biz, "whatsapp").inbound(T0 + timedelta(minutes=2)).hand_off().save()
-    silent = _Chat(biz, "whatsapp").save()  # no message at all: undated, sorts last
+    # No message at all (m-25362558: a chat created for a campaign send not yet sent):
+    # hidden from the list and its counts.
+    silent = _Chat(biz, "whatsapp").save()
 
     for filter in ("todos", "por_responder", "cerrados"):
         with _statements() as seen:
@@ -348,7 +350,8 @@ def test_one_statement_per_page_newest_first_across_channels() -> None:
         assert len(seen) == 1, filter
     page = list_inbox(biz.tenant_id, filter="todos", now=NOW)
 
-    assert [r.thread_id for r in page.rows] == [newest, middle, oldest, silent]
+    assert [r.thread_id for r in page.rows] == [newest, middle, oldest]
+    assert silent not in {r.thread_id for r in page.rows}
     by_id = {r.thread_id: r for r in page.rows}
     ig, wa = by_id[middle], by_id[newest]
     assert (ig.channel, ig.counterpart_name, ig.counterpart_phone) == ("dm", "Ana", None)
@@ -358,7 +361,6 @@ def test_one_statement_per_page_newest_first_across_channels() -> None:
     assert (wa.automation_paused, wa.payment_status) == (True, "review")
     assert wa.last_message_text == "¿tienen domicilio?" and wa.last_message_direction == "inbound"
     assert wa.window_open and wa.window_closes_at == T0 + timedelta(minutes=2, hours=24)
-    assert by_id[silent].window_open is False and by_id[silent].awaiting_reply is False
 
 
 def test_two_chats_with_the_same_instant_both_appear_when_paging() -> None:
@@ -439,7 +441,15 @@ def test_the_sql_rule_its_twin_and_count_inbox_agree_on_every_case() -> None:
 
     ids = {c.save(): c for c in chats}
     now = real_now
-    expected = {thread_id: awaits_reply(c.snapshot(), now) for thread_id, c in ids.items()}
+    # m-25362558: a WhatsApp chat with no message is not listed (its twin says it does not
+    # wait either, so «Por responder» is unchanged); every other chat is.
+    hidden = {t for t, c in ids.items() if c.channel == "whatsapp" and not c.messages}
+    assert hidden and all(not awaits_reply(ids[t].snapshot(), now) for t in hidden)
+    expected = {
+        thread_id: awaits_reply(c.snapshot(), now)
+        for thread_id, c in ids.items()
+        if thread_id not in hidden
+    }
     assert _awaiting(biz, now) == expected
 
     waiting = {t for t, w in expected.items() if w}
