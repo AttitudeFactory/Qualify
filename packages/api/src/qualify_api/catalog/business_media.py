@@ -754,9 +754,14 @@ class BusinessMediaService:
                 found = media_refs.holders(
                     session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
                 )
-                if found:
+                style = media_refs.held_by_style(
+                    session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
+                )
+                if found or style:
                     raise MediaInUse(
-                        media_refs.in_use_text(found, video=row.media_type == MEDIA_TYPE_VIDEO),
+                        media_refs.in_use_text(
+                            found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                        ),
                         found,
                         video=row.media_type == MEDIA_TYPE_VIDEO,
                     )
