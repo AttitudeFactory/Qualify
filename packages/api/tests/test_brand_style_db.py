@@ -134,10 +134,11 @@ def _brand_context(doc: dict) -> BrandContext:
     )
 
 
-def _render(doc: dict) -> brand_style.RenderGate:
+def _render(doc: dict, library: int | None = None) -> brand_style.RenderGate:
     pieces = list(doc["recipes"])
     return brand_style.RenderGate(
         doc_sha256=brand_style.doc_sha256(doc),
+        library_version=library,
         reports=[PieceReport(piece=p, price_drawn=True, smallest_text_scale=1) for p in pieces],
         priced=dict.fromkeys(pieces, True),
     )
@@ -161,7 +162,7 @@ def _ai(round_id: UUID | None, doc: dict, **extra: object) -> brand_style.NewSty
         library_version=1,
         doc=doc,
         brand=_brand_context(doc),
-        render=_render(doc),
+        render=_render(doc, library=1),
         pipeline_version="test",
         round_id=round_id,
         model_id="m",
@@ -391,6 +392,13 @@ def test_a_refused_style_leaves_no_row(brand: UUID) -> None:
     bad = brand_style.NewStyleVersion(**{**version.__dict__, "render": _render(_doc())})
     with pytest.raises(brand_style.StyleRefused):
         brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=bad)
+    assert _count("brand_style_versions", brand) == 0
+    proposal = _ai(_round(brand, str(uuid4())), _proposal())  # a v1 drawn with another library
+    drawn_elsewhere = brand_style.NewStyleVersion(
+        **{**proposal.__dict__, "render": _render(proposal.doc, library=2)}
+    )
+    with pytest.raises(brand_style.StyleRefused, match="another library"):
+        brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=drawn_elsewhere)
     assert _count("brand_style_versions", brand) == 0
     stored = brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=version)
     with tenant_session(TENANT_A) as session:

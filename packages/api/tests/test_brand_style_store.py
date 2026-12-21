@@ -21,11 +21,14 @@ def _doc() -> dict:
     return json.loads(_SAMPLE.read_text("utf-8"))["document"]
 
 
-def _gate(doc: dict, *, pieces: list[str] | None = None, **report: object) -> object:
+def _gate(
+    doc: dict, *, pieces: list[str] | None = None, library: int | None = None, **report: object
+) -> object:
     pieces = list(doc["recipes"]) if pieces is None else pieces
     said = {"price_drawn": True, "smallest_text_scale": 1.0, **report}
     return brand_style.RenderGate(
         doc_sha256=brand_style.doc_sha256(doc),
+        library_version=library,
         reports=[PieceReport(piece=p, **said) for p in pieces],
         priced=dict.fromkeys(pieces, True),
     )
@@ -58,6 +61,13 @@ def test_the_validator_runs_before_anything_is_stored() -> None:
 def test_the_render_report_must_be_about_this_document() -> None:
     other = _doc() | {"name": "Otro estilo"}
     assert _refusal(_doc(), _gate(other)) == ["render: the report is about another document"]
+
+
+def test_the_render_report_must_be_drawn_with_the_version_s_library() -> None:
+    doc = _doc()
+    assert _refusal(doc, _gate(doc, library=1)) == [
+        "render: the report was drawn with another library"
+    ]
 
 
 def test_the_render_report_must_pass_and_cover_the_pieces() -> None:

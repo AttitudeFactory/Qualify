@@ -52,6 +52,7 @@ from qualify_api.creative.brand_style_models import (
 
 _FONT_ROLES = ("display", "body", "label")
 #: The one piece a brand may have no data for: only drawn when its hours are stored.
+#: Exempt from the gate only until hours are stored: drawing it then must run the gate.
 _OPTIONAL_PIECE = "hours"
 
 
@@ -85,6 +86,8 @@ class RenderGate:
 
     #: `doc_sha256` of the document that was drawn
     doc_sha256: str
+    #: the recipe library it was drawn with (None for `ported_v0`, which has its own geometry)
+    library_version: int | None
     reports: Sequence[PieceReport]
     #: every piece sent to the render -> whether its data carried a price
     priced: Mapping[str, bool]
@@ -152,6 +155,8 @@ def _checked(version: NewStyleVersion) -> str:
     gate, pieces = version.render, set(doc["recipes"])
     if gate.doc_sha256 != sha:
         raise StyleRefused(["render: the report is about another document"])
+    if gate.library_version != library:
+        raise StyleRefused(["render: the report was drawn with another library"])
     reasons = [
         f"render: {piece}: not drawn"
         for piece in sorted(pieces - {_OPTIONAL_PIECE} - set(gate.priced))
@@ -202,6 +207,7 @@ def _insert_version(
             validator_version=VALIDATOR_VERSION,
             gate_report={
                 "doc_sha256": gate.doc_sha256,
+                "library_version": gate.library_version,
                 "priced": dict(gate.priced),
                 "pieces": [report.model_dump() for report in gate.reports],
             },
