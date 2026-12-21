@@ -52,6 +52,10 @@ are **doc-derived and provisional** (no live capture yet): the fixtures
 `whatsapp_template_status_*_doc.json` / `whatsapp_template_quality_doc.json` are the
 reference page's own examples. The consumer validates `WAChange.value` against them.
 
+m-25362557 added `WAFlowEvent` (`FIELD_FLOWS`), the `value` of a `flows` change: a Flow's
+status change and its health alerts. Doc-derived and provisional too (fixtures
+`whatsapp_flows_*_doc.json`, from the Flows webhooks reference).
+
 NOT A TABLE SCHEMA. Nothing here names a column; migration `0046` (WA-04) decides
 what persists.
 """
@@ -74,6 +78,7 @@ OBJECT_WHATSAPP_BUSINESS_ACCOUNT: Final = "whatsapp_business_account"
 FIELD_MESSAGES: Final = "messages"
 FIELD_TEMPLATE_STATUS: Final = "message_template_status_update"
 FIELD_TEMPLATE_QUALITY: Final = "message_template_quality_update"
+FIELD_FLOWS: Final = "flows"
 
 # Which halves of this contract have been observed live. Data, not prose, so a test
 # can assert the ritual was followed when a half is promoted.
@@ -85,6 +90,8 @@ FIELD_POLICIES: Final[dict[str, dict[str, Any]]] = {
     # (read 2026-10-14); the fixtures are the doc's own examples, not a capture.
     FIELD_TEMPLATE_STATUS: {"provisional": True, "observed": None},
     FIELD_TEMPLATE_QUALITY: {"provisional": True, "observed": None},
+    # m-25362557: doc-derived from whatsapp/flows/reference/flowswebhooks (read 2026-12-21).
+    FIELD_FLOWS: {"provisional": True, "observed": None},
 }
 
 
@@ -362,6 +369,32 @@ class WATemplateQualityUpdate(_Shape):
     @field_validator("message_template_id", mode="before")
     @classmethod
     def _template_id(cls, value: Any) -> Any:
+        return _id_as_str(value)
+
+
+class WAFlowEvent(_Shape):
+    """The `value` of a `flows` change (m-25362557). Provisional, doc-derived
+    (whatsapp/flows/reference/flowswebhooks, 2026-12-21).
+
+    `event` is `FLOW_STATUS_CHANGE` (with `old_status`/`new_status`; a newly created Flow
+    has no `old_status` and `new_status` `DRAFT`), or an alert: `CLIENT_ERROR_RATE`,
+    `ENDPOINT_ERROR_RATE`, `ENDPOINT_LATENCY`, `ENDPOINT_AVAILABILITY` (with `alert_state`
+    `ACTIVATED`/`DEACTIVATED` and a `threshold`), or `FLOW_VERSION_EXPIRY_WARNING`. Kept as
+    free strings: Meta adds values. The Flow is keyed by `flow_id` + the envelope's WABA id;
+    the alert metrics (`error_rate`, `errors`, `p90_latency`, `availability` …) are not
+    modelled — nothing consumes them yet."""
+
+    event: str
+    flow_id: str | None = None
+    message: str | None = None
+    old_status: str | None = None
+    new_status: str | None = None
+    alert_state: str | None = None
+    threshold: float | None = None
+
+    @field_validator("flow_id", mode="before")
+    @classmethod
+    def _flow_id(cls, value: Any) -> Any:
         return _id_as_str(value)
 
 
