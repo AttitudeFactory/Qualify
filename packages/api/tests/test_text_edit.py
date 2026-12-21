@@ -17,6 +17,7 @@ from qualify_creative.render.layer_compose import (
     LayerComposeRequest,
     LayerRefused,
 )
+from qualify_shared.objects.gate import ObjectNotFound
 
 from qualify_api.creative.image_pipeline import text_edit
 
@@ -227,13 +228,15 @@ def test_a_render_that_fails_is_not_tried_again_while_the_owner_waits() -> None:
 def test_the_render_waits_are_short(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
-    def fake(client: Any, request: Any, *, read_media: Any, timeout_seconds: float) -> None:
-        seen.update(client=client, wait=timeout_seconds)
+    def fake(
+        client: Any, request: Any, *, read_media: Any, timeout_seconds: float, renew_failed: bool
+    ) -> None:
+        seen.update(client=client, wait=timeout_seconds, renew=renew_failed)
 
     monkeypatch.setattr(text_edit, "compose_layer", fake)
     producer = SimpleNamespace(_remotion=SimpleNamespace(client=RemotionRenderClient("http://r")))
     text_edit._bounded_composer(producer)(None, None)
-    assert seen["wait"] == text_edit.RENDER_WAIT_SECONDS <= 30
+    assert seen["wait"] == text_edit.RENDER_WAIT_SECONDS <= 30 and seen["renew"]
     assert seen["client"]._timeout == text_edit.RENDER_REQUEST_SECONDS <= 15
 
 
@@ -275,6 +278,26 @@ def test_without_the_photo_it_was_written_over_nothing_is_drawn(
     with pytest.raises(text_edit.TextEditRefused) as refused:
         compose(producer, slide(spec()), {"title": "Hoy sí hay"})
     assert str(refused.value) == text_edit.PHOTO_GONE_TEXT and composer.requests == []
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (FileNotFoundError("k"), text_edit.PHOTO_GONE_TEXT),
+        (ObjectNotFound("k"), text_edit.PHOTO_GONE_TEXT),
+        (ConnectionError("storage down"), text_edit.PHOTO_UNREADABLE_TEXT),
+        (RuntimeError("throttled"), text_edit.PHOTO_UNREADABLE_TEXT),
+    ],
+)
+def test_only_a_missing_photo_is_said_to_be_gone(error: Exception, said: str) -> None:
+    class Store(MemoryStore):
+        def read(self, key: str) -> bytes:
+            raise error
+
+    composer = Composer()
+    with pytest.raises(text_edit.TextEditRefused) as refused:
+        compose(Producer(composer, Store()), slide(spec()), {"title": "Hoy sí hay"})
+    assert str(refused.value) == said and composer.requests == []
 
 
 def test_off_no_image_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:

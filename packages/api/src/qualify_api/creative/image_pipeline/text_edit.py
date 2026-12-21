@@ -62,6 +62,7 @@ from qualify_creative.render.layer_compose import (
 )
 from qualify_creative.schemas import BrandKit, ContentBrief, CopyPayload
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
+from qualify_shared.objects.gate import ObjectNotFound
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -133,6 +134,12 @@ PHOTO_GONE_TEXT = (
     "Crea una publicación nueva con otra foto."
 )
 BUSY_TEXT = "Estamos cambiando otras imágenes. Inténtalo en un momento."
+PHOTO_UNREADABLE_TEXT = "No pudimos abrir tu foto ahora. Inténtalo de nuevo en un momento."
+#: The change failed and the publication could not be put back as it was.
+STUCK_TEXT = (
+    "No pudimos cambiar el texto. Vuelve a cargar la página y revisa tu publicación: "
+    "puede que en unos minutos tengas que aprobarla de nuevo."
+)
 UNAVAILABLE_TEXT = (
     "No pudimos rehacer la imagen ahora. Tu publicación sigue como estaba. "
     "Inténtalo de nuevo en unos minutos."
@@ -492,9 +499,12 @@ def _new_layer(slide: _Slide, texts: Mapping[str, str], kit: BrandKit) -> LayerW
 def _read_base(producer: MediaProducer, slide: _Slide) -> bytes:
     try:
         photo = producer._store.read(slide.base_key)
-    except Exception as exc:  # noqa: BLE001 - gone or unreadable: nothing to compose over
-        logger.warning("base photo unreadable: %s", type(exc).__name__)
+    except (FileNotFoundError, ObjectNotFound) as exc:
+        logger.warning("base photo missing: %s", type(exc).__name__)
         raise TextEditRefused(PHOTO_GONE_TEXT) from exc
+    except Exception as exc:  # noqa: BLE001 - it may well be there: the owner tries again
+        logger.warning("base photo unreadable: %s", type(exc).__name__)
+        raise TextEditRefused(PHOTO_UNREADABLE_TEXT) from exc
     if hashlib.sha256(photo).hexdigest() != slide.base_sha256:
         raise TextEditRefused(PHOTO_GONE_TEXT)
     return photo
@@ -514,6 +524,7 @@ def _bounded_composer(
             request,
             read_media=read_media,
             timeout_seconds=RENDER_WAIT_SECONDS,
+            renew_failed=True,  # «Inténtalo de nuevo» must be a new job
         )
 
     return compose
@@ -617,7 +628,7 @@ def _compose(
         raise TextEditRefused(UNAVAILABLE_TEXT) from exc
     result = {
         "job_id": still.job_id,
-        "attempt": 0,
+        "attempt": int(still.provenance.get("attempt") or 0),
         "layer_ref": str(layer_id),
         "engine_revision": int(still.provenance.get("engine_revision") or engine_revision()),
         "layout_requested": still.layout_requested,
@@ -715,16 +726,17 @@ def _hold(*, tenant_id: UUID, draft_id: UUID, slide: _Slide, layer_id: UUID) -> 
         )
 
 
-def _release(tenant_id: UUID, draft_id: UUID, slide: _Slide, hold: _Hold) -> None:
+def _release(tenant_id: UUID, draft_id: UUID, slide: _Slide, hold: _Hold) -> bool:
     """The change was not made: the piece goes back as it was — unless something else moved
-    it meanwhile, and then the dates wait for the next approval."""
+    it meanwhile, and then the dates wait for the next approval. False = it was not put
+    back."""
     with tenant_session(tenant_id) as session:
         events = _events(session, draft_id, lock=True)
         draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
         asset = session.get(orm.ImageAsset, slide.asset_id, with_for_update=True)
         params = dict(asset.params or {}) if asset is not None else {}
         if draft is None or (params.get(HOLD_KEY) or {}).get("id") != hold.id:
-            return
+            return False
         del params[HOLD_KEY]
         untouched = (
             draft.status == hold.held_status
@@ -749,6 +761,7 @@ def _release(tenant_id: UUID, draft_id: UUID, slide: _Slide, hold: _Hold) -> Non
             if kept:
                 params[UNSCHEDULED_KEY] = kept
         asset.params = params
+    return untouched
 
 
 def _write(
@@ -867,11 +880,15 @@ def edit_text(
                 key=key,
                 params=params,
             )
-        except BaseException:
+        except BaseException as failure:
             try:
-                _release(tenant_id, draft_id, slide, hold)
-            except Exception:  # the first failure is the one to report
+                restored = _release(tenant_id, draft_id, slide, hold)
+            except Exception:
                 logger.exception("draft %s: the held publication could not be put back", draft_id)
+                restored = False
+            if not restored and isinstance(failure, Exception):
+                # nothing that says «sigue como estaba» is true now
+                raise TextEditRefused(STUCK_TEXT) from failure
             raise
     finally:
         _RENDERS.release()

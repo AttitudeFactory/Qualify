@@ -444,3 +444,23 @@ def test_the_date_comes_back_with_whichever_version_is_approved(world, approve_t
 
     with tenant_session(w.tenant) as session:
         assert session.get(CalendarEvent, event).status == "scheduled"
+
+
+def test_a_publication_that_cannot_be_put_back_is_not_said_to_be_as_it_was(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer("outage"), store)
+    draft, variant = _piece(w, store)
+    _approve(service, w, draft, variant)
+    [shown] = _shown(service, w, draft)
+
+    def down(*args: object) -> bool:
+        raise ConnectionError("database down")
+
+    monkeypatch.setattr(text_edit, "_release", down)
+    with pytest.raises(text_edit.TextEditRefused) as refused:
+        _edit(service, w, draft, shown.layer_id, "Otra cosa")
+    assert str(refused.value) == text_edit.STUCK_TEXT
+    assert _state(w, draft).status == GENERATED  # held: «Por aprobar», not «como estaba»
