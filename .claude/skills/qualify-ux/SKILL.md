@@ -150,6 +150,6 @@ The UX review runs **locally, before the PR is opened** (never in GitHub Actions
 - Each finding: **file:line**, **what the owner would feel or say** («¿Qué es un prompt?»),
   **the suggested fix** (exact replacement string, or the step breakdown with a small mockup like §4).
 - If the PR touches nothing client-facing in practice, say exactly
-  «Revisión de experiencia: sin sugerencias.» and stop.
+  «Revisión de experiencia: el cambio no toca nada que vea el cliente; sin sugerencias.» and stop.
 - Never invent a client's words or data; when a suggestion depends on an assumption about the
   user, mark it «hipótesis» and point to the question in `docs/perfil-cliente-pyme.md` §5.
