@@ -93,6 +93,14 @@ _HEALTH_CHECK_FAILED = (
 SUPPORT_QUERY_PARAM = "ayuda"
 
 
+#: Where «Pedir ayuda 1:1» was opened from — the ticket's `context.screen`. Only the
+#: connections screens attach the last Meta connect attempt (`guidance_code`).
+SUPPORT_SCREEN_CONNECTIONS = "connections"
+#: m-25362556: «Escríbenos…» about the WhatsApp order form (menu step, template button).
+SUPPORT_SCREEN_ORDER_FORM = "whatsapp_order_form"
+_SUPPORT_SCREENS = frozenset({SUPPORT_SCREEN_CONNECTIONS, SUPPORT_SCREEN_ORDER_FORM})
+
+
 def wants_support(params: dict[str, object]) -> bool:
     """True when the link asks for the help drawer open on arrival (`?ayuda=1`)."""
     return str(params.get(SUPPORT_QUERY_PARAM, "") or "") == "1"
@@ -149,6 +157,7 @@ class ConnectionsState(rx.State):
     support_sending: bool = False
     support_error: str = ""
     support_notice: str = ""
+    support_screen: str = SUPPORT_SCREEN_CONNECTIONS
 
     @rx.var
     def has_connections(self) -> bool:
@@ -180,6 +189,21 @@ class ConnectionsState(rx.State):
     @rx.var
     def has_guidance(self) -> bool:
         return self.guidance_code != ""
+
+    @rx.var
+    def support_has_guidance(self) -> bool:
+        """The drawer attaches the last connect attempt only when opened about connecting."""
+        return self.has_guidance and self.support_screen == SUPPORT_SCREEN_CONNECTIONS
+
+    @rx.var
+    def connections_support_notice(self) -> str:
+        """The «we got it» line, where the request was made: connections."""
+        return self.support_notice if self.support_screen == SUPPORT_SCREEN_CONNECTIONS else ""
+
+    @rx.var
+    def order_form_support_notice(self) -> str:
+        """The «we got it» line for an order-form request (m-25362556)."""
+        return self.support_notice if self.support_screen == SUPPORT_SCREEN_ORDER_FORM else ""
 
     @rx.var
     def show_guide_card(self) -> bool:
@@ -286,9 +310,25 @@ class ConnectionsState(rx.State):
     async def open_support(self) -> None:
         """Open the "Pedir ayuda 1:1" drawer with the session's email already in place —
         the operator should only have to press «Enviar»."""
+        await self._open_support(SUPPORT_SCREEN_CONNECTIONS, "")
+
+    @rx.event
+    async def open_support_for(self, screen: str, message: str) -> None:
+        """The same drawer opened from another screen (m-25362556: the order form), with
+        that screen's request already written. Unknown screens open the default."""
+        if screen not in _SUPPORT_SCREENS or not isinstance(message, str):
+            screen, message = SUPPORT_SCREEN_CONNECTIONS, ""
+        await self._open_support(screen, message)
+
+    async def _open_support(self, screen: str, message: str) -> None:
+        """Each opener gets its own screen and prefill (another opener's text or «we got it»
+        line never carries over); reopening from the same screen keeps the draft typed there."""
         auth = await self.get_state(AuthState)
         if not self.support_email:
             self.support_email = auth.user_email
+        if screen != self.support_screen or not self.support_message:
+            self.support_message = message
+        self.support_screen = screen
         self.support_error = ""
         self.support_notice = ""
         self.support_open = True
@@ -296,6 +336,8 @@ class ConnectionsState(rx.State):
     @rx.event
     def set_support_open(self, open: bool) -> None:
         self.support_open = open
+        if not open:
+            self.support_notice = ""
 
     @rx.event
     def set_support_email(self, value: str) -> None:
@@ -326,12 +368,12 @@ class ConnectionsState(rx.State):
             email = self.support_email.strip()
             whatsapp = self.support_whatsapp
             message = self.support_message
-            context: dict[str, str | int] = {"screen": "connections"}
-            if self.guidance_code:
+            context: dict[str, str | int] = {"screen": self.support_screen}
+            if self.support_screen == SUPPORT_SCREEN_CONNECTIONS and self.guidance_code:
                 context["outcome"] = self.guidance_code
-            if self.guidance_pages >= 0:
+            if self.support_screen == SUPPORT_SCREEN_CONNECTIONS and self.guidance_pages >= 0:
                 context["pages"] = self.guidance_pages
-            if self.guidance_linked >= 0:
+            if self.support_screen == SUPPORT_SCREEN_CONNECTIONS and self.guidance_linked >= 0:
                 context["linked"] = self.guidance_linked
 
         resolved_tenant = tenant_uuid(session_tenant_id)

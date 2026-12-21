@@ -73,7 +73,7 @@ _NOTICES: Final = {
     "BLOCKED": (
         "WhatsApp bloqueó tu formulario «{name}»: tus clientes ya no pueden abrirlo. "
         "Mientras tanto, los pedidos te llegan al chat para que los tomes tú. "
-        "Escríbenos por WhatsApp y lo revisamos contigo."
+        "Escríbenos y lo revisamos contigo."
     ),
 }
 

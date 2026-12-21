@@ -73,6 +73,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
+from .whatsapp_marketing_ui import order_form_help
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
@@ -103,6 +104,7 @@ from .whatsapp_menu_vm import (
     DELETE_UNDO,
     DELETE_UNSAVED,
     DELETE_YES,
+    FLOW_STEP_ENDS,
     GAP_FILL_HINT,
     HANDOFF_REASONS,
     IMPORT_ADD_BUTTON,
@@ -145,6 +147,7 @@ from .whatsapp_menu_vm import (
     IMPORT_USE_SENTENCE,
     KIND_BUTTONS,
     KIND_COLLECT,
+    KIND_FLOW,
     KIND_HANDOFF,
     KIND_LIST,
     KIND_ORDER_SUMMARY,
@@ -209,6 +212,12 @@ from .whatsapp_menu_vm import (
     SuggestVM,
 )
 from .whatsapp_state import WhatsAppState
+from .whatsapp_templates_vm import (
+    ORDER_FORM_HELP,
+    ORDER_FORM_HELP_MESSAGE,
+    ORDER_FORM_REVIEW,
+    ORDER_FORM_REVIEW_MESSAGE,
+)
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
     STARTER_QUESTIONS_LINE,
@@ -1475,8 +1484,72 @@ def _add_step_menu() -> rx.Component:
             ),
         ),
         rx.menu.content(
-            *[rx.menu.item(label, on_click=S.add_node(kind)) for kind, label in NODE_KINDS]
+            *[
+                rx.menu.item(_kind_label(kind, label), on_click=S.add_node(kind))
+                for kind, label in NODE_KINDS
+            ]
         ),
+    )
+
+
+#: m-25362556: the order-form option says when the business has no form yet.
+ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
+
+
+def _kind_label(kind: str, label: str) -> rx.Var | str:
+    if kind != KIND_FLOW:
+        return label
+    return rx.cond(S.order_form_ready, label, label + ORDER_FORM_MISSING_SUFFIX)
+
+
+def _flow_fields() -> rx.Component:
+    """«Formulario de pedido»: the button text, what happens next, and the form's state."""
+    node = S.selected
+    return rx.vstack(
+        _field(
+            "Texto del botón",
+            rx.input(
+                value=node.button_label,
+                on_change=lambda v: S.set_node_field("button_label", v),
+                placeholder="Ej.: Hacer pedido",
+                width="100%",
+            ),
+            rx.hstack(
+                _hint("Sin emojis: WhatsApp no los admite en este botón."),
+                rx.spacer(),
+                rx.text(S.selected_cta_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+                width="100%",
+            ),
+            _err(node.errors, "button_label"),
+        ),
+        _hint(FLOW_STEP_ENDS),
+        # A blocked form's own notice says what happened; the generic line is for no form.
+        rx.cond(
+            S.order_form_notice != "",
+            callout(S.order_form_notice, "warn"),
+            rx.cond(
+                S.order_form_ready,
+                rx.fragment(),
+                callout(
+                    "Todavía no tienes tu formulario de pedido, así que el menú no se puede "
+                    "publicar con este paso.",
+                    "warn",
+                ),
+            ),
+        ),
+        rx.cond(
+            S.order_form_ready,
+            rx.fragment(),
+            order_form_help(
+                rx.cond(S.order_form_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
+                rx.cond(
+                    S.order_form_notice != "", ORDER_FORM_REVIEW_MESSAGE, ORDER_FORM_HELP_MESSAGE
+                ),
+            ),
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
     )
 
 
@@ -1745,6 +1818,7 @@ def _kind_fields() -> rx.Component:
                 width="100%",
             ),
         ),
+        (KIND_FLOW, _flow_fields()),
         (
             KIND_HANDOFF,
             _field(
@@ -1774,6 +1848,7 @@ def _step_detail() -> rx.Component:
                     "Tipo",
                     rx.select.root(
                         rx.select.trigger(width="100%", min_height=TARGET_MIN),
+                        # m-25362556 UX: the plain name here; «Agregar paso» says what is missing.
                         rx.select.content(
                             *[rx.select.item(label, value=kind) for kind, label in NODE_KINDS]
                         ),
@@ -1819,7 +1894,8 @@ def _steps_card() -> rx.Component:
             _section_title("Pasos", _add_step_menu()),
             rx.text(
                 "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
-                "del pedido, una pregunta o pasar a una persona. Elige uno para editarlo.",
+                "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
+                "Elige uno para editarlo.",
                 size="2",
                 color=T.TEXT_MUTED,
             ),
