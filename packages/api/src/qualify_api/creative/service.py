@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -5400,14 +5400,15 @@ class ContentService:
         # m-25112920: the seconds of the Clip's avatar blocks, each once, on its own row
         blocks = self._charge_clip_blocks(tenant_id, record, charge_id)
         try:
-            self._repo.set_approved(
-                tenant_id=tenant_id,
-                draft_id=draft_id,
-                new_status=new_status,
-                variant_id=variant_id,
-                user_id=user_id,
-                approved_at=datetime.now(UTC),
-            )
+            with self._schedule_restored(tenant_id, draft_id):
+                self._repo.set_approved(
+                    tenant_id=tenant_id,
+                    draft_id=draft_id,
+                    new_status=new_status,
+                    variant_id=variant_id,
+                    user_id=user_id,
+                    approved_at=datetime.now(UTC),
+                )
         except Exception:
             # only what THIS approval charged is undone
             if charge_id is not None and self._creations is not None:
@@ -5439,6 +5440,62 @@ class ContentService:
                 raise
             logger.exception("draft %s approved, but its finals could not be ordered", draft_id)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
+
+    # -- the words on the image (m-25017288) ---------------------------------------------
+
+    def _schedule_restored(self, tenant_id: UUID, draft_id: UUID) -> AbstractContextManager[None]:
+        """Around the approval: the calendar dates an edit of the image took off come back
+        (`text_edit.schedule_restored`; nothing on an in-memory repository)."""
+        if not isinstance(self._repo, PostgresContentRepository):
+            return nullcontext()
+        from qualify_api.creative.image_pipeline.text_edit import schedule_restored
+
+        return schedule_restored(tenant_id, draft_id)
+
+    def image_text_slides(self, *, tenant_id: UUID, draft_id: UUID) -> tuple[Any, ...]:
+        """The images of the piece whose words the owner can change now
+        (`text_edit.TextSlide`), () when none."""
+        if self._media is None or not isinstance(self._repo, PostgresContentRepository):
+            return ()
+        from qualify_api.creative.image_pipeline.text_edit import text_slides
+
+        return text_slides(self._brand, tenant_id=tenant_id, draft_id=draft_id)
+
+    def edit_image_text(
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        position: int,
+        layer_id: UUID,
+        texts: Mapping[str, str],
+        user_id: UUID,
+    ) -> Any:
+        """Put the owner's words on one image and compose it again over the same photo —
+        no image model, no creation (`text_edit.edit_text`; `TextEditRefused` = nothing
+        changed)."""
+        from qualify_api.creative.image_pipeline.text_edit import (
+            NOT_NOW_TEXT,
+            TextEditRefused,
+            edit_text,
+        )
+
+        if self._media is None:
+            raise TextEditRefused(NOT_NOW_TEXT)
+        result = edit_text(
+            self._media,
+            self._brand,
+            brief_of=lambda brief_id: self._repo.get_brief(tenant_id=tenant_id, brief_id=brief_id),
+            tenant_id=tenant_id,
+            draft_id=draft_id,
+            position=position,
+            layer_id=layer_id,
+            texts=texts,
+            user_id=user_id,
+        )
+        if result.changed:
+            logger.info("image text of draft %s changed by user %s", draft_id, user_id)
+        return result
 
     # -- a video by parts, approved whole (VE-10b m-24921068) ---------------------------
 
