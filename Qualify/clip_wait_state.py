@@ -276,9 +276,12 @@ class ClipWaitState(rx.State):
             words = clip_avatar_vm.action_refusal_text(exc, cap)
             async with self:
                 self.busy_block = ""
-                self.refusals = {**self.refusals, block_id: words}
                 if getattr(exc, "code", "") == clip_avatar_vm.server.AVATAR_DAILY_CAP_CODE:
-                    self.day_left = 0  # the day's avatars are spent: the button is off now
+                    # the day's avatars are spent: the button is off now and its note says
+                    # so (`retry_spent`) — the same words are not kept in the row twice
+                    self.day_left = 0
+                else:
+                    self.refusals = {**self.refusals, block_id: words}
             await _say(self, words)
             yield rx.toast.warning(words)
             yield ClipWaitState.watch

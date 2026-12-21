@@ -448,15 +448,23 @@ async def test_an_off_retry_says_why_and_never_calls_the_server(
     assert (done == []) is bool(expected)
 
 
-def test_the_queue_off_text_is_the_servers_and_the_note_follows_the_state() -> None:
+def test_the_queue_off_text_on_this_card_points_to_removing_the_avatar() -> None:
     from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT
 
-    assert vm.queue_off_text() == QUEUE_OFF_TEXT
+    assert (
+        vm.queue_off_text()
+        == vm.QUEUE_OFF_AVATAR_TEXT
+        == (
+            "Ahora no podemos crear avatares. Inténtalo más tarde, o quita el avatar y armamos tu "
+            "video con lo demás."
+        )
+    )
+    assert vm.QUEUE_OFF_AVATAR_TEXT != QUEUE_OFF_TEXT  # the server's text stays for the rest
     state = ClipWaitState()
     state.day_cap = 3
     assert state.retry_note == "Usa 1 de tus 3 avatares de hoy"
     state.queue_on = False
-    assert state.retry_note == QUEUE_OFF_TEXT
+    assert state.retry_note == vm.QUEUE_OFF_AVATAR_TEXT
 
 
 @pytest.mark.parametrize(
@@ -560,8 +568,24 @@ async def test_a_refusal_stays_in_the_row_and_the_cap_turns_the_button_off(
     state.blocks = [_failed_row(clip, block)]
     state.day_left = 1
     [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
-    assert state.refusals == {block: vm.retry_spent(3)} and state.announcement == vm.retry_spent(3)
+    # said once: the button's note shows it, the row does not keep a second copy
+    assert state.refusals == {} and state.announcement == vm.retry_spent(3)
     assert state.day_left == 0 and state.retry_off == vm.retry_spent(3)
+    assert state.retry_note == vm.retry_spent(3)
+
+
+async def test_any_other_refusal_stays_in_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+
+    def refused(*a: object) -> None:
+        raise ClipAvatarRefused("block_not_failed", server.BLOCK_NOT_FAILED_TEXT)
+
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", refused)
+    state = ClipWaitState()
+    state.blocks = [_failed_row(clip, block)]
+    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    assert state.refusals == {block: server.BLOCK_NOT_FAILED_TEXT}
 
 
 @pytest.mark.parametrize("retry", [False])

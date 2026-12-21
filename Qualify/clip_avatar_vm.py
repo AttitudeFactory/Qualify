@@ -645,13 +645,19 @@ def wait_card(wait: Any, *, wait_until: datetime | None = None) -> dict[str, str
     }
 
 
-#: The text of each refusal of `retry_block`, by the server's stable `code`; every text is
-#: the server's own (`clip_avatar`, `queue_dispatch`) — never one written here.
-def _refusal_texts() -> dict[str, str]:
-    from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # noqa: PLC0415
+#: The queue is off, said on THIS card: the Clip already waits for an avatar, so the server's
+#: `QUEUE_OFF_TEXT` («arma tu video con tus fotos y videos») would send the owner the wrong way.
+QUEUE_OFF_AVATAR_TEXT = (
+    "Ahora no podemos crear avatares. Inténtalo más tarde, o quita el avatar y armamos tu "
+    "video con lo demás."
+)
 
+
+#: The text of each refusal of `retry_block`, by the server's stable `code`; every text is
+#: the server's own (`clip_avatar`) except the queue's, which this card words itself.
+def _refusal_texts() -> dict[str, str]:
     return {
-        "queue_off": QUEUE_OFF_TEXT,
+        "queue_off": QUEUE_OFF_AVATAR_TEXT,
         "too_long": server.TOO_LONG_TEXT,
         "kind_change": server.KIND_CHANGE_TEXT,
         # what `retry_block` itself raises: it offers «Quitar» as the way out
