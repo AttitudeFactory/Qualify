@@ -247,6 +247,17 @@ def test_the_model_never_writes_a_price(copy_text: str) -> None:
     )
 
 
+@pytest.mark.parametrize("copy_text", ["¿Lo ves?", "Te ves feliz"])
+def test_the_verb_ves_is_not_a_currency(copy_text: str) -> None:
+    for path in ("tone.tags.product_hero", "tone.ticker.0"):
+        assert _problems(_with(path, copy_text)) == []
+
+
+def test_ves_next_to_a_figure_is_still_a_price() -> None:
+    for path in ("tone.tags.product_hero", "tone.ticker.0"):
+        assert any(p.startswith("price:") for p in _problems(_with(path, "5 ves")))
+
+
 def test_a_price_component_has_no_field_for_a_value_or_a_second_currency() -> None:
     for extra in ("amount", "secondary", "text"):
         assert _problems(_with(f"components.price.{extra}", "6,50"))

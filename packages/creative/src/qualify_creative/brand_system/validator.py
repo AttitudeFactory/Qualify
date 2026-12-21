@@ -63,7 +63,8 @@ _MONEY = re.compile(
     r"|\d{4,}|\d{1,3}(?:[.,]\d{3})+"
 )
 #: In an AI proposal's words any number or currency code is also a fact it must not write.
-_AI_FIGURE = re.compile(r"\d|\b(?:cop|usd|ves|uyu)\b")
+#: «ves» is left out: it is a common verb, and next to a digit ``\d`` already rejects it.
+_AI_FIGURE = re.compile(r"\d|\b(?:cop|usd|uyu)\b")
 
 
 @dataclass(frozen=True)
