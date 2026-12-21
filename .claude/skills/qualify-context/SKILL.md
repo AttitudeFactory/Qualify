@@ -27,7 +27,7 @@ exists** — `ls`, `git log`, `gh pr list` beat any paragraph here, including th
   without logging out, with a subscription shared across them (ADR 43, signed 2026-10-25,
   `docs/adr-43-un-login-varios-negocios.md`; epic `docs/epica-multi-negocio-una-sesion.md`).
   One login can already own several businesses and switch with «Cambiar de negocio»
-  (`Qualify/business_switch.py`, `qualify_api.auth`); check the epic for what is still open.
+  (`Qualify/business_switch.py`, `qualify_api.auth`); check Meegle for what is still open.
   Agency-managed service for third parties also exists (`docs/oferta-mercado-agencia-gestionada.md`).
 - **Real users today** are businesses the founder operates or administers: food/beverage
   (Bianki — shawarma and salads; Polette — frozen yogurt, formerly «Polet»; one owner who manages

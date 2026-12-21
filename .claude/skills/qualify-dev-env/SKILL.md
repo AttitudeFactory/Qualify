@@ -22,7 +22,7 @@ just up           # docker compose up -d --wait (postgres + redis + render)
 just migrate      # alembic upgrade head, as qualify_owner
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
-just test         # uv run pytest -m "not integration"  — offline + db; CI's mirror is ci-test
+just test         # uv run pytest -m "not integration"  — also runs db and slow tests; CI's mirror is ci-test
 just test-db      # only the tests needing the compose Postgres/Redis
 just lint / fmt   # ruff check . / ruff format .
 just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
