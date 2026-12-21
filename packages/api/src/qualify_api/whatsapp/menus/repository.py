@@ -79,7 +79,10 @@ class MenuNeedsOrderFlow(Exception):
     """The version has a «Formulario de pedido» step and the business has no published
     WhatsApp Flow yet; `message` is the text the editor shows."""
 
-    message = "Primero hay que tener listo tu formulario de pedido."
+    message = (
+        "Para publicar este menú necesitas tu formulario de pedido. Escríbenos y te lo "
+        "dejamos listo, o quita el paso «Formulario de pedido»."
+    )
 
     def __init__(self, version_id: str) -> None:
         super().__init__(version_id)

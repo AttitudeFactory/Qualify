@@ -300,7 +300,7 @@ FLOW_HANDOFF_REASON: Final = "flow_order"
 #: m-25362556: the menu reached its order form and no Flow can be sent.
 FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
 FLOW_UNAVAILABLE_MESSAGE: Final = (
-    "Te paso con una persona del equipo para tomar tu pedido; en un momento te responden."
+    "Te paso con una persona del equipo para tomar tu pedido. Te responde lo antes posible."
 )
 #: The engine's working-cart keys a catalog cart closes (it supersedes the menu's cart).
 _CART_KEYS: Final = (

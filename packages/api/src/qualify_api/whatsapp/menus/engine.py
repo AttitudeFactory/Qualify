@@ -153,7 +153,7 @@ ENGINE_VERSION: Final = "wa-menu-engine-0.1.0"
 
 MAX_UNKNOWN_ATTEMPTS: Final = 2
 HELP_LINE: Final = "No entendí tu respuesta. Elige una de las opciones:"
-FLOW_HELP_LINE: Final = "No entendí tu respuesta. Para hacer tu pedido, toca el botón de abajo:"
+FLOW_HELP_LINE: Final = "Perdona, no entendí. Para hacer tu pedido, toca el botón de abajo:"
 UNKNOWN_INPUT_REASON: Final = "unknown_input"
 UNKNOWN_HANDOFF_MESSAGE: Final = "Te paso con una persona del equipo para ayudarte."
 
