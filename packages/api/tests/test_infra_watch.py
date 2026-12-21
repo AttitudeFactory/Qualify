@@ -282,6 +282,42 @@ def test_every_message_carries_both_keywords_and_starts_with_its_severity() -> N
         assert "`" not in message
 
 
+@pytest.mark.parametrize(
+    ("attribute", "bad", "good"),
+    [
+        ("database_up", False, True),
+        ("redis_up", False, True),
+        ("disk_readable", False, True),
+        ("bgsave", "err", "ok"),
+        ("free_gb", 1.0, 30.0),
+        ("free_gb", 6.0, 30.0),
+    ],
+)
+def test_no_reminder_or_retry_once_the_checks_are_clean_again(
+    attribute: str, bad: Any, good: Any
+) -> None:
+    unsent = Server()
+    unsent.accepts = False
+    watch = unsent.watch()
+    setattr(unsent, attribute, bad)
+    _minutes(watch, unsent, 3)
+    setattr(unsent, attribute, good)
+    unsent.accepts = True
+    _minutes(watch, unsent, 10)
+    assert unsent.messages == []
+
+    server = Server()
+    watch = server.watch()
+    setattr(server, attribute, bad)
+    _minutes(watch, server, 3)
+    setattr(server, attribute, good)
+    server.now += REPEAT_SECONDS
+    _minutes(watch, server, 4)
+    assert len(server.messages) == 1
+    watch.check()
+    assert len(server.messages) == 2 and server.messages[1].startswith("Resuelto: ")
+
+
 def test_a_raising_probe_or_sender_never_stops_the_others(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

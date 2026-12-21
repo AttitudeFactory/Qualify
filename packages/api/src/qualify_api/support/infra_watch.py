@@ -123,6 +123,11 @@ class _Latch:
             self.on = False
         return self.on
 
+    @property
+    def failing(self) -> bool:
+        """On, and the latest check was not a clean one."""
+        return self.on and not self._clean
+
     def unknown(self) -> None:
         self._clean = 0
 
@@ -201,6 +206,7 @@ class InfraWatch:
         if window.add(ok, now=now):
             self._alert(
                 "database_down",
+                window.latch,
                 _message(
                     "URGENTE: la base de datos no responde",
                     f"No responde desde hace {_duration(now - window.latch.since)} "
@@ -227,6 +233,7 @@ class InfraWatch:
         if window.add(ok, now=now):
             self._alert(
                 "redis_down",
+                window.latch,
                 _message(
                     "URGENTE: Redis no responde",
                     f"No responde desde hace {_duration(now - window.latch.since)} "
@@ -250,10 +257,10 @@ class InfraWatch:
         if self._redis_save.update(bad=failed, clean=not failed, now=now):
             self._alert(
                 "redis_cannot_save",
+                self._redis_save,
                 _message(
                     "URGENTE: Redis no puede guardar en el disco",
-                    "Falló un guardado. Si no se atiende, Redis rechaza los cambios y "
-                    f"{_REDIS_EFFECT}",
+                    f"Falló un guardado y Redis está rechazando los cambios: {_REDIS_EFFECT}",
                     "just deploy-logs qualify-prod redis",
                     "ssh qualify-prod df -h /",
                 ),
@@ -274,6 +281,7 @@ class InfraWatch:
         if window.add(ok, now=now):
             self._alert(
                 "disk_unreadable",
+                window.latch,
                 _message(
                     "Aviso: no se puede medir el disco del servidor",
                     f"No se puede medir desde hace {_duration(now - window.latch.since)} "
@@ -301,6 +309,7 @@ class InfraWatch:
         if critical:
             self._alert(
                 "disk_critical",
+                self._disk_critical,
                 _message(
                     "URGENTE: el disco del servidor está casi lleno",
                     f"Quedan {gb:.1f} GB libres. La base de datos y Redis pueden dejar de "
@@ -311,6 +320,7 @@ class InfraWatch:
         elif low:
             self._alert(
                 "disk_low",
+                self._disk_low,
                 _message(
                     "Aviso: queda poco disco en el servidor",
                     f"Quedan {gb:.1f} GB libres (avisa por debajo de "
@@ -334,7 +344,9 @@ class InfraWatch:
             bad=gb < threshold, clean=gb >= threshold + DISK_RECOVERY_MARGIN_GB, now=now
         )
 
-    def _alert(self, condition: str, message: str) -> None:
+    def _alert(self, condition: str, latch: _Latch, message: str) -> None:
+        if not latch.failing:
+            return  # a latch waiting to clear: no reminder or retry about a past problem
         logger.warning("infra.watch.active condition=%s %s", condition, message.partition("\n")[0])
         now = self._clock()
         sent_at = self._sent.get(condition)
