@@ -792,3 +792,46 @@ def test_campaign_cancel_withdraws_pending_outbox_rows(seeded) -> None:
         )
     assert statuses == {"failed"}
     assert service.get(tenant_id=TENANT, campaign_id=campaign.id).status == "cancelled"
+
+
+def test_bind_flow_thread_is_the_chat_the_inbound_webhook_upserts(seeded) -> None:
+    """m-25362558: the chat a Flow-button send binds its token to is found or created on
+    the natural key, empty (no window), and is the same row a later inbound message hits."""
+    from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository  # noqa: PLC0415
+
+    repo = PostgresOutboxRepository()
+    wa_id = _random_phone().lstrip("+")
+    args = dict(tenant_id=TENANT, item_id=uuid4(), connection_id=seeded["connection"], wa_id=wa_id)
+    first = repo.bind_flow_thread(**args)
+    assert first == repo.bind_flow_thread(**args)
+    with tenant_session(TENANT) as session:
+        row = session.execute(
+            text("SELECT last_inbound_at, last_message_at FROM threads WHERE id = :id"),
+            {"id": first},
+        ).one()
+    assert tuple(row) == (None, None)
+    inbound = PostgresWhatsAppInboxRepository().upsert_thread(
+        tenant_id=TENANT,
+        connection_id=seeded["connection"],
+        wa_id=wa_id,
+        inbound_at=datetime.now(UTC),
+    )
+    assert (inbound.thread_id, inbound.created) == (first, False)
+    # Created empty: the customer's first message is still a first one (the welcome);
+    # a second inbound is not.
+    inbox = PostgresWhatsAppInboxRepository()
+    for wamid, expected in ((f"wamid.a{uuid4().hex}", True), (f"wamid.b{uuid4().hex}", False)):
+        with inbox.transaction() as tx:
+            tx.lock_thread(first)
+            assert tx.insert_inbound_message(
+                tenant_id=TENANT,
+                thread_id=first,
+                connection_id=seeded["connection"],
+                external_message_id=wamid,
+                author_external_id=wa_id,
+                author_username=None,
+                text="Hola",
+                posted_at=datetime.now(UTC),
+                shape_version="test",
+            )
+            assert tx.is_first_inbound(thread_id=first, external_message_id=wamid) is expected

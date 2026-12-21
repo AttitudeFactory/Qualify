@@ -1127,7 +1127,9 @@ def whatsapp_messages_handler(
         if opt_outs is not None and _is_opt_out(message):
             _revoke(ctx, message)
             return upsert.thread_id
-        _automate(tx, ctx, thread_id=upsert.thread_id, message=message, first=upsert.created)
+        # Under the chat's lock (taken in `_store_message`), after this message's insert.
+        first = tx.is_first_inbound(thread_id=upsert.thread_id, external_message_id=message.id)
+        _automate(tx, ctx, thread_id=upsert.thread_id, message=message, first=first)
         return upsert.thread_id
 
     def _store_for_a_person(
