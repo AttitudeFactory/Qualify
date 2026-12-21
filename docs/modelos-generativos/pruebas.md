@@ -3048,7 +3048,7 @@ Un reintento suma unos US$0,024 por Alta con el perfil en caché. Una cuenta vac
 
 ## TEXTOS-CLIP-001 — «Mejorar con IA» los textos del video: guion, texto en pantalla y descripción (m-25367364, PR 2) — 2026-12-21
 
-**Veredicto:** ¿se puede encender? Todavía no. La calidad pasó (10 de 10 usables en la lectura a ciegas), pero faltan dos cosas que bloquean: permitir las cifras del Brand Kit y medir textos en pantalla reales. Ver «Qué falta».
+**Veredicto:** ¿se puede encender? Todavía no. La calidad pasó (10 de 10 usables en la lectura a ciegas), pero faltan tres cosas que bloquean: permitir las cifras del Brand Kit, medir textos en pantalla reales y los prompts v2. Ver «Qué falta».
 
 - **Modelos y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v1`, `clip-texto-pantalla-v1` y `clip-caption-v1` (tres enfoques por llamada). Base de la descripción: `claude-opus-5-5`, la pipeline de copy actual, con `max_tokens` 2 500. Tabla de precios `v7` (Haiku US$0,10 / 0,50 y Opus US$4 / 20 por millón de tokens de entrada / salida).
 - **Material:** 48 casos. 24 inventados (`cases.json`: 8 por tipo, 4 de desarrollo y 4 de prueba) y 24 reales anonimizados (12 guiones y 12 descripciones; no hay texto en pantalla real), que no salen de `private/` (ignorada por git). Una llamada por caso; cifras agregadas solamente.

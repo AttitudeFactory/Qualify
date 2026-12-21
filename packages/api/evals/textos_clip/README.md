@@ -19,7 +19,10 @@ just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10   # PAGA, con to
 suma los tokens reales de cada llamada con la tabla de precios versionada (`claude_tools.PRICES`)
 y, ANTES de cada llamada, se detiene si el gasto acumulado más su peor caso pasaría el tope (Haiku:
 la reserva de US$0,02 del servicio; la base: el prompt a dos caracteres por token más
-2 500 tokens de salida, dos turnos por el reintento de largo del adaptador). `--baseline-captions N`
+2 500 tokens de salida, dos turnos por el reintento de largo del adaptador; además un envoltorio del
+cliente de la base mide CADA llamada, la de reparación incluida: antes de cada una comprueba su peor
+caso contra el tope, anota el `usage` real de la respuesta y, si la llamada falla, su peor caso).
+`--baseline-captions N`
 corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-5`, con las mismas
 funciones del repositorio; solo cambia `max_tokens` a 2 500) en N captions, la mitad reales y la
 otra mitad inventados, con el mismo medidor y el mismo tope.

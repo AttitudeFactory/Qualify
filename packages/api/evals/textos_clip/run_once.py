@@ -15,7 +15,8 @@ no client material). Four modes, run by hand, never from CI:
         --env-file .env --live-once --case guion-01
 
     # paid, ALL the cases (cases.json + --private-cases), one service call each, under a hard
-    # ceiling the run cannot cross: it stops BEFORE a call whose worst case would pass it.
+    # ceiling the run cannot cross: it stops BEFORE a call (each turn of the baseline's
+    # repair included) whose worst case would pass it; a call that fails is booked at its worst.
     # `--baseline-captions N` adds the current copy pipeline (Opus) on N captions, split
     # between made-up and real ones, on the same meter and the same ceiling.
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py \
@@ -47,6 +48,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -407,6 +409,77 @@ def request_worst_usd(request: GenerationRequest, prompt_chars: int) -> Decimal:
     return baseline_worst_usd(prompt_chars, len(json.dumps(schema)))
 
 
+class CeilingReached(Exception):
+    """Raised by the metered client BEFORE a turn whose worst case would pass the ceiling."""
+
+
+def turn_worst_usd(kwargs: dict[str, Any]) -> Decimal:
+    """The worst case of ONE `messages.create` the adapter is about to make: everything it
+    sends (system, messages, the `output_config` schema) at two characters a token, plus 200,
+    priced as `worst_turn_usd` does with the call's own `max_tokens`. A repair turn carries
+    the earlier answer in `messages`, so it is bounded the same way."""
+    sent = json.dumps(
+        [kwargs.get("system"), kwargs.get("messages"), kwargs.get("output_config")],
+        ensure_ascii=False,
+        default=str,
+    )
+    model = str(kwargs.get("model") or BASELINE_WORST_MODEL)
+    worst = claude_tools.worst_turn_usd(model, len(sent) // 2 + 200, int(kwargs["max_tokens"]))
+    if worst is None:
+        raise ValueError(f"{model} has no price: the meter refuses to guess")
+    return worst
+
+
+class MeteredBaseline:
+    """Wraps the baseline's SDK client so EVERY `messages.create` the adapter makes (the
+    repair turn included) goes through the run's `Spend`: before the call its worst case must
+    fit the ceiling (else `CeilingReached`); a response is booked at its real `usage` (a refusal
+    too); a raised error is booked at that turn's worst case. The row's cost is read from here,
+    never from the adapter's summed usage, so nothing is counted twice."""
+
+    def __init__(self, spend: Spend, inner: Any) -> None:
+        self.spend = spend
+        self.cost = Decimal(0)
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cut = False
+        create = self._create_of(inner)
+        namespace = SimpleNamespace(create=lambda **kw: self._call(create, kw))
+        self.messages = namespace
+        self.beta = SimpleNamespace(messages=namespace)
+
+    @staticmethod
+    def _create_of(inner: Any) -> Callable[..., Any]:
+        return lambda *, beta, **kw: (inner.beta if beta else inner).messages.create(**kw)
+
+    def _call(self, create: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
+        beta = "betas" in kwargs
+        worst = turn_worst_usd(kwargs)
+        if not self.spend.allows(worst):
+            self.cut = True
+            raise CeilingReached(f"the next turn could cost up to {worst}")
+        try:
+            response = create(beta=beta, **kwargs)
+        except BaseException:
+            self.cost += self.spend.add_worst(worst)
+            raise
+        usage = response.usage
+        served = str(getattr(response, "model", "") or "")
+        model = served if served in claude_tools.PRICES else str(kwargs["model"])
+        fields = {
+            "input_tokens": getattr(usage, "input_tokens", 0) or 0,
+            "output_tokens": getattr(usage, "output_tokens", 0) or 0,
+            "cache_read_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+            "cache_creation_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+        }
+        self.cost += self.spend.add(model, **fields)
+        self.input_tokens += (
+            fields["input_tokens"] + fields["cache_read_tokens"] + fields["cache_creation_tokens"]
+        )
+        self.output_tokens += fields["output_tokens"]
+        return response
+
+
 def no_retry_client(api_key: str) -> Any:
     """The baseline's SDK client: `max_retries=0`, so one `generate` turn is one billed call
     (the SDK's own retries would bill what the meter never sees)."""
@@ -603,11 +676,16 @@ def baseline_case(
 ) -> dict[str, Any]:
     """ONE caption through the current copy pipeline (Opus, the production adapter)."""
     brand = data["brands"][case["brand"]]
-    request, kit, full_prompt = baseline_request(case, data)
+    request, kit, _ = baseline_request(case, data)
+    inner_factory = client_factory or no_retry_client
+    holder: list[MeteredBaseline] = []
+
+    def metered(key: str) -> MeteredBaseline:
+        holder.append(MeteredBaseline(spend, inner_factory(key)))
+        return holder[0]
+
     adapter = AnthropicCopyAdapter(
-        model_id=BASELINE_MODEL,
-        client_factory=client_factory or no_retry_client,
-        max_tokens=BASELINE_MAX_TOKENS,
+        model_id=BASELINE_MODEL, client_factory=metered, max_tokens=BASELINE_MAX_TOKENS
     )
     row: dict[str, Any] = {
         "case": case["id"],
@@ -628,23 +706,31 @@ def baseline_case(
     try:
         result = adapter.generate(request, api_key=api_key)
     except Exception as exc:  # noqa: BLE001 — an error is a measurement, not a crash
-        # it may have billed before it failed: book the worst case this call was cleared for
-        cost = spend.add_worst(request_worst_usd(request, len(full_prompt)))
+        meter = holder[0] if holder else None
         return {
             **row,
-            "outcome": f"error:{type(exc).__name__}",
+            "outcome": "cut_by_ceiling"
+            if isinstance(exc, CeilingReached)
+            else f"error:{type(exc).__name__}",
             "approaches_generated": 0,
             "unfiltered_failure": None,
-            "cost_usd": str(cost),
+            "input_tokens": meter.input_tokens if meter else 0,
+            "output_tokens": meter.output_tokens if meter else 0,
+            "cost_usd": str(meter.cost if meter else Decimal(0)),
         }
-    usage = result.usage
-    cost = spend.add(
-        result.model_id,
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_read_tokens=usage.cache_read_tokens,
-        cache_creation_tokens=usage.cache_creation_tokens,
-    )
+    meter = holder[0]
+    if meter.cut:  # the repair turn was refused by the ceiling: the draft is not measured
+        return {
+            **row,
+            "model": result.model_id,
+            "outcome": "cut_by_ceiling",
+            "approaches_generated": 0,
+            "unfiltered_failure": None,
+            "input_tokens": meter.input_tokens,
+            "output_tokens": meter.output_tokens,
+            "cost_usd": str(meter.cost),
+        }
+    cost = meter.cost
     caption = ct.normalize_text(str(result.payload.get("caption") or ""), ct.ClipTextTarget.CAPTION)
     why = ct.check_text(caption, ask_of(case), kit=kit, owner_material=_material(case))
     return {
@@ -654,8 +740,8 @@ def baseline_case(
         "approaches_kept": ["caption"] if caption else [],
         "texts": [caption] if caption else [],
         "unfiltered_failure": why,
-        "input_tokens": usage.input_tokens,
-        "output_tokens": usage.output_tokens,
+        "input_tokens": meter.input_tokens,
+        "output_tokens": meter.output_tokens,
         "cost_usd": str(cost),
         "score": score(case, brand, (caption,)) if caption else None,
     }

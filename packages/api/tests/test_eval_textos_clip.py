@@ -287,16 +287,109 @@ def _failing_factory(calls: list[Any], *, beta: bool) -> Any:
 def test_a_failed_baseline_call_books_its_worst_case_and_the_next_is_refused(runner: Any) -> None:
     data = runner.load_cases()
     case = next(c for c in data["cases"] if c["target"] == "caption")
-    request, _, full = runner.baseline_request(case, data)
-    worst = runner.request_worst_usd(request, len(full))
     calls: list[Any] = []
+    probe = runner.Spend(Decimal("1"))
+    runner.baseline_case(
+        case, data, probe, api_key="k", client_factory=_failing_factory(calls, beta=True)
+    )
+    worst = runner.turn_worst_usd(calls[0])
     spend = runner.Spend(worst * 2 - Decimal("0.000001"))  # room for one worst case, not two
     row = runner.baseline_case(
-        case, data, spend, api_key="k", client_factory=_failing_factory(calls, beta=True)
+        case, data, spend, api_key="k", client_factory=_failing_factory([], beta=True)
     )
     assert row["outcome"] == "error:RuntimeError" and row["unfiltered_failure"] is None
-    assert len(calls) == 1 and spend.spent == worst and spend.assumed_calls == 1
+    assert spend.spent == worst and spend.assumed_calls == 1 and Decimal(row["cost_usd"]) == worst
     assert not spend.allows(worst)
+    again = runner.baseline_case(
+        case, data, spend, api_key="k", client_factory=_failing_factory(calls, beta=True)
+    )
+    assert again["outcome"] == "cut_by_ceiling" and len(calls) == 1 + 0 and spend.spent == worst
+
+
+def _long_baseline_factory(calls: list[Any], *, second: str, refusal: bool = False) -> Any:
+    """A baseline client whose first answer is over the hook limit (so the adapter asks for a
+    repair) and whose second turn raises (`second="raise"`) or refuses (`refusal`)."""
+    import json as _json
+
+    def usage() -> Any:
+        return SimpleNamespace(
+            input_tokens=2000,
+            output_tokens=600,
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=0,
+            iterations=None,
+        )
+
+    def create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            payload = {"hook": "x" * 400, "caption": CAPTION, "hashtags": [], "cta": ""}
+            return SimpleNamespace(
+                model="claude-opus-5-5",
+                stop_reason="end_turn",
+                usage=usage(),
+                content=[SimpleNamespace(type="text", text=_json.dumps(payload))],
+            )
+        if second == "raise":
+            raise RuntimeError("reset after the repair was billed")
+        return SimpleNamespace(
+            model="claude-opus-5-5", stop_reason="refusal", usage=usage(), content=[]
+        )
+
+    return lambda api_key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))
+    )
+
+
+def test_a_repair_turn_that_fails_after_billing_is_booked_at_its_worst_case(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "caption")
+    calls: list[Any] = []
+    spend = runner.Spend(Decimal("5"))
+    row = runner.baseline_case(
+        case, data, spend, api_key="k", client_factory=_long_baseline_factory(calls, second="raise")
+    )
+    assert len(calls) == 2 and spend.assumed_calls == 1 and spend.calls == 2
+    first = Decimal("0.020000")  # 2000 x 4 + 600 x 20, per MTok
+    assert spend.spent == first + runner.turn_worst_usd(calls[1])
+    assert Decimal(row["cost_usd"]) == spend.spent
+    # a ceiling that fits the first turn but not the repair's worst case cuts the case there
+    tight = runner.Spend(first + runner.turn_worst_usd(calls[1]) - Decimal("0.000001"))
+    calls.clear()
+    cut = runner.baseline_case(
+        case, data, tight, api_key="k", client_factory=_long_baseline_factory(calls, second="raise")
+    )
+    assert len(calls) == 1 and cut["outcome"] == "cut_by_ceiling"
+    assert tight.spent == first and tight.spent <= tight.max_usd
+
+
+def test_a_refusal_in_the_repair_turn_is_booked_at_its_real_usage(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "caption")
+    calls: list[Any] = []
+    spend = runner.Spend(Decimal("5"))
+    row = runner.baseline_case(
+        case,
+        data,
+        spend,
+        api_key="k",
+        client_factory=_long_baseline_factory(calls, second="refuse", refusal=True),
+    )
+    assert len(calls) == 2 and spend.calls == 2 and spend.assumed_calls == 0
+    assert spend.spent == Decimal("0.040000") and Decimal(row["cost_usd"]) == spend.spent
+    assert row["input_tokens"] == 4000 and row["output_tokens"] == 1200
+
+
+def test_the_normal_baseline_path_counts_each_call_once(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "caption")
+    calls: list[Any] = []
+    spend = runner.Spend(Decimal("5"))
+    row = runner.baseline_case(
+        case, data, spend, api_key="k", client_factory=baseline_factory(calls)
+    )
+    assert len(calls) == 1 and spend.calls == 1 and spend.spent == Decimal("0.020000")
+    assert row["cost_usd"] == "0.020000" and row["input_tokens"] == 2000
 
 
 def test_a_failed_haiku_call_books_the_worst_case_and_the_next_is_refused(runner: Any) -> None:
