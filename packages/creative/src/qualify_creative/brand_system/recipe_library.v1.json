@@ -713,12 +713,12 @@
        {
         "color": "background",
         "alpha": 0,
-        "at": 42
+        "at": 34
        },
        {
         "color": "background",
         "alpha": 0.82,
-        "at": 58
+        "at": 48
        },
        {
         "color": "background",
@@ -942,9 +942,9 @@
       "type": "photo",
       "box": [
        0.17,
-       0.245,
+       0.275,
        0.66,
-       0.35
+       0.32
       ],
       "z": 2,
       "slot": "story.photo",

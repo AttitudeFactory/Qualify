@@ -243,8 +243,8 @@ _V1: list[dict] = [
                 veil=_veil(
                     ("shadow", 0.6, 0),
                     ("shadow", 0, 22),
-                    ("background", 0, 42),
-                    ("background", 0.82, 58),
+                    ("background", 0, 34),
+                    ("background", 0.82, 48),
                     ("background", 0.97, 76),
                     ("background", 1, 100),
                 ),
@@ -322,7 +322,7 @@ _V1: list[dict] = [
             _b("logo", (0.42, 0.135, 0.16, 0.09), 6, slot="brand.logo"),
             _b(
                 "photo",
-                (0.17, 0.245, 0.66, 0.35),
+                (0.17, 0.275, 0.66, 0.32),
                 2,
                 slot="story.photo",
                 focus=[0.5, 0.38],

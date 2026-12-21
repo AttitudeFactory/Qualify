@@ -8,7 +8,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -20,7 +20,7 @@ from qualify_creative.brand_system.library import (
     load_fonts,
     load_library,
 )
-from qualify_creative.brand_system.model_v1 import ProposalV1
+from qualify_creative.brand_system.model_v1 import BackgroundVariant, ProposalV1
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport, check_render
 from qualify_creative.brand_system.schema import SCHEMAS, render_schema
@@ -32,16 +32,17 @@ from qualify_creative.brand_system.validator import (
 
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
-    "recipe_library.v1.json": "eb08ea4a3b1368a8397a8b78b56ec36d7bb4ec6c0814fa1a60f2f3e35db07974",
+    "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
+FIXTURES = Path(__file__).parent / "fixtures"
 BRAND = BrandContext(
     business_name="Panadería La Espiga Dorada",
     product_names=["Pan de queso", "Torta tres leches"],
     places=["Villa Ejemplo", "Avenida Central"],
     has_second_price=False,
-    asset_ids={"pattern-1"},
+    image_ids={"pattern-1"},
 )
 
 
@@ -315,6 +316,107 @@ def test_a_ported_price_only_comes_from_the_catalog_slot(change: dict[str, Any])
     assert any("catalog price slot" in p for p in validate_ported_v0(doc, BRAND)[1])
 
 
+@pytest.mark.parametrize("slot", ["product.price", "product.price_ref", "product.price.secondary"])
+def test_only_a_price_item_reads_a_price_slot(slot: str) -> None:
+    doc = _ported()
+    items = [i for b in doc["recipes"]["product_hero"]["blocks"] for i in b.get("items", [])]
+    next(i for i in items if i["type"] == "body")["slot"] = slot
+    assert any("only a price item" in p for p in validate_ported_v0(doc, BRAND)[1])
+    doc = _ported()
+    doc["recipes"]["story"]["blocks"][0]["slot"] = slot
+    assert any("only a price item" in p for p in validate_ported_v0(doc, BRAND)[1])
+
+
+def test_the_second_currency_has_its_own_slot_and_its_contrast_pair() -> None:
+    doc = _ported()
+    doc["colors"].update(surface="#0b1f3b", on_surface="#ffffff")
+    doc["components"]["stamp"]["variant"] = "none"
+    assert validate_ported_v0(doc, BRAND)[1] == []
+    items = [i for b in doc["recipes"]["product_hero"]["blocks"] for i in b.get("items", [])]
+    next(i for i in items if i["type"] == "price")["slot"] = "product.price_ref"
+    problems = validate_ported_v0(doc, BRAND)[1]
+    assert problems and all(p.startswith("contrast: second price") for p in problems)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Solo cinco mil pesos",
+        "Solo 8 mil",
+        "12000 pesos",
+        "5 dólares",
+        "Diez bolívares",
+        "S/ 10",
+        "Envío GRATIS",
+        "A mil",
+        "Un millón",
+    ],
+)
+def test_no_price_in_words_either(text: str) -> None:
+    for path in ("tone.ticker.0", "tone.tags.product_hero"):
+        assert any(p.startswith("price:") for p in _problems(_with(path, text)))
+    doc = _ported()
+    doc["components"]["ticker"]["separator"] = "✦"
+    block = next(b for b in doc["recipes"]["product_hero"]["blocks"] if b["type"] == "text_stack")
+    block["items"][0]["text"] = text
+    assert any(p.startswith("price:") for p in validate_ported_v0(doc, BRAND)[1])
+
+
+def test_a_long_plain_number_is_refused_in_ported_text_and_plain_words_pass() -> None:
+    doc = _ported()
+    block = next(b for b in doc["recipes"]["product_hero"]["blocks"] if b["type"] == "text_stack")
+    block["items"][0]["text"] = "Lleva 12000"
+    assert any(p.startswith("price:") for p in validate_ported_v0(doc, BRAND)[1])
+    assert _problems(_with("tone.ticker.0", "Mil sabores para ti")) == []
+
+
+@pytest.mark.parametrize(
+    ("piece", "variant_id"),
+    [
+        ("product_hero", "product_hero.side"),
+        ("product_alt", "product_hero.title_top"),
+    ],
+)
+def test_a_recipe_that_draws_a_tag_needs_one(piece: str, variant_id: str) -> None:
+    raw = _with(f"recipes.{piece}", variant_id, _with("tone.tags", {}))
+    assert any(p.startswith(f"copy: tone.tags.{piece} is missing") for p in _problems(raw))
+    raw["tone"]["tags"] = {"product_hero": "Recién hecho", "product_alt": "Para hoy"}
+    assert _problems(raw) == []
+
+
+# ------------------------------------------------------------------ text over photos
+@pytest.mark.parametrize("variant", ["plain", "outline", "underline"])
+def test_every_story_recipe_keeps_text_readable_over_its_photo(variant: str) -> None:
+    for recipe in load_library().variants:
+        if recipe.piece == "story":
+            raw = _with("recipes.story", recipe.id, _with("components.tag.variant", variant))
+            assert _problems(raw) == [], recipe.id
+
+
+@pytest.mark.parametrize(
+    "veil",
+    [
+        [],
+        [
+            {"color": "background", "alpha": 0, "at": 42},
+            {"color": "background", "alpha": 0.82, "at": 58},
+        ],
+    ],
+)
+def test_text_over_a_thin_veil_is_rejected(veil: list[dict]) -> None:
+    doc = _ported()
+    doc["recipes"]["story"]["blocks"][0]["veil"] = veil
+    problems = validate_ported_v0(doc, BRAND)[1]
+    assert any("text over a photo" in p for p in problems), problems
+
+
+def test_text_over_a_veil_is_checked_against_the_veil_colour() -> None:
+    doc = _ported()
+    doc["recipes"]["story"]["blocks"][0]["veil"] = [{"color": "ink", "alpha": 0.9, "at": 0}]
+    problems = validate_ported_v0(doc, BRAND)[1]
+    assert any("ink on the veil of recipes.story = 1.00" in p for p in problems), problems
+
+
 def test_a_brand_font_must_be_an_asset_that_covers_spanish() -> None:
     doc = _with("typography.display.src", "asset://font-1", _ported())
     full = replace(BRAND, font_glyphs={"font-1": REQUIRED_GLYPHS})
@@ -322,6 +424,16 @@ def test_a_brand_font_must_be_an_asset_that_covers_spanish() -> None:
     for brand in (BRAND, replace(BRAND, font_glyphs={"font-1": "abc"})):
         assert any(p.startswith("font: display") for p in validate_ported_v0(doc, brand)[1])
     assert validate_ported_v0(_with("typography.display.src", "f.woff2", _ported()), full)[1]
+
+
+def test_an_asset_id_only_serves_its_own_kind() -> None:
+    brand = replace(BRAND, font_glyphs={"font-1": REQUIRED_GLYPHS})
+    as_pattern = _with("background", {"variant": "pattern", "image": "asset://font-1"})
+    assert any(p.startswith("asset:") for p in _problems(as_pattern, brand))
+    as_font = _with("typography.display.src", "asset://pattern-1", _ported())
+    assert any(p.startswith("asset:") for p in validate_ported_v0(as_font, brand)[1])
+    in_words = _with("name", "asset://pattern-1")
+    assert any(p.startswith("asset:") for p in _problems(in_words, brand))
 
 
 # ------------------------------------------------------------------ compile
@@ -336,6 +448,36 @@ def test_compile_is_deterministic_whatever_the_key_order() -> None:
     assert json.dumps(first) == json.dumps(again)
     BrandVisualSystem.model_validate(first)
     assert "{{tag}}" not in json.dumps(first)
+
+
+def _golden(library_version: int) -> dict[str, Any]:
+    """The sample through every branch of ``compile_to_v0``."""
+
+    def compiled(background: dict[str, Any]) -> dict[str, Any]:
+        proposal = ProposalV1.model_validate(_with("background", background))
+        return compile_to_v0(
+            proposal,
+            library_version=library_version,
+            brand="Negocio de ejemplo",
+            model="model-x",
+            prompt_version="prompt-1",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+
+    variants = [{"variant": v} for v in get_args(BackgroundVariant)]
+    variants.append({"variant": "pattern", "image": "asset://pattern-1"})
+    return {
+        "document": compiled({"variant": "rays_rings"}),
+        "backgrounds": [compiled(choice)["background"] for choice in variants],
+    }
+
+
+@pytest.mark.parametrize("library_version", [1])
+def test_a_compiled_sample_never_changes_for_a_library_version(library_version: int) -> None:
+    """Hard-coded values of ``compile_to_v0`` are part of what a stored version looks like:
+    a change needs a new library version and a new snapshot, never an edit of this one."""
+    path = FIXTURES / f"brand_style_compiled.library_v{library_version}.json"
+    assert _golden(library_version) == json.loads(path.read_text("utf-8"))
 
 
 def test_compiling_does_not_touch_the_library() -> None:

@@ -6,8 +6,9 @@ first): closed font list and Spanish glyphs, contrast of each text/background pa
 draw, ``asset://`` references of this brand only, prices only through slots and no business facts
 in the style's own words. ``v1`` adds the library rules (recipe exists, right format).
 
-Contrast is checked between colour roles; it cannot see text over a photo or over the decorative
-background layers.
+Contrast is checked between colour roles. Text over a ``photo`` block is checked against its veil
+colour at that height and rejected where the veil is under 50 %. It cannot see the decorative
+background layers, nor text over a ``product`` block.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from qualify_creative.brand_system.library import (
 from qualify_creative.brand_system.model_v1 import PIECES, ProposalV1
 from qualify_creative.brand_system.ported_v0 import (
     ASSET_PREFIX,
+    Block,
     BrandVisualSystem,
     Recipe,
     StackItem,
@@ -41,15 +43,27 @@ VALIDATOR_VERSION = "brand-style-1"
 SMALL_TEXT_CONTRAST = 4.5
 #: Headlines, price and banners: large display type.
 TITLE_CONTRAST = 3.0
+#: Below this opacity a photo's veil cannot carry text.
+MIN_VEIL = 0.5
+#: Last segment of the catalog price slots; ``price_ref`` is the second currency's own slot.
+_SECOND_PRICE_SLOT = "price_ref"
+_PRICE_SLOT_NAMES = {"price", _SECOND_PRICE_SLOT}
 
 _URL = re.compile(r"(?i)\b(?:https?|ftp|file|blob):|\bdata:[a-z]+/|^//")
-#: In an AI proposal's words any number or currency is a fact it must not write.
-_AI_FIGURE = re.compile(r"(?i)\d|[$€]|\b(?:cop|usd|ves|uyu)\b")
-#: A hand-ported design may say «300 gramos», never an amount of money.
-_MONEY = re.compile(
-    r"(?i)[$€]|\b(?:cop|usd|ves|uyu|bs|ref)\b\.?\s*\d|\d\s*(?:cop|usd|ves|uyu|bs)\b"
-    r"|\d{1,3}(?:[.,]\d{3})+"
+_NUMBER = (
+    r"(?:\d+|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince"
+    r"|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien(?:to)?"
+    r"|\w*cientos|quinientos)"
 )
+#: An amount or a price claim, in figures or words. Matched against text without accents.
+_MONEY = re.compile(
+    r"[$€]|\bs/\.?\s*\d|\b(?:cop|usd|ves|uyu|bs|ref)\b\.?\s*\d|\d\s*(?:cop|usd|ves|uyu|bs)\b"
+    r"|\b(?:pesos|dolar(?:es)?|bolivares|gratis)\b|\b(?:\d+|un)\s+(?:peso|bolivar)\b"
+    rf"|\b{_NUMBER}\s+(?:mil|millon(?:es)?)\b|\b(?:solo|a|por|desde)\s+mil\b"
+    r"|\d{4,}|\d{1,3}(?:[.,]\d{3})+"
+)
+#: In an AI proposal's words any number or currency code is also a fact it must not write.
+_AI_FIGURE = re.compile(r"\d|\b(?:cop|usd|ves|uyu)\b")
 
 
 @dataclass(frozen=True)
@@ -61,8 +75,8 @@ class BrandContext:
     places: Collection[str]
     #: True when a product carries a second reference price the recipes would draw.
     has_second_price: bool
-    #: Ids the style may reference as ``asset://<id>``.
-    asset_ids: Collection[str] = frozenset()
+    #: Image asset ids the style may use as a pattern (``asset://<id>``).
+    image_ids: Collection[str] = frozenset()
     #: Font asset id -> characters its file covers (checked when the file was loaded).
     font_glyphs: Mapping[str, str] = field(default_factory=dict)
 
@@ -101,7 +115,7 @@ def validate_ported_v0(
         return None, _schema_problems(error)
     problems = _document_problems(system, brand, load_library().fonts_version)
     for where, text in _literal_texts(system):
-        if _MONEY.search(text):
+        if _MONEY.search(_plain(text)):
             problems.append(f"price: {where} writes an amount; prices only come through a slot")
         problems += _fact_problems(where, text, brand)
     return (None, problems) if problems else (system, [])
@@ -123,13 +137,20 @@ def _recipe_problems(proposal: ProposalV1, library: Library) -> list[str]:
                 f"recipe: {piece}: {variant_id} is a {variant.piece} {variant.format}, "
                 f"needs {kind} {fmt}"
             )
+        elif "{{tag}}" in _strings(variant.recipe) and piece not in proposal.tone.tags:
+            problems.append(f"copy: tone.tags.{piece} is missing and {variant_id} draws a tag")
     return problems
 
 
 # ------------------------------------------------------------------ words
+def _plain(text: str) -> str:
+    """Lowercase without accents."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
 def _words(text: str) -> list[str]:
-    plain = unicodedata.normalize("NFKD", text.casefold())
-    return re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c)))
+    return re.findall(r"[a-z0-9]+", _plain(text))
 
 
 def _mentions(text: str, fact: str) -> bool:
@@ -160,7 +181,7 @@ def _copy_problems(proposal: ProposalV1, brand: BrandContext) -> list[str]:
     drawn += [(f"tone.ticker.{i}", v) for i, v in enumerate(proposal.tone.ticker)]
     problems = []
     for where, text in drawn:
-        if _AI_FIGURE.search(text):
+        if _MONEY.search(_plain(text)) or _AI_FIGURE.search(_plain(text)):
             problems.append(f"price: {where} writes a figure; facts only come through a slot")
         problems += _fact_problems(where, text, brand)
     return problems
@@ -212,38 +233,54 @@ def _font_problems(system: BrandVisualSystem, brand: BrandContext, fonts_version
     return problems
 
 
-def _strings(node: object) -> Iterator[str]:
+def _fields(node: object, key: str = "") -> Iterator[tuple[str, str]]:
+    """(field name, value) of every string in a document."""
     if isinstance(node, str):
-        yield node
+        yield key, node
     elif isinstance(node, dict):
-        for value in node.values():
-            yield from _strings(value)
+        for name, value in node.items():
+            yield from _fields(value, name)
     elif isinstance(node, list | tuple):
         for value in node:
-            yield from _strings(value)
+            yield from _fields(value, key)
+
+
+def _strings(node: object) -> Iterator[str]:
+    return (value for _, value in _fields(node))
 
 
 def _reference_problems(document: dict, brand: BrandContext) -> list[str]:
-    owned = set(brand.asset_ids) | set(brand.font_glyphs)
+    #: Field that may hold a reference -> the ids of that kind. Anywhere else there is none.
+    owned = {"image": set(brand.image_ids), "src": set(brand.font_glyphs)}
     problems = []
-    for text in _strings(document):
+    for name, text in _fields(document):
         if text.startswith(ASSET_PREFIX):
-            if text.removeprefix(ASSET_PREFIX) not in owned:
-                problems.append(f"asset: {text} is not an asset of this brand")
+            if text.removeprefix(ASSET_PREFIX) not in owned.get(name, set()):
+                problems.append(f"asset: {name}: {text} is not an asset of this brand and kind")
         elif _URL.search(text):
             problems.append(f"asset: external reference {text!r}; only asset://<id>")
     return problems
 
 
 def _price_slot_problems(system: BrandVisualSystem) -> list[str]:
-    return [
-        f"price: recipes.{recipe_id}: a price is only drawn from a catalog price slot"
-        for recipe_id, recipe in system.recipes.items()
-        for block in recipe.blocks
-        for item in block.items
-        if item.type == "price"
-        and (item.text is not None or not (item.slot or "").endswith(".price"))
-    ]
+    """A price item draws a catalog price slot and nothing else draws one."""
+    problems = []
+    for recipe_id, recipe in system.recipes.items():
+        for block in recipe.blocks:
+            for element in (block, *block.items):
+                path = (element.slot or "").split(".")
+                if element.type == "price":
+                    if element.text is not None or path[-1] not in _PRICE_SLOT_NAMES:
+                        problems.append(
+                            f"price: recipes.{recipe_id}: a price is only drawn from a "
+                            "catalog price slot"
+                        )
+                elif _PRICE_SLOT_NAMES & set(path):
+                    problems.append(
+                        f"price: recipes.{recipe_id}: {element.type} reads {element.slot}; "
+                        "only a price item draws a price slot"
+                    )
+    return problems
 
 
 # ------------------------------------------------------------------ contrast
@@ -276,7 +313,7 @@ def _item_pairs(system: BrandVisualSystem, item: StackItem, brand: BrandContext)
             yield "price", parts.price.fill, None, title
         else:
             yield "price", parts.price.ink, parts.price.fill, title
-        if brand.has_second_price:
+        if brand.has_second_price or (item.slot or "").endswith(f".{_SECOND_PRICE_SLOT}"):
             yield "second price", "background", "surface", small
     elif item.type == "flag":
         yield "banner", parts.price.ink, parts.price.fill, title
@@ -284,27 +321,24 @@ def _item_pairs(system: BrandVisualSystem, item: StackItem, brand: BrandContext)
         yield "chips", parts.info_card.ink, parts.info_card.fill, small
 
 
-def _recipe_pairs(
-    system: BrandVisualSystem, recipe: Recipe, brand: BrandContext
-) -> Iterator[_Pair]:
+def _block_pairs(system: BrandVisualSystem, block: Block, brand: BrandContext) -> Iterator[_Pair]:
     parts = system.components
-    for block in recipe.blocks:
-        if block.type == "text_stack":
-            for item in block.items:
-                yield from _item_pairs(system, item, brand)
-        elif block.type == "ticker" and parts.ticker.enabled:
-            yield "ticker", parts.ticker.ink, parts.ticker.fill, SMALL_TEXT_CONTRAST
-        elif block.type == "stamp" and parts.stamp.variant != "none":
-            yield "stamp", parts.stamp.ink, parts.stamp.fill, SMALL_TEXT_CONTRAST
-        elif block.type == "info_list":
-            card = parts.info_card
-            yield "list heading", "accent", None, TITLE_CONTRAST
-            if card.variant == "outline":
-                yield "list", card.fill, None, SMALL_TEXT_CONTRAST
-            elif card.variant == "plain":
-                yield "list", "ink", None, SMALL_TEXT_CONTRAST
-            else:
-                yield "list", card.ink, card.fill, SMALL_TEXT_CONTRAST
+    if block.type == "text_stack":
+        for item in block.items:
+            yield from _item_pairs(system, item, brand)
+    elif block.type == "ticker" and parts.ticker.enabled:
+        yield "ticker", parts.ticker.ink, parts.ticker.fill, SMALL_TEXT_CONTRAST
+    elif block.type == "stamp" and parts.stamp.variant != "none":
+        yield "stamp", parts.stamp.ink, parts.stamp.fill, SMALL_TEXT_CONTRAST
+    elif block.type == "info_list":
+        card = parts.info_card
+        yield "list heading", "accent", None, TITLE_CONTRAST
+        if card.variant == "outline":
+            yield "list", card.fill, None, SMALL_TEXT_CONTRAST
+        elif card.variant == "plain":
+            yield "list", "ink", None, SMALL_TEXT_CONTRAST
+        else:
+            yield "list", card.ink, card.fill, SMALL_TEXT_CONTRAST
 
 
 def _canvas(system: BrandVisualSystem, recipe: Recipe) -> list[str]:
@@ -332,15 +366,74 @@ def _hex(system: BrandVisualSystem, ref: str) -> str:
     return ref if ref.startswith("#") else getattr(system.colors, ref)
 
 
+def _layer(block: Block, index: int) -> tuple[int, int]:
+    """Paint order, as the template stacks blocks: ``z`` (the position when unset), then order."""
+    return (block.z if "z" in block.model_fields_set else index + 1, index)
+
+
+def _photo_under(recipe: Recipe, index: int) -> Block | None:
+    """The topmost photo painted below block ``index`` and overlapping it."""
+    text = recipe.blocks[index]
+    x, y, w, h = text.box
+    under = [
+        (_layer(photo, i), photo)
+        for i, photo in enumerate(recipe.blocks)
+        if photo.type == "photo"
+        and _layer(photo, i) < _layer(text, index)
+        and x < photo.box[0] + photo.box[2]
+        and photo.box[0] < x + w
+        and y < photo.box[1] + photo.box[3]
+        and photo.box[1] < y + h
+    ]
+    return max(under, key=lambda entry: entry[0])[1] if under else None
+
+
+def _veil_under(system: BrandVisualSystem, photo: Block, text: Block) -> tuple[float, list[str]]:
+    """(lowest veil opacity, veil colours) over the height the text shares with the photo."""
+    _, top, _, height = photo.box
+    if photo.veil:  # painted over the whole canvas, stops in percent of its height
+        stops = [(s.at / 100, _hex(system, s.color)[:7], s.alpha) for s in photo.veil]
+    elif photo.fade == "bottom":
+        background = system.colors.background
+        stops = [(top + 0.4 * height, background, 0.0), (top + height, background, 1.0)]
+    else:
+        return 0.0, []
+    stops.sort(key=lambda stop: stop[0])
+    low = max(top, text.box[1])
+    high = min(top + height, text.box[1] + text.box[3])
+    opacities, colors = [], []
+    for at in (low, high, *(s[0] for s in stops if low < s[0] < high)):
+        before = next((s for s in reversed(stops) if s[0] <= at), stops[0])
+        after = next((s for s in stops if s[0] >= at), stops[-1])
+        share = 0.0 if after[0] == before[0] else (at - before[0]) / (after[0] - before[0])
+        opacities.append(before[2] + (after[2] - before[2]) * share)
+        colors.append(_over(f"{after[1]}{round(share * 255):02x}", before[1]))
+    return min(opacities), colors
+
+
 def _contrast_problems(system: BrandVisualSystem, brand: BrandContext) -> list[str]:
     problems: dict[str, None] = {}  # ordered, one line per failing pair
-    for recipe in system.recipes.values():
-        for element, ink, ground, minimum in _recipe_pairs(system, recipe, brand):
-            for behind in [ground] if ground else _canvas(system, recipe):
-                under = _over(_hex(system, behind), system.colors.background)
-                ratio = contrast(_over(_hex(system, ink), under), under)
-                if ratio < minimum:
-                    problems[
-                        f"contrast: {element}: {ink} on {behind} = {ratio:.2f} < {minimum}"
-                    ] = None
+
+    def check(element: str, ink: str, behind: str, under: str, minimum: float) -> None:
+        ratio = contrast(_over(_hex(system, ink), under), under)
+        if ratio < minimum:
+            problems[f"contrast: {element}: {ink} on {behind} = {ratio:.2f} < {minimum}"] = None
+
+    for recipe_id, recipe in system.recipes.items():
+        for index, block in enumerate(recipe.blocks):
+            photo = _photo_under(recipe, index)
+            for element, ink, ground, minimum in _block_pairs(system, block, brand):
+                for behind in [ground] if ground else _canvas(system, recipe):
+                    under = _over(_hex(system, behind), system.colors.background)
+                    check(element, ink, behind, under, minimum)
+                if ground is None and photo is not None:  # drawn straight over the photo
+                    opacity, colors = _veil_under(system, photo, block)
+                    if opacity < MIN_VEIL:
+                        problems[
+                            f"contrast: {element}: recipes.{recipe_id} puts text over a photo "
+                            f"under a {opacity:.0%} veil"
+                        ] = None
+                        continue
+                    for color in colors:
+                        check(element, ink, f"the veil of recipes.{recipe_id}", color, minimum)
     return list(problems)
