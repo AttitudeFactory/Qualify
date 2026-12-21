@@ -27,6 +27,7 @@ from qualify_api.whatsapp.flows import (
     FlowRecord,
     PostgresFlowRepository,
     has_order_flow,
+    list_order_flows,
     load_order_flow_for_phone,
 )
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
@@ -505,3 +506,43 @@ def test_publishing_a_menu_with_the_order_form_needs_a_published_flow(seeded) ->
         tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
     )
     assert published.published_version_id == version.id
+
+
+def _published(tenant_id: UUID, waba: str, status: str, **overrides) -> FlowRecord:
+    flow = repo.save(_flow(tenant_id, waba, flow_json=_FLOW_JSON, json_version="7.3", **overrides))
+    if status != "DRAFT":
+        repo.set_status(tenant_id=tenant_id, flow_id=flow.id, status=status)
+    return flow
+
+
+def test_listed_order_flows_are_the_numbers_shown_ones_newest_first(seeded) -> None:
+    """m-25362556/57: what the editors list — the number's WABA only, sendable or blocked
+    (never a DRAFT or DEPRECATED), newest first, so `find_order_flow`'s pick leads."""
+    waba = seeded["waba_a"]
+    _published(TENANT, waba, "DRAFT")
+    _published(TENANT, waba, "DEPRECATED")
+    blocked = _published(TENANT, waba, "BLOCKED")
+    published = _published(TENANT, waba, "PUBLISHED")
+    throttled = _published(TENANT, waba, "THROTTLED")
+    listed = list_order_flows(TENANT, seeded["phone_a"])
+    assert [f.id for f in listed] == [throttled.id, published.id, blocked.id]
+    assert listed[0].flow_json == _FLOW_JSON
+    assert load_order_flow_for_phone(seeded["phone_a"]).id == throttled.id  # same rule
+
+
+def test_listed_order_flows_follow_the_number_not_its_connection(seeded) -> None:
+    """Two numbers of one tenant on different WABAs: each lists only its own WABA's forms;
+    another tenant's number and forms are invisible (RLS)."""
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    waba_c = f"waba-{uuid4()}"
+    phone_c = _seed_number(TENANT, app_id, seeded["user_a"], waba_c)
+    mine = _published(TENANT, seeded["waba_a"], "PUBLISHED")
+    other_waba = _published(TENANT, waba_c, "PUBLISHED")
+    _published(OTHER_TENANT, seeded["waba_b"], "PUBLISHED")
+    assert [f.id for f in list_order_flows(TENANT, seeded["phone_a"])] == [mine.id]
+    assert [f.id for f in list_order_flows(TENANT, phone_c)] == [other_waba.id]
+    assert list_order_flows(TENANT, seeded["phone_b"]) == []

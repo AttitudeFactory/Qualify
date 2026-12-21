@@ -28,7 +28,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import and_, select, text, update
+from sqlalchemy import Select, and_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -380,15 +380,13 @@ class OrderFlowRef:
     meta_flow_id: str
 
 
-def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlowRef | None:
-    """The sendable Flow of the number's business and WABA, else None. Runs on the caller's
-    session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
-    (BYPASSRLS) the join on the number's own `tenant_id` is what scopes it.
-
-    shortcut: the step does not name a Flow — the most recently updated sendable one wins;
-    add a `flow_id` to `FlowNode` when a business keeps more than one order form."""
-    row = session.execute(
-        select(WhatsAppFlow.id, WhatsAppFlow.tenant_id, WhatsAppFlow.meta_flow_id)
+def _order_flows(
+    *columns: Any, phone_number_row_id: UUID, statuses: tuple[str, ...]
+) -> Select[Any]:
+    """The number's business-and-WABA Flows in `statuses`, newest first: THE join every
+    order-form lookup uses (`find_order_flow`, `list_order_flows`)."""
+    return (
+        select(*columns)
         .join(
             WhatsAppPhoneNumber,
             and_(
@@ -398,14 +396,50 @@ def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlow
         )
         .where(
             WhatsAppPhoneNumber.id == phone_number_row_id,
-            WhatsAppFlow.status.in_(SENDABLE_FLOW_STATUSES),
+            WhatsAppFlow.status.in_(statuses),
         )
         .order_by(WhatsAppFlow.updated_at.desc(), WhatsAppFlow.id)
-        .limit(1)
+    )
+
+
+def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlowRef | None:
+    """The sendable Flow of the number's business and WABA, else None. Runs on the caller's
+    session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
+    (BYPASSRLS) the join on the number's own `tenant_id` is what scopes it.
+
+    shortcut: the step does not name a Flow — the most recently updated sendable one wins;
+    add a `flow_id` to `FlowNode` when a business keeps more than one order form."""
+    row = session.execute(
+        _order_flows(
+            WhatsAppFlow.id,
+            WhatsAppFlow.tenant_id,
+            WhatsAppFlow.meta_flow_id,
+            phone_number_row_id=phone_number_row_id,
+            statuses=SENDABLE_FLOW_STATUSES,
+        ).limit(1)
     ).first()
     if row is None:
         return None
     return OrderFlowRef(id=row.id, tenant_id=row.tenant_id, meta_flow_id=row.meta_flow_id)
+
+
+#: What the editors show the owner (m-25362557): the sendable Flows and a blocked one.
+LISTED_ORDER_FLOW_STATUSES: Final = (*SENDABLE_FLOW_STATUSES, "BLOCKED")
+
+
+def list_order_flows(tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+    """For the screens: the number's order forms in `LISTED_ORDER_FLOW_STATUSES`, newest
+    first — the same join and order as `find_order_flow`, so its pick is the first
+    sendable one here."""
+    with tenant_session(tenant_id) as session:
+        rows = session.scalars(
+            _order_flows(
+                WhatsAppFlow,
+                phone_number_row_id=phone_number_row_id,
+                statuses=LISTED_ORDER_FLOW_STATUSES,
+            )
+        ).all()
+        return [_record(row) for row in rows]
 
 
 def has_order_flow(tenant_id: UUID, phone_number_row_id: UUID) -> bool:

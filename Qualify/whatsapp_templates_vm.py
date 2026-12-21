@@ -24,7 +24,8 @@ button (≤ 25 chars of text); review "can take up to 24 h". Authentication temp
 fixed one-time-code format the guided form does not build — they are created in WhatsApp
 Manager and synced.
 
-Pure module: no Reflex, network or database import (plain unit tests).
+Pure module: no Reflex, network or database import (plain unit tests); the FLOW button
+shape is `client.template_flow_buttons`, a pure function.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from qualify_api.whatsapp.client import template_flow_buttons
 
 from .whatsapp_vm import format_timestamp
 
@@ -91,10 +94,14 @@ MAX_QUICK_REPLIES = 3
 BUTTONS_NONE = "none"
 BUTTONS_QUICK = "quick"
 BUTTONS_URL = "url"
+BUTTONS_FLOW = "flow"
+#: m-25362558: UX's proposed name for the FLOW button — a hypothesis; change it only here.
+FLOW_BUTTON_KIND_LABEL = "Botón para pedir por formulario"
 BUTTON_KINDS: tuple[tuple[str, str], ...] = (
     (BUTTONS_NONE, "Sin botones"),
     (BUTTONS_QUICK, "Respuestas rápidas"),
     (BUTTONS_URL, "Botón con enlace"),
+    (BUTTONS_FLOW, FLOW_BUTTON_KIND_LABEL),
 )
 BUTTON_KIND_KEYS: frozenset[str] = frozenset(key for key, _ in BUTTON_KINDS)
 
@@ -287,7 +294,8 @@ def send_variables(components: Sequence[Mapping[str, Any]]) -> list[SendVariable
     return out
 
 
-_SENDABLE_BUTTONS = frozenset({"QUICK_REPLY", "URL", "PHONE_NUMBER"})
+# FLOW: the campaign send adds the button's signed token itself (m-25362558).
+_SENDABLE_BUTTONS = frozenset({"QUICK_REPLY", "URL", "PHONE_NUMBER", "FLOW"})
 
 
 def wizard_block(category: str, components: Sequence[Mapping[str, Any]]) -> str:
@@ -304,7 +312,21 @@ def wizard_block(category: str, components: Sequence[Mapping[str, Any]]) -> str:
         url = button.get("url")
         if kind == "URL" and isinstance(url, str) and "{{" in url:
             return "Lleva un botón con enlace variable; el asistente aún no lo admite."
+    # The campaign send's own rule (`campaigns._flow_buttons`): one FLOW button that opens
+    # a Flow by id on a screen — anything else would be refused at send time.
+    try:
+        flow_buttons = template_flow_buttons(list(components))
+    except ValueError:
+        return FLOW_BUTTON_UNSUPPORTED
+    if len(flow_buttons) > 1:
+        return FLOW_BUTTON_UNSUPPORTED
     return ""
+
+
+FLOW_BUTTON_UNSUPPORTED = (
+    "Lleva un botón de formulario que el asistente aún no admite (más de uno, o uno que no "
+    "abre el formulario)."
+)
 
 
 def build_send_components(
@@ -508,6 +530,11 @@ class TemplateForm:
     quick_replies: tuple[str, str, str]
     url_text: str
     url: str
+    # m-25362558: the FLOW button — its text, the Flow's Meta id and that Flow's first
+    # screen (`OrderFormVM.first_screen`, never typed).
+    flow_text: str = ""
+    flow_id: str = ""
+    flow_screen: str = ""
 
 
 EMPTY_FORM = TemplateForm(
@@ -643,6 +670,16 @@ def validate_buttons(form: TemplateForm) -> str:
             return "El enlace del botón debe empezar por https:// y no llevar espacios."
         if _BRACES.search(url):
             return "El enlace del botón no puede llevar llaves."
+    if form.button_kind == BUTTONS_FLOW:
+        text = form.flow_text.strip()
+        if not text:
+            return "Escribe el texto del botón."
+        if len(text) > MAX_BUTTON_CHARS:
+            return FLOW_TEXT_TOO_LONG
+        if not form.flow_id:
+            return FLOW_BUTTON_NEEDS_FORM
+        if not form.flow_screen:
+            return "Elige tu formulario de pedido."
     return ""
 
 
@@ -699,6 +736,21 @@ def build_components(form: TemplateForm) -> list[dict[str, Any]]:
                 ],
             }
         )
+    elif form.button_kind == BUTTONS_FLOW:
+        components.append(
+            {
+                "type": "BUTTONS",
+                "buttons": [
+                    {
+                        "type": "FLOW",
+                        "text": form.flow_text.strip(),
+                        "flow_id": form.flow_id,
+                        "navigate_screen": form.flow_screen,
+                        "flow_action": "navigate",
+                    }
+                ],
+            }
+        )
     return components
 
 
@@ -729,7 +781,63 @@ def preview_buttons(form: TemplateForm) -> list[str]:
         return _quick_replies(form)
     if form.button_kind == BUTTONS_URL and form.url_text.strip():
         return [form.url_text.strip()]
+    if form.button_kind == BUTTONS_FLOW and form.flow_text.strip():
+        return [form.flow_text.strip()]
     return []
+
+
+# --------------------------------------------------------------------------------------
+# The order form (WhatsApp Flow, epic m-25362551) — shared by the menu and the templates
+# --------------------------------------------------------------------------------------
+
+DEFAULT_FLOW_BUTTON_TEXT = "Hacer pedido"
+FLOW_TEXT_TOO_LONG = f"Usa un texto más corto: hasta {MAX_BUTTON_CHARS} letras y espacios"
+FLOW_BUTTON_NOT_PUBLISHED = "Ese formulario todavía no está listo. Escríbenos y lo revisamos."
+FLOW_BUTTON_NEEDS_FORM = (
+    "Sin formulario no puedes usar este botón. Elige otro tipo de botón o escríbenos."
+)
+NO_ORDER_FORMS = "Todavía no tienes formularios publicados"
+#: The way forward, through the app's «Pedir ayuda 1:1» drawer: no form yet → we set it
+#: up; a form WhatsApp blocked → we review it. Each with the request it files.
+ORDER_FORM_HELP = "Escríbenos y te lo dejamos listo"
+ORDER_FORM_HELP_MESSAGE = "Quiero que me dejen listo mi formulario de pedido de WhatsApp."
+ORDER_FORM_REVIEW = "Escríbenos y lo revisamos"
+ORDER_FORM_REVIEW_MESSAGE = "WhatsApp bloqueó mi formulario de pedido. Quiero revisarlo."
+
+
+@dataclass(frozen=True)
+class OrderFormVM:
+    """One of the business's order forms (a `whatsapp_flows` row, read-only; built by
+    `whatsapp_templates_provider.list_order_forms`)."""
+
+    flow_id: str  # Meta's id — what a template button names
+    name: str
+    status: str
+    first_screen: str  # the screen the button opens; "" when the JSON names none
+    notice: str  # `flow_status_notice` (THROTTLED / BLOCKED), else ""
+    sendable: bool
+
+
+def first_screen(flow_json: Any) -> str:
+    """The Flow's entry screen: Meta opens a Flow on the first of its `screens`."""
+    screens = flow_json.get("screens") if isinstance(flow_json, Mapping) else None
+    first = screens[0] if isinstance(screens, list) and screens else None
+    screen_id = first.get("id") if isinstance(first, Mapping) else None
+    return screen_id if isinstance(screen_id, str) else ""
+
+
+def pickable_forms(forms: Sequence[OrderFormVM]) -> list[OrderFormVM]:
+    """What the template's «Formulario de pedido» dropdown offers."""
+    return [f for f in forms if f.sendable and f.first_screen]
+
+
+def order_form_notice(forms: Sequence[OrderFormVM]) -> str:
+    """The owner's warning for the order form a menu sends — the newest sendable one
+    (`flows.find_order_flow`'s rule; `forms` newest first), else the newest blocked one."""
+    chosen = next((f for f in forms if f.sendable), None) or next(
+        (f for f in forms if f.status == "BLOCKED"), None
+    )
+    return chosen.notice if chosen else ""
 
 
 def sync_report_message(listed: int, created: int, updated: int) -> str:

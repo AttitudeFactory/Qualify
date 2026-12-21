@@ -139,5 +139,7 @@ def test_notice_only_while_slowed_or_blocked() -> None:
     blocked = flow_status_notice("BLOCKED", "Pedido")
     assert throttled is not None and throttled.startswith("WhatsApp limitó tu formulario «Pedido»")
     assert blocked is not None and blocked.startswith("WhatsApp bloqueó tu formulario «Pedido»")
+    # m-25362556 UX: the way to write to us is the screen's own button, not «por WhatsApp».
+    assert blocked.endswith("Escríbenos y lo revisamos contigo.")
     for status in ("PUBLISHED", "DRAFT", "DEPRECATED"):
         assert flow_status_notice(status, "Pedido") is None
