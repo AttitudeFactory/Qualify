@@ -199,6 +199,50 @@ reading order, `{x, y, w, h, line}` px; the spaces a line break eats have none) 
 checks `/health` lists `video_text` v2 before the job (a service still on v1 answers as a
 service down, 503: deploy the render before the app).
 
+`brand_still` **v1** (m-25042547, ADR 52 §2.3–§2.6; ported from the spike m-25042530) draws ONE
+recipe of a brand style with the owner's data, ONE still per job. Ports `feed` (4:5), `square`
+(1:1), `story` (9:16); the recipe's `format` must equal the port's. It serves the angle
+`brand_style` only, so no post recipe ever picks it; `layer_still` is untouched and keeps its
+own engine. Props: `system` (port type `brand_visual_system`: the drawable style document,
+schema `ported_v0` — a ported style, or `compile_to_v0` of a `v1` proposal with its pinned
+library), `recipe` (`recipe_id`: a key of `system.recipes`) and `content` (`slot_data`: the
+owner's data by slot — `product.title`, `product.price` = `{amount, symbol?, code?}` with the
+catalog price formatted whole by Python, `product.price_ref` = the second price exactly as the
+owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.logo`, `ticker`…).
+
+- **422** (`invalid_parameters`, every problem in `problems`): `system` against
+  `templates/brand_still/style_ported_v0.schema.json` — the file Python exports
+  (`qualify_creative.brand_system.schema`; a Python test keeps the copy byte-equal) — checked by
+  `server/jsonschema.mjs` (the subset of keywords pydantic emits; an unknown keyword throws);
+  each face without `src` in the closed list `fonts.v1.json` (pinned copy) with a listed weight;
+  a price item reads only a `price`/`price_ref` slot and nothing else reads one; the recipe
+  exists and has the port's format; every media reference is `asset://<assetId>` (an
+  `http(s):`, `data:`, `file:` value or a bare path is refused). As always, unknown assets are
+  checked first.
+- **Fonts: only from the image.** `fonts.bundle.json` maps family → weight → a woff2 under
+  `public/fonts/brand_still/`. A face's own weight must be bundled; the extra weights it is drawn
+  with (body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
+  fails the output with `dependency_failed` («font not bundled in the render image: Family 800»)
+  before Chromium opens — never another face under the same job id. A brand's own file
+  (`typography.<role>.src`, an `asset://`) is loaded strictly. **The bundle is empty today**: the
+  files are not in the repo yet (see the PR of m-25042547), so in production every brand_still
+  render fails until they land. `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
+  instead — local authoring only, never in production (network and not deterministic).
+- **Report** (`outputs.<port>.report`): `{piece, format, price_drawn, smallest_text_scale,
+  engine_revision, font_source, fonts, warnings[]}`. The composition prints `BRANDSTILL_EVENT
+  {json}` console lines (a price drawn or dropped, a text block shrunk to fit its box, the faces
+  drawn) and the job folds them (`server/brand-still.mjs`). `price_drawn` is true when at least
+  one price item drew and none was dropped; a price that does not fit its box is dropped WHOLE,
+  never cut. `smallest_text_scale` is the smallest factor a text block was shrunk by (1 = none).
+  The service does not judge: Python's render gate
+  (`qualify_creative.brand_system.render_gate`) discards a piece whose data had a price and
+  `price_drawn` is false, or whose scale is below `brand_still.min_text_scale` (0.85, the
+  library's). A completed output without a report is an `internal_error` for Python.
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 1) is bumped with ANY change
+  under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
+  pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
+  version, the recipe, digests of the document and the data, the port and the attempt.
+
 Exporting `Scrim`, `TextBlocks` and `canvasMeasurer` from `LayerStill.tsx` moved no pixel
 (layer_still story renders hash-identical before and after), so layer_still's
 `engine_revision` stays 3.
@@ -235,6 +279,7 @@ Same shape for every template; a template reads the ports it declares.
   Compositions never see storage keys or signed R2 URLs.
 - Fonts: Google Fonts by family name (loaded with `@remotion/google-fonts`); an unknown
   family falls back to the template default and is reported in the job (`warnings`).
+  `brand_still` is the exception: bundled files only (§1, `brand_still`).
 - `texts` values are already validated against `max`; the composition may still auto-fit.
 
 ## 3. Compositions
