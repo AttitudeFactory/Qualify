@@ -1197,7 +1197,12 @@ def build_order_card(
     return OrderCardVM(
         present=True,
         lines=lines,
-        total_label=order_total_label(order),
+        # A Flow order carries no price: no «Total 0».
+        total_label=(
+            order_total_label(order)
+            if any(line.unit_price is not None for line in order.lines)
+            else ""
+        ),
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,

@@ -57,3 +57,18 @@ def test_a_delivery_order_has_no_pickup_label() -> None:
 def test_a_menu_order_shows_the_customers_note() -> None:
     card = build_order_card(read_order(_record({}, note="Sin cebolla")), now=NOW, zone=ZONE)
     assert card.note == "Sin cebolla"
+
+
+def test_a_flow_order_card_has_no_zero_total_and_says_pickup() -> None:
+    record = {
+        "items": [{"product_id": "Arepa", "name": "Arepa", "qty": 2, "linked": False}],
+        "total": "0",
+        "confirmed_at": NOW.isoformat(),
+        "collected": {"entrega": "Pasa a buscarlo"},
+        "note": "sin queso",
+        "source": "flow",
+    }
+    card = build_order_card(read_order({"_order": record}), now=NOW, zone=ZONE)
+    assert [line.label for line in card.lines] == ["2 × Arepa"]
+    assert card.total_label == ""
+    assert card.pickup_label == PICKUP_LABEL and card.note == "sin queso"

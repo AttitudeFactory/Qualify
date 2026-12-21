@@ -689,11 +689,14 @@ def _order_card_body() -> rx.Component:
                     order.truncated_line != "",
                     rx.text(order.truncated_line, size="1", color=T.TEXT_MUTED),
                 ),
-                rx.hstack(
-                    rx.text("Total", size="2", weight="bold", flex="1"),
-                    rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
-                    width="100%",
-                    align="baseline",
+                rx.cond(
+                    order.total_label != "",
+                    rx.hstack(
+                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
+                        width="100%",
+                        align="baseline",
+                    ),
                 ),
                 rx.cond(
                     order.price_notice != "",

@@ -1,0 +1,49 @@
+{
+  "_note": "shape from Meta docs (developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/responsemsgwebhook); replace with the real capture from m-25362552. `flow_token` is a placeholder: tests sign a real one at run time.",
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Sheena Nelson"
+                },
+                "wa_id": "16505551234"
+              }
+            ],
+            "messages": [
+              {
+                "context": {
+                  "from": "15550783881",
+                  "id": "wamid.HBgLMTY1MDM4Nzk0MzkVAgARGBI5QTNDQTVCM0Q0Q0Q2RTY3RTcA"
+                },
+                "from": "16505551234",
+                "id": "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQUFERjg0NDEzNDdFODU3MUMxMBB=",
+                "type": "interactive",
+                "interactive": {
+                  "type": "nfm_reply",
+                  "nfm_reply": {
+                    "name": "flow",
+                    "body": "Sent",
+                    "response_json": "{\"flow_token\": \"FLOW_TOKEN_PLACEHOLDER\", \"producto\": \"Arepa\", \"cantidad\": \"2\", \"entrega\": \"envio\", \"notas\": \"sin queso\"}"
+                  }
+                },
+                "timestamp": "1750096325"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

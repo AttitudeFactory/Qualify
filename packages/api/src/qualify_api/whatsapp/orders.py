@@ -86,12 +86,21 @@ After a confirmed handoff the handler also clears the engine's working order (`o
 `order_confirmed`), so a conversation resumed later starts a new order instead of
 appending to — or silently re-confirming — the one already handed over.
 
+**A Flow order (m-25362555).** The «Hacer pedido» WhatsApp Flow completes with an `nfm_reply`
+whose `response_json` carries `{producto, cantidad, entrega, notas}`; `flow_order_from_response`
+reads it and `record_flow_order` stores it in the same `_order` slot (`source = "flow"`, one
+unlinked line with the customer's own words as the name, no price: `total` "0"; the
+customer's note is the record's `note`, the delivery choice `collected["entrega"]` with the
+values the menu engine uses, so the order card words it as for a menu order). Same
+idempotency on `source_message_id`.
+
 Pure: no I/O, no clock (the caller passes every instant).
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -123,6 +132,15 @@ MAX_CART_PRICE: Final = Decimal("1E12")
 _MAX_READ_AMOUNT: Final = Decimal("1E15")
 _MAX_READ_QTY: Final = 1_000_000
 _CENT: Final = Decimal("0.01")
+
+#: m-25362555: provenance of an order a customer placed through a WhatsApp Flow.
+SOURCE_FLOW: Final = "flow"
+FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.1.0"
+#: The Flow's `entrega` ids → what the thread reads, and → the `collected["entrega"]` value
+#: the menu engine uses (`menus.engine.DELIVERY_PICKUP` / `DELIVERY_HOME`).
+FLOW_DELIVERY_LABELS: Final = {"retiro": "Paso a recogerlo", "envio": "Envío a domicilio"}
+_FLOW_DELIVERY_COLLECTED: Final = {"retiro": "Pasa a buscarlo", "envio": "A domicilio"}
+MAX_FLOW_PRODUCT_CHARS: Final = 200
 
 #: «Pedido listo» line for a cart product that is not in Galería: its catalog code.
 UNLINKED_PRODUCT_LABEL: Final = "Producto (código {code})"
@@ -500,6 +518,115 @@ def cart_record(
     return record
 
 
+# --- the Flow record (m-25362555) -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FlowOrder:
+    """What the «Hacer pedido» Flow's form carried, validated."""
+
+    product: str
+    qty: int
+    #: `"retiro"` / `"envio"`, or `None` when the form sent anything else.
+    delivery: str | None = None
+    notes: str | None = None
+
+
+def parse_flow_response(raw: Any) -> dict[str, Any] | None:
+    """`nfm_reply.response_json` (a JSON string) as an object; `None` for anything that is
+    not one (malformed JSON, a list, a number) — never raises."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, RecursionError):
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def flow_order_from_response(data: Mapping[str, Any]) -> FlowOrder | None:
+    """The order of a Flow response, or `None` when it has no product or no whole,
+    positive quantity (`cantidad` may arrive as a string or a number)."""
+    raw = data.get("producto")
+    product = (
+        str(raw).strip() if isinstance(raw, str | int) and not isinstance(raw, bool) else ""
+    )[:MAX_FLOW_PRODUCT_CHARS]
+    qty = _cart_qty(data.get("cantidad"))
+    if not product or qty is None:
+        return None
+    delivery = data.get("entrega")
+    delivery = delivery.strip().lower() if isinstance(delivery, str) else None
+    notes = data.get("notas")
+    notes = notes.strip()[:MAX_NOTE_CHARS] if isinstance(notes, str) else ""
+    return FlowOrder(
+        product=product,
+        qty=qty,
+        delivery=delivery if delivery in FLOW_DELIVERY_LABELS else None,
+        notes=notes or None,
+    )
+
+
+def flow_order_text(order: FlowOrder) -> str:
+    """What the chat shows for the customer's reply:
+    «Pedido: 2 × Arepa · Envío a domicilio · Notas: sin queso»."""
+    parts = [f"Pedido: {order.qty} × {order.product}"]
+    if order.delivery is not None:
+        parts.append(FLOW_DELIVERY_LABELS[order.delivery])
+    if order.notes:
+        parts.append(f"Notas: {order.notes}")
+    return " · ".join(parts)
+
+
+def flow_order_record(
+    order: FlowOrder, *, confirmed_at: datetime, source_message_id: str, flow_id: UUID
+) -> dict[str, Any]:
+    return {
+        "items": [
+            {
+                "product_id": order.product,
+                "name": order.product,
+                "qty": order.qty,
+                "unit_price": None,
+                "currency": None,
+                "linked": False,
+            }
+        ],
+        "total": "0",
+        "currency": None,
+        "confirmed_at": confirmed_at.isoformat(),
+        "collected": (
+            {"entrega": _FLOW_DELIVERY_COLLECTED[order.delivery]}
+            if order.delivery is not None
+            else {}
+        ),
+        "source_message_id": source_message_id,
+        "engine_version": FLOW_ENGINE_VERSION,
+        "source": SOURCE_FLOW,
+        "flow_id": str(flow_id),
+        **({"note": order.notes} if order.notes else {}),
+    }
+
+
+def record_flow_order(
+    context: dict[str, Any],
+    order: FlowOrder,
+    *,
+    confirmed_at: datetime,
+    source_message_id: str,
+    archived_at: datetime,
+    flow_id: UUID,
+    payment: Any = None,
+) -> bool:
+    """Store a Flow response as the thread's current order (`context` mutated). `False`
+    when this message is already recorded (current or archived); otherwise archives the
+    current order as every writer does."""
+    if source_message_id in recorded_order_message_ids(context):
+        return False
+    record = flow_order_record(
+        order, confirmed_at=confirmed_at, source_message_id=source_message_id, flow_id=flow_id
+    )
+    return _store(context, record, archived_at=archived_at, payment=payment)
+
+
 # --- writing: idempotency and the archive ----------------------------------------------
 
 
@@ -836,9 +963,13 @@ __all__ = [
     "ORDER_READY_CLOSING",
     "ORDER_READY_HEADLINE",
     "SOURCE_CART",
+    "SOURCE_FLOW",
     "SOURCE_MENU",
     "UNLINKED_PRODUCT_LABEL",
     "CartProduct",
+    "FLOW_DELIVERY_LABELS",
+    "FLOW_ENGINE_VERSION",
+    "FlowOrder",
     "OrderLine",
     "OrderSummary",
     "PreviousOrder",
@@ -848,15 +979,20 @@ __all__ = [
     "cart_needs_repair",
     "cart_product_ids",
     "cart_record",
+    "flow_order_from_response",
+    "flow_order_record",
+    "flow_order_text",
     "order_ready_request_key",
     "order_ready_text",
     "order_total_label",
     "order_totals",
     "order_record_from_handoff",
+    "parse_flow_response",
     "payment_belongs_to",
     "read_order",
     "read_previous_orders",
     "record_cart_order",
     "record_confirmed_order",
+    "record_flow_order",
     "recorded_order_message_ids",
 ]
