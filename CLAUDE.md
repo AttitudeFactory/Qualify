@@ -55,6 +55,9 @@ Then proceed with the user's request.
 When you need to compile, run, reload, or debug a Reflex application, follow the **reflex-process-management** skill for the correct sequence and error investigation steps.
 <!-- reflex managed end -->
 
+> In this repo the Reflex app already exists (`rxconfig.py`, `Qualify/`): never run `reflex init`.
+> Local setup is under «Commands» below.
+
 # CLAUDE.md
 
 Guidance for Claude Code in this repository. **Kept short on purpose** (Anthropic recommends
@@ -87,6 +90,7 @@ module by module, the signed decisions and the house rules.
   - **The one exception:** a short targeted read (one known path, the ranges you need, roughly
     under 200 lines) of a file the main thread is about to edit or review stays in the main
     thread — sending it to an agent costs more than it saves. Anything wider goes to `lector`.
+    The same holds for a one-line config or doc edit (`qualify-lead` §1).
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,

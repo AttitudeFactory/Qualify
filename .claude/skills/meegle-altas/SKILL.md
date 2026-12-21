@@ -193,8 +193,8 @@ Epic m-24852192, `docs/epica-prellenado-brand-kit-alta.md`. Code: `qualify_api.m
   `/opt/qualify/.env.prod`; never echo a secret in chat or logs.
 - Without the six Meegle vars the engine is off (`MeegleNotConfigured`) and events land `unsupported`
   (replayable).
-- Prod-changing steps (env-push, replay, merges) need the founder's go-ahead each time. Merge only with
-  `just merge <pr>`.
+- Prod-changing steps (env-push, replay) need the founder's go-ahead each time. Merges follow
+  `qualify-pr`: on green CI, only with `just merge <pr>`.
 
 ## 6. Resend (sender)
 
@@ -258,7 +258,7 @@ Issue via `mcp__meegle__create_workitem`, `project_key 6ad251e7ce655b7ed3a0e9b4`
 - Description: business reason, current state measured, steps, acceptance criteria, out of scope; keep it
   under ~6,000 chars and put long research in `mcp__meegle__add_comment`.
 - Status transitions from Backlog: `1188909` In Progress, `1188910` RESOLVED; from RESOLVED `1188916`
-  Done. Meegle's GitHub completion rules don't move anything (CLAUDE.md), so move tickets by hand.
+  Done. Meegle's GitHub completion rules don't move anything (`qualify-pr`), so move tickets by hand.
 - Every PR carries `m-<id>` in branch, title and `Resolves m-<id>`.
 
 ## 9. Open work around altas (as of 2026-10-21)

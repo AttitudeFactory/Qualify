@@ -62,9 +62,9 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 ## How to work here
 
 - **Delegate code generation and log-heavy work to a subagent when supported** (founder, 2026-10-22):
-  writing code → the Qualify area role with the active session model; test runs, CI logs,
-  builds, wide searches → a
-  subagent that returns only the verdict. The main thread routes, decides and summarizes. Routing
+  writing code → `programador` once the change is decided, the Qualify area role while a design
+  decision is still open (both on the active session model); test runs, CI logs, builds, wide
+  searches → a subagent that returns only the verdict. The main thread routes, decides and summarizes. Routing
   table and briefs: **`qualify-lead`** skill.
 - **Roles** (cross-client instructions: `.agents/skills/<role>/SKILL.md`; Codex adapters in
   `.codex/agents/`; existing Claude definitions remain in `.claude/agents/`): `backend-engineer`,

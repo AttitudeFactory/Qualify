@@ -151,8 +151,8 @@ Epic m-24852192, `docs/epica-prellenado-brand-kit-alta.md`. Code: `qualify_api.m
   `/opt/qualify/.env.prod`; never echo a secret in chat or logs.
 - Without the six Meegle vars the engine is off (`MeegleNotConfigured`) and events land `unsupported`
   (replayable).
-- Prod-changing steps (env-push, replay, merges) need the founder's go-ahead each time. Merge only with
-  `just merge <pr>`.
+- Prod-changing steps (env-push, replay) need the founder's go-ahead each time. Merges follow
+  `qualify-pr`: on green CI, only with `just merge <pr>`.
 
 ## 6. Resend (sender)
 
