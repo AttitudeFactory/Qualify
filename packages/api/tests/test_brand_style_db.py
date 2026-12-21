@@ -5,6 +5,7 @@ extended to the style's assets. Every test makes its own brands."""
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import Callable
@@ -12,6 +13,8 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.brand_system.render_gate import PieceReport
+from qualify_creative.brand_system.validator import VALIDATOR_VERSION, BrandContext
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import create_engine, func, select, text
@@ -29,6 +32,7 @@ pytestmark = pytest.mark.db
 
 TENANT_A = UUID("a0000000-0000-4000-8000-000025192165")
 TENANT_B = UUID("b0000000-0000-4000-8000-000025192165")
+_SAMPLE = Path(__file__).parents[2] / "creative/tests/fixtures/brand_style_compiled.library_v1.json"
 TABLES = (
     "brand_style_rounds",
     "brand_style_versions",
@@ -64,13 +68,79 @@ def brand() -> UUID:
 
 
 def _doc(image: str | None = None) -> dict:
-    face = {"family": "Poppins", "weight": 700}
+    """A real `ported_v0` document with its own name, optionally drawing one image."""
+    doc = json.loads(_SAMPLE.read_text("utf-8"))["document"]
+    doc["name"] = f"Estilo {uuid4().hex[:8]}"
+    if image:
+        doc["background"]["layers"] = [{"kind": "pattern_image", "image": image}]
+    return doc
+
+
+def _proposal() -> dict:
+    """A real `v1` proposal, as the AI writes one."""
+    face = {"family": "Archivo", "weight": 600}
     return {
-        "name": f"Estilo {uuid4()}",
-        "style_family": "festivo",
+        "id": "sample-navy",
+        "name": f"Azul {uuid4().hex[:8]}",
+        "style_family": "clásico cálido",
+        "rationale": "Un azul profundo que deja ver bien el pan y el precio.",
+        "colors": {
+            "background": "#0b1f3a",
+            "background_alt": "#10294a",
+            "surface": "#fff6e0",
+            "on_surface": "#0b1f3a",
+            "ink": "#ffffff",
+            "accent": "#ffd200",
+            "on_accent": "#1a1a1a",
+            "shadow": "#000000",
+            "pop": "#2b5c99",
+        },
         "typography": {"display": face, "body": face, "label": face},
-        "background": {"layers": [{"kind": "pattern_image", "image": image}] if image else []},
+        "background": {"variant": "rays"},
+        "components": {
+            "tag": {"variant": "tilted_block"},
+            "headline": {"variant": "two_tone_stacked"},
+            "price": {"variant": "flag"},
+            "stamp": {"variant": "circle_ring", "ink": "on_surface"},
+            "ticker": {"ink": "on_accent"},
+            "product_frame": {"variant": "disc"},
+        },
+        "tone": {
+            "voice": "Cercano y sencillo, como en el mostrador.",
+            "tags": {"product_hero": "Recién hecho", "story": "Ven a probar"},
+        },
+        "recipes": {
+            "product_hero": "product_hero.side",
+            "product_alt": "product_hero.center",
+            "story": "story.full_photo",
+        },
     }
+
+
+def _brand_context(doc: dict) -> BrandContext:
+    """Every image the document names counts as the brand's for the validator: whether it
+    still exists is what activating checks."""
+    images = {
+        layer["image"].removeprefix("asset://")
+        for layer in doc["background"].get("layers", [])
+        if isinstance(layer, dict) and layer.get("image")
+    }
+    return BrandContext(
+        business_name="Negocio",
+        product_names=[],
+        places=[],
+        has_second_price=False,
+        image_ids=images,
+    )
+
+
+def _render(doc: dict) -> brand_style.RenderGate:
+    pieces = list(doc["recipes"])
+    return brand_style.RenderGate(
+        doc_sha256=brand_style.doc_sha256(doc),
+        reports=[PieceReport(piece=p, price_drawn=True, smallest_text_scale=1) for p in pieces],
+        priced=dict.fromkeys(pieces, True),
+    )
 
 
 def _new(doc: dict) -> brand_style.NewStyleVersion:
@@ -78,17 +148,32 @@ def _new(doc: dict) -> brand_style.NewStyleVersion:
         origin="ported",
         schema_version="ported_v0",
         doc=doc,
+        brand=_brand_context(doc),
+        render=_render(doc),
         pipeline_version="test",
-        validator_version="brand-style-1",
-        gate_report={"reasons": []},
+    )
+
+
+def _ai(round_id: UUID | None, doc: dict, **extra: object) -> brand_style.NewStyleVersion:
+    return brand_style.NewStyleVersion(
+        origin="ai_proposal",
+        schema_version="v1",
+        library_version=1,
+        doc=doc,
+        brand=_brand_context(doc),
+        render=_render(doc),
+        pipeline_version="test",
+        round_id=round_id,
+        model_id="m",
+        prompt_version="p",
+        **extra,
     )
 
 
 def _save(brand_id: UUID, doc: dict | None = None, *, tenant: UUID = TENANT_A) -> UUID:
-    with tenant_session(tenant) as session:
-        return brand_style.save_version(
-            session, tenant_id=tenant, brand_id=brand_id, version=_new(doc or _doc())
-        )
+    return brand_style.save_version(
+        tenant_id=tenant, brand_id=brand_id, version=_new(doc or _doc())
+    )
 
 
 def _activate(
@@ -99,28 +184,24 @@ def _activate(
     key: str | None = None,
     tenant: UUID = TENANT_A,
 ) -> UUID:
-    with tenant_session(tenant) as session:
-        return brand_style.activate(
-            session,
-            tenant_id=tenant,
-            brand_id=brand_id,
-            version_id=version_id,
-            kind=kind,
-            request_key=key or str(uuid4()),
-            actor_user_id=None,
-        )
+    return brand_style.activate(
+        tenant_id=tenant,
+        brand_id=brand_id,
+        version_id=version_id,
+        kind=kind,
+        request_key=key or str(uuid4()),
+        actor_user_id=None,
+    )
 
 
 def _favorite(brand_id: UUID, version_id: UUID, on: bool = True) -> None:
-    with tenant_session(TENANT_A) as session:
-        brand_style.set_favorite(
-            session,
-            tenant_id=TENANT_A,
-            brand_id=brand_id,
-            version_id=version_id,
-            favorite=on,
-            user_id=None,
-        )
+    brand_style.set_favorite(
+        tenant_id=TENANT_A,
+        brand_id=brand_id,
+        version_id=version_id,
+        favorite=on,
+        user_id=None,
+    )
 
 
 def _log(brand_id: UUID) -> list[orm.BrandStyleActivation]:
@@ -277,10 +358,45 @@ def test_another_business_sees_and_touches_nothing(brand: UUID) -> None:
                 {"t": TENANT_A, "b": brand, "v": version},
             )
     with pytest.raises(IntegrityError):  # its own tenant_id, A's brand: the key refuses
-        with tenant_session(TENANT_B) as session:
-            brand_style.save_version(
-                session, tenant_id=TENANT_B, brand_id=brand, version=_new(_doc())
-            )
+        _save(brand, tenant=TENANT_B)
+
+
+def test_the_active_style_and_the_history_are_the_brand_s_alone(brand: UUID) -> None:
+    other, brand_b = _brand(TENANT_A), _brand(TENANT_B)
+    assert brand_style.active_style(tenant_id=TENANT_A, brand_id=brand) is None
+    first_doc, second_doc = _doc(), _doc()
+    first, second = _save(brand, first_doc), _save(brand, second_doc)
+    one, two = _activate(brand, first), _activate(brand, second)
+
+    active = brand_style.active_style(tenant_id=TENANT_A, brand_id=brand)
+    history = brand_style.style_history(tenant_id=TENANT_A, brand_id=brand)
+    assert [(h.activation_id, h.version_id, h.name, h.kind) for h in history] == [
+        (two, second, second_doc["name"], "choose"),
+        (one, first, first_doc["name"], "choose"),
+    ]
+    assert history[0].activated_at > history[1].activated_at
+    assert (active.version_id, active.doc, active.since) == (
+        second,
+        second_doc,
+        history[0].activated_at,
+    )
+    for tenant, asked in ((TENANT_A, other), (TENANT_B, brand), (TENANT_B, brand_b)):
+        assert brand_style.active_style(tenant_id=tenant, brand_id=asked) is None
+        assert brand_style.style_history(tenant_id=tenant, brand_id=asked) == ()
+
+
+def test_a_refused_style_leaves_no_row(brand: UUID) -> None:
+    doc = _doc()
+    version = _new(doc)
+    bad = brand_style.NewStyleVersion(**{**version.__dict__, "render": _render(_doc())})
+    with pytest.raises(brand_style.StyleRefused):
+        brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=bad)
+    assert _count("brand_style_versions", brand) == 0
+    stored = brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=version)
+    with tenant_session(TENANT_A) as session:
+        row = session.get(orm.BrandStyleVersion, stored)
+        assert row.validator_version == VALIDATOR_VERSION
+        assert row.gate_report["doc_sha256"] == row.doc_sha256
 
 
 def test_one_brand_cannot_use_another_brand_s_version(brand: UUID) -> None:
@@ -318,37 +434,16 @@ def test_the_same_document_is_one_version(brand: UUID) -> None:
         row = session.get(orm.BrandStyleVersion, first)
         assert (row.name, row.style_family, row.font_families) == (
             doc["name"],
-            "festivo",
-            ["Poppins"],
+            "clásico cálido",
+            ["Archivo", "Unbounded"],
         )
 
 
 def test_an_ai_proposal_needs_its_round_and_model(brand: UUID) -> None:
     round_id = _round(brand, str(uuid4()))
-    proposal = brand_style.NewStyleVersion(
-        origin="ai_proposal",
-        schema_version="v1",
-        library_version=1,
-        doc=_doc(),
-        pipeline_version="test",
-        validator_version="brand-style-1",
-        gate_report={},
-        round_id=round_id,
-        model_id="m",
-        prompt_version="p",
-    )
-    with tenant_session(TENANT_A) as session:
-        brand_style.save_version(session, tenant_id=TENANT_A, brand_id=brand, version=proposal)
+    brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=_ai(round_id, _proposal()))
     with pytest.raises(IntegrityError, match="ck_brand_style_versions_round"):
-        with tenant_session(TENANT_A) as session:
-            brand_style.save_version(
-                session,
-                tenant_id=TENANT_A,
-                brand_id=brand,
-                version=brand_style.NewStyleVersion(
-                    **{**proposal.__dict__, "doc": _doc(), "round_id": None}
-                ),
-            )
+        brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=_ai(None, _proposal()))
 
 
 def test_a_round_request_key_is_unique_per_business(brand: UUID) -> None:
@@ -502,8 +597,8 @@ def test_removing_a_photo_waits_for_an_activation_in_flight(brand: UUID) -> None
             outcome.append(exc)
 
     thread = threading.Thread(target=remove)
-    with tenant_session(TENANT_A) as session:
-        brand_style.activate(
+    with tenant_session(TENANT_A) as session:  # the activation, not yet committed
+        brand_style._activate(
             session,
             tenant_id=TENANT_A,
             brand_id=brand,
@@ -523,23 +618,13 @@ def test_deleting_a_brand_takes_its_style_with_it(brand: UUID) -> None:
     round_id = _round(brand, str(uuid4()))
     photo = _photo(brand)  # live, drawn by the active and by the favorite version
     first = _save(brand, _doc(f"asset://{photo}"))
+    proposal = _proposal()
+    proposal["background"] = {"variant": "pattern", "image": f"asset://{photo}"}
+    child = _ai(round_id, proposal, parent_version_id=first)
     child = brand_style.NewStyleVersion(
-        origin="ai_proposal",
-        schema_version="v1",
-        library_version=1,
-        doc=_doc(f"asset://{photo}"),
-        pipeline_version="test",
-        validator_version="brand-style-1",
-        gate_report={},
-        round_id=round_id,
-        parent_version_id=first,
-        model_id="m",
-        prompt_version="p",
+        **{**child.__dict__, "brand": _brand_context(_doc(f"asset://{photo}"))}
     )
-    with tenant_session(TENANT_A) as session:
-        second = brand_style.save_version(
-            session, tenant_id=TENANT_A, brand_id=brand, version=child
-        )
+    second = brand_style.save_version(tenant_id=TENANT_A, brand_id=brand, version=child)
     _activate(brand, first)
     _activate(brand, second)
     _favorite(brand, first)
