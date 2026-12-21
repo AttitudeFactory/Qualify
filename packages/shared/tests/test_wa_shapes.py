@@ -13,10 +13,12 @@ import pytest
 from pydantic import ValidationError
 
 from qualify_shared.social.wa_shapes import (
+    FIELD_FLOWS,
     FIELD_POLICIES,
     FIELD_TEMPLATE_QUALITY,
     FIELD_TEMPLATE_STATUS,
     SHAPE_VERSION,
+    WAFlowEvent,
     WAMessage,
     WAMessagesValue,
     WATemplateQualityUpdate,
@@ -324,3 +326,28 @@ def test_order_text_fields_take_any_type(
     assert (message.order.catalog_id, message.order.text) == ("123", None)
     (line,) = message.order.product_items
     assert (line.product_retailer_id, line.currency) == (expected_id, expected_currency)
+
+
+# --- flows webhook (m-25362557, doc-derived) ------------------------------------------
+
+
+def test_flow_status_change_doc_example_parses() -> None:
+    entry, change = _only_change(FIXTURES / "whatsapp_flows_status_throttled_doc.json")
+    assert (entry.id, change.field) == ("102290129340398", FIELD_FLOWS)
+    assert change.messages_value() is None
+    value = WAFlowEvent.model_validate(change.value)
+    assert (value.event, value.flow_id) == ("FLOW_STATUS_CHANGE", "1197715005513495")
+    assert (value.old_status, value.new_status) == ("PUBLISHED", "THROTTLED")
+    assert FIELD_POLICIES[FIELD_FLOWS]["provisional"] is True
+
+
+def test_flow_alert_doc_example_parses_and_an_integer_id_is_a_string() -> None:
+    _, change = _only_change(FIXTURES / "whatsapp_flows_client_error_rate_doc.json")
+    value = WAFlowEvent.model_validate(change.value)
+    assert (value.event, value.alert_state, value.threshold) == (
+        "CLIENT_ERROR_RATE",
+        "ACTIVATED",
+        5,
+    )
+    assert value.new_status is None
+    assert WAFlowEvent.model_validate({"event": "X", "flow_id": 12}).flow_id == "12"

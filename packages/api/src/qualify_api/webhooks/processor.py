@@ -455,6 +455,10 @@ def production_processor(*, worker_id: str) -> Processor:
         load_cart_products_for_phone,
         load_catalog_for_phone,
     )
+    from qualify_api.whatsapp.flow_status import (  # noqa: PLC0415
+        FLOW_STATUS_HANDLER_KEY,
+        production_flow_status_handler,
+    )
     from qualify_api.whatsapp.flows import load_order_flow_for_phone  # noqa: PLC0415
     from qualify_api.whatsapp.handler import (  # noqa: PLC0415
         WHATSAPP_MESSAGES_HANDLER_KEY,
@@ -512,6 +516,8 @@ def production_processor(*, worker_id: str) -> Processor:
             ),
             TEMPLATE_STATUS_HANDLER_KEY: template_handler,
             TEMPLATE_QUALITY_HANDLER_KEY: template_handler,
+            # m-25362557: `flows` — Meta throttles/blocks a Flow; the mirror's status follows.
+            FLOW_STATUS_HANDLER_KEY: production_flow_status_handler(),
             # QUA-226: an Instagram Direct message (`entry[].messaging[]`, mapped by the
             # envelope to `instagram:messages`) → the Conversaciones inbox, by `mid`.
             INSTAGRAM_MESSAGES_HANDLER_KEY: instagram_messages_handler(

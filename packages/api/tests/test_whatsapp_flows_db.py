@@ -22,6 +22,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
+from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
     FlowRecord,
     PostgresFlowRepository,
@@ -153,10 +154,23 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_app", "UPDATE"),
         ("qualify_admin", "SELECT"),
     }
-    # Every column privilege is the expansion of a table-level one, except 0198's.
+    # Every column privilege is the expansion of a table-level one, except the worker's
+    # order-Flow read (0198) and status path (0199).
     assert {row for row in column_level if row[:2] not in table_level} == {
-        ("qualify_webhook_worker", "SELECT", c)
-        for c in ("id", "tenant_id", "waba_id", "meta_flow_id", "status", "updated_at")
+        *(
+            ("qualify_webhook_worker", "SELECT", column)
+            for column in (
+                "id",
+                "tenant_id",
+                "waba_id",
+                "meta_flow_id",
+                "status",
+                "updated_at",
+                "json_version",
+            )
+        ),
+        ("qualify_webhook_worker", "UPDATE", "status"),
+        ("qualify_webhook_worker", "UPDATE", "updated_at"),
     }
 
 
@@ -391,6 +405,37 @@ def test_the_checks_refuse_what_they_name(seeded, overrides: dict, constraint: s
         repo.save(_flow(TENANT, seeded["waba_a"], **overrides))
     assert isinstance(exc.value.orig, CheckViolation)
     assert constraint in str(exc.value.orig)
+
+
+def test_worker_sees_and_moves_only_the_status_path(engines) -> None:
+    worker = engines["worker"]
+    assert _attempt(worker, "SELECT id, status, json_version FROM whatsapp_flows LIMIT 1") == "ok"
+    assert _attempt(worker, "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(worker, "SELECT flow_json FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(worker, _INSERT) == "denied"
+    assert _attempt(worker, "UPDATE whatsapp_flows SET name = 'x' WHERE false") == "denied"
+
+
+def test_worker_transition_is_guarded_and_idempotent(seeded) -> None:
+    status_repo = PostgresFlowStatusRepository()
+    flow = repo.save(_flow(TENANT, seeded["waba_a"], json_version="7.3", flow_json=_FLOW_JSON))
+    repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    keys = {"tenant_id": TENANT, "waba_id": seeded["waba_a"], "meta_flow_id": flow.meta_flow_id}
+
+    assert status_repo.transition(**keys, new_status="THROTTLED") is True
+    assert status_repo.transition(**keys, new_status="THROTTLED") is False  # replay
+    assert status_repo.transition(**keys, new_status="DRAFT") is False  # never back to DRAFT
+    assert repo.get(tenant_id=TENANT, flow_id=flow.id).status == "THROTTLED"
+    # Another tenant's resolution never reaches the row.
+    assert status_repo.transition(**{**keys, "tenant_id": OTHER_TENANT}, new_status="BLOCKED") is (
+        False
+    )
+    # A draft without JSON is left alone instead of tripping the 0196 CHECK.
+    draft = repo.save(_flow(TENANT, seeded["waba_a"]))
+    assert (
+        status_repo.transition(**{**keys, "meta_flow_id": draft.meta_flow_id}, new_status="BLOCKED")
+        is False
+    )
 
 
 def test_set_status_without_json_is_refused_by_the_check(seeded) -> None:
