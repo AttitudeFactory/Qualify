@@ -379,6 +379,32 @@ async def test_a_chat_created_empty_for_a_campaign_still_gets_the_welcome() -> N
     assert [_welcomed(row) for row in repo.outbox] == [True]
 
 
+async def test_the_first_message_is_judged_under_the_chat_lock() -> None:
+    """m-25362558: two first messages of one chat handled at once cannot both be «first»:
+    the decision is taken after the lock (the other one waits there, then sees this one)."""
+    order: list[str] = []
+
+    class Spy(MemoryWhatsAppInboxRepository):
+        def lock_thread(self, thread_id: UUID) -> None:
+            order.append("lock")
+            super().lock_thread(thread_id)
+
+        def insert_inbound_message(self, **kwargs: Any) -> bool:
+            order.append("insert")
+            return super().insert_inbound_message(**kwargs)
+
+        def is_first_inbound(self, *, thread_id: UUID, external_message_id: str) -> bool:
+            order.append("first")
+            return super().is_first_inbound(
+                thread_id=thread_id, external_message_id=external_message_id
+            )
+
+    repo = Spy()
+    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+    await handle(_event(_value(_text_message("Hola", "wamid.1"))))
+    assert order == ["lock", "insert", "first"]
+
+
 async def test_an_existing_customer_never_gets_a_second_welcome() -> None:
     repo = MemoryWhatsAppInboxRepository()
     handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))

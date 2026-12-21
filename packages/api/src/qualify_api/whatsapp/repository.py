@@ -82,10 +82,7 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 @dataclass(frozen=True)
 class ThreadUpsert:
     thread_id: UUID
-    created: bool  # True = this call inserted the thread
-    # m-25362558: True = the chat had never had an inbound message before this one — also
-    # a chat created empty for a Flow-button campaign send. Drives the menu's welcome.
-    first_inbound: bool = False
+    created: bool  # True = this call inserted the thread (the first message ever)
 
 
 @dataclass(frozen=True)
@@ -120,6 +117,14 @@ class WhatsAppInboxRepository(Protocol):
     def upsert_thread(
         self, *, tenant_id: UUID, connection_id: UUID, wa_id: str, inbound_at: datetime
     ) -> ThreadUpsert: ...
+
+    def is_first_inbound(self, *, thread_id: UUID, external_message_id: str) -> bool:
+        """m-25362558: no inbound message in this chat but this one. Call it UNDER
+        `lock_thread`, after the insert: a concurrent first message of the same chat
+        waits on the lock and then sees this one, so only one of them is «first» — also
+        in a chat created empty for a Flow-button campaign send (`created` is False there).
+        """
+        ...
 
     def insert_inbound_message(
         self,
@@ -218,10 +223,6 @@ def _check_kind(kind: str) -> None:
 # INSERT from the DO UPDATE branch without a second round trip.
 _UPSERT_THREAD = text(
     """
-    WITH prev AS (
-        SELECT last_inbound_at FROM threads
-         WHERE connection_id = :connection_id AND channel = :channel
-           AND external_thread_id = :wa_id)
     INSERT INTO threads (id, tenant_id, connection_id, channel, external_thread_id, status,
                          last_message_at, last_inbound_at)
     VALUES (:id, :tenant_id, :connection_id, :channel, :wa_id, :open, :at, :at)
@@ -229,9 +230,7 @@ _UPSERT_THREAD = text(
        SET status = :open,
            last_inbound_at = GREATEST(threads.last_inbound_at, EXCLUDED.last_inbound_at),
            last_message_at = GREATEST(threads.last_message_at, EXCLUDED.last_message_at)
-    RETURNING id, (xmax = 0) AS created,
-              NOT EXISTS (SELECT 1 FROM prev WHERE prev.last_inbound_at IS NOT NULL)
-                  AS first_inbound
+    RETURNING id, (xmax = 0) AS created
     """
 )
 
@@ -321,6 +320,15 @@ LOCK_TIMEOUT_MS = 5_000
 # can never block or reveal another conversation, let alone another tenant's. `NO KEY`
 # so the FK checks of other writers (`messages`, `whatsapp_outbox` rows of this thread)
 # are not blocked; two handlers of the same thread still exclude each other.
+_FIRST_INBOUND = text(
+    """
+    SELECT NOT EXISTS (
+        SELECT 1 FROM messages
+         WHERE thread_id = :thread_id AND direction = 'inbound'
+           AND external_message_id <> :wamid)
+    """
+)
+
 _LOCK_THREAD = text(
     """
     SELECT id FROM threads WHERE id = :thread_id FOR NO KEY UPDATE
@@ -412,9 +420,15 @@ class PostgresWhatsAppInboxRepository:
                     "at": inbound_at,
                 },
             ).one()
-        return ThreadUpsert(
-            thread_id=row.id, created=bool(row.created), first_inbound=bool(row.first_inbound)
-        )
+        return ThreadUpsert(thread_id=row.id, created=bool(row.created))
+
+    def is_first_inbound(self, *, thread_id: UUID, external_message_id: str) -> bool:
+        with self._session() as session:
+            return bool(
+                session.execute(
+                    _FIRST_INBOUND, {"thread_id": thread_id, "wamid": external_message_id}
+                ).scalar_one()
+            )
 
     def insert_inbound_message(
         self,
@@ -594,6 +608,7 @@ class MemoryWhatsAppInboxRepository:
         self.states: dict[UUID, tuple[UUID, StoredThreadState]] = {}
         self.outbox: list[dict[str, Any]] = []
         self.locked_threads: list[UUID] = []
+        self.first_checks: list[UUID] = []  # m-25362558: threads `is_first_inbound` judged
 
     @contextmanager
     def transaction(self) -> Iterator[MemoryWhatsAppInboxRepository]:
@@ -626,12 +641,20 @@ class MemoryWhatsAppInboxRepository:
                 "last_inbound_at": inbound_at,
             }
             self.threads[key] = row
-            return ThreadUpsert(thread_id=row["id"], created=True, first_inbound=True)
-        first = row["last_inbound_at"] is None
+            return ThreadUpsert(thread_id=row["id"], created=True)
         row["status"] = THREAD_OPEN
         row["last_inbound_at"] = _later(row["last_inbound_at"], inbound_at)
         row["last_message_at"] = _later(row["last_message_at"], inbound_at)
-        return ThreadUpsert(thread_id=row["id"], created=False, first_inbound=first)
+        return ThreadUpsert(thread_id=row["id"], created=False)
+
+    def is_first_inbound(self, *, thread_id: UUID, external_message_id: str) -> bool:
+        self.first_checks.append(thread_id)
+        return not any(
+            m["thread_id"] == thread_id
+            and m["direction"] == DIRECTION_INBOUND
+            and m["external_message_id"] != external_message_id
+            for m in self.messages.values()
+        )
 
     def insert_inbound_message(
         self,

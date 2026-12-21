@@ -816,12 +816,22 @@ def test_bind_flow_thread_is_the_chat_the_inbound_webhook_upserts(seeded) -> Non
         wa_id=wa_id,
         inbound_at=datetime.now(UTC),
     )
-    # Created empty: the customer's first message is still a first one (the welcome).
-    assert (inbound.thread_id, inbound.created, inbound.first_inbound) == (first, False, True)
-    again = PostgresWhatsAppInboxRepository().upsert_thread(
-        tenant_id=TENANT,
-        connection_id=seeded["connection"],
-        wa_id=wa_id,
-        inbound_at=datetime.now(UTC),
-    )
-    assert again.first_inbound is False
+    assert (inbound.thread_id, inbound.created) == (first, False)
+    # Created empty: the customer's first message is still a first one (the welcome);
+    # a second inbound is not.
+    inbox = PostgresWhatsAppInboxRepository()
+    for wamid, expected in ((f"wamid.a{uuid4().hex}", True), (f"wamid.b{uuid4().hex}", False)):
+        with inbox.transaction() as tx:
+            tx.lock_thread(first)
+            assert tx.insert_inbound_message(
+                tenant_id=TENANT,
+                thread_id=first,
+                connection_id=seeded["connection"],
+                external_message_id=wamid,
+                author_external_id=wa_id,
+                author_username=None,
+                text="Hola",
+                posted_at=datetime.now(UTC),
+                shape_version="test",
+            )
+            assert tx.is_first_inbound(thread_id=first, external_message_id=wamid) is expected
