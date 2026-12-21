@@ -45,8 +45,9 @@ read their canonical role skill and its required skills; native adapters point t
 - Read each diff; send problems back to the same subagent with the client's follow-up tool.
 - Cross-area seams (a service and the screen that calls it): give `lector` both diffs and ask it
   to find mismatches.
-- Run `just ci-lint`, `just ci-test` (and `just test-db` if SQL changed) **through a subagent**
-  that returns only the verdict and failing lines.
+- Run `just ci-lint` and the tests of the changed paths (and `just test-db` if SQL changed)
+  **through a subagent** that returns only the verdict and failing lines; the full suite is the
+  PR's CI `test` job.
 - Open the PR per `qualify-pr`; merge and deploy are the main thread's, per `qualify-pr` and
   `qualify-prod-ops`. Never publish or send for real.
 - Synthesis: PR link(s), what was built and tested, what the founder must do before merging,
