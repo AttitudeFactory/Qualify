@@ -19,8 +19,9 @@ card's state). Empty = not used yet.
   shows it, «Quitar» lets it go (`creative.media_refs.holders`).
 
 NOT covered: the generator's «Elegir de tu Galería» (`Qualify/gen_gallery_pick_provider.py`)
-COPIES the medium to `t/{tenant}/uploads/gallery/<new>` and keeps no medium id, so a Clip or
-part that took a medium that way is not found. Removed parts (`part_removed_at`) do not count.
+COPIES the medium to `t/{tenant}/uploads/gallery/{medium id}/<new>` (since m-25017286; older
+copies have no id): only a «Usar mi foto» piece references it, so a Clip or part that took a
+medium that way is not found. Removed parts (`part_removed_at`) do not count.
 
 A part (a Clip's AI part, a part of a video by parts) counts for its parent piece.
 
