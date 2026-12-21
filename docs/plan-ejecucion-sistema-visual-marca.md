@@ -172,13 +172,25 @@ No está en `main`: vive en `spike/m-25042530-sistema-visual-marca`, que choca c
 que le tocan**, revisando que no lleven nombres de negocios ni archivos de clientes.
 m-25042530 se cierra cuando lo útil esté copiado.
 
+## Decisiones tomadas el 2026-12-21
+
+| Tema | Decisión del fundador |
+|---|---|
+| Precio en la imagen (m-25042541) | Se imprime el precio que el dueño escribió al crear. Un carrusel solo con fotos propias o videos sale sin precio en la imagen, por ahora. |
+| «Usar mi foto» (m-25017286) | No gasta creaciones (ADR 49 #12) y queda sin tope diario por ahora. Se acepta el bloqueo por disparadores con llaves en `CASCADE`, en vez del `RESTRICT` del ADR 49. |
+| Tablas del estilo (m-25192165) | Firmada la enmienda del ADR 52 §2.4. El aviso «Escríbenos y te ayudamos a cambiarla» queda mientras no exista la pantalla. |
+| Fuentes (m-25042547) | Paquetes `@fontsource/*`; descarga autorizada. |
+| «Cambiar textos» (m-25017288) | El precio no se cambia ahí. |
+| Logo (m-25195038) | El comportamiento del PR queda así; una foto que no es logo no aporta colores. |
+| Estilo portado (m-25042546) | Eximido de la regla de contraste; la regla estricta sigue para lo que proponga la IA. |
+| Archivos del cliente | No entran al repositorio; la regresión con archivos reales se corre en local. |
+
 ## Decisiones pendientes
 
 | Cuándo | Decisión | Recomendación |
 |---|---|---|
 | Antes de fusionar m-25042551 | Interruptor para lo que el cliente ve o gasta | Sí, `QUALIFY_BRAND_STYLE` apagado |
-| Antes de m-25042547 (c) | ¿El Bianki portado es «publicable»? | Verlo lado a lado |
-| Antes de m-25042547 (c) | ¿Logo, fotos, fuentes y `system.json` de Bianki pueden entrar al repo, que es público? | No; la regresión de Bianki se corre en local |
+| Antes de m-25042547 (c) | Ver el Bianki portado lado a lado | Mirarlo antes de cargarlo |
 | Antes de cada medición | Topes y datos: m-25192168 (US$1), m-25195545 (US$2), m-25042550, m-25042555, m-25017287 | Uno a uno |
 | Antes de m-25195544 | ¿Se guarda un segundo precio por producto, como lo escriba el dueño? | Sí, campo opcional, después |
 | Antes de las pantallas | Nombre para el cliente de «estilo» | Lo propone UX y se confirma al ver la pantalla |

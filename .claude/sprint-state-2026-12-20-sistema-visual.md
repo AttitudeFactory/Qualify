@@ -35,35 +35,17 @@ Ampliado después: #981 «Usar mi foto» · #982 tablas · #983 cambiar texto. L
 orden, en local, pasan las pruebas (con y sin base de datos), las migraciones de ida y vuelta y el
 render; solo fallan las 2 de video que ya fallan en `main`.
 
-## Preguntas para el fundador (mañana)
-- m-25192165 (#982): confirmar la enmienda del ADR 52 §2.4 (sin conciliador, disparador en vez de
-  RESTRICT) y el texto «Escríbenos y te ayudamos a cambiarla.»
-- Orden para fusionar: #972 → #979 → #981 → #973 → #982 → #978 → #983 → #976 (simulado sin
-  conflictos de texto; cada fusión despliega a producción).
-- m-25017288 (#983): el precio no se puede corregir desde «Cambiar textos»; ¿republicar una
-  publicación editada gasta creación?
-- m-25017286 (#981): confirmar que «Usar mi foto» no gasta creaciones (ADR 49 #12; el ticket pedía
-  avisarte), decidir un tope diario por negocio y aceptar CASCADE en vez de RESTRICT.
+## Decisiones del fundador (2026-12-21, una por una)
+La tabla está en el plan, sección «Decisiones tomadas el 2026-12-21». Ya aplicado: frase del
+ticket m-25195038 corregida y comentario en m-25042546. En curso: fuentes en #978 y marca de
+firma del ADR 52 en #982.
+
+## Menores, sin preguntar todavía
+- Orden para fusionar: #972 → #979 → #981 → #973 → #982 → #978 → #983 → #976. Cada fusión
+  despliega a producción y pide su sí.
 - m-25042541: si no queda ninguna diapositiva por hacer, el botón sigue diciendo «Crear las que
-  faltan» (falta texto); un precio que no se entiende («2x1») no se imprime y el aviso no lo dice;
-  un carrusel cuyo único cuadro generado es el último sale sin precio.
-- m-25042547: **las fuentes no están empaquetadas** (44 familias, 197 pesos, ~6–10 MB). Hay que
-  elegir origen y autorizar la descarga: repo `google/fonts` + conversor, o paquetes
-  `@fontsource/*` (dependencias nuevas). Sin eso `brand_still` no dibuja en producción.
-- m-25042541 (decidido por nosotros, confirmar): si el dueño cambia «Precio» al crear, la imagen
-  imprime ese precio nuevo, el mismo del texto.
-- m-25042541: un carrusel solo con fotos propias o videos sale sin precio en la imagen. ¿Vale?
+  faltan»; un precio que no se entiende («2x1») no se imprime y el aviso no lo dice; un carrusel
+  cuyo único cuadro generado es el último sale sin precio.
 - m-25042544: una etiqueta con parte del nombre («Espiga Dorada» para «Panadería La Espiga
-  Dorada») hoy se acepta. ¿Se rechaza también?
-- **El estilo actual de Bianki no pasa el validador de contraste** (antes de m-25042546): acento
-  sobre rojo 3,39 (pide 4,5), crema sobre el tono claro 3,65 (4,5), titular de acento 2,67 (3).
-  Opciones: eximir los estilos portados, cambiar sus colores o contar menos pares. Hoy: regla
-  estricta.
-- m-25195038: el ticket dice que una foto que no es logo «se puede usar para colores si el dueño
-  acepta»; contradice tu decisión de no sacar colores de ella. Se construye según tu decisión;
-  falta borrar esa frase del ticket.
-- m-25195038: ¿un chequeo automático de «parece un logo»? (pediría medirlo con 20 perfiles). Se
-  construye sin él: decide el «Sí, es mi logo» del dueño.
-- m-25195038: cambia lo que hoy hace la app (hoy da la foto por aceptada). Mirarlo al aprobar.
-- ¿El Bianki portado es «publicable»?
-- ¿Logo, fotos, fuentes y `system.json` de Bianki pueden entrar al repo público? (recomendación: no)
+  Dorada») hoy se acepta.
+- m-25195038: sin chequeo automático de «parece un logo» (pediría medirlo con 20 perfiles).
