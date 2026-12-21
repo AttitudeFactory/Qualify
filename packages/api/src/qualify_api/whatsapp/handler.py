@@ -160,7 +160,7 @@ sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read
 only when a step sends the form) with a `flow_token` signed for this tenant, that Flow and
 this thread — exactly what the completion branch above verifies. With no sendable Flow
 (deprecated or blocked since the menu was published) or no signing secret, the customer is
-told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`_handoff`, reason
+told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason
 `FLOW_UNAVAILABLE_REASON`, automation paused) — never a silent step.
 
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
