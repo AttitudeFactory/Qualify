@@ -271,6 +271,96 @@ def test_the_baseline_shares_the_meter_and_stops_at_the_same_ceiling(runner: Any
     assert tight.spent <= tight.max_usd
 
 
+def _failing_factory(calls: list[Any], *, beta: bool) -> Any:
+    """A fake client that "bills" and then raises, with no usage row left behind."""
+
+    def create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        raise RuntimeError("connection reset after the model answered")
+
+    messages = SimpleNamespace(create=create)
+    return lambda api_key: SimpleNamespace(
+        **({"beta": SimpleNamespace(messages=messages)} if beta else {"messages": messages})
+    )
+
+
+def test_a_failed_baseline_call_books_its_worst_case_and_the_next_is_refused(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "caption")
+    request, _, full = runner.baseline_request(case, data)
+    worst = runner.request_worst_usd(request, len(full))
+    calls: list[Any] = []
+    spend = runner.Spend(worst * 2 - Decimal("0.000001"))  # room for one worst case, not two
+    row = runner.baseline_case(
+        case, data, spend, api_key="k", client_factory=_failing_factory(calls, beta=True)
+    )
+    assert row["outcome"] == "error:RuntimeError" and row["unfiltered_failure"] is None
+    assert len(calls) == 1 and spend.spent == worst and spend.assumed_calls == 1
+    assert not spend.allows(worst)
+
+
+def test_a_failed_haiku_call_books_the_worst_case_and_the_next_is_refused(runner: Any) -> None:
+    data = runner.load_cases()
+    calls: list[Any] = []
+    spend = runner.Spend(ct.TEXT_MAX_USD * 2 - Decimal("0.000001"))
+    row = runner.haiku_case(
+        data["cases"][0], data, spend, client_factory=_failing_factory(calls, beta=False)
+    )
+    assert row["outcome"] == ct.TEXT_SUGGESTION_UNAVAILABLE and len(calls) == 1
+    assert spend.spent == ct.TEXT_MAX_USD and Decimal(row["cost_usd"]) == ct.TEXT_MAX_USD
+    assert not spend.allows(ct.TEXT_MAX_USD)
+    # and through the whole run: the first failure leaves no room, so the run stops there
+    again = runner.Spend(ct.TEXT_MAX_USD * 2 - Decimal("0.000001"))
+    result = runner.live_all(data, again, haiku_client=_failing_factory([], beta=False))
+    assert len(result["rows"]) == 1 and result["stopped"]["kind"] == "haiku"
+    assert again.spent <= again.max_usd
+
+
+def test_the_baseline_worst_case_prices_the_schema_and_the_repair_turn(runner: Any) -> None:
+    one_turn = claude_tools.worst_turn_usd(
+        runner.BASELINE_WORST_MODEL, 1000 // 2 + 200, runner.BASELINE_MAX_TOKENS
+    )
+    repair = claude_tools.worst_turn_usd(
+        runner.BASELINE_WORST_MODEL,
+        1000 // 2 + 200 + runner.BASELINE_MAX_TOKENS + 150,
+        runner.BASELINE_MAX_TOKENS,
+    )
+    assert runner.baseline_worst_usd(1000) == (one_turn + repair).quantize(Decimal("0.000001"))
+    assert runner.baseline_worst_usd(1000, 600) > runner.baseline_worst_usd(1000)
+
+
+def test_the_baseline_client_never_retries(runner: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    class FakeAnthropic:
+        def __init__(self, **kwargs: Any) -> None:
+            seen.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=FakeAnthropic))
+    runner.no_retry_client("k")
+    assert seen == {"api_key": "k", "max_retries": 0}
+
+
+def test_a_stop_before_a_real_case_still_writes_both_files_without_its_id(
+    runner: Any, tmp_path: Path
+) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    fixed = [c for c in data["cases"] if runner.origin_of(c) == "fixed"]
+    # each fake call bills 0.00019: the ceiling fits every made-up case and stops right
+    # before the first real one (its worst case no longer fits)
+    spend = runner.Spend(ct.TEXT_MAX_USD + Decimal("0.00019") * len(fixed) - Decimal("0.000001"))
+    result = runner.live_all(data, spend, haiku_client=haiku_factory())
+    assert result["stopped"]["before_case"] == "real-caption-01"
+    out = tmp_path / "out"
+    runner.write_outputs(result, data, out)
+    fixed_text = (out / "results_fixed.json").read_text(encoding="utf-8")
+    assert "real-" not in fixed_text and "before_case" not in fixed_text
+    assert json.loads(fixed_text)["stopped"]["kind"] == "haiku"
+    real = json.loads((out / "private" / "results_real.json").read_text(encoding="utf-8"))
+    assert real["stopped"]["before_case"] == "real-caption-01"
+    assert "real-" not in json.dumps(runner.summary_of(result, data))
+
+
 def test_the_baseline_is_split_between_made_up_and_real_captions(runner: Any) -> None:
     fixed = [f"f{i}" for i in range(8)]
     real = [f"r{i}" for i in range(12)]

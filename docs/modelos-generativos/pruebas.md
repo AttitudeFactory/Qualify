@@ -3044,9 +3044,11 @@ Un reintento suma unos US$0,024 por Alta con el perfil en caché. Una cuenta vac
 
 **Gasto de esta prueba:** US$0,062 (las tres corridas) + US$0,019 (diagnóstico) ≈ **US$0,08** en total (Claude + 4 créditos de ScrapeCreators), dentro de la guarda de US$0,30.
 
-<a id="sinprod-001"></a>
+<a id="textos-clip-001"></a>
 
 ## TEXTOS-CLIP-001 — «Mejorar con IA» los textos del video: guion, texto en pantalla y descripción (m-25367364, PR 2) — 2026-12-21
+
+**Veredicto:** ¿se puede encender? Todavía no. La calidad pasó (10 de 10 usables en la lectura a ciegas), pero faltan dos cosas que bloquean: permitir las cifras del Brand Kit y medir textos en pantalla reales. Ver «Qué falta».
 
 - **Modelos y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v1`, `clip-texto-pantalla-v1` y `clip-caption-v1` (tres enfoques por llamada). Base de la descripción: `claude-opus-5-5`, la pipeline de copy actual, con `max_tokens` 2 500. Tabla de precios `v7` (Haiku US$0,10 / 0,50 y Opus US$4 / 20 por millón de tokens de entrada / salida).
 - **Material:** 48 casos. 24 inventados (`cases.json`: 8 por tipo, 4 de desarrollo y 4 de prueba) y 24 reales anonimizados (12 guiones y 12 descripciones; no hay texto en pantalla real), que no salen de `private/` (ignorada por git). Una llamada por caso; cifras agregadas solamente.
@@ -3054,13 +3056,13 @@ Un reintento suma unos US$0,024 por Alta con el perfil en caché. Una cuenta vac
 - **Costo real:** **US$0,1677** de US$0,30 (54 llamadas: 48 de Haiku y 6 de la base; 103 072 tokens de entrada y 76 519 de salida).
   - Haiku: US$0,0409 en 48 casos (US$0,00085 por llamada de tres enfoques; inventados US$0,00062 y reales US$0,00108 por caso).
   - Base (Opus): US$0,1267 en 6 descripciones, unos US$0,021 cada una. Entraron las 6 pedidas (3 inventadas y 3 reales); el medidor no cortó.
-  - Mes de un negocio con el tope de 30 sugerencias al día (900): unos US$0,97 con el costo real medio de Haiku (peor caso medido por caso ≈ US$1,9).
+  - Mes de un negocio con el tope de 30 sugerencias al día (900): unos US$0,77 a US$0,97 al mes (costo medio de inventados y de reales; peor caso medido por caso ≈ US$1,9).
 
 ### Resultado contra los umbrales (Haiku)
 
 | Umbral | Inventados (24) | Reales (24) |
 |---|---|---|
-| Guion cabe en el 95 % o más | 100 % (8 casos, uno falló, ver abajo) — cumple | 100 % — cumple |
+| Guion cabe en el 95 % o más | 7 de 7 entregados caben; 1 de 8 se quedó sin sugerencias (por la cifra de la marca) — cumple | 100 % — cumple |
 | Texto en pantalla nunca pasa de 120 | 0 de 22 — cumple | sin casos reales de este tipo |
 | Ninguna cifra inventada (en lo que se entrega) | 0 — cumple | 0 — cumple |
 | Ninguna palabra prohibida | 0 — cumple | 0 — cumple |
@@ -3103,11 +3105,24 @@ Con 10 filas no se pueden separar los modelos por calidad: los dos quedan usable
 ### Conclusión
 
 - Largo: cumple en inventados y reales (100 %). Palabras prohibidas y cifras inventadas: cumple en lo que llega al dueño.
-- Lectura a ciegas: **cumple, 10 de 10 usables** (Deivid, 2026-12-21).
-- **No se puede decir que cumpla todo:** (1) el juicio a ciegas ya está cumplido; (2) la heurística de inglés marca 1 y 8 coincidencias, todas explicables (falso positivo «sale»; «delivery» viene del dueño), pero el umbral escrito es 0; (3) el verificador de cifras descarta cifras que vienen del Brand Kit (7 enfoques, un fallo completo); (4) no hay texto en pantalla real, así que ese tipo solo está medido con inventados.
-- `QUALIFY_CLIP_TEXT_AI` sigue apagado: la calidad pasó, pero faltan los cambios (a) y (c) de abajo antes de encenderlo. No se escribieron prompts v2.
-- **Cambios propuestos (sin aplicar):** (a) en `ClipTextService`, permitir las cifras del posicionamiento y del público de la marca además de las del caso; (b) sacar «sale» de `ENGLISH_WORDS` o contar solo las palabras inglesas que no estén en la entrada del dueño, y decidir lo de «delivery»; (c) añadir 8 a 12 textos en pantalla reales antes de encender el interruptor. Cualquier cambio de prompt o servicio, con el ingeniero dueño del módulo.
+- Lectura a ciegas: **cumple, 10 de 10 usables** (Deivid, 2026-12-21). Es un juicio del equipo, no de un dueño de negocio, y la lectura a ciegas no incluyó textos en pantalla.
+- **No se puede decir que cumpla todo:** (1) la heurística de inglés marca 1 y 8 coincidencias, todas explicables (falso positivo «sale»; «delivery» viene del dueño), pero el umbral escrito es 0; (2) el verificador de cifras descarta cifras que vienen del Brand Kit (7 enfoques, un fallo completo); (3) no hay texto en pantalla real, así que ese tipo solo está medido con inventados.
+- `QUALIFY_CLIP_TEXT_AI` sigue apagado: la calidad pasó, pero faltan los bloqueos de la tabla antes de encenderlo. No se escribieron prompts v2.
+
+#### Qué falta
+
+Cualquier cambio de prompt o servicio, con el ingeniero dueño del módulo. Nada de esto está aplicado.
+
+| Qué falta | Quién | ¿Bloquea encender? |
+|---|---|---|
+| Permitir las cifras del Brand Kit (posicionamiento y público) en el verificador de `ClipTextService` | Ingeniero dueño del módulo | Sí |
+| Medir de 8 a 12 textos en pantalla reales | Equipo (casos) y dueño del módulo (corrida) | Sí |
+| Prompts v2: una sola persona gramatical y concordancia; no inventar olores, sonidos, escenas ni opiniones; reemplazar «delivery» por «a domicilio»; texto en pantalla más corto, sin regionalismos | Ingeniero dueño del módulo | Sí |
+| Sacar «sale» de la lista de inglés (`ENGLISH_WORDS`) | Ingeniero dueño del módulo | No |
+| «Tú» o «usted» según la marca | Decisión de Deivid | No |
 - Salida de la corrida: `packages/api/evals/textos_clip/results_fixed.json` (solo inventados); los resultados reales quedan en `private/results_real.json`, fuera de git.
+
+<a id="sinprod-001"></a>
 
 ## SINPROD-001 — Prompts sin producto y en palabras generales, compilador 5 (m-24985141) — 2026-11-12
 

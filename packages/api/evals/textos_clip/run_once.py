@@ -331,6 +331,7 @@ class Spend:
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
+        self.assumed_calls = 0
 
     def allows(self, worst_usd: Decimal) -> bool:
         return self.spent + worst_usd <= self.max_usd
@@ -360,12 +361,21 @@ class Spend:
         self.output_tokens += output_tokens
         return cost
 
+    def add_worst(self, worst_usd: Decimal) -> Decimal:
+        """A call that failed or left no usage row may have billed: book the worst case the
+        meter authorized before it, so the ceiling stays intact (an overcount, never a miss)."""
+        self.spent += worst_usd
+        self.calls += 1
+        self.assumed_calls += 1
+        return worst_usd
+
     def report(self) -> dict[str, Any]:
         used = {ct.TEXT_MODEL.model_id, BASELINE_MODEL, BASELINE_WORST_MODEL}
         return {
             "max_usd": str(self.max_usd),
             "spent_usd": str(self.spent),
             "calls": self.calls,
+            "assumed_worst_case_calls": self.assumed_calls,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
             "pricing_table_version": claude_tools.PRICING_TABLE_VERSION,
@@ -373,15 +383,36 @@ class Spend:
         }
 
 
-def baseline_worst_usd(prompt_chars: int) -> Decimal:
-    """The worst case of ONE baseline caption: the prompt at two characters a token (Spanish
-    runs nearer three and a half), the whole `BASELINE_MAX_TOKENS` as output, the adapter's
-    repair turn included (a second full turn), at the baseline model's price."""
-    price_in, price_out = claude_tools.PRICES[BASELINE_WORST_MODEL]
-    per_turn = (prompt_chars // 2 + 200) * price_in + BASELINE_MAX_TOKENS * price_out
-    return (Decimal(str(per_turn)) * BASELINE_WORST_TURNS / Decimal(1_000_000)).quantize(
-        Decimal("0.000001")
-    )
+def baseline_worst_usd(prompt_chars: int, schema_chars: int = 0) -> Decimal:
+    """The worst case of ONE baseline caption, at the baseline model's price through
+    `claude_tools.worst_turn_usd` (every input token as a cache WRITE, the whole
+    `BASELINE_MAX_TOKENS` as output). The input bound is the prompt and the JSON schema of
+    `output_config.format` at two characters a token (Spanish runs nearer three and a half)
+    plus 200; each repair turn the adapter may add carries the earlier answer
+    (`BASELINE_MAX_TOKENS`) and its instruction (~150 tokens) on top."""
+    tokens = (prompt_chars + schema_chars) // 2 + 200
+    total = Decimal(0)
+    for turn in range(BASELINE_WORST_TURNS):
+        turn_tokens = tokens + turn * (BASELINE_MAX_TOKENS + 150)
+        worst = claude_tools.worst_turn_usd(BASELINE_WORST_MODEL, turn_tokens, BASELINE_MAX_TOKENS)
+        if worst is None:
+            raise ValueError(f"{BASELINE_WORST_MODEL} has no price: the meter refuses to guess")
+        total += worst
+    return total.quantize(Decimal("0.000001"))
+
+
+def request_worst_usd(request: GenerationRequest, prompt_chars: int) -> Decimal:
+    """`baseline_worst_usd` of a built request: its prompt and its structured-output schema."""
+    schema = copy_adapter.strict_schema(request.output_schema or {})
+    return baseline_worst_usd(prompt_chars, len(json.dumps(schema)))
+
+
+def no_retry_client(api_key: str) -> Any:
+    """The baseline's SDK client: `max_retries=0`, so one `generate` turn is one billed call
+    (the SDK's own retries would bill what the meter never sees)."""
+    import anthropic  # lazy, as the adapter's own default
+
+    return anthropic.Anthropic(api_key=api_key, max_retries=0)
 
 
 def classify_reason(reason: str) -> str:
@@ -498,6 +529,9 @@ def haiku_case(
         ct.logger.setLevel(old_level)
         claude_tools.configure_consumption_sink(None)
     cost = Decimal(0)
+    if not booked:
+        # the call may have billed and left no row (or none was made): assume the worst case
+        cost += spend.add_worst(ct.TEXT_MAX_USD)
     for row in booked:
         cost += spend.add(
             row.model_id,
@@ -569,9 +603,11 @@ def baseline_case(
 ) -> dict[str, Any]:
     """ONE caption through the current copy pipeline (Opus, the production adapter)."""
     brand = data["brands"][case["brand"]]
-    request, kit, _ = baseline_request(case, data)
+    request, kit, full_prompt = baseline_request(case, data)
     adapter = AnthropicCopyAdapter(
-        model_id=BASELINE_MODEL, client_factory=client_factory, max_tokens=BASELINE_MAX_TOKENS
+        model_id=BASELINE_MODEL,
+        client_factory=client_factory or no_retry_client,
+        max_tokens=BASELINE_MAX_TOKENS,
     )
     row: dict[str, Any] = {
         "case": case["id"],
@@ -592,7 +628,15 @@ def baseline_case(
     try:
         result = adapter.generate(request, api_key=api_key)
     except Exception as exc:  # noqa: BLE001 — an error is a measurement, not a crash
-        return {**row, "outcome": f"error:{type(exc).__name__}", "approaches_generated": 0}
+        # it may have billed before it failed: book the worst case this call was cleared for
+        cost = spend.add_worst(request_worst_usd(request, len(full_prompt)))
+        return {
+            **row,
+            "outcome": f"error:{type(exc).__name__}",
+            "approaches_generated": 0,
+            "unfiltered_failure": None,
+            "cost_usd": str(cost),
+        }
     usage = result.usage
     cost = spend.add(
         result.model_id,
@@ -669,7 +713,8 @@ def live_all(
     for case in [c for c in captions if c["id"] in chosen]:
         if stopped:
             break
-        worst = baseline_worst_usd(len(baseline_request(case, data)[2]))
+        request, _, full_prompt = baseline_request(case, data)
+        worst = request_worst_usd(request, len(full_prompt))
         if not spend.allows(worst):
             stopped = stop(case["id"], "baseline", worst)
             break
@@ -817,6 +862,15 @@ def blind_sheet(
 # -- the outputs: what is real never leaves `private/` -----------------------------------------
 
 
+def public_stop(stopped: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any] | None:
+    """`stopped` as it may leave `private/`: a stop before a REAL case drops `before_case`
+    (its id is private); the kind and the figures stay."""
+    if not stopped:
+        return stopped
+    real_ids = {c["id"] for c in data["cases"] if origin_of(c) == "real"}
+    return {k: v for k, v in stopped.items() if not (k == "before_case" and v in real_ids)}
+
+
 def write_outputs(
     result: dict[str, Any], data: dict[str, Any], out_dir: Path = EVAL_DIR
 ) -> dict[str, str]:
@@ -830,7 +884,7 @@ def write_outputs(
     common = {
         "version": data["version"],
         "spend": result["spend"],
-        "stopped": result["stopped"],
+        "stopped": public_stop(result["stopped"], data),
         "model": ct.TEXT_MODEL.label,
         "prompt_versions": {t.value: v for t, v in ct.PROMPT_VERSIONS.items()},
         "english_words_heuristic": ENGLISH_WORDS.pattern,
@@ -863,7 +917,12 @@ def write_outputs(
         "blind_key": str(private / BLIND_KEY_NAME),
         "blind_table": str(private / BLIND_TABLE_NAME),
     }
-    real_doc = {**common, "aggregate": aggregate(real, thresholds), "results": real}
+    real_doc = {
+        **common,
+        "stopped": result["stopped"],  # the real `before_case` lives only here
+        "aggregate": aggregate(real, thresholds),
+        "results": real,
+    }
     (out_dir / FIXED_RESULTS_NAME).write_text(
         json.dumps(fixed_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -882,7 +941,7 @@ def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     return {
         "aggregate": aggregate(result["rows"], data["thresholds"]),
         "spend": result["spend"],
-        "stopped": result["stopped"],
+        "stopped": public_stop(result["stopped"], data),
         "baseline_cases": len(result["baseline_cases"]),
     }
 

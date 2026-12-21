@@ -189,5 +189,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-21 | general-purpose (review-agent) | review-agent | review #964 | success | model=opus; design=none; escalated=no; 2 nits corregidos |
 | 2026-12-21 | ux-designer | qualify-ux, qualify-copy-es | UX textos #964 | success | model=sonnet; design=none; escalated=no; textos alineados con #961 |
 | 2026-12-21 | tickets | — | cierres m-25205601, m-25367365 y transiciones | success | model=haiku; design=none; escalated=no; un criterio devuelto para decidir |
-| 2026-12-21 | general-purpose | qualify-measure | casos reales anonimizados (nibbles burger) | partial | model=sonnet; design=none; escalated=no; Bianki y Polette no están en dev; sin texto en pantalla real |
+| 2026-12-21 | general-purpose | qualify-measure | casos reales anonimizados (un cliente de dev) | partial | model=sonnet; design=none; escalated=no; los clientes previstos no están en dev; sin texto en pantalla real |
 | 2026-12-21 | data-scientist-fde | qualify-measure | TEXTOS-CLIP-001 en vivo | failure | model=sonnet; design=none; escalated=no; clave de Anthropic inválida (401), sin gasto; falta modo --live-all |
