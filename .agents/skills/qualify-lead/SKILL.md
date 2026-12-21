@@ -18,6 +18,8 @@ that limitation. The main thread keeps only conclusions.
 
 | Work | Send to |
 |---|---|
+| **Any decided code change** (code, tests, docs it touches) — the default for writing code (founder, 2026-12-03) | `programador` |
+| **Any read beyond a short read of a file you are about to edit**: where/how/who calls, several files, docs, long logs | `lector` |
 | Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` |
 | Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` |
 | Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` |
@@ -28,14 +30,24 @@ that limitation. The main thread keeps only conclusions.
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 |
 | Run the test suite / read a CI run / read long logs — verdict only | the client's general-purpose worker |
-| Find where something is across many files | the client's exploration agent |
+| Find where something is across many files | `lector` (the client's exploration agent only as a fallback) |
+
+**Pick the agent by the decision, not by the path.** Before choosing, answer one question:
+*is there a design decision still open?* (a new module, table or schema change; a contract
+between modules; a flow or behaviour nobody has specified; a choice between options that the
+founder or an ADR has not made).
+- **No** → `programador` (code) or `lector` (read), whatever area the files belong to.
+- **Yes** → the area role for that path settles the design and may write the code in the same
+  brief; or settle it first, then hand the decided change to `programador`.
+- **Not sure** → `programador`, whose charter makes it stop and report a decision it cannot make.
 
 Native client adapters load `.agents/skills/<role>/SKILL.md`. When spawning a generic worker,
 include that path and require it to read the role and its required skills before acting.
 Use the client's follow-up/message tool to resume an agent (`SendMessage` in Claude Code).
 
 Small things stay in the main thread: answering from what is already loaded, a one-line config
-or doc edit, reading one known file.
+or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about
+to edit or review.
 
 ## 2. Writing the brief
 

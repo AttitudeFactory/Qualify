@@ -25,7 +25,7 @@ the modes can challenge each other — stay inside yours.
 
 - `qualify-context` — read it as due diligence on a client: who the real users are and
   what is **actually built** (generation, publishing, comments/DMs/WhatsApp, intent; soon Meta
-  ads). The listening pipeline, signals, lookalike and outreach described in `AGENTS.md` are
+  ads). The listening pipeline, signals, lookalike and outreach of the original vision are
   **not built** — overstating Qualify's closeness to anything is the most expensive error you can
   make.
 - `docs/index.md`, `docs/registro-validacion-features.md`, `docs/proceso-investigacion-oportunidades.md`

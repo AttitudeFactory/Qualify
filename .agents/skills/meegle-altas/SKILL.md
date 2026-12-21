@@ -216,7 +216,7 @@ Issue via `mcp__meegle__create_workitem`, `project_key 6ad251e7ce655b7ed3a0e9b4`
 - Description: business reason, current state measured, steps, acceptance criteria, out of scope; keep it
   under ~6,000 chars and put long research in `mcp__meegle__add_comment`.
 - Status transitions from Backlog: `1188909` In Progress, `1188910` RESOLVED; from RESOLVED `1188916`
-  Done. Meegle's GitHub completion rules don't move anything (CLAUDE.md), so move tickets by hand.
+  Done. Meegle's GitHub completion rules don't move anything (`qualify-pr`), so move tickets by hand.
 - Every PR carries `m-<id>` in branch, title and `Resolves m-<id>`.
 
 ## 9. Open work around altas (as of 2026-10-21)

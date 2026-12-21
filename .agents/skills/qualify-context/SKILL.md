@@ -9,7 +9,7 @@ The single place where the business and application reality is kept current. Eve
 agent reads this skill explicitly (Claude also preloads it); the main thread loads it for any product, client or status question.
 When the business changes, update this file.
 
-**Snapshot: 2026-10-22** (`main` at `ebe14e6`, migration head `0076_piece_media_retention`).
+**Snapshot: 2026-10-22.**
 A snapshot decays. The standing rule still applies: **read the filesystem, not docs, for what
 exists** — `ls`, `git log`, `gh pr list` beat any paragraph here, including this one.
 
@@ -23,8 +23,9 @@ exists** — `ls`, `git log`, `gh pr list` beat any paragraph here, including th
   **reversed by the founder on 2026-10-23**: one login may own several businesses and switch
   without logging out, with a subscription shared across them (ADR 43, signed 2026-10-25,
   `docs/adr-43-un-login-varios-negocios.md`; epic `docs/epica-multi-negocio-una-sesion.md`).
-  Not built yet: today the schema still enforces one login per tenant. Agency-managed service for third
-  parties also exists (`docs/oferta-mercado-agencia-gestionada.md`).
+  One login can already own several businesses and switch with «Cambiar de negocio»
+  (`Qualify/business_switch.py`, `qualify_api.auth`); check Meegle for what is still open.
+  Agency-managed service for third parties also exists (`docs/oferta-mercado-agencia-gestionada.md`).
 - **Real users today** are businesses the founder operates or administers: food/beverage
   (Bianki — shawarma and salads; Polette — frozen yogurt, formerly «Polet»; one owner who manages
   both separately as two brands, Korner, San Cristóbal; PuntoServis), real estate (the realtor,
@@ -63,8 +64,8 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   `webhook_session` / `webhook_worker_session` for the Meta webhook intake).
   Media in Cloudflare R2. **There is no ClickHouse and no Celery**: background work is CLI loop
   workers (`just calendar-worker`, `whatsapp-worker`, `conversations-worker`, `webhook-worker`,
-  and `creative-worker` — the generation queue of ADR 41, signed 2026-10-24, being built in
-  m-24852163; until it ships, generation still runs in `InlineDispatcher` threads).
+  and `creative-worker` — the generation queue of ADR 41, signed 2026-10-24; it takes generation
+  when `QUALIFY_CREATIVE_DISPATCHER=queue`, otherwise `InlineDispatcher` threads run it).
 - **AI vendors in use:** Anthropic Claude (copy, angles, intent, filters — Haiku for
   classification), BytePlus ModelArk (generation; the authorized presets cede data to BytePlus,
   so client data only through unauthorized custom endpoints), ScrapeCreators (reels), Langfuse
@@ -77,7 +78,7 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
 
 ## 3. Decisions an agent must not undo
 
-ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones (32, 34, 38, 39, 40, 41).
+ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones.
 
 - **Buy commodity, build the differentiated core** — generation, reels data, sending infra are
   bought; the angle engine, intent, assisted replies and the CRM are ours.

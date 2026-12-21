@@ -28,8 +28,7 @@ them.
 
 1. The required `qualify-context` skill (business, app as built, house rules) and the other
    required skills listed above.
-2. `docs/arquitectura.md` §6 (ADR log; the long ADRs live in `docs/adr-NN-*.md` — 32, 34, 38,
-   39 so far) and §7 (risks).
+2. `docs/arquitectura.md` §6 (ADR log; the long ADRs live in `docs/adr-NN-*.md`) and §7 (risks).
 3. The code of the modules involved — the filesystem is the truth for what exists.
 
 ## Rules you hold the line on
