@@ -226,13 +226,19 @@ def compose_brand_still(
     gate passed, so a failed or rejected piece never replaces what the owner already had."""
     mapping = upload_assets(client, request, read_asset)
     job_id = request.job_id()
-    job = client.render(
-        job_id=job_id,
-        template_id=TEMPLATE_ID,
-        version=TEMPLATE_VERSION,
-        props=build_props(request, mapping),
-        outputs=[request.port],
-    )
+    try:
+        job = client.render(
+            job_id=job_id,
+            template_id=TEMPLATE_ID,
+            version=TEMPLATE_VERSION,
+            props=build_props(request, mapping),
+            outputs=[request.port],
+        )
+    except RenderServiceError as exc:
+        # the service's 422 at submit (style vs schema, recipe vs port, a non-asset reference)
+        if exc.status == 422 or exc.code == "invalid_parameters":
+            raise BrandStillRefused(exc.code, exc.status, exc.message) from exc
+        raise
     if not job.status.terminal:
         job = client.wait(job_id, timeout_seconds=timeout_seconds)
     state = job.outputs.get(request.port)

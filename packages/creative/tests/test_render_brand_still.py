@@ -137,7 +137,14 @@ class _Response:
 
 
 class FakeService:
-    def __init__(self, *, report: dict[str, Any] | None = None, fail: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        report: dict[str, Any] | None = None,
+        fail: str | None = None,
+        refuse_submit: bool = False,
+    ) -> None:
+        self.refuse_submit = refuse_submit
         self.report = report
         self.fail = fail
         self.uploads: list[tuple[str, bytes]] = []
@@ -161,6 +168,15 @@ class FakeService:
             return _Response(201, {"assetId": asset_id, "url": "", "mimeType": ctype, "bytes": 1})
         assert path == "/render"
         self.posts.append(json)
+        if self.refuse_submit:
+            return _Response(
+                422,
+                {
+                    "error": "invalid_parameters",
+                    "message": "system.colors.ink: bad",
+                    "problems": ["system.colors.ink: bad"],
+                },
+            )
         (port,) = json["outputs"]
         self.jobs[json["jobId"]] = {
             "jobId": json["jobId"],
@@ -260,3 +276,8 @@ def test_a_refusal_and_a_failure_are_typed() -> None:
         )
     with pytest.raises(BrandStillJobFailed, match="without a report"):
         compose_brand_still(_client(FakeService(report=None)), _request(), read_asset=_read)
+
+
+def test_a_422_at_submit_is_a_refusal() -> None:
+    with pytest.raises(BrandStillRefused):
+        compose_brand_still(_client(FakeService(refuse_submit=True)), _request(), read_asset=_read)

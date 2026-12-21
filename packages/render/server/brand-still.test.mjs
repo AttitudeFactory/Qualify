@@ -164,3 +164,26 @@ test('report: a dropped price means price_drawn false even if another drew; no e
   assert.equal(clean.price_drawn, false);
   assert.equal(clean.smallest_text_scale, 1);
 });
+
+// review fixes (m-25042547): helpers the composition uses, loaded without React
+const {mediaUrls, brandFamily, neededScale} = await import('../src/templates/brand_still/media.ts');
+
+test('every resolved photo/logo/pattern URL is awaited before the frame', () => {
+  const urls = mediaUrls({layers: [{image: 'http://127.0.0.1:3200/assets/b'}]}, {product: {photo: 'http://127.0.0.1:3200/assets/a', title: 'Pan'}, x: ['http://127.0.0.1:3200/assets/a']});
+  assert.deepEqual(urls, ['http://127.0.0.1:3200/assets/a', 'http://127.0.0.1:3200/assets/b']);
+});
+
+test('two brand font files of one family get different CSS families (same URL length)', () => {
+  const a = brandFamily('Marca', `http://127.0.0.1:3200/assets/${'a'.repeat(64)}`);
+  const b = brandFamily('Marca', `http://127.0.0.1:3200/assets/${'b'.repeat(64)}`);
+  assert.notEqual(a, b);
+  assert.equal(a, brandFamily('Marca', `http://127.0.0.1:3200/assets/${'a'.repeat(64)}`));
+});
+
+test('a text that cannot fit reports the scale it would need, below the gate minimum', () => {
+  assert.equal(neededScale(300, 1000), 0.3);
+  assert.ok(neededScale(300, 1000) < manifest.brand_still.min_text_scale);
+  assert.equal(neededScale(300, 200), 1);
+  const r = reportFromEvents([{kind: 'scale', value: neededScale(300, 1000)}], {piece: 'hours', engineRevision: 1, fontSource: 'bundled', format: '4:5'});
+  assert.equal(r.smallest_text_scale, 0.3);
+});

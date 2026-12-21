@@ -10,6 +10,7 @@
 // A brand's own font file (`src: asset://…`, resolved by the server) is loaded strictly in both.
 import {getAvailableFonts} from '@remotion/google-fonts';
 import {staticFile} from 'remotion';
+import {brandFamily} from './media';
 import type {FacePlan, TypeFace} from './types';
 
 type FontModule = {
@@ -41,7 +42,7 @@ const addFace = async (family: string, url: string, weight: string): Promise<voi
 
 /** The brand's own font file (variable or static), under its own family name. */
 const loadBrandFile = async (face: TypeFace, url: string): Promise<LoadedFace> => {
-  const family = cssName('brand', `${face.family}${url.length}`);
+  const family = brandFamily(face.family, url);
   await addFace(family, url, '100 900');
   return {...face, css: `"${family}", sans-serif`, found: true};
 };

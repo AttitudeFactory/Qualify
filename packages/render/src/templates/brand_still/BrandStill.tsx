@@ -19,6 +19,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
 import {caseOf, fitSize, loadFace, measure, type LoadedFace} from './fit';
+import {mediaUrls, neededScale} from './media';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
 export const EVENT_PREFIX = 'BRANDSTILL_EVENT ';
@@ -275,7 +276,10 @@ const Tag: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> = ({ct
   const f = ctx.faces.label;
   const v = t.variant ?? 'tilted_block';
   // padding .8em each side → the text gets maxW - 1.6em (+ shadow)
-  const s = fitSize(f, text, maxW / 1.0 - 1.9 * size, size, size * 0.5, 900) ?? size * 0.5;
+  const avail = maxW / 1.0 - 1.9 * size;
+  const fitted = fitSize(f, text, avail, size, size * 0.5, 900);
+  if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(avail, measure(f, text, size, 900))});
+  const s = fitted ?? size * 0.5;
   const fill = color(ctx, t.fill, 'accent');
   const ink = color(ctx, t.ink, 'on_accent');
   const base: React.CSSProperties = {...fontOf(f, s, 900), display: 'inline-block', whiteSpace: 'nowrap', lineHeight: 'normal'};
@@ -303,7 +307,11 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> =
   const explicit = text.split('|');
   const [l1, l2] = explicit.length === 2 ? [explicit[0]!.trim(), explicit[1]!.trim()] : splitTitle(text, h.split ?? 'first_word');
   const lines = [l1, l2].filter(Boolean);
-  const sizes = lines.map((l) => fitSize(f, l, maxW, size, size * 0.4) ?? size * 0.4);
+  const sizes = lines.map((l) => {
+    const fitted = fitSize(f, l, maxW, size, size * 0.4);
+    if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(maxW, measure(f, l, size))});
+    return fitted ?? size * 0.4;
+  });
   const s = Math.min(...sizes);
   const first = color(ctx, h.first_color, 'ink');
   const second = color(ctx, h.second_color, 'accent');
@@ -451,22 +459,24 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     </span>
   ) : null;
   if (variant === 'circle') {
-    const d = Math.min(maxW, s * 3.2);
-    const amountSize = fitSize(ctx.faces.display, price.amount, d * 0.78, s, 10);
+    // the second price sits beside the circle, so the circle gets what it leaves
+    const d = Math.min(maxW - (ref ? refW + 30 : 0), s * 3.2);
+    const amountSize = d > 0 ? fitSize(ctx.faces.display, price.amount, d * 0.78, s, 10) : null;
     if (amountSize === null) {
       ctx.emit({kind: 'price', drawn: false, amount: price.amount, width: Math.round(d * 0.78)});
       return null;
     }
     ctx.emit({kind: 'price', drawn: true, amount: price.amount});
     return (
-      <div style={{display: 'flex', justifyContent: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start'}}>
-        <div style={{width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
+      <div style={{display: 'flex', alignItems: 'center', gap: 30, justifyContent: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start'}}>
+        <div style={{flex: 'none', width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
           <span style={{fontSize: amountSize}}>
             {price.symbol ? <small style={{fontSize: '.45em'}}>{price.symbol}</small> : null}
             {price.amount}
           </span>
           {price.code && p.show_code !== false ? <span style={{fontFamily: ctx.faces.label.css, fontWeight: 900, fontSize: s * 0.24, letterSpacing: '.1em'}}>{price.code}</span> : null}
         </div>
+        {ref}
       </div>
     );
   }
@@ -556,6 +566,8 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const smallEm = it.small_em ?? 0.45;
       let s = size;
       for (let k = 0; k < 5 && bannerWidth(ctx, sh, pieces, s, smallEm) > maxW; k++) s = Math.floor((s * maxW) / bannerWidth(ctx, sh, pieces, s, smallEm)) - 1;
+      const over = bannerWidth(ctx, sh, pieces, s, smallEm);
+      if (over > maxW) ctx.emit({kind: 'scale', value: neededScale(maxW, over) * (s / size)});
       node = <Banner ctx={ctx} shape={sh} size={s} pieces={pieces} smallEm={smallEm} fill={color(ctx, ctx.comp.price?.fill, 'accent')} ink={color(ctx, ctx.comp.price?.ink, 'on_accent')} tiltDeg={tilt(ctx)} />;
     } else if (it.type === 'chips') {
       node = <Chips ctx={ctx} items={Array.isArray(raw) ? raw.map(str) : str(raw).split('·').map((x) => x.trim())} size={size} />;
@@ -712,8 +724,13 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   const fill = color(ctx, st.fill, 'surface');
   const ink = color(ctx, st.ink, 'background');
   const ring = color(ctx, st.ring, 'accent');
-  const bigSize = fitSize({...f, letter_spacing_em: -0.06}, str(big), d * 0.82, Math.round(d * 0.31), 10) ?? d * 0.2;
-  const smallSize = fitSize(f, str(small), d * 0.78, Math.round(d * 0.16), 8) ?? d * 0.1;
+  const bigFace = {...f, letter_spacing_em: -0.06};
+  const bigFit = fitSize(bigFace, str(big), d * 0.82, Math.round(d * 0.31), 10);
+  const smallFit = fitSize(f, str(small), d * 0.78, Math.round(d * 0.16), 8);
+  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(d * 0.82, measure(bigFace, str(big), Math.round(d * 0.31)))});
+  if (smallFit === null) ctx.emit({kind: 'scale', value: neededScale(d * 0.78, measure(f, str(small), Math.round(d * 0.16)))});
+  const bigSize = bigFit ?? d * 0.2;
+  const smallSize = smallFit ?? d * 0.1;
   const clip =
     v === 'starburst'
       ? `polygon(${Array.from({length: 32}, (_, i) => {
@@ -907,6 +924,9 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
 };
 
 // ------------------------------------------------------------------ the still
+/** Blocks that draw media, and the slot they read when the recipe names none. */
+const MEDIA_SLOT: Record<string, string> = {photo: 'photo', logo: 'brand.logo', product: 'product', info_list: 'payments'};
+
 export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, meta}) => {
   const rec = system.recipes[recipe];
   if (!rec) throw new Error(`invalid_parameters: recipe '${recipe}' not in system '${system.id}' v${system.version}`);
@@ -914,6 +934,33 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   const [faces, setFaces] = useState<Faces | null>(null);
   const [handle] = useState(() => delayRender(`brand_still fonts ${system.id} v${system.version}`, {timeoutInMilliseconds: 40_000}));
   // Studio has no server plan: it authors with Google Fonts; the service always sends a plan
+  // Every photo, logo and pattern is loaded and decoded before the frame is taken: a CSS
+  // background is not awaited by Remotion, and a missing image must fail the render
+  // (dependency_failed), never complete a piece without its photo.
+  const [imagesReady, setImagesReady] = useState(false);
+  const [imagesHandle] = useState(() => delayRender(`brand_still images ${system.id}`, {timeoutInMilliseconds: 40_000}));
+  useLayoutEffect(() => {
+    // only what THIS recipe draws: a missing photo of another piece's slot is not this piece's
+    const rec0 = system.recipes[recipe];
+    const drawn = (rec0?.blocks ?? []).filter((b) => b.type in MEDIA_SLOT).map((b) => get(content, b.slot ?? MEDIA_SLOT[b.type]));
+    const urls = mediaUrls(rec0?.background ?? system.background, ...drawn);
+    Promise.all(
+      urls.map(async (url) => {
+        const img = new Image();
+        img.src = url;
+        try {
+          await img.decode();
+        } catch {
+          throw new Error(`Could not load image ${url}`);
+        }
+      }),
+    )
+      .then(() => {
+        setImagesReady(true);
+        continueRender(imagesHandle);
+      })
+      .catch((e: unknown) => cancelRender(e instanceof Error ? e : new Error(`Could not load image: ${String(e)}`)));
+  }, [system, recipe, content, imagesHandle]);
   const source = meta?.fontSource ?? (meta?.fonts ? 'bundled' : 'google');
   const plans = meta?.fonts;
   useLayoutEffect(() => {
@@ -932,7 +979,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
       })
       .catch((e: unknown) => cancelRender(e instanceof Error ? e : new Error(`font load failed: ${String(e)}`)));
   }, [system.typography, handle, source, plans]);
-  if (!faces) return <AbsoluteFill style={{background: system.colors.background}} />;
+  if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
   const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit};
   const bg = rec.background ?? system.background;
   return (
