@@ -98,7 +98,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from qualify_api.inbox.models import Message, Thread
 from qualify_api.tenancy.acting import require_acting_member
-from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
+from qualify_api.whatsapp.client import (
+    WhatsAppApiError,
+    WhatsAppClient,
+    fill_template_flow_token,
+)
+from qualify_api.whatsapp.flow_token import FlowTokenUnavailable, sign_flow_token
 from qualify_api.whatsapp.models import (
     OUTBOX_KINDS,
     TEMPLATE_REPLY_CATEGORIES,
@@ -134,6 +139,9 @@ ERROR_ATTACHMENT_UNAVAILABLE: Final = "attachment_unavailable"
 ERROR_ATTACHMENT_REFUSED: Final = "attachment_refused"
 ATTACHMENT_KIND_PAYMENT_METHOD: Final = "payment_method"
 # m-24976894: a seasonal sticker / video the owner sent from the chat (`seasonal_send`).
+#: m-25362558: a campaign row whose chat + Flow token are bound right before the send.
+ATTACHMENT_KIND_FLOW_TOKEN: Final = "flow_token"
+ERROR_FLOW_TOKEN_UNAVAILABLE: Final = "flow_token_unavailable"
 ATTACHMENT_KIND_SEASONAL: Final = "seasonal_media"
 # m-24976894: the seasonal medium is no longer approved, or its season was archived.
 ERROR_SEASONAL_WITHDRAWN: Final = "seasonal_withdrawn"
@@ -322,6 +330,15 @@ class OutboxRepository(Protocol):
 
     def thread_last_inbound(self, *, tenant_id: UUID, thread_id: UUID) -> datetime | None: ...
 
+    def bind_flow_thread(
+        self, *, tenant_id: UUID, item_id: UUID, connection_id: UUID, wa_id: str
+    ) -> UUID:
+        """m-25362558: the WhatsApp chat of `wa_id` on this connection — found, else created
+        empty (no `last_inbound_at`: no window is invented) on the natural key the inbound
+        webhook upserts — written onto this `sending` row so `mark_sent` records the
+        message in it. Returns the chat id."""
+        ...
+
     def last_outbound_to_recipient(
         self, *, tenant_id: UUID, connection_id: UUID, recipient: str, since: datetime
     ) -> datetime | None:
@@ -434,6 +451,18 @@ _RECORD_MEDIA_ID = text(
            attachment = jsonb_set(COALESCE(attachment, '{}'::jsonb), '{media_id}',
                                   to_jsonb(CAST(:media_id AS text)))
      WHERE id = :item_id AND status = 'sending' AND payload ? (payload->>'type')
+    """
+)
+
+
+# The no-op DO UPDATE makes RETURNING answer the existing chat's id too.
+_ENSURE_THREAD = text(
+    """
+    INSERT INTO threads (id, tenant_id, connection_id, channel, external_thread_id, status)
+    VALUES (:id, :tenant_id, :connection_id, 'whatsapp', :wa_id, 'open')
+    ON CONFLICT (connection_id, channel, external_thread_id) DO UPDATE
+       SET external_thread_id = EXCLUDED.external_thread_id
+    RETURNING id
     """
 )
 
@@ -631,6 +660,27 @@ class PostgresOutboxRepository:
         extra = {} if attempts is None else {"attempts": attempts}
         self._settle(tenant_id, item_id, "dead", status="dead", error_code=error_code, **extra)
 
+    def bind_flow_thread(
+        self, *, tenant_id: UUID, item_id: UUID, connection_id: UUID, wa_id: str
+    ) -> UUID:
+        with tenant_session(tenant_id) as session:
+            thread_id = session.execute(
+                _ENSURE_THREAD,
+                {
+                    "id": uuid4(),
+                    "tenant_id": tenant_id,
+                    "connection_id": connection_id,
+                    "wa_id": wa_id,
+                },
+            ).scalar_one()
+            session.execute(
+                update(WhatsAppOutboxItem)
+                .where(WhatsAppOutboxItem.id == item_id)
+                .where(WhatsAppOutboxItem.status == "sending")
+                .values(thread_id=thread_id)
+            )
+            return thread_id
+
     def thread_last_inbound(self, *, tenant_id: UUID, thread_id: UUID) -> datetime | None:
         with tenant_session(tenant_id) as session:
             return session.scalar(select(Thread.last_inbound_at).where(Thread.id == thread_id))
@@ -704,6 +754,8 @@ class MemoryOutboxRepository:
         self._seq = count()
         self.rows: dict[UUID, MemoryOutboxRow] = {}
         self.threads: dict[UUID, datetime | None] = {}
+        # m-25362558: (tenant, connection, wa_id) -> chat id, what `bind_flow_thread` finds.
+        self.chats: dict[tuple[UUID, UUID, str], UUID] = {}
         self.thread_last_message_at: dict[UUID, datetime] = {}
         self.messages: list[MemoryOutboundMessage] = []
 
@@ -885,6 +937,16 @@ class MemoryOutboxRepository:
 
     def thread_last_inbound(self, *, tenant_id: UUID, thread_id: UUID) -> datetime | None:
         return self.threads.get(thread_id)
+
+    def bind_flow_thread(
+        self, *, tenant_id: UUID, item_id: UUID, connection_id: UUID, wa_id: str
+    ) -> UUID:
+        thread_id = self.chats.setdefault((tenant_id, connection_id, wa_id), uuid4())
+        self.threads.setdefault(thread_id, None)
+        row = self.rows.get(item_id)
+        if row is not None and row.tenant_id == tenant_id and row.status == "sending":
+            row.thread_id = thread_id
+        return thread_id
 
     def last_outbound_to_recipient(
         self, *, tenant_id: UUID, connection_id: UUID, recipient: str, since: datetime
@@ -1238,6 +1300,10 @@ class OutboxSender:
                 return
             clients[item.connection_id] = client
         payload = item.payload
+        if (item.attachment or {}).get("kind") == ATTACHMENT_KIND_FLOW_TOKEN:
+            payload = self._with_flow_token(item, recipient, report)
+            if payload is None:
+                return
         upload = item.pending_upload
         if upload is not None and seasonal:
             assert self._seasonal is not None
@@ -1398,6 +1464,36 @@ class OutboxSender:
         else:
             self._repo.mark_failed(tenant_id=item.tenant_id, item_id=item.id, error_code=code)
             report.failed += 1
+
+    def _with_flow_token(
+        self, item: ClaimedOutboxItem, recipient: str, report: SendReport
+    ) -> dict[str, Any] | None:
+        """m-25362558: bind the recipient's chat to the row and sign a fresh `flow_token`
+        for (tenant, our Flow, that chat) — the claims the Flow reply handler checks. Done
+        here, not at enqueue, so a not-yet-due campaign row never holds its chat's queue."""
+        try:
+            flow_id = UUID(str((item.attachment or {}).get("flow_id")))
+        except ValueError:
+            self._repo.mark_failed(
+                tenant_id=item.tenant_id, item_id=item.id, error_code=ERROR_FLOW_TOKEN_UNAVAILABLE
+            )
+            report.failed += 1
+            return None
+        # shortcut: the chat key is the queued phone's digits, which equals Meta's wa_id for
+        # CO/VE/UY; MX (52 vs 521) and AR (54 vs 549) can differ — then the reply lands in
+        # another chat and records no order. Upgrade: key on the contact's inbound wa_id.
+        thread_id = item.thread_id or self._repo.bind_flow_thread(
+            tenant_id=item.tenant_id,
+            item_id=item.id,
+            connection_id=item.connection_id,
+            wa_id=recipient_digits(recipient),
+        )
+        try:
+            token = sign_flow_token(tenant_id=item.tenant_id, flow_id=flow_id, thread_id=thread_id)
+        except FlowTokenUnavailable:
+            self._retry(item, ERROR_FLOW_TOKEN_UNAVAILABLE, report)
+            return None
+        return fill_template_flow_token(item.payload, token)
 
     def _retry(self, item: ClaimedOutboxItem, code: str, report: SendReport) -> None:
         if self._temporary_failure is not None:

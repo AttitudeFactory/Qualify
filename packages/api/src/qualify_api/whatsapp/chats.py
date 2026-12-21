@@ -372,7 +372,9 @@ class ChatRepository(Protocol):
         thread_id: UUID | None = None,
     ) -> list[ThreadRecord]:
         """Newest activity first (`last_message_at DESC NULLS LAST`); `before` pages on
-        `last_message_at < before`; `thread_id` narrows to one (the action responses)."""
+        `last_message_at < before`; `thread_id` narrows to one (the action responses).
+        m-25362558: a chat with no message at all (created for a Flow-button campaign
+        send that has not gone out yet) is left out of the list, but not of `thread_id`."""
         ...
 
     def get_thread(self, *, tenant_id: UUID, thread_id: UUID) -> ThreadRef | None: ...
@@ -577,6 +579,8 @@ class PostgresChatRepository:
         if thread_id is not None:
             filters.append("AND t.id = :thread_id")
             params["thread_id"] = thread_id
+        else:
+            filters.append("AND EXISTS (SELECT 1 FROM messages e WHERE e.thread_id = t.id)")
         sql = text(_LIST_THREADS.replace("{filters}", " ".join(filters)))
         with tenant_session(tenant_id) as session:
             rows = session.execute(sql, params).all()
@@ -889,7 +893,11 @@ class MemoryChatRepository:
             and t.channel == CHANNEL_WHATSAPP
             and (connection_id is None or t.connection_id == connection_id)
             and (status is None or t.status == status)
-            and (thread_id is None or t.id == thread_id)
+            and (
+                t.id == thread_id
+                if thread_id is not None
+                else any(m.thread_id == t.id for m in self.messages)
+            )
             and (before is None or (t.last_message_at is not None and t.last_message_at < before))
         ]
         threads.sort(key=lambda t: str(t.id), reverse=True)

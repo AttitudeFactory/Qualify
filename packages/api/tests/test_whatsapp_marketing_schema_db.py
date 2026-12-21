@@ -794,17 +794,16 @@ def test_campaign_cancel_withdraws_pending_outbox_rows(seeded) -> None:
     assert service.get(tenant_id=TENANT, campaign_id=campaign.id).status == "cancelled"
 
 
-def test_thread_for_phone_is_the_chat_the_inbound_webhook_upserts(seeded) -> None:
+def test_bind_flow_thread_is_the_chat_the_inbound_webhook_upserts(seeded) -> None:
     """m-25362558: the chat a Flow-button send binds its token to is found or created on
     the natural key, empty (no window), and is the same row a later inbound message hits."""
     from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository  # noqa: PLC0415
 
-    repo = PostgresCampaignRepository()
+    repo = PostgresOutboxRepository()
     wa_id = _random_phone().lstrip("+")
-    first = repo.thread_for_phone(tenant_id=TENANT, connection_id=seeded["connection"], wa_id=wa_id)
-    assert first == repo.thread_for_phone(
-        tenant_id=TENANT, connection_id=seeded["connection"], wa_id=wa_id
-    )
+    args = dict(tenant_id=TENANT, item_id=uuid4(), connection_id=seeded["connection"], wa_id=wa_id)
+    first = repo.bind_flow_thread(**args)
+    assert first == repo.bind_flow_thread(**args)
     with tenant_session(TENANT) as session:
         row = session.execute(
             text("SELECT last_inbound_at, last_message_at FROM threads WHERE id = :id"),

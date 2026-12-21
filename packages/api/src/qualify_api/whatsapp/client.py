@@ -72,6 +72,7 @@ the caller, not a platform error, so it is deliberately NOT a `WhatsAppApiError`
 
 from __future__ import annotations
 
+import copy
 import json
 import unicodedata
 from collections.abc import Sequence
@@ -1986,6 +1987,24 @@ def build_template_flow_button(index: int, flow_token: str) -> dict[str, Any]:
         "index": str(index),
         "parameters": [{"type": "action", "action": {"flow_token": flow_token}}],
     }
+
+
+#: m-25362558: what a queued campaign row carries until the sender signs the real token.
+FLOW_TOKEN_PENDING: Final = "pending"
+
+
+def fill_template_flow_token(payload: dict[str, Any], flow_token: str) -> dict[str, Any]:
+    """A copy of a template `/messages` body whose every FLOW `button` component carries
+    `flow_token` (the sender signs it right before the send)."""
+    if not flow_token:
+        raise ValueError("flow_token must not be empty")
+    filled = copy.deepcopy(payload)
+    for component in filled.get("template", {}).get("components", []) or []:
+        if isinstance(component, dict) and component.get("sub_type") == "flow":
+            for parameter in component.get("parameters", []):
+                if isinstance(parameter, dict) and parameter.get("type") == "action":
+                    parameter.setdefault("action", {})["flow_token"] = flow_token
+    return filled
 
 
 def _parse_template_create(payload: dict[str, Any]) -> TemplateCreateResult:

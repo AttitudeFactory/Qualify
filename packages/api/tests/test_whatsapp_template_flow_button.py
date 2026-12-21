@@ -4,7 +4,7 @@ opt-in filter, the owner's confirmation gate and the cost estimate. Fully offlin
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,12 +18,15 @@ from qualify_api.whatsapp.campaigns import (
     TemplateNotSendable,
 )
 from qualify_api.whatsapp.client import (
+    FLOW_TOKEN_PENDING,
     TemplateCreateResult,
     build_template_create_body,
     build_template_flow_button,
+    build_text_body,
 )
 from qualify_api.whatsapp.flow_token import SECRET_ENV, FlowTokenUnavailable, verify_flow_token
 from qualify_api.whatsapp.optins import MemoryOptInRepository, OptInService
+from qualify_api.whatsapp.outbox import MemoryOutboxRepository, OutboxSender
 from qualify_api.whatsapp.templates import (
     FlowButtonNotPublished,
     MemoryTemplateRepository,
@@ -204,6 +207,7 @@ def world():
         "campaign": campaign,
         "flow": flow,
         "flows": flows,
+        "templates": templates,
         "opt_ins": optin_service,
     }
 
@@ -218,27 +222,98 @@ def test_nothing_is_sent_without_the_owners_launch(world) -> None:
     service.summary(tenant_id=TENANT, campaign_id=world["campaign"].id)
     assert repo.outbox == {}
     assert repo.sends == {}
-    assert repo.threads == {}
     assert service.get(tenant_id=TENANT, campaign_id=world["campaign"].id).status == "draft"
     _launch(world)
     assert len(repo.outbox) == len(PHONES)
 
 
-def test_launch_signs_a_fresh_token_per_recipient_bound_to_its_chat(world) -> None:
+def test_launch_queues_without_a_chat_and_with_a_placeholder_token(world) -> None:
     repo = world["repo"]
-    report = _launch(world)
-    assert report.enqueued == len(PHONES)
-    tokens = set()
+    assert _launch(world).enqueued == len(PHONES)
     for item in repo.outbox.values():
-        payload = item["payload"]
-        wa_id = payload["to"].lstrip("+")
-        thread_id = repo.threads[(TENANT, CONNECTION, wa_id)]
-        assert item["thread_id"] == thread_id
-        body, button = payload["template"]["components"]
+        assert "thread_id" not in item  # the chat is bound by the sender, not here
+        assert item["attachment"] == {"kind": "flow_token", "flow_id": str(world["flow"].id)}
+        body, button = item["payload"]["template"]["components"]
         assert body["type"] == "body"
-        token = button["parameters"][0]["action"]["flow_token"]
-        assert button == build_template_flow_button(0, token)
-        assert button["sub_type"] == "flow" and button["index"] == "0"
+        assert button == build_template_flow_button(0, FLOW_TOKEN_PENDING)
+    again = _launch(world)  # idempotent relaunch
+    assert again.enqueued == 0 and len(repo.outbox) == len(PHONES)
+
+
+def test_only_live_opt_ins_get_the_flow_template(world) -> None:
+    world["opt_ins"].revoke(tenant_id=TENANT, phone=PHONES[0])
+    _launch(world)
+    recipients = {item["payload"]["to"].lstrip("+") for item in world["repo"].outbox.values()}
+    assert recipients == {p.lstrip("+") for p in PHONES[1:]}
+
+
+@pytest.mark.parametrize(
+    "button",
+    [
+        {"flow_action": "data_exchange"},
+        {"flow_action": "NAVIGATE"},
+        {"flow_name": "pedido"},
+    ],
+)
+def test_a_synced_template_with_an_unsupported_flow_button_is_not_sendable(
+    world, button: dict[str, Any]
+) -> None:
+    template = world["templates"].get(tenant_id=TENANT, template_id=world["campaign"].template_id)
+    world["templates"].rows[template.id] = replace(template, components=_components(**button))
+    with pytest.raises(TemplateNotSendable):
+        _launch(world)
+    assert world["repo"].sends == {}
+
+
+# --- the sender binds the chat and signs the token ------------------------------------
+
+
+class FakeSendClient:
+    def __init__(self) -> None:
+        self.payloads: list[dict[str, Any]] = []
+
+    async def send_payload(self, payload: dict[str, Any]) -> str:
+        self.payloads.append(payload)
+        return f"wamid.{uuid4().hex}"
+
+
+def _sender(outbox: MemoryOutboxRepository, client: FakeSendClient, opt_ins) -> OutboxSender:
+    async def factory(*, tenant_id: UUID, connection_id: UUID) -> FakeSendClient:
+        return client
+
+    return OutboxSender(
+        outbox,
+        factory,  # type: ignore[arg-type]
+        lambda **_: None,
+        worker_id="test:558",
+        opt_ins=opt_ins,
+        clock=lambda: NOW + timedelta(hours=1),
+    )
+
+
+def _queue(outbox: MemoryOutboxRepository, item: dict[str, Any]) -> UUID:
+    return outbox.enqueue(
+        tenant_id=TENANT,
+        connection_id=CONNECTION,
+        thread_id=None,
+        kind="campaign_send",
+        payload=item["payload"],
+        created_by_user_id=USER,
+        attachment=item["attachment"],
+    )
+
+
+async def test_sender_binds_the_chat_and_signs_a_fresh_token_per_recipient(world) -> None:
+    _launch(world)
+    outbox = MemoryOutboxRepository(clock=lambda: NOW)
+    ids = [_queue(outbox, item) for item in world["repo"].outbox.values()]
+    client = FakeSendClient()
+    report = await _sender(outbox, client, world["opt_ins"]).run_once(TENANT)
+    assert report.sent == len(PHONES)
+    tokens = set()
+    for payload in client.payloads:
+        thread_id = outbox.chats[(TENANT, CONNECTION, payload["to"].lstrip("+"))]
+        token = payload["template"]["components"][1]["parameters"][0]["action"]["flow_token"]
         claims = verify_flow_token(token)
         # Exactly what the Flow reply handler (m-25362555) compares.
         assert claims is not None
@@ -249,19 +324,48 @@ def test_launch_signs_a_fresh_token_per_recipient_bound_to_its_chat(world) -> No
         )
         tokens.add(token)
     assert len(tokens) == len(PHONES)
-
-    # Relaunch: idempotent, no new rows, no re-signed tokens.
-    again = _launch(world)
-    assert again.enqueued == 0
-    assert len(repo.outbox) == len(PHONES)
+    # The row now names its chat, so the sent template shows in it.
+    assert {outbox.rows[i].thread_id for i in ids} == set(outbox.chats.values())
+    assert {m.thread_id for m in outbox.messages} == set(outbox.chats.values())
 
 
-def test_only_live_opt_ins_get_the_flow_template(world) -> None:
-    world["opt_ins"].revoke(tenant_id=TENANT, phone=PHONES[0])
+async def test_a_future_due_campaign_row_never_blocks_its_chat(world) -> None:
     _launch(world)
-    recipients = {item["payload"]["to"].lstrip("+") for item in world["repo"].outbox.values()}
-    assert recipients == {p.lstrip("+") for p in PHONES[1:]}
-    assert (TENANT, CONNECTION, PHONES[0].lstrip("+")) not in world["repo"].threads
+    outbox = MemoryOutboxRepository(clock=lambda: NOW)
+    item = next(iter(world["repo"].outbox.values()))
+    campaign_row = _queue(outbox, item)
+    outbox.rows[campaign_row].next_attempt_at = NOW + timedelta(days=1)
+    chat = outbox.chats.setdefault((TENANT, CONNECTION, item["payload"]["to"].lstrip("+")), uuid4())
+    outbox.threads[chat] = NOW  # the customer wrote: window open
+    reply = outbox.enqueue(
+        tenant_id=TENANT,
+        connection_id=CONNECTION,
+        thread_id=chat,
+        kind="reply",
+        payload=build_text_body(item["payload"]["to"], "hola", False),
+        created_by_user_id=USER,
+    )
+    client = FakeSendClient()
+    report = await _sender(outbox, client, world["opt_ins"]).run_once(TENANT)
+    assert report.sent == 1 and outbox.rows[reply].status == "sent"
+    assert outbox.rows[campaign_row].status == "pending"
+    assert outbox.rows[campaign_row].thread_id is None
+
+
+async def test_sender_without_signing_secret_retries_and_sends_nothing(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _launch(world)
+    monkeypatch.delenv(SECRET_ENV)
+    outbox = MemoryOutboxRepository(clock=lambda: NOW)
+    row = _queue(outbox, next(iter(world["repo"].outbox.values())))
+    client = FakeSendClient()
+    await _sender(outbox, client, world["opt_ins"]).run_once(TENANT)
+    assert client.payloads == []
+    assert (outbox.rows[row].status, outbox.rows[row].error_code) == (
+        "pending",
+        "flow_token_unavailable",
+    )
 
 
 def test_launch_refuses_an_unpublished_flow_before_any_send(world) -> None:
@@ -287,3 +391,25 @@ def test_flow_template_goes_through_the_category_cost_estimate(world) -> None:
     assert expected is not None
     (line,) = estimate.costs
     assert (line.currency, line.amount) == (expected.currency, expected.amount * len(PHONES))
+
+
+# --- the chat list hides a chat with no message ---------------------------------------
+
+
+def test_chat_list_hides_empty_chats_but_the_thread_lookup_still_finds_them() -> None:
+    from qualify_api.whatsapp.chats import MemoryChatRepository  # noqa: PLC0415
+
+    chats = MemoryChatRepository()
+    empty = chats.add_thread(tenant_id=TENANT, connection_id=CONNECTION, wa_id="573000000009")
+    talked = chats.add_thread(
+        tenant_id=TENANT, connection_id=CONNECTION, wa_id="573000000008", last_inbound_at=NOW
+    )
+    chats.add_message(thread_id=talked, direction="inbound", text_value="hola", posted_at=NOW)
+
+    def listed(**kw: Any) -> list[UUID]:
+        args = dict(tenant_id=TENANT, connection_id=None, status=None, limit=50, before=None)
+        return [t.id for t in chats.list_threads(**{**args, **kw})]
+
+    assert listed() == [talked]
+    assert listed(before=NOW + timedelta(minutes=1)) == [talked]
+    assert listed(thread_id=empty) == [empty]

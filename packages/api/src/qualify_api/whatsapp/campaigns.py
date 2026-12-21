@@ -41,12 +41,13 @@ outbox rows pushed out and re-paced on resume — follow-up).
 When the template's `BUTTONS` component has a FLOW button, `launch` also needs, before any
 send row exists: the button's Flow to be a PUBLISHED/THROTTLED Flow of this tenant on the
 template's WABA, and the `flow_token` signing secret (`FlowTokenUnavailable` otherwise).
-Each enqueued send then gets the chat of its phone — found, or created empty (no
-`last_inbound_at`, so no 24 h window is invented) by the `threads` natural key, the same
-row the inbound webhook upserts — and a freshly signed token for (tenant, our Flow id, that
-chat) in a `button`/`sub_type:'flow'` component. That is exactly what the Flow reply
-handler (m-25362555) verifies, unchanged. The outbox row carries that `thread_id`, so the
-sent template shows in the chat. The owner's confirmation is still `launch` itself.
+Each outbox row is queued WITHOUT a chat and with a placeholder token in its
+`button`/`sub_type:'flow'` component, plus `attachment = {kind:'flow_token', flow_id}`.
+Only when the sender claims the row (`outbox.OutboxSender`) does it find or create the
+phone's chat and sign a fresh token for (tenant, our Flow id, that chat) — exactly what
+the Flow reply handler (m-25362555) verifies, unchanged. Binding the chat at enqueue would
+make that chat's other messages wait behind a not-yet-due campaign row (m-25192038's
+per-chat order). The owner's confirmation is still `launch` itself.
 
 ## After launch
 
@@ -85,6 +86,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.client import (
+    FLOW_TOKEN_PENDING,
     build_template_body,
     build_template_flow_button,
     template_flow_buttons,
@@ -98,7 +100,6 @@ from qualify_api.whatsapp.models import (
 )
 from qualify_api.whatsapp.optins import AudienceFilter, OptInRecord, OptInRepository
 from qualify_api.whatsapp.pricing import RATE_CARD_STATUS, estimate_cost
-from qualify_api.whatsapp.repository import CHANNEL_WHATSAPP, THREAD_OPEN
 from qualify_api.whatsapp.templates import (
     FlowListing,
     TemplateNotFound,
@@ -111,6 +112,8 @@ from qualify_api.whatsapp.templates import (
 logger = logging.getLogger("qualify_api.whatsapp.campaigns")
 
 OUTBOX_KIND_CAMPAIGN: Final = "campaign_send"
+#: m-25362558: `whatsapp_outbox.attachment.kind` of a row whose Flow token the sender signs.
+FLOW_TOKEN_ATTACHMENT: Final = "flow_token"
 DEFAULT_MAX_PER_MINUTE: Final = 30
 ERROR_PER_USER_LIMIT: Final = "131049"
 ERROR_NOT_OPTED_IN: Final = "not_opted_in"
@@ -330,17 +333,11 @@ class CampaignRepository(Protocol):
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
-        thread_id: UUID | None = None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         """ONE transaction: lock the send; if still `pending` with no outbox row, insert
         the `campaign_send` outbox row and link it (`queued`). Returns the outbox id, or
         `None` when the send was already enqueued/settled."""
-        ...
-
-    def thread_for_phone(self, *, tenant_id: UUID, connection_id: UUID, wa_id: str) -> UUID:
-        """m-25362558: the WhatsApp chat of `wa_id` on this connection — the existing one,
-        else a new empty one (no `last_inbound_at`) on the natural key the inbound
-        webhook upserts, so a later reply lands in the same thread."""
         ...
 
     def skip_send(self, *, tenant_id: UUID, send_id: UUID, error_code: str) -> bool:
@@ -409,17 +406,6 @@ def _send(row: WhatsAppCampaignSend) -> CampaignSendRecord:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
-
-
-_ENSURE_THREAD = text(
-    """
-    INSERT INTO threads (id, tenant_id, connection_id, channel, external_thread_id, status)
-    VALUES (:id, :tenant_id, :connection_id, :channel, :wa_id, :open)
-    ON CONFLICT (connection_id, channel, external_thread_id) DO UPDATE
-       SET external_thread_id = EXCLUDED.external_thread_id
-    RETURNING id
-    """
-)
 
 
 class PostgresCampaignRepository:
@@ -528,7 +514,7 @@ class PostgresCampaignRepository:
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
-        thread_id: UUID | None = None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         with tenant_session(tenant_id) as session:
             send = session.get(WhatsAppCampaignSend, send_id, with_for_update=True)
@@ -537,8 +523,9 @@ class PostgresCampaignRepository:
             item = WhatsAppOutboxItem(
                 tenant_id=tenant_id,
                 connection_id=connection_id,
-                thread_id=thread_id,
+                thread_id=None,
                 kind=OUTBOX_KIND_CAMPAIGN,
+                attachment=attachment,
                 payload=payload,
                 next_attempt_at=next_attempt_at,
                 created_by_user_id=created_by_user_id,
@@ -549,21 +536,6 @@ class PostgresCampaignRepository:
             send.status = "queued"
             send.updated_at = _utcnow()
             return item.id
-
-    def thread_for_phone(self, *, tenant_id: UUID, connection_id: UUID, wa_id: str) -> UUID:
-        with tenant_session(tenant_id) as session:
-            # The no-op DO UPDATE makes RETURNING answer the existing row's id too.
-            return session.execute(
-                _ENSURE_THREAD,
-                {
-                    "id": uuid4(),
-                    "tenant_id": tenant_id,
-                    "connection_id": connection_id,
-                    "channel": CHANNEL_WHATSAPP,
-                    "wa_id": wa_id,
-                    "open": THREAD_OPEN,
-                },
-            ).scalar_one()
 
     def skip_send(self, *, tenant_id: UUID, send_id: UUID, error_code: str) -> bool:
         with tenant_session(tenant_id) as session:
@@ -668,7 +640,6 @@ class MemoryCampaignRepository:
         self.campaigns: dict[UUID, CampaignRecord] = {}
         self.sends: dict[UUID, CampaignSendRecord] = {}
         self.outbox: dict[UUID, dict[str, Any]] = {}
-        self.threads: dict[tuple[UUID, UUID, str], UUID] = {}
 
     def insert_campaign(self, record: CampaignRecord) -> CampaignRecord:
         now = _utcnow()
@@ -746,7 +717,7 @@ class MemoryCampaignRepository:
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
-        thread_id: UUID | None = None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         send = self.sends.get(send_id)
         if send is None or send.outbox_id is not None or send.status != "pending":
@@ -755,7 +726,7 @@ class MemoryCampaignRepository:
         self.outbox[outbox_id] = {
             "tenant_id": tenant_id,
             "connection_id": connection_id,
-            "thread_id": thread_id,
+            "attachment": attachment,
             "kind": OUTBOX_KIND_CAMPAIGN,
             "payload": payload,
             "next_attempt_at": next_attempt_at,
@@ -763,9 +734,6 @@ class MemoryCampaignRepository:
         }
         self.sends[send_id] = replace(send, outbox_id=outbox_id, status="queued")
         return outbox_id
-
-    def thread_for_phone(self, *, tenant_id: UUID, connection_id: UUID, wa_id: str) -> UUID:
-        return self.threads.setdefault((tenant_id, connection_id, wa_id), uuid4())
 
     def skip_send(self, *, tenant_id: UUID, send_id: UUID, error_code: str) -> bool:
         send = self.sends.get(send_id)
@@ -997,20 +965,14 @@ class CampaignService:
                 continue
             due = start + step * enqueued
             components = list(campaign.send_components)
-            thread_id = None
+            attachment = None
             if flow_buttons:
-                thread_id = self._repo.thread_for_phone(
-                    tenant_id=tenant_id,
-                    connection_id=campaign.connection_id,
-                    wa_id=send.phone_e164.lstrip("+"),
-                )
+                # The chat and the real token are bound by the sender (module docstring).
                 components = [c for c in components if c.get("sub_type") != "flow"] + [
-                    build_template_flow_button(
-                        index,
-                        sign_flow_token(tenant_id=tenant_id, flow_id=flow_id, thread_id=thread_id),
-                    )
-                    for index, flow_id in flow_buttons
+                    build_template_flow_button(index, FLOW_TOKEN_PENDING)
+                    for index, _ in flow_buttons
                 ]
+                attachment = {"kind": FLOW_TOKEN_ATTACHMENT, "flow_id": str(flow_buttons[0][1])}
             outbox_id = self._repo.enqueue_send(
                 tenant_id=tenant_id,
                 send_id=send.id,
@@ -1023,7 +985,7 @@ class CampaignService:
                 ),
                 next_attempt_at=due,
                 created_by_user_id=user_id,
-                thread_id=thread_id,
+                attachment=attachment,
             )
             if outbox_id is None:
                 continue
@@ -1101,9 +1063,16 @@ class CampaignService:
         """m-25362558: `(button index, OUR Flow id)` of the template's FLOW buttons, each a
         sendable Flow of this tenant on the template's WABA (else `TemplateNotSendable`).
         Signing is probed here so a missing secret refuses before any send row exists."""
-        buttons = template_flow_buttons(template.components)
+        try:
+            buttons = template_flow_buttons(template.components)
+        except ValueError as exc:  # a synced template whose FLOW button we cannot send
+            raise TemplateNotSendable(f"unsupported flow button: {exc}") from exc
         if not buttons:
             return []
+        if len(buttons) > 1:
+            # shortcut: one Flow button per template (one token per row); allow more if a
+            # client asks and Meta is verified to accept it.
+            raise TemplateNotSendable("only one flow button per template is supported")
         published = published_flows(
             self._flows or default_flow_listing(), tenant_id=tenant_id, waba_id=template.waba_id
         )
