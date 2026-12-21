@@ -1518,25 +1518,24 @@ def _flow_fields() -> rx.Component:
             _err(node.errors, "button_label"),
         ),
         _hint(FLOW_STEP_ENDS),
+        # A blocked form's own notice says what happened; the generic line is for no form.
         rx.cond(
-            S.order_form_ready,
-            rx.fragment(),
-            rx.vstack(
+            S.order_form_notice != "",
+            callout(S.order_form_notice, "warn"),
+            rx.cond(
+                S.order_form_ready,
+                rx.fragment(),
                 callout(
                     "Todavía no tienes tu formulario de pedido, así que el menú no se puede "
                     "publicar con este paso.",
                     "warn",
                 ),
-                order_form_help(ORDER_FORM_HELP, ORDER_FORM_HELP_HREF),
-                spacing="2",
-                width="100%",
-                align_items="start",
             ),
         ),
         rx.cond(
-            S.order_form_notice != "",
-            callout(S.order_form_notice, "warn"),
+            S.order_form_ready,
             rx.fragment(),
+            order_form_help(ORDER_FORM_HELP, ORDER_FORM_HELP_HREF),
         ),
         spacing="3",
         width="100%",
