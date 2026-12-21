@@ -132,8 +132,9 @@ export type BrandVisualSystem = {
 /** Slot data: the owner's own content. Free-form; recipes point into it with dotted paths. */
 export type Content = Record<string, unknown>;
 
-/** One bundled weight: the weight drawn and the file under public/ (server/brand-still.mjs fontPlan). */
-export type BundledWeight = {weight: number; file: string};
+/** One bundled weight: the weight drawn and its files under public/, one per subset
+ * (server/brand-still.mjs fontPlan). */
+export type BundledWeight = {weight: number; files: {file: string; unicodeRange: string}[]};
 /** How the server decided each role is drawn: bundled files by wanted weight, or the brand's file. */
 export type FacePlan = {family: string; src?: string; weights: Record<string, BundledWeight>};
 

@@ -108,16 +108,27 @@ test('jsonschema: anyOf, tuples, propertyNames and unknown keywords', () => {
   assert.throws(() => compileSchema({format: 'uri'})('x'), /unsupported keyword 'format'/);
 });
 
-test('font plan: nothing bundled yet → every face is missing, named family + weight', () => {
-  const {missing} = fontPlan(manifest, sample);
+test('font plan: a face that is not in the bundle is missing, named family + weight', () => {
+  const {missing} = fontPlan(manifest, sample, {dir: 'fonts/brand_still', files: {}});
   assert.deepEqual(missing, ['Unbounded 800', 'Archivo 600', 'Archivo 800']);
 });
 
 test('font plan: a bundled weight is used as is, extras take the nearest bundled file', () => {
-  const bundle = {fonts_version: 1, dir: 'fonts/brand_still', files: {Archivo: {600: 'archivo-600.woff2', 800: 'archivo-800.woff2'}, Unbounded: {800: 'unbounded-800.woff2'}}};
+  const bundle = {
+    fonts_version: 1,
+    dir: 'fonts/brand_still',
+    unicode_ranges: {latin: 'U+0000-00FF', 'latin-ext': 'U+0100-02BA'},
+    files: {
+      Archivo: {600: {latin: 'archivo-600.woff2', 'latin-ext': 'archivo-ext-600.woff2'}, 800: {latin: 'archivo-800.woff2'}},
+      Unbounded: {800: {latin: 'unbounded-800.woff2'}},
+    },
+  };
   const plan = fontPlan(manifest, sample, bundle);
   assert.deepEqual(plan.missing, []);
-  assert.equal(plan.faces.body.weights['600'].file, 'fonts/brand_still/archivo-600.woff2');
+  assert.deepEqual(plan.faces.body.weights['600'].files, [
+    {file: 'fonts/brand_still/archivo-600.woff2', unicodeRange: 'U+0000-00FF'},
+    {file: 'fonts/brand_still/archivo-ext-600.woff2', unicodeRange: 'U+0100-02BA'},
+  ]);
   assert.equal(plan.faces.body.weights['900'].weight, 800);
   assert.equal(plan.faces.label.weights['900'].weight, 800);
   const own = clone(sample);

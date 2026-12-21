@@ -28,16 +28,20 @@ const nearest = (available: number[], wanted: number): number =>
 
 const cssName = (prefix: string, family: string): string => `${prefix}-${family.replace(/[^A-Za-z0-9]/g, '')}`;
 
-const addFace = async (family: string, url: string, weight: string): Promise<void> => {
-  const already = Array.from(document.fonts).some((f) => f.family === family && f.weight === weight);
-  if (already) return;
-  const ff = new FontFace(family, `url("${url}")`, {weight});
+const added = new Set<string>();
+
+/** One FontFace per file: a bundled weight has one per subset, told apart by `unicodeRange`. */
+const addFace = async (family: string, url: string, weight: string, unicodeRange?: string): Promise<void> => {
+  const key = `${family}|${weight}|${url}`;
+  if (added.has(key)) return;
+  const ff = new FontFace(family, `url("${url}")`, {weight, ...(unicodeRange ? {unicodeRange} : {})});
   try {
     await ff.load();
   } catch (e) {
     throw new Error(`font file for '${family}' ${weight} failed to load: ${String(e)}`);
   }
   document.fonts.add(ff);
+  added.add(key);
 };
 
 /** The brand's own font file (variable or static), under its own family name. */
@@ -51,10 +55,10 @@ const loadBrandFile = async (face: TypeFace, url: string): Promise<LoadedFace> =
 const loadBundled = async (face: TypeFace, plan: FacePlan): Promise<LoadedFace> => {
   const family = cssName('bs', face.family);
   const drawn = new Set<number>();
-  for (const {weight, file} of Object.values(plan.weights)) {
+  for (const {weight, files} of Object.values(plan.weights)) {
     if (drawn.has(weight)) continue;
     drawn.add(weight);
-    await addFace(family, staticFile(file), String(weight));
+    for (const {file, unicodeRange} of files) await addFace(family, staticFile(file), String(weight), unicodeRange);
   }
   const own = plan.weights[String(face.weight)];
   if (!own) throw new Error(`font '${face.family}' ${face.weight} has no bundled file`);

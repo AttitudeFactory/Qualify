@@ -219,14 +219,17 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   exists and has the port's format; every media reference is `asset://<assetId>` (an
   `http(s):`, `data:`, `file:` value or a bare path is refused). As always, unknown assets are
   checked first.
-- **Fonts: only from the image.** `fonts.bundle.json` maps family → weight → a woff2 under
-  `public/fonts/brand_still/`. A face's own weight must be bundled; the extra weights it is drawn
-  with (body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
+- **Fonts: only from the image.** `fonts.bundle.json` maps family → weight → a woff2 per subset
+  (`latin`, and `latin-ext` where the family has it) under `public/fonts/brand_still/`. The files
+  come from the pinned `@fontsource/*` packages: `npm ci` copies the listed ones, and only those,
+  with each family's licence (`scripts/brand-still-fonts.mjs`; `--index` rewrites the bundle
+  after a change to the list or a package version). A face's own weight must be bundled; the extra
+  weights it is drawn with (body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
   fails the output with `dependency_failed` («font not bundled in the render image: Family 800»)
   before Chromium opens — never another face under the same job id. A brand's own file
-  (`typography.<role>.src`, an `asset://`) is loaded strictly. **The bundle is empty today**: the
-  files are not in the repo yet (see the PR of m-25042547), so in production every brand_still
-  render fails until they land. `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
+  (`typography.<role>.src`, an `asset://`) is loaded strictly. A character no bundled subset has
+  (the `✦` of sparkle and ticker, an emoji) is drawn with the image's Noto fonts.
+  `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
   instead — local authoring only, never in production (network and not deterministic).
 - **Report** (`outputs.<port>.report`): `{piece, format, price_drawn, smallest_text_scale,
   engine_revision, font_source, fonts, warnings[]}`. The composition prints `BRANDSTILL_EVENT

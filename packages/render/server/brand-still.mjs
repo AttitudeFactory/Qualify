@@ -148,7 +148,11 @@ export const fontPlan = (manifest, system, bundle = brandStillData(manifest).bun
     const weights = {};
     for (const w of [face.weight, ...EXTRA_WEIGHTS[role]]) {
       const got = nearest(available, w);
-      weights[String(w)] = {weight: got, file: `${bundle.dir}/${byWeight[String(got)]}`};
+      const files = Object.entries(byWeight[String(got)]).map(([subset, file]) => ({
+        file: `${bundle.dir}/${file}`,
+        unicodeRange: bundle.unicode_ranges[subset],
+      }));
+      weights[String(w)] = {weight: got, files};
     }
     faces[role] = {family: face.family, weights};
   }
