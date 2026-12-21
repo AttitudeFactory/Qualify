@@ -1482,17 +1482,20 @@ class OutboxSender:
         # shortcut: the chat key is the queued phone's digits, which equals Meta's wa_id for
         # CO/VE/UY; MX (52 vs 521) and AR (54 vs 549) can differ — then the reply lands in
         # another chat and records no order. Upgrade: key on the contact's inbound wa_id.
+        try:
+            # Probed BEFORE the chat is bound: a missing secret never leaves a retried row
+            # holding its chat's queue.
+            sign_flow_token(tenant_id=item.tenant_id, flow_id=flow_id, thread_id=uuid4())
+        except FlowTokenUnavailable:
+            self._retry(item, ERROR_FLOW_TOKEN_UNAVAILABLE, report)
+            return None
         thread_id = item.thread_id or self._repo.bind_flow_thread(
             tenant_id=item.tenant_id,
             item_id=item.id,
             connection_id=item.connection_id,
             wa_id=recipient_digits(recipient),
         )
-        try:
-            token = sign_flow_token(tenant_id=item.tenant_id, flow_id=flow_id, thread_id=thread_id)
-        except FlowTokenUnavailable:
-            self._retry(item, ERROR_FLOW_TOKEN_UNAVAILABLE, report)
-            return None
+        token = sign_flow_token(tenant_id=item.tenant_id, flow_id=flow_id, thread_id=thread_id)
         return fill_template_flow_token(item.payload, token)
 
     def _retry(self, item: ClaimedOutboxItem, code: str, report: SendReport) -> None:

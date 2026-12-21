@@ -697,3 +697,13 @@ def test_a_page_of_50_chats_has_p95_under_300_ms(waiting_percent: int) -> None:
         + ", ".join(f"{k} p95 {v * 1000:.1f} ms" for k, v in p95.items())
     )
     assert max(p95["todos"], p95["por_responder"]) < 0.300, p95
+
+
+def test_an_empty_whatsapp_chat_is_neither_listed_nor_counted() -> None:
+    """m-25362558: a chat created for a Flow-button campaign send not yet sent."""
+    biz = _business()
+    chat = _thread(biz, "whatsapp")
+    _Chat(biz, "whatsapp").save()  # no message at all
+    assert _all_pages(biz.tenant_id, filter="todos") == [chat]
+    assert count_inbox(biz.tenant_id, filter="todos", now=NOW) == 1
+    assert inbox_counts(biz.tenant_id, now=NOW).count("todos") == 1

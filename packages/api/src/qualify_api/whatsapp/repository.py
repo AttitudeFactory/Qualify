@@ -68,6 +68,9 @@ from qualify_api.whatsapp.models import DELIVERY_STATUSES, OUTBOX_KINDS
 CHANNEL_WHATSAPP = "whatsapp"
 DIRECTION_INBOUND = "inbound"
 THREAD_OPEN = "open"
+#: m-25362558: a WhatsApp chat the screens list — one with at least one message. A chat
+#: created for a Flow-button campaign send that has not gone out yet has none. Over `t`.
+HAS_MESSAGE_SQL = "EXISTS (SELECT 1 FROM messages hm WHERE hm.thread_id = t.id)"
 OUTBOX_KIND_AUTOMATION = "automation"
 
 # `sent < delivered < read`; `failed` is terminal. Equal rank re-applies (harmless).
@@ -79,7 +82,10 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 @dataclass(frozen=True)
 class ThreadUpsert:
     thread_id: UUID
-    created: bool  # True = this call inserted the thread (the first message ever)
+    created: bool  # True = this call inserted the thread
+    # m-25362558: True = the chat had never had an inbound message before this one — also
+    # a chat created empty for a Flow-button campaign send. Drives the menu's welcome.
+    first_inbound: bool = False
 
 
 @dataclass(frozen=True)
@@ -212,6 +218,10 @@ def _check_kind(kind: str) -> None:
 # INSERT from the DO UPDATE branch without a second round trip.
 _UPSERT_THREAD = text(
     """
+    WITH prev AS (
+        SELECT last_inbound_at FROM threads
+         WHERE connection_id = :connection_id AND channel = :channel
+           AND external_thread_id = :wa_id)
     INSERT INTO threads (id, tenant_id, connection_id, channel, external_thread_id, status,
                          last_message_at, last_inbound_at)
     VALUES (:id, :tenant_id, :connection_id, :channel, :wa_id, :open, :at, :at)
@@ -219,7 +229,9 @@ _UPSERT_THREAD = text(
        SET status = :open,
            last_inbound_at = GREATEST(threads.last_inbound_at, EXCLUDED.last_inbound_at),
            last_message_at = GREATEST(threads.last_message_at, EXCLUDED.last_message_at)
-    RETURNING id, (xmax = 0) AS created
+    RETURNING id, (xmax = 0) AS created,
+              NOT EXISTS (SELECT 1 FROM prev WHERE prev.last_inbound_at IS NOT NULL)
+                  AS first_inbound
     """
 )
 
@@ -400,7 +412,9 @@ class PostgresWhatsAppInboxRepository:
                     "at": inbound_at,
                 },
             ).one()
-        return ThreadUpsert(thread_id=row.id, created=bool(row.created))
+        return ThreadUpsert(
+            thread_id=row.id, created=bool(row.created), first_inbound=bool(row.first_inbound)
+        )
 
     def insert_inbound_message(
         self,
@@ -612,11 +626,12 @@ class MemoryWhatsAppInboxRepository:
                 "last_inbound_at": inbound_at,
             }
             self.threads[key] = row
-            return ThreadUpsert(thread_id=row["id"], created=True)
+            return ThreadUpsert(thread_id=row["id"], created=True, first_inbound=True)
+        first = row["last_inbound_at"] is None
         row["status"] = THREAD_OPEN
         row["last_inbound_at"] = _later(row["last_inbound_at"], inbound_at)
         row["last_message_at"] = _later(row["last_message_at"], inbound_at)
-        return ThreadUpsert(thread_id=row["id"], created=False)
+        return ThreadUpsert(thread_id=row["id"], created=False, first_inbound=first)
 
     def insert_inbound_message(
         self,

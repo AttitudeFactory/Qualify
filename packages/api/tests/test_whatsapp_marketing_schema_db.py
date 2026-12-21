@@ -816,4 +816,12 @@ def test_bind_flow_thread_is_the_chat_the_inbound_webhook_upserts(seeded) -> Non
         wa_id=wa_id,
         inbound_at=datetime.now(UTC),
     )
-    assert (inbound.thread_id, inbound.created) == (first, False)
+    # Created empty: the customer's first message is still a first one (the welcome).
+    assert (inbound.thread_id, inbound.created, inbound.first_inbound) == (first, False, True)
+    again = PostgresWhatsAppInboxRepository().upsert_thread(
+        tenant_id=TENANT,
+        connection_id=seeded["connection"],
+        wa_id=wa_id,
+        inbound_at=datetime.now(UTC),
+    )
+    assert again.first_inbound is False

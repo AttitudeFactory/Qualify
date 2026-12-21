@@ -278,6 +278,11 @@ class TemplateNotSendable(CampaignError):
     """The template is not APPROVED (or not on the campaign number's WABA)."""
 
 
+class FlowNotSendable(TemplateNotSendable):
+    """m-25362558: the template's form button cannot go out — its Flow is not published,
+    the template has more than one, or the button is of a kind we do not send."""
+
+
 def _costs(sends: Iterable[NewSend | CampaignSendRecord]) -> tuple[CostLine, ...]:
     totals: dict[str, tuple[Decimal, int]] = {}
     for send in sends:
@@ -1066,13 +1071,13 @@ class CampaignService:
         try:
             buttons = template_flow_buttons(template.components)
         except ValueError as exc:  # a synced template whose FLOW button we cannot send
-            raise TemplateNotSendable(f"unsupported flow button: {exc}") from exc
+            raise FlowNotSendable(f"unsupported flow button: {exc}") from exc
         if not buttons:
             return []
         if len(buttons) > 1:
             # shortcut: one Flow button per template (one token per row); allow more if a
             # client asks and Meta is verified to accept it.
-            raise TemplateNotSendable("only one flow button per template is supported")
+            raise FlowNotSendable("only one flow button per template is supported")
         published = published_flows(
             self._flows or default_flow_listing(), tenant_id=tenant_id, waba_id=template.waba_id
         )
@@ -1080,7 +1085,7 @@ class CampaignService:
         for index, meta_flow_id in buttons:
             record = published.get(meta_flow_id)
             if record is None:
-                raise TemplateNotSendable("the template's Flow is not published")
+                raise FlowNotSendable("the template's Flow is not published")
             resolved.append((index, record.id))
         sign_flow_token(tenant_id=tenant_id, flow_id=resolved[0][1], thread_id=uuid4())
         return resolved
@@ -1146,6 +1151,7 @@ __all__ = [
     "CampaignStateError",
     "CampaignSummary",
     "CostLine",
+    "FlowNotSendable",
     "LaunchReport",
     "MemoryCampaignRepository",
     "NewSend",

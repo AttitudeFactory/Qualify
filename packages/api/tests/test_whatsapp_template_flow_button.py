@@ -366,6 +366,7 @@ async def test_sender_without_signing_secret_retries_and_sends_nothing(
         "pending",
         "flow_token_unavailable",
     )
+    assert outbox.rows[row].thread_id is None and outbox.chats == {}  # no chat held
 
 
 def test_launch_refuses_an_unpublished_flow_before_any_send(world) -> None:

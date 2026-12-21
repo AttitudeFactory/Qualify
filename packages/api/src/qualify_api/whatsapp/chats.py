@@ -93,6 +93,7 @@ from qualify_api.whatsapp.client import (
     build_text_body,
 )
 from qualify_api.whatsapp.outbox import OutboxRepository
+from qualify_api.whatsapp.repository import HAS_MESSAGE_SQL
 from qualify_api.whatsapp.window import WINDOW, is_free_form_allowed, window_state
 
 CHANNEL_WHATSAPP: Final = "whatsapp"
@@ -580,7 +581,7 @@ class PostgresChatRepository:
             filters.append("AND t.id = :thread_id")
             params["thread_id"] = thread_id
         else:
-            filters.append("AND EXISTS (SELECT 1 FROM messages e WHERE e.thread_id = t.id)")
+            filters.append(f"AND {HAS_MESSAGE_SQL}")
         sql = text(_LIST_THREADS.replace("{filters}", " ".join(filters)))
         with tenant_session(tenant_id) as session:
             rows = session.execute(sql, params).all()

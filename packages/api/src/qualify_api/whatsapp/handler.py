@@ -1055,7 +1055,7 @@ def whatsapp_messages_handler(
         if opt_outs is not None and _is_opt_out(message):
             _revoke(ctx, message)
             return upsert.thread_id
-        _automate(tx, ctx, thread_id=upsert.thread_id, message=message, first=upsert.created)
+        _automate(tx, ctx, thread_id=upsert.thread_id, message=message, first=upsert.first_inbound)
         return upsert.thread_id
 
     def _store_for_a_person(

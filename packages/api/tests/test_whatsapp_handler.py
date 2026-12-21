@@ -355,6 +355,40 @@ async def test_a_published_menu_answers_the_first_message_with_built_bodies() ->
     assert menu_loader.calls == [PHONE_ROW]  # loaded once per change
 
 
+def _welcomed(row: dict[str, Any]) -> bool:
+    body = row["payload"].get("interactive", {}).get("body", {}).get("text", "")
+    return body.startswith(BIANKI_DEMO_MENU.entry.welcome + "\n\n")
+
+
+async def test_a_chat_created_empty_for_a_campaign_still_gets_the_welcome() -> None:
+    """m-25362558: a Flow-button send creates the chat before the customer ever wrote;
+    their first message is still a first message."""
+    repo = MemoryWhatsAppInboxRepository()
+    repo.threads[(CONNECTION, "whatsapp", WA_ID)] = {
+        "id": uuid4(),
+        "tenant_id": TENANT,
+        "connection_id": CONNECTION,
+        "channel": "whatsapp",
+        "external_thread_id": WA_ID,
+        "status": "open",
+        "last_message_at": None,
+        "last_inbound_at": None,
+    }
+    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+    await handle(_event(_value(_text_message("Hola", "wamid.1"))))
+    assert [_welcomed(row) for row in repo.outbox] == [True]
+
+
+async def test_an_existing_customer_never_gets_a_second_welcome() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+    await handle(_event(_value(_text_message("Hola", "wamid.1"))))
+    thread_id = repo.threads[(CONNECTION, "whatsapp", WA_ID)]["id"]
+    repo.states.pop(thread_id)  # back at the start: only `first` decides the welcome
+    await handle(_event(_value(_text_message("Hola otra vez", "wamid.2", timestamp="1791953900"))))
+    assert [_welcomed(row) for row in repo.outbox] == [True, False]
+
+
 async def test_a_button_reply_advances_the_stored_cursor() -> None:
     repo = MemoryWhatsAppInboxRepository()
     handle = _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
