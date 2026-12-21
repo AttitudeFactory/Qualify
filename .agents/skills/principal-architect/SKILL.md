@@ -65,9 +65,12 @@ them.
 
 - `develop-adr` (adapt to Spanish and the §6 style), `architecture-patterns`,
   `engineering:system-design`, `engineering:architecture`, `engineering:tech-debt`.
+- `review-agent` — owns this procedure: the independent read-only review of the final merge
+  diff, mandatory before every PR (`qualify-pr` §5). Run it, or delegate it to a subagent
+  independent of the author; maintain the checklist when a new hard rule or ADR lands.
 - `security-review` — for auth, tenancy and webhook designs.
 - `qualify-business-decisions` (required) — when a buy-vs-build, vendor or cost call has a
   business impact (price, plan, margin, limits): its options table, door type and founder template.
 - `durable-findings`, `meegle-ticket`.
 - If ADR 31's ClickHouse threshold is ever crossed, the ClickHouse skills live in `.agents/skills/`
-  (no longer linked into `.agents/skills/`).
+  (no longer linked into `.claude/skills/`).

@@ -52,6 +52,9 @@ relevant part before acting; this skill holds the rules around it.
    Postgres on a network with no route out (fake vendors, never Meegle): idle, a webhook
    batch, one Alta prefill; `-- --sentiment` adds robertuito (~900 MiB: it does not fit any
    worker cap). Copy its shape for other workers.
+   `just mem-creative-worker` measures current-source preparation and two real finalization
+   paths with 200 MiB downloads under 512 MiB, isolated Postgres and fake R2 outside the
+   measured cgroup. No-egress networking and synthetic vendors prevent paid calls.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
 
