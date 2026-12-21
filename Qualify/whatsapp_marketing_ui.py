@@ -19,6 +19,21 @@ from .ui import tokens as T
 _TONES = ("ok", "warn", "error", "info", "neutral")
 
 
+def order_form_help(label: str, href: str) -> rx.Component:
+    """m-25362556: «Escríbenos y te lo dejamos listo» — the order form is set up by us,
+    through the app's support drawer (Cuentas conectadas, «Pedir ayuda 1:1»)."""
+    return rx.link(
+        rx.button(
+            rx.icon("life-buoy", size=T.ICON_SM),
+            label,
+            variant="soft",
+            min_height="44px",
+            **T.tone_scheme("neutral"),
+        ),
+        href=href,
+    )
+
+
 def tone_tag(label: rx.Var[str], tone: rx.Var[str], icon: str | None = None) -> rx.Component:
     """`tone_badge` for a Var tone — a cell that must be scanned."""
     return rx.match(

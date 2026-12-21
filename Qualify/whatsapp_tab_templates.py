@@ -35,6 +35,7 @@ from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
     ghost_refresh,
+    order_form_help,
     section_head,
     table_or_cards,
     tone_banner,
@@ -44,11 +45,13 @@ from .whatsapp_templates_state import WhatsAppTemplatesState as S
 from .whatsapp_templates_vm import (
     ADD_NAME_LABEL,
     BUTTON_KINDS,
+    BUTTONS_FLOW,
     BUTTONS_QUICK,
     BUTTONS_URL,
     CATEGORY_UTILITY,
     DONE_HINT_PROMO,
     DONE_HINT_UTILITY,
+    FLOW_TEXT_TOO_LONG,
     FORM_REVIEW_NOTICE,
     FORM_TITLE,
     GUIDED_CATEGORIES,
@@ -62,6 +65,9 @@ from .whatsapp_templates_vm import (
     NAME_HINT_UTILITY,
     NEXT_STEP_CHATS,
     NEXT_STEP_CONTACTS,
+    NO_ORDER_FORMS,
+    ORDER_FORM_HELP,
+    ORDER_FORM_HELP_HREF,
     REJECTED_HELP,
     RESTART_LABEL,
     RESUME_NOTICE,
@@ -75,6 +81,7 @@ from .whatsapp_templates_vm import (
     STEPS,
     SUBMIT_LABEL,
     SUBMITTED_MESSAGE,
+    OrderFormVM,
     TemplateVM,
 )
 
@@ -502,11 +509,66 @@ def _step_buttons() -> rx.Component:
                     width="100%",
                 ),
             ),
+            (BUTTONS_FLOW, _flow_button_fields()),
             rx.fragment(),
         ),
         spacing="4",
         width="100%",
         align_items="start",
+    )
+
+
+def _flow_choice(f: OrderFormVM) -> rx.Component:
+    return rx.select.item(f.name, value=f.flow_id)
+
+
+def _flow_button_fields() -> rx.Component:
+    """m-25362558: the button opens the business's order form (a published WhatsApp
+    Flow) on its first screen — the owner picks the form, never a screen."""
+    notice = rx.cond(S.flow_notice != "", callout(S.flow_notice, "warn"), rx.fragment())
+    return rx.cond(
+        S.flow_choices.length() > 0,
+        rx.vstack(
+            form_field(
+                "Texto del botón",
+                rx.input(
+                    value=S.form_flow_text,
+                    on_change=lambda v: S.set_field("flow_text", v),
+                    placeholder="Ej.: Hacer pedido",
+                    width="100%",
+                    size="3",
+                ),
+                "Tu cliente lo toca, llena el formulario y el pedido te llega al chat.",
+                counter=S.flow_text_count,
+                error=rx.cond(S.flow_text_too_long, FLOW_TEXT_TOO_LONG, ""),
+            ),
+            form_field(
+                "Formulario de pedido",
+                rx.select.root(
+                    rx.select.trigger(width="100%", min_height=T.TAP),
+                    rx.select.content(rx.foreach(S.flow_choices, _flow_choice)),
+                    value=S.form_flow_id,
+                    on_change=S.set_flow_id,
+                    size="3",
+                ),
+            ),
+            notice,
+            spacing="3",
+            width="100%",
+        ),
+        rx.vstack(
+            empty_state(
+                "clipboard-list",
+                NO_ORDER_FORMS,
+                "Con un formulario tu cliente te pide sin escribir: elige, llena sus datos "
+                "y el pedido te llega al chat.",
+                order_form_help(ORDER_FORM_HELP, ORDER_FORM_HELP_HREF),
+                compact=True,
+            ),
+            notice,
+            spacing="3",
+            width="100%",
+        ),
     )
 
 
