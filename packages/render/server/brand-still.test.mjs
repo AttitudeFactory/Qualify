@@ -1,0 +1,166 @@
+// node --test: `brand_still` v1 (m-25042547). No Chromium: the 422 boundary (the exported style
+// schema, closed font list, recipe vs port formats, asset:// only, price slots), the font plan
+// against the bundle index, and the report folded from the composition's console events. The
+// style is the synthetic compiled sample of the Python tests (no client data).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {validateProps} from './validate.mjs';
+import {compileSchema} from './jsonschema.mjs';
+import {EVENT_PREFIX, fontPlan, fontSourceOf, parseEvent, reportFromEvents} from './brand-still.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tdir = path.join(here, '..', 'templates', 'brand_still');
+const manifest = JSON.parse(fs.readFileSync(path.join(tdir, 'manifest.json'), 'utf8'));
+const sample = JSON.parse(
+  fs.readFileSync(path.join(here, '..', '..', 'creative', 'tests', 'fixtures', 'brand_style_compiled.library_v1.json'), 'utf8'),
+).document;
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const ASSET = `asset://${'a'.repeat(64)}`;
+const content = {
+  brand: {logo: ASSET},
+  product: {title: 'Pan|artesanal', description: 'Masa madre', price: {amount: '12.000', code: 'COP'}, photo: ASSET},
+  ticker: ['Abierto hoy'],
+};
+const props = (over = {}) => ({system: clone(sample), recipe: 'product_hero', content: clone(content), ...over});
+
+test('manifest: v1, one still per format, an engine revision and the gate minimum', () => {
+  assert.equal(manifest.version, 1);
+  assert.deepEqual(Object.fromEntries(Object.entries(manifest.outputs).map(([p, o]) => [p, o.format])), {feed: '4:5', square: '1:1', story: '9:16'});
+  for (const [port, o] of Object.entries(manifest.outputs)) assert.equal(o.composition, `brand-still-v1--${port}`);
+  assert.ok(Number.isInteger(manifest.brand_still.engine_revision) && manifest.brand_still.engine_revision >= 1);
+  assert.equal(manifest.brand_still.min_text_scale, 0.85);
+  assert.deepEqual(manifest.serves_angles, ['brand_style']);
+});
+
+test('the synthetic compiled style is valid for its recipe format', () => {
+  assert.deepEqual(validateProps(manifest, props(), ['feed']), []);
+  assert.deepEqual(validateProps(manifest, props({recipe: 'story'}), ['story']), []);
+});
+
+test('422: the recipe format must match every requested port', () => {
+  const p = validateProps(manifest, props(), ['story']);
+  assert.ok(p.some((x) => /is 4:5, port 'story' is 9:16/.test(x)), p.join('\n'));
+  assert.ok(validateProps(manifest, props({recipe: 'payments'}), ['feed']).some((x) => /not a recipe of the style/.test(x)));
+});
+
+test('422: the schema is enforced (unknown field, bad colour, missing part)', () => {
+  const extra = props();
+  extra.system.colors.extra = '#FFFFFF';
+  assert.ok(validateProps(manifest, extra, ['feed']).some((x) => /system\.colors\.extra: unknown field/.test(x)));
+  const badHex = props();
+  badHex.system.colors.ink = 'red';
+  assert.ok(validateProps(manifest, badHex, ['feed']).some((x) => /system\.colors\.ink/.test(x)));
+  const noTone = props();
+  delete noTone.system.tone;
+  assert.ok(validateProps(manifest, noTone, ['feed']).some((x) => /system\.tone: required/.test(x)));
+  assert.deepEqual(validateProps(manifest, props({system: null}), ['feed']), ['system: required (a brand style, schema ported_v0)']);
+});
+
+test('422: faces come from the closed list with a listed weight', () => {
+  const family = props();
+  family.system.typography.display.family = 'Comic Sans MS';
+  assert.ok(validateProps(manifest, family, ['feed']).some((x) => /'Comic Sans MS' is not in fonts v1/.test(x)));
+  const weight = props();
+  weight.system.typography.display = {...weight.system.typography.display, family: 'Bebas Neue', weight: 700};
+  assert.ok(validateProps(manifest, weight, ['feed']).some((x) => /Bebas Neue has no weight 700/.test(x)));
+});
+
+test('422: only asset:// media, never an external URL', () => {
+  const url = props();
+  url.content.product.photo = 'https://example.com/a.jpg';
+  const p = validateProps(manifest, url, ['feed']);
+  assert.ok(p.some((x) => /content\.product\.photo: expected 'asset:\/\/<assetId>'/.test(x)), p.join('\n'));
+  assert.ok(p.some((x) => /external reference/.test(x)));
+  const local = props();
+  local.content.brand.logo = 'logo.png';
+  assert.ok(validateProps(manifest, local, ['feed']).some((x) => /content\.brand\.logo/.test(x)));
+  const pattern = props();
+  pattern.system.background.layers = [{kind: 'pattern_image', image: 'https://example.com/p.png'}];
+  assert.ok(validateProps(manifest, pattern, ['feed']).some((x) => /system\.background\.layers\[0\]\.image/.test(x)));
+});
+
+test('422: a price only from a price slot, and a price slot only on a price item', () => {
+  const literal = props();
+  const stack = literal.system.recipes.product_hero.blocks.find((b) => b.items?.some((i) => i.type === 'price'));
+  stack.items.find((i) => i.type === 'price').text = '$9.999';
+  assert.ok(validateProps(manifest, literal, ['feed']).some((x) => /only drawn from a catalog price slot/.test(x)));
+  const misuse = props();
+  misuse.system.recipes.product_hero.blocks.find((b) => b.type === 'text_stack').items.push({type: 'body', slot: 'product.price_ref'});
+  assert.ok(validateProps(manifest, misuse, ['feed']).some((x) => /body reads product\.price_ref/.test(x)));
+});
+
+test('jsonschema: anyOf, tuples, propertyNames and unknown keywords', () => {
+  const check = compileSchema({
+    type: 'object',
+    properties: {box: {type: 'array', prefixItems: [{type: 'number'}, {type: 'number'}], minItems: 2, maxItems: 2}, c: {anyOf: [{type: 'null'}, {type: 'string', pattern: '^#'}]}},
+    propertyNames: {enum: ['box', 'c']},
+    additionalProperties: false,
+  });
+  assert.deepEqual(check({box: [1, 2], c: null}), []);
+  assert.deepEqual(check({box: [1, 2], c: '#fff'}), []);
+  assert.ok(check({box: [1, 'x']}).some((x) => /box\[1\]/.test(x)));
+  assert.ok(check({box: [1, 2, 3]}).some((x) => /max 2/.test(x)));
+  assert.ok(check({box: [1, 2], c: 'red'}).length > 0);
+  assert.ok(check({zz: 1}).some((x) => /key 'zz'/.test(x)));
+  assert.throws(() => compileSchema({format: 'uri'})('x'), /unsupported keyword 'format'/);
+});
+
+test('font plan: nothing bundled yet → every face is missing, named family + weight', () => {
+  const {missing} = fontPlan(manifest, sample);
+  assert.deepEqual(missing, ['Unbounded 800', 'Archivo 600', 'Archivo 800']);
+});
+
+test('font plan: a bundled weight is used as is, extras take the nearest bundled file', () => {
+  const bundle = {fonts_version: 1, dir: 'fonts/brand_still', files: {Archivo: {600: 'archivo-600.woff2', 800: 'archivo-800.woff2'}, Unbounded: {800: 'unbounded-800.woff2'}}};
+  const plan = fontPlan(manifest, sample, bundle);
+  assert.deepEqual(plan.missing, []);
+  assert.equal(plan.faces.body.weights['600'].file, 'fonts/brand_still/archivo-600.woff2');
+  assert.equal(plan.faces.body.weights['900'].weight, 800);
+  assert.equal(plan.faces.label.weights['900'].weight, 800);
+  const own = clone(sample);
+  own.typography.display.src = ASSET;
+  assert.equal(fontPlan(manifest, own, bundle).faces.display.src, ASSET);
+});
+
+test('font source: bundled by default, google only when asked, anything else refused', () => {
+  assert.equal(fontSourceOf({}), 'bundled');
+  assert.equal(fontSourceOf({BRAND_STILL_FONT_SOURCE: 'google'}), 'google');
+  assert.throws(() => fontSourceOf({BRAND_STILL_FONT_SOURCE: 'cdn'}), /must be one of/);
+});
+
+test('report: price drawn, smallest scale, duplicates folded', () => {
+  const lines = [
+    `${EVENT_PREFIX}{"kind":"fonts","faces":{"display":{"family":"Unbounded","weight":800,"css":"x"}}}`,
+    `${EVENT_PREFIX}{"kind":"price","drawn":true,"amount":"12.000"}`,
+    `${EVENT_PREFIX}{"kind":"scale","value":0.912}`,
+    `${EVENT_PREFIX}{"kind":"price","drawn":true,"amount":"12.000"}`,
+    'unrelated console line',
+    `${EVENT_PREFIX}not json`,
+  ];
+  const events = lines.map(parseEvent).filter(Boolean);
+  assert.equal(events.length, 4);
+  const r = reportFromEvents(events, {piece: 'product_hero', engineRevision: 1, fontSource: 'bundled', format: '4:5'});
+  assert.deepEqual(
+    {piece: r.piece, price_drawn: r.price_drawn, smallest_text_scale: r.smallest_text_scale, engine_revision: r.engine_revision},
+    {piece: 'product_hero', price_drawn: true, smallest_text_scale: 0.912, engine_revision: 1},
+  );
+  assert.equal(r.fonts.display.family, 'Unbounded');
+});
+
+test('report: a dropped price means price_drawn false even if another drew; no events = clean', () => {
+  const r = reportFromEvents(
+    [
+      {kind: 'price', drawn: true, amount: '1'},
+      {kind: 'price', drawn: false, amount: '1.250.000', width: 300},
+    ],
+    {piece: 'product_hero', engineRevision: 1, fontSource: 'bundled', format: '4:5'},
+  );
+  assert.equal(r.price_drawn, false);
+  assert.deepEqual(r.warnings, ["price '1.250.000' does not fit 300 px: dropped"]);
+  const clean = reportFromEvents([], {piece: 'hours', engineRevision: 1, fontSource: 'bundled', format: '4:5'});
+  assert.equal(clean.price_drawn, false);
+  assert.equal(clean.smallest_text_scale, 1);
+});

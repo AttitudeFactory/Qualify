@@ -1,0 +1,6 @@
+{
+  "fonts_version": 1,
+  "dir": "fonts/brand_still",
+  "note": "Files bundled into the render image under public/<dir>: family -> weight -> file. Empty until the woff2 files are added (see CONTRACT.md, brand_still fonts). Adding or changing a file moves pixels: bump brand_still.engine_revision in manifest.json.",
+  "files": {}
+}
