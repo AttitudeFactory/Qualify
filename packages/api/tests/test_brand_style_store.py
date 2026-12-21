@@ -26,7 +26,8 @@ def test_every_image_reference_is_found_and_fonts_are_not() -> None:
 
 def test_the_refusal_names_the_style() -> None:
     assert media_refs.in_use_text((), style=True) == (
-        "No puedes quitar esta foto todavía: la usa el estilo de tu marca."
+        "No puedes quitar esta foto todavía: la usa el estilo de tu marca. "
+        "Escríbenos y te ayudamos a cambiarla."
     )
 
 
@@ -34,5 +35,5 @@ def test_publications_and_style_together_promise_nothing() -> None:
     piece = media_refs.MediaHolder(uuid4(), "Copa", "generated")
     assert media_refs.in_use_text((piece,), style=True) == (
         "No puedes quitar esta foto todavía: la usa tu publicación «Copa». "
-        "También la usa el estilo de tu marca."
+        "También la usa el estilo de tu marca. Escríbenos y te ayudamos a cambiarla."
     )

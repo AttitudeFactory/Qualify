@@ -211,8 +211,9 @@ def in_use_text(found: Sequence[MediaHolder], *, video: bool = False, style: boo
     draws it too, so deleting the publications alone would not free it."""
     what = "este video" if video else "esta foto"
     it = "lo" if video else "la"
+    way_out = f"Escríbenos y te ayudamos a cambiar{it}."  # no screen changes a style yet
     if style and not found:
-        return f"No puedes quitar {what} todavía: {it} usa el estilo de tu marca."
+        return f"No puedes quitar {what} todavía: {it} usa el estilo de tu marca. {way_out}"
     names = [f"«{h.title.strip()}»" if h.title.strip() else UNTITLED for h in found]
     if len(names) <= 1:
         name = names[0] if names else ""
@@ -230,7 +231,7 @@ def in_use_text(found: Sequence[MediaHolder], *, video: bool = False, style: boo
         who = f"{it} usan {len(names)} de tus publicaciones: {listed}"
         undo = f"Cuando borres esas publicaciones, podrás quitar{it}."
     if style:
-        undo = f"También {it} usa el estilo de tu marca."
+        undo = f"También {it} usa el estilo de tu marca. {way_out}"
     return f"No puedes quitar {what} todavía: {who}. {undo}"
 
 

@@ -521,12 +521,13 @@ def test_removing_a_photo_waits_for_an_activation_in_flight(brand: UUID) -> None
 
 def test_deleting_a_brand_takes_its_style_with_it(brand: UUID) -> None:
     round_id = _round(brand, str(uuid4()))
-    first = _save(brand)
+    photo = _photo(brand)  # live, drawn by the active and by the favorite version
+    first = _save(brand, _doc(f"asset://{photo}"))
     child = brand_style.NewStyleVersion(
         origin="ai_proposal",
         schema_version="v1",
         library_version=1,
-        doc=_doc(),
+        doc=_doc(f"asset://{photo}"),
         pipeline_version="test",
         validator_version="brand-style-1",
         gate_report={},
@@ -547,9 +548,29 @@ def test_deleting_a_brand_takes_its_style_with_it(brand: UUID) -> None:
         assert _count(table, brand) == 0, table
     with tenant_session(TENANT_A) as session:
         assert session.scalar(select(func.count()).where(Brand.id == brand)) == 0
+        assert session.get(BusinessMedia, photo) is None
 
 
-def test_deleting_the_style_rows_frees_the_media_for_a_business_deletion(brand: UUID) -> None:
+def test_a_reference_cannot_name_another_brand_s_photo(brand: UUID) -> None:
+    other = _brand(TENANT_A)  # the same business
+    version = _save(brand)
+    for column, media_id, key in (
+        ("business_media_id", _photo(other), "fk_brand_style_asset_refs_business"),
+        ("product_media_id", _product_photo(other)[1], "fk_brand_style_asset_refs_product"),
+    ):
+        with pytest.raises(IntegrityError, match=key):
+            with tenant_session(TENANT_A) as session:
+                session.execute(
+                    text(
+                        "INSERT INTO brand_style_asset_refs"
+                        f" (tenant_id, brand_id, style_version_id, {column})"
+                        " VALUES (:t, :b, :v, :m)"
+                    ),
+                    {"t": TENANT_A, "b": brand, "v": version, "m": media_id},
+                )
+
+
+def test_while_the_brand_exists_only_the_style_rows_free_its_photo(brand: UUID) -> None:
     photo = _photo(brand)
     _activate(brand, _save(brand, _doc(f"asset://{photo}")))
     with pytest.raises(DBAPIError):

@@ -19,7 +19,9 @@ point at another brand's version, and `brand_id` → `brands (id, tenant_id)` is
   unique per business. Going back is a new row (`rollback`).
 - `brand_style_active` — the one pointer per brand. Its key to the log covers
   `(brand, version, activation)`, so it cannot name a version its log row does not.
-- `brand_style_asset_refs` — the Galería or catalog media a version's document draws.
+- `brand_style_asset_refs` — the Galería or catalog media a version's document draws. Its
+  media keys are `(id, tenant_id, brand_id)` (the UNIQUE they need is added to both media
+  tables), so a style can never lock another brand's photo, not even of the same business.
 
 **The delete lock** (ADR 52 §2.4) is the one of 0198: `media_ref_holders` gains a
 `brand_style` branch and the triggers stay as they are. A version holds its media while it is
@@ -29,13 +31,16 @@ case of the ADR, a version pinned by a piece, does not exist yet: m-25192166 add
 `piece_layers.style_version_id` and must add it to that function. As in 0198, the media keys
 are `ON DELETE CASCADE` (the triggers are the last line), not the ADR's `RESTRICT`.
 
-A business's deletion must remove its style rows (pointer, log, favorites, versions) before
-its media, as it removes pieces first: an active or favorite style refuses the media delete.
+**Deleting a brand** cascades to its `business_media` before it reaches the style tables, so
+the trigger asks while the style rows still exist: a version whose brand row is gone holds
+nothing, and the delete succeeds by itself. While the brand exists, deleting a drawn photo is
+refused whoever asks, as for a piece's photo.
 
 Grants: `qualify_admin` SELECT on the six; `qualify_app` as each table says above. Nothing for
 the workers: a queue job's subject is read tenant-side.
 
-Downgrade restores the 0198 `media_ref_holders` and drops the six tables.
+Downgrade restores the 0198 `media_ref_holders` and drops the six tables and the two UNIQUE
+constraints.
 """
 
 from __future__ import annotations
@@ -88,6 +93,11 @@ def _media_ref_holders(body: str) -> str:
 
 def upgrade() -> None:
     op.execute("""
+    ALTER TABLE business_media
+      ADD CONSTRAINT uq_business_media_id_tenant_brand UNIQUE (id, tenant_id, brand_id);
+    ALTER TABLE product_media
+      ADD CONSTRAINT uq_product_media_id_tenant_brand UNIQUE (id, tenant_id, brand_id);
+
     CREATE TABLE brand_style_rounds (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         tenant_id uuid NOT NULL REFERENCES tenants(id),
@@ -253,11 +263,11 @@ def upgrade() -> None:
             FOREIGN KEY (tenant_id, brand_id, style_version_id)
             REFERENCES brand_style_versions(tenant_id, brand_id, id) ON DELETE CASCADE,
         CONSTRAINT fk_brand_style_asset_refs_business
-            FOREIGN KEY (business_media_id, tenant_id)
-            REFERENCES business_media(id, tenant_id) ON DELETE CASCADE,
+            FOREIGN KEY (business_media_id, tenant_id, brand_id)
+            REFERENCES business_media(id, tenant_id, brand_id) ON DELETE CASCADE,
         CONSTRAINT fk_brand_style_asset_refs_product
-            FOREIGN KEY (product_media_id, tenant_id)
-            REFERENCES product_media(id, tenant_id) ON DELETE CASCADE,
+            FOREIGN KEY (product_media_id, tenant_id, brand_id)
+            REFERENCES product_media(id, tenant_id, brand_id) ON DELETE CASCADE,
         CONSTRAINT ck_brand_style_asset_refs_one_medium
             CHECK ((business_media_id IS NULL) <> (product_media_id IS NULL)),
         CONSTRAINT uq_brand_style_asset_refs UNIQUE NULLS NOT DISTINCT
@@ -290,14 +300,20 @@ def upgrade() -> None:
     GRANT SELECT, INSERT, DELETE ON brand_style_asset_refs TO qualify_app;
 
     -- whether a style version still holds the media it references (ADR 52 §2.4);
-    -- m-25192166 adds «pinned by a piece» here
+    -- m-25192166 adds «pinned by a piece» here. A brand being deleted holds nothing: its
+    -- cascade reaches the media while the style rows are still there.
     CREATE FUNCTION brand_style_version_holds_media(p_tenant uuid, p_version uuid)
     RETURNS boolean
     LANGUAGE sql STABLE AS $fn$
-      SELECT EXISTS (SELECT 1 FROM brand_style_active a
-                     WHERE a.tenant_id = p_tenant AND a.version_id = p_version)
-          OR EXISTS (SELECT 1 FROM brand_style_favorites f
-                     WHERE f.tenant_id = p_tenant AND f.version_id = p_version)
+      SELECT EXISTS (
+        SELECT 1 FROM brand_style_versions v
+        JOIN brands b ON b.id = v.brand_id AND b.tenant_id = v.tenant_id
+        WHERE v.tenant_id = p_tenant AND v.id = p_version
+          AND (EXISTS (SELECT 1 FROM brand_style_active a
+                       WHERE a.tenant_id = p_tenant AND a.version_id = p_version)
+               OR EXISTS (SELECT 1 FROM brand_style_favorites f
+                          WHERE f.tenant_id = p_tenant AND f.version_id = p_version))
+      )
     $fn$;
     """)
     op.execute(_media_ref_holders(f"{_PIECE_HOLDERS} UNION ALL {_STYLE_HOLDERS}"))
@@ -314,4 +330,6 @@ def downgrade() -> None:
     DROP TABLE brand_style_versions;
     DROP FUNCTION refuse_brand_style_version_update();
     DROP TABLE brand_style_rounds;
+    ALTER TABLE product_media DROP CONSTRAINT uq_product_media_id_tenant_brand;
+    ALTER TABLE business_media DROP CONSTRAINT uq_business_media_id_tenant_brand;
     """)
