@@ -1,0 +1,24 @@
+{
+  "_fixture_note": "DOC-DERIVED, not recorded: shape read on 2026-12-19 from https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowsapi (POST /{FLOW_ID}/assets with an invalid Flow JSON: HTTP 200, success true and validation_errors[{error, error_type, message, line_start, line_end, column_start, column_end, pointers[]}]). Values are the doc's example, not a recorded response.",
+  "success": true,
+  "validation_errors": [
+    {
+      "error": "INVALID_PROPERTY_VALUE",
+      "error_type": "FLOW_JSON_ERROR",
+      "message": "Invalid value found for property 'type'.",
+      "line_start": 18,
+      "line_end": 18,
+      "column_start": 17,
+      "column_end": 23,
+      "pointers": [
+        {
+          "line_start": 18,
+          "line_end": 18,
+          "column_start": 17,
+          "column_end": 23,
+          "path": "screens[0].layout.children[0].type"
+        }
+      ]
+    }
+  ]
+}

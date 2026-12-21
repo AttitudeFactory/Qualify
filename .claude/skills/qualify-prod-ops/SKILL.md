@@ -17,8 +17,8 @@ relevant part before acting; this skill holds the rules around it.
    backup, a rollback, `env-push` or `env-stage` of a new key, `edge-install` (cuts Pedidos 1-2 s), and any
    restart outside a deploy. Read-only is always fine: `just deploy-status qualify-prod`,
    `just deploy-logs qualify-prod [service]`, `gh run list --workflow deploy`.
-2. **Only the documented paths:** `deploy.yml` (auto per `QUALIFY_AUTO_DEPLOY`: `merge` until
-   2026-11-12, then `daily`), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
+2. **Only the documented paths:** `deploy.yml` (auto per the repo variable `QUALIFY_AUTO_DEPLOY`:
+   `merge`, `daily` or manual only), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
    `just env-push`, `just env-stage` followed by a deploy, `just edge-install`, and the remote session's rollback. Never `docker compose`
    or edit `.env.prod` by hand on the server.
 3. **A change that needs the server first** (new env var, edge proxy, volume): announce it to

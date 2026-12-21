@@ -36,8 +36,8 @@ parts, or «No pudimos cortar este video. Tu video original sigue igual.».
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -45,11 +45,16 @@ from qualify_api.catalog.business_media import (
     CUTTING_TEXT,
     EMPTY_FILE_TEXT,
     GALLERY_FULL_TEXT,
+    MAX_DESCRIPTION_CHARS,
+    MAX_TAG_CHARS,
+    MAX_TAGS,
+    MAX_TITLE_CHARS,
     MAX_WAITING_VIDEOS,
     MIN_PART_MS,
     PHOTO_TOO_HEAVY_TEXT,
     VIDEO_TOO_HEAVY_TEXT,
     VIDEOS_WAITING_TEXT,
+    normalize_tags,
 )
 from qualify_api.catalog.business_media_models import (
     ACTIVE_STATUSES,
@@ -64,8 +69,17 @@ from qualify_api.catalog.business_media_models import (
 from qualify_api.catalog.business_media_staging import MAX_UPLOAD_BYTES
 from qualify_creative.video import is_video_filename
 
+from .whatsapp_chats_vm import size_label
+
 __all__ = [
     "ADD_LABEL",
+    "MAX_DESCRIPTION_CHARS",
+    "MAX_TAG_CHARS",
+    "MAX_TAGS",
+    "MAX_TITLE_CHARS",
+    "add_tags",
+    "counter",
+    "facts_text",
     "MIN_TRIM_MS",
     "NO_LENGTH_TO_CUT_TEXT",
     "TOO_SHORT_TO_CUT_TEXT",
@@ -211,6 +225,11 @@ class MediaLike(Protocol):
     object_key: str
     duration_ms: int | None
     created_at: datetime
+    #: m-25264112: what the owner wrote (the service's shown title) and the file's size.
+    title: str
+    description: str
+    tags: tuple[str, ...]
+    bytes: int | None
 
 
 class JobLike(Protocol):
@@ -286,6 +305,12 @@ class GalleryItemVM:
     #: short to cut, disabled with `cut_reason` beside it.
     cut_shown: bool = False
     cut_reason: str = ""
+    #: m-25264112: the detail sheet — the shown name, the owner's description and tags,
+    #: and «Foto · 2,4 MB · subida el 20 de diciembre de 2026».
+    title: str = ""
+    description: str = ""
+    tags: list[str] = field(default_factory=list)
+    facts: str = ""
 
 
 @dataclass(frozen=True)
@@ -349,6 +374,7 @@ def build_gallery_items(
     media: Sequence[MediaLike],
     jobs: Sequence[JobLike],
     url_for: Callable[[str, str], str],
+    zone: tzinfo = UTC,
 ) -> list[GalleryItemVM]:
     """The tiles, in the order the owner reads them: what is still being prepared (or
     failed) first, right under «Agregar fotos o videos», then the Galería newest first
@@ -449,9 +475,75 @@ def build_gallery_items(
                 cuttable=is_video and can_cut(m.duration_ms),
                 cut_shown=is_video,
                 cut_reason=cut_reason(m.duration_ms) if is_video else "",
+                title=m.title,
+                description=m.description,
+                tags=list(m.tags),
+                facts=facts_text(is_video, m.bytes, m.created_at, zone),
             )
         )
     return items
+
+
+# -- the detail sheet (m-25264112) ----------------------------------------------------------
+
+_MONTHS = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+DETAIL_TITLE_PHOTO = "Tu foto"
+DETAIL_TITLE_VIDEO = "Tu video"
+TITLE_LABEL = "Nombre"
+TITLE_HINT = "Si lo dejas vacío, usamos el nombre con que la subiste."
+DESCRIPTION_LABEL = "Descripción"
+DESCRIPTION_HINT = "Qué se ve, dónde y cuándo."
+TAGS_LABEL = "Etiquetas"
+TAGS_HINT = "Escribe una etiqueta y toca +. Por ejemplo: local, equipo, cocina."
+TAG_PLACEHOLDER = "Nueva etiqueta"
+TAG_ADD = "Agregar etiqueta"
+NO_TAGS = "Todavía no tiene etiquetas."
+DETAIL_SAVE = "Guardar"
+DETAIL_CANCEL = "Cancelar"
+DETAIL_SAVED = "Listo, guardamos los cambios."
+DETAIL_GONE = "Esa foto o video ya no está en tu Galería. Cierra esta ventana y revisa la lista."
+#: The accessible names: «Ver y editar los datos de fachada», «Quitar la etiqueta cocina».
+OPEN_DETAIL = "Ver y editar los datos de "
+REMOVE_TAG = "Quitar la etiqueta"
+
+
+def facts_text(is_video: bool, size: int | None, created_at: datetime, zone: tzinfo) -> str:
+    """«Foto · 2,4 MB · subida el 20 de diciembre de 2026» (the size only when known), the
+    day in the business's own zone."""
+    day = created_at.astimezone(zone)
+    verb = "subido" if is_video else "subida"
+    when = f"{verb} el {day.day} de {_MONTHS[day.month - 1]} de {day.year}"
+    kind = "Video" if is_video else "Foto"
+    return " · ".join(part for part in (kind, size_label(size), when) if part)
+
+
+def add_tags(tags: Sequence[str], typed: str) -> tuple[list[str], str]:
+    """«Agregar»: what was typed (several at once, split by commas) joins the tags,
+    cleaned the service's way (`normalize_tags`: lowercase, no «#», no repeats). Returns
+    (tags, "") — or the tags unchanged and the service's own sentence when one is too
+    long or there would be more than the limit."""
+    try:
+        return list(normalize_tags([*tags, *typed.split(",")])), ""
+    except ValueError as exc:  # CatalogError: always the owner's sentence in args[0]
+        return list(tags), str(exc.args[0]) if exc.args else SAVE_FAILED_TEXT
+
+
+def counter(value: str | Sequence[str], limit: int) -> str:
+    """«12/120» beside a field (letters of a text, or how many tags)."""
+    return f"{len(value)}/{limit}"
 
 
 # -- cuts (m-24976806) ----------------------------------------------------------------

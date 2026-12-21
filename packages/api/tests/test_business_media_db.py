@@ -35,6 +35,7 @@ from qualify_api.catalog.business_media import (
     MAX_BUSINESS_MEDIA,
     VIDEOS_WAITING_TEXT,
     BusinessMediaService,
+    UnknownBusinessMedia,
 )
 from qualify_api.catalog.business_media_models import BusinessMedia, GalleryJob
 from qualify_api.catalog.business_media_staging import staging_dir
@@ -827,3 +828,70 @@ def test_no_orphans_after_every_path(world: World) -> None:
     world.runner.reconcile_tenant(world.tenant)
     _assert_no_orphans(world)
     assert len(_live_folders(world)) == 2 and video.job
+
+
+# -- title, description and tags (m-25264111, 0197) ------------------------------------------
+
+
+def test_the_owner_names_describes_and_tags_a_medium_and_reads_it_back(world: World) -> None:
+    [outcome] = _upload(world, ("IMG_001.jpg", _jpeg((1, 2, 3))))
+    media = outcome.media
+    assert media.title == "IMG_001" and media.description == "" and media.tags == ()
+
+    saved = world.service.update_business_media(
+        tenant_id=world.tenant,
+        media_id=media.id,
+        title="  Fachada   del local ",
+        description="  Con el letrero nuevo.\nAbierto todos los días.  ",
+        tags=["Fachada", "LOCAL", "fachada", " "],
+    )
+    assert saved.title == "Fachada del local"
+    assert saved.description == "Con el letrero nuevo.\nAbierto todos los días."
+    assert saved.tags == ("fachada", "local")
+    assert world.service.get_business_media(tenant_id=world.tenant, media_id=media.id) == saved
+    [listed] = world.service.list_business_media(tenant_id=world.tenant, brand_id=world.brand)
+    assert listed == saved
+    with tenant_session(world.tenant) as session:  # the title is stored as written
+        assert session.get(BusinessMedia, media.id).title == "Fachada del local"
+
+    cleared = world.service.update_business_media(
+        tenant_id=world.tenant, media_id=media.id, title="   ", description="", tags=[]
+    )
+    assert (cleared.title, cleared.description, cleared.tags) == ("IMG_001", "", ())
+    with tenant_session(world.tenant) as session:
+        assert session.get(BusinessMedia, media.id).title == ""
+
+
+def test_another_business_cannot_edit_a_medium_and_nothing_changes(world: World) -> None:
+    [outcome] = _upload(world, ("a.jpg", _jpeg((1, 2, 3))))
+    world.service.update_business_media(
+        tenant_id=world.tenant, media_id=outcome.media.id, title="Mío", description="d", tags=["a"]
+    )
+    with pytest.raises(UnknownBusinessMedia):
+        world.service.update_business_media(
+            tenant_id=world.other_tenant,
+            media_id=outcome.media.id,
+            title="Ajeno",
+            description="x",
+            tags=["b"],
+        )
+    after = world.service.get_business_media(tenant_id=world.tenant, media_id=outcome.media.id)
+    assert (after.title, after.description, after.tags) == ("Mío", "d", ("a",))
+
+
+def test_a_removed_or_unknown_medium_cannot_be_edited(world: World) -> None:
+    [removed] = _upload(world, ("a.jpg", _jpeg((1, 2, 3))))
+    world.service.remove_business_media(tenant_id=world.tenant, media_id=removed.media.id)
+    [tombstoned] = _upload(world, ("b.jpg", _jpeg((4, 5, 6))))
+    world.r2.down = True  # R2 fails: the row stays as a tombstone (`deleted_at` set)
+    world.service.remove_business_media(tenant_id=world.tenant, media_id=tombstoned.media.id)
+    world.r2.down = False
+    with tenant_session(world.tenant) as session:
+        assert session.get(BusinessMedia, tombstoned.media.id).deleted_at is not None
+    for media_id in (removed.media.id, tombstoned.media.id, uuid4()):
+        with pytest.raises(UnknownBusinessMedia):
+            world.service.update_business_media(
+                tenant_id=world.tenant, media_id=media_id, title="x", description="", tags=[]
+            )
+    with tenant_session(world.tenant) as session:  # the tombstone was not written to
+        assert session.get(BusinessMedia, tombstoned.media.id).title == ""

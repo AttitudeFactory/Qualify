@@ -40,4 +40,4 @@ Every model or vendor test — passes and failures — goes into `docs/modelos-g
 (model id, date, settings, inputs, outcome, cost). If results contradict a documented choice, say
 so with the numbers and propose the doc/code change: the golden set outranks the plan.
 
-Methodology help: `eval-driven-dev`, `model-evaluation`, `claude-api`.
+Methodology help: `claude-api`.

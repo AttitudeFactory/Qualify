@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import io
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -141,11 +141,15 @@ class FakeCutter:
         self.calls: list[tuple[int, int]] = []
         self.sources: list[bytes] = []
         self.fail_with: BaseException | None = None
+        self.while_encoding: Callable[[], None] | None = None  # runs once, on the first cut
 
     def cut_file(
         self, source: Path, *, start_ms: int, end_ms: int, out_dir: Path
     ) -> CutBusinessPart:
         self.sources.append(source.read_bytes())
+        if self.while_encoding is not None:
+            hook, self.while_encoding = self.while_encoding, None
+            hook()
         if self.fail_with is not None:
             raise self.fail_with
         self.calls.append((start_ms, end_ms))
@@ -663,3 +667,54 @@ def test_a_saved_cut_killed_on_its_last_attempt_still_tries_the_delete(
     assert outcome.status == "done" and "original_left_to_reconciler" not in closed.result
     assert _row(w, video) is None and not w.r2.folder(w.tenant, video)
     _assert_no_orphans(w)
+
+
+# -- the parts inherit what the owner wrote (m-25264111) ---------------------------------------
+
+
+def test_parts_inherit_description_and_tags_and_get_a_numbered_title(world: World) -> None:
+    w = world
+    video = _video(w)
+    w.service.update_business_media(
+        tenant_id=w.tenant,
+        media_id=video,
+        title="Receta " + "larga " * 18,  # shortened so « (parte N)» still fits in 120
+        description="Paso a paso.",
+        tags=["receta", "Cocina"],
+    )
+    job = w.service.start_cut(tenant_id=w.tenant, media_id=video, spans=SPANS)
+    _pass(w)
+    for index, part_id in enumerate([cut_part_media_id(job.id, i) for i in range(2)]):
+        part = w.service.get_business_media(tenant_id=w.tenant, media_id=part_id)
+        assert part.title.endswith(f" (parte {index + 1})") and len(part.title) == 120
+        assert part.title.startswith("Receta larga larga")
+        assert part.description == "Paso a paso." and part.tags == ("receta", "cocina")
+
+
+def test_parts_of_an_unnamed_video_are_titled_from_its_file_name(world: World) -> None:
+    w = world
+    video = _video(w, "local.mov")
+    job = w.service.start_cut(tenant_id=w.tenant, media_id=video, spans=SPANS)
+    _pass(w)
+    part = w.service.get_business_media(tenant_id=w.tenant, media_id=cut_part_media_id(job.id, 0))
+    assert part.title == "local (parte 1)" and part.description == "" and part.tags == ()
+
+
+def test_what_the_owner_writes_while_the_cut_encodes_reaches_the_parts(world: World) -> None:
+    w = world
+    video = _video(w)
+    w.service.update_business_media(
+        tenant_id=w.tenant, media_id=video, title="Antes", description="vieja", tags=["viejo"]
+    )
+    job = w.service.start_cut(tenant_id=w.tenant, media_id=video, spans=SPANS)
+    w.cutter.while_encoding = lambda: w.service.update_business_media(
+        tenant_id=w.tenant, media_id=video, title="Después", description="nueva", tags=["nuevo"]
+    )
+    [outcome] = _pass(w)
+    assert outcome.status == "done"
+    for index in range(2):
+        part = w.service.get_business_media(
+            tenant_id=w.tenant, media_id=cut_part_media_id(job.id, index)
+        )
+        assert part.title == f"Después (parte {index + 1})"
+        assert part.description == "nueva" and part.tags == ("nuevo",)

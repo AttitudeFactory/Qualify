@@ -32,6 +32,7 @@ TEMPLATE_APPROVED = FIXTURES / "whatsapp_template_status_approved_doc.json"
 TEMPLATE_REJECTED = FIXTURES / "whatsapp_template_status_rejected_doc.json"
 TEMPLATE_QUALITY = FIXTURES / "whatsapp_template_quality_doc.json"
 ORDER_DOC = FIXTURES / "whatsapp_order_doc.json"
+NFM_REPLY_DOC = FIXTURES / "whatsapp_nfm_reply_doc.json"
 
 
 def _load(path: Path) -> dict:
@@ -233,6 +234,30 @@ def test_template_changes_summarize_with_empty_tuples() -> None:
     assert summary.field == FIELD_TEMPLATE_STATUS
     assert summary.phone_number_id is None
     assert summary.message_ids == ()
+
+
+def test_nfm_reply_doc_example_parses_and_is_never_a_menu_reply() -> None:
+    _, change = _only_change(NFM_REPLY_DOC)
+    (message,) = WAMessagesValue.model_validate(change.value).messages
+    assert message.type == "interactive"
+    assert message.interactive is not None
+    assert message.interactive.type == "nfm_reply"
+    assert message.interactive.reply is None
+    assert message.interactive.nfm_reply is not None
+    assert isinstance(message.interactive.nfm_reply.response_json, str)
+
+
+def test_a_non_object_nfm_reply_reads_as_absent() -> None:
+    message = WAMessage.model_validate(
+        {
+            "id": "wamid.X",
+            "from": "1",
+            "timestamp": "1",
+            "type": "interactive",
+            "interactive": {"type": "nfm_reply", "nfm_reply": "oops"},
+        }
+    )
+    assert message.interactive is not None and message.interactive.nfm_reply is None
 
 
 # --- catalog cart (`type = "order"`, m-25018684, doc-derived) --------------------------

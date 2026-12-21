@@ -23,7 +23,7 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 - The smallest change that solves the whole brief, in the style of the code next to it.
 - Code, comments and commit messages in English; client-facing strings in Spanish per
   `qualify-copy-es`.
-- Keep each file's line endings: most files here use CRLF — do not convert them.
+- Keep each file's line endings as they are; do not convert them.
 - Type hints on every signature; ruff line-length 100. New non-trivial logic gets a test (offline,
   `-m "not integration"`).
 - A migration follows `qualify-migration` (numbering against main, tenant_id + RLS, reversible).
@@ -32,8 +32,8 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 
 ## When done
 
-- Run `just ci-lint` and the relevant tests (`just ci-test`, or the targeted pytest path) through
-  Git Bash, and fix what fails. Use `uv`, never `pip`.
+- Run `just ci-lint` and the tests of what you changed (targeted pytest path; the full
+  suite runs in the PR's CI) through Git Bash, and fix what fails. Use `uv`, never `pip`.
 - Do not commit, push, open PRs or migrate a real database unless the brief says so — leave the
   changes in the working tree.
 - Answer in under ~300 words: files changed and why, what you verified and the result (verdict

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import ast
 import re
+import unicodedata
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -210,7 +211,11 @@ def test_only_the_balance_store_opens_the_tenantless_door() -> None:
     for path in _scanned_files():
         if path in {_BALANCE, _SESSION, _REEL_REFERENCE, _REEL_COVERS}:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        source = path.read_text(encoding="utf-8")
+        # Nothing to find without the name; NFKC, as Python itself reads identifiers.
+        if "global_session" not in unicodedata.normalize("NFKC", source):
+            continue
+        tree = ast.parse(source)
         for node in ast.walk(tree):
             names = (
                 [a.name for a in node.names]

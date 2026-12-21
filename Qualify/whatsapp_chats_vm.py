@@ -1082,9 +1082,14 @@ class OrderCardVM:
     unlinked_notice: str = ""
     previous: list[PreviousOrderVM] = field(default_factory=list)
     previous_label: str = ""
+    #: The line next to «Pedido listo»: what the message will carry.
+    ready_hint: str = ""
 
 
 EMPTY_ORDER = OrderCardVM(present=False)
+
+READY_HINT_PRICED = "Envía al cliente el resumen y el total de su pedido."
+READY_HINT_UNPRICED = "Avísale a tu cliente que su pedido está listo."
 
 #: The engine's `collected["entrega"]` for a pickup (`menus.engine.DELIVERY_FIELD` /
 #: `DELIVERY_PICKUP`; duplicated so this module stays import-free — a test pins them).
@@ -1137,6 +1142,8 @@ def _price_note(line: OrderLine) -> str:
 
 def order_summary_label(order: OrderSummary) -> str:
     """«3 productos · COP 45.000» — the cart bubble and a previous order's line."""
+    if not order.has_prices:
+        return _items_label(order.item_count)
     return f"{_items_label(order.item_count)} · {order_total_label(order)}"
 
 
@@ -1197,7 +1204,9 @@ def build_order_card(
     return OrderCardVM(
         present=True,
         lines=lines,
-        total_label=order_total_label(order),
+        # A Flow order carries no price: no «Total 0».
+        total_label=order_total_label(order) if order.has_prices else "",
+        ready_hint=READY_HINT_PRICED if order.has_prices else READY_HINT_UNPRICED,
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,

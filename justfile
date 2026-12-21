@@ -513,20 +513,20 @@ fmt:
 # --- CI mirrors (.github/workflows/ci.yml) ------------------------------------------
 # Same commands the workflow runs, so a red job can be reproduced here before pushing.
 
-# The lint steps of the `test` job: ruff check + format --check.
+# The lint steps of the `lint` job: ruff check + format --check.
 ci-lint:
     uv run --no-sync ruff check .
     uv run --no-sync ruff format --check .
 
-# `test` job (m-24971869): import + dry-compile the whole Reflex app, as `reflex export` does
+# `lint` job (m-24971869): import + dry-compile the whole Reflex app, as `reflex export` does
 # in deploy.yml — catches a broken import or page that pytest never loads. No bun, no network.
 # PYTHONPATH as in deploy/Dockerfile: qualify_models is on the path, never synced.
 ci-compile:
     PYTHONPATH=packages/models/src uv run --no-sync python .github/scripts/reflex_compile_check.py
 
-# `test` job: offline tests with coverage per package. XML in coverage.xml, table in
-# coverage-summary.md (what the PR comment shows). `db` tests run later in the same job
-# (`just test-db` here); `integration` never runs in CI.
+# The `offline` shards of CI in one process: offline tests with coverage per package. XML in
+# coverage.xml, table in coverage-summary.md (what the PR comment shows). `db` tests run in
+# their own job (`just test-db` here); `integration` never runs in CI.
 ci-test:
     uv run --no-sync pytest -m "not integration and not db and not slow" \
         --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
@@ -731,7 +731,7 @@ byteplus-llaves *args:
     PYTHONUTF8=1 uv run --no-sync python -m qualify_api.evals.byteplus_eval_guard {{args}}
 
 # --- Puerta de merge (infra/github/README.md) ---------------------------------------
-# Sin branch protection en GitHub Free, la regla "CI en verde para mergear" vive aquí:
+# La regla de GitHub exige `test` en verde; esta puerta cubre además lo que ella no mira:
 # `just merge 81` se niega si falta o falló alguno de los checks requeridos; un admin puede
 # forzar a propósito con `just merge 81 --admin` (queda un comentario en el PR).
 # `--check-only` corre toda la puerta (CI + migraciones) y para antes del merge.
@@ -756,8 +756,10 @@ merge pr *flags:
     # `test` must always report. The others live in path-filtered workflows (images.yml,
     # render.yml) that start no runner when the PR does not touch their inputs, so they are
     # required only when they reported — and then they must be green.
+    # `test` appears only once the other jobs of `ci` end (it `needs` them), so they are named
+    # too: an older green `test` on the same commit does not count while a new run is going.
     required="test"
-    required_if_present="docker-deploy node-render docker-render"
+    required_if_present="scope lint offline-1 offline-2 offline-3 offline-4 db docker-deploy node-render docker-render"
     pr_state=$(gh api "$repo/pulls/{{pr}}" --jq '"\(.state) \(.merged) \(.head.sha)"')
     read -r state merged sha <<<"$pr_state"
     [ "$state" = open ] || { echo "just merge: #{{pr}} no está abierto (state=$state merged=$merged)." >&2; exit 1; }
@@ -769,7 +771,9 @@ merge pr *flags:
     for job in $required $required_if_present; do
       state=$(printf '%s\n' "$rollup" | awk -F= -v j="$job" '$1==j {print $2; exit}')
       case "${state:-}" in
-        SUCCESS|SKIPPED) ;;
+        SUCCESS) ;;
+        # A skipped `test` ran nothing (a draft's); the others are skipped on docs-only PRs.
+        SKIPPED) case " $required " in *" $job "*) failed="$failed $job=$state" ;; esac ;;
         "") case " $required " in *" $job "*) missing="$missing $job" ;; esac ;;
         *) failed="$failed $job=$state" ;;
       esac
