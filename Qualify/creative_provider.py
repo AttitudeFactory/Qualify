@@ -47,7 +47,12 @@ from qualify_api.creative.composition import (
     production_content_service,
 )
 from qualify_api.creative.context_ai import FEATURE as CONTEXT_FEATURE
-from qualify_api.creative.context_ai import ContextInput, ContextProposal, enhance_context
+from qualify_api.creative.context_ai import (
+    ContextInput,
+    ContextProposal,
+    enhance_context_capped,
+    postgres_context_ledger,
+)
 from qualify_api.creative.creations import CreationsBalance
 from qualify_api.creative.draft_mode import (
     FINAL_STALE_SECONDS,
@@ -735,6 +740,8 @@ def brand_character(tenant_id: UUID, brand_id: UUID) -> dict[str, str]:
 def enhance_generator_context(
     tenant_id: UUID,
     brand_id: UUID,
+    user_id: UUID,
+    request_key: str,
     *,
     text: str,
     piece: str,
@@ -751,7 +758,12 @@ def enhance_generator_context(
     operator wrote, with the brand's kit, the piece's «Datos clave», the publication's
     kind and format — no new facts (`qualify_api.creative.context_ai`). «Otra versión»
     passes the versions already shown (m-25017274). Nothing is created or stored and no
-    creación is consumed: the call is only booked, in dollars, to the consumption ledger."""
+    creación is consumed: the call is booked, in dollars, to the consumption ledger.
+
+    m-25367365: each press (`request_key`, one per tap) reserves its worst case in
+    `creative_usage_events` first — at most 30 a day a business and the brand's monthly
+    dollar cap — and a repeated key never reaches the model. Raises `ContextRefused` (its
+    `owner_message`) when the cap refuses; the client never retries."""
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
     data = ContextInput(
         text=text,
@@ -766,7 +778,16 @@ def enhance_generator_context(
         previous_versions=tuple(str(text) for text in previous_versions),
     )
     attribution = Attribution(tenant_id=tenant_id, brand_id=brand_id, feature=CONTEXT_FEATURE)
-    return enhance_context(data, kit, attribution=attribution)
+    return enhance_context_capped(
+        data,
+        kit,
+        attribution=attribution,
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        user_id=user_id,
+        request_key=request_key,
+        ledger=postgres_context_ledger(),
+    )
 
 
 def clip_text_on() -> bool:
