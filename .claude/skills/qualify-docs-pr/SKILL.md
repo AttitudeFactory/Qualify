@@ -15,8 +15,8 @@ Run this first, and again if the PR head changes. It fails closed.
 Before the PR exists:
 
 ```bash
-git fetch -q origin main
-files=$(git diff --no-renames --name-only origin/main...HEAD)
+files=""
+git fetch -q origin main && files=$(git diff --no-renames --name-only origin/main...HEAD) || files=""
 ```
 
 For an open PR (REST only; a rename reports both names):
@@ -24,9 +24,10 @@ For an open PR (REST only; a rename reports both names):
 ```bash
 pr=<number>
 repo=repos/AttitudeFactory/Qualify
+head=$(gh api "$repo/pulls/$pr" --jq .head.sha); echo "head=$head"
 expected=$(gh api "$repo/pulls/$pr" --jq .changed_files)
 listed=$(gh api "$repo/pulls/$pr/files" --paginate --jq '.[].filename' | wc -l | tr -d ' ')
-files=$(gh api "$repo/pulls/$pr/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+files=$(gh api "$repo/pulls/$pr/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || files=""
 [ "$expected" = "$listed" ] || files=""
 ```
 
@@ -34,14 +35,16 @@ Then, in the same shell:
 
 ```bash
 allowed='^(README\.md|docs/.+\.(md|html|png|jpe?g|webp|gif|svg|pdf))$'
+rules='(^|/)(CLAUDE|CLAUDE\.local|AGENTS|SKILL)\.md$|(^|/)\.(claude|agents)/'
 if [ -z "$files" ]; then echo "NOT DOCS-ONLY: empty or incomplete file list"
 elif printf '%s\n' "$files" | grep -vE "$allowed"; then echo "NOT DOCS-ONLY: files above"
+elif printf '%s\n' "$files" | grep -iE "$rules"; then echo "NOT DOCS-ONLY: agent rule files above"
 else echo "DOCS-ONLY"; fi
 ```
 
 Anything but `DOCS-ONLY` → stop and follow `qualify-pr` in full. No exceptions and no judgement
-calls. In particular these are **not** documentation: `CLAUDE.md`, `AGENTS.md`, `.claude/**` and
-`.agents/**` (they change how agents behave), `deploy/**` (ships to the server), package
+calls. In particular these are **not** documentation: `CLAUDE.md`, `AGENTS.md`, `SKILL.md`,
+`.claude/**` and `.agents/**` at any depth, `docs/` included (they change how agents behave), `deploy/**` (ships to the server), package
 `README.md` files (the Docker build copies them), data files under `docs/` such as `.csv`
 (evals read them), and `mkdocs.yml`.
 
@@ -74,13 +77,15 @@ Only when the user asks to merge **that** PR: «merge the docs PR 123» or `/qua
 counts; asking only to open it does not.
 
 1. Run the gate of §1 on the open PR.
-2. `just merge <pr> --check-only`. If `test` is still running, say so; do not force it.
+2. `just merge <pr> --check-only`. If `test` is still running, say so; do not force it. The SHA it
+   prints must be the `head` the gate of §1 printed; if not, the PR changed: run §1 again.
 3. Update the Meegle ticket and read it back (`qualify-pr` step 8).
 4. `just merge <pr>` — never `gh pr merge`.
 5. Move the ticket to Done by hand, only if all its acceptance criteria are met.
 
 **A docs merge can deploy production.** `deploy.yml` has no path filter: while the repo variable
-`QUALIFY_AUTO_DEPLOY` is `true` or `merge`, every push to `main` deploys. Check it before merging
+`QUALIFY_AUTO_DEPLOY` is `true` or `merge`, every push to `main` deploys; with `daily`, the change
+ships on the next scheduled run. Check it before merging
 (`gh api repos/AttitudeFactory/Qualify/actions/variables/QUALIFY_AUTO_DEPLOY --jq .value`), tell
 the user when the merge will deploy, and then verify as `qualify-prod-ops` says
 (`just deploy-status qualify-prod`; report a failed deploy). Do not change the variable.
