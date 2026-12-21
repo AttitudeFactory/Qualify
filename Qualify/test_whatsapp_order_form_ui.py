@@ -407,6 +407,21 @@ async def test_connections_keeps_its_context_and_never_inherits_the_prefill(
     assert state.support_notice == ""
 
 
+async def test_reopening_from_the_same_screen_keeps_the_typed_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from .connections_state import SUPPORT_SCREEN_ORDER_FORM, ConnectionsState
+
+    state = _support_state(monkeypatch, [])
+    await ConnectionsState.open_support.fn(state)
+    ConnectionsState.set_support_message.fn(state, "No me deja conectar")
+    ConnectionsState.set_support_open.fn(state, False)
+    await ConnectionsState.open_support.fn(state)
+    assert state.support_message == "No me deja conectar"
+    await ConnectionsState.open_support_for.fn(state, SUPPORT_SCREEN_ORDER_FORM, "Mi formulario")
+    assert state.support_message == "Mi formulario"
+
+
 async def test_an_unknown_screen_opens_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
     from .connections_state import ConnectionsState
 

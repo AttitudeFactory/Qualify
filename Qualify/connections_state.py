@@ -321,13 +321,14 @@ class ConnectionsState(rx.State):
         await self._open_support(screen, message)
 
     async def _open_support(self, screen: str, message: str) -> None:
-        """Every opener starts clean: its own screen and prefill (another opener's text or
-        «we got it» line never carries over)."""
+        """Each opener gets its own screen and prefill (another opener's text or «we got it»
+        line never carries over); reopening from the same screen keeps the draft typed there."""
         auth = await self.get_state(AuthState)
         if not self.support_email:
             self.support_email = auth.user_email
+        if screen != self.support_screen or not self.support_message:
+            self.support_message = message
         self.support_screen = screen
-        self.support_message = message
         self.support_error = ""
         self.support_notice = ""
         self.support_open = True
