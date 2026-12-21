@@ -152,7 +152,7 @@ def test_is_flow_usable(status: str, usable: bool) -> None:
 def test_notice_only_while_slowed_or_blocked() -> None:
     throttled = flow_status_notice("THROTTLED", "Pedido")
     blocked = flow_status_notice("BLOCKED", "Pedido")
-    assert throttled is not None and throttled.startswith("Meta frenó tu formulario «Pedido»")
-    assert blocked is not None and blocked.startswith("Meta bloqueó tu formulario «Pedido»")
+    assert throttled is not None and throttled.startswith("WhatsApp limitó tu formulario «Pedido»")
+    assert blocked is not None and blocked.startswith("WhatsApp bloqueó tu formulario «Pedido»")
     for status in ("PUBLISHED", "DRAFT", "DEPRECATED"):
         assert flow_status_notice(status, "Pedido") is None

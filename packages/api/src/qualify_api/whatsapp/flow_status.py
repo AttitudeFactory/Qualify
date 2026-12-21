@@ -68,12 +68,13 @@ WEBHOOK_TARGET_STATUSES: Final = frozenset({"PUBLISHED", "THROTTLED", "BLOCKED",
 
 _NOTICES: Final = {
     "THROTTLED": (
-        "Meta frenó tu formulario «{name}»: por ahora solo llega a 10 clientes por hora. "
-        "Sigue funcionando, pero más lento."
+        "WhatsApp limitó tu formulario «{name}»: por ahora solo se puede enviar "
+        "a 10 clientes por hora. Sigue funcionando, pero más lento. No tienes que hacer nada."
     ),
     "BLOCKED": (
-        "Meta bloqueó tu formulario «{name}»: tus clientes ya no pueden abrirlo. "
-        "Escríbenos y lo revisamos contigo."
+        "WhatsApp bloqueó tu formulario «{name}»: tus clientes ya no pueden abrirlo. "
+        "Mientras tanto, los pedidos te llegan al chat para que los tomes tú. "
+        "Escríbenos por WhatsApp y lo revisamos contigo."
     ),
 }
 
