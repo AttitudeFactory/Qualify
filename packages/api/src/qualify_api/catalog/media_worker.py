@@ -165,6 +165,7 @@ from qualify_api.catalog.business_media_staging import (
     staging_relpath,
 )
 from qualify_api.catalog.models import MEDIA_TYPE_VIDEO
+from qualify_api.creative import media_refs
 from qualify_api.creative.seasonal_job import (
     JOB_SEASONAL,
     SeasonalJob,
@@ -925,7 +926,9 @@ class MediaJobRunner:
     ) -> JobOutcome | None:
         """Step 3, ONE transaction: the parts' rows in the original's place, the
         original's tombstone and the job `parts_saved`. None when it committed; an
-        outcome when it did not (lease lost, or the original vanished)."""
+        outcome when it did not (lease lost, or the original vanished). When a publication
+        uses the original (m-25017286, 6d) the parts go right after it, the original stays
+        untouched and the job is `done` here — the outcome says so."""
         now = self._clock()
         part_ids = [cut_part_media_id(job.id, i) for i in range(len(parts))]
         with tenant_session(job.tenant_id) as session:
@@ -934,11 +937,26 @@ class MediaJobRunner:
                 return JobOutcome(job.id, "lost_lease")
             _lock_gallery(session, job.brand_id)
             source = session.get(BusinessMedia, job.source_media_id, with_for_update=True)
+            kept = False
             if source is None or source.deleted_at is not None:
                 missing = True
             else:
                 missing = False
-                if len(parts) > 1:  # make room right after the original, keep the order
+                # m-25017286 (ADR 49 §2.6, 6d): a publication that uses the original keeps
+                # it — the parts are saved as new videos after it and nothing is removed.
+                # Asked here, with the original locked, so the 0198 trigger never refuses
+                # the tombstone and fails the cut
+                kept = bool(
+                    media_refs.holders(
+                        session,
+                        tenant_id=job.tenant_id,
+                        kind=media_refs.BUSINESS,
+                        media_id=source.id,
+                    )
+                )
+                first = source.position + 1 if kept else source.position
+                room = len(parts) if kept else len(parts) - 1
+                if room > 0:  # make room right after the original, keep the order
                     session.execute(
                         update(BusinessMedia)
                         .where(
@@ -947,7 +965,7 @@ class MediaJobRunner:
                             BusinessMedia.position > source.position,
                             BusinessMedia.id != source.id,
                         )
-                        .values(position=BusinessMedia.position + (len(parts) - 1))
+                        .values(position=BusinessMedia.position + room)
                     )
                 base_name = (source.filename or "")[:180]
                 base_title = shown_title(source.title, source.filename or "")
@@ -969,7 +987,7 @@ class MediaJobRunner:
                             duration_ms=min(max(int(part.duration_ms), 1), 60_000),
                             bytes=size,
                             has_audio=bool(part.has_audio),
-                            position=source.position + index,
+                            position=first + index,
                             filename=f"{base_name} (parte {index + 1})".strip(),
                             # The original is deleted: its words move to the parts (m-25264111).
                             title=(
@@ -987,9 +1005,6 @@ class MediaJobRunner:
                         )
                         .on_conflict_do_nothing(index_elements=["id"])
                     )
-                source.deleted_at = now
-                row.status = STATUS_PARTS_SAVED
-                row.lease_until = now + self._lease
                 row.updated_at = now
                 row.last_error_code = None
                 row.result = {
@@ -998,8 +1013,20 @@ class MediaJobRunner:
                     "parts_bytes": sum(sizes),
                     "worker": worker_id(),
                 }
+                if kept:
+                    # nothing to delete: the job is done in this same transaction
+                    row.status = STATUS_DONE
+                    row.lease_until = None
+                    row.finished_at = now
+                    row.result = {**row.result, "original_kept": True}
+                else:
+                    source.deleted_at = now
+                    row.status = STATUS_PARTS_SAVED
+                    row.lease_until = now + self._lease
         if missing:
             return self._fail(job, "source_missing", permanent=True)
+        if kept:
+            return JobOutcome(job.id, STATUS_DONE)
         return None
 
     def _finish_cut(self, job: ClaimedJob) -> JobOutcome:
