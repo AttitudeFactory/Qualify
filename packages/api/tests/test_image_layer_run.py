@@ -6,6 +6,7 @@ the piece without a layer — never without the piece."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -36,7 +37,7 @@ from qualify_api.creative.image_pipeline.layer import (
     LayerResult,
     price_slots,
 )
-from qualify_api.creative.media import _MediaPending
+from qualify_api.creative.media import KEPT_FROM_REVISION, _MediaPending
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
 
 from .test_creative_media_byteplus import BUDGET, COPY, TENANT_ID, _brief, _kit
@@ -546,13 +547,20 @@ class PriceWriter(Writer):
         return result
 
 
-def _priced_gallery(monkeypatch: pytest.MonkeyPatch, writer: Writer) -> tuple[Any, Composer]:
+def _priced_setup(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, Any]:
     monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
-    producer, brief, _ = gallery_setup(monkeypatch)
-    composer = _wire(producer, writer, [])
+    producer, brief, vendor = gallery_setup(monkeypatch)
     producer._layer_context = lambda tenant, brand, ref: (BusinessFacts(), (PRICED,))
     media = brief.media.model_copy(update={"price_line": "$18.000"})
     brief = brief.model_copy(update={"product_ref": PRICED.name, "media": media})
+    return producer, brief, vendor
+
+
+def _priced_gallery(monkeypatch: pytest.MonkeyPatch, writer: Writer) -> tuple[Any, Composer]:
+    producer, brief, _ = _priced_setup(monkeypatch)
+    context = producer._layer_context
+    composer = _wire(producer, writer, [])
+    producer._layer_context = context
     return _produce(producer, brief), composer
 
 
@@ -599,3 +607,69 @@ def test_a_price_no_image_can_carry_is_dropped() -> None:
     )
     assert outcome.price.status == "no_slide" and outcome.prices == {}
     assert writer.requests[0].price_line == "" and not writer.requests[0].products[0].has_price
+
+
+@pytest.mark.parametrize("kept_positions", [(0, 1), (0,)])
+def test_the_retry_of_a_priced_gallery_layers_the_kept_slides_and_draws_the_price(
+    monkeypatch: pytest.MonkeyPatch, kept_positions: tuple[int, ...]
+) -> None:
+    """The price fails: the paid slides are kept. «Crear las que faltan» layers them again
+    — the cover, which carries the price, included — without paying their scenes."""
+    producer, brief, vendor = _priced_setup(monkeypatch)
+    context = producer._layer_context
+    _wire(producer, Writer(), [])  # never places the price
+    producer._layer_context = context
+    failed = _produce(producer, brief)
+    assert failed.failure == "price_does_not_fit"
+    assert [m.position for m in failed.media] == [0, 1] and len(vendor.requests) == 2
+
+    writer = PriceWriter()
+    composer = _wire(producer, writer, [])
+    producer._layer_context = context
+    kept = {  # as `failed_attempt` reads them back: no base record, only its params
+        m.position: replace(m, base=None, layer=None, params={**m.params, KEPT_FROM_REVISION: 1})
+        for m in failed.media
+        if m.position in kept_positions
+    }
+    outcome = producer.produce(
+        tenant_id=TENANT_ID,
+        draft_id=uuid4(),
+        brief=brief,
+        kit=_kit(),
+        copy=COPY,
+        budget=BUDGET,
+        brand_references=BrandReferencesSet(block_version=9),
+        revision=2,
+        kept_slides=kept,
+    )
+    assert outcome.failure is None
+    assert len(vendor.requests) == 2 + 2 - len(kept)
+    assert [s.position for s in writer.requests[0].slides] == [0, 1]
+    assert [r.price_text for r in composer.requests] == ["$18.000", ""]
+    assert all(write.layer is not None for write in outcome.media)
+
+
+def test_an_unreadable_catalog_never_ships_a_priced_piece_without_its_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    producer, brief, _ = _priced_setup(monkeypatch)
+    _wire(producer, Writer(), [])
+
+    def unreadable(*_args: Any) -> Any:
+        raise RuntimeError("database down")
+
+    producer._layer_context = unreadable
+    assert _produce(producer, brief).failure == "price_does_not_fit"
+
+
+@pytest.mark.parametrize(
+    ("edited", "printed", "status"),
+    [(True, "$22.000", "edited"), (False, "$18.000", "changed")],
+)
+def test_only_the_owner_s_typed_price_replaces_the_catalog_s(
+    edited: bool, printed: str, status: str
+) -> None:
+    products, price = layer_run.resolve_piece_price(
+        (PRICED,), price_line="$22.000", product_ref=PRICED.name, edited=edited
+    )
+    assert (price.label, price.status, products[0].price_text) == (printed, status, printed)

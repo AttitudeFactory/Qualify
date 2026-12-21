@@ -59,6 +59,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     compose_slides,
     require_price_drawn,
 )
+from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
 from qualify_api.creative.media import (
     _TASK_RUN,
@@ -337,12 +338,25 @@ def carousel(
     out: list[MediaWrite] = []
     #: m-25017283: each generated still slide — its base, how it was made, its place in `out`
     generated: dict[int, tuple[BaseScene, dict[str, Any], int]] = {}
+    #: m-25042541: a priced gallery's kept stills (position → place in `out`), layered again
+    #: with the new ones — else the price's slide could be one the layer never sees
+    relayer: dict[int, int] = {}
+    priced = bool(media.price_line) and layer_enabled(tenant_id=tenant_id)
     deferred = False
     scene_failure = None
     for position, slide in enumerate(media.slides):
         number = position + 1
         reused = kept.get(position)
-        if reused is not None:
+        still_of_priced = (
+            priced
+            and reused is not None
+            and reused.media_type == "image"
+            and reused.params.get("source") == SlideSource.GENERATED.value
+        )
+        # a priced still whose base was not kept cannot be layered: it is made again
+        if reused is not None and (not still_of_priced or reused.params.get("base_key")):
+            if still_of_priced:
+                relayer[position] = len(out)
             # made and paid by an earlier attempt of this gallery: never again
             out.append(reused)
             if run is not None:
@@ -536,28 +550,40 @@ def carousel(
         except Exception as exc:
             _keep_made(exc, number, out)
             raise
-    if generated and not deferred and scene_failure is None:
+    if (generated or relayer) and not deferred and scene_failure is None:
         # m-25017283: only once every slide is made — a pending or failed slide means
         # another pass (or «Crear las que faltan»), and the layer is paid once, then.
         # NO router call may follow (the closing slide is drawn locally): a regeneration
         # moves `run.step` (layer_run «Step numbers», pinned by a test)
-        _gallery_layers(
-            producer,
-            out=out,
-            generated=generated,
-            tenant_id=tenant_id,
-            draft_id=draft_id,
-            brief=brief,
-            kit=kit,
-            copy=copy,
-            brand=brand,
-            logo=logo,
-            size=size,
-            style=style,
-            save=save,
-            total=total,
-            usage=usage,
-        )
+        try:
+            for position, index in relayer.items():
+                write = out[index]
+                image = producer._store.read(str(write.params["base_key"]))
+                scene = BaseScene(image, write.rendered_prompt or "", write.base)
+                generated[position] = (scene, {}, index)  # no args: never made again
+            _gallery_layers(
+                producer,
+                out=out,
+                generated=generated,
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                brief=brief,
+                kit=kit,
+                copy=copy,
+                brand=brand,
+                logo=logo,
+                size=size,
+                style=style,
+                save=save,
+                total=total,
+                usage=usage,
+            )
+        except (GenerationDeferred, _MediaPending, CheckpointError):
+            raise
+        except Exception as exc:
+            # m-25042541: a price or compose failure keeps the slides already paid
+            _keep_made(exc, None, out)
+            raise
     if media.closing_slide:
         closing = render_closing_slide(
             line=copy.cta or copy.hook,
@@ -636,7 +662,9 @@ def _gallery_layers(
         copy=copy,
         brand=brand,
         scenes={position: made[0] for position, made in generated.items()},
-        regenerate=lambda position: carousel_slide_scene(producer, **generated[position][1]),
+        regenerate=lambda position: (
+            carousel_slide_scene(producer, **args) if (args := generated[position][1]) else None
+        ),
         gallery=True,
         slide_count=total,
         usage=usage,  # m-25042157: the layer calls are part of the piece's cost

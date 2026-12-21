@@ -19442,18 +19442,31 @@ class CreativeState(rx.State):
     def toggle_show_more(self) -> None:
         self.show_more_open = not self.show_more_open
 
-    def _catalog_price_line(self) -> str:
-        """The chosen catalog product's price as the catalog formats it — never the «Datos
-        clave» text; "" without a product or a price, or too long to print whole."""
-        label = next(
+    def _image_price(self) -> tuple[str, bool]:
+        """What the image prints for the chosen catalog product, and whether the owner
+        typed it: the price the caption takes (`_highlight_pairs`' «Precio») in the
+        catalog's format, else the catalog's own. ("", False) without a product or a
+        catalog price, or too long to print whole; a typed text that is not a price
+        prints none — never a figure the caption does not say."""
+        item = next((i for i in self.catalog_items if i.get("id") == self.selected_product_id), {})
+        label = item.get("price_label", "").strip()
+        if not label:
+            return "", False
+        typed = next(
             (
-                item.get("price_label", "").strip()
-                for item in self.catalog_items
-                if item.get("id") == self.selected_product_id
+                value
+                for name, value in self._highlight_pairs()
+                if is_price_fact({"key": name, "value": value})
             ),
             "",
         )
-        return label if len(label) <= PRICE_LINE_MAX else ""
+        price, edited = label, False
+        if typed and typed != label:
+            currency = item.get("price_currency", "")
+            amount = parse_owner_price(typed, currency)
+            price = price_label(amount, currency) if amount is not None else ""
+            edited = bool(price) and price != label
+        return (price, edited) if len(price) <= PRICE_LINE_MAX else ("", False)
 
     def _media_inputs(self) -> dict[str, object]:
         kind = self.brief_kind
@@ -19503,8 +19516,12 @@ class CreativeState(rx.State):
         if kind in REF_LIST_KINDS and product_keys:
             # m-24985141 round 11: «Producto» / «Estilo» of the single list
             media["product_image_roles"] = self._product_image_roles(product_keys)
-        if kind in ("static_flyer", "carousel") and (price := self._catalog_price_line()):
-            media["price_line"] = price  # m-25042541: the image prints it
+        if kind in ("static_flyer", "carousel"):
+            price, edited = self._image_price()  # m-25042541: the image prints it
+            if price:
+                media["price_line"] = price
+            if edited:
+                media["price_edited"] = True
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()

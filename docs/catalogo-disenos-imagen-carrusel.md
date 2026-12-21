@@ -620,6 +620,11 @@ preferencia. «—» = esa combinación no existe.
   diapositiva **con capa** (las generadas sin video): de desarrollo; `[H]` si ninguna la tiene, en
   la portada; y si tampoco, la pieza sale sin precio (`price_status: no_slide`). Un carrusel solo de
   fotos propias o videos no tiene capa y sale sin precio.
+- **Precio escrito por el dueño** (m-25042541): si cambió «Precio» en «Datos clave», la imagen
+  imprime ese mismo valor, con el formato del catálogo (`price_edited`), igual que el texto de la
+  publicación; si lo escrito no es un precio («2x1»), la imagen sale sin precio.
+- **«Crear las que faltan» con precio** (m-25042541): un fallo del precio o del compositor conserva
+  las diapositivas pagadas; el reintento vuelve a escribir la capa sobre las fotos base guardadas.
 - **El precio es el del catálogo hoy:** la pieza muestra precio si su encargo lo traía
   (`price_line`), pero la cifra es la etiqueta **actual** del producto del encargo en el catálogo.
   `[H]` Imprimir la etiqueta nueva cuando cambió desde el encargo (el texto de la publicación

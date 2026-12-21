@@ -2018,9 +2018,12 @@ class MediaInputs(BaseModel):
     ad_mode: AdImageMode | None = None
     scene_prompt: str = Field(default="", max_length=SCENE_PROMPT_MAX)
     #: The price the composition PRINTS (a pill on the advertising image, the template's
-    #: `price_line`) — ticket 24803289: always the catalog's label, set by the caller,
+    #: `price_line`) — ticket 24803289: in the catalog's format, set by the caller,
     #: never a model's words. "" prints nothing.
     price_line: str = Field(default="", max_length=PRICE_LINE_MAX)
+    #: m-25042541: `price_line` is what the owner typed in «Datos clave» for this piece,
+    #: not the catalog's price: it is printed as it is, never replaced by the catalog's.
+    price_edited: bool = False
     #: Template kind: the recipe the operator picked when they overrode the router's
     #: suggestion (plan-mvp-plantillas-remotion.md §3). Empty = let the router choose.
     template_id: str | None = None

@@ -2050,10 +2050,7 @@ PRICE_FACT_LABEL = "Precio"
 #: The grey hint under that row.
 PRICE_FACT_HINT = (
     "Viene de la Galería. Si lo cambias, allí también cambia al crear la publicación. "
-    # m-25017276: no price pill on the image; the copy prompt asks to feature it, but
-    # nothing guarantees the caption carries it
-    "El precio no se dibuja sobre la imagen. Si quieres que se vea, escríbelo en el texto "
-    "de la publicación."
+    "En «Imagen» y «Carrusel» lo ponemos sobre la imagen; revísalo antes de aprobar."
 )
 #: Another tab (or the Catálogo screen) changed the price while the piece was made.
 PRICE_CHANGED_ELSEWHERE = (

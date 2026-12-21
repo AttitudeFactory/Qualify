@@ -46,6 +46,8 @@ _MEDIA_DEFAULTS = {
     # m-25142725: a Clip's reference tracks, empty (and version 0) before them
     "clip_references": [],
     "references_version": 0,
+    # m-25042541: no stored brief carries a price the owner typed
+    "price_edited": False,
 }
 _PLAN_DEFAULTS = {**_RECIPE_DEFAULTS, "transition_in": None}
 #: Brief fields main added after the fixtures were taken (`awareness_level`, 94fa4556).

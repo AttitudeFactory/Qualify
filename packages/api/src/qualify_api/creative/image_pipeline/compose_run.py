@@ -759,10 +759,12 @@ def require_price_drawn(outcome: LayerOutcome, composed: Mapping[int, ComposedSl
     """m-25040499 (review 3): a piece that must carry its price (`price_required`) and whose
     composed slides do not — the slide meant to carry it got no layer, so it is a Pillow
     still, and the Pillow composer draws no price — fails with `price_does_not_fit`. Never
-    published without its price (D5); never drawn by Pillow instead. Off, or without a layer
-    stage (`outcome.request` None): nothing to check."""
+    published without its price (D5); never drawn by Pillow instead. Off, or without a price
+    due: nothing to check. A stage that failed before building its request still knows a
+    price was due (`price_unresolved`, m-25042541)."""
     request = outcome.request
-    if request is None or not price_required(request):
+    required = request is not None and price_required(request)
+    if not required and not outcome.price_unresolved:
         return
     if any(slide.layer.spec.get("price_ref") for slide in composed.values()):
         return

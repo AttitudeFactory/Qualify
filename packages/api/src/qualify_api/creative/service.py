@@ -4852,6 +4852,8 @@ class ContentService:
             for slide in brief.media.slides
             if slide.source in (SlideSource.GENERATED, SlideSource.ANIMATED)
         )
+        if done >= total:  # m-25042541: the price failed after every slide — none is missing
+            return detail
         kept_text = gallery_kept_text(done, total)
         return f"{detail} {kept_text}".strip()[:500]
 
