@@ -84,7 +84,7 @@ def test_the_waiting_text_and_the_retry_question() -> None:
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
     assert vm.CREATED_TOAST == vm.LEARNING_LINE
-    assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar"
+    assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar avatar"
     assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
     # the 3 is the server's cap, not a number written by hand
     assert vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 de tus 3 avatares de hoy"
@@ -462,35 +462,106 @@ def test_the_queue_off_text_is_the_servers_and_the_note_follows_the_state() -> N
 @pytest.mark.parametrize(
     ("code", "text"),
     [
-        ("queue_off", "Por ahora no podemos crear videos por partes."),
+        ("queue_off", vm.queue_off_text()),
         ("too_long", server.TOO_LONG_TEXT),
         ("kind_change", server.KIND_CHANGE_TEXT),
         ("switched_off", server.FIRST_CREATE_SWITCHED_OFF_TEXT),
         ("block_not_failed", server.BLOCK_NOT_FAILED_TEXT),
-        ("avatar_daily_cap_reached", server.DAILY_CAP_TEXT),
     ],
 )
 def test_each_refusal_has_its_text(code: str, text: str) -> None:
     exc = ClipAvatarRefused(code, "")
     assert vm.action_refusal_text(exc).startswith(text)
-    assert vm.action_refusal_text(server.AvatarDailyCapReached(used=3)) == server.DAILY_CAP_TEXT
+
+
+def test_the_days_cap_refusal_says_what_the_row_says_not_the_servers_words() -> None:
+    exc = server.AvatarDailyCapReached(used=3)
+    assert vm.action_refusal_text(exc, 3) == vm.retry_spent(3)
+    assert vm.action_refusal_text(exc, 3) != server.DAILY_CAP_TEXT  # «video guardado»: false here
 
 
 def test_not_enough_creations_has_its_own_words() -> None:
     from qualify_api.creative.creations import NotEnoughCreations
 
     assert vm.action_refusal_text(NotEnoughCreations(weight=1)) == vm.NOT_ENOUGH_CREATIONS_TEXT
+    assert vm.NOT_ENOUGH_CREATIONS_TEXT == (
+        "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
+        "Quítalo y armamos tu video con lo demás."
+    )
 
 
-def test_a_clip_without_avatars_is_not_touched() -> None:
+def test_the_remove_button_matches_the_servers_words() -> None:
+    assert vm.REMOVE == "Quitar avatar" and "Quitar avatar" in server.KIND_CHANGE_TEXT
+    assert vm.REMOVE_NOTE == "Gratis. Armamos tu video con lo demás."
+    assert vm.LANDED_BLOCK_FAILED == (
+        "Uno de tus avatares no se pudo crear. Entra a Por aprobar para intentarlo de nuevo "
+        "o quitarlo."
+    )
+
+
+def test_a_failed_avatar_is_said_once_when_it_arrives() -> None:
+    wait, fail = "waiting_blocks", "block_failed"
+    assert wait_module.landed({"c": wait}, {"c": fail}) == ["c"]
+    # already failed on the next read (or when the list opens): not said again
+    assert wait_module.landed({"c": fail}, {"c": fail}) == []
+    assert wait_module.landed({}, {"c": fail}) == []
+    assert wait_module.landed({"c": "assembling"}, {"c": "ready"}) == ["c"]
+
+
+async def test_a_failure_that_arrives_writes_the_notice_and_toasts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = str(uuid4())
+    failed = vm.wait_card(_wait("block_failed"))
+    reads = [{clip: {"card": failed, "blocks": []}}]
+    monkeypatch.setattr(wait_module, "clip_avatar_day", lambda t: (0, 3))
+    monkeypatch.setattr(wait_module, "clip_waits", lambda t, ids: reads.pop(0))
+
+    async def ids(self: ClipWaitState) -> tuple[UUID | None, list[str]]:
+        return _TENANT, [clip]
+
+    monkeypatch.setattr(ClipWaitState, "_ids", ids)
+    monkeypatch.setattr(wait_module, "clip_avatar_kinds", lambda: {"presenter": True})
+    state = ClipWaitState()
+    state._states = {clip: "waiting_blocks"}
+    state.cards = {clip: vm.wait_card(_wait("waiting_blocks"))}
+    events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert state.announcement == vm.LANDED_BLOCK_FAILED
+    assert len(events) == 2  # the warning toast and the browser's notification, no reload
+
+
+def test_a_clip_with_no_avatars_leaves_nothing_in_the_state_and_its_box_is_guarded() -> None:
+    from .clip_wait_ui import clip_wait_box
+
     state = ClipWaitState()
     state._show({})  # the server answered None for it: it is left out of the read
     assert state.cards == {} and state.blocks == []
-    # and the card draws nothing for an id that is not in `cards`
     assert (
         wait_module.waiting_ids([SimpleNamespace(post_id="1", card_state="review", kind="video")])
         == []
     )
+    # the box draws only when the id is in `cards`: a `cond` on `cards.contains(id)`
+    box = clip_wait_box("not-a-clip")
+    rendered = str(box)
+    assert "cards" in rendered and "?" in rendered  # a ternary on `cards`, else nothing
+
+
+async def test_a_refusal_stays_in_the_row_and_the_cap_turns_the_button_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip, block = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+
+    def refused(*a: object) -> None:
+        raise server.AvatarDailyCapReached(used=3)
+
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", refused)
+    state = ClipWaitState()
+    state.blocks = [_failed_row(clip, block)]
+    state.day_left = 1
+    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    assert state.refusals == {block: vm.retry_spent(3)} and state.announcement == vm.retry_spent(3)
+    assert state.day_left == 0 and state.retry_off == vm.retry_spent(3)
 
 
 @pytest.mark.parametrize("retry", [False])
