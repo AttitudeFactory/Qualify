@@ -286,7 +286,7 @@ class ClipWaitState(rx.State):
             yield rx.toast.warning(words)
             yield ClipWaitState.watch
             return
-        await _say(self, clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.REMOVED_LINE)
+        await _say(self, clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.WAIT_REMOVED_LINE)
         async with self:
             self.busy_block = ""
             # the card offers neither button again until the next read says otherwise:

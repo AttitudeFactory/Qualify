@@ -603,8 +603,31 @@ async def test_remove_runs_only_what_the_card_offers(
     assert done == []
     state.blocks = [_failed_row(clip, block)]
     events = [e async for e in ClipWaitState._act(proxy, clip, block, retry)]  # type: ignore[arg-type]
-    assert done == [(UUID(clip), UUID(block))] and state.announcement == vm.REMOVED_LINE
+    assert done == [(UUID(clip), UUID(block))] and state.announcement == vm.WAIT_REMOVED_LINE
+    assert "{" not in state.announcement  # never the editor's «{n}» template
     assert ClipWaitState.watch in events
+
+
+def test_no_module_name_of_the_avatar_view_model_is_assigned_twice() -> None:
+    """`REMOVED_LINE` was defined twice (the card's and the editor's): the second one
+    silently replaced the first. A name assigned twice at module level fails here."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(vm.__file__).read_text(encoding="utf-8"))
+    seen: dict[str, int] = {}
+    for node in tree.body:
+        targets = (
+            node.targets
+            if isinstance(node, ast.Assign)
+            else [node.target]
+            if isinstance(node, ast.AnnAssign) and node.value is not None
+            else []
+        )
+        for target in targets:
+            if isinstance(target, ast.Name):
+                seen[target.id] = seen.get(target.id, 0) + 1
+    assert [name for name, count in seen.items() if count > 1] == []
 
 
 async def test_an_action_refused_says_the_servers_words(monkeypatch: pytest.MonkeyPatch) -> None:

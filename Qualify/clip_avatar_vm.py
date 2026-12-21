@@ -525,7 +525,8 @@ LANDED_BLOCK_FAILED = (
 BUSY = "Un momento…"
 #: Said once the action went through (the card reads again right after).
 RETRIED_LINE = "Estamos creando tu avatar de nuevo."
-REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
+# (`REMOVED_LINE` below is the editor's own, with `{n}`: another name, never the same one)
+WAIT_REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
 #: When the Clip leaves the wait while «Por aprobar» is open (toast + the browser's
 #: notification, as a piece of the generator).
 LANDED_READY = "Tu video con avatar está listo. Revísalo en Por aprobar."
