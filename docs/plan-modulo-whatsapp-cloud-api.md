@@ -206,7 +206,7 @@ Por qué esto **no choca con ADR 21** ("respuestas autónomas fuera"): la ADR pr
 ### 5.5 Flows, catálogo, perfil
 
 - **Flows sin endpoint: ahora.** El pedido de Bianki como formulario de pantallas fijas, en la épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). Los tickets y su orden están en [WA-22 del backlog](backlog-modulo-whatsapp.md).
-- **Flows con endpoint: parking-lot** ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)). Precios y stock en vivo; exige **par de claves** en el número y un endpoint cifrado en `/api/whatsapp/flows/data`.
+- **Flows con endpoint: ahora** (decisión del fundador 2026-12-21, antes parking-lot; endpoint [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)). Precios y stock en vivo, formulario diseñado por el dueño y comando del operador para publicarlo: diseño `[DECIDIDO]` en [diseno-whatsapp-flows-produccion.md](diseno-whatsapp-flows-produccion.md); historias en [backlog-modulo-whatsapp.md](backlog-modulo-whatsapp.md) WA-22.
 - **Requisitos de Meta para Flows** (documentación leída el 2026-12-19):
   - **Negocio verificado** y **calidad alta del número**: sin las dos cosas no se publica ni se envía a clientes; un borrador sí se puede mandar de prueba. La calidad se mira en WhatsApp Manager antes de publicar.
   - **Campo `flows` del webhook** suscrito en la app, además de `messages` (en el panel revisado el 2026-10-16 no estaba, §10): por `flows` avisa Meta los cambios de estado (Published, Throttled, Blocked…) y por `messages` llega la respuesta del cliente.
