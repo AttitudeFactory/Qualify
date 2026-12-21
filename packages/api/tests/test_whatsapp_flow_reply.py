@@ -1,7 +1,7 @@
 """m-25362555: a completed WhatsApp Flow («Hacer pedido») reaches the chat as a structured
 order — offline, against the in-memory repository, with the fixture built from Meta's
-documented `nfm_reply` example (`whatsapp_nfm_reply_doc.json`; replace it with the real
-capture of m-25362552).
+documented `nfm_reply` envelope whose `response_json` is the real m-25362552 capture
+(`whatsapp_nfm_reply_doc.json`).
 
 Pins: the order is recorded only for a token this installation signed for THIS tenant and
 THIS thread; the message always lands, as readable text; a duplicate delivery changes
@@ -155,17 +155,17 @@ async def test_the_doc_example_becomes_the_order_and_goes_to_a_person() -> None:
     assert await world.deliver(_value(token=_token(thread_id))) == "processed"
 
     message = world.repo.messages[(CONN, WAMID)]
-    assert message["text"] == "Pedido: 2 × Arepa · Envío a domicilio · Notas: sin queso"
+    assert message["text"] == "Pedido: 6 × Arepa · Paso a recogerlo · Notas: Queso 6"
     assert "flow_token" not in message["text"]
     assert message["media_type"] == "interactive"
     state = world.state()
     order = read_order(state.context)
     assert order is not None
     (line,) = order.lines
-    assert (line.name, line.qty, line.unit_price) == ("Arepa", 2, None)
+    assert (line.name, line.qty, line.unit_price) == ("Arepa", 6, None)
     assert order.total == Decimal("0")
-    assert order.collected == {"entrega": "A domicilio"}
-    assert order.note == "sin queso"
+    assert order.collected == {"entrega": "Pasa a buscarlo"}
+    assert order.note == "Queso 6"
     assert order.source_message_id == WAMID
     assert world.order_record()["source"] == SOURCE_FLOW
     assert world.order_record()["flow_id"] == str(FLOW)
@@ -212,7 +212,7 @@ async def test_a_token_of_another_tenant_stores_the_message_and_no_order() -> No
     status = await world.deliver(_value(token=_token(thread_id, tenant_id=OTHER_TENANT)))
 
     assert status == "processed"
-    assert world.repo.messages[(CONN, WAMID)]["text"].startswith("Pedido: 2 × Arepa")
+    assert world.repo.messages[(CONN, WAMID)]["text"].startswith("Pedido: 6 × Arepa")
     assert world.order_record() is None
     assert world.state().paused_at is None
     assert world.repo.outbox == [] and world.menu_calls == 1

@@ -1,5 +1,5 @@
 {
-  "_note": "shape from Meta docs (developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/responsemsgwebhook); replace with the real capture from m-25362552. `flow_token` is a placeholder: tests sign a real one at run time.",
+  "_note": "envelope from Meta docs (developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/responsemsgwebhook); `response_json` keys and value types from the real m-25362552 capture on the test WABA (2026-12-21, form sent with the API, not the builder's test send). `flow_token` is a placeholder: tests sign a real one at run time.",
   "object": "whatsapp_business_account",
   "entry": [
     {
@@ -35,7 +35,7 @@
                   "nfm_reply": {
                     "name": "flow",
                     "body": "Sent",
-                    "response_json": "{\"flow_token\": \"FLOW_TOKEN_PLACEHOLDER\", \"producto\": \"Arepa\", \"cantidad\": \"2\", \"entrega\": \"envio\", \"notas\": \"sin queso\"}"
+                    "response_json": "{\"flow_token\": \"FLOW_TOKEN_PLACEHOLDER\", \"producto\": \"Arepa\", \"cantidad\": \"6\", \"entrega\": \"retiro\", \"notas\": \"Queso 6\"}"
                   }
                 },
                 "timestamp": "1750096325"
