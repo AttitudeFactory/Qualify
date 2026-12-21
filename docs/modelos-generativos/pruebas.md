@@ -3065,7 +3065,7 @@ Un reintento suma unos US$0,024 por Alta con el perfil en caché. Una cuenta vac
 | Ninguna cifra inventada (en lo que se entrega) | 0 — cumple | 0 — cumple |
 | Ninguna palabra prohibida | 0 — cumple | 0 — cumple |
 | Nada en inglés (heurística) | 1 coincidencia: «sale» — **no cumple por la heurística** | 8 coincidencias — **no cumple por la heurística** |
-| 7 de 10 usables, a ciegas | **pendiente** (juicio del dueño) | **pendiente** |
+| 7 de 10 usables, a ciegas (ambos orígenes juntos) | **10 de 10 usables** (9 «sí», 1 «con cambios») — cumple | (misma lectura) |
 
 - **Inglés, a mano:** «sale» (3 veces en total) es el verbo español «sale del horno»: falso positivo de la lista `ENGLISH_WORDS`. «delivery» (6 veces, en 2 casos reales) lo escribió el propio dueño en su texto de entrada y el modelo lo repitió: es un anglicismo real según `qualify-copy-es`, pero no lo inventa el modelo. Ninguna frase entera en inglés. Hay que decidir si «delivery» se acepta cuando viene del dueño.
 - **Cifras, a mano:** revisé las cifras de los textos que se entregan de Haiku en los 24 inventados: «seis» (guion-02), «veinte minutos» (guion-03) y «dos por uno» (guion-05) están en la entrada; «a más de uno» (caption-08) es una expresión, no una cifra. Ninguna inventada.
@@ -3087,13 +3087,25 @@ Haiku sale unas 25 a 30 veces más barato por descripción y más corto. La base
 
 ### Lectura a ciegas
 
-`private/blind_table.md` (10 filas mezcladas de guiones y descripciones, sin modelo ni origen) y `private/blind_key.json` (la clave) existen y `git status` no muestra nada de `private/`. **Juicio del dueño: pendiente** (umbral: 7 de 10 usables).
+`private/blind_table.md` (10 filas mezcladas de guiones y descripciones, sin modelo ni origen) y `private/blind_key.json` (la clave) existen y `git status` no muestra nada de `private/`.
+
+Umbral: 7 de 10 usables.
+
+**Juicio de Deivid (2026-12-21), sin saber modelo ni origen:** 9 «sí» y 1 «con cambios» (fila 3), es decir **10 de 10 usables — cumple**.
+
+| | Filas | «Sí» | «Con cambios» | «No» |
+|---|---|---|---|---|
+| Haiku | 7 (4 reales, 3 inventadas) | 6 | 1 (descripción real) | 0 |
+| Opus (base) | 3 (1 real, 2 inventadas) | 3 | 0 | 0 |
+
+Con 10 filas no se pueden separar los modelos por calidad: los dos quedan usables. Haiku cuesta unas 25 a 30 veces menos y entrega tres enfoques.
 
 ### Conclusión
 
 - Largo: cumple en inventados y reales (100 %). Palabras prohibidas y cifras inventadas: cumple en lo que llega al dueño.
-- **No se puede decir que cumpla todo:** (1) el juicio a ciegas está pendiente; (2) la heurística de inglés marca 1 y 8 coincidencias, todas explicables (falso positivo «sale»; «delivery» viene del dueño), pero el umbral escrito es 0; (3) el verificador de cifras descarta cifras que vienen del Brand Kit (7 enfoques, un fallo completo); (4) no hay texto en pantalla real, así que ese tipo solo está medido con inventados.
-- `QUALIFY_CLIP_TEXT_AI` sigue apagado hasta el juicio del dueño. No se escribieron prompts v2.
+- Lectura a ciegas: **cumple, 10 de 10 usables** (Deivid, 2026-12-21).
+- **No se puede decir que cumpla todo:** (1) el juicio a ciegas ya está cumplido; (2) la heurística de inglés marca 1 y 8 coincidencias, todas explicables (falso positivo «sale»; «delivery» viene del dueño), pero el umbral escrito es 0; (3) el verificador de cifras descarta cifras que vienen del Brand Kit (7 enfoques, un fallo completo); (4) no hay texto en pantalla real, así que ese tipo solo está medido con inventados.
+- `QUALIFY_CLIP_TEXT_AI` sigue apagado: la calidad pasó, pero faltan los cambios (a) y (c) de abajo antes de encenderlo. No se escribieron prompts v2.
 - **Cambios propuestos (sin aplicar):** (a) en `ClipTextService`, permitir las cifras del posicionamiento y del público de la marca además de las del caso; (b) sacar «sale» de `ENGLISH_WORDS` o contar solo las palabras inglesas que no estén en la entrada del dueño, y decidir lo de «delivery»; (c) añadir 8 a 12 textos en pantalla reales antes de encender el interruptor. Cualquier cambio de prompt o servicio, con el ingeniero dueño del módulo.
 - Salida de la corrida: `packages/api/evals/textos_clip/results_fixed.json` (solo inventados); los resultados reales quedan en `private/results_real.json`, fuera de git.
 
