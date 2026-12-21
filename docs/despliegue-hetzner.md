@@ -726,13 +726,19 @@ El 2026-12-21 se llenó el disco del servidor, Postgres estuvo horas reiniciánd
 
 | Qué | Cuándo avisa |
 |---|---|
-| Postgres (`SELECT 1`) | Fallan 3 de las últimas 5 revisiones (un bucle de reinicios contesta a ratos). Se da por recuperado con 5 seguidas correctas |
+| Postgres (`SELECT 1`, 5 s como máximo para conectar y para consultar) | Fallan 3 de las últimas 5 revisiones (un bucle de reinicios contesta a ratos) |
 | Redis no responde | La misma regla de 3 de 5 |
 | Redis no puede guardar (`INFO persistence`) | El último guardado en disco falló |
-| Disco bajo | Menos de `QUALIFY_DISK_ALERT_FREE_GB` libres (8 por defecto: un deploy necesita unos 7,5) |
+| Disco bajo | Menos de `QUALIFY_DISK_ALERT_FREE_GB` libres (8 por defecto: un deploy necesita unos 7,5; si el valor no es un número positivo, se usa 8) |
 | Disco crítico | Menos de 2 GB libres |
+| No se puede medir el disco | La regla de 3 de 5 |
 
-Manda un mensaje cuando empieza el problema, lo repite cada 4 h mientras dure y manda otro cuando se resuelve. Si el envío falla, reintenta al minuto. El estado vive en la memoria del proceso (no depende de Postgres ni de Redis), así que un reinicio del `calendar-worker` puede repetir un aviso. Solo corre con `--all-tenants` (producción).
+Manda un mensaje cuando empieza el problema, lo repite cada 4 h mientras dure y manda un «Resuelto» cuando pasa. Para no avisar en bucle, algo se da por resuelto solo tras 5 revisiones correctas seguidas, y el disco además con 1 GB por encima del umbral. Disco bajo y crítico son un mismo incidente: pasar de uno a otro no repite antes de 4 h y se cierra con un solo «Resuelto». Cada mensaje lleva «Deploy» e «Infraestructura», así que pasa el filtro por palabra clave del bot de deploy. Si el envío falla, reintenta al minuto. Solo corre con `--all-tenants` (producción).
+
+**Límites de la detección:**
+
+- El estado vive en la memoria del proceso (no depende de Postgres ni de Redis). Un reinicio del `calendar-worker` puede repetir un aviso y, si se reinicia más seguido que cada ~3 minutos, retrasar (mientras dure) los de Postgres y Redis, que necesitan 3 fallos.
+- Un `SELECT 1` cada 60 s puede no ver bucles de reinicio muy breves ni una base que solo admite lectura. En el incidente del 2026-12-21 lo cubre el aviso de disco.
 
 **Hay que configurar el destino:** `QUALIFY_DEVOPS_WEBHOOK_URL` (y `_SECRET`) en `.env.prod`; si falta, usa `QUALIFY_SUPPORT_WEBHOOK_URL`; sin ninguna, solo queda en el log (`infra.watch.no_channel` al arrancar, `infra.watch.active` mientras dure el problema).
 

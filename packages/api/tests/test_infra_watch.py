@@ -72,12 +72,26 @@ def test_a_healthy_server_sends_nothing() -> None:
     assert server.messages == []
 
 
+def _titles(server: Server) -> list[str]:
+    return [message.splitlines()[0] for message in server.messages]
+
+
+def _oscillate(server: Server, attribute: str, values: tuple[Any, Any], count: int = 60) -> None:
+    watch = server.watch()
+    for minute in range(count):
+        setattr(server, attribute, values[minute % 2])
+        watch.check()
+        server.now += 60
+
+
 def test_low_disk_alerts_at_once_with_the_free_space() -> None:
     server = Server()
     server.free_gb = 6.4
     server.watch().check()
     (message,) = server.messages
-    assert "6.4 GB libres" in message and "deploy puede no caber" in message
+    assert message.startswith("Aviso: queda poco disco en el servidor\n")
+    assert "6.4 GB libres" in message and "despliegue puede no caber" in message
+    assert "Revisar:\nssh qualify-prod df -h /\nssh qualify-prod docker system df\n" in message
 
 
 def test_critical_disk_sends_one_message_not_also_the_low_one() -> None:
@@ -85,40 +99,83 @@ def test_critical_disk_sends_one_message_not_also_the_low_one() -> None:
     server.free_gb = 1.2
     server.watch().check()
     (message,) = server.messages
-    assert "casi lleno" in message and "1.2 GB" in message
+    assert message.startswith("URGENTE: el disco del servidor está casi lleno\n")
+    assert "1.2 GB" in message
 
 
-def test_critical_disk_that_stays_low_then_recovers() -> None:
+@pytest.mark.parametrize("values", [(7.9, 8.1), (7.9, 9.5)])
+def test_free_space_oscillating_around_the_low_limit_alerts_once(
+    values: tuple[float, float],
+) -> None:
+    server = Server()
+    _oscillate(server, "free_gb", values)
+    assert _titles(server) == ["Aviso: queda poco disco en el servidor"]
+
+
+@pytest.mark.parametrize("values", [(1.9, 2.1), (1.5, 5.0), (1.5, 20.0)])
+def test_free_space_oscillating_around_the_critical_limit_alerts_once(
+    values: tuple[float, float],
+) -> None:
+    server = Server()
+    _oscillate(server, "free_gb", values)
+    assert _titles(server) == ["URGENTE: el disco del servidor está casi lleno"]
+
+
+def test_a_save_that_fails_every_other_minute_alerts_once() -> None:
+    server = Server()
+    _oscillate(server, "bgsave", ("err", "ok"))
+    assert _titles(server) == ["URGENTE: Redis no puede guardar en el disco"]
+
+
+def test_going_back_and_forth_between_low_and_critical_repeats_nothing() -> None:
     server = Server()
     watch = server.watch()
-    server.free_gb = 1.0
-    watch.check()
-    server.free_gb = 5.0
-    watch.check()
+    for free_gb in (6.0, 1.0) * 6:
+        server.free_gb = free_gb
+        _minutes(watch, server, 10)
+    assert _titles(server) == [
+        "Aviso: queda poco disco en el servidor",
+        "URGENTE: el disco del servidor está casi lleno",
+    ]
     server.free_gb = 30.0
+    _minutes(watch, server, 6)
+    assert _titles(server)[2:] == ["Resuelto: el disco del servidor vuelve a tener espacio"]
+
+
+def test_the_disk_recovers_only_past_the_margin_and_a_clean_window() -> None:
+    server = Server()
+    watch = server.watch()
+    server.free_gb = 3.0
     watch.check()
-    watch.check()
-    assert len(server.messages) == 4
-    assert "salió del nivel crítico" in server.messages[1]
-    assert "Queda poco espacio" in server.messages[2]
-    assert "espacio suficiente" in server.messages[3]
+    server.free_gb = 8.9
+    _minutes(watch, server, 10)
+    server.free_gb = 9.0
+    _minutes(watch, server, 4)
+    assert len(server.messages) == 1
+    _minutes(watch, server, 3)
+    assert len(server.messages) == 2 and "9.0 GB" in server.messages[1]
 
 
 def test_database_down_alerts_even_while_the_redis_probe_also_raises() -> None:
     server = Server()
     server.database_up = server.redis_up = False
-    watch = server.watch()
-    _minutes(watch, server, 3)
-    assert any("Postgres" in m for m in server.messages)
-    assert any("Redis no responde" in m for m in server.messages)
+    _minutes(server.watch(), server, 3)
+    assert _titles(server) == [
+        "URGENTE: la base de datos no responde",
+        "URGENTE: Redis no responde",
+    ]
+    assert (
+        "No responde desde hace unos minutos (falló 3 de las últimas 5 revisiones, "
+        "una por minuto)." in server.messages[0]
+    )
 
 
 def test_one_failure_in_the_window_does_not_alert() -> None:
     server = Server()
     watch = server.watch()
-    server.database_up = server.redis_up = False
+    server.database_up = server.redis_up = server.disk_readable = False
     watch.check()
-    server.database_up = server.redis_up = True
+    server.database_up = server.redis_up = server.disk_readable = True
     _minutes(watch, server, 6)
     assert server.messages == []
 
@@ -129,10 +186,27 @@ def test_a_crash_loop_alerts_once_and_recovers_only_after_a_clean_window() -> No
     for up in (False, False, True, False, True, False, True):
         server.database_up = up
         watch.check()
-    assert len(server.messages) == 1 and "Postgres" in server.messages[0]
+    assert len(server.messages) == 1
     server.database_up = True
-    _minutes(watch, server, 5)
-    assert len(server.messages) == 2 and "volvió a responder" in server.messages[1]
+    _minutes(watch, server, 3)
+    assert len(server.messages) == 1
+    _minutes(watch, server, 3)
+    assert _titles(server)[1:] == ["Resuelto: la base de datos volvió a responder"]
+
+
+def test_a_disk_that_cannot_be_measured_alerts_with_the_same_window() -> None:
+    server = Server()
+    watch = server.watch()
+    server.disk_readable = False
+    _minutes(watch, server, 2)
+    assert server.messages == []
+    watch.check()
+    server.disk_readable = True
+    _minutes(watch, server, 6)
+    assert _titles(server) == [
+        "Aviso: no se puede medir el disco del servidor",
+        "Resuelto: el disco del servidor se puede volver a medir",
+    ]
 
 
 def test_redis_that_cannot_save_alerts_and_keeps_the_latch_while_unreachable() -> None:
@@ -144,21 +218,23 @@ def test_redis_that_cannot_save_alerts_and_keeps_the_latch_while_unreachable() -
     watch.check()
     assert len(server.messages) == 1 and "no puede guardar" in server.messages[0]
     server.redis_up, server.bgsave = True, "ok"
+    _minutes(watch, server, 4)
+    assert len(server.messages) == 1
     watch.check()
-    assert "volvió a guardar" in server.messages[-1]
+    assert _titles(server)[-1] == "Resuelto: Redis volvió a guardar en el disco"
 
 
 def test_no_repeat_before_four_hours_and_one_after() -> None:
     server = Server()
-    server.free_gb = 3.0
+    server.database_up = False
     watch = server.watch()
-    watch.check()
-    server.now = REPEAT_SECONDS - 1
+    _minutes(watch, server, 3)
+    server.now = 120 + REPEAT_SECONDS - 1
     watch.check()
     assert len(server.messages) == 1
-    server.now = REPEAT_SECONDS
+    server.now = 120 + REPEAT_SECONDS
     watch.check()
-    assert len(server.messages) == 2
+    assert len(server.messages) == 2 and "desde hace más de 4 horas" in server.messages[1]
 
 
 def test_recovery_is_sent_once() -> None:
@@ -167,7 +243,7 @@ def test_recovery_is_sent_once() -> None:
     watch = server.watch()
     watch.check()
     server.free_gb = 12.0
-    _minutes(watch, server, 3)
+    _minutes(watch, server, 12)
     assert len(server.messages) == 2 and "12.0 GB" in server.messages[1]
 
 
@@ -181,10 +257,29 @@ def test_a_failed_send_is_retried_the_next_minute_alert_and_recovery() -> None:
     _minutes(watch, server, 2)
     assert len(server.messages) == 1
     server.free_gb, server.accepts = 20.0, False
-    watch.check()
+    _minutes(watch, server, 6)
     server.accepts = True
     _minutes(watch, server, 2)
     assert len(server.messages) == 2
+
+
+def test_every_message_carries_both_keywords_and_starts_with_its_severity() -> None:
+    server = Server()
+    watch = server.watch()
+    server.database_up = server.redis_up = server.disk_readable = False
+    _minutes(watch, server, 3)
+    server.database_up = server.redis_up = server.disk_readable = True
+    server.bgsave, server.free_gb = "err", 5.0
+    _minutes(watch, server, 6)
+    server.free_gb = 1.0
+    watch.check()
+    server.bgsave, server.free_gb = "ok", 30.0
+    _minutes(watch, server, 6)
+    assert len(server.messages) == 11  # 6 alerts, 5 recoveries
+    for message in server.messages:
+        assert "Deploy" in message and "Infraestructura" in message
+        assert message.startswith(("URGENTE: ", "Aviso: ", "Resuelto: "))
+        assert "`" not in message
 
 
 def test_a_raising_probe_or_sender_never_stops_the_others(
@@ -192,9 +287,8 @@ def test_a_raising_probe_or_sender_never_stops_the_others(
 ) -> None:
     server = Server()
     server.database_up = server.redis_up = server.disk_readable = False
-    watch = server.watch()
-    _minutes(watch, server, 3)
-    assert len(server.messages) == 2  # database and redis, despite the disk probe
+    _minutes(server.watch(), server, 3)
+    assert len(server.messages) == 3
 
     def explode(message: str) -> bool:
         raise RuntimeError("https://hook.example/secret")
@@ -233,13 +327,13 @@ def test_a_hung_probe_times_out_and_is_not_started_twice() -> None:
     finally:
         release.set()
     assert len(calls) == 1
-    assert len(server.messages) == 1 and "Postgres" in server.messages[0]
+    assert _titles(server) == ["URGENTE: la base de datos no responde"]
 
 
 def test_without_a_channel_it_warns_once_and_keeps_logging_the_condition(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(infra_watch, "_ping_database", lambda: None)
+    monkeypatch.setattr(infra_watch, "ping_database", lambda: None)
     monkeypatch.setattr(
         infra_watch, "_redis_persistence", lambda: {"rdb_last_bgsave_status": "err"}
     )
@@ -251,7 +345,10 @@ def test_without_a_channel_it_warns_once_and_keeps_logging_the_condition(
     assert caplog.text.count("condition=redis_cannot_save") == 2
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("", 8.0), ("12", 12.0), ("mucho", 8.0)])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("", 8.0), ("12", 12.0), ("mucho", 8.0), ("0", 8.0), ("-3", 8.0), ("nan", 8.0), ("inf", 8.0)],
+)
 def test_disk_threshold_from_the_environment(raw: str, expected: float) -> None:
     assert infra_watch.disk_alert_free_gb({"QUALIFY_DISK_ALERT_FREE_GB": raw}) == expected
 

@@ -4,12 +4,18 @@ Hosted by the production calendar-worker (`planner.worker --all-tenants`) on its
 thread, so a hung or failing tick, chore or sidecar never delays it. Every minute it probes,
 each probe isolated and bounded in time:
 
-- Postgres: `SELECT 1`. Down when 3 of the last 5 probes failed (a crash loop answers
-  intermittently); back only after 5 in a row succeed, so the alert does not flap.
-- Redis: `INFO persistence`. "Cannot save" when the last background save failed; down with
-  the same window as Postgres.
+- Postgres: `SELECT 1` (`ping_database`). Down when 3 of the last 5 probes failed (a crash
+  loop answers intermittently).
+- Redis: `INFO persistence`. "Cannot save" at once when the last background save failed;
+  down with the same window as Postgres.
 - Disk: free space of `/` (in the container, the host root filesystem). Low under
-  `QUALIFY_DISK_ALERT_FREE_GB` (8 GB: a deploy needs about 7.5), critical under 2 GB.
+  `QUALIFY_DISK_ALERT_FREE_GB` (8 GB: a deploy needs about 7.5), critical under 2 GB, and
+  "cannot be measured" with the same window.
+
+Nothing flaps: every condition clears only after 5 clean checks in a row, and a disk
+threshold only once the free space is 1 GB above it. Low and critical disk are ONE incident
+with two levels: going back and forth repeats nothing before 4 h, and a single «Resuelto»
+closes it when the disk is fine again.
 
 One message when a condition starts, again every 4 h while it lasts, one when it clears. The
 latches live in this process's memory: they must work with Postgres down and Redis refusing
@@ -25,6 +31,7 @@ Not covered: the whole server down or the calendar-worker itself dead.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import shutil
 import threading
@@ -34,8 +41,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import redis
-from qualify_shared.db.admin import admin_session
-from sqlalchemy import text
+from qualify_shared.db.session import ping_database
 
 from qualify_api.config import redis_url
 from qualify_api.support.webhook import production_channel
@@ -51,8 +57,15 @@ WINDOW_FAILURES = 3
 DISK_ALERT_ENV = "QUALIFY_DISK_ALERT_FREE_GB"
 DEFAULT_DISK_ALERT_FREE_GB = 8.0
 DISK_CRITICAL_FREE_GB = 2.0
+#: A disk condition clears only this far above its threshold.
+DISK_RECOVERY_MARGIN_GB = 1.0
 _GB = 1024**3
-_PREFIX = "Infraestructura de Qualify\n"
+#: Last line of every message: the deploy bot may filter by the keyword `Deploy`.
+_SIGNATURE = "Infraestructura · Deploy de Qualify"
+_REDIS_EFFECT = (
+    "fallan las publicaciones en Instagram y Facebook, la conexión de cuentas y la "
+    "descarga de las piezas."
+)
 
 
 class _Probe:
@@ -93,21 +106,58 @@ class _Probe:
         return False, None
 
 
+class _Latch:
+    """On as soon as a check is bad; off only after `WINDOW` clean checks in a row. A check
+    that is neither (inside the margin, or unknown) restarts the count."""
+
+    def __init__(self) -> None:
+        self.on = False
+        self.since = 0.0
+        self._clean = 0
+
+    def update(self, *, bad: bool, clean: bool, now: float) -> bool:
+        self._clean = self._clean + 1 if clean else 0
+        if bad and not self.on:
+            self.on, self.since = True, now
+        elif self._clean >= WINDOW:
+            self.on = False
+        return self.on
+
+    def unknown(self) -> None:
+        self._clean = 0
+
+
 class _Window:
-    """Down at `WINDOW_FAILURES` of the last `WINDOW`; up again when none of them failed."""
+    """A probe that may fail now and then: bad at `WINDOW_FAILURES` of the last `WINDOW`."""
 
     def __init__(self) -> None:
         self._failed: deque[bool] = deque(maxlen=WINDOW)
-        self.down = False
+        self.latch = _Latch()
+        self.failures = 0
 
-    def add(self, ok: bool) -> int:
+    def add(self, ok: bool, *, now: float) -> bool:
         self._failed.append(not ok)
-        failures = sum(self._failed)
-        if failures >= WINDOW_FAILURES:
-            self.down = True
-        elif not failures:
-            self.down = False
-        return failures
+        self.failures = sum(self._failed)
+        bad = not ok and self.failures >= WINDOW_FAILURES
+        return self.latch.update(bad=bad, clean=ok, now=now)
+
+    def detail(self) -> str:
+        return f"falló {self.failures} de las últimas {WINDOW} revisiones, una por minuto"
+
+
+def _message(title: str, body: str, *commands: str) -> str:
+    """Plain text for a phone: what happened first, one command per line."""
+    lines = [title, body]
+    if commands:
+        lines += ["Revisar:", *commands]
+    return "\n".join([*lines, _SIGNATURE])
+
+
+def _duration(seconds: float) -> str:
+    hours = int(seconds // 3600)
+    if not hours:
+        return "unos minutos"
+    return "más de 1 hora" if hours == 1 else f"más de {hours} horas"
 
 
 class InfraWatch:
@@ -127,6 +177,10 @@ class InfraWatch:
         self._disk = _Probe("disk", disk_free_bytes, timeout)
         self._database_window = _Window()
         self._redis_window = _Window()
+        self._disk_window = _Window()
+        self._redis_save = _Latch()
+        self._disk_low = _Latch()
+        self._disk_critical = _Latch()
         self._send = send
         self._clock = clock
         self._disk_alert_free_gb = disk_alert_free_gb
@@ -142,84 +196,161 @@ class InfraWatch:
 
     def _check_database(self) -> None:
         ok, _ = self._database()
-        failures = self._database_window.add(ok)
-        self._settle(
-            "database_down",
-            f"Postgres (la base de datos) no responde bien (revisiones fallidas: {failures} de "
-            f"las últimas {WINDOW}). La app y las publicaciones programadas pueden estar "
-            "caídas. Revisar: `just deploy-status qualify-prod`, "
-            "`just deploy-logs qualify-prod postgres` y el espacio en disco."
-            if self._database_window.down
-            else None,
-            f"Postgres volvió a responder: {WINDOW} revisiones seguidas correctas.",
-        )
+        now = self._clock()
+        window = self._database_window
+        if window.add(ok, now=now):
+            self._alert(
+                "database_down",
+                _message(
+                    "URGENTE: la base de datos no responde",
+                    f"No responde desde hace {_duration(now - window.latch.since)} "
+                    f"({window.detail()}). La app y las publicaciones programadas pueden "
+                    "estar caídas.",
+                    "just deploy-status qualify-prod",
+                    "just deploy-logs qualify-prod postgres",
+                    "ssh qualify-prod df -h /",
+                ),
+            )
+        else:
+            self._recover(
+                ("database_down",),
+                _message(
+                    "Resuelto: la base de datos volvió a responder",
+                    f"Respondió en las últimas {WINDOW} revisiones.",
+                ),
+            )
 
     def _check_redis(self) -> None:
         ok, info = self._redis()
-        failures = self._redis_window.add(ok)
-        self._settle(
-            "redis_down",
-            f"Redis no responde bien (revisiones fallidas: {failures} de las últimas {WINDOW}). "
-            "Revisar: `just deploy-status qualify-prod` y "
-            "`just deploy-logs qualify-prod redis`."
-            if self._redis_window.down
-            else None,
-            f"Redis volvió a responder: {WINDOW} revisiones seguidas correctas.",
-        )
+        now = self._clock()
+        window = self._redis_window
+        if window.add(ok, now=now):
+            self._alert(
+                "redis_down",
+                _message(
+                    "URGENTE: Redis no responde",
+                    f"No responde desde hace {_duration(now - window.latch.since)} "
+                    f"({window.detail()}). Mientras siga así {_REDIS_EFFECT}",
+                    "just deploy-status qualify-prod",
+                    "just deploy-logs qualify-prod redis",
+                ),
+            )
+        else:
+            self._recover(
+                ("redis_down",),
+                _message(
+                    "Resuelto: Redis volvió a responder",
+                    f"Respondió en las últimas {WINDOW} revisiones.",
+                ),
+            )
         if not ok:
-            return  # unknown: neither alert nor declare the save recovered
-        self._settle(
-            "redis_cannot_save",
-            "Redis no puede guardar en disco (el último guardado falló) y puede estar "
-            "rechazando escrituras. Revisar: `just deploy-logs qualify-prod redis` y el "
-            "espacio en disco."
-            if info.get("rdb_last_bgsave_status") != "ok"
-            else None,
-            "Redis volvió a guardar en disco correctamente.",
-        )
+            self._redis_save.unknown()  # neither alert nor declare the save recovered
+            return
+        failed = info.get("rdb_last_bgsave_status") != "ok"
+        if self._redis_save.update(bad=failed, clean=not failed, now=now):
+            self._alert(
+                "redis_cannot_save",
+                _message(
+                    "URGENTE: Redis no puede guardar en el disco",
+                    "Falló un guardado. Si no se atiende, Redis rechaza los cambios y "
+                    f"{_REDIS_EFFECT}",
+                    "just deploy-logs qualify-prod redis",
+                    "ssh qualify-prod df -h /",
+                ),
+            )
+        else:
+            self._recover(
+                ("redis_cannot_save",),
+                _message(
+                    "Resuelto: Redis volvió a guardar en el disco",
+                    f"El guardado salió bien en las últimas {WINDOW} revisiones.",
+                ),
+            )
 
     def _check_disk(self) -> None:
         ok, free = self._disk()
+        now = self._clock()
+        window = self._disk_window
+        if window.add(ok, now=now):
+            self._alert(
+                "disk_unreadable",
+                _message(
+                    "Aviso: no se puede medir el disco del servidor",
+                    f"No se puede medir desde hace {_duration(now - window.latch.since)} "
+                    f"({window.detail()}). Mientras tanto no habrá avisos de disco lleno.",
+                    "just deploy-logs qualify-prod calendar-worker",
+                    "ssh qualify-prod df -h /",
+                ),
+            )
+        else:
+            self._recover(
+                ("disk_unreadable",),
+                _message(
+                    "Resuelto: el disco del servidor se puede volver a medir",
+                    f"Se midió en las últimas {WINDOW} revisiones.",
+                ),
+            )
         if not ok:
+            self._disk_low.unknown()
+            self._disk_critical.unknown()
             return
         gb = free / _GB
-        critical = gb < DISK_CRITICAL_FREE_GB
-        self._settle(
-            "disk_critical",
-            f"El disco del servidor está casi lleno: quedan {gb:.1f} GB libres. Postgres y "
-            "Redis pueden dejar de funcionar. Liberar espacio ya: revisar en el servidor "
-            "`df -h /` y `docker system df`."
-            if critical
-            else None,
-            f"El disco del servidor salió del nivel crítico: quedan {gb:.1f} GB libres.",
-        )
+        critical = self._disk_level(self._disk_critical, gb, DISK_CRITICAL_FREE_GB, now)
+        low = self._disk_level(self._disk_low, gb, self._disk_alert_free_gb, now)
+        commands = ("ssh qualify-prod df -h /", "ssh qualify-prod docker system df")
         if critical:
-            return  # the critical message already says it; no second one for "low"
-        self._settle(
-            "disk_low",
-            f"Queda poco espacio en el disco del servidor: {gb:.1f} GB libres (mínimo "
-            f"{self._disk_alert_free_gb:g} GB). El próximo deploy puede no caber. Revisar en "
-            "el servidor `df -h /` y `docker system df`."
-            if gb < self._disk_alert_free_gb
-            else None,
-            f"El disco del servidor volvió a tener espacio suficiente: {gb:.1f} GB libres.",
+            self._alert(
+                "disk_critical",
+                _message(
+                    "URGENTE: el disco del servidor está casi lleno",
+                    f"Quedan {gb:.1f} GB libres. La base de datos y Redis pueden dejar de "
+                    "funcionar. Hay que liberar espacio ya.",
+                    *commands,
+                ),
+            )
+        elif low:
+            self._alert(
+                "disk_low",
+                _message(
+                    "Aviso: queda poco disco en el servidor",
+                    f"Quedan {gb:.1f} GB libres (avisa por debajo de "
+                    f"{self._disk_alert_free_gb:g} GB). El próximo despliegue puede no caber "
+                    "y, si sigue bajando, la base de datos puede dejar de funcionar.",
+                    *commands,
+                ),
+            )
+        else:
+            self._recover(
+                ("disk_critical", "disk_low"),
+                _message(
+                    "Resuelto: el disco del servidor vuelve a tener espacio",
+                    f"Quedan {gb:.1f} GB libres.",
+                ),
+            )
+
+    @staticmethod
+    def _disk_level(latch: _Latch, gb: float, threshold: float, now: float) -> bool:
+        return latch.update(
+            bad=gb < threshold, clean=gb >= threshold + DISK_RECOVERY_MARGIN_GB, now=now
         )
 
-    def _settle(self, condition: str, alert: str | None, recovery: str) -> None:
-        """`alert` is the message while the condition holds, None once it does not."""
-        sent_at = self._sent.get(condition)
-        if alert is None:
-            if sent_at is not None and self._deliver(recovery):
-                del self._sent[condition]
-            return
-        logger.warning("infra.watch.active condition=%s %s", condition, alert)
+    def _alert(self, condition: str, message: str) -> None:
+        logger.warning("infra.watch.active condition=%s %s", condition, message.partition("\n")[0])
         now = self._clock()
-        if (sent_at is None or now - sent_at >= REPEAT_SECONDS) and self._deliver(alert):
+        sent_at = self._sent.get(condition)
+        if (sent_at is None or now - sent_at >= REPEAT_SECONDS) and self._deliver(message):
             self._sent[condition] = now
+
+    def _recover(self, conditions: tuple[str, ...], message: str) -> None:
+        """One message for the conditions that were announced, none if none was."""
+        announced = [c for c in conditions if c in self._sent]
+        if announced and self._deliver(message):
+            for condition in announced:
+                del self._sent[condition]
 
     def _deliver(self, message: str) -> bool:
         try:
-            return self._send(_PREFIX + message)
+            return self._send(message)
         except Exception as exc:  # noqa: BLE001 — retried next minute
             logger.error("infra.watch.send_failed reason=%s", type(exc).__name__)
             return False
@@ -230,15 +361,13 @@ def disk_alert_free_gb(environ: Mapping[str, str] = os.environ) -> float:
     if not raw:
         return DEFAULT_DISK_ALERT_FREE_GB
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
-        logger.warning("infra.watch.bad_threshold %s is not a number", DISK_ALERT_ENV)
-        return DEFAULT_DISK_ALERT_FREE_GB
-
-
-def _ping_database() -> None:
-    with admin_session() as session:  # reads no table: only "does Postgres answer"
-        session.execute(text("SELECT 1"))
+        value = math.nan
+    if math.isfinite(value) and value > 0:
+        return value
+    logger.warning("infra.watch.bad_threshold %s is not a positive number", DISK_ALERT_ENV)
+    return DEFAULT_DISK_ALERT_FREE_GB
 
 
 def _redis_persistence() -> Mapping[str, Any]:
@@ -262,7 +391,7 @@ def production_watch(environ: Mapping[str, str] = os.environ) -> InfraWatch:
             "QUALIFY_SUPPORT_WEBHOOK_URL): infrastructure problems are only logged"
         )
     return InfraWatch(
-        ping_database=_ping_database,
+        ping_database=ping_database,
         redis_persistence=_redis_persistence,
         disk_free_bytes=lambda: shutil.disk_usage("/").free,
         send=channel.send if channel is not None else lambda _message: False,
