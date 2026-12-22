@@ -27,6 +27,7 @@ from qualify_creative.render.brand_still import (
     ComposedBrandStill,
 )
 
+from qualify_api import claude_tools
 from qualify_api.creative import pipeline
 from qualify_api.creative.brand_references import BrandReferencesSet
 from qualify_api.creative.brand_style import ActiveStyle, StyleAssetGone, StyleVersion
@@ -39,7 +40,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     StyleLayerResult,
     write_style_texts,
 )
-from qualify_api.creative.media import TextStyle
+from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
 from qualify_api.creative.pipeline import CheckpointRouter
 
 from .test_creative_media_byteplus import (
@@ -196,7 +197,8 @@ class Priced(Writer):
         result = super().__call__(request, budget=budget)
         if not request.price_line:
             return result
-        ref = {"price_ref": {"product_id": str(CHAIR.product_id)}}
+        priced = next(p for p in request.products if p.has_price)
+        ref = {"price_ref": {"product_id": str(priced.product_id)}}
         specs = {
             p: LayerSpec.model_validate({**s.model_dump(mode="json"), **ref})
             for p, s in result.specs.items()
@@ -235,13 +237,13 @@ class Scene:
         self.producer._style_composer = self.still
         self.brief = brief or flyer()
         self.kit = kit or _kit().model_copy(update={"logo_asset_key": LOGO})
-        self.draft = uuid4()
+        self.draft, self.tenant = uuid4(), TENANT_ID
 
     def make(self) -> Any:
         refs = BrandReferencesSet(block_version=9)
         self.producer._preflight_brand_references(self.brief, self.kit, refs)
         return self.producer.produce(
-            tenant_id=TENANT_ID,
+            tenant_id=self.tenant,
             draft_id=self.draft,
             brief=self.brief,
             kit=self.kit,
@@ -278,6 +280,7 @@ def on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
     monkeypatch.setenv("QUALIFY_BRAND_STYLE", str(TENANT_ID))
     monkeypatch.setattr(style_run, "to_meta_jpeg", lambda data: data)
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)  # no database
 
 
 def _missed(outcome: Any) -> str | None:
@@ -358,7 +361,8 @@ def test_a_ported_style_has_no_library(monkeypatch) -> None:
     ]
     style = _ported(product_hero={"format": "4:5", "blocks": blocks})
     answer = {k: HERO[k] for k in ("receta", "product__title")}
-    scene = Scene(monkeypatch, _response(answer), context=Context(style))
+    still = Still({"layout": None})  # measured only for the styles of a library
+    scene = Scene(monkeypatch, _response(answer), context=Context(style), still=still)
     [write] = scene.make().media
     assert write.params["composer"] == "brand_still"
     assert write.layer.recipe_library_version is None
@@ -687,3 +691,46 @@ def test_a_call_left_in_flight_is_never_paid_again(monkeypatch) -> None:
     scene = Scene(monkeypatch)
     outcome = scene.in_queue(rows)
     assert scene.claude.requests == [] and _missed(outcome) == style_run.TEXTS_REFUSED
+
+
+# -- the spend of a piece whose style cannot be pinned ----------------------------------------
+
+
+@pytest.mark.parametrize("styled", [True, False])
+def test_a_refused_pin_keeps_the_spend_recorded(monkeypatch, styled: bool) -> None:
+    """`record_layers` refuses the whole write, usage included: the failure records it again.
+    Any other piece fails as it always did."""
+    from qualify_api.creative.layer_store import LayerWriteRefused
+
+    from . import test_content_service as content
+
+    class Refusing(content.InMemoryRepository):
+        def finish_generation(self, **kw: Any) -> None:
+            if kw.get("media"):
+                raise LayerWriteRefused("slide 0 pins a style that is not the brand's")
+            super().finish_generation(**kw)
+
+    [media] = Scene(monkeypatch).make().media
+    if not styled:
+        media = replace(media, layer=replace(media.layer, style_version_id=None))
+    spent = MediaUsage(
+        provider="seedream",
+        model_id=SEEDREAM_MODEL,
+        unit="piece",
+        quantity=1,
+        cost_usd=Decimal("0.04"),
+    )
+    service, repo, _ = content.make_service(
+        router=content.FakeRouter([content.ok_outcome(content.copy_dict("Hola"))]),
+        kit=content.make_kit(),
+        voice=content.make_voice(),
+        media=content.FakeMedia(MediaOutcome(media=(media,), usage=(spent,))),
+        repo=Refusing(),
+    )
+    brief = content.make_brief(variants=1, kind=ContentKind.STATIC_FLYER)
+    draft = repo.seed_draft(brief)
+    service.run_generation(tenant_id=content.TENANT_ID, draft_id=draft)
+    assert repo.drafts[draft].status == "failed" and repo.media.get(draft) is None
+    booked = [u.cost_usd for u in repo.usage if u.model_id == SEEDREAM_MODEL]
+    assert booked == ([Decimal("0.04")] if styled else [])
+    assert (repo.spend_added >= Decimal("0.04")) is styled

@@ -229,7 +229,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
    cuántos caracteres caben. **Tienen que consultarlo antes de cualquier llamada pagada:
-   m-25042550, m-25042555 y m-25192166**; hoy ninguna lo llama todavía.
+   m-25042550, m-25042555 y m-25192166**. La generación ya lo hace (§2.7, paso 2); m-25042555,
+   todavía no.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 
@@ -299,7 +300,7 @@ para siempre.
   sigue en `layer_still` con los 7 diseños y se le dice qué le falta *(nuestro, no objetado)*.
 - Nada se recompone en masa al encender: las piezas ya compuestas se quedan como están.
 - Carrusel: un trabajo de `brand_still` por diapositiva, como `layer_still` (ADR 49 §2.2).
-- **Cómo elige la receta** *(nuestro, m-25042550, construido sin conectar)*: el servidor descarta
+- **Cómo elige la receta** *(nuestro, m-25042550; conectado en el paso 2 de m-25192166, apagado)*: el servidor descarta
   antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
   de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
   puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Cada afirmación tiene que estar en
@@ -345,6 +346,43 @@ Construido con el interruptor apagado: todavía nada dibuja con un estilo.
   (test).
 - **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
   se rechaza en vez de rehacer la imagen con `layer_still`.
+
+#### Adenda (2026-12-22, m-25192166, paso 2 de 3): una imagen nueva sale con el estilo
+
+Construido con `QUALIFY_BRAND_STYLE` apagado. **No se enciende con clientes reales hasta que la
+elección de receta y sus textos pasen su evaluación pagada** (`just eval-capa-estilo`,
+m-25042550): lo dice también el código donde se conecta. Apagado, no se consulta nada y la pieza es la
+de siempre, byte por byte (test). Todo lo que sigue es *(nuestro)*.
+
+- **Qué piezas:** la «Imagen» y «Usar mi foto», una sola imagen. Carruseles y Reels siguen sin
+  estilo. La biblioteca no tiene receta de 1:1: esa imagen sale como hoy.
+- **Se decide una vez, antes de pagar la foto,** y queda guardado como un paso de la cola: si el
+  dueño cambia de estilo mientras la pieza se hace, la pieza no cambia a mitad de camino. «Pedir otra
+  versión» conserva el estilo de la pieza que se ve; si esa salió sin estilo por un fallo, lo vuelve a
+  intentar.
+- **Orden:** receta que toma el formato, el precio y los datos (`offers`, `content_problems`) →
+  archivos del estilo, logo y recorte → foto → Claude → `content_problems` otra vez → `brand_still`
+  → control de render con los límites de la biblioteca de esa versión. Un texto que no cabe, o un
+  dibujo rechazado por un texto, se escribe una vez más.
+- **Si algo falla, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
+  en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
+  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
+  `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
+  `render_failed` o `failed`. Dos casos no son del estilo: con el servicio de render caído la pieza
+  espera como hoy, y si el archivo no se puede guardar, falla como hoy.
+- **Dinero:** el estilo gasta como máximo US$0,12 dentro de los US$0,25 de la capa, y lo que gastó se
+  le descuenta a la capa de hoy si toma el relevo. Una pasada repetida de la cola no paga nada dos
+  veces (test).
+- **Al guardar,** `record_layers` comprueba que sigan ahí las fotos de la versión. Si el dueño quitó
+  una mientras tanto, la pieza falla y su gasto se registra igual. Con una pieza anterior a la vista,
+  esa se conserva.
+- **Logo:** una imagen nueva lleva el logo de hoy de la marca, puesto por la receta, también si el
+  pedido lo quería dentro de la escena.
+- **Recorte:** se dibuja el aprobado si la pieza lleva una sola foto de producto y no usa el lugar del
+  dueño; «Usar mi foto» solo acepta el contorno de la foto real. La escena se genera igual: dejar de
+  pagarla cuando no se ve es una decisión del fundador.
+- **Volver a dibujar** da los mismos píxeles solo con el mismo `engine_revision`; por eso lo que se
+  publica es el archivo aprobado.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

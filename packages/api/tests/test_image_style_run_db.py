@@ -1,0 +1,194 @@
+"""`db`-marked tests of the brand's style in a generation (m-25192166): what `DbStyleContext`
+reads, which style a piece takes, and a produced piece stored with every pin — against Postgres,
+with the vendor, Claude and the render service faked (`test_image_style_run.Scene`)."""
+
+from __future__ import annotations
+
+import copy
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import func, select, text
+
+from qualify_api.catalog.models import BrandProduct
+from qualify_api.creative import brand_style
+from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style_models import BrandStyleRound
+from qualify_api.creative.image_pipeline.style_context import (
+    STYLE_FALLBACK_PARAM,
+    DbStyleContext,
+)
+
+from .test_brand_style_db import _ai
+from .test_image_style_run import HERO, LOGO_BYTES, Scene, flyer, on  # noqa: F401 - `on` is autouse
+from .test_piece_media_refs_db import _photo, _product_photo, _tombstone
+from .test_piece_style_db import (
+    _cutout,
+    _draft,
+    _file,
+    _finish,
+    _layers,
+    _pins,
+    _styled,
+    _use,
+    _version,
+    world,  # noqa: F401 - a fixture
+)
+from .test_style_layer import PROPOSAL, _response
+from .test_text_edit_db import Business
+from .test_v9_flyer_consumer import PHOTO, no_generation  # noqa: F401 - autouse
+
+pytestmark = pytest.mark.db
+
+CONTEXT = DbStyleContext()
+
+
+def _library_style(w: Business) -> UUID:
+    """An AI version of the library, in use."""
+    with tenant_session(w.tenant) as session:
+        round_ = BrandStyleRound(
+            tenant_id=w.tenant,
+            brand_id=w.brand,
+            request_key=str(uuid4()),
+            trigger="owner_more_options",
+            requested_n=4,
+            input_fingerprint="f",
+            model_id="m",
+            prompt_version="p",
+            pricing_table_version="v",
+            quoted_usd=0,
+        )
+        session.add(round_)
+        session.flush()
+        round_id = round_.id
+    doc = {**copy.deepcopy(PROPOSAL), "name": f"Azul {uuid4().hex[:8]}"}
+    version = brand_style.save_version(
+        tenant_id=w.tenant, brand_id=w.brand, version=_ai(round_id, doc)
+    )
+    _use(w, version)
+    return version
+
+
+def _chair(w: Business) -> tuple[UUID, str]:
+    """The catalog product of the piece, with its photo: `(product, key)`."""
+    product, _media, key = _product_photo(w.tenant, w.brand)
+    with tenant_session(w.tenant) as session:
+        row = session.get(BrandProduct, product)
+        row.name, row.description = "Silla Nogal", "Asiento de 45 cm, ancho, respaldo curvo."
+        row.price_amount, row.price_currency = Decimal("22000"), "COP"
+    return product, key
+
+
+def _scene(monkeypatch: pytest.MonkeyPatch, w: Business, key: str) -> Scene:
+    """The fakes of the offline tests over this business's own rows."""
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    brief = flyer(product_keys=(key,)).model_copy(update={"brand_id": w.brand})
+    scene = Scene(monkeypatch, _response(copy.deepcopy(HERO)), brief=brief)
+    logo = f"t/{w.tenant}/brand/logo.png"
+    scene.kit = scene.kit.model_copy(update={"logo_asset_key": logo})
+    scene.files.files |= {key: PHOTO, logo: LOGO_BYTES}
+    scene.producer._style_context = scene.producer._layer_context = None
+    scene.tenant, scene.draft = w.tenant, _draft(w)
+    return scene
+
+
+def test_a_produced_piece_is_stored_with_every_pin(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    version = _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    outcome = scene.make()
+    assert outcome.failure is None
+    _finish(w, scene.draft, *outcome.media)
+    [layer] = _layers(w, scene.draft)
+    assert layer.style_version_id == version and layer.recipe_library_version == 1
+    assert (layer.layout_id, layer.recipe_variant_id) == ("product_hero", "product_hero.side")
+    assert layer.spec["content"]["product"]["price"]["amount"] == "22.000"
+    with tenant_session(w.tenant) as session:
+        params = session.scalar(
+            select(orm.ImageAsset.params).where(orm.ImageAsset.draft_id == scene.draft)
+        )
+    assert params["composer"] == "brand_still" and params["compose_engine_revision"] == 7
+
+
+def test_a_piece_that_missed_its_style_says_why_in_its_row(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    version = _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    del scene.files.files[scene.kit.logo_asset_key]  # the brand's logo is not there any more
+    scene.brief = scene.brief.model_copy(
+        update={"media": scene.brief.media.model_copy(update={"brand_logo_in_scene": True})}
+    )
+    _finish(w, scene.draft, *scene.make().media)
+    with tenant_session(w.tenant) as session:
+        params = session.scalar(
+            select(orm.ImageAsset.params).where(orm.ImageAsset.draft_id == scene.draft)
+        )
+    missed = params[STYLE_FALLBACK_PARAM]
+    assert missed["code"] == "file_missing" and missed["style_version_id"] == str(version)
+    assert _layers(w, scene.draft)[0].style_version_id is None
+    # «Pedir otra versión» tries the brand's style again
+    assert CONTEXT.style_of(w.tenant, w.brand, scene.draft).version_id == version
+
+
+def test_which_style_a_piece_takes(world) -> None:  # noqa: F811
+    w = world["a"]
+    new = _draft(w)
+    assert CONTEXT.style_of(w.tenant, w.brand, new) is None
+    before = _draft(w)  # made while the brand had no style: it keeps its look
+    _finish(w, before, _file(w, before, composer="layer_still", pins={}))
+    first, second = _version(w), _version(w)
+    _use(w, first)
+    assert CONTEXT.style_of(w.tenant, w.brand, new).version_id == first
+    styled, _ = _styled(w, first)
+    _use(w, second)
+    assert CONTEXT.style_of(w.tenant, w.brand, new).version_id == second
+    assert CONTEXT.style_of(w.tenant, w.brand, styled).version_id == first  # the piece's own
+    assert CONTEXT.style_of(w.tenant, w.brand, before) is None
+
+
+def test_the_files_of_the_style_are_the_brand_s_own_and_still_there(world) -> None:  # noqa: F811
+    a, b = world["a"], world["b"]
+    photo, gone, foreign = _photo(a.tenant, a.brand), _photo(a.tenant, a.brand), _photo(*b[:2])
+    _tombstone(a.tenant, gone)
+    _product, media, key = _product_photo(a.tenant, a.brand)
+    found = CONTEXT.files(a.tenant, a.brand, [str(photo), str(media)])
+    assert found[str(photo)].endswith("photo.jpg") and found[str(media)] == key
+    for missing in (gone, foreign, uuid4(), "logo"):
+        with pytest.raises(brand_style.StyleAssetGone):
+            CONTEXT.files(a.tenant, a.brand, [str(missing)])
+
+
+def test_the_product_s_words_and_its_approved_cutout(world) -> None:  # noqa: F811
+    w = world["a"]
+    product, key = _chair(w)
+    facts = CONTEXT.facts(w.tenant, w.brand, product)
+    assert facts.product_description.startswith("Asiento") and facts.currency_code == "COP"
+    assert CONTEXT.facts(w.tenant, w.brand, uuid4()).product_description == ""
+    assert CONTEXT.cutout(w.tenant, w.brand, key) is None  # no cutout, or not approved
+    cutout = _cutout(w)
+    with tenant_session(w.tenant) as session:
+        source = session.scalar(
+            text("SELECT source_object_key FROM product_media_cutouts WHERE id = :c"),
+            {"c": cutout},
+        )
+    assert CONTEXT.cutout(w.tenant, w.brand, source).id == cutout
+    assert CONTEXT.cutout(w.tenant, w.brand, "uploads/another.jpg") is None
+
+
+def test_a_version_whose_photo_was_removed_is_not_pinned(world) -> None:  # noqa: F811
+    """The owner removed the photo while the piece was being drawn: nothing is stored, and the
+    caller records the spend (`service._finish_brief`)."""
+    w = world["a"]
+    photo = _photo(w.tenant, w.brand)
+    version, draft = _version(w, photo), _draft(w)
+    still = _file(w, draft, composer="brand_still", pins=_pins(version))
+    _tombstone(w.tenant, photo)  # free: no piece and no active style draws it
+    with pytest.raises(brand_style.StyleAssetGone):
+        _finish(w, draft, still)
+    with tenant_session(w.tenant) as session:
+        count = select(func.count()).select_from(orm.ImageAsset)
+        assert session.scalar(count.where(orm.ImageAsset.draft_id == draft)) == 0

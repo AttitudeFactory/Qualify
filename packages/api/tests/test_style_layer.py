@@ -1343,7 +1343,7 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
             module = getattr(node, "module", "") or ""
             if "style_layer" in module or any("style_layer" in n for n in names):
                 users.append(path.name)
-    assert users == []  # m-25192166 adds the one fork, behind its switch
+    assert set(users) == {"style_run.py"}  # m-25192166: the one fork, behind its switch
 
 
 #: `write_layers`' first request for `_base()` as origin/main sends it (`capa-v5`). It changes only
