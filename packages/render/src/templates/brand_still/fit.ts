@@ -136,3 +136,34 @@ export const fitSize = (face: LoadedFace, text: string, width: number, max: numb
   }
   return size >= min ? size : null;
 };
+
+const GLYPH_BOX = 40;
+let probe: CanvasRenderingContext2D | null = null;
+const glyphPixels = (char: string, font: string): Uint8ClampedArray => {
+  if (!probe) {
+    const c = document.createElement('canvas');
+    c.width = c.height = GLYPH_BOX * 2;
+    const got = c.getContext('2d', {willReadFrequently: true});
+    if (!got) throw new Error('canvas 2d unavailable');
+    probe = got;
+  }
+  probe.clearRect(0, 0, GLYPH_BOX * 2, GLYPH_BOX * 2);
+  probe.font = font;
+  probe.fillText(char, 10, GLYPH_BOX * 1.5);
+  return probe.getImageData(0, 0, GLYPH_BOX * 2, GLYPH_BOX * 2).data;
+};
+
+/**
+ * The characters of `text` that `family` does not have, so a font of the image draws them: they
+ * come out identical with and without the family. (`document.fonts.check` only knows the declared
+ * unicode range, not what the file holds.)
+ */
+export const outsideFace = (family: string, weight: string, text: string): string[] => {
+  const segments = new Intl.Segmenter('es', {granularity: 'grapheme'}).segment(text);
+  const chars = new Set([...segments].map((s) => s.segment).filter((c) => c.trim() !== ''));
+  return [...chars].filter((char) => {
+    const own = glyphPixels(char, `${weight} ${GLYPH_BOX}px ${family}`);
+    const other = glyphPixels(char, `${weight} ${GLYPH_BOX}px sans-serif`);
+    return own.every((v, i) => v === other[i]);
+  });
+};

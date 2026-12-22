@@ -1529,7 +1529,7 @@ def _flow_fields() -> rx.Component:
             callout(S.order_form_notice, "warn"),
             rx.cond(
                 S.order_form_ready,
-                rx.fragment(),
+                _hint("Tu formulario está listo."),
                 callout(
                     "Todavía no tienes tu formulario de pedido, así que el menú no se puede "
                     "publicar con este paso.",

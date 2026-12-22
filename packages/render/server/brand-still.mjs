@@ -42,8 +42,9 @@ export const brandStillData = (manifest) => {
 };
 
 const ROLES = ['display', 'body', 'label'];
-/** Extra weights a role is drawn with besides its own (strong words, chips, labels). */
-export const EXTRA_WEIGHTS = {display: [], body: [700, 800, 900], label: [900]};
+/** Extra weights a role is drawn with besides its own (the stamp's figure, strong words, chips,
+ *  labels). */
+export const EXTRA_WEIGHTS = {display: [900], body: [700, 800, 900], label: [900]};
 const MEDIA_KEYS = new Set(['photo', 'logo', 'image', 'src']);
 const URL_LIKE = /^(https?:|data:|blob:|file:|ftp:|\/\/)/i;
 

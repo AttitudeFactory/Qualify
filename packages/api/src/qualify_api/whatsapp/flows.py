@@ -4,7 +4,9 @@
 Schema: migration 0196 / `models.WhatsAppFlow`. Meta is called FIRST and the row saved
 after, like `templates.py`. `FlowService` creates, uploads the JSON of, publishes,
 deprecates and sends a Flow without an endpoint (the Flow answers inside WhatsApp; its
-completion webhook is m-25362555).
+completion webhook is m-25362555). `FlowService.ensure_order_flow` (m-25379645) publishes a
+business's order form idempotently and `FlowService.deprecate_replaced` (m-25379647)
+retires the replaced ones; `flows_cli` drives both.
 
 m-25362556: a menu's «Formulario de pedido» step (`menus.schema.FlowNode`) sends the
 business's order Flow. `find_order_flow` is the ONE lookup of which Flow that is — the
@@ -21,29 +23,59 @@ uploaded one). The `flows` status webhook (m-25362557) is what corrects the stat
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import Select, and_, select, text, update
+from sqlalchemy import Select, and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.chats import ChatService, PreparedSend, ThreadRef
-from qualify_api.whatsapp.client import build_flow_body
+from qualify_api.whatsapp.client import (
+    WhatsAppApiError,
+    WhatsAppClient,
+    build_flow_body,
+    template_flow_ids,
+)
+from qualify_api.whatsapp.flow_builder import (
+    PIPELINE_VERSION,
+    FormSpec,
+    compile_spec,
+    spec_hash,
+)
 from qualify_api.whatsapp.flow_token import sign_flow_token
-from qualify_api.whatsapp.models import FLOW_STATUSES, WhatsAppFlow, WhatsAppPhoneNumber
-from qualify_api.whatsapp.templates import ClientFactory, NoWhatsAppNumber, WabaRef
+from qualify_api.whatsapp.models import (
+    FLOW_STATUSES,
+    WhatsAppFlow,
+    WhatsAppOutboxItem,
+    WhatsAppPhoneNumber,
+)
+from qualify_api.whatsapp.templates import (
+    ClientFactory,
+    NoWhatsAppNumber,
+    TemplateRecord,
+    WabaRef,
+)
 
 logger = logging.getLogger(__name__)
 
 FLOW_PIPELINE_VERSION: Final = "wa-flow-1"
 #: The statuses a menu sends (Meta still delivers a THROTTLED Flow, up to 10 an hour).
 SENDABLE_FLOW_STATUSES: Final = ("PUBLISHED", "THROTTLED")
+ORDER_FLOW_CATEGORY: Final = "OTHER"
+#: A replaced form keeps opening this long for who has it in their chat (design §1 step 7).
+DEPRECATE_AFTER: Final = timedelta(days=7)
+#: Campaigns that can still send their template (a draft launches, `paused` resumes).
+OPEN_CAMPAIGN_STATUSES: Final = ("draft", "scheduled", "running", "paused")
+#: Every other template status may still be sent or approved, so it holds its Flow.
+DEAD_TEMPLATE_STATUSES: Final = ("REJECTED", "DELETED")
 
 
 @dataclass(frozen=True)
@@ -63,6 +95,13 @@ class FlowRecord:
     created_by_user_id: UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    #: 0203: the order form (`flow_builder.FormSpec.to_dict()`); NULL for other Flows.
+    spec: dict[str, Any] | None = None
+    spec_hash: str | None = None
+    spec_version: int | None = None
+    replaced_by_flow_id: UUID | None = None
+    replaced_at: datetime | None = None
+    endpoint_mode: str = "none"
 
 
 def _record(row: WhatsAppFlow) -> FlowRecord:
@@ -82,6 +121,12 @@ def _record(row: WhatsAppFlow) -> FlowRecord:
         created_by_user_id=row.created_by_user_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        spec=row.spec,
+        spec_hash=row.spec_hash,
+        spec_version=row.spec_version,
+        replaced_by_flow_id=row.replaced_by_flow_id,
+        replaced_at=row.replaced_at,
+        endpoint_mode=row.endpoint_mode,
     )
 
 
@@ -103,7 +148,8 @@ class PostgresFlowRepository:
     def save(self, record: FlowRecord) -> FlowRecord:
         """Insert, or update the Flow with the same `meta_flow_id` and return the stored row.
 
-        The first save keeps its id, waba, number, creator, `created_at` and status: only
+        The first save keeps its id, waba, number, creator, form spec, `endpoint_mode`,
+        `created_at` and status: only
         `set_status` changes the status of an existing row, so a stale copy cannot undo a
         status Meta already changed. A
         `meta_flow_id` owned by another tenant raises (RLS refuses the DO UPDATE) and
@@ -125,6 +171,10 @@ class PostgresFlowRepository:
             meta_flow_id=record.meta_flow_id,
             status=record.status,
             created_by_user_id=record.created_by_user_id,
+            spec=record.spec,
+            spec_hash=record.spec_hash,
+            spec_version=record.spec_version,
+            endpoint_mode=record.endpoint_mode,
             **values,
         )
         stmt = stmt.on_conflict_do_update(
@@ -145,6 +195,74 @@ class PostgresFlowRepository:
                 .values(status=status, updated_at=text("now()"))
             )
             return result.rowcount > 0
+
+    @contextmanager
+    def order_flow_lock(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> Iterator[None]:
+        """One `ensure_order_flow` per number at a time, held across the Meta calls so two
+        runs cannot both create the Flow there; a second one raises `FlowBusy`."""
+        with tenant_session(tenant_id) as session:
+            locked = session.scalar(
+                text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"wa_order_flow:{phone_number_row_id}"},
+            )
+            if not locked:
+                raise FlowBusy(str(phone_number_row_id))
+            yield
+
+    def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]:
+        """The distinct things the outbox sent after `since` or still has to send.
+        `whatsapp_outbox` is never purged, so it holds every menu, chat, template and
+        campaign send made through Qualify."""
+        item = WhatsAppOutboxItem
+        query = (
+            select(
+                item.payload[("interactive", "action", "parameters", "flow_id")].astext,
+                item.attachment["flow_id"].astext,
+                item.template_id,
+                item.payload[("template", "name")].astext,
+                item.payload[("template", "language", "code")].astext,
+            )
+            .where(
+                or_(
+                    item.status.in_(("pending", "sending")),
+                    # Unsent: a timed-out attempt may still have arrived, so count from the
+                    # last time it was due.
+                    func.coalesce(
+                        item.sent_at, func.greatest(item.created_at, item.next_attempt_at)
+                    )
+                    > since,
+                )
+            )
+            .distinct()
+        )
+        with tenant_session(tenant_id) as session:
+            return [RecentSend(*row) for row in session.execute(query)]
+
+    def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
+        """`flow_id` is now the number's order form: mark the other published ones replaced
+        by it. Their `updated_at` stays, and the first `replaced_at` is kept (F-4 counts
+        from it). A form that comes back stops being replaced. Flows without a spec (made
+        before 0203) are included: the menu could send them too."""
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                update(WhatsAppFlow)
+                .where(WhatsAppFlow.id == flow_id, WhatsAppFlow.replaced_at.is_not(None))
+                .values(replaced_by_flow_id=None, replaced_at=None, updated_at=text("now()"))
+            )
+            session.execute(
+                update(WhatsAppFlow)
+                .where(
+                    WhatsAppFlow.id != flow_id,
+                    WhatsAppFlow.phone_number_row_id == phone_number_row_id,
+                    WhatsAppFlow.waba_id
+                    == select(WhatsAppFlow.waba_id)
+                    .where(WhatsAppFlow.id == flow_id)
+                    .scalar_subquery(),
+                    WhatsAppFlow.status.not_in(("DRAFT", "DEPRECATED")),
+                    WhatsAppFlow.replaced_at.is_(None),
+                )
+                .values(replaced_by_flow_id=flow_id, replaced_at=text("now()"))
+            )
 
 
 # ======================================================================================
@@ -169,12 +287,88 @@ class FlowNotReady(FlowError):
         self.reason = reason
 
 
+class FlowBusy(FlowError):
+    """Another run is publishing this number's order form."""
+
+
+class TemplatesNotSynced(FlowError):
+    """The templates could not be read from Meta, so no Flow is deprecated."""
+
+
+@dataclass(frozen=True)
+class OrderFlowResult:
+    """What `ensure_order_flow` found or did. `flow` is None only on a dry run that would
+    create one; `action` is `created`, `adopted` (it was at Meta without its row),
+    `existing` or `would_create`."""
+
+    flow: FlowRecord | None
+    action: str
+    #: The number's forms that are replaced and not yet deprecated, and the templates whose
+    #: button still opens one of them.
+    replaced: list[FlowRecord] = field(default_factory=list)
+    templates: list[TemplateRecord] = field(default_factory=list)
+
+
+class TemplateListing(Protocol):
+    """`templates.PostgresTemplateRepository` (read side)."""
+
+    def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[TemplateRecord]: ...
+
+
+@dataclass(frozen=True)
+class RecentSend:
+    """What an outbox row says it sends: a Flow (Meta's id in an interactive body, ours in
+    a `flow_token` attachment) or a template (its id, else its name and language)."""
+
+    meta_flow_id: str | None = None
+    flow_id: str | None = None
+    template_id: UUID | None = None
+    template_name: str | None = None
+    template_language: str | None = None
+
+
+class CampaignListing(Protocol):
+    """`campaigns.PostgresCampaignRepository` (read side)."""
+
+    def list_campaigns(self, *, tenant_id: UUID) -> list[Any]: ...
+
+
+class TemplateSync(Protocol):
+    """`templates.TemplateService`."""
+
+    async def sync_from_meta(
+        self, *, tenant_id: UUID, connection_id: UUID, strict: bool = False
+    ) -> object: ...
+
+
+@dataclass(frozen=True)
+class Deprecation:
+    """What `deprecate_replaced` did with one replaced Flow. `outcome` is `deprecated`,
+    `already_deprecated`, `would_deprecate`, or why it stays: `too_recent`,
+    `replacement_unusable`, `not_published`, `template_in_use`, `campaign_in_use`,
+    `recent_send`, `failed`. `detail` names what holds it."""
+
+    flow: FlowRecord
+    outcome: str
+    detail: list[str] = field(default_factory=list)
+
+
 class FlowRepository(Protocol):
     def get(self, *, tenant_id: UUID, flow_id: UUID) -> FlowRecord | None: ...
 
     def save(self, record: FlowRecord) -> FlowRecord: ...
 
     def set_status(self, *, tenant_id: UUID, flow_id: UUID, status: str) -> bool: ...
+
+    def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[FlowRecord]: ...
+
+    def order_flow_lock(
+        self, *, tenant_id: UUID, phone_number_row_id: UUID
+    ) -> AbstractContextManager[None]: ...
+
+    def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None: ...
+
+    def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]: ...
 
 
 class WabaLookup(Protocol):
@@ -312,6 +506,299 @@ class FlowService:
         logger.info("whatsapp.flows.deprecated tenant_id=%s flow_id=%s", tenant_id, flow_id)
         return self._fresh(tenant_id, flow_id)
 
+    async def deprecate_replaced(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        templates: TemplateListing,
+        template_sync: TemplateSync,
+        campaigns: CampaignListing,
+        now: datetime,
+        dry_run: bool = False,
+    ) -> list[Deprecation]:
+        """Deprecate at Meta the number's forms replaced `DEPRECATE_AFTER` ago or more that
+        nothing can still send and nobody received in that same time (design §1 step 7).
+        Safe to re-run: a DEPRECATED row is no longer looked at. The templates are synced
+        from Meta first (`TemplatesNotSynced` if that fails). `dry_run` reads the database
+        only, so it may see stale rows."""
+        require_acting_member(tenant_id)
+        ref = self._waba(tenant_id, connection_id)
+        phone = ref.phone_number_row_id
+        # The lock keeps `ensure_order_flow` from bringing a form back while we deprecate it.
+        lock = (
+            nullcontext()
+            if dry_run
+            else self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone)
+        )
+        with lock:
+            flows = {f.id: f for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)}
+            candidates = [
+                f
+                for f in flows.values()
+                if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
+            ]
+            if not dry_run and any(now - f.replaced_at >= DEPRECATE_AFTER for f in candidates):
+                try:
+                    await template_sync.sync_from_meta(
+                        tenant_id=tenant_id, connection_id=connection_id, strict=True
+                    )
+                except Exception as exc:
+                    raise TemplatesNotSynced(str(exc)) from exc
+
+            def held(flow: FlowRecord) -> Deprecation | None:
+                """What can still send or open this Flow, read now."""
+                since = now - DEPRECATE_AFTER
+                mirrored = templates.list(tenant_id=tenant_id)
+                opens = {t.id: template_flow_ids(t.components) for t in mirrored}
+                using = [
+                    f"{t.name} ({t.language})"
+                    for t in mirrored
+                    if t.status not in DEAD_TEMPLATE_STATUSES and flow.meta_flow_id in opens[t.id]
+                ]
+                if using:
+                    return Deprecation(flow, "template_in_use", using)
+                names = [
+                    c.name
+                    for c in campaigns.list_campaigns(tenant_id=tenant_id)
+                    if c.status in OPEN_CAMPAIGN_STATUSES
+                    and flow.meta_flow_id in opens.get(c.template_id, set())
+                ]
+                if names:
+                    return Deprecation(flow, "campaign_in_use", names)
+                for sent in self._repo.recent_sends(tenant_id=tenant_id, since=since):
+                    if sent.meta_flow_id == flow.meta_flow_id or sent.flow_id == str(flow.id):
+                        return Deprecation(flow, "recent_send")
+                    if not (sent.template_id or sent.template_name):
+                        continue
+                    sent_as = [
+                        t
+                        for t in mirrored
+                        if t.id == sent.template_id
+                        or (t.name, t.language) == (sent.template_name, sent.template_language)
+                    ]
+                    if not sent_as and not sent.flow_id:
+                        # What it opened cannot be known: keep the Flow.
+                        unknown = f"unknown template {sent.template_name}"
+                        return Deprecation(flow, "recent_send", [unknown])
+                    if any(flow.meta_flow_id in opens[t.id] for t in sent_as):
+                        return Deprecation(flow, "recent_send")
+                return None
+
+            async def decide(flow: FlowRecord) -> Deprecation:
+                if now - flow.replaced_at < DEPRECATE_AFTER:
+                    return Deprecation(flow, "too_recent")
+                # The form in use at the end of the replacement chain. While it can be sent,
+                # `find_order_flow` (replaced ones last) never serves this one to a menu.
+                end, seen = flow, set()
+                while end and end.replaced_at and end.id not in seen:
+                    seen.add(end.id)
+                    end = flows.get(end.replaced_by_flow_id)
+                if not end or end.replaced_at or end.status not in SENDABLE_FLOW_STATUSES:
+                    return Deprecation(flow, "replacement_unusable")
+                if flow.status != "PUBLISHED":
+                    return Deprecation(flow, "not_published", [flow.status])
+                if not dry_run:
+                    # Our row may lag: ask Meta before destroying the fallback.
+                    client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+                    at_meta = {f.id: f.status for f in await client.list_flows(flow.waba_id)}
+                    status = at_meta.get(end.meta_flow_id, "missing")
+                    if status not in SENDABLE_FLOW_STATUSES:
+                        return Deprecation(flow, "replacement_unusable", [f"{status} at Meta"])
+                if result := held(flow):
+                    return result
+                if dry_run:
+                    return Deprecation(flow, "would_deprecate")
+                return await self._deprecate_old(tenant_id, connection_id, flow)
+
+            results: list[Deprecation] = []
+            for flow in candidates:
+                try:
+                    results.append(await decide(flow))
+                except Exception as exc:  # one Flow must not hide what was already done
+                    logger.exception(
+                        "whatsapp.flows.deprecate_failed tenant_id=%s flow_id=%s",
+                        tenant_id,
+                        flow.id,
+                    )
+                    detail = getattr(exc, "error_data_details", None) or ""
+                    results.append(Deprecation(flow, "failed", [f"{exc} {detail}".strip()]))
+            return results
+
+    async def _deprecate_old(
+        self, tenant_id: UUID, connection_id: UUID, flow: FlowRecord
+    ) -> Deprecation:
+        try:
+            record = await self.deprecate(
+                tenant_id=tenant_id, connection_id=connection_id, flow_id=flow.id
+            )
+        except WhatsAppApiError:
+            # An earlier run whose answer or save was lost: Meta is ahead of the row.
+            client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+            at_meta = await client.list_flows(flow.waba_id)
+            if not any(f.id == flow.meta_flow_id and f.status == "DEPRECATED" for f in at_meta):
+                raise
+            self._repo.set_status(tenant_id=tenant_id, flow_id=flow.id, status="DEPRECATED")
+            return Deprecation(self._fresh(tenant_id, flow.id), "already_deprecated")
+        return Deprecation(record, "deprecated")
+
+    async def ensure_order_flow(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        spec: FormSpec,
+        templates: TemplateListing,
+        publish: bool = False,
+        dry_run: bool = False,
+    ) -> OrderFlowResult:
+        """The number's order form for `spec`, at Meta and mirrored (design §1). Safe to
+        re-run: one Flow per number and spec hash. Without `publish` it stays a DRAFT; with
+        it, the form takes over and the previous ones are marked replaced (never deprecated
+        here). A Flow with `validation_errors` or a status that cannot be sent is returned
+        unpublished for the caller to report. `dry_run` reads the database only."""
+        require_acting_member(tenant_id)
+        ref = self._waba(tenant_id, connection_id)
+        phone = ref.phone_number_row_id
+        digest = spec_hash(spec)
+
+        def current() -> FlowRecord | None:
+            return next(
+                (
+                    f
+                    for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
+                    if f.phone_number_row_id == phone
+                    and f.spec_hash == digest
+                    and f.status != "DEPRECATED"
+                ),
+                None,
+            )
+
+        def outcome(flow: FlowRecord | None, action: str) -> OrderFlowResult:
+            replaced = [
+                f
+                for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
+                if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
+            ]
+            old_ids = {f.meta_flow_id for f in replaced}
+            using = [
+                t
+                for t in templates.list(tenant_id=tenant_id, waba_id=ref.waba_id)
+                if old_ids & template_flow_ids(t.components)
+            ]
+            return OrderFlowResult(flow=flow, action=action, replaced=replaced, templates=using)
+
+        if dry_run:
+            record = current()
+            return outcome(record, "existing" if record else "would_create")
+
+        with self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone):
+            client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+            flow_json = compile_spec(spec)
+            record, action = current(), "existing"
+            if record is None:
+                record, action = await self._create_order_flow(
+                    client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
+                )
+            elif record.status == "DRAFT":
+                listed = await client.list_flows(ref.waba_id)
+                at_meta = next((f.status for f in listed if f.id == record.meta_flow_id), None)
+                if at_meta is None:  # not listed: ask for it by id before retiring it
+                    at_meta = await client.get_flow_status(record.meta_flow_id)
+                if at_meta is None:
+                    # Deleted at Meta: retire the row (it frees the unique index) and make
+                    # the form again, adopting one of its name if an earlier run made it.
+                    self._repo.save(
+                        replace(record, flow_json=flow_json, json_version=flow_json["version"])
+                    )
+                    self._repo.set_status(
+                        tenant_id=tenant_id, flow_id=record.id, status="DEPRECATED"
+                    )
+                    record, action = await self._create_order_flow(
+                        client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
+                    )
+                # A publish whose answer or save was lost: Meta is ahead of the row.
+                elif at_meta != "DRAFT" and at_meta in FLOW_STATUSES:
+                    record = self._repo.save(
+                        replace(record, flow_json=flow_json, json_version=flow_json["version"])
+                    )
+                    self._repo.set_status(tenant_id=tenant_id, flow_id=record.id, status=at_meta)
+                    record = self._fresh(tenant_id, record.id)
+
+            if record.status == "DRAFT":
+                if record.flow_json is None or record.validation_errors:
+                    record = await self.upload_json(
+                        tenant_id=tenant_id,
+                        connection_id=connection_id,
+                        flow_id=record.id,
+                        flow_json=flow_json,
+                    )
+                if publish and not record.validation_errors:
+                    record = await self.publish(
+                        tenant_id=tenant_id, connection_id=connection_id, flow_id=record.id
+                    )
+            if publish and record.status in SENDABLE_FLOW_STATUSES:
+                self._repo.take_over(
+                    tenant_id=tenant_id, flow_id=record.id, phone_number_row_id=phone
+                )
+                record = self._fresh(tenant_id, record.id)
+            return outcome(record, action)
+
+    async def _create_order_flow(
+        self,
+        client: WhatsAppClient,
+        *,
+        tenant_id: UUID,
+        ref: WabaRef,
+        spec: FormSpec,
+        flow_json: dict[str, Any],
+    ) -> tuple[FlowRecord, str]:
+        """Create the Flow at Meta, or adopt the one an earlier run created and could not
+        save: the name is derived from the number and the spec hash, so it is found again."""
+        digest = spec_hash(spec)
+        base = f"Pedido {ref.phone_number_row_id.hex[:8]} {digest[:8]}"
+        at_meta = await client.list_flows(ref.waba_id)
+        name, number = base, 1
+        while True:
+            same = [f for f in at_meta if f.name == name]
+            live = next((f for f in same if f.status != "DEPRECATED"), None)
+            if live is not None or not same:
+                break
+            number += 1
+            name = f"{base} {number}"
+        errors: list[dict[str, Any]] = []
+        if live is None:
+            result = await client.create_flow(ref.waba_id, name, ORDER_FLOW_CATEGORY)
+            meta_flow_id, status, errors = result.id, "DRAFT", result.validation_errors
+            action = "created"
+        else:
+            meta_flow_id, action = live.id, "adopted"
+            status = live.status if live.status in FLOW_STATUSES else "DRAFT"
+        logger.info(
+            "whatsapp.flows.order_%s tenant_id=%s meta_flow_id=%s", action, tenant_id, meta_flow_id
+        )
+        published = status != "DRAFT"  # the table requires the JSON of a non-draft
+        record = self._repo.save(
+            FlowRecord(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                waba_id=ref.waba_id,
+                meta_flow_id=meta_flow_id,
+                name=name,
+                category=ORDER_FLOW_CATEGORY,
+                pipeline_version=PIPELINE_VERSION,
+                status=status,
+                phone_number_row_id=ref.phone_number_row_id,
+                flow_json=flow_json if published else None,
+                json_version=flow_json["version"] if published else None,
+                validation_errors=errors,
+                spec=spec.to_dict(),
+                spec_hash=digest,
+                spec_version=spec.spec_version,
+            )
+        )
+        return record, action
+
     def send(
         self,
         *,
@@ -383,7 +870,9 @@ class OrderFlowRef:
 def _order_flows(
     *columns: Any, phone_number_row_id: UUID, statuses: tuple[str, ...]
 ) -> Select[Any]:
-    """The number's business-and-WABA Flows in `statuses`, newest first: THE join every
+    """The number's Flows in `statuses` (business and WABA too): its own before those with
+    no number, replaced ones last (a status webhook bumps their `updated_at`), then newest
+    first: THE join every
     order-form lookup uses (`find_order_flow`, `list_order_flows`)."""
     return (
         select(*columns)
@@ -396,9 +885,18 @@ def _order_flows(
         )
         .where(
             WhatsAppPhoneNumber.id == phone_number_row_id,
+            or_(
+                WhatsAppFlow.phone_number_row_id == phone_number_row_id,
+                WhatsAppFlow.phone_number_row_id.is_(None),
+            ),
             WhatsAppFlow.status.in_(statuses),
         )
-        .order_by(WhatsAppFlow.updated_at.desc(), WhatsAppFlow.id)
+        .order_by(
+            WhatsAppFlow.phone_number_row_id.is_(None),
+            WhatsAppFlow.replaced_at.is_not(None),
+            WhatsAppFlow.updated_at.desc(),
+            WhatsAppFlow.id,
+        )
     )
 
 
@@ -447,6 +945,17 @@ def has_order_flow(tenant_id: UUID, phone_number_row_id: UUID) -> bool:
     publishing a menu with that step raises `menus.MenuNeedsOrderFlow`."""
     with tenant_session(tenant_id) as session:
         return find_order_flow(session, phone_number_row_id=phone_number_row_id) is not None
+
+
+def load_flow_spec(tenant_id: UUID, flow_id: UUID) -> tuple[Any, str | None] | None:
+    """The production `flow_spec_loader` of the WA-07 handler (m-25379646): the stored
+    `(spec, spec_hash)` of the Flow a signed `flow_token` names, whatever its status, read
+    as the token's tenant (RLS)."""
+    with tenant_session(tenant_id) as session:
+        row = session.execute(
+            select(WhatsAppFlow.spec, WhatsAppFlow.spec_hash).where(WhatsAppFlow.id == flow_id)
+        ).first()
+    return None if row is None else (row.spec, row.spec_hash)
 
 
 def load_order_flow_for_phone(phone_number_row_id: UUID) -> OrderFlowRef | None:
