@@ -594,6 +594,16 @@ def test_an_outline_job_left_at_the_deploy_ends_without_paying(
     assert w.state(media).state == cutouts.STATE_NOTHING_WORKED
 
 
+def test_never_two_cuts_waiting_after_an_outline_job_left_behind(w: World) -> None:
+    w.seedream.answers = [_dirty("green")]
+    media, second = _ready(w)
+    w.service.reject(TENANT, BRAND, second, USER)
+    w.repo.jobs.append(_outline_row(w, media, cutouts.PENDING).id)
+    w.run()
+    statuses = [r.status for r in w.rows()]
+    assert statuses == [cutouts.READY, cutouts.REJECTED, cutouts.FAILED]
+
+
 def test_an_outline_job_left_behind_shows_the_refused_key_cut(w: World) -> None:
     w.seedream.answers = [_dirty("green", 20), _dirty("magenta", 26)]
     media, first = _ready(w)
