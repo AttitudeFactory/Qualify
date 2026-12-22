@@ -431,7 +431,8 @@ if (mine()) {
     s.shapes.tilt_deg = 0;
     s.components.price.variant = 'badge';
     s.components.tag.variant = 'pill';
-    blocks.find((b) => b.type === 'product').box = [0.5, 0.4, 0.4, 0.3];
+    // no description in this recipe: the box asked for here, not the one of its missing texts
+    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], no_price_box: null, no_text_box: null, alone_box: null});
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type === 'product' || b.type === 'logo'), {type: 'text_stack', box, z: 9, items: [item]});
   };
   for (const [name, item] of [['price', {type: 'price', slot: 'product.price', size: 90}], ['tag', {type: 'tag', text: 'Recién regados', size: 60}]]) {

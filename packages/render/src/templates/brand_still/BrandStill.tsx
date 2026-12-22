@@ -584,7 +584,7 @@ const PLAIN_BELOW = 0.6;
 /** What a banner in a narrow column keeps of its side padding. */
 const SLIM = 0.6;
 
-const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; shape?: FlagShape | null; align: string; refBelow?: boolean; base?: number}> = ({ctx, price, size, maxW, shape, align, refBelow: below, base = size}) => {
+const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; shape?: FlagShape | null; align: string; refBelow?: boolean; base?: number; round?: boolean}> = ({ctx, price, size, maxW, shape, align, refBelow: below, base = size, round = true}) => {
   if (!price.amount) return null; // no catalog price in the data: nothing to draw, nothing lost
   const p = ctx.comp.price ?? {};
   let variant = p.variant ?? 'flag';
@@ -611,7 +611,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     return largest(size, stackText(ctx), across * 0.9, (a) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0));
   };
   // an amount the circle would draw small takes the plain banner, which has the whole width
-  if (least && variant === 'circle' && (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < base * CIRCLE_SHARE) variant = 'badge';
+  if (least && variant === 'circle' && (!round || (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < base * CIRCLE_SHARE)) variant = 'badge';
   const sh: FlagShape = shape ?? (variant === 'flag' ? 'pennant' : 'rect');
   /** A plain price has no banner around it: all the width is for its characters. */
   const plainWidth = (s: number): number => {
@@ -845,7 +845,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const refPath = it.slot && /(^|\.)price$/.test(it.slot) ? it.slot.replace(/price$/, 'price_ref') : null;
       const second = refPath ? get(ctx.content, refPath) : undefined;
       if (typeof second === 'string' && second.trim() !== '') pr.secondary = second.trim();
-      node = <PriceItem ctx={ctx} price={pr} size={size} base={asked} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} />;
+      node = <PriceItem ctx={ctx} price={pr} size={size} base={asked} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} round={!it.grow_to || boxPx.h >= CIRCLE_ROOM} />;
     } else if (it.type === 'flag') {
       const pieces = piecesOf(str(raw));
       const sh = it.shape ?? 'double';
@@ -1438,6 +1438,9 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
 // ------------------------------------------------------------------ the still
 /** Blocks that draw media, and the slot they read when the recipe names none. */
 const MEDIA_SLOT: Record<string, string> = {photo: 'photo', logo: 'brand.logo', product: 'product', info_list: 'payments'};
+
+/** The least height, px, of a box with only a price that leaves a circle room for a readable amount. */
+const CIRCLE_ROOM = 170;
 
 /** Letters of a price and its second one that share a line in every typeface. */
 const ONE_LINE_PRICES = 22;
