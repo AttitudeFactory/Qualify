@@ -88,6 +88,14 @@ def test_it_stops_the_run_if_it_disappears_changes_or_shrinks(purse: Purse) -> N
             purse.write("b", Decimal("0.10"), "x")
 
 
+def test_writing_never_creates_it(purse: Purse, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deleted just between reading it and writing."""
+    monkeypatch.setattr(purse, "_entries", lambda: purse.path.unlink(missing_ok=True) or [])
+    with pytest.raises(LedgerError, match="cannot be written"):
+        purse.write("a", ONE, "x")
+    assert not purse.path.exists()
+
+
 def test_an_eval_cannot_go_on_after_it() -> None:
     """An eval turns `Exception` into a failed row and asks for the next piece."""
     assert not issubclass(LedgerError, Exception)

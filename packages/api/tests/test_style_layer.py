@@ -757,10 +757,12 @@ def test_only_what_the_owner_saved_or_typed_is_proof() -> None:
     # the same for the free rules: a promotion or a number of the topic
     for invented_by_claude in ("Envío gratis en la ciudad.", "Con 9 cajones.", "Aceptamos Nequi."):
         piece = _response(_hero(product__description=invented_by_claude))
-        request = _request({"topic": invented_by_claude, "facts": BusinessFacts()})
-        result, client = _run(request, piece, piece)
-        assert result.dropped == ("product.description",), invented_by_claude
-        assert all("product__description" not in _asked(c) for c in client.checks)
+        for field in ("topic", "scene", "hook", "cta"):
+            request = _request({field: invented_by_claude, "facts": BusinessFacts()})
+            result, client = _run(request, piece, piece)
+            assert result.dropped == ("product.description",), (field, invented_by_claude)
+            # the free rules saw it: no check is paid for it
+            assert all("product__description" not in _asked(c) for c in client.checks)
         request = _request({"facts": BusinessFacts()}, owner_words=(invented_by_claude,))
         assert _run(request, piece)[0].dropped == ()
 
@@ -815,15 +817,24 @@ def test_only_the_saved_hours_open_the_shop(said: str, elsewhere: str) -> None:
     assert result.texts["product.description"] == f"{elsewhere}."
 
 
-def test_a_day_of_something_else_does_not_open_the_shop() -> None:
-    piece = _response(_described("Abierto todos los días."))
-    request = _request(
-        {"facts": BusinessFacts(hours="Lunes a viernes, 9 a. m. a 5 p. m.")},
-        product_description="Entrega todos los días.",
-    )
-    assert _run(request, piece, piece)[0].dropped == ("product.description",)
-    request = _request({"facts": BusinessFacts(hours="Todos los días, 9 a. m. a 5 p. m.")})
-    assert _run(request, piece)[0].dropped == ()
+@pytest.mark.parametrize(
+    ("said", "elsewhere"),
+    [
+        ("Abierto todos los días", "Entrega todos los días."),
+        ("Abrimos los domingos", "Entrega los domingos."),
+        ("Te atendemos el domingo", "Entrega el domingo."),
+        ("Abierto hasta las 9 p. m.", "Entrega hasta las 9 p. m."),
+    ],
+)
+def test_a_day_of_something_else_does_not_open_the_shop(said: str, elsewhere: str) -> None:
+    piece = _response(_described(f"{said}."))
+    hours = {"facts": BusinessFacts(hours="Lunes a viernes, 9 a. m. a 5 p. m.")}
+    for over in ({"product_description": elsewhere}, {"owner_words": (elsewhere,)}):
+        request = _request(hours, **over)
+        assert _run(request, piece, piece)[0].dropped == ("product.description",)
+    saved = _request({"facts": BusinessFacts(hours="Todos los días, 9 a. m. a 9 p. m.")})
+    if "todos" in said:
+        assert _run(saved, piece)[0].dropped == ()
 
 
 def test_the_check_reads_every_text_and_nothing_twice() -> None:

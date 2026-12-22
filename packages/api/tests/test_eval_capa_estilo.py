@@ -8,6 +8,7 @@ import csv
 import importlib.util
 import io
 import json
+import shutil
 import sys
 from collections import Counter
 from decimal import Decimal
@@ -501,6 +502,12 @@ def test_test_needs_dev_and_its_texts_are_seen_once(
     elsewhere = tmp_path / "otra"
     assert go(*test, "--out", str(elsewhere)) == 2 and len(asked) == 3
     stop = 0
+    shutil.copytree(tmp_path / "salida", tmp_path / "copia")  # nor a copy of the cut run
+    assert go(*test, "--out", str(tmp_path / "copia")) == 2
+    changed = json.loads((EVAL / "cases.json").read_text("utf-8"))  # nor other texts in it
+    next(c for c in changed["cases"] if c["split"] == "test")["topic"] = "Otro tema"
+    (tmp_path / "otros.json").write_text(json.dumps(changed), "utf-8")
+    assert go(*test, "--cases", str(tmp_path / "otros.json")) == 2 and len(asked) == 3
     assert go(*test) == 0 and len(asked) == 3 + 38
     assert go(*test) == 2 and go(*test, "--out", str(elsewhere)) == 2
     assert "already seen" in capsys.readouterr().out
