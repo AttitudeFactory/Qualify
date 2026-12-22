@@ -940,6 +940,116 @@ def test_an_answer_that_is_not_an_object_is_kept_with_its_cost(runner: Any, tmp_
     assert runner.rescore_row(row, case, data)["cost_usd"] == row["cost_usd"]
 
 
+def _down_factory(calls: list[Any]) -> Any:
+    def create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        error = type("APIStatusError", (Exception,), {"status_code": 529})
+        raise error("secret header x-api-key")
+
+    return lambda key: SimpleNamespace(messages=SimpleNamespace(create=create))
+
+
+def test_two_unavailable_first_calls_stop_the_run_and_keep_only_the_kind_of_error(
+    runner: Any,
+) -> None:
+    data = runner.load_cases()
+    calls: list[Any] = []
+    result = runner.live_all(
+        data, runner.Spend(Decimal("1")), haiku_client=_down_factory(calls), baseline_captions=2
+    )
+    assert len(calls) == 2 and len(result["rows"]) == 2
+    assert result["stopped"]["reason"] == "unavailable"
+    assert result["rows"][0]["error"] == {"type": "APIStatusError", "status": 529}
+    assert "secret" not in json.dumps(result["rows"])
+    notice = runner.run_notice(result, data, "v2")
+    assert "faltan 24 de 24" in notice and "dos primeras" in notice and "--resume v2" in notice
+
+
+def test_resume_pays_only_what_is_missing_and_keeps_the_earlier_spend(
+    runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    good = haiku_factory()
+    calls: list[Any] = []
+
+    def first_fails(key: str) -> Any:
+        def create(**kwargs: Any) -> Any:
+            calls.append(kwargs)
+            if len(calls) == 2:
+                raise type("APITimeoutError", (Exception,), {})("timed out")
+            return good(key).messages.create(**kwargs)
+
+        return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    # one failed call booked at 0.02, then a ceiling that leaves cases out
+    earlier = runner.live_all(data, runner.Spend(Decimal("0.0405")), haiku_client=first_fails)
+    earlier_ids = [r["case"] for r in earlier["rows"]]
+    missing = [c["id"] for c in runner.pending_cases(earlier["rows"], data)]
+    assert earlier["stopped"]["reason"] == "ceiling" and earlier_ids[1] in missing
+    assert "tope de gasto" in runner.run_notice(earlier, data, "v2")
+    out = tmp_path / "out"
+    runner.write_outputs(earlier, data, out, "v2")
+    before = {p: p.read_bytes() for p in out.rglob("*-v2.*")}
+
+    calls.clear()
+    monkeypatch.setattr(runner.cl, "no_retry_client", first_fails)
+    real_live_all = runner.live_all
+    monkeypatch.setattr(
+        runner, "live_all", lambda *a, **k: real_live_all(*a, haiku_client=good, **k)
+    )
+    base = ["x", "--live-all", "--max-usd", "1", "--out-dir", str(out)]
+    private = ["--private-cases", str(tmp_path / "real_cases.json")]
+    monkeypatch.setattr(sys, "argv", [*base, *private, "--resume", "v2", "--tag", "v2b"])
+    runner.main()
+    printed = capsys.readouterr()
+    assert "CORRIDA COMPLETA" in printed.err and '"pending_cases": 0' in printed.out
+    assert SECRET not in printed.out + printed.err
+    assert {p: p.read_bytes() for p in before} == before
+    docs = [
+        json.loads((out / "private" / f"results_{n}-v2b.json").read_text(encoding="utf-8"))
+        for n in ("fixed", "real")
+    ]
+    rows = [r for doc in docs for r in doc["results"]]
+    assert sorted(r["case"] for r in rows) == sorted(c["id"] for c in data["cases"])
+    spend = docs[0]["spend"]
+    assert spend["calls"] == len(missing)
+    assert spend["previous"]["assumed_worst_case_calls"] == 1
+    assert Decimal(spend["total"]["spent_usd"]) == Decimal(earlier["spend"]["spent_usd"]) + Decimal(
+        spend["spent_usd"]
+    )
+    assert Decimal(spend["total"]["spent_usd"]) > ct.TEXT_MAX_USD
+    again = runner.resumed_spend(spend, {**spend, "previous": None, "total": spend["total"]})
+    assert again["previous"] == spend["total"]
+
+
+@pytest.mark.parametrize("field", ["version", "model", "prompt_versions"])
+def test_resume_refuses_a_run_made_otherwise(runner: Any, tmp_path: Path, field: str) -> None:
+    data = runner.load_cases()
+    result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
+    runner.write_outputs(result, data, tmp_path, "v2")
+    rows, _ = runner.load_previous(tmp_path, "v2", data)
+    assert runner.pending_cases(rows, data) == []
+    path = tmp_path / "private" / "results_real-v2.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc[field] = "otra"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    with pytest.raises(ValueError, match=field):
+        runner.load_previous(tmp_path, "v2", data)
+    with pytest.raises(ValueError, match="missing"):
+        runner.load_previous(tmp_path, "v9", data)
+
+
+@pytest.mark.parametrize("extra", [[], ["--tag", "v2"]])
+def test_resume_needs_another_tag(
+    runner: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any, extra: list[str]
+) -> None:
+    argv = ["x", "--live-all", "--max-usd", "1", "--resume", "v2", *extra]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        runner.main()
+    assert "different --tag" in capsys.readouterr().err
+
+
 def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:
     data = runner.load_cases()
     case = data["cases"][0]

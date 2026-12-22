@@ -82,3 +82,19 @@ just eval-textos-clip --rescore packages/api/evals/textos_clip/results_fixed-v2.
   packages/api/evals/textos_clip/private/results_real-v2.json \
   --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json --tag v2b   # sin red
 ```
+
+**Completar una corrida cortada.** `--live-all --resume <tag> --tag <nuevo>` lee
+`private/results_fixed-<tag>.json` y `private/results_real-<tag>.json`, paga solo los casos que
+faltan o quedaron en `text_suggestion_unavailable` y escribe el conjunto completo con el tag nuevo,
+sin tocar los archivos anteriores. `--max-usd` es el tope del gasto NUEVO; `spend` muestra lo nuevo,
+`previous` y `total`, y lo que se anotó por las llamadas fallidas sigue en el total. Se niega si no
+coinciden la versión de los casos, el modelo o las versiones de prompt.
+
+Cada fila fallida guarda en `error` la clase del error y el código HTTP, nunca el mensaje. Si las
+dos primeras llamadas de una corrida fallan por no disponible, se detiene. Al final, por la salida
+de error, se dice si quedó completa o cuántos casos faltan.
+
+```bash
+just eval-textos-clip-all --max-usd 0.045 --resume v2 --tag v2b \
+  --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json   # PAGA, solo con OK escrito
+```

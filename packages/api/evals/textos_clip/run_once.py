@@ -38,6 +38,10 @@ one of them already exists. The record of this run goes to `docs/modelos-generat
 
 `--rescore <file> [<file>]` judges the answers kept in results files again, offline: discards,
 thresholds and the blind table, under a new `--tag`.
+
+`--live-all --resume <tag> --tag <new>` completes a run that was cut: it keeps what `private/`
+holds of `<tag>` and pays only for the cases missing or left unavailable; `--max-usd` caps the
+NEW spend. A run whose first two calls are unavailable stops there.
 """
 
 from __future__ import annotations
@@ -657,6 +661,96 @@ def _material(case: dict[str, Any]) -> str:
     )
 
 
+def error_of(cause: BaseException | None) -> dict[str, Any] | None:
+    """Why a call failed: the error's class and HTTP status, never its message or headers."""
+    if cause is None:
+        return None
+    status = getattr(cause, "status_code", None)
+    return {"type": type(cause).__name__, "status": status if isinstance(status, int) else None}
+
+
+def _unavailable(row: dict[str, Any]) -> bool:
+    return row["kind"] == "haiku" and row.get("outcome") == ct.TEXT_SUGGESTION_UNAVAILABLE
+
+
+def pending_cases(rows: list[dict[str, Any]], data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cases with no answer from the service yet: not run, or left unavailable."""
+    done = {r["case"] for r in rows if r["kind"] == "haiku" and not _unavailable(r)}
+    return [case for case in data["cases"] if case["id"] not in done]
+
+
+def merge_rows(previous: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An earlier run's rows with the new ones; a case run again replaces its old row."""
+    again = {(row["kind"], row["case"]) for row in new}
+    return [row for row in previous if (row["kind"], row["case"]) not in again] + new
+
+
+def _totals(spend: dict[str, Any]) -> dict[str, Any]:
+    """What a run's `spend` adds up to, the runs it resumed included."""
+    source = spend.get("total", spend)
+    names = ("spent_usd", "calls", "assumed_worst_case_calls")
+    return {name: source[name] for name in names}
+
+
+def resumed_spend(previous: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """The new run's report, with the earlier spend and the total beside it. A failed call
+    booked at its worst case stays in the total even once its case is run again."""
+    before, now = _totals(previous), _totals(new)
+    total = {
+        "spent_usd": str(Decimal(before["spent_usd"]) + Decimal(now["spent_usd"])),
+        "calls": before["calls"] + now["calls"],
+        "assumed_worst_case_calls": before["assumed_worst_case_calls"]
+        + now["assumed_worst_case_calls"],
+    }
+    return {**new, "previous": before, "total": total}
+
+
+def load_previous(
+    out_dir: Path, tag: str, data: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The rows and the spend of the run `tag`, from `private/`. Refused when it was made
+    with other cases, model or prompts, or holds a case that `data` does not."""
+    private = out_dir / PRIVATE_NAME
+    expected = {
+        "version": data["version"],
+        "model": ct.TEXT_MODEL.label,
+        "prompt_versions": {t.value: v for t, v in ct.PROMPT_VERSIONS.items()},
+    }
+    known = {case["id"] for case in data["cases"]}
+    rows: list[dict[str, Any]] = []
+    spend: dict[str, Any] = {}
+    for name in (FIXED_RESULTS_NAME, REAL_RESULTS_NAME):
+        path = private / tagged(name, tag)
+        if not path.exists():
+            raise ValueError(f"nothing to resume: {PRIVATE_NAME}/{path.name} is missing")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for field, value in expected.items():
+            if doc.get(field) != value:
+                raise ValueError(f"{path.name} was made with another {field}: not resumed")
+        if any(row["case"] not in known for row in doc["results"]):
+            raise ValueError(f"{path.name} has an unknown case: pass --private-cases")
+        rows += doc["results"]
+        spend = doc["spend"]
+    return rows, spend
+
+
+def run_notice(result: dict[str, Any], data: dict[str, Any], tag: str) -> str:
+    """What the operator reads at the end: whether the run is whole, and if not, why."""
+    missing, stopped = len(pending_cases(result["rows"], data)), result["stopped"]
+    if not missing and not stopped:
+        return f"CORRIDA COMPLETA: los {len(data['cases'])} casos tienen respuesta."
+    why = {
+        None: "hubo llamadas no disponibles",
+        "ceiling": "se llegó al tope de gasto",
+        "unavailable": "las dos primeras llamadas no estuvieron disponibles",
+    }[stopped["reason"] if stopped else None]
+    resume = f" Para completarla: --resume {tag} con otro --tag." if tag else ""
+    return (
+        f"CORRIDA CORTADA O INCOMPLETA ({why}): faltan {missing} de {len(data['cases'])} "
+        f"casos.{resume}"
+    )
+
+
 def haiku_case(
     case: dict[str, Any],
     data: dict[str, Any],
@@ -685,6 +779,7 @@ def haiku_case(
     )
     texts: tuple[str, ...] = ()
     outcome = "ok"
+    error: dict[str, Any] | None = None
     answers: list[Any] = []
     read = ct.tool_uses
     ct.tool_uses = _keeping_answer(read, answers)
@@ -699,6 +794,7 @@ def haiku_case(
         ).texts
     except ct.ClipTextRefused as exc:
         outcome = exc.code
+        error = error_of(exc.__cause__)
     finally:
         ct.tool_uses = read
         ct.logger.removeHandler(handler)
@@ -735,6 +831,7 @@ def haiku_case(
         "model": ct.TEXT_MODEL.model_id,
         "prompt_version": ct.PROMPT_VERSIONS[target],
         "outcome": outcome,
+        "error": error,
         "text_suggestion_failed": outcome == ct.TEXT_SUGGESTION_FAILED,
         "failed_by_brand_figure": outcome == ct.TEXT_SUGGESTION_FAILED
         and failed_over_brand_figure(discarded, brand_texts_of(case, brand), facts),
@@ -886,17 +983,22 @@ def live_all(
     haiku_client: Callable[[str], Any] | None = None,
     baseline_client: Callable[[str], Any] | None = None,
     on_row: Callable[[dict[str, Any]], None] | None = None,
+    previous: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Every case through the service (made-up first, then real; in each the on-screen ones
     first, so a stop at the ceiling does not leave them out), then the baseline captions, one
     call each. Before each
     call the meter asks whether the call's worst case still fits the ceiling; if not, the
-    run stops there and says so (`stopped`). `on_row` sees each result as it lands."""
+    run stops there and says so (`stopped`). It also stops when the first two calls are
+    unavailable. `previous` are an earlier run's rows: their cases are not paid again, and
+    the result holds them too. `on_row` sees each new result as it lands."""
+    previous = previous or []
     rows: list[dict[str, Any]] = []
     stopped: dict[str, Any] | None = None
 
-    def stop(case_id: str, kind: str, worst: Decimal) -> dict[str, Any]:
+    def stop(case_id: str, kind: str, worst: Decimal, reason: str = "ceiling") -> dict[str, Any]:
         return {
+            "reason": reason,
             "before_case": case_id,
             "kind": kind,
             "spent_usd": str(spend.spent),
@@ -905,10 +1007,13 @@ def live_all(
         }
 
     ordered = sorted(
-        data["cases"],
+        pending_cases(previous, data),
         key=lambda c: (origin_of(c) != "fixed", c["target"] != ct.ClipTextTarget.ON_SCREEN.value),
     )
     for case in ordered:
+        if len(rows) == 2 and all(_unavailable(row) for row in rows):
+            stopped = stop(case["id"], "haiku", ct.TEXT_MAX_USD, "unavailable")
+            break
         if not spend.allows(ct.TEXT_MAX_USD):
             stopped = stop(case["id"], "haiku", ct.TEXT_MAX_USD)
             break
@@ -922,7 +1027,8 @@ def live_all(
         [c["id"] for c in captions if origin_of(c) == "real"],
     )
     api_key = os.environ.get(claude_tools.API_KEY_ENV, "")
-    for case in [c for c in captions if c["id"] in chosen]:
+    paid = {r["case"] for r in previous if r["kind"] == "baseline" and r["texts"]}
+    for case in [c for c in captions if c["id"] in chosen and c["id"] not in paid]:
         if stopped:
             break
         request, _, full_prompt = baseline_request(case, data)
@@ -935,7 +1041,12 @@ def live_all(
         )
         if on_row:
             on_row(rows[-1])
-    return {"rows": rows, "stopped": stopped, "baseline_cases": chosen, "spend": spend.report()}
+    return {
+        "rows": merge_rows(previous, rows),
+        "stopped": stopped,
+        "baseline_cases": chosen,
+        "spend": spend.report(),
+    }
 
 
 # -- the results: per set and per target against the plan's thresholds ------------------------
@@ -1255,6 +1366,7 @@ def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         "aggregate": aggregate(result["rows"], data["thresholds"]),
         "spend": result["spend"],
         "stopped": public_stop(result["stopped"], data),
+        "pending_cases": len(pending_cases(result["rows"], data)),
         "baseline_cases": len(result["baseline_cases"]),
     }
 
@@ -1354,6 +1466,7 @@ def main() -> None:
     parser.add_argument("--max-usd", type=Decimal, help="the ceiling of --live-all (required)")
     parser.add_argument("--baseline-captions", type=int, default=0, metavar="N")
     parser.add_argument("--tag", default="", help="suffix of the --live-all output files")
+    parser.add_argument("--resume", metavar="TAG", help="complete the run of this tag")
     parser.add_argument("--out-dir", type=Path, default=EVAL_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.live_all and (args.max_usd is None or args.max_usd <= 0):
@@ -1364,6 +1477,11 @@ def main() -> None:
         parser.error("--tag goes with --live-all or --rescore")
     if args.tag and not TAG_PATTERN.fullmatch(args.tag):
         parser.error("--tag takes only letters, digits, «.», «_» and «-»")
+    if args.resume is not None:
+        if not args.live_all:
+            parser.error("--resume goes with --live-all")
+        if not TAG_PATTERN.fullmatch(args.resume) or not args.tag or args.tag == args.resume:
+            parser.error("--resume needs the earlier tag and a different --tag")
     if args.live_all or args.rescore:  # first of all: an earlier run is never overwritten
         existing = [p.name for p in output_paths(args.out_dir, args.tag).values() if p.exists()]
         if existing:
@@ -1374,22 +1492,35 @@ def main() -> None:
             data = with_private_cases(data, Path(args.private_cases))
         except ValueError as exc:
             parser.error(str(exc))
+    notice = ""
     if args.live_all:
+        previous: list[dict[str, Any]] = []
+        before: dict[str, Any] = {}
+        if args.resume:
+            try:
+                previous, before = load_previous(args.out_dir, args.resume, data)
+            except ValueError as exc:
+                parser.error(str(exc))
         _load_key(args.env_file)
         spend = Spend(args.max_usd)
-        result: dict[str, Any] = {"rows": [], "stopped": None, "baseline_cases": [], "spend": {}}
+        new: list[dict[str, Any]] = []
+        result: dict[str, Any] = {"stopped": None, "baseline_cases": []}
         try:
             result = live_all(
                 data,
                 spend,
                 baseline_captions=args.baseline_captions,
-                on_row=lambda row: result["rows"].append(row),
+                on_row=new.append,
+                previous=previous,
             )
         finally:
             # a crash or Ctrl+C still leaves what was measured (and paid for) on disk
-            result["spend"] = spend.report()
+            result["rows"] = merge_rows(previous, new)
+            report = spend.report()
+            result["spend"] = resumed_spend(before, report) if args.resume else report
             write_outputs(result, data, args.out_dir, args.tag)
         out = summary_of(result, data)
+        notice = run_notice(result, data, args.tag)
     elif args.rescore:
         try:
             result = rescore(args.rescore, data)
@@ -1406,6 +1537,8 @@ def main() -> None:
     out["prompt_versions"] = {t.value: v for t, v in ct.PROMPT_VERSIONS.items()}
     json.dump(out, sys.stdout, ensure_ascii=False, indent=2)
     print()
+    if notice:
+        print(notice, file=sys.stderr)
 
 
 if __name__ == "__main__":
