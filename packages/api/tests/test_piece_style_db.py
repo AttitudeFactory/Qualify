@@ -54,6 +54,7 @@ from .test_creative_media_byteplus import MemoryStore, _brief
 from .test_piece_media_refs_db import (
     _discard,
     _photo,
+    _product_photo,
     _provision,
     _tombstone,
 )
@@ -381,6 +382,61 @@ def test_an_edit_keeps_the_style_of_its_slide(world) -> None:
     first, second = _layers(w, draft)
     assert second.parent_layer_id == first.id and second.style_version_id == version
     assert second.recipe_variant_id == "product_alt"
+
+
+# -- the cutout of a styled slide ------------------------------------------------------------
+
+
+def _cutout(w: Business) -> UUID:
+    """An approved cutout of a product photo of the brand."""
+    product, media, key = _product_photo(w.tenant, w.brand)
+    cutout = uuid4()
+    with tenant_session(w.tenant) as session:
+        session.execute(
+            text(
+                "INSERT INTO product_media_cutouts (id, tenant_id, brand_id, product_id,"
+                " source_media_id, source_object_key, version, method, key_color, trigger,"
+                " status, object_key, model_id, prompt_version, pipeline_version,"
+                " pricing_table_version, quoted_usd, request_key, approved_at)"
+                " VALUES (:id, :t, :b, :p, :m, :source, 1, 'seedream_key', 'green', 'owner',"
+                " 'approved', :key, 'm', 'p', 'test', 'v', 0, :request, now())"
+            ),
+            {
+                "id": cutout,
+                "t": w.tenant,
+                "b": w.brand,
+                "p": product,
+                "m": media,
+                "source": key,
+                "key": f"seasonal/{w.tenant}/{w.brand}/recortes/{cutout}-1.webp",
+                "request": str(cutout),
+            },
+        )
+    return cutout
+
+
+def test_a_slide_and_its_edits_keep_the_approved_cutout(world) -> None:
+    w = world["a"]
+    version, cutout, draft = _version(w), _cutout(w), _draft(w)
+    still = _file(w, draft, composer="brand_still", pins=_pins(version, cutout_id=cutout))
+    _finish(w, draft, still)
+    [root] = _layers(w, draft)
+    assert root.cutout_id == cutout
+    with tenant_session(w.tenant) as session:
+        active = session.get(orm.ContentDraft, draft).active_version_id
+        leaf = leaf_of(session, version_id=active, position=0)
+        append_layer(session, parent=leaf, layer=still.layer, source="model")
+    _root, edited = _layers(w, draft)
+    assert edited.parent_layer_id == root.id and edited.cutout_id == cutout
+
+
+def test_a_cutout_needs_a_style(world) -> None:
+    w = world["a"]
+    cutout = _cutout(w)  # approved: only the missing style is wrong
+    draft, _ = _styled(w)
+    with pytest.raises(IntegrityError, match="ck_piece_layers_style_only"):
+        _insert(w, draft, cutout_id=cutout)
+    _insert(w, draft, **_pins(_version(w), cutout_id=cutout))
 
 
 # -- the media of a pinned version ---------------------------------------------------------
