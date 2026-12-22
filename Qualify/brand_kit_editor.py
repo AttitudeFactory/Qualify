@@ -39,6 +39,7 @@ from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
 from .brand_avatar_panel import brand_avatar_card
 from .brand_logo_card import editor_logo_card
+from .brand_style_ui import brand_style_section
 from .catalog_vm import (
     IDEAS_RETURN_LABEL,
     REFERENTES_SECTION,
@@ -134,6 +135,7 @@ SECTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
 )
 SECTION_KEYS = frozenset(key for key, *_ in SECTIONS)
+_AFTER_COLOURS = [key for key, *_ in SECTIONS].index("paleta") + 1
 #: m-24820842: `/brand/kit?seccion=<key>&volver=<ruta>` — another screen sends the owner
 #: to one section and offers the way back (Crear pieza's reel replica → «Cómo hablas»).
 SECTION_PARAM = "seccion"
@@ -1738,7 +1740,10 @@ def _summary_view() -> rx.Component:
         # m-25195038: without a logo yet, the profile picture is proposed first
         editor_logo_card(closed=BrandEditState.open_section == ""),
         brand_avatar_card(),
-        *(_section(*spec) for spec in SECTIONS),
+        *(_section(*spec) for spec in SECTIONS[:_AFTER_COLOURS]),
+        # m-25042545: after «Colores»; not a section of `SECTIONS` (no «Cambiar» to save)
+        brand_style_section(_section_icon("sparkles")),
+        *(_section(*spec) for spec in SECTIONS[_AFTER_COLOURS:]),
         ad_enhancement_permissions(),
         # m-24976895: stickers and short videos of the brand, by season
         brand_section(),

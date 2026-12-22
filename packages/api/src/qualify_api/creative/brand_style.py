@@ -132,6 +132,8 @@ class StyleActivation:
     name: str
     kind: str
     activated_at: datetime
+    #: the document's `colors`, enough to draw the style without compiling it
+    colors: dict
 
 
 def doc_sha256(doc: dict) -> str:
@@ -366,7 +368,7 @@ def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, 
     """Every activation of the brand with its date, newest first."""
     with tenant_session(tenant_id) as session:
         rows = session.execute(
-            select(BrandStyleActivation, BrandStyleVersion.name)
+            select(BrandStyleActivation, BrandStyleVersion.name, BrandStyleVersion.doc["colors"])
             .join(BrandStyleVersion, BrandStyleVersion.id == BrandStyleActivation.version_id)
             .where(
                 BrandStyleActivation.tenant_id == tenant_id,
@@ -375,8 +377,8 @@ def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, 
             .order_by(BrandStyleActivation.created_at.desc())
         ).all()
         return tuple(
-            StyleActivation(log.id, log.version_id, name, log.kind, log.created_at)
-            for log, name in rows
+            StyleActivation(log.id, log.version_id, name, log.kind, log.created_at, colors)
+            for log, name, colors in rows
         )
 
 
