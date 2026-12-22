@@ -51,3 +51,6 @@ requirements.txt
 # graphify code graph (m-25129388): built by .github/workflows/code-graph.yml, synced by
 # dev/code-graph-sync.py. No trailing slash: in a worktree it may be a symlink.
 graphify-out
+
+# Drawn samples and measurements of local evals: they may hold client images, never commit them.
+eval-out/
