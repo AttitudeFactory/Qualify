@@ -75,11 +75,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.compile import compile_to_v0, recipe_variants
 from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.model_v1 import ProposalV1
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import (
+    IDEA_RECIPES,
     MAX_LIST_ITEMS,
     RIBBON_PHRASES,
     SEAL_LIMITS,
@@ -289,8 +290,9 @@ def drawable_document(style: ActiveStyle) -> dict[str, Any]:
 
 
 def _variant_id(style: ActiveStyle, recipe: str) -> str:
-    chosen = style.doc.get("recipes") if style.schema_version == "v1" else None
-    return str(chosen[recipe]) if chosen else recipe
+    if style.schema_version != "v1" or style.library_version is None:
+        return recipe
+    return recipe_variants(ProposalV1.model_validate(style.doc), style.library_version)[recipe]
 
 
 # -- which recipes this piece can take ------------------------------------------------------
@@ -402,6 +404,11 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
             return "it does not show each of its products"
         if base.price_line.strip():
             return "the price is that of one of its products"
+    if slots.recipe in IDEA_RECIPES:
+        if base.piece_type == PRODUCT_PROMOTION:
+            return "the piece is about a product"
+        if request.photo and not slots.of(SlotKind.PHOTO):
+            return "the piece has a photo and it draws none"
     values: dict[str, Any] = {}
     main = products[0].path if products else None
     for slot in slots.slots:
@@ -423,6 +430,10 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
             value = _fact(request, slot)
         if value is not None:
             values[slot.path] = value
+    shown = [values[s.path] for s in products if s.path in values]
+    photos = [p.get("photo") if isinstance(p, Mapping) else p for p in shown]
+    if len(set(photos)) < len(photos):
+        return "it would show the same photo twice"
     if essential and not any(s.path in values for s in slots.of(essential)):
         return f"the business has no {essential.value} that fits"
     if base.price_line.strip() and not any(s.path in values for s in prices):
@@ -449,6 +460,13 @@ def offers(
             refused[recipe] = offer
         else:
             found.append(offer)
+    whole = bool(system.legibility and system.legibility.whole_photo)
+    shows_it = any(o.slots.of(SlotKind.PRODUCT) for o in found)
+    if whole and shows_it and base.piece_type == PRODUCT_PROMOTION:
+        # a photo that fills the canvas cuts the product: only the ones that show it whole
+        for offer in [o for o in found if not o.slots.of(SlotKind.PRODUCT)]:
+            found.remove(offer)
+            refused[offer.recipe] = "another recipe shows the product itself"
     return found, refused
 
 

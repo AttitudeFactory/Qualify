@@ -981,6 +981,46 @@ const wholePlace = (ctx: Ctx, shape: Silhouette, block: Block, origin: [number, 
   return area.w > 0 && area.h > 0 ? fitWhole(mirrored, area, inside) : null;
 };
 
+/** Px a whole photo leaves free to the edge of the canvas: its tilt and its shadow go there. */
+const PHOTO_MARGIN = 32;
+/** A photo with its background, seen whole (`legibility.whole_photo`): the frame takes the shape of
+ * the photo, on the canvas, and the style's own window stays behind it as a plate. */
+const WholePhoto: React.FC<{ctx: Ctx; src: string; aspect: number; variant: string; boxPx: {w: number; h: number}; origin: [number, number]; mirror?: string}> = ({ctx, src, aspect, variant, boxPx, origin, mirror}) => {
+  const left = Math.max(0, PHOTO_MARGIN - origin[0]);
+  const room = {w: Math.min(boxPx.w, W - PHOTO_MARGIN - origin[0]) - left, h: boxPx.h};
+  const d = Math.min(room.w, room.h);
+  const border = Math.round(d * 0.024);
+  const h = Math.min(room.h - 2 * border, (room.w - 2 * border) / aspect);
+  const w = h * aspect;
+  // a corner is rounded only as much as it takes away nothing but background
+  const soft = Math.min(w, h) * 0.12;
+  const base = Math.min((ctx.sys.shapes?.radius_px ?? 24) * 1.4, soft);
+  const radius = variant === 'arch' ? `${Math.min(w, h) * 0.2}px ${Math.min(w, h) * 0.2}px ${base}px ${base}px` : variant === 'blob' ? `${soft}px ${soft * 0.5}px ${soft}px ${soft * 0.6}px` : variant === 'disc' ? soft : base;
+  const plate: React.CSSProperties | null = variant === 'disc' ? {width: d, height: d, borderRadius: '50%'} : variant === 'blob' ? {width: d, height: d, borderRadius: '42% 58% 63% 37% / 41% 44% 56% 59%'} : null;
+  const ring = color(ctx, ctx.comp.product_frame?.ring, 'surface');
+  return (
+    <div style={{position: 'absolute', left, top: 0, width: room.w, height: room.h, display: 'grid', placeItems: 'center'}}>
+      {plate ? <div style={{gridArea: '1 / 1', ...plate, background: alpha(ring, 0.28)}} /> : null}
+      <div
+        data-part="product"
+        style={{
+          gridArea: '1 / 1',
+          boxSizing: 'content-box',
+          width: w,
+          height: h,
+          border: `${border}px solid ${ring}`,
+          borderRadius: radius,
+          boxShadow: hardShadow(ctx, 0, Math.round(d * 0.034)),
+          backgroundImage: `url("${src}")`,
+          backgroundSize: '100% 100%',
+          backgroundOrigin: 'content-box',
+          transform: [variant === 'rounded' ? `rotate(${tiltOf(ctx, w)}deg)` : undefined, mirror].filter(Boolean).join(' ') || undefined,
+        }}
+      />
+    </div>
+  );
+};
+
 const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}; origin: [number, number]}> = ({ctx, block, boxPx, origin}) => {
   const raw = get(ctx.content, block.slot ?? 'product');
   const prod: Photo = typeof raw === 'string' ? {photo: raw} : ((raw as Photo) ?? {});
@@ -990,6 +1030,8 @@ const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: numb
   if (!prod.cutout && (v === 'cutout_glow' || v === 'cutout_sun')) v = 'disc';
   const src = asset(prod.photo);
   const mirror = block.mirror ? 'scaleX(-1)' : undefined;
+  const aspect = ctx.sys.legibility?.whole_photo && !prod.cutout ? ctx.aspects[src] : undefined;
+  if (aspect) return <WholePhoto ctx={ctx} src={src} aspect={aspect} variant={v} boxPx={boxPx} origin={origin} mirror={mirror} />;
   const contain = ctx.sys.legibility?.contain_cutout === true;
   const cut = v === 'cutout_glow' || v === 'cutout_sun';
   const castShadow = `drop-shadow(0 40px 40px ${alpha(deep(ctx), 0.63)})`;
