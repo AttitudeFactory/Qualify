@@ -571,6 +571,56 @@ def test_a_use_that_only_looks_alike_is_refused(text: str, positioning: str) -> 
     assert _figure(text, positioning)
 
 
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Contigo desde 1990", "Desde 1990."),
+        ("Abrimos 6:30", "Abrimos 6:30."),
+        ("A las 6:30 de la mañana", "Desde las 6:30 am."),
+        ("De 6:30 a 8:00", "De 6:30 a 8:00."),
+        ("Fundada en 1990", "Fundados en 1990."),
+        ("Atención 24 / 7", "Atención 24/7."),
+        ("Atención 24/7", "Atención 24 / 7."),
+        ("Para niños de 5 y 6 años", "De 5 a 6 años."),
+    ],
+)
+def test_years_times_and_same_expressions_of_the_brand_are_accepted(
+    text: str, positioning: str
+) -> None:
+    assert _figure(text, positioning) == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Desde 5000", "Desde 5000 el almuerzo."),
+        ("Desde 1500", "Desde 1500 el almuerzo."),
+        ("Desde 2999", "Desde 2999 el almuerzo."),
+        ("Abrimos 6:30", "Abrimos 6:00."),
+        ("Abrimos a las 6", "Abrimos a las 6:30."),
+        ("A las 6:30 de la tarde", "Desde las 6:30 de la mañana."),
+        ("Cuesta 6:30", "6 sedes y 30 años."),
+        ("Hornos en 1990", "Fundados en 1990."),
+        ("Promo 24/7", "Atención 24/7."),
+        ("24/7 gratis", "Atención 24/7."),
+        ("Menú: 24/7", "Atención 24/7."),
+        ("Combo de 10% algodón", "Ropa 10% algodón."),
+        ("10% algodón gratis", "Ropa 10% algodón."),
+        ("Ahorra 10% algodón", "Ropa 10% algodón."),
+        ("Combo 15", "Combo 15 de la casa."),
+        ("Ahorra 15", "Ahorra 15 minutos."),
+    ],
+)
+def test_years_times_and_expressions_that_only_look_alike_are_refused(
+    text: str, positioning: str
+) -> None:
+    assert _figure(text, positioning)
+
+
+def test_a_time_the_owner_gave_is_not_judged() -> None:
+    assert _figure("Abrimos 6:30", "Pan de barrio.", "abrimos 6:30") == ""
+
+
 def test_a_one_word_name_with_digits_is_part_of_the_name() -> None:
     stated = ct.brand_texts(None, "Studio54")
     assert (
