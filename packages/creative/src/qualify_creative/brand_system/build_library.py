@@ -509,10 +509,10 @@ _V2: list[dict] = [
                     _i("headline", slot="product.title", size=116, space_before=14),
                 ],
             ),
-            _b("product", (0.23, 0.31, 0.54, 0.365), 2, slot="product"),
+            _b("product", (0.23, 0.31, 0.54, 0.345), 2, slot="product"),
             _b(
                 "stamp",
-                (0.71, 0.53, 0.19, 0.152),
+                (0.71, 0.51, 0.19, 0.152),
                 5,
                 slot="product.stamp",
                 rotate_deg=12,
@@ -522,7 +522,7 @@ _V2: list[dict] = [
             _b("sparkle", (0.84, 0.4, 0.07, 0.056), 4),
             _b(
                 "text_stack",
-                (0.08, 0.7, 0.84, 0.222),
+                (0.08, 0.68, 0.84, 0.242),
                 6,
                 align="center",
                 valign="top",
