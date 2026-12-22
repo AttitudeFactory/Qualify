@@ -227,6 +227,8 @@ class StyleOptions:
     #: the newest round, when it failed
     failed: StyleRound | None
     rounds_left: int
+    #: rounds are left but the brand is stopped (`RoundsPaused`): somebody has to look at it
+    paused: bool
 
 
 # --- storage ------------------------------------------------------------------------------
@@ -352,11 +354,13 @@ class BrandStyleRounds:
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             rounds = list(tx.rounds)
         last = rounds[-1] if rounds else None
+        preparing = next((r for r in rounds if r.is_open), None)
         return StyleOptions(
             proposals=tuple(self._repo.proposals(tenant_id, brand_id)),
-            preparing=next((r for r in rounds if r.is_open), None),
+            preparing=preparing,
             failed=last if last is not None and last.status == FAILED else None,
             rounds_left=rounds_left(rounds),
+            paused=preparing is None and is_paused(rounds),
         )
 
     def _require_on(self, tenant_id: UUID) -> None:
@@ -456,17 +460,24 @@ def _already(rounds: Sequence[StyleRound], request_key: str) -> StyleRound | Non
     return same or next((r for r in rounds if r.is_open), None)
 
 
-def rounds_left(rounds: Sequence[StyleRound]) -> int:
-    if sum(1 for r in rounds if r.paid) >= MAX_PAID_ROUNDS:
-        return 0
+def _not_used(rounds: Sequence[StyleRound]) -> int:
     return max(0, FREE_ROUNDS - sum(1 for r in rounds if r.status == READY))
 
 
+def is_paused(rounds: Sequence[StyleRound]) -> bool:
+    return _not_used(rounds) > 0 and sum(1 for r in rounds if r.paid) >= MAX_PAID_ROUNDS
+
+
+def rounds_left(rounds: Sequence[StyleRound]) -> int:
+    """How many the owner may ask for now: none while the brand is paused."""
+    return 0 if is_paused(rounds) else _not_used(rounds)
+
+
 def _require_rounds_left(rounds: Sequence[StyleRound]) -> None:
-    if sum(1 for r in rounds if r.status == READY) >= FREE_ROUNDS:
-        raise NoRoundsLeft()
-    if sum(1 for r in rounds if r.paid) >= MAX_PAID_ROUNDS:
+    if is_paused(rounds):
         raise RoundsPaused()
+    if not _not_used(rounds):
+        raise NoRoundsLeft()
 
 
 # --- in memory (tests) --------------------------------------------------------------------

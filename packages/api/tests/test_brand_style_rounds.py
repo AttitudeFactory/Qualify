@@ -477,17 +477,20 @@ def test_the_fourth_round_is_refused_and_takes_no_creation(world: World) -> None
         assert world.service.options(TENANT, BRAND).rounds_left == 2 - n
     with pytest.raises(br.NoRoundsLeft):
         world.ask("tap-4")
+    assert not world.service.options(TENANT, BRAND).paused
     assert len(world.service.options(TENANT, BRAND).proposals) == 12
 
 
 def test_a_brand_whose_rounds_are_paid_for_nothing_stops(world: World) -> None:
     world.claude.answer = "Lo siento."
     for n in range(br.MAX_PAID_ROUNDS):
+        assert not world.service.options(TENANT, BRAND).paused
         world.ask(f"tap-{n}")
         assert world.work().fail_reason == br.NONE_VALID
     with pytest.raises(br.RoundsPaused):
         world.ask("one-more")
-    assert world.service.options(TENANT, BRAND).rounds_left == 0
+    options = world.service.options(TENANT, BRAND)
+    assert (options.rounds_left, options.paused) == (0, True)
 
 
 # --- the call -----------------------------------------------------------------------------
