@@ -22,6 +22,121 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="sisvis-003"></a>
+
+## SISVIS-003 — Propuestas de estilo con fotos de las redes, sin catálogo (ADR 52 F3, m-25195545) — 2026-12-22 · PASA 1 DE 3 NEGOCIOS: 2 de 12 propuestas publicables según un solo juez; fallan la foto, el logo sin recortar y algunas recetas; US$0,74
+
+- **Pregunta:** ¿un negocio con logo y fotos de sus redes, pero sin catálogo, recibe propuestas lo
+  bastante buenas para publicar?
+- **Respuesta corta:** no como regla general. Las 12 propuestas pasaron el validador y el control de
+  render, pero solo 2 de 12 se pueden publicar tal cual. Las dos son del único negocio con fotos de
+  producto propias, limpias y nítidas. La foto pesa, pero no es lo único: también fallaron el logo
+  sin recortar y algunas recetas. Con tres negocios y un juez, es un indicio, no una regla probada.
+- **Reglas** (qué foto se elige, qué se descarta, qué es «publicable»):
+  [`README.md`](../../packages/api/evals/estilo_fotos_redes/README.md), fijadas en un commit antes de
+  la primera llamada pagada, pero después de haber mirado las fotos.
+- **Montaje:** `claude-opus-5-5` @ `high`, prompt `estilo-marca-redes-v1`, esquema `v1`, biblioteca
+  v1, validador `brand-style-1`, cuatro propuestas en una sola llamada, `max_tokens` 20.000, sin
+  respaldo ni reintentos. Dibuja `brand_still` de `main` (motor 1), corrido directo en el Mac y no en
+  la imagen de Docker. Sin modelo de imagen.
+- **Datos:** tres negocios reales de comida y bebida en Venezuela. Logo = foto de perfil; colores =
+  `extract_palette` de ese logo; fotos = las 24 publicaciones más recientes de Instagram (el
+  negocio 1 tiene 13); texto de la muestra = palabras del propio negocio. Nada de esto está en el
+  repo.
+
+| | Negocio 1 (comida) | Negocio 2 (bebidas) | Negocio 3 (bebidas) |
+|---|---|---|---|
+| Fotos propias de producto, limpias y de 1000 px o más | 0 (2 recortando volantes) | 5 | 0 (1 recortando la portada de un video) |
+| Tokens (entrada + salida) | 7.384 + 10.153 | 7.966 + 11.421 | 6.054 + 10.057 |
+| US$ de la ronda | 0,2326 | 0,2603 | 0,2254 |
+| Segundos | 97 | 106 | 94 |
+| Válidas a la primera | 4/4 | 4/4 | 4/4 |
+| Descartadas en el render | 0 | 0 | 0 |
+| Rasgos distintos entre pares (de 5) | 4–5 | 4–5 | 4–5 |
+| Pieza de producto publicable | 2/4 | 2/4 | 0/4 |
+| Historia publicable | 0/4 | 2/4 | 3/4 |
+| **Propuestas publicables** | **0/4** | **2/4** | **0/4** |
+| Con los dos arreglos de abajo (control, no cuenta) | 3/4 | 3/4 | 0/4 |
+
+- **Juicios dudosos:** en el negocio 1, si se tolera el letrero cortado en la historia, pasan 2 de 4.
+  En el negocio 3, la propuesta 3 está bien compuesta y falla solo por la foto; si se tolera, pasa 1
+  de 4 y el negocio sigue sin aprobar. En el negocio 2, la propuesta 4 pasa por poco.
+- **Costo:** US$0,7182 en Claude más US$0,0171 de ScrapeCreators (9 créditos): **US$0,7353** de los
+  US$1,50 autorizados. Promedio de US$0,239 por ronda de cuatro, algo más que los US$0,17–0,23 que
+  estimaba el ADR 52. Las tres rondas gratis cuestan unos US$0,72 por negocio. El peor caso cotizado
+  (US$0,43) cabe en la guardia de US$0,50 con `max_tokens` 20.000.
+
+**Por qué fallaron las piezas**
+
+- **La foto del negocio 3:** su única foto de producto es la portada de un video (480 px de ancho)
+  con un subtítulo encima. Recortada, corta las botellas y muestra tanto la cava como el producto.
+- **La historia del negocio 1:** le tocó una foto horizontal de su local. El marco corta el letrero y
+  deja a la vista un tablero con un precio.
+- **El logo:** la foto de perfil es un cuadrado opaco. Las 3 propuestas que usaron `logo: plain` lo
+  muestran como un parche, aunque el prompt lo advertía. En las 9 con `on_badge` no se ve el parche.
+- **El titular encima del logo:** `product_hero.title_top` lo tapa en 4 de 8 piezas. Con
+  `product_hero.side` y marco `rounded`, el titular se monta en la foto.
+- **El velo:** `story.full_photo` oscureció tanto la foto que el producto casi no se ve (1 de 1).
+- **Un dato inventado:** en el negocio 3 escribió «Cien por ciento fruta» y «Solo fruta». El negocio
+  dice «100% naturales», y sus videos nombran jugos con zanahoria y remolacha. El validador no lo
+  detectó: busca cifras, y esto va en palabras.
+
+Las recetas que tapan el logo o el producto (los dos puntos de arriba sobre el titular y el velo) se
+corrigen en **m-25382003**.
+
+**Ni el validador ni el control de render ven estos defectos.** Los dos dieron 12 de 12.
+
+**Control gratis, hecho después de ver los resultados y contado aparte:** las mismas propuestas con la
+foto de perfil recortada en círculo y, en el negocio 1, la foto de producto en la historia. Pasan 3 de
+4 en los negocios 1 y 2. El negocio 3 sigue en 0 de 4: ahí falta la foto. Se juzgó en miniatura, así
+que es un indicio, no una medida.
+
+**Otros hallazgos sobre las redes como fuente**
+
+- Los enlaces de las imágenes vencen: los de un perfil en caché de 21 días devolvieron 403. Hay que
+  guardar el archivo, no el enlace.
+- Las portadas de video llegaron a 480 px de ancho; las fotos, casi todas a 1080 px o más.
+- El perfil trae publicaciones de otras cuentas (colaboraciones): 3 de 13 en el negocio 1. Entre ellas
+  estaban las mejores imágenes de su producto y una de otro negocio.
+- Las 9 publicaciones de foto del negocio 1 son volantes ya diseñados.
+- El negocio 1 publica dos horas de cierre distintas: una en la biografía y otra en una publicación.
+- El modelo puso en la cinta el lema del negocio 1, que no iba en el texto enviado. Se lee en los
+  tableros de la foto del local, así que lo más probable es que lo tomara de ahí. Esos tableros
+  también muestran nombres de productos y un precio: en ese negocio el modelo **no estuvo del todo a
+  ciegas** de lo que vende.
+
+**Lo que debe llevar el generador de producción (m-25042555)**
+
+1. **Condición para usar fotos de las redes:** al menos una foto propia de producto, sin texto encima
+   y de 1000 px o más por el lado corto. Si no la hay, pedirle una foto al dueño antes de gastar la
+   ronda. El umbral es una propuesta: sale de tres negocios.
+2. Descartar por código las publicaciones de otra cuenta y las portadas de video. El texto encima, las
+   caras de clientes y los menores necesitan un clasificador, que está sin medir.
+3. Recortar la foto de perfil en círculo antes de usarla como logo, o prohibir `logo: plain`.
+4. En la historia, preferir la foto de producto. La del local, solo si es vertical y sin precios.
+5. Título y descripción de la muestra, de la publicación de esa misma foto. El dueño confirma el
+   horario y que puede usar la foto (una acreditaba a un fotógrafo).
+6. En el prompt: prohibir que afirme de qué está hecho el producto y que copie texto que aparezca en
+   las fotos.
+7. Fuera del prompt: corregir `title_top`, `side` con `rounded` y el velo de `full_photo` en la
+   biblioteca v2 (m-25382003); que el render avise si un texto tapa el logo o la foto; que el validador rechace
+   «por ciento» y las afirmaciones de composición.
+
+- **Límites:** un solo juez, que además escribió las reglas y el prompt; una ronda por negocio; tres
+  negocios del mismo rubro y país; fotos elegidas y recortadas a mano, no por un clasificador; solo
+  Instagram, sin TikTok.
+- **Decisión del fundador (2026-12-22):** decidió la **regla**: si no hay una foto limpia de un
+  producto, se le pide al dueño antes de proponer estilos («Sí, pedírsela»). **Todavía no ha juzgado
+  cuáles de las 12 propuestas publicaría**: las cifras de «publicable» de arriba son de un solo juez,
+  del equipo.
+- **Qué cambia en el ADR 52:** se cumple en 2 de 3 negocios su condición para reabrirse («las
+  propuestas con fotos de las redes no salen publicables»). F3 quedó enmendada el 2026-12-22 con la
+  decisión del fundador; el detalle del punto 1 (foto propia, 1000 px) es nuestro.
+- **Métricas anónimas:** [`metrics.json`](../../packages/api/evals/estilo_fotos_redes/metrics.json).
+  Las imágenes y las hojas de contacto están solo en disco local.
+
+---
+
 <a id="referentes-pais-001"></a>
 
 ## REFERENTES-PAIS-001 — País de una cuenta por IA, solo con evidencia escrita (RF-12, m-25119986) — 2026-11-30 · PASA: precisión del país en test 1,00 (set nuevo) y 0,97 (set viejo) frente a 0,95; rubro 0,88; `encaja` y trampas sin regresión; US$0,33

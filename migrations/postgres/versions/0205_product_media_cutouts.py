@@ -1,7 +1,7 @@
 """product_media_cutouts: the owner-approved cutout of a product photo (m-25042551)
 
 Revision ID: 0205
-Revises: 0202
+Revises: 0203
 Create Date: 2026-12-22
 
 Ticket m-25042551 (epic m-25042540, ADR 52 §2.7-§2.8): each new product photo is cut out by
@@ -58,7 +58,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0205"
-down_revision = "0202"
+down_revision = "0203"
 branch_labels = None
 depends_on = None
 
