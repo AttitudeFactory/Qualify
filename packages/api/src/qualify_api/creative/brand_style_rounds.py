@@ -108,8 +108,8 @@ _MESSAGES: Final = {
     BUDGET_CAP: _WRITE_TO_US,
     OVER_ROUND_CAP: _WRITE_TO_US,
     LOGO_UNREADABLE: "No pudimos abrir tu logo. Súbelo de nuevo en PNG o JPG.",
-    PHOTO_UNREADABLE: "No pudimos abrir una de las fotos de tus productos. Súbela de nuevo.",
-    PHOTO_TOO_SMALL: "La foto de tu producto es muy pequeña. Sube una más grande.",
+    PHOTO_UNREADABLE: "No pudimos abrir una de las fotos de tus productos. Elige otra o sube una nueva.",
+    PHOTO_TOO_SMALL: "Una de las fotos de tus productos es muy pequeña. Elige otra o sube una más grande.",
 }
 
 

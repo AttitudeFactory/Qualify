@@ -768,6 +768,19 @@ def test_one_bad_photo_never_keeps_the_automatic_round_from_the_good_ones(
     assert world.repo.rounds[one.id].status == br.READY and len(world.claude.calls) == 1
 
 
+def test_after_a_pair_failed_an_unreviewed_third_photo_does_not_stop_the_automatic_round(
+    world: World,
+) -> None:
+    """The only untried photo has no approved cutout and nobody looked at it."""
+    pair = [UUID(p.media_id) for p in world.material.photos]
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=pair)
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    world.add_photo()
+    again = world.service.request_automatic(TENANT, BRAND, reviewed_photos=pair)
+    taken = {p.media_id for p in again.inputs.photos.values()}
+    assert len(taken) == 1 and taken <= {str(i) for i in pair}
+
+
 def test_a_photo_known_to_fail_is_not_taken_again_from_an_earlier_round(world: World) -> None:
     """Not the same photos as the round that failed, but one of them is known to be bad."""
     bad, good = world.material.photos
