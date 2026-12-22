@@ -6,15 +6,20 @@ service replaced by a double. Nothing is created or paid."""
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Iterator
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_api.creative import queue_dispatch
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+from qualify_api.creative.voice_access import default_public_voice
+from qualify_creative.adapters.byteplus_speech import PUBLIC_SPANISH_VOICES
 
 from . import ai_block_vm as ai_vm
 from . import clip_avatar_vm as vm
+from . import clip_editor_view as view
 from . import clip_joins_vm as joins_vm
 from . import creative_provider as provider
 from . import creative_state as state_module
@@ -791,3 +796,138 @@ async def test_the_mount_reads_nothing_with_the_switches_off(
     # and the read itself returns before the session or the database
     await CreativeState.load_clip_avatar_reads.fn(_Proxy(state))
     assert not state._clip_avatar_read
+
+
+# -- «Elige la voz»: each avatar has its own voice ---------------------------------------------
+
+
+def _voice_sent(state: CreativeState, at: int = 0) -> str | None:
+    return state._clip_avatar_placements()[at]["block"]["voice_id"]
+
+
+def _other_voice(gender: str) -> str:
+    """A listed voice of `gender` that is not the recommended one."""
+    return next(
+        v["id"]
+        for v in PUBLIC_SPANISH_VOICES
+        if v["gender"] == gender and v["id"] != default_public_voice()
+    )
+
+
+def _pick(state: CreativeState, block: str, value: str) -> None:
+    CreativeState.set_clip_avatar_voice.fn(state, block, value)
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_recommended_voice_comes_chosen_and_sends_no_voice_id() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _write(state, block, "Hola")
+    assert state.clip_avatar_chosen["voice"] == vm.VOICE_PICK_DEFAULT
+    assert _voice_sent(state) is None
+    # back to the recommended one after another
+    _pick(state, block, _other_voice("male"))
+    _pick(state, block, vm.VOICE_PICK_DEFAULT)
+    assert state.clip_avatar_chosen["voice"] == vm.VOICE_PICK_DEFAULT
+    assert _voice_sent(state) is None
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_each_avatar_keeps_and_sends_its_own_voice() -> None:
+    state = _state()
+    first = _add_avatar(state)
+    _write(state, first, "Hola")
+    second = _add_avatar(state, 99.0)
+    _write(state, second, "Chao")
+    man, woman = _other_voice("male"), _other_voice("female")
+    _pick(state, first, man)
+    assert _voice_sent(state, 0) == man and _voice_sent(state, 1) is None
+    _pick(state, second, woman)
+    assert (_voice_sent(state, 0), _voice_sent(state, 1)) == (man, woman)
+    state.clip_edit_block = first
+    assert state.clip_avatar_chosen["voice"] == man
+
+
+@pytest.mark.usefixtures("avatars_on")
+@pytest.mark.parametrize("value", ["", "brand", "made-up-voice"])
+def test_a_voice_outside_the_list_is_ignored(value: str) -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _write(state, block, "Hola")
+    man = _other_voice("male")
+    _pick(state, block, man)
+    before = [dict(a) for a in state.clip_avatars]
+    _pick(state, block, value)
+    assert state.clip_avatars == before and _voice_sent(state) == man
+
+
+@pytest.mark.usefixtures("avatars_on")
+@pytest.mark.parametrize("stored", [None, "brand", "made-up-voice"])
+def test_an_entry_without_a_listed_voice_shows_and_sends_the_recommended(
+    stored: str | None,
+) -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _write(state, block, "Hola")
+    entry = {k: v for k, v in state.clip_avatars[0].items() if k != "voice"}
+    state.clip_avatars = [entry if stored is None else {**entry, "voice": stored}]
+    assert state.clip_avatar_chosen["voice"] == vm.VOICE_PICK_DEFAULT
+    assert _voice_sent(state) is None
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_changing_the_voice_moves_no_seconds_nor_the_quota() -> None:
+    state = _state()
+    state.videos_quota = 40
+    block = _add_avatar(state)
+    _write(state, block, "Hola, hoy hay 2×1 en combos")
+
+    def timing() -> tuple[object, ...]:
+        row = state.clip_avatar_chosen
+        return (row["seconds"], row["quota"], state.clip_avatars[0][vm.BY_HAND])
+
+    before = timing()
+    _pick(state, block, _other_voice("male"))
+    assert timing() == before
+
+
+def test_the_recommended_option_names_the_voice_the_server_uses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for gender, word in (("female", "mujer"), ("male", "hombre")):
+        voice_id = default_public_voice(gender)
+        name = next(v["name"] for v in PUBLIC_SPANISH_VOICES if v["id"] == voice_id)
+        monkeypatch.setattr(vm, "default_public_voice", lambda i=voice_id: i)
+        assert vm.recommended_voice_label() == f"Voz recomendada · {name} ({word})"
+
+
+def test_the_voices_are_grouped_by_woman_and_man_from_the_servers_list() -> None:
+    groups = vm.voice_groups(provider.public_voices())
+    assert [label for label, _ in groups] == ["Mujer", "Hombre"]
+    assert [v["id"] for _, voices in groups for v in voices] == [
+        v["id"]
+        for gender in ("female", "male")
+        for v in PUBLIC_SPANISH_VOICES
+        if v["gender"] == gender
+    ]
+
+
+def _drawn(node: object) -> Iterator[str]:
+    """Every text and prop of a rendered tree (the texts decoded: accents come escaped)."""
+    if isinstance(node, dict):
+        if "contents" in node and str(node["contents"]).startswith('"'):
+            yield json.loads(node["contents"])
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from _drawn(child)
+    elif isinstance(node, str):
+        yield node
+
+
+def test_the_panel_draws_the_voice_selector_with_its_label_and_help() -> None:
+    drawn = list(_drawn(view._avatar_panel().render()))
+    assert vm.VOICE_LABEL in drawn and vm.VOICE_HELP in drawn
+    assert vm.recommended_voice_label() in drawn
+    # the label points at the field
+    assert f'htmlFor:"{vm.VOICE_FIELD_ID}"' in drawn and f'id:"{vm.VOICE_FIELD_ID}"' in drawn

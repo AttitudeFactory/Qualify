@@ -58,6 +58,7 @@ from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
 from .catalog_vm import BRAND_KIT_PATH
+from .creative_provider import public_voices
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
@@ -2189,10 +2190,55 @@ def _avatar_who(row: rx.Var) -> rx.Component:
     )
 
 
+def _avatar_voice(row: rx.Var) -> rx.Component:
+    """«Elige la voz»: the recommended one first (named), then the public voices of a woman
+    and of a man. Each avatar keeps its own."""
+    help_id = f"{avatar_vm.VOICE_FIELD_ID}-help"
+    return rx.vstack(
+        rx.el.label(
+            avatar_vm.VOICE_LABEL,
+            html_for=avatar_vm.VOICE_FIELD_ID,
+            class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+        ),
+        rx.select.root(
+            rx.select.trigger(
+                id=avatar_vm.VOICE_FIELD_ID,
+                width="100%",
+                height=T.TAP,
+                aria_describedby=help_id,
+            ),
+            rx.select.content(
+                rx.select.item(
+                    avatar_vm.recommended_voice_label(),
+                    value=avatar_vm.VOICE_PICK_DEFAULT,
+                    min_height=T.TAP,
+                ),
+                *(
+                    rx.select.group(
+                        rx.select.label(label),
+                        *(
+                            rx.select.item(voice["name"], value=voice["id"], min_height=T.TAP)
+                            for voice in voices
+                        ),
+                    )
+                    for label, voices in avatar_vm.voice_groups(public_voices())
+                ),
+            ),
+            value=row["voice"],
+            on_change=lambda value: S.set_clip_avatar_voice(row["id"], value),
+            size="3",
+        ),
+        rx.text(avatar_vm.VOICE_HELP, size="1", color=T.TEXT_MUTED, id=help_id),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _avatar_panel() -> rx.Component:
     """m-25112921 (PR A): the chosen avatar's panel — what it says, how much fits in its
     seconds (its two bars on the track change them), the warning when the text lasts longer
-    (and «Crear» waits), who speaks, and «Se crea al tocar «Crear»»."""
+    (and «Crear» waits), its voice, who speaks, and «Se crea al tocar «Crear»»."""
     row = S.clip_avatar_chosen
     return rx.cond(
         row["id"] != "",
@@ -2250,6 +2296,7 @@ def _avatar_panel() -> rx.Component:
                 width="100%",
                 align_items="start",
             ),
+            _avatar_voice(row),
             # 3 · Tiempo para que hable
             rx.vstack(
                 rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold", as_="div"),

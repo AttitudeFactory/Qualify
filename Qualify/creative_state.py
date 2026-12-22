@@ -7892,6 +7892,22 @@ class CreativeState(rx.State):
         self._clip_avatar_put(block, {**entry, field: value[:400]})
 
     @rx.event
+    def set_clip_avatar_voice(self, block: str, value: str) -> None:
+        """«Elige la voz» of one avatar: the recommended one or a listed public voice;
+        anything else is ignored. Neither its time nor the quota changes."""
+        entry = self._clip_avatar_entry(block)
+        if value == clip_avatar_vm.VOICE_PICK_DEFAULT:
+            voice = clip_avatar_vm.VOICE_DEFAULT_ID
+        else:
+            voice = clip_avatar_vm.voice_of({"voice": value})
+            if not voice:
+                return
+        if not entry:
+            return
+        self._clip_notice_done()
+        self._clip_avatar_put(block, {**entry, "voice": voice})
+
+    @rx.event
     def step_clip_avatar_seconds(self, delta: int) -> None:
         """«− 1 s» / «+ 1 s» of the chosen avatar's panel: the time it has to speak."""
         block = self.clip_edit_block
@@ -8384,6 +8400,7 @@ class CreativeState(rx.State):
             "kind": kind,
             "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
             "prompt": str(entry.get("prompt") or ""),
+            "voice": clip_avatar_vm.voice_of(entry) or clip_avatar_vm.VOICE_PICK_DEFAULT,
             "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
             "brand_ready": "1" if self._clip_avatar_brand_ready else "",
         }
