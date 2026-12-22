@@ -815,6 +815,14 @@ merge pr *flags:
     # one that reported counts, whatever its parts are called.
     parts=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SUCCESS" && $2 != "SKIPPED" {printf " «%s»=%s", $1, $2}')
     failed="$failed$parts"
+    # They need `docker-render`, so nothing of them exists for some seconds after it ends: once it
+    # ran, the four must have reported (render.yml's `matrix.parts`; the tests compare the number).
+    layout_parts=4
+    image=$(printf '%s\n' "$rollup" | awk -F= '$1=="docker-render" {print $2; exit}')
+    reported=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SKIPPED" && !seen[$1]++ {n++} END {print n+0}')
+    if [ -n "$image" ] && [ "$image" != SKIPPED ] && [ "$reported" -lt "$layout_parts" ]; then
+      missing="$missing brand-still-layout ($reported de $layout_parts partes)"
+    fi
     if [ -n "$missing$failed" ] && [ "$admin" != true ]; then
       echo "just merge: NO se mergea #{{pr}}." >&2
       [ -n "$failed" ] && echo "  checks fallidos o en curso:$failed" >&2
