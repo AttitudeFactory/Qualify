@@ -242,8 +242,11 @@ def _pick_view() -> rx.Component:
             rx.hstack(
                 rx.match(
                     pick.icon,
-                    *[(p.icon, rx.icon(p.icon, size=T.ICON_MD)) for p in vm.PALETTE],
-                    rx.icon("text", size=T.ICON_MD),
+                    *[
+                        (p.icon, rx.icon(p.icon, size=T.ICON_MD, flex_shrink="0"))
+                        for p in vm.PALETTE
+                    ],
+                    rx.icon("text", size=T.ICON_MD, flex_shrink="0"),
                 ),
                 rx.vstack(
                     rx.text(pick.name, size="3", weight="medium"),
