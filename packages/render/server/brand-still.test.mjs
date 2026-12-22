@@ -201,7 +201,7 @@ test('a text that cannot fit reports the scale it would need, below the gate min
 });
 
 // regression of the look against published pieces (m-25042547): engine_revision 2
-const {missingGlyph} = await import('../src/templates/brand_still/media.ts');
+const {firstFamily, missingGlyph} = await import('../src/templates/brand_still/media.ts');
 const {ORNAMENTS, splitOrnaments} = await import('../src/templates/brand_still/ornaments.ts');
 
 test('ornaments are cut out of a line of text and drawn as shapes, never as a fallback glyph', () => {
@@ -213,6 +213,11 @@ test('ornaments are cut out of a line of text and drawn as shapes, never as a fa
     const xs = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
     assert.ok(Math.min(...xs) >= -0.02 && Math.max(...xs) <= advance + 0.02, `${glyph} stays inside its advance`);
   }
+});
+
+test('a computed font family matches the one asked for, quoted or not', () => {
+  assert.equal(firstFamily('"bs-archivo", sans-serif'), 'bs-archivo');
+  assert.equal(firstFamily('bs-archivo, sans-serif'), 'bs-archivo');
 });
 
 test('the warning of a character the face lacks names it, its code and the family', () => {

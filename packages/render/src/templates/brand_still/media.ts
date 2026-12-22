@@ -29,6 +29,9 @@ export const brandFamily = (family: string, url: string): string => {
 export const neededScale = (available: number, measured: number): number =>
   measured <= 0 ? 1 : Math.max(0.001, Math.min(1, available / measured));
 
+/** The first family of a CSS list, without quotes: the browser gives a computed one back unquoted. */
+export const firstFamily = (css: string): string => (css.split(',')[0] ?? css).trim().replace(/^["']|["']$/g, '');
+
 /** The report's warning for a character the chosen face does not have. */
 export const missingGlyph = (char: string, family: string): string =>
   `character '${char}' (${[...char].map((c) => `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`).join(' ')}) is not in ${family}: drawn with a font of the render image`;

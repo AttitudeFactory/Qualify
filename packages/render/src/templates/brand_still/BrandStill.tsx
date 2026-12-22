@@ -19,7 +19,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
 import {caseOf, fitSize, loadFace, measure, outsideFace, type LoadedFace} from './fit';
-import {drawnText, mediaUrls, missingGlyph, neededScale} from './media';
+import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
@@ -1014,9 +1014,9 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   const stage = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!faces || !imagesReady || !stage.current) return;
-    const families = new Map(Object.values(faces).map((f) => [f.css.split(',')[0] ?? f.css, f.family]));
+    const families = new Map(Object.values(faces).map((f) => [firstFamily(f.css), f.family]));
     for (const {text, family, weight} of drawnText(stage.current)) {
-      const name = families.get(family.split(',')[0] ?? family);
+      const name = families.get(firstFamily(family));
       if (name) outsideFace(family, weight, text).forEach((ch) => emit({kind: 'warn', message: missingGlyph(ch, name)}));
     }
     continueRender(handle);
