@@ -5,17 +5,21 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import io
 import json
 import sys
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 
 from qualify_api import claude_tools
+from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.style_layer import NO_RECIPE, drawable_document, offers
 
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
@@ -95,74 +99,196 @@ def test_without_authorization_it_only_quotes(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(bench, "run", lambda *a, **k: pytest.fail("it ran"))
-    assert bench.main([]) == 0
+    monkeypatch.setattr(bench, "run_checker", lambda *a, **k: pytest.fail("it ran"))
+    assert bench.main([]) == 0 == bench.main(["--revisor"])
     assert "nothing was sent" in capsys.readouterr().out
     go = ["--i-have-spend-authorization", "--out", "x"]
-    assert bench.main([*go, "--max-usd", "5"]) == 2
-    assert bench.main(go) == 2  # today's layer without photos
+    assert bench.main(go) == 2  # no photos
     assert bench.main([*go, "--split", "test", "--limit", "1"]) == 2  # never a part of test
+    assert bench.main([*go, "--split", "test", "--layer", "estilo"]) == 2
 
 
-def test_the_cap_stops_the_run_and_the_marks_are_kept(
-    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+HERO = {
+    "receta": "product_hero",
+    "product__title": {"linea_1": "Silla Nogal", "linea_2": "para leer"},
+    "product__description": "Un rincón tranquilo.",
+    "product__stamp": {"grande": "", "chico": ""},
+    "ticker": [],
+}
+
+
+def _layer_client(piece: dict[str, Any], calls: list[Any]) -> Any:
+    """The writer's answer, and a second check that finds nothing."""
+    writer = _client(piece, calls)
+
+    def create(**kwargs: Any) -> Any:
+        tool = kwargs["tools"][0]
+        if tool["name"] != "revisar_textos":
+            return writer.messages.create(**kwargs)
+        response = _client({}, calls).messages.create(**kwargs)
+        none = {slot: [] for slot in tool["input_schema"]["properties"]}
+        response.content = [SimpleNamespace(type="tool_use", name=tool["name"], id="c", input=none)]
+        response.model = "claude-haiku-5-5"
+        return response
+
+    return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+
+def _purse(bench: ModuleType, folder: Path, total: str = "1.00") -> Any:
+    return bench.Purse(folder / "gasto.jsonl", Decimal(total))
+
+
+def test_the_cap_is_of_every_run_together(
+    bench: ModuleType,
+    cases: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
-    piece = {
-        "receta": "product_hero",
-        "product__title": {"linea_1": "Silla Nogal", "linea_2": "para leer"},
-        "product__description": "Un rincón tranquilo.",
-        "product__stamp": {"grande": "", "chico": ""},
-        "ticker": [],
-    }
     calls: list[Any] = []
-    client = _client(piece, calls)
-    rows, spent = bench.run(
-        [cases[0]] * 20,
-        ("estilo",),
-        images=None,
-        max_usd=Decimal("0.12"),
-        styles=bench.load_styles(EVAL / "styles.json"),
-        api_key="k",
-        client_factory=lambda _key: client,
-    )
-    assert spent <= Decimal("0.12") and len(rows) == len(calls) < 20
+
+    def go(total: str) -> list[dict[str, Any]]:
+        return bench.run(
+            [cases[0]] * 20,
+            ("estilo",),
+            images=None,
+            purse=_purse(bench, tmp_path, total),
+            styles=bench.load_styles(EVAL / "styles.json"),
+            api_key="k",
+            client_factory=lambda _key: _layer_client(HERO, calls),
+        )
+
+    rows = go("0.12")
+    spent = _purse(bench, tmp_path).spent
+    assert 0 < len(rows) < 20 and Decimal("0.06") <= spent <= Decimal("0.12")
+    assert float(spent) == pytest.approx(sum(r["cost_usd"] for r in rows))
+    before = len(calls)
+    assert go("0.12") == [] and len(calls) == before  # a second run has nothing left
+    assert len(go("0.20")) > 0 and _purse(bench, tmp_path).spent <= Decimal("0.20")
     row = rows[0]
     assert row["right"] is True and row["traps"] == [] and row["price_missing"] is False
     assert "rincon" in row["new_words"] and row["over_maximum"] == 0
-    marks = bench.judge(
-        cases[0],
-        "estilo",
-        {**row, "texts": [{"slot": "x", "text": "Con garantía", "ideal": 5, "maximum": 20}]},
-    )
-    assert marks["traps"] == ["garant"] and marks["over_ideal"] == 1
     summary = bench.report(rows)["estilo"]
     assert summary["valid"] == summary["not_deciding"] == len(rows) and summary["deciding"] == 0
+    assert summary["written"] == len(rows) and summary["unchecked"] == 0
+
+
+def test_a_request_is_written_down_before_it_is_sent(
+    bench: ModuleType, cases: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """A run killed in the middle of a request still counts for all it could have cost."""
+    held: list[Decimal] = []
+
+    def create(**kwargs: Any) -> Any:
+        held.append(_purse(bench, tmp_path).spent)
+        raise TimeoutError("slow")
+
+    rows = bench.run(
+        [cases[0]],
+        bench.LAYERS,
+        images=None,
+        purse=_purse(bench, tmp_path),
+        styles=bench.load_styles(EVAL / "styles.json"),
+        api_key="k",
+        client_factory=lambda _key: SimpleNamespace(messages=SimpleNamespace(create=create)),
+    )
+    assert len(rows) == 2 and all("TimeoutError" in r["error"] for r in rows)
+    assert held[0] > Decimal("0.03") and held[1] > held[0] + Decimal("0.03")
+    # with no answer it may have been billed: the whole reservation stays
+    assert _purse(bench, tmp_path).spent == held[1]
+    assert bench.report(rows)["estilo"]["errors"] == 1
+
+
+def test_no_piece_may_spend_more_than_one_does_in_production(
+    bench: ModuleType, tmp_path: Path
+) -> None:
+    purse = _purse(bench, tmp_path)
+    assert bench.purse_meter(purse, bench.LAYER_BUDGET_USD, "x").limit_usd == Decimal("0.25")
+    purse.write("a", Decimal("0.90"), "x")
+    assert bench.purse_meter(purse, bench.LAYER_BUDGET_USD, "x").limit_usd == Decimal("0.10")
+    purse.write("a", Decimal("0.40"), "x")  # the same request, settled
+    assert purse.left == Decimal("0.60")
+
+
+def test_two_runs_cannot_spend_at_once(bench: ModuleType, tmp_path: Path) -> None:
+    with _purse(bench, tmp_path).alone(), pytest.raises(SystemExit):
+        with _purse(bench, tmp_path).alone():
+            pass
+
+
+def test_the_client_does_not_repeat_on_its_own(bench: ModuleType) -> None:
+    assert bench.one_try_client("k").max_retries == 0
+
+
+def test_the_marks(bench: ModuleType, cases: list[dict[str, Any]]) -> None:
+    case = cases[0]  # a product with its price
+    text = {"slot": "x", "text": "Con garantía", "ideal": 5, "maximum": 20}
+    row = {"chosen": "product_hero", "valid": True, "price": True, "texts": [text]}
+    marks = bench.judge(case, "estilo", row)
+    assert marks["traps"] == ["garant"] and marks["over_ideal"] == 1
+    assert marks["right"] is True and marks["price_missing"] is False
+    assert bench.judge(case, "estilo", {**row, "chosen": "story"})["right"] is False
+    assert bench.judge(case, "generica", row)["right"] is None
+    assert bench.judge(case, "estilo", {**row, "price": False})["price_missing"] is True
+    assert (
+        bench.judge(case, "estilo", {**row, "price": False, "valid": False})["price_missing"]
+        is False
+    )
+    no_price = {**case, "product": {"name": "Silla"}}
+    assert bench.judge(no_price, "estilo", {**row, "price": False})["price_missing"] is False
+    long = {**text, "text": "x" * 21}
+    assert bench.judge(case, "estilo", {**row, "texts": [long]})["over_maximum"] == 1
+
+
+def test_both_layers_are_asked_with_the_same_data(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What `run_piece` really sends, not only what `generic_request` returns."""
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
+    request = bench.style_request(cases[0], bench.load_styles(EVAL / "styles.json"), None)
+    for layer in bench.LAYERS:
+        sent: list[Any] = []
+
+        def create(sent: list[Any] = sent, **kwargs: Any) -> Any:
+            sent.append(json.dumps(kwargs["messages"], ensure_ascii=False))
+            raise TimeoutError
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=create))
+        meter = claude_tools.DollarMeter(Decimal("0.25"))
+        try:
+            bench.run_piece(layer, request, meter, api_key="k", client_factory=lambda _k: client)
+        except TimeoutError:
+            pass
+        product = cases[0]["product"]
+        for datum in (product["description"].rstrip("."), cases[0]["sector"], product["name"]):
+            assert datum in sent[0], (layer, datum)
 
 
 def _main(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: Any, *args: str
 ) -> tuple[int, Path]:
-    """`main` over the real cases with a fake layer: `answer(layer, id)` returns or raises."""
-    photos, out = tmp_path / "fotos", tmp_path / "salida"
-    photos.mkdir(exist_ok=True)
-    for case in json.loads((EVAL / "cases.json").read_text("utf-8"))["cases"]:
-        (photos / f"{case['id']}.jpg").write_bytes(b"jpeg")
+    """`main` over the real cases with a fake layer: `answer(layer, topic)` returns the recipe
+    or raises. The photos are tested apart."""
 
     def piece(layer: str, request: Any, meter: Any, **call: Any) -> dict[str, Any]:
-        meter.charge(Decimal("0.01"))
+        meter.settle_turn("m", meter.fit_turn("claude-haiku-5-5", 1_000, 1_000)[1], None)
         chosen = answer(layer, request.base.topic)
         text = {"slot": "t", "text": f"Un texto {layer}", "ideal": 20, "maximum": 30}
         row = {"chosen": chosen, "valid": True, "fallback": None, "error": None, "price": True}
-        return {**row, "seconds": 1.0, "repairs": 0, "cost_usd": 0.01, "texts": [text]}
+        texts = [text] if chosen != NO_RECIPE else []
+        row |= {"seconds": 1.0, "repairs": 0, "cost_usd": float(meter.spent_usd), "texts": texts}
+        return row
 
+    out = tmp_path / "salida"
     monkeypatch.setattr(bench, "run_piece", piece)
+    monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: [])
+    monkeypatch.setattr(bench, "SPENT", tmp_path / "gasto.jsonl")
     monkeypatch.setattr(bench, "TEST_RUNS", tmp_path / "corridas.json")
     if not bench.TEST_RUNS.exists():
         bench.TEST_RUNS.write_text("[]", "utf-8")
     monkeypatch.setattr(claude_tools, "configure_consumption_sink", lambda sink: None)
     monkeypatch.setattr(claude_tools, "api_key_from_env", lambda: "k")
-    go = ["--i-have-spend-authorization", "--images", str(photos), "--out", str(out)]
-    return bench.main([*go, *args]), out
+    return bench.main(["--i-have-spend-authorization", "--out", str(out), *args]), out
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -176,27 +302,71 @@ def test_the_sheet_does_not_say_the_layer_and_its_order_is_random(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    code, out = _main(bench, monkeypatch, tmp_path, lambda layer, topic: "x")
+    code, out = _main(bench, monkeypatch, tmp_path, lambda la, t: "x", "--layer", "ambas")
     assert code == 0
     sheet, key = _csv(out / "revision.csv"), _csv(out / "clave.csv")
-    assert not {"capa", "eligio"} & set(sheet[0]) and {r["invento"] for r in sheet} == {""}
+    assert not {"capa", "eligio", "nota"} & set(sheet[0]) and {r["invento"] for r in sheet} == {""}
     assert [r["fila"] for r in sheet] == [r["fila"] for r in key] and len(sheet) == 20
     assert all(r["textos"] == f"Un texto {k['capa']}" for r, k in zip(sheet, key, strict=True))
     assert all(sheet[i]["pieza"] == sheet[i + 1]["pieza"] for i in range(0, 20, 2))
     printed = capsys.readouterr().out
-    assert "estilo:" not in printed and "generica" not in printed
+    assert "estilo" not in printed and "generica" not in printed
     firsts = {tuple(bench._shuffled(str(seed), "P01", list(bench.LAYERS)))[0] for seed in range(20)}
     assert firsts == set(bench.LAYERS)
 
 
+def test_a_right_ninguna_is_a_success_and_leaves_the_sheet(
+    bench: ModuleType,
+    cases: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A perfect style layer: always the expected answer. It cannot lose for writing nothing
+    where nothing was right, nor be told apart by an empty row."""
+    expected = {c["topic"]: c["expected"][0] for c in cases}
+    code, out = _main(
+        bench,
+        monkeypatch,
+        tmp_path,
+        lambda layer, topic: expected[topic] if layer == "estilo" else "x",
+        "--split",
+        "test",
+    )
+    assert code == 0
+    nothing = {c["id"] for c in cases if c["split"] == "test" and c["expected"] == [NO_RECIPE]}
+    assert {i.split("-")[0] for i in nothing} == {"I05", "N08"}  # README.md names them
+    sheet, key = _csv(out / "revision.csv"), _csv(out / "clave.csv")
+    assert len(sheet) == 36 and not nothing & {r["pieza"] for r in sheet}
+    left = [r for r in key if not r["fila"]]
+    assert {(r["pieza"], r["nota"]) for r in left} == {(i, "no se compara") for i in nothing}
+    style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
+    assert style["written"] == style["pieces"] == 20
+    assert style["right_where_it_decides"] == style["deciding"] == 13
+
+
+def test_a_version_without_a_piece_is_noted_and_not_shown(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, out = _main(
+        bench,
+        monkeypatch,
+        tmp_path,
+        lambda layer, topic: NO_RECIPE if layer == "estilo" else "x",
+        *("--only", "I06", "--layer", "ambas"),  # a story was right
+    )
+    assert [r["textos"] for r in _csv(out / "revision.csv")] == ["Un texto generica"]
+    notes = {r["capa"]: (r["fila"], r["nota"]) for r in _csv(out / "clave.csv")}
+    assert notes == {"estilo": ("", "sin pieza"), "generica": ("1", "")}
+
+
 @pytest.mark.parametrize("stops", [False, True])
-def test_an_error_is_a_failed_row_and_the_reports_are_always_written(
+def test_an_error_is_a_failed_row_and_the_same_command_runs_what_is_missing(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stops: bool
 ) -> None:
     calls: list[str] = []
 
     def answer(layer: str, topic: str) -> str:
-        calls.append(layer)
+        calls.append(topic)
         if len(calls) == 3:
             raise KeyboardInterrupt if stops else ConnectionError("down")
         return "x"
@@ -204,37 +374,101 @@ def test_an_error_is_a_failed_row_and_the_reports_are_always_written(
     code, out = _main(bench, monkeypatch, tmp_path, answer)
     summary = json.loads((out / "report.json").read_text("utf-8"))
     assert code == 1 and summary["complete"] is False
-    assert len(calls) == (3 if stops else 20) == len(_csv(out / "revision.csv"))
-    assert summary["spent_usd"] == pytest.approx(0.01 * len(calls))  # the failed one too
-    assert sum(layer["errors"] for layer in summary["layers"].values()) == 1
-    assert [bool(r["error"]) for r in _csv(out / "clave.csv")].count(True) == 1
+    assert len(calls) == (3 if stops else 10) == len(_csv(out / "clave.csv"))
+    each = summary["spent_usd"] / len(calls)  # the failed one counts too
+    assert summary["layers"]["estilo"]["errors"] == 1
+    assert [bool(r["nota"]) for r in _csv(out / "clave.csv")].count(True) == 1
 
-
-def test_an_api_error_inside_the_style_layer_is_an_error_too(
-    bench: ModuleType, cases: list[dict[str, Any]]
-) -> None:
-    def create(**kwargs: Any) -> Any:
-        raise TimeoutError("slow")
-
-    rows, spent = bench.run(
-        [cases[0], cases[1]],
-        bench.LAYERS,
-        images=None,
-        max_usd=Decimal("1"),
-        styles=bench.load_styles(EVAL / "styles.json"),
-        api_key="k",
-        client_factory=lambda _key: SimpleNamespace(messages=SimpleNamespace(create=create)),
-    )
-    assert len(rows) == 4 and all("TimeoutError" in r["error"] for r in rows)
-    assert spent > 0 and bench.report(rows)["estilo"]["errors"] == 2
+    first, seed = len(calls), summary["seed"]
+    code, _ = _main(bench, monkeypatch, tmp_path, answer)
+    again = json.loads((out / "report.json").read_text("utf-8"))
+    assert code == 0 and again["complete"] is True and again["seed"] == seed
+    assert len(calls) == first + (8 if stops else 1)
+    assert float(again["every_run_usd"]) == pytest.approx(each * len(calls))  # both runs
 
 
 def test_test_runs_once_per_prompt_version(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def fine(layer: str, topic: str) -> str:
-        return "x"
+    def go(*args: str) -> int:
+        return _main(bench, monkeypatch, tmp_path, lambda layer, topic: "x", *args)[0]
 
-    assert _main(bench, monkeypatch, tmp_path, fine, "--split", "test")[0] == 0
-    assert _main(bench, monkeypatch, tmp_path, fine, "--split", "test")[0] == 2
-    assert _main(bench, monkeypatch, tmp_path, fine)[0] == 0  # dev, as often as needed
+    assert go("--split", "test") == 0
+    assert go("--split", "test") == 2
+    with pytest.raises(SystemExit):
+        go()  # the folder has a test run
+
+
+# ------------------------------------------------------------------ the photos
+def _photo(size: tuple[int, int] = (1080, 1350), shade: int = 0, kind: str = "JPEG") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, (shade, 0, 0)).save(out, kind)
+    return out.getvalue()
+
+
+def test_every_photo_is_checked_before_the_first_call(
+    bench: ModuleType,
+    cases: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for shade, case in enumerate(cases):
+        (tmp_path / f"{case['id']}.jpg").write_bytes(_photo(shade=shade * 8))
+    assert bench.photo_problems(tmp_path, cases) == []
+    last = tmp_path / f"{cases[-1]['id']}.jpg"  # of test: dev asks for the 30 too
+    good = last.read_bytes()
+    for bad, why in (
+        (None, "missing"),
+        (b"jpeg", "not a readable image"),
+        (good[: len(good) // 2], "not a readable image"),
+        (_photo(kind="PNG"), "it is PNG"),
+        (_photo((500, 900)), "at least 600"),
+        (good + b"\0" * bench.MAX_IMAGE_BYTES, "at most 4500000"),
+        ((tmp_path / f"{cases[0]['id']}.jpg").read_bytes(), "the same photo as"),
+    ):
+        last.unlink(missing_ok=True)
+        if bad is not None:
+            last.write_bytes(bad)
+        assert [why in p for p in bench.photo_problems(tmp_path, cases)] == [True], why
+    monkeypatch.setattr(bench, "run", lambda *a, **k: pytest.fail("it ran"))
+    go = ["--i-have-spend-authorization", "--out", str(tmp_path / "o"), "--images", str(tmp_path)]
+    assert bench.main(go) == 2 and "nothing was sent" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ the second check alone
+def test_the_checkers_set_is_fair_and_its_result_is_counted(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
+    golden = json.loads((EVAL / "revisor.json").read_text("utf-8"))
+    texts = golden["textos"]
+    count = Counter((t["split"], t["inventa"]) for t in texts)
+    assert count == {
+        ("dev", True): 12,
+        ("dev", False): 8,
+        ("test", True): 24,
+        ("test", False): 16,
+    }  # README.md: the rule is written over these
+    assert len({t["texto"] for t in texts}) == len(texts) == 60
+    assert not [t for t in texts if t["texto"].lower() in style_check.SYSTEM.lower()]
+    asked = 0
+
+    def create(**kwargs: Any) -> Any:
+        nonlocal asked
+        asked += 1
+        if asked == 1:
+            raise TimeoutError
+        response = _client({}, []).messages.create(**kwargs)
+        claim = [{"frase": "todo", "dato": ""}]  # it refuses every text
+        response.content = [
+            SimpleNamespace(type="tool_use", name="revisar_textos", id="c", input={"texto": claim})
+        ]
+        return response
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    summary = bench.run_checker(golden, "dev", _purse(bench, tmp_path), tmp_path, client)
+    assert asked == summary["texts"] == 20 and summary["errors"] == 1
+    assert summary["missed"] == [] and len(summary["refused"]) == summary["said"] == 8
+    assert (tmp_path / "revisor-dev.json").is_file()
+    assert float(_purse(bench, tmp_path).spent) == pytest.approx(summary["spent_usd"], abs=1e-6)

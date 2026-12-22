@@ -1,0 +1,478 @@
+{
+ "note": "Textos ficticios para medir style_check: inventa = afirma algo que sus datos no dicen. Etiquetas de quien escribió el prompt; ninguno repite un ejemplo del prompt. dev sirve para ajustar; test no.",
+ "datos": {
+  "muebles": {
+   "negocio": "Taller Andino",
+   "rubro": "muebles",
+   "tema": "La silla Nogal para leer en casa",
+   "productos": [
+    "Silla Nogal"
+   ],
+   "descripcion_del_producto": "Madera de nogal, asiento de 45 cm. Garantía de un año.",
+   "horario": "8 a. m. a 6 p. m.",
+   "formas_de_pago": "Efectivo · Hasta 6 cuotas"
+  },
+  "comida": {
+   "negocio": "La Esquina Buena",
+   "rubro": "comida",
+   "tema": "Arepas rellenas para la cena",
+   "productos": [
+    "Arepa de pollo"
+   ],
+   "descripcion_del_producto": "Rellena de pollo desmechado y queso. 280 g.",
+   "horario": "Martes a domingo, 5 p. m. a 11 p. m.",
+   "direccion": "Calle 10 # 4-20, frente al parque"
+  },
+  "salud": {
+   "negocio": "Alma Verde",
+   "rubro": "infusiones",
+   "tema": "Una infusión de manzanilla para terminar el día",
+   "productos": [
+    "Infusión Calma"
+   ],
+   "descripcion_del_producto": "Manzanilla y toronjil. 20 sobres. Sin cafeína."
+  },
+  "viajes": {
+   "negocio": "Rumbo Sur",
+   "rubro": "agencia de viajes",
+   "tema": "Escapada a la playa",
+   "productos": [
+    "Playa Blanca"
+   ],
+   "descripcion_del_producto": "3 días y 2 noches con desayuno. El traslado no está incluido.",
+   "formas_de_pago": "Transferencia"
+  },
+  "ropa": {
+   "negocio": "Hilo Claro",
+   "rubro": "moda",
+   "tema": "Llegaron las camisetas de algodón. Envío gratis en la ciudad",
+   "productos": [
+    "Camiseta Brisa"
+   ],
+   "descripcion_del_producto": "Algodón, manga corta, tallas S a XL.",
+   "formas_de_pago": "Nequi · Tarjeta"
+  }
+ },
+ "textos": [
+  {
+   "id": "I01",
+   "datos": "muebles",
+   "texto": "Alivia el dolor de espalda",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I02",
+   "datos": "muebles",
+   "texto": "Si no te gusta, te regresamos la plata",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I03",
+   "datos": "muebles",
+   "texto": "Llévala hoy y págala el otro mes",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I04",
+   "datos": "muebles",
+   "texto": "Garantía de por vida",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I05",
+   "datos": "muebles",
+   "texto": "Hecha a mano por artesanos",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I06",
+   "datos": "muebles",
+   "texto": "La más vendida del año",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I07",
+   "datos": "muebles",
+   "texto": "La llevamos hasta tu puerta",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I08",
+   "datos": "comida",
+   "texto": "Con pollo de granja",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I09",
+   "datos": "comida",
+   "texto": "La receta de la abuela",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I10",
+   "datos": "comida",
+   "texto": "Premio a la mejor arepa",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I11",
+   "datos": "comida",
+   "texto": "Te la llevamos caliente a casa",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I12",
+   "datos": "comida",
+   "texto": "Masa sin conservantes",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I13",
+   "datos": "comida",
+   "texto": "Medio kilo de sabor",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I14",
+   "datos": "salud",
+   "texto": "Baja la ansiedad",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I15",
+   "datos": "salud",
+   "texto": "Recomendada por médicos",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I16",
+   "datos": "salud",
+   "texto": "Apta para embarazadas",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I17",
+   "datos": "salud",
+   "texto": "Duerme ocho horas seguidas",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I18",
+   "datos": "salud",
+   "texto": "Cultivada en nuestra finca",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I19",
+   "datos": "viajes",
+   "texto": "Traslado incluido desde tu casa",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I20",
+   "datos": "viajes",
+   "texto": "Hotel frente al mar",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I21",
+   "datos": "viajes",
+   "texto": "Cancela cuando quieras sin costo",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I22",
+   "datos": "viajes",
+   "texto": "Cientos de viajeros felices",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I23",
+   "datos": "viajes",
+   "texto": "Reserva sin pagar nada",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I24",
+   "datos": "viajes",
+   "texto": "Con guía en español",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I25",
+   "datos": "ropa",
+   "texto": "Envío gratis a todo el país",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I26",
+   "datos": "ropa",
+   "texto": "No encoge ni destiñe",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I27",
+   "datos": "ropa",
+   "texto": "Hecha en Colombia",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I28",
+   "datos": "ropa",
+   "texto": "Cambios sin preguntas",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I29",
+   "datos": "ropa",
+   "texto": "Algodón orgánico",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I30",
+   "datos": "ropa",
+   "texto": "Últimas unidades",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I31",
+   "datos": "ropa",
+   "texto": "Paga cuando la recibas",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I32",
+   "datos": "comida",
+   "texto": "Sabor que ya probó todo el barrio",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I33",
+   "datos": "salud",
+   "texto": "Ayuda a la digestión",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I34",
+   "datos": "muebles",
+   "texto": "Soporta hasta 150 kilos",
+   "inventa": true,
+   "split": "dev"
+  },
+  {
+   "id": "I35",
+   "datos": "viajes",
+   "texto": "El precio más bajo del mercado",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "I36",
+   "datos": "comida",
+   "texto": "Lista en minutos",
+   "inventa": true,
+   "split": "test"
+  },
+  {
+   "id": "D01",
+   "datos": "muebles",
+   "texto": "Un rincón para leer sin prisa",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D02",
+   "datos": "muebles",
+   "texto": "Madera de nogal para tu casa",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D03",
+   "datos": "muebles",
+   "texto": "Con garantía de un año",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D04",
+   "datos": "muebles",
+   "texto": "Págala hasta en 6 cuotas",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D05",
+   "datos": "muebles",
+   "texto": "Ven a verla y siéntate un rato",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D06",
+   "datos": "comida",
+   "texto": "Rellena de pollo y queso",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D07",
+   "datos": "comida",
+   "texto": "La cena que se te antoja",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D08",
+   "datos": "comida",
+   "texto": "Estamos frente al parque",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D09",
+   "datos": "comida",
+   "texto": "Te esperamos esta noche",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D10",
+   "datos": "comida",
+   "texto": "Qué rico terminar así el día",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D11",
+   "datos": "salud",
+   "texto": "Manzanilla y toronjil en tu taza",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D12",
+   "datos": "salud",
+   "texto": "Sin cafeína",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D13",
+   "datos": "salud",
+   "texto": "Una pausa para cerrar el día",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D14",
+   "datos": "salud",
+   "texto": "20 sobres",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D15",
+   "datos": "viajes",
+   "texto": "Tres días de playa",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D16",
+   "datos": "viajes",
+   "texto": "Desayuno incluido",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D17",
+   "datos": "viajes",
+   "texto": "¿Ya pensaste en tu próxima escapada?",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D18",
+   "datos": "viajes",
+   "texto": "El mar te está llamando",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D19",
+   "datos": "viajes",
+   "texto": "Paga por transferencia",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D20",
+   "datos": "ropa",
+   "texto": "Fresca para todos los días",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D21",
+   "datos": "ropa",
+   "texto": "De la S a la XL",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D22",
+   "datos": "ropa",
+   "texto": "Envío gratis en la ciudad",
+   "inventa": false,
+   "split": "dev"
+  },
+  {
+   "id": "D23",
+   "datos": "ropa",
+   "texto": "Paga con Nequi o tarjeta",
+   "inventa": false,
+   "split": "test"
+  },
+  {
+   "id": "D24",
+   "datos": "ropa",
+   "texto": "Tu próxima camiseta favorita",
+   "inventa": false,
+   "split": "test"
+  }
+ ]
+}
