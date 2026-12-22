@@ -14,6 +14,7 @@ from uuid import uuid4
 import anthropic
 import httpx2
 import pytest
+from qualify_creative.layer_spec import InfoKind
 
 from qualify_api import claude_tools
 from qualify_api.creative import pipeline
@@ -515,6 +516,35 @@ def test_the_price_goes_only_on_an_image_that_gets_a_layer() -> None:
     assert slots(0, 2) == (2,)
     assert slots(0, 3) == (0,)
     assert slots(3) == ()
+
+
+@pytest.mark.parametrize("kind", ["location", "hours", "payment"])
+@pytest.mark.parametrize(
+    ("fmt", "length", "offered"),
+    [
+        ("1:1", 44, True),
+        ("1:1", 45, False),
+        ("1:1", 61, False),
+        ("4:5", 45, True),
+        ("4:5", 60, True),
+        ("4:5", 61, False),
+    ],
+)
+def test_the_length_limit_of_a_data_block(kind: str, fmt: str, length: int, offered: bool) -> None:
+    value = ("Calle Uno " * 7)[: length - 1] + "x"
+    request = _request(
+        piece_type=layer.BUSINESS_INFO, format=fmt, facts=BusinessFacts(**{kind: value})
+    )
+    tool, _ = _tool_and_text(request)
+    assert (kind in _slide_schema(tool)["info_blocks"]["items"]["enum"]) == offered
+    assert request.facts.value(InfoKind(kind)) == value  # never cut
+
+
+def test_hours_too_long_to_show_still_refuse_another_hour() -> None:
+    hours = "Lun a vie 8 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; sáb 9 a. m. a 1 p. m."
+    request = _request(format="1:1", facts=BusinessFacts(hours=hours))
+    assert request.facts.available(60) == []
+    assert layer.unsupported_claims("Abrimos hasta las 11 p. m.", request)
 
 
 @pytest.mark.parametrize(("fmt", "offered"), [("4:5", True), ("1:1", False)])

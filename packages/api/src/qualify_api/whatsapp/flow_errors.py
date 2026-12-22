@@ -25,11 +25,21 @@ from qualify_api.whatsapp.flow_builder import (
 )
 
 UNKNOWN_MESSAGE: Final = "Algo no cuadró al preparar tu formulario. Escríbenos y lo revisamos"
-_PREFIX: Final = "No pudimos preparar tu formulario: "
+#: The number's token no longer works: only we can connect it again.
+DISCONNECTED_MESSAGE: Final = (
+    "Tu WhatsApp está desconectado y por eso no pudimos preparar tu formulario. "
+    "Escríbenos y lo reconectamos"
+)
+#: How every problem the owner can fix starts; a list of several drops it.
+PREFIX: Final = "No pudimos preparar tu formulario: "
 
 # `{s}` is the step and `{f}` the field, both 1-based. A `FlowSpecError` code absent here is
 # one the owner cannot cause or fix in the editor, so it asks for help.
 _TEMPLATES: Final = {
+    "no_screens": "todavía no tiene pasos. Agrega el primero",
+    "no_fields": "el paso {s} está vacío. Agrega un dato o quita el paso",
+    "product_missing": "falta el dato «Producto». Agrégalo a un paso",
+    "quantity_missing": "falta el dato «Cantidad». Agrégalo a un paso",
     "too_many_screens": "tu formulario tiene demasiados pasos. Une dos pasos",
     "too_many_fields": "el paso {s} tiene demasiados datos. Empieza un paso nuevo o quita uno",
     "too_many_checkboxes": (
@@ -84,7 +94,7 @@ def _problem(code: str | None, screen: int | None, field: int | None) -> FlowPro
     text = template.format(
         s=None if screen is None else screen + 1, f=None if field is None else field + 1
     )
-    return FlowProblem(_PREFIX + text, screen, field)
+    return FlowProblem(PREFIX + text, screen, field)
 
 
 def from_spec_error(error: FlowSpecError) -> FlowProblem:

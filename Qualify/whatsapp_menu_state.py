@@ -554,6 +554,9 @@ class WhatsAppMenuState(rx.State):
     publish_confirm_open: bool = False
     flow_ready: bool = False
     advanced_open: bool = False  # «Más opciones (avanzado)»: the full editor
+    # The address the order-form drawer (m-25379649) was opened from, in «Más opciones»:
+    # coming back to it must not take the owner out of the step they opened it from.
+    _form_from: dict[str, Any] = {}
     catalog: list[CatalogRowVM] = []  # the brand's products, for step 3 (names + prices)
     #: m-24955838 — step 3's «N productos sin categoría» (0 = no line).
     group_notice_count: int = 0
@@ -1589,6 +1592,9 @@ class WhatsAppMenuState(rx.State):
         if wanted and wanted != self.menu.menu_id:
             return
         requested = flow_param(params, "menu", GUIDED_STEPS)
+        from_form = dict(params) == dict(self._form_from)
+        if params.get("flujo") != "formulario" and not from_form:
+            self._form_from = {}
         if requested:
             g = self.guided
             self.guided_step = (
@@ -1605,7 +1611,7 @@ class WhatsAppMenuState(rx.State):
                 )
             )
             self.resume_pending = False
-            self.advanced_open = False
+            self.advanced_open = self.advanced_open and from_form
         elif not params.get("flujo"):
             self.guided_step = 1
         self.guided_direction = step_direction(old, self.guided_step, self.guided_direction)
