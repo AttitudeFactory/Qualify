@@ -10,7 +10,7 @@ import reflex as rx
 from . import catalog_cutout_vm as vm
 from .catalog_cutout_state import CatalogCutoutState as S
 from .catalog_state import CatalogState
-from .ui import callout, drawer, media_thumb, suggestion_card, tone_badge
+from .ui import callout, drawer, media_thumb, skeleton_rows, suggestion_card, tone_badge
 from .ui import tokens as T
 
 #: Behind a cutout: a mid grey, where neither a dark nor a light product vanishes.
@@ -52,8 +52,9 @@ def _pair() -> rx.Component:
                     rx.get_upload_url(S.shown.original_key),
                     has=S.shown.original_key != "",
                     alt=S.original_alt,
-                    on_load=S.original_loaded(S.shown.cutout_id),
-                    key="original-" + S.shown.cutout_id,
+                    on_load=S.original_loaded(S.shot),
+                    on_error=S.image_failed(S.shot),
+                    key="original-" + S.shot,
                     **frame,
                 ),
                 vm.TAB_ORIGINAL,
@@ -65,8 +66,9 @@ def _pair() -> rx.Component:
                     S.shown.cutout_src,
                     has=S.shown.cutout_src != "",
                     alt=S.cutout_alt,
-                    on_load=S.cutout_loaded(S.shown.cutout_id),
-                    key="cutout-" + S.shown.cutout_id,
+                    on_load=S.cutout_loaded(S.shot),
+                    on_error=S.image_failed(S.shot),
+                    key="cutout-" + S.shot,
                     background=_CUTOUT_BG,
                     **frame,
                 ),
@@ -189,6 +191,8 @@ def _body() -> rx.Component:
         rx.cond(S.badge_label != "", _badge()),
         # one live region: «working» turning into «ready» is announced
         rx.box(rx.text(S.body, size="2"), aria_live="polite", width="100%"),
+        rx.cond(S.kind == "loading", skeleton_rows(1, height="12rem")),
+        rx.cond(S.image_broken, callout(vm.IMAGE_FAILED, "warn")),
         rx.cond(S.error != "", callout(S.error, "error")),
         rx.cond(S.kind == "pair", rx.box(_pair(), _close_view(), width="100%")),
         spacing="3",
@@ -204,18 +208,24 @@ def _soft(label: str | rx.Var[str], **props: object) -> rx.Component:
 def _footer() -> rx.Component:
     """One full-width column on a phone, the solid button last."""
     locked = ~S.images_loaded | S.saving
+    # with an image that did not load, only answers that approve and pay nothing are left
+    unlocked_if_broken = locked & ~(S.image_broken & ~S.saving)
     return rx.box(
         rx.match(
             S.kind,
             (
                 "pair",
                 rx.fragment(
-                    _soft(S.soft_label, on_click=S.soft_action(S.shown.cutout_id), disabled=locked),
+                    _soft(
+                        S.soft_label,
+                        on_click=S.soft_action(S.shown.cutout_id),
+                        disabled=unlocked_if_broken,
+                    ),
                     rx.button(
                         S.solid_label,
                         type="button",
                         on_click=S.solid_action(S.shown.cutout_id),
-                        disabled=locked,
+                        disabled=unlocked_if_broken,
                         loading=S.saving,
                         **_BIG,
                     ),
@@ -275,6 +285,14 @@ def _tile_button(label: str, media_id: rx.Var[str], *, request: bool = False) ->
     )
 
 
+def _nothing_worked() -> rx.Component:
+    """Why this photo stays whole, in the owner's words."""
+    return rx.fragment(
+        tone_badge(vm.BADGE_WHOLE, "neutral"),
+        rx.text(vm.NOTHING_WORKED, size="1", color=T.TEXT_MUTED),
+    )
+
+
 def tile_cutout(media_id: rx.Var[str]) -> rx.Component:
     """A photo tile's badge and button."""
     return rx.cond(
@@ -304,11 +322,11 @@ def tile_cutout(media_id: rx.Var[str]) -> rx.Component:
                     tone_badge(vm.BADGE_WHOLE, "neutral"), _tile_button(vm.SEE_AGAIN, media_id)
                 ),
             ),
-            (vm.TILE_NOTHING, tone_badge(vm.BADGE_WHOLE, "neutral")),
+            (vm.TILE_NOTHING, _nothing_worked()),
             (
                 vm.TILE_RETRY,
                 rx.fragment(
-                    tone_badge(vm.BADGE_WHOLE, "neutral"),
+                    _nothing_worked(),
                     _tile_button(vm.REQUEST, media_id, request=True),
                 ),
             ),

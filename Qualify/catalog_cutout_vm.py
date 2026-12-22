@@ -47,8 +47,11 @@ WORKING_SECOND: Final = "Estamos recortando tu foto tal como es. Tarda unos segu
 NOTHING_WORKED: Final = (
     "No pudimos recortar esta foto. Usaremos tu foto completa, con el marco de tu marca."
 )
-GONE: Final = "Ya quitaste esta foto. No hay nada que revisar."
-SAVE_FAILED: Final = "No pudimos guardar tu respuesta. Tócalo de nuevo."
+#: The backend's own words for these two.
+GONE: Final = pc.PhotoGone.message
+SAVE_FAILED: Final = pc.ProductCutoutError.message
+LOAD_FAILED: Final = "Algo falló de nuestro lado. Inténtalo otra vez en un minuto."
+IMAGE_FAILED: Final = "No pudimos cargar la imagen. Puedes seguir y revisarla después."
 _END_TEXT: Final = {
     END_APPROVED: "Listo. Tus próximas publicaciones con este producto pueden usar el recorte.",
     END_WHOLE: "Listo. Usaremos tu foto completa, con el marco de tu marca.",
@@ -205,8 +208,11 @@ def badge_of(photo: CutoutVM, *, ended: str) -> tuple[str, str]:
     return "", "neutral"
 
 
-def button_labels(photo: CutoutVM) -> tuple[str, str]:
-    """(soft, solid) of the decision footer; "" draws no button."""
+def button_labels(photo: CutoutVM, *, broken: bool = False) -> tuple[str, str]:
+    """(soft, solid) of the decision footer; "" draws no button. With an image that did not
+    load (`broken`) nothing is approved or paid: keep the whole photo, or move on."""
+    if broken and photo.state in DECIDE_STATES:
+        return (STOP_USING if photo.state == pc.STATE_APPROVED else USE_WHOLE), NEXT
     if photo.state == pc.STATE_READY:
         return (TRY_OTHER if photo.can_try_other_way else USE_WHOLE), USE
     if photo.state in (pc.STATE_SECOND_READY, pc.STATE_REJECTED):

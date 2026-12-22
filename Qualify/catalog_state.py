@@ -263,6 +263,8 @@ class CatalogState(rx.State):
     _wa_after_save: str = ""
     #: m-25042551: photos whose cutout waits for the owner (`CatalogCutoutState` writes it).
     cutout_review_count: int = 0
+    #: Something of the cutouts is on screen, to take down if the switch goes off.
+    cutouts_on: bool = False
 
     # -- derived ------------------------------------------------------------------------
 
@@ -1091,6 +1093,12 @@ class CatalogState(rx.State):
         self.upload_error = ""
         self._forget_in_use()
         return self._close_nav()
+
+    def reopen_editor(self, product_id: str) -> None:
+        """The editor that closed for a cutout nobody could ask for (the day's cap)."""
+        product = self._find(product_id)
+        if product is not None and not self.selected_id:
+            self._open(product)
 
     def _to_cutout(self, target: str) -> list[rx.event.EventSpec]:
         """Close the editor and open the cutout drawer (never nested): its address goes

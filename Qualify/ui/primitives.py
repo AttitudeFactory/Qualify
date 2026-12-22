@@ -1111,6 +1111,7 @@ class LoadingImg(rx.el.Img):
     `media_thumb` draws it when a screen passes one."""
 
     on_load: rx.EventHandler[rx.event.no_args_event_spec]
+    on_error: rx.EventHandler[rx.event.no_args_event_spec]
 
 
 def media_thumb(

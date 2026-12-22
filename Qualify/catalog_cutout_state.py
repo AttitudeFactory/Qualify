@@ -3,7 +3,13 @@
 The drawer has its own address (`/catalog?recorte=<media_id>`, or `?recortes=1` for the
 queue), so the phone's «atrás» closes it. A decision only counts when it names the cutout
 on screen and both of its images have loaded: a second tap can never decide a photo the
-owner has not seen. While something is being cut, `watch` reads again every few seconds.
+owner has not seen. An image that does not load never lets a cutout be approved; the owner
+keeps the whole photo or moves on.
+
+Every read and write takes time, and the owner may close, open another photo or sign out
+meanwhile: what comes back is applied only to the same business and, for the drawer, the
+same visit (`_current`). While something is being cut, `watch` reads again every few
+seconds.
 Nothing here decides a rule: `catalog_cutout_provider` → `ProductCutoutService`.
 """
 
@@ -23,6 +29,7 @@ from . import catalog_cutout_vm as vm
 from .auth_state import AuthState
 from .catalog_cutout_vm import CutoutVM
 from .creative_provider import acting_user_id, default_brand_id
+from .process_token import PROCESS
 from .tenant import tenant_uuid
 from .ui.steps import settle_step
 
@@ -36,6 +43,10 @@ _HISTORY_BACK = "window.history.back()"
 #: How often, and how long at most, the drawer reads again while something is cut.
 _POLL_S = 3.0
 _POLL_LIMIT = 200
+#: This process: a flag another process wrote (before a deploy) belongs to work that died.
+_PROCESS = PROCESS
+#: The answers that may be given about a cutout the owner could not see.
+_UNSEEN_OK = frozenset({vm.USE_WHOLE, vm.STOP_USING})
 
 
 def _try_other_way(
@@ -74,9 +85,12 @@ class CatalogCutoutState(rx.State):
     tab: str = vm.TAB_ORIGINAL
     zoom_original: bool = False
     zoom_cutout: bool = False
-    #: The cutout id whose two images the browser has loaded.
+    #: Names the pair of images on screen (cutout and mount); they are remounted per value.
+    shot: str = ""
+    #: The `shot` whose original / cutout the browser has loaded, or could not load.
     loaded_original: str = ""
     loaded_cutout: str = ""
+    broken: str = ""
     #: The product whose editor the drawer was opened from ("" = from the list).
     origin_product: str = ""
     #: Where «Crear publicación» goes from the closing screen.
@@ -85,20 +99,39 @@ class CatalogCutoutState(rx.State):
     _photos: list[CutoutVM] = []
     #: Photos sent to the other way from the queue: they come back at its end.
     _deferred: list[str] = []
+    #: Photos skipped with «Seguir» because an image did not load.
+    _skipped: list[str] = []
     _opened_in_app: bool = False
     _watching: bool = False
     _left: bool = False
+    _epoch: int = 0
+    #: Moves with every opening and closing: a read that started before is thrown away.
+    _visit: int = 0
+    #: The process that set `saving` / `_watching`.
+    _process: str = ""
 
     # -- derived ------------------------------------------------------------------------
 
     @rx.var
     def images_loaded(self) -> bool:
-        wanted = self.shown.cutout_id
-        return wanted != "" and self.loaded_original == wanted and self.loaded_cutout == wanted
+        wanted = self.shot
+        return (
+            wanted != ""
+            and self.broken != wanted
+            and self.loaded_original == wanted
+            and self.loaded_cutout == wanted
+        )
+
+    @rx.var
+    def image_broken(self) -> bool:
+        """One of the two cannot be shown: nothing of this cutout may be approved."""
+        if self.ended or self.shown.state not in vm.DECIDE_STATES or not self.shot:
+            return False
+        return self.broken == self.shot or not self.shown.cutout_src or not self.shown.original_key
 
     @rx.var
     def kind(self) -> str:
-        """Which screen: "end", "gone", "working", "nothing" or "pair"."""
+        """Which screen: "end", "loading", "gone", "working", "nothing" or "pair"."""
         if self.ended:
             return "end"
         if self.shown.state in vm.WORKING_STATES:
@@ -107,7 +140,7 @@ class CatalogCutoutState(rx.State):
             return "pair"
         if self.shown.state == "nothing_worked":
             return "nothing"
-        return "gone"
+        return "gone" if self.shown.state == "gone" else "loading"
 
     @rx.var
     def body(self) -> str:
@@ -135,11 +168,11 @@ class CatalogCutoutState(rx.State):
 
     @rx.var
     def soft_label(self) -> str:
-        return vm.button_labels(self.shown)[0]
+        return vm.button_labels(self.shown, broken=self.image_broken)[0]
 
     @rx.var
     def solid_label(self) -> str:
-        return vm.button_labels(self.shown)[1]
+        return vm.button_labels(self.shown, broken=self.image_broken)[1]
 
     @rx.var
     def original_alt(self) -> str:
@@ -171,32 +204,53 @@ class CatalogCutoutState(rx.State):
 
     # -- session and reads ----------------------------------------------------------------
 
+    async def _current(self, tenant_id: UUID, visit: int | None = None) -> bool:
+        """Still the same business signed in and, with `visit`, the same drawer. Called
+        inside `async with self`, after anything that was awaited."""
+        auth = await self.get_state(AuthState)
+        if tenant_uuid(auth.session_tenant_id or "") != tenant_id:
+            return False
+        return visit is None or visit == self._visit
+
     async def _ids(self) -> tuple[UUID, UUID, UUID | None] | None:
-        """(tenant, brand, acting user), or None: no session, no brand or the switch off."""
+        """(tenant, brand, acting user), or None: no session, no brand, the switch off or a
+        read that failed. Never raises."""
         async with self:
             auth = await self.get_state(AuthState)
             session_tenant_id = auth.session_tenant_id
         tenant_id = tenant_uuid(session_tenant_id) if session_tenant_id else None
         if tenant_id is None or not provider.enabled(tenant_id):
+            from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
+
             async with self:
                 self._clear()
+                catalog = await self.get_state(CatalogState)
+                catalog.cutout_review_count = 0
+                catalog.cutouts_on = False
             return None
-        brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
-        if brand_id is None:
+        try:
+            brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
+            if brand_id is None:
+                return None
+            user_id = await asyncio.to_thread(acting_user_id, tenant_id)
+        except Exception as exc:  # noqa: BLE001 — the caller says so to the owner
+            logger.warning("cutout session read failed: %s", type(exc).__name__)
             return None
-        user_id = await asyncio.to_thread(acting_user_id, tenant_id)
         async with self:
+            if not await self._current(tenant_id):
+                return None
             self.on = True
         return tenant_id, brand_id, user_id
 
     def _clear(self) -> None:
         """The switch is off: nothing stays on screen."""
+        self._visit += 1
         self.on = self.open = self.saving = False
         self.tiles = {}
         self.review_count = self.working_total = 0
         self.review_product_ids, self.working_product_ids = [], []
         self.slow_product_ids, self.create_warn_ids = [], []
-        self.shown = CutoutVM()
+        self.shown, self.shot = CutoutVM(), ""
         self._photos = []
 
     def apply(self, photos: tuple[CutoutVM, ...]) -> None:
@@ -214,7 +268,8 @@ class CatalogCutoutState(rx.State):
         self.create_warn_ids = sorted({p.product_id for p in waiting if p.is_primary})
 
     async def _reload(self, tenant_id: UUID, brand_id: UUID) -> bool:
-        """Read again and tell Galería's counter; False when it could not be read."""
+        """Read again and tell Galería's counter; False when it could not be read or the
+        session changed meanwhile."""
         try:
             photos = await asyncio.to_thread(provider.list_cutouts, tenant_id, brand_id)
         except Exception as exc:  # noqa: BLE001 — badges never break the screen
@@ -223,9 +278,12 @@ class CatalogCutoutState(rx.State):
         from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
 
         async with self:
+            if not await self._current(tenant_id):
+                return False
             self.apply(photos)
             catalog = await self.get_state(CatalogState)
             catalog.cutout_review_count = self.review_count
+            catalog.cutouts_on = True
         return True
 
     @rx.event(background=True)
@@ -257,10 +315,11 @@ class CatalogCutoutState(rx.State):
         )
 
     def _close(self) -> None:
+        self._visit += 1
         self.open = self.queue_mode = self.saving = self.close_up = False
-        self.shown = CutoutVM()
+        self.shown, self.shot = CutoutVM(), ""
         self.ended = self.error = self.origin_product = ""
-        self._deferred = []
+        self._deferred, self._skipped = [], []
 
     def _leave(self) -> list[rx.event.EventSpec]:
         """Close and take the parameter off the address: back through the entry we pushed
@@ -274,34 +333,59 @@ class CatalogCutoutState(rx.State):
             return [rx.call_script(_HISTORY_BACK)]
         return [rx.redirect(vm.cutout_href(self._query()), replace=True)]
 
+    def _renew(self) -> None:
+        """New images on screen: they are mounted again and must load again."""
+        self._epoch += 1
+        self.loaded_original = self.loaded_cutout = self.broken = ""
+        self.shot = f"{self.shown.cutout_id}:{self._epoch}" if self.shown.cutout_id else ""
+
     def _show(self, photo: CutoutVM) -> None:
         """Put `photo` on screen. A different cutout starts with nothing loaded."""
-        if photo.cutout_id != self.shown.cutout_id:
-            self.loaded_original = self.loaded_cutout = ""
-            self.close_up = self.zoom_original = self.zoom_cutout = False
-            self.tab = vm.TAB_ORIGINAL
+        other = photo.cutout_id != self.shown.cutout_id
         self.shown = photo
         self.create_product_id = "" if self.queue_mode else photo.product_id
+        if other:
+            self.close_up = self.zoom_original = self.zoom_cutout = False
+            self.tab = vm.TAB_ORIGINAL
+            self._renew()
 
     def _start(self, *, queue: bool, origin: str = "") -> None:
         self._close()
         self.open = True
         self._left = False
+        self._process = _PROCESS
         self.queue_mode = queue
         self.origin_product = origin
-        self.loaded_original = self.loaded_cutout = ""
 
-    async def _next_in_queue(self, tenant_id: UUID, brand_id: UUID) -> None:
+    async def _load_failed(self, tenant_id: UUID, visit: int) -> list[rx.event.EventSpec]:
+        """A read failed with the drawer waiting for it: out, with a word why."""
+        async with self:
+            if not await self._current(tenant_id, visit):
+                return []
+            events = self._leave() if self.open else []
+        return [*events, rx.toast.error(vm.LOAD_FAILED, duration=_TOAST_MS)]
+
+    async def _next_in_queue(
+        self, tenant_id: UUID, brand_id: UUID, visit: int
+    ) -> list[rx.event.EventSpec]:
         """The next photo to review, or the closing screen."""
         while True:
             async with self:
-                waiting = vm.to_review(self._photos, self._deferred)
+                if not await self._current(tenant_id, visit):
+                    return []
+                waiting = [
+                    p
+                    for p in vm.to_review(self._photos, self._deferred)
+                    if p.media_id not in self._skipped
+                ]
                 self.remaining = len(waiting)
                 if not waiting:
-                    self.shown = CutoutVM()
+                    if self._skipped:  # no closing sentence is true: they are still pending
+                        return self._leave()
+                    self.shown, self.shot = CutoutVM(), ""
                     self.create_product_id = ""
                     self.ended = vm.END_QUEUE_WAITING if self.working_total else vm.END_QUEUE_DONE
-                    return
+                    return []
                 first = waiting[0].media_id
             try:
                 photo = await asyncio.to_thread(provider.read_cutout, tenant_id, brand_id, first)
@@ -309,13 +393,23 @@ class CatalogCutoutState(rx.State):
                 async with self:
                     self._photos = [p for p in self._photos if p.media_id != first]
                 continue
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("cutout read failed: %s", type(exc).__name__)
+                return await self._load_failed(tenant_id, visit)
             async with self:
-                self.ended = ""
-                self._show(photo)
-            return
+                if await self._current(tenant_id, visit):
+                    self.ended = ""
+                    self._show(photo)
+            return []
+
+    async def _ticket(self) -> int:
+        """A new intention to open the drawer: it replaces the ones still reading."""
+        async with self:
+            self._visit += 1
+            return self._visit
 
     async def _open_one(
-        self, tenant_id: UUID, brand_id: UUID, media_id: str, origin: str
+        self, tenant_id: UUID, brand_id: UUID, media_id: str, origin: str, visit: int
     ) -> list[rx.event.EventSpec]:
         try:
             photo = await asyncio.to_thread(provider.read_cutout, tenant_id, brand_id, media_id)
@@ -323,8 +417,10 @@ class CatalogCutoutState(rx.State):
             photo = CutoutVM(media_id=media_id, state="gone")
         except Exception as exc:  # noqa: BLE001
             logger.warning("cutout open failed: %s", type(exc).__name__)
-            return [rx.toast.error(vm.SAVE_FAILED, duration=_TOAST_MS)]
+            return await self._load_failed(tenant_id, visit)
         async with self:
+            if not await self._current(tenant_id, visit):
+                return []
             if photo.state == "none":  # nothing was ever cut: there is nothing to open
                 return self._leave()
             self._start(queue=False, origin=origin)
@@ -334,82 +430,145 @@ class CatalogCutoutState(rx.State):
         events = [pushed] if pushed is not None else []
         return [*events, CatalogCutoutState.watch] if working else events
 
-    async def _open_queue(self, tenant_id: UUID, brand_id: UUID) -> list[rx.event.EventSpec]:
+    async def _open_queue(
+        self, tenant_id: UUID, brand_id: UUID, visit: int
+    ) -> list[rx.event.EventSpec]:
         async with self:
+            if not await self._current(tenant_id, visit):
+                return []
             self._start(queue=True)
             self.queue_total = len(vm.to_review(self._photos))
-        await self._next_in_queue(tenant_id, brand_id)
+            visit = self._visit
+        events = await self._next_in_queue(tenant_id, brand_id, visit)
         async with self:
+            if not await self._current(tenant_id, visit):
+                return events
             pushed = self._push()
-        return [pushed] if pushed is not None else []
+        return events if pushed is None else [*events, pushed]
 
     @rx.event(background=True)
     async def open_one(self, media_id: str, origin: str = "") -> AsyncIterator[Any]:
+        visit = await self._ticket()
         ids = await self._ids()
         if ids is None:
             return
         await self._reload(ids[0], ids[1])
-        for event in await self._open_one(ids[0], ids[1], str(media_id), str(origin)):
+        for event in await self._open_one(ids[0], ids[1], str(media_id), str(origin), visit):
             yield event
+
+    async def _back_to_editor(self, tenant_id: UUID, product_id: str) -> None:
+        """The cutout was not asked for: the editor it was asked from comes back."""
+        from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
+
+        async with self:
+            if not product_id or not await self._current(tenant_id):
+                return
+            catalog = await self.get_state(CatalogState)
+            catalog.reopen_editor(product_id)
 
     @rx.event(background=True)
     async def request_one(self, media_id: str, origin: str = "") -> AsyncIterator[Any]:
         """«Recortar esta foto»: ask for it, then show it being cut."""
+        visit = await self._ticket()
         ids = await self._ids()
         if ids is None:
             return
         tenant_id, brand_id, user_id = ids
+        refused = ""
         try:
             await asyncio.to_thread(
                 provider.request_cutout, tenant_id, brand_id, user_id, str(media_id)
             )
         except provider.ProductCutoutError as exc:  # the day's cap, the photo gone
-            yield rx.toast.error(exc.message, duration=_TOAST_MS)
-            return
+            refused = exc.message
         except Exception as exc:  # noqa: BLE001
             logger.error("cutout request failed: %s", type(exc).__name__)
-            yield rx.toast.error(vm.SAVE_FAILED, duration=_TOAST_MS)
+            refused = vm.SAVE_FAILED
+        if refused:
+            await self._back_to_editor(tenant_id, str(origin))
+            yield rx.toast.error(refused, duration=_TOAST_MS)
             return
         await self._reload(tenant_id, brand_id)
-        for event in await self._open_one(tenant_id, brand_id, str(media_id), str(origin)):
+        events = await self._open_one(tenant_id, brand_id, str(media_id), str(origin), visit)
+        if CatalogCutoutState.watch not in events:  # closed meanwhile: it is still being cut
+            events = [*events, CatalogCutoutState.watch]
+        for event in events:
             yield event
 
     @rx.event(background=True)
     async def open_queue(self) -> AsyncIterator[Any]:
+        visit = await self._ticket()
         ids = await self._ids()
-        if ids is None or not await self._reload(ids[0], ids[1]):
+        if ids is None:
             return
-        for event in await self._open_queue(ids[0], ids[1]):
+        if not await self._reload(ids[0], ids[1]):
+            for event in await self._load_failed(ids[0], visit):
+                yield event
+            return
+        for event in await self._open_queue(ids[0], ids[1], visit):
             yield event
 
     @rx.event(background=True)
     async def sync_url(self) -> AsyncIterator[Any]:
         """Galería's mount and the browser's back/forward: the address leads. With the
-        switch off the parameters are ignored."""
+        switch off the parameters are ignored. An open drawer that stays is read again:
+        after a reload nothing of it has loaded and its preview address may have expired."""
         async with self:
             params = self._query()
             media_id = str(params.get(vm.ONE_PARAM, "") or "")
             queue = not media_id and bool(params.get(vm.QUEUE_PARAM))
             self._left = False
+            if self._process != _PROCESS:
+                self.saving = self._watching = False
+                self._process = _PROCESS
             if not media_id and not queue:
                 if self.open:
                     self._opened_in_app = False
                     self._close()
+                else:
+                    self._visit += 1  # «atrás» while it was still reading
                 return
-            if self.open and (
+            same = self.open and (
                 (queue and self.queue_mode)
                 or (not self.queue_mode and self.shown.media_id == media_id)
-            ):
-                return
+            )
+            if same:
+                if self.saving or self.ended or not self.shown.media_id:
+                    return
+                self.loaded_original = self.loaded_cutout = ""  # locked until read again
+                shown_media = self.shown.media_id
+            visit = self._visit if same else self._visit + 1
+            self._visit = visit
         ids = await self._ids()
         if ids is None or not await self._reload(ids[0], ids[1]):
             return
-        if queue:
-            events = await self._open_queue(ids[0], ids[1])
+        if same:
+            events = await self._reread(ids[0], ids[1], shown_media, visit)
+        elif queue:
+            events = await self._open_queue(ids[0], ids[1], visit)
         else:
-            events = await self._open_one(ids[0], ids[1], media_id, "")
+            events = await self._open_one(ids[0], ids[1], media_id, "", visit)
         for event in events:
             yield event
+
+    async def _reread(
+        self, tenant_id: UUID, brand_id: UUID, media_id: str, visit: int
+    ) -> list[rx.event.EventSpec]:
+        try:
+            photo = await asyncio.to_thread(provider.read_cutout, tenant_id, brand_id, media_id)
+        except provider.PhotoGone:
+            photo = CutoutVM(media_id=media_id, state="gone")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("cutout read failed: %s", type(exc).__name__)
+            return await self._load_failed(tenant_id, visit)
+        async with self:
+            if not await self._current(tenant_id, visit):
+                return []
+            other = photo.cutout_id != self.shown.cutout_id
+            self._show(photo)
+            if not other:
+                self._renew()
+        return [CatalogCutoutState.watch] if photo.state in vm.WORKING_STATES else []
 
     @rx.event
     def page_left(self) -> None:
@@ -432,12 +591,16 @@ class CatalogCutoutState(rx.State):
     # -- the two images -------------------------------------------------------------------
 
     @rx.event
-    def original_loaded(self, cutout_id: str) -> None:
-        self.loaded_original = str(cutout_id)
+    def original_loaded(self, shot: str) -> None:
+        self.loaded_original = str(shot)
 
     @rx.event
-    def cutout_loaded(self, cutout_id: str) -> None:
-        self.loaded_cutout = str(cutout_id)
+    def cutout_loaded(self, shot: str) -> None:
+        self.loaded_cutout = str(shot)
+
+    @rx.event
+    def image_failed(self, shot: str) -> None:
+        self.broken = str(shot)
 
     @rx.event
     def show_close(self, tab: str) -> None:
@@ -466,7 +629,7 @@ class CatalogCutoutState(rx.State):
         """«Probar de otra forma», «Usar mi foto completa» or «Dejar de usarlo»."""
         async with self:
             state = self.shown.state
-            label = vm.button_labels(self.shown)[0]
+            label = vm.button_labels(self.shown, broken=self.image_broken)[0]
         call: Callable[..., CutoutVM] | None
         if label == vm.TRY_OTHER:
             call = _try_other_way
@@ -482,38 +645,48 @@ class CatalogCutoutState(rx.State):
 
     @rx.event(background=True)
     async def solid_action(self, cutout_id: str) -> AsyncIterator[Any]:
-        """«Usar este recorte» (or «Seguir usándolo», which changes nothing)."""
+        """«Usar este recorte»; «Seguir usándolo» and «Seguir» change nothing."""
         async with self:
-            label = vm.button_labels(self.shown)[1]
-        if label == vm.KEEP_USING:
+            label = vm.button_labels(self.shown, broken=self.image_broken)[1]
+            if cutout_id != self.shown.cutout_id:
+                return
+            if label == vm.NEXT:  # an image did not load: it stays pending
+                self._skipped = [*self._skipped, self.shown.media_id]
+        if label == vm.NEXT:
+            async for event in self._move_on():
+                yield event
+        elif label == vm.KEEP_USING:
             async with self:
-                events = self._leave() if cutout_id == self.shown.cutout_id else []
+                events = self._leave()
             for event in events:
                 yield event
-            return
-        if label != vm.USE:
-            return
-        async for event in self._decide(cutout_id, label, provider.approve):
-            yield event
+        elif label == vm.USE:
+            async for event in self._decide(cutout_id, label, provider.approve):
+                yield event
 
     async def _decide(
         self, cutout_id: str, label: str, call: Callable[..., CutoutVM] | None
     ) -> AsyncIterator[Any]:
         """One answer about the cutout on screen, saved, then the next screen."""
         async with self:
+            seen = self.images_loaded or (self.image_broken and label in _UNSEEN_OK)
             if (
                 not self.open
                 or self.saving
                 or self.ended
                 or not cutout_id
                 or cutout_id != self.shown.cutout_id
-                or not self.images_loaded
+                or not seen
             ):
                 return
             self.saving, self.error = True, ""
-            media_id = self.shown.media_id
+            self._process = _PROCESS
+            media_id, visit = self.shown.media_id, self._visit
         ids = await self._ids()
         if ids is None:
+            async with self:
+                if self.open and self._visit == visit:
+                    self.saving, self.error = False, vm.SAVE_FAILED
             return
         tenant_id, brand_id, user_id = ids
         result: CutoutVM | None = None
@@ -528,28 +701,39 @@ class CatalogCutoutState(rx.State):
             except Exception as exc:  # noqa: BLE001 — never stuck saving
                 logger.error("cutout decision failed: %s", type(exc).__name__)
                 error = vm.SAVE_FAILED
-        if error:
-            async with self:
-                self.saving, self.error = False, error
-            return
-        await self._reload(tenant_id, brand_id)
-        watch = False
+        if not error:
+            await self._reload(tenant_id, brand_id)
+        watch, queue, stale = False, False, False
         async with self:
-            self.saving = False
-            queue = self.queue_mode
-            if gone:
-                self.shown = replace(self.shown, state="gone", cutout_id="")
-            elif queue:
-                if label == vm.TRY_OTHER:
-                    self._deferred = [*self._deferred, media_id]
-                    watch = True
-            elif label == vm.TRY_OTHER and result is not None:
-                self._show(result)
-                watch = True
+            if not await self._current(tenant_id):
+                return
+            if self._visit != visit:  # another drawer, or none: nothing of it changes
+                stale = True
+            elif error:
+                self.saving, self.error = False, error
+                return
             else:
-                self.ended = vm.END_APPROVED if label == vm.USE else vm.END_WHOLE
+                self.saving = False
+                queue = self.queue_mode
+                if gone:
+                    self.shown = replace(self.shown, state="gone", cutout_id="")
+                    self.shot = ""
+                elif queue:
+                    if label == vm.TRY_OTHER:
+                        self._deferred = [*self._deferred, media_id]
+                        watch = True
+                elif label == vm.TRY_OTHER and result is not None:
+                    self._show(result)
+                    watch = True
+                else:
+                    self.ended = vm.END_APPROVED if label == vm.USE else vm.END_WHOLE
+        if stale:
+            if error:  # the owner left believing it was saved
+                yield rx.toast.error(vm.SAVE_FAILED, duration=_TOAST_MS)
+            return
         if queue and not gone:
-            await self._next_in_queue(tenant_id, brand_id)
+            for event in await self._next_in_queue(tenant_id, brand_id, visit):
+                yield event
         yield settle_step("drawer")
         if watch:
             yield CatalogCutoutState.watch
@@ -557,24 +741,30 @@ class CatalogCutoutState(rx.State):
     @rx.event(background=True)
     async def move_on(self) -> AsyncIterator[Any]:
         """«Entendido» (nothing worked) and «Seguir» (the photo was removed)."""
+        async for event in self._move_on():
+            yield event
+
+    async def _move_on(self) -> AsyncIterator[Any]:
         async with self:
             if not self.open or self.saving:
                 return
-            media_id = self.shown.media_id
-            queue = self.queue_mode
-        ids = await self._ids()
-        if ids is None:
-            return
+            media_id, queue, visit = self.shown.media_id, self.queue_mode, self._visit
+            events = [] if queue else self._leave()
         if not queue:
-            async with self:
-                events = self._leave()
             for event in events:
                 yield event
             return
+        ids = await self._ids()
+        if ids is None:
+            return
         await self._reload(ids[0], ids[1])
         async with self:
-            self._photos = [p for p in self._photos if p.media_id != media_id]
-        await self._next_in_queue(ids[0], ids[1])
+            if not await self._current(ids[0], visit):
+                return
+            if media_id not in self._skipped:
+                self._photos = [p for p in self._photos if p.media_id != media_id]
+        for event in await self._next_in_queue(ids[0], ids[1], visit):
+            yield event
         yield settle_step("drawer")
 
     # -- while something is being cut -----------------------------------------------------
@@ -594,9 +784,10 @@ class CatalogCutoutState(rx.State):
     async def watch(self) -> None:
         """Read again every few seconds while a photo is being cut. One loop at a time."""
         async with self:
-            if self._watching:
+            if self._watching and self._process == _PROCESS:
                 return
             self._watching = True
+            self._process = _PROCESS
             self._left = False
         try:
             ids = await self._ids()
@@ -606,6 +797,7 @@ class CatalogCutoutState(rx.State):
             from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
 
             for _ in range(_POLL_LIMIT):
+                # False too when another business (or nobody) is signed in by now
                 if not await self._reload(tenant_id, brand_id):
                     return
                 await self._follow_shown(tenant_id, brand_id)
@@ -621,7 +813,7 @@ class CatalogCutoutState(rx.State):
         async with self:
             if not self.open or self.ended or self.shown.state not in vm.WORKING_STATES:
                 return
-            media_id = self.shown.media_id
+            media_id, visit = self.shown.media_id, self._visit
         try:
             photo = await asyncio.to_thread(provider.read_cutout, tenant_id, brand_id, media_id)
         except provider.PhotoGone:
@@ -630,15 +822,20 @@ class CatalogCutoutState(rx.State):
             logger.warning("cutout follow failed: %s", type(exc).__name__)
             return
         async with self:
-            if self.open and self.shown.media_id == media_id:
+            if await self._current(tenant_id, visit):
                 self._show(photo)
 
 
 async def sync_after_catalog_change(catalog: CatalogState, tenant_id: UUID, brand_id: UUID) -> bool:
     """Called by `CatalogState` after it reads the products (a background handler of its):
-    badges and counts follow; with the switch off nothing is read or touched. Never
-    fatal. True while some photo is being cut."""
+    badges and counts follow. With the switch off nothing is read, and what an open
+    session still shows is taken down. Never fatal. True while some photo is being cut."""
     if not provider.enabled(tenant_id):
+        if catalog.cutouts_on:
+            async with catalog:
+                (await catalog.get_state(CatalogCutoutState))._clear()
+                catalog.cutout_review_count = 0
+                catalog.cutouts_on = False
         return False
     try:
         photos = await asyncio.to_thread(provider.list_cutouts, tenant_id, brand_id)
@@ -646,7 +843,11 @@ async def sync_after_catalog_change(catalog: CatalogState, tenant_id: UUID, bran
         logger.warning("cutouts read failed: %s", type(exc).__name__)
         return False
     async with catalog:
+        auth = await catalog.get_state(AuthState)
+        if tenant_uuid(auth.session_tenant_id or "") != tenant_id:
+            return False
         state = await catalog.get_state(CatalogCutoutState)
         state.apply(photos)
         catalog.cutout_review_count = state.review_count
+        catalog.cutouts_on = True
         return state.working_total > 0
