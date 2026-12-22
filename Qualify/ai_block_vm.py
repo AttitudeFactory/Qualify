@@ -2047,7 +2047,7 @@ def slide_notice(start: float, end: float) -> str:
 
 
 #: The panel's buttons that move one end: (edge, +1 plays more / -1 plays less).
-_TRIM_NUDGE_ENDS: Final[Mapping[str, tuple[str, int]]] = {
+TRIM_NUDGE_ENDS: Final[Mapping[str, tuple[str, int]]] = {
     "start_less": ("start", 1),  # «Empieza − ½ s»: it begins earlier, so it plays more
     "start_more": ("start", -1),
     "end_less": ("end", -1),
@@ -2065,9 +2065,9 @@ def trim_nudge(
         return trim_slide(start, end, made, -TRIM_STEP)
     if action == "slide_forward":
         return trim_slide(start, end, made, TRIM_STEP)
-    if action not in _TRIM_NUDGE_ENDS:
+    if action not in TRIM_NUDGE_ENDS:
         return start, end
-    edge, sign = _TRIM_NUDGE_ENDS[action]
+    edge, sign = TRIM_NUDGE_ENDS[action]
     length = min(half(end - start + sign * TRIM_STEP), room)
     return trim_with_length(start, end, made, edge, length)
 

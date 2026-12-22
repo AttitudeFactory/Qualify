@@ -8803,23 +8803,18 @@ class CreativeState(rx.State):
         trim = self._clip_ai_trim(block)
         if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
             return
-        start, end, _made = trim
-        step = ai_block_vm.TRIM_STEP
+        start, end, made = trim
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
         self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         self._clip_ai_trim_before.pop(block, None)
-        if action == "slide_back":
-            self._clip_ai_slide(block, start - step)
-        elif action == "slide_forward":
-            self._clip_ai_slide(block, start + step)
-        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
-            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
-        elif action == "start_more":
-            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
-        elif action == "end_less":
-            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
-        elif action == "end_more":
-            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+        new_start, new_end = ai_block_vm.trim_nudge(
+            start, end, made, self._clip_ai_trim_room(end - start), action
+        )
+        if action in ai_block_vm.TRIM_NUDGE_ENDS:
+            edge = ai_block_vm.TRIM_NUDGE_ENDS[action][0]
+            self._clip_ai_set_trim(block, edge, new_end - new_start, side=edge)
+        else:
+            self._clip_ai_slide(block, new_start)
 
     def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
         """The chosen created part's trim panel in strings ({} = none): «Qué parte del video

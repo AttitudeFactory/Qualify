@@ -45,7 +45,8 @@ def test_all_the_parts_go_in_one_call(monkeypatch: pytest.MonkeyPatch) -> None:
     ("error", "code"),
     [
         (ClipAiPartsRefused("clip_moved", "se movió"), provider.TRIM_MOVED),
-        (ClipAiPartsRefused("clip_busy", "ocupado"), provider.TRIM_OTHER),
+        (ClipAiPartsRefused("clip_busy", "ocupado"), provider.TRIM_BUSY),
+        (ClipAiPartsRefused("trim_step", "paso"), provider.TRIM_OTHER),
     ],
 )
 def test_a_refusal_keeps_the_servers_words(

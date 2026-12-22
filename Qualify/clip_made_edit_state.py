@@ -22,6 +22,7 @@ from . import ai_block_vm, clip_editor_vm
 from .auth_state import AuthState
 from .connections_provider import acting_user_id
 from .creative_provider import (
+    TRIM_BUSY,
     TRIM_MOVED,
     TRIM_OTHER,
     TRIMS_UNSAVED_TEXT,
@@ -46,6 +47,9 @@ PART_NAME: Final = "Parte con IA {n}"
 
 EDIT_BUTTON_ID: Final = "q-made-trim-open"
 TITLE_ID: Final = "q-made-trim-title"
+ERROR_ID: Final = "q-made-trim-error"
+#: The detail's own title: it stays on screen while the piece is read again.
+DETAIL_TITLE_ID: Final = "q-draft-detail-title"
 
 
 def focus_script(element_id: str) -> str:
@@ -128,6 +132,10 @@ class ClipMadeEditState(rx.State):
     #: The part whose panel is open ("" = none): one at a time.
     open_part: str = ""
     parts: list[dict[str, Any]] = []
+    #: Grows each time the screen starts over: a save from before never lands on it.
+    _generation: int = 0
+    #: The pieces with a save in flight (kept across the screen's resets).
+    _in_flight: list[str] = []
 
     @rx.var
     def has_parts(self) -> bool:
@@ -170,9 +178,10 @@ class ClipMadeEditState(rx.State):
         return next((p for p in self.parts if p["id"] == self.open_part), None)
 
     def _reset_screen(self, draft_id: str = "") -> None:
+        self._generation += 1
         self.draft_id = draft_id
         self.editing = False
-        self.saving = False
+        self.saving = draft_id in self._in_flight
         self.error = ""
         self.open_part = ""
         self.parts = []
@@ -250,7 +259,8 @@ class ClipMadeEditState(rx.State):
         """Keep every changed part with ONE call. Refused: the reason by the button and the
         choices stay. The Clip moved meanwhile: its parts and the detail are read again."""
         async with self:
-            if self.saving or not self.editing or not _switches_on():
+            busy = self.saving or self.draft_id in self._in_flight
+            if busy or not self.editing or not _switches_on():
                 return
             creative = await self.get_state(CreativeState)
             if creative.edit_mode:  # reading the piece again would lose what he typed
@@ -267,6 +277,8 @@ class ClipMadeEditState(rx.State):
                 return
             self.saving = True
             self.error = ""
+            self._in_flight = [*self._in_flight, piece]
+            generation = self._generation
         try:
             try:
                 user_id = await asyncio.to_thread(acting_user_id, tenant_id)
@@ -288,10 +300,10 @@ class ClipMadeEditState(rx.State):
                     logger.warning("ai parts not read again (%s)", type(exc).__name__)
             gone = False
             async with self:
-                if self.draft_id != piece:
-                    here = False  # another piece is on screen now
-                else:
-                    here = True
+                same_piece = self.draft_id == piece
+                # not when another piece is on screen, or this one was opened again
+                here = same_piece and self._generation == generation
+                if here:
                     if not outcome.text:
                         self.parts = [
                             {**p, "served_start": p["start"], "served_end": p["end"]}
@@ -301,6 +313,9 @@ class ClipMadeEditState(rx.State):
                         self.open_part = ""
                     else:
                         self.error = outcome.text
+                        if outcome.code == TRIM_BUSY:  # nothing to trim as it is now
+                            self.editing = False
+                            self.open_part = ""
                     if reads is not None:
                         self.parts = _keeping_choices(_entries(reads), self.parts)
                         gone = not self.parts
@@ -311,15 +326,22 @@ class ClipMadeEditState(rx.State):
                             self.open_part = str(self.parts[0]["id"])
         finally:
             async with self:
+                self._in_flight = [p for p in self._in_flight if p != piece]
                 if self.draft_id == piece:
                     self.saving = False
         if not outcome.text:
-            if here:
+            if here:  # the detail is replaced while it is read: the focus waits on its title
+                yield rx.call_script(focus_script(DETAIL_TITLE_ID))
+            if same_piece:
                 yield CreativeState.load_draft  # «armando», and the poll starts
             yield PendingState.refresh_now
-        elif here and outcome.code == TRIM_MOVED:
-            if gone:
-                yield rx.toast.warning(outcome.text)
-                yield CreativeState.load_draft
-            else:
+        elif not here:
+            return
+        elif outcome.code == TRIM_BUSY or (outcome.code == TRIM_MOVED and gone):
+            yield rx.toast.warning(outcome.text)
+            yield rx.call_script(focus_script(DETAIL_TITLE_ID))
+            yield CreativeState.load_draft
+        else:
+            if outcome.code == TRIM_MOVED:
                 yield CreativeState.view_version("")
+            yield rx.call_script(focus_script(ERROR_ID))

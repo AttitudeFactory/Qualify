@@ -3828,12 +3828,15 @@ def draft_detail_index() -> rx.Component:
     """«Revisar publicación» (`/drafts/<id>`): a single piece's review, or — for a video
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
     creating it."""
+    from .clip_made_edit_state import DETAIL_TITLE_ID  # noqa: PLC0415
+
     return app_shell(
         page_header(
             "Revisar publicación",
             "Tú decides qué sale con el nombre de tu marca.",
             rx.cond(_assist_shown(), assistant_toggle(count="1")),
             kicker=ficha_back_link(),
+            title_id=DETAIL_TITLE_ID,
         ),
         _padded(
             rx.hstack(

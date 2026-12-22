@@ -202,7 +202,7 @@ def test_several_changed_parts_are_one_call_with_only_those(world: _World) -> No
     events = _save(state)
     assert world.trims == [(_TENANT, _USER, _CLIP, [(UUID(_A), 0.0, 4.5), (UUID(_C), 0.5, 5.0)])]
     assert not state.editing and not state.saving
-    assert _names(events) == [
+    assert _names(events[1:]) == [  # the focus first (its own test)
         CreativeState.load_draft.fn.__qualname__,
         PendingState.refresh_now.fn.__qualname__,
     ]
@@ -257,7 +257,7 @@ def test_a_refusal_keeps_what_he_chose(world: _World, outcome: TrimOutcome) -> N
     world.outcome = outcome
     state = _editing()
     _nudge(state, _A, "end_less")
-    assert _save(state) == []
+    assert len(_save(state)) == 1  # the focus on the reason
     assert state.editing and not state.saving
     assert state.error == outcome.text
     assert _stretches(state)[0] == (0.0, 4.5)
@@ -271,9 +271,8 @@ def test_a_clip_that_moved_is_read_again_keeping_what_he_chose(world: _World) ->
     assert len(world.read_calls) == 2
     assert state.editing and state.error == "Cambió."
     assert _stretches(state) == [(0.0, 4.5), (0.0, 5.0), (0.0, 5.0)]
-    assert [e.handler.fn.__qualname__ for e in events] == [
-        CreativeState.view_version.fn.__qualname__
-    ]
+    assert events[0].handler.fn.__qualname__ == CreativeState.view_version.fn.__qualname__
+    assert made.ERROR_ID in str(events[1])
 
 
 def test_a_clip_that_moved_with_nothing_left_reloads_and_says_so(world: _World) -> None:
@@ -284,7 +283,7 @@ def test_a_clip_that_moved_with_nothing_left_reloads_and_says_so(world: _World) 
     events = _save(state)
     assert not state.editing and not state.has_parts
     assert "Cambió." in str(events[0])
-    assert _names(events[1:]) == [CreativeState.load_draft.fn.__qualname__]
+    assert _names(events[2:]) == [CreativeState.load_draft.fn.__qualname__]
 
 
 def test_with_the_text_being_edited_it_does_not_save(world: _World) -> None:
@@ -312,6 +311,69 @@ def test_a_save_that_answers_after_he_left_touches_nothing(world: _World) -> Non
     events = _save(state)
     assert _names(events) == [PendingState.refresh_now.fn.__qualname__]
     assert state.draft_id == "" and not state.has_parts
+
+
+def _back_to_the_same_piece(state: ClipMadeEditState, seen: list[Any]) -> None:
+    """He leaves and opens the piece again while the save is in flight, then tries to save."""
+    ClipMadeEditState.leave.fn(state)
+    asyncio.run(ClipMadeEditState.load_for.fn(state, str(_CLIP)))
+    ClipMadeEditState.open_edit.fn(state)
+    _nudge(state, _B, "end_less")
+    seen.append((state.saving, _save(state)))
+
+
+@pytest.mark.parametrize(
+    "outcome", [TrimOutcome(), TrimOutcome("No se pudo.", creative_provider.TRIM_OTHER)]
+)
+def test_an_old_save_never_lands_on_the_piece_opened_again(
+    world: _World, outcome: TrimOutcome
+) -> None:
+    world.outcome = outcome
+    state = _editing()
+    _nudge(state, _A, "end_less")
+    seen: list[Any] = []
+    world.on_trim = lambda: _back_to_the_same_piece(state, seen)
+    events = _save(state)
+    assert seen == [(True, [])] and len(world.trims) == 1  # no second save meanwhile
+    assert not state.saving and state.editing and state.error == ""
+    assert _stretches(state)[:2] == [(0.0, 5.0), (0.0, 5.0)]
+    expected = [PendingState.refresh_now.fn.__qualname__]
+    if not outcome.text:  # it was kept: the detail is read again
+        expected.insert(0, CreativeState.load_draft.fn.__qualname__)
+    else:
+        expected = []
+    assert _names(events) == expected
+
+
+def test_a_clip_busy_elsewhere_says_so_and_reads_the_detail_again(world: _World) -> None:
+    world.outcome = TrimOutcome("Se está creando.", creative_provider.TRIM_BUSY)
+    state = _editing()
+    _nudge(state, _A, "end_less")
+    events = _save(state)
+    assert not state.editing
+    assert "Se está creando." in str(events[0])
+    assert made.DETAIL_TITLE_ID in str(events[1])
+    assert _names(events[2:]) == [CreativeState.load_draft.fn.__qualname__]
+
+
+def test_the_focus_is_not_lost_after_saving(world: _World) -> None:
+    state = _editing()
+    _nudge(state, _A, "end_less")
+    events = _save(state)
+    assert made.DETAIL_TITLE_ID in str(events[0])
+
+    from . import creative_pages
+
+    assert made.DETAIL_TITLE_ID in str(creative_pages.draft_detail_index().render())
+
+
+def test_the_focus_goes_to_the_reason_after_a_refusal(world: _World) -> None:
+    world.outcome = TrimOutcome("No se pudo.", creative_provider.TRIM_OTHER)
+    state = _editing()
+    _nudge(state, _A, "end_less")
+    (event,) = _save(state)
+    assert made.ERROR_ID in str(event)
+    assert made.ERROR_ID in str(view._save_bar().render())
 
 
 def test_the_action_has_one_name() -> None:

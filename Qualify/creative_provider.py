@@ -2279,6 +2279,8 @@ TRIMS_UNSAVED_TEXT = "No pudimos guardar el recorte. Vuelve a intentarlo en un m
 #: Why a trim was not kept, for the screen to act on (`TrimOutcome.code`).
 TRIM_CAP = "cap"
 TRIM_MOVED = "clip_moved"
+#: The Clip is being made, or was approved meanwhile (told apart by `trim_clip_ai_parts`).
+TRIM_BUSY = "clip_busy"
 TRIM_OTHER = "other"
 
 
@@ -2440,10 +2442,17 @@ def trim_clip_ai_parts(
         ),
         cap_text=TRIMS_CAP_TEXT,
         unsaved_text=TRIMS_UNSAVED_TEXT,
+        codes=(TRIM_MOVED, TRIM_BUSY),
     )
 
 
-def _trim_outcome(call: Callable[[], object], *, cap_text: str, unsaved_text: str) -> TrimOutcome:
+def _trim_outcome(
+    call: Callable[[], object],
+    *,
+    cap_text: str,
+    unsaved_text: str,
+    codes: tuple[str, ...] = (TRIM_MOVED,),
+) -> TrimOutcome:
     """Run a trim of the server and put its refusals in the owner's words."""
     from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
     from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
@@ -2455,7 +2464,7 @@ def _trim_outcome(call: Callable[[], object], *, cap_text: str, unsaved_text: st
     except LocalDailyCapReached as exc:
         return TrimOutcome(cap_text.format(cap=exc.cap), TRIM_CAP)
     except ClipAiPartsRefused as exc:
-        code = TRIM_MOVED if exc.code == TRIM_MOVED else TRIM_OTHER
+        code = exc.code if exc.code in codes else TRIM_OTHER
         return TrimOutcome(exc.owner_message, code)
     except PartChangeRefused as exc:
         return TrimOutcome(str(exc), TRIM_OTHER)
