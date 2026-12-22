@@ -211,7 +211,7 @@ class Render:
 
 class World:
     def __init__(self) -> None:
-        self.on, self.now, self.render_up = True, NOW, True
+        self.on, self.now, self.render_up, self.styled = True, NOW, True, False
         self.budget: Budget | None = None
         self.material = Material(
             business_name="Panadería El Trigal",
@@ -229,6 +229,7 @@ class World:
             self.repo,
             read_material=lambda _t, _b: self.material,
             enabled=lambda _t: self.on,
+            has_style=lambda _t, _b: self.styled,
             clock=lambda: self.now,
         )
         self.claude, self.objects = Claude(), Objects()
@@ -248,6 +249,7 @@ class World:
             save_version=self.save,
             claude_key=lambda: "test",
             enabled=lambda _t: self.on,
+            has_style=lambda _t, _b: self.styled,
             library_version=lambda: 1,
             clock=lambda: self.now,
             sleep=lambda _s: None,
@@ -459,6 +461,30 @@ def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World
     assert len(ids) == 3
     assert world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen).id in ids
     assert not world.repo.jobs and not world.ledger.booked
+
+
+def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:
+    world.styled = True
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    with pytest.raises(br.AlreadyStyled):
+        world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    assert not world.repo.rounds
+    world.ask()  # the owner may still ask
+    assert world.work().status == "ready"
+
+
+def test_an_automatic_round_of_a_brand_that_got_its_style_meanwhile_is_not_paid(
+    world: World,
+) -> None:
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    one = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    world.styled = True
+    with pytest.raises(ai.StyledMeanwhile):
+        world.work()
+    settled = world.repo.rounds[one.id]
+    assert (settled.fail_reason, settled.problem_text) == (br.ALREADY_STYLED, "")
+    assert world.service.options(TENANT, BRAND).failed is None
+    assert not world.claude.calls and not world.ledger.booked
 
 
 def test_two_taps_give_one_round(world: World) -> None:

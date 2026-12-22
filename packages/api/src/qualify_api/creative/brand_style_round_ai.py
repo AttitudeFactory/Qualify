@@ -154,6 +154,10 @@ class SwitchedOff(Exception):
     """`QUALIFY_BRAND_STYLE` went off with the round queued: nothing was paid."""
 
 
+class StyledMeanwhile(Exception):
+    """The brand got its style with its automatic round queued: nothing was paid."""
+
+
 class RoundObjects(Protocol):
     def open_object(self, tenant_id: UUID, object_key: str) -> Any: ...
 
@@ -428,6 +432,7 @@ class BrandStyleRoundExecutor:
         save_version: SaveVersion = brand_style.save_version,
         claude_key: Callable[[], str] = api_key_from_env,
         enabled: Callable[[UUID], bool] = brand_style_enabled,
+        has_style: Callable[[UUID, UUID], bool] = rounds.has_active_style,
         library_version: Callable[[], int] = newest_library_version,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], None] | None = None,
@@ -444,6 +449,7 @@ class BrandStyleRoundExecutor:
         self._save_version = save_version
         self._claude_key = claude_key
         self._enabled = enabled
+        self._has_style = has_style
         self._library_version = library_version
         self._clock = clock
         self._sleep = sleep or time.sleep
@@ -476,6 +482,10 @@ class BrandStyleRoundExecutor:
         if budget is not None and budget.hard_stop and call.quote_usd > budget.remaining_usd:
             self._fail(one, rounds.BUDGET_CAP)
             raise PriceGuardRefused(f"{call.quote_usd} over {budget.remaining_usd}")
+        automatic = one.trigger == rounds.TRIGGER_AUTOMATIC
+        if automatic and self._has_style(one.tenant_id, one.brand_id):
+            self._fail(one, rounds.ALREADY_STYLED)
+            raise StyledMeanwhile(str(one.id))
         if not self._render_ready():  # an answer nobody can draw is not worth paying for
             if self._may_wait(one):
                 raise VendorBusy(503, None, "the render is down", BUSY_RETRY_SECONDS)

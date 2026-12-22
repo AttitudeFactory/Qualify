@@ -8,6 +8,7 @@ stored as `ai_proposal` versions; none is ever activated here: the owner chooses
   returns the round there is. One that failed before paying may be opened again, at most
   `AUTOMATIC_TRIES` times; one that was paid never is.
 - `request_more` — «Ver otras opciones» (m-25042557), one `request_key` per tap.
+- A brand that already uses a style never gets an automatic round; the worker asks again.
 - Both refuse BEFORE spending when the switch is off, when the business has no logo or no photo
   that counts (`MissingMinimum.missing` says which) and when there are no rounds left.
 - **One open round per brand**: two requests at once give the same round. The brand's lock
@@ -62,6 +63,8 @@ OPEN: Final = (PENDING, RUNNING)
 
 # --- why a round failed (`brand_style_rounds.fail_reason`) ---------------------------------
 SWITCHED_OFF: Final = "switched_off"
+#: an automatic round of a brand that got its style meanwhile
+ALREADY_STYLED: Final = "already_styled"
 BUDGET_CAP: Final = "budget_cap"
 OVER_ROUND_CAP: Final = "over_round_cap"
 LOGO_UNREADABLE: Final = "logo_unreadable"
@@ -118,6 +121,12 @@ class StyleRoundError(Exception):
 
 class StylesOff(StyleRoundError):
     message = "Las propuestas de estilo todavía no están disponibles para tu negocio."
+
+
+class AlreadyStyled(StyleRoundError):
+    """The brand uses a style already, its own or a chosen one: no automatic round."""
+
+    message = "Tu marca ya tiene su estilo."
 
 
 class MissingMinimum(StyleRoundError):
@@ -215,15 +224,16 @@ class StyleRound:
 
     @property
     def problem(self) -> str | None:
-        """Why the round failed, as the screen tells it apart; None when it did not fail."""
-        if self.status != FAILED:
+        """Why the round failed, as the screen tells it apart; None when it did not fail or
+        was not needed any more."""
+        if self.status != FAILED or self.fail_reason == ALREADY_STYLED:
             return None
         return _PROBLEMS.get(self.fail_reason or "", PROBLEM_OTHER)
 
     @property
     def problem_text(self) -> str:
-        """What the owner reads when the round failed; empty otherwise."""
-        return _MESSAGES.get(self.fail_reason or "", _TRY_AGAIN) if self.status == FAILED else ""
+        """What the owner reads about `problem`; empty without one."""
+        return _MESSAGES.get(self.fail_reason or "", _TRY_AGAIN) if self.problem else ""
 
 
 @dataclass(frozen=True)
@@ -297,6 +307,12 @@ class RoundRepository(Protocol):
 # --- the service --------------------------------------------------------------------------
 
 
+def has_active_style(tenant_id: UUID, brand_id: UUID) -> bool:
+    from qualify_api.creative.brand_style import active_style  # noqa: PLC0415
+
+    return active_style(tenant_id=tenant_id, brand_id=brand_id) is not None
+
+
 class BrandStyleRounds:
     def __init__(
         self,
@@ -304,12 +320,14 @@ class BrandStyleRounds:
         *,
         read_material: samples.MaterialReader = samples.read_material,
         enabled: Callable[[UUID], bool] = brand_style_enabled,
+        has_style: Callable[[UUID, UUID], bool] = has_active_style,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], UUID] = uuid4,
     ) -> None:
         self._repo: RoundRepository = repo or PostgresRoundRepository()
         self._read = read_material
         self._enabled = enabled
+        self._has_style = has_style
         self._clock = clock
         self._new_id = id_factory
 
@@ -318,8 +336,10 @@ class BrandStyleRounds:
     ) -> StyleRound:
         """The brand's first round, or the round it already has. `reviewed_photos`: product
         photos somebody looked at and found clean; a photo with an approved cutout already
-        counts. Raises `StylesOff`, `MissingMinimum`."""
+        counts. Raises `StylesOff`, `AlreadyStyled`, `MissingMinimum`."""
         self._require_on(tenant_id)
+        if self._has_style(tenant_id, brand_id):
+            raise AlreadyStyled()
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
         if current is not None:
@@ -382,7 +402,7 @@ class BrandStyleRounds:
         return StyleOptions(
             proposals=tuple(self._repo.proposals(tenant_id, brand_id)),
             preparing=preparing,
-            failed=last if last is not None and last.status == FAILED else None,
+            failed=last if last is not None and last.problem else None,
             rounds_left=rounds_left(rounds),
             paused=preparing is None and is_paused(rounds),
         )
