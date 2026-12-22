@@ -152,7 +152,8 @@ def verify_signature(
         if version != SIGNATURE_VERSION or not provided:
             continue
         # Every entry is compared: no early return, so timing never says which one matched.
-        if hmac.compare_digest(provided, expected):
+        # As bytes: `compare_digest` raises on a non-ASCII `str`.
+        if hmac.compare_digest(provided.encode(), expected.encode()):
             valid = True
     return valid
 
