@@ -89,6 +89,7 @@ from .settings_page import settings_index
 from .signals_page import signals_index
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
+from .tab_relink import install as install_tab_relink
 from .tiktok_state import TikTokConnectionsState, TikTokDraftState
 from .ui.layout import ASSIST_POP_HOOK
 from .upload_route import upload_fallback
@@ -129,6 +130,9 @@ for _noisy_logger in ("httpx", "httpcore", "botocore", "boto3", "urllib3", "sqla
 # m-24946266: a live tab's saved state is refreshed on disk instead of being purged an
 # hour after it was last written, so a worker restart (OOM, deploy) keeps the login.
 install_state_keepalive()
+# m-25384399: a tab that comes back before the server noticed it left (Atrás while loading,
+# a change of network) keeps its session instead of being taken for a duplicate.
+install_tab_relink()
 
 
 # R2-only media for the draft screen (`r2_media.py`), on the same backend FastAPI app the
