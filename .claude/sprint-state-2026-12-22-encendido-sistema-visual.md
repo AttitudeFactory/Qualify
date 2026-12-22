@@ -20,9 +20,9 @@ completo probado en local a ancho de teléfono.
 | 2026-12-22 | RECORTE-004: 18 llamadas a Seedream 5.0 pro (m-25192168) | 0,81 | 0,81 |
 | 2026-12-22 | SISVIS-003: 3 rondas de Claude Opus 5.5 y lecturas de ScrapeCreators (m-25195545) | 0,74 | 1,55 |
 
-Presupuesto previsto: RECORTE-004 US$1 · SISVIS-003 US$1,50 · m-25042550 US$1 · m-25042555 US$2 ·
+Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
-producto, que no se recortan solas). Total previsto ~US$7,50.
+producto, que no se recortan solas). Total previsto ~US$7,75.
 
 ## Historias
 | Paso | Ticket | Quién (modelo) | Estado |
@@ -32,8 +32,9 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
 | 2 | Cargar Bianki | hilo principal | espera la respuesta del fundador sobre el texto más delgado, y #1000 y m-25042547 en producción |
-| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
-| 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
+| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | construido (`feat/m-25042551-recorte`, migración 0205); en revisión (opus) |
+| 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en construcción (`feat/m-25042551-aprobar-recorte`, encadenada a (a)) |
+| 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; corrigiendo |
 | 3 | m-25195545 medición SISVIS-003 | data-scientist-fde (opus) | **1 de 3 negocios pasa**, 2 de 12 propuestas publicables; falta el juicio del fundador y el PR de documentación (`docs/m-25195545-sisvis-003`) |
