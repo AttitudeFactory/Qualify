@@ -221,16 +221,20 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    **Ningún texto toca a otro:** el dibujo separa etiqueta, líneas del título, franja, precio y nota
    por su tinta real, con tildes, eñes y rabos («Ñoquis» no puede leerse «Noquis»), y el control mide
    cada texto contra todos los demás y rechaza cualquier cruce. Un destello que toque un texto o el
-   logo no se dibuja.
+   logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
+   rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
+   **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
    **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
    más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
    precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
-   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, la nota y el
-   usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
+   nota y el usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
-   cuántos caracteres caben. **Tienen que consultarlo antes de cualquier llamada pagada:
-   m-25042550, m-25042555 y m-25192166**. La generación ya lo hace (§2.7, paso 2); m-25042555,
-   todavía no.
+   cuántos caracteres caben. **No mide** la descripción (la escribe el modelo) ni la dirección: esas
+   solo las juzga el control sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier
+   llamada pagada: m-25042550, m-25042555 y m-25192166**. La generación ya lo hace (§2.7, paso 2);
+   m-25042555, todavía no.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 

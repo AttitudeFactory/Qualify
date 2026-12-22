@@ -351,6 +351,28 @@ def test_only_recipes_whose_data_exists_are_offered() -> None:
     assert _offered(_request({**hours, "facts": BusinessFacts(location="Calle 10")})) == []
     long_hours = BusinessFacts(hours="De lunes a sábado de 8 de la mañana a 6 de la tarde")
     assert _offered(_request({**hours, "facts": long_hours})) == []
+
+
+def test_hours_too_wide_for_their_banner_are_known_before_any_call() -> None:
+    """In the letters of the style: a story leaves them out, an hours piece has no recipe."""
+    facts = BusinessFacts(hours="Lunes a viernes, 9 a. m. a 5 p. m.")
+
+    def offered(family: str, **base: Any) -> dict[str, bool]:
+        doc = copy.deepcopy(PROPOSAL)
+        doc["typography"]["display"] = {"family": family, "weight": 800}
+        doc["recipes"] |= {"story": "story.half_photo", "hours": "hours.icon_corner"}
+        style = _style(library_version=2, doc=doc)
+        request = _request({"price_line": "", "facts": facts, **base}, style=style)
+        document = drawable_document(style)
+        found, _ = offers(request, BrandVisualSystem.model_validate(document))
+        fits, refused = style_layer.fitting(document, found)
+        assert refused == {}  # `offers` already asked: each slot holds only what it can draw
+        return {o.recipe: any("hours" in path for path in o.server) for o in fits}
+
+    assert offered("Archivo", format="9:16") == {"story": True}
+    assert offered("Bungee", format="9:16") == {"story": False}
+    about = {"piece_type": BUSINESS_INFO, "products": ()}
+    assert offered("Bungee", **about) == {}
     assert _offered(_request(product=None)) == []
     assert _offered(_request({"format": "1:1"})) == []
     assert _offered(_request({"format": "9:16", "price_line": ""})) == ["story"]

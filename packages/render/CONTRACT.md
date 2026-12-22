@@ -285,10 +285,13 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   once every image is there and every stack settled (`src/templates/brand_still/layout.ts`), not
   from the declared boxes: `logo` and `product` boxes (a photo without `text_over` counts as the
   product), `smallest_text_px`, and per text `{item, box, px, on_logo, on_product, crossed,
-  contrast, outline}` = share of the logo and of the product it covers, share of the text that lies on the
+  contrast, outline, cut}` = share of the logo and of the product it covers, share of the text that lies on the
   product, and its least contrast over a `text_over` photo for ANY photo (white or black behind
   the veil); `outline` = `{px, contrast}` of a line drawn only with its contour, against the worst
-  tone behind it, or null. `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
+  tone behind it, or null; `cut` = share of its letters outside their own banner or seal (the notch
+  of a pennant, the points of a star) or off the canvas: the gate refuses any. `cutout` =
+  `{box, hidden}` of a cut-out product: the share of it off the canvas, out of its window or under
+  the seal (`layout.hidden_cutout`). `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
   come from the browser's hit test on a 6 px grid (disc, arch, blob, tilt, clipped banner) and a
   cut-out counts only where it is opaque. `overlaps` = every pair of texts whose ink meets
   (`{text, over, px}`; each title line, the seal and the ticker count on their own; a band behind
@@ -296,13 +299,20 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
   built image (CI) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
-  stamp in the widest faces, and accents, tails and an outline in every face, then breaks some on purpose.
+  stamp in the widest faces, prices of 6 to 16 characters and long hours in every banner shape, tall,
+  wide and square cut-outs in every frame, a ribbon of one phrase, and accents, tails and an outline in every face, then breaks some on purpose.
+- **A cut-out product is seen whole** under `legibility.contain_cutout`: the template places it by its
+  own silhouette, as large as it can be inside the window, on the canvas and clear of the seal
+  (`src/templates/brand_still/window.ts`). A framed one shows the ground of the piece behind it. A
+  photo that is not a cut-out keeps filling its window. And a `ticker` repeats its phrases until they
+  cross the canvas. A style without `legibility` draws both as before.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
-  tag, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
+  tag, opening hours, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
   the bundled files by `packages/creative/scripts/build_font_widths.py`; a brand's own font is not
-  measured). `fitting_recipes` says which recipes of the library take the content and, for the
+  measured). It says nothing of `body` texts either (the description, which a model writes, and the
+  address of an hours recipe): those only the render gate judges. `fitting_recipes` says which recipes of the library take the content and, for the
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
   its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.

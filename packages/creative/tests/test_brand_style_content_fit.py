@@ -138,6 +138,36 @@ def test_a_tag_and_a_handle_are_measured_too() -> None:
     assert not any(fitting_recipes(document, "story", {"story": usual}).values())
 
 
+def test_a_handle_that_the_gate_accepts_is_not_a_false_alarm() -> None:
+    document = _in("Syne", 800, "story")
+    for face in document["typography"].values():
+        face["uppercase"] = True
+    handle = {"story": {"place": "@panaderia.inventada.del.v"}}
+    assert len(handle["story"]["place"]) == 26
+    assert not any(fitting_recipes(document, "story", handle).values())
+
+
+@pytest.mark.parametrize("family", ["Syne", "Unbounded", "Dela Gothic One"])
+def test_opening_hours_are_measured_in_their_banner(family: str) -> None:
+    weight = {"Syne": 800, "Unbounded": 900, "Dela Gothic One": 400}[family]
+    usual = ["24 horas", "11:30 AM <<a>> 10:30 PM", "Cerrado los domingos"]
+    long = "Lunes a jueves 11:30 AM <<a>> 10:30 PM y domingos 9 AM <<a>> 11 PM"
+    for piece, slot in (("hours", "range"), ("story", "hours")):
+        document = _in(family, weight, piece)
+        for text in usual:
+            assert not any(fitting_recipes(document, piece, {piece: {slot: text}}).values())
+        for problems in fitting_recipes(document, piece, {piece: {slot: long}}).values():
+            shown = len(long) - 8  # the marks of the small words are not letters
+            assert problems and problems[0].startswith(
+                f"{piece}: {piece}.{slot} has {shown} characters > "
+            )
+
+
+def test_a_description_is_left_to_the_render_gate() -> None:
+    wordy = {"product": {"title": "Pan", "description": "Hecho en casa " * 40}}
+    assert not any(fitting_recipes(_in("Syne", 800), "product_hero", wordy).values())
+
+
 def test_a_font_of_the_business_is_not_guessed() -> None:
     document = _in("Letra propia", 400)
     for face in document["typography"].values():
