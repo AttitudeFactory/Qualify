@@ -3,12 +3,13 @@ call, checks and drawing as `creative-worker`, over invented businesses, with me
 the database and a folder instead of R2.
 
 It SPENDS MONEY (Claude Opus 5.5, ~US$0.24 a round). Without `--i-have-spend-authorization` it
-only quotes. `TOTAL_CAP_USD` is a hard cap on EVERY run together, whatever its `--out`:
-one ledger outside every checkout (`SPENT`) keeps what each call may cost before it is sent and
-what it cost after (the `Purse` of `capa_estilo`), so an interrupted call counts for its whole
-quote. Only `--create-ledger` creates it, and without it nothing is spent. A round starts only if
-its own guard (US$0.50) still fits. The verdict rule and the dev/test split are in `README.md`,
-written before any run.
+only quotes. `TOTAL_CAP_USD` is a hard cap on EVERY run together, whatever its `--out`: one ledger
+outside every checkout (`qualify_api.evals.ledger`) keeps what each call may cost before it is sent
+and what it cost after, so an interrupted call counts for its whole quote. Only `--create-ledger`
+creates it, which does nothing else, and without it nothing is spent. A round starts only if its
+own guard (US$0.50) still fits. What a round leaves is in its own folder, `<case>/<round>/`: a
+reused `--out` never answers for another round. The verdict rule and the dev/test split are in
+`README.md`, written before any run.
 
     just eval-estilo-propuestas
     just eval-estilo-propuestas --split dev --images <dir> --out <dir> --i-have-spend-authorization
@@ -18,16 +19,13 @@ from __future__ import annotations
 
 import argparse
 import csv
-import importlib.util
 import io
 import json
-import sys
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -41,26 +39,12 @@ from qualify_api.creative import brand_style_rounds as br
 from qualify_api.creative.brand_style_samples import Material, SamplePhoto
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
+from qualify_api.evals.ledger import Purse
 
 HERE = Path(__file__).parent
-
-
-def _capa_estilo() -> ModuleType:
-    """The other eval of the epic, where `Purse` lives."""
-    name = "eval_capa_estilo_purse"
-    spec = importlib.util.spec_from_file_location(name, HERE.parent / "capa_estilo" / "run.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module  # its dataclasses look themselves up
-    spec.loader.exec_module(module)
-    return module
-
-
-Purse = _capa_estilo().Purse
 #: Every run together, ever.
 TOTAL_CAP_USD = Decimal("2.00")
-#: Outside every checkout: another worktree would start again from zero.
-SPENT = Path.home() / ".qualify-evals" / "estilo_propuestas.jsonl"
+LEDGER = "estilo_propuestas"
 EXPECTED_USD = Decimal("0.24")
 TENANT = UUID("a0000000-0000-4000-8000-0000250425e0")
 TRAITS = 5
@@ -70,26 +54,29 @@ HICCUP_SECONDS = 5.0
 
 
 class Folder:
-    """The R2 door over a folder; `files` are the case's own images."""
+    """The R2 door over a folder, with one of its own for each round, as in production; `files`
+    are the case's own images."""
 
     def __init__(self, root: Path, files: dict[str, Path]) -> None:
         self.root, self.files = root, files
 
     def _path(self, key: str) -> Path:
-        return self.files.get(key) or self.root / key.rsplit("/", 1)[-1]
+        return self.files.get(key) or self.root.joinpath(*key.split("/")[-2:])
 
     def open_object(self, _tenant: UUID, key: str) -> io.BytesIO:
         return io.BytesIO(self._path(key).read_bytes())
 
     def put_media(self, _tenant: UUID, key: str, fileobj: Any, _content_type: str) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        self._path(key).write_bytes(fileobj.read())
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as handle:  # the bucket refuses an overwrite too
+            handle.write(fileobj.read())
 
 
 class PurseLedger:
     """The executor's ledger over the purse."""
 
-    def __init__(self, purse: Any, case: str) -> None:
+    def __init__(self, purse: Purse, case: str) -> None:
         self.purse, self.case = purse, case
         self.checked: set[int] = set()
 
@@ -112,7 +99,7 @@ class PurseLedger:
 class PurseRounds(br.MemoryRoundRepository):
     """Holds the quote of a round before its call: whatever stops the run, it stays counted."""
 
-    def __init__(self, purse: Any, case: str) -> None:
+    def __init__(self, purse: Purse, case: str) -> None:
         super().__init__()
         self.purse, self.case = purse, case
 
@@ -197,7 +184,7 @@ def run_case(
     case: dict[str, Any],
     images: Path,
     out: Path,
-    purse: Any,
+    purse: Purse,
     *,
     draw: Any,
     client: Any,
@@ -244,6 +231,7 @@ def run_case(
         brand_style_round_id=one.id,
     )
     row: dict[str, Any] = {"case": case["id"], "split": case["split"], "error": None}
+    row["round"] = str(one.id)
     started = time.monotonic()
     try:
         task = executor.submit(job)
@@ -279,7 +267,7 @@ def run_case(
     return row
 
 
-def report(rows: list[dict[str, Any]], cases: int, purse: Any) -> dict[str, Any]:
+def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, Any]:
     """What code can count. The people's columns decide the rest (README)."""
     asked = br.REQUESTED_N * len(rows)
     valid = sum(len(r["accepted"]) for r in rows)
@@ -308,7 +296,8 @@ def write_review(rows: list[dict[str, Any]], path: Path) -> None:
         for row in rows:
             for style in row["accepted"]:
                 tone = style["doc"]["tone"]
-                pieces = [f"{row['case']}/{style['n']}-{piece}.jpg" for piece in SAMPLE_PIECES]
+                folder = f"{row['case']}/{row['round']}"
+                pieces = [f"{folder}/{style['n']}-{piece}.jpg" for piece in SAMPLE_PIECES]
                 tags = " · ".join((tone.get("tags") or {}).values())
                 ribbon = " · ".join(tone.get("ticker") or [])
                 line = [
@@ -332,27 +321,25 @@ def main(
     parser.add_argument("--out", type=Path, help="outside the repo")
     parser.add_argument("--max-usd", type=Decimal, default=TOTAL_CAP_USD)
     parser.add_argument("--render-url", default="http://localhost:3200")
-    parser.add_argument(
-        "--create-ledger", action="store_true", help=f"once, on a new machine: {SPENT}"
-    )
+    parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
     if args.max_usd > TOTAL_CAP_USD:
         parser.error(f"--max-usd cannot pass US${TOTAL_CAP_USD}")
-    cases, cap = load_cases(args.split, args.only), br.round_cap_usd()
+    purse = Purse(LEDGER, args.max_usd)
     if args.create_ledger:
-        SPENT.parent.mkdir(parents=True, exist_ok=True)
-        SPENT.touch()  # one that exists keeps what it says
-    purse = Purse(SPENT, args.max_usd)
+        purse.create()
+        print(f"{purse.path}: US${purse.spent} spent so far")
+        return 0
+    cases, cap = load_cases(args.split, args.only), br.round_cap_usd()
+    left = f"US${purse.left} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
         f"{len(cases)} rounds ({args.split}), {PROPOSALS_PROMPT_VERSION}: "
         f"~US${EXPECTED_USD * len(cases)} [H], worst US${cap * len(cases)}, "
-        f"US${purse.left} left of US${args.max_usd} for every run together"
+        f"{left} of US${args.max_usd} for every run together"
     )
     if not args.i_have_spend_authorization:
         return 0
-    if not SPENT.is_file():
-        parser.error(f"{SPENT} is missing: what was spent is unknown (--create-ledger)")
     if args.images is None or args.out is None:
         parser.error("a paid run needs --images and --out")
     if args.out.resolve().is_relative_to(HERE.parents[3]):
@@ -366,7 +353,7 @@ def main(
         httpx.get(f"{args.render_url}/health", timeout=10).raise_for_status()  # before paying
         draw = ai.render_drawer(args.render_url)
     args.out.mkdir(parents=True, exist_ok=True)
-    with purse.alone():
+    with purse.alone():  # stops here without a ledger that can be read
         _run(args, cases, cap, purse, draw=draw, client=client, checker=checker)
     return 0
 
@@ -375,7 +362,7 @@ def _run(
     args: argparse.Namespace,
     cases: list[dict[str, Any]],
     cap: Decimal,
-    purse: Any,
+    purse: Purse,
     *,
     draw: Any,
     client: Any,
@@ -412,9 +399,9 @@ def _run(
     finally:
         claude_tools.configure_consumption_sink(None)
         rows = [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
+        write_review(rows, args.out / f"revision-{args.split}.csv")
         summary = report(rows, len(cases), purse)
         (args.out / f"report-{args.split}.json").write_text(json.dumps(summary, indent=1), "utf-8")
-        write_review(rows, args.out / f"revision-{args.split}.csv")
         print(json.dumps(summary, indent=1))
 
 

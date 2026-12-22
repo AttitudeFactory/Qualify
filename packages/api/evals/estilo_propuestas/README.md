@@ -39,6 +39,7 @@ casos de test nuevos.
 ## Cómo se corre
 
 ```bash
+just eval-estilo-propuestas --create-ledger  # una vez por computador, gratis
 just eval-estilo-propuestas                # cotiza, gratis
 just eval-estilo-propuestas --split dev  --images <carpeta> --out <carpeta> --i-have-spend-authorization
 just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-have-spend-authorization
@@ -49,8 +50,11 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 - **Tope: US$2,00 para todas las corridas juntas**, sea cual sea la `--out` o la copia del repo.
   `~/.qualify-evals/estilo_propuestas.jsonl` anota el máximo de cada llamada antes de enviarla y lo que
   costó después: una llamada interrumpida cuenta por su cotización. Una ronda no empieza si su guardia de
-  US$0,50 no cabe. Si ese archivo falta, **no se gasta nada**. Se crea una sola vez, con
-  `--create-ledger`; borrarlo o correr en otro computador pierde la cuenta.
+  US$0,50 no cabe. Si ese archivo falta, no se puede leer o pierde líneas, **no se gasta nada**. Se
+  crea una sola vez, con `--create-ledger`, que no hace nada más; borrarlo o correr en otro computador
+  pierde la cuenta.
+- Lo de cada ronda queda en `<out>/<caso>/<ronda>/`: repetir una `--out` nunca usa la revisión ni los
+  dibujos de otra ronda.
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
   `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.

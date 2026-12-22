@@ -16,6 +16,8 @@ import pytest
 from packages.api.tests import test_brand_style_rounds as offline
 
 from qualify_api import claude_tools
+from qualify_api.creative import brand_style_round_ai as ai
+from qualify_api.evals import ledger
 
 RUN = Path(__file__).parents[1] / "evals/estilo_propuestas/run.py"
 
@@ -52,10 +54,12 @@ def _paid(
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch, run: ModuleType, tmp_path: Path) -> None:
     monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test")
-    spent = tmp_path / "ledger" / "gasto.jsonl"
-    monkeypatch.setattr(run, "SPENT", spent)
-    spent.parent.mkdir()
-    spent.touch()
+    monkeypatch.setattr(ledger, "LEDGERS", tmp_path / "ledger")
+    _purse(run).create()
+
+
+def _purse(run: ModuleType) -> ledger.Purse:
+    return ledger.Purse(run.LEDGER, run.TOTAL_CAP_USD)
 
 
 def test_without_authorization_it_only_quotes(
@@ -130,7 +134,7 @@ def test_a_run_stopped_in_the_middle_of_a_call_counts_its_quote(
     claude.create = lambda **_k: (_ for _ in ()).throw(KeyboardInterrupt())  # type: ignore
     with pytest.raises(KeyboardInterrupt):
         _paid(run, tmp_path, claude)
-    spent = run.Purse(run.SPENT, run.TOTAL_CAP_USD).spent
+    spent = _purse(run).spent
     assert Decimal("0.28") < spent <= Decimal("0.50")
     assert (tmp_path / "out/report-dev.json").exists()
 
@@ -142,28 +146,58 @@ def test_a_refused_call_gives_its_quote_back(run: ModuleType, tmp_path: Path) ->
 
 
 def test_two_runs_at_once_are_refused(run: ModuleType, tmp_path: Path) -> None:
-    with run.Purse(run.SPENT, run.TOTAL_CAP_USD).alone(), pytest.raises(SystemExit):
+    with _purse(run).alone(), pytest.raises(SystemExit):
         _paid(run, tmp_path, offline.Claude())
 
 
-def test_the_ledger_is_outside_every_checkout_and_only_a_flag_creates_it(
+def test_a_run_stopped_in_the_middle_of_a_check_counts_all_it_held(
     run: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fresh = importlib.util.spec_from_file_location("estilo_propuestas_fresh", RUN)
-    assert fresh is not None and fresh.loader is not None
-    module = importlib.util.module_from_spec(fresh)
-    fresh.loader.exec_module(module)
-    assert module.SPENT == Path.home() / ".qualify-evals" / "estilo_propuestas.jsonl"
-    claude, missing = offline.Claude(), tmp_path / "new" / "gasto.jsonl"
-    monkeypatch.setattr(run, "SPENT", missing)
-    assert run.main([]) == 0  # quoting needs no ledger, and creates none
-    with pytest.raises(SystemExit):
+    def stopped(*_a: Any, **_k: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(offline.Checker, "create", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        _paid(run, tmp_path, offline.Claude())
+    assert _purse(run).spent == offline.CALL_USD + ai.CHECK_CAP_USD
+
+
+def test_a_reused_folder_never_answers_for_another_round(
+    run: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[Any] = []
+    create = offline.Checker.create
+
+    def counted(self: Any, **kwargs: Any) -> Any:
+        checks.append(kwargs)
+        return create(self, **kwargs)
+
+    monkeypatch.setattr(offline.Checker, "create", counted)
+    assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8" and len(checks) == 8
+    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v2")
+    monkeypatch.setattr(offline.Checker, "create", lambda *_a, **_k: 1 / 0)
+    claude = offline.Claude()
+    assert _paid(run, tmp_path, claude)["valid"] == "0/8" and len(claude.calls) == 2
+
+
+def test_only_a_flag_that_does_nothing_else_creates_the_ledger(
+    run: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(ledger, "LEDGERS", tmp_path / "new")
+    claude = offline.Claude()
+    assert run.main([]) == 0 and "no ledger" in capsys.readouterr().out
+    with pytest.raises(ledger.LedgerError, match="missing"):
         _paid(run, tmp_path, claude)
-    assert not claude.calls and not missing.exists()
-    _paid(run, tmp_path, claude, "--create-ledger")
-    spent = run.Purse(missing, run.TOTAL_CAP_USD).spent
-    run.main(["--create-ledger"])
-    assert run.Purse(missing, run.TOTAL_CAP_USD).spent == spent > 0
+    assert not claude.calls and not (tmp_path / "new").exists()
+    assert run.main(["--create-ledger", "--i-have-spend-authorization"]) == 0
+    assert _purse(run).spent == 0
+    _paid(run, tmp_path, claude)
+    spent = _purse(run).spent
+    run.main(["--create-ledger"])  # one that exists keeps what it says
+    assert _purse(run).spent == spent > 0
 
 
 def test_an_error_is_a_row_and_the_run_goes_on(run: ModuleType, tmp_path: Path) -> None:

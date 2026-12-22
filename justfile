@@ -722,7 +722,8 @@ eval-capa-estilo *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
 
 # m-25042555: whole rounds of brand style proposals (Opus 5.5) through the production executor.
-# Without `--i-have-spend-authorization` it only quotes; US$2.00 is the hard total cap per --out.
+# Without `--i-have-spend-authorization` it only quotes; US$2.00 is the cap of every run together,
+# kept in `~/.qualify-evals/estilo_propuestas.jsonl` (created once with `--create-ledger`).
 eval-estilo-propuestas *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
