@@ -1,5 +1,5 @@
 {
- "note": "30 frases escritas con el código ya terminado (2026-12-22) y pasadas una sola vez. No sirven para ajustar nada. Los campos son los de promesas.json.",
+ "note": "30 frases escritas con el código ya terminado (2026-12-22) y pasadas una sola vez. Después se usaron para probar dos variantes de la regla que no se adoptaron: ya no son frases nuevas. Los campos son los de promesas.json.",
  "textos": [
   {
    "clase": "condicion",

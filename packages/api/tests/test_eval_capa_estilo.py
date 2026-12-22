@@ -8,7 +8,9 @@ import csv
 import importlib.util
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from decimal import Decimal
@@ -141,7 +143,6 @@ def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) ->
 def _ledger(bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Never the real one of this machine."""
     monkeypatch.setattr(ledger, "LEDGERS", tmp_path / "libros")
-    monkeypatch.setattr(bench, "TOTAL_USD", Decimal(10))  # a test of the pieces needs 4.80 left
     ledger.Purse("capa_estilo", Decimal(1)).create()
 
 
@@ -149,9 +150,19 @@ def _purse(bench: ModuleType, folder: Path, total: str = "1.00") -> Any:
     return bench.Purse(bench.LEDGER, Decimal(total))
 
 
+PRICES = {"revisor": "0.0004", "capas": "0.016"}
+
+
+def _priced(bench: ModuleType, measures: str, usd: str, key: str = "dev") -> None:
+    booked = f"{bench._booking(measures, 'dev')}{key}"
+    bench.Purse(bench.LEDGER, Decimal(1)).write(f"{key} {measures}", Decimal(usd), booked)
+
+
 def _pass(bench: ModuleType, *runs: tuple[str, str], said: str = "PASA") -> None:
     purse = bench.Purse(bench.LEDGER, Decimal(1))
     for measures, split in runs:
+        if split == "dev":  # and what it cost
+            _priced(bench, measures, PRICES[measures])
         purse.note("veredicto", {**bench._versions(measures, split), "veredicto": said})
 
 
@@ -370,7 +381,8 @@ def _main(
     if gate:
         _pass(bench, ("revisor", "dev"), ("revisor", "test"), ("capas", "dev"))
     out = tmp_path / "salida"
-    return bench.main(["--i-have-spend-authorization", "--out", str(out), *args]), out
+    code = bench.main(["--i-have-spend-authorization", "--out", str(out), *args])
+    return code, out / "capas"
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -458,6 +470,7 @@ def test_an_error_is_a_failed_row_and_the_same_command_runs_what_is_missing(
     assert code == 1 and summary["complete"] is False
     assert len(calls) == (3 if stops else 10) == len(_csv(out / "clave.csv"))
     each = summary["spent_usd"] / len(calls)  # the failed one counts too
+    before = sum(float(p) for p in PRICES.values())
     assert summary["layers"]["estilo"]["errors"] == 1
     assert [bool(r["nota"]) for r in _csv(out / "clave.csv")].count(True) == 1
 
@@ -466,7 +479,8 @@ def test_an_error_is_a_failed_row_and_the_same_command_runs_what_is_missing(
     again = json.loads((out / "report.json").read_text("utf-8"))
     assert code == 0 and again["complete"] is True and again["seed"] == seed
     assert len(calls) == first + (8 if stops else 1)
-    assert float(_purse(bench, tmp_path).spent) == pytest.approx(each * len(calls))  # both runs
+    spent = float(_purse(bench, tmp_path).spent) - before
+    assert spent == pytest.approx(each * len(calls))  # both runs
 
 
 def test_test_needs_dev_and_its_texts_are_seen_once(
@@ -488,9 +502,9 @@ def test_test_needs_dev_and_its_texts_are_seen_once(
         return _main(bench, monkeypatch, tmp_path, answer, *args, gate=gate)[0]
 
     stop, test = 0, ("--split", "test")
-    assert go() == 2 and "revisor dev has not passed" in capsys.readouterr().out
+    assert go(*test) == 2 and "revisor dev has not passed" in capsys.readouterr().out
     _pass(bench, ("revisor", "dev"))
-    assert go(*test) == 2 and "revisor test has not passed" in capsys.readouterr().out
+    assert go(*test) == 2 and "capas dev has not passed" in capsys.readouterr().out
     _pass(bench, ("revisor", "test"))
     assert go(*test) == 2 and "capas dev has not passed" in capsys.readouterr().out
     _pass(bench, ("capas", "dev"))
@@ -499,16 +513,26 @@ def test_test_needs_dev_and_its_texts_are_seen_once(
     _pass(bench, ("capas", "dev"))
 
     stop = 3
-    assert go(*test) == 1  # cut: the same command, in the same folder, goes on
+    assert go(*test) == 1  # cut
+    test = (*test, "--continuar")  # only in the same folder
     elsewhere = tmp_path / "otra"
     assert go(*test, "--out", str(elsewhere)) == 2 and len(asked) == 3
     stop = 0
+    assert go(*test[:-1]) == 2 and "--continuar runs what is missing" in capsys.readouterr().out
+    ask = ["--veredicto", "--split", "test", "--out", str(tmp_path / "salida")]
+    assert bench.main(ask) == 1 and "NO DECIDE" in capsys.readouterr().out
+    assert not (tmp_path / "salida" / "capas" / "revision.csv").exists()  # nobody marks a part
     shutil.copytree(tmp_path / "salida", tmp_path / "copia")  # nor a copy of the cut run
     assert go(*test, "--out", str(tmp_path / "copia")) == 2
     changed = json.loads((EVAL / "cases.json").read_text("utf-8"))  # nor other texts in it
     next(c for c in changed["cases"] if c["split"] == "test")["topic"] = "Otro tema"
     (tmp_path / "otros.json").write_text(json.dumps(changed), "utf-8")
     assert go(*test, "--cases", str(tmp_path / "otros.json")) == 2 and len(asked) == 3
+    facts = json.loads((EVAL / "cases.json").read_text("utf-8"))  # nor the same with other data
+    next(c for c in facts["cases"] if c["split"] == "test")["expected"] = ["otra"]
+    (tmp_path / "datos.json").write_text(json.dumps(facts), "utf-8")
+    with pytest.raises(ledger.LedgerError, match="cases"):
+        go(*test, "--cases", str(tmp_path / "datos.json"))
     assert go(*test) == 0 and len(asked) == 3 + 38
     assert go(*test) == 2 and go(*test, "--out", str(elsewhere)) == 2
     assert "already seen" in capsys.readouterr().out
@@ -605,7 +629,7 @@ def test_the_verdict_is_the_rule_of_the_readme(
         lambda layer, topic: expected[topic] if layer == "estilo" else "x",
         *("--split", "test"),
     )
-    ask = ["--veredicto", "--split", "test", "--out", str(out)]
+    ask = ["--veredicto", "--split", "test", "--out", str(out.parent)]
     assert bench.main(ask) == 1 and "NO DECIDE" in capsys.readouterr().out  # nobody filled it
     assert not bench.passed(_purse(bench, tmp_path), "capas", "test")
     _fill(out, **marks)
@@ -799,6 +823,7 @@ def test_the_checker_runs_dev_then_test_once(
         flags = ["--revisor", "--split", split, "--i-have-spend-authorization"]
         return bench.main([*flags, "--out", str(tmp_path / out)])
 
+    _pass(bench, ("capas", "dev"))
     stop = 5
     assert go("test", "t") == 2 and asked == []  # dev first
     assert go("dev", "d") == 1 and len(asked) == 42  # one error: no verdict yet
@@ -809,10 +834,10 @@ def test_the_checker_runs_dev_then_test_once(
     assert go("test", "t") in (0, 1) and len(asked) == 43 + 78
     assert go("test", "t") == 2 and go("test", "u") == 2 and len(asked) == 43 + 78
     assert "write new ones" in capsys.readouterr().out
-    report = json.loads((tmp_path / "t" / "report.json").read_text("utf-8"))
+    report = json.loads((tmp_path / "t" / "revisor" / "report.json").read_text("utf-8"))
     assert report["complete"] and (report["invented"], report["said"]) == (49, 29)
     said = [n["veredicto"] for n in _purse(bench, tmp_path).notes("veredicto")]
-    assert said == ["PASA", report["verdict"]]
+    assert said == ["PASA", "PASA", report["verdict"]]
 
 
 def test_a_code_fix_judges_the_paid_answers_again_for_free(
@@ -823,14 +848,14 @@ def test_a_code_fix_judges_the_paid_answers_again_for_free(
 ) -> None:
     label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
     asked: list[str] = []
-    out, purse = tmp_path / "d", _purse(bench, tmp_path)
+    out, purse = tmp_path / "d" / "revisor", _purse(bench, tmp_path)
 
     def pay() -> int:
         _checker(bench, monkeypatch, lambda text: label[text], asked)
-        go = ["--revisor", "--i-have-spend-authorization", "--out", str(out)]
+        go = ["--revisor", "--i-have-spend-authorization", "--out", str(out.parent)]
         return bench.main(go)
 
-    again = ["--repuntuar", "--out", str(out)]
+    again = ["--repuntuar", "--out", str(out.parent)]
     assert bench.main(again) == 2  # nothing to judge
     judge = style_check.judge
     monkeypatch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
@@ -853,32 +878,281 @@ def test_a_code_fix_judges_the_paid_answers_again_for_free(
     assert bench.main(again) == 2 and "more than the code changed" in capsys.readouterr().out
 
 
-def test_a_test_run_opens_only_if_the_whole_of_it_is_paid_for(
+def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     bench: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     asked: list[str] = []
-    purse = _purse(bench, tmp_path)
-    _pass(bench, ("revisor", "dev"), ("revisor", "test"), ("capas", "dev"))
-    purse.write("a", Decimal(10) - Decimal("0.155"), "x")  # 78 texts need 0.156
+    purse = _purse(bench, tmp_path, "1.50")
+    go = ["--split", "test", "--i-have-spend-authorization", "--out", str(tmp_path / "salida")]
+
+    def refused(args: list[str], why: str) -> None:
+        assert bench.main(args) == 2 and asked == []
+        printed = capsys.readouterr().out
+        assert why in printed and not any(t["texto"] in printed for t in _golden()["textos"])
+        assert purse.notes("test") == [] and not (tmp_path / "salida").exists()  # still unseen
+
     _checker(bench, monkeypatch, lambda text: [], asked)
-    go = ["--split", "test", "--i-have-spend-authorization", "--out", str(tmp_path / "t")]
-    assert bench.main(["--revisor", *go]) == 2 and asked == []
-    printed = capsys.readouterr().out
-    assert "US$0.156" in printed and not any(t["texto"] in printed for t in _golden()["textos"])
-    assert purse.notes("test") == [] and not (tmp_path / "t").exists()  # still unseen
-    purse.write("a", Decimal(10) - Decimal("0.156"), "x")
-    bench.main(["--revisor", *go])
+    monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: [])
+    for measures in ("revisor", "capas"):  # passed, and nothing says what it cost
+        purse.note("veredicto", {**bench._versions(measures, "dev"), "veredicto": "PASA"})
+    refused(go, "revisor has no price measured on dev")
+    _priced(bench, "revisor", "0.0004")
+    refused(go, "capas has no price measured on dev")
+    _priced(bench, "capas", "0.012")  # the average of two, one of them repaired
+    _priced(bench, "capas", "0.020", "dev2")
+    assert bench.measured(purse, "capas") == Decimal("0.016")
+    need = (78 * Decimal("0.0004") + 40 * Decimal("0.016")) * Decimal("1.5")
+    held = Decimal("0.0324")  # the measurement itself
+    purse.write("a", Decimal("1.50") - held - need + Decimal("0.0001"), "x")
+    refused(go, "US$1.007")
+    refused(["--revisor", *go], "US$1.007")  # the checker alone does not open it either
+    purse.write("a", Decimal("1.50") - held - need, "x")
+    assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 78 and len(purse.notes("test")) == 1
 
-    purse.write("a", Decimal("5.21"), "x")
-    code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "x", "--split", "test")
-    assert code == 2 and "US$4.80" in capsys.readouterr().out
+
+def test_what_the_code_change_does_to_the_measured_price(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The checker's answers can be judged again by new code, so their price stands; the pieces of
+    another code, or of test, say nothing."""
+    purse = _purse(bench, tmp_path)
+    _priced(bench, "revisor", "0.0004")
+    _priced(bench, "capas", "0.016")
+    purse.write("t", Decimal(1), f"{bench._booking('capas', 'test')}x")
+    assert bench.measured(purse, "capas") == Decimal("0.016")
+    monkeypatch.setattr(bench, "code_of", lambda measures: "new")
+    assert bench.measured(purse, "revisor") == Decimal("0.0004")
+    assert bench.measured(purse, "capas") is None
+    monkeypatch.setattr(style_check, "reader", lambda: "other")
+    assert bench.measured(purse, "revisor") is None
 
 
-def test_no_check_costs_more_than_its_worst(bench: ModuleType, tmp_path: Path) -> None:
+def test_what_dev_books_is_its_price(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    purse, label = _purse(bench, tmp_path), {t["texto"]: t["afirma"] for t in _golden()["textos"]}
+    _checker(bench, monkeypatch, lambda text: label[text], [])
+    go = ["--revisor", "--i-have-spend-authorization", "--out", str(tmp_path / "d")]
+    assert bench.main(go) == 0
+    assert bench.measured(purse, "revisor") == purse.spent / 42 > 0
+    _main(bench, monkeypatch, tmp_path, lambda la, t: "x", gate=False)
+    booked = json.loads((tmp_path / "salida" / "capas" / "report.json").read_text("utf-8"))
+    assert float(bench.measured(purse, "capas")) == pytest.approx(booked["spent_usd"] / 10)
+
+
+def test_a_run_checks_first_and_writes_pieces_only_if_it_passed(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
+    order: list[str] = []
+    reads: dict[str, list[str]] = {}
+
+    def go(*args: str) -> int:
+        """`_main` with both: the pieces are fake and the checker reads what `reads` says."""
+        with monkeypatch.context() as patch:
+            piece = lambda layer, request, meter, **call: order.append("pieza") or _row(meter)  # noqa: E731
+            patch.setattr(bench, "photo_problems", lambda folder, cases: [])
+            _checker(bench, patch, lambda text: reads.get(text, []), order)
+            patch.setattr(bench, "run_piece", piece)
+            return bench.main(["--i-have-spend-authorization", *args])
+
+    def _row(meter: Any) -> dict[str, Any]:
+        meter.settle_turn("m", meter.fit_turn("claude-haiku-5-5", 1_000, 1_000)[1], None)
+        row = {"chosen": "x", "valid": True, "fallback": None, "error": None, "price": True}
+        text = {"slot": "t", "text": "Un texto", "ideal": 20, "maximum": 30}
+        cost = float(meter.spent_usd)
+        return {**row, "seconds": 1.0, "repairs": 0, "cost_usd": cost, "texts": [text]}
+
+    bad, good = ("--out", str(tmp_path / "mal")), ("--out", str(tmp_path / "bien"))
+    assert go(*bad) == 1 and len(order) == 42 and "pieza" not in order  # it failed: no pieces
+    assert not (tmp_path / "mal" / "capas").exists()
+    order.clear()
+    reads = label
+    assert go(*good) == 0
+    assert order[:42] == [t["texto"] for t in _golden()["textos"] if t["split"] == "dev"]
+    assert order[42:] == ["pieza"] * 10
+    order.clear()
+    assert go("--out", str(tmp_path / "otra")) == 0  # what passed is not paid for again
+    assert order == ["pieza"] * 10
+
+    _pass(bench, ("capas", "dev"))
+    order.clear()
+    reads = {}
+    assert go("--split", "test", *good) == 2 and order == []  # a folder is of one split
+    test = ("--split", "test", "--out", str(tmp_path / "test"))
+    assert go(*test) == 1 and len(order) == 78  # nor on test: the pieces' texts are still unseen
+    assert [n["mide"] for n in _purse(bench, tmp_path).notes("test")] == ["revisor"]
+    assert go(*test) == 2 == go(*test, "--continuar") and len(order) == 78
+
+
+@pytest.mark.parametrize("measures", ["revisor", "capas"])
+def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    measures: str,
+) -> None:
+    """What the calls really cost is far over what dev said, so the cap stops the test halfway."""
+    label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
+    asked: list[str] = []
+    total = 78 if measures == "revisor" else 40
+    purse, folder = _purse(bench, tmp_path, "1.50"), tmp_path / "salida"
+
+    def go(*args: str) -> int:
+        if measures == "revisor":
+            _checker(bench, monkeypatch, lambda text: label[text], asked)
+            go_ = ["--revisor", "--split", "test", "--i-have-spend-authorization"]
+            return bench.main([*go_, "--out", str(folder), *args])
+        answer = lambda layer, topic: asked.append(topic) or "x"  # noqa: E731
+        return _main(bench, monkeypatch, tmp_path, answer, "--split", "test", *args, gate=False)[0]
+
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    if measures == "capas":
+        _pass(bench, ("revisor", "test"))
+    for which in PRICES:
+        _priced(bench, which, "0.0000001")
+    purse.write("a", Decimal("1.50") - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
+    assert go() == 1
+    assert 0 < len(asked) < total and purse.spent <= Decimal("1.50")
+    assert "INCOMPLETE" in capsys.readouterr().out
+    report = json.loads((folder / measures / "report.json").read_text("utf-8"))
+    assert report["complete"] is False
+    assert not {"verdict", "missed", "layers"} & set(report)  # it says nothing of a part
+    free = "--repuntuar" if measures == "revisor" else "--veredicto"
+    assert bench.main([free, "--split", "test", "--out", str(folder)]) in (1, 2)
+    printed = capsys.readouterr().out
+    assert "NO DECIDE" in printed and "missed" not in printed
+    given = [n for n in purse.notes("veredicto") if (n["mide"], n["split"]) == (measures, "test")]
+    assert given == []
+
+    rows = (folder / measures / "results.jsonl").read_text("utf-8").splitlines()
+    good, before = [r for r in map(json.loads, rows) if not r["error"]], len(asked)
+    assert len(rows) < total  # it stopped at the cut
+    price = Decimal("0.01")  # someone decided another cap: enough for the rest, not for all of it
+    _priced(bench, measures, str(price))
+    need = (total - Decimal(len(good)) / 2) * price * bench.MARGIN
+    purse.write("a", Decimal(0), "x")
+    purse.write("a", purse.left - need, "x")
+    assert go() == 2 and len(asked) == before  # never without saying so
+    assert "--continuar" in capsys.readouterr().out
+    assert go("--continuar") == 0
+    assert len(asked) == before + total - len(good)  # only what was missing
+    rows = (folder / measures / "results.jsonl").read_text("utf-8").splitlines()
+    assert [json.loads(r) for r in rows][: len(good)] == good and len(rows) == total
+
+
+KILLED = """
+import json, os, signal, sys
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from qualify_api import claude_tools
+from qualify_api.evals import ledger
+
+ledger.LEDGERS = Path(sys.argv[2])
+sys.path.insert(0, sys.argv[1])
+import run
+
+asked = Path(sys.argv[4])
+
+
+def create(**kwargs):
+    with asked.open("a") as handle:
+        handle.write("x\\n")
+    if len(asked.read_text().splitlines()) == int(sys.argv[5]):
+        if sys.argv[6] == "kill":
+            os.kill(os.getpid(), signal.SIGKILL)
+        print("sent", flush=True)
+        sys.stdin.read()
+    sent = kwargs["messages"][0]["content"].split("<textos>")[1].split("</textos>")[0]
+    text = json.loads(sent)["texto"]
+    said = {t["texto"]: t["afirma"] for t in run.load_golden()["textos"]}[text]
+    name = run.style_check.CHECK_TOOL
+    call = SimpleNamespace(type="tool_use", name=name, id="c", input={"texto": said})
+    usage = SimpleNamespace(
+        input_tokens=1000, output_tokens=100, cache_read_input_tokens=0,
+        cache_creation_input_tokens=0, cache_creation=None,
+    )
+    model = "claude-haiku-5-5"
+    return SimpleNamespace(
+        content=[call], usage=usage, stop_reason="tool_use", model=model, id="m"
+    )
+
+
+client = SimpleNamespace(messages=SimpleNamespace(create=create))
+run.one_try_client = lambda key: client
+claude_tools.api_key_from_env = lambda: "k"
+go = ["--revisor", "--split", "test", "--i-have-spend-authorization"]
+raise SystemExit(run.main([*go, "--out", sys.argv[3], *sys.argv[7:]]))
+"""
+
+
+def _process(tmp_path: Path, stops_at: int, how: str, *args: str) -> subprocess.Popen[str]:
+    script = tmp_path / "proceso.py"
+    script.write_text(KILLED, "utf-8")
+    folders = [EVAL, tmp_path / "libros", tmp_path / "salida", tmp_path / "pedidos"]
+    return subprocess.Popen(
+        [sys.executable, str(script), *map(str, folders), str(stops_at), how, *args],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def test_a_killed_test_keeps_its_reservation_and_only_goes_on(
+    bench: ModuleType, tmp_path: Path
+) -> None:
+    """Real processes: one killed in the middle of its sixth request, then the rest."""
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    purse, asked = _purse(bench, tmp_path, "1.50"), tmp_path / "pedidos"
+    before = purse.spent
+    assert _process(tmp_path, 6, "kill").wait(60) == -9
+    rows = (tmp_path / "salida" / "revisor" / "results.jsonl").read_text("utf-8").splitlines()
+    assert len(rows) == 5
+    paid = Decimal(str(sum(json.loads(r)["cost_usd"] for r in rows)))
+    held = purse.spent - before - paid
+    assert held > Decimal(str(json.loads(rows[0])["cost_usd"]))  # the sixth, at its worst
+    plain = _process(
+        tmp_path,
+        0,
+        "",
+    )
+    assert "--continuar" in plain.communicate(timeout=60)[0] and plain.returncode == 2
+    assert len(asked.read_text().splitlines()) == 6  # nothing was sent
+    rest = _process(tmp_path, 0, "", "--continuar")
+    rest.communicate(timeout=60)
+    assert len(asked.read_text().splitlines()) == 6 + 73  # and the five paid for, never again
+    report = json.loads((tmp_path / "salida" / "revisor" / "report.json").read_text("utf-8"))
+    assert report["complete"] and rest.returncode in (0, 1)
+
+
+def test_two_processes_never_spend_at_once(bench: ModuleType, tmp_path: Path) -> None:
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    first = _process(tmp_path, 1, "wait")
+    assert first.stdout and any("sent" in line for line in first.stdout)  # its request is out
+    asked = tmp_path / "pedidos"
+    second = _process(tmp_path, 0, "", "--continuar")
+    _, error = second.communicate(timeout=60)
+    assert second.returncode == 1 and "another run is spending" in error
+    assert len(asked.read_text().splitlines()) == 1
+    first.kill()
+    first.communicate(timeout=60)
+    # dead, it still counts, and what it held is not there for the next one
+    assert _purse(bench, tmp_path).spent > Decimal(PRICES["revisor"]) + Decimal(PRICES["capas"])
+
+
+def test_no_check_costs_more_than_what_its_meter_lets_through(
+    bench: ModuleType, tmp_path: Path
+) -> None:
+    """A check the meter refuses is the cap's doing, never its own limit."""
+
     def create(**kwargs: Any) -> Any:
         raise TimeoutError
 
@@ -886,7 +1160,7 @@ def test_no_check_costs_more_than_its_worst(bench: ModuleType, tmp_path: Path) -
     rows: list[dict[str, Any]] = []
     golden = _golden()
     bench.run_checker(golden, golden["textos"], _purse(bench, tmp_path), client, rows.append)
-    assert max(Decimal(str(r["cost_usd"])) for r in rows) <= bench.WORST_USD["revisor"]
+    assert len(rows) == 120 and max(r["cost_usd"] for r in rows) < 0.002
 
 
 @pytest.mark.parametrize(
