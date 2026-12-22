@@ -89,10 +89,11 @@ def test_the_product_stays_and_the_background_goes(
     pixels[49, 50:150] = (np.array(RED) + np.array(background)) / 2
     result = pc.cut(_png(pixels), key)
     rgba = _rgba(result)
-    assert (rgba[..., 3] > 250).sum() >= 100 * 100
-    assert result.halo == 0 and pc.cut_problem(result) is None
-    exact = np.abs(rgba[..., :3].astype(int) - np.array(RED)).max(axis=2) <= 1
-    assert (exact & (rgba[..., 3] == 255)).sum() == 100 * 100  # edge included: no dark rim
+    assert (rgba[..., 3] > 250).sum() >= 98 * 98
+    assert (rgba[..., 3] > 128).sum() >= 100 * 100 - 4  # only the corners are rounded
+    assert result.key_left == 0
+    solid = np.abs(rgba[..., :3].astype(int) - np.array(RED)).max(axis=2) <= 1
+    assert (rgba[..., 3] > 0).sum() == (solid & (rgba[..., 3] > 0)).sum()  # no rim at all
     seen = rgba[rgba[..., 3] > 25][:, :3].astype(int)
     excess = (
         seen[:, 1] - np.maximum(seen[:, 0], seen[:, 2])
@@ -116,7 +117,9 @@ def test_a_pocket_of_key_inside_the_product_is_cut() -> None:
     pixels = _scene((0, 235, 40))
     pixels[90:110, 90:110] = (0, 235, 40)  # the gap between two bottles
     result = pc.cut(_png(pixels), pc.KEY_GREEN)
-    assert (_rgba(result)[..., 3] > 250).sum() == 100 * 100 - 20 * 20
+    hole = _rgba(result)[..., 3] < 5
+    assert hole[49:60, 49:60].all()  # the middle of the pocket
+    assert (_rgba(result)[..., 3] > 128).sum() == pytest.approx(100 * 100 - 20 * 20, rel=0.01)
 
 
 def test_the_product_at_the_images_edge_is_not_wrapped_around() -> None:
@@ -129,12 +132,88 @@ def test_the_product_at_the_images_edge_is_not_wrapped_around() -> None:
     assert tuple(middle[:3]) == (120, 160, 60)
 
 
-def test_key_left_under_the_edge_is_refused() -> None:
+def test_a_serrated_edge_is_feathered_without_growing() -> None:
+    pixels = _scene((0, 235, 40), (40, 40, 45))
+    pixels[150:154, 50:150:2] = (5, 90, 20)  # a shadow taken out in steps of one pixel
+    pixels[150:154, 51:150:2] = (40, 40, 45)
+    alpha = _rgba(pc.cut(_png(pixels), pc.KEY_GREEN))[..., 3]
+    ragged = np.abs(np.diff(alpha[-8:].astype(int), axis=1)) > 200
+    assert not ragged[:, 8:-8].any()
+    assert (alpha > 0).sum() <= 100 * 104
+
+
+def test_loose_specks_go_and_a_second_item_stays() -> None:
     pixels = _scene((0, 235, 40))
-    pixels[55:145, 55:145] = (20, 120, 45)  # key seen through a mesh: darker, not connected
+    pixels[60:90, 165:185] = RED  # a small cup beside the tray
+    for y in (20, 100, 180):
+        pixels[y : y + 3, 20:23] = (40, 40, 40)
     result = pc.cut(_png(pixels), pc.KEY_GREEN)
-    assert result.halo is not None and result.halo > pc.HALO_MAX
-    assert pc.cut_problem(result) == pc.HALO
+    assert (_rgba(result)[..., 3] > 128).sum() == pytest.approx(100 * 100 + 30 * 20, rel=0.01)
+    assert result.bbox[0] == pytest.approx(0.23, abs=0.01)  # the specks at x=20 are gone
+
+
+# --- the rule ---
+
+
+def _photo(centre: tuple[int, int, int] = RED) -> Image.Image:
+    return Image.fromarray(_scene((240, 240, 240), centre).astype(np.uint8))
+
+
+def _with_key_inside(side: int) -> bytes:
+    pixels = _scene((0, 235, 40))
+    pixels[100 - side // 2 : 100 + side // 2, 100 - side // 2 : 100 + side // 2] = (20, 120, 45)
+    return _png(pixels)
+
+
+def test_a_clean_cut_may_be_shown() -> None:
+    verdict = pc.judge_cut(_photo(), _png(_scene((0, 235, 40))), pc.KEY_GREEN)
+    assert verdict.problem is None and verdict.retry_key is None and verdict.cut is not None
+
+
+def test_the_key_left_in_the_product_asks_for_the_other_key() -> None:
+    verdict = pc.judge_cut(_photo(), _with_key_inside(20), pc.KEY_GREEN)  # 4 % of the product
+    assert verdict.cut is not None and verdict.cut.key_left == pytest.approx(0.04, abs=0.005)
+    assert (verdict.problem, verdict.retry_key) == (pc.KEY_LEFT, pc.KEY_MAGENTA)
+
+
+def test_a_trace_of_key_is_accepted() -> None:
+    verdict = pc.judge_cut(_photo(), _with_key_inside(8), pc.KEY_GREEN)  # 0.6 %
+    assert verdict.problem is None
+
+
+def test_magenta_is_not_tried_on_a_purple_product() -> None:
+    purple = _photo((120, 50, 200))
+    assert not pc.key_allowed(purple, pc.KEY_MAGENTA)
+    verdict = pc.judge_cut(purple, _with_key_inside(20), pc.KEY_GREEN)
+    assert verdict.problem == pc.KEY_LEFT and verdict.retry_key is None
+
+
+def test_a_green_and_purple_product_has_no_key() -> None:
+    photo = np.asarray(_photo((120, 50, 200))).copy()
+    photo[60:100, 60:100] = BOTTLE_GREEN
+    assert pc.choose_key(Image.fromarray(photo)) is None
+
+
+def test_clear_glass_goes_straight_to_the_outline() -> None:
+    verdict = pc.judge_cut(_photo(), _with_key_inside(60), pc.KEY_GREEN)  # 36 %
+    assert verdict.problem == pc.KEY_LEFT and verdict.retry_key is None
+
+
+def test_a_background_that_is_not_the_key_is_worth_the_other_one() -> None:
+    dark = pc.judge_cut(_photo(), _png(_scene((10, 110, 30))), pc.KEY_GREEN)  # green, but far
+    white = pc.judge_cut(_photo(), _png(_scene((255, 255, 255))), pc.KEY_GREEN)
+    for verdict in (dark, white):
+        assert verdict.cut is None and verdict.problem == pc.BACKGROUND_NOT_KEY
+        assert verdict.retry_key == pc.KEY_MAGENTA
+
+
+def test_the_better_attempt_is_kept_not_the_last() -> None:
+    assert pc.best_attempt([0.02, 0.05]) == 0
+    assert pc.best_attempt([0.05, 0.02]) == 1
+    assert pc.best_attempt([0.05, 0.05]) == 0
+    assert pc.best_attempt([0.05, None]) == 0  # nothing could be cut of the second
+    assert pc.best_attempt([0.49, 0.47]) is None  # glass: neither is worth showing
+    assert pc.best_attempt([None]) is None and pc.best_attempt([]) is None
 
 
 @pytest.mark.parametrize(
@@ -173,7 +252,7 @@ def test_the_outline_masks_the_real_photo() -> None:
     photo = Image.fromarray(_scene((240, 240, 240)).astype(np.uint8))
     result = pc.outline_cut(photo, pc.validate_outline(_answer(SQUARE)))
     rgba = _rgba(result)
-    assert result.halo is None and result.coverage == pytest.approx(0.25, abs=0.01)
+    assert result.key_left is None and result.coverage == pytest.approx(0.25, abs=0.01)
     assert tuple(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2]) == (*RED, 255)
     assert rgba[0, 0, 3] == 0
 

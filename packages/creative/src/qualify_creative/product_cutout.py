@@ -1,5 +1,6 @@
 """The cutout of a REAL product photo (ADR 52 §2.8, m-25042551): the pure parts — no
-network, no database. Measured in RECORTE-002/003 (spike m-25042530).
+network, no database. Measured in RECORTE-002/003 (spike m-25042530) and, on photos nobody
+had seen, in RECORTE-004 (m-25192168), whose findings are `recorte-key-3`.
 
 Two ways, in this order:
 
@@ -13,9 +14,12 @@ Two ways, in this order:
   - **painted shadows** in a darker tone of the key go too, where they touch the border;
   - **the edge follows the key colour**: soft pixels are un-mixed from it, and in a 2 px band
     its tint is taken off (`kawaii` corrects magenta only, and only on soft pixels);
-  - **the result is judged** (`ProductCut.halo`, `cut_problem`): the share of the band under
-    the corrected edge that still has the key's tone. Over `HALO_MAX` the cut is refused and
-    the caller tries ONCE more with the other key.
+  - **the edge is feathered and loose specks go** (`_softened`, `_without_specks`): taking a
+    painted shadow out leaves a serrated edge;
+  - **the result is judged** (`judge_cut`): refused when Seedream did not paint the key, or
+    when over `KEY_LEFT_MAX` of the visible product still has the key's tone. Then ONE more
+    try with the other key, unless that key would eat the product or the key shows THROUGH it
+    (clear glass): those go to the outline.
 
 - **By outline** (`claude_outline`, the second way): Claude writes one closed polygon per
   object and the real photo is masked by them. Remotion draws the piece from the photo and
@@ -56,9 +60,11 @@ CUTOUT_PRICING_VERSION = "v11"
 CUTOUT_UNIT = "per_product_cutout"
 #: Provenance of the request; bump with the prompt or the parameters.
 CUTOUT_PROMPT_VERSION = "recorte-foto-v2"
-#: Provenance of what is done with the vendor's image. `recorte-key-1` was the measured one;
-#: 2 adds the shadow rule (measured after the fact), the ported edge and the automatic check.
-CUTOUT_PIPELINE_VERSION = "recorte-key-2"
+#: Provenance of what is done with the vendor's image AND of the rule that judges it; bump
+#: with either. `recorte-key-1+sombra` is the one RECORTE-004 did not confirm; 3 is what it
+#: asked for: feathered edge, no specks, a new trigger, no magenta over purple. Not measured
+#: on unseen photos yet.
+CUTOUT_PIPELINE_VERSION = "recorte-key-3"
 
 KEY_GREEN = "green"
 KEY_MAGENTA = "magenta"
@@ -79,13 +85,24 @@ CENTRE_SIDE = 256
 INNER_LOW = 20.0
 #: The edge correction reaches this many px into the product.
 BAND_PX = 2
+#: A pixel of that band whose tint was over this takes its neighbours' colour instead.
+TINT_MIN = 12.0
 
-#: How deep the automatic check looks for the key's tone, and how much it accepts. Read on
-#: the images already paid for in RECORTE-002/003 (37 cuts, 2026-12-22): the scene with the
-#: key showing through a mesh measures 5 %, every other cut at most 1.5 %. It does not see a
-#: product that Seedream changed or a stain of another colour: the owner's comparison does.
-HALO_PX = 12
-HALO_MAX = 0.02
+#: Loose pieces of the cut smaller than this share of the largest one are specks.
+SPECK_MAX = 0.002
+
+#: The trigger (RECORTE-004 `proposed_trigger`): share of the product's visible pixels that
+#: still have the key's tone, and how far the painted background may be from the key. The
+#: earlier trigger, `halo` in the edge band, read 0 in 57 of 58 cuts, failures included.
+KEY_LEFT_MAX = 0.01
+BACKGROUND_FAR = 120.0
+#: From this share on the key is seen through the product (clear glass): no key colour helps.
+KEY_THROUGH = 0.10
+#: Share of the photo's centre in purple or magenta over which magenta is not tried: it ate
+#: the purple labels of RECORTE-004 (13 % and 11 %).
+PURPLE_CENTRE_MAX = 0.10
+#: A label's purple is less saturated than a painted key: a looser tone than `TONE_SHARE`.
+PURPLE_SHARE = 0.20
 
 #: The outline: the photo's largest side for Claude, and what an answer may hold.
 OUTLINE_MAX_SIDE = 1568
@@ -98,7 +115,9 @@ OUTLINE_MAX_POINTS = 400
 UNREADABLE_IMAGE = "unreadable_image"
 NO_PRODUCT = "no_product"
 BACKGROUND_NOT_KEY = "background_not_key"
-HALO = "halo"
+KEY_LEFT = "key_left"
+#: The product has the tone of both keys: no paid call, straight to the outline.
+NO_KEY = "no_key"
 BAD_OUTLINE = "bad_outline"
 
 
@@ -121,8 +140,8 @@ class ProductCut:
     coverage: float
     #: Where the product was in the source image: left, top, right, bottom, 0 to 1.
     bbox: tuple[float, float, float, float]
-    #: Share of the edge band that still has the key's tone (None: cut by outline).
-    halo: float | None = None
+    #: Share of the visible product that still has the key's tone (None: cut by outline).
+    key_left: float | None = None
     background: tuple[int, int, int] | None = None
 
 
@@ -153,22 +172,34 @@ def _excess(rgb: np.ndarray, key: str) -> np.ndarray:
     return rgb[..., own].min(axis=-1) - rgb[..., other].max(axis=-1)
 
 
-def _tone(rgb: np.ndarray, key: str) -> np.ndarray:
+def _tone(rgb: np.ndarray, key: str, share: float = TONE_SHARE) -> np.ndarray:
     """Which pixels (…×3 float) have the key's tone, at any brightness."""
     excess = _excess(rgb, key)
-    return (excess > TONE_EXCESS) & (excess > TONE_SHARE * rgb.max(axis=-1))
+    return (excess > TONE_EXCESS) & (excess > share * rgb.max(axis=-1))
 
 
-def choose_key(photo: Image.Image) -> str:
-    """Green, or magenta when the product itself is saturated green. Never blue."""
+def _centre(photo: Image.Image) -> np.ndarray:
     small = photo.convert("RGB")
     small.thumbnail((CENTRE_SIDE, CENTRE_SIDE))
     pixels = np.asarray(small, dtype=np.float32)
     h, w = pixels.shape[:2]
     top, left = int(h * CENTRE_MARGIN), int(w * CENTRE_MARGIN)
-    centre = pixels[top : max(h - top, top + 1), left : max(w - left, left + 1)]
-    share = float(_tone(centre, KEY_GREEN).mean())
-    return KEY_MAGENTA if share > GREEN_CENTRE_MAX else KEY_GREEN
+    return pixels[top : max(h - top, top + 1), left : max(w - left, left + 1)]
+
+
+def key_allowed(photo: Image.Image, key: str) -> bool:
+    """Whether the product in the middle of the photo survives that key: not saturated green
+    under green, not purple under magenta."""
+    centre = _centre(photo)
+    if key == KEY_GREEN:
+        return float(_tone(centre, KEY_GREEN).mean()) <= GREEN_CENTRE_MAX
+    return float(_tone(centre, KEY_MAGENTA, PURPLE_SHARE).mean()) <= PURPLE_CENTRE_MAX
+
+
+def choose_key(photo: Image.Image) -> str | None:
+    """Green; magenta when the product itself is saturated green; None when it is purple too
+    (`NO_KEY`: the outline). Never blue."""
+    return next((key for key in (KEY_GREEN, KEY_MAGENTA) if key_allowed(photo, key)), None)
 
 
 def other_key(key: str) -> str:
@@ -239,6 +270,69 @@ def _grown(mask: np.ndarray, px: int) -> np.ndarray:
     return out
 
 
+def _box(plane: np.ndarray) -> np.ndarray:
+    """The 3×3 mean."""
+    padded = np.pad(plane, 1, mode="edge")
+    h, w = plane.shape
+    parts = [padded[y : y + h, x : x + w] for y in range(3) for x in range(3)]
+    return np.sum(parts, axis=0) / 9
+
+
+def _softened(
+    rgb: np.ndarray, alpha: np.ndarray, tinted: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """One pixel of the edge feathered inwards, its colour and that of the `tinted` pixels
+    under it taken from the clean solid ones beside them (RECORTE-004 `soften_edge`, which
+    left a pink rim where magenta had tinted deeper). It never adds a visible pixel."""
+    solid = (_box((alpha > 0.99).astype(np.float32)) > 0.999) & ~_grown(tinted, 1)
+    feathered = np.minimum(alpha, np.clip((_box(alpha) - 0.33) / 0.5, 0, 1))
+    colour, weight = rgb * solid[..., None], solid.astype(np.float32)
+    for _ in range(BAND_PX + 3):
+        colour = np.dstack([_box(colour[..., c]) for c in range(3)])
+        weight = _box(weight)
+    edge = ~solid & (alpha > 0) & (weight > 0.02)
+    near = colour / np.maximum(weight, 1e-6)[..., None]
+    return np.where(edge[..., None], near, rgb), feathered
+
+
+def _without_specks(alpha: np.ndarray) -> np.ndarray:
+    """The alpha without its loose pieces under `SPECK_MAX` of the largest one."""
+    visible = alpha > 0
+    h, w = visible.shape
+    flat = np.zeros((h, w + 2), dtype=np.int8)
+    flat[:, 1:-1] = visible
+    step = np.diff(flat, axis=1)
+    rows, starts = np.nonzero(step == 1)
+    _, ends = np.nonzero(step == -1)
+    if len(rows) < 2:
+        return alpha
+    parent = list(range(len(rows)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first = np.searchsorted(rows, np.arange(h + 1)).tolist()
+    left, right = starts.tolist(), ends.tolist()
+    for y in range(1, h):  # runs of one row that touch runs of the row above are one piece
+        i, j = first[y - 1], first[y]
+        while i < first[y] and j < first[y + 1]:
+            if left[i] < right[j] and left[j] < right[i]:
+                parent[root(j)] = root(i)
+            if right[i] < right[j]:
+                i += 1
+            else:
+                j += 1
+    roots = np.array([root(i) for i in range(len(rows))])
+    sizes = np.bincount(roots, weights=ends - starts, minlength=len(rows))
+    out = alpha.copy()
+    for run in np.nonzero(sizes[roots] < SPECK_MAX * sizes.max())[0]:
+        out[rows[run], starts[run] : ends[run]] = 0
+    return out
+
+
 def _trimmed(rgba: np.ndarray) -> tuple[Image.Image, tuple[float, float, float, float]]:
     h, w = rgba.shape[:2]
     ys, xs = np.nonzero(rgba[..., 3] > 5)
@@ -261,20 +355,21 @@ def _checked_coverage(alpha: np.ndarray) -> float:
 
 
 def cut(data: bytes, key: str) -> ProductCut:
-    """The vendor's image → the product alone (see the module docstring). It is judged, not
-    refused, by its halo: `cut_problem` says whether it may be shown."""
+    """The vendor's image → the product alone (see the module docstring). Raises `CutoutError`
+    when there is nothing to show; whether what it returns may be shown is `judge_cut`."""
     rgb = np.asarray(decode_photo(data), dtype=np.float32)
     if min(rgb.shape[:2]) < 8:
         raise CutoutError(UNREADABLE_IMAGE, f"shape {rgb.shape}")
     background = np.median(np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]]), axis=0)
-    if not bool(_tone(background[None], key)[0]):
+    far = float(np.linalg.norm(background - np.array(KEYS[key]))) > BACKGROUND_FAR
+    if far or not bool(_tone(background[None], key)[0]):
         raise CutoutError(BACKGROUND_NOT_KEY, str([int(v) for v in background]))
     distance = np.linalg.norm(rgb - background, axis=2)
     tone = _tone(rgb, key)
     outside = border_connected((distance < KEY_HIGH) | tone)
     soft = np.clip((distance - KEY_LOW) / (KEY_HIGH - KEY_LOW), 0.0, 1.0)
     pocket = np.clip((distance - INNER_LOW) / (KEY_LOW - INNER_LOW), 0.0, 1.0)
-    alpha = np.where(outside, np.where(tone, 0.0, soft), pocket)
+    alpha = _without_specks(np.where(outside, np.where(tone, 0.0, soft), pocket))
     coverage = _checked_coverage(alpha)
 
     out = rgb.copy()
@@ -285,6 +380,9 @@ def cut(data: bytes, key: str) -> ProductCut:
     own, _ = _channels(key)
     tint = np.where(near, np.maximum(_excess(out, key), 0), 0)
     out[..., own] -= tint[..., None]
+    out, alpha = _softened(out, alpha, tint > TINT_MIN)
+    seen = alpha > 0.5
+    key_left = float((_tone(out, key) & seen).sum() / max(int(seen.sum()), 1))
     rgba = np.dstack([out, alpha * 255]).round().clip(0, 255).astype(np.uint8)
     image, bbox = _trimmed(rgba)
     return ProductCut(
@@ -293,26 +391,56 @@ def cut(data: bytes, key: str) -> ProductCut:
         height=image.height,
         coverage=coverage,
         bbox=bbox,
-        halo=key_halo(rgba, key),
+        key_left=round(key_left, 4),
         background=(int(background[0]), int(background[1]), int(background[2])),
     )
 
 
-def key_halo(rgba: np.ndarray, key: str) -> float:
-    """Share of the visible pixels between `BAND_PX` and `HALO_PX` from the edge that still
-    have the key's tone. The corrected band itself is left out: there the tint was taken off,
-    so it always measures 0 and would hide what stayed right under it."""
-    alpha = rgba[..., 3]
-    clear = alpha < 255
-    zone = _grown(clear, HALO_PX) & ~_grown(clear, BAND_PX) & (alpha > 25)
-    if not zone.any():
-        return 0.0
-    return round(float(_tone(rgba[..., :3][zone].astype(np.float32), key).mean()), 4)
+# --- the rule ---------------------------------------------------------------------------
 
 
-def cut_problem(result: ProductCut) -> str | None:
-    """Why this cut is not shown to the owner (`HALO`), or None."""
-    return HALO if result.halo is not None and result.halo > HALO_MAX else None
+@dataclass(frozen=True)
+class CutVerdict:
+    """What `CUTOUT_PIPELINE_VERSION` says of one image of Seedream."""
+
+    key: str
+    #: None when nothing could be cut out of it.
+    cut: ProductCut | None
+    #: None: it may be shown to the owner. Else a failure code.
+    problem: str | None = None
+    #: The key worth ONE more try; None: go to the outline.
+    retry_key: str | None = None
+
+
+def judge_cut(photo: Image.Image | bytes, vendor_image: bytes, key: str) -> CutVerdict:
+    """The WHOLE rule on a pair (the owner's photo, what Seedream answered for `key`): cut,
+    edge, specks, trigger and what to do next. The worker calls this and nothing else, so an
+    evaluation that replays stored pairs measures exactly what production does. Offline."""
+    upright = decode_photo(photo) if isinstance(photo, bytes) else photo
+    result: ProductCut | None = None
+    problem: str | None = None
+    try:
+        result = cut(vendor_image, key)
+    except CutoutError as exc:
+        problem = exc.code
+    left = (result.key_left or 0.0) if result is not None else 0.0
+    if left > KEY_LEFT_MAX:
+        problem = KEY_LEFT
+    other = other_key(key)
+    # Back to green is always tried: over `GREEN_CENTRE_MAX` it can still be the better one
+    # (N06). Magenta over purple never is.
+    worth_it = left <= KEY_THROUGH and (other == KEY_GREEN or key_allowed(upright, other))
+    return CutVerdict(key, result, problem, other if problem and worth_it else None)
+
+
+def best_attempt(key_left: Sequence[float | None]) -> int | None:
+    """Which refused attempt to keep in case the outline gives nothing either: the one that
+    kept less of its key, the first on a tie, never simply the last (RECORTE-004: the second
+    try spoiled a good cut). None: nothing was cut, or the key shows through all of them."""
+    usable = [(left, i) for i, left in enumerate(key_left) if left is not None]
+    if not usable or min(usable)[0] > KEY_THROUGH:
+        return None
+    return min(usable)[1]
 
 
 # --- the outline ------------------------------------------------------------------------
