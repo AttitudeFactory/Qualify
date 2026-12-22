@@ -1119,7 +1119,7 @@ class CatalogState(rx.State):
 
     @rx.event
     def open_cutout(self, media_id: str, request: bool) -> list[rx.event.EventSpec] | None:
-        """A photo tile's «Revisar recorte» / «Recortar esta foto» (m-25042551): with
+        """A photo tile's «Revisar recorte» / «Quitar el fondo» (m-25042551): with
         unsaved changes, «¿Salir sin guardar?» comes first."""
         if _media_in(self.selected, str(media_id)) is None:
             return None

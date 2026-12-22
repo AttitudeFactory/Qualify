@@ -1510,6 +1510,7 @@ def drawer(
     on_open_auto_focus: Any | None = None,
     on_close_auto_focus: Any | None = None,
     side: str = "right",
+    close_disabled: rx.Var[bool] | None = None,
 ) -> rx.Component:
     """A panel that slides in from the right edge and stays there while the operator
     works through something longer than a dialog — the Planificador's assign flow.
@@ -1524,6 +1525,8 @@ def drawer(
     the fixed header under the title, which then takes the focus on a step change
     (``ui.steps.settle_step("drawer")``); the matching foot is
     ``step_foot(..., in_drawer=True)`` as ``footer``.
+
+    ``close_disabled`` greys out the × while a save cannot be interrupted.
 
     ``side="bottom"`` is the phone's sheet (RF-02, m-25119460): the same dialog rising
     from the bottom edge, full width, as tall as its content up to 85 % of the screen,
@@ -1578,6 +1581,7 @@ def drawer(
                     color_scheme="gray",
                     size="2",
                     aria_label="Cerrar",
+                    **({} if close_disabled is None else {"disabled": close_disabled}),
                 ),
             ),
             align="center",

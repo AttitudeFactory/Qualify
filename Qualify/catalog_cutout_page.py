@@ -80,15 +80,18 @@ def _pair() -> rx.Component:
             gap="0.75rem",
             width="100%",
         ),
-        rx.button(
-            rx.icon("zoom-in", size=T.ICON_SM),
-            vm.CLOSER,
-            variant="soft",
-            color_scheme="gray",
-            type="button",
-            on_click=S.show_close(vm.TAB_ORIGINAL),
-            margin_top="0.75rem",
-            **_BIG,
+        rx.cond(
+            ~S.image_broken,
+            rx.button(
+                rx.icon("zoom-in", size=T.ICON_SM),
+                vm.CLOSER,
+                variant="soft",
+                color_scheme="gray",
+                type="button",
+                on_click=S.show_close(vm.TAB_ORIGINAL),
+                margin_top="0.75rem",
+                **_BIG,
+            ),
         ),
         display=rx.cond(S.close_up, "none", "block"),
         width="100%",
@@ -136,6 +139,7 @@ def _close_view() -> rx.Component:
             size="3",
             aria_label=vm.TAB_NAME,
             width="100%",
+            min_height=T.TAP,
         ),
         _zoom_box(
             rx.get_upload_url(S.shown.original_key),
@@ -234,9 +238,14 @@ def _footer() -> rx.Component:
             ),
             (
                 "nothing",
-                rx.button(vm.UNDERSTOOD, type="button", on_click=S.move_on, **_BIG),
+                rx.button(
+                    vm.UNDERSTOOD, type="button", on_click=S.move_on(S.shown.media_id), **_BIG
+                ),
             ),
-            ("gone", rx.button(vm.NEXT, type="button", on_click=S.move_on, **_BIG)),
+            (
+                "gone",
+                rx.button(vm.NEXT, type="button", on_click=S.move_on(S.shown.media_id), **_BIG),
+            ),
             (
                 "end",
                 rx.fragment(
@@ -266,6 +275,7 @@ def cutout_drawer() -> rx.Component:
         step=rx.text(S.subtitle, size="2", weight="medium", id="q-step-count-drawer"),
         footer=_footer(),
         width="34rem",
+        close_disabled=S.saving,
     )
 
 
@@ -328,7 +338,7 @@ def tile_cutout(media_id: rx.Var[str]) -> rx.Component:
                 vm.TILE_RETRY,
                 rx.fragment(
                     _nothing_worked(),
-                    _tile_button(vm.REQUEST, media_id, request=True),
+                    _tile_button(vm.RETRY, media_id, request=True),
                 ),
             ),
             _tile_button(vm.REQUEST, media_id, request=True),

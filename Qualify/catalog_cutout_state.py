@@ -19,7 +19,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import reflex as rx
@@ -212,9 +212,9 @@ class CatalogCutoutState(rx.State):
             return False
         return visit is None or visit == self._visit
 
-    async def _ids(self) -> tuple[UUID, UUID, UUID | None] | None:
-        """(tenant, brand, acting user), or None: no session, no brand, the switch off or a
-        read that failed. Never raises."""
+    async def _ids(self) -> tuple[UUID, UUID, UUID | None] | Literal[False] | None:
+        """(tenant, brand, acting user). None: no session or the switch off, nothing to say.
+        False: they could not be read, and a tap must say so (`_unreadable`). Never raises."""
         async with self:
             auth = await self.get_state(AuthState)
             session_tenant_id = auth.session_tenant_id
@@ -231,16 +231,31 @@ class CatalogCutoutState(rx.State):
         try:
             brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
             if brand_id is None:
-                return None
+                return False
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
         except Exception as exc:  # noqa: BLE001 — the caller says so to the owner
             logger.warning("cutout session read failed: %s", type(exc).__name__)
-            return None
+            return False
         async with self:
             if not await self._current(tenant_id):
                 return None
             self.on = True
         return tenant_id, brand_id, user_id
+
+    async def _unreadable(
+        self, visit: int, *, origin: str = "", close: bool = True
+    ) -> list[rx.event.EventSpec]:
+        """The session could not be read: say so, and give back the editor the tap closed."""
+        from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
+
+        async with self:
+            if visit != self._visit:
+                return []
+            events = self._leave() if close and self.open else []
+            if origin:
+                catalog = await self.get_state(CatalogState)
+                catalog.reopen_editor(origin)
+        return [*events, rx.toast.error(vm.LOAD_FAILED, duration=_TOAST_MS)]
 
     def _clear(self) -> None:
         """The switch is off: nothing stays on screen."""
@@ -450,7 +465,10 @@ class CatalogCutoutState(rx.State):
     async def open_one(self, media_id: str, origin: str = "") -> AsyncIterator[Any]:
         visit = await self._ticket()
         ids = await self._ids()
-        if ids is None:
+        if not ids:
+            if ids is False:
+                for event in await self._unreadable(visit, origin=str(origin)):
+                    yield event
             return
         await self._reload(ids[0], ids[1])
         for event in await self._open_one(ids[0], ids[1], str(media_id), str(origin), visit):
@@ -468,10 +486,13 @@ class CatalogCutoutState(rx.State):
 
     @rx.event(background=True)
     async def request_one(self, media_id: str, origin: str = "") -> AsyncIterator[Any]:
-        """«Recortar esta foto»: ask for it, then show it being cut."""
+        """«Quitar el fondo»: ask for it, then show it being cut."""
         visit = await self._ticket()
         ids = await self._ids()
-        if ids is None:
+        if not ids:
+            if ids is False:
+                for event in await self._unreadable(visit, origin=str(origin)):
+                    yield event
             return
         tenant_id, brand_id, user_id = ids
         refused = ""
@@ -499,7 +520,10 @@ class CatalogCutoutState(rx.State):
     async def open_queue(self) -> AsyncIterator[Any]:
         visit = await self._ticket()
         ids = await self._ids()
-        if ids is None:
+        if not ids:
+            if ids is False:
+                for event in await self._unreadable(visit):
+                    yield event
             return
         if not await self._reload(ids[0], ids[1]):
             for event in await self._load_failed(ids[0], visit):
@@ -540,6 +564,10 @@ class CatalogCutoutState(rx.State):
             visit = self._visit if same else self._visit + 1
             self._visit = visit
         ids = await self._ids()
+        if ids is False:
+            for event in await self._unreadable(visit):
+                yield event
+            return
         if ids is None or not await self._reload(ids[0], ids[1]):
             return
         if same:
@@ -563,6 +591,9 @@ class CatalogCutoutState(rx.State):
             return await self._load_failed(tenant_id, visit)
         async with self:
             if not await self._current(tenant_id, visit):
+                return []
+            # decided or moved on while this was reading: it must not come back
+            if self.shown.media_id != media_id or self.saving or self.ended:
                 return []
             other = photo.cutout_id != self.shown.cutout_id
             self._show(photo)
@@ -601,9 +632,13 @@ class CatalogCutoutState(rx.State):
     @rx.event
     def image_failed(self, shot: str) -> None:
         self.broken = str(shot)
+        if self.broken == self.shot:
+            self.close_up = False
 
     @rx.event
     def show_close(self, tab: str) -> None:
+        if self.image_broken:
+            return
         self.close_up = True
         self.tab = vm.TAB_CUTOUT if tab == vm.TAB_CUTOUT else vm.TAB_ORIGINAL
 
@@ -652,8 +687,9 @@ class CatalogCutoutState(rx.State):
                 return
             if label == vm.NEXT:  # an image did not load: it stays pending
                 self._skipped = [*self._skipped, self.shown.media_id]
+            media_id = self.shown.media_id
         if label == vm.NEXT:
-            async for event in self._move_on():
+            async for event in self._move_on(media_id):
                 yield event
         elif label == vm.KEEP_USING:
             async with self:
@@ -683,7 +719,7 @@ class CatalogCutoutState(rx.State):
             self._process = _PROCESS
             media_id, visit = self.shown.media_id, self._visit
         ids = await self._ids()
-        if ids is None:
+        if not ids:
             async with self:
                 if self.open and self._visit == visit:
                     self.saving, self.error = False, vm.SAVE_FAILED
@@ -739,23 +775,27 @@ class CatalogCutoutState(rx.State):
             yield CatalogCutoutState.watch
 
     @rx.event(background=True)
-    async def move_on(self) -> AsyncIterator[Any]:
+    async def move_on(self, media_id: str) -> AsyncIterator[Any]:
         """«Entendido» (nothing worked) and «Seguir» (the photo was removed)."""
-        async for event in self._move_on():
+        async for event in self._move_on(media_id):
             yield event
 
-    async def _move_on(self) -> AsyncIterator[Any]:
+    async def _move_on(self, media_id: str) -> AsyncIterator[Any]:
+        """On from `media_id`; a late tap, with another photo on screen, does nothing."""
         async with self:
-            if not self.open or self.saving:
+            if not self.open or self.saving or self.ended or media_id != self.shown.media_id:
                 return
-            media_id, queue, visit = self.shown.media_id, self.queue_mode, self._visit
+            queue, visit = self.queue_mode, self._visit
             events = [] if queue else self._leave()
         if not queue:
             for event in events:
                 yield event
             return
         ids = await self._ids()
-        if ids is None:
+        if not ids:
+            if ids is False:
+                for event in await self._unreadable(visit, close=False):
+                    yield event
             return
         await self._reload(ids[0], ids[1])
         async with self:
@@ -791,7 +831,7 @@ class CatalogCutoutState(rx.State):
             self._left = False
         try:
             ids = await self._ids()
-            if ids is None:
+            if not ids:
                 return
             tenant_id, brand_id, _ = ids
             from .catalog_state import CatalogState  # noqa: PLC0415 — cycle

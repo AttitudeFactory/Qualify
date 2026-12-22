@@ -34,7 +34,8 @@ END_QUEUE_WAITING: Final = "queue_waiting"
 
 TITLE: Final = "Revisa tu producto recortado"
 COMPARE: Final = (
-    "Compara las dos. Si tu producto cambió o quedó algo del fondo, no uses el recorte."
+    "Quitamos el fondo para mostrar solo tu producto. Compara las dos: si cambió o quedó algo "
+    "del fondo, no lo uses y seguiremos con tu foto completa."
 )
 SECOND_READY: Final = "Esta vez recortamos tu foto tal como es. El borde puede quedar menos fino."
 KEPT_PIECES: Final = "Las publicaciones que ya creaste no cambian."
@@ -71,7 +72,9 @@ BACK_TO_PRODUCT: Final = "Volver al producto"
 BACK_TO_GALLERY: Final = "Volver a Galería"
 
 REVIEW_ONE: Final = "Revisar recorte"
-REQUEST: Final = "Recortar esta foto"
+REQUEST: Final = "Quitar el fondo"
+#: The same request after no attempt worked.
+RETRY: Final = "Intentar de nuevo"
 SEE: Final = "Ver recorte"
 SEE_AGAIN: Final = "Ver recorte otra vez"
 BADGE_WORKING: Final = "Recortando…"

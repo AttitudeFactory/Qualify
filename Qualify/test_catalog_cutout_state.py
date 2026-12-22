@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal
 from typing import Any
@@ -286,7 +287,7 @@ async def test_nothing_worked_and_a_removed_photo(world: World) -> None:
     world.service.mark_failed(TENANT, world.pending(media), "vendor_failed")
     state = await _opened(media)
     assert state.kind == "nothing" and state.body == vm.NOTHING_WORKED
-    await _run(CatalogCutoutState.move_on, state)
+    await _run(CatalogCutoutState.move_on, state, media_id=state.shown.media_id)
     assert not state.open
 
     ready = world.ready()
@@ -298,7 +299,7 @@ async def test_nothing_worked_and_a_removed_photo(world: World) -> None:
         state.kind == "gone"
         and state.body == "Esta foto ya no está en tu catálogo. No hay nada que revisar."
     )
-    await _run(CatalogCutoutState.move_on, state)
+    await _run(CatalogCutoutState.move_on, state, media_id=state.shown.media_id)
     assert not state.open
 
 
@@ -404,7 +405,7 @@ def test_the_screens_build_with_their_entry_points() -> None:
     from .catalog_page import catalog_index
 
     page = str(catalog_index())
-    assert vm.TITLE in page and "Recortes por revisar" in page and "Recortar esta foto" in page
+    assert vm.TITLE in page and "Recortes por revisar" in page and "Quitar el fondo" in page
     assert "Ver de cerca" in str(cutout_drawer())
     assert "tu foto completa." in str(create_cutout_notice(CatalogCutoutState.create_product_id))
 
@@ -675,11 +676,12 @@ def test_the_drawer_is_wired_to_its_handlers() -> None:
         ("onClick", "solid_action"),
         ("onClick", "soft_action"),
         ("onClick", "move_on"),
+        ("onClick", "show_close"),
     ):
         assert re.search(rf'{trigger}:[^;]*?catalog_cutout_state\.{handler}"', page), handler
     # the cutout is served by the backend: a bare path 404s on the frontend's origin
     assert len(re.findall(r"getBackendURL[^;]*?cutout_src", page)) >= 2
-    assert page.count("disabled:") == 2 and page.count("images_loaded") >= 2
+    assert page.count("disabled:") == 3 and page.count("images_loaded") >= 2
 
 
 def test_the_page_is_wired_to_the_drawer() -> None:
@@ -701,3 +703,98 @@ def test_a_tile_that_stays_whole_says_why() -> None:
 
     tile = str(tile_cutout(CatalogCutoutState.create_product_id))
     assert "tu foto completa, con el marco de tu marca." in tile
+
+
+# -- the second review ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("handler", ["open_one", "request_one", "open_queue"])
+async def test_a_session_that_cannot_be_read_says_so(
+    world: World, monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    def boom(_t: UUID) -> UUID:
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(module, "default_brand_id", boom)
+    world.catalog = _editor()
+    _call(CatalogState.open_cutout, world.catalog, media_id="m1", request=False)
+    state = CatalogCutoutState()
+    args = {} if handler == "open_queue" else {"media_id": "m1", "origin": "p1"}
+    events = await _run(getattr(CatalogCutoutState, handler), state, **args)
+    assert "Algo falló" in str(events) and not state.open
+    if handler != "open_queue":
+        assert world.catalog.selected_id == "p1"
+
+
+async def test_a_late_second_seguir_skips_nothing(world: World) -> None:
+    first, second = world.ready("Uno"), world.ready("Dos")
+    state = CatalogCutoutState()
+    await _run(CatalogCutoutState.open_queue, state)
+    world.repo.remove_photo(UUID(first))
+    _load(state)
+    await _decide(CatalogCutoutState.solid_action, state)
+    assert state.kind == "gone"
+    await _run(CatalogCutoutState.move_on, state, media_id=first)
+    assert state.shown.media_id == second
+    await _run(CatalogCutoutState.move_on, state, media_id=first)  # the late tap
+    assert state.shown.media_id == second and not state.ended
+    assert world.view(second).state == pc.STATE_READY
+
+
+async def test_a_slow_reread_never_brings_back_a_decided_photo(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = world.ready("Uno"), world.ready("Dos")
+    monkeypatch.setattr(CatalogCutoutState, "_query", lambda self: {vm.QUEUE_PARAM: "1"})
+    state = CatalogCutoutState()
+    await _run(CatalogCutoutState.sync_url, state)
+
+    async def decide() -> None:  # the images load again before the re-read answers
+        _load(state)
+        await _decide(CatalogCutoutState.solid_action, state)
+
+    _meanwhile(monkeypatch, "read_cutout", decide)
+    await _run(CatalogCutoutState.sync_url, state)
+    assert world.view(first).state == pc.STATE_APPROVED
+    assert state.shown.media_id == second
+
+
+async def test_a_broken_image_stays_locked_and_cannot_be_enlarged(world: World) -> None:
+    state = await _opened(world.ready())
+    _load(state)
+    _call(CatalogCutoutState.show_close, state, tab=vm.TAB_CUTOUT)
+    _call(CatalogCutoutState.image_failed, state, shot=state.shot)
+    assert not state.images_loaded and not state.close_up
+    _call(CatalogCutoutState.show_close, state, tab=vm.TAB_CUTOUT)
+    assert not state.close_up
+
+
+def test_every_entry_point_is_on_its_screen() -> None:
+    from .catalog_page import catalog_index
+    from .content_generator import _product_chip
+
+    page = str(catalog_index())
+    for handler in (
+        "catalog_state.open_cutout",  # a photo's tile
+        "catalog_cutout_state.open_queue",  # the card of «Qualify te sugiere»
+        "catalog_state.review_created_cutout",  # «Listo»
+    ):
+        assert f'{handler}"' in page, handler
+    chip = str(_product_chip())
+    mounts = " ".join(str(n.event_triggers.get("on_mount", "")) for n in _nodes(_product_chip()))
+    assert "CatalogCutoutState.arrive_create" in mounts and "tu foto completa." in chip
+
+
+def test_the_new_words_and_the_locked_close_button() -> None:
+    from .catalog_cutout_page import cutout_drawer, tile_cutout
+
+    tile = str(tile_cutout(CatalogCutoutState.create_product_id))
+    assert "Quitar el fondo" in tile and "Intentar de nuevo" in tile and "Recortar" not in tile
+    assert vm.COMPARE.startswith("Quitamos el fondo para mostrar solo tu producto.")
+    page = str(cutout_drawer())
+    assert re.search(r'"aria-label":"Cerrar"[^}]*disabled:[^,}]*saving', page) or re.search(
+        r'disabled:[^,}]*saving[^}]*"aria-label":"Cerrar"', page
+    )
+    at = page.index(json.dumps(vm.TAB_NAME))
+    selector = page[at - 300 : at + 300]
+    assert "var(--q-tap)" in selector
