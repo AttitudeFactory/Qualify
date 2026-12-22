@@ -102,9 +102,10 @@ TOTAL_USD = Decimal("1.50")
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
 NOT_DRAWN = "no se dibuja"
-#: of the split's pieces, the ones the blind grader would publish as drawn (README, 2026-12-22)
+#: of the pieces that can be drawn, those the blind grader would publish (README, 2026-12-22)
 PUBLISHABLE = Decimal("0.70")
 PORTED = "portado"
+NOT_COMPARED = "no se compara"
 LEDGER = "capa_estilo"
 #: what the blind grader gets, and nothing else: the sheet and the drawn pieces
 SHEET = "hoja"
@@ -567,7 +568,7 @@ def review_sheet(
         nothing = any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
         for row in _shuffled(f"{seed}:hoja", case["id"], mine):
             if nothing or not row["texts"]:
-                note = row["error"] or ("no se compara" if nothing else "sin pieza")
+                note = row["error"] or (NOT_COMPARED if nothing else "sin pieza")
                 key.append(["", row["id"], row["layer"], row["chosen"] or "", note])
                 continue
             number = len(sheet) + 1
@@ -801,8 +802,11 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     if style["seconds_median"] > 10:
         why.append(f"7: {style['seconds_median']} s a piece")
     good = sum(line["se_lee"].strip() == "1" for layer, line in marks if layer == "estilo")
-    if good < PUBLISHABLE * style["pieces"]:
-        why.append(f"8: publishable {good}/{style['pieces']}")
+    # a right «ninguna» has no image to publish; a piece that failed had one, and counts against
+    nothing = sum(k["capa"] == "estilo" and k["nota"] == NOT_COMPARED for k in key)
+    drawable = style["pieces"] - nothing
+    if good < PUBLISHABLE * drawable:
+        why.append(f"8: publishable {good}/{drawable}")
     return (FAIL if why else PASS), why
 
 

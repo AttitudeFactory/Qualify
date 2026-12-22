@@ -24,7 +24,7 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 5 | Se lee bien (`se_lee` = 1): piezas de la capa del estilo contra la genérica, **solo en los casos que se comparan** | no más de 1 pieza por debajo |
 | 6 | Costo medio por pieza, con reparaciones | hasta US$0,03 |
 | 7 | Tiempo mediano por pieza | hasta 10 s |
-| 8 | Publicables tal como están, a ciegas y mirando la imagen (`se_lee` = 1), sobre **todas** las piezas del split | al menos 70 % (14 de 20) |
+| 8 | Publicables tal como están, a ciegas y mirando la imagen (`se_lee` = 1), sobre las piezas **que se pueden dibujar** | al menos 70 %, hacia arriba (13 de 18 en test) |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
@@ -36,7 +36,8 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   textos se revisan como los demás.
 - Una versión sin pieza en cualquier otro caso cuenta como `se_lee` = 0. También una de la capa del estilo que el
   producto se negaría a dibujar. Una genérica que no se deja dibujar cuenta como leída: en producción se escribe otra vez.
-- En la condición 8 una «ninguna» correcta no suma: no hay imagen que publicar. Con las dos de test, son 14 de 18 posibles.
+- En la condición 8 una «ninguna» correcta no entra: no hay imagen que publicar. Una pieza que debía salir y no salió sí
+  entra, en contra. En test quedan 18; en dev, 18 o 19, según lo que elija en D06, que admite las dos cosas: 13 de 18 o 14 de 19.
 - Un caso **decide** cuando se ofrecía al menos una respuesta que está mal («ninguna» cuenta como
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
@@ -51,10 +52,10 @@ mismos; con 20 piezas quedan así: condición 1 y 2, 0 piezas; condición 3, **8
 
 1. **Los estilos de 11 casos de test se cambiaron por los reales.** Test no se había corrido nunca, y solo cambió el
    estilo, no lo que se espera del texto. También se le dio `foto_2` a los tres combos de test, que no tenían: sin
-   abrirlos, por regla (el otro caso de test con un producto del mismo rubro).
-2. **«Publicables» decide** (condición 8), en dev y en test. En la primera ronda fueron 2 de 7. Con 20 imágenes, una capa
-   que acierta la mitad pasa el 6 % de las veces y una que acierta el 80 %, el 91 %. En test solo hay 18 imágenes
-   posibles, así que con 80 % real pasa el 72 %.
+   abrirlos, por regla (el otro caso de test con un producto del mismo rubro). Confirmado el mismo día.
+2. **«Publicables» decide** (condición 8), en dev y en test. En la primera ronda fueron 2 de 7. Es una
+   proporción de las piezas que se pueden dibujar, porque dos casos de test no pueden mostrar una imagen: 70 % hacia
+   arriba. Con 13 de 18, una capa que acierta el 80 % pasa el 87 % de las veces, y una que acierta la mitad, el 5 %.
 3. **Test se queda en 20 piezas.** Lo que puede detectar y lo que no, abajo.
 4. **La hoja de test también es de imágenes**, con las dos capas dibujadas.
 5. **La corrida espera a que entren los arreglos de los textos y los formatos nuevos (biblioteca v3).** Entonces las

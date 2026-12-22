@@ -780,11 +780,11 @@ def test_the_dev_sheet_is_images_and_data_and_publishable_decides(
     said = json.dumps(sheet, ensure_ascii=False)
     assert not [c["id"] for c in cases if c["id"] in said] and "Un texto" not in said
     assert "$4.900 UYU" in said  # the price is one of the owner's data
-    _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 12 else "0")
+    _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 13 else "0")
     dev = [c for c in cases if c["split"] == "dev"]
-    assert "8: publishable 12/20" in bench.verdict(out, dev, "dev")[1]
+    assert "8: publishable 13/19" in bench.verdict(out, dev, "dev")[1]
     _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 14 else "0")
-    assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 14 of 20
+    assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 70 %, up
 
 
 def _dibujar(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
