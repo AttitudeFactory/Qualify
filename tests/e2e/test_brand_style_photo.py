@@ -121,6 +121,10 @@ def test_a_photo_cut_out_meanwhile_is_shown_before_it_is_used(
         at = page.evaluate(_ABOVE)  # the notice, both images and what to check in them
         assert at["points"][points - 1] <= at["foot"]
         assert all(bottom - top >= 100 for top, bottom, _fit in at["pictures"])
+    page.evaluate("() => document.querySelector('main.q-panel').scrollTo(0, 1e6)")
+    page.wait_for_timeout(300)
+    at = page.evaluate(_ABOVE)  # on the lowest phone the last check is one scroll away
+    assert at["head"] < at["points"][-1] <= at["foot"]
     expect(yes).to_be_enabled()
     yes.click()
     expect(page.get_by_text(WAITING)).to_be_visible()
