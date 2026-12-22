@@ -6,6 +6,7 @@ the piece without a layer — never without the piece."""
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
@@ -38,7 +39,11 @@ from qualify_api.creative.image_pipeline.layer import (
     price_slots,
 )
 from qualify_api.creative.media import KEPT_FROM_REVISION, _MediaPending
-from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
+from qualify_api.creative.queue_dispatch import (
+    CheckpointError,
+    GenerationDeferred,
+    WorkerStopping,
+)
 
 from .test_creative_media_byteplus import BUDGET, COPY, TENANT_ID, _brief, _kit
 from .test_creative_queue_pipeline import Checkpoints
@@ -414,6 +419,26 @@ def test_a_replay_charges_back_the_first_call(monkeypatch) -> None:  # noqa: ANN
     assert len(writer.requests) == 2  # the first answer read back, the second asked
     assert writer.budgets[1].spent_usd == Decimal("0.15")  # charged back; 0.15 more refused
     assert set(outcome.layers) == {0}
+
+
+def test_a_stop_after_the_first_layer_call_starts_no_second_one(monkeypatch) -> None:  # noqa: ANN001
+    """m-25382874: the layer's Claude calls do not go through the router."""
+    checkpoints, stop = JsonCheckpoints(), threading.Event()
+    writer = Writer(invented=(1,))
+    monkeypatch.setattr(pipeline, "PipelineStore", lambda: checkpoints)
+    run = pipeline.Preparation(TENANT_ID, DRAFT, 1, "generation", uuid4(), 1, step=2)
+    run.stop = stop
+
+    def regenerate_then_sigterm(position: int) -> BaseScene:
+        scene = Regenerator()(position)
+        stop.set()
+        return scene
+
+    with pipeline.preparing(run), pytest.raises(WorkerStopping):
+        _stage(writer, [], regenerate_then_sigterm)
+    assert len(writer.requests) == 1
+    assert checkpoints.rows[-100]["result"] is not None
+    assert all(row["error"] is None for row in checkpoints.rows.values())
 
 
 def test_a_replay_reuses_the_answer_and_the_regeneration(monkeypatch) -> None:  # noqa: ANN001
