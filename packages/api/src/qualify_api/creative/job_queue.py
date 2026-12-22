@@ -67,7 +67,7 @@ KIND_STICKER_CHARACTER = "sticker_character"
 #: call whose subject is `business_character_id`. Enqueued only by
 #: `enqueue_business_character_job`, on the same Seedream pool as the sticker characters.
 KIND_BUSINESS_CHARACTER = "business_character"
-#: m-25042551 (0202): one paid attempt at cutting out a product photo — ONE synchronous
+#: m-25042551 (0205): one paid attempt at cutting out a product photo — ONE synchronous
 #: call (Seedream 5.0 pro, or Claude for the outline) whose subject is `product_cutout_id`.
 #: Enqueued only by `enqueue_product_cutout_job`, on the same Seedream pool: an outline takes
 #: a slot for ~10 s instead of a pool of its own.
@@ -1003,7 +1003,7 @@ class JobRow:
     sticker_character_id: UUID | None = None
     #: m-25129385 (0188): a `business_character` job's subject.
     business_character_id: UUID | None = None
-    #: m-25042551 (0202): a `product_cutout` job's subject.
+    #: m-25042551 (0205): a `product_cutout` job's subject.
     product_cutout_id: UUID | None = None
 
 

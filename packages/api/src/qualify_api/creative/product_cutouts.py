@@ -1,5 +1,5 @@
 """The cutout of a product photo and the owner's word on it (ADR 52 §2.8, m-25042551,
-table `product_media_cutouts`, migration 0202).
+table `product_media_cutouts`, migration 0205).
 
 **What starts one.** Every NEW photo that enters the catalog (`CatalogService.add_media` →
 `cut_new_photo`), while `QUALIFY_BRAND_STYLE` is on for the business. Not for a business

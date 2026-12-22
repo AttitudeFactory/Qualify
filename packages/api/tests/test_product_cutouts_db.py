@@ -1,4 +1,4 @@
-"""The product cutouts against Postgres (m-25042551, migration 0202): each attempt with its
+"""The product cutouts against Postgres (m-25042551, migration 0205): each attempt with its
 one job in one transaction, RLS, one approved cutout per photo, a piece never takes an
 unapproved one, the photo a piece pins through its cutout cannot be removed, and the row
 outlives the photo."""

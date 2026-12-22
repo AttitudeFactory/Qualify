@@ -1,7 +1,7 @@
 """product_media_cutouts: the owner-approved cutout of a product photo (m-25042551)
 
-Revision ID: 0202
-Revises: 0201
+Revision ID: 0205
+Revises: 0204
 Create Date: 2026-12-22
 
 Ticket m-25042551 (epic m-25042540, ADR 52 §2.7-§2.8): each new product photo is cut out by
@@ -57,8 +57,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0202"
-down_revision = "0201"
+revision = "0205"
+down_revision = "0204"
 branch_labels = None
 depends_on = None
 
@@ -280,7 +280,7 @@ def downgrade() -> None:
         PERFORM set_config('row_security', 'off', true);
         IF EXISTS (SELECT 1 FROM {_TABLE})
            OR EXISTS (SELECT 1 FROM {_JOBS} WHERE product_cutout_id IS NOT NULL) THEN
-            RAISE EXCEPTION 'downgrade 0202 refused: product cutouts exist '
+            RAISE EXCEPTION 'downgrade 0205 refused: product cutouts exist '
                             '(paid-call provenance would be lost)'
                 USING ERRCODE = '23514';
         END IF;
