@@ -33,7 +33,9 @@ atribuir a este modelo.
 | Uso en Qualify | Módulo (`packages/api/src/qualify_api/`) | Esfuerzo | `max_tokens` |
 |---|---|---|---|
 | Rubro de la marca | `hashtags/from_profile.py` | `low` | 4.000 |
+| Rubro de la marca en el Alta | `meegle/prefill.py` → `hashtags/from_profile.py` | `low` | 1.500 (hasta 2 intentos) |
 | Elección de etiquetas del catálogo | `hashtags/ai.py` (`select_hashtags`) | `medium` | 16.000 por turno |
+| Elección de etiquetas en el Alta | `meegle/prefill.py` → `hashtags/ai.py` (`select_hashtags`) | `low` | 1.200 por turno (hasta 3) |
 | Revisión de referentes | `referentes/ai.py` | `low` | 16.000 |
 | Revisión de reels de referentes | `referentes/reels_ai.py` | `low` | 16.000 |
 | Ángulos | `creative/angles_ai.py` | `medium` | 6.000 |
