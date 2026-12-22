@@ -624,7 +624,8 @@ def carousel(
 def _base_params(base: BasePhoto | None) -> dict[str, Any]:
     """m-25017279: where a composed still's base photo is (its `piece_base_photos` row
     holds the rest), or that it could not be kept. It also travels with a slide kept for
-    «Crear las que faltan», whose base row stays with the version that paid for it."""
+    «Crear las que faltan»: `failed_attempt` restores its base, so the new version records
+    it too."""
     if base is None:
         return {}
     if base.key is None:

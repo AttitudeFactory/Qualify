@@ -509,14 +509,24 @@ POLLING_STATES = frozenset({"waiting_blocks", "assembling"})
 POLL_SECONDS = 3.0
 ATTENTION = "Necesita tu atención"
 RETRY = "Intentar de nuevo"
-RETRY_CONFIRM_YES = "Sí, intentar"
-RETRY_CONFIRM_NO = "Cancelar"
+#: The server's own words say «toca «Quitar avatar»» (`KIND_CHANGE_TEXT`): the button matches.
 REMOVE = "Quitar avatar"
+#: Beside «Quitar avatar», on its row, as the cost is beside «Intentar de nuevo».
+REMOVE_NOTE = "Gratis. Armamos tu video con lo demás."
+#: Accessible names (the visible words are the same, `aria-label` adds which avatar).
+RETRY_ARIA = "Intentar de nuevo: {name}"
+REMOVE_ARIA = "Quitar avatar: {name}"
+#: When an avatar fails while «Por aprobar» is open (announced, toast and the browser's
+#: notification, once per failure).
+LANDED_BLOCK_FAILED = (
+    "Uno de tus avatares no se pudo crear. Entra a Por aprobar para intentarlo de nuevo o quitarlo."
+)
 #: While an action runs on that avatar.
 BUSY = "Un momento…"
 #: Said once the action went through (the card reads again right after).
 RETRIED_LINE = "Estamos creando tu avatar de nuevo."
-REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
+# (`REMOVED_LINE` below is the editor's own, with `{n}`: another name, never the same one)
+WAIT_REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
 #: When the Clip leaves the wait while «Por aprobar» is open (toast + the browser's
 #: notification, as a piece of the generator).
 LANDED_READY = "Tu video con avatar está listo. Revísalo en Por aprobar."
@@ -572,18 +582,17 @@ def wait_until_line(when: datetime | None) -> str:
     )
 
 
-def retry_note(cap: int) -> str:
-    """Under «Intentar de nuevo» (P1: each try counts for today's cap, the server's)."""
-    return f"Intentarlo de nuevo cuenta como uno de tus {int(cap)} avatares de hoy."
+def retry_cost(cap: int) -> str:
+    """Beside «Intentar de nuevo», on the same row (D5: no confirmation window, the cost is
+    said before the tap): «Usa 1 de tus 3 avatares de hoy». `cap` is the server's."""
+    return f"Usa 1 de tus {_avatars(int(cap))} de hoy"
 
 
-def retry_confirm(cap: int) -> str:
-    """«Intentar de nuevo» spends one of today's avatars (P2), so it asks first."""
-    return f"¿Lo intentamos de nuevo? Usa 1 de tus {int(cap)} avatares de hoy."
-
-
-#: The same question with the server's daily cap (3 today, `AVATAR_DAILY_CAP`).
-RETRY_CONFIRM = retry_confirm(server.AVATAR_DAILY_CAP)
+#: The owner's own words for what the server refuses with no text of its own.
+NOT_ENOUGH_CREATIONS_TEXT = (
+    "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
+    "Quítalo y armamos tu video con lo demás."
+)
 
 
 def retry_spent(cap: int) -> str:
@@ -637,9 +646,57 @@ def wait_card(wait: Any, *, wait_until: datetime | None = None) -> dict[str, str
     }
 
 
-def action_refusal_text(exc: BaseException) -> str:
-    """«Intentar de nuevo» / «Quitar avatar» refused: the server's words (`owner_message`,
-    `block_not_failed`, `clip_not_waiting`, `kind_change`, the cap…), else a plain line."""
+#: The queue is off, said on THIS card: the Clip already waits for an avatar, so the server's
+#: `QUEUE_OFF_TEXT` («arma tu video con tus fotos y videos») would send the owner the wrong way.
+QUEUE_OFF_AVATAR_TEXT = (
+    "Ahora no podemos crear avatares. Inténtalo más tarde, o quita el avatar y armamos tu "
+    "video con lo demás."
+)
+
+
+#: The text of each refusal of `retry_block`, by the server's stable `code`; every text is
+#: the server's own (`clip_avatar`) except the queue's, which this card words itself.
+def _refusal_texts() -> dict[str, str]:
+    return {
+        "queue_off": QUEUE_OFF_AVATAR_TEXT,
+        "too_long": server.TOO_LONG_TEXT,
+        "kind_change": server.KIND_CHANGE_TEXT,
+        # what `retry_block` itself raises: it offers «Quitar» as the way out
+        "switched_off": server.FIRST_CREATE_SWITCHED_OFF_TEXT,
+        "block_not_failed": server.BLOCK_NOT_FAILED_TEXT,
+        "clip_not_waiting": server.CLIP_NOT_WAITING_TEXT,
+    }
+
+
+def queue_off_text() -> str:
+    """Why «Intentar de nuevo» is off while the generation queue is off (the server's)."""
+    return _refusal_texts()["queue_off"]
+
+
+def retry_off_reason(*, day_left: int, queue_on: bool, cap: int) -> str:
+    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, or
+    today's avatars are spent. An off button never calls the server."""
+    if not queue_on:
+        return queue_off_text()
+    if day_left == 0:
+        return retry_spent(cap)
+    return ""
+
+
+def action_refusal_text(exc: BaseException, cap: int = server.AVATAR_DAILY_CAP) -> str:
+    """«Intentar de nuevo» / «Quitar avatar» refused: the text of its `code` (`queue_off`,
+    `too_long`, `kind_change`, `switched_off`, `block_not_failed`…), else the server's own
+    `owner_message`, else a plain line. Not enough creations has its own, and the day's cap
+    says what the row already says (`retry_spent`): the server's own words promise «tu
+    video queda guardado», which is false for a video waiting on this avatar."""
+    if type(exc).__name__ == "NotEnoughCreations":
+        return NOT_ENOUGH_CREATIONS_TEXT
+    code = str(getattr(exc, "code", "") or "")
+    if code == server.AVATAR_DAILY_CAP_CODE:
+        return retry_spent(cap)
+    known = _refusal_texts().get(code)
+    if known:
+        return known
     words = getattr(exc, "owner_message", "")
     if isinstance(words, str) and words.strip():
         return words

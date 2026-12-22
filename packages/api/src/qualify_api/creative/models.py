@@ -841,7 +841,7 @@ class PieceLayer(Base):
 
 class PieceMediaRef(Base):
     """A photo of the Galería (`business_media`) or of the catalog (`product_media`) that a
-    piece made with «Usar mi foto» uses as it is (0198, ADR 49 §2.6, m-25017286). While a
+    piece made with «Usar mi foto» uses as it is (0200, ADR 49 §2.6, m-25017286). While a
     piece holds it (`media_ref_holders` in the migration: drafts, approved and scheduled
     pieces always; a published one for 30 days; a purged one never) the database refuses to
     remove the photo — the tombstone of a Galería medium, the delete of either row.

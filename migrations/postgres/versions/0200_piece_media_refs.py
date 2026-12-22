@@ -1,7 +1,7 @@
 """piece_media_refs: «Usar mi foto» references a photo that cannot go while used (m-25017286)
 
-Revision ID: 0198
-Revises: 0197
+Revision ID: 0200
+Revises: 0199
 Create Date: 2026-12-21
 
 ADR 49 §2.6 (decision 6 of the founder and its 2026-11-16 answers 6a-6d): a piece made with
@@ -80,8 +80,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0198"
-down_revision = "0197"
+revision = "0200"
+down_revision = "0199"
 branch_labels = None
 depends_on = None
 

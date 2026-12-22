@@ -121,57 +121,6 @@ async def test_an_uploaded_logo_adds_its_colours_next_to_the_hand_picked_ones(
     assert session.wizard.logo_source == wiz.LOGO_SOURCE_UPLOAD
 
 
-async def test_the_profile_picture_as_logo_seeds_the_palette_and_skips_tu_logo(
-    session: _Session,
-) -> None:
-    await session.answer(wiz.HAS_LOGO_PROFILE)
-    assert session.fetches == [
-        ("instagram", "marca.demo", "https://scontent.cdninstagram.com/pic.jpg")
-    ]
-    assert session.creative.kit_palette == "#be123c"
-    assert session.wizard.logo_source == wiz.LOGO_SOURCE_PROFILE
-    assert session.wizard.has_logo == wiz.HAS_LOGO_PROFILE
-    # nothing to upload or describe: straight on to Tipografía, and back to the question
-    assert session.connect.step == wiz._TYPOGRAPHY_STEP
-    BrandConnectState.prev_step.fn(session.connect)
-    assert session.connect.step == wiz._LOGO_QUESTION_STEP
-
-
-async def test_changing_the_answer_retires_the_profile_colours(session: _Session) -> None:
-    session.creative.kit_palette = "#000000"
-    await session.answer(wiz.HAS_LOGO_PROFILE)
-    assert session.creative.kit_palette == "#000000,#be123c"
-
-    await session.answer("si")
-    assert session.creative.kit_palette == "#000000"  # the hand-picked colour stays
-    assert session.connect.logo_from_profile is False
-    assert session.connect.step == wiz._LOGO_UPLOAD_STEP  # Tu logo is back
-
-    # then an uploaded file brings its own colours
-    await session.wizard.apply_logo_colours(_png("#1e3a8a"), wiz.LOGO_SOURCE_UPLOAD)
-    assert session.creative.kit_palette == "#000000,#1e3a8a"
-
-
-async def test_an_upload_replaces_the_profile_colours_without_duplicates(
-    session: _Session,
-) -> None:
-    await session.answer(wiz.HAS_LOGO_PROFILE)
-    await session.wizard.apply_logo_colours(_png("#be123c", "#1e3a8a"), wiz.LOGO_SOURCE_UPLOAD)
-    assert session.creative.kit_palette == "#be123c,#1e3a8a"
-    assert session.wizard.logo_colors == ["#be123c", "#1e3a8a"]
-
-
-async def test_a_picture_that_cannot_be_fetched_leaves_the_palette_alone(
-    session: _Session,
-) -> None:
-    session.picture = None
-    session.creative.kit_palette = "#000000"
-    await session.answer(wiz.HAS_LOGO_PROFILE)
-    assert session.creative.kit_palette == "#000000"
-    assert session.wizard.logo_source == ""
-    assert session.connect.step == wiz._TYPOGRAPHY_STEP  # still the chosen logo
-
-
 async def test_removing_the_uploaded_logo_takes_only_its_colours(session: _Session) -> None:
     session.creative.kit_palette = "#000000"
     await session.wizard.apply_logo_colours(_png("#0f766e"), wiz.LOGO_SOURCE_UPLOAD)
@@ -182,7 +131,7 @@ async def test_removing_the_uploaded_logo_takes_only_its_colours(session: _Sessi
 
 
 async def test_removing_an_upload_does_not_touch_profile_colours(session: _Session) -> None:
-    await session.answer(wiz.HAS_LOGO_PROFILE)
+    await session.wizard.use_logo_colours(["#be123c"], wiz.LOGO_SOURCE_PROFILE)
     await BrandWizardState.clear_logo.fn(session.wizard)
     assert session.creative.kit_palette == "#be123c"
 
@@ -192,13 +141,13 @@ def test_the_brandboard_question_no_longer_offers_the_profile_picture() -> None:
     assert "Mi foto de perfil es mi logo" not in rendered  # removed 2026-09-29
 
 
-async def test_the_profile_answer_is_ignored_for_a_default_or_missing_picture(
+async def test_the_connect_flow_never_takes_the_profile_picture_as_an_answer(
     session: _Session,
 ) -> None:
-    session.connect.profile_pic_is_real = False
+    """m-25195038: only the card on «Tu marca» can make it the logo."""
     await session.answer(wiz.HAS_LOGO_PROFILE)
     assert session.fetches == []
-    assert session.wizard.has_logo == ""
+    assert session.wizard.has_logo == "" and session.creative.kit_palette == ""
     assert session.connect.step == wiz._LOGO_QUESTION_STEP
 
 
@@ -236,76 +185,23 @@ def test_a_new_profile_read_forgets_the_previous_choice() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# § request 2026-09-21: a REAL profile picture is taken as the logo without asking
+# A new read takes back what the previous one's picture put in
 # --------------------------------------------------------------------------------------
-
-
-async def test_a_real_picture_preanswers_the_question_and_skips_only_tu_logo(
-    session: _Session,
-) -> None:
-    session.creative.kit_palette = "#000000"
-    await session.connect._use_profile_picture_as_logo()
-
-    assert session.connect.logo_from_profile is True
-    assert session.wizard.has_logo == wiz.HAS_LOGO_PROFILE  # "Mi foto de perfil es mi logo"
-    assert session.wizard.logo_source == wiz.LOGO_SOURCE_PROFILE
-    assert session.creative.kit_palette == "#000000,#be123c"  # its colours joined the palette
-    # the question is STILL asked (a brand answers it, or just presses Continuar), and
-    # only Tu logo — nothing left to upload or describe — is skipped
-    session.connect.step = wiz._IDENTITY_STEP
-    BrandConnectState.next_step.fn(session.connect)
-    assert session.connect.step == wiz._LOGO_QUESTION_STEP
-    BrandConnectState.next_step.fn(session.connect)
-    assert session.connect.step == wiz._TYPOGRAPHY_STEP
-    BrandConnectState.prev_step.fn(session.connect)
-    assert session.connect.step == wiz._LOGO_QUESTION_STEP
-    BrandConnectState.prev_step.fn(session.connect)
-    assert session.connect.step == wiz._IDENTITY_STEP
-
-
-async def test_the_preanswer_can_be_changed_and_tu_logo_comes_back(session: _Session) -> None:
-    await session.connect._use_profile_picture_as_logo()
-    assert session.wizard.has_logo == wiz.HAS_LOGO_PROFILE
-
-    await session.answer("si")  # "Sí, ya tengo uno" instead of the picture
-    assert session.connect.logo_from_profile is False
-    assert session.connect.step == wiz._LOGO_UPLOAD_STEP
-
-
-async def test_an_influencer_gets_the_picture_colours_but_no_logo_screens(
-    session: _Session,
-) -> None:
-    session.connect.account_kind = "influencer"
-    await session.connect._use_profile_picture_as_logo()
-    session.connect.step = wiz._IDENTITY_STEP
-    BrandConnectState.next_step.fn(session.connect)
-    assert session.connect.step == wiz._CONNECT_CONFIRM_STEP  # logo + palette skipped
-
-
-async def test_a_picture_that_cannot_be_fetched_is_not_taken_and_the_question_stays(
-    session: _Session,
-) -> None:
-    session.picture = None
-    await session.connect._use_profile_picture_as_logo()
-
-    assert session.connect.logo_from_profile is False
-    assert session.wizard.has_logo == ""
-    session.connect.step = wiz._IDENTITY_STEP
-    BrandConnectState.next_step.fn(session.connect)
-    assert session.connect.step == wiz._LOGO_QUESTION_STEP  # asked, as before
 
 
 async def test_a_new_read_takes_back_what_the_previous_picture_put_in(
     session: _Session,
 ) -> None:
     session.creative.kit_palette = "#000000"
-    await session.connect._use_profile_picture_as_logo()
+    session.wizard.logo_versions = {"imagotipo": "t/x/photo.jpg", "isotipo": "t/x/own.png"}
+    session.wizard.photo_logo_key = "t/x/photo.jpg"
+    await session.wizard.use_logo_colours(["#be123c"], wiz.LOGO_SOURCE_PROFILE)
     assert session.creative.kit_palette == "#000000,#be123c"
 
     await session.connect._forget_profile_picture_logo()
     assert session.creative.kit_palette == "#000000"  # the hand-picked colour stays
-    assert session.wizard.has_logo == ""
-    assert session.wizard.logo_source == ""
+    assert session.wizard.logo_versions == {"isotipo": "t/x/own.png"}  # the upload stays
+    assert session.wizard.photo_logo_key == session.wizard.logo_source == ""
 
 
 async def test_forgetting_leaves_an_uploaded_logo_alone(session: _Session) -> None:
@@ -408,18 +304,6 @@ async def test_analyze_asks_the_question_when_the_profile_has_no_picture(
     state.step = wiz._IDENTITY_STEP
     BrandConnectState.next_step.fn(state)
     assert state.step == wiz._LOGO_QUESTION_STEP
-
-
-async def test_an_influencer_whose_picture_cannot_be_taken_skips_to_the_voice(
-    session: _Session,
-) -> None:
-    session.picture = None
-    session.connect.account_kind = "influencer"
-    await session.connect._use_profile_picture_as_logo()
-    assert session.connect.logo_from_profile is False
-    session.connect.step = wiz._IDENTITY_STEP
-    BrandConnectState.next_step.fn(session.connect)
-    assert session.connect.step == wiz._CONNECT_CONFIRM_STEP
 
 
 async def _analyze_as(

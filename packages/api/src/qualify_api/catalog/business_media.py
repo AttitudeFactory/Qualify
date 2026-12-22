@@ -748,15 +748,20 @@ class BusinessMediaService:
                 )
                 if cutting:
                     raise CatalogError(CUTTING_TEXT)
-                # m-25017286 (ADR 49 §2.6): a publication that uses it keeps it — the 0198
+                # m-25017286 (ADR 49 §2.6): a publication that uses it keeps it — the 0200
                 # trigger refuses the tombstone too; asked first, under the row lock, so the
                 # owner reads which publications instead of a database error
                 found = media_refs.holders(
                     session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
                 )
-                if found:
+                style = media_refs.held_by_style(
+                    session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
+                )
+                if found or style:
                     raise MediaInUse(
-                        media_refs.in_use_text(found, video=row.media_type == MEDIA_TYPE_VIDEO),
+                        media_refs.in_use_text(
+                            found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                        ),
                         found,
                         video=row.media_type == MEDIA_TYPE_VIDEO,
                     )

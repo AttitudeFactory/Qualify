@@ -207,6 +207,9 @@ vuelve a crear sus referencias en la misma transacción; si el dueño ya quitó 
 versión usa, la activación se rechaza con un aviso, nunca dibuja un hueco vacío. El render además
 comprueba que cada `asset://` existe antes de validar.
 
+*(Enmienda m-25192165, firmada por el fundador el 2026-12-21)* Sin conciliador: el candado se lee
+al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los medios en `CASCADE`).
+
 ### 2.5 Fuentes: lista cerrada, empaquetadas en la imagen de render
 
 - La lista vive en `fonts.vN.json` (versionada, como la biblioteca). Solo entran familias con

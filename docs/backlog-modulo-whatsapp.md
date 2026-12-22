@@ -66,7 +66,7 @@ Para un local de comida rápida lo que mueve dinero es **el pedido**; el 80 % de
 | **2. Chats** | Una persona atiende desde el computador: lista de conversaciones, hilo, responder, asignar, "pedido listo"; perfil del negocio y QR por canal; el número real de Bianki en la API | WA-10 · WA-11 · WA-12 · WA-13 | **sí** (paridad mínima: atender) |
 | **3. Menú que toma el pedido** | Bienvenida, atajos, menú de productos desde el catálogo, pedido estructurado que pasa a una persona; editor de menús; métricas por entrada | WA-14 · WA-15 · WA-16 · WA-17 | **sí, del todo** (menú + pedido) |
 | **4. Volver a vender** | Plantillas, opt-ins, campañas con costo visible, analítica | WA-18 · WA-19 · WA-20 · WA-21 | — |
-| **5. Pedido en un formulario (actual, desde 2026-12-18)** | El cliente arma su pedido en un formulario dentro de WhatsApp (Flow sin endpoint) y llega completo al chat | WA-22 | — |
+| **5. Pedido en un formulario (actual, desde 2026-12-18)** | El cliente arma su pedido en un formulario dentro de WhatsApp y llega completo al chat; desde 2026-12-21 el dueño diseña el formulario y ve precios y stock en vivo | WA-22, WA-22b | — |
 | 6. Después | Flows con endpoint (parking-lot), catálogo nativo con carrito, llamadas, autoservicio multi-tenant (QUA-203) | WA-23 · WA-24 | — |
 
 **Gates de decisión:** D1 no aplica (corrección 2026-10-24: no hubo Baileys). D2 (menús deterministas bajo ADR 21) se toma como **sí** porque el fundador pidió implementar el módulo entero; queda escrito en el plan §9.1 como aplicado salvo objeción.
@@ -245,7 +245,7 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 ## 6. Entrega 5 — Pedido en un formulario (actual)
 
 ### WA-22 · Flows sin endpoint
-Épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). El dueño recibe el pedido completo en un solo mensaje, sin preguntar dato por dato, y su cliente lo arma sin salir de WhatsApp. El cliente llena un formulario nativo de WhatsApp (producto, cantidad, retiro o envío, notas) y la respuesta llega por el webhook `messages` como `nfm_reply`. **Ahora: Flows sin endpoint** (pantallas fijas). **Flows con endpoint** (precios y stock en vivo, cifrado) queda en parking-lot: [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560). Requisitos de Meta: [plan §5.5](plan-modulo-whatsapp-cloud-api.md).
+Épica [«WhatsApp Flows: el pedido de Bianki como formulario dentro de WhatsApp»](https://project.larksuite.com/5h2wsx/story/detail/25362551) (m-25362551). El dueño recibe el pedido completo en un solo mensaje, sin preguntar dato por dato, y su cliente lo arma sin salir de WhatsApp. El cliente llena un formulario nativo de WhatsApp (producto, cantidad, retiro o envío, notas) y la respuesta llega por el webhook `messages` como `nfm_reply`. **Primero: Flows sin endpoint** (pantallas fijas, construido: tabla de abajo). **Desde el 2026-12-21, producción completa** (formulario del dueño, precios y stock en vivo, con endpoint [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560), antes en parking-lot): WA-22b. Requisitos de Meta: [plan §5.5](plan-modulo-whatsapp-cloud-api.md).
 
 | Orden | Ticket | Qué entrega |
 |---|---|---|
@@ -257,6 +257,222 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 | 6 | [m-25362557](https://project.larksuite.com/5h2wsx/issue/detail/25362557) | Aviso al dueño si Meta frena o bloquea su formulario de pedido |
 | 7 | [m-25362558](https://project.larksuite.com/5h2wsx/issue/detail/25362558) | Plantilla con botón de Flow, para mandarlo fuera de la ventana de 24 h |
 | 8 | [m-25362559](https://project.larksuite.com/5h2wsx/issue/detail/25362559) | Este documento y el plan |
+
+### WA-22b · Flows en producción: formulario del dueño, precios y stock en vivo
+
+Decisión del fundador (2026-12-21): los Flows tienen que funcionar completos en producción. **D1** el dueño diseña su formulario con la paleta de campos desde el inicio (sin JSON libre; el «editor A» quedó dentro de F-6); **D2** el stock baja cuando el dueño confirma el pedido; **D3** el endpoint `data_exchange` vive en el servicio `api` actual; **D4** la fuente del stock es el catálogo de Qualify (`brand_products`), el conector a inventario externo queda para después. Diseño `[DECIDIDO]`: [diseno-whatsapp-flows-produccion.md](diseno-whatsapp-flows-produccion.md). Todas en la épica m-25362551.
+
+| Orden | Historia | Ticket | Prioridad | Tamaño | Área | Depende de |
+|---|---|---|---|---|---|---|
+| 1 | F-1 · spec de formulario y compilador del Flow JSON | [m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644) | P1 | M | backend | — |
+| 2 | F-2 · comando just wa-flow-create para publicar el formulario de un negocio | [m-25379645](https://project.larksuite.com/5h2wsx/issue/detail/25379645) | P1 | M | backend | F-1 ([m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644)) |
+| 3 | F-3 · leer el pedido con la spec del Flow que respondió el cliente | [m-25379646](https://project.larksuite.com/5h2wsx/issue/detail/25379646) | P1 | M | backend | F-1 ([m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644)) |
+| 4 | F-4 · depreciar el formulario reemplazado sin romper mensajes ni plantillas | [m-25379647](https://project.larksuite.com/5h2wsx/issue/detail/25379647) | P2 | S | backend | F-2 ([m-25379645](https://project.larksuite.com/5h2wsx/issue/detail/25379645)) |
+| 5 | F-7 · errores de validación de Meta en español | [m-25379648](https://project.larksuite.com/5h2wsx/issue/detail/25379648) | P1 | S | backend | F-1 ([m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644)) |
+| 6 | F-6 · el dueño arma su formulario de pedido con una paleta de campos | [m-25379649](https://project.larksuite.com/5h2wsx/issue/detail/25379649) | P1 | L | ui (+ ux; backend del borrador) | F-2 ([m-25379645](https://project.larksuite.com/5h2wsx/issue/detail/25379645)), F-3 ([m-25379646](https://project.larksuite.com/5h2wsx/issue/detail/25379646)), F-7 ([m-25379648](https://project.larksuite.com/5h2wsx/issue/detail/25379648)) |
+| 7 | E-0 · prueba viva del endpoint de datos en la WABA de prueba | [m-25379650](https://project.larksuite.com/5h2wsx/issue/detail/25379650) | P2 | S | backend | — |
+| 8 | E-1 · cantidad disponible por producto (stock opcional) | [m-25379651](https://project.larksuite.com/5h2wsx/issue/detail/25379651) | P2 | S | creative (catálogo) + ui | — |
+| 9 | E-2 · claves de cifrado por número (generar, subir y rotar) | [m-25379652](https://project.larksuite.com/5h2wsx/issue/detail/25379652) | P2 | M | backend | E-0 ([m-25379650](https://project.larksuite.com/5h2wsx/issue/detail/25379650)) |
+| 10 | E-3 · endpoint data_exchange con precios y stock en vivo | [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560) | P2 | L | backend | E-1 ([m-25379651](https://project.larksuite.com/5h2wsx/issue/detail/25379651)), E-2 ([m-25379652](https://project.larksuite.com/5h2wsx/issue/detail/25379652)), F-1 ([m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644)) |
+| 11 | E-4 · formulario en vivo con respaldo al formulario fijo | [m-25379653](https://project.larksuite.com/5h2wsx/issue/detail/25379653) | P2 | M | backend | E-3 ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)), F-2 ([m-25379645](https://project.larksuite.com/5h2wsx/issue/detail/25379645)) |
+| 12 | E-5 · pedido vinculado al catálogo y descuento de stock al confirmar | [m-25379654](https://project.larksuite.com/5h2wsx/issue/detail/25379654) | P2 | M | backend + ui | E-4 ([m-25379653](https://project.larksuite.com/5h2wsx/issue/detail/25379653)), E-1 ([m-25379651](https://project.larksuite.com/5h2wsx/issue/detail/25379651)) |
+| 13 | E-6 · alertas del endpoint al operador y al dueño | [m-25379655](https://project.larksuite.com/5h2wsx/issue/detail/25379655) | P2 | S | backend | E-4 ([m-25379653](https://project.larksuite.com/5h2wsx/issue/detail/25379653)) |
+| 14 | E-7 · revisión de seguridad del endpoint y las claves antes de activarlo | [m-25379656](https://project.larksuite.com/5h2wsx/issue/detail/25379656) | P2 | S | architect | E-3 ([m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)), E-2 ([m-25379652](https://project.larksuite.com/5h2wsx/issue/detail/25379652)) |
+
+Camino mínimo: F-1 → F-2 → F-3 (formulario fijo publicado para Bianki) → F-7 → F-6; en paralelo E-0 y E-1 → E-2 → E-3 → E-4 → E-5 → E-7. F-4 y E-6 al final. E-7 bloquea activar el modo en vivo a un cliente.
+
+#### F-1 · spec de formulario y compilador del Flow JSON — [m-25379644](https://project.larksuite.com/5h2wsx/issue/detail/25379644)
+
+**Historia.** Como dueño de un local de comida quiero que mi formulario de pedido se genere desde una lista de campos que Qualify entiende, para que el pedido siempre llegue legible.
+
+**Criterios de aceptación**
+
+- [ ] `compile(default_order_v1)` produce un Flow JSON equivalente al probado en vivo en m-25362552 (test contra fixture).
+- [ ] Cada `kind` de la lista cerrada compila a un componente válido; un `kind` desconocido o una `key` puesta por el dueño se rechazan con error claro.
+- [ ] `spec_hash` estable ante reordenar claves del JSON; cambia si cambia `pipeline_version`.
+- [ ] `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §1. **Fuera de alcance:** Crear o publicar en Meta (F-2 (m-25379645)), el modo en vivo con `data_exchange` (E-4 (m-25379653)), la pantalla del editor (F-6 (m-25379649)).
+
+#### F-2 · comando just wa-flow-create para publicar el formulario de un negocio — [m-25379645](https://project.larksuite.com/5h2wsx/issue/detail/25379645)
+
+**Historia.** Como equipo de Qualify quiero publicar el formulario de pedido de un negocio con un comando idempotente, para dar de alta a Bianki sin pasos a mano en Meta.
+
+**Criterios de aceptación**
+
+- [ ] Correr el comando dos veces con la misma spec no crea un segundo Flow en Meta (test con cliente Graph falso + la restricción única en la base).
+- [ ] Sin número de WhatsApp sale con error y no crea nada; con varios números exige `--phone`.
+- [ ] Con `validation_errors` sale con código ≠ 0, los imprime y no publica.
+- [ ] `--dry-run` no llama a Meta.
+- [ ] El paso «Formulario de pedido» muestra «Tu formulario está listo» cuando `find_order_flow` encuentra uno.
+- [ ] Migración reversible, RLS intacto; `just ci-test` y `just test-db` verdes.
+- [ ] Probado en la WABA de prueba con `--tenant` (el comando publica de verdad).
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §1.. **Fuera de alcance:** Deprecar el Flow viejo (F-4 (m-25379647)), el editor del dueño (F-6 (m-25379649)), el modo en vivo (E-4 (m-25379653)).
+
+#### F-3 · leer el pedido con la spec del Flow que respondió el cliente — [m-25379646](https://project.larksuite.com/5h2wsx/issue/detail/25379646)
+
+**Historia.** Como dueño quiero que cada pedido del formulario llegue con todos los datos que pedí, con las etiquetas que yo escribí, aunque haya cambiado el formulario después.
+
+**Criterios de aceptación**
+
+- [ ] Regresión: la captura viva del PR #992 (`producto`, `cantidad`, `entrega`, `notas`) produce exactamente el mismo pedido que hoy.
+- [ ] Una respuesta a un Flow viejo se interpreta con la spec vieja (test con dos specs).
+- [ ] Un campo `extra_1` con etiqueta «Sabor de la salsa» aparece en la tarjeta como «Sabor de la salsa: …».
+- [ ] Falta un obligatorio → texto crudo en el chat y paso a una persona; ningún pedido descartado.
+- [ ] Aislamiento: la spec se lee con `tenant_session` del tenant del token; `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §2.2.. **Fuera de alcance:** Vincular productos al catálogo y precios (E-5 (m-25379654)).
+
+#### F-4 · depreciar el formulario reemplazado sin romper mensajes ni plantillas — [m-25379647](https://project.larksuite.com/5h2wsx/issue/detail/25379647)
+
+**Historia.** Como dueño quiero cambiar mi formulario sin que los clientes que ya tienen el anterior en su chat vean un error.
+
+**Criterios de aceptación**
+
+- [ ] Un Flow reemplazado hace 6 días no se depreca; a los 7 sí (test con reloj fijo).
+- [ ] Un Flow usado por una plantilla `APPROVED` no se depreca y el comando imprime el nombre de la plantilla.
+- [ ] Correrlo dos veces no llama dos veces a Meta.
+- [ ] `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §1. **Fuera de alcance:** Recrear la plantilla automáticamente (sigue con aprobación de Meta y del dueño).
+
+#### F-7 · errores de validación de Meta en español — [m-25379648](https://project.larksuite.com/5h2wsx/issue/detail/25379648)
+
+**Historia.** Como dueño quiero entender qué arreglar si mi formulario no se pudo preparar, sin leer mensajes técnicos.
+
+**Criterios de aceptación**
+
+- [ ] Límites medidos en vivo (títulos, etiquetas, componentes por pantalla, opciones) anotados en `docs/diseno-whatsapp-flows-produccion.md` §2.3 con fecha.
+- [ ] Un título de paso demasiado largo muestra exactamente: «No pudimos preparar tu formulario: el título del paso 2 es muy largo».
+- [ ] Un error no conocido muestra exactamente: «Algo no cuadró al preparar tu formulario. Escríbenos y lo revisamos», con el botón «Pedir ayuda 1:1».
+- [ ] Ningún código de Meta, id ni texto en inglés llega al dueño (test sobre el traductor).
+- [ ] `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §2.3. **Fuera de alcance:** La pantalla del editor (F-6 (m-25379649)), que consume este traductor.
+
+#### F-6 · el dueño arma su formulario de pedido con una paleta de campos — [m-25379649](https://project.larksuite.com/5h2wsx/issue/detail/25379649)
+
+**Historia.** Como dueña de un local de comida quiero armar mi formulario de pedido eligiendo los campos que necesito, probarlo en mi teléfono y publicarlo, para recibir los pedidos con los datos que de verdad uso.
+
+**Criterios de aceptación**
+
+- [ ] Arranca con el formulario estándar ya armado (producto, cantidad, retiro o envío, notas).
+- [ ] Textos exactos: tras probar, «Te mandamos el formulario a tu WhatsApp para que lo pruebes.»; al publicar, «Publicamos tu formulario. Tus clientes ya lo ven en el menú.»; aviso fijo, «Tu formulario anterior sigue funcionando una semana para quien ya lo tenga en su chat.»
+- [ ] Nada se publica sin que el dueño pulse «Publicar mi formulario» (asistido).
+- [ ] Un error de Meta se muestra con el traductor de F-7.
+- [ ] Un pedido hecho con el formulario nuevo llega a la tarjeta con las etiquetas que escribió el dueño (F-3 (m-25379646)), probado de punta a punta en la WABA de prueba.
+- [ ] Aislamiento: un dueño no ve ni publica el formulario de otro negocio (test).
+- [ ] Revisión UX local (`ux-designer`) antes del PR; `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §2.1. **Fuera de alcance:** Flow JSON libre o el Builder de Meta para dueños (descartado, D1). · Campos con precios y stock en vivo (E-4 (m-25379653)).
+
+#### E-0 · prueba viva del endpoint de datos en la WABA de prueba — [m-25379650](https://project.larksuite.com/5h2wsx/issue/detail/25379650)
+
+**Tarea técnica.** El endpoint `data_exchange` está diseñado solo con la documentación de Meta. ADR 25: Meta se verifica en vivo. Quedan dudas sin verificar en `docs/diseno-whatsapp-flows-produccion.md` §3.1.
+
+**Criterios de aceptación**
+
+- [ ] Fixtures vivas de `ping`, `INIT` y `data_exchange` en el repo.
+- [ ] Las cuatro dudas de §3.1 respondidas en el doc con la evidencia.
+- [ ] `business_public_key_signature_status` = `VALID` leído en vivo.
+- [ ] Nada se corre contra el número de un cliente.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.1.. **Fuera de alcance:** La ruta de producción (m-25362560) y la tabla de claves (E-2 (m-25379652)).
+
+#### E-1 · cantidad disponible por producto (stock opcional) — [m-25379651](https://project.larksuite.com/5h2wsx/issue/detail/25379651)
+
+**Historia.** Como dueño de un local de comida quiero anotar cuántas unidades me quedan de cada producto, para que el formulario de WhatsApp no ofrezca lo que se me acabó.
+
+**Criterios de aceptación**
+
+- [ ] Migración reversible per `qualify-migration`; RLS existente intacto.
+- [ ] Un producto nuevo queda con `stock_qty` NULL; los existentes también.
+- [ ] Guardar «Disponibles» vacío deja NULL; un número negativo muestra «Escribe un número igual o mayor que cero.» y no se guarda.
+- [ ] Aislamiento: un negocio no lee ni cambia el stock de otro (test).
+- [ ] `just ci-test` y `just test-db` verdes.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.5.. **Fuera de alcance:** Descontar al confirmar pedidos (E-5 (m-25379654)); conector a inventario externo (D4: más adelante, otra épica).
+
+#### E-2 · claves de cifrado por número (generar, subir y rotar) — [m-25379652](https://project.larksuite.com/5h2wsx/issue/detail/25379652)
+
+**Tarea técnica.** El endpoint en vivo exige una clave pública RSA 2048 por número subida a Meta y la privada en Qualify. Con N negocios no pueden ser secretos en `.env`. `docs/diseno-whatsapp-flows-produccion.md` §3.4.
+
+**Criterios de aceptación**
+
+- [ ] `qualify_app` no puede leer `ciphertext` (test de grants).
+- [ ] Subir dos veces la misma clave no crea dos filas ni dos subidas.
+- [ ] La alerta `public-key-missing` re-sube la clave una sola vez.
+- [ ] La privada nunca aparece en logs (test).
+- [ ] Migración reversible; `just ci-test` y `just test-db` verdes.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.4.. **Fuera de alcance:** Negocios con WABA ajena (Advanced Access, Tech Provider m-24789561).
+
+#### E-3 · endpoint data_exchange con precios y stock en vivo — [m-25362560](https://project.larksuite.com/5h2wsx/issue/detail/25362560)
+
+**Historia.** Como negocio quiero que el formulario muestre mis productos y precios actuales para que el cliente no pida algo agotado.
+
+**Criterios de aceptación**
+
+- [ ] Tests de cifrado y descifrado con las fixtures vivas de E-0.
+- [ ] 432, 421 y 427 cubiertos por tests; una URL con otro tenant y un token válido → 427.
+- [ ] Ningún `admin_session` en la ruta; lecturas bajo RLS.
+- [ ] Health check de Meta en verde para un Flow con endpoint en la WABA de prueba.
+- [ ] p90 de respuesta medido bajo 1 s.
+- [ ] `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.. **Fuera de alcance:** Compilar el Flow en vivo y el respaldo (E-4 (m-25379653)); descuento de stock (E-5 (m-25379654)); WABA ajena (Tech Provider m-24789561).
+
+#### E-4 · formulario en vivo con respaldo al formulario fijo — [m-25379653](https://project.larksuite.com/5h2wsx/issue/detail/25379653)
+
+**Historia.** Como cliente de Bianki quiero elegir de los productos que hay hoy, con su precio, y poder pedir igual si algo falla.
+
+**Criterios de aceptación**
+
+- [ ] El campo «Producto» del formulario en vivo muestra solo productos activos con stock (o sin control), con precio en la moneda del negocio, p. ej. «Arepa — $ 6.000».
+- [ ] La cantidad máxima ofrecida no supera `stock_qty`.
+- [ ] Con el en vivo `BLOCKED`, el menú manda el fijo (test).
+- [ ] Probado de punta a punta en la WABA de prueba; `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.3. **Fuera de alcance:** Descuento de stock y pedido vinculado (E-5 (m-25379654)).
+
+#### E-5 · pedido vinculado al catálogo y descuento de stock al confirmar — [m-25379654](https://project.larksuite.com/5h2wsx/issue/detail/25379654)
+
+**Historia.** Como dueño quiero que el pedido del formulario llegue con productos, precios y total, y que mi stock baje solo cuando yo lo confirmo.
+
+**Criterios de aceptación**
+
+- [ ] Confirmar dos veces el mismo pedido baja el stock una sola vez (test).
+- [ ] Si no alcanza, la tarjeta muestra antes de confirmar: «No alcanza: quedan 2 de Arepa.» y el dueño decide.
+- [ ] Con precio cambiado: «El precio de Arepa cambió desde que tu cliente abrió el formulario. Revísalo antes de confirmar.»
+- [ ] Un pedido no confirmado no toca el stock.
+- [ ] Aislamiento por tenant (test); `just ci-test` y `just test-db` verdes.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.5.. **Fuera de alcance:** Reservar stock al abrir o al enviar (descartado, D2); inventario externo (D4).
+
+#### E-6 · alertas del endpoint al operador y al dueño — [m-25379655](https://project.larksuite.com/5h2wsx/issue/detail/25379655)
+
+**Historia.** Como equipo de Qualify quiero enterarme antes de que Meta bloquee el formulario de un negocio.
+
+**Criterios de aceptación**
+
+- [ ] El mismo evento dos veces avisa una sola vez (test).
+- [ ] Una alerta de 5 % se guarda sin avisar; una de 10 % avisa al operador y al dueño.
+- [ ] `just ci-test` verde.
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.6.. **Fuera de alcance:** Mover el endpoint a otro contenedor (se decide con el umbral de D3).
+
+#### E-7 · revisión de seguridad del endpoint y las claves antes de activarlo — [m-25379656](https://project.larksuite.com/5h2wsx/issue/detail/25379656)
+
+**Tarea técnica.** El endpoint recibe tráfico de Internet, descifra con claves privadas de cada negocio y lee el catálogo bajo RLS. No se activa a un cliente sin revisión. `docs/diseno-whatsapp-flows-produccion.md` §3.3, §3.4.
+
+**Criterios de aceptación**
+
+- [ ] Veredicto «sin hallazgos» o hallazgos corregidos antes de activar el modo en vivo a Bianki.
+- [ ] Una URL con el tenant de otro negocio y un token válido responde 427 (test confirmado).
+
+**Evidencia:** decisión del fundador 2026-12-21; diseño §3.3. **Fuera de alcance:** Pentest externo.
+
 
 ---
 

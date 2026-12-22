@@ -31,6 +31,10 @@ deletes, unless `QUALIFY_PIECE_PURGE_EXECUTE=0` (kill switch: log only). `--purg
 kept in part folders (VE-12 RA5, `referentes.reel_window_retention`), after the piece
 purge and isolated from it.
 
+Infrastructure watchdog (m-25377742): the production loop (`--all-tenants`, not `--once`)
+also starts `support.infra_watch` on its own daemon thread, before anything else is
+composed: it alerts the team when Postgres, Redis or the disk fail.
+
 Errors and restarts: a failing tick is logged and the next one runs. A crash or restart
 loses nothing — all state is in Postgres (events, attempts), advisory locks die with the
 process's connections, and the next tick resumes whatever was in flight. Two workers (or
@@ -273,6 +277,7 @@ def main(
     purge: Callable[[list[UUID] | None, bool], object] | None = None,
     chore: Callable[[], object] | None = None,
     recovery: Callable[[], object] | None = None,
+    infra_watch: Callable[[], object] | None = None,
 ) -> int:
     """`purge(tenant_ids | None, execute)`, `chore` and `recovery` exist for tests; by
     default they are `retention_job.run_piece_purge` followed by
@@ -282,7 +287,8 @@ def main(
     (m-24852492: billed BytePlus videos recovered without a screen read, every
     `RECOVERY_EVERY_SECONDS`, over the same scope as the ticks). m-24852163 moved that
     pass to `creative-worker`: `QUALIFY_CALENDAR_VENDOR_RECOVERY=off` (set in production
-    compose) leaves it to that service."""
+    compose) leaves it to that service. `infra_watch` starts the infrastructure watchdog
+    (`support.infra_watch.start_infra_watch` by default, only with the production wiring)."""
     args = build_parser().parse_args(argv)
     if args.interval < MIN_INTERVAL_SECONDS:
         build_parser().error(f"--interval must be at least {MIN_INTERVAL_SECONDS} seconds")
@@ -322,6 +328,18 @@ def main(
             logger.exception("calendar.worker.purge_failed")
             return 1
         return 0
+    # m-25377742: first of all, so that it watches even if what follows cannot reach a
+    # dependency. Its own thread: no tick, chore or sidecar can delay it.
+    if args.all_tenants and not args.once:
+        if infra_watch is None and production is None:
+            from qualify_api.support.infra_watch import start_infra_watch  # noqa: PLC0415
+
+            infra_watch = start_infra_watch
+        if infra_watch is not None:
+            try:
+                infra_watch()
+            except Exception as exc:  # never stops publishing; type only (DSNs, URLs)
+                logger.error("calendar.worker.infra_watch_failed reason=%s", type(exc).__name__)
     if chore is None and not args.once:
         from qualify_api.creative.retention_job import daily_chore  # noqa: PLC0415
         from qualify_api.planner.monthly_post_job import daily_monthly_posts  # noqa: PLC0415

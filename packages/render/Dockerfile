@@ -1,7 +1,7 @@
 # Qualify render service (CONTRACT.md §5).
 # Base + shared libs exactly as Remotion documents for Docker
 # (https://www.remotion.dev/docs/docker). No FFmpeg: Remotion 4 bundles its own.
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libnss3 \
@@ -28,7 +28,11 @@ ENV NODE_ENV=production
 
 # Dependencies first so the layer caches across template edits.
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# brand_still fonts (ADR 52 §2.5): `npm ci` runs the copy (postinstall) of the listed woff2 into
+# public/; the @fontsource packages (every weight and subset) are dropped in the same layer.
+COPY scripts/brand-still-fonts.mjs ./scripts/
+COPY templates/brand_still/fonts.bundle.json ./templates/brand_still/
+RUN npm ci --omit=dev && rm -rf node_modules/@fontsource && npm cache clean --force
 
 # Chrome Headless Shell, downloaded at build time (never at runtime).
 RUN npx remotion browser ensure

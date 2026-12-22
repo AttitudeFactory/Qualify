@@ -596,9 +596,9 @@ class CatalogService:
 
     def remove_media(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
         """Removes the ROW; the object stays (provenance of pieces already rendered).
-        Refused with `MediaInUse` while a «Usar mi foto» piece holds the photo (m-25017286:
-        the 0198 trigger is the rule; the row is locked first, so the check and the delete
-        see the same references)."""
+        Refused with `MediaInUse` while a «Usar mi foto» piece or the brand's style holds the
+        photo (m-25017286, m-25192165: the 0200 trigger is the rule; the row is locked first, so
+        the check and the delete see the same references)."""
         from qualify_api.creative import media_refs  # noqa: PLC0415
 
         with tenant_session(tenant_id) as session:
@@ -608,9 +608,14 @@ class CatalogService:
             found = media_refs.holders(
                 session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
             )
-            if found:
+            style = media_refs.held_by_style(
+                session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
+            )
+            if found or style:
                 raise MediaInUse(
-                    media_refs.in_use_text(found, video=row.media_type == MEDIA_TYPE_VIDEO),
+                    media_refs.in_use_text(
+                        found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                    ),
                     found,
                     video=row.media_type == MEDIA_TYPE_VIDEO,
                 )

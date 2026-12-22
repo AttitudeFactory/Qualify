@@ -62,7 +62,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.catalog.order import category_key
-from qualify_api.whatsapp.menus import MenuIsAnswering, MenuNotFound, MenuVersionNotFound
+from qualify_api.whatsapp.flows import has_order_flow
+from qualify_api.whatsapp.menus import (
+    MenuIsAnswering,
+    MenuNeedsOrderFlow,
+    MenuNotFound,
+    MenuVersionNotFound,
+)
 from qualify_api.whatsapp.menus.engine import CatalogItem, Inbound, ThreadMenuState
 from qualify_api.whatsapp.menus.schema import MAX_COMMANDS, MAX_ICE_BREAKERS, MenuDefinition
 from qualify_api.whatsapp.menus.starter import (
@@ -135,6 +141,7 @@ from .whatsapp_menu_vm import (
     FACT_SENTENCE,
     FACT_SKIPPED,
     FACT_USED,
+    FLOW_CTA_MAX_LEN,
     GUIDED_HELP,
     GUIDED_STEPS,
     GUIDED_TITLES,
@@ -154,6 +161,7 @@ from .whatsapp_menu_vm import (
     IMPORT_TOO_BIG,
     IMPORT_UPLOAD_FAILED,
     KIND_BUTTONS,
+    KIND_FLOW,
     KIND_KEYS,
     KIND_LABELS,
     KIND_LIST,
@@ -277,6 +285,8 @@ from .whatsapp_menu_vm import (
 )
 from .whatsapp_provider import UnknownWhatsAppNumber
 from .whatsapp_state import WhatsAppState
+from .whatsapp_templates_provider import list_order_forms
+from .whatsapp_templates_vm import order_form_notice
 from .whatsapp_vm import (
     CHAT_SETTINGS_ROUTE,
     SETTINGS_PAYMENTS_ROUTE,
@@ -551,6 +561,10 @@ class WhatsAppMenuState(rx.State):
     #: m-24955648 — payment methods the business offers (-1 = could not read them), and
     #: the methods themselves as the engine reads them (`as_option`).
     payments_offered: int = -1
+    # m-25362556/57: can a «Formulario de pedido» step be published (`has_order_flow`), and
+    # WhatsApp's warning about that form (`flow_status_notice`), for the number on screen.
+    order_form_ready: bool = False
+    order_form_notice: str = ""
     _payment_options: list[Any] = []
     #: m-24955838 — the import review's category being edited (index in the proposal).
     import_category_editing: int = -1
@@ -739,12 +753,28 @@ class WhatsAppMenuState(rx.State):
         what to fix, data to complete, or an answer's name — never mixed up."""
         if self.error_count > 0:
             return SAVE_NEEDS_FIX
+        if self.needs_order_form:
+            return MenuNeedsOrderFlow.message
         if self.gap_count > 0:
             return self.publish_gaps.block_reason or PUBLISH_NEEDS_ANSWERS
         # An empty answer text is already a schema error (SAVE_NEEDS_FIX above).
         if self.answers.name_issue:
             return ANSWER_NAME_NEEDS_FIX
         return ""
+
+    @rx.var
+    def uses_order_form(self) -> bool:
+        return any(n.kind == KIND_FLOW for n in self.nodes)
+
+    @rx.var
+    def needs_order_form(self) -> bool:
+        """A «Formulario de pedido» step while the business has no published form: the
+        menu is not published (the repository refuses it too, `MenuNeedsOrderFlow`)."""
+        return self.uses_order_form and not self.order_form_ready
+
+    @rx.var
+    def selected_cta_count(self) -> str:
+        return f"{len(self.selected.button_label)}/{FLOW_CTA_MAX_LEN}"
 
     @rx.var
     def publish_block_detail(self) -> str:
@@ -863,6 +893,7 @@ class WhatsAppMenuState(rx.State):
             )
             and self.gap_count == 0
             and not self.answers.blocking
+            and not self.needs_order_form
         )
 
     @rx.var
@@ -1127,6 +1158,8 @@ class WhatsAppMenuState(rx.State):
         self._zone = "UTC"
         self._catalog = []
         self.catalog = []
+        self.order_form_ready = False
+        self.order_form_notice = ""
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
@@ -1190,6 +1223,8 @@ class WhatsAppMenuState(rx.State):
             catalog = await asyncio.to_thread(preview_catalog, tenant_id, scope.brand_id)
             notice_show = await asyncio.to_thread(_notice_show_for, tenant_id, scope.brand_id)
             options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
+            form_ready = await asyncio.to_thread(has_order_flow, tenant_id, scope.phone_row_id)
+            forms = await asyncio.to_thread(list_order_forms, tenant_id, scope.phone_row_id)
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:
@@ -1215,6 +1250,8 @@ class WhatsAppMenuState(rx.State):
             self._notice_show = notice_show
             self._payment_options = list(options) if options is not None else []
             self.payments_offered = len(options) if options is not None else -1
+            self.order_form_ready = form_ready
+            self.order_form_notice = order_form_notice(forms)
             await self._count_uncategorized()
             if self.nodes:  # «Ver menú y pedir» says whether the catalog is empty
                 self._apply(self._form(), edited=False)
@@ -2884,6 +2921,13 @@ class WhatsAppMenuState(rx.State):
                 self.publishing = False
                 self.banner, self.banner_tone = _PUBLISH_GAPS, "warn"
             return
+        except MenuNeedsOrderFlow:
+            # The form went away since the tab loaded: `publish_block_reason` now says so
+            # by the button, and the button stays off until there is one again.
+            async with self:
+                self.publishing = False
+                self.order_form_ready = False
+            return
         except (SQLAlchemyError, MenuNotFound, MenuVersionNotFound) as exc:
             logger.error("whatsapp menu publish failed: %s", type(exc).__name__)
             async with self:
@@ -3015,6 +3059,13 @@ class WhatsAppMenuState(rx.State):
                 if await self._card_settles(connection_id):
                     self.card_busy = self.card_busy_action = ""
                     self.banner, self.banner_tone = _PUBLISH_GAPS, "warn"
+            return
+        except MenuNeedsOrderFlow:
+            async with self:
+                if await self._card_settles(connection_id):
+                    self.card_busy = self.card_busy_action = ""
+                    self.order_form_ready = False
+                    self.banner, self.banner_tone = MenuNeedsOrderFlow.message, "warn"
             return
         except (SQLAlchemyError, MenuNotFound, MenuVersionNotFound) as exc:
             logger.error("whatsapp menu card publish failed: %s", type(exc).__name__)
