@@ -8,14 +8,16 @@ network (the server can take up to 145 s to notice).
 So before Reflex decides, the old socket gets a chance to prove it is dead:
 
 1. `RELEASE_SECONDS` for its close to arrive (the «Atrás» race);
-2. then an Engine.IO ping, which every live client answers by itself. An answer within
-   `PROBE_SECONDS` is a real second tab and Reflex goes on as it always did. Silence means
-   dead: the socket is unlinked and closed, and the tab keeps its own state.
+2. then an Engine.IO ping, which every live client answers by itself. Its pong within
+   `PROBE_SECONDS` (nothing else it sent counts) is a real second tab and Reflex goes on
+   as it always did. Silence means dead: the socket is unlinked and closed, and the tab
+   keeps its own state.
 
 A lock per token makes connections of one token take turns, so two of them are never
-linked to it at once. Nothing here reads or writes state: whatever the token's state says
-(signed out, expired, nothing) is what the tab gets. Only for the local token manager, as
-in production; with Redis it steps aside.
+linked to it at once. At most `MAX_IN_LINE` wait their turn; while the token is taken, any
+further one gets Reflex's own answer. Nothing here reads or writes state: whatever the
+token's state says (signed out, expired, nothing) is what the tab gets. Only for the local
+token manager, as in production; with Redis it steps aside.
 
 It relies on private parts of Reflex, python-socketio and python-engineio: `install()`
 refuses (and warns) when they do not have the expected shape, `test_tab_relink.py` fails
@@ -34,21 +36,31 @@ from types import SimpleNamespace
 from typing import Any
 from weakref import WeakValueDictionary
 
-from engineio import packet as eio_packet
-from engineio.async_socket import AsyncSocket
-from reflex.app import EventNamespace
-from reflex.utils.token_manager import LocalTokenManager, SocketRecord
-from socketio import AsyncManager
-from socketio.exceptions import ConnectionRefusedError as SocketRefused
+# The libraries' internals: a renamed one must not stop the app from starting, so a failed
+# import is kept for `install()` to report and Reflex works as it always did.
+try:
+    from engineio import packet as eio_packet
+    from engineio.async_socket import AsyncSocket
+    from reflex.app import EventNamespace
+    from reflex.utils.token_manager import LocalTokenManager, SocketRecord
+    from socketio import AsyncManager, AsyncServer
+    from socketio.exceptions import ConnectionRefusedError as SocketRefused
+except ImportError as exc:
+    _import_problem: str | None = f"import ({exc.name})"
+else:
+    _import_problem = None
 
 logger = logging.getLogger(__name__)
 
 RELEASE_SECONDS = 1.0
 PROBE_SECONDS = 3.0
 _POLL_SECONDS = 0.02
+MAX_IN_LINE = 5
 _INSTALLED_FLAG = "_qualify_tab_relink"
 #: Weak values: a token's lock lives only while some connection holds or awaits it.
 _locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+#: How many connections of a token hold or await its lock; no entry when none does.
+_in_line: dict[str, int] = {}
 
 
 def _linked_sid(ns: EventNamespace, token: str) -> str | None:
@@ -59,14 +71,15 @@ def _linked_sid(ns: EventNamespace, token: str) -> str | None:
 async def _until_released(
     ns: EventNamespace, token: str, old: str, seconds: float, answered: asyncio.Event
 ) -> bool:
-    """True once `old` no longer holds the token; False on an answer or when time is up."""
-    loop = asyncio.get_running_loop()
-    end = loop.time() + seconds
-    while _linked_sid(ns, token) == old:
-        if answered.is_set() or loop.time() >= end:
-            return False
+    """True once `old` no longer holds the token; False on an answer or when time is up.
+
+    Time is counted in polls actually run, not on the clock: after the process was frozen
+    (swapping, a suspended machine) what the client sent is still waiting to be read."""
+    for _ in range(max(1, round(seconds / _POLL_SECONDS))):
+        if _linked_sid(ns, token) != old or answered.is_set():
+            break
         await asyncio.sleep(_POLL_SECONDS)
-    return True
+    return _linked_sid(ns, token) != old
 
 
 def _engine_socket(ns: EventNamespace, sid: str) -> Any | None:
@@ -92,9 +105,16 @@ async def release_dead_link(ns: EventNamespace, token: str, sid: str) -> str:
     socket = _engine_socket(ns, old)
     if socket is not None and not socket.closed:
         receive = socket.receive
+        # Pongs come back in order and carry nothing: one the server is still owed for
+        # its own ping may have left before the client did, so ours is the one after it.
+        pongs_due = 2 if socket.last_ping else 1
 
         async def _receive(pkt: Any) -> Any:
-            answered.set()  # any packet from the old client proves it is alive
+            nonlocal pongs_due
+            if pkt.packet_type == eio_packet.PONG:
+                pongs_due -= 1
+                if not pongs_due:
+                    answered.set()
             return await receive(pkt)
 
         socket.receive = _receive
@@ -132,6 +152,8 @@ def _parameters(function: Any) -> list[str]:
 
 def _shape_problem() -> str | None:
     """What this module relies on and the installed libraries no longer have, or None."""
+    if _import_problem:
+        return _import_problem
     try:
         socket = AsyncSocket(SimpleNamespace(create_queue=asyncio.Queue), "shape")
         checks = {
@@ -149,6 +171,9 @@ def _shape_problem() -> str | None:
             == ["self", "sid", "namespace"],
             "AsyncSocket.closed": socket.closed is False,
             "AsyncSocket.queue": isinstance(socket.queue, asyncio.Queue),
+            "AsyncSocket.last_ping": hasattr(socket, "last_ping"),
+            "engineio.packet": {"PING", "PONG", "Packet"} <= set(dir(eio_packet)),
+            "AsyncServer.eio.sockets": isinstance(AsyncServer(async_mode="asgi").eio.sockets, dict),
             "AsyncSocket.send": _parameters(AsyncSocket.send) == ["self", "pkt"],
             "AsyncSocket.close": {"wait", "abort"} <= set(_parameters(AsyncSocket.close)),
             # the probe listens by replacing `receive` on the instance
@@ -163,28 +188,42 @@ def _shape_problem() -> str | None:
 def install() -> bool:
     """Wrap `EventNamespace.link_token_to_sid`. Idempotent; False (and a warning) when the
     libraries do not have the shape this relies on, and the app then works without it."""
-    original = EventNamespace.link_token_to_sid
-    if getattr(original, _INSTALLED_FLAG, False):
+    installed = not _import_problem and getattr(
+        getattr(EventNamespace, "link_token_to_sid", None), _INSTALLED_FLAG, False
+    )
+    if installed:
         return True
     if problem := _shape_problem():
         logger.warning("tab relink: not installed, unexpected shape of %s", problem)
         return False
+    original = EventNamespace.link_token_to_sid
 
     @functools.wraps(original)
     async def link_token_to_sid(self: EventNamespace, sid: str, token: str, **kwargs: Any) -> None:
         if type(getattr(self, "_token_manager", None)) is not LocalTokenManager:
             return await original(self, sid, token, **kwargs)
-        async with _locks.setdefault(token, asyncio.Lock()):
-            try:
-                outcome = await release_dead_link(self, token, sid)
-                if outcome != "free":
-                    logger.info("tab relink: %s", outcome)
-            except Exception as exc:  # the type only: a message could carry the token
-                logger.warning("tab relink: failed (%s)", type(exc).__name__)
-            if _has_left(self, sid):
-                # linking a socket that is gone would hold the token against the next one
-                raise SocketRefused("tab left")
+        waiting = _in_line.get(token, 0)
+        # Only while the token is taken, so Reflex can only answer with a new one.
+        if waiting >= MAX_IN_LINE and _linked_sid(self, token) not in (None, sid):
+            logger.info("tab relink: line full")
             return await original(self, sid, token, **kwargs)
+        _in_line[token] = waiting + 1
+        try:
+            async with _locks.setdefault(token, asyncio.Lock()):
+                try:
+                    outcome = await release_dead_link(self, token, sid)
+                    if outcome != "free":
+                        logger.info("tab relink: %s", outcome)
+                except Exception as exc:  # the type only: a message could carry the token
+                    logger.warning("tab relink: failed (%s)", type(exc).__name__)
+                if _has_left(self, sid):
+                    # linking a socket that is gone would hold the token against the next one
+                    raise SocketRefused("tab left")
+                return await original(self, sid, token, **kwargs)
+        finally:
+            _in_line[token] -= 1
+            if not _in_line[token]:
+                del _in_line[token]
 
     setattr(link_token_to_sid, _INSTALLED_FLAG, True)
     EventNamespace.link_token_to_sid = link_token_to_sid  # type: ignore[method-assign]

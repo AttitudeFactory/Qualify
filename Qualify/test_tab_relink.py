@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import importlib.util
 import logging
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from engineio import async_socket, packet
 from engineio.async_socket import AsyncSocket
 from reflex.app import EventNamespace
 from reflex.utils.token_manager import LocalTokenManager, RedisTokenManager
@@ -29,15 +32,19 @@ class _Socket:
     def __init__(self, answers: bool) -> None:
         self.answers, self.closed, self.pings = answers, False, 0
         self.queue: asyncio.Queue = asyncio.Queue()
+        self.last_ping: float | None = None  # set while the server is owed a pong
 
     async def receive(self, pkt: object) -> None: ...
+
+    def delivers(self, packet_type: int, after: float = 0.0) -> None:
+        """A packet from the client reaches the server `after` seconds from now."""
+        _later(after, lambda: self.receive(packet.Packet(packet_type)))
 
     async def send(self, pkt: object) -> None:
         self.pings += 1
         if self.answers:
-            asyncio.get_running_loop().call_soon(
-                lambda: asyncio.ensure_future(self.receive("pong"))
-            )
+            for _ in range(2 if self.last_ping else 1):
+                self.delivers(packet.PONG)
 
     async def close(self, wait: bool, abort: bool) -> None:
         self.closed = True
@@ -132,6 +139,7 @@ def test_the_engine_server_keeps_its_sockets_where_the_probe_looks() -> None:
         (AsyncSocket, "receive"),
         (AsyncSocket, "_websocket_handler"),
         (LocalTokenManager, "disconnect_token"),
+        (tab_relink.AsyncServer, "_engineio_server_class"),
     ],
 )
 def test_changed_internals_leave_reflex_as_it_is(
@@ -215,6 +223,134 @@ def test_a_silent_socket_is_closed_and_the_tab_keeps_its_token(
 
     asyncio.run(go())
     assert _outcomes(caplog_info) == ["tab relink: dead"]
+
+
+@pytest.mark.parametrize(("owed_ping", "late_packet"), [(None, packet.MESSAGE), (1.0, packet.PONG)])
+def test_what_a_tab_sent_before_leaving_is_not_an_answer(
+    caplog_info: pytest.LogCaptureFixture, owed_ping: float | None, late_packet: int
+) -> None:
+    """An event, or the pong to an earlier ping of the server's, then the goodbye."""
+
+    async def go() -> None:
+        server = _Server()
+        old = server.arrive("old", answers=False)
+        old.last_ping = owed_ping
+        await server.link("old")
+
+        async def send(pkt: object) -> None:
+            old.delivers(late_packet)
+            _later(0.04, lambda: server.close_of("old"))
+
+        old.send = send
+        server.arrive("new")
+        await server.link("new")
+        assert server.holder() == "new" and not server.new_tokens
+
+    asyncio.run(go())
+    assert _outcomes(caplog_info) == ["tab relink: released"]
+
+
+def test_a_live_tab_owed_an_earlier_pong_is_still_a_duplicate() -> None:
+    async def go() -> None:
+        server = _Server()
+        old = server.arrive("old")
+        old.last_ping = 1.0
+        await server.link("old")
+        server.arrive("new")
+        await server.link("new")
+        assert server.holder() == "old" and not old.closed
+
+    asyncio.run(go())
+
+
+def test_a_frozen_process_does_not_take_a_live_tab_for_dead() -> None:
+    """The whole process stops longer than the probe lasts; the pong is read after."""
+
+    async def go() -> None:
+        server = _Server()
+        old = server.arrive("old", answers=False)
+        await server.link("old")
+
+        async def send(pkt: object) -> None:
+            _later(0.01, lambda: _freeze(0.3))
+            old.delivers(packet.PONG, after=0.33)
+
+        async def _freeze(seconds: float) -> None:
+            time.sleep(seconds)
+
+        old.send = send
+        server.arrive("new")
+        await server.link("new")
+        assert server.holder() == "old" and not old.closed
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("copies", [2, 20])
+def test_only_so_many_wait_their_turn(monkeypatch: pytest.MonkeyPatch, copies: int) -> None:
+    probed: list[str] = []
+    release_dead_link = tab_relink.release_dead_link
+
+    async def probe(ns: Any, token: str, sid: str) -> str:
+        probed.append(sid)
+        return await release_dead_link(ns, token, sid)
+
+    monkeypatch.setattr(tab_relink, "release_dead_link", probe)
+
+    async def go() -> None:
+        server = _Server()
+        server.arrive("old")
+        await server.link("old")
+        probed.clear()
+        sids = [f"copy-{n}" for n in range(copies)]
+        for sid in sids:
+            server.arrive(sid)
+        await asyncio.gather(*(server.link(sid) for sid in sids))
+        assert server.holder() == "old" and server.token_of("old") == TOKEN
+        assert len({server.token_of(sid) for sid in sids} - {TOKEN, None}) == copies
+
+    asyncio.run(go())
+    assert len(probed) == min(copies, tab_relink.MAX_IN_LINE)
+    assert TOKEN not in tab_relink._in_line
+
+
+def test_a_free_token_is_never_handed_past_the_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the line full and the token momentarily free, a newcomer waits like the rest."""
+    monkeypatch.setattr(tab_relink, "MAX_IN_LINE", 0)
+
+    async def go() -> None:
+        server = _Server()
+        server.arrive("first")
+        await server.link("first")
+        assert server.holder() == "first"
+
+    asyncio.run(go())
+    assert TOKEN not in tab_relink._in_line
+
+
+def test_a_silent_socket_has_its_writer_stopped() -> None:
+    async def go() -> None:
+        server = _Server()
+        old = server.arrive("old", answers=False)
+        await server.link("old")
+        server.arrive("new")
+        await server.link("new")
+        assert old.queue.get_nowait() is None
+
+    asyncio.run(go())
+
+
+def test_a_renamed_import_leaves_reflex_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delattr(async_socket, "AsyncSocket")
+    spec = importlib.util.spec_from_file_location("Qualify._relink_copy", tab_relink.__file__)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # must not raise: the app imports it at start-up
+
+    assert module.install() is False
+    assert "not installed" in caplog.text
 
 
 def test_a_link_whose_socket_is_gone_is_dead() -> None:
