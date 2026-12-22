@@ -812,6 +812,7 @@ def test_the_result_says_each_claim_its_datum_and_what_it_cost() -> None:
         ("Envíos con costo.", "Envíos", False),
         ("Envío gratis en la ciudad.", "Pide ya: envío gratis en la ciudad", True),
         ("Sesión de prueba gratis para parejas.", "Sesión de prueba gratis para parejas", True),
+        ("Bebida con 12 % de pulpa.", "Con 12 % de pulpa", True),
         ("Algodón 100 %.", "100 % algodón", True),  # what it is made of, not a discount
         ("Garantía de 1 año.", "Garantía de un año", True),
     ],
