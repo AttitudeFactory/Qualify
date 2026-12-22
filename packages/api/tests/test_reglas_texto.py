@@ -41,6 +41,8 @@ PINNED = {
     # written after the review's fixes were pushed (1ab66f88), measured once, never tuned on
     ("heldout", "price"): (1.0, 1.0),
     ("heldout", "claim"): (0.8, 1.0),
+    # m-25017300: opening times and address fragments, tuned on (dev-like)
+    ("verified", "claim"): (1.0, 1.0),
 }
 
 
@@ -50,7 +52,7 @@ def scores() -> dict[str, dict]:
     rows = ev.rows()
     return {
         split: ev.score([r for r in rows if r["split"] == split])
-        for split in ("dev", "test", "fresh", "revision", "heldout")
+        for split in ("dev", "test", "fresh", "revision", "heldout", "verified")
     }
 
 

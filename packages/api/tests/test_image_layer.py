@@ -477,3 +477,16 @@ def test_the_price_goes_only_on_an_image_that_gets_a_layer() -> None:
     assert slots(0, 2) == (2,)
     assert slots(0, 3) == (0,)
     assert slots(3) == ()
+
+
+@pytest.mark.parametrize(("fmt", "offered"), [("4:5", True), ("1:1", False)])
+def test_a_data_block_is_offered_only_when_its_value_fits(fmt: str, offered: bool) -> None:
+    """m-25017300: 1:1 holds 44 characters, the other formats 60."""
+    hours = "Lun a vie 8 a. m. a 12 p. m. y 2 p. m. a 6 p. m."  # 49 characters
+    request = _request(piece_type=layer.BUSINESS_INFO, format=fmt, facts=BusinessFacts(hours=hours))
+    written = layer.effective_request(request).piece_type == layer.BUSINESS_INFO
+    assert written == offered
+    tool, _ = _tool_and_text(request)
+    assert ("hours" in _slide_schema(tool)["info_blocks"]["items"]["enum"]) == offered
+    # the full value still backs a claim
+    assert layer.unsupported_claims("Abrimos de 2 p. m. a 6 p. m.", request) == []

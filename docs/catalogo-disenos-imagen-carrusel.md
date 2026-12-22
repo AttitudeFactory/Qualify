@@ -182,6 +182,18 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
 - **Ningún dato en texto libre:** `title`, `subtitle` y `call_phrase` se rechazan si traen símbolo de
   moneda, cifras de precio, un número de 7 o más dígitos (teléfono) o una hora («9 a. m.», «21:00»).
   Esos datos solo entran por `price_ref` e `info_blocks`. Así no se inventa una dirección ni un precio.
+- **Ninguna promesa sin respaldo** (`layer_spec/text_rules.py`, m-25017292 y m-25017300): un día,
+  un horario, un descuento, un domicilio y similares solo pasan si el encargo o los datos guardados
+  los dicen.
+  - **Horas** (`hours_claims.py`): una hora, un rango, «24 horas», «todo el día», «toda la noche» o
+    «hasta la madrugada» se comparan con el horario guardado o con lo que escribió el dueño; si la
+    frase nombra un día, vale ese día, y si no, todos los días abiertos. «Hasta tarde» exige cerrar
+    a las 10 p. m. o después. Una duración («listo en 30 minutos») no es un horario.
+  - **Direcciones** (`address_claims.py`): una palabra de vía o de lugar con su número, o «#» junto
+    a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. Una vía
+    sin número («avenida Libertador») no se detecta.
+- Un bloque de datos solo se ofrece si su valor cabe en el diseño más estrecho permitido (44
+  caracteres en 1:1, 60 en los demás); el valor completo sigue sirviendo para comprobar el texto.
 - `call_phrase` es una invitación en forma de frase, no la etiqueta de un botón: «Pídelo por
   WhatsApp», «Te esperamos hoy». Se dibuja como texto, sin caja, sin borde, sin flecha.
 - No repetir el nombre del negocio si el logo está en la pieza.
