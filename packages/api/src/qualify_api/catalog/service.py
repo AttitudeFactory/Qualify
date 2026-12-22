@@ -130,6 +130,7 @@ class MediaInUse(CatalogError):
 
 #: What the owner reads for each refusal (qualify-copy-es; NAV-11, m-24849129).
 NAME_REQUIRED_TEXT = "El producto necesita un nombre."
+STOCK_NEGATIVE_TEXT = "Escribe un número igual o mayor que cero."
 MEDIA_FULL_TEXT = (
     f"Cada producto puede tener hasta {MAX_MEDIA_PER_PRODUCT} fotos o videos. "
     "Quita alguno para subir otro."
@@ -387,7 +388,6 @@ class CatalogService:
         description: str = "",
         category: str = "",
         tags: tuple[str, ...] = (),
-        stock_qty: int | None = None,
     ) -> UUID:
         clean = name.strip()
         if not clean:
@@ -422,7 +422,6 @@ class CatalogService:
                 category=category.strip(),
                 tags=[t.strip() for t in tags if t.strip()],
                 position=int(position or -1) + 1,
-                stock_qty=stock_qty,
                 created_by=user_id,
             )
             session.add(row)
@@ -464,6 +463,8 @@ class CatalogService:
             if is_active is not None:
                 row.is_active = is_active
             if stock_qty is not ...:
+                if stock_qty is not None and stock_qty < 0:  # type: ignore[operator]
+                    raise CatalogError(STOCK_NEGATIVE_TEXT)
                 row.stock_qty = stock_qty  # type: ignore[assignment]
             row.updated_at = datetime.now(UTC)
 

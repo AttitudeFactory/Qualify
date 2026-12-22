@@ -209,6 +209,7 @@ def _product_fields(
     on_currency: object,
     stock: rx.Var[str],
     on_stock: object,
+    stock_error: rx.Var[str],
     name_autofocus: bool = False,
 ) -> rx.Component:
     """The same fields for creating and for editing a product."""
@@ -256,18 +257,19 @@ def _product_fields(
         form_field(
             "Disponibles",
             rx.input(
+                id="edit-stock",
                 value=stock,
                 on_change=on_stock,
                 placeholder="Ej.: 12",
                 input_mode="numeric",
-                aria_label="Disponibles",
                 size="3",
                 min_height=T.TAP,
                 width="100%",
                 max_width="12rem",
             ),
-            "Opcional. Cuántas unidades te quedan. Si lo dejas vacío, el producto "
-            "siempre se ofrece.",
+            "Opcional. Anota cuántas unidades te quedan. Si no llevas la cuenta, déjalo vacío.",
+            html_for="edit-stock",
+            error=stock_error,
         ),
         spacing="3",
         width="100%",
@@ -990,6 +992,7 @@ def _editor_body() -> rx.Component:
                 on_currency=CatalogState.set_edit_currency,
                 stock=CatalogState.edit_stock,
                 on_stock=CatalogState.set_edit_stock,
+                stock_error=CatalogState.edit_stock_error,
             ),
             rx.cond(
                 CatalogState.edit_error != "",

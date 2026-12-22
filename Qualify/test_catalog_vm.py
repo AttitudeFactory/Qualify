@@ -430,12 +430,19 @@ def test_a_drop_must_fit_in_one_upload_request() -> None:
 
 
 def test_the_stock_field_is_a_whole_number_or_empty() -> None:
-    from .catalog_vm import STOCK_INVALID, parse_stock_input
+    from .catalog_vm import STOCK_NEGATIVE, STOCK_NOT_WHOLE, STOCK_TOO_BIG, parse_stock_input
 
     assert parse_stock_input("  ") is None
     assert (parse_stock_input("0"), parse_stock_input(" 12 ")) == (0, 12)
-    for bad in ("-1", "1.5", "1,5", "doce", "2147483648"):
-        with pytest.raises(ValueError, match=STOCK_INVALID):
+    for bad, why in (
+        ("-1", STOCK_NEGATIVE),
+        ("-1,5", STOCK_NEGATIVE),
+        ("1.5", STOCK_NOT_WHOLE),
+        ("doce", STOCK_NOT_WHOLE),
+        ("2147483648", STOCK_TOO_BIG),
+    ):
+        with pytest.raises(ValueError) as refused:
             parse_stock_input(bad)
+        assert str(refused.value) == why
     assert build_product_vm(_product()).stock_qty == ""
     assert build_product_vm(_product(stock_qty=0)).stock_qty == "0"

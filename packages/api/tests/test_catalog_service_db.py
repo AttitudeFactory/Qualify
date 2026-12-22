@@ -13,7 +13,6 @@ import pytest
 from PIL import Image
 from qualify_shared.db.admin import admin_session
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from qualify_api.catalog.service import CatalogError, CatalogService, UnknownProduct
 from qualify_api.creative.media import LocalMediaStore
@@ -183,7 +182,7 @@ def test_stock_is_optional_survives_other_edits_and_stays_with_its_tenant(
         service.update_product(tenant_id=tenant_b, product_id=product_id, stock_qty=99)
     assert stock() == 4
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(CatalogError):
         service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=-1)
     service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=None)
     assert stock() is None
