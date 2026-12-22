@@ -2954,6 +2954,9 @@ class MediaProducer:
                 or (self._semantic_selection and brand_refs.block_version >= 6)
             ):
                 self._preflight_brand_references(brief, kit, brand_refs)
+            # m-25192166: the brand's style draws the logo in its own place, also for a piece
+            # that asked for it inside the scene (read only with a style on)
+            brand_logo_key = brief.media.brand_logo_key or kit.logo_asset_key
             secondary_is_default_logo = not brief.media.brand_logo_key and any(
                 ref.additional_logo and ref.asset_key == kit.logo_asset_key
                 for ref in brand_refs.refs
@@ -2976,6 +2979,7 @@ class MediaProducer:
                         ContentKind.ANIMATED_AVATAR_VIDEO,
                     } or any(slide.source is SlideSource.ANIMATED for slide in brief.media.slides):
                         self._require_fitter()
+                brand_logo_key = overlay.snapshot_key
                 brief = brief.model_copy(
                     update={
                         "media": brief.media.model_copy(
@@ -3040,7 +3044,17 @@ class MediaProducer:
             ):
                 # m-25017286 «Usar mi foto»: the owner's photo, its text, Remotion — no
                 # image model, whether Seedream is wired or not
-                media = own_photo_image(self, tenant_id, draft_id, brief, kit, copy, usage, save)
+                media = own_photo_image(
+                    self,
+                    tenant_id,
+                    draft_id,
+                    brief,
+                    kit,
+                    copy,
+                    usage,
+                    save,
+                    brand_logo_key,
+                )
             elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
                 media = ad_image(
@@ -3055,6 +3069,7 @@ class MediaProducer:
                     save,
                     style,
                     brand_refs,
+                    brand_logo_key,
                 )
             elif brief.kind is ContentKind.STATIC_FLYER:
                 media = self._flyer(save, brief, kit, copy, style)

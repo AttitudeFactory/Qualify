@@ -4910,24 +4910,45 @@ class ContentService:
         if failure_reason is not None and brief.kind is ContentKind.CAROUSEL:
             # the draft fails WITH the slides it made: say so, and what the retry does
             media_detail = self._gallery_failure_detail(brief, media_writes, media_detail)
-        self._finish_generation(
-            draft,
-            tenant_id=tenant_id,
-            draft_id=draft.id,
-            brand_id=draft.brand_id,
-            new_status=new_status,
-            failure_reason=failure_reason,
-            variants=tuple(variant_writes),
-            usage=tuple(usage_writes),
-            spent_usd=spent,
-            media=media_writes,
-            failure_detail=media_detail or None,
-            template_run=template_run,
-            # The label follows what was MADE, not only what the brief said (PR #100
-            # review): a flyer without `ad_mode` is still Seedream's when it is wired,
-            # and a regeneration may change the vendor.
-            requires_ai_disclosure=brief.requires_ai_disclosure or ai_generated_media(media_writes),
-        )
+        try:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                brand_id=draft.brand_id,
+                new_status=new_status,
+                failure_reason=failure_reason,
+                variants=tuple(variant_writes),
+                usage=tuple(usage_writes),
+                spent_usd=spent,
+                media=media_writes,
+                failure_detail=media_detail or None,
+                template_run=template_run,
+                # The label follows what was MADE, not only what the brief said (PR #100
+                # review): a flyer without `ad_mode` is still Seedream's when it is wired,
+                # and a regeneration may change the vendor.
+                requires_ai_disclosure=brief.requires_ai_disclosure
+                or ai_generated_media(media_writes),
+            )
+        except CheckpointError:
+            raise
+        except Exception:
+            # m-25192166: a piece drawn with the brand's style is refused whole when its style
+            # cannot be pinned (a photo or the cutout withdrawn meanwhile), and its spend with
+            # it: recorded again with the failure. Anything else fails as it always did.
+            if not any(item.layer and item.layer.style_version_id for item in media_writes):
+                raise
+            logger.exception("draft %s: its brand style could not be pinned", draft.id)
+            self._fail(
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                reason=FailureReason.PROVIDER_ERROR.value,
+                expected_revision=draft.revision,
+                variants=variant_writes,
+                usage=usage_writes,
+                spent=spent,
+            )
+            return
         # an image or a video made by a model under test goes to the human review queue
         review.queue_media_for_review(
             draft_id=draft.id,
@@ -5105,10 +5126,19 @@ class ContentService:
         return call_cost(self._pricing, usage, model_id)
 
     def _fail(
-        self, *, tenant_id: UUID, draft_id: UUID, reason: str, expected_revision: int | None = None
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        reason: str,
+        expected_revision: int | None = None,
+        variants: Sequence[VariantWrite] = (),
+        usage: Sequence[UsageWrite] = (),
+        spent: Decimal = Decimal(0),
     ) -> None:
         """Terminal-failure write, guarded by state so it never overwrites a draft some
-        other path (reaper, concurrent run) already settled."""
+        other path (reaper, concurrent run) already settled. `usage` and `spent`: what the
+        run paid and its own write could not record; the texts are kept with them."""
         draft = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         if (
             draft is None
@@ -5120,14 +5150,27 @@ class ContentService:
             self._keep_previous_version(
                 tenant_id=tenant_id,
                 draft=draft,
-                usage=[],
-                spent=Decimal(0),
+                usage=list(usage),
+                spent=spent,
                 detail="No se pudo generar la nueva versi\u00f3n",
             )
             return
         new_status = apply_transition(
             draft.status, DraftTrigger.GENERATE_FAIL, failure_reason=reason
         )
+        if usage:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                brand_id=draft.brand_id,
+                new_status=new_status,
+                failure_reason=reason,
+                variants=tuple(variants),
+                usage=tuple(usage),
+                spent_usd=spent,
+            )
+            return
         self._repo.update_status(
             tenant_id=tenant_id, draft_id=draft_id, new_status=new_status, failure_reason=reason
         )

@@ -49,7 +49,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import UUID
 
 from qualify_creative.enums import FailureReason
@@ -512,17 +512,9 @@ def _compose(
                 )
             if kind == "fatal":
                 raise _render_failure(exc, position, why="rejected") from exc
-            first = _waited(piece, run, store, position, exc)
             if kind == "outage":
-                if run is None or store is None:
-                    raise _render_failure(exc, position) from exc
-                now = piece.clock()
-                bucket = int((now - first) / OUTAGE_BACKOFF)
-                store.save_step(run, outage_step(bucket), {"at": now.isoformat()}, None)
-                _log_wait(run, now, f"render service unavailable ({_code(exc)})")
-                raise RenderWait(
-                    f"render service unavailable for slide {position + 1}; the piece waits"
-                ) from exc
+                wait_for_service(piece, run, store, position, exc)
+            _waited(piece, run, store, position, exc)
             logger.warning(
                 "draft %s slide %s: compose attempt %s failed: %s",
                 piece.draft_id,
@@ -582,6 +574,28 @@ def _compose(
     raise _render_failure(
         RuntimeError(f"{MAX_ATTEMPTS} attempts failed"), position, why=f"{MAX_ATTEMPTS} attempts"
     )
+
+
+def wait_for_service(
+    piece: Any,
+    run: pipeline.Preparation | None,
+    store: Any,
+    position: int,
+    exc: BaseException,
+) -> NoReturn:
+    """The render service did not answer: the pass stops (`RenderWait`) until its next try, or
+    the piece fails, past `OUTAGE_WINDOW` or with no queue to wait in. `piece` is whatever has
+    the `clock` and `first_failure` of the drawing (`_Piece`, `style_run._Drawing`)."""
+    first = _waited(piece, run, store, position, exc)
+    if run is None or store is None:
+        raise _render_failure(exc, position) from exc
+    now = piece.clock()
+    bucket = int((now - first) / OUTAGE_BACKOFF)
+    store.save_step(run, outage_step(bucket), {"at": now.isoformat()}, None)
+    _log_wait(run, now, f"render service unavailable ({_code(exc)})")
+    raise RenderWait(
+        f"render service unavailable for slide {position + 1}; the piece waits"
+    ) from exc
 
 
 def _done(

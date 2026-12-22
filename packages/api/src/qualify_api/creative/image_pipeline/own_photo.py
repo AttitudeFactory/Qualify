@@ -22,17 +22,23 @@ here calls the router: no Seedream, no Seedance, no paid image.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_creative.enums import ContentFormat, FailureReason
 from qualify_creative.schemas import BrandKit, ContentBrief, CopyPayload
 
 from qualify_api.creative.image_pipeline.base import BaseScene
-from qualify_api.creative.image_pipeline.compose_run import compose_slides, require_price_drawn
+from qualify_api.creative.image_pipeline.compose_run import (
+    ComposedSlide,
+    compose_slides,
+    require_price_drawn,
+)
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import run_layer_stage
+from qualify_api.creative.image_pipeline.style_run import draw_with_style, plan_style
 from qualify_api.creative.media import (
     COMPOSE_MODEL,
     JPEG,
@@ -80,8 +86,10 @@ def own_photo_image(
     copy: CopyPayload,
     usage: list[MediaUsage],
     save: _Saver,
+    brand_logo_key: str | None = None,
 ) -> list[MediaWrite]:
-    """The piece's one image: the owner's photo with its text layer, composed by Remotion."""
+    """The piece's one image: the owner's photo with its text layer, composed by Remotion —
+    with the brand's style when the business has one (`style_run`)."""
     if not layer_enabled(tenant_id=tenant_id):
         raise _MediaFailed(FailureReason.INVALID_PARAMETERS.value, OWN_PHOTO_OFF_TEXT)
     media = brief.media
@@ -90,6 +98,31 @@ def own_photo_image(
     if not photo:
         raise _MediaFailed(FailureReason.ROUTE_BLOCKED_BY_POLICY.value, OWN_PHOTO_GONE_TEXT)
     brand = producer._brand_name(tenant_id, brief.brand_id)
+    # m-25192166: NOT FOR REAL CLIENTS until the style's texts pass their paid eval
+    # (`just eval-capa-estilo`): QUALIFY_BRAND_STYLE is off
+    plan = plan_style(
+        producer,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        brief=brief,
+        copy=copy,
+        brand_name=brand,
+        logo_key=brand_logo_key,
+        owner_photo=True,
+    )
+    styled = plan and draw_with_style(
+        producer,
+        plan,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        scene=BaseScene(image=photo, prompt=""),
+        regenerate=None,  # the owner's photo is never made again
+        photo_key=key,
+        save=save,
+        usage=usage,
+    )
+    if styled and styled.slide:
+        return [_image(brief, key, styled.slide)]
     outcome = run_layer_stage(
         producer,
         tenant_id=tenant_id,
@@ -105,6 +138,7 @@ def own_photo_image(
         price_line=media.price_line,
         usage=usage,
         owner_photo=True,
+        **({"spent_usd": styled.spent_usd} if styled else {}),
     )
     if 0 not in outcome.layers:
         raise _MediaFailed(FailureReason.PROVIDER_ERROR.value, NO_TEXT_ON_PHOTO_TEXT)
@@ -125,17 +159,14 @@ def own_photo_image(
     drawn = composed.get(0)
     if drawn is None:
         raise _MediaFailed(FailureReason.RENDER_ERROR.value, NO_TEXT_ON_PHOTO_TEXT)
-    params = {
-        "ad_mode": OWN_PHOTO_SOURCE,
-        "source": OWN_PHOTO_SOURCE,
-        "own_photo_key": key,
-        **({"own_photo_ref": media.own_photo_ref} if media.own_photo_ref else {}),
-        **drawn.params,
-    }
     if reel:
         # a Reel is a video: the composed still gets the same slow push-in as any flyer
         write = producer._ad_reel(
-            drawn.image, brief=brief, model_id=COMPOSE_MODEL, params=params, save=save
+            drawn.image,
+            brief=brief,
+            model_id=COMPOSE_MODEL,
+            params=_params(brief, key, drawn),
+            save=save,
         )
         return [
             replace(
@@ -145,25 +176,41 @@ def own_photo_image(
                 base_media_ref=media.own_photo_ref,
             )
         ]
+    missed = styled.fallback.params() if styled and styled.fallback else {}
+    return [_image(brief, key, drawn, missed)]
+
+
+def _params(brief: ContentBrief, key: str, drawn: ComposedSlide) -> dict[str, Any]:
+    ref = brief.media.own_photo_ref
+    return {
+        "ad_mode": OWN_PHOTO_SOURCE,
+        "source": OWN_PHOTO_SOURCE,
+        "own_photo_key": key,
+        **({"own_photo_ref": ref} if ref else {}),
+        **drawn.params,
+    }
+
+
+def _image(
+    brief: ContentBrief, key: str, drawn: ComposedSlide, extra: Mapping[str, Any] | None = None
+) -> MediaWrite:
     width, height = brief.format.dimensions
-    return [
-        MediaWrite(
-            position=0,
-            media_type="image",
-            media_url=drawn.key,
-            object_key=drawn.key,
-            width=width,
-            height=height,
-            aspect_ratio=brief.format.aspect_ratio,
-            model_id=COMPOSE_MODEL,
-            provider=OWN_PHOTO_PROVIDER,
-            content_type=JPEG,
-            ai_generated=False,
-            params=params,
-            layer=drawn.layer,
-            base_media_ref=media.own_photo_ref,
-        )
-    ]
+    return MediaWrite(
+        position=0,
+        media_type="image",
+        media_url=drawn.key,
+        object_key=drawn.key,
+        width=width,
+        height=height,
+        aspect_ratio=brief.format.aspect_ratio,
+        model_id=COMPOSE_MODEL,
+        provider=OWN_PHOTO_PROVIDER,
+        content_type=JPEG,
+        ai_generated=False,
+        params={**_params(brief, key, drawn), **(extra or {})},
+        layer=drawn.layer,
+        base_media_ref=brief.media.own_photo_ref,
+    )
 
 
 __all__ = ["NO_TEXT_ON_PHOTO_TEXT", "OWN_PHOTO_OFF_TEXT", "own_photo_image"]

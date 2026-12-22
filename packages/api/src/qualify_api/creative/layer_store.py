@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style import _reference_assets
 from qualify_api.creative.brand_style_models import BrandStyleVersion
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
@@ -198,7 +199,8 @@ def _styled(item: MediaWrite) -> bool:
 
 
 def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> None:
-    """The file and its layer agree on the style, and the library is the version's own."""
+    """The file and its layer agree on the style, the library is the version's own, and every
+    photo the version draws is still there (`StyleAssetGone`): from here the piece holds them."""
     layer = item.layer
     if (
         layer is None
@@ -206,15 +208,16 @@ def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> Non
         or item.params.get("composer") != STYLE_COMPOSE_PIPELINE
     ):
         raise LayerWriteRefused(f"slide {item.position} is drawn with a style it does not name")
-    version = session.execute(
-        select(BrandStyleVersion.library_version).where(
+    version = session.scalar(
+        select(BrandStyleVersion).where(
             BrandStyleVersion.id == layer.style_version_id, BrandStyleVersion.brand_id == brand_id
         )
-    ).one_or_none()
+    )
     if version is None:
         raise LayerWriteRefused(f"slide {item.position} pins a style that is not the brand's")
     if version.library_version != layer.recipe_library_version:
         raise LayerWriteRefused(f"slide {item.position} pins another recipe library")
+    _reference_assets(session, version)
 
 
 def record_layers(

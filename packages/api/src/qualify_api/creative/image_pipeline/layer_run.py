@@ -369,6 +369,8 @@ def _checkpointed(
     request: LayerRequest,
     compute: Callable[[], dict[str, Any]],
     book_failed: Callable[[Mapping[str, Any]], None] | None = None,
+    *,
+    prompt_version: str = LAYER_PROMPT_VERSION,
 ) -> dict[str, Any] | None:
     """`compute()` once per preparation: outside the queue it just runs; inside, its
     value is the step's saved result. None: an earlier pass left the step in flight or
@@ -387,7 +389,7 @@ def _checkpointed(
             {
                 "provider": "claude-layer",
                 "model_id": LAYER_MODEL.model_id,
-                "prompt_version": LAYER_PROMPT_VERSION,
+                "prompt_version": prompt_version,
                 "positions": [s.position for s in request.slides],
             },
             None,
@@ -457,16 +459,19 @@ def run_layer_stage(
     usage: list[MediaUsage] | None = None,
     env: Mapping[str, str] | None = None,
     owner_photo: bool = False,
+    spent_usd: Decimal = Decimal(0),
 ) -> LayerOutcome:
     """The layers of `scenes` (position → base), regenerating a base once when Claude saw
     invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers.
     `owner_photo` (m-25017286, «Usar mi foto»): every scene is the owner's own photo — the
-    model is told so and nothing is ever regenerated."""
+    model is told so and nothing is ever regenerated. `spent_usd` (m-25192166): what the
+    brand's style already spent of this piece's cap before this stage took over."""
     scenes = dict(scenes)
     if not scenes or not layer_enabled(env, tenant_id):
         return LayerOutcome(scenes, {})
     writer, claim, context = _seams(producer)
-    budget = DollarMeter(LAYER_BUDGET_USD)  # ONE meter for every call of this piece
+    # ONE meter for every call of this piece
+    budget = DollarMeter(LAYER_BUDGET_USD, spent_usd=spent_usd)
     request: LayerRequest | None = None
     price: PiecePrice | None = None
 
