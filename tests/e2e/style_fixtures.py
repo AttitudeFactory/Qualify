@@ -98,6 +98,42 @@ def show_photos(tenant: UUID, objects_dir: Path, *, cut: bool = False) -> None:
         path.write_bytes(_card((196, 120, 60), (1080, 1080)))
 
 
+def visit(page, url: str) -> None:  # noqa: ANN001
+    """Load `url` once the connection of the page before is closed. Loaded at once, Reflex may
+    see the new connection first, take the tab for a copy of itself and give it a new token:
+    the session is lost and the page goes to /login (seen in 1 of 20 loads)."""
+    page.goto("about:blank")
+    page.wait_for_timeout(300)
+    page.goto(url)
+
+
+def own_photo(tenant: UUID, objects_dir: Path, *, size: tuple[int, int] = (1080, 1350)) -> None:
+    """A photo of the business (not of a product) in its Galería, with its file."""
+    from qualify_api.catalog.business_media_models import BusinessMedia
+    from qualify_shared.db.session import tenant_session
+
+    media_id, brand = uuid4(), brand_of(tenant)
+    key = f"gallery/{tenant}/{media_id}/photo.jpg"
+    path = objects_dir / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(picture_file(size)["buffer"])
+    with tenant_session(tenant) as session:
+        session.add(
+            BusinessMedia(
+                id=media_id,
+                tenant_id=tenant,
+                brand_id=brand,
+                media_type="image",
+                object_key=key,
+                content_type="image/jpeg",
+                width=size[0],
+                height=size[1],
+                bytes=path.stat().st_size,
+                pipeline_version="e2e",
+            )
+        )
+
+
 def saved(tenant: UUID, table: str) -> int:
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import text

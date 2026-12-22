@@ -9,7 +9,14 @@ import os
 import pytest
 
 from .conftest import OBJECTS_DIR, expect
-from .style_fixtures import ask_round, count_rounds, finish_round, give_material, show_photos
+from .style_fixtures import (
+    ask_round,
+    count_rounds,
+    finish_round,
+    give_material,
+    show_photos,
+    visit,
+)
 
 pytestmark = pytest.mark.skipif(
     bool(os.environ.get("QUALIFY_E2E_BASE_URL"))
@@ -35,7 +42,7 @@ def test_the_owner_waits_compares_and_chooses(app_server: str, signed_up_page, w
     page.set_viewport_size({"width": width, "height": 780})
     give_material(tenant)
     asked = ask_round(tenant)
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     expect(page.get_by_text("Estamos preparando tus opciones")).to_be_visible()
     finish_round(tenant, asked, OBJECTS_DIR)
 
@@ -77,7 +84,7 @@ def test_a_tab_left_open_shows_the_options_there_are(app_server: str, signed_up_
     page.set_viewport_size({"width": 375, "height": 780})
     give_material(tenant)
     show_photos(tenant, OBJECTS_DIR)
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     ask = page.get_by_role("button", name="Sí, preparar mis opciones")
     expect(ask).to_be_enabled()
     finish_round(tenant, ask_round(tenant), OBJECTS_DIR, count=3)
@@ -104,7 +111,7 @@ def test_pictures_come_back_after_the_network_fails(app_server: str, signed_up_p
             route.continue_()
 
     page.route("**/r2media/**", drop)
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     page.wait_for_function(
         "() => [...document.querySelectorAll('main.q-panel img.q-thumb')]"
         ".filter(i => i.naturalWidth === 1080).length === 4"
@@ -117,7 +124,7 @@ def test_the_card_of_tu_marca_stops_below_the_header(app_server: str, signed_up_
     page.set_viewport_size({"width": 375, "height": 560})
     give_material(tenant)
     ask_round(tenant)
-    page.goto(app_server + "/brand/kit")
+    visit(page, app_server + "/brand/kit")
     title = page.get_by_role("heading", name="¿Cómo se vería tu marca?")
     expect(title).to_be_visible()
     page.evaluate("() => document.getElementById('opciones-estilo').scrollIntoView()")
