@@ -106,6 +106,8 @@ class StyleInputs(_Kept):
     owner_words: list[str] = []
     #: the styles the business was already shown (name, family, heading face, background)
     seen: list[dict[str, str]] = []
+    #: the photos the owner confirmed for this round, the main one first; empty: chosen here
+    confirmed: list[str] = []
 
     @property
     def photos(self) -> dict[str, SamplePhoto]:
@@ -166,6 +168,15 @@ class MissingMaterial(ValueError):
         super().__init__(", ".join(self.missing))
 
 
+class PhotoNotUsable(ValueError):
+    """A photo the owner confirmed cannot be used: it is not one of the active products of the
+    business (`gone`), or it is too small."""
+
+    def __init__(self, *, gone: bool) -> None:
+        self.gone = gone
+        super().__init__("gone" if gone else "too small")
+
+
 def _big_enough(photo: SamplePhoto, side: int) -> bool:
     """A photo saved without its size (an old one) is measured by the worker, before paying."""
     if photo.width is None or photo.height is None:
@@ -195,6 +206,18 @@ def missing_in(
     return tuple(missing)
 
 
+def confirmed_photos(material: Material, ids: Sequence[UUID]) -> list[SamplePhoto]:
+    """The photos the owner confirmed, in the owner's order. Raises `PhotoNotUsable`."""
+    by_id = {p.media_id: p for p in material.photos}
+    found = [by_id.get(media_id) for media_id in dict.fromkeys(str(i) for i in ids)]
+    photos = [p for p in found if p is not None]
+    if len(photos) < len(found):
+        raise PhotoNotUsable(gone=True)
+    if not all(_big_enough(p, MIN_PHOTO_SIDE) for p in photos):
+        raise PhotoNotUsable(gone=False)
+    return photos
+
+
 def _tallest(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
     """The photo that fills a story best: the most vertical of the wide enough ones."""
     wide = [p for p in photos if p.width and p.height and p.width >= _STORY_SIDE]
@@ -202,15 +225,24 @@ def _tallest(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
 
 
 def choose_inputs(
-    material: Material, *, automatic: bool, reviewed: Collection[UUID] = ()
+    material: Material,
+    *,
+    automatic: bool,
+    reviewed: Collection[UUID] = (),
+    confirmed: Sequence[UUID] = (),
 ) -> StyleInputs:
-    """The round's data. Raises `MissingMaterial`."""
-    missing = missing_in(material, automatic=automatic, reviewed=reviewed)
+    """The round's data. With `confirmed`, the first photo is the main one and no other photo
+    of the business is used. Raises `MissingMaterial`, `PhotoNotUsable`."""
+    if confirmed:
+        photos = ranked = confirmed_photos(material, confirmed)
+        missing: tuple[str, ...] = () if material.logo_key else (MISSING_LOGO,)
+    else:
+        photos = eligible_photos(material, automatic=automatic, reviewed=reviewed)
+        # the catalog's order within each group: a photo already cut out, then one with a price
+        ranked = sorted(photos, key=lambda p: (p.cut is None, not p.price))
+        missing = missing_in(material, automatic=automatic, reviewed=reviewed)
     if missing:
         raise MissingMaterial(missing)
-    photos = eligible_photos(material, automatic=automatic, reviewed=reviewed)
-    # the catalog's order within each group: a photo already cut out, then one with a price
-    ranked = sorted(photos, key=lambda p: (p.cut is None, not p.price))
     hero = ranked[0]
     other = next((p for p in ranked if p.product_id != hero.product_id), None)
     alt = other or next((p for p in ranked if p.media_id != hero.media_id), hero)
@@ -229,6 +261,7 @@ def choose_inputs(
         product_names=list(material.product_names),
         owner_words=list(material.owner_words),
         seen=[dict(s) for s in material.seen],
+        confirmed=[p.media_id for p in photos] if confirmed else [],
     )
 
 

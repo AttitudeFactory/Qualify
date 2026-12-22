@@ -263,8 +263,17 @@ class World:
             self.repo.versions[self.docs[sha]] = (version.round_id, *names)
         return self.docs[sha]
 
-    def ask(self, key: str = "tap-1") -> br.StyleRound:
-        return self.service.request_more(TENANT, BRAND, request_key=key, user_id=USER)
+    def ask(self, key: str = "tap-1", *photos: SamplePhoto) -> br.StyleRound:
+        ids = [UUID(p.media_id) for p in photos]
+        return self.service.request_more(
+            TENANT, BRAND, request_key=key, user_id=USER, photo_ids=ids
+        )
+
+    def add_photo(self, **changes: Any) -> SamplePhoto:
+        added = photo("Galletas", **changes)
+        self.objects.files[added.object_key] = PHOTO
+        self.material = replace(self.material, photos=[*self.material.photos, added])
+        return added
 
     def job(self, round_id: UUID) -> JobContext:
         return JobContext(
@@ -306,6 +315,70 @@ class World:
 @pytest.fixture
 def world() -> World:
     return World()
+
+
+# --- the photos the owner confirmed --------------------------------------------------------
+
+
+def _used(one: br.StyleRound) -> list[str]:
+    return [p.media_id for p in one.inputs.photos.values()]
+
+
+def test_the_confirmed_photos_are_the_only_ones_used_and_the_first_is_the_main(
+    world: World,
+) -> None:
+    # it would win every sample if the code chose: a cutout, a price, and the tallest
+    cut = PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/cut.png")
+    world.add_photo(cut=cut, height=2000)
+    bread, cake = world.material.photos[:2]
+    one = world.ask("a", cake, bread)
+    assert _used(one)[:2] == [cake.media_id, bread.media_id]
+    assert set(_used(one)) == {cake.media_id, bread.media_id}
+    world.work()
+    images = [b for b in world.claude.calls[0]["messages"][0]["content"] if b["type"] == "image"]
+    assert len(images) == 3  # the logo and the two confirmed photos
+
+
+def test_one_confirmed_photo_serves_the_three_samples(world: World) -> None:
+    cake = world.material.photos[1]
+    assert set(_used(world.ask("a", cake, cake))) == {cake.media_id}
+
+
+def test_a_retry_with_the_same_key_gives_the_round_and_its_photos(world: World) -> None:
+    bread, cake = world.material.photos
+    first = world.ask("a", cake)
+    world.work()
+    assert world.ask("a", cake).id == first.id
+    assert world.ask("a", bread).id == first.id and len(world.repo.rounds) == 1
+    assert first.inputs.confirmed == [cake.media_id]
+    assert first.input_fingerprint != world.ask("b", bread).input_fingerprint
+
+
+def test_a_photo_that_is_not_an_active_product_of_the_business_is_refused(world: World) -> None:
+    with pytest.raises(br.PhotoRefused) as refused:
+        world.ask("a", world.material.photos[0], photo("De otro negocio"))
+    assert refused.value.gone and "Elige otra" in refused.value.message
+    with pytest.raises(br.PhotoRefused) as refused:
+        world.ask("a", world.add_photo(width=500))
+    assert not refused.value.gone and "pequeña" in refused.value.message
+    assert not world.repo.rounds
+
+
+def test_more_options_keep_the_photos_somebody_looked_at(world: World) -> None:
+    cake = world.material.photos[1]
+    world.ask("a", cake)
+    world.work()
+    assert set(_used(world.ask("b"))) == {cake.media_id}
+    world.work()
+    world.material = replace(world.material, photos=world.material.photos[:1])  # it was removed
+    assert set(_used(world.ask("c"))) == {world.material.photos[0].media_id}
+
+
+def test_more_options_after_the_automatic_round_keep_its_reviewed_photos(world: World) -> None:
+    cake = world.material.photos[1]
+    world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(cake.media_id)])
+    world.work()
+    assert set(_used(world.ask("b"))) == {cake.media_id}
 
 
 # --- who may ask --------------------------------------------------------------------------

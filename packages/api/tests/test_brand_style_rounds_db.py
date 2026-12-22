@@ -135,6 +135,21 @@ def _ask(brand: UUID, key: str | None = None) -> br.StyleRound:
     return _service().request_more(TENANT, brand, request_key=key or str(uuid4()), user_id=None)
 
 
+def test_only_the_photos_of_the_brands_active_products_can_be_confirmed(brand: UUID) -> None:
+    mine = _product(brand, "Galletas", 2)
+    hidden = _product(brand, "Pan viejo", 3, is_active=False)
+    elsewhere = _product(_brand(), "De otra marca", 0)
+    for photo_id in (hidden, elsewhere, uuid4()):
+        with pytest.raises(br.PhotoRefused):
+            _service().request_more(
+                TENANT, brand, request_key="k", user_id=None, photo_ids=[mine, photo_id]
+            )
+    one = _service().request_more(TENANT, brand, request_key="k", user_id=None, photo_ids=[mine])
+    kept = REPO.get(TENANT, one.id)
+    assert kept is not None and kept.inputs.confirmed == [str(mine)]
+    assert {p.media_id for p in kept.inputs.photos.values()} == {str(mine)}
+
+
 class Stand:
     """The real executor, versions and ledger, with the outside world stubbed."""
 

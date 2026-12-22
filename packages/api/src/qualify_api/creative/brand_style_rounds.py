@@ -115,6 +115,19 @@ class MissingMinimum(StyleRoundError):
         super().__init__()
 
 
+class PhotoRefused(StyleRoundError):
+    """A photo the owner confirmed cannot be used; nothing was spent."""
+
+    def __init__(self, *, gone: bool) -> None:
+        self.gone = gone
+        self.message = (
+            "Esa foto ya no está entre tus productos. Elige otra."
+            if gone
+            else _MESSAGES[PHOTO_TOO_SMALL]
+        )
+        super().__init__()
+
+
 class NoRoundsLeft(StyleRoundError):
     message = "Ya viste todas las propuestas disponibles. Elige la que más te guste."
 
@@ -295,19 +308,30 @@ class BrandStyleRounds:
             return self._open(tx, tenant_id, brand_id, inputs, TRIGGER_AUTOMATIC, key, None)
 
     def request_more(
-        self, tenant_id: UUID, brand_id: UUID, *, request_key: str, user_id: UUID | None
+        self,
+        tenant_id: UUID,
+        brand_id: UUID,
+        *,
+        request_key: str,
+        user_id: UUID | None,
+        photo_ids: Sequence[UUID] = (),
     ) -> StyleRound:
-        """A round the owner asked for. The same `request_key`, or a tap while a round is being
-        prepared, returns the round there is. Raises `StylesOff`, `MissingMinimum`,
-        `NoRoundsLeft`, `RoundsPaused`."""
+        """A round the owner asked for. `photo_ids`: the photos the owner confirmed, the main
+        one first; no other photo is used. Without them, the ones confirmed for an earlier round
+        are used while they last, then the catalog's. The same `request_key`, or a tap while a
+        round is being prepared, returns the round there is, with the photos it was asked with.
+        Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `NoRoundsLeft`, `RoundsPaused`."""
         self._require_on(tenant_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _already(tx.rounds, request_key)
             if current is None:
                 _require_rounds_left(tx.rounds)
+            earlier = _confirmed_before(tx.rounds)
         if current is not None:
             return current
-        inputs = _inputs(self._read(tenant_id, brand_id), automatic=False)
+        material = self._read(tenant_id, brand_id)
+        confirmed = tuple(photo_ids) or _still_there(material, earlier)
+        inputs = _inputs(material, automatic=False, confirmed=confirmed)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _already(tx.rounds, request_key)
             if current is not None:
@@ -377,11 +401,37 @@ class BrandStyleRounds:
         return new
 
 
-def _inputs(material: Material, *, automatic: bool, reviewed: Collection[UUID] = ()) -> StyleInputs:
+def _inputs(
+    material: Material,
+    *,
+    automatic: bool,
+    reviewed: Collection[UUID] = (),
+    confirmed: Sequence[UUID] = (),
+) -> StyleInputs:
     try:
-        return samples.choose_inputs(material, automatic=automatic, reviewed=reviewed)
+        return samples.choose_inputs(
+            material, automatic=automatic, reviewed=reviewed, confirmed=confirmed
+        )
     except samples.MissingMaterial as exc:
         raise MissingMinimum(exc.missing) from exc
+    except samples.PhotoNotUsable as exc:
+        raise PhotoRefused(gone=exc.gone) from exc
+
+
+def _confirmed_before(rounds: Sequence[StyleRound]) -> list[str]:
+    """The photos somebody looked at for the newest round that had them: the ones the owner
+    confirmed, or the ones of the automatic round, which only uses reviewed photos."""
+    for one in reversed(rounds):
+        if one.inputs.confirmed:
+            return one.inputs.confirmed
+        if one.trigger == TRIGGER_AUTOMATIC:
+            return [p.media_id for p in samples.request_photos(one.inputs)]
+    return []
+
+
+def _still_there(material: Material, media_ids: Sequence[str]) -> tuple[UUID, ...]:
+    usable = {p.media_id for p in samples.eligible_photos(material, automatic=False)}
+    return tuple(UUID(media_id) for media_id in media_ids if media_id in usable)
 
 
 def automatic_request_key(brand_id: UUID, attempt: int = 1) -> str:
