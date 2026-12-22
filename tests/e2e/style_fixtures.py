@@ -1,0 +1,112 @@
+"""Proposed brand styles for the browser tests (m-25042557): a business with its logo and one
+product, and rounds that went through the real worker, queue and tables. Claude, the checks and
+the render are the stubs of `packages/api/tests/test_brand_style_rounds_db.py`; the drawings are
+plain coloured cards kept in the harness's fake bucket."""
+
+from __future__ import annotations
+
+import io
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+NAMES = ("Neón morado", "Ola clara", "Crema suave", "Retro rosa")
+_COLOURS = ((46, 16, 78), (214, 236, 246), (250, 243, 226), (233, 120, 150))
+
+
+def _card(colour: tuple[int, int, int], size: tuple[int, int]) -> bytes:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size, colour)
+    draw = ImageDraw.Draw(image)
+    ink = (255, 255, 255) if sum(colour) < 400 else (30, 30, 40)
+    w, h = size
+    draw.ellipse((w * 0.2, h * 0.3, w * 0.8, h * 0.3 + w * 0.6), fill=ink)
+    draw.rectangle((w * 0.1, h * 0.08, w * 0.7, h * 0.14), fill=ink)
+    draw.rectangle((w * 0.1, h * 0.85, w * 0.5, h * 0.9), fill=ink)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _doors(tenant: UUID) -> Any:
+    from packages.api.tests import test_brand_style_rounds_db as rounds_db
+
+    rounds_db.TENANT = tenant  # its helpers work on one business: this one
+    return rounds_db
+
+
+def brand_of(tenant: UUID) -> UUID:
+    from qualify_api.tenancy.models import Brand
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import select
+
+    with tenant_session(tenant) as session:
+        found = session.scalar(select(Brand.id).order_by(Brand.created_at))
+    assert found is not None
+    return found
+
+
+def give_material(tenant: UUID, *, product: bool = True) -> None:
+    """The logo (and one product with its photo) a round needs."""
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    brand = brand_of(tenant)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE brand_kits SET logo_asset_key = :logo WHERE brand_id = :b"),
+            {"logo": f"t/{tenant}/uploads/logo-{brand}.png", "b": brand},
+        )
+    if product:
+        _doors(tenant)._product(
+            brand,
+            "Arepa de queso",
+            0,
+            description="Arepa asada rellena de queso.",
+            price_amount=Decimal("9000"),
+            price_currency="COP",
+        )
+
+
+def ask_round(tenant: UUID) -> Any:
+    """A round asked for and waiting for its worker."""
+    return _doors(tenant)._ask(brand_of(tenant))
+
+
+def finish_round(tenant: UUID, asked: Any, objects_dir: Path, *, count: int = 4) -> list[UUID]:
+    """The worker finishes `asked` with `count` options; 0: it fails. Their ids, in order."""
+    from packages.api.tests import test_brand_style_rounds as offline
+
+    stand = _doors(tenant).Stand()
+    stand.claude.answer = [
+        offline.proposal(n, name=NAMES[n - 1], rationale=f"Ronda {uuid4().hex}")
+        for n in range(1, count + 1)
+    ]
+
+    turn = {"n": 0}
+
+    def draw(request: Any, _read_asset: Any) -> Any:
+        piece = request.recipe
+        index = turn["n"] // 3 % len(_COLOURS)
+        turn["n"] += 1
+        size = (1080, 1920) if "story" in str(piece) else (1080, 1350)
+        return SimpleNamespace(
+            piece_report=offline.measured(piece), png=_card(_COLOURS[index], size)
+        )
+
+    kept = stand.objects.put_media
+
+    def put(tenant_id: UUID, key: str, file: Any, content_type: str) -> None:
+        # in the bucket before the round is stored: the page reads it at once
+        kept(tenant_id, key, file, content_type)
+        path = objects_dir / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(stand.objects.files[key])
+
+    stand.objects.put_media = put
+    stand.executor._draw = draw
+    done = stand.work(asked)
+    return [a.version_id for a in done.accepted]
