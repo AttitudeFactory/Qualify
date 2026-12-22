@@ -3,13 +3,16 @@
 //   node scripts/brand-still-regression.mjs [BASE_URL]            compare (exit 1 on a change)
 //   node scripts/brand-still-regression.mjs [BASE_URL] --update   rewrite the expected images
 //
+// It also asserts the render's report: no warning for these pieces, and a character the face lacks
+// is named.
+//
 // The business, its pictures and its data (regression/brand_still) are invented; no client data
 // belongs here. A change that is meant bumps `engine_revision` and updates the images with it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {comparePixels, decodePng, LIMITS} from './png-compare.mjs';
+import {changed, comparePixels, decodePng} from './png-compare.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, '..', 'regression', 'brand_still');
@@ -48,13 +51,15 @@ const system = JSON.parse(read('style.json'));
 
 const out = path.join(here, 'smoke-out');
 let failed = false;
-for (const [recipe, {format}] of Object.entries(system.recipes)) {
-  const port = PORTS[format];
+
+/** One still of `recipe` with `data`: its PNG and the warnings of its report. */
+const draw = async (recipe, data) => {
+  const port = PORTS[system.recipes[recipe].format];
   const jobId = crypto.randomUUID();
   await call('/render', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
-    body: JSON.stringify({jobId, templateId: 'brand_still', version: 1, outputs: [port], props: {system, recipe, content: content[recipe]}}),
+    body: JSON.stringify({jobId, templateId: 'brand_still', version: 1, outputs: [port], props: {system, recipe, content: data}}),
   });
   let job;
   do {
@@ -63,14 +68,23 @@ for (const [recipe, {format}] of Object.entries(system.recipes)) {
   } while (!['completed', 'failed', 'cancelled'].includes(job.status));
   if (job.status !== 'completed') throw new Error(`${recipe}: ${JSON.stringify(job)}`);
   const png = Buffer.from(await (await call(`/jobs/${jobId}/outputs/${port}`)).arrayBuffer());
-  const problems = [...(job.outputs[port].report?.warnings ?? [])];
+  return {png, warnings: job.outputs[port].report?.warnings ?? []};
+};
+
+for (const recipe of Object.keys(system.recipes)) {
+  const {png, warnings} = await draw(recipe, content[recipe]);
+  const problems = [...warnings];
   const expected = path.join(dir, `${recipe}.png`);
   if (update) {
     fs.writeFileSync(expected, png);
   } else {
-    const {visiblePct, worstCell} = comparePixels(decodePng(fs.readFileSync(expected)), decodePng(png));
-    console.log(`${recipe}: ${visiblePct.toFixed(3)}% of the pixels differ, worst cell ${worstCell.pct.toFixed(1)}% at ${worstCell.x},${worstCell.y}`);
-    if (visiblePct > LIMITS.visiblePct || worstCell.pct > LIMITS.cellPct) problems.push('the drawing changed');
+    const result = comparePixels(decodePng(fs.readFileSync(expected)), decodePng(png));
+    const {visiblePct, worstCell, meanShift, worstTile} = result;
+    console.log(
+      `${recipe}: ${visiblePct.toFixed(3)}% of the pixels differ, worst cell ${worstCell.pct.toFixed(1)}% at ${worstCell.x},${worstCell.y}; ` +
+        `mean shift ${meanShift.map((v) => v.toFixed(2)).join('/')}, worst tile ${worstTile.shift.toFixed(2)} at ${worstTile.x},${worstTile.y}`,
+    );
+    if (changed(result)) problems.push('the drawing changed');
   }
   if (problems.length) {
     failed = true;
@@ -78,5 +92,12 @@ for (const [recipe, {format}] of Object.entries(system.recipes)) {
     fs.writeFileSync(path.join(out, `brand_still-${recipe}.png`), png);
     console.error(`${recipe}: ${problems.join('; ')} (drawn: scripts/smoke-out/brand_still-${recipe}.png)`);
   }
+}
+
+// The warning end to end: the display face has no arrow. Only its report matters, no expected image.
+const {warnings} = await draw('payments', {...content.payments, payments_title: 'Formas de pago →'});
+if (warnings.length !== 1 || !warnings[0].startsWith("character '→' (U+2192) is not in Unbounded")) {
+  failed = true;
+  console.error(`missing character: expected the report to name '→', got ${JSON.stringify(warnings)}`);
 }
 process.exit(failed ? 1 : 0);
