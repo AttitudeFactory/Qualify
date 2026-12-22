@@ -223,3 +223,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-21 | ux-designer | qualify-ux, qualify-copy-es | UX del PR 2 de m-25367364 | success | model=sonnet; design=none; escalated=no; 3 bloqueantes para encender, ninguno para el PR |
 | 2026-12-21 | general-purpose (review-agent) | review-agent | review del PR 2 x3 | success | model=opus; design=none; escalated=no; 1 blocker del tope, arreglado |
 | 2026-12-21 | programador | qualify-measure | arreglos de la review del PR 2 (MeteredBaseline) | success | model=sonnet; design=none; escalated=no; 25 pruebas sin red |
+| 2026-12-22 | programador | qualify-copy-es, qualify-ux | Avatar quota line, switched-off kind disabled, tickets agent added (m-25112921) | success | model=sonnet; design=none; escalated=yes; stopped before coding: the server charges the real voice length, not the bars; founder chose the estimate |
+| 2026-12-22 | general-purpose | review-agent | Review of the avatar quota PR | success | model=sonnet; design=none; escalated=no; no blockers; 3 findings applied, one a false line for plans without a quota |
+| 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar quota line and the switched-off kind | success | model=opus; design=none; escalated=no; code-only, no browser; 2 fixes applied before PR |
+| 2026-12-21 | lector | - | Read the avatar panel, the video quota and the tests of criterion 9 | success | model=haiku; design=none; escalated=no; flagged that the charge had to be checked against output_seconds |
