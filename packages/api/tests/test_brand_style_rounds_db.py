@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from packages.api.tests import test_brand_style_db as styles
 from packages.api.tests import test_brand_style_rounds as offline
 from packages.api.tests.test_piece_media_refs_db import _as_owner
 from qualify_shared.db.admin import admin_session
@@ -247,6 +248,21 @@ def test_a_round_goes_through_the_real_worker(brand: UUID) -> None:
     options = _service().options(TENANT, brand)
     assert [p.n for p in options.proposals] == [1, 2, 3, 4]
     assert options.rounds_left == 2 and options.preparing is None and options.failed is None
+
+
+def test_a_business_with_its_own_style_never_gets_a_paid_automatic_round(brand: UUID) -> None:
+    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
+    queued = _service().request_automatic(TENANT, brand, reviewed_photos=photos)
+    own = brand_style.save_version(
+        tenant_id=TENANT, brand_id=brand, version=styles._new(styles._doc())
+    )
+    styles._activate(brand, own, tenant=TENANT)
+    stand = Stand()
+    after = stand.work(queued)
+    assert (after.status, after.fail_reason) == ("failed", br.ALREADY_STYLED)
+    with pytest.raises(br.AlreadyStyled):
+        _service().request_automatic(TENANT, brand, reviewed_photos=photos)
+    assert not stand.claude.calls and after.cost_usd == 0
 
 
 def test_a_favourite_survives_the_next_round(brand: UUID) -> None:
