@@ -2363,9 +2363,10 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         start, end = part_span(video.params)
         low = min(max(start - shift, 0.0), usable)
         high = usable if end is None else min(max(end - shift, low), usable)
+        # 6 decimals: the screen offers what is made rounded DOWN, so 3.9996 must stay short
         out.append(
             ClipAiPartRead(
-                str(row.id), row.slot, shown, round(usable, 3), round(low, 3), round(high, 3)
+                str(row.id), row.slot, shown, round(usable, 6), round(low, 6), round(high, 6)
             )
         )
     return tuple(out)

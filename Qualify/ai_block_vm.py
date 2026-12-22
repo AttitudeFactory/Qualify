@@ -1878,15 +1878,24 @@ def seconds_word(seconds: float) -> str:
     return f"{half(seconds):g}".replace(".", ",")
 
 
-def half(value: object) -> float:
-    """`value` to the nearest half second (unreadable → 0.0)."""
+def _number(value: object) -> float:
+    """`value` as seconds, with a comma or a point (unreadable → 0.0)."""
     try:
         number = float(str(value).strip().replace(",", "."))
     except (TypeError, ValueError):
         return 0.0
-    if not math.isfinite(number):
-        return 0.0
-    return round(round(number / TRIM_STEP) * TRIM_STEP, 3)
+    return number if math.isfinite(number) else 0.0
+
+
+def half(value: object) -> float:
+    """`value` to the nearest half second (unreadable → 0.0)."""
+    return round(round(_number(value) / TRIM_STEP) * TRIM_STEP, 3)
+
+
+def half_below(value: object) -> float:
+    """`value` to the half second below: the most that may be played of what was made (the
+    server refuses anything past it). Float noise still counts: 3.9999999 is 4."""
+    return round(math.floor((_number(value) + 1e-6) / TRIM_STEP) * TRIM_STEP, 3)
 
 
 def trim_editable(state: PartState | str | None) -> bool:
@@ -1898,7 +1907,7 @@ def trim_data(part: Mapping[str, Any]) -> tuple[float, float, float] | None:
     """`(start, end, made)` of a created part's entry — the stretch it plays of what the
     server made, to the half second, inside `[0, made]` and at least 1 s — or None when its
     length is not known (`made_s` unset: not created, or the file was not measured)."""
-    made = half(part.get("made_s"))
+    made = half_below(part.get("made_s"))
     if made < TRIM_MIN:
         return None
     start = min(max(half(part.get("trim_start") or 0.0), 0.0), made - TRIM_MIN)

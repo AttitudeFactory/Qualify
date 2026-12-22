@@ -217,6 +217,18 @@ def test_without_changes_nothing_is_asked(world: _World) -> None:
     assert world.trims == []
 
 
+def test_a_part_of_3_8_s_is_no_change_until_touched_and_never_asks_for_4(
+    world: _World,
+) -> None:
+    world.reads = (ClipAiPartRead(_A, 0, "to_review", 3.8, 0.0, 3.8),)
+    state = _editing()
+    assert not state.changed
+    assert _save(state) == [] and world.trims == []
+    _nudge(state, _A, "start_more")
+    _save(state)
+    assert world.trims == [(_TENANT, _USER, _CLIP, [(UUID(_A), 0.5, 3.5)])]
+
+
 def test_a_double_tap_is_one_call(world: _World) -> None:
     state = _editing()
     _nudge(state, _A, "end_less")

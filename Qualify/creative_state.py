@@ -8692,10 +8692,16 @@ class CreativeState(rx.State):
         if trim is None:
             return False
         part = self.clip_ai_parts[self._clip_ai_index(block_id)]
-        served = (
-            ai_block_vm.half(part.get("served_start", trim[0])),
-            ai_block_vm.half(part.get("served_end", trim[1])),
+        # read the server's stretch as the screen's is read: a part of 3.8 s left alone
+        # shows 3.5 and is not a change
+        served = ai_block_vm.trim_data(
+            {
+                "made_s": part.get("made_s"),
+                "trim_start": part.get("served_start", trim[0]),
+                "trim_end": part.get("served_end", trim[1]),
+            }
         )
+        assert served is not None  # `made_s` is the one `trim` was read with
         return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
 
     def _clip_ai_trim_room(self, length: float) -> float:

@@ -43,6 +43,30 @@ def test_panel_is_the_editors_panel() -> None:
     assert built == state._clip_ai_trim_panel(_block(state))
 
 
+@pytest.mark.parametrize(
+    ("made", "offered"), [(4.04, 4.0), (3.8, 3.5), (3.9999999, 4.0), (6.0, 6.0), (1.4, 1.0)]
+)
+def test_the_most_offered_is_what_was_made_to_the_half_second_below(
+    made: float, offered: float
+) -> None:
+    assert vm.trim_data({"made_s": made}) == (0.0, offered, offered)
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_part_of_3_8_s_left_alone_is_no_change_in_the_editor() -> None:
+    state = _created(made=3.8, end=3.8)
+    assert not state._clip_ai_trim_dirty(_block(state))
+    assert state._clip_ai_trim_events() == []
+
+
+@pytest.mark.usefixtures("trim_on")
+def test_a_part_of_3_8_s_never_asks_for_4_s_in_the_editor() -> None:
+    state = _created(made=3.8, end=3.8)
+    CreativeState.nudge_clip_ai_trim.fn(state, "start_more")
+    assert _stretch(state) == (0.5, 3.5)
+    assert state._clip_ai_trim_dirty(_block(state))
+
+
 def test_panel_says_why_each_button_is_off() -> None:
     panel = vm.trim_panel(0.0, 1.0, 6.0, room=6.0, cap=10, spent=False, says="x")
     assert panel["slide_back_off"] == vm.TRIM_START_OFF
