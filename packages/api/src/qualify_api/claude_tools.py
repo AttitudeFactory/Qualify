@@ -34,6 +34,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
@@ -686,8 +688,81 @@ def _system_text(system: Any) -> Any:
     return system
 
 
+class Deadline:
+    """One time budget shared by the turns that receive it (m-25382874): each attempt gets
+    the lesser of `attempt_seconds` and what is left, and the retries are made here so that
+    their waits count too. The client handed in must not retry by itself
+    (`with_options(max_retries=0)`): the SDK's retries know nothing of a deadline. The SDK
+    applies the timeout to each network phase, not to the whole request."""
+
+    #: The SDK's own default.
+    MAX_RETRIES = 2
+
+    def __init__(
+        self,
+        seconds: float,
+        attempt_seconds: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._at = clock() + seconds
+        self._attempt_seconds = attempt_seconds
+        self._clock, self._sleep = clock, sleep
+
+    def left(self) -> float:
+        return self._at - self._clock()
+
+    def create(self, client: Any, kwargs: Mapping[str, Any]) -> Any:
+        """`client.messages.create(**kwargs)` inside the time left. A retry whose wait does
+        not fit is not made: the last error is raised."""
+        import anthropic  # noqa: PLC0415 — lazy: optional dependency
+
+        attempt = 0
+        while True:
+            seconds = min(self._attempt_seconds, self.left())
+            timeout = anthropic.Timeout(seconds, connect=min(5.0, seconds))
+            try:
+                return client.messages.create(**kwargs, timeout=timeout)
+            except Exception as exc:
+                wait = _retry_wait(exc, attempt)
+                if wait is None or attempt >= self.MAX_RETRIES or wait >= self.left():
+                    raise
+                self._sleep(wait)
+                attempt += 1
+
+
+def _retry_wait(exc: Exception, attempt: int) -> float | None:
+    """Seconds to wait before trying again, or None: the SDK's retry policy (connection
+    errors and timeouts, 408, 409, 429, 5xx, its `x-should-retry` and `retry-after`)."""
+    import anthropic  # noqa: PLC0415
+
+    headers: Mapping[str, str] = {}
+    if isinstance(exc, anthropic.APIStatusError):
+        headers = exc.response.headers
+        verdict = headers.get("x-should-retry")
+        transient = exc.status_code in (408, 409, 429) or exc.status_code >= 500
+        if verdict == "false" or (verdict != "true" and not transient):
+            return None
+    elif not isinstance(exc, anthropic.APIConnectionError):
+        return None
+    for name, unit in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
+        try:
+            asked = float(headers.get(name, "")) / unit
+        except ValueError:
+            continue
+        if asked > 0:
+            return asked
+    return min(0.5 * 2**attempt, 8.0) * (1 - 0.25 * random.random())
+
+
 def messages_create(
-    client: Any, config: ModelConfig, *, attribution: Attribution, **kwargs: Any
+    client: Any,
+    config: ModelConfig,
+    *,
+    attribution: Attribution,
+    deadline: Deadline | None = None,
+    **kwargs: Any,
 ) -> Any:
     """`client.messages.create(**kwargs)`, recorded as one Langfuse generation: the
     request (files replaced by markers), the answer, the tokens and their price. A
@@ -707,7 +782,10 @@ def messages_create(
         },
         metadata={"effort": config.effort, "max_tokens": kwargs.get("max_tokens")},
     ) as observation:
-        response = client.messages.create(**kwargs)
+        if deadline is None:
+            response = client.messages.create(**kwargs)
+        else:  # its retries stay under this one generation, booking and reservation
+            response = deadline.create(client, kwargs)
         model = getattr(response, "model", None) or config.model_id
         try:
             usage = _usage_tokens(response)
@@ -750,6 +828,7 @@ def create_turn(
     attribution: Attribution,
     budget: DollarMeter | None = None,
     input_ceiling: int | None = None,
+    deadline: Deadline | None = None,
 ) -> Any:
     """One `messages.create` with the stable system prompt cached, metered, and a
     refusal, truncation or schema failure turned into `ClaudeToolError` before `content`
@@ -766,7 +845,9 @@ def create_turn(
     nothing useful about its tokens (m-24936840). Only for a fresh single-turn request.
 
     `attribution` (required, m-24955649) is who pays and for what: the call is booked in
-    the consumption ledger by `messages_create`."""
+    the consumption ledger by `messages_create`.
+
+    `deadline` bounds the call and its retries in time (`Deadline`)."""
     reservation: Decimal | None = None
     sent = ceiling = 0
     if budget is not None:
@@ -790,7 +871,9 @@ def create_turn(
     if config.effort:
         kwargs["output_config"] = {"effort": config.effort}
     try:
-        response = messages_create(client, config, attribution=attribution, **kwargs)
+        response = messages_create(
+            client, config, attribution=attribution, deadline=deadline, **kwargs
+        )
     except BaseException:
         if budget is not None and reservation is not None:
             budget.settle_turn(config.model_id, reservation, None)
