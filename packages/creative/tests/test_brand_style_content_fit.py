@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
+from qualify_creative.brand_system.content_fit import _placed, content_problems, fitting_recipes
 from qualify_creative.brand_system.library import (
     HERE,
     REQUIRED_GLYPHS,
@@ -274,3 +274,14 @@ def test_a_seal_out_of_the_safe_zone_of_a_story_is_known_before_drawing() -> Non
         ]
         priced = {"product": content["product"] | {"price": {"amount": "45.000"}}}
         assert content_problems(document, "product_story", priced) == []
+
+
+def test_a_long_price_without_a_description_keeps_the_whole_width() -> None:
+    """In the column beside the photo three faces did not draw sixteen characters (m-25382506)."""
+    layout = next(c for c in load_library(3).companions if c.id == "product_square.side")
+    where = {}
+    for amount, ref in (("9.999.999", None), (LONGEST, None), ("45.000", "US$ 312.500,50")):
+        blocks = _placed(layout.recipe["blocks"], _content(amount, ref))
+        (price,) = (b for b in blocks for i in b.get("items") or [] if i["type"] == "price")
+        where[amount] = price["box"][2]
+    assert where == {"9.999.999": 0.375, LONGEST: 0.88, "45.000": 0.88}

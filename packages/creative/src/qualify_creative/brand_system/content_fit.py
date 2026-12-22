@@ -51,6 +51,9 @@ _CODE_BELOW = 0.75
 _REF_AROUND, _REF_TALL, _REF_GAP = 81, 1.9, 18
 #: Letters of both prices that share a line in every typeface (``ONE_LINE_PRICES``).
 _ONE_LINE_PRICES = 22
+#: Letters of a price, and of a second one, that every typeface draws whole in a column beside the
+#: photo (``COLUMN_PRICE``).
+_COLUMN_PRICE = (9, 10)
 #: What a title takes over its lines, px: the air a tail or an accent asks of the next line
 #: (``LINE_AIR``), the band behind its last line, and what moves it away from the label above.
 _LINE_AIR, _BAND, _LABEL_AIR = 12, 20, 16
@@ -343,15 +346,19 @@ def _placed(
         values = [_at(content, slot) for slot in slots if slot]
         return any(_text(v.get("amount") if isinstance(v, Mapping) else v) for v in values)
 
-    def long(item: Mapping[str, Any]) -> bool:
+    def long(block: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
         value, second = _at(content, item["slot"]), _text(_at(content, f"{item['slot']}_ref"))
         amount = _text(value.get("amount") if isinstance(value, Mapping) else value)
+        column = (block.get("no_text_box") or [0, 0, 1])[2] < 0.5
+        if column and (len(amount) > _COLUMN_PRICE[0] or len(second) > _COLUMN_PRICE[1]):
+            return True
         return bool(second) and len(amount + second) > _ONE_LINE_PRICES
 
     price, text = says("price"), says("body")
-    prices = [i for b in blocks for i in b.get("items") or [] if i["type"] == "price"]
-    if price and (text or any(long(item) for item in prices if item.get("slot"))):
-        return list(blocks)  # two long prices take two lines: the room of the description
+    prices = [(b, i) for b in blocks for i in b.get("items") or [] if i["type"] == "price"]
+    if price and (text or any(long(b, i) for b, i in prices if i.get("slot"))):
+        # two long prices take two lines, and a long one the whole width: the room of the text
+        return list(blocks)
     key = "no_text_box" if price else "no_price_box" if text else "alone_box"
     return [{**b, "box": b[key]} if b.get(key) else b for b in blocks]
 

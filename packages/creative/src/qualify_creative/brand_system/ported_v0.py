@@ -290,7 +290,7 @@ class Block(_Strict):
     )
     no_text_box: tuple[float, float, float, float] | None = Field(
         default=None,
-        description="The box with a price and no description; two long prices keep theirs.",
+        description="The box with a price and no description; one too long for it keeps its own.",
     )
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["top", "center", "bottom"] = "top"

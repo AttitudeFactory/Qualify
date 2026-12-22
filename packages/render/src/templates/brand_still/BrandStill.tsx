@@ -1448,6 +1448,8 @@ const MEDIA_SLOT: Record<string, string> = {photo: 'photo', logo: 'brand.logo', 
 
 /** Letters of a price and its second one that share a line in every typeface. */
 const ONE_LINE_PRICES = 22;
+/** Letters of a price, and of a second one, that every typeface draws whole in a column beside the photo. */
+const COLUMN_PRICE: [number, number] = [9, 10];
 
 /** The recipe with the room of a price or a description that the piece does not have given to the rest. */
 const placed = (blocks: Block[], content: Content): Block[] => {
@@ -1457,9 +1459,14 @@ const placed = (blocks: Block[], content: Content): Block[] => {
     return Boolean(said && typeof said === 'object' ? (said as Price).amount : said);
   });
   const [price, text] = [says('price'), says('body')];
-  const amounts = (it: StackItem) => [(get(content, it.slot) as Price | undefined)?.amount, get(content, `${it.slot}_ref`)].map((v) => String(v ?? '').trim());
-  // two long prices take two lines: they keep the room of the description
-  const long = items.some((it) => it.type === 'price' && amounts(it)[1] !== '' && amounts(it).join('').length > ONE_LINE_PRICES);
+  const letters = (v: unknown) => String(v ?? '').trim().length;
+  // two long prices take two lines, and a long one the whole width: they keep the room of the description
+  const long = blocks.some((b) => (b.items ?? []).some((it) => {
+    if (it.type !== 'price') return false;
+    const [first, second] = [letters((get(content, it.slot) as Price | undefined)?.amount), letters(get(content, `${it.slot}_ref`))];
+    const column = (b.no_text_box?.[2] ?? 1) < 0.5 && (first > COLUMN_PRICE[0] || second > COLUMN_PRICE[1]);
+    return column || (second > 0 && first + second > ONE_LINE_PRICES);
+  }));
   if (price && (text || long)) return blocks;
   const key = price ? 'no_text_box' : text ? 'no_price_box' : 'alone_box';
   return blocks.map((b) => (b[key] ? {...b, box: b[key]} : b));
