@@ -139,8 +139,9 @@ x-app-env-file: &app-env-file
 # What a deploy stops FIRST (m-25382874): the workers with a long stop_grace_period. `up`
 # recreates in dependency order (old stopped, new created) and starts nothing until every
 # service is recreated, so without this the web app was down until the slowest worker had
-# stopped (up to 5 min). api, reflex and render merge this into their `depends_on`: the old
-# app keeps serving, with its render, while these finish, and goes last.
+# stopped (up to 5 min). api, reflex, render and the workers that answer clients or publish
+# (webhook, whatsapp, conversations, calendar) merge this into their `depends_on`: the old
+# ones keep serving while these finish, and go last.
 # `service_started` only orders: a worker that crashes after it starts, or is unhealthy, never
 # holds the app back. Never `restart: true` here: Compose would stop the app first.
 # A new service with a grace period over 30 s goes in this list
@@ -409,6 +410,7 @@ services:
       - --interval
       - ${QUALIFY_WEBHOOK_WORKER_INTERVAL:-5}
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
 
@@ -435,6 +437,7 @@ services:
       - --interval
       - ${QUALIFY_WHATSAPP_WORKER_INTERVAL:-5}
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
 
@@ -466,6 +469,7 @@ services:
       - --sync-interval
       - ${QUALIFY_CONVERSATIONS_SYNC_INTERVAL:-300}
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
 
@@ -506,6 +510,7 @@ services:
     volumes:
       - uploads:/data/uploaded_files
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
       redis:

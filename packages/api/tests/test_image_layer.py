@@ -233,18 +233,17 @@ def _run_then_sigterm(request: LayerRequest, *responses: Any) -> tuple[Any, Fake
             return exc, client
 
 
-def test_a_stopping_worker_asks_for_no_nudge() -> None:
+def test_a_stopping_worker_still_nudges_a_layer_in_progress() -> None:
+    """m-25382874: a piece already started is never delivered without its text."""
     outcome, client = _run_then_sigterm(_request(), _response(None), _response([_slide()]))
-    assert isinstance(outcome, LayerError) and len(client.requests) == 1
-    assert outcome.stats is not None  # the call made is still booked
+    assert len(client.requests) == 2 and set(outcome.specs) == {0}
 
 
-def test_a_stopping_worker_asks_for_no_repair_and_keeps_what_is_valid() -> None:
+def test_a_stopping_worker_still_repairs_a_layer_in_progress() -> None:
     promo = _slide(title="Martes de shawarma 2x1")
     result, client = _run_then_sigterm(_request(), _response([promo]), _response([_slide()], "t2"))
-    assert len(client.requests) == 1 and result.repairs == 0
-    assert set(result.specs) | set(result.failed) == {0}
-    assert "2x1" not in str(result.specs.get(0))
+    assert len(client.requests) == 2 and result.repairs == 1
+    assert result.specs[0].title == "Tu shawarma, recién hecho"
 
 
 def test_a_photo_over_5_mb_is_not_sent() -> None:

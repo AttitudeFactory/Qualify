@@ -610,25 +610,25 @@ Todas estas piezas llevan la versión de pipeline `publish-backfill-v1`.
 
 ### 7.4 `creative-worker`: qué pasa en un deploy (m-25382874)
 
-Un deploy le da **300 s** (`stop_grace_period`). Al recibir SIGTERM no toma trabajos nuevos ni empieza otra llamada pagada, espera las que ya salieron y guarda su respuesta. La más larga es una ronda de estilo de marca (hasta 240 s). Una pieza a medias (por ejemplo, un carrusel con varias imágenes) vuelve a la cola, y el worker nuevo usa lo ya guardado sin pagarlo otra vez ni cobrar otra creación. La única excepción es un trabajo de la cola que en ese instante ya estaba a punto de enviarse: sale y se espera igual. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
+Un deploy le da **300 s** (`stop_grace_period`). Al recibir SIGTERM no toma trabajos nuevos ni empieza otra llamada pagada, espera las que ya salieron y guarda su respuesta. La más larga es una ronda de estilo de marca (hasta 240 s). La excepción es la capa de texto de una pieza que ya se está escribiendo: termina, con su corrección si la necesita, para no entregar la pieza sin texto. Una pieza a medias (por ejemplo, un carrusel con varias imágenes) vuelve a la cola, y el worker nuevo usa lo ya guardado sin pagarlo otra vez ni cobrar otra creación. La única excepción es un trabajo de la cola que en ese instante ya estaba a punto de enviarse: sale y se espera igual. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
 
 Si a los 300 s una llamada sigue en curso, el proceso muere y **no se vuelve a pagar sola**:
 
 - Tarea de la cola con id de BytePlus: se consulta por ese id cuando vence el reclamo (5 min).
 - Vista previa o final de video sin id: queda apartada 48 h y después falla como envío incierto; se concilia con `just vendor-reconcile`.
 - Sticker, personaje o recorte: si la imagen alcanzó a guardarse se usa; si no, se anota el costo y el intento falla.
-- Llamada hecha durante la preparación de una pieza (texto, imagen, voz): el paso queda como incierto y no se repite.
+- Llamada hecha durante la preparación de una pieza (texto, imagen, voz): el paso queda como incierto y no se repite. Si era la capa de texto, la pieza sale sin ella.
 
 El plazo con el que Docker para un contenedor es el que tenía **al crearse**: un cambio del plazo vale desde el deploy siguiente. Mientras espera, el worker sigue dando su latido, así que no avisa «sin latido».
 
 ### 7.5 En qué orden se detienen los servicios en un deploy (m-25382874)
 
-`docker compose up -d` primero recrea todo (detiene el contenedor viejo y crea el nuevo, sin arrancarlo) y solo después arranca. Por eso los workers con más de 30 s de plazo van **antes** que la app: `creative-worker` (300 s), `reels-worker` (120 s), `media-worker` (4 min) y `connection-purge-worker` (5 min). `api`, `reflex` y `render` dependen de ellos en el compose (`x-after-slow-workers`), y `caddy` depende de la app. Mientras esos workers terminan, la app anterior sigue atendiendo.
+`docker compose up -d` primero recrea todo (detiene el contenedor viejo y crea el nuevo, sin arrancarlo) y solo después arranca. Por eso los workers con más de 30 s de plazo van **antes** que la app: `creative-worker` (300 s), `reels-worker` (120 s), `media-worker` (4 min) y `connection-purge-worker` (5 min). `api`, `reflex`, `render`, `webhook-worker`, `whatsapp-worker`, `conversations-worker` y `calendar-worker` dependen de ellos en el compose (`x-after-slow-workers`), y `caddy` depende de la app. Mientras esos workers terminan, la app y los cuatro workers anteriores siguen atendiendo.
 
 | | Workers lentos sin trabajo | Con un trabajo en curso |
 |---|---|---|
 | El `up` completo | ~15-20 s | hasta ~5 min (se detienen a la vez: manda el más lento) |
-| La app sin responder | ~1 min | ~1 min |
+| La app y los cuatro workers detenidos | ~1 min | ~1 min |
 
 Ese minuto son unos 15 s de contenedores detenidos y unos 45 s de arranque de `reflex` (seis deploys del 2026-12-22: `/ping` volvió a dar 200 unos 60 s después de «Starting»).
 
@@ -637,10 +637,11 @@ Mientras dura la espera:
 - La app **anterior** trabaja con el esquema ya migrado: segundos casi siempre, hasta ~5 min en el peor caso. Es la regla de siempre (expandir → contraer, §7).
 - Si el deploy **cambia una contraseña de base de datos**, `migrate` la aplica primero: la app anterior falla en cada conexión nueva durante ese mismo rato (hasta ~5 min; antes eran segundos). Conviene rotarla cuando los workers lentos estén sin trabajo.
 - Lo que un cliente pida para generar queda en la cola y sale cuando arranca el worker nuevo.
-- Los workers de plazo corto (`whatsapp-worker`, `webhook-worker`, `conversations-worker`, `calendar-worker`) sí se detienen al principio y vuelven al final, con todos. Nada se pierde (los eventos y envíos esperan en Postgres), pero las respuestas automáticas se atrasan ese rato.
+- Los workers que atienden o publican (`webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker`) siguen trabajando en su versión anterior, también con el esquema ya migrado, y se cambian al final con la app.
+- El `calendar-worker` anterior vigila el latido del `creative-worker`: si este termina enseguida y otro worker lento tarda los 5 min enteros, puede salir un aviso «sin latido» que no es real.
 - Nunca corren a la vez la copia vieja y la nueva de un servicio: no hace falta más memoria.
 
-Un worker que arranca y se cae no detiene la app: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crear o detener** un worker, el `up` falla con la app anterior todavía arriba. Si no logra **arrancar** uno, el `up` falla y la app queda detenida; antes de este cambio podía pasar igual.
+Un worker lento que arranca y se cae no detiene a nadie: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crearlo o detener** el anterior, el `up` falla con la app y los cuatro workers anteriores todavía arriba, en la versión anterior. Si no logra **arrancarlo**, el `up` falla y la app y esos cuatro quedan detenidos. En los dos casos el deploy sale en rojo y avisa en Qualify-devs: no reintentar sin mirar `dc ps`.
 
 Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el orden sale del compose del release que se levanta, así que volver a un release anterior a este cambio usa el orden viejo. No hay que reinstalar nada en el servidor.
 
@@ -648,7 +649,7 @@ Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el
 
 **Cómo comprobarlo en el log de un deploy:** después de `==> Starting`, `reflex-1 Recreate` y `api-1 Recreate` salen **después** de los cuatro `… Recreated` de los workers lentos. El job `docker-deploy` lo prueba con Compose de verdad en cada PR que toca `deploy/` (`.github/scripts/deploy_stop_order.py`).
 
-**Al correr un comando suelto con `dc run … api`, usar `--no-deps`.** Sin eso, Compose también revisa los workers de los que `api` depende, y puede arrancarlos o recrearlos.
+**Al correr un comando suelto con `dc run …` sobre la app o esos cuatro workers, usar `--no-deps`.** Sin eso, Compose también revisa los workers lentos de los que dependen, y puede arrancarlos o recrearlos.
 
 ## 8. Respaldos de Postgres
 

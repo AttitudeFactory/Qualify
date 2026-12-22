@@ -26,8 +26,18 @@ from typing import Any
 
 COMPOSE_FILE = Path(__file__).resolve().parents[2] / "deploy" / "docker-compose.prod.yml"
 PROJECT = "stop-order"
-#: What a client notices when it stops; `render` is called by the app while it serves.
-WEB = ("api", "reflex", "caddy", "render")
+#: What a client notices when it stops; `render` is called by the app while it serves, and
+#: the last four answer clients or publish what they scheduled.
+WEB = (
+    "api",
+    "reflex",
+    "caddy",
+    "render",
+    "webhook-worker",
+    "whatsapp-worker",
+    "conversations-worker",
+    "calendar-worker",
+)
 #: Above this a service must be stopped before the web app.
 SLOW_SECONDS = 30
 #: How long a slow worker takes to stop here: enough to tell an order from a coincidence.

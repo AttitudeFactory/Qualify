@@ -74,13 +74,6 @@ _preparation: contextvars.ContextVar[Preparation | None] = contextvars.ContextVa
 )
 
 
-def worker_stopping() -> bool:
-    """m-25382874: inside a step already paid for, whether the worker got SIGTERM. The step
-    then makes no further call and saves what it has."""
-    run = _preparation.get()
-    return run is not None and run.stop is not None and run.stop.is_set()
-
-
 def current_preparation() -> Preparation | None:
     """The worker execution identity/version, independent of a later draft revision."""
     return _preparation.get()

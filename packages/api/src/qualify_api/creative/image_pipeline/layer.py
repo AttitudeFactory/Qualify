@@ -979,19 +979,17 @@ def write_layers(
         except ClaudeToolError as exc:
             raise LayerError(str(exc), stats=exc.stats or meter.stats()) from exc
 
-    from qualify_api.creative.pipeline import worker_stopping  # noqa: PLC0415
-
     response = turn()
     answer = _answer_slides(response)
-    if answer is None and not worker_stopping():
+    if answer is None:
         nudge = f"Entrega la capa con {LAYER_TOOL}."
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": nudge})
         grow(response, nudge)
         response = turn()
         answer = _answer_slides(response)
-    if answer is None:
-        raise LayerError(f"{config.model_id} did not call {LAYER_TOOL}", stats=meter.stats())
+        if answer is None:
+            raise LayerError(f"{config.model_id} did not call {LAYER_TOOL}", stats=meter.stats())
     meter.tool_calls += 1
     use, raws = answer
     by_position = {s.position: s for s in request.slides}
@@ -1017,35 +1015,31 @@ def write_layers(
             result.specs.pop(position, None)
             broken[position] = f"{broken[position]}; {why}" if position in broken else why
     if broken:
-        repaired = None
-        # a stopping worker asks for no repair: the slides go on as after a failed one
-        if not worker_stopping():
-            result.repairs = 1
-            repair = (
-                f"Corrige SOLO estas imágenes y vuelve a entregar la capa completa con "
-                f"{LAYER_TOOL}:\n"
-                + "\n".join(f"- imagen {p}: {why}" for p, why in sorted(broken.items()))
-            )
-            grow(response, repair)
-            messages.append({"role": "assistant", "content": response.content})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": use.id,
-                            "is_error": True,
-                            "content": repair,
-                        }
-                    ],
-                }
-            )
-            try:
-                repaired = _answer_slides(turn())
-            except LayerError as exc:
-                logger.warning("layer repair failed: %s", exc)
-                repaired = None
+        result.repairs = 1
+        repair = (
+            f"Corrige SOLO estas imágenes y vuelve a entregar la capa completa con {LAYER_TOOL}:\n"
+            + "\n".join(f"- imagen {p}: {why}" for p, why in sorted(broken.items()))
+        )
+        grow(response, repair)
+        messages.append({"role": "assistant", "content": response.content})
+        messages.append(
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": use.id,
+                        "is_error": True,
+                        "content": repair,
+                    }
+                ],
+            }
+        )
+        try:
+            repaired = _answer_slides(turn())
+        except LayerError as exc:
+            logger.warning("layer repair failed: %s", exc)
+            repaired = None
         fixed = {
             r.get("position"): r
             for r in (repaired[1] if repaired else [])

@@ -68,7 +68,7 @@ def test_every_slow_service_stops_before_the_web_app(web: str) -> None:
 @pytest.mark.parametrize("name", script.slow_services(SERVICES))
 def test_a_slow_worker_only_orders_the_web_app(name: str) -> None:
     assert "profiles" not in SERVICES[name]  # `up` would refuse a dependency that is off
-    for web in ("api", "reflex", "render"):
+    for web in set(script.WEB) - {"caddy"}:  # caddy waits through the app
         # `service_healthy` would let a broken worker keep the app down; `restart: true`
         # makes Compose stop the app BEFORE it recreates the worker
         assert SERVICES[web]["depends_on"][name] == {"condition": "service_started"}
