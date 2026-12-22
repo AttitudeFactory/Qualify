@@ -97,7 +97,6 @@ FAILED_TITLE: Final = "No pudimos preparar tus opciones"
 FAILED_TEXT: Final = "No gastaste nada."
 RETRY: Final = "Intentar de nuevo"
 FAILED_LOGO_TEXT: Final = "No pudimos abrir tu logo. Súbelo de nuevo."
-FAILED_PHOTO_TEXT: Final = "No pudimos usar la foto de tu producto. Sube otra a tu Galería."
 EXTRA_FAILED: Final = "No pudimos preparar otras opciones. Las de antes siguen aquí."
 FIRST_NOT_ASKED: Final = "No pudimos preparar tus opciones. Inténtalo de nuevo."
 
@@ -205,6 +204,8 @@ class Screen:
     count_note: str = ""
     #: why the last extra round failed (`FAILED*`), with the earlier options still there
     extra: str = ""
+    #: what was wrong with the photo (`FAILED_PHOTO`)
+    photo_note: str = ""
     footer: str = ""
     left_note: str = ""
 
@@ -267,6 +268,7 @@ def screen(
     since = options.preparing.created_at.timestamp() if options.preparing else 0.0
     failure = _failure(options.failed.problem) if options.failed else ""
     stopped = options.paused or failure == PAUSED
+    photo_note = (options.failed.problem_text or "") if failure == FAILED_PHOTO else ""
     if not options.proposals:
         # asking again would be refused, and there is nothing to choose from either
         stopped = stopped or (bool(failure) and not options.rounds_left)
@@ -279,7 +281,7 @@ def screen(
             or (NO_LOGO if MISSING_LOGO in missing else "")
             or (NO_PHOTO if MISSING_PHOTO in missing else START)
         )
-        return Screen(kind, active_id=active_id, preparing_since=since)
+        return Screen(kind, active_id=active_id, preparing_since=since, photo_note=photo_note)
 
     newest = options.proposals[0].round_id
     last = [p for p in options.proposals if p.round_id == newest]
@@ -298,6 +300,7 @@ def screen(
         preparing_since=since,
         count_note=count_note(len(last)),
         extra="" if stopped else failure,
+        photo_note=photo_note,
         footer=footer,
         left_note=left_note(options.rounds_left) if footer == MORE else "",
     )
@@ -353,7 +356,7 @@ def open_script(version_id: UUID) -> str:
         "(() => { const u = new URL(window.location.href);"
         f" u.searchParams.set('{STYLE_PARAM}', '{version_id}');"
         " window.history.pushState({...window.history.state, qStyleOption: true}, '',"
-        " u.pathname + u.search); })()"
+        " u.pathname + u.search); return 'ok'; })()"
     )
 
 

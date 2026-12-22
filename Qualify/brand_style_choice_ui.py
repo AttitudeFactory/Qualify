@@ -21,7 +21,7 @@ def _go(variant: str) -> rx.Component:
         variant=variant,
         size="3",
         min_height=T.TAP,
-        width={"initial": "100%", "sm": "auto"},
+        width=rx.breakpoints(initial="100%", sm="auto"),
     )
 
 

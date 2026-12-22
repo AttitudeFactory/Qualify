@@ -84,7 +84,7 @@ def _previous_row(row: rx.Var[dict[str, str]]) -> rx.Component:
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
-                width={"initial": "100%", "sm": "auto"},
+                width=rx.breakpoints(initial="100%", sm="auto"),
                 aria_label=row["label"],
                 on_click=S.ask(row["id"]),
             ),
@@ -180,7 +180,7 @@ def _card(icon: rx.Component) -> rx.Component:
                     variant="soft",
                     size="3",
                     min_height=T.TAP,
-                    align_self={"initial": "stretch", "sm": "start"},
+                    align_self=rx.breakpoints(initial="stretch", sm="start"),
                 ),
             ),
             rx.cond(

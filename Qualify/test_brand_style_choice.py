@@ -34,7 +34,13 @@ _NAMES = ("Neón morado", "Ola clara", "Crema suave", "Retro rosa")
 def _round(status: str, *, reason: str | None = None, age_s: float = 0) -> Any:
     """What the screen reads of a round."""
     since = datetime.fromtimestamp(time.time() - age_s, UTC)
-    return SimpleNamespace(id=uuid4(), status=status, problem=reason, created_at=since)
+    return SimpleNamespace(
+        id=uuid4(),
+        status=status,
+        problem=reason,
+        problem_text="La foto es muy pequeña." if reason else None,
+        created_at=since,
+    )
 
 
 def _proposals(count: int = 4, *, favorite: tuple[int, ...] = ()) -> tuple[Any, ...]:
@@ -121,7 +127,9 @@ def test_a_short_round_says_so(count: int, note: str) -> None:
 def test_without_options_the_page_says_what_happens(
     options: rounds.StyleOptions, missing: tuple[str, ...], kind: str
 ) -> None:
-    assert _screen(options, missing=missing).kind == kind
+    shown = _screen(options, missing=missing)
+    assert shown.kind == kind
+    assert bool(shown.photo_note) == (kind == vm.FAILED_PHOTO)
 
 
 @pytest.mark.parametrize(
@@ -432,6 +440,11 @@ async def test_a_logout_while_it_is_saved_leaves_nothing(world: _World) -> None:
 async def test_the_browsers_back_closes_the_option(world: _World) -> None:
     await world.run("load")
     world.do("open_option", world.ids[0])
+    # an address read before the tap (the page's own arrival) never closes what it opened
+    world.do("follow_history")
+    await world.run("load")
+    assert world.state.option_open
+    world.do("step_added")
     world.query = {"estilo": world.ids[0]}
     world.do("follow_history")
     assert world.state.option_open
@@ -613,6 +626,11 @@ def test_the_page_is_wired_to_its_events() -> None:
         ("on_open_change", "set_option_open"),
         ("on_error", "image_failed"),
     } <= _wired(page)
+
+
+def test_the_pictures_come_from_the_backend() -> None:
+    # `/r2media/…` alone would be asked of the frontend
+    assert "src:((String(getBackendURL(" in str(style_choice_index()).replace(" ", "")
 
 
 def test_the_card_is_in_tu_marca_and_clear_of_the_header() -> None:

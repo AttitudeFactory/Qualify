@@ -62,6 +62,7 @@ class StyleChoiceState(rx.State):
     active_id: str = ""
     count_note: str = ""
     extra: str = ""
+    photo_note: str = ""
     footer: str = ""
     left_note: str = ""
     preparing: bool = False
@@ -96,6 +97,9 @@ class StyleChoiceState(rx.State):
     _choice_key: str = ""
     _choice_for: str = ""
     _round_key: str = ""
+    #: The open option has its own step in the browser's history. Until the browser says so, an
+    #: address without it is only one read before the tap, never «atrás».
+    _in_address: bool = False
     #: hearts being saved: version -> what the owner wants now
     _wanted: dict[str, bool] = {}
     #: pictures that could not be loaded, and whether new addresses were asked for already
@@ -175,7 +179,9 @@ class StyleChoiceState(rx.State):
     def _clear(self) -> None:
         self._reading += 1
         self.kind = self.load_error = self.active_id = self.count_note = self.extra = ""
-        self.footer = self.left_note = self.wait = self.announced = self.notice = ""
+        self.photo_note = self.footer = self.left_note = self.wait = self.announced = (
+            self.notice
+        ) = ""
         self.options, self.liked, self.chosen = [], [], OptionRow()
         self.loading = self.preparing = self.busy = self.done = False
         self._tenant = self._choice_key = self._choice_for = self._round_key = ""
@@ -184,7 +190,7 @@ class StyleChoiceState(rx.State):
 
     def _close_all(self) -> None:
         self.open_id = self.option_error = self.focus_id = ""
-        self.change_open = self.ask_open = False
+        self.change_open = self.ask_open = self._in_address = False
 
     def _show(self, screen: vm.Screen) -> None:
         arrived = self.preparing and not screen.preparing_since and screen.kind == vm.OPTIONS
@@ -199,6 +205,7 @@ class StyleChoiceState(rx.State):
         self.kind, self.active_id = screen.kind, screen.active_id
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
         self.count_note, self.extra = screen.count_note, screen.extra
+        self.photo_note = screen.photo_note
         self.footer, self.left_note = screen.footer, screen.left_note
         self._since, self.preparing = screen.preparing_since, screen.preparing_since > 0
         self.wait = vm.waiting(self._since, time.time()) if self.preparing else ""
@@ -317,17 +324,24 @@ class StyleChoiceState(rx.State):
         wanted = vm.style_param(self._query())
         if self.done or self.busy or wanted == self.open_id:
             return
-        if wanted and any(r.id == wanted for r in self._rows()):
+        if any(r.id == wanted for r in self._rows()):
             self._open(wanted)
-        elif not wanted:
-            self.open_id = self.option_error = ""
-            self.change_open = False
+            self._in_address = True
 
     @rx.event
     def follow_history(self, _visit: dict | None = None) -> None:
         """The browser's «atrás» and «adelante»: the option in the address, or none."""
-        if self.kind == vm.OPTIONS:
-            self._open_from_address()
+        if self.kind != vm.OPTIONS:
+            return
+        self._open_from_address()
+        if not vm.style_param(self._query()) and self._in_address and not self.busy:
+            self.open_id = self.option_error = ""
+            self.change_open = self._in_address = False
+
+    @rx.event
+    def step_added(self, _result: str = "") -> None:
+        """`vm.open_script` ran: from here on «atrás» closes the option."""
+        self._in_address = self.open_id != ""
 
     @rx.event
     def leave(self) -> None:
@@ -347,9 +361,11 @@ class StyleChoiceState(rx.State):
     def open_option(self, version_id: str) -> rx.event.EventSpec | None:
         if self.busy or self.done or not any(r.id == version_id for r in self._rows()):
             return None
-        self.notice = ""
+        self.notice, self._in_address = "", False
         self._open(version_id)
-        return rx.call_script(vm.open_script(UUID(version_id)))
+        return rx.call_script(
+            vm.open_script(UUID(version_id)), callback=StyleChoiceState.step_added
+        )
 
     @rx.event
     def move(self, by: int) -> list[rx.event.EventSpec] | None:
@@ -369,6 +385,7 @@ class StyleChoiceState(rx.State):
         if value or self.busy or not self.open_id:
             return None
         self.open_id = self.option_error = ""
+        self._in_address = False
         return rx.call_script(vm.CLOSE_SCRIPT)
 
     # --- «Me gusta» -------------------------------------------------------------------------
@@ -561,6 +578,7 @@ class StyleChoiceState(rx.State):
                 self.focus_id = PAGE_TITLE  # the button that asked is gone
             elif missing and self.kind == vm.OPTIONS:
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
+                self.photo_note = vm.PHOTO_TEXT if missing == vm.NO_PHOTO else ""
             elif missing:
                 self.kind = missing
             elif not refused:

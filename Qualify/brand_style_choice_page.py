@@ -12,6 +12,7 @@ from . import brand_style_choice_vm as vm
 from .brand_style_choice_state import CHOOSE_ID, FOCUS_NODE_ID, FOCUS_SCRIPT, MORE_ID, OPTION_ID
 from .brand_style_choice_state import StyleChoiceState as S
 from .clip_wait_ui import _SR_ONLY
+from .r2_media import BACKEND_BASE
 from .ui import (
     app_shell,
     button_link,
@@ -46,7 +47,7 @@ def _link(label: str | rx.Var, href: Any, *, soft: bool = False) -> rx.Component
 
 
 def _actions(*buttons: rx.Component) -> rx.Component:
-    return rx.flex(*buttons, gap="3", wrap="wrap", justify="center")
+    return rx.flex(*buttons, spacing="3", wrap="wrap", justify="center")
 
 
 def _help(message: str) -> rx.Component:
@@ -79,7 +80,13 @@ def _help(message: str) -> rx.Component:
 def _picture(src: rx.Var[str], ratio: str, alt: str | rx.Var[str]) -> rx.Component:
     return rx.box(
         media_thumb(
-            src, width="100%", height="100%", alt=alt, on_error=S.image_failed(src), loading="lazy"
+            BACKEND_BASE + src,
+            has=src != "",
+            width="100%",
+            height="100%",
+            alt=alt,
+            on_error=S.image_failed(src),
+            loading="lazy",
         ),
         width="100%",
         aspect_ratio=ratio,
@@ -175,7 +182,7 @@ def _extra_failed() -> rx.Component:
             rx.match(
                 S.extra,
                 (vm.FAILED_LOGO, f"{vm.EXTRA_FAILED} {vm.FAILED_LOGO_TEXT}"),
-                (vm.FAILED_PHOTO, f"{vm.EXTRA_FAILED} {vm.FAILED_PHOTO_TEXT}"),
+                (vm.FAILED_PHOTO, vm.EXTRA_FAILED + " " + S.photo_note),
                 vm.EXTRA_FAILED,
             ),
             "warn",
@@ -319,7 +326,7 @@ def _option_drawer() -> rx.Component:
                     rx.fragment(),
                     _button(vm.CHOOSE, S.choose, loading=S.busy, id=CHOOSE_ID, flex="1 1 auto"),
                 ),
-                gap="3",
+                spacing="3",
                 wrap="wrap",
                 width="100%",
             ),
@@ -398,7 +405,7 @@ def _waiting() -> rx.Component:
         rx.flex(
             rx.cond(S.wait == vm.WAIT_STOPPED, _button(vm.REFRESH, S.load)),
             _link(vm.ELSEWHERE, vm.HOME_ROUTE, soft=True),
-            gap="3",
+            spacing="3",
             wrap="wrap",
             justify="center",
         ),
@@ -422,7 +429,7 @@ def _done() -> rx.Component:
                 S.chosen.hero != "",
                 rx.box(
                     _picture(S.chosen.hero, _POST, S.chosen.picture_label),
-                    width={"initial": "8rem", "sm": "12rem"},
+                    width=rx.breakpoints(initial="8rem", sm="12rem"),
                     flex_shrink="0",
                 ),
             ),
@@ -442,9 +449,10 @@ def _done() -> rx.Component:
         rx.flex(
             _button(S.next_label, S.go_on(False)),
             _button(vm.GO_TO_BRAND, S.go_on(True), soft=True),
-            gap="3",
+            spacing="3",
             direction={"initial": "column", "sm": "row"},
-            width={"initial": "100%", "sm": "auto"},
+            align="stretch",
+            width=rx.breakpoints(initial="100%", sm="auto"),
         ),
         spacing="5",
         width="100%",
@@ -499,7 +507,7 @@ def _content() -> rx.Component:
             empty_state(
                 "triangle-alert",
                 vm.FAILED_TITLE,
-                vm.FAILED_PHOTO_TEXT,
+                S.photo_note,
                 _actions(
                     _link(vm.GO_TO_GALLERY, vm.GALLERY_ROUTE), _ask_button(vm.RETRY, soft=True)
                 ),
