@@ -38,11 +38,11 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta y escribe los textos | creative-engineer (opus) | segunda revisión (opus): se puede fusionar sin conectar, pero no medir aún (regla que castiga la respuesta correcta, tope por corrida y no total, fotos sin comprobar) ni conectar (pasan promesas inventadas); espera cupo. Detalle en `eval-out/specs/m-25042550-revision-2.md` |
-| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003, corregido (`bdb20bd8`); espera CI y su turno |
+| 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | fusionado (#1003, `5b9f38b0`); desplegando |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | en construcción (`feat/m-25042555-generador-propuestas`, encadenada a m-25042551 (a)); migración 0206 si hace falta |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
-| 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
+| 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación de UX en curso |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | NO fusionar `6621e0f9`: rompe rechazar, ver versiones y cancelar la cola (argumentos por nombre); corrección en cola |
 | 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
