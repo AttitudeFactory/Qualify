@@ -11,3 +11,5 @@
 # The e2e harness's placeholder model key (`e2e-placeholder-never-valid`), set only when the
 # e2e flag is on and with the model's address pointed at a closed local port (m-25032581).
 43232ceca424a1cb6a9c794158e55a1b3068142c:tests/e2e/stubs/sitecustomize.py:generic-api-key:18
+# m-25192166: a made-up key for the browser tests' fake Claude, never a credential.
+47c4f6f538b4a83e63d3efa755be843a1b18e11bests/e2e/stubs/brand_style_fakes.py:generic-api-key:155
