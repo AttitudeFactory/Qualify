@@ -465,20 +465,22 @@ def test_an_idea_no_recipe_tells_goes_to_the_generic_layer_without_a_repair() ->
         ("ticker", ["¡Pasa!", "¡Mira!"], "«¡…!»"),
     ],
 )
-def test_what_the_owner_did_not_say_is_repaired_and_then_left_out(
+def test_what_the_owner_did_not_say_is_left_out_without_a_second_call(
     slot: str, value: Any, why: str
 ) -> None:
-    broken = _response(_hero(**{slot: value}))
+    dropped, client = _run(_request(), _response(_hero(**{slot: value})))
+    path = slot.replace("__", ".")
+    assert dropped.recipe == "product_hero" and dropped.dropped == (path,)
+    assert path not in dropped.texts and dropped.content["product"]["title"]
+    assert dropped.repairs == 0 and len(client.requests) == 1
+
+    # a broken title is worth it, and the repair names every problem
+    broken = _response(_hero(**{slot: value}, product__title={"linea_1": "", "linea_2": ""}))
     fixed, client = _run(_request(), broken, _response(_hero()))
     assert fixed.repairs == 1 and fixed.dropped == () and fixed.recipe == "product_hero"
     sent = client.requests[1]["messages"][-1]["content"][0]
     assert sent["type"] == "tool_result" and sent["is_error"] is True
     assert slot in sent["content"] and why in sent["content"]
-
-    dropped, _ = _run(_request(), broken, broken)
-    path = slot.replace("__", ".")
-    assert dropped.recipe == "product_hero" and dropped.dropped == (path,)
-    assert path not in dropped.texts and dropped.content["product"]["title"]
 
 
 @pytest.mark.parametrize(
@@ -519,13 +521,6 @@ def test_the_safe_title_of_the_business_data_is_fixed() -> None:
     result, _ = _run(_request(info), _response(piece), _response(piece))  # no title at all
     assert result.recipe == "hours" and result.safe_title is True
     assert "Nuestro horario" in json.dumps(result.content)
-
-
-def test_a_repair_that_breaks_the_title_keeps_the_first_answer() -> None:
-    first = _response(_hero(product__description="Con 9 patas."))
-    worse = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
-    result, _ = _run(_request(), first, worse)
-    assert result.recipe == "product_hero" and result.dropped == ("product.description",)
 
 
 def test_a_recipe_that_was_not_offered_is_repaired() -> None:
@@ -583,17 +578,13 @@ def test_an_api_error_is_the_generic_layer_with_what_it_may_have_cost(
 
 
 def test_a_repair_that_fails_keeps_a_usable_first_answer_and_its_cost() -> None:
-    first = _response(_hero(product__description="Con 9 patas."))
-    result, client = _run(_request(), first, _status(500))
+    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
+    result, client = _run(_request(), no_title, _status(500))
     assert len(client.requests) == 2 and result.fallback_reason is None
-    assert result.recipe == "product_hero" and result.dropped == ("product.description",)
+    assert result.safe_title is True and result.content["product"]["title"] == "Silla Nogal"
+    assert result.texts["product.description"] == "Con asiento ancho y respaldo curvo."
     assert result.stats is not None and result.stats.turns == 1
     assert result.spent_usd > Decimal(str(result.stats.cost_usd))
-    # without a title it keeps the rest, under the product's name
-    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
-    result, _ = _run(_request(), no_title, _status(500))
-    assert result.safe_title is True and result.content["product"]["title"] == "Silla Nogal"
-    assert result.stats is not None and result.stats.turns == 1
 
 
 @pytest.mark.parametrize(
@@ -649,16 +640,14 @@ def test_the_dollar_meter_is_shared_with_the_generic_layer() -> None:
         "cómodas mensualidades",
     ],
 )
-def test_a_promise_without_its_datum_is_repaired_and_then_left_out(promise: str) -> None:
+def test_a_promise_without_its_datum_is_left_out_without_a_second_call(promise: str) -> None:
     broken = _response(_hero(product__description=f"{promise}."))
 
     def check(kwargs: dict[str, Any]) -> Any:
         return _check(kwargs, (promise,))
 
-    fixed, client = _run(_request(), broken, _response(_hero()), check=check)
-    assert fixed.repairs == 1 and fixed.dropped == ()
-    assert promise in client.requests[1]["messages"][-1]["content"][0]["content"]
-    dropped, _ = _run(_request(), broken, broken, check=check)
+    dropped, client = _run(_request(), broken, check=check)
+    assert dropped.repairs == 0 and len(client.requests) == len(client.checks) == 1
     assert dropped.dropped == ("product.description",) and dropped.recipe == "product_hero"
     assert promise not in json.dumps(dropped.content, ensure_ascii=False)
 
@@ -1047,12 +1036,13 @@ def test_a_day_of_something_else_does_not_open_the_shop(said: str, elsewhere: st
 
 def test_the_check_reads_every_text_and_nothing_twice() -> None:
     fixed = _hero(product__description="Para leer con calma.")
-    first = _response(_hero(product__description="Con 9 patas."))
+    no_title = {"linea_1": "", "linea_2": ""}
+    first = _response(_hero(product__title=no_title, product__description="Con 9 patas."))
     _, client = _run(_request(), first, _response(fixed))
     # a text the free rules refused is not paid for, nor one already read
     assert [_asked(c) for c in client.checks] == [
-        {"product__title", "product__stamp", "ticker"},
-        {"product__description"},
+        {"product__stamp", "ticker"},
+        {"product__title", "product__description"},
     ]
 
 
@@ -1103,11 +1093,12 @@ def test_a_second_check_that_fails_keeps_what_the_first_one_read() -> None:
             raise TimeoutError("slow")
         return _check(kwargs)
 
-    first = _response(_hero(product__description="Con 9 patas."))
+    first = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
     unread = _response(_hero(product__description="Cura el insomnio."))
     result, _ = _run(_request(), first, unread, check=check)
-    assert result.texts["product.title"] == "Silla Nogal|para leer"
-    assert result.dropped == ("product.description",) and result.check_failed is None
+    assert result.safe_title and result.content["product"]["title"] == "Silla Nogal"
+    assert result.texts["product.description"] == "Con asiento ancho y respaldo curvo."
+    assert result.dropped == ("product.title",) and result.check_failed is None
 
 
 def test_the_styles_own_ribbon_is_checked_too() -> None:

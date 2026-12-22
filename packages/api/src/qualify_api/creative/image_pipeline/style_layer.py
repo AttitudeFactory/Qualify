@@ -25,11 +25,11 @@ is nowhere to write them.
 
 **Limits, repair, fallback.** Each slot has a maximum from its geometry
 (`qualify_creative.brand_system.slots`); JSON Schema cannot enforce lengths, so they are checked
-here with the rules of `style_text_rules`. A broken answer gets ONE repair turn naming the
-problems. Still broken: optional slots (label, body, seal, ribbon) are left out, since the
-template draws nothing for an empty slot, and a broken headline becomes a safe one: the product's
-own name, or the fixed title of an hours, payments or contact recipe. Without a safe one (a story,
-a name that does not fit) the generic layer writes the piece.
+here with the rules of `style_text_rules`. A broken optional slot (label, body, seal, ribbon) is
+left out, since the template draws nothing for an empty slot. Only a broken headline, or an answer
+with no offered recipe, gets ONE repair turn naming every problem. Still broken, the headline
+becomes a safe one: the product's own name, or the fixed title of an hours, payments or contact
+recipe. Without a safe one (a story, a name that does not fit) the generic layer writes the piece.
 
 **Two checks of what a text states.** The rules of `style_text_rules` are free and catch facts with
 a fixed shape. What passes them goes to `style_check`: Haiku 5.5 lists what each text states and the
@@ -199,6 +199,10 @@ class Offer:
     @property
     def recipe(self) -> str:
         return self.slots.recipe
+
+    @property
+    def headlines(self) -> list[str]:
+        return [s.path for s in self.slots.of(SlotKind.HEADLINE)]
 
 
 @dataclass
@@ -798,8 +802,7 @@ def _accept(
     result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, safe: str | None = None
 ) -> bool:
     """The piece without its broken optional slots; False when its headline is broken."""
-    slots = answer.offer.slots
-    headlines = [s.path for s in slots.of(SlotKind.HEADLINE)]
+    headlines = answer.offer.headlines
     if not safe and any(path in answer.problems for path in headlines):
         return False
     texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
@@ -1031,7 +1034,8 @@ def _write(
         if isinstance(judged, _Answer):
             unread = judged
             answers.append(checked(judged))
-        if isinstance(judged, str) or judged.problems:
+        # only a title is worth another paid turn: the piece is drawn without any other slot
+        if isinstance(judged, str) or judged.problems.keys() & set(judged.offer.headlines):
             result.repairs = 1
             found = (
                 [judged]
