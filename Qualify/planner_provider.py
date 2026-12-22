@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
 from qualify_api.planner.composition import (
@@ -1024,7 +1025,7 @@ def approve_post(tenant_id: UUID, event_id: str) -> None:
 
 def approve_error_message(exc: Exception) -> str:
     """The owner's words when «Aprobar» on the event panel is refused."""
-    if isinstance(exc, (PriceBlocked, ApprovalBlocked)):
+    if isinstance(exc, (PriceBlocked, ApprovalBlocked, ApprovalUnseen)):
         return exc.detail  # the guard's own Spanish: what to correct
     if isinstance(exc, NoPassingVariant):
         return NO_PASSING_VARIANT_MESSAGE

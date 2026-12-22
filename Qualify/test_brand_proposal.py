@@ -139,8 +139,41 @@ def test_the_backend_resume_flow_is_the_five_steps() -> None:
 # --------------------------------------------------------------------------------------
 
 
+def _confirmed(proposal: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The owner said the profile picture is their logo (m-25195038)."""
+    proposal = proposal or _proposal()
+    proposal["profile"]["use_profile_logo"] = True
+    return proposal
+
+
+@pytest.fixture
+def photo(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """The profile picture can be had and staged; returns what was staged."""
+    staged: list[bytes] = []
+
+    async def look(_account: dict[str, Any]) -> tuple[bytes, str]:
+        return b"picture", ""
+
+    async def stage(self: Any, data: bytes) -> bool:
+        staged.append(data)
+        self.photo_logo_key = "t/x/photo.jpg"
+        return True
+
+    monkeypatch.setattr(brand_proposal, "look", look)
+    monkeypatch.setattr(wiz.BrandWizardState, "stage_photo_logo", stage)
+    return staged
+
+
+def test_nothing_from_the_picture_is_theirs_until_they_say_so() -> None:
+    view = vm.proposal_view(_proposal(), country_names={})
+    assert not view.logo and view.colours == [] and view.colours_source == ""
+    state = BrandProposalState()
+    state.show(PrefillReview(Notice.PROPOSAL, "heladeria.polar", _proposal()))
+    assert state.logo_label == vm.LOGO_UNSET_LABEL and not state.edit_logo
+
+
 def test_the_card_shows_what_was_read() -> None:
-    view = vm.proposal_view(_proposal(), country_names={"CO": "Colombia"})
+    view = vm.proposal_view(_confirmed(), country_names={"CO": "Colombia"})
     assert view.username == "heladeria.polar" and view.fullname == "Heladería Polar"
     assert view.rubro == "Heladería de yogur"
     assert view.place == "Cúcuta, Colombia"
@@ -224,14 +257,32 @@ def test_a_failed_read_leaves_only_its_notice(states: _States, status: str, noti
     assert state.notice == notice and state._proposal == {} and state.rubro == ""
 
 
+async def test_approve_without_a_yes_takes_no_logo_and_no_colours(
+    states: _States, monkeypatch: pytest.MonkeyPatch, photo: list[bytes]
+) -> None:
+    monkeypatch.setattr(
+        brand_prefill_review,
+        "approve_prefill",
+        lambda *_ids: PrefillDecision(True, _proposal()),
+    )
+    state = _pending(states)
+    _ = [e async for e in BrandProposalState.approve.fn(state)]
+    connect = states(wiz.BrandConnectState)
+    wizard = states(wiz.BrandWizardState)
+    assert photo == [] and wizard.has_logo == "" and wizard.logo_colors == []
+    assert not connect.logo_from_profile
+    assert connect.profile_pic_is_real  # Tu logo can still ask about it
+    assert states(CreativeState).kit_palette == ""
+
+
 async def test_approve_promotes_then_opens_the_steps_with_the_proposal(
-    states: _States, monkeypatch: pytest.MonkeyPatch
+    states: _States, monkeypatch: pytest.MonkeyPatch, photo: list[bytes]
 ) -> None:
     calls: list[tuple] = []
 
     def approve(*ids: UUID) -> PrefillDecision:
         calls.append(ids)
-        return PrefillDecision(True, _proposal())
+        return PrefillDecision(True, _confirmed())
 
     monkeypatch.setattr(brand_prefill_review, "approve_prefill", approve)
     state = _pending(states)
@@ -247,6 +298,7 @@ async def test_approve_promotes_then_opens_the_steps_with_the_proposal(
     assert connect.logo_from_profile
     wizard = states(wiz.BrandWizardState)
     assert wizard.has_logo == wiz.HAS_LOGO_PROFILE and wizard.logo_colors == ["#0f766e", "#f8fafc"]
+    assert photo == [b"picture"]  # the yes made the picture the logo
     assert states(CreativeState).kit_palette == "#0f766e,#f8fafc"
 
 
@@ -691,14 +743,15 @@ async def test_rejecting_profile_logo_never_reattaches_its_deleted_key_after_app
     wizard = states(wiz.BrandWizardState)
     assert connect.profile_pic_key == connect.profile_pic_view == connect.profile_pic == ""
     assert not connect.logo_from_profile and not connect.profile_pic_is_real
-    assert wizard.has_logo == wizard.logo_source == "" and wizard.logo_colors == []
+    assert wizard.has_logo == "si"  # «Subir otro logo»: Tu logo opens the upload
+    assert wizard.logo_source == "" and wizard.logo_colors == []
     assert states(CreativeState).kit_palette == "#112233"
 
 
 async def test_owner_palette_does_not_become_colours_contributed_by_the_profile_logo(
-    states: _States, monkeypatch: pytest.MonkeyPatch
+    states: _States, monkeypatch: pytest.MonkeyPatch, photo: list[bytes]
 ) -> None:
-    proposal = _proposal()
+    proposal = _confirmed()
     proposal["palette"] = {"logo_colors": ["#112233"], "logo_source": "owner"}
     state = _pending(states)
     monkeypatch.setattr(
@@ -723,3 +776,20 @@ async def test_approval_masks_legacy_profile_text_before_wizard_state(
     connect = states(wiz.BrandConnectState)
     assert "300 123 4567" not in connect.profile_bio
     assert "••" in connect.profile_bio
+
+
+@pytest.mark.parametrize(("problem", "saved"), [("", True), ("small", False)])
+async def test_the_logo_correction_saves_the_answer_at_once(
+    states: _States, monkeypatch: pytest.MonkeyPatch, problem: str, saved: bool
+) -> None:
+    async def look(_account: dict[str, Any]) -> tuple[bytes, str]:
+        return b"picture", problem
+
+    monkeypatch.setattr(brand_proposal, "look", look)
+    state = _pending(states)
+    state.open_correction("logo")
+    assert state.edit_label == "Tu logo" and not state.edit_logo
+    events = [e async for e in BrandProposalState.choose_logo.fn(state, True)]
+    assert state.edit_logo is saved
+    assert bool(events) is saved
+    assert (state.edit_error == "") is saved

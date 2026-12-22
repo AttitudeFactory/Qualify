@@ -100,6 +100,7 @@ from .catalog_whatsapp_page import (
     problems_filter,
 )
 from .catalog_whatsapp_state import CatalogWhatsAppState
+from .media_in_use import discard_dialog, in_use_panel
 from .pinterest_ui import pinterest_section
 from .ui import (
     DragCard,
@@ -820,9 +821,21 @@ def _media_block() -> rx.Component:
             CatalogState.upload_error != "",
             rx.vstack(
                 rx.text(CatalogState.upload_error, size="1", color=T.tone_color("error", 11)),
+                in_use_panel(
+                    CatalogState.in_use_shown,
+                    CatalogState.ask_discard_holder,
+                    label=CatalogState.discard_label_text,
+                ),
                 rx.button("Cerrar aviso", on_click=CatalogState.dismiss_upload_error, size="1"),
                 align="start",
             ),
+        ),
+        discard_dialog(
+            CatalogState.discard_open,
+            CatalogState.discard_text,
+            CatalogState.set_discard_open,
+            CatalogState.confirm_discard_holder,
+            label=CatalogState.discard_label_text,
         ),
         rx.cond(
             product.media.length() > 0,

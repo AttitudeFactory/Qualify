@@ -662,6 +662,9 @@ class AdImageMode(StrEnum):
     BOTH = "both"
     #: No photos: the whole scene is invented from the description (§ 2026-10-12).
     SCENE = "scene"
+    #: «Usar mi foto» (m-25017286, ADR 49 §2.6): the owner's one photo IS the image — no
+    #: image model is called; the text layer is set on it and Remotion composes.
+    OWN_PHOTO = "own_photo"
 
     @property
     def needs_product(self) -> bool:
@@ -670,6 +673,11 @@ class AdImageMode(StrEnum):
     @property
     def needs_background(self) -> bool:
         return self in (AdImageMode.BACKGROUND, AdImageMode.BOTH)
+
+    @property
+    def generates(self) -> bool:
+        """Whether the image model makes the photograph (every mode but «Usar mi foto»)."""
+        return self is not AdImageMode.OWN_PHOTO
 
 
 #: The formats each kind is offered in (§ request 2026-10-13: every kind in every

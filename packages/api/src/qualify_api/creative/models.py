@@ -839,6 +839,51 @@ class PieceLayer(Base):
     )
 
 
+class PieceMediaRef(Base):
+    """A photo of the Galería (`business_media`) or of the catalog (`product_media`) that a
+    piece made with «Usar mi foto» uses as it is (0200, ADR 49 §2.6, m-25017286). While a
+    piece holds it (`media_ref_holders` in the migration: drafts, approved and scheduled
+    pieces always; a published one for 30 days; a purged one never) the database refuses to
+    remove the photo — the tombstone of a Galería medium, the delete of either row.
+
+    Exactly one medium per row; every key carries `tenant_id`; deleting the piece deletes
+    its rows (`ON DELETE CASCADE`). Written by `creative.media_refs` only."""
+
+    __tablename__ = "piece_media_refs"
+    __table_args__ = (
+        CheckConstraint(
+            "(business_media_id IS NULL) <> (product_media_id IS NULL)",
+            name="ck_piece_media_refs_one_medium",
+        ),
+        Index(
+            "ix_piece_media_refs_business",
+            "business_media_id",
+            "tenant_id",
+            postgresql_where=text("business_media_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_piece_media_refs_product",
+            "product_media_id",
+            "tenant_id",
+            postgresql_where=text("product_media_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    brand_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    draft_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    business_media_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    product_media_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class TemplateRun(Base):
     """One render job (0038, `docs/plan-mvp-plantillas-remotion.md` §2.1 #6, §2.3). The
     row's `id` IS the `jobId` handed to the render service, so its `status`/`cancel` and

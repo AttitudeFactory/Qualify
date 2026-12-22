@@ -10,8 +10,12 @@
 //   product[]                  → props.products
 //   layer_spec                 → props.layer   (layer_still: checked against manifest.layer_catalog
 //                                               for the formats of the requested ports)
+//   brand_visual_system        → props.system  (brand_still: the exported style schema, closed
+//   recipe_id                  → props.recipe   font list, recipe format vs ports, asset://
+//   slot_data                  → props.content  only — server/brand-still.mjs, checked once)
 import {HttpError} from './http.mjs';
 import {layerProblems} from '../src/templates/layer_still/spec.mjs';
+import {brandStillProblems} from './brand-still.mjs';
 
 export const ASSET_SCHEME = 'asset://';
 
@@ -153,6 +157,15 @@ export const validateProps = (manifest, props, ports = undefined) => {
         problems.push(...layerProblems(manifest.layer_catalog, props.layer, {formats, hasPhoto, headingFamily}));
         break;
       }
+      // brand_still (m-25042547): the three ports are checked together, once, on the system port
+      case 'brand_visual_system': {
+        problems.push(...brandStillProblems(manifest, props, ports));
+        break;
+      }
+      case 'recipe_id':
+      case 'slot_data':
+        if (!['system', 'recipe', 'content'].includes(name)) problems.push(`manifest port '${name}' of type '${port.type}' must be named recipe/content`);
+        break;
       default:
         problems.push(`manifest port '${name}' has unknown type '${port.type}'`);
     }

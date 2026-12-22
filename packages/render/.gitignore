@@ -2,4 +2,6 @@ node_modules/
 build/
 out/
 scripts/smoke-out/
+# brand_still fonts, copied from node_modules by postinstall
+public/fonts/
 *.log
