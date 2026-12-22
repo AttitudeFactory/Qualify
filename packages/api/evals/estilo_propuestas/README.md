@@ -30,9 +30,25 @@ Se decide solo con **test**, completo (4 rondas, 16 candidatas). **PASA** si se 
 - La condición 3 es la del criterio de parada de ADR 52 (80 %). Las de la 4 son *(nuestras)* [H]: en
   SISVIS-003 fueron 2 de 12, con fotos de redes; aquí las fotos cumplen la condición.
 
+### Medidas agregadas con `estilo-marca-v3`, y límites de dev
+
+Declarado el 2026-12-22, **antes de cualquier corrida**, por la revisión de UX:
+
+| # | Medida | Límite | Quién |
+|---|---|---|---|
+| 8 | Etiquetas que servirían a cualquier negocio («Para ti»), contadas sin saber de quién son | hasta 20 % *(nuestro)* [H] | persona, `textos-<split>.csv` |
+| 9 | Nombres con términos de diseño («editorial», «tipográfico», «retro condensado») | 0 *(nuestro)* [H] | persona, `textos-<split>.csv` |
+
+En **dev** (2 rondas, 8 candidatas) los mismos límites quedan así: 1 y 2, cero; 3, al menos 7 de 8; 4, al menos 4 y
+una en cada ronda; 5, 6, 7, 8 y 9, igual. Con 8 candidatas dev solo muestra fallos gruesos. Dev no da el veredicto.
+
+Aparte de los límites, cada propuesta se mira a tamaño completo y a 360 px, y se separa el **fallo duro** (texto cruzado o
+cortado, algo inventado, ilegible) de lo que es **gusto**.
+
 ## Dev y test
 
-**Dev** (2 negocios) sirve para ajustar la petición y las reglas. **Test** (4) no se mira para ajustar
+**Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
+autorizó el fundador, desde un archivo fuera del repo: ni sus nombres ni sus fotos se suben. **Test** (4) no se mira para ajustar
 y se corre **una vez por versión de la petición**. Si después de verlo se cambia algo, hacen falta
 casos de test nuevos.
 
@@ -60,7 +76,8 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
 - Necesita el servicio de render en el puerto 3200, **construido desde este mismo commit**: con uno
   anterior, el control descarta todo lo dibujado, ya pagado. Antes de pagar se comprueba que responda y
-  que ya pueda dibujar (`bundleReady`), no su versión. Con Docker: `just render-build` y
+  que ya pueda dibujar (`bundleReady`), no su versión; y otra vez antes de cada ronda: si se cayó, la corrida para sin
+  pagar la siguiente. Con Docker: `just render-build` y
   `docker compose up -d --wait render`. Sin Docker, en `packages/render`: `npm ci`,
   `npx remotion browser ensure`, `npm run bundle` y `npm run serve`. Memoria: ~1 GB por dibujo más Node; producción lo limita a 1,5 GB.
 - Un caso ya corrido con esta versión de la petición no se vuelve a pagar.
@@ -72,6 +89,10 @@ imágenes. El nombre también cuenta para `invento`. Llena `invento`,
 `precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
 redes sin tocarla. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
 una palabra que sí estaba bien es una regla por corregir, y se anota.
+
+`textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
+etiqueta serviría a cualquier negocio o si el nombre usa un término de diseño; si no, 0. `clave-textos-<split>.csv` dice de
+qué propuesta es cada uno: no se abre antes de terminar.
 
 ## Después de correrla
 
