@@ -37,7 +37,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | corrigiendo las 7 de la revisión (`eval-out/specs/m-25042551-b-revision.md`) sobre `e01cbc42`; después navegador, segunda revisión y UX |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
-| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | tercera entrega `77f83cd6` (revisor de afirmaciones con Haiku, tope único de US$1 para la medición); tercera revisión (opus) en curso, con etiquetas a ciegas de `revisor.json`. Medición estimada US$0,80–0,90, solo si pasa |
+| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | `77f83cd6`: tercera revisión (opus) no deja medir todavía (`eval-out/specs/m-25042550-revision-3.md`): el tope vive en cada carpeta, la prueba final se puede repetir, una cita real que no apoya la afirmación pasa, los textos de Claude se usan como prueba de sí mismos, «24 horas» de otra cosa abre el local todo el día. Primera en la cola. Decidido: libro de gasto único fuera de las carpetas (`~/.qualify-evals/`), si falta no se gasta |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | revisado (opus): sin doble pago; 6 defectos antes de encender y 3 menores (`eval-out/specs/m-25042555-revision.md`), en corrección; luego segunda revisión y medición (~US$1,44, tope US$2). Orden de fusión: 25042551 → 25042550 → 25382003 → este |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | parte 1a `5a5af21a` aprobada en código (opus) y UX; en cola 3 ajustes cortos: «medianoche» y «mediodía», pruebas de la política RLS y de un error a mitad de `replace_hours` (`eval-out/specs/m-25017300-a-*.md`). Se fusiona después de 0205 y 0206 (renumerar). **Antes de conectar el generador:** `text_rules.py:841` lee días y no horas; con un horario guardado dejaría pasar «Abierto 24 horas» |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042551 (b), m-25042555, m-25382003 (código y UX juntas). Siguen: 1. m-25017300 (3 ajustes cortos) · 2. m-25382506 (formatos que faltan)
+En curso: m-25042551 (b), m-25042555, m-25382003 (código y UX juntas). Siguen: 1. m-25042550 (tercera revisión) · 1b. m-25017300 (3 ajustes cortos) · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
