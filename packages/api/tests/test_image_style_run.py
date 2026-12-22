@@ -990,6 +990,55 @@ def test_a_switch_turned_on_late_does_not_take_over_today_s_piece(monkeypatch) -
 
 
 @pytest.mark.parametrize("own_photo", [False, True])
+def test_off_another_version_of_a_styled_piece_is_today_s_and_says_so(
+    monkeypatch, own_photo: bool
+) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    brief = _my_photo(ContentFormat.FEED_4_5) if own_photo else flyer()
+    scene = Scene(monkeypatch, brief=brief, context=Context(_style(), shows=True))
+    outcome = scene.make(revision=2)
+    assert outcome.failure is None and _missed(outcome) == style_run.SWITCHED_OFF
+    assert scene.context.asked == ["shows_style"] and scene.still.requests == []
+
+
+@pytest.mark.parametrize(("revision", "shows"), [(1, True), (2, False)])
+def test_off_nothing_is_said_when_no_style_was_left_behind(
+    monkeypatch, revision: int, shows: bool
+) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    scene = Scene(monkeypatch, context=Context(_style(), shows=shows))
+    outcome = scene.make(revision=revision)
+    assert outcome.failure is None and _missed(outcome) is None
+    assert scene.context.asked == ([] if revision == 1 else ["shows_style"])
+
+
+def test_off_a_piece_is_made_even_if_its_style_is_unreadable(monkeypatch) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    scene = Scene(monkeypatch)
+
+    def down(*_args: Any) -> bool:
+        raise RuntimeError("the database does not answer")
+
+    monkeypatch.setattr(scene.context, "shows_style", down)
+    outcome = scene.make(revision=2)
+    assert outcome.failure is None and _missed(outcome) is None
+
+
+def test_off_in_the_middle_of_a_styled_piece_says_so_too(monkeypatch) -> None:
+    """The style was already chosen when the switch was turned off."""
+    rows = JsonCheckpoints()
+    scene = Scene(
+        monkeypatch, context=Context(_style(), shows=True), still=Still(ConnectionError("down"))
+    )
+    with pytest.raises(RenderWait):
+        scene.in_queue(rows, revision=2)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    outcome = scene.in_queue(rows, revision=2)
+    assert outcome.failure is None and _missed(outcome) == style_run.SWITCHED_OFF
+    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-5") == 1
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
 @pytest.mark.parametrize("fails", ["no design", "drawing"])
 def test_the_styled_piece_stays_when_its_new_version_misses_the_style(
     monkeypatch: pytest.MonkeyPatch, fails: str, own_photo: bool
@@ -1003,7 +1052,7 @@ def test_the_styled_piece_stays_when_its_new_version_misses_the_style(
     assert outcome.media == () and outcome.failure == "render_error"
     assert scene.layer.requests == []  # today's look is not made
     if fails == "no design":
-        assert outcome.cause == "brand_style:no_recipe" and "no tiene un diseño" in outcome.detail
+        assert outcome.cause == "brand_style:no_recipe" and "el diseño no sirve" in outcome.detail
         assert outcome.usage == () and scene.vendor.requests == []  # and nothing was paid
     else:
         assert outcome.cause == "brand_style:render_failed"
@@ -1027,7 +1076,7 @@ def test_a_photo_paid_before_the_style_failed_is_recorded_with_the_piece_kept(mo
         scene.in_queue(rows, revision=2)
     del scene.files.files[LOGO]
     outcome = scene.in_queue(rows, revision=2)
-    assert outcome.cause == "brand_style:file_missing" and outcome.media == ()
+    assert outcome.cause == "brand_style:file_missing:logo" and outcome.media == ()
     models = [u.model_id for u in outcome.usage]
     assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-5") == 1
     assert len(scene.vendor.requests) == 1

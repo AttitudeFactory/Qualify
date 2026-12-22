@@ -146,6 +146,7 @@ from .creative_vm import (
     draft_kind_label,
     failure_label,
     gallery_missing_slides,
+    image_format_label,
     purged_label,
     recreate_use_text,
     renewal_day_label,
@@ -1378,7 +1379,11 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
                         item.params,
                     )
                     for item in detail.media
-                ]
+                ],
+                formats={
+                    item.position: image_format_label(item.width, item.height)
+                    for item in detail.media
+                },
             ),
         )
     )
@@ -1652,9 +1657,9 @@ _PRICE_NOTES = {
 
 #: m-25192166: an image of the brand's style may print the business's own data.
 _FACTS_NOTE = (
-    "La dirección, las formas de pago y el teléfono tampoco se cambian aquí: son los de tu "
-    "negocio cuando creaste esta publicación. Si cambiaron, actualízalos en «Ajustes de chats» "
-    "y crea una publicación nueva."
+    "La dirección, el teléfono y las formas de pago salen de los datos de tu negocio y no se "
+    "cambian aquí. Si cambió tu dirección o una forma de pago, corrígela en «Ajustes de chats» y "
+    "crea una publicación nueva."
 )
 _PLACEHOLDERS = {"call_phrase": "Ej.: Pídelo hoy por WhatsApp"}
 

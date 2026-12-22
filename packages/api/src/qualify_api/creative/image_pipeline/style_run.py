@@ -104,9 +104,9 @@ from qualify_api.creative.image_pipeline.style_layer import (
 from qualify_api.creative.image_pipeline.style_notices import (
     CUTOUT_FILE,
     LOGO_FILE,
-    STYLE_CAUSE,
     STYLE_FALLBACK_PARAM,
     STYLE_PHOTO_FILE,
+    kept_cause,
 )
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
@@ -140,9 +140,11 @@ TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
 RENDER_FAILED = "render_failed"  # the drawing itself failed
 FAILED = "failed"  # anything else
+#: The switch is off and the piece the owner sees has the style: today's look, and it is said.
+SWITCHED_OFF = "switched_off"
 
 #: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
-NO_DESIGN_TEXT = "el estilo de tu marca todavía no tiene un diseño para esta publicación"
+NO_DESIGN_TEXT = "el diseño no sirve con el precio, los datos o la foto que tienes ahora"
 STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
 
 #: The piece's media in a request, before their bytes are known.
@@ -306,6 +308,9 @@ def plan_style(
     plan = _plan(
         producer, tenant_id, draft_id, brief, copy, brand_name, logo_key, owner_photo, spend
     )
+    todays = plan is None or (plan.version is None and plan.fallback is None)
+    if todays and _left_behind(_context(producer), tenant_id, draft_id, revision):
+        return StylePlan(StyleFallback(SWITCHED_OFF))
     if plan is not None and plan.fallback is not None and not _photo_asked():
         _kept(_context(producer), plan.fallback, tenant_id, draft_id, revision)
     return plan
@@ -369,6 +374,18 @@ def _plan(
     return plan
 
 
+def _left_behind(context: Any, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+    """The switch is off and the owner asked for another version of a piece that HAS the style.
+    One read, and only for another version. The style never costs the piece."""
+    if revision <= 1 or (brand_style_enabled(tenant_id) and layer_enabled(tenant_id=tenant_id)):
+        return False
+    try:
+        return context.shows_style(tenant_id, draft_id)
+    except Exception:  # noqa: BLE001 - only the notice is lost
+        logger.warning("draft %s: its style is unreadable", draft_id, exc_info=True)
+        return False
+
+
 def _photo_asked() -> bool:
     """The piece's photo was already asked for in an earlier pass: the caller reads it back, and
     with it its cost, before `draw_with_style` settles the piece."""
@@ -394,6 +411,8 @@ def _kept(
     """Raises when the owner asked for another version of a piece that HAS the brand's style: the
     one they see stays (`service._keep_previous_version`), never replaced by today's look. A new
     piece, or one that never had the style, goes on with today's."""
+    if fallback.code == SWITCHED_OFF:
+        return  # turned off for everyone: the owner still gets the version they asked for
     if revision <= 1 or not context.shows_style(tenant_id, draft_id):
         return
     no_design = fallback.code in (NO_RECIPE, DOES_NOT_FIT)
@@ -401,7 +420,7 @@ def _kept(
         FailureReason.RENDER_ERROR.value,
         NO_DESIGN_TEXT if no_design else STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
-        cause=STYLE_CAUSE + fallback.code,
+        cause=kept_cause(fallback.code, fallback.detail),
     )
 
 

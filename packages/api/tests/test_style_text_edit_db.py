@@ -247,8 +247,8 @@ def test_an_edit_draws_the_cutout_the_piece_was_made_with(world, monkeypatch) ->
         ({LINE_1: "¡Silla!", LINE_2: "¡Nogal!"}, "«¡…!»"),
         (
             {BODY: "Envío gratis a todo el país."},
-            "no está en los datos de tu negocio. Escríbelo de otra forma o agrégalo primero a la "
-            "descripción de tu producto en Galería.",
+            "no está en los datos de tu negocio. Escribe otra cosa o, si es cierto, agrégalo con "
+            "esas mismas palabras a la descripción de tu producto en Galería y vuelve a guardar.",
         ),
     ],
 )
@@ -259,6 +259,19 @@ def test_a_refusal_names_the_text_and_why(piece: Piece, texts: dict[str, str], s
     assert len(piece.haiku.checks) == (0 if free else 1)  # the free rules go first
     if not free:
         assert refused.startswith("Texto: «Envío gratis")
+
+
+def test_the_description_is_offered_only_when_it_is_read(piece: Piece, monkeypatch) -> None:
+    """Two alike products and no price: neither description is in the evidence."""
+    resolve = style_text_edit.layer_run.resolve_piece_price
+
+    def two_alike(products: Any, **kwargs: Any) -> Any:
+        found, price = resolve(products, **kwargs)
+        return (*found, *found), replace(price, product_id=None)
+
+    monkeypatch.setattr(style_text_edit.layer_run, "resolve_piece_price", two_alike)
+    said = piece.refused({BODY: "Envío gratis a todo el país."})
+    assert said.endswith("no está en los datos de tu negocio. Escribe otra cosa.")
 
 
 def test_a_text_with_no_room_in_the_design_is_refused_before_the_check(

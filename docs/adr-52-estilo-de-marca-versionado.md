@@ -380,7 +380,7 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
   pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
   `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
-  `render_failed` o `failed`. Dos casos no son del estilo: con el servicio de render caído la pieza
+  `render_failed`, `failed` o `switched_off` (§ paso 3). Dos casos no son del estilo: con el servicio de render caído la pieza
   espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
   hoy no vuelve al estilo en otra pasada.
 - **Si el dueño pide otra versión de una pieza que tiene el estilo y el estilo falla, la que ve se
@@ -429,8 +429,12 @@ lo que sigue es *(nuestro)*.
   anterior se mantiene. El código y el detalle siguen siendo del equipo (`style_notices.py`).
 - Una imagen con estilo no muestra los avisos «no tiene colores» o «no tiene tipografía» de la marca:
   sus colores y su letra son los del estilo.
-- **Apagado no hay aviso:** no se lee nada del estilo, así que «otra versión» de una pieza con estilo
-  sale con el diseño de hoy sin decirlo.
+- **Apagado, «otra versión» de una pieza con estilo sale con el diseño de hoy y lo dice**
+  (`switched_off`): la anterior queda guardada y se puede aprobar desde sus botones «Versión 1»,
+  «Versión 2». Cuesta una lectura, y solo al pedir otra versión; una pieza nueva no lee nada. Al
+  encenderlo otra vez, la siguiente versión vuelve a tomar el estilo.
+- **«Se mantiene la versión anterior» no ofrece intentarlo de nuevo si el archivo ya no está**: la
+  causa guarda cuál falta (`brand_style:file_missing:logo`, `:cutout`, `:photo`).
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

@@ -29,34 +29,46 @@ AGAIN_TEXT = (
     "intentarlo de nuevo."
 )
 NO_DESIGN_TEXT = (
-    f"{_WITHOUT}: todavía no tiene un diseño para este tipo de publicación. Puedes usarla así."
+    f"{_WITHOUT}: ese estilo todavía no tiene un diseño para este tipo de publicación. Puedes "
+    "usarla así."
 )
 DOES_NOT_FIT_TEXT = (
-    f"{_WITHOUT}: el precio o los datos de tu negocio son muy largos para el diseño. Escríbelos "
-    "más cortos y pide otra versión."
+    f"{_WITHOUT}: el precio o los datos de tu negocio no caben en ese diseño. Puedes usarla así."
 )
 LOGO_GONE_TEXT = (
     f"{_WITHOUT}: no encontramos tu logo. Súbelo de nuevo en «Tu marca» y pide otra versión."
 )
 CUTOUT_GONE_TEXT = (
-    f"{_WITHOUT}: no encontramos la foto sin fondo de tu producto. Hazla de nuevo en Galería y "
-    "pide otra versión."
+    f"{_WITHOUT}: no encontramos la foto sin fondo de tu producto. En Galería toca «Ver foto sin "
+    "fondo», luego «Dejar de usarla», y pide otra versión."
 )
-PHOTO_GONE_TEXT = (
-    f"{_WITHOUT}: falta una de las fotos de ese estilo. Elige otro en «Tu marca» y pide otra "
-    "versión."
+PHOTO_GONE_TEXT = f"{_WITHOUT}: falta una de las fotos de ese estilo. Puedes usarla así."
+#: The version before had the style and this one does not: the switch is off.
+SWITCHED_OFF_TEXT = (
+    "Esta versión salió sin el estilo de tu marca porque ahora no está disponible. Puedes usarla "
+    "así o volver a la versión anterior."
 )
 
 #: What follows «Se mantiene la versión anterior.» when it was the style that failed.
-KEPT_NO_DESIGN_STEP = "Puedes seguir con ella."
+KEPT_NO_DESIGN_STEP = "Úsala solo si su precio y sus datos siguen bien."
 KEPT_AGAIN_STEP = "Puedes intentarlo de nuevo en unos minutos."
+KEPT_LOGO_STEP = "Sube tu logo de nuevo en «Tu marca» y pide otra versión."
+KEPT_CUTOUT_STEP = (
+    "En Galería toca «Ver foto sin fondo», luego «Dejar de usarla», y pide otra versión."
+)
+KEPT_PHOTO_STEP = "Puedes seguir con ella."
+
+_LOGO, _CUTOUT, _PHOTO = "logo", "cutout", "photo"
+_GONE_TEXTS = {_LOGO: LOGO_GONE_TEXT, _CUTOUT: CUTOUT_GONE_TEXT, _PHOTO: PHOTO_GONE_TEXT}
+_GONE_STEPS = {_LOGO: KEPT_LOGO_STEP, _CUTOUT: KEPT_CUTOUT_STEP, _PHOTO: KEPT_PHOTO_STEP}
 
 
-def _file_text(detail: str) -> str:
+def _gone_file(detail: str) -> str:
+    """Which file of a `file_missing` is not there any more; "" when it may well be."""
     what, _, why = detail.partition(": ")
     if what in (LOGO_FILE, CUTOUT_FILE, STYLE_PHOTO_FILE) and why and why not in _GONE:
-        return AGAIN_TEXT  # it may well be there
-    return {LOGO_FILE: LOGO_GONE_TEXT, CUTOUT_FILE: CUTOUT_GONE_TEXT}.get(what, PHOTO_GONE_TEXT)
+        return ""
+    return {LOGO_FILE: _LOGO, CUTOUT_FILE: _CUTOUT}.get(what, _PHOTO)
 
 
 def fallback_text(params: Mapping[str, Any] | None) -> str:
@@ -66,8 +78,12 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
         return ""
     code = str(missed.get("code") or "")
     if code == "file_missing":
-        return _file_text(str(missed.get("detail") or ""))
-    return {"no_recipe": NO_DESIGN_TEXT, "does_not_fit": DOES_NOT_FIT_TEXT}.get(code, AGAIN_TEXT)
+        return _GONE_TEXTS.get(_gone_file(str(missed.get("detail") or "")), AGAIN_TEXT)
+    return {
+        "no_recipe": NO_DESIGN_TEXT,
+        "does_not_fit": DOES_NOT_FIT_TEXT,
+        "switched_off": SWITCHED_OFF_TEXT,
+    }.get(code, AGAIN_TEXT)
 
 
 def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
@@ -85,19 +101,28 @@ def styled(media: Iterable[Any]) -> bool:
     return bool(composers) and set(composers) == {TEMPLATE_ID}
 
 
+def kept_cause(code: str, detail: str) -> str:
+    """`STYLE_CAUSE` + the code, and + the file when it is gone: trying again would fail too."""
+    gone = _gone_file(detail) if code == "file_missing" else ""
+    return f"{STYLE_CAUSE}{code}:{gone}" if gone else STYLE_CAUSE + code
+
+
 def kept_step(cause: str) -> str:
     """What the owner can do when their styled piece stayed, by the cause kept with the version
     that did not come out; "" for any other cause."""
     if not cause.startswith(STYLE_CAUSE):
         return ""
-    no_design = cause.removeprefix(STYLE_CAUSE) in ("no_recipe", "does_not_fit")
-    return KEPT_NO_DESIGN_STEP if no_design else KEPT_AGAIN_STEP
+    code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
+    if code in ("no_recipe", "does_not_fit"):
+        return KEPT_NO_DESIGN_STEP
+    return _GONE_STEPS.get(gone, KEPT_AGAIN_STEP)
 
 
 __all__ = [
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
     "fallback_text",
+    "kept_cause",
     "kept_step",
     "style_notice",
     "styled",

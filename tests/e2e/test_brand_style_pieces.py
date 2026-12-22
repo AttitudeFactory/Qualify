@@ -345,6 +345,15 @@ class Screen:
         folder.mkdir(parents=True, exist_ok=True)
         self.page.screenshot(path=str(folder / f"{self.width}-{self.shots:02d}-{name}.png"))
 
+    def whole(self, shape: str) -> None:
+        """The image is seen whole, named by its real shape, and «Aprobar» can be tapped."""
+        box, real = self.page.locator(".q-rv-stage img").first.evaluate(
+            "i => [i.getBoundingClientRect(), [i.naturalWidth, i.naturalHeight]]"
+        )
+        assert abs(box["width"] / box["height"] - real[0] / real[1]) < 0.01, (box, real)
+        expect(self.page.locator(".q-rv-stage .q-rv-mediabar")).to_contain_text(shape)
+        self.page.get_by_role("button", name=re.compile("^Aprobar")).first.click(trial=True)
+
     def write(self, **texts: str) -> None:
         """«Cambiar textos»: opens the form when it is closed and writes in its fields."""
         if self.page.get_by_role("button", name=CHANGE, exact=True).is_visible():
@@ -381,20 +390,30 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     product, story = shop.make(), shop.make(ContentFormat.STORY_9_16, price="")
     square, mine = shop.make(ContentFormat.FEED_1_1), shop.make(own_photo=True)
 
-    for draft, name in ((product, "producto-4x5"), (story, "historia"), (mine, "mi-foto")):
+    feed, tall = "Publicación 4:5", "Historia 9:16"
+    for draft, name, shape in (
+        (product, "producto-4x5", feed),
+        (story, "historia", tall),
+        (mine, "mi-foto", feed),
+    ):
         assert shop.image(draft)[1]["composer"] == "brand_still", name
         assert shop.pins(draft)[0][0] == blue
         screen.open(draft)
         expect(page.get_by_text(WITHOUT)).to_have_count(0)
         # the style's letter and colours, whatever the kit has
-        expect(page.get_by_text("por defecto")).to_have_count(0)
-        screen.shot(name)
+        expect(page.get_by_text("de siempre")).to_have_count(0)
+        screen.whole(shape)
+        screen.shot(name, page.locator(".q-rv-stage img").first)
+        screen.shot(
+            f"{name}-aprobar", page.get_by_role("button", name=re.compile("^Aprobar")).first
+        )
 
     # no design of the style for a square one: said before «Aprobar», with what to do
     screen.open(square)
     notice = page.get_by_text(WITHOUT)
     expect(notice).to_be_visible()
     expect(notice).to_contain_text("Puedes usarla así")
+    screen.whole("Publicación cuadrada 1:1")
     screen.shot("cuadrada-con-aviso", notice)
 
     # «Cambiar textos»: a claim nobody saved is refused, and nothing changes
@@ -496,5 +515,29 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     screen.loaded()
     screen.shot("historia-cambiada-apagado", page.locator(".q-rv-stage img").first)
     # and what is made from now on has today's look
-    assert shop.image(shop.make())[1]["composer"] == "layer_still"
+    plain = shop.make()
+    assert shop.image(plain)[1]["composer"] == "layer_still"
+    screen.open(plain)
+    expect(page.get_by_text("sin el estilo de tu marca")).to_have_count(0)
+    # another version of one that has the style says it lost it, and the way back is real
+    screen.open(mine)
+    screen.another_version()
+    shop.wait(mine, revision=4)
+    screen.open(mine)
+    assert shop.image(mine)[1]["composer"] == "layer_still"
+    lost = page.get_by_text("Esta versión salió sin el estilo de tu marca")
+    expect(lost).to_contain_text("volver a la versión anterior")
+    screen.shot("otra-version-apagado", lost)
+    painted = screen.loaded()
+    page.get_by_role("button", name=re.compile("^Versión 2")).click()
+    page.wait_for_function(
+        "src => document.querySelector('.q-rv-stage img')?.getAttribute('src') !== src",
+        arg=painted,
+    )
+    expect(lost).to_have_count(0)
+    screen.whole(feed)
+    screen.shot("volver-a-la-anterior")
+    page.get_by_role("button", name=re.compile("^Aprobar")).first.click()
+    expect(page.get_by_text("Aprobada. Todavía no se publica.")).to_be_visible(timeout=60_000)
+    assert shop.detail(mine).status == "approved" and shop.image(mine) == kept
     page.close()

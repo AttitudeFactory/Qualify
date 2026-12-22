@@ -952,6 +952,8 @@ class MediaVM:
     url: str = ""
     #: The same for the video's poster frame (`poster_key`).
     poster_url: str = ""
+    #: The shape an image really has, "" when it is unknown or the label already says it.
+    format_label: str = ""
 
 
 #: Output ports of a template run (CONTRACT §1) → what the planner calls them. The
@@ -969,8 +971,26 @@ REVIEW_PORT_LABELS: dict[str, str] = {
 }
 
 
+#: Width / height of each shape an image is made in, and its name.
+_IMAGE_SHAPES = (
+    (4 / 5, "Publicación 4:5"),
+    (1.0, "Publicación cuadrada 1:1"),
+    (9 / 16, "Historia 9:16"),
+)
+
+
+def image_format_label(width: int | None, height: int | None) -> str:
+    """The name of an image's shape, by its own size; "" for any other shape."""
+    if not width or not height:
+        return ""
+    shape = width / height
+    return next((name for ratio, name in _IMAGE_SHAPES if abs(shape / ratio - 1) < 0.02), "")
+
+
 def build_media_vms(
     items: Sequence[tuple[str, str, int, Mapping[str, object] | None]],
+    *,
+    formats: Mapping[int, str] | None = None,
 ) -> tuple[MediaVM, ...]:
     """(key, media_type, position, params) rows → display items, in order. A carousel
     kind's slides (`params.slide`, § 2026-10-09) are numbered whatever their type; an ad
@@ -997,7 +1017,14 @@ def build_media_vms(
             out.append(MediaVM(key, media_type, position, label, is_slide=True))
         else:
             out.append(MediaVM(key, media_type, position, "Imagen"))
-    return tuple(out)
+    if not formats:
+        return tuple(out)
+    return tuple(
+        item
+        if item.media_type == "video" or formats.get(item.position, "") == item.label
+        else replace(item, format_label=formats.get(item.position, ""))
+        for item in out
+    )
 
 
 #: The generator's content kinds as /create offers them (`ContentKind`), in order.

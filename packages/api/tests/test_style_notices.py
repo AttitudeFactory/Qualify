@@ -20,6 +20,7 @@ CODES = (
     style_run.DRAWING_REFUSED,
     style_run.RENDER_FAILED,
     style_run.FAILED,
+    style_run.SWITCHED_OFF,
 )
 
 
@@ -39,7 +40,8 @@ def _params(code: str, detail: str = "") -> dict[str, Any]:
         (style_run.FILE_MISSING, "a photo of the style: ObjectNotFound", notices.PHOTO_GONE_TEXT),
         (style_run.FILE_MISSING, "a photo of the style: ReadTimeout", notices.AGAIN_TEXT),
         (style_run.FILE_MISSING, "the style draws a medium that is gone", notices.PHOTO_GONE_TEXT),
-        *((code, "x", notices.AGAIN_TEXT) for code in CODES[3:]),
+        *((code, "x", notices.AGAIN_TEXT) for code in CODES[3:-1]),
+        (style_run.SWITCHED_OFF, "", notices.SWITCHED_OFF_TEXT),
         ("a code of tomorrow", "", notices.AGAIN_TEXT),
     ],
 )
@@ -54,10 +56,12 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
-    assert len(texts) == 6
+    assert len(texts) == 7
     for text in texts:
-        assert text.startswith("Esta publicación salió sin el estilo de tu marca: ")
-        assert text.count(". ") == 1 and text.endswith(".") and len(text) < 200
+        assert text.startswith(
+            ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
+        )
+        assert text.count(". ") == 1 and text.endswith(".") and len(text) < 210
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -80,17 +84,30 @@ def test_the_piece_says_it_once_beside_its_other_notices() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cause", "step"),
+    ("code", "detail", "step"),
     [
-        ("brand_style:no_recipe", notices.KEPT_NO_DESIGN_STEP),
-        ("brand_style:does_not_fit", notices.KEPT_NO_DESIGN_STEP),
-        ("brand_style:render_failed", notices.KEPT_AGAIN_STEP),
-        ("render_error", ""),
-        ("", ""),
+        ("no_recipe", "", notices.KEPT_NO_DESIGN_STEP),
+        ("does_not_fit", "price", notices.KEPT_NO_DESIGN_STEP),
+        ("render_failed", "x", notices.KEPT_AGAIN_STEP),
+        # it is gone: the same would happen again, so trying again is not offered
+        ("file_missing", "the brand's logo: ObjectNotFound", notices.KEPT_LOGO_STEP),
+        ("file_missing", "the product's cutout: FileNotFoundError", notices.KEPT_CUTOUT_STEP),
+        ("file_missing", "a photo of the style: ObjectNotFound", notices.KEPT_PHOTO_STEP),
+        ("file_missing", "the style draws a medium that is gone", notices.KEPT_PHOTO_STEP),
+        # it only did not answer
+        ("file_missing", "the brand's logo: ReadTimeout", notices.KEPT_AGAIN_STEP),
+        ("file_missing", "a photo of the style: ReadTimeout", notices.KEPT_AGAIN_STEP),
     ],
 )
-def test_a_piece_that_stays_says_what_to_do(cause: str, step: str) -> None:
+def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -> None:
+    cause = notices.kept_cause(code, detail)
+    assert cause.startswith(f"brand_style:{code}")
     assert notices.kept_step(cause) == step
+
+
+@pytest.mark.parametrize("cause", ["render_error", ""])
+def test_another_cause_has_no_step_of_the_style(cause: str) -> None:
+    assert notices.kept_step(cause) == ""
 
 
 def test_the_planner_says_it_beside_its_approve_button() -> None:

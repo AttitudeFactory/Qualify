@@ -352,8 +352,9 @@ def _evidence(
     slide: _Slide,
     design: Design,
     brief: ContentBrief,
-) -> tuple[dict[str, Any], tuple[str, ...]]:
-    """What the owner saved, as the text checker reads it, and the products' names."""
+) -> tuple[dict[str, Any], tuple[str, ...], bool]:
+    """What the owner saved, as the text checker reads it, the products' names, and whether one
+    product's description is in it."""
     _writer, _claim, layer_context = layer_run._seams(producer)
     facts, found = layer_context(tenant_id, slide.brand_id, brief.product_ref)
     products, price = layer_run.resolve_piece_price(
@@ -390,7 +391,7 @@ def _evidence(
         currency_code=saved.currency_code,
     )
     rules = _Rules(request, design.system)
-    return rules.evidence, tuple(rules.names)
+    return rules.evidence, tuple(rules.names), product_id is not None
 
 
 def _client() -> Any:
@@ -450,14 +451,18 @@ def _quoted(text: str, claims: Sequence[str]) -> list[str]:
     return [s.rstrip(".") for s in found or [text]]
 
 
-def _unproven(name: str, text: str, claims: Sequence[str], *, has_product: bool) -> str:
+def _unproven(name: str, text: str, claims: Sequence[str], *, described: bool) -> str:
     said = _quoted(text, claims)
     verb = "no están" if len(said) > 1 else "no está"
     quoted = " y ".join(f"«{phrase}»" for phrase in said)
-    why = f"{name}: {quoted} {verb} en los datos de tu negocio. Escríbelo de otra forma"
-    if has_product:
-        return f"{why} o agrégalo primero a la descripción de tu producto en Galería."
-    return f"{why}."
+    why = f"{name}: {quoted} {verb} en los datos de tu negocio. Escribe otra cosa"
+    if not described:
+        return f"{why}."
+    # the checker looks for the owner's own words
+    return (
+        f"{why} o, si es cierto, agrégalo con esas mismas palabras a la descripción de tu "
+        "producto en Galería y vuelve a guardar."
+    )
 
 
 @dataclass(frozen=True)
@@ -487,7 +492,7 @@ def new_edit(
         return None
     numbers = _numbered(design.slots.written)
     names = {s.path: _WHOLE_NAMES[s.kind] + numbers[s.path] for s in changed}
-    evidence, products = _evidence(producer, tenant_id, slide, design, brief)
+    evidence, products, described = _evidence(producer, tenant_id, slide, design, brief)
     problems = [
         problem
         for slot in changed
@@ -513,7 +518,7 @@ def new_edit(
         if verdict.accepted:
             continue
         claims = [c.text for c in verdict.claims if c.datum is None]
-        problems.append(_unproven(names[slot.path], text, claims, has_product=bool(products)))
+        problems.append(_unproven(names[slot.path], text, claims, described=described))
     if problems:
         raise text_edit.TextEditRefused(" ".join(problems))
     spec = {**slide.spec, "content": content}

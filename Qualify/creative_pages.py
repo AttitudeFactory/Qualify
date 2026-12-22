@@ -1687,8 +1687,8 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
     # Fluid up to 16rem: a fixed 240×427 box overflowed narrow screens and left a black
     # letterbox; the 9:16 ratio keeps a vertical video's shape at any width.
     return rx.vstack(
-        # One size per medium, filling the column: a video vertical 9:16, an image 4:5
-        # (Instagram's feed format), cropped to fill — never a small floating thumbnail.
+        # Filling the column, never a small floating thumbnail: a video vertical 9:16, an image
+        # whole, in its own shape — the owner approves what they see (m-25388171).
         rx.cond(
             item.media_type == "video",
             rx.video(
@@ -1716,10 +1716,13 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
             ),
             rx.vstack(
                 rx.text(item.label, size="2", weight="bold"),
-                rx.text(
-                    rx.cond(item.media_type == "video", "Vertical 9:16", "Publicación 4:5"),
-                    size="1",
-                    color=T.TEXT_MUTED,
+                rx.cond(
+                    (item.media_type == "video") | (item.format_label != ""),
+                    rx.text(
+                        rx.cond(item.media_type == "video", "Vertical 9:16", item.format_label),
+                        size="1",
+                        color=T.TEXT_MUTED,
+                    ),
                 ),
                 spacing="0",
                 min_width="0",
