@@ -101,6 +101,9 @@ def test_the_newest_round_and_the_marked_ones_of_before() -> None:
 )
 def test_a_short_round_says_so(count: int, note: str) -> None:
     shown = _screen(_options(_proposals(count)))
+    state = StyleChoiceState()
+    state._show(shown)
+    assert state.only_one == (count == 1)
     assert len(shown.options) == count and shown.count_note == note
 
 
@@ -205,6 +208,7 @@ class _World:
         self.unreadable = False
         self.on_call: Any = None
         self.query: dict[str, str] = {}
+        self.needs = vm.Needs()
         self.auth = AuthState()
         self.auth.session_tenant_id = str(_TENANT)
         self.auth._auth_user_id = _LOGIN
@@ -216,14 +220,25 @@ class _World:
         monkeypatch.setattr(StyleChoiceState, "get_state", get_state)
         monkeypatch.setattr(StyleChoiceState, "_query", lambda _self: self.query)
         monkeypatch.setattr(state_module, "PICTURE_WAITS_S", (0, 0, 0))
-        for name in ("load_screen", "choose", "ask_round", "set_favorite", "fresh_link"):
+        for name in (
+            "load_screen",
+            "choose",
+            "ask_round",
+            "set_favorite",
+            "fresh_link",
+            "read_needs",
+        ):
             monkeypatch.setattr(provider, name, getattr(self, name))
 
     @property
     def ids(self) -> list[str]:
         return [str(p.version_id) for p in self.options.proposals]
 
-    def load_screen(self, tenant_id: UUID) -> vm.Screen:
+    def read_needs(self, tenant_id: UUID, *, renew: bool = False) -> vm.Needs:
+        assert tenant_id == _TENANT
+        return self.needs
+
+    def load_screen(self, tenant_id: UUID, *, card: bool = False) -> vm.Screen:
         assert tenant_id == _TENANT
         self.reads += 1
         if self.unreadable:
@@ -238,7 +253,8 @@ class _World:
         )
         if self.on_read is not None:
             self.on_read()
-        return shown
+        asks = shown.kind == vm.NO_LOGO or shown.kind in vm.ASKS_PHOTO
+        return replace(shown, needs=self.needs) if asks and not card else shown
 
     def fresh_link(self, tenant_id: UUID, version_id: UUID, piece: str) -> str:
         assert tenant_id == _TENANT
@@ -264,8 +280,15 @@ class _World:
         if self.failure is not None:
             raise self.failure
 
-    def ask_round(self, tenant_id: UUID, *, seen: str, auth_user_id: str) -> None:
-        self._called("ask", seen, auth_user_id)
+    def ask_round(
+        self,
+        tenant_id: UUID,
+        *,
+        seen: str,
+        auth_user_id: str,
+        photo: tuple[str, str] | None = None,
+    ) -> None:
+        self._called("ask", seen, auth_user_id, *([photo] if photo else []))
         if seen != str(self.options.newest or ""):
             raise rounds.RoundsMoved()
         if self.failure is None or self.commits_before_failing:
@@ -331,7 +354,7 @@ async def test_a_brand_with_its_own_style_is_offered_nothing(world: _World) -> N
     ("options", "missing", "text", "button", "soft"),
     [
         (_options(), ("logo", "photo"), "falta tu logo.", "Subir logo", False),
-        (_options(), ("photo",), "Solo falta una foto", "Ver qué falta", False),
+        (_options(), ("photo",), "Solo falta una foto", "Elegir foto", False),
         (_options(preparing=_round("running")), (), "Estamos preparando", "Ver", True),
         (_options(_proposals()), (), "Tus opciones están listas.", "Ver mis opciones", False),
         # ready ones win over another round being prepared
@@ -512,8 +535,9 @@ async def test_another_tab_that_chose_first_is_not_replaced_without_asking(world
     world.active = world.ids[0]  # the other tab
     await world.run("save_choice")
     assert world.active == world.ids[0] and world.state.change_open and not world.state.done
+    assert world.state.change_note == "Ya se eligió otro estilo desde otra pantalla."
     await world.run("save_choice")  # «Cambiar a este estilo»
-    assert world.active == world.ids[1] and world.state.done
+    assert world.active == world.ids[1] and world.state.done and world.state.change_note == ""
 
 
 async def test_a_logout_while_it_is_saved_leaves_nothing(world: _World) -> None:
@@ -596,13 +620,12 @@ async def test_a_request_that_fails_can_be_repeated(world: _World) -> None:
     assert world.state.preparing and world.state.notice == ""
 
 
-async def test_the_first_round_can_be_asked_for_here(monkeypatch: pytest.MonkeyPatch) -> None:
-    world = _World(monkeypatch, _options())
+async def test_a_round_that_failed_can_be_asked_for_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _World(monkeypatch, _options(failed=_round("failed", reason=rounds.PROBLEM_OTHER)))
     await world.run("load")
-    assert world.state.kind == vm.START
     world.failure = rounds.MissingMinimum(("photo",))
-    await world.ask()
-    assert world.state.kind == vm.NO_PHOTO
+    await world.ask()  # its photo is not in the catalogue any more: the page asks for one
+    assert (world.state.kind, world.state.photo_step) == (vm.NO_PHOTO, vm.STEP_PICK)
     world.failure = None
     await world.run("load")
     events = await world.ask()
@@ -735,7 +758,8 @@ async def test_the_picture_of_the_chosen_style_gets_a_new_link(world: _World) ->
 async def test_a_tab_left_open_asks_for_nothing_and_shows_what_there_is(
     monkeypatch: pytest.MonkeyPatch, proposals: tuple[Any, ...]
 ) -> None:
-    world = _World(monkeypatch, _options(proposals))
+    failed = None if proposals else _round("failed", reason=rounds.PROBLEM_OTHER)
+    world = _World(monkeypatch, _options(proposals, failed=failed))
     await world.run("load")
     world.do("open_ask")
     world.options = _options((*_proposals(), *proposals))  # another tab's round, finished
@@ -902,8 +926,9 @@ def test_the_page_is_wired_to_its_events() -> None:
 
 def test_asking_for_a_round_carries_what_the_page_shows() -> None:
     page = str(style_choice_index())
-    asked = page.split("style_choice_state.ask_round")[1:]
-    assert len(asked) >= 5 and all("seen_rx_state_" in one[:200] for one in asked)
+    for name in ("ask_round", "confirm_photo", "prepare_with_product"):
+        asked = page.split(f"style_choice_state.{name}")[1:]
+        assert asked and all("seen_rx_state_" in one[:600] for one in asked)
 
 
 def test_without_options_the_help_never_says_more() -> None:

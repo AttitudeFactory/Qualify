@@ -16,8 +16,9 @@ from qualify_api.creative.brand_style_rounds import (
     StyleOptions,
     StyleProposal,
 )
-from qualify_api.creative.brand_style_samples import MISSING_LOGO, MISSING_PHOTO
+from qualify_api.creative.brand_style_samples import MIN_PHOTO_SIDE, MISSING_LOGO, MISSING_PHOTO
 
+from .catalog_cutout_vm import CUTOUT_LABEL, ORIGINAL_LABEL
 from .catalog_vm import (
     BRAND_KIT_PATH,
     BRAND_SECTION_PARAM,
@@ -28,12 +29,16 @@ from .catalog_vm import (
     return_path_from_query,
 )
 from .nav_url import with_query
+from .photo_upload_vm import TOO_MANY_TEXT
+from .ui.steps_vm import STEP_PARAM, step_position, visible_steps
 
 ROUTE: Final = BRAND_STYLE_PATH
 BRAND_ROUTE: Final = BRAND_KIT_PATH
 HOME_ROUTE: Final = "/"
 GALLERY_ROUTE: Final = "/catalog"
 STYLE_PARAM: Final = "estilo"
+#: What `CatalogService.add_media` makes of every photo (`export_for_instagram`).
+CATALOG_WIDTH: Final = 1080
 
 # --- what the page is showing (`Screen.kind`) ------------------------------------------------
 OWN: Final = "own"
@@ -49,7 +54,18 @@ FAILED_PHOTO: Final = "failed_photo"
 #: trying again does not help: somebody has to look
 PAUSED: Final = "paused"
 #: The states whose button asks for a round.
-CAN_ASK: Final = frozenset({START, FAILED, FAILED_LOGO, FAILED_PHOTO})
+CAN_ASK: Final = frozenset({FAILED, FAILED_LOGO})
+#: The states that ask for the photo of a product, step by step.
+ASKS_PHOTO: Final = frozenset({NO_PHOTO, START, FAILED_PHOTO})
+
+# --- the steps that ask for what is missing (`photo_step`) -----------------------------------
+STEP_LOGO: Final = "logo"
+#: a photo of the catalogue: is it good?
+STEP_CHECK: Final = "check"
+#: the drop zone, then the photo that was picked
+STEP_PICK: Final = "pick"
+STEP_PICKED: Final = "picked"
+STEP_PRODUCT: Final = "product"
 
 # --- what follows the options (`Screen.footer`) ----------------------------------------------
 MORE: Final = "more"
@@ -67,6 +83,9 @@ TITLE: Final = "¿Cómo se vería tu marca?"
 SUBTITLE: Final = (
     "Preparamos estas opciones con tu logo, tus colores y tus fotos. Toca una para verla en grande."
 )
+SUBTITLE_ONE: Final = (
+    "Preparamos esta opción con tu logo, tus colores y tus fotos. Tócala para verla en grande."
+)
 LOAD_FAILED: Final = "No pudimos cargar tus opciones. Inténtalo de nuevo."
 
 WAIT_TITLE: Final = "Estamos preparando tus opciones"
@@ -83,7 +102,8 @@ LIKED_TITLE: Final = "Las que te gustaron"
 LIKE: Final = "Me gusta"
 LIKE_FAILED: Final = "No pudimos guardar tu «Me gusta». Inténtalo de nuevo."
 MORE_TITLE: Final = "¿Ninguna te convence?"
-MORE_LABEL: Final = "Ver otras opciones"
+MORE_TITLE_ONE: Final = "¿No te convence?"
+MORE_LABEL: Final = "Preparar otras opciones"
 NONE_LEFT_TEXT: Final = (
     "Ya viste todas las opciones. Elige la que más se acerque: puedes cambiarla cuando quieras."
 )
@@ -106,16 +126,54 @@ FIRST_NOT_ASKED: Final = "No pudimos preparar tus opciones. Inténtalo de nuevo.
 LOGO_TITLE: Final = "Falta tu logo"
 LOGO_TEXT: Final = "Sube tu logo y te mostramos cómo se vería tu marca."
 UPLOAD_LOGO: Final = "Subir logo"
-#: PR 2 asks for the photo right here; until then the round only uses reviewed ones.
-PHOTO_TITLE: Final = "Solo falta la foto de un producto"
-PHOTO_TEXT: Final = (
-    "Sube a tu Galería la foto de un producto y revisa cómo queda sin fondo. "
-    "Después vuelve a Tu marca para ver tus opciones."
+PHOTO_MISSING: Final = "Solo falta la foto de un producto."
+CHOOSE_PHOTO: Final = "Elegir foto"
+
+CHECK_TITLE: Final = "¿Se ve bien tu producto?"
+CHECK_TEXT: Final = "La usaremos para mostrarte cómo se vería tu marca."
+CHECKS: Final = ("Se ve completo y con luz", "Sin letras encima", "Sin otras personas")
+OTHER_PHOTO: Final = "Usar otra foto"
+YES_PREPARE: Final = "Sí, preparar mis opciones"
+#: The two pictures of a photo with its approved cutout: a round draws with both.
+CUT_LABEL: Final = CUTOUT_LABEL
+WHOLE_LABEL: Final = ORIGINAL_LABEL
+
+PICK_TITLE: Final = "Muéstranos un producto"
+PICK_TEXT: Final = "Elige el que más vendes."
+PICK_ZONE: Final = "Toca para tomar una foto o elegirla de tu galería"
+PICK_TIPS_TITLE: Final = "Sale mejor si:"
+PICK_TIPS: Final = (
+    "se ve un solo producto",
+    "está cerca y con luz",
+    "no tiene letras encima",
+    "no salen otras personas",
 )
-GO_TO_GALLERY: Final = "Ir a Galería"
-START_TITLE: Final = "Ya tenemos lo que hace falta"
-START_TEXT: Final = "Tarda unos dos minutos y no usa tus creaciones."
+USE_PHOTO: Final = "Usar esta foto"
+PICK_AGAIN: Final = "Elegir otra"
+PICKED_ALT: Final = "Tu foto"
+
+PRODUCT_TITLE: Final = "¿Qué producto es?"
+PRODUCT_CHOICE: Final = "Elige uno de tus productos"
+NEW_PRODUCT: Final = "Producto nuevo"
+#: `NEW_PRODUCT` in the list: no product has it as its id
+NEW: Final = "new"
+NAME_LABEL: Final = "Nombre"
+NAME_EXAMPLE: Final = "Ej.: Shawarma mixto"
+PRICE_LABEL: Final = "Precio (opcional)"
+PRICE_HINT: Final = "Si lo escribes, sale en la muestra."
+GALLERY_NOTE: Final = "La foto queda en tu Galería."
+WHATSAPP_NOTE: Final = "También aparecerá en tu menú de WhatsApp."
 PREPARE: Final = "Preparar mis opciones"
+NAME_MISSING: Final = "El producto necesita un nombre."
+PRODUCT_GONE: Final = "Ese producto ya no está en tus productos. Elige otro."
+
+PHOTO_SMALL: Final = (
+    "Esta foto es muy pequeña y tu producto saldría borroso. Elige la original o toma una nueva."
+)
+PHOTO_UNREADABLE: Final = "No pudimos abrir esta foto. Prueba con otra."
+PHOTO_HEAVY: Final = "Esta foto pesa demasiado. Toma una nueva desde aquí."
+PHOTO_IS_VIDEO: Final = "Eso es un video. Elige una foto."
+PHOTO_NOT_SENT: Final = "No pudimos subir tu foto. Revisa tu conexión e inténtalo de nuevo."
 
 OWN_TITLE: Final = "Tu marca ya tiene su estilo"
 OWN_TEXT: Final = "Tus imágenes nuevas salen con él. No tienes que hacer nada."
@@ -132,6 +190,7 @@ ASSET_GONE: Final = "Este estilo usa una imagen que ya quitaste. Elige otro."
 CHOOSE_FAILED: Final = "No pudimos guardar tu elección. Inténtalo de nuevo."
 
 CANCEL: Final = "Cancelar"
+CHOSEN_ELSEWHERE: Final = "Ya se eligió otro estilo desde otra pantalla."
 CHANGE_TITLE: Final = "¿Cambiar a este estilo?"
 CHANGE_START: Final = "Tus imágenes nuevas saldrán con «"
 CHANGE_END: Final = (
@@ -157,7 +216,7 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
     NO_LOGO: ("Para mostrarte cómo se vería tu marca, falta tu logo.", UPLOAD_LOGO, False),
     NO_PHOTO: (
         "Solo falta una foto de un producto para mostrarte cómo se vería tu marca.",
-        "Ver qué falta",
+        CHOOSE_PHOTO,
         False,
     ),
     START: ("Mira cómo se vería tu marca antes de crear.", "Ver", True),
@@ -203,6 +262,35 @@ class OptionRow:
 
 
 @dataclass(frozen=True)
+class ProductChoice:
+    id: str = ""
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class CatalogPhoto:
+    """The photo of the catalogue the owner is asked about, as a round would use it."""
+
+    media_id: str = ""
+    name: str = ""
+    #: its address, and the one of its approved cutout with its id ("": it has none)
+    url: str = ""
+    cut_url: str = ""
+    cut_id: str = ""
+
+
+@dataclass(frozen=True)
+class Needs:
+    """What the steps that ask for the photo show."""
+
+    photo: CatalogPhoto = CatalogPhoto()
+    products: list[ProductChoice] = field(default_factory=list)
+    #: a new product also shows in the menu of the business's number
+    whatsapp: bool = False
+    currency: str = ""
+
+
+@dataclass(frozen=True)
 class Screen:
     kind: str
     #: the newest round, then the ones the owner marked in earlier rounds
@@ -221,6 +309,8 @@ class Screen:
     left_note: str = ""
     #: the brand's newest round when this was read, or "" before the first
     seen: str = ""
+    #: read for the page only, and only when it asks for what is missing
+    needs: Needs | None = None
 
 
 def count_note(shown: int) -> str:
@@ -341,6 +431,55 @@ def relinked(row: OptionRow, links: Mapping[str, str]) -> OptionRow:
     return replace(row, **{name: newest(getattr(row, name)) for name in SAMPLES})
 
 
+# --- asking for the photo --------------------------------------------------------------------
+
+_VIDEO_SUFFIXES: Final = (".mp4", ".mov", ".m4v", ".webm", ".avi", ".3gp", ".mkv")
+
+
+def is_video(name: str, content_type: str = "") -> bool:
+    return content_type.startswith("video/") or name.lower().endswith(_VIDEO_SUFFIXES)
+
+
+def large_enough(width: int, height: int) -> bool:
+    """Whether a round takes this photo: as it is, and as the catalogue keeps it (it stores
+    every photo `CATALOG_WIDTH` wide, so a very wide one ends up low)."""
+    if width <= 0 or height <= 0:
+        return False
+    kept = round(height * CATALOG_WIDTH / width)
+    return min(width, height, kept) >= MIN_PHOTO_SIDE
+
+
+def refused_file(rejected: Iterable[object] | None) -> str:
+    """What react-dropzone refused, in the owner's words."""
+    for row in rejected or ():
+        if not isinstance(row, Mapping):
+            continue
+        codes = {str(e.get("code")) for e in row.get("errors") or () if isinstance(e, Mapping)}
+        file = row.get("file")
+        file = file if isinstance(file, Mapping) else {}
+        name = str(file.get("name") or file.get("path") or "")
+        if "too-many-files" in codes:
+            return TOO_MANY_TEXT
+        if is_video(name, str(file.get("type") or "")):
+            return PHOTO_IS_VIDEO
+        if "file-too-large" in codes:
+            return PHOTO_HEAVY
+    return PHOTO_UNREADABLE
+
+
+def step_count(step: str, *, had_no_logo: bool, has_photo: bool) -> tuple[int, int]:
+    """«Paso N de M», with the steps this owner really has: the logo when it was missing, the
+    photo, and the product unless the photo is already one of the catalogue."""
+    photo = STEP_PICK if step in (STEP_PICKED, STEP_PRODUCT) else step
+    if step == STEP_LOGO:
+        photo = STEP_CHECK if has_photo else STEP_PICK
+    skipped = set() if had_no_logo or step == STEP_LOGO else {STEP_LOGO}
+    if photo == STEP_CHECK:
+        skipped.add(STEP_PRODUCT)
+    current = STEP_PICK if step == STEP_PICKED else step
+    return step_position(current, visible_steps((STEP_LOGO, photo, STEP_PRODUCT), skipped))
+
+
 # --- addresses -------------------------------------------------------------------------------
 
 
@@ -396,6 +535,49 @@ def move_script(version_id: UUID) -> str:
         " window.history.replaceState(window.history.state, '', u.pathname + u.search); })()"
     )
 
+
+def step_param(params: Mapping[str, object]) -> int:
+    """`?paso=`, or 0 without one."""
+    value = params.get(STEP_PARAM, "")
+    return int(value) if isinstance(value, str) and value.isdecimal() and len(value) < 3 else 0
+
+
+def _step_url(number: int) -> str:
+    change = f"set('{STEP_PARAM}', '{number}')" if number else f"delete('{STEP_PARAM}')"
+    return f"const u = new URL(window.location.href); u.searchParams.{change};"
+
+
+def step_push_script(number: int) -> str:
+    """One step further: a history entry of its own, that knows how many are below it."""
+    return (
+        f"(() => {{ {_step_url(number)} const s = window.history.state || {{}};"
+        " window.history.pushState({...s, qStyleStep: (s.qStyleStep || 0) + 1}, '',"
+        " u.pathname + u.search); return 'ok'; })()"
+    )
+
+
+def step_set_script(number: int) -> str:
+    """The address says the step on screen (0: none); the history stays as it is."""
+    return (
+        f"(() => {{ {_step_url(number)}"
+        " window.history.replaceState(window.history.state, '', u.pathname + u.search);"
+        " return 'ok'; })()"
+    )
+
+
+def step_back_script(number: int) -> str:
+    """«Atrás»: through the entry of that step when it is ours; `number` otherwise."""
+    return (
+        "(() => { if (window.history.state?.qStyleStep) { window.history.back(); return 'ok'; }"
+        f" return {step_set_script(number)}; }})()"
+    )
+
+
+#: The steps are over: their entries leave the way back.
+STEPS_DONE_SCRIPT: Final = (
+    "(() => { const n = window.history.state?.qStyleStep || 0;"
+    f" if (n) {{ window.history.go(-n); return; }} {step_set_script(0)}; }})()"
+)
 
 #: Closing takes the option's own step out of the history; one opened by its address (no step
 #: of ours) only loses the parameter.

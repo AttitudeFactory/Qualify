@@ -467,6 +467,26 @@ def test_a_photo_that_is_not_an_active_product_of_the_business_is_refused(world:
     assert not world.repo.rounds
 
 
+def test_a_photo_whose_cutout_is_not_the_one_the_owner_saw_is_refused(world: World) -> None:
+    one = world.material.photos[0]
+    now = one.cut.cutout_id if one.cut else ""
+
+    def tap(key: str, saw: str) -> br.StyleRound:
+        return world.service.request_more(
+            TENANT,
+            BRAND,
+            request_key=key,
+            user_id=USER,
+            photo_ids=[UUID(one.media_id)],
+            shown_cuts=[saw],
+        )
+
+    with pytest.raises(br.PhotoChanged):
+        tap("a", "another one")
+    assert world.repo.rounds == {} and world.repo.jobs == []
+    assert tap("b", now).inputs.confirmed == [one.media_id]
+
+
 def test_more_options_keep_the_photos_somebody_looked_at(world: World) -> None:
     cake = world.material.photos[1]
     world.ask("a", cake)

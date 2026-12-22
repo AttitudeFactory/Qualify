@@ -167,6 +167,13 @@ class PhotoRefused(StyleRoundError):
         super().__init__()
 
 
+class PhotoChanged(StyleRoundError):
+    """The owner confirmed a photo as it was shown, and its approved cutout is another one now
+    (or there is none any more); nothing was spent."""
+
+    message = "Esta foto cambió. Mírala de nuevo antes de seguir."
+
+
 class NoRoundsLeft(StyleRoundError):
     message = "Ya viste todas las propuestas disponibles. Elige la que más te guste."
 
@@ -404,6 +411,7 @@ class BrandStyleRounds:
         request_key: str,
         user_id: UUID | None,
         photo_ids: Sequence[UUID] = (),
+        shown_cuts: Sequence[str] | None = None,
         seen: str | None = None,
     ) -> StyleRound:
         """A round the owner asked for. `photo_ids`: the photos the owner confirmed, the main
@@ -412,10 +420,12 @@ class BrandStyleRounds:
         owner has to choose (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
         a round is being prepared, returns the round there is, with the photos it was asked with;
         if that one is automatic and still queued, it stops waiting behind the other automatic ones.
+        `shown_cuts`: for each of `photo_ids`, the approved cutout the owner saw (its id, "" for
+        none); if the round would use another one, `PhotoChanged`. None: not compared.
         `seen`: the `StyleOptions.newest` of the screen that was tapped ("" when it had none); with
         a newer one finished since, `RoundsMoved`, decided under the same lock that opens the round.
-        None: not compared. Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `NoRoundsLeft`,
-        `RoundsPaused`, `RoundsMoved`."""
+        None: not compared. Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `PhotoChanged`,
+        `NoRoundsLeft`, `RoundsPaused`, `RoundsMoved`."""
         self._require_on(tenant_id)
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
@@ -429,6 +439,8 @@ class BrandStyleRounds:
         material = self._read(tenant_id, brand_id)
         confirmed = tuple(photo_ids) or tuple(samples.still_usable(material, earlier))
         inputs = _inputs(material, automatic=False, confirmed=confirmed)
+        if shown_cuts is not None:
+            _require_shown(material, photo_ids, shown_cuts)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _already_for_owner(tx, request_key)
             if current is not None:
@@ -535,6 +547,12 @@ def _inputs(
         raise MissingMinimum(exc.missing, choose_photo=bool(material.photos)) from exc
     except samples.PhotoNotUsable as exc:
         raise PhotoRefused(gone=exc.gone) from exc
+
+
+def _require_shown(material: Material, photo_ids: Sequence[UUID], cuts: Sequence[str]) -> None:
+    now = {p.media_id: p.cut.cutout_id if p.cut else "" for p in material.photos}
+    if any(now.get(str(i)) != cut for i, cut in zip(photo_ids, cuts, strict=True)):
+        raise PhotoChanged()
 
 
 def _confirmed_before(rounds: Sequence[StyleRound]) -> list[str]:

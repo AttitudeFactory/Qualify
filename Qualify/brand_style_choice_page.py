@@ -11,7 +11,9 @@ import reflex as rx
 from . import brand_style_choice_vm as vm
 from .brand_style_choice_state import CHOOSE_ID, FOCUS_NODE_ID, FOCUS_SCRIPT, MORE_ID, OPTION_ID
 from .brand_style_choice_state import StyleChoiceState as S
+from .brand_style_photo_state import UPLOAD_ID
 from .clip_wait_ui import _SR_ONLY
+from .photo_upload_vm import CUT_CONNECTION_HINT, PHOTO_ACCEPT
 from .r2_media import BACKEND_BASE
 from .ui import (
     app_shell,
@@ -19,17 +21,24 @@ from .ui import (
     callout,
     card_grid,
     drawer,
+    dropzone,
     empty_state,
+    form_field,
+    loading_spinner,
     media_thumb,
     page_body,
     page_header,
     progress_panel,
     retry_callout,
     skeleton_grid,
+    step_foot,
+    step_frame,
+    step_head,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.route_history import route_history
+from .upload_images import PHOTO_MAX_BYTES
 
 _POST = "4 / 5"
 _STORY = "9 / 16"
@@ -190,7 +199,7 @@ def _extra_failed() -> rx.Component:
         rx.match(
             S.extra,
             (vm.FAILED_LOGO, _link(vm.UPLOAD_LOGO, S.logo_href, soft=True)),
-            (vm.FAILED_PHOTO, _link(vm.GO_TO_GALLERY, vm.GALLERY_ROUTE, soft=True)),
+            (vm.FAILED_PHOTO, _button(vm.CHOOSE_PHOTO, S.ask_photo, soft=True)),
             rx.fragment(),
         ),
         spacing="3",
@@ -205,7 +214,9 @@ def _footer() -> rx.Component:
         (
             vm.MORE,
             rx.vstack(
-                rx.heading(vm.MORE_TITLE, size="3", as_="h2"),
+                rx.heading(
+                    rx.cond(S.only_one, vm.MORE_TITLE_ONE, vm.MORE_TITLE), size="3", as_="h2"
+                ),
                 _button(vm.MORE_LABEL, S.open_ask, soft=True, id=MORE_ID),
                 rx.text(S.left_note, size="2", color=T.TEXT_STRONG),
                 spacing="2",
@@ -236,7 +247,7 @@ def _footer() -> rx.Component:
 
 def _options() -> rx.Component:
     return rx.vstack(
-        rx.text(vm.SUBTITLE, size="2", color=T.TEXT_STRONG),
+        rx.text(rx.cond(S.only_one, vm.SUBTITLE_ONE, vm.SUBTITLE), size="2", color=T.TEXT_STRONG),
         rx.cond(S.preparing, _wait_line()),
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
@@ -376,7 +387,10 @@ def _dialog(
 def _change_dialog() -> rx.Component:
     return _dialog(
         vm.CHANGE_TITLE,
-        vm.CHANGE_START + S.opened.name + vm.CHANGE_END,
+        rx.cond(S.change_note != "", S.change_note + " ", "")
+        + vm.CHANGE_START
+        + S.opened.name
+        + vm.CHANGE_END,
         vm.CHANGE,
         S.save_choice,
         open=S.change_open,
@@ -471,25 +485,6 @@ def _content() -> rx.Component:
         (vm.PREPARING, _waiting()),
         (vm.OWN, _own()),
         (
-            vm.NO_LOGO,
-            empty_state(
-                "image-up", vm.LOGO_TITLE, vm.LOGO_TEXT, _link(vm.UPLOAD_LOGO, S.logo_href)
-            ),
-        ),
-        (
-            vm.NO_PHOTO,
-            empty_state(
-                "camera",
-                vm.PHOTO_TITLE,
-                vm.PHOTO_TEXT,
-                _link(vm.GO_TO_GALLERY, vm.GALLERY_ROUTE),
-            ),
-        ),
-        (
-            vm.START,
-            empty_state("sparkles", vm.START_TITLE, vm.START_TEXT, _ask_button(vm.PREPARE)),
-        ),
-        (
             vm.FAILED,
             empty_state("triangle-alert", vm.FAILED_TITLE, vm.FAILED_TEXT, _ask_button(vm.RETRY)),
         ),
@@ -503,17 +498,6 @@ def _content() -> rx.Component:
             ),
         ),
         (
-            vm.FAILED_PHOTO,
-            empty_state(
-                "triangle-alert",
-                vm.FAILED_TITLE,
-                S.photo_note,
-                _actions(
-                    _link(vm.GO_TO_GALLERY, vm.GALLERY_ROUTE), _ask_button(vm.RETRY, soft=True)
-                ),
-            ),
-        ),
-        (
             vm.PAUSED,
             empty_state("life-buoy", vm.FAILED_TITLE, vm.NONE_HELP_TEXT, _help(vm.HELP_NONE_READY)),
         ),
@@ -521,8 +505,317 @@ def _content() -> rx.Component:
     )
 
 
+# --- asking for what is missing (`StylePhotoSteps`) ------------------------------------------
+
+_PRODUCT_ID, _NAME_ID, _PRICE_ID = "estilo-producto", "estilo-nombre", "estilo-precio"
+
+
+def _line(text: str | rx.Var, **props: Any) -> rx.Component:
+    return rx.text(text, size="3", color=T.TEXT_STRONG, **props)
+
+
+def _list(items: tuple[str, ...], icon: str | None) -> rx.Component:
+    """The checks of the photo («✓») or the advice before taking it («•»)."""
+    return rx.el.ul(
+        *(
+            rx.el.li(
+                rx.icon(icon, size=T.ICON_SM, flex_shrink="0", aria_hidden="true")
+                if icon
+                else rx.text("•", as_="span", aria_hidden="true"),
+                rx.text(one, as_="span", size="3"),
+                display="flex",
+                align_items="center",
+                gap="0.5rem",
+                color=T.TEXT_STRONG,
+            )
+            for one in items
+        ),
+        list_style="none",
+        padding="0",
+        margin="0",
+        display="grid",
+        gap="0.375rem",
+    )
+
+
+def _whole(src: rx.Var, key: rx.Var[str], alt: str | rx.Var[str]) -> rx.Component:
+    """A photo, never cropped: what is outside the frame is what the owner has to see."""
+    return media_thumb(
+        src,
+        has=key != "",
+        width="100%",
+        height="min(45vh, 24rem)",
+        fit="contain",
+        alt=alt,
+        on_load=S.photo_loaded(key),
+        on_error=S.photo_failed(key),
+    )
+
+
+def _catalog_picture() -> rx.Component:
+    """The photo as a round would use it: with an approved cutout, a round draws with that one
+    and with the whole photo, so both are looked at."""
+    photo = S.photo
+    whole = _whole(BACKEND_BASE + photo.url, photo.url, photo.name)
+
+    def labelled(label: str, picture: rx.Component) -> rx.Component:
+        return rx.vstack(
+            rx.text(label, size="2", weight="medium", color=T.TEXT_STRONG),
+            picture,
+            spacing="2",
+            width="100%",
+            min_width="0",
+        )
+
+    return rx.cond(
+        photo.cut_url != "",
+        rx.grid(
+            labelled(
+                vm.CUT_LABEL,
+                _whole(
+                    BACKEND_BASE + photo.cut_url, photo.cut_url, f"{vm.CUT_LABEL}: {photo.name}"
+                ),
+            ),
+            labelled(vm.WHOLE_LABEL, whole),
+            columns="2",
+            gap="0.75rem",
+            width="100%",
+        ),
+        whole,
+    )
+
+
+def _step_note(text: rx.Var[str], tone: str = "warn") -> rx.Component:
+    return rx.box(rx.cond(text != "", callout(text, tone)), role="alert", width="100%")
+
+
+def _check_body(picture: rx.Component, under: rx.Component, again: str) -> rx.Component:
+    return rx.vstack(
+        _line(vm.CHECK_TEXT),
+        _step_note(S.photo_error),
+        rx.box(picture, width="100%", max_width="32rem"),
+        under,
+        _list(vm.CHECKS, "check"),
+        rx.button(
+            again,
+            on_click=S.other_photo,
+            disabled=S.busy,
+            type="button",
+            variant="soft",
+            width=rx.breakpoints(initial="100%", sm="auto"),
+            **_BIG,
+        ),
+        spacing="4",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _pick_body() -> rx.Component:
+    return rx.vstack(
+        _line(vm.PICK_TEXT),
+        _step_note(rx.cond(S.photo_error != "", S.photo_error, S.photo_note)),
+        dropzone(
+            rx.cond(
+                S.uploading,
+                rx.box(loading_spinner("md"), aria_hidden="true"),
+                rx.icon("camera", size=T.ICON_LG, aria_hidden="true"),
+            ),
+            rx.text(vm.PICK_ZONE, size="3", weight="medium", text_align="center"),
+            # always there: a live region only reads what changes inside it
+            rx.box(
+                rx.cond(
+                    S.uploading,
+                    rx.vstack(
+                        rx.text(S.upload_text, size="2", text_align="center"),
+                        rx.text(CUT_CONNECTION_HINT, size="2", text_align="center"),
+                        align="center",
+                        spacing="1",
+                    ),
+                ),
+                role="status",
+                aria_live="polite",
+            ),
+            upload_id=UPLOAD_ID,
+            accept=PHOTO_ACCEPT,
+            max_files=1,
+            max_size=PHOTO_MAX_BYTES,
+            on_drop=[
+                S.begin_upload,
+                S.take_photo(
+                    rx.upload_files(upload_id=UPLOAD_ID, on_upload_progress=S.upload_progress)
+                ),
+            ],
+            on_drop_rejected=S.photo_refused,
+            width="100%",
+            max_width="32rem",
+            color=T.TEXT_STRONG,
+        ),
+        rx.text(vm.PICK_TIPS_TITLE, size="3", weight="medium", color=T.TEXT_STRONG),
+        _list(vm.PICK_TIPS, None),
+        spacing="4",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _product_body() -> rx.Component:
+    def text_input(*slots: rx.Component, **props: Any) -> rx.Component:
+        return rx.input(*slots, size="3", min_height=T.TAP, width="100%", disabled=S.busy, **props)
+
+    price = text_input(
+        rx.input.slot(rx.text(S.currency, size="2"), side="right"),  # what the number is in
+        value=S.new_price,
+        on_change=S.set_new_price,
+        input_mode="decimal",
+        id=_PRICE_ID,
+    )
+    return rx.vstack(
+        _step_note(S.form_error),
+        rx.cond(
+            S.products.length() > 0,
+            rx.select.root(
+                rx.select.trigger(
+                    placeholder=vm.PRODUCT_CHOICE,
+                    aria_label=vm.PRODUCT_CHOICE,
+                    id=_PRODUCT_ID,
+                    min_height=T.TAP,
+                    width="100%",
+                ),
+                rx.select.content(
+                    rx.select.item(vm.NEW_PRODUCT, value=vm.NEW),
+                    rx.foreach(S.products, lambda one: rx.select.item(one.name, value=one.id)),
+                ),
+                value=S.product_choice,
+                on_change=S.set_product_choice,
+                disabled=S.busy,
+                size="3",
+            ),
+        ),
+        rx.cond(
+            S.is_new_product,
+            rx.vstack(
+                form_field(
+                    vm.NAME_LABEL,
+                    text_input(
+                        value=S.new_name,
+                        on_change=S.set_new_name,
+                        placeholder=vm.NAME_EXAMPLE,
+                        id=_NAME_ID,
+                    ),
+                    error=S.name_error,
+                    html_for=_NAME_ID,
+                ),
+                form_field(
+                    vm.PRICE_LABEL,
+                    price,
+                    vm.PRICE_HINT,
+                    error=S.price_error,
+                    html_for=_PRICE_ID,
+                ),
+                spacing="4",
+                width="100%",
+            ),
+        ),
+        rx.text(
+            rx.cond(
+                S.is_new_product & S.whatsapp,
+                f"{vm.GALLERY_NOTE} {vm.WHATSAPP_NOTE}",
+                vm.GALLERY_NOTE,
+            ),
+            size="2",
+            color=T.TEXT_STRONG,
+        ),
+        spacing="4",
+        width="100%",
+        max_width="32rem",
+        align_items="start",
+    )
+
+
+def _steps() -> rx.Component:
+    """One question at a time, in the app's step frame."""
+    later = rx.redirect(vm.HOME_ROUTE)
+
+    def foot(label: str | None, on_primary: Any = None, **props: Any) -> rx.Component:
+        return step_foot(label, step=S.step_no, on_primary=on_primary, on_later=later, **props)
+
+    return step_frame(
+        _step_note(S.notice, "error"),
+        rx.match(
+            S.photo_step,
+            (vm.STEP_LOGO, _line(vm.LOGO_TEXT)),
+            (
+                vm.STEP_CHECK,
+                _check_body(
+                    _catalog_picture(),
+                    _line(S.photo.name, weight="medium", overflow_wrap="anywhere"),
+                    vm.OTHER_PHOTO,
+                ),
+            ),
+            (vm.STEP_PICK, _pick_body()),
+            (
+                vm.STEP_PICKED,
+                _check_body(
+                    _whole(rx.get_upload_url(S.draft), S.draft, vm.PICKED_ALT),
+                    rx.fragment(),
+                    vm.PICK_AGAIN,
+                ),
+            ),
+            (vm.STEP_PRODUCT, _product_body()),
+            rx.fragment(),
+        ),
+        head=step_head(
+            rx.match(
+                S.photo_step,
+                (vm.STEP_LOGO, vm.LOGO_TITLE),
+                (vm.STEP_PICK, vm.PICK_TITLE),
+                (vm.STEP_PRODUCT, vm.PRODUCT_TITLE),
+                vm.CHECK_TITLE,
+            ),
+            step=S.step_no,
+            total=S.step_total,
+            back_label=S.back_label,
+            back_href=S.back_href,
+            show_progress=S.step_total > 1,
+        ),
+        foot=rx.match(
+            S.photo_step,
+            (vm.STEP_LOGO, foot(vm.UPLOAD_LOGO, rx.redirect(S.logo_href))),
+            (
+                vm.STEP_CHECK,
+                foot(
+                    vm.YES_PREPARE,
+                    S.confirm_photo(S.photo.media_id, S.photo.cut_id, S.seen),
+                    primary_disabled=~S.photo_ready,
+                    primary_loading=S.busy,
+                ),
+            ),
+            (vm.STEP_PICKED, foot(vm.USE_PHOTO, S.use_photo, primary_disabled=~S.photo_ready)),
+            (
+                vm.STEP_PRODUCT,
+                foot(
+                    vm.PREPARE,
+                    S.prepare_with_product(S.seen),
+                    on_back=S.back_to_photo,
+                    primary_loading=S.busy,
+                ),
+            ),
+            foot(None),
+        ),
+        step=S.photo_step,
+    )
+
+
 def style_choice_index() -> rx.Component:
     return app_shell(
+        route_history(S.follow_history, on_leave=S.leave),
+        rx.cond(S.photo_step != "", _steps(), _page()),
+    )
+
+
+def _page() -> rx.Component:
+    return rx.fragment(
         page_header(
             rx.cond(S.done, vm.DONE_TITLE, vm.TITLE),
             kicker=button_link(
@@ -536,7 +829,6 @@ def style_choice_index() -> rx.Component:
             ),
         ),
         page_body(
-            route_history(S.follow_history, on_leave=S.leave),
             rx.el.span(id=FOCUS_NODE_ID, custom_attrs={"data-target": S.focus_id}, hidden=True),
             # always there: a live region only reads what changes inside it
             rx.box(S.announced, role="status", aria_live="polite", style=_SR_ONLY),

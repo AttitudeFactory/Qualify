@@ -167,9 +167,12 @@ def deactivate_product(tenant_id: UUID, product_id: UUID) -> None:
     _service().update_product(tenant_id=tenant_id, product_id=product_id, is_active=False)
 
 
-def add_media(tenant_id: UUID, product_id: UUID, *, data: bytes, filename: str) -> None:
-    """Normalizes (photo or clip) and stores one file. Raises `CatalogError`."""
-    _service().add_media(tenant_id=tenant_id, product_id=product_id, data=data, filename=filename)
+def add_media(tenant_id: UUID, product_id: UUID, *, data: bytes, filename: str) -> UUID:
+    """Normalizes (photo or clip) and stores one file: its id. Raises `CatalogError`."""
+    added = _service().add_media(
+        tenant_id=tenant_id, product_id=product_id, data=data, filename=filename
+    )
+    return added.id
 
 
 def set_primary(tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:

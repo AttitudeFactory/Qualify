@@ -1,0 +1,432 @@
+"""m-25042557, asking for what is missing: is this photo good?, picking one, and which product it
+is. Offline: the provider is stubbed (`test_brand_style_choice._World`), the photos are real
+files; `test_brand_style_choice_db.py` drives the real provider."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from PIL import Image
+from qualify_api.catalog.service import CatalogError, UnknownProduct
+from qualify_api.creative import brand_style_rounds as rounds
+
+from . import brand_style_choice_provider as provider
+from . import brand_style_choice_vm as vm
+from . import brand_style_photo_state as photo_module
+from .brand_style_choice_page import style_choice_index
+from .test_brand_style_choice import _TENANT, _options, _proposals, _round, _wired, _World
+
+_PHOTO = vm.CatalogPhoto(str(uuid4()), "Shawarma mixto", url="/v/photo")
+_CUT = vm.CatalogPhoto(
+    _PHOTO.media_id, _PHOTO.name, url="/v/photo", cut_url="/v/cut", cut_id=str(uuid4())
+)
+_PRODUCT = vm.ProductChoice(str(uuid4()), "Jugo de mora")
+
+
+def _file(pixels: tuple[int, int] = (900, 1200), name: str = "foto.jpg", **more: Any) -> Any:
+    buffer = io.BytesIO()
+    Image.new("RGB", pixels, (200, 80, 40)).save(buffer, format="JPEG")
+    data = more.pop("data", buffer.getvalue())
+    base = {"name": name, "content_type": "image/jpeg", "size": len(data), "file": io.BytesIO(data)}
+    return SimpleNamespace(**{**base, **more})
+
+
+class _Photos(_World):
+    """A business that never had a round, with a catalogue kept in memory."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, folder: Path, options: Any) -> None:
+        super().__init__(monkeypatch, options)
+        self.missing = ("photo",)
+        self.saved: list[tuple[Any, ...]] = []
+        self.save_failure: Exception | None = None
+        self.folder = folder
+        monkeypatch.setattr(photo_module, "PHOTO_WAITS_S", (0, 0))
+        for name in ("keep_draft", "draft_path", "create_product", "add_photo"):
+            monkeypatch.setattr(provider, name, getattr(self, name))
+
+    def keep_draft(self, tenant_id: UUID, data: bytes) -> str:
+        assert tenant_id == _TENANT
+        key = f"{uuid4().hex}.jpg"
+        (self.folder / key).write_bytes(data)
+        return key
+
+    def draft_path(self, key: str) -> Path:
+        return self.folder / key
+
+    def create_product(self, tenant_id: UUID, **product: Any) -> str:
+        self.saved.append(("product", product["name"], product["price"], product["currency"]))
+        made = vm.ProductChoice(str(UUID(int=len(self.saved))), product["name"])
+        self.needs = replace(self.needs, products=[*self.needs.products, made])
+        return made.id
+
+    def add_photo(self, tenant_id: UUID, product_id: str, draft: str) -> str:
+        assert (self.folder / draft).is_file()
+        self.saved.append(("photo", product_id))
+        if self.save_failure is not None:
+            raise self.save_failure
+        return str(UUID(int=900 + len(self.saved)))
+
+    @property
+    def step(self) -> str:
+        return self.state.photo_step
+
+    async def pick(self, file: Any | None = None) -> Any:
+        self.do("begin_upload")
+        return await self.do("take_photo", [file or _file()])
+
+    async def to_product(self) -> None:
+        await self.run("load")
+        await self.pick()
+        self.do("photo_loaded", self.state.draft)
+        self.do("use_photo")
+        assert self.step == vm.STEP_PRODUCT
+
+    async def confirm(self) -> list[Any]:
+        shown = self.state.photo
+        return await self.run("confirm_photo", shown.media_id, shown.cut_id, self.state.seen)
+
+    async def prepare(self) -> list[Any]:
+        return await self.run("prepare_with_product", self.state.seen)
+
+    @property
+    def asked(self) -> list[Any]:
+        return [call for call in self.calls if call[0] == "ask"]
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Photos:
+    return _Photos(monkeypatch, tmp_path, _options())
+
+
+def _count(world: _Photos) -> tuple[int, int]:
+    return world.state.step_no, world.state.step_total
+
+
+# --- which step, and how many ----------------------------------------------------------------
+
+
+async def test_the_logo_goes_first_and_the_photo_after_it(world: _Photos) -> None:
+    world.missing = ("logo", "photo")
+    await world.run("load")
+    assert world.step == vm.STEP_LOGO and _count(world) == (1, 3)
+    world.do("leave")
+    world.missing = ("photo",)  # the owner comes back with the logo
+    await world.run("load")
+    assert world.step == vm.STEP_PICK and _count(world) == (2, 3)
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    assert world.step == vm.STEP_CHECK and _count(world) == (2, 2)
+
+
+async def test_one_step_alone_has_no_counter(world: _Photos) -> None:
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    assert world.step == vm.STEP_CHECK and _count(world) == (1, 1)
+    world.do("other_photo")
+    assert world.step == vm.STEP_PICK and _count(world) == (1, 2)
+
+
+async def test_the_card_of_tu_marca_never_leaves_the_page_without_its_photo(
+    world: _Photos,
+) -> None:
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load_card")
+    assert world.state.kind == vm.NO_PHOTO and world.step == ""
+    seen: list[tuple[bool, str]] = []
+    world.on_read = lambda: seen.append((world.state.loading, world.step))
+    await world.run("load")
+    assert seen == [(True, "")] and world.step == vm.STEP_CHECK
+
+
+# --- the photo of the catalogue --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", [("photo",), ()], ids=["never looked at", "cut out"])
+async def test_the_first_round_starts_with_the_tap_on_the_photo(
+    world: _Photos, missing: tuple[str, ...]
+) -> None:
+    world.missing, world.needs = missing, vm.Needs(photo=_CUT)
+    await world.run("load")
+    assert world.step == vm.STEP_CHECK and world.calls == []
+    await world.ask()  # no other event starts it
+    await world.confirm()  # nor a tap before the pictures are there
+    world.do("photo_loaded", _CUT.url)
+    assert not world.state.photo_ready
+    await world.confirm()
+    assert world.calls == []
+    world.do("photo_loaded", _CUT.cut_url)
+    assert world.state.photo_ready
+    await asyncio.gather(world.confirm(), world.confirm())
+    assert [call[3] for call in world.asked] == [(_CUT.media_id, _CUT.cut_id)]
+    assert world.state.kind == vm.PREPARING and world.step == ""
+
+
+async def test_a_photo_that_changed_is_shown_again_before_anything_starts(world: _Photos) -> None:
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    world.do("photo_loaded", _PHOTO.url)
+    world.needs, world.failure = vm.Needs(photo=_CUT), rounds.PhotoChanged()
+    await world.confirm()
+    assert world.step == vm.STEP_CHECK and world.state.photo == _CUT
+    assert world.state.photo_error == rounds.PhotoChanged.message
+    assert not world.state.photo_ready and not world.state.busy
+    world.failure = None
+    world.do("photo_loaded", _CUT.cut_url)
+    # a tap of the page as it was before
+    await world.run("confirm_photo", _PHOTO.media_id, "", world.state.seen)
+    assert len(world.asked) == 1
+    await world.confirm()
+    assert world.asked[-1][3] == (_CUT.media_id, _CUT.cut_id) and world.state.preparing
+
+
+async def test_a_photo_that_does_not_load_can_only_be_replaced(world: _Photos) -> None:
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    for turn in range(2):
+        world.needs = vm.Needs(photo=replace(_PHOTO, url=f"/v{turn}/photo"))
+        await world.run("photo_failed", world.state.photo.url)
+        assert world.state.photo.url == f"/v{turn}/photo" and world.state.photo_error == ""
+    await world.run("photo_failed", world.state.photo.url)
+    assert world.state.photo_error == vm.PHOTO_UNREADABLE and not world.state.photo_ready
+    world.do("other_photo")
+    assert world.step == vm.STEP_PICK and world.state.photo_error == ""
+
+
+# --- picking one -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        (_file((500, 500)), vm.PHOTO_SMALL),
+        (_file((2400, 1000)), vm.PHOTO_SMALL),  # 450 px high once in the catalogue
+        (_file(data=b"nothing"), vm.PHOTO_UNREADABLE),
+        (_file(size=60 * 1024 * 1024), vm.PHOTO_HEAVY),
+        (_file(name="clip.MOV"), vm.PHOTO_IS_VIDEO),
+        (_file(content_type="video/mp4"), vm.PHOTO_IS_VIDEO),
+    ],
+)
+async def test_a_photo_that_does_not_serve_says_why_and_creates_nothing(
+    world: _Photos, file: Any, text: str
+) -> None:
+    await world.run("load")
+    file.file.seek(0)
+    await world.pick(file)
+    assert world.state.photo_error == text and world.step == vm.STEP_PICK
+    assert not world.state.uploading and world.state.draft == ""
+    assert world.saved == [] and world.calls == [] and list(world.folder.iterdir()) == []
+    await world.pick()  # the zone is still there
+    assert world.step == vm.STEP_PICKED and world.state.photo_error == ""
+
+
+async def test_an_upload_that_is_not_kept_or_stops_says_so(
+    world: _Photos, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.run("load")
+
+    def full(*_args: Any) -> str:
+        raise OSError("disk")
+
+    monkeypatch.setattr(provider, "keep_draft", full)
+    await world.pick()
+    assert world.state.photo_error == vm.PHOTO_NOT_SENT and not world.state.uploading
+
+    monkeypatch.setattr(photo_module, "UPLOAD_CHECK_S", 0)
+    monkeypatch.setattr(photo_module, "UPLOAD_STALLED_S", 0)
+    world.do("begin_upload")
+    assert world.state.photo_error == "" and world.step == vm.STEP_PICK
+    world.do("upload_progress", {"progress": 0.4})
+    assert world.state.upload_text.endswith("40 %")
+    await world.run("watch_upload", world.state._upload - 1)  # an older one says nothing
+    assert world.state.uploading
+    events = await world.run("watch_upload", world.state._upload)
+    assert world.state.photo_error == vm.PHOTO_NOT_SENT and not world.state.uploading
+    assert "estilo-foto" in str(events)
+
+
+def test_what_the_drop_zone_refuses() -> None:
+    def refused(code: str, **file: str) -> str:
+        return vm.refused_file([{"file": file, "errors": [{"code": code}]}])
+
+    assert refused("file-too-large", name="a.jpg") == vm.PHOTO_HEAVY
+    assert refused("file-invalid-type", name="a.mp4") == vm.PHOTO_IS_VIDEO
+    assert refused("file-invalid-type", path="./a", type="video/quicktime") == vm.PHOTO_IS_VIDEO
+    assert refused("file-invalid-type", name="a.pdf") == vm.PHOTO_UNREADABLE
+    assert "menos" in refused("too-many-files", name="a.jpg")
+    assert vm.refused_file(None) == vm.refused_file(["?"]) == vm.PHOTO_UNREADABLE
+
+
+def test_how_large_a_photo_has_to_be() -> None:
+    assert vm.large_enough(600, 600) and vm.large_enough(1920, 1080)
+    assert not vm.large_enough(599, 2000) and not vm.large_enough(2000, 700)
+    assert not vm.large_enough(0, 0)
+
+
+# --- the product -----------------------------------------------------------------------------
+
+
+async def test_a_new_product_its_photo_and_the_round_once(world: _Photos) -> None:
+    world.needs = vm.Needs(currency="COP")
+    await world.to_product()
+    await world.prepare()
+    assert world.state.name_error == vm.NAME_MISSING and world.saved == []
+    world.do("set_new_name", "  Shawarma   mixto ")
+    world.do("set_new_price", "barato")
+    await world.prepare()
+    assert world.state.price_error and world.saved == [] and not world.state.busy
+    world.do("set_new_price", "18.000")
+    draft = world.folder / world.state.draft
+    await asyncio.gather(world.prepare(), world.prepare())
+    assert world.saved == [
+        ("product", "Shawarma mixto", Decimal(18000), "COP"),
+        ("photo", str(UUID(int=1))),
+    ]
+    assert [call[3] for call in world.asked] == [(str(UUID(int=902)), "")]
+    assert world.state.kind == vm.PREPARING and not draft.exists()
+    assert (world.state.draft, world.state.new_name, world.step) == ("", "", "")
+
+
+async def test_trying_again_uses_the_product_that_was_created(world: _Photos) -> None:
+    await world.to_product()
+    world.do("set_new_name", "Shawarma mixto")
+    world.save_failure = RuntimeError("bucket")
+    await world.prepare()
+    assert world.state.form_error == vm.PHOTO_NOT_SENT and world.asked == []
+    world.save_failure, world.failure = None, RuntimeError("database")
+    await world.prepare()
+    assert world.step == vm.STEP_PRODUCT and world.state.notice == vm.FIRST_NOT_ASKED
+    world.failure = None
+    await world.prepare()
+    assert [one[0] for one in world.saved] == ["product", "photo", "photo"]
+    assert {one[1] for one in world.saved[1:]} == {str(UUID(int=1))}
+    assert len({call[3] for call in world.asked}) == 1 and world.state.preparing
+
+
+async def test_a_product_of_the_owner_gets_the_photo(world: _Photos) -> None:
+    world.needs = vm.Needs(products=[_PRODUCT], whatsapp=True)
+    await world.to_product()
+    world.do("set_product_choice", "someone-elses")
+    assert world.state.is_new_product
+    world.do("set_product_choice", _PRODUCT.id)
+    assert not world.state.is_new_product
+    world.save_failure = CatalogError("Cada producto puede tener hasta 12 fotos o videos.")
+    await world.prepare()
+    assert "12 fotos" in world.state.form_error and world.state.product_choice == _PRODUCT.id
+    world.save_failure = UnknownProduct(_PRODUCT.id)
+    await world.prepare()
+    assert world.state.form_error == vm.PRODUCT_GONE and world.state.is_new_product
+    assert world.state.products == [] and world.asked == []
+
+
+# --- leaving and coming back -----------------------------------------------------------------
+
+
+async def test_leaving_halfway_the_same_step_is_there(world: _Photos) -> None:
+    await world.to_product()
+    world.do("set_new_name", "Shawarma")
+    world.do("leave")
+    events = await world.run("load")
+    assert world.step == vm.STEP_PRODUCT and world.state.new_name == "Shawarma"
+    assert "'paso', '2'" in str(events) and world.saved == []
+    world.do("leave")
+    (world.folder / world.state.draft).unlink()  # a day later its file is gone
+    await world.run("load")
+    assert world.step == vm.STEP_PICK and world.state.draft == ""
+
+
+async def test_the_browsers_back_goes_one_step(world: _Photos) -> None:
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    world.do("follow_history")
+    world.do("other_photo")
+    world.do("follow_history")  # an address read before the tap
+    assert world.step == vm.STEP_PICK
+    world.do("step_addressed")
+    await world.pick()
+    world.do("photo_loaded", world.state.draft)
+    world.do("use_photo")
+    world.do("step_addressed")
+    world.query = {"paso": "1"}
+    world.do("follow_history")
+    assert world.step == vm.STEP_PICKED
+    world.query = {"paso": "2"}  # «adelante»
+    world.do("follow_history")
+    assert world.step == vm.STEP_PRODUCT
+    world.do("back_to_photo")
+    assert world.step == vm.STEP_PICKED
+    world.query = {}
+    world.do("follow_history")
+    assert world.step == vm.STEP_CHECK
+
+
+async def test_another_business_never_gets_the_photo(world: _Photos) -> None:
+    await world.to_product()
+    kept = world.folder / world.state.draft
+    world.auth.session_tenant_id = ""
+    await world.prepare()
+    assert not kept.exists() and world.state.draft == "" and world.saved == []
+    assert not world.state.needs_known and world.step == ""
+
+
+# --- a photo that a round could not use ------------------------------------------------------
+
+
+async def test_after_a_round_failed_for_its_photo_another_is_asked_for(world: _Photos) -> None:
+    world.options = _options(failed=_round("failed", reason=rounds.PROBLEM_PHOTO))
+    world.needs = vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    assert world.step == vm.STEP_PICK and world.state.photo_note
+
+
+async def test_with_options_the_photo_is_asked_for_over_them(world: _Photos) -> None:
+    world.options = _options(_proposals(), failed=_round("failed", reason=rounds.PROBLEM_PHOTO))
+    await world.run("load")
+    assert world.step == "" and world.state.extra == vm.FAILED_PHOTO
+    events = await world.run("ask_photo")
+    assert world.step == vm.STEP_PICK and "pushState" in str(events)
+    world.do("step_addressed")
+    world.do("follow_history")  # «atrás»
+    assert world.step == "" and world.state.kind == vm.OPTIONS
+    await world.run("ask_photo")
+    await world.pick()
+    world.do("photo_loaded", world.state.draft)
+    world.do("use_photo")
+    world.do("set_new_name", "Shawarma")
+    world.failure = RuntimeError("database")
+    await world.prepare()
+    assert world.step == vm.STEP_PRODUCT and world.state.notice == vm.EXTRA_FAILED
+    world.failure = None
+    await world.prepare()
+    assert world.step == "" and world.state.preparing and len(world.state.options) == 4
+
+
+# --- the page --------------------------------------------------------------------------------
+
+
+def test_the_steps_are_wired_and_say_what_the_owner_reads() -> None:
+    component = style_choice_index()
+    assert {
+        ("on_click", "confirm_photo"),
+        ("on_click", "other_photo"),
+        ("on_click", "use_photo"),
+        ("on_click", "back_to_photo"),
+        ("on_click", "prepare_with_product"),
+        ("on_click", "ask_photo"),
+        ("on_load", "photo_loaded"),
+        ("on_error", "photo_failed"),
+        ("on_change", "set_product_choice"),
+    } <= _wired(component)
+    page = str(component)
+    for said in (vm.CHECK_TITLE, vm.PICK_ZONE, vm.PRODUCT_TITLE, vm.PRICE_HINT, *vm.CHECKS):
+        assert said in page or json.dumps(said) in page
+    for wired in ("Seguir después", "take_photo", "photo_refused", "upload_progress"):
+        assert wired in page
