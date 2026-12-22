@@ -4,10 +4,18 @@ and what goes on. The rule itself, row by row, is in `test_brand_style_gate_db.p
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 import pytest
-from packages.api.tests.test_angle_sets import TENANT, USER, _create, _land, _service
+from packages.api.tests.test_angle_sets import (
+    TENANT,
+    USER,
+    FakeDrafts,
+    _create,
+    _land,
+    _service,
+)
 from packages.api.tests.test_content_service import (
     BRAND_ID,
     TENANT_ID,
@@ -30,6 +38,7 @@ from qualify_creative.schemas import CarouselSlide, CopyPayload, MediaInputs
 from qualify_api.creative import angle_sets as angles_module
 from qualify_api.creative import brand_style_gate as gate
 from qualify_api.creative import service as service_module
+from qualify_api.creative.angle_sets import ANGLE_FAILED, AngleNotActionable
 
 
 def _refuse(*_args: object) -> None:
@@ -145,3 +154,42 @@ def test_the_monthly_post_waits_charges_nothing_and_goes_out_after(
     job.run([T], date(2026, 5, 4))
     assert store.rows[(brand.brand_id, date(2026, 5, 1))]["status"] == "created"
     assert drafts.charges == 1
+
+
+class _Gated(FakeDrafts):
+    """The draft engine with the rule in front of it: only a piece that keeps its design
+    passes."""
+
+    closed = False
+
+    def create_draft(self, **kwargs: Any) -> UUID:
+        if self.closed and not kwargs.get("keeps_design"):
+            raise gate.StyleChoiceRequired(4)
+        kwargs.pop("keeps_design", None)
+        return super().create_draft(**kwargs)
+
+
+def test_regenerating_asks_to_keep_the_design_so_the_old_piece_is_not_lost() -> None:
+    drafts = _Gated()
+    service, repo, _, _, _ = _service(drafts=drafts)
+    set_id = _create(service)
+    service.generate_pieces(tenant_id=TENANT, set_id=set_id, user_id=USER)
+    angle = repo.list_angles(tenant_id=TENANT, set_id=set_id)[0]
+    _land(drafts, angle)
+    drafts.closed = True
+    new_id = service.regenerate_angle(tenant_id=TENANT, angle_id=angle.id, user_id=USER)
+    assert repo.angles[angle.id].draft_id == new_id
+
+
+def test_options_ready_between_the_check_and_the_piece_leave_it_to_retry() -> None:
+    """The set's own check passed and `create_draft` refused: nothing is left half made."""
+    drafts = _Gated()
+    service, repo, _, _, _ = _service(drafts=drafts)
+    set_id = _create(service)
+    service.generate_pieces(tenant_id=TENANT, set_id=set_id, user_id=USER)
+    angle = repo.list_angles(tenant_id=TENANT, set_id=set_id)[0]
+    repo.update_angle(tenant_id=TENANT, angle_id=angle.id, status=ANGLE_FAILED)
+    drafts.closed = True
+    with pytest.raises(AngleNotActionable, match="elige cómo se verá tu marca"):
+        service.retry_angle(tenant_id=TENANT, angle_id=angle.id, user_id=USER)
+    assert repo.angles[angle.id].status == ANGLE_FAILED

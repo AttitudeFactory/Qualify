@@ -221,3 +221,50 @@ def test_the_month_card_says_it_waits_only_for_what_takes_the_design(brand: UUID
     assert waits(ContentKind.STATIC_FLYER) and waits(ContentKind.CAROUSEL)
     assert not waits(ContentKind.CLIP)
     assert not waits(ContentKind.STATIC_FLYER, enabled=False)
+
+
+def test_a_read_that_fails_in_the_database_does_not_stop_a_queued_creation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Production's mode: the draft, its charge and its job are one transaction, and the
+    rule is read inside it."""
+    from packages.api.tests import test_content_service as base
+    from qualify_creative.pricing import JsonPricingTable
+    from qualify_creative.router import CreativeRouter
+
+    from qualify_api.creative.composition import DbBrandKitReader, DbVoiceProfileReader
+    from qualify_api.creative.queue_dispatch import QueueDispatcher
+    from qualify_api.creative.service import ContentService
+
+    monkeypatch.setattr(base, "DB_TENANT", uuid4())
+    tenant, brand_id, user = base.seed_db_tenant()
+    pricing = JsonPricingTable("v1")
+    service = ContentService(
+        router=CreativeRouter(
+            {"anthropic": base.FakeCopyAdapter()}, pricing, base.StaticKeyResolver()
+        ),
+        pricing=pricing,
+        credentials=base.StaticKeyResolver(),
+        brand_service=DbBrandKitReader(),
+        voice_service=DbVoiceProfileReader(),
+    )
+    service.dispatcher = QueueDispatcher(service._repo, pricing_version=pricing.version)
+
+    def broken(**_kw: object) -> None:
+        with tenant_session(tenant) as session:
+            session.execute(text("SELECT 1 / 0"))
+
+    monkeypatch.setattr(brand_style, "active_style", broken)
+    with caplog.at_level(logging.WARNING, logger=gate.__name__):
+        draft = service.create_draft(
+            tenant_id=tenant,
+            brand_id=brand_id,
+            user_id=user,
+            brief=base.make_brief(brand_id=brand_id),
+        )
+    assert "brand_style_gate.not_read" in caplog.text
+    with tenant_session(tenant) as session:
+        queued = session.execute(
+            text("SELECT count(*) FROM creative_jobs WHERE draft_id = :d"), {"d": draft}
+        ).scalar_one()
+    assert queued == 1

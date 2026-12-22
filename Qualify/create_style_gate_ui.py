@@ -13,17 +13,8 @@ from .create_style_gate import (
     TITLE,
 )
 from .creative_state import CreativeState
-from .ui import card, empty_state
+from .ui import card
 from .ui import tokens as T
-
-_SR_ONLY = {
-    "position": "absolute",
-    "width": "1px",
-    "height": "1px",
-    "overflow": "hidden",
-    "clip": "rect(0 0 0 0)",
-    "white_space": "nowrap",
-}
 
 
 def _button(label: str, **props: object) -> rx.Component:
@@ -37,51 +28,48 @@ def _button(label: str, **props: object) -> rx.Component:
 
 
 def style_gate_block() -> rx.Component:
-    """Never an error: one more step before creating."""
+    """Never an error: one more step before creating. Tight on a phone, where «Elegir mi
+    estilo» has to fit above the foot."""
     note = {"size": "2", "color": T.TEXT_MUTED, "text_align": "center", "max_width": "440px"}
     return card(
-        empty_state(
-            "palette",
-            TITLE,
-            CreativeState.style_gate_text,
-            rx.vstack(
-                rx.cond(CreativeState.style_gate_kept, rx.text(KEPT, **note)),
-                rx.cond(CreativeState.style_gate_carousel, rx.text(CAROUSEL_NOTE, **note)),
-                _button(CHOOSE_LABEL, on_click=CreativeState.choose_style_first),
-                _button(
-                    OTHER_LABEL,
-                    variant="soft",
-                    on_click=CreativeState.open_create_options,
-                ),
-                spacing="3",
-                align="center",
-                width="100%",
+        rx.vstack(
+            rx.icon(
+                "palette",
+                size=T.ICON_LG,
+                color=T.TEXT_MUTED,
+                display=rx.breakpoints({"0px": "none", "900px": "block"}),
             ),
+            rx.heading(TITLE, size="5", as_="h2", text_align="center"),
+            rx.text(CreativeState.style_gate_text, **{**note, "size": "3"}),
+            rx.cond(
+                CreativeState.style_gate_kept,
+                # on a very low phone it goes after the buttons
+                rx.text(KEPT, class_name="q-low-screen-last", **note),
+            ),
+            _button(CHOOSE_LABEL, on_click=CreativeState.choose_style_first),
+            _button(OTHER_LABEL, variant="soft", on_click=CreativeState.open_other_formats),
+            rx.cond(
+                CreativeState.style_gate_carousel,
+                rx.text(CAROUSEL_NOTE, class_name="q-low-screen-last", **note),
+            ),
+            spacing="3",
+            align="center",
+            width="100%",
+            padding_y=rx.breakpoints({"0px": "0", "900px": "3rem"}),
         ),
         id=GATE_ID,
+        padding="1rem",
         width="100%",
     )
 
 
 def style_gate_hooks() -> rx.Component:
-    """Reads the state when it is needed, and says the block when «Crear» brings it up. Nothing
-    with the switch off."""
-    return rx.fragment(
-        rx.cond(
-            CreativeState.style_gate_view == "reading",
-            rx.box(
-                display="none",
-                key=CreativeState.style_gate_token,
-                on_mount=CreativeState.read_style_gate,
-            ),
-        ),
-        rx.cond(
-            CreativeState.style_gate_token != "",
-            rx.box(
-                CreativeState.style_gate_announce,
-                role="status",
-                aria_live="polite",
-                style=_SR_ONLY,
-            ),
+    """Reads the state when it is needed. Nothing with the switch off."""
+    return rx.cond(
+        CreativeState.style_gate_view == "reading",
+        rx.box(
+            display="none",
+            key=CreativeState.style_gate_token,
+            on_mount=CreativeState.read_style_gate,
         ),
     )

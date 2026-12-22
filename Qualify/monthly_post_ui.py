@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .brand_style_choice_vm import ROUTE as STYLE_ROUTE
+from .brand_style_choice_vm import WEEK_ROUTE, screen_href
 from .monthly_post_state import MonthlyPostState as S
 from .monthly_post_vm import (
     CHOOSE_STYLE,
@@ -119,7 +119,9 @@ def _product_picker() -> rx.Component:
 def _style_waits() -> rx.Component:
     return rx.vstack(
         callout(STYLE_WAITS, "info", icon="palette"),
-        button_link(CHOOSE_STYLE, href=STYLE_ROUTE, variant="soft", size="3", min_height=T.TAP),
+        button_link(
+            CHOOSE_STYLE, href=screen_href(WEEK_ROUTE), variant="soft", size="3", min_height=T.TAP
+        ),
         spacing="2",
         width="100%",
         align_items="start",
