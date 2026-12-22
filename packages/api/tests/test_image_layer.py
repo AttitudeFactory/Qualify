@@ -5,6 +5,7 @@ price. A broken slide gets one repair turn, then the catalog's fallbacks."""
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -12,6 +13,7 @@ from uuid import uuid4
 import pytest
 
 from qualify_api import claude_tools
+from qualify_api.creative import pipeline
 from qualify_api.creative.image_pipeline import layer
 from qualify_api.creative.image_pipeline.layer import (
     CAROUSEL,
@@ -209,6 +211,40 @@ def test_the_owner_s_photo_is_never_invented() -> None:
 def test_no_tool_call_twice_is_a_layer_error() -> None:
     with pytest.raises(LayerError):
         _run(_request(), _response(None), _response(None))
+
+
+def _run_then_sigterm(request: LayerRequest, *responses: Any) -> tuple[Any, FakeClient]:
+    """m-25382874: the signal arrives while the first call is in flight."""
+    client, stop = FakeClient(*responses), threading.Event()
+    create = client.messages.create
+
+    def create_then_sigterm(**kwargs: Any) -> Any:
+        response = create(**kwargs)
+        stop.set()
+        return response
+
+    client.messages.create = create_then_sigterm
+    run = pipeline.Preparation(TENANT, BRAND, 1, "generation", BRAND, 1)
+    run.stop = stop
+    with pipeline.preparing(run):
+        try:
+            return write_layers(request, api_key="k", client_factory=lambda _k: client), client
+        except LayerError as exc:
+            return exc, client
+
+
+def test_a_stopping_worker_asks_for_no_nudge() -> None:
+    outcome, client = _run_then_sigterm(_request(), _response(None), _response([_slide()]))
+    assert isinstance(outcome, LayerError) and len(client.requests) == 1
+    assert outcome.stats is not None  # the call made is still booked
+
+
+def test_a_stopping_worker_asks_for_no_repair_and_keeps_what_is_valid() -> None:
+    promo = _slide(title="Martes de shawarma 2x1")
+    result, client = _run_then_sigterm(_request(), _response([promo]), _response([_slide()], "t2"))
+    assert len(client.requests) == 1 and result.repairs == 0
+    assert set(result.specs) | set(result.failed) == {0}
+    assert "2x1" not in str(result.specs.get(0))
 
 
 def test_a_photo_over_5_mb_is_not_sent() -> None:

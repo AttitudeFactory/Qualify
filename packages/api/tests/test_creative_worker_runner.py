@@ -778,6 +778,41 @@ def test_the_cli_runs_one_round_with_a_scope(monkeypatch: pytest.MonkeyPatch) ->
     assert [job.status for job in store.jobs.values()] == [q.SUCCEEDED]
 
 
+def test_a_piece_stopped_midway_is_released_not_done_and_is_no_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from qualify_api.creative.queue_dispatch import WorkerStopping
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    rows = [{"draft_id": uuid4(), "revision": 1, "phase": "generation"}]
+    result = SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+    @contextmanager
+    def session(_tenant: UUID) -> Iterator[Any]:
+        yield SimpleNamespace(execute=lambda *_a: result)
+
+    monkeypatch.setattr(worker_pipeline, "tenant_session", session)
+    released: list[bool] = []
+
+    def run_generation(**_kwargs: Any) -> None:
+        raise WorkerStopping("the worker is stopping")
+
+    store = SimpleNamespace(
+        acquire=lambda tenant, draft, revision, phase: SimpleNamespace(
+            tenant_id=tenant, draft_id=draft, revision=revision, phase=phase
+        ),
+        release=lambda run, *, completed: released.append(completed),
+    )
+    service = SimpleNamespace(
+        _repo=SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(revision=1)),
+        run_generation=run_generation,
+    )
+    with caplog.at_level("INFO", logger=worker_pipeline.logger.name):
+        worker_pipeline.PipelinePreparation(service, store, [A])()
+    assert released == [False]
+    assert "stopped_midway" in caplog.text and "preparation_failed" not in caplog.text
+
+
 def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     """m-25382874: without it, a pass keeps starting paid runs after SIGTERM."""
     from qualify_api.creative import composition
