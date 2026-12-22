@@ -597,7 +597,7 @@ class CatalogService:
     def remove_media(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
         """Removes the ROW; the object stays (provenance of pieces already rendered).
         Refused with `MediaInUse` while a «Usar mi foto» piece holds the photo (m-25017286:
-        the 0198 trigger is the rule; the row is locked first, so the check and the delete
+        the 0200 trigger is the rule; the row is locked first, so the check and the delete
         see the same references)."""
         from qualify_api.creative import media_refs  # noqa: PLC0415
 

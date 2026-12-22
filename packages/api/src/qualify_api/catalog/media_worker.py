@@ -944,7 +944,7 @@ class MediaJobRunner:
                 missing = False
                 # m-25017286 (ADR 49 §2.6, 6d): a publication that uses the original keeps
                 # it — the parts are saved as new videos after it and nothing is removed.
-                # Asked here, with the original locked, so the 0198 trigger never refuses
+                # Asked here, with the original locked, so the 0200 trigger never refuses
                 # the tombstone and fails the cut
                 kept = bool(
                     media_refs.holders(
