@@ -8349,7 +8349,6 @@ class CreativeState(rx.State):
         need = clip_avatar_vm.estimate(script)
         long_text = bool(script.strip()) and need > seconds
         kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
-        enabled = clip_avatar_kinds()
         give = (
             clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
             if long_text
@@ -8369,6 +8368,13 @@ class CreativeState(rx.State):
             "seconds_text": f"{seconds} s",
             "fit": clip_avatar_vm.fit_line(seconds),
             "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            # an estimate: the same count the server checks the quota with at «Crear»
+            "quota": (
+                clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))
+                # no video quota (unlimited, or unread): nothing is used up
+                if script.strip() and self.videos_quota > 0
+                else ""
+            ),
             "long": clip_avatar_vm.long_line(need) if long_text else "",
             "give": str(give) if give else "",
             "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
@@ -8380,17 +8386,15 @@ class CreativeState(rx.State):
             ),
             "not_created": clip_avatar_vm.NOT_CREATED_LINE,
             "kind": kind,
-            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
             "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
             "prompt": str(entry.get("prompt") or ""),
             "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
-            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
             "brand_ready": "1" if self._clip_avatar_brand_ready else "",
         }
 
     @rx.var
     def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
-        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        """Both kinds; a switched-off one is marked off, the chosen one marked."""
         entry = self._clip_avatar_entry(self.clip_edit_block)
         if not entry:
             return []

@@ -109,11 +109,11 @@ def put_line(n: int) -> str:
 
 
 def block_use_line(seconds: int) -> str:
-    """The ticket's line for ONE avatar, in its tab and its panel: «Este bloque usa 18
-    segundos de tu cupo de video» (its estimate, `script_seconds`)."""
+    """The ticket's line for ONE avatar, in its panel: «Este bloque usa unos 18 segundos
+    de tu cupo de video» (its estimate, `script_seconds`: the voice made may differ)."""
     count = int(seconds)
-    unit = "segundo" if count == 1 else "segundos"
-    return f"Este bloque usa {count} {unit} de tu cupo de video."
+    amount = "1 segundo" if count == 1 else f"unos {count} segundos"
+    return f"Este bloque usa {amount} de tu cupo de video."
 
 
 #: The server's ceilings, read from it (never by hand).
