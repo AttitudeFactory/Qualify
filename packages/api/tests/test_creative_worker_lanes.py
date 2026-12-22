@@ -61,6 +61,10 @@ def scheduled(tenant: UUID, **kw: object) -> q.QueueRow:
     return job(tenant, lane=q.LANE_NIGHTLY, kind=q.KIND_FINAL, **kw)  # type: ignore[arg-type]
 
 
+def automatic_round(tenant: UUID, **kw: object) -> q.QueueRow:
+    return job(tenant, lane=q.LANE_NIGHTLY, kind=q.KIND_BRAND_STYLE_ROUND, **kw)  # type: ignore[arg-type]
+
+
 def running(row: q.QueueRow) -> q.QueueRow:
     return q.QueueRow(**{**row.__dict__, "status": q.SUBMITTED})
 
@@ -249,3 +253,79 @@ def test_omnihuman_single_slot_still_runs_a_presenter() -> None:
 
 def test_nothing_waiting_nothing_picked() -> None:
     assert lanes.pick_next([], [], size=10, now=NOW) is None
+
+
+# -- automatic rounds of brand styles (m-25042555) -------------------------------------------
+
+
+@pytest.mark.parametrize("waited", [timedelta(minutes=1), 2 * lanes.AGING_AFTER])
+def test_two_businesses_of_one_account_never_have_two_automatic_rounds_at_once(
+    waited: timedelta,
+) -> None:
+    waiting = [automatic_round(A, waited=waited), automatic_round(A, waited=waited)]
+    in_flight: list[q.QueueRow] = []
+    assert len(drain(waiting, in_flight, size=10)) == 1 == len(waiting)
+    # the owner's sticker and cutout both start: the round took none of their two slots
+    own = [standard(A), standard(A)]
+    claimed = drain([*waiting, *own], in_flight, size=10)
+    assert {row.job_id for row in claimed} == {row.job_id for row in own}
+    assert lanes.pick_next([standard(A)], in_flight, size=10, now=NOW) is None  # two of its own
+    assert lanes.pick_next(waiting, [], size=10, now=NOW) is waiting[0]  # its turn comes
+
+
+def test_the_rounds_of_seven_other_accounts_make_no_owner_wait() -> None:
+    waiting = [automatic_round(t, waited=timedelta(hours=1)) for t in TENANTS[:7]]
+    in_flight: list[q.QueueRow] = []
+    assert len(drain(waiting, in_flight, size=10)) == lanes.AUTOMATIC_ROUNDS
+    asked = [standard(t) for t in (A, A, B, B, *TENANTS[:3])]
+    assert len(drain(list(asked), in_flight, size=10)) == 7  # every common slot is for them
+
+
+def test_automatic_rounds_start_with_every_shared_slot_taken() -> None:
+    size = q.pool_size(q.SEEDREAM_PRO_POOL, env={})
+    shared = size - lanes.reserved_slots(size)
+    assert (size, shared) == (10, 7)
+    in_flight = [running(standard(t)) for t in TENANTS[:shared]]
+    owner, rounds = standard(A), [automatic_round(t) for t in TENANTS]
+    claimed = drain([owner, *rounds], in_flight, size=size)
+    assert [lanes.is_automatic_round(row) for row in claimed] == [True] * lanes.AUTOMATIC_ROUNDS
+    # and the first shared slot that ends is the owner's, with both rounds still running
+    assert lanes.pick_next([owner, *rounds], in_flight[1:], size=size, now=NOW) is owner
+
+
+@pytest.mark.parametrize("size", [1, 2])
+def test_a_pool_too_small_to_reserve_still_runs_everything_and_owners_first(size: int) -> None:
+    rounds, asked = [automatic_round(t) for t in TENANTS], [standard(t) for t in TENANTS]
+    waiting, in_flight, order = [*rounds, *asked], [], []
+    while waiting or in_flight:
+        order += drain(waiting, in_flight, size=size)
+        assert sum(map(lanes.is_automatic_round, in_flight)) <= 1
+        in_flight.pop(0)  # raises if nothing runs while something waits: a deadlock
+    assert len(order) == len(rounds) + len(asked)
+    assert not any(map(lanes.is_automatic_round, order[: len(asked)]))
+
+
+def test_a_round_its_owner_asks_for_passes_twenty_businesses() -> None:
+    ahead = [automatic_round(uuid4(), waited=timedelta(minutes=30 - i)) for i in range(20)]
+    in_flight: list[q.QueueRow] = []
+    mine = automatic_round(A)
+    waiting = [*ahead, mine]
+    assert mine not in drain(waiting, in_flight, size=10)
+    asked = q.QueueRow(**{**mine.__dict__, "lane": q.LANE_IMMEDIATE})
+    assert drain([*waiting, asked], in_flight, size=10) == [asked]
+
+
+def test_an_account_with_a_round_running_keeps_its_turn() -> None:
+    in_flight = [running(automatic_round(A))]
+    first, second = standard(A, waited=timedelta(minutes=2)), standard(B)
+    assert lanes.pick_next([second, first], in_flight, size=10, now=NOW) is first
+
+
+@pytest.mark.parametrize(("size", "rounds"), [(1, 1), (2, 1), (3, 1), (6, 2), (20, 2)])
+def test_automatic_rounds_fit_in_what_a_pool_reserves(size: int, rounds: int) -> None:
+    assert len(drain([automatic_round(t) for t in TENANTS], [], size=size)) == rounds
+
+
+def test_a_round_the_owner_asked_for_is_like_any_other_request() -> None:
+    asked = [job(A, kind=q.KIND_BRAND_STYLE_ROUND) for _ in range(3)]
+    assert len(drain(asked, [running(automatic_round(A))], size=10)) == lanes.MAX_PER_TENANT
