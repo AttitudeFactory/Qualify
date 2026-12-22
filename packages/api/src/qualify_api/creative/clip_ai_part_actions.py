@@ -69,7 +69,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -903,9 +903,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 )
             # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
             # and its own dispatch after the commit — fenced on the Clip's status and revision
-            made_brief.append(
-                self._new_version(tenant_id, user_id, row, brief, trims=before_trims)
-            )
+            made_brief.append(self._new_version(tenant_id, user_id, row, brief, trims=before_trims))
             return []
 
         self._write_and_dispatch(tenant_id, write)

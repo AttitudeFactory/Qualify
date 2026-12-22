@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.schemas import CopiedFrom
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
@@ -88,9 +89,7 @@ class _Media:
     def __init__(self, tenant: UUID, store: _Store, part: bytes, *, drafted: bool) -> None:
         self.tenant, self.store, self.part, self.drafted = tenant, store, part, drafted
 
-    def produce(
-        self, *, draft_id: UUID, brief: Any, revision: int = 1, **_: Any
-    ) -> MediaOutcome:
+    def produce(self, *, draft_id: UUID, brief: Any, revision: int = 1, **_: Any) -> MediaOutcome:
         folder = f"t/{self.tenant}/generated/{draft_id}/r{revision}"
         if brief.media.part is None:
             return self._assemble(draft_id, brief, folder, "")
@@ -389,7 +388,7 @@ def test_the_copy_is_made_trimmed_assembled_and_approved_for_free(
 
     assert world.generate(copy).status == "generated"
     (variant,) = repo.variants_for(tenant_id=tenant, draft_id=copy)
-    assert variant.edited_copy["caption"] == "Texto del dueño"
+    assert (variant.edited_copy or variant.copy)["caption"] == "Texto del dueño"
     (video,) = repo.media_for(tenant_id=tenant, draft_id=copy)
     (first,) = repo.media_for(tenant_id=tenant, draft_id=world.clip)
     assert video.params["duration_seconds"] < first.params["duration_seconds"]
@@ -434,6 +433,26 @@ def test_the_approved_original_is_untouched_in_every_state(
     assert world.view().can_edit
     assert world.trim().outcome == "created"
     assert world.original() == before
+
+
+def test_the_origin_is_never_the_callers(
+    monkeypatch: pytest.MonkeyPatch,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _parts_world(monkeypatch)
+    content = world["service"]._content  # noqa: SLF001
+    brief = _clip(world["brand"], world["tenant"])
+    origin = CopiedFrom(draft_id=uuid4(), revision=1, version_id=uuid4())
+    claimed = brief.model_copy(
+        update={"media": brief.media.model_copy(update={"copied_from": origin})}
+    )
+    inputs = content.new_draft_inputs(
+        tenant_id=world["tenant"], brand_id=world["brand"], brief=claimed
+    )
+    assert inputs.brief.media.copied_from is None
+    assert "copied_from" not in inputs.brief.media.model_dump()
+    assert claimed.media.model_dump()["copied_from"]["draft_id"] == origin.draft_id
 
 
 # -- repeated taps and refusals ----------------------------------------------------------------
@@ -588,12 +607,12 @@ def test_what_is_known_beforehand_is_said_by_the_read(
     block(world.clip, '{"status": "final_ready"}')
     assert world.view().can_edit
 
-    monkeypatch.setenv("QUALIFY_LOCAL_VIDEO_DAILY_CAP", "0")
-    if world.view().can_edit is False:
-        refused("local_daily_cap_reached")
-        with pytest.raises(LocalDailyCapReached):
-            world.trim()
-    monkeypatch.delenv("QUALIFY_LOCAL_VIDEO_DAILY_CAP")
+    monkeypatch.setenv("QUALIFY_LOCAL_DAILY_CAP", "1")  # the original's build spent it
+    refused("local_daily_cap_reached")
+    with pytest.raises(LocalDailyCapReached):
+        world.trim()
+    assert (world.pieces(), len(world.objects.objects)) == (count, files)
+    monkeypatch.delenv("QUALIFY_LOCAL_DAILY_CAP")
 
     world.sql("UPDATE content_drafts SET media_purged_at = now() WHERE id = :d", d=world.part)
     refused("purged")

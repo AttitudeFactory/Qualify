@@ -552,6 +552,45 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 
 **Textos del botón** (`try_button_text`): «Probar esta parte · 1 vista previa»; «Probar las 2 partes · 2 vistas previas»; «Ver la prueba» (cuando no hay nada que cobrar). Línea de ayuda con 2: «Esta parte sigue a la anterior, así que la probamos también.».
 
+### «Editar» un video aprobado (m-25388360, PR 2: servidor) `[CONSTRUIDO]`
+
+Guardar un recorte sobre un Clip aprobado crea una **pieza nueva** en «Por aprobar»; el aprobado (aprobado, programado, publicándose o publicado) solo se lee: ni sus filas, ni las de sus partes, ni su calendario ni sus archivos cambian. Clase: `creative.clip_approved_edit.ClipApprovedEdit(content)`. Las dos llamadas bloquean (base de datos y R2): la pantalla las corre fuera del bucle de eventos.
+
+**Lectura** — `approved_edit_view(tenant_id=, clip_id=) -> ApprovedEditView | None` (None: no es un Clip de este negocio). `can_edit`; `code` + `owner_message` cuando no; `copied_from` (`draft_id`, `revision`, `version_id` de la pieza de la que es copia); `open_copy_id` (ya hay una copia sin aprobar); `parts` (por parte activa: `part_id`, `usable_s` o `code`/`owner_message`). En una pieza que no está aprobada: `can_edit=False`, `code=""`.
+
+**Guardar** — `trim_approved(tenant_id=, user_id=, clip_id=, trims=((part_id, start_s, end_s), …), attempt_key=) -> ApprovedTrim`. Los `part_id` son los del **original**. `attempt_key`: un UUID por toque; repetirlo devuelve la misma copia.
+
+| `outcome` | `draft_id` | Qué pasó |
+|---|---|---|
+| `created` | la copia | Copiada en `generated` y recortada; su armado queda en cola |
+| `open_copy` | la copia que ya esperaba | **No se recortó nada**: la pantalla la abre |
+| `unchanged` | `None` | Los recortes no cambian nada: no se creó pieza |
+
+Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la misma función de `trim_parts`); luego, en **una** transacción bajo el candado del negocio: que el original siga igual y con archivos, la copia (partes, textos con sus ediciones y el elegido, fotos usadas) y `trim_parts` sobre las partes copiadas. Si algo se rechaza no queda pieza. No se copian aprobación, calendario, publicaciones, anuncios ni cobros. Sin migración.
+
+**Rechazos** (`ClipAiPartsRefused`, `code`):
+
+| Código | Texto |
+|---|---|
+| `open_copy` (solo en la lectura) | Ya tienes una versión editada de este video en «Por aprobar». Ábrela para seguir con ella. |
+| `part_final_pending` | Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista. |
+| `part_final_failed` | No pudimos preparar una parte de tu video, por eso todavía no puedes editarlo. |
+| `final_pending` | Tu video final todavía no está listo. Podrás editarlo cuando termine. |
+| `final_failed` | No pudimos preparar tu video final, por eso todavía no puedes editarlo. |
+| `avatar` | Los videos con avatar todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
+| `character_scenes` | Los videos con escenas del personaje todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
+| `purged` | Los archivos de este video ya se borraron, así que ya no puedes editarlo. Crea un video nuevo para empezar otra vez. |
+| `copy_failed` | No pudimos guardar tu recorte. Tu video aprobado no cambió. Vuelve a intentarlo en un momento. |
+| `destination_clash`, `source_path_left` | Este video no se puede editar por ahora. Tu video aprobado no cambió. (Defecto nuestro: queda en el registro de errores) |
+| `not_local_clip`, `legacy_files`, `no_parts` | Este video no se puede editar después de aprobarlo. Crea uno nuevo para hacer cambios. |
+| `not_approved` | Solo puedes guardar un video nuevo a partir de un video aprobado. (Provisional) |
+
+Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`, `queue_off`) y `LocalDailyCapReached` (`local_daily_cap_reached`).
+
+**Costo:** copiar, 0. Recortar y armar, 0 creaciones y 1 armado del día. Aprobar la copia, 0 segundos: una parte copiada que no se volvió a hacer (revisión 1 con `media.copied_from`) no se cobra; una parte rehecha en la copia se cobra como cualquiera.
+
+**Procedencia:** `media.copied_from`, solo del servidor (`new_draft_inputs` la borra); en la copia del Clip apunta al Clip y en cada parte a su parte de origen.
+
 ## 5. Textos con IA (m-25367364, PR 1: servidor) `[CONSTRUIDO]`
 
 Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
