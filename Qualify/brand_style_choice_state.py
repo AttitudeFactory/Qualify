@@ -25,6 +25,7 @@ from .brand_style_choice_vm import CatalogPhoto, OptionRow
 from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
+from .tenant import tenant_uuid
 from .ui.route_history import visit_document
 from .ui.steps import settle_step
 
@@ -332,9 +333,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     async def load(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """The page: on arrival, and «Reintentar»."""
         async with self:
-            signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
+            tenant_id = tenant_uuid((await self.get_state(AuthState)).session_tenant_id)
+            signed_in = tenant_id is not None
             self.return_to = vm.return_path(self._query())
             self._close_gallery()  # left open by a page that was closed
+        if tenant_id is not None:  # m-25042560: seeing this page answers Inicio's message
+            await asyncio.to_thread(provider.close_invite, tenant_id)
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return

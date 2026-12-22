@@ -4,6 +4,7 @@ them off-thread. The rounds, favourites and activations are the ones of
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from dataclasses import replace
 from decimal import Decimal
@@ -12,7 +13,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.auth.business import open_business
-from qualify_api.creative import brand_style
+from qualify_api.creative import brand_style, brand_style_invite
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_rounds import BrandStyleRounds
 from qualify_api.creative.brand_style_switch import brand_style_enabled
@@ -27,6 +28,8 @@ from .creative_provider import default_brand_id
 from .gen_gallery_pick_provider import gallery_choices
 from .r2_media import issue_view_path
 from .upload_store import upload_path
+
+logger = logging.getLogger(__name__)
 
 
 class StyleChanged(Exception):
@@ -55,6 +58,19 @@ def options_ready(tenant_id: UUID) -> int:
         return 0
     shown = vm.screen(BrandStyleRounds().options(tenant_id, brand_id), link=lambda _key: "")
     return len(shown.options) + len(shown.liked)
+
+
+def close_invite(tenant_id: UUID) -> None:
+    """Inicio's style message is over for this business (m-25042560): the owner answered it or
+    opened «¿Cómo se vería tu marca?». A write that fails only means it shows once more."""
+    if not brand_style_enabled(tenant_id):
+        return
+    try:
+        brand_id = default_brand_id(tenant_id)
+        if brand_id is not None:
+            brand_style_invite.close_invite(tenant_id, brand_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("brand_style_invite.not_closed %s", type(exc).__name__)
 
 
 def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
