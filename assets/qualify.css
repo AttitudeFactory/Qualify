@@ -912,8 +912,13 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
      focus the bar steps aside, and comes back when the focus leaves. */
   /* Keep the actions of the ad form and of Tu marca's open section clear while focus
      moves from a field to Save/Cancel. Restoring the bar between pointerdown and
-     pointerup would intercept the action. */
-  .q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open, .q-rv-editbar):focus-within)
+     pointerup would intercept the action. The review's edit bar keeps it away for as long
+     as it is on screen (m-25383981): a mouse press focuses «Guardar cambios», and hiding
+     the bar right then moved the button from under the pointer. */
+  .q-ground:has(
+      :is(.q-ad-destination-editor, .q-kit-section--open):focus-within,
+      .q-rv-editbar
+    )
     :is(.q-bottom-bar, .q-step-slot),
   .q-ground:has(
       input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
@@ -3220,7 +3225,8 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
         [type="reset"], [type="range"], [type="file"], [type="color"]):focus,
       textarea:focus,
       [contenteditable="true"]:focus,
-      :is(.q-kit-section--open, .q-rv-editbar):focus-within
+      .q-kit-section--open:focus-within,
+      .q-rv-editbar
     )
     .q-sidebar ~ .q-work {
     padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
@@ -3228,9 +3234,9 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
   .q-ground:has(.q-work) { height: 100dvh !important; }
   .q-work { height: calc(100dvh - 2 * var(--q-gap)) !important; }
   /* With the phone's keyboard up, the sheet folds back to its strip. */
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist { height: auto; }
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist-body,
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, :is(.q-kit-section--open, .q-rv-editbar):focus-within) .q-assist-grab { display: none; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist { height: auto; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist-body,
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist-grab { display: none; }
 }
 
 /* The column (≥ 900 px with a pointer that hovers; ≥ 1280 px on any device). A touch

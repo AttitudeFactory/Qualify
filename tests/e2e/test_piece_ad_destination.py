@@ -162,17 +162,15 @@ def _shot(page: Any, name: str) -> None:
         page.screenshot(path=str(directory / name))
 
 
+_TOUCH = pytest.mark.browser_context_args(has_touch=True, is_mobile=True)  # a finger
+
+
 @pytest.mark.parametrize(
     "width",
     [
-        pytest.param(
-            360,
-            id="telefono",
-            # A phone is a finger. With a mouse at ≤640 px, a narrow desktop window too, the
-            # click on «Guardar cambios» is lost: a real defect (m-25383981). This test taps,
-            # so it does not cover it.
-            marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
-        ),
+        pytest.param(360, id="telefono", marks=_TOUCH),
+        # a narrow desktop window: the mouse focuses the button it presses (m-25383981)
+        pytest.param(600, id="ventana-angosta"),
         pytest.param(1280, id="computador"),
     ],
 )

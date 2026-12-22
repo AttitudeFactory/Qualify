@@ -2134,9 +2134,9 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - **Columnas por el espacio del trabajo** (`.q-rv-review`, consulta de contenedor, no el ancho de la ventana: el panel le quita 360 px): una columna bajo 42 rem; medios 20 rem + 2 rem de separación desde 42 rem y 24 rem + 2,5 rem desde 60 rem. En el celular «Cancelar» y «Guardar cambios» comparten fila (44 px de alto, sin íconos bajo 480 px).
 - **Celular:** la hoja de siempre (§11.4); el botón principal la pliega, «Sugerir etiquetas» no.
   La barra de «Cancelar» y «Guardar cambios» queda encima del menú de abajo (antes la tapaba), y el
-  menú y la hoja siguen apartados mientras el foco esté en ella (`.q-rv-editbar:focus-within`, clase solo de esta barra: la de Variaciones no la tiene):
-  si volvían al soltar el campo, se quedaban con el toque. Sin un campo enfocado, el toque en esos
-  botones no mueve el foco (`_KEEP_BAR_STILL`, también en Tu marca): el menú no se esconde bajo el dedo.
+  menú y la hoja siguen apartados mientras la barra esté en pantalla (`.q-rv-editbar`, clase solo de esta barra: la de Variaciones no la tiene):
+  si volvían al soltar el campo, se quedaban con el toque, y si se escondían al enfocar el botón, el clic del ratón se perdía (m-25383981). Sin un campo enfocado, el toque en los
+  botones de Tu marca no mueve el foco (`_KEEP_BAR_STILL`): el menú no se esconde bajo el dedo.
 
 ### 11.12-i Historia 4: Promocionar una publicación (m-25249767)
 
