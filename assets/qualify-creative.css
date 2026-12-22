@@ -2922,3 +2922,15 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   background: var(--accent-9);
   opacity: 0.85;
 }
+
+/* m-25367033: «Recortar partes» on a made Clip's detail — 44 px targets, rows that wrap at 375 px. */
+.q-made-trim .rt-Button { min-height: 44px; }
+.q-made-trim .q-tl-panel__row { flex-wrap: wrap; }
+.q-made-trim__part.rt-Button {
+  width: 100%;
+  height: auto;
+  padding-block: var(--space-2);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  white-space: normal;
+}

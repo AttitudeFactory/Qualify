@@ -3891,6 +3891,7 @@ def draft_detail_index() -> rx.Component:
 
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
+    from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3943,7 +3944,10 @@ def _single_piece_detail() -> rx.Component:
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before «Aprobar»; informative, never blocking
                     _contact_sheet(),
-                    _decision_bar(),
+                    # m-25367033: «Recortar partes» of a made Clip; while it is open the
+                    # decision waits (approving would lose what he chose)
+                    made_trim_section(),
+                    rx.cond(editing_open(), rx.fragment(), _decision_bar()),
                     # m-24945889: the business's offer for its
                     # WhatsApp chats («Tu oferta»)
                     offer_mark_control(
