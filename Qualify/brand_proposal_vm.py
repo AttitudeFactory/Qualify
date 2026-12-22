@@ -111,7 +111,7 @@ class ProposalView:
     observed: bool = False
     city: str = ""
     country_code: str = ""
-    logo: bool = True
+    logo: bool = False
     place_source: str = ""
     colours_source: str = ""
     rubro_source: str = ""
@@ -227,6 +227,9 @@ def proposal_view(
         if isinstance(item, Mapping) and str(item.get("tag", "")).strip("# ")
     ]
     username = str(profile.get("username") or connect.get("username") or "").lstrip("@")
+    # m-25195038: nothing from the picture is shown as theirs before the owner says so
+    logo = profile.get("use_profile_logo") is True
+    owner_picked = (proposal.get("palette") or {}).get("logo_source") == "owner"
     return ProposalView(
         network=str(connect.get("network") or ""),
         username=username,
@@ -236,7 +239,7 @@ def proposal_view(
         pic=str(profile.get("pic") or ""),
         rubro=_text(rubro),
         place=_text(place),
-        colours=_colours(proposal.get("palette")),
+        colours=_colours(proposal.get("palette")) if logo or owner_picked else [],
         tags=tags,
         posts=_positive(observed.get("posts_count")),
         bio=_text(profile.get("bio")),
@@ -258,13 +261,9 @@ def proposal_view(
         observed=bool(observed),
         city=_text(connect.get("city")),
         country_code=str(connect.get("country_code") or ""),
-        logo=profile.get("use_profile_logo") is not False,
+        logo=logo,
         place_source=OWNER_SOURCE if "city" in corrected else place_source,
-        colours_source=(
-            OWNER_SOURCE
-            if (proposal.get("palette") or {}).get("logo_source") == "owner"
-            else COLOURS_SOURCE
-        ),
+        colours_source=OWNER_SOURCE if owner_picked else COLOURS_SOURCE if logo else "",
         rubro_source=OWNER_SOURCE if "rubro_text" in corrected else RUBRO_SOURCE,
         country_source=OWNER_SOURCE if "country_code" in corrected else "",
     )
