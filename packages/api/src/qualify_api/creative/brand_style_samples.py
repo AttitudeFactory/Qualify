@@ -301,16 +301,17 @@ def fit_title(name: str, line: int) -> str:
 
 
 def fit_text(text: str, most: int) -> str:
-    """A description that fits: whole, or its first sentence, or as many words as there is
-    room for."""
+    """A description that fits: whole, or its first sentence, or up to a pause, or as many
+    words as there is room for."""
     clean = _clean(text)
     if len(clean) <= most:
         return clean
     sentence = re.split(r"(?<=[.!?])\s", clean)[0]
     if len(sentence) <= most:
         return sentence
-    words = clean[: most + 1].split(" ")[:-1]
-    return " ".join(_shortened(words)).rstrip(",.;:") if words else ""
+    kept = " ".join(_shortened(clean[: most + 1].split(" ")[:-1]))
+    pause = max(kept.rfind(mark) for mark in ",;:")  # a clause cut in half says something else
+    return (kept[:pause] if pause >= most / 2 else kept).rstrip(",.;:")
 
 
 def _limits(document: Mapping[str, Any], piece: str) -> dict[str, int]:

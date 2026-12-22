@@ -830,6 +830,11 @@ def test_a_description_is_whole_or_a_whole_part_of_it() -> None:
     )
 
 
+def test_a_description_is_not_cut_in_the_middle_of_a_clause() -> None:
+    text = "Tres bolsas para probar y escoger la favorita, con guía de preparación y tarjeta"
+    assert samples.fit_text(text, 60) == "Tres bolsas para probar y escoger la favorita"
+
+
 def test_the_product_with_a_cutout_and_then_the_one_with_a_price_go_first() -> None:
     cut = PhotoCut(cutout_id=str(uuid4()), object_key="k")
     no_price, plain, clean = photo("A", price=""), photo("B"), photo("C", price="", cut=cut)
