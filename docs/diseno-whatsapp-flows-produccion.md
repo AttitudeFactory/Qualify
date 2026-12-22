@@ -222,7 +222,7 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 - Rotación: generar par nuevo → subir → guardar; la vieja queda 24 h para peticiones en vuelo
   (Meta reintenta con la nueva tras un 421). Las alertas `public-key-*` del webhook `flows` hoy
   solo se loguean: pasan a disparar la re-subida automática (idempotente) y un aviso al operador.
-- **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0201. El orden real es
+- **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0204. El orden real es
   generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
   clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
   procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,

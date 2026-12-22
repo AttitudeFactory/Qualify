@@ -1,7 +1,7 @@
 """The RSA-2048 key pair of each WhatsApp number's live Flows (m-25379652).
 
 Meta encrypts what a customer types in a Flow with an endpoint using the business public key
-uploaded per phone number; Qualify keeps the private half in `whatsapp_flow_keys` (0201),
+uploaded per phone number; Qualify keeps the private half in `whatsapp_flow_keys` (0204),
 encrypted with the same `Encryptor` as `oauth_credentials`.
 
 - **Save, then upload, then activate.** The pair is committed before Meta sees it, so a crash

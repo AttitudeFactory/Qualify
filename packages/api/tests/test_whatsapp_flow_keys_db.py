@@ -1,4 +1,4 @@
-"""m-25379652: `whatsapp_flow_keys` (0201) and `FlowKeyService` against Postgres, through the
+"""m-25379652: `whatsapp_flow_keys` (0204) and `FlowKeyService` against Postgres, through the
 production doors, with a scripted Meta client: grants, RLS, idempotency, rotation, crash
 recovery, the re-upload of a webhook alert, and no private key in the logs."""
 
