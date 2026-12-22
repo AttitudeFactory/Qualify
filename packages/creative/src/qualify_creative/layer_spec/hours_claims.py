@@ -58,10 +58,11 @@ _OPENING = frozenset(
     "atendemos atiende atienden atencion servicio horario horarios esperamos estamos visitanos "
     "pedidos domicilios".split()
 )
-#: a text that names one of these gives its times, not the business's
+#: the times beside one of these are its own, not the business's (`_excused`)
 _ACTIVITIES = frozenset(
     "clase clases taller talleres curso cursos show shows entrega entregas evento eventos "
-    "concierto conciertos".split()
+    "concierto conciertos yoga pilates zumba baile cata catas charla charlas feria ferias "
+    "karaoke".split()
 )
 #: opening words that are about being open wherever they stand; the others of `_OPENING`
 #: («estamos», «pedidos») only make a vague promise when they stand next to it
@@ -366,6 +367,31 @@ def _of_some_day(toks: Sequence[str]) -> bool:
     return False
 
 
+def _excused(segments: Sequence[Sequence[str]]) -> list[frozenset[int]]:
+    """For each segment, the positions whose times are an activity's. Read clause by clause
+    (commas): a word that only means open checks its clause and those after it; an activity
+    («taller», «entregas») excuses its own and those after it, until the other appears."""
+    every = {t for toks in segments for t in toks}
+    if not _ACTIVITIES & every:
+        return [frozenset() for _ in segments]
+    out: list[frozenset[int]] = []
+    open_ = False
+    for toks in segments:
+        excused: set[int] = set()
+        start = 0
+        for end in (*(i for i, t in enumerate(toks) if t == ","), len(toks)):
+            words = set(toks[start:end])
+            if words & _OPEN_PLAINLY:
+                open_ = True
+            elif words & _ACTIVITIES:
+                open_ = False
+            if not open_:
+                excused.update(range(start, end))
+            start = end + 1
+        out.append(frozenset(excused))
+    return out
+
+
 def time_facts(
     normalised: str,
     *,
@@ -378,15 +404,13 @@ def time_facts(
     text = _MERIDIEM.sub(lambda m: f" {m[1] or m[2]}m ", _DOTTED_TIME.sub(r"\1:\2", normalised))
     text = _GLUED_MINUTES.sub(":", _DAY_DOT.sub(r"\1 ", text.replace("–", "-").replace("—", "-")))
     out: list[TimeFact] = []
-    activity = bool(_ACTIVITIES & set(_TOKEN.findall(text)))
-    for segment in _SEGMENT.split(text):
-        toks = _TOKEN.findall(segment)
+    claim = not saved and negated is None
+    segments = [_TOKEN.findall(segment) for segment in _SEGMENT.split(text)]
+    excused = _excused(segments) if claim else [frozenset()] * len(segments)
+    for toks, excluded in zip(segments, excused, strict=True):
         if not toks:
             continue
         opening = saved or bool(_OPENING & set(toks))
-        claim = not saved and negated is None
-        if claim and activity:
-            continue
         mentions = list(days_of(toks))
         mentions += [
             (i, _WEEKDAYS, "entre semana")
@@ -404,6 +428,7 @@ def time_facts(
             facts = [(i, f) for i, f in facts if f.kind == "range"]
         else:
             facts += _vague_facts(toks, claim=claim)
+        facts = [(i, f) for i, f in facts if i not in excluded]
         some_day = _of_some_day(toks)
         items: list[tuple[int, list[str] | TimeFact]] = [(i, d) for i, d, _ in mentions]
         items += facts

@@ -240,3 +240,51 @@ def test_every_day_of_a_range_counts_as_saying_only_the_time() -> None:
 def test_a_fragment_that_starts_with_a_number_is_not_the_end_of_a_longer_one() -> None:
     assert _false("Estamos en la 5 #23", "Estamos en la 15 #23") == ["address"]
     assert _false("Estamos en la 5 #23", "Estamos en la 5 #23") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Abierto hasta las 10, entregas en el barrio",
+        "Taller abierto lunes a viernes de 7 a 8",
+        "Clases de cocina, abrimos hasta las 10",
+        "Entregas en el barrio. Abierto hasta las 10",
+    ],
+)
+def test_an_activity_does_not_excuse_the_opening_hours(text: str) -> None:
+    assert "times" in _false(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Yoga los martes de 7 a 8",
+        "Taller de cerámica sábados de 10 a 12",
+        "Entregas de 9 a 9",
+        "Abrimos a las 9, clases de 7 a 8",
+        "Clases de cocina. Martes de 7 a 8",
+    ],
+)
+def test_an_activity_keeps_its_own_times(text: str) -> None:
+    assert "times" not in _false(text)
+
+
+@pytest.mark.parametrize(
+    ("saved", "text", "ok"),
+    [
+        ("Esquina 8 y 12", "Esquina 8 y 12", True),
+        ("Esquina 8 y 13", "Esquina 8 y 12", False),
+        ("Calle 10 # 21", "Calle 10 # 20", False),
+        ("Carrera 7 13", "Carrera 7 12", False),
+    ],
+)
+def test_the_second_number_counts_however_it_is_joined(saved: str, text: str, ok: bool) -> None:
+    assert (_false(text, saved) == []) == ok
+
+
+def test_entre_semana_at_the_end_means_monday_to_friday() -> None:
+    assert "times" not in _false("Abrimos hasta las 5 entre semana")
+
+
+def test_a_clock_range_without_days_or_an_opening_word_states_no_hours() -> None:
+    assert claims_in("Desayunos de 7 a. m. a 10 a. m.").times == ()
