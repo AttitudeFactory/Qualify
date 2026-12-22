@@ -267,7 +267,9 @@ class WhatsAppTemplatesState(rx.State):
     def flow_notice(self) -> str:
         """The picked form's warning (THROTTLED), else the one a menu would send's."""
         picked = next((f for f in self.order_forms if f.flow_id == self.form_flow_id), None)
-        return picked.notice if picked else order_form_notice(self.order_forms)
+        if picked and not picked.replaced:
+            return picked.notice
+        return order_form_notice(self.order_forms)
 
     @rx.var
     def body_count(self) -> str:

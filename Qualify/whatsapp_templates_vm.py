@@ -805,6 +805,12 @@ ORDER_FORM_REVIEW = "Escríbenos y lo revisamos"
 ORDER_FORM_REVIEW_MESSAGE = "WhatsApp bloqueó mi formulario de pedido. Quiero revisarlo."
 
 
+NEWEST_FORM_BLOCKED = (
+    "WhatsApp bloqueó tu formulario de pedido más nuevo. Mientras tanto, el menú les manda el "
+    "anterior a tus clientes. Escríbenos y lo revisamos contigo."
+)
+
+
 @dataclass(frozen=True)
 class OrderFormVM:
     """One of the business's order forms (a `whatsapp_flows` row, read-only; built by
@@ -834,10 +840,14 @@ def pickable_forms(forms: Sequence[OrderFormVM]) -> list[OrderFormVM]:
 
 def order_form_notice(forms: Sequence[OrderFormVM]) -> str:
     """The owner's warning for the order form a menu sends — the newest sendable one
-    (`flows.find_order_flow`'s rule; `forms` newest first), else the newest blocked one."""
+    (`flows.find_order_flow`'s rule; `forms` newest first), else the newest blocked one.
+    When a replaced form is being sent because the newer one is blocked, say that."""
     chosen = next((f for f in forms if f.sendable), None) or next(
         (f for f in forms if f.status == "BLOCKED"), None
     )
+    if chosen and chosen.replaced:
+        if any(f.status == "BLOCKED" and not f.replaced for f in forms):
+            return NEWEST_FORM_BLOCKED
     return chosen.notice if chosen else ""
 
 
