@@ -608,6 +608,19 @@ En `image_assets.params` queda cómo se encontró cada archivo:
 
 Todas estas piezas llevan la versión de pipeline `publish-backfill-v1`.
 
+### 7.4 `creative-worker`: qué pasa en un deploy (m-25382874)
+
+Un deploy le da **150 s** (`stop_grace_period`). Al recibir SIGTERM no toma ni envía nada nuevo, espera las llamadas pagadas que ya salieron (hasta ~106 s) y guarda su respuesta. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
+
+Si a los 150 s una llamada sigue en curso, el proceso muere y **no se vuelve a pagar sola**:
+
+- Tarea de la cola con id de BytePlus: se consulta por ese id cuando vence el reclamo (5 min).
+- Vista previa o final de video sin id: queda apartada 48 h y después falla como envío incierto; se concilia con `just vendor-reconcile`.
+- Sticker, personaje o recorte: si la imagen alcanzó a guardarse se usa; si no, se anota el costo y el intento falla.
+- Llamada hecha durante la preparación de una pieza (texto, imagen, voz): el paso queda como incierto y no se repite.
+
+**Cuánto puede tardar el deploy.** Docker detiene los servicios independientes a la vez, así que manda el más lento (`connection-purge-worker`, 5 min; luego `media-worker`, 4 min): los 150 s no alargan el peor caso. El trabajo `deploy` de GitHub Actions tiene 20 min en total.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:

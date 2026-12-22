@@ -22,8 +22,10 @@ Guarantees:
   `retry_after_seconds`, its attempt is not counted) and the slot is freed.
 - **A lost claim writes nothing:** every write carries the claim token; the worker stops
   working on a job as soon as a renewal fails.
-- **Shutdown** (SIGTERM on deploy): jobs not yet sent go back to the queue at once; jobs
-  already sent are handed back keeping their slot, and the next worker polls them.
+- **Shutdown** (SIGTERM on deploy): nothing new is claimed or sent; jobs not yet sent go
+  back to the queue at once; a paid call in flight is waited for and its answer saved (within
+  the service's `stop_grace_period`); jobs already sent are handed back keeping their slot,
+  and the next worker polls them.
 
 Beside the rounds, the worker runs the recovery of billed BytePlus videos of m-24852492
 (`creative.vendor_recovery`, drafts whose thread went quiet), moved here from the calendar
@@ -208,6 +210,9 @@ class CreativeWorker:
 
         task_id = row.vendor_task_id
         if task_id is None:
+            if self.stop.is_set():  # claimed, not sent yet: no paid call during a shutdown
+                self.store.hand_back(claim, now=self.clock())
+                return INTERRUPTED
             if row.kind == q.KIND_FINAL and final_deadline_passed(row.deadline, self.clock()):
                 return self._end(claim, executor, ctx, None, "expired", error=FINAL_EXPIRED_TEXT)
             try:

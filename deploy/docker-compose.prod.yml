@@ -593,9 +593,13 @@ services:
   # EF-14 (m-25026592): a Seedance 1080p final composed again with 3 texts + 3 layers, 15 s,
   # peaked at 416 MiB anon in 140 s on amd64 (deploy/measure/recompose-memory.sh); it holds
   # the heavy-video gate (`heavy_video.assembling`), so it never overlaps a part join.
+  # stop_grace_period 150s (m-25382874, founder 2026-12-22): on SIGTERM it takes no new job
+  # and waits for the paid calls in flight to save their result (up to ~106 s); tasks BytePlus
+  # already has are handed back and polled by the new worker. Idle, it exits at once.
   creative-worker:
     <<: [*app-image, *app-env-file, *logging]
     restart: unless-stopped
+    stop_grace_period: 150s
     mem_limit: 768m
     memswap_limit: 768m
     environment:

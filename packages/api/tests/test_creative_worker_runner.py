@@ -13,11 +13,15 @@ cannot see.
 
 from __future__ import annotations
 
+import os
+import signal
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -615,6 +619,142 @@ def test_the_loop_survives_a_queue_door_that_cannot_connect() -> None:
     worker = make_worker(store, FakeBytePlus(), clock)
     assert run_loop(worker, once=True, sidecar=lambda: passes.append(1)) == 0
     assert passes == [1]  # the m-24852492 recovery still runs
+
+
+# -- a deploy's SIGTERM (m-25382874) ----------------------------------------------------
+
+
+#: Stands for the ~100 s a paid call takes, scaled down.
+PAID_CALL_SECONDS = 0.3
+
+
+@pytest.fixture
+def real_signals() -> Iterator[None]:
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    yield
+    for signum, handler in before.items():
+        signal.signal(signum, handler)
+
+
+def _sigterm_worker(store: MemoryStore, vendor: FakeBytePlus, clock: Clock) -> CreativeWorker:
+    from qualify_api.creative.worker import __main__ as cli
+
+    worker = make_worker(store, vendor, clock)
+    cli._stop_on_signals(worker.stop)
+    return worker
+
+
+def _deploy_during_a_paid_call(worker: CreativeWorker) -> None:
+    os.kill(os.getpid(), signal.SIGTERM)
+    assert worker.stop.wait(5)
+    time.sleep(PAID_CALL_SECONDS)
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_a_paid_submit_in_flight_at_sigterm_ends_and_is_saved() -> None:
+    store, vendor, clock = MemoryStore(sizes={POOL: 1}), FakeBytePlus(), Clock()
+    first, second = store.add(A), store.add(B)
+    worker = _sigterm_worker(store, vendor, clock)
+    submit = vendor.submit
+
+    def slow_submit(job: JobContext) -> str:
+        _deploy_during_a_paid_call(worker)
+        return submit(job)
+
+    vendor.submit = slow_submit  # type: ignore[method-assign]
+    assert run_loop(worker, once=False, interval=0.01) == 0
+
+    sent = vendor.submits[0]
+    waiting = second if sent == first else first
+    assert store.jobs[sent].vendor_task_id == "cgt-1"  # the paid answer is on the row
+    assert store.jobs[sent].status == q.QUEUED  # handed back, to be polled
+    assert vendor.submits == [sent]  # nothing new after the signal
+    assert (store.jobs[waiting].status, store.jobs[waiting].attempts) == (q.QUEUED, 0)
+
+    vendor.submit = submit  # type: ignore[method-assign]
+    successor = make_worker(store, vendor, clock)
+    assert successor.process(one(successor)) == runner.SUCCEEDED_OUTCOME
+    assert vendor.submits == [sent]  # never paid twice
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_a_result_being_saved_at_sigterm_is_settled() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    job_id = store.add(A)
+    worker = _sigterm_worker(store, vendor, clock)
+    finish = vendor.finish
+
+    def slow_finish(job: JobContext, task: str | None, status: str) -> None:
+        _deploy_during_a_paid_call(worker)
+        finish(job, task, status)
+
+    vendor.finish = slow_finish  # type: ignore[method-assign]
+    assert run_loop(worker, once=False, interval=0.01) == 0
+    assert vendor.finished == [(job_id, "cgt-1", "succeeded")]
+    assert store.jobs[job_id].status == q.SUCCEEDED
+
+
+def test_a_job_claimed_but_not_sent_is_handed_back_on_shutdown() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    claim = one(worker)
+    worker.stop.set()
+
+    assert worker.process(claim) == runner.INTERRUPTED
+    assert vendor.submits == []
+    assert store.jobs[job_id].status == q.QUEUED and store.slot_of(job_id) is None
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_an_idle_worker_exits_at_once_on_sigterm() -> None:
+    worker = _sigterm_worker(MemoryStore(), FakeBytePlus(), Clock())
+    timer = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGTERM))
+    timer.start()
+    started = time.monotonic()
+    assert run_loop(worker, once=False, interval=60) == 0
+    assert time.monotonic() - started < 5
+    timer.join()
+
+
+def test_a_preparation_pass_starts_no_further_run_after_the_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    drafts = [uuid4(), uuid4()]
+    rows = [{"draft_id": d, "revision": 1, "phase": "generation"} for d in drafts]
+    result = SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+    @contextmanager
+    def session(_tenant: UUID) -> Iterator[Any]:
+        yield SimpleNamespace(execute=lambda *_a: result)
+
+    monkeypatch.setattr(worker_pipeline, "tenant_session", session)
+    stop = threading.Event()
+    made: list[UUID] = []
+    released: list[bool] = []
+
+    def run_generation(*, tenant_id: UUID, draft_id: UUID) -> None:
+        stop.set()  # SIGTERM while this one is being paid
+        made.append(draft_id)
+
+    store = SimpleNamespace(
+        acquire=lambda tenant, draft, revision, phase: SimpleNamespace(
+            tenant_id=tenant, draft_id=draft, revision=revision, phase=phase
+        ),
+        release=lambda run, *, completed: released.append(completed),
+    )
+    service = SimpleNamespace(
+        _repo=SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(revision=1)),
+        run_generation=run_generation,
+    )
+    preparation = worker_pipeline.PipelinePreparation(service, store, [A, B], stop=stop)
+    monkeypatch.setattr(preparation, "_settle_local", lambda _run: None)
+    monkeypatch.setattr(preparation, "_after_generation_safely", lambda _run: None)
+
+    preparation()
+    assert made == drafts[:1] and released == [True]
 
 
 def test_the_cli_runs_one_round_with_a_scope(monkeypatch: pytest.MonkeyPatch) -> None:

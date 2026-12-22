@@ -294,7 +294,11 @@ def main(
 
         # VE-10a: a parent's join runs on its own thread, so the loop keeps beating
         prepare_pipeline = PipelinePreparation(
-            production_content_service(), PipelineStore(), scope_ids, background_joins=True
+            production_content_service(),
+            PipelineStore(),
+            scope_ids,
+            background_joins=True,
+            stop=worker.stop,
         )
         preparation = _night_preparation(prepare_pipeline, scope_ids)
         join_grace = JOIN_SHUTDOWN_GRACE_SECONDS
