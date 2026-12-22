@@ -696,6 +696,53 @@ def test_an_automatic_round_never_takes_a_photo_that_failed(world: World) -> Non
     assert {p.media_id for p in again.inputs.photos.values()} == {good.media_id}
 
 
+@pytest.mark.parametrize("broken", [0, 1], ids=["main", "other"])
+def test_a_pair_with_one_bad_photo_does_not_lose_the_good_one(world: World, broken: int) -> None:
+    """m-25389259: the record does not say which failed, so the automatic round tries them
+    apart, never the same pair, and the owner may pick either."""
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    bad, good = world.material.photos[broken], world.material.photos[1 - broken]
+    world.objects.files[bad.object_key] = b"not an image"
+    asked: list[set[str]] = []
+    for _ in range(br.AUTOMATIC_TRIES):
+        one = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+        asked.append({p.media_id for p in one.inputs.photos.values()})
+        try:
+            if world.work().status == br.READY:
+                break
+        except ValueError:
+            assert world.service.failed_photos(TENANT, BRAND) <= {bad.media_id}
+    assert asked[0] == {bad.media_id, good.media_id} and asked[-1] == {good.media_id}
+    assert len(asked) == len({frozenset(a) for a in asked})
+    assert len(world.claude.calls) == 1  # only the round without the bad photo was paid
+
+
+def test_after_a_pair_failed_the_owner_chooses_and_paid_rounds_stay_bounded(
+    world: World,
+) -> None:
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    world.repo.jobs.clear()
+    assert world.service.failed_photos(TENANT, BRAND) == frozenset()
+    with pytest.raises(br.MissingMinimum) as again:
+        world.more("same pair")
+    assert again.value.choose_photo
+    world.claude.answer = ApiError(500)
+    paid = 0
+    for n in range(br.MAX_PAID_ROUNDS + 3):
+        try:
+            world.service.request_more(
+                TENANT, BRAND, request_key=f"tap-{n}", user_id=None, photo_ids=[seen[n % 2]]
+            )
+        except br.RoundsPaused:
+            continue
+        with pytest.raises(ApiError):
+            world.work()
+        paid = sum(1 for r in world.repo.rounds.values() if r.paid)
+    assert paid == br.MAX_PAID_ROUNDS == len(world.claude.calls)
+
+
 def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:
     world.styled = True
     seen = [UUID(p.media_id) for p in world.material.photos]

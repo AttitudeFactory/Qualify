@@ -391,7 +391,8 @@ class BrandStyleRounds:
     ) -> StyleRound:
         """The brand's first round, or the round it already has. `reviewed_photos`: product
         photos somebody looked at and found clean; a photo with an approved cutout already
-        counts; one a round failed for is never used. Raises `StylesOff`, `AlreadyStyled`,
+        counts; one known to fail is never used, and the photos of a failed round are never
+        asked together again. Raises `StylesOff`, `AlreadyStyled`,
         `MissingMinimum`."""
         self._require_on(tenant_id)
         if self._has_style(tenant_id, brand_id):
@@ -399,11 +400,11 @@ class BrandStyleRounds:
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
-            failed = _failed_photos(tx.rounds)
+            left_out = _not_for_automatic(tx.rounds)
         if current is not None:
             return current
         material = self._read(tenant_id, brand_id)
-        usable = [p for p in material.photos if p.media_id not in failed]
+        usable = [p for p in material.photos if p.media_id not in left_out]
         material = replace(material, photos=usable)
         inputs = _inputs(material, automatic=True, reviewed=reviewed_photos)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
@@ -446,7 +447,9 @@ class BrandStyleRounds:
                 _require_seen(tx.rounds, seen)
                 _require_rounds_left(tx.rounds)
             earlier = _confirmed_before(tx.rounds)
-            if {p.media_id for p in earlier} & _failed_photos(tx.rounds):
+            ids = {p.media_id for p in earlier}
+            together = any(ids == set(one) for one in _photo_failures(tx.rounds))
+            if together or ids & _failed_photos(tx.rounds):
                 earlier = []
         if current is not None:
             return current
@@ -496,8 +499,8 @@ class BrandStyleRounds:
         )
 
     def failed_photos(self, tenant_id: UUID, brand_id: UUID) -> frozenset[str]:
-        """The photos (`media_id`) of every round that failed for its photo: never proposed to
-        the owner again."""
+        """The photos (`media_id`) known to fail (the only one of a round that failed for its
+        photo): never proposed to the owner again."""
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             return _failed_photos(tx.rounds)
 
@@ -593,9 +596,23 @@ def _confirmed_before(rounds: Sequence[StyleRound]) -> list[samples.SamplePhoto]
     return []
 
 
-def _failed_photos(rounds: Sequence[StyleRound]) -> frozenset[str]:
+def _photo_failures(rounds: Sequence[StyleRound]) -> list[list[str]]:
+    """The photos of each round that failed for its photo, the main one first. The record
+    does not say which of them it was."""
     failed = [r for r in rounds if r.problem == PROBLEM_PHOTO]
-    return frozenset(p.media_id for r in failed for p in samples.request_photos(r.inputs))
+    return [[p.media_id for p in samples.request_photos(r.inputs)] for r in failed]
+
+
+def _failed_photos(rounds: Sequence[StyleRound]) -> frozenset[str]:
+    """The photos known to fail: the only one of a round that failed for its photo."""
+    return frozenset(ids[0] for ids in _photo_failures(rounds) if len(ids) == 1)
+
+
+def _not_for_automatic(rounds: Sequence[StyleRound]) -> frozenset[str]:
+    """The photos known to fail and, of each failed round none of them explains, its main one:
+    the automatic round never asks twice with the same photos, and tries the others apart."""
+    known = _failed_photos(rounds)
+    return known | {ids[0] for ids in _photo_failures(rounds) if not known & set(ids)}
 
 
 def automatic_request_key(brand_id: UUID, attempt: int = 1) -> str:
