@@ -55,11 +55,15 @@ class _World:
         self.history = list(history)
         self.reads = 0
         self.writes: list[tuple[UUID, str, str]] = []
+        self.auth: Any = None
+        self.on_read: Any = None
+        self.unreadable = False
         self.failure: Exception | None = None
         self.commits_before_failing = False
         auth = AuthState()
         auth.session_tenant_id = str(_TENANT)
         auth._auth_user_id = str(_C)
+        self.auth = auth
         self.state = BrandStyleState()
 
         async def get_state(_self: Any, _cls: type) -> Any:
@@ -72,20 +76,24 @@ class _World:
     def load_styles(self, tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
         assert tenant_id == _TENANT
         self.reads += 1
+        if self.on_read is not None:
+            self.on_read()
+        if self.unreadable:
+            raise RuntimeError("database")
         lines = [_line(v, 20 - i) for i, v in enumerate(self.history)]
         return vm.style_rows(lines, ZoneInfo("UTC"), date(2026, 12, 22))
 
     def go_back(
         self, tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id: str
-    ) -> bool:
+    ) -> None:
         assert tenant_id == _TENANT
         self.writes.append((version_id, request_key, auth_user_id))
         if self.failure is not None:
             if self.commits_before_failing:
                 self.history.insert(0, version_id)
             raise self.failure
-        self.history.insert(0, version_id)
-        return True
+        if self.history[0] != version_id:
+            self.history.insert(0, version_id)
 
     async def load(self) -> None:
         await BrandStyleState.load.fn(self.state)
@@ -130,7 +138,7 @@ async def test_going_back_moves_the_style_in_use(world: _World) -> None:
     assert world.state.dialog_open and world.state.chosen_name == "Noche morada"
     assert world.state.focus_id == f"{state_module.BACK_ID}{_B}"
     events = await world.confirm()
-    assert len(events) == 1 and vm.DONE_TOAST in str(events[0])
+    assert len(events) == 1 and "Listo, tus im" in str(events[0])
     assert world.writes[0][0] == _B and world.writes[0][2] == str(_C)
     assert world.state.current["name"] == "Noche morada"
     assert [row["name"] for row in world.state.previous] == ["Azul horno"]
@@ -195,6 +203,71 @@ async def test_a_failed_load_offers_to_retry(
     monkeypatch.setattr(provider, "load_styles", broken)
     await world.load()
     assert world.state.load_error == vm.LOAD_FAILED and not world.state.loading
+
+
+async def test_a_style_another_tab_already_chose_is_done(world: _World) -> None:
+    await world.load()
+    await world.ask(_B)
+    world.history.insert(0, _B)
+    assert len(await world.confirm()) == 1
+    assert world.state.current["name"] == "Noche morada" and world.state.warning == ""
+    assert world.state.focus_id == state_module.HEADING_ID
+
+
+async def test_no_listo_when_the_change_cannot_be_confirmed(world: _World) -> None:
+    await world.load()
+    await world.ask(_B)
+    world.unreadable = True
+    assert await world.confirm() == []
+    assert world.state.load_error == vm.UNCONFIRMED
+    assert not world.state.busy and not world.state.dialog_open
+
+
+async def test_a_replayed_key_is_not_listo_and_is_renewed(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys: list[str] = []
+
+    def replay(_t: UUID, _v: UUID, *, request_key: str, auth_user_id: str) -> None:
+        keys.append(request_key)  # returns, and the style in use is still the other one
+
+    monkeypatch.setattr(provider, "go_back", replay)
+    await world.load()
+    for _ in range(2):
+        await world.ask(_B)
+        assert await world.confirm() == []
+    assert world.state.warning == vm.FAILED and keys[0] != keys[1]
+
+
+async def test_a_logout_during_the_read_writes_nothing(world: _World) -> None:
+    def log_out() -> None:
+        world.auth.session_tenant_id = ""
+
+    world.on_read = log_out
+    await world.load()
+    assert world.state.current == {} and world.state.previous == []
+    assert not world.state.enabled and not world.state.loading and world.state.load_error == ""
+
+
+def _wired(component: Any) -> set[tuple[str, str]]:
+    """Every (trigger, handler) of the tree: ("on_click", "ask")."""
+    found = {
+        (trigger, event.handler.fn.__name__)
+        for trigger, chain in component.event_triggers.items()
+        for event in getattr(chain, "events", [])
+    }
+    return found.union(*(_wired(child) for child in component.children))
+
+
+def test_the_section_is_wired_to_its_events() -> None:
+    wired = _wired(brand_style_section(_section_icon("sparkles")))
+    assert {
+        ("on_mount", "load"),
+        ("on_click", "load"),  # «Reintentar»
+        ("on_click", "ask"),
+        ("on_click", "confirm"),
+        ("on_open_change", "set_dialog_open"),
+    } <= wired
 
 
 def test_the_state_is_reset_with_the_business() -> None:

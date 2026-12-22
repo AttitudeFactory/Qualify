@@ -26,17 +26,16 @@ def load_styles(tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
     return style_rows(history, zone, datetime.now(UTC).astimezone(zone).date())
 
 
-def go_back(tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id: str) -> bool:
-    """Makes a previously used style the brand's again. False when it already was (another
-    tab): nothing is recorded. Only a style in the brand's own history can be chosen."""
+def go_back(tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id: str) -> None:
+    """Makes a previously used style the brand's again; one already in use (another tab)
+    records nothing. Only a style in the brand's own history can be chosen. Returning does
+    not say the style is in use (a repeated `request_key` moves nothing): read again."""
     brand_id = default_brand_id(tenant_id)
     if brand_id is None:
         raise brand_style.StyleVersionNotFound(str(version_id))
     history = brand_style.style_history(tenant_id=tenant_id, brand_id=brand_id)
     if version_id not in {line.version_id for line in history}:
         raise brand_style.StyleVersionNotFound(str(version_id))
-    if history[0].version_id == version_id:
-        return False
     # the log names the local user (`users.id`), not the provider's id of the login
     actor = open_business(UUID(auth_user_id), tenant_id).user_id if auth_user_id else None
     brand_style.activate(
@@ -46,5 +45,5 @@ def go_back(tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id
         kind="rollback",
         request_key=request_key,
         actor_user_id=actor,
+        skip_if_active=True,
     )
-    return True

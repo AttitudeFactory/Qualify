@@ -79,15 +79,21 @@ class BrandStyleState(rx.State):
         self.previous, self.more = previous[: vm.SHOWN], previous[vm.SHOWN :]
         self.load_error = ""
 
-    async def _reload(self, tenant_id: UUID) -> bool:
-        """Read the history again. False (the rows stay) when it cannot be read."""
+    async def _reload(self, tenant_id: UUID) -> bool | None:
+        """Read the history again and show it. False (the rows stay) when it cannot be read;
+        None (nothing written) when the session is no longer that business's."""
         try:
-            current, previous = await asyncio.to_thread(provider.load_styles, tenant_id)
+            read = await asyncio.to_thread(provider.load_styles, tenant_id)
         except Exception as exc:  # noqa: BLE001 — the section says so, the page still works
             logger.warning("brand style not read: %s", type(exc).__name__)
-            return False
+            read = None
         async with self:
-            self._show(current, previous)
+            if (await _session(self))[0] != tenant_id:
+                self._clear()
+                return None
+            if read is None:
+                return False
+            self._show(*read)
         return True
 
     @rx.event(background=True)
@@ -100,6 +106,8 @@ class BrandStyleState(rx.State):
                 return
             self.enabled = self.loading = True
         read = await self._reload(tenant_id)
+        if read is None:
+            return
         async with self:
             self.loading = False
             if not read:
@@ -139,31 +147,42 @@ class BrandStyleState(rx.State):
                 return
             self.busy = True
             chosen, name, key = self.chosen_id, self.chosen_name, self._key
-        changed, warning = False, ""
+        returned = False
         try:
-            changed = await asyncio.to_thread(
+            await asyncio.to_thread(
                 provider.go_back,
                 tenant_id,
                 UUID(chosen),
                 request_key=key,
                 auth_user_id=login,
             )
-            await self._reload(tenant_id)
+            returned = True
         except StyleAssetGone:
-            warning = vm.asset_gone(name)
+            async with self:
+                self.busy = self.dialog_open = False
+                self.warning, self.focus_id = vm.asset_gone(name), WARNING_ID
+                self._key = self._key_for = ""
+            return
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
             logger.warning("brand style not restored: %s", type(exc).__name__)
-            # the failure may have come after the commit
-            changed = await self._reload(tenant_id) and self.current.get("id") == chosen
-            warning = "" if changed else vm.FAILED
+        # whatever happened (a failure after the commit, another tab), the reload decides
+        read = await self._reload(tenant_id)
+        if read is None:
+            return
         async with self:
             self.busy = self.dialog_open = False
-            self.warning = warning
-            if warning:
-                self.focus_id = WARNING_ID
+            done = read and self.current.get("id") == chosen
+            if done:
+                self.focus_id = HEADING_ID
             else:
+                self.focus_id = WARNING_ID
+                if read:
+                    self.warning = vm.FAILED
+                else:
+                    self.load_error = vm.UNCONFIRMED
+            # a key that returned without making its style the one in use is spent (it was
+            # recorded before and replaced since): the next try needs a new one
+            if done or (read and returned):
                 self._key = self._key_for = ""
-                if changed:
-                    self.focus_id = HEADING_ID
-        if changed:
-            yield brand_documents.notify(vm.DONE_TOAST, "ok")
+        if done:
+            yield brand_documents.notify(vm.done(name), "ok")

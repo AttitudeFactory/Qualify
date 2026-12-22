@@ -4,6 +4,8 @@ is recorded, one row per confirmation, and another business's style refused unde
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -99,12 +101,29 @@ def test_going_back_records_who_once() -> None:
         session.get(User, user).auth_user_id = login
 
     key = uuid4().hex
-    assert provider.go_back(tenant, first, request_key=key, auth_user_id=str(login))
-    assert not provider.go_back(tenant, first, request_key=key, auth_user_id=str(login))
+    for request_key in (key, key, uuid4().hex):  # a retry, then another tab
+        provider.go_back(tenant, first, request_key=request_key, auth_user_id=str(login))
     assert _log(tenant)[2:] == [(first, "rollback", user)]
     current, previous = provider.load_styles(tenant)
     assert current["id"] == str(first) and [row["id"] for row in previous] == [str(second)]
     assert current["accent"].startswith("#")
+
+
+def test_two_tabs_at_once_record_one_change() -> None:
+    tenant, brand = _business()
+    first = _style(tenant, brand, "Azul horno")
+    _style(tenant, brand, "Noche morada")
+    ready = threading.Barrier(2)
+
+    def confirm() -> None:
+        ready.wait()
+        provider.go_back(tenant, first, request_key=uuid4().hex, auth_user_id="")
+
+    with ThreadPoolExecutor(2) as pool:
+        results = [pool.submit(confirm) for _ in range(2)]
+    for result in results:
+        result.result()
+    assert len(_log(tenant)) == 3
 
 
 def test_another_business_s_style_is_refused() -> None:

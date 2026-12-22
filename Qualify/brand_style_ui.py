@@ -52,11 +52,13 @@ def _thumbnail(row: rx.Var[dict[str, str]]) -> rx.Component:
 
 
 def _name(row: rx.Var[dict[str, str]]) -> rx.Component:
-    return rx.text(row["name"], size="3", weight="bold", overflow_wrap="anywhere")
+    return rx.text(
+        row["name"], size="3", weight="bold", color=T.TEXT_STRONG, overflow_wrap="anywhere"
+    )
 
 
 def _date(row: rx.Var[dict[str, str]]) -> rx.Component:
-    return rx.text(row["date"], size="2", color=T.TEXT_MUTED)
+    return rx.text(row["date"], size="2", color=T.TEXT_STRONG)
 
 
 def _row(row: rx.Var[dict[str, str]], *text: rx.Component) -> rx.Component:
@@ -87,7 +89,7 @@ def _previous_row(row: rx.Var[dict[str, str]]) -> rx.Component:
             ),
             direction={"initial": "column", "sm": "row"},
             align={"initial": "stretch", "sm": "center"},
-            gap="3",
+            spacing="3",
             width="100%",
         ),
         width="100%",
@@ -152,9 +154,7 @@ def _card(icon: rx.Component) -> rx.Component:
             rx.hstack(
                 icon,
                 rx.vstack(
-                    rx.heading(
-                        vm.TITLE, size="3", as_="h2", id=HEADING_ID, custom_attrs={"tabindex": "-1"}
-                    ),
+                    rx.heading(vm.TITLE, size="3", as_="h2", id=HEADING_ID, tab_index=-1),
                     rx.text(vm.SUBTITLE, size="2", color=T.TEXT_MUTED),
                     spacing="1",
                     align_items="start",
@@ -172,7 +172,7 @@ def _card(icon: rx.Component) -> rx.Component:
             ),
             rx.cond(
                 S.warning != "",
-                callout(S.warning, "warn", id=WARNING_ID, custom_attrs={"tabindex": "-1"}),
+                callout(S.warning, "warn", id=WARNING_ID, tab_index=-1),
             ),
             rx.cond(
                 S.has_previous,
@@ -185,8 +185,6 @@ def _card(icon: rx.Component) -> rx.Component:
                 ),
                 rx.text(vm.ONLY_ONE, size="2", color=T.TEXT_MUTED),
             ),
-            rx.el.span(id=_FOCUS_ID, custom_attrs={"data-target": S.focus_id}, hidden=True),
-            _dialog(),
             spacing="4",
             width="100%",
             align_items="stretch",
@@ -200,6 +198,8 @@ def brand_style_section(icon: rx.Component) -> rx.Component:
     """Nothing with the switch off or while the brand has no style."""
     return rx.fragment(
         rx.box(display="none", on_mount=S.load),
+        rx.el.span(id=_FOCUS_ID, custom_attrs={"data-target": S.focus_id}, hidden=True),
+        _dialog(),
         rx.cond(
             S.enabled,
             rx.cond(
@@ -207,7 +207,12 @@ def brand_style_section(icon: rx.Component) -> rx.Component:
                 skeleton_card(2),
                 rx.cond(
                     S.load_error != "",
-                    retry_callout(S.load_error, S.load),
+                    rx.box(
+                        retry_callout(S.load_error, S.load),
+                        id=WARNING_ID,
+                        tab_index=-1,
+                        width="100%",
+                    ),
                     rx.cond(S.has_style, _card(icon)),
                 ),
             ),

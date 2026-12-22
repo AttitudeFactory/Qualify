@@ -11,7 +11,7 @@ from qualify_api.creative.brand_style import StyleActivation
 from .whatsapp_menu_vm import local_long_date
 
 TITLE = "El estilo de tu marca"
-SUBTITLE = "Así salen tus publicaciones."
+SUBTITLE = "Así salen tus imágenes nuevas."
 IN_USE = "En uso"
 PREVIOUS_TITLE = "Estilos anteriores"
 ONLY_ONE = "Si cambias de estilo, este queda guardado aquí para que puedas volver."
@@ -19,14 +19,18 @@ BACK_LABEL = "Volver a este"
 MORE_LABEL = "Ver más estilos"
 LOAD_FAILED = "No pudimos cargar el estilo de tu marca. Inténtalo de nuevo."
 DIALOG_TITLE = "¿Volver a este estilo?"
-DIALOG_BODY_START = "Tus publicaciones nuevas saldrán con «"
+DIALOG_BODY_START = "Tus imágenes nuevas saldrán con «"
 DIALOG_BODY_END = "». Las que ya creaste no cambian, tampoco las aprobadas ni las programadas."
 CANCEL_LABEL = "Cancelar"
 CONFIRM_LABEL = "Volver a este estilo"
-DONE_TOAST = "Listo, volviste a tu estilo anterior."
 FAILED = "No pudimos volver a ese estilo. Sigues con el de ahora. Inténtalo de nuevo en un momento."
+UNCONFIRMED = "No pudimos confirmar el cambio. Toca «Reintentar» para ver qué estilo está en uso."
 #: Previous styles in view before «Ver más estilos».
 SHOWN = 3
+
+
+def done(name: str) -> str:
+    return f"Listo, tus imágenes nuevas saldrán con «{name}»."
 
 
 def asset_gone(name: str) -> str:
