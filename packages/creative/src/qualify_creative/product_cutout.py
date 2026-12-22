@@ -179,14 +179,15 @@ def cutout_prompt(key: str) -> str:
     """`recorte-foto-v2`, verbatim from RECORTE-003."""
     hexa = "#{:02X}{:02X}{:02X}".format(*KEYS[key])
     return (
-        "Product photo isolation. Reproduce the real product from the reference photo EXACTLY as "
-        "it is: same objects, same number of items, same shapes and proportions, same colours, "
-        "same packaging and labels with the same printed text and logos, same arrangement and the same "
-        "viewpoint. Do not redesign, beautify, add or remove anything; do not add any text. Remove "
-        "hands, tables, walls and machines; keep a plate, bowl or tray only if the food is served "
-        "on it. Show only the product, whole and centred with a wide empty margin, on one flat "
-        f"solid pure {key} background ({hexa}), perfectly uniform, no gradient, no floor, no shadow and "
-        "no reflection on the background, no other objects."
+        "Product photo isolation. Reproduce the real product from the reference photo EXACTLY "
+        "as it is: same objects, same number of items, same shapes and proportions, same "
+        "colours, same packaging and labels with the same printed text and logos, same "
+        "arrangement and the same viewpoint. Do not redesign, beautify, add or remove anything;"
+        " do not add any text. Remove hands, tables, walls and machines; keep a plate, bowl or "
+        "tray only if the food is served on it. Show only the product, whole and centred with a"
+        f" wide empty margin, on one flat solid pure {key} background ({hexa}), perfectly "
+        "uniform, no gradient, no floor, no shadow and no reflection on the background, no "
+        "other objects."
     )
 
 
