@@ -521,21 +521,32 @@ def test_a_busy_vendor_costs_nothing_and_is_tried_again(w: World) -> None:
     assert w.state(media).state == cutouts.STATE_READY
 
 
-@pytest.mark.parametrize(
-    ("error", "cost"),
-    [
-        (SeedreamDisconnected("dropped"), Decimal("0.045")),
-        (ValueError("an answer nobody expected"), Decimal("0.045")),
-        (ArkAPIError(400, "InvalidParameter", "bad request"), Decimal(0)),
-    ],
-)
-def test_a_vendor_failure_goes_to_the_outline(w: World, error: Exception, cost: Decimal) -> None:
-    w.seedream.answers = [error]
+def test_a_refused_request_goes_to_the_outline(w: World) -> None:
+    w.seedream.answers = [ArkAPIError(400, "InvalidParameter", "bad request")]
     media, _ = _ready(w)
     first, second = w.rows()
-    assert first.fail_reason == cutouts.VENDOR_FAILED and first.cost_usd == cost
+    assert first.fail_reason == cutouts.VENDOR_FAILED and first.cost_usd == Decimal(0)
     assert second.method == cutouts.METHOD_OUTLINE
-    assert w.ledger.total == cost + Decimal("0.014")
+    assert w.ledger.total == Decimal("0.014")
+
+
+@pytest.mark.parametrize(
+    "error", [SeedreamDisconnected("dropped"), ValueError("an answer nobody expected")]
+)
+def test_a_key_call_that_may_be_billed_opens_nothing_and_can_be_asked_again(
+    w: World, error: Exception
+) -> None:
+    w.seedream.answers = [error]
+    media = w.photo()
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    (row,) = w.rows()
+    assert row.fail_reason == cutouts.UNCERTAIN and row.cost_usd == Decimal("0.045")
+    assert w.ledger.total == Decimal("0.045") and not w.claude.calls
+    assert w.state(media).can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    w.run()
+    assert w.state(media).state == cutouts.STATE_READY
 
 
 def test_over_the_budget_nothing_is_sent_and_it_can_be_asked_again(w: World) -> None:
@@ -614,6 +625,23 @@ def test_an_overloaded_claude_is_not_booked(w: World) -> None:
     outline = w.rows()[-1]
     assert outline.fail_reason == cutouts.VENDOR_FAILED and outline.id not in w.ledger.booked
     assert w.state(media).can_try_other_way  # nothing was paid: it may be asked again
+
+
+def test_an_outline_call_that_may_be_billed_can_be_asked_again(w: World) -> None:
+    media, first = _ready(w)
+    good = w.claude.answer
+    w.claude.answer = TimeoutError("no answer")
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.run()
+    lost = w.rows()[-1]
+    assert lost.fail_reason == cutouts.UNCERTAIN and lost.id in w.ledger.booked
+    assert w.state(media).can_try_other_way
+    calls, w.claude.answer = len(w.claude.calls), good
+    w.run()
+    assert len(w.claude.calls) == calls  # nothing paid opens by itself
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.run()
+    assert w.state(media).state == cutouts.STATE_SECOND_READY
 
 
 def test_a_job_out_of_attempts_never_stays_working(w: World) -> None:

@@ -475,7 +475,8 @@ class ProductCutoutExecutor:
             self._paid(cutout, cutout.quoted_usd)
         else:
             self._repo.clear_request(cutout.tenant_id, cutout.id)
-        self._fail(cutout, cutouts.VENDOR_FAILED)
+        # billed, or maybe: its result is gone, so nothing paid opens alone and the owner may ask
+        self._fail(cutout, cutouts.UNCERTAIN if billed else cutouts.VENDOR_FAILED)
         logger.warning(
             "product_cutout_ai.vendor_failed cutout=%s method=%s error=%s billed=%s",
             cutout.id,
