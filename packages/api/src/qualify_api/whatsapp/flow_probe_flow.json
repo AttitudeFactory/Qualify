@@ -1,0 +1,77 @@
+{
+  "version": "7.3",
+  "data_api_version": "4.0",
+  "routing_model": {
+    "PRODUCTS": ["CONFIRM"],
+    "CONFIRM": []
+  },
+  "screens": [
+    {
+      "id": "PRODUCTS",
+      "title": "Pedido de prueba",
+      "data": {
+        "products": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [{ "id": "arepa_prueba", "title": "Arepa de prueba" }]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "form",
+            "children": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "product",
+                "label": "Elige un producto",
+                "required": true,
+                "data-source": "${data.products}"
+              },
+              {
+                "type": "Footer",
+                "label": "Continuar",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "product": "${form.product}" }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "CONFIRM",
+      "title": "Confirmar",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "product": { "type": "string", "__example__": "arepa_prueba" },
+        "summary": { "type": "string", "__example__": "Arepa de prueba" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextBody", "text": "${data.summary}" },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": { "product": "${data.product}" }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

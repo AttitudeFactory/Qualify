@@ -170,6 +170,9 @@ para varios números; cómo se ve en el teléfono un `timeout_error`; si el ping
 clave de cada número cuando varios Flows comparten URL; con qué frecuencia Meta hace el ping. La
 documentación es la base, la captura viva decide.
 
+Pasos para la prueba (las cuatro siguen pendientes):
+[`guia-prueba-viva-flows-endpoint.md`](guia-prueba-viva-flows-endpoint.md).
+
 ### 3.2 Dónde vive el endpoint
 
 **Recomendación: una ruta nueva en el servicio `api` existente** (FastAPI/uvicorn, mismo
