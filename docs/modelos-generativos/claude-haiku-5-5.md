@@ -253,3 +253,17 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
   - **Costo real por sugerencia:** unos US$0,0005–0,0006 (promedio US$0,000535), frente a los US$0,00018–0,00033 estimados. Sigue muy por debajo del medidor de US$0,01 por llamada.
   - **Peor caso mensual por negocio, con el promedio medido:** 30 sugerencias al día × 30 días = 900 × US$0,000535 ≈ **US$0,48 al mes** (antes se estimaban US$0,16–0,30). Con la corrida más cara (escritura de caché en cada llamada): ≈ US$0,55 al mes. El techo teórico, con los 2.048 tokens de salida en cada llamada, queda en unos US$0,97–1,08 al mes.
 - **Pendiente:** encender `QUALIFY_CLIP_CHARACTER_SCENE` es una decisión aparte; esta medición solo quita la condición «v2 sin medir».
+
+## Uso REVISION-ESTILO — lo que afirman los textos de una pieza contra los datos del negocio (m-25042550) — sin medir
+
+| Campo | Valor |
+|---|---|
+| Código | `qualify_api.creative.image_pipeline.style_check.unsupported`, función de consumo `capa-de-texto`. **No está conectada**: la usa la capa del estilo, que conecta m-25192166 |
+| Versión de prompt | `revision-estilo-v1`, **sin medir** |
+| Configuración | esfuerzo `low`, `max_tokens` 2.000, herramienta estricta `revisar_textos` con un campo obligatorio por hueco |
+| Qué hace | por cada texto, la lista de sus afirmaciones de hecho con el dato que las prueba, copiado. **Decide el código**: si el dato no está palabra por palabra en los datos del dueño, la afirmación no vale |
+| Datos que recibe | nombre, rubro, tema, escena, productos, descripción, texto aprobado, horario, dirección y formas de pago. Ni precios ni el teléfono |
+| Si no responde | no se dibuja ningún texto sin revisar: la pieza sale con su receta, los datos y un título seguro, y `check_failed` dice por qué. El dueño no queda bloqueado |
+| Costo esperado [H] | ~1.500 tokens de entrada y ~500 de salida: **US$0,0004 por revisión**, dos como mucho por pieza |
+| Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
+| Medición pendiente | `just eval-capa-estilo --revisor`: 60 textos ficticios, US$0,024 [H]. Regla escrita antes: en test, 1 invento no visto y 2 rechazos de más como mucho |

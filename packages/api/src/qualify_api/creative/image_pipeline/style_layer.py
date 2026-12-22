@@ -47,7 +47,6 @@ failed.
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import re
@@ -738,7 +737,7 @@ def _accept(
     texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
     if safe:
         texts = {p: t for p, t in texts.items() if p not in headlines}
-    drawn: dict[str, Any] = {**copy.deepcopy(dict(answer.offer.server)), **texts}
+    drawn: dict[str, Any] = {**answer.offer.server, **texts}
     drawn |= {p: phrases for p, phrases in answer.ribbons.items() if p not in drawn}
     drawn |= dict.fromkeys(headlines, safe) if safe else {}
     content: dict[str, Any] = {}

@@ -171,6 +171,9 @@ def test_the_cap_is_of_every_run_together(
     summary = bench.report(rows)["estilo"]
     assert summary["valid"] == summary["not_deciding"] == len(rows) and summary["deciding"] == 0
     assert summary["written"] == len(rows) and summary["unchecked"] == 0
+    # a safe title saves the piece, not the measurement
+    safe = bench.report([{**row, "safe_title": True, "check_failed": "slow"}])["estilo"]
+    assert (safe["valid"], safe["written"], safe["unchecked"]) == (1, 0, 1)
 
 
 def test_a_request_is_written_down_before_it_is_sent(
@@ -214,6 +217,15 @@ def test_two_runs_cannot_spend_at_once(bench: ModuleType, tmp_path: Path) -> Non
     with _purse(bench, tmp_path).alone(), pytest.raises(SystemExit):
         with _purse(bench, tmp_path).alone():
             pass
+
+
+def test_main_holds_the_purse(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked: list[str] = []
+    with _purse(bench, tmp_path).alone(), pytest.raises(SystemExit, match="another run"):
+        _main(bench, monkeypatch, tmp_path, lambda layer, topic: asked.append(topic) or "x")
+    assert asked == []
 
 
 def test_the_client_does_not_repeat_on_its_own(bench: ModuleType) -> None:
