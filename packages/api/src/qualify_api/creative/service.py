@@ -2839,6 +2839,8 @@ class ContentService:
                         "derived_from_brief_id": None,
                         # m-25388633: server-owned too
                         "owner_rebuild": None,
+                        # m-25388360: server-owned provenance too
+                        "copied_from": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -5957,6 +5959,15 @@ class ContentService:
                 return 0, 0
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
+            return 0, 0
+        if (
+            record.parent_draft_id is not None
+            and brief.media.copied_from is not None
+            and self._generation_revision(tenant_id, record) == 1
+        ):
+            # m-25388360: a part copied from an approved Clip, still as copied — its video
+            # was charged when the original was approved. A part made again in the copy
+            # has a later revision and is charged as any other
             return 0, 0
         try:
             price = weight_for(brief)
