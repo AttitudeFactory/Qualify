@@ -33,7 +33,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | PR #1010 abierto (`80af0bb6`), código y UX aprobados; espera CI. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
-| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | ediciones hechas `e01cbc42` (0205 sobre 0203); última pasada corta del revisor (opus) en curso, luego PR |
+| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | tercera pasada aprobada en `e01cbc42`; falta una línea (`product_cutout_ai.py:478`, cobro dudoso = `UNCERTAIN`), en curso; texto del PR listo |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | corrigiendo las 7 de la revisión (`eval-out/specs/m-25042551-b-revision.md`) sobre `e01cbc42`; después navegador, segunda revisión y UX |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
