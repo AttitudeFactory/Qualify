@@ -670,6 +670,9 @@ def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None
         def list_campaigns(self, **_: object) -> list[object]:
             return []
 
+        async def sync_from_meta(self, **_: object) -> None:
+            return None
+
     async def clients(**_: object) -> Meta:
         return Meta()
 
@@ -681,6 +684,7 @@ def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None
                 tenant_id=tenant_id,
                 connection_id=uuid4(),
                 templates=NoRows(),
+                template_sync=NoRows(),
                 campaigns=NoRows(),
                 now=datetime.now(UTC) + timedelta(days=8),
             )

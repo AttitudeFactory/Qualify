@@ -69,6 +69,8 @@ ORDER_FLOW_CATEGORY: Final = "OTHER"
 DEPRECATE_AFTER: Final = timedelta(days=7)
 #: Campaigns that can still send their template (`paused` is meant to resume).
 OPEN_CAMPAIGN_STATUSES: Final = ("scheduled", "running", "paused")
+#: Every other template status may still be sent or approved, so it holds its Flow.
+DEAD_TEMPLATE_STATUSES: Final = ("REJECTED", "DELETED")
 
 
 @dataclass(frozen=True)
@@ -251,6 +253,10 @@ class FlowBusy(FlowError):
     """Another run is publishing this number's order form."""
 
 
+class TemplatesNotSynced(FlowError):
+    """The templates could not be read from Meta, so no Flow is deprecated."""
+
+
 @dataclass(frozen=True)
 class OrderFlowResult:
     """What `ensure_order_flow` found or did. `flow` is None only on a dry run that would
@@ -275,6 +281,12 @@ class CampaignListing(Protocol):
     """`campaigns.PostgresCampaignRepository` (read side)."""
 
     def list_campaigns(self, *, tenant_id: UUID) -> list[Any]: ...
+
+
+class TemplateSync(Protocol):
+    """`templates.TemplateService`."""
+
+    async def sync_from_meta(self, *, tenant_id: UUID, connection_id: UUID) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -446,13 +458,15 @@ class FlowService:
         tenant_id: UUID,
         connection_id: UUID,
         templates: TemplateListing,
+        template_sync: TemplateSync,
         campaigns: CampaignListing,
         now: datetime,
         dry_run: bool = False,
     ) -> list[Deprecation]:
         """Deprecate at Meta the number's forms replaced `DEPRECATE_AFTER` ago or more that
         nothing can still send (design §1 step 7). Safe to re-run: a DEPRECATED row is no
-        longer looked at. `dry_run` reads the database only."""
+        longer looked at. The templates are synced from Meta first (`TemplatesNotSynced`
+        if that fails). `dry_run` reads the database only, so it may see stale ones."""
         require_acting_member(tenant_id)
         ref = self._waba(tenant_id, connection_id)
         phone = ref.phone_number_row_id
@@ -464,6 +478,18 @@ class FlowService:
         )
         with lock:
             flows = {f.id: f for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)}
+            candidates = [
+                f
+                for f in flows.values()
+                if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
+            ]
+            if not dry_run and any(now - f.replaced_at >= DEPRECATE_AFTER for f in candidates):
+                try:
+                    await template_sync.sync_from_meta(
+                        tenant_id=tenant_id, connection_id=connection_id
+                    )
+                except Exception as exc:
+                    raise TemplatesNotSynced(str(exc)) from exc
             mirrored = templates.list(tenant_id=tenant_id, waba_id=ref.waba_id)
             by_id = {t.id: t for t in mirrored}
             open_campaigns = [
@@ -488,7 +514,7 @@ class FlowService:
                 using = [
                     f"{t.name} ({t.language})"
                     for t in mirrored
-                    if t.status == "APPROVED"
+                    if t.status not in DEAD_TEMPLATE_STATUSES
                     and flow.meta_flow_id in template_flow_ids(t.components)
                 ]
                 if using:
@@ -499,13 +525,7 @@ class FlowService:
                 return None
 
             results: list[Deprecation] = []
-            for flow in flows.values():
-                if (
-                    flow.phone_number_row_id != phone
-                    or flow.replaced_at is None
-                    or flow.status == "DEPRECATED"
-                ):
-                    continue
+            for flow in candidates:
                 result = kept(flow)
                 if result is None and dry_run:
                     result = Deprecation(flow, "would_deprecate")

@@ -5,7 +5,7 @@
 
 Calls Meta for real; a published Flow can be neither edited nor deleted, and a deprecated one
 cannot come back. `--deprecate-replaced` (m-25379647) deprecates the forms replaced 7 or more
-days ago that no approved template or open campaign uses. Exit 0 done, 1 Meta or the Flow
+days ago that no live template or open campaign uses. Exit 0 done, 1 Meta or the Flow
 refused, 4 usage / no WhatsApp number.
 """
 
@@ -33,9 +33,11 @@ from qualify_api.whatsapp.flows import (
     OrderFlowResult,
     PostgresFlowRepository,
     TemplateListing,
+    TemplatesNotSynced,
+    TemplateSync,
 )
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
-from qualify_api.whatsapp.templates import PostgresTemplateRepository
+from qualify_api.whatsapp.templates import PostgresTemplateRepository, TemplateService
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -55,20 +57,21 @@ def numbers_of(tenant_id: UUID) -> list[tuple[UUID, UUID, str]]:
     return [(row.id, row.connection_id, row.display_phone_number or "?") for row in rows]
 
 
-def production_service() -> FlowService:
+async def _clients(*, tenant_id: UUID, connection_id: UUID) -> WhatsAppClient:
     from qualify_api.config import MetaOAuthSettings  # noqa: PLC0415
     from qualify_api.connections.crypto import DevEncryptor  # noqa: PLC0415
     from qualify_api.whatsapp.outbox import ResolverClientFactory  # noqa: PLC0415
 
-    async def clients(*, tenant_id: UUID, connection_id: UUID) -> WhatsAppClient:
-        # Settings are read on the first Meta call, so a dry run needs none.
-        factory = ResolverClientFactory(MetaOAuthSettings.from_env(), DevEncryptor())
-        return await factory(tenant_id=tenant_id, connection_id=connection_id)
+    # Settings are read on the first Meta call, so a dry run needs none.
+    factory = ResolverClientFactory(MetaOAuthSettings.from_env(), DevEncryptor())
+    return await factory(tenant_id=tenant_id, connection_id=connection_id)
 
+
+def production_service() -> FlowService:
     # `chats` is only for `send`, which this command never does.
     return FlowService(
         PostgresFlowRepository(),
-        clients,
+        _clients,
         PostgresTemplateRepository().waba_for_connection,
         chats=None,  # type: ignore[arg-type]
     )
@@ -115,7 +118,7 @@ _OUTCOMES = {
     "too_recent": "kept: replaced less than 7 days ago",
     "replacement_unusable": "kept: its replacement cannot be sent",
     "not_published": "kept: only a PUBLISHED Flow can be deprecated, this one is",
-    "template_in_use": "kept: used by approved template(s)",
+    "template_in_use": "kept: used by template(s)",
     "campaign_in_use": "kept: used by scheduled or running campaign(s)",
     "failed": "Meta refused",
 }
@@ -124,6 +127,7 @@ _OUTCOMES = {
 def _report_deprecations(results: list[Deprecation], *, dry_run: bool) -> int:
     if dry_run:
         print("dry run: nothing sent to Meta, nothing written")
+        print("warning: templates not synced from Meta; the real run syncs them first")
     if not results:
         print("no replaced forms to deprecate")
     for r in results:
@@ -137,6 +141,7 @@ def main(
     *,
     service: FlowService | None = None,
     templates: TemplateListing | None = None,
+    template_sync: TemplateSync | None = None,
     campaigns: CampaignListing | None = None,
     now: datetime | None = None,
 ) -> int:
@@ -170,6 +175,8 @@ def main(
                     tenant_id=args.tenant,
                     connection_id=chosen[0][1],
                     templates=templates or PostgresTemplateRepository(),
+                    template_sync=template_sync
+                    or TemplateService(PostgresTemplateRepository(), _clients),
                     campaigns=campaigns or PostgresCampaignRepository(),
                     now=now or datetime.now(UTC),
                     dry_run=args.dry_run,
@@ -188,6 +195,9 @@ def main(
         )
     except WhatsAppApiError as exc:
         print(f"Meta refused: {exc} {exc.error_data_details or ''}".rstrip(), file=sys.stderr)
+        return EXIT_REFUSED
+    except TemplatesNotSynced as exc:
+        print(f"templates not synced from Meta: {exc}; nothing deprecated", file=sys.stderr)
         return EXIT_REFUSED
     except FlowBusy:
         print("another run is working on this number's form; try again", file=sys.stderr)

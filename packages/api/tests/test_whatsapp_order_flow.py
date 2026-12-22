@@ -16,7 +16,13 @@ import pytest
 from qualify_api.whatsapp import flows_cli
 from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiError
 from qualify_api.whatsapp.flow_builder import compile_spec, load_default_spec, spec_hash
-from qualify_api.whatsapp.flows import FlowBusy, FlowRecord, FlowService, OrderFlowResult
+from qualify_api.whatsapp.flows import (
+    FlowBusy,
+    FlowRecord,
+    FlowService,
+    OrderFlowResult,
+    TemplatesNotSynced,
+)
 from qualify_api.whatsapp.templates import WabaRef
 
 TENANT, CONNECTION, PHONE = uuid4(), uuid4(), uuid4()
@@ -106,6 +112,16 @@ class Meta:
 
 class Templates:
     rows: list[Any] = []
+    at_meta: list[Any] | None = None  # what a sync brings, when it differs from the mirror
+    sync_error: Exception | None = None
+    syncs = 0
+
+    async def sync_from_meta(self, **_: Any) -> None:
+        self.syncs += 1
+        if self.sync_error:
+            raise self.sync_error
+        if self.at_meta is not None:
+            self.rows = self.at_meta
 
     def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[Any]:
         return self.rows
@@ -326,6 +342,7 @@ def _deprecate(world: World, *campaigns: Any, dry_run: bool = False) -> list[Any
             tenant_id=TENANT,
             connection_id=CONNECTION,
             templates=world.templates,
+            template_sync=world.templates,
             campaigns=Campaigns(*campaigns),
             now=NOW,
             dry_run=dry_run,
@@ -344,12 +361,44 @@ def test_six_days_is_too_recent_seven_is_deprecated_once() -> None:
     assert world.meta.calls == ["deprecate"]
 
 
-def test_an_approved_template_holds_the_flow() -> None:
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        ("APPROVED", "template_in_use"),
+        ("PENDING", "template_in_use"),
+        ("PAUSED", "template_in_use"),
+        ("DISABLED", "template_in_use"),
+        ("REJECTED", "deprecated"),
+        ("DELETED", "deprecated"),
+    ],
+)
+def test_a_template_that_may_still_be_sent_holds_the_flow(status: str, outcome: str) -> None:
     world, old, _ = _replaced_world()
-    world.templates.rows = [_template(old, "APPROVED")]
+    world.templates.rows = [_template(old, status)]
     [result] = _deprecate(world)
-    assert (result.outcome, result.detail) == ("template_in_use", ["promo (es)"])
-    assert world.meta.calls == []
+    assert result.outcome == outcome
+    assert result.detail == (["promo (es)"] if outcome == "template_in_use" else [])
+
+
+def test_templates_are_synced_before_deciding() -> None:
+    world, old, _ = _replaced_world()
+    world.templates.at_meta = [_template(old, "PENDING")]  # not in the mirror yet
+    assert [r.outcome for r in _deprecate(world)] == ["template_in_use"]
+    assert world.templates.syncs == 1
+
+
+def test_a_failed_sync_deprecates_nothing() -> None:
+    world, old, _ = _replaced_world()
+    world.templates.sync_error = WhatsAppApiError("list_templates failed")
+    with pytest.raises(TemplatesNotSynced):
+        _deprecate(world)
+    assert world.meta.calls == [] and world.repo.rows[old.id].status == "PUBLISHED"
+
+
+def test_dry_run_does_not_sync() -> None:
+    world, _, _ = _replaced_world()
+    assert [r.outcome for r in _deprecate(world, dry_run=True)] == ["would_deprecate"]
+    assert world.templates.syncs == 0
 
 
 @pytest.mark.parametrize(
@@ -358,7 +407,7 @@ def test_an_approved_template_holds_the_flow() -> None:
 )
 def test_an_open_campaign_holds_the_flow(status: str, outcome: str) -> None:
     world, old, _ = _replaced_world()
-    template = _template(old, "PAUSED")
+    template = _template(old, "REJECTED")
     world.templates.rows = [template]
     campaign = SimpleNamespace(name="Navidad", status=status, template_id=template.id)
     assert [r.outcome for r in _deprecate(world, campaign)] == [outcome]
@@ -408,13 +457,14 @@ def test_cli_deprecate_dry_run_then_for_real(
             ["--tenant", str(TENANT), "--deprecate-replaced", *args],
             service=world.service,
             templates=world.templates,
+            template_sync=world.templates,
             campaigns=Campaigns(),
             now=NOW,
         )
 
     assert run("--dry-run") == 0
-    assert "would deprecate" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "would deprecate" in out and "not synced" in out
     assert world.meta.calls == [] and world.repo.rows[old.id].status == "PUBLISHED"
     assert run() == 0
     assert world.repo.rows[old.id].status == "DEPRECATED"
-    world.templates.rows = []
