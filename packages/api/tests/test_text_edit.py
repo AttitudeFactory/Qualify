@@ -324,3 +324,29 @@ def test_a_missing_seen_is_refused_only_for_composed_stills(composer: str) -> No
     for without in ([], [asset({})], [asset({"composer": "video_text"})]):
         text_edit._require_seen(draft, without, None)
         text_edit._require_seen(draft, without, "")
+
+
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
+def test_a_screen_that_saw_only_the_cover_approves_no_changed_carousel(composer: str) -> None:
+    draft = SimpleNamespace(active_version_id=None)
+
+    def asset(position: int, **params: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            position=position,
+            object_key=f"t/x/{position}.jpg",
+            version_id=None,
+            params={"composer": composer, **params},
+        )
+
+    single, carousel = [asset(0)], [asset(0), asset(1)]
+    assert text_edit.cover_seen(single) == (text_edit.images_seen(single), single[0])
+    assert text_edit.cover_seen(carousel) == (text_edit.COVER_ONLY, None)
+    text_edit._require_seen(draft, carousel, text_edit.COVER_ONLY)
+    edited = [asset(0), asset(1, layer_source=text_edit.OWNER_EDIT)]
+    for seen, shown, said in (
+        (text_edit.COVER_ONLY, edited, text_edit.OPEN_IT_TEXT),
+        (text_edit.COVER_ONLY, single, text_edit.SEEN_CHANGED_TEXT),
+    ):
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            text_edit._require_seen(draft, shown, seen)
+        assert refused.value.detail == said

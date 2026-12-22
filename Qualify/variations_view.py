@@ -41,7 +41,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
-from .variations_state import VariationsState
+from .variations_state import VARIATIONS_ERROR_ID, VariationsState
 
 _INTRO = (
     "Cada idea pone el mismo producto en otro escenario, con otra composición y otro "
@@ -989,7 +989,10 @@ def _sets_list() -> rx.Component:
 def variations_view() -> rx.Component:
     """What `/create` shows while the «Variaciones» option is the chosen one."""
     return rx.vstack(
-        rx.cond(VariationsState.error != "", callout(VariationsState.error, "error")),
+        rx.cond(
+            VariationsState.error != "",
+            callout(VariationsState.error, "error", id=VARIATIONS_ERROR_ID, tab_index=-1),
+        ),
         _archive_dialog(),
         rx.cond(
             VariationsState.has_set,

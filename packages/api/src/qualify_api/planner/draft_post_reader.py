@@ -511,15 +511,22 @@ class DraftPostReader:
                 )
                 .order_by(creative.CopyVariant.ordinal)
             ).first()
-        from qualify_api.creative.image_pipeline.text_edit import images_seen
+        from qualify_api.creative.image_pipeline.text_edit import cover_seen
 
         images = _images(session, draft.id)
+        # m-25384385: the card paints the very row its value is computed from — the draft's
+        # own `preview_key` was read earlier and may be of a picture already replaced
+        seen, still = cover_seen(images)
         purged = draft.media_purged_at is not None
         # m-24828907: a purged piece's keys point at nothing — no thumbnail, no video URL.
         thumbnail = (
             None
             if purged
-            else thumbnail_source(preview_key=draft.preview_key, assets=images, now=self._clock())
+            else thumbnail_source(
+                preview_key=draft.preview_key if still is None else None,
+                assets=images if still is None else [still],
+                now=self._clock(),
+            )
         )
 
         outputs = _outputs(session, tenant_id, draft, images)
@@ -595,5 +602,5 @@ class DraftPostReader:
             retention_state=kept.state.value if kept is not None else "",
             purge_deadline=kept.deadline.isoformat() if kept and kept.deadline else None,
             purge_days_left=kept.days_left(self._clock()) if kept is not None else None,
-            images_seen=images_seen(images),
+            images_seen=seen,
         )

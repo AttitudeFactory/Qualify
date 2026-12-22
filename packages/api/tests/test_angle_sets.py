@@ -1508,8 +1508,12 @@ def test_the_tile_carries_what_its_picture_was_painted_from_to_the_approval(comp
         params={"composer": composer},
         object_key="t/x/m/0.jpg",
     )
-    drafts.details[angle.draft_id] = replace(drafts.details[angle.draft_id], media=(still,))
-    assert _view_of(service, set_id, angle.id).images_seen == images_seen((still,)) != ""
+    drafts.details[angle.draft_id] = replace(
+        drafts.details[angle.draft_id], media=(still,), preview_key="t/x/replaced.jpg"
+    )
+    view = _view_of(service, set_id, angle.id)
+    assert view.images_seen == images_seen((still,)) != ""
+    assert view.preview_key == still.media_url  # not the draft row's older read
     service.approve_angle(tenant_id=TENANT, angle_id=angle.id, user_id=USER, seen="on-screen")
     assert drafts.seen == ["on-screen"]
 

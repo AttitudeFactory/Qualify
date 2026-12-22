@@ -28,6 +28,7 @@ from qualify_api.creative.service import (
     VariantWrite,
     _brief_row,
 )
+from qualify_api.planner import draft_post_reader
 from qualify_api.planner.draft_post_reader import DraftPostReader
 from qualify_api.planner.models import CalendarEvent
 
@@ -79,7 +80,7 @@ def _service(composer: Composer, store: MemoryStore) -> ContentService:
     )
 
 
-def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
+def _piece(w: Business, store: MemoryStore, slides: int = 1) -> tuple[UUID, UUID]:
     """A generated image with its base photo and its root layer, as a generation writes it."""
     tenant, brand, user, _ = w
     draft_id = uuid4()
@@ -97,21 +98,24 @@ def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
         )
     layer = spec()
     sha = hashlib.sha256(PHOTO).hexdigest()
-    still = _still(tenant, draft_id, 0)
-    store.write(still.base.key, PHOTO)
-    still = replace(
-        still,
-        base=replace(still.base, sha256=sha),
-        params={**still.params, "composer": "layer_still", "base_sha256": sha},
-        layer=LayerWrite(
-            spec=layer,
-            spec_sha256="a" * 64,
-            layout_id="plate",
-            layout_version=layer["layout_version"],
-            model_id="claude-sonnet-5-5",
-            prompt_version="capa-v1",
-        ),
-    )
+
+    def slide(position: int):  # noqa: ANN202
+        still = _still(tenant, draft_id, position)
+        store.write(still.base.key, PHOTO)
+        return replace(
+            still,
+            base=replace(still.base, sha256=sha),
+            params={**still.params, "composer": "layer_still", "base_sha256": sha},
+            layer=LayerWrite(
+                spec=layer,
+                spec_sha256="a" * 64,
+                layout_id="plate",
+                layout_version=layer["layout_version"],
+                model_id="claude-sonnet-5-5",
+                prompt_version="capa-v1",
+            ),
+        )
+
     PostgresContentRepository().finish_generation(
         tenant_id=tenant,
         draft_id=draft_id,
@@ -129,7 +133,7 @@ def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
         ),
         usage=(),
         spent_usd=Decimal(0),
-        media=(still,),
+        media=tuple(slide(position) for position in range(slides)),
     )
     with tenant_session(tenant) as session:
         variant = session.scalar(
@@ -480,3 +484,65 @@ def test_a_never_edited_piece_is_not_approved_without_what_was_seen(world) -> No
     assert post.images_seen == _seen(service, w, draft) != ""
     _approve(service, w, draft, variant, seen=post.images_seen)
     assert _state(w, draft).status == APPROVED
+
+
+def _card(w: Business, draft: UUID):  # noqa: ANN202
+    return DraftPostReader().get(tenant_id=w.tenant, post_id=draft)
+
+
+def test_a_carousel_edited_past_its_cover_is_refused_on_every_tap(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    untouched, untouched_variant = _piece(w, store, slides=2)
+    assert _card(w, untouched).images_seen == text_edit.COVER_ONLY
+    _approve(service, w, untouched, untouched_variant, seen=_card(w, untouched).images_seen)
+    assert _state_status(w, untouched) == APPROVED
+
+    draft, variant = _piece(w, store, slides=2)
+    [_, second] = _shown(service, w, draft)
+    service.edit_image_text(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        position=1,
+        layer_id=second.layer_id,
+        texts={"title": "Hoy sí hay shawarma"},
+        user_id=w.user,
+    )
+    for _tap in range(2):
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            _approve(service, w, draft, variant, seen=_card(w, draft).images_seen)
+        assert refused.value.detail == text_edit.OPEN_IT_TEXT
+    assert _state_status(w, draft) == GENERATED
+    _approve(service, w, draft, variant)  # «Revisar publicación»: every slide on screen
+    assert _state_status(w, draft) == APPROVED
+
+
+def test_an_edit_between_the_two_reads_never_pairs_the_old_picture_with_the_new_value(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, _ = _piece(w, store)
+    [shown] = _shown(service, w, draft)
+    read = draft_post_reader._images
+
+    def edited_meanwhile(session, draft_id):  # noqa: ANN001, ANN202 — the draft row is read
+        monkeypatch.setattr(draft_post_reader, "_images", read)
+        _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+        return read(session, draft_id)
+
+    monkeypatch.setattr(draft_post_reader, "_images", edited_meanwhile)
+    card = _card(w, draft)
+    with tenant_session(w.tenant) as session:
+        asset = session.scalar(
+            select(creative.ImageAsset).where(creative.ImageAsset.draft_id == draft)
+        )
+        assert card.thumbnail_url == asset.media_url == asset.object_key
+    assert card.images_seen == _seen(service, w, draft)
+
+
+def _state_status(w: Business, draft: UUID) -> str:
+    with tenant_session(w.tenant) as session:
+        return session.get(creative.ContentDraft, draft).status

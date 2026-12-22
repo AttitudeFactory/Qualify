@@ -478,21 +478,21 @@ def _with_scroll(events: _Events) -> _Events:
 ACTION_ERROR_ID = "q-action-error"
 
 
-def _show_action_error() -> list[rx.event.EventSpec]:
+def _show_action_error(element_id: str = ACTION_ERROR_ID) -> list[rx.event.EventSpec]:
     """Keyboard on the failure callout, and the callout in sight: on a phone it sits far
     above the button that failed. A no-op on a screen without it."""
     return [
         # one focus, retried as the scroll is, and never out of a field the owner is in
         rx.call_script(
             "(() => { let done = false; const focus = () => {"
-            f" const box = document.getElementById('{ACTION_ERROR_ID}');"
+            f" const box = document.getElementById('{element_id}');"
             " const at = document.activeElement;"
             " if (done || !box || at?.matches('input, textarea, select, [contenteditable]'))"
             " return;"
             " done = true; box.focus({preventScroll: true}); };"
             " setTimeout(focus, 60); setTimeout(focus, 600); })()"
         ),
-        _scroll_field_into_view(ACTION_ERROR_ID),
+        _scroll_field_into_view(element_id),
     ]
 
 

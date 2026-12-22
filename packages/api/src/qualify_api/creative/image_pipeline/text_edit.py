@@ -19,7 +19,8 @@ creation, and Pillow only converts the PNG.
   aprobar» and the events taken off are remembered on the slide (`params.unscheduled_events`);
   approving any version of the piece again (`approval_gate`) puts back the ones whose date has
   not passed. An approval of composed stills must carry what the owner saw (`images_seen`):
-  every screen sends the value it read with the picture it painted (m-25384385).
+  every screen sends the value it read with the picture it painted, or `COVER_ONLY` when it
+  painted one slide of several (m-25384385).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
   a change of layout, a slide drawn with the brand's style (`_Slide.styled`: `layer_still`
@@ -163,6 +164,9 @@ OPEN_IT_TEXT = (
     "Cambiaste el texto de esta imagen. Abre la publicación, mírala y apruébala desde ahí."
 )
 HELD_TEXT = "Estamos cambiando el texto de esta imagen. Espera un momento y vuelve a mirarla."
+#: what a screen that paints only the cover sends for a carousel (`cover_seen`): it saw no
+#: other slide, so it may approve only one nobody changed (m-25384385)
+COVER_ONLY = "cover-only"
 PRICE_DOES_NOT_FIT_TEXT = "Con ese texto el precio no cabe en la imagen. Escríbelo más corto."
 _PRICE_PROBLEM = "no escribas precios aquí; el precio sale de tu producto en Galería."
 _FREE_TEXT_PROBLEMS = {
@@ -268,6 +272,17 @@ def images_seen(media: Iterable[Any]) -> str:
     if not rows:
         return ""
     return hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def cover_seen(media: Iterable[Any]) -> tuple[str, Any | None]:
+    """For a screen that paints one picture per piece: what its «Aprobar» carries, and the
+    still it must paint, from these same rows, for that value to be true (None: the piece's
+    usual cover)."""
+    items = list(media)
+    if len({item.position for item in items}) > 1:
+        return COVER_ONLY, None
+    still = next((i for i in items if (i.params or {}).get("composer") in COMPOSERS), None)
+    return images_seen(items), still
 
 
 def _held(params: Mapping[str, Any] | None) -> bool:
@@ -910,9 +925,15 @@ def _require_seen(draft: orm.ContentDraft, assets: list[orm.ImageAsset], seen: s
         raise ApprovalUnseen(HELD_TEXT)
     shown = [a for a in assets if a.version_id in (draft.active_version_id, None)]
     current = images_seen(shown)
-    if seen is None:  # a caller that cannot say what it showed: nothing with words on it
+    cover_only = seen == COVER_ONLY
+    # a caller that did not see every slide never approves words the owner changed
+    if seen is None or cover_only:
         if any((a.params or {}).get("layer_source") == OWNER_EDIT for a in shown):
             raise ApprovalUnseen(OPEN_IT_TEXT)
+    if cover_only:
+        if len({a.position for a in shown}) < 2:  # one image: the screen can say which
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+    elif seen is None:
         if current:
             raise ApprovalUnseen(SEEN_CHANGED_TEXT)
     elif seen != current:

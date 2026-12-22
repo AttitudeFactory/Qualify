@@ -283,7 +283,7 @@ class AngleView:
     price_conflicts: tuple[str, ...] = ()
     price_problem: str | None = None
     warnings: tuple[str, ...] = ()
-    #: `text_edit.images_seen` of the piece behind `preview_key` (m-25384385)
+    #: `text_edit.cover_seen` of the piece behind `preview_key` (m-25384385)
     images_seen: str = ""
 
     @property
@@ -1129,20 +1129,27 @@ class AngleSetService:
         detail = drafts.get(angle.draft_id)
         if detail is None:
             return AngleView(angle=angle)
-        from qualify_api.creative.image_pipeline.text_edit import images_seen
+        from qualify_api.creative.image_pipeline.text_edit import cover_seen
 
+        # m-25384385: paint the very item the value is computed from (the draft row's
+        # `preview_key` is another read)
+        seen, still = cover_seen(detail.media)
+        preview = (
+            still.media_url or still.object_key
+            if still is not None
+            else detail.preview_key or (detail.media[0].object_key if detail.media else None)
+        )
         variant = _variant(detail)
         copy: Mapping[str, object] = (variant.edited_copy or variant.copy) if variant else {}
         hook, caption, cta = (str(copy.get(k) or "") for k in ("hook", "caption", "cta"))
         texts = (hook, caption, cta)
         return AngleView(
             angle=angle,
-            images_seen=images_seen(detail.media),
+            images_seen=seen,
             draft_status=detail.status,
             draft_failure_reason=detail.failure_reason,
             draft_failure_detail=detail.failure_detail,
-            preview_key=detail.preview_key
-            or (detail.media[0].object_key if detail.media else None),
+            preview_key=preview,
             media_keys=tuple(m.object_key for m in detail.media if m.object_key),
             variant_id=variant.id if variant else None,
             hook=hook,

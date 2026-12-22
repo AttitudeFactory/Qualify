@@ -25,7 +25,9 @@ from uuid import UUID
 import pytest
 
 from . import variations_state as module
+from .creative_state import _show_action_error
 from .creative_vm import NO_VIDEO_DRAFT, video_draft_vm
+from .test_action_error_visible import _scripts
 from .variations_state import VariationsState
 from .variations_vm import AngleVM, OutcomeVM, SetSummaryVM, SetVM, any_in_flight
 
@@ -424,7 +426,9 @@ async def test_a_refused_approval_shows_the_reason_and_re_reads_the_set(
     monkeypatch.setattr(
         module, "variation_set_detail", lambda *a: reads.append(a) or _set_vm(conflicted)
     )
-    assert await _drain(VariationsState.approve_angle.fn(state, _ANGLE_ID)) == []
+    shown = await _drain(VariationsState.approve_angle.fn(state, _ANGLE_ID))
+    # m-25384385: no toast, only the move to the reason
+    assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
     assert state.error == refusal and state.busy_angle_id == ""
     assert len(reads) == 1 and state.angles[0].failure_text == refusal
 
