@@ -88,6 +88,10 @@ def test_the_button_of_a_switched_off_kind_is_disabled_and_sends_no_event() -> N
     assert "set_clip_avatar_field" in on and "disabled" not in on
 
 
+def test_the_panel_renders_the_quota_line() -> None:
+    assert '["quota"]' in str(view._avatar_panel().render())
+
+
 # -- the words ----------------------------------------------------------------------------
 
 
@@ -107,7 +111,8 @@ def test_the_tickets_exact_words() -> None:
     assert vm.SCRIPT_LABEL == "Escribe lo que dirá tu avatar"
     assert vm.VOICE_LABEL == "Elige la voz"
     assert vm.KIND_LABELS == {"presenter": "Presentador", "animated": "Avatar animado"}
-    assert vm.block_use_line(18) == "Este bloque usa 18 segundos de tu cupo de video."
+    assert vm.block_use_line(18) == "Este bloque usa unos 18 segundos de tu cupo de video."
+    assert vm.block_use_line(1) == "Este bloque usa 1 segundo de tu cupo de video."
     assert vm.TOO_LONG_LINE == "El guion es muy largo: tu avatar puede hablar hasta 30 segundos."
 
 

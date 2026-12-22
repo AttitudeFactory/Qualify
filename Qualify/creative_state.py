@@ -8347,6 +8347,12 @@ class CreativeState(rx.State):
             "seconds_text": f"{seconds} s",
             "fit": clip_avatar_vm.fit_line(seconds),
             "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            # an estimate: the same count the server checks the quota with at «Crear»
+            "quota": (
+                clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))
+                if script.strip()
+                else ""
+            ),
             "long": clip_avatar_vm.long_line(need) if long_text else "",
             "give": str(give) if give else "",
             "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",

@@ -2268,6 +2268,7 @@ def _avatar_panel() -> rx.Component:
                     rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
                 ),
                 rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                rx.cond(row["quota"] != "", rx.text(row["quota"], size="1", color=T.TEXT_MUTED)),
                 spacing="1",
                 width="100%",
                 align_items="start",

@@ -130,6 +130,24 @@ def test_a_new_avatar_is_a_block_of_5_s_with_two_handles() -> None:
 
 
 @pytest.mark.usefixtures("avatars_on")
+def test_the_quota_line_follows_the_words_and_never_the_bars() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    assert state.clip_avatar_chosen["quota"] == ""
+    CreativeState.set_clip_avatar_script.fn(state, block, "   ")
+    assert state.clip_avatar_chosen["quota"] == ""
+    CreativeState.set_clip_avatar_script.fn(state, block, "Hola")
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(1)
+    CreativeState.set_clip_avatar_script.fn(state, block, "a" * 90)
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(6)
+    before = int(state.clip_avatar_chosen["seconds"])
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    assert int(state.clip_avatar_chosen["seconds"]) == before + 2
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(6)
+
+
+@pytest.mark.usefixtures("avatars_on")
 def test_the_handles_set_1_to_30_s_and_the_text_must_fit() -> None:
     state = _state()
     block = _add_avatar(state)
