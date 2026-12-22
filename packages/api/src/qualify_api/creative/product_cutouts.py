@@ -21,9 +21,10 @@ switch is turned on, are NOT cut by themselves — the owner asks for one with
 A removed product (`is_active` false) is ignored: nothing of it is listed, queued, cut or
 paid, also for a job queued before the removal.
 
-No step is ever paid twice for a photo: a step whose paid call was started is never opened
-again. If the outline fails too, the better of the refused key cuts is shown, when there is
-a usable one; if the owner rejects what there is, the whole photo stays, as today.
+No step is opened twice by itself. A step whose paid call was started is taken, unless its
+result was lost (a dead worker, a failure of ours): then nothing else paid opens by itself, and
+the owner may ask again. If the outline fails too, the better of the refused key cuts is shown,
+when there is a usable one; if the owner rejects what there is, the whole photo stays, as today.
 
 **The owner decides** (`approve`, `reject`, `stop_using`): `ready` → `approved` ·
 `rejected`; `approved` → `retired`; `rejected` · `retired` → `approved` without a new paid
@@ -92,7 +93,9 @@ LOST_RESULT: Final = "lost_result"
 NOT_STARTED: Final = "not_started"
 #: Paid, and something of ours failed: no other paid way opens by itself.
 NOT_RECORDED: Final = "not_recorded"
-_NO_OTHER_WAY: Final = frozenset({NO_SOURCE, SWITCHED_OFF, BUDGET_CAP, NOT_STARTED, NOT_RECORDED})
+#: The call was paid, or may have been, and its result is gone: the owner may ask again.
+_RESULT_GONE: Final = frozenset({UNCERTAIN, LOST_RESULT, NOT_RECORDED})
+_NO_OTHER_WAY: Final = _RESULT_GONE | {NO_SOURCE, SWITCHED_OFF, BUDGET_CAP, NOT_STARTED}
 
 #: `PhotoCutout.state`, what the screen says.
 STATE_NONE: Final = "none"
@@ -112,7 +115,7 @@ STATES_TO_REVIEW: Final = frozenset({STATE_READY, STATE_SECOND_READY})
 class ProductCutoutError(ValueError):
     """Base: `message` is what the screen shows."""
 
-    message = "No pudimos guardar tu respuesta. Tócalo de nuevo."
+    message = "No pudimos guardar tu respuesta. Inténtalo de nuevo."
 
     def __init__(self, message: str | None = None) -> None:
         if message:
@@ -121,21 +124,24 @@ class ProductCutoutError(ValueError):
 
 
 class CutoutsOff(ProductCutoutError):
-    message = "El recorte de productos todavía no está disponible para tu negocio."
+    message = (
+        "El recorte de productos todavía no está disponible para tu negocio. "
+        "Seguimos usando tu foto completa."
+    )
 
 
 class PhotoGone(ProductCutoutError):
-    message = "Ya quitaste esta foto. No hay nada que revisar."
+    message = "Esta foto ya no está en tu catálogo. No hay nada que revisar."
 
 
 class CutoutNotFound(ProductCutoutError):
-    message = "No encontramos ese recorte. Actualiza la pantalla."
+    message = "No encontramos ese recorte. Actualiza la página."
 
 
 class CutoutChanged(ProductCutoutError):
     """The row is not in a status the action accepts (another tap, the worker)."""
 
-    message = "Este recorte cambió mientras tanto. Actualiza la pantalla."
+    message = "Este recorte cambió mientras tanto. Actualiza la página."
 
 
 class DailyCapReached(ProductCutoutError):
@@ -215,8 +221,13 @@ class Cutout:
 
     @property
     def spent(self) -> bool:
-        """Its step is taken: running, or its paid call was started."""
-        return self.status == PENDING or self.vendor_request_started_at is not None
+        """Its step is taken: running, no key colour fits, or its paid call was started and
+        its result was not lost."""
+        return (
+            self.status == PENDING
+            or self.fail_reason == pc.NO_KEY
+            or (self.vendor_request_started_at is not None and self.fail_reason not in _RESULT_GONE)
+        )
 
 
 @dataclass(frozen=True)
