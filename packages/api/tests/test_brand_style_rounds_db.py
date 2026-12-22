@@ -1,0 +1,373 @@
+"""The rounds of brand styles against Postgres (m-25042555, migration 0206): what is read of a
+business, a whole round through the real worker, queue and versions table, one open round per
+brand under concurrency, the money once, and tenant isolation. Claude, R2 and the render are the
+stubs of the offline tests."""
+
+from __future__ import annotations
+
+import threading
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from packages.api.tests import test_brand_style_rounds as offline
+from packages.api.tests.test_piece_media_refs_db import _as_owner
+from qualify_shared.db.admin import admin_session
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+
+from qualify_api.catalog.models import BrandProduct, ProductMedia
+from qualify_api.creative import brand_style, job_queue
+from qualify_api.creative import brand_style_round_ai as ai
+from qualify_api.creative import brand_style_rounds as br
+from qualify_api.creative import brand_style_samples as samples
+from qualify_api.creative import models as orm
+from qualify_api.creative.worker.downloads import DownloadGate
+from qualify_api.creative.worker.runner import CreativeWorker, WorkerConfig
+from qualify_api.creative.worker.store import PostgresQueueStore
+from qualify_api.tenancy.models import Brand, Tenant
+
+pytestmark = pytest.mark.db
+
+TENANT = UUID("a0000000-0000-4000-8000-000025042555")
+OTHER = UUID("b0000000-0000-4000-8000-000025042555")
+REPO = br.PostgresRoundRepository()
+
+
+def _brand(tenant: UUID = TENANT) -> UUID:
+    with admin_session() as session:
+        if session.get(Tenant, tenant) is None:
+            session.add(
+                Tenant(
+                    id=tenant,
+                    name=f"rondas-{tenant}",
+                    country="CO",
+                    timezone="America/Bogota",
+                    currency="COP",
+                )
+            )
+            session.flush()
+        brand = Brand(tenant_id=tenant, name="Panadería El Trigal")
+        session.add(brand)
+        session.flush()
+        return brand.id
+
+
+def _product(brand: UUID, name: str, position: int, *, side: int = 1200, **more: Any) -> UUID:
+    product_id, media_id = uuid4(), uuid4()
+    with tenant_session(TENANT) as session:
+        session.add(
+            BrandProduct(
+                id=product_id,
+                tenant_id=TENANT,
+                brand_id=brand,
+                name=name,
+                slug=f"p-{product_id.hex[:8]}",
+                position=position,
+                **more,
+            )
+        )
+        session.flush()
+        session.add(
+            ProductMedia(
+                id=media_id,
+                tenant_id=TENANT,
+                brand_id=brand,
+                product_id=product_id,
+                media_type="image",
+                object_key=f"t/{TENANT}/uploads/catalog/{product_id}/{media_id}.jpg",
+                content_type="image/jpeg",
+                width=side,
+                height=side,
+            )
+        )
+    return media_id
+
+
+@pytest.fixture
+def brand() -> UUID:
+    """A business with its logo, its sector and two products."""
+    made = _brand()
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "INSERT INTO brand_kits (tenant_id, brand_id, tone_axes, palette_rgb, "
+                "logo_asset_key) VALUES (:t, :b, '{}'::jsonb, :palette, :logo)"
+            ),
+            {
+                "t": TENANT,
+                "b": made,
+                "palette": ["#0B1F3A", "#FFD200"],
+                "logo": f"t/{TENANT}/uploads/logo-{made}.png",
+            },
+        )
+        session.add(
+            orm.BrandKitDetails(
+                tenant_id=TENANT,
+                brand_id=made,
+                connect={
+                    "rubro_text": "panadería, pedidos al 300 555 1234",
+                    "country_code": "CO",
+                    "city": "Pereira",
+                    "progress": {"logo_from_profile": True},
+                },
+            )
+        )
+    _product(
+        made,
+        "Pan de queso",
+        0,
+        description="Pan suave relleno de queso costeño.",
+        price_amount=Decimal("5000"),
+        price_currency="COP",
+    )
+    _product(made, "Torta de zanahoria", 1)
+    return made
+
+
+def _service(on: bool = True) -> br.BrandStyleRounds:
+    return br.BrandStyleRounds(enabled=lambda _t: on)
+
+
+def _ask(brand: UUID, key: str | None = None) -> br.StyleRound:
+    return _service().request_more(TENANT, brand, request_key=key or str(uuid4()), user_id=None)
+
+
+class Stand:
+    """The real executor, versions and ledger, with the outside world stubbed."""
+
+    def __init__(self) -> None:
+        self.claude, self.render = offline.Claude(), offline.Render()
+        self.objects = offline.Objects()
+        self.claude.answer = [self._fresh(n) for n in range(1, 5)]
+        self.executor = ai.BrandStyleRoundExecutor(
+            repo=REPO,
+            objects=self.objects,
+            ledger=ai.PostgresRoundLedger(),
+            budget=lambda _t, _b: None,
+            claude_client=lambda _key: self.claude,
+            draw=self.render,
+            claude_key=lambda: "test",
+            enabled=lambda _t: True,
+            library_version=lambda: 1,
+            sleep=lambda _s: None,
+        )
+
+    @staticmethod
+    def _fresh(n: int) -> dict[str, Any]:
+        return offline.proposal(n, rationale=f"Ronda {uuid4().hex}")
+
+    def load(self, one: br.StyleRound) -> None:
+        self.objects.files[one.inputs.logo_key] = offline.picture(500)
+        for photo in one.inputs.photos.values():
+            self.objects.files[photo.object_key] = offline.PHOTO
+
+    def work(self, one: br.StyleRound) -> br.StyleRound:
+        """The round's job, claimed and carried by the real worker."""
+        self.load(one)
+        pool = job_queue.SEEDREAM_PRO_POOL
+        worker = CreativeWorker(
+            PostgresQueueStore(),
+            {pool: self.executor},
+            WorkerConfig(pools={pool: 4}, tenant_ids=(TENANT,)),
+            downloads=DownloadGate(2),
+        )
+        for claim in worker.claim_round(4):
+            worker.process(claim)
+        after = REPO.get(TENANT, one.id)
+        assert after is not None
+        return after
+
+
+def _count(sql: str, tenant: UUID = TENANT, **params: Any) -> int:
+    with tenant_session(tenant) as session:
+        return session.execute(text(sql), params).scalar_one()
+
+
+@pytest.fixture(autouse=True)
+def _no_jobs_left() -> None:
+    _brand()
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status = 'cancelled' "
+                "WHERE tenant_id = :t AND status IN ('queued', 'claimed', 'submitted')"
+            ),
+            {"t": TENANT},
+        )
+
+
+def test_what_a_round_reads_of_a_business(brand: UUID) -> None:
+    found = samples.read_material(TENANT, brand)
+    assert (found.business_name, found.country, found.city) == (
+        "Panadería El Trigal",
+        "Colombia",
+        "Pereira",
+    )
+    assert "300" not in found.sector and found.sector.startswith("panadería")
+    assert found.logo_key.endswith(".png") and found.logo_from_profile
+    assert list(found.palette) == ["#0B1F3A", "#FFD200"]
+    assert [p.name for p in found.photos] == ["Pan de queso", "Torta de zanahoria"]
+    assert "5.000" in found.photos[0].price and found.photos[1].price == ""
+    assert found.owner_words == ["Pan suave relleno de queso costeño."]
+    empty = samples.read_material(OTHER, brand)
+    assert not empty.business_name and not empty.logo_key and not empty.photos
+
+
+def test_a_round_goes_through_the_real_worker(brand: UUID) -> None:
+    stand, asked = Stand(), _ask(brand)
+    done = stand.work(asked)
+    assert (done.status, len(done.accepted), done.discarded) == ("ready", 4, ())
+    assert done.finished_at is not None and done.cost_usd == Decimal("0.228000")
+    where = {"r": asked.id}
+    stored = "SELECT count(*) FROM brand_style_versions WHERE round_id = :r"
+    assert _count(f"{stored} AND origin = 'ai_proposal' AND model_id = 'claude-opus-5-5'", **where)
+    assert _count(stored, **where) == 4
+    assert _count("SELECT valid_count FROM brand_style_rounds WHERE id = :r", **where) == 4
+    assert _count("SELECT count(*) FROM brand_style_active WHERE brand_id = :b", b=brand) == 0
+    status = "SELECT count(*) FROM creative_jobs WHERE brand_style_round_id = :r"
+    assert _count(f"{status} AND status = 'succeeded'", **where) == 1
+    options = _service().options(TENANT, brand)
+    assert [p.n for p in options.proposals] == [1, 2, 3, 4]
+    assert options.rounds_left == 2 and options.preparing is None and options.failed is None
+
+
+def test_a_favourite_survives_the_next_round(brand: UUID) -> None:
+    first = Stand().work(_ask(brand))
+    kept = first.accepted[1].version_id
+    brand_style.set_favorite(
+        tenant_id=TENANT, brand_id=brand, version_id=kept, favorite=True, user_id=None
+    )
+    second = Stand().work(_ask(brand))
+    shown = _service().options(TENANT, brand).proposals
+    assert [p.round_id for p in shown] == [second.id] * 4 + [first.id] * 4
+    assert [p.version_id for p in shown if p.favorite] == [kept]
+    seen = samples.read_material(TENANT, brand).seen
+    assert len(seen) == 8 and seen[0]["familia"] == "clásico cálido"
+
+
+def test_a_style_of_an_earlier_round_is_not_new(brand: UUID) -> None:
+    stand = Stand()
+    stand.work(_ask(brand))
+    again = Stand()
+    again.claude.answer = [*stand.claude.answer[:1], Stand._fresh(9)]
+    done = again.work(_ask(brand))
+    assert [a.n for a in done.accepted] == [2] and "repeated" in done.discarded[0].reasons[0]
+
+
+def test_a_crash_keeps_what_was_settled(brand: UUID) -> None:
+    stand, asked = Stand(), _ask(brand)
+    stand.load(asked)
+    job = offline.JobContext(
+        job_id=uuid4(),
+        tenant_id=TENANT,
+        draft_id=None,
+        kind=job_queue.KIND_BRAND_STYLE_ROUND,
+        revision=1,
+        position=0,
+        vendor_model=job_queue.SEEDREAM_PRO_POOL,
+        lane="immediate",
+        vendor_priority=0,
+        deadline=None,
+        brand_style_round_id=asked.id,
+    )
+    task = stand.executor.submit(job)
+    stand.executor.poll(job, task)
+    half = REPO.get(TENANT, asked.id)
+    assert half is not None and [a.n for a in half.accepted] == [1] and half.is_open
+    REPO.note_accepted(TENANT, asked.id, half.accepted[0])  # noted twice: written once
+    done = stand.work(asked)
+    assert [a.n for a in done.accepted] == [1, 2, 3, 4] and len(stand.claude.calls) == 1
+
+
+def test_two_requests_at_once_give_one_round(brand: UUID) -> None:
+    found: list[UUID] = []
+    gate = threading.Barrier(4)
+
+    def ask() -> None:
+        gate.wait()
+        found.append(_ask(brand).id)
+
+    threads = [threading.Thread(target=ask) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(found) == 4 and len(set(found)) == 1
+    jobs = "SELECT count(*) FROM creative_jobs WHERE brand_style_round_id = :r"
+    assert _count(jobs, r=found[0]) == 1
+
+
+def test_the_database_itself_keeps_one_open_round(brand: UUID) -> None:
+    one = _ask(brand)
+    with pytest.raises(IntegrityError, match="uq_brand_style_rounds_open"):
+        with tenant_session(TENANT) as session:
+            session.execute(
+                text(
+                    "INSERT INTO brand_style_rounds (tenant_id, brand_id, request_key, trigger, "
+                    "requested_n, input_fingerprint, model_id, prompt_version, "
+                    "pricing_table_version, quoted_usd) SELECT tenant_id, brand_id, 'other', "
+                    "trigger, 4, 'f', 'm', 'p', 'v12', 0 FROM brand_style_rounds WHERE id = :r"
+                ),
+                {"r": one.id},
+            )
+
+
+def test_a_job_has_exactly_the_subject_of_its_kind(brand: UUID) -> None:
+    one = _ask(brand)
+    with tenant_session(TENANT) as session:
+        again = job_queue.enqueue_brand_style_round_job(
+            session,
+            tenant_id=TENANT,
+            round_id=one.id,
+            pricing_version="v12",
+            pipeline_version="x",
+        )
+        job = job_queue.load_job(session, again.job_id)
+    assert not again.created and job is not None
+    assert (job.kind, job.brand_style_round_id) == (job_queue.KIND_BRAND_STYLE_ROUND, one.id)
+    with pytest.raises(IntegrityError, match="ck_creative_jobs_brand_style_round_kind"):
+        _as_owner(TENANT, "UPDATE creative_jobs SET kind = 'final' WHERE id = :j", j=again.job_id)
+
+
+def test_the_money_is_booked_once(brand: UUID) -> None:
+    with tenant_session(TENANT) as session:
+        session.add(
+            orm.CreativeEngineConfig(
+                tenant_id=TENANT, brand_id=brand, monthly_budget_cap_usd=Decimal(20)
+            )
+        )
+    one, ledger = _ask(brand), ai.PostgresRoundLedger()
+    lost = {"cost_usd": Decimal("0.44"), "occurred_at": one.created_at, "usage": None}
+    assert ledger.record(one, **lost) is True
+    assert ledger.record(one, **lost) is False
+    with tenant_session(TENANT) as session:
+        spent = session.scalar(
+            select(orm.CreativeEngineConfig.budget_spent_usd).where(
+                orm.CreativeEngineConfig.brand_id == brand
+            )
+        )
+        event = session.get(orm.CreativeUsageEvent, ai.usage_event_id(one.id))
+        assert event is not None and event.draft_id is None and event.paid_by == "platform"
+    assert spent == Decimal("0.44") == event.cost_usd
+    ledgered = "SELECT count(*) FROM consumption_ledger WHERE idempotency_key = :k"
+    assert _count(ledgered, k=f"brand-style-round:{one.id}") == 1
+
+
+def test_another_business_sees_nothing(brand: UUID) -> None:
+    done = Stand().work(_ask(brand))
+    _brand(OTHER)
+    assert REPO.get(OTHER, done.id) is None
+    assert REPO.version_round(OTHER, done.accepted[0].version_id) is None
+    assert REPO.proposals(OTHER, brand) == []
+    assert not REPO.settle(OTHER, done.id, status="failed", reason="x", at=done.created_at)
+    assert _service().options(OTHER, brand).proposals == ()
+
+
+def test_a_settled_round_is_history(brand: UUID) -> None:
+    done = Stand().work(_ask(brand))
+    REPO.note_discarded(TENANT, done.id, br.DiscardedStyle(9, ("late",)))
+    assert not REPO.start_request(TENANT, done.id, at=done.created_at, quoted_usd=Decimal("0.1"))
+    assert REPO.get(TENANT, done.id) == done
