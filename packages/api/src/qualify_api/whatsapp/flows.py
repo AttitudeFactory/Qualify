@@ -281,6 +281,19 @@ class PostgresFlowRepository:
                 .values(replaced_by_flow_id=flow_id, replaced_at=text("now()"))
             )
 
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+        """`list_order_flows`, for the service."""
+        return list_order_flows(tenant_id, phone_number_row_id)
+
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None:
+        """Stop sending `flow_id` in favour of `by_flow_id`, keeping an earlier mark."""
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                update(WhatsAppFlow)
+                .where(WhatsAppFlow.id == flow_id, WhatsAppFlow.replaced_at.is_(None))
+                .values(replaced_by_flow_id=by_flow_id, replaced_at=text("now()"))
+            )
+
 
 # ======================================================================================
 # Service (m-25362554)
@@ -297,7 +310,8 @@ class FlowNotFound(FlowError):
 
 class FlowNotReady(FlowError):
     """The Flow is not in the state the action needs; `reason` is a code the UI maps:
-    `not_draft`, `no_json`, `validation_errors`, `not_published`, `not_sendable`."""
+    `not_draft`, `no_json`, `validation_errors`, `not_published`, `not_sendable`,
+    `no_fixed_form`."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -396,6 +410,10 @@ class FlowRepository(Protocol):
     ) -> AbstractContextManager[None]: ...
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None: ...
+
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None: ...
+
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]: ...
 
     def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]: ...
 
@@ -534,6 +552,60 @@ class FlowService:
         self._repo.set_status(tenant_id=tenant_id, flow_id=flow_id, status="DEPRECATED")
         logger.info("whatsapp.flows.deprecated tenant_id=%s flow_id=%s", tenant_id, flow_id)
         return self._fresh(tenant_id, flow_id)
+
+    def _fixed_form(self, tenant_id: UUID, waba_id: str, phone: UUID) -> FlowRecord | None:
+        """The fixed form `find_order_flow` sends; else (none can be sent) one that was
+        published once; else None."""
+        listed = self._repo.order_forms(tenant_id=tenant_id, phone_number_row_id=phone)
+        sendable = [f for f in listed if f.status in SENDABLE_FLOW_STATUSES]
+        published = [
+            f
+            for f in self._repo.list(tenant_id=tenant_id, waba_id=waba_id)
+            if f.phone_number_row_id == phone and f.endpoint_mode == "none" and f.status != "DRAFT"
+        ]
+        return next(iter(sendable or listed or published), None)
+
+    def turn_off_live(
+        self, *, tenant_id: UUID, connection_id: UUID, dry_run: bool = False
+    ) -> tuple[list[FlowRecord], FlowRecord | None]:
+        """The number's off switch (m-25379656): mark its live forms, drafts included (one
+        may be published later at Meta), replaced by the fixed one,
+        with no call to Meta, so `find_order_flow` sends the fixed form and forms already open
+        keep working. `ensure_order_flow(live=…, publish=True)` turns it on again.
+        Returns the live forms turned off and the fixed form that stays; `([], None)` when
+        live is already off. `FlowNotReady("no_fixed_form")` when no fixed form was ever
+        published; one that cannot be sent now (BLOCKED) still turns live off."""
+        require_acting_member(tenant_id)
+        ref = self._waba(tenant_id, connection_id)
+        phone = ref.phone_number_row_id
+        lock = (
+            nullcontext()
+            if dry_run
+            else self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone)
+        )
+        with lock:
+            live = [
+                f
+                for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
+                if f.phone_number_row_id == phone
+                and f.endpoint_mode == "live"
+                and f.replaced_at is None
+                and f.status != "DEPRECATED"
+            ]
+            if not live:
+                return [], None
+            fixed = self._fixed_form(tenant_id, ref.waba_id, phone)
+            if fixed is None:
+                raise FlowNotReady("no_fixed_form")
+            if not dry_run:
+                for flow in live:
+                    self._repo.mark_replaced(
+                        tenant_id=tenant_id, flow_id=flow.id, by_flow_id=fixed.id
+                    )
+                    logger.info(
+                        "whatsapp.flows.live_off tenant_id=%s flow_id=%s", tenant_id, flow.id
+                    )
+            return live, fixed
 
     async def deprecate_replaced(
         self,
@@ -790,13 +862,27 @@ class FlowService:
                     record = await self.publish(
                         tenant_id=tenant_id, connection_id=connection_id, flow_id=record.id
                     )
-            if (publish or not known_live) and record.status in SENDABLE_FLOW_STATUSES:
+            sendable = record.status in SENDABLE_FLOW_STATUSES
+            # A live form takes over only when the operator says `publish` (m-25379656).
+            if sendable and (publish or (not known_live and live is None)):
                 self._repo.take_over(
                     tenant_id=tenant_id, flow_id=record.id, phone_number_row_id=phone
                 )
                 record = self._fresh(tenant_id, record.id)
                 if not live:
                     self._warn_live_paused(record)
+            elif (
+                live is not None
+                and not publish
+                and not known_live
+                and record.status not in ("DRAFT", "DEPRECATED")
+            ):
+                # Published at Meta without us knowing (even if blocked now): off until `publish`.
+                if fixed := self._fixed_form(tenant_id, ref.waba_id, phone):
+                    self._repo.mark_replaced(
+                        tenant_id=tenant_id, flow_id=record.id, by_flow_id=fixed.id
+                    )
+                    record = self._fresh(tenant_id, record.id)
             return outcome(record, action)
 
     def _warn_live_paused(self, fixed: FlowRecord) -> None:

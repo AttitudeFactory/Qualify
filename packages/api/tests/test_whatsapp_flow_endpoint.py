@@ -13,20 +13,22 @@ import os
 import threading
 import time
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from qualify_api.connections.crypto import DevEncryptor
 from qualify_api.http import whatsapp_routes
 from qualify_api.http.app import create_app
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
-from qualify_api.whatsapp import flow_endpoint
+from qualify_api.whatsapp import flow_endpoint, flow_keys
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
 from qualify_api.whatsapp.flow_endpoint import (
     LOAD_FAILED,
@@ -527,3 +529,32 @@ def test_the_logs_never_carry_the_payload_the_token_or_a_key(
 def test_the_endpoint_never_opens_the_admin_door() -> None:
     assert not hasattr(flow_endpoint, "admin_session")
     assert not hasattr(whatsapp_routes, "admin_session")
+
+
+def test_a_lone_surrogate_typed_by_a_customer_is_not_a_500(endpoint: Endpoint, token: str) -> None:
+    answered = endpoint.ask(_send(token, notas="sin queso \ud800"))
+    assert answered["screen"] == "SUCCESS"
+
+
+def test_the_stored_key_is_loaded_without_validating_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[dict[str, Any]] = []
+    pem = KEY.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("ascii")
+    encryptor = DevEncryptor()
+    row = SimpleNamespace(ciphertext=encryptor.encrypt(pem), key_id=encryptor.key_id)
+    monkeypatch.setattr(flow_keys, "read_flow_key_ciphertexts", lambda *_: [row])
+    load = serialization.load_pem_private_key
+
+    def spy(data: bytes, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        return load(data, **kwargs)
+
+    monkeypatch.setattr(flow_keys.serialization, "load_pem_private_key", spy)
+    (key,) = flow_keys.private_keys_for_number(tenant_id=TENANT, phone_row_id=PHONE)
+    assert key.private_numbers() == KEY.private_numbers()
+    assert seen == [{"password": None, "unsafe_skip_rsa_key_validation": True}]
