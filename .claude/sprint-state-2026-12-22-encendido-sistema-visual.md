@@ -33,7 +33,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | en producción apagado (#1010, `9d52da62`), ticket en Done. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
-| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | fusionado (#1012, `70b9099b`), despliegue en curso; apagado |
+| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | en producción apagado (#1012, `70b9099b`, migración 0205) |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | `13742553` aprobada en la segunda revisión (`eval-out/specs/m-25042551-b-revision-2.md`): 4 ajustes menores, más los de UX (`m-25042551-b-ux.md`); primera en la cola, luego PR. Sin probar: aviso en Crear, teléfono real |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12). Rama con main unido `e5340a68`; 7 de sus pruebas fallan con el código final del recorte (no llega a llamar a Seedream; revisar si es el interruptor apagado). En cola: arreglar las pruebas y abrir el PR. No frena el encendido |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
@@ -44,7 +44,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | PR #1011 (`e65edc83`) con CI en verde y prueba final a 375 px pasada; se fusiona al terminar el despliegue de #1012 |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | fusionado (#1011, `e739a0a3`), despliegue en curso; prueba final a 375 px pasada |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | `a85e8541` NO aprobado (opus): 3 correcciones (títulos de contorno ilegibles, logos altos sin límite, precios largos siempre rechazados) y 2 menores en `eval-out/specs/m-25382003-revision.md`; se aplican con las 5 de UX (`m-25382003-ux.md`). Primero en la cola. Piezas portadas y biblioteca v1 idénticas byte a byte. Después: m-25382366 (logo con fondo blanco) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
