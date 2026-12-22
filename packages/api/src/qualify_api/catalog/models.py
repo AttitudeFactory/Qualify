@@ -49,6 +49,7 @@ class BrandProduct(Base):
     __table_args__ = (
         UniqueConstraint("brand_id", "slug", name="uq_brand_products_brand_slug"),
         CheckConstraint("slug <> ''", name="ck_brand_products_slug"),
+        CheckConstraint("stock_qty >= 0", name="ck_brand_products_stock_qty"),
         Index("ix_brand_products_tenant", "tenant_id"),
     )
 
@@ -72,6 +73,8 @@ class BrandProduct(Base):
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     position: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: Units left; NULL = the business does not track stock (always offered).
+    stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )

@@ -6,6 +6,10 @@ first): closed font list and Spanish glyphs, contrast of each text/background pa
 draw, ``asset://`` references of this brand only, prices only through slots and no business facts
 in the style's own words. ``v1`` adds the library rules (recipe exists, right format).
 
+Contrast is strict for every style except one ported by hand (the owner's existing design), where
+failing pairs are warnings (``contrast_warnings``). Only the caller can say a style is hand
+ported (``hand_ported``): nothing inside a document is read for it.
+
 Contrast is checked between colour roles. Text over a ``photo`` block is checked against its veil
 colour at that height and rejected where the veil is under 50 %. It cannot see the decorative
 background layers, nor text over a ``product`` block.
@@ -39,7 +43,7 @@ from qualify_creative.brand_system.ported_v0 import (
 from qualify_creative.text_colors import contrast
 
 #: Stored with every style version that passed.
-VALIDATOR_VERSION = "brand-style-1"
+VALIDATOR_VERSION = "brand-style-2"
 SMALL_TEXT_CONTRAST = 4.5
 #: Headlines, price and banners: large display type.
 TITLE_CONTRAST = 3.0
@@ -104,17 +108,22 @@ def validate_v1(
             )
         )
         problems += _document_problems(system, brand, library.fonts_version)
+        problems += contrast_warnings(system, brand)
     return (None, problems) if problems else (proposal, [])
 
 
 def validate_ported_v0(
-    raw: object, brand: BrandContext
+    raw: object, brand: BrandContext, *, hand_ported: bool = False
 ) -> tuple[BrandVisualSystem | None, list[str]]:
+    """``hand_ported`` exempts from the contrast rule only. Set it from the server's own record
+    of where the style came from, never from the document."""
     try:
         system = BrandVisualSystem.model_validate(raw)
     except ValidationError as error:
         return None, _schema_problems(error)
     problems = _document_problems(system, brand, load_library().fonts_version)
+    if not hand_ported:
+        problems += contrast_warnings(system, brand)
     for where, text in _literal_texts(system):
         if _MONEY.search(_plain(text)):
             problems.append(f"price: {where} writes an amount; prices only come through a slot")
@@ -209,7 +218,6 @@ def _document_problems(
         _font_problems(system, brand, fonts_version)
         + _reference_problems(system.model_dump(), brand)
         + _price_slot_problems(system)
-        + _contrast_problems(system, brand)
     )
 
 
@@ -412,7 +420,8 @@ def _veil_under(system: BrandVisualSystem, photo: Block, text: Block) -> tuple[f
     return min(opacities), colors
 
 
-def _contrast_problems(system: BrandVisualSystem, brand: BrandContext) -> list[str]:
+def contrast_warnings(system: BrandVisualSystem, brand: BrandContext) -> list[str]:
+    """One line per text/background pair the recipes draw below the minimum contrast."""
     problems: dict[str, None] = {}  # ordered, one line per failing pair
 
     def check(element: str, ink: str, behind: str, under: str, minimum: float) -> None:

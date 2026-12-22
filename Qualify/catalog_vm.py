@@ -147,6 +147,28 @@ def parse_price_input(text: str) -> Decimal | None:
     return amount.quantize(Decimal("0.01"))
 
 
+# -- the optional stock (m-25379651) ------------------------------------------------------
+STOCK_NEGATIVE = "Escribe un número igual o mayor que cero."
+STOCK_NOT_WHOLE = "Escribe un número entero, sin decimales. Ej.: 12."
+STOCK_TOO_BIG = "Ese número es muy grande. Revísalo."
+_MAX_STOCK = 2_147_483_647  # what the `integer` column holds
+
+
+def parse_stock_input(text: str) -> int | None:
+    """«Disponibles» as a whole number, or `None` when the field is empty (the business
+    does not track it). Raises `ValueError` with the owner's sentence."""
+    clean = (text or "").strip()
+    if not clean:
+        return None
+    if clean.startswith("-") and clean[1:].replace(",", "").replace(".", "").isdigit():
+        raise ValueError(STOCK_NEGATIVE)
+    if not _PLAIN.match(clean):
+        raise ValueError(STOCK_NOT_WHOLE)
+    if int(clean) > _MAX_STOCK:
+        raise ValueError(STOCK_TOO_BIG)
+    return int(clean)
+
+
 # -- «Agregar producto» in three steps (m-24842974) --------------------------------------
 #: The photo first, then the name, then what to do with it. Indexes of `NEW_PRODUCT_STEPS`.
 STEP_PHOTO, STEP_NAME, STEP_DONE = 0, 1, 2
@@ -252,6 +274,7 @@ class _ProductLike(Protocol):
     price_currency: str
     price_label: str
     category: str
+    stock_qty: int | None
     media: Sequence[_MediaLike]
 
     @property
@@ -302,6 +325,8 @@ class ProductVM:
     video_count: int
     counts_label: str  # "3 fotos · 1 video"
     media: tuple[ProductMediaVM, ...] = ()
+    #: «Disponibles» for the edit form ("12"); "" when the business does not track it.
+    stock_qty: str = ""
 
 
 def counts_label(photo_count: int, video_count: int) -> str:
@@ -353,6 +378,7 @@ def build_product_vm(product: _ProductLike) -> ProductVM:
         price_label=product.price_label,
         price_amount=_amount_text(product.price_amount),
         price_currency=product.price_currency or "",
+        stock_qty="" if product.stock_qty is None else str(product.stock_qty),
         category=product.category,
         primary_photo_key=product.primary_photo_key or "",
         photo_count=product.photo_count,
@@ -398,6 +424,7 @@ def editor_is_dirty(
     category: str,
     price: str,
     currency: str,
+    stock: str,
 ) -> bool:
     """True when the editor holds something the stored product does not: closing it
     now would lose it. Whitespace at the ends never counts (the save strips it)."""
@@ -409,6 +436,7 @@ def editor_is_dirty(
         or category.strip() != product.category.strip()
         or not _same_price(price, product.price_amount)
         or (currency or "") != (product.price_currency or "")
+        or stock.strip() != product.stock_qty
     )
 
 
