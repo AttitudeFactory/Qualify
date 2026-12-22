@@ -47,8 +47,8 @@ def test_the_earlier_options_come_back_without_rounds(app_server: str, signed_up
     earlier = page.get_by_role("list", name="Ver las anteriores").get_by_role("listitem")
     expect(earlier).to_have_count(8)
     page.wait_for_timeout(500)  # it opens
-    boxes = [earlier.nth(n).bounding_box() for n in range(3)]
-    assert boxes[0]["y"] == boxes[1]["y"] < boxes[2]["y"]
+    tops = [round(earlier.nth(n).bounding_box()["y"]) for n in range(3)]
+    assert tops[0] == tops[1] < tops[2]
     assert page.evaluate(_SIDEWAYS) <= 0
 
     heart = earlier.nth(2).get_by_role("button", name="Me gusta")

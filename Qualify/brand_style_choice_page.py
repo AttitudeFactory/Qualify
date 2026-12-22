@@ -166,9 +166,9 @@ def _option(row: rx.Var) -> rx.Component:
 
 
 def _grid(rows: rx.Var, label: str) -> rx.Component:
-    # a real list; `card_grid` lays the options out, two columns on a phone
+    # a real list; `card_grid` lays the options out, two columns on a phone, folded too
     return rx.el.ul(
-        card_grid(rx.foreach(rows, _option), min_col="9rem", display="grid"),
+        card_grid(rx.foreach(rows, _option), min_col="min(9rem, 45%)", display="grid"),
         list_style="none",
         padding="0",
         margin="0",
@@ -1031,7 +1031,8 @@ def _page() -> rx.Component:
             _ask_dialog(),
             rx.cond(S.notice != "", callout(S.notice, "error")),
             rx.cond(
-                S.loading,
+                # a brand with a loaded style, from Tu marca: what is missing is still being read
+                S.loading | (S.inviting & ~S.needs_known & (S.load_error == "")),
                 skeleton_grid(4, lines=2, columns="2"),
                 rx.cond(
                     S.load_error != "",
