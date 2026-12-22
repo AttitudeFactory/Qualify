@@ -452,7 +452,8 @@ class WhatsAppState(rx.State):
             state.flow_ready = False
         if flow != "menu":
             (await self.get_state(WhatsAppMenuState)).flow_ready = False
-        (await self.get_state(WhatsAppFormState)).follow_address(params)
+        number = uuid_param(params, "cuenta") or self.selected_connection_id
+        (await self.get_state(WhatsAppFormState)).follow_address(params, number)
 
     @rx.event
     async def enter_history(self, lease: dict) -> list[rx.event.EventSpec | rx.event.EventHandler]:
@@ -496,7 +497,8 @@ class WhatsAppState(rx.State):
         (await self.get_state(WhatsAppCampaignsState)).wizard_open = False
         (await self.get_state(WhatsAppChatsState)).tpl_open = False
         (await self.get_state(WhatsAppTemplatesState)).form_open = False
-        (await self.get_state(WhatsAppFormState)).is_open = False
+        form = await self.get_state(WhatsAppFormState)
+        form.is_open = form.switching = False
         (await self.get_state(WhatsAppMenuState))._form_from = {}
 
     def _show_panel(self, panel: str) -> rx.event.EventSpec | None:

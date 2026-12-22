@@ -172,14 +172,19 @@ SAVE_FAILED: Final = (
     "momento."
 )
 SAVED_NOT_LAST: Final = (
-    "Guardamos tu formulario, pero cambiaste algo mientras tanto. Toca el botón otra vez."
+    "Guardamos tu formulario, pero falta lo último que cambiaste. Guárdalo otra vez."
+)
+#: A save, a try or a publish that nobody saw end (the app restarted meanwhile).
+INTERRUPTED: Final = (
+    "Se cortó lo último que pediste y no sabemos si terminó. Revisa cómo quedó tu formulario y "
+    "vuelve a intentarlo."
 )
 #: Why a button did nothing.
 WAIT: Final = "Espera un momento: todavía estamos terminando lo anterior."
 CHOOSE_FIRST: Final = "Primero elige con cuál formulario te quedas."
 OTHER_NUMBER: Final = (
-    "Ahora estás viendo otro número. Para seguir con este formulario, ciérralo y vuelve al "
-    "número en el que lo estabas cambiando."
+    "Ahora estás viendo otro número. Cierra este formulario y vuelve al número en el que lo "
+    "estabas cambiando: tus cambios te esperan ahí."
 )
 SAVE_FIRST: Final = (
     "Cambiaste tu formulario y todavía no lo guardaste. Toca «Atrás» hasta ver los pasos y luego "
@@ -258,8 +263,8 @@ PUBLISHED_NO_MENU: Final = (
 )
 PUBLISHED_ONLY: Final = "Publicamos tu formulario."
 PUBLISHED_NOT_LAST: Final = (
-    "Publicamos la versión anterior de tu formulario. Tus últimos cambios todavía no están "
-    "publicados."
+    "Publicamos tu formulario, pero sin lo último que cambiaste. Para que tus clientes lo vean, "
+    "publícalo otra vez."
 )
 UNTESTED: Final = (
     "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
@@ -287,6 +292,8 @@ PUBLISHED_MESSAGE: Final = {
 # --- polling («Probar en mi teléfono») --------------------------------------------------
 
 POLL_MS: Final = 4000
+#: How often the browser asks whether what runs was lost.
+RECOVER_MS: Final = 15_000
 #: States where something may still change by itself.
 UNSETTLED: Final = frozenset({"waiting", "sending"})
 #: The code's life plus 5 minutes for the send; then the owner asks («Revisar otra vez»).

@@ -206,7 +206,7 @@ def _step_view() -> rx.Component:
         _limited(
             vm.STEP_TITLE_LABEL,
             step.title,
-            F.set_title,
+            lambda value: F.set_title(value, F.step, F.shape),
             step.count,
             step.issue,
             field_id="wa-form-step-title",
@@ -280,7 +280,7 @@ def _options() -> rx.Component:
             _limited(
                 option.name,
                 option.text,
-                lambda value: F.set_option(index, value),
+                lambda value: F.set_option(value, index, F.step, F.item, F.shape),
                 option.count,
                 option.issue,
                 field_id=f"wa-form-option-{index}",
@@ -322,7 +322,7 @@ def _field_view() -> rx.Component:
         _limited(
             vm.LABEL_LABEL,
             item.label,
-            F.set_label,
+            lambda value: F.set_label(value, F.step, F.item, F.shape),
             item.count,
             item.issue,
             field_id="wa-form-label",
@@ -332,7 +332,10 @@ def _field_view() -> rx.Component:
         rx.el.label(
             rx.hstack(
                 rx.switch(
-                    checked=item.required, on_change=F.set_required, disabled=item.locked, size="3"
+                    checked=item.required,
+                    on_change=lambda value: F.set_required(value, F.step, F.item, F.shape),
+                    disabled=item.locked,
+                    size="3",
                 ),
                 rx.text(vm.REQUIRED, size="3", weight="medium"),
                 align="center",
@@ -534,6 +537,12 @@ def _foot() -> rx.Component:
 def _switch_dialog() -> rx.Component:
     """The editor still holds another number's form: ask before dropping it."""
     big = {"type": "button", "size": "3", "min_height": T.TAP}
+
+    def go(**tone: Any) -> rx.Component:
+        return rx.button(
+            vm.SWITCH_OPEN, on_click=F.drop_other, disabled=F.busy != "", **big, **tone
+        )
+
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(vm.SWITCH_TITLE),
@@ -549,13 +558,8 @@ def _switch_dialog() -> rx.Component:
                 rx.alert_dialog.cancel(
                     rx.button(vm.SWITCH_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
                 ),
-                rx.button(
-                    vm.SWITCH_OPEN,
-                    on_click=F.drop_other,
-                    disabled=F.busy != "",
-                    **big,
-                    **T.tone_scheme("error"),
-                ),
+                # Red only when there are changes to lose.
+                rx.cond(F.dirty, go(**T.tone_scheme("error")), go()),
                 spacing="3",
                 wrap="wrap",
                 justify="end",
@@ -569,6 +573,13 @@ def _switch_dialog() -> rx.Component:
 
 def form_editor() -> rx.Component:
     return rx.fragment(
+        # Outside the drawer: the switch dialog waits for `busy` too.
+        rx.cond(
+            F.busy != "",
+            rx.moment(
+                interval=vm.RECOVER_MS, on_change=lambda date: F.recover(date), display="none"
+            ),
+        ),
         drawer(
             rx.cond(
                 F.loading,

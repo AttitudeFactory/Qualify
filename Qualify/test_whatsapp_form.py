@@ -40,6 +40,7 @@ from .whatsapp_form_provider import PublishOutcome
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_menu_provider import UnknownWhatsAppNumber
 from .whatsapp_menu_state import WhatsAppMenuState
+from .whatsapp_state import WhatsAppState
 
 TENANT, CONNECTION, LOGIN = uuid4(), uuid4(), uuid4()
 DEFAULT = _draft_from_spec(load_default_spec().to_dict())
@@ -285,7 +286,7 @@ class Editor:
     def type_title(self, title: str) -> None:
         """What the owner does: open the first step, write, «Listo»."""
         self.state.open_step(0)
-        self.state.set_title(title)
+        self.state.set_title(title, 0, self.state.shape)
         self.state.back()
 
     async def to_test(self) -> None:
@@ -334,18 +335,18 @@ async def test_building_a_step_by_hand(editor: Editor) -> None:
     state.add_step(state.shape)
     state.add_step(state.shape - 1)  # the second tap of a double tap
     assert (state.view, state.step, state.title) == (vm.VIEW_STEP, 1, "Paso 2 de tu formulario")
-    state.set_title("Entrega")
+    state.set_title("Entrega", 1, state.shape)
     state.open_palette()
     assert next(p for p in state.palette if p.kind == "product").taken
     state.add_question("choice", state.shape)
     assert state.view == vm.VIEW_FIELD and state.current_field.is_choice
-    state.set_label("Salsa")
-    state.set_option(0, "Ajo")
-    state.set_option(1, "x" * 31)
+    state.set_label("Salsa", 1, 0, state.shape)
+    state.set_option("Ajo", 0, 1, 0, state.shape)
+    state.set_option("x" * 31, 1, 1, 0, state.shape)
     assert state.current_field.options[1].count == "31 de 30 letras"
     assert state.current_field.options[1].issue == vm.TOO_LONG
     state.remove_option(1, state.shape)
-    state.set_required(False)
+    state.set_required(False, 1, 0, state.shape)
     state.back()
     assert state.view == vm.VIEW_STEP and state.current_step.asks == "Salsa"
     state.back()
@@ -358,7 +359,7 @@ async def test_building_a_step_by_hand(editor: Editor) -> None:
 async def test_saving_is_only_a_draft(editor: Editor) -> None:
     await editor.run(WhatsAppFormState.open_editor)
     editor.state.open_step(0)
-    editor.state.set_title("")  # incomplete is fine for a draft
+    editor.state.set_title("", 0, editor.state.shape)  # incomplete is fine for a draft
     await editor.run(WhatsAppFormState.save)
     assert editor.backend.calls == ["load", "save"]
     assert (editor.state.dirty, editor.state.revision) == (False, 1)
@@ -417,7 +418,9 @@ async def test_two_tabs_use_theirs_and_nothing_moves_until_the_owner_chooses(
     for handler in (WhatsAppFormState.save, WhatsAppFormState.go_test):
         await editor.run(handler)
     assert editor.backend.calls == before
+    assert editor.state.notice == vm.CHOOSE_FIRST
     editor.state.use_theirs()
+    assert editor.state.notice == ""
     assert editor.state.steps[0].title == "Lo de la otra pestaña"
     assert (editor.state.revision, editor.state.dirty) == (3, False)
 
@@ -452,13 +455,13 @@ async def test_the_phones_back_goes_one_view_back_then_out(editor: Editor) -> No
     state.open_field(1)
     here = {"flujo": vm.FLOW_NAME}
     for step, view in (("3", vm.VIEW_FIELD), ("2", vm.VIEW_STEP), ("1", vm.VIEW_STEPS)):
-        state.follow_address({**here, "paso": step})
+        state.follow_address({**here, "paso": step}, str(CONNECTION))
         assert state.view == view
     editor.type_title("Uno")
-    state.follow_address({"flujo": "menu"})
+    state.follow_address({"flujo": "menu"}, str(CONNECTION))
     assert state.is_open and state.leaving
     state.dirty = False
-    state.follow_address({})
+    state.follow_address({}, str(CONNECTION))
     assert not state.is_open
 
 
@@ -493,9 +496,9 @@ async def test_an_incomplete_form_is_not_tried_and_the_marks_follow_the_edits(
     )
     assert state.help_message == "" and editor.backend.calls == ["load"]
     state.open_step(0)
-    state.set_title("")
+    state.set_title("", 0, state.shape)
     assert state.steps[0].has_issue and state.steps[0].issue == "Falta el título del paso 1"
-    state.set_title("Tu pedido")
+    state.set_title("Tu pedido", 0, state.shape)
     state.open_palette()
     state.add_question("product", state.shape)
     assert state.problem == ""
@@ -735,15 +738,18 @@ async def test_the_second_tap_changes_nothing(editor: Editor) -> None:
     state.add_question("choice", shape)
     state.add_question("choice", shape)
     assert len(state.steps[0].fields) == 5
-    state.set_option(0, "Ajo")
+    state.set_option("Ajo", 0, 0, 4, state.shape)
     state.add_option(state.shape)
     shape = state.shape
     state.remove_option(1, shape)
     state.remove_option(1, shape)
     assert [o.text for o in state.current_field.options] == ["Ajo", ""]
-    state.remove_field(state.shape)
-    state.set_label("tarde")  # typed in the question just removed
-    assert state.steps[0].fields[0].name == "Producto"
+    state.open_field(0)
+    before, shape = state._plain(), state.shape
+    state.remove_field(shape)
+    state.set_label("tarde", 0, 0, shape)  # typed in the question just removed
+    state.set_required(False, 0, 1, shape)
+    assert state._plain()["screens"][0]["fields"] == before["screens"][0]["fields"][1:]
     shape = state.shape
     state.remove_step(shape)
     state.remove_step(shape)
@@ -761,12 +767,12 @@ async def test_another_number_asks_before_dropping_the_changes(editor: Editor) -
     assert state.switching and not state.is_open and state.steps[0].title == "De A"
     assert state.number == str(CONNECTION)  # «sin guardar» is said on that number only
     state.set_switching(False)
-    assert state.drop_other() is None and state.dirty
+    assert await state.drop_other() is None and state.dirty
     await editor.run(WhatsAppFormState.open_editor)
     state.busy = "save"
-    assert state.drop_other() is None and state.dirty
+    assert await state.drop_other() is None and state.dirty
     state.busy = ""
-    assert state.drop_other() is WhatsAppFormState.open_editor
+    assert await state.drop_other() is WhatsAppFormState.open_editor
     assert not state.dirty and not state.switching
 
 
@@ -799,7 +805,7 @@ async def test_opening_again_does_not_interrupt_what_runs(editor: Editor) -> Non
     await editor.run(WhatsAppFormState.open_editor)
     state = editor.state
     editor.type_title("Uno")
-    state.busy = "save"
+    state._claim("save")
     assert await state.leave_without_saving() is None and state.dirty  # it would be stored anyway
     state.is_open = False
     await editor.run(WhatsAppFormState.open_editor)
@@ -843,6 +849,170 @@ async def test_the_version_that_never_reached_the_phone_is_said(editor: Editor) 
     assert state.untested
 
 
+# --- an action the app never saw end, and text that arrives late -----------------------------
+
+
+def _restart(editor: Editor) -> None:
+    """The app restarted in the middle: `busy` stays and nobody will end it."""
+    state = editor.state
+    state._busy_since -= module.BUSY_STALE_S
+
+
+@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.parametrize("landed", [False, True])
+async def test_a_lost_save_frees_the_editor_and_keeps_what_was_typed(
+    editor: Editor, landed: bool, closed: bool
+) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    state, backend = editor.state, editor.backend
+    editor.type_title("Uno")
+    state._claim("save")
+    state._sent = state._plain()
+    if landed:
+        backend.stored, backend.revision = state._plain(), 1
+    editor.type_title("Dos")  # after it was sent
+    assert await editor.run(WhatsAppFormState.recover) == [] and state.busy  # may still end
+    _restart(editor)
+    token = state._token
+    state.is_open = not closed
+    await editor.run(WhatsAppFormState.open_editor if closed else WhatsAppFormState.recover)
+    assert state.is_open and not state.busy and state._token != token
+    assert state.dirty and state.steps[0].title == "Dos" and not state.conflict
+    assert state.notice == vm.INTERRUPTED
+    await editor.run(WhatsAppFormState.save)
+    assert backend.stored["screens"][0]["title"] == "Dos" and not state.dirty
+
+
+async def test_a_lost_action_over_someone_elses_save_lets_the_owner_choose(
+    editor: Editor,
+) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    editor.type_title("Lo mío")
+    editor.state._claim("save")
+    _restart(editor)
+    editor.backend.stored, editor.backend.revision = {"screens": []}, 5
+    await editor.run(WhatsAppFormState.recover)
+    assert editor.state.conflict and editor.state.steps[0].title == "Lo mío"
+
+
+@pytest.mark.parametrize("landed", [False, True])
+async def test_a_lost_publish_is_never_said_to_have_worked(
+    editor: Editor, monkeypatch: pytest.MonkeyPatch, landed: bool
+) -> None:
+    await editor.to_publish()
+    state = editor.state
+    state._claim("publish")
+    _restart(editor)
+    live = "PUBLISHED" if landed else None
+    form = OrderForm(copy.deepcopy(DEFAULT), 0, live, landed)
+    monkeypatch.setattr(module, "load_form", lambda tenant, connection: form)
+    events = await editor.run(WhatsAppFormState.recover)
+    assert not state.published and not state.busy and state.notice == vm.INTERRUPTED
+    assert state.same_as_published is state.has_previous is landed  # what is stored
+    assert (WhatsAppMenuState.reload in events) is landed
+
+
+async def test_a_lost_action_that_cannot_be_read_again_still_frees_the_editor(
+    editor: Editor,
+) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    editor.type_title("Uno")
+    editor.state._claim("save")
+    _restart(editor)
+    editor.backend.fail = RuntimeError("boom")
+    await editor.run(WhatsAppFormState.recover)
+    assert not editor.state.busy and editor.state.dirty
+    assert editor.state.error == vm.INTERRUPTED
+    editor.backend.fail = None
+    await editor.run(WhatsAppFormState.open_editor)  # opening again reads it
+    assert editor.state.notice == vm.INTERRUPTED and not editor.state.error
+
+
+async def test_a_lost_action_of_another_number_waits_for_it(editor: Editor) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    editor.type_title("De A")
+    editor.state._claim("save")
+    _restart(editor)
+    editor.shell.selected_connection_id = str(uuid4())
+    await editor.run(WhatsAppFormState.recover)
+    assert not editor.state.busy and editor.backend.calls == ["load"]
+    editor.shell.selected_connection_id = str(CONNECTION)
+    await editor.run(WhatsAppFormState.open_editor)
+    assert editor.backend.calls == ["load", "load"]
+    assert editor.state.dirty and editor.state.steps[0].title == "De A"
+
+
+async def test_the_last_text_typed_lands_after_its_view_is_gone(editor: Editor) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    state.open_step(0)
+    state.open_field(3)
+    shape = state.shape
+    state.back()
+    state.back()
+    state.set_label("Al final", 0, 3, shape)
+    state.set_required(True, 0, 3, shape)
+    state.set_title("Tu pedido", 0, shape)
+    assert state.view == vm.VIEW_STEPS and state.dirty
+    assert (state.steps[0].title, state.steps[0].fields[3].name) == ("Tu pedido", "Al final")
+    assert state._plain()["screens"][0]["fields"][3]["required"]
+    state.set_title("Tarde", 9, shape)
+    state.set_title("Tarde", 0, shape - 1)
+    assert state.steps[0].title == "Tu pedido"
+
+
+async def test_back_on_the_first_number_its_edits_cannot_be_dropped(editor: Editor) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    editor.type_title("De A")
+    state.is_open = False
+    editor.shell.selected_connection_id = str(uuid4())
+    await editor.run(WhatsAppFormState.open_editor)
+    assert state.switching
+    editor.shell.selected_connection_id = str(CONNECTION)  # back on A, the dialog still open
+    assert await state.drop_other() is WhatsAppFormState.open_editor
+    assert state.dirty and state.steps[0].title == "De A" and not state.switching
+    state.switching = True
+    state.follow_address({"flujo": "menu"}, str(CONNECTION))
+    assert not state.switching
+
+
+@pytest.mark.parametrize("phone_back", [False, True])
+async def test_closing_with_another_number_on_screen_keeps_the_edits(
+    editor: Editor, phone_back: bool
+) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    editor.type_title("De A")
+    other = editor.shell.selected_connection_id = str(uuid4())
+    if phone_back:
+        state.follow_address({"flujo": "menu"}, other)
+    else:
+        await state.set_open(False)
+    assert not state.is_open and not state.leaving and state.dirty
+    editor.shell.selected_connection_id = str(CONNECTION)
+    await editor.run(WhatsAppFormState.open_editor)
+    assert state.is_open and state.steps[0].title == "De A" and state.dirty
+
+
+@pytest.mark.parametrize("typed", [False, True])
+async def test_a_save_that_ends_closes_the_question_about_leaving(
+    editor: Editor, typed: bool
+) -> None:
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    editor.type_title("Uno")
+
+    def leave() -> None:
+        state.leaving = True
+        if typed:
+            editor.type_title("Dos")
+
+    editor.backend.during = leave
+    await editor.run(WhatsAppFormState.save)
+    assert state.leaving is typed and state.is_open
+
+
 def test_the_words_of_each_question() -> None:
     draft = vm.add_step({"screens": []})
     for kind in ("choice", "checkbox", "text", "address", "product"):
@@ -868,3 +1038,22 @@ def test_the_words_of_each_question() -> None:
     assert vm.UNTESTED == (
         "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
     )
+
+
+def test_opening_another_form_is_red_only_when_something_is_lost() -> None:
+    from .whatsapp_form_ui import _switch_dialog
+
+    drawn = str(_switch_dialog())
+    assert drawn.count(f'"{vm.SWITCH_OPEN}"') == 2 and drawn.count('color:"tomato"') == 1
+
+
+async def test_leaving_the_page_closes_the_switch_dialog(monkeypatch: pytest.MonkeyPatch) -> None:
+    states: dict[type, SimpleNamespace] = {}
+
+    async def get_state(_self: object, cls: type) -> SimpleNamespace:
+        return states.setdefault(cls, SimpleNamespace(switching=True, is_open=True))
+
+    monkeypatch.setattr(WhatsAppState, "get_state", get_state)
+    await WhatsAppState.leave_page_flows.fn(WhatsAppState())  # type: ignore[attr-defined]
+    form = states[WhatsAppFormState]
+    assert not form.switching and not form.is_open

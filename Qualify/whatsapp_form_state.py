@@ -14,6 +14,10 @@ business switch, a logout) is dropped (`_current`).
 
 A tap that arrives late (a double tap) acts on a screen that already changed: every change of
 shape carries the `shape` it was drawn with, and is refused when it is not the current one.
+What is typed carries it too, with its position: the input can send it after its view is gone.
+
+A deploy kills what runs but not this state: a `busy` older than `BUSY_STALE_S` is lost, and
+`_reload` shows what is stored without touching the owner's edits.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any, NamedTuple
 from uuid import uuid4
@@ -48,6 +53,9 @@ from .whatsapp_state import WhatsAppState
 logger = logging.getLogger(__name__)
 
 TITLE_ID = "wa-form-title"
+
+#: A publish is a chain of Meta calls of at most a few seconds each; older than this is lost.
+BUSY_STALE_S = 180.0
 
 
 class Context(NamedTuple):
@@ -132,6 +140,11 @@ class WhatsAppFormState(rx.State):
     #: A publish ended with the drawer closed: opening again shows how.
     _unseen: bool = False
     _polls: int = 0
+    _busy_since: float = 0.0
+    #: An action was lost: what is stored has to be read again.
+    _lost: bool = False
+    #: The last draft sent to be saved.
+    _sent: dict[str, Any] = {}
 
     # --- what the screen reads --------------------------------------------------------
 
@@ -233,9 +246,61 @@ class WhatsAppFormState(rx.State):
         if refused:
             self.notice = refused
             return None
-        self.busy, self.error, self.notice = action, "", ""
+        self._claim(action)
         self._show_problems([])
         return context
+
+    def _claim(self, action: str) -> None:
+        self.busy, self._busy_since = action, time.time()
+        self.error = self.notice = ""
+
+    def _forget_lost(self) -> None:
+        """Inside the lock: an action too old to be running stops blocking the editor, and
+        its answer, if it ever comes, is dropped."""
+        if self.busy and time.time() - self._busy_since >= BUSY_STALE_S:
+            self.busy, self._lost, self._token = "", True, uuid4().hex
+
+    async def _reload(self, context: Context) -> AsyncIterator[Any]:
+        """After a lost action (`busy` is claimed): what is really stored, with the owner's
+        edits kept."""
+        form = None
+        try:
+            form = await self._call(load_form, context)
+        except Exception as exc:  # noqa: BLE001 — opening again retries
+            logger.warning("whatsapp form reload failed: %s", type(exc).__name__)
+        async with self:
+            if not self._current(context):
+                return
+            self._end()
+            if form is None:
+                self.error = vm.INTERRUPTED
+            else:
+                self._lost = False
+                self.has_previous = form.published_status in SENDABLE_FLOW_STATUSES
+                ours = vm.readable(form.draft) in (self._plain(), self._sent)
+                if form.revision != self.revision and not ours:
+                    self._on_conflict(form)
+                else:
+                    self.revision = form.revision
+                    self.dirty = self._plain() != form.draft
+                    self.same_as_published = form.same_as_published and not self.dirty
+                    self.leaving = self.leaving and self.dirty
+                    self.notice = vm.INTERRUPTED
+        yield _settle()
+        if form is not None and form.same_as_published:  # the lost one was a publish
+            yield WhatsAppMenuState.reload
+
+    @rx.event(background=True)
+    async def recover(self, _date: str = "") -> AsyncIterator[Any]:
+        """Ticks in the browser while something runs."""
+        async with self:
+            self._forget_lost()
+            context = await self._session()
+            if self.busy or not self._lost or not self._current(context):
+                return  # another number on screen: read again when this one is opened
+            self._claim("reload")
+        async for event in self._reload(context):
+            yield event
 
     def _show_problems(self, problems: list[FlowProblem]) -> None:
         self.problem, self.problem_lines = vm.problem_lines(problems)
@@ -251,6 +316,11 @@ class WhatsAppFormState(rx.State):
             return False
         self.shape += 1
         return True
+
+    def _typed(self, shape: int, draft: vm.Draft | None) -> None:
+        """`_edit` for what is typed: whatever the view, while the positions are the same."""
+        if shape == self.shape:
+            self._edit(draft)
 
     def _edit(self, draft: vm.Draft | None) -> bool:
         """The one place the owner's edits land. `None`: the position does not exist."""
@@ -289,7 +359,8 @@ class WhatsAppFormState(rx.State):
     def _clear(self) -> None:
         self._token = uuid4().hex
         self._adopt({"screens": []}, 0)
-        self.loading = self.leaving = self.switching = self._unseen = False
+        self.loading = self.leaving = self.switching = self._unseen = self._lost = False
+        self._sent = {}
         self.busy = self.load_error = self.notice = self.error = self.announced = ""
         self.test_link, self.test_state = "", "none"
         self.test_outdated = self.test_stalled = self.has_previous = False
@@ -306,6 +377,7 @@ class WhatsAppFormState(rx.State):
             if not self._current(context):
                 return False
             sent, revision = self._plain(), self.revision
+            self._sent = sent
         form, conflict, error = None, None, ""
         try:
             form = await self._call(save_form, context, sent, revision=revision, email=context[2])
@@ -329,6 +401,8 @@ class WhatsAppFormState(rx.State):
             self._reached = self.untested = False
             if self.dirty:
                 self.busy, self.notice = "", vm.SAVED_NOT_LAST
+            else:
+                self.leaving = False  # nothing left to ask about
             return not self.dirty
 
     # --- open and close ---------------------------------------------------------------
@@ -338,6 +412,7 @@ class WhatsAppFormState(rx.State):
         """The number's draft. What is not saved yet, or still running, on this same number
         is still here; on another number of the business, ask first."""
         async with self:
+            self._forget_lost()
             context = await self._session()
             same = context[:2] == self._owner
             if context.tenant == self._owner[0] and not same and (self.dirty or self.busy):
@@ -348,13 +423,21 @@ class WhatsAppFormState(rx.State):
             if params.get("flujo") != vm.FLOW_NAME:
                 menu._form_from = dict(params)
             self.is_open = True
-            if same and (self.dirty or self.busy or self._unseen):
+            lost = same and self._lost and not self.busy
+            if lost:
+                self._claim("reload")
+            elif same and (self.dirty or self.busy or self._unseen):
                 self.leaving = self._unseen = False
                 return
-            self._clear()
-            self._owner = context[:2]
-            context = context._replace(token=self._token)
-            self.loading = True
+            else:
+                self._clear()
+                self._owner = context[:2]
+                context = context._replace(token=self._token)
+                self.loading = True
+        if lost:
+            async for event in self._reload(context):
+                yield event
+            return
         form, error = None, ""
         try:
             form = await self._call(load_form, context)
@@ -376,11 +459,13 @@ class WhatsAppFormState(rx.State):
         self.switching = bool(value) and self.switching
 
     @rx.event
-    def drop_other(self) -> rx.event.EventSpec | None:
+    async def drop_other(self) -> rx.event.EventSpec | None:
         """«Abrir este formulario»: the other number's unsaved changes are lost."""
         if self.busy or not self.switching:
             return None
-        self._clear()
+        self.switching = False
+        if (await self._session())[:2] != self._owner:  # else it is this number's own form
+            self._clear()
         return WhatsAppFormState.open_editor
 
     async def _close(self) -> rx.event.EventSpec:
@@ -392,10 +477,11 @@ class WhatsAppFormState(rx.State):
 
     @rx.event
     async def set_open(self, value: bool) -> rx.event.EventSpec | None:
-        """The drawer's own ✕, Esc and backdrop."""
+        """The drawer's own ✕, Esc and backdrop. With another number on screen the changes
+        just wait for theirs to come back (`open_editor`)."""
         if value or not self.is_open:
             return None
-        if self.dirty:
+        if self.dirty and (await self._session())[:2] == self._owner:
             self.leaving = True
             return None
         return await self._close()
@@ -426,14 +512,15 @@ class WhatsAppFormState(rx.State):
             event = await self._close()
         yield event
 
-    def follow_address(self, params: Mapping[str, object]) -> None:
+    def follow_address(self, params: Mapping[str, object], number: str) -> None:
         """«atrás» of the phone or browser: one view back, then out (asking first when
-        there are unsaved changes)."""
+        there are unsaved changes, as `set_open`). `number`: the one of that address."""
+        self.switching = False
         if not self.is_open:
             return
         wanted = flow_param(params, vm.FLOW_NAME, max(vm.DEPTH.values()))
         if not wanted:
-            self.is_open = self.leaving = self.dirty
+            self.is_open = self.leaving = self.dirty and number == self._owner[1]
             return
         while vm.DEPTH[self.view] > wanted:
             self.view = vm.PARENT[self.view]
@@ -488,9 +575,8 @@ class WhatsAppFormState(rx.State):
         return _follow_row("wa-form-step", step, by)
 
     @rx.event
-    def set_title(self, value: str) -> None:
-        if self.view == vm.VIEW_STEP:
-            self._edit(vm.set_title(self._plain(), self.step, value))
+    def set_title(self, value: str, step: int, shape: int) -> None:
+        self._typed(shape, vm.set_title(self._plain(), step, value))
 
     @rx.event
     def add_question(self, kind: str, shape: int) -> rx.event.EventSpec | None:
@@ -519,23 +605,20 @@ class WhatsAppFormState(rx.State):
         return _follow_row("wa-form-field", item, by)
 
     @rx.event
-    def set_label(self, value: str) -> None:
-        if self.view == vm.VIEW_FIELD:
-            self._edit(vm.set_label(self._plain(), self.step, self.item, value))
+    def set_label(self, value: str, step: int, item: int, shape: int) -> None:
+        self._typed(shape, vm.set_label(self._plain(), step, item, value))
 
     @rx.event
-    def set_required(self, value: bool) -> None:
-        if self.view == vm.VIEW_FIELD:
-            self._edit(vm.set_required(self._plain(), self.step, self.item, value))
+    def set_required(self, value: bool, step: int, item: int, shape: int) -> None:
+        self._typed(shape, vm.set_required(self._plain(), step, item, value))
 
     @rx.event
     def add_option(self, shape: int) -> None:
         self._reshape(shape, vm.VIEW_FIELD, vm.add_option(self._plain(), self.step, self.item))
 
     @rx.event
-    def set_option(self, option: int, value: str) -> None:
-        if self.view == vm.VIEW_FIELD:
-            self._edit(vm.set_option(self._plain(), self.step, self.item, option, value))
+    def set_option(self, value: str, option: int, step: int, item: int, shape: int) -> None:
+        self._typed(shape, vm.set_option(self._plain(), step, item, option, value))
 
     @rx.event
     def remove_option(self, option: int, shape: int) -> None:
@@ -569,6 +652,7 @@ class WhatsAppFormState(rx.State):
         if not self.conflict:
             return None
         self._adopt(self._theirs, self._theirs_revision)
+        self.notice = ""
         return _settle()
 
     # --- try it ---------------------------------------------------------------------------
