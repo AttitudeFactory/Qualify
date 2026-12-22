@@ -224,11 +224,13 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   come from the pinned `@fontsource/*` packages: `npm ci` copies the listed ones, and only those,
   with each family's licence (`scripts/brand-still-fonts.mjs`; `--index` rewrites the bundle
   after a change to the list or a package version). A face's own weight must be bundled; the extra
-  weights it is drawn with (body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
+  weights it is drawn with (display 900 for the stamp's figure, body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
   fails the output with `dependency_failed` («font not bundled in the render image: Family 800»)
   before Chromium opens — never another face under the same job id. A brand's own file
-  (`typography.<role>.src`, an `asset://`) is loaded strictly. A character no bundled subset has
-  (the `✦` of sparkle and ticker, an emoji) is drawn with the image's Noto fonts.
+  (`typography.<role>.src`, an `asset://`) is loaded strictly. The ornaments `✦ ✳ ★` of the ticker
+  and the sparkle are vector shapes (`ornaments.ts`), the same on every machine. Any other
+  character the chosen face does not have is drawn with a font of the image (DejaVu Sans first,
+  e.g. `→`; Noto Color Emoji for an emoji) and named in the report's `warnings`.
   `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
   instead — local authoring only, never in production (network and not deterministic).
 - **Report** (`outputs.<port>.report`): `{piece, format, price_drawn, smallest_text_scale,
@@ -241,10 +243,16 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   (`qualify_creative.brand_system.render_gate`) discards a piece whose data had a price and
   `price_drawn` is false, or whose scale is below `brand_still.min_text_scale` (0.85, the
   library's). A completed output without a report is an `internal_error` for Python.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 1) is bumped with ANY change
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 2) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.
+  `docker-render` (CI) draws an invented business in the built image and compares it with
+  `regression/brand_still/*.png` (`scripts/brand-still-regression.mjs`: visible pixels, and the
+  mean signed difference over the image and per 16×16 tile, limits in `scripts/png-compare.mjs`;
+  it also checks that the report names a character the face lacks); after a change that is
+  meant, run it with `--update` against the image (never a Mac: its text edges differ) and commit the images with the bump. The comparison with a real
+  brand's published pieces is local only (`packages/creative/scripts/brand_still_compare.py`).
 
 Exporting `Scrim`, `TextBlocks` and `canvasMeasurer` from `LayerStill.tsx` moved no pixel
 (layer_still story renders hash-identical before and after), so layer_still's

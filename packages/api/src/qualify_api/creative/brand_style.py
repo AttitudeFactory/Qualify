@@ -1,5 +1,6 @@
 """The brand's style: its writes and reads (ADR 52 §2.1, §2.3, §2.4; migration 0201).
 
+- `check_version` — the validator and the render gate, without writing.
 - `save_version` — stores a style only after running the validator on it and checking that the
   render report passes and is about this very document. The same document against the same
   schema and library returns the version already stored.
@@ -110,6 +111,8 @@ class NewStyleVersion:
     model_id: str | None = None
     prompt_version: str | None = None
     created_by: UUID | None = None
+    #: where a hand-loaded style came from (source label, file hash, who loaded it)
+    load: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -140,13 +143,14 @@ def doc_sha256(doc: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _checked(version: NewStyleVersion) -> str:
-    """The document's hash, once it passed the validator and the render gate."""
+def check_version(version: NewStyleVersion) -> str:
+    """The document's hash, once it passed the validator and the render gate. A style of
+    `origin="ported"` is exempt from the contrast rule (the owner's design as it is)."""
     doc, schema, library = version.doc, version.schema_version, version.library_version
     if schema == "v1" and library is not None:
         _, problems = validate_v1(doc, version.brand, library_version=library)
     elif schema == "ported_v0" and library is None:
-        _, problems = validate_ported_v0(doc, version.brand)
+        _, problems = validate_ported_v0(doc, version.brand, hand_ported=version.origin == "ported")
     else:
         problems = [f"schema: {schema!r} with library {library!r} is not a known style"]
     if problems:
@@ -174,7 +178,7 @@ def _checked(version: NewStyleVersion) -> str:
 def save_version(*, tenant_id: UUID, brand_id: UUID, version: NewStyleVersion) -> UUID:
     """The id of the stored version (a new row, or the one that already holds this document).
     Raises `StyleRefused` before touching the database."""
-    sha = _checked(version)
+    sha = check_version(version)
     with tenant_session(tenant_id) as session:
         return _insert_version(
             session, tenant_id=tenant_id, brand_id=brand_id, version=version, sha=sha
@@ -210,6 +214,7 @@ def _insert_version(
                 "library_version": gate.library_version,
                 "priced": dict(gate.priced),
                 "pieces": [report.model_dump() for report in gate.reports],
+                **({"load": dict(version.load)} if version.load else {}),
             },
             created_by=version.created_by,
         )
