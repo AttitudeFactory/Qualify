@@ -253,9 +253,14 @@ class Ledger:
         self.checks[one.id, n] = (Decimal(check["cost_usd"]), check["answered"])
 
 
-def measured(piece: str, *, scale: float = 1, price: bool = True, **title: Any) -> PieceReport:
-    """What the render says of a piece it drew well; `title` changes its headline."""
+def measured(
+    piece: str, *, scale: float = 1, price: bool = True, hidden: float | None = None, **title: Any
+) -> PieceReport:
+    """What the render says of a piece it drew well; `title` changes its headline, `hidden` is
+    how much of a cut-out product is not seen."""
     base = {"on_logo": 0, "on_product": 0, "crossed": 0, "px": 90, "box": (80, 600, 500, 200)}
+    base["cut"] = 0
+    cutout = None if hidden is None else {"box": (80, 600, 500, 500), "hidden": hidden}
     return PieceReport(
         piece=piece,
         price_drawn=price,
@@ -264,6 +269,7 @@ def measured(piece: str, *, scale: float = 1, price: bool = True, **title: Any) 
         layout=PieceLayout(
             logo=(80, 300, 200, 200),
             product=None,
+            cutout=cutout,
             photo=None,
             smallest_text_px=32,
             texts=[TextLayout.model_validate({"item": "headline", **base, **title})],
@@ -532,6 +538,16 @@ def test_the_automatic_round_needs_a_photo_somebody_looked_at(world: World) -> N
     assert one.trigger == "auto_minimum_data" and one.created_by is None
     assert {p.media_id for p in one.inputs.photos.values()} == {str(seen[0])}
     assert world.service.request_automatic(TENANT, BRAND).id == one.id  # once, whatever changes
+
+
+def test_a_business_without_any_cutout_gets_its_proposals_with_whole_photos(world: World) -> None:
+    assert not any(p.cut for p in world.material.photos)
+    world.ask()
+    assert len(world.work().accepted) == 4
+    text = world.claude.calls[0]["messages"][0]["content"][-1]["text"]
+    assert "Las fotos se usan con su fondo" in text and "cutout_glow" not in text
+    drawn = [r.content["product"] for r in world.render.requests if "product" in r.content]
+    assert len(drawn) == 8 and all(p["cutout"] is False for p in drawn)
 
 
 def test_an_approved_cutout_counts_as_looked_at(world: World) -> None:
@@ -1399,9 +1415,16 @@ def test_a_lost_price_or_a_shrunk_text_drops_the_candidate(world: World) -> None
 
 @pytest.mark.parametrize(
     "crossing",
-    [{"on_logo": 0.2}, {"on_product": 0.1}, {"crossed": 0.3}, {"box": (80, 1500, 9, 99)}],
+    [
+        {"on_logo": 0.2},
+        {"on_product": 0.1},
+        {"crossed": 0.3},
+        {"box": (80, 1500, 9, 99)},
+        {"cut": 0.01},
+        {"hidden": 0.02},
+    ],
 )
-def test_a_title_over_the_logo_the_product_or_the_story_s_edge_drops_the_candidate(
+def test_a_covered_text_cut_letters_or_a_hidden_product_drop_the_candidate(
     world: World, crossing: dict[str, Any]
 ) -> None:
     def crossed(request: Any) -> PieceReport | None:
