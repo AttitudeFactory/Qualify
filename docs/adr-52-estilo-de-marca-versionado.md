@@ -457,7 +457,7 @@ producción.
 - **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
   `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
   contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
-  `qualify_creative/brand_system/proposals.py`. Migración 0206. La tabla de precios es la **v12**, con
+  `qualify_creative/brand_system/proposals.py`. Migración 0208. La tabla de precios es la **v12**, con
   `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
 - **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
   va a R2 antes de leerla o de anotar su costo. Tras una caída, o un error de la base, se sigue con la

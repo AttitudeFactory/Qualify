@@ -64,9 +64,9 @@ class BrandStyleRound(Base):
     discarded: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
     creation_charge_id: Mapped[UUID | None] = _uuid(nullable=True)
     created_at: Mapped[datetime] = _now()
-    #: 0206: what the round is made from, read once when it was asked for
+    #: 0208: what the round is made from, read once when it was asked for
     inputs: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
-    #: 0206: the candidates stored, `[{n, version_id}]`
+    #: 0208: the candidates stored, `[{n, version_id}]`
     accepted: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
     fail_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[UUID | None] = _uuid(nullable=True)

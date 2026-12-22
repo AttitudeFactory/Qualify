@@ -72,7 +72,7 @@ KIND_BUSINESS_CHARACTER = "business_character"
 #: Enqueued only by `enqueue_product_cutout_job`, on the same Seedream pool: an outline takes
 #: a slot for ~10 s instead of a pool of its own.
 KIND_PRODUCT_CUTOUT = "product_cutout"
-#: m-25042555 (0206): one round of brand style proposals — ONE synchronous Claude call whose
+#: m-25042555 (0208): one round of brand style proposals — ONE synchronous Claude call whose
 #: subject is `brand_style_round_id`, then its drawings. Enqueued only by
 #: `enqueue_brand_style_round_job`, on the Seedream pool like the outlines: at most one round
 #: per brand is open, and it takes a slot for 2-4 minutes.
@@ -1062,7 +1062,7 @@ class JobRow:
     business_character_id: UUID | None = None
     #: m-25042551 (0205): a `product_cutout` job's subject.
     product_cutout_id: UUID | None = None
-    #: m-25042555 (0206): a `brand_style_round` job's subject.
+    #: m-25042555 (0208): a `brand_style_round` job's subject.
     brand_style_round_id: UUID | None = None
 
 
