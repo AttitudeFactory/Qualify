@@ -276,12 +276,12 @@ health check de Meta.
   inmediato el formulario fijo nuevo y el modo en vivo queda en pausa: `find_order_flow` solo manda
   el en vivo cuando su spec es idéntica a la del fijo vigente. Queda `whatsapp.flows.live_paused` en
   el log; el operador vuelve a correr el comando para reactivarlo. Si el dueño publica otra vez las
-  mismas preguntas, el modo en vivo se reanuda solo. El aviso al operador es de E-6.
+  mismas preguntas, el modo en vivo se reanuda solo. Sigue siendo solo log: el aviso de E-6 sale de
+  la cola del webhook, y esto ocurre en la app, donde no hay reintentos.
 - **Con el en vivo `THROTTLED`** (10 mensajes por hora; los demás fallan y el cliente no recibe nada)
   se manda el fijo si está `PUBLISHED`; el en vivo limitado solo se usa si el fijo tampoco está sano.
-- **Pendiente para E-6:** con el fijo `BLOCKED` y el en vivo funcionando, el aviso del editor del menú
-  (`Qualify/whatsapp_menu_state.py`, `order_form_notice`) dice que el formulario está bloqueado, y no
-  es cierto: los clientes reciben el en vivo.
+- **Aviso del editor del menú (E-6):** habla del formulario que reciben los clientes. Con el fijo
+  `BLOCKED` y el en vivo funcionando no muestra nada (`flow_alerts.live_form_notice`).
 - **Convivencia.** Cada modo reemplaza y depreca solo los suyos. El editor del dueño y las
   plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
   vivo no pediría los productos.
@@ -311,8 +311,8 @@ health check de Meta.
   varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
   de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
   **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
-  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador queda
-  para E-6. **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
+  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador es de
+  E-6 (§3.6). **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
   y los nombres del error en el webhook, que la documentación escribe de tres maneras
   (`PUBLIC_KEY_MISSING`, `public-key-missing`, `public-key-signiture-verification`); se aceptan todas.
 
@@ -373,6 +373,45 @@ health check de Meta.
 - Las alertas `ENDPOINT_*` dejan de ser solo log: se guardan y, al cruzar el 10 %, avisan al
   operador por el canal de devops de Lark (`DEVOPS_WEBHOOK_URL`, ya existe) y al dueño con el aviso
   de «formulario limitado» que ya existe.
+- **Construido en E-6 (m-25379655):** `whatsapp/flow_alerts.py` + migración 0212
+  (`whatsapp_flow_alerts`, una fila por evento; el negocio es el dueño del Flow que nombra la alerta).
+
+  | Alerta | Solo se guarda | Avisa al operador | Aviso al dueño |
+  |---|---|---|---|
+  | `ENDPOINT_ERROR_RATE` | 5 % | ≥ 10 %, y otra vez ≥ 50 % | ≥ 10 % |
+  | `ENDPOINT_AVAILABILITY` | — | < 90 % (más del 10 % falla) | sí |
+  | `ENDPOINT_LATENCY` (p90) | 1 s | ≥ 5 s, y otra vez ≥ 7 s (Meta corta a los 10 s) | no: es lento, pero funciona |
+  | Clave pública (`public-key-*`) | — | siempre, y dice si se pudo volver a subir | no |
+
+  - **Operador:** `support.webhook.production_channel` (`QUALIFY_DEVOPS_WEBHOOK_URL`; si falta,
+    `QUALIFY_SUPPORT_WEBHOOK_URL`; sin ninguna, solo log). Un mismo Flow y tipo de alerta no se repite
+    en 6 h salvo que empeore; si entre medio bajó del nivel que avisa (10 %, 5 s, o disponibilidad
+    de nuevo sobre 90 %), es un incidente nuevo y avisa otra vez. Se envía después de guardar, fuera
+    de la transacción, con 10 s de tope; si Lark falla, no se intenta con otra alerta por 30 s, la
+    cola del webhook reintenta (6 intentos en unas 15 h) y la alerta ya quedó guardada. Si se
+    recuperó antes de poder avisar, no se avisa. El negocio va con su id: el rol del webhook no lee
+    nombres.
+  - **Dueño:** no es un mensaje, es la línea del paso «Formulario de pedido» del editor del menú. El
+    texto de «limitado» habla de 10 clientes por hora y a esta altura no es cierto, así que lleva uno
+    propio, que gana al de «limitado» (el de bloqueado gana a los dos). Se quita cuando Meta avisa
+    que bajó de ese umbral o de uno menor (bajar de 50 % no quita el de 10 %), o a las 24 h si ese
+    aviso no llega.
+  - **La cola descartaba el segundo incidente:** un evento `flows` no trae fecha y se comparaba solo por
+    su contenido, así que otra caída (o bloqueo) con los mismos números en 29 días se ignoraba. Ahora
+    su huella incluye `entry[].time`. Esa fecha es la del envío, y Meta reintenta hasta 36 h: un
+    bloqueo viejo puede llegar al final con la fecha más nueva. Por eso el estado del
+    evento se guarda enseguida y se compara con el que Meta informa (`GET /{FLOW_ID}`): si no coincide
+    o no se puede leer, la cola reintenta en cerca de 1 min y desde ahí solo se guarda lo que Meta
+    informe. Un bloqueo real se ve al instante; uno viejo reenviado puede verse cerca de un minuto
+    (más, si Meta no se puede leer). Si nunca se pudo leer, o ninguna conexión de la WABA tiene
+    credencial, el estado queda como estaba guardado.
+  - **Límite aceptado:** para las alertas no hay un estado que leer, así que una alerta que Meta
+    reenvía después de la recuperación parece un incidente nuevo: un mensaje de más, y el aviso al
+    dueño hasta 24 h.
+  - `CLIENT_ERROR_RATE` sin error de clave sigue siendo solo log; su recuperación se guarda sin avisar,
+    para cerrar un problema de clave. **Sin verificar en vivo** (E-0): los
+    nombres y unidades (`error_rate` y `availability` en %, `p90_latency` y su `threshold` en ms),
+    `alert_state` `DEACTIVATED` al recuperarse y `entry[].time`. Una alerta sin número legible avisa.
 - Error de lectura en la base → respuesta con `error_message` («No pudimos cargar los productos,
   intenta de nuevo en un momento») en vez de un 500, para no sumar al error rate del cliente.
 
