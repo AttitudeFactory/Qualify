@@ -23,10 +23,10 @@ from .whatsapp_payments_provider import create_method, list_methods
 pytestmark = pytest.mark.db
 
 
-def _business() -> UUID:
+def _business(country: str = "CO") -> UUID:
     email = f"negocio-{uuid4().hex[:8]}@example.com"
     return start_brand_kit_draft(
-        email, country="CO", timezone="America/Bogota", currency="COP"
+        email, country=country, timezone="America/Bogota", currency="COP"
     ).tenant_id
 
 
@@ -123,3 +123,8 @@ def test_payment_methods_are_the_same_here_and_in_chat_settings_without_a_number
     data = provider.load(tenant)
     assert data.lines == () and data.payments == (("Efectivo", False),)
     assert [m["name"] for m in list_methods(tenant, brand)] == ["Efectivo"]
+
+
+def test_uruguay_reads_the_24_hour_clock() -> None:
+    assert provider.load(_business("UY")).twenty_four_hour is True
+    assert provider.load(_business()).twenty_four_hour is False

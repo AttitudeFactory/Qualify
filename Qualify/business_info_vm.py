@@ -100,6 +100,8 @@ ALL_CLOSED = (
     "Deja al menos un día abierto. Si ya no quieres mostrar tu horario, toca «Quitar mi horario»."
 )
 HOURS_SAVE_FAILED = "No pudimos guardar tu horario. Tus cambios siguen aquí: vuelve a intentarlo."
+HOURS_REMOVE_FAILED = "No pudimos quitar tu horario. Sigue guardado: vuelve a intentarlo."
+ALSO_CLOSE = "Cerrar también"
 HOURS_SAVED = "Listo: guardamos tu horario."
 HOURS_REMOVED = "Listo: quitamos tu horario."
 DISCARD_HOURS = "Tienes cambios sin guardar en tu horario."
@@ -269,6 +271,20 @@ def shifts_from_week(week: Mapping[int, Sequence[tuple[str, str]]]) -> list[Shif
     ]
 
 
+def merged_week(entry: Week, form: Week, current: Week) -> Week:
+    """The week to write when the one saved may have changed since the form opened
+    (another tab): a day the owner changed goes as written, every other one as it is now.
+    A form that started with no week is written as it is."""
+    if not entry:
+        return dict(form)
+    merged: Week = {}
+    for day in range(1, 8):
+        source = form if form.get(day) != entry.get(day) else current
+        if day in source:
+            merged[day] = list(source[day])
+    return merged
+
+
 def complete(ranges: Sequence[tuple[str, str]]) -> bool:
     return bool(ranges) and all(opens and closes for opens, closes in ranges)
 
@@ -380,6 +396,8 @@ ADDRESS_LONG_EVERY = (
 ADDRESS_SAVE_FAILED = (
     "No pudimos guardar tu dirección. Lo que escribiste sigue aquí: vuelve a intentarlo."
 )
+ADDRESS_REMOVE_FAILED = "No pudimos quitar tu dirección. Sigue guardada: vuelve a intentarlo."
+WRITE_ADDRESS = "Escribe tu dirección."
 ADDRESS_SAVED = "Listo: guardamos tu dirección."
 ADDRESS_REMOVED = "Listo: quitamos tu dirección."
 DISCARD_ADDRESS = "Tienes cambios sin guardar en tu dirección."
@@ -448,8 +466,8 @@ def other_whatsapp_address(address: str, lines: Sequence[Line]) -> str:
 # -- payments -----------------------------------------------------------------------------
 
 PAYMENTS_TITLE = "Formas de pago"
-NO_PAYMENTS = "Todavía no has puesto cómo te pagan."
-NONE_OFFERED = "No estás ofreciendo ninguna forma de pago."
+NO_PAYMENTS = "Todavía no has puesto cómo te pagan. Tus imágenes no lo muestran."
+NONE_OFFERED = "Todas tus formas de pago están apagadas. Tus imágenes no las muestran."
 NO_NUMBER_EMPTY_TITLE = "Todavía no has puesto cómo te pagan"
 NO_NUMBER_EMPTY_TEXT = (
     "Agrégalo y tus imágenes lo muestran. Cuando conectes tu WhatsApp, tus clientes "
@@ -491,10 +509,29 @@ def push_script(url: str) -> str:
 
 def to_summary_script(return_to: str = "") -> str:
     """Back to the summary, consuming every entry the screen added (so «atrás» never
-    reopens what was just saved); a direct visit only rewrites the address."""
+    reopens what was just saved). The visit may have started on an editor's own address:
+    that entry is rewritten to the summary's, before the page reads it."""
     target = json.dumps(address_for(VIEW_SUMMARY, return_to=return_to))
     return (
-        "(() => { const n = window.history.state?.qNegocio || 0;"
-        " if (n > 0) { window.history.go(-n); return; }"
-        f" window.history.replaceState(window.history.state, '', {target}); }})();"
+        "(() => { const fix = () => {"
+        " if (new URL(window.location.href).searchParams.has('dato'))"
+        f" window.history.replaceState(window.history.state, '', {target}); }};"
+        " const n = window.history.state?.qNegocio || 0;"
+        " if (n > 0) { window.addEventListener('popstate', fix, { once: true });"
+        " window.history.go(-n); return; }"
+        " fix(); })();"
+    )
+
+
+def show_script(element_id: str, focus_id: str = "") -> str:
+    """Bring `element_id` whole into view, under the fixed head, and focus `focus_id`
+    (else the element itself) — on a phone too: none of these opens the keyboard. After a
+    moment, so a closing dialog does not take the focus back."""
+    return (
+        "window.setTimeout(() => {"
+        f" const e = document.getElementById({json.dumps(element_id)});"
+        " if (e) e.scrollIntoView({ block: 'center' });"
+        f" const f = document.getElementById({json.dumps(focus_id or element_id)});"
+        " if (f) f.focus({ preventScroll: true });"
+        "}, 250);"
     )

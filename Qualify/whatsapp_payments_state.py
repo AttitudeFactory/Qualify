@@ -32,6 +32,7 @@ from uuid import UUID
 import reflex as rx
 
 from .auth_state import AuthState
+from .business_info_state import BusinessInfoState
 from .creative_provider import default_brand_id
 from .tenant import tenant_uuid
 from .ui.steps import settle_step
@@ -904,6 +905,9 @@ class WhatsAppPaymentsState(rx.State):
             self._reset_form()
             name = form["name"]
             back = self.return_to
+            with_number = True
+            if self.business:
+                with_number = (await self.get_state(BusinessInfoState)).has_whatsapp
         yield WhatsAppPaymentsState.reload
         # arrived from a chat (m-24971198): the toast offers the way back to it
         extra = (
@@ -914,7 +918,9 @@ class WhatsAppPaymentsState(rx.State):
         if not_offered:
             yield rx.toast.info(not_offered, duration=_UNDO_MS, **extra)
         else:
-            yield rx.toast.success(saved_text(name, active), duration=_UNDO_MS, **extra)
+            yield rx.toast.success(
+                saved_text(name, active, with_number=with_number), duration=_UNDO_MS, **extra
+            )
 
     @rx.event
     def back_to_chat(self) -> rx.event.EventSpec | None:

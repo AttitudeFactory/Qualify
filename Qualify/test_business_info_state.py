@@ -4,6 +4,7 @@ handlers run through `.fn(state)`."""
 from __future__ import annotations
 
 from datetime import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +16,9 @@ from . import business_info_vm as vm
 from . import whatsapp_payments_state as payments
 from .business_info_provider import BusinessData
 from .business_info_state import BusinessInfoState
+from .whatsapp_page import whatsapp_profile_index
 from .whatsapp_payments_state import BUSINESS_SCOPE, WhatsAppPaymentsState
+from .whatsapp_payments_vm import saved_text
 
 _T = UUID("a0000000-0000-4000-8000-000000000001")
 
@@ -209,3 +212,116 @@ async def test_payments_read_without_a_whatsapp_number(
     monkeypatch.setattr(payments, "business_currency", lambda _t: "COP")
     await WhatsAppPaymentsState.ensure_business_loaded.fn(state)
     assert state.loaded_for == BUSINESS_SCOPE and not state.load_error
+
+
+def _saved_week(*days: int) -> BusinessInfo:
+    return BusinessInfo(shifts=tuple(Shift(d, time(9), time(18)) for d in days))
+
+
+async def test_uruguay_previews_on_the_24_hour_clock(fake: _Fake) -> None:
+    fake.uy = True
+    fake.info = BusinessInfo(shifts=(Shift(1, time(17), time(23)),))
+    state = _new()
+    await _enter(state, "?dato=horario")
+    assert state.preview == "Lun 17:00 a 23:00"
+    assert state.week_rows[0].text == "17:00 a 23:00"
+
+
+async def test_a_failed_save_or_removal_says_so_and_keeps_the_week(fake: _Fake) -> None:
+    fake.info = _saved_week(1, 2)
+    state = _new()
+    await _enter(state, "?dato=horario")
+    BusinessInfoState.open_day.fn(state, 1)
+    BusinessInfoState.set_closes.fn(state, "day", 0, "20:00")
+    BusinessInfoState.day_done.fn(state)
+    fake.fail = RuntimeError("down")
+    await _run(BusinessInfoState.submit_hours.fn(state))
+    assert state.hours_error == vm.HOURS_SAVE_FAILED and state.view == "horario"
+    assert state.week_rows[0].text == "9 a. m. a 8 p. m." and not state.saving
+    BusinessInfoState.ask_remove.fn(state, "horario")
+    await _run(BusinessInfoState.confirm_remove.fn(state))
+    assert state.hours_error == vm.HOURS_REMOVE_FAILED and not state.saving
+    fake.fail = None
+    await _enter(state, "?dato=direccion")
+    state._data = BusinessData(BusinessInfo(address="Calle 1"), False, (), ())
+    fake.fail = RuntimeError("down")
+    BusinessInfoState.ask_remove.fn(state, "direccion")
+    await _run(BusinessInfoState.confirm_remove.fn(state))
+    assert state.address_error == vm.ADDRESS_REMOVE_FAILED
+
+
+async def test_changing_one_day_keeps_what_another_tab_saved(fake: _Fake) -> None:
+    fake.info = _saved_week(1, 2)
+    state = _new()
+    await _enter(state, "?dato=horario")
+    fake.info = BusinessInfo(shifts=(*_saved_week(1, 3).shifts,))  # another tab
+    BusinessInfoState.open_day.fn(state, 1)
+    BusinessInfoState.set_closes.fn(state, "day", 0, "20:00")
+    BusinessInfoState.day_done.fn(state)
+    await _run(BusinessInfoState.submit_hours.fn(state))
+    assert [(s.weekday, s.closes_at.hour) for s in fake.info.shifts] == [(1, 20), (3, 18)]
+
+
+async def test_saving_and_leaving_from_the_days_goes_to_the_missing_hours(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state)
+    BusinessInfoState.open.fn(state, "horario")
+    BusinessInfoState.toggle_day.fn(state, 1)
+    BusinessInfoState.save_and_leave.fn(state)
+    assert state.step == 2 and state.hours_error == vm.MISSING_TIME and fake.saved == []
+
+
+async def test_an_empty_address_with_none_saved_is_not_saved(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion")
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert state.address_error == vm.WRITE_ADDRESS and fake.saved == [] and not state.saving
+
+
+async def test_unticking_24_hours_gives_the_hours_back(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state)
+    BusinessInfoState.open.fn(state, "horario")
+    BusinessInfoState.set_opens.fn(state, "common", 0, "09:00")
+    BusinessInfoState.set_closes.fn(state, "common", 0, "12:00")
+    BusinessInfoState.add_range.fn(state, "common")
+    BusinessInfoState.set_all_day.fn(state, True)
+    BusinessInfoState.set_all_day.fn(state, False)
+    assert [(r.opens, r.closes) for r in state.common_rows] == [("09:00", "12:00"), ("", "")]
+
+
+async def test_the_payments_panel_of_chat_settings_is_the_numbers_again(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The panel is shared: after «Datos de tu negocio», chat settings reads by number."""
+    state = WhatsAppPaymentsState(_reflex_internal_init=True)
+    state.business = True
+    assert await state._on_number(BUSINESS_SCOPE)
+    assert not await state._on_number("conn-1")
+
+    async def no_number(_self: Any, _cls: Any) -> SimpleNamespace:
+        return SimpleNamespace(selected_connection_id="")
+
+    monkeypatch.setattr(WhatsAppPaymentsState, "get_state", no_number)
+    await WhatsAppPaymentsState.ensure_loaded.fn(state)
+    assert state.business is False
+    assert not await state._on_number(BUSINESS_SCOPE)
+
+
+def test_the_payment_saved_without_a_number_promises_only_images() -> None:
+    assert saved_text("Efectivo", True, with_number=False) == (
+        "Listo: tus imágenes nuevas muestran «Efectivo»."
+    )
+    assert "tus clientes" in saved_text("Efectivo", True)
+
+
+def test_the_whatsapp_profile_leads_back_here_only_when_opened_from_here() -> None:
+    def opened(volver: str) -> bool:
+        state = SimpleNamespace(router=SimpleNamespace(url=SimpleNamespace(
+            query_parameters={"volver": volver}
+        )))  # fmt: skip
+        return BusinessInfoState.computed_vars["from_business"].fget(state)
+
+    assert opened(vm.ROUTE) and not opened("/create") and not opened("")
+    page = str(whatsapp_profile_index())
+    assert vm.BACK_TO_WHATSAPP_RETURN in page and f'to:"{vm.ROUTE}"' in page

@@ -10,6 +10,7 @@ import reflex as rx
 
 from . import business_info_vm as vm
 from .business_info_state import (
+    ADDRESS_ERROR_ID,
     ADDRESS_ID,
     HOURS_ERROR_ID,
     REFERENCE_ID,
@@ -167,7 +168,11 @@ def _payments_card() -> rx.Component:
         "wallet",
         vm.PAYMENTS_TITLE,
         vm.VIEW_PAYMENTS,
-        rx.text(S.payments_text, size="2", overflow_wrap="anywhere"),
+        rx.cond(
+            S.payments_offered,
+            rx.text(S.payments_text, size="2", overflow_wrap="anywhere"),
+            _muted(S.payments_text),
+        ),
         rx.cond(S.has_payments, "Cambiar formas de pago", "Agregar forma de pago"),
     )
 
@@ -246,7 +251,7 @@ def _day_card(day: rx.Var[vm.DayPick], on_select: Any) -> rx.Component:
     )
 
 
-def _day_grid(days: rx.Var, event: Any, label: str) -> rx.Component:
+def _day_grid(days: rx.Var, event: Any, label: str | rx.Var) -> rx.Component:
     return rx.grid(
         rx.foreach(days, lambda day: _day_card(day, event(day.weekday))),
         columns="4",
@@ -485,6 +490,11 @@ def _step_review() -> rx.Component:
     )
 
 
+def _also_label() -> rx.Var:
+    """A closed day copies «closed», and says so."""
+    return rx.cond(S.day_on, vm.ALSO_USE, vm.ALSO_CLOSE)
+
+
 def _day_sheet() -> rx.Component:
     return drawer(
         rx.vstack(
@@ -509,8 +519,8 @@ def _day_sheet() -> rx.Component:
                     S.day_can_add_range,
                 ),
             ),
-            rx.text(vm.ALSO_USE, size="2", weight="medium"),
-            _day_grid(S.also_cards, S.toggle_also, vm.ALSO_USE),
+            rx.text(_also_label(), size="2", weight="medium"),
+            _day_grid(S.also_cards, S.toggle_also, _also_label()),
             rx.cond(S.day_error != "", callout(S.day_error, "error")),
             spacing="3",
             width="100%",
@@ -637,7 +647,15 @@ def _address() -> rx.Component:
                     vm.MAX_REFERENCE,
                     vm.REFERENCE_HELP,
                 ),
-                rx.cond(S.address_error != "", callout(S.address_error, "error")),
+                rx.cond(
+                    S.address_error != "",
+                    rx.box(
+                        callout(S.address_error, "error"),
+                        id=ADDRESS_ERROR_ID,
+                        tab_index=-1,
+                        width="100%",
+                    ),
+                ),
                 rx.button(
                     vm.SAVE_ADDRESS,
                     on_click=S.submit_address,
@@ -679,6 +697,7 @@ def _payments() -> rx.Component:
                     scope="negocio",
                     empty_title=rx.cond(S.has_whatsapp, EMPTY_TITLE, vm.NO_NUMBER_EMPTY_TITLE),
                     empty_text=rx.cond(S.has_whatsapp, EMPTY_TEXT, vm.NO_NUMBER_EMPTY_TEXT),
+                    buttons_hint=S.has_whatsapp,
                 ),
                 width="100%",
                 max_width="34rem",
@@ -703,7 +722,7 @@ def _remove_dialog(kind: str, title: str, body: Any, confirm: str) -> rx.Compone
                     on_click=S.confirm_remove,
                     **_BIG,
                 ),
-                gap="3",
+                spacing="3",
                 wrap="wrap",
                 justify="end",
                 margin_top="1rem",

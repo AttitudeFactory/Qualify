@@ -13,7 +13,13 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
-from qualify_api.business_info import BusinessInfoError, clean_shifts, day_name, days_text
+from qualify_api.business_info import (
+    BusinessInfoError,
+    ReferenceTooLong,
+    clean_shifts,
+    day_name,
+    days_text,
+)
 
 from . import business_info_vm as vm
 from .auth_state import AuthState
@@ -30,6 +36,16 @@ logger = logging.getLogger(__name__)
 ADDRESS_ID = "negocio-direccion"
 REFERENCE_ID = "negocio-referencia"
 HOURS_ERROR_ID = "negocio-horario-error"
+ADDRESS_ERROR_ID = "negocio-direccion-error"
+
+
+def _save_week(tenant_id: UUID, entry: vm.Week, form: vm.Week) -> None:
+    """Save the form's week over the one saved NOW (`vm.merged_week`)."""
+    current = vm.week_from_shifts(load(tenant_id).info.shifts) if entry else {}
+    week = vm.merged_week(entry, form, current)
+    if not week:
+        raise BusinessInfoError(vm.ALL_CLOSED)
+    save_hours(tenant_id, vm.shifts_from_week(week))
 
 
 class BusinessInfoState(rx.State):
@@ -60,6 +76,10 @@ class BusinessInfoState(rx.State):
     _touched: bool = False
     hours_error: str = ""
     _marked: list[int] = []
+    #: The week the form opened with, and the ranges «24 horas» replaced.
+    _entry_week: dict[int, list[tuple[str, str]]] = {}
+    _before_all_day: list[tuple[str, str]] = []
+    _day_before_all_day: list[tuple[str, str]] = []
 
     # one day's sheet
     day_open: bool = False
@@ -117,6 +137,10 @@ class BusinessInfoState(rx.State):
         if self._data is None:
             return ""
         return vm.difference_note(self._data.info.address, self._data.lines)
+
+    @rx.var
+    def payments_offered(self) -> bool:
+        return bool(self._data and any(active for _, active in self._data.payments))
 
     @rx.var
     def payments_text(self) -> str:
@@ -348,6 +372,8 @@ class BusinessInfoState(rx.State):
             return
         if view == vm.VIEW_HOURS:
             self._week = vm.week_from_shifts(data.info.shifts)
+            self._entry_week = dict(self._week)
+            self._before_all_day = []
             self.open_days = sorted(self._week)
             self._common = vm.common_ranges(self._week)
             self._applied = list(self._common)
@@ -406,12 +432,20 @@ class BusinessInfoState(rx.State):
         return self._to_summary()
 
     @rx.event
-    def save_and_leave(self) -> rx.event.EventSpec | None:
+    def save_and_leave(self) -> list[rx.event.EventSpec] | rx.event.EventSpec | None:
         self.leave_open = False
         if self.view == vm.VIEW_ADDRESS:
             return BusinessInfoState.submit_address
         if self.step < 3 and not self._apply_common():
-            return None
+            if not self.open_days:
+                self.hours_error = vm.NO_DAYS
+                return rx.call_script(vm.show_script(HOURS_ERROR_ID))
+            problem = self.hours_error
+            # the hours to fix are on step 2, never on the days'
+            specs = self._goto(2) if self.step != 2 else []
+            self.hours_error = problem
+            missing = self._missing_id(self._common, "negocio-comun")
+            return [*specs, rx.call_script(vm.show_script(HOURS_ERROR_ID, missing))]
         return BusinessInfoState.submit_hours
 
     def _goto(self, step: int, *, back: bool = False) -> list[rx.event.EventSpec]:
@@ -432,18 +466,24 @@ class BusinessInfoState(rx.State):
             return self._goto(2) if self.open_days else None
         if self.step == 2:
             if not self._apply_common():
-                return self._focus_missing(self._common, "negocio-comun")
+                return self._focus_missing(self._common, "negocio-comun") or rx.call_script(
+                    vm.show_script(HOURS_ERROR_ID)
+                )
             return self._goto(3)
         return BusinessInfoState.submit_hours
+
+    def _missing_id(self, ranges: list[tuple[str, str]], prefix: str) -> str:
+        """The first «Abre»/«Cierra» still empty ("" = none)."""
+        for index, (opens, closes) in enumerate(ranges):
+            if not opens or not closes:
+                return f"{prefix}-{'abre' if not opens else 'cierra'}-{index}"
+        return ""
 
     def _focus_missing(
         self, ranges: list[tuple[str, str]], prefix: str
     ) -> rx.event.EventSpec | None:
-        for index, (opens, closes) in enumerate(ranges):
-            if not opens or not closes:
-                side = "abre" if not opens else "cierra"
-                return rx.call_script(focus_field_script(f"{prefix}-{side}-{index}"))
-        return None
+        missing = self._missing_id(ranges, prefix)
+        return rx.call_script(focus_field_script(missing)) if missing else None
 
     def _apply_common(self) -> bool:
         """Step 2 → the week. False (and the reason) when it cannot be one."""
@@ -523,12 +563,18 @@ class BusinessInfoState(rx.State):
     @rx.event
     def set_all_day(self, value: bool) -> None:
         self.all_day = bool(value)
-        self._set_ranges("common", [vm.ALL_DAY] if value else [("", "")])
+        if value:
+            self._before_all_day = list(self._common)
+        restored = list(self._before_all_day) or [("", "")]
+        self._set_ranges("common", [vm.ALL_DAY] if value else restored)
 
     @rx.event
     def set_day_all_day(self, value: bool) -> None:
         self.day_all_day = bool(value)
-        self._set_ranges("day", [vm.ALL_DAY] if value else [("", "")])
+        if value:
+            self._day_before_all_day = list(self._day_ranges)
+        restored = list(self._day_before_all_day) or [("", "")]
+        self._set_ranges("day", [vm.ALL_DAY] if value else restored)
 
     # -- one day ---------------------------------------------------------------------------
 
@@ -540,6 +586,7 @@ class BusinessInfoState(rx.State):
         self._day_ranges = ranges or list(self._common)
         self.day_all_day = self._day_ranges == [vm.ALL_DAY]
         self.day_also = []
+        self._day_before_all_day = []
         self.day_error = ""
         self.day_open = True
 
@@ -578,8 +625,11 @@ class BusinessInfoState(rx.State):
 
     @rx.event
     def focus_day_button(self) -> rx.event.EventSpec:
-        """The sheet closed: back to the day's «Cambiar»."""
-        return rx.call_script(focus_field_script(f"negocio-dia-{self.day}"))
+        """The sheet closed: back to the day's «Cambiar», on a phone too."""
+        return rx.call_script(
+            "window.requestAnimationFrame(() => document.getElementById("
+            f"'negocio-dia-{int(self.day)}')?.focus({{ preventScroll: true }}));"
+        )
 
     # -- saving ----------------------------------------------------------------------------
 
@@ -621,16 +671,15 @@ class BusinessInfoState(rx.State):
             self.saving = True
             self.hours_error = ""
             self._marked = []
-        ok, refusal = await self._write(
-            save_hours, (vm.shifts_from_week(week),), vm.HOURS_SAVE_FAILED
-        )
+            entry = dict(self._entry_week)
+        ok, refusal = await self._write(_save_week, (entry, week), vm.HOURS_SAVE_FAILED)
         if not ok:
             async with self:
                 self.saving = False
                 self.step = 3
                 self.hours_error = vm.hours_refusal(refusal)
                 self._marked = vm.refused_days(refusal)
-            yield rx.call_script(focus_field_script(HOURS_ERROR_ID))
+            yield rx.call_script(vm.show_script(HOURS_ERROR_ID))
             return
         async for event in self._saved(vm.VIEW_HOURS, vm.HOURS_SAVED):
             yield event
@@ -660,6 +709,11 @@ class BusinessInfoState(rx.State):
             if self.saving or self.view != vm.VIEW_ADDRESS:
                 return
             address, reference = self.form_address, self.form_reference
+            empty = not vm.one_line(address) and not vm.one_line(reference)
+            if empty and not (self._data and self._data.info.address):
+                self.address_error = vm.WRITE_ADDRESS
+                yield rx.call_script(vm.show_script(ADDRESS_ERROR_ID, ADDRESS_ID))
+                return
             self.saving = True
             self.address_error = ""
         ok, refusal = await self._write(save_address, (address, reference), vm.ADDRESS_SAVE_FAILED)
@@ -667,8 +721,12 @@ class BusinessInfoState(rx.State):
             async with self:
                 self.saving = False
                 self.address_error = getattr(refusal, "message", vm.ADDRESS_SAVE_FAILED)
-                missing = vm.one_line(reference) and not vm.one_line(address)
-            yield rx.call_script(focus_field_script(ADDRESS_ID if missing else REFERENCE_ID))
+            field = ""
+            if isinstance(refusal, ReferenceTooLong):
+                field = REFERENCE_ID
+            elif vm.one_line(reference) and not vm.one_line(address):
+                field = ADDRESS_ID
+            yield rx.call_script(vm.show_script(ADDRESS_ERROR_ID, field))
             return
         cleared = not vm.one_line(address)
         async for event in self._saved(
@@ -702,9 +760,10 @@ class BusinessInfoState(rx.State):
             async with self:
                 self.saving = False
                 if hours:
-                    self.hours_error = vm.HOURS_SAVE_FAILED
+                    self.hours_error = vm.HOURS_REMOVE_FAILED
                 else:
-                    self.address_error = vm.ADDRESS_SAVE_FAILED
+                    self.address_error = vm.ADDRESS_REMOVE_FAILED
+            yield rx.call_script(vm.show_script(HOURS_ERROR_ID if hours else ADDRESS_ERROR_ID))
             return
         async for event in self._saved(kind, vm.HOURS_REMOVED if hours else vm.ADDRESS_REMOVED):
             yield event

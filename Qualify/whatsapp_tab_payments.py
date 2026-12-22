@@ -238,7 +238,7 @@ def _add_button(solid: bool = True) -> rx.Component:
     )
 
 
-def _list() -> rx.Component:
+def _list(buttons_hint: bool | rx.Var = True) -> rx.Component:
     return rx.vstack(
         rx.vstack(
             rx.foreach(P.rows, _row),
@@ -247,7 +247,7 @@ def _list() -> rx.Component:
             role="list",
             aria_label=TITLE,
         ),
-        rx.text(BUTTONS_OR_LIST, size="1", color=T.TEXT_MUTED),
+        rx.cond(buttons_hint, rx.text(BUTTONS_OR_LIST, size="1", color=T.TEXT_MUTED)),
         rx.text(P.announce, class_name="q-order-live", role="status", aria_live="polite"),
         _add_button(),
         spacing="3",
@@ -617,6 +617,7 @@ def payments_tab(
     scope: str = "",
     empty_title: str | rx.Var = EMPTY_TITLE,
     empty_text: str | rx.Var = EMPTY_TEXT,
+    buttons_hint: bool | rx.Var = True,
 ) -> rx.Component:
     """The panel: the list (or its empty state), the flow and the delete dialog.
     m-25027373: on its own page (`/chats/ajustes/formas-de-pago`) the page header says
@@ -684,7 +685,7 @@ def payments_tab(
                     ),
                     rx.cond(
                         P.has_methods,
-                        _list(),
+                        _list(buttons_hint),
                         rx.cond(
                             P.load_error != "",
                             rx.fragment(),
