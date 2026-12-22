@@ -36,7 +36,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corregido `402b68d5` (0205 sobre 0203); segunda revisión (opus) en curso. Decidido: si el proceso se cae tras pagar, se anota y queda fallido, sin otra llamada pagada |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | revisada (opus): 7 correcciones antes de encender (aviso «aprobado» en otra foto, sesión cerrada a media carga, botones trabados, imagen que no carga); van después de las de (a), en cola. Detalle en `eval-out/specs/m-25042551-b-revision.md` |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
-| 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | fusionado (#1008, `a62eb326`); desplegando |
+| 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
 | 3 | m-25042550 Claude elige la receta y escribe los textos | creative-engineer (opus) | segunda revisión (opus): se puede fusionar sin conectar, pero no medir aún (regla que castiga la respuesta correcta, tope por corrida y no total, fotos sin comprobar) ni conectar (pasan promesas inventadas); espera cupo. Detalle en `eval-out/specs/m-25042550-revision-2.md` |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | en construcción (`feat/m-25042555-generador-propuestas`, encadenada a m-25042551 (a)); migración 0206 si hace falta |
@@ -44,7 +44,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | corrigiendo el bloqueo de la revisión y probando en navegador |
-| 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno |
+| 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 ## Cola de correcciones (cuando se libere un cupo)
