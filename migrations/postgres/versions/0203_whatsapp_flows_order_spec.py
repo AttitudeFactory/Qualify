@@ -90,9 +90,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "REVOKE SELECT (phone_number_row_id) ON whatsapp_flows FROM qualify_webhook_worker;"
-    )
+    op.execute("REVOKE SELECT (phone_number_row_id) ON whatsapp_flows FROM qualify_webhook_worker;")
     op.drop_index("uq_wa_flow_phone_spec", table_name="whatsapp_flows")
     op.drop_constraint("fk_wa_flow_replaced_by_tenant", "whatsapp_flows", type_="foreignkey")
     op.drop_constraint("uq_wa_flow_id_tenant", "whatsapp_flows", type_="unique")
