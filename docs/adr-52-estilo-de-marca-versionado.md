@@ -221,14 +221,18 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    **Ningún texto toca a otro:** el dibujo separa etiqueta, líneas del título, franja, precio y nota
    por su tinta real, con tildes, eñes y rabos («Ñoquis» no puede leerse «Noquis»), y el control mide
    cada texto contra todos los demás y rechaza cualquier cruce. Un destello que toque un texto o el
-   logo no se dibuja.
+   logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
+   rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
+   **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
    **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
    más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
    precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
-   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, la nota y el
-   usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
+   nota y el usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
-   cuántos caracteres caben. **Tienen que consultarlo antes de cualquier llamada pagada:
+   cuántos caracteres caben. **No mide** la descripción ni la dirección: esas solo las juzga el control
+   sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier llamada pagada:
    m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
    de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
 
@@ -477,7 +481,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v1`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v2`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -533,11 +537,14 @@ producción.
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
 - **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
-  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. Un nombre
-  que ninguna receta toma en esa letra se dibuja cortado en una palabra. A Opus ya se le pagó: antes no
-  hay diseño que medir. No mide descripciones (se cortan al espacio de la receta y las mira el control
-  del dibujo), horarios (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista
-  cerrada).
+  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. **Los
+  textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
+  mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
+  Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
+  la ronda o, si no hay, va sin nombre. A Opus ya se le pagó: antes no hay diseño que medir. Por eso la
+  petición (`estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
+  mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
+  (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.

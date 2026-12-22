@@ -19,10 +19,11 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from qualify_creative.brand_system.library import load_fonts, load_library
+from qualify_creative.brand_system.content_fit import content_problems
+from qualify_creative.brand_system.library import Variant, load_fonts, load_library
 from qualify_creative.brand_system.model_v1 import BackgroundVariant
 
-PROPOSALS_PROMPT_VERSION = "estilo-marca-v1"
+PROPOSALS_PROMPT_VERSION = "estilo-marca-v2"
 #: What a round draws and shows: the business's hours are not stored yet, so no hours piece.
 SAMPLE_PIECES = ("product_hero", "product_alt", "story")
 
@@ -62,6 +63,47 @@ _LOGO_NOTES = {
     LOGO_CIRCLE: "El logo es un círculo con su propio color de fondo, como la foto de perfil. Con plain se dibuja ese círculo; con on_badge queda dentro de otro círculo del color de badge: usa como badge un rol cuyo color sea casi el del borde del logo.",
     LOGO_OPAQUE: "El logo es un rectángulo opaco. Usa siempre on_badge, y como badge un rol cuyo color sea casi el del borde del logo: con plain se vería como un cuadro pegado y la propuesta se descarta.",
 }
+
+
+#: More characters than any price of the catalog has.
+_LONGEST_PRICE = 24
+
+
+def _price_room(variant: Variant) -> int:
+    """How many characters of a price a recipe draws, asked to the same check that discards a
+    design (`content_fit`): there is no second copy of the limits. `_LONGEST_PRICE` = any."""
+    document = {
+        "recipes": {variant.piece: variant.recipe},
+        "components": {"stamp": {"variant": "none"}},
+    }
+
+    def fits(n: int) -> bool:
+        content = {"product": {"price": {"amount": "9" * n}}}
+        return not content_problems(document, variant.piece, content)
+
+    return next((n for n in range(_LONGEST_PRICE, 0, -1) if fits(n)), 0)
+
+
+def _price_note(library_version: int, price: str) -> str:
+    """The room each product recipe leaves for the price, against the longest one of this round.
+    Only its length: the model is never told a price."""
+    if not price:
+        return ""
+    variants = [v for v in load_library(library_version).variants if v.piece == "product_hero"]
+    rooms = {v.id: _price_room(v) for v in variants}
+    if min(rooms.values()) >= _LONGEST_PRICE:
+        return ""
+    short = [recipe for recipe, room in rooms.items() if room < len(price)]
+    takes = "; ".join(f"{recipe}, hasta {room}" for recipe, room in rooms.items())
+    rule = (
+        f"No uses {' ni '.join(short)} en product_hero ni en product_alt: el precio no cabe entero y la propuesta se descarta."
+        if short
+        else "Cabe en todas."
+    )
+    return (
+        "\n- El precio se dibuja entero o la propuesta se descarta. Caracteres de precio que admite "
+        f"cada receta: {takes}. El precio más largo de este negocio tiene {len(price)}. {rule}"
+    )
 
 
 def _reference(library_version: int) -> str:
@@ -172,10 +214,12 @@ def proposals_text(
     library_version: int,
     logo: str,
     cutout: bool,
+    price: str = "",
     seen: Sequence[Mapping[str, str]] = (),
 ) -> str:
     """The text of the request, after the images. `data`: the business's own data, as it is
-    shown to the model; `seen`: the styles the owner already has, so a new round is different."""
+    shown to the model; `price`: the longest price a piece may draw; `seen`: the styles the owner
+    already has, so a new round is different."""
     backgrounds = ", ".join(v for v in BackgroundVariant.__args__ if v != "pattern")
     frame = (
         "El producto principal tiene su recorte: con cutout_glow o cutout_sun se dibuja sin su fondo; con disc, arch, rounded o blob se usa la foto completa."
@@ -198,7 +242,7 @@ Piezas que se dibujarán: product_hero (su producto, 4:5), product_alt (otra pie
 {before}
 Ten en cuenta:
 - {_LOGO_NOTES[logo]}
-- {frame}
+- {frame}{_price_note(library_version, price)}
 - En la historia, story.full_photo cubre 1080x1920: una foto de menos de 900 px de ancho se verá borrosa ahí. story.half_photo usa 1080x1150 y story.framed_photo unos 710x610.
 
 Forma de cada propuesta (cumple tipos y rangos: opacity 0,05–0,6; scale 0,5–2; angle_deg −45–45; radius_px 0–60; tilt_deg −6–6; shadow_offset_px 0–16; letter_spacing_em −0,08–0,2; variantes de fondo: {backgrounds}):

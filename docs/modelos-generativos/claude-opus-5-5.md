@@ -11,11 +11,13 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): construido, sin medir
 
-- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v1`
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v2`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
-  nombre y descripción. No recibe precios ni teléfonos.
+  nombre y descripción. No recibe precios ni teléfonos; desde `estilo-marca-v2`, sí cuántos caracteres
+  tiene el precio más largo y cuántos admite cada receta, para que no elija una que no lo dibuja entero
+  (con `v1`, desde 10.000.000 todo diseño con `side` se descartaba ya pagado). `v1` nunca se corrió.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
   (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
   textos con Haiku 5.5. Costo nuestro.

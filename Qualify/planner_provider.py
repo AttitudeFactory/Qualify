@@ -342,6 +342,7 @@ def _post_option(
         preview_expired=video is not None and video.expired,
         recreate_note=recreate_note,
         expires_at=video.expires_at if video is not None else 0.0,
+        images_seen=post.images_seen,
         approved_at=post.approved_at or "",  # m-24986801: «Aprobados» newest first
         reuse_type=post.reuse_type,  # m-25019220: a view-only upload
         occasion_label=occasion_label,
@@ -993,10 +994,11 @@ def record_upload_piece(tenant_id: UUID, upload: OwnUpload) -> UploadedPiece:
     )
 
 
-def approve_post(tenant_id: UUID, event_id: str) -> None:
+def approve_post(tenant_id: UUID, event_id: str, seen: str) -> None:
     """m-24842984: «Aprobar» on the event panel — the gallery's approval, unchanged: the
     first version of the text that passes the brand rules becomes the POST's approved
     text (the creative FSM's guarded `approve` edge, legal only for a POST in review).
+    `seen`: the `EventDetailVM.images_seen` of the panel (`ApprovalUnseen` if it changed).
 
     Approving publishes nothing (N13): the event keeps the day and hour the owner chose
     and the calendar worker takes it only then. `ApprovalBlocked` (a price that is not
@@ -1018,7 +1020,7 @@ def approve_post(tenant_id: UUID, event_id: str) -> None:
     if variant is None:
         raise NoPassingVariant(str(post_id))
     try:
-        approve_draft(tenant_id, post_id, UUID(variant.variant_id), user_id)
+        approve_draft(tenant_id, post_id, UUID(variant.variant_id), user_id, seen)
     except ApprovalBlocked as exc:
         raise PriceBlocked(exc.detail) from exc
 
@@ -1097,6 +1099,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         lifecycle=post.lifecycle_status if post is not None else None,
     )
     return EventDetailVM(
+        images_seen=post.images_seen if post is not None else "",
         final_review=post is not None and _draft_pending(post),
         event_id=str(event.id),
         post_id=str(event.post_id),

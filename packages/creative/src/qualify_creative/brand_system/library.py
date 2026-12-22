@@ -56,6 +56,7 @@ class LayoutLimits(_Frozen):
     text_on_product: float = Field(description="Of the product, covered by titles and labels.")
     crossed_text: float = Field(description="Of one title or label, lying on the product.")
     stamp_on_product: float = Field(description="Of the product, covered by its own stamp.")
+    hidden_cutout: float = Field(description="Of a cut-out product, not seen.")
     clear_photo: float = Field(description="Least share of a text_over photo left in sight.")
     title_contrast: float = Field(description="Least contrast of large text over a photo.")
     text_contrast: float = Field(description="Least contrast of small text over a photo.")
