@@ -647,9 +647,20 @@ class WhatsAppTemplatesState(rx.State):
         ) as exc:
             if isinstance(exc, _INFRA_ERRORS):
                 logger.error("whatsapp template create failed: %s", type(exc).__name__)
+            forms = None
+            if isinstance(exc, FlowButtonReplaced):  # the list on screen is out of date
+                try:
+                    forms = await asyncio.to_thread(
+                        connection_order_forms, tenant_id, UUID(connection_id)
+                    )
+                except _INFRA_ERRORS as reload_exc:
+                    logger.error("whatsapp order forms load failed: %s", type(reload_exc).__name__)
             async with self:
                 self.submitting = False
                 self.form_error, self.form_error_tone = _failure_notice(exc)
+                if forms is not None:
+                    self.order_forms = forms
+                    self.form_flow_id = ""  # they pick the newer one
             if isinstance(exc, WhatsAppApiError) and exc.is_auth_error:
                 yield WhatsAppState.load_numbers
             return
