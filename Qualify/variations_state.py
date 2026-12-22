@@ -41,6 +41,7 @@ from .creative_provider import (
     creations_balance,
     default_brand_id,
 )
+from .creative_state import _show_action_error
 from .creative_vm import APPROVED_OPEN_ACTION, approval_notice, pieces_use_notice
 from .tenant import tenant_uuid
 from .variations_provider import (
@@ -88,6 +89,8 @@ _APPROVED_ELSEWHERE = "Ábrela"
 _APPROVED_ELSEWHERE_NO_DRAFT = "Ábrela en Por aprobar"
 #: `approval_notice` kinds → this screen's toast tones.
 _NOTICE_TONES = {"success": "ok", "error": "error", "info": "info"}
+#: the failure callout at the top of the screen, brought into sight on a refused «Aprobar»
+VARIATIONS_ERROR_ID = "q-variations-error"
 _RETRYING = "Reintentando esa pieza."
 _REGENERATING = "Generando otra toma de ese escenario."
 _EDITED = "Propuesta guardada. La próxima pieza de ese ángulo saldrá del nuevo texto."
@@ -794,6 +797,8 @@ class VariationsState(rx.State):
             self.error = ""
             self.outcome_message = ""
             set_id = self.set_id
+            # m-25384385: the picture the tile shows now, never one re-read at approval
+            seen = next((a.images_seen for a in self.angles if a.id == angle_id), "")
         ids = await self._session_ids()
         if ids is None:
             async with self:
@@ -806,13 +811,18 @@ class VariationsState(rx.State):
                 self.error = _NO_SESSION
             return
         try:
-            video = await asyncio.to_thread(approve_variation_angle, tenant_id, angle_id, user_id)
+            video = await asyncio.to_thread(
+                approve_variation_angle, tenant_id, angle_id, user_id, seen
+            )
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: approval refused: %s", type(exc).__name__)
             async with self:
                 self.busy_angle_id = ""
                 self.error = variation_error_message(exc)
             await self._read_set(tenant_id, set_id)
+            # m-25384385: the reason sits at the top, far above the tile that was tapped
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         await self._read_set(tenant_id, set_id)
         async with self:
