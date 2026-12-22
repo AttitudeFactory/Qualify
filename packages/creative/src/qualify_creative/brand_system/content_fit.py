@@ -10,9 +10,12 @@ measured with the letters of the style's own faces (``font_widths.vN.json``), at
 the template draws them (``BrandStill.tsx``: ``Headline``, ``Tag``, ``bannerWidth``,
 ``widestWord``).
 
+A title with a least size (``legibility.min_title_px``, library v3) takes up to ``title_lines``
+lines, so its height counts too: it is added to what the rest of its stack needs.
+
 NOT covered, only the render gate knows: the texts of a ``body`` item (a product's description,
 which a model writes to a length of its own, and the address of the hours recipes), a font file of
-the brand, and a stack that is too tall although each of its lines fits.
+the brand and, up to v2, a stack that is too tall although each of its lines fits.
 """
 
 from __future__ import annotations
@@ -20,7 +23,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -30,15 +34,33 @@ from qualify_creative.brand_system.library import FONTS_VERSION, HERE, LIBRARY_V
 #: The slot a stamp reads when its block names none (as ``BrandStill.tsx``).
 _STAMP_SLOT = "product.stamp"
 _CANVAS = 1080
+_HEIGHT = {"4:5": 1350, "1:1": 1080, "9:16": 1920}
 #: The template's ``MIN_STACK_SCALE``: a text is drawn this much larger than the least size.
 _STACK_SCALE = 0.85
 #: Kerning and rounding, which the width of each letter does not know.
 _MARGIN = 1.02
-#: Default sizes of the items measured here (``DEFAULT_SIZE``).
-_SIZE = {"tag": 30, "note": 30, "body": 38}
+#: Default sizes of the items measured here (``DEFAULT_SIZE``) and gaps (``DEFAULT_GAP``).
+_SIZE = {"tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
+_GAP = {"headline": 24, "body": 20, "price": 40, "flag": 40, "note": 30}
+#: Height of an item, in sizes of its text, and of each more line of a tag.
+_TALL = {"tag": 2.2, "price": 1.45, "flag": 1.5}
+_TAG_LINE = 1.12
+#: A second price (``PriceItem``): the share of its size the first one keeps before the other goes
+#: under it, what the second takes beside its letters, its height in its own size, and its gap.
+_CODE_BELOW = 0.75
+_REF_AROUND, _REF_TALL, _REF_GAP = 81, 1.9, 18
+#: Letters of both prices that share a line in every typeface (``ONE_LINE_PRICES``).
+_ONE_LINE_PRICES = 22
+#: What a title takes over its lines, px: the air a tail or an accent asks of the next line
+#: (``LINE_AIR``), the band behind its last line, and what moves it away from the label above.
+_LINE_AIR, _BAND, _LABEL_AIR = 12, 20, 16
+#: Faces whose capitals hang under their line, and what a line of theirs takes, em.
+_DEEP_FACES, _DEEP = frozenset({"Pacifico", "Peralta"}), 1.3
 _TAG_PADDING = 1.9
 #: Letter spacing of a note whose longest word needs the room (``TIGHT_NOTE``).
 _TIGHT_NOTE = 0.02
+#: The one it has when there is room (``NOTE_SPACING``).
+_NOTE_SPACING = 0.16
 #: A banner (``FLAG_PAD``, both sides, and the share of its tips past the box), its letter spacing.
 _BANNER = {"pennant": (1.15, 0.04), "double": (1.8, 0.08), "arrow": (1.3, 0.04), "rect": (1.0, 0)}
 _BANNER_SPACING = -0.04
@@ -84,6 +106,38 @@ def _in_two_lines(text: str) -> list[list[str]]:
     words = text.split()
     pairs = [[" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))]
     return pairs or [[" ".join(words)]]
+
+
+def _lines_of(width: Callable[[str, float], float], text: str, room: float, size: float) -> int:
+    """The fewest lines a text takes; a word wider than the room counts as one."""
+    lines, line = 1, ""
+    for word in text.split():
+        longer = f"{line} {word}".strip()
+        if line and width(longer, size) > room:
+            lines, line = lines + 1, word
+        else:
+            line = longer
+    return lines
+
+
+def _tall_title_fits(
+    width: Callable[[str, float], float],
+    room: float,
+    size: float,
+    most: int,
+    tall: Callable[[str, int], float],
+    height: float,
+) -> Any:
+    """A title that takes up to ``most`` lines before it shrinks under its least size."""
+
+    def fits(text: str) -> bool:
+        words = " ".join(text.replace("|", " ").split())
+        if any(width(word, size) > room for word in words.split()):
+            return False
+        lines = _lines_of(width, words, room, size)
+        return lines <= most and tall(words, max(2, lines)) <= height
+
+    return fits
 
 
 def _title_fits(width: Callable[[str, float], float], room: float, size: float) -> Any:
@@ -154,8 +208,75 @@ def _longest(text: str, fits: Callable[[str], bool]) -> int:
     return next((n for n in range(len(words[0]) - 1, 0, -1) if fits(words[0][:n])), 0)
 
 
+def _second_price(
+    item: Mapping[str, Any],
+    size: float,
+    document: Mapping[str, Any],
+    content: Mapping[str, Any],
+    room: float,
+) -> float:
+    """Px a second price adds: none beside the first one, a line of its own when it goes under."""
+    second = _text(_at(content, f"{item['slot']}_ref"))
+    face = document["typography"]["display"]
+    width = _measure(face, face["weight"], -0.02, upper=False)
+    if not second or width is None:
+        return 0
+    own = math.ceil(document["legibility"]["min_text_px"] / _STACK_SCALE)
+    value = _at(content, item["slot"])
+    amount = _text(value.get("amount")) if isinstance(value, Mapping) else _text(value)
+    first = (_CODE_BELOW + 1) * size + width(amount, _CODE_BELOW * size)
+    beside = first + width(second, own) + _REF_AROUND <= room
+    return 0 if beside and not item.get("ref_below") else _REF_TALL * own + _REF_GAP
+
+
+def _around(
+    title: Mapping[str, Any],
+    block: Mapping[str, Any],
+    document: Mapping[str, Any],
+    content: Mapping[str, Any],
+    room: float,
+) -> float:
+    """Px the other items of a title's stack take, with their gaps; the title's own included."""
+    used = 0.0
+    for index, item in enumerate(block["items"]):
+        kind = item["type"]
+        value = _at(content, item["slot"]) if item.get("slot") else item.get("text")
+        if not value:
+            continue
+        gap = item.get("space_before", -1)
+        used += (gap if gap >= 0 else _GAP.get(kind, 0)) if index else 0
+        if item is title:
+            continue
+        other = item.get("size_with")
+        with_other = other and _at(content, other["slot"])
+        size = other["size"] if with_other else item.get("size") or _SIZE.get(kind, 0)
+        used += _TALL.get(kind, 0) * size
+        if kind == "price":
+            used += _second_price(item, size, document, content, room)
+        if kind not in ("tag", "body", "note"):
+            continue
+        face = document["typography"]["body" if kind == "body" else "label"]
+        spacing = _NOTE_SPACING if kind == "note" else face.get("letter_spacing_em") or 0
+        upper = kind != "body" and bool(face.get("uppercase"))
+        weight = face["weight"] if kind == "body" else 900
+        width = _measure(face, weight, spacing, upper=upper)
+        if width is None:
+            continue
+        if kind == "tag":
+            wide = width(_text(value), size) > room - _TAG_PADDING * size
+            used += _TAG_LINE * size if wide else 0
+        else:
+            line = item.get("line_height") or (1.5 if kind == "note" else face["line_height"])
+            used += _lines_of(width, _text(value), room, size) * line * size
+    return used
+
+
 def _fit_of(
-    item: Mapping[str, Any], block: Mapping[str, Any], document: Mapping[str, Any]
+    item: Mapping[str, Any],
+    block: Mapping[str, Any],
+    document: Mapping[str, Any],
+    content: Mapping[str, Any],
+    fmt: str,
 ) -> Callable[[str], bool] | None:
     """Whether a text fits this item, as the template draws it; ``None`` = not measured."""
     least = math.ceil(document["legibility"]["min_text_px"] / _STACK_SCALE)
@@ -167,7 +288,31 @@ def _fit_of(
         face = faces["display"]
         spacing = face.get("letter_spacing_em") or 0
         width = _measure(face, face["weight"], spacing, upper=bool(face.get("uppercase")))
-        return width and _title_fits(width, room, least)
+        least_title = document["legibility"].get("min_title_px")
+        if width is None or not least_title:
+            return width and _title_fits(width, room, least)
+        size = math.ceil(least_title / _STACK_SCALE)
+
+        upper = bool(face.get("uppercase"))
+        band = document["components"]["headline"].get("variant") == "highlight_second"
+
+        def tall(text: str, lines: int) -> float:
+            reach = sum(bool(unicodedata.decomposition(c)) for c in text) if upper else 0
+            reach += 0 if upper else sum(c in "gjpqy" for c in text)
+            air = min(reach, lines - 1) * _LINE_AIR + (_BAND if band else 0) + _LABEL_AIR
+            line = _DEEP if face["family"] in _DEEP_FACES else face.get("line_height") or 0.98
+            return (lines * line * size + air) * _MARGIN
+
+        most = document["legibility"].get("title_lines", 2)
+
+        def in_box(box: Sequence[float]) -> Callable[[str], bool]:
+            across = box[2] * _CANVAS
+            height = box[3] * _HEIGHT[fmt] / _STACK_SCALE
+            height -= _around(item, block, document, content, across)
+            return _tall_title_fits(width, across, size, most, tall, height)
+
+        ways = [in_box(box) for box in boxes if box]
+        return lambda text: all(fits(text) for fits in ways)
     size = item.get("size") or _SIZE.get(kind, 0)
     if kind == "tag":
         face = faces["label"]
@@ -188,6 +333,29 @@ def _fit_of(
     return None
 
 
+def _placed(
+    blocks: Sequence[Mapping[str, Any]], content: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """The blocks as the template places them (``placed``) without a price or a description."""
+
+    def says(kind: str) -> bool:
+        slots = [i.get("slot") for b in blocks for i in b.get("items") or [] if i["type"] == kind]
+        values = [_at(content, slot) for slot in slots if slot]
+        return any(_text(v.get("amount") if isinstance(v, Mapping) else v) for v in values)
+
+    def long(item: Mapping[str, Any]) -> bool:
+        value, second = _at(content, item["slot"]), _text(_at(content, f"{item['slot']}_ref"))
+        amount = _text(value.get("amount") if isinstance(value, Mapping) else value)
+        return bool(second) and len(amount + second) > _ONE_LINE_PRICES
+
+    price, text = says("price"), says("body")
+    prices = [i for b in blocks for i in b.get("items") or [] if i["type"] == "price"]
+    if price and (text or any(long(item) for item in prices if item.get("slot"))):
+        return list(blocks)  # two long prices take two lines: the room of the description
+    key = "no_text_box" if price else "no_price_box" if text else "alone_box"
+    return [{**b, "box": b[key]} if b.get(key) else b for b in blocks]
+
+
 def content_problems(
     document: Mapping[str, Any], recipe: str, content: Mapping[str, Any]
 ) -> list[str]:
@@ -205,7 +373,8 @@ def content_problems(
         if most is not None and len(_text(value)) > most:
             refuse(slot, _text(value), most)
 
-    for block in document["recipes"][recipe]["blocks"]:
+    fmt = document["recipes"][recipe]["format"]
+    for block in _placed(document["recipes"][recipe]["blocks"], content):
         if block["type"] == "stamp" and block.get("max_chars"):
             if document["components"]["stamp"]["variant"] == "none":
                 continue
@@ -224,7 +393,7 @@ def content_problems(
                 if item["type"] == "note" and slot:
                     check(slot, _at(content, slot), item.get("max_chars"))
                 text = _text(_at(content, slot) if slot else item.get("text"))
-                fits = _fit_of(item, block, document) if text else None
+                fits = _fit_of(item, block, document, content, fmt) if text else None
                 if fits and not fits(text):
                     refuse(slot or item["type"], text, _longest(text, fits))
     return problems

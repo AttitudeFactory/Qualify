@@ -107,6 +107,8 @@ const expect = (ok, what, got) => {
 /** No ink of a text on another, and no ornament drawn against a text or the logo. */
 const apart = (layout) => layout.overlaps?.length === 0 && layout.ornaments?.every((o) => o.touches.length === 0) === true;
 
+const titled = (layout) => layout.texts.every((t) => t.item !== 'headline' || t.px >= library.legibility.min_title_px);
+
 const recipeOf = (id) => layouts.find((v) => v.id === id).recipe;
 
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
@@ -128,6 +130,7 @@ for (const variant of layouts) {
     const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
     expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
+    expect(titled(layout), `${name}: no title under ${library.legibility.min_title_px} px`, layout.texts);
     expect(report.smallest_text_scale >= library.min_text_scale, `${name}: no text block shrank too much`, report.smallest_text_scale);
     expect(!isProduct(variant) || report.price_drawn, `${name}: the price is there`, report.warnings);
     if (variant.format === '9:16') {
@@ -141,6 +144,36 @@ for (const variant of layouts) {
       expect(low.length === 0, `${name}: texts readable over any photo`, low);
     }
   }
+}
+
+// a photo takes the room of a missing price or text, a short price stands out over a long
+// one, and a long name takes more lines before it shrinks
+const areaOf = ([, , w, h]) => w * h;
+for (const variant of layouts.filter(isProduct)) {
+  if (!mine()) continue;
+  const {kicker, photo} = content.product;
+  const of = async (product) => (await draw(withRecipe(variant.piece, variant.recipe), variant.piece, {...content, product: {photo, ...product}})).report;
+  const clean = (report) => titled(report.layout) && apart(report.layout) && report.smallest_text_scale >= library.min_text_scale && report.layout.texts.every((t) => t.on_product <= (t.item === 'stamp' ? limits.stamp_on_product : limits.text_on_product));
+  const title = 'Helecho|de Boston';
+  const price = (amount) => ({title, price: {amount, symbol: '$', code: 'COP'}});
+  const [alone, short, large, long] = [await of({title}), await of(price('45.000')), await of(price('9.999.999')), await of({title: 'Torta de chocolate con arequipe y nueces para doce personas', kicker})];
+  expect([alone, short, large, long].every(clean), `${variant.id}: a title alone, a short price and a long name are clean`, [alone, short, large, long].map(({layout}) => layout));
+  // the room of what is missing goes to the photo: a 3:4 one, and what is left empty at the bottom
+  const {description} = content.product;
+  const upright = await shape(900, 1200);
+  const least = {'4:5': {side: 0.45, center: 0.5, title_top: 0.48}, '1:1': {side: 0.3, center: 0.38, title_top: 0.38}}[variant.format];
+  const rooms = [];
+  for (const missing of least ? [{description}, price('45.000'), {}] : []) {
+    const report = await of({title, kicker, photo: upright, ...missing});
+    const [, y, w, h] = report.layout.product;
+    const low = Math.max(y + h, ...report.layout.texts.filter((t) => t.item !== 'ticker').map((t) => t.box[1] + t.box[3]));
+    rooms.push({says: Object.keys(missing), photo: w / 1080, empty: 1 - low / HEIGHT[variant.format], clean: clean(report)});
+  }
+  if (least) expect(rooms.every((r) => r.clean && r.photo >= least[variant.id.split('.')[1]] && r.empty <= 0.15), `${variant.id}: the photo takes the room of a missing price or text`, rooms);
+  const [x, , w] = alone.layout.product;
+  if (!least && variant.recipe.blocks.some((b) => b.alone_box)) expect(areaOf(alone.layout.product) > 1.15 * areaOf(short.layout.product) && Math.abs(x + w / 2 - 540) < 30, `${variant.id}: a product alone is large and in the middle`, [alone, short].map(({layout}) => layout.product));
+  const amount = ({layout}) => layout.texts.find((t) => t.item === 'price').box[3];
+  if (variant.recipe.blocks.some((b) => b.items?.some((i) => i.grow_to))) expect(amount(short) >= 1.2 * amount(await of(price('9.999.999.999,99'))), `${variant.id}: a short price stands out`, short.layout.texts);
 }
 
 // a logo of any shape stays in its box, plain and on its badge

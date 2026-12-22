@@ -308,12 +308,22 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   takes the shape of the photo, inside its box and the canvas, whatever the style's (a disc or a
   blob stays behind it as a plate); without it, the photo keeps filling its window and is cut. And a `ticker` repeats its phrases until they
   cross the canvas. A style without `legibility` draws both as before.
+- **What a title, a price and a lone product take** (library v3; each rule is off without its field):
+  `legibility.title_lines` lets a long title take up to four lines before it shrinks and
+  `min_title_px` is its floor: 44 px as drawn, 52 before its stack shrinks; the gate refuses less.
+  With three lines or more only the last one is the «second» of `components.headline`.
+  `clean_title_shadow` makes the shadow of a title follow its size and leaves letters as dark as
+  their shadow without one. A price item's `grow_to` is the size of a short amount: the stack gives
+  it back, down to `size`, until amount and texts fit with air. `no_price_box`, `no_text_box` and
+  `alone_box` replace the box of a block when the piece has no price, no `body` text or neither, so
+  that the photo takes the room.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
   tag, opening hours, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
   the bundled files by `packages/creative/scripts/build_font_widths.py`; a brand's own font is not
-  measured). It says nothing of `body` texts either (the description, which a model writes, and the
+  measured). With `min_title_px` it also adds up the height of the title's stack: a name that would
+  need a smaller title is refused there, unpaid. It says nothing of `body` texts either (the description, which a model writes, and the
   address of an hours recipe): those only the render gate judges. `fitting_recipes` says which recipes of the library take the content and, for the
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with

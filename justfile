@@ -810,6 +810,10 @@ merge pr *flags:
         *) failed="$failed $job=$state" ;;
       esac
     done
+    # The matrix of `render` reports one check per part, «brand-still-layout (1 2 3 4 5)»: every
+    # one that reported counts, whatever its parts are called.
+    parts=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SUCCESS" && $2 != "SKIPPED" {printf " «%s»=%s", $1, $2}')
+    failed="$failed$parts"
     if [ -n "$missing$failed" ] && [ "$admin" != true ]; then
       echo "just merge: NO se mergea #{{pr}}." >&2
       [ -n "$failed" ] && echo "  checks fallidos o en curso:$failed" >&2

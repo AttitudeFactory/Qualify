@@ -190,3 +190,50 @@ def test_a_closing_line_longer_than_its_box_is_known_before_drawing() -> None:
         assert len(fits) == 3 and not any(fits.values())
         long = fitting_recipes(document, piece, {"idea": {"title": "Pan", "note": wordy}})
         assert all(long.values())
+
+
+# ------------------------------------------------------------------ library v3: titles that wrap
+V3 = json.loads(
+    (FIXTURE.parent / "brand_style_compiled.library_v3.json").read_text(encoding="utf-8")
+)["document"]
+#: 30, 45 and 59 characters.
+NAMES = (
+    "Torta de chocolate con moras 1",
+    "Torta de chocolate con arequipe y nueces 2 kg",
+    "Torta de chocolate con arequipe y nueces para doce personas",
+)
+
+
+def _v3(family: str, weight: int) -> dict[str, Any]:
+    document = json.loads(json.dumps(V3))
+    for face in document["typography"].values():
+        face.update(family=family, weight=weight, uppercase=False, letter_spacing_em=0)
+    return document
+
+
+def test_a_long_name_takes_more_lines_before_it_is_refused() -> None:
+    assert [len(name) for name in NAMES] == [30, 45, 59]
+    for family, weight in (("Poppins", 800), ("Oswald", 700), ("Archivo Black", 400)):
+        for piece in ("product_hero", "product_square", "product_story"):
+            for name in NAMES:
+                assert not content_problems(_v3(family, weight), piece, _names(name)), (piece, name)
+
+
+def test_the_title_and_what_is_under_it_are_measured_together() -> None:
+    document = _v3("Dela Gothic One", 400)
+    full = _content(LONGEST, "US$ 312.500,50", big="1", small="kg")["product"]
+    full |= {"title": NAMES[2], "description": "Con crema de la casa y " * 4}
+    square = {"product_square": "product_square.center"}
+    document["recipes"] = {
+        k: next(c.recipe for c in load_library(3).companions if c.id == v)
+        for k, v in square.items()
+    }
+    (problem,) = content_problems(document, "product_square", {"product": full})
+    assert problem.startswith("product_square: product.title has 59 characters > ")
+    alone = {"product": {"title": NAMES[1]}}
+    assert content_problems(document, "product_square", alone) == []
+
+
+def test_a_word_wider_than_its_box_is_refused_whatever_the_lines() -> None:
+    problems = content_problems(_v3("Unbounded", 900), "product_hero", _names("A" * 40))
+    assert problems and "product.title has 40 characters" in problems[0]

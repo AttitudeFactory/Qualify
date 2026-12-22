@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "13bfcca7d429b327bd9b094942ceef1d6fcf18182b8ace38e84eac82d30fba7a",
+    "recipe_library.v3.json": "47d6cb233bc91f9f81b5c2247ff45d4637de95384566b2923a433ca730cfc94f",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -642,6 +642,80 @@ def test_a_v3_story_has_its_words_on_top_and_its_photo_down_to_the_end() -> None
         assert not clear or min(at for at in clear if at > top) - top <= 0.06, story.id
 
 
+def test_a_v3_product_with_only_its_title_takes_the_room_of_the_rest() -> None:
+    """No price and no description left a small photo beside half an empty image (m-25382506)."""
+    library = load_library(3)
+    pieces = ("product_hero", "product_square", "product_story")
+    for layout in (*library.variants, *library.companions):
+        family = layout.id.partition(".")[2]
+        if layout.piece not in pieces or family == "center":  # its photo is already above
+            continue
+        blocks = layout.recipe["blocks"]
+        (product,) = (b for b in blocks if b["type"] == "product")
+        x, y, w, h = product["alone_box"]
+        assert w * h >= 1.4 * product["box"][2] * product["box"][3], layout.id
+        assert x + w / 2 == pytest.approx(0.5), layout.id
+        (title,) = (b for b in blocks if any(i["type"] == "headline" for i in b.get("items") or []))
+        keep = [b["box"] for b in blocks if b["type"] in ("ticker", "logo")]
+        keep += [title["box"], title["wide_logo_box"]]
+        assert all(_apart(product["alone_box"], box) for box in keep), layout.id
+        prices = [i for b in blocks for i in b.get("items") or [] if i["type"] == "price"]
+        assert layout.id == "product_hero.side" or prices[0]["grow_to"] >= 1.5 * prices[0]["size"]
+
+
+def test_a_v3_photo_takes_the_room_of_a_missing_price_or_description() -> None:
+    """In 4:5 a 3:4 photo is about half as wide as the canvas (m-25382506)."""
+    library = load_library(3)
+    for layout in (*library.variants, *library.companions):
+        if layout.piece not in ("product_hero", "product_square"):
+            continue
+        height = {"4:5": 1350, "1:1": 1080}[layout.format]
+        blocks = layout.recipe["blocks"]
+        (product,) = (b for b in blocks if b["type"] == "product")
+        for case in ("no_price_box", "no_text_box", "alone_box"):
+            at = {id(b): b.get(case) or b["box"] for b in blocks}
+            _, _, w, h = box = at[id(product)]
+            wide = min(w, h * height / 1080 * 3 / 4)
+            if layout.format == "4:5":
+                least = {"side": 0.45, "center": 0.5, "title_top": 0.48}[
+                    layout.id.partition(".")[2]
+                ]
+                assert wide >= least, (layout.id, case)
+            assert h > 1.1 * product["box"][3], (layout.id, case)
+            missing = {"no_price_box": "price", "no_text_box": "body"}.get(case)
+            for block in blocks:
+                left = [i for i in block.get("items") or [] if i["type"] != missing]
+                if case == "alone_box":
+                    left = [i for i in left if i["type"] not in ("price", "body")]
+                if left or block["type"] in ("logo", "ticker"):
+                    assert _apart(box, at[id(block)]), (layout.id, case, block["type"])
+
+
+def test_a_v3_photo_taller_than_its_frame_keeps_its_top() -> None:
+    library = load_library(3)
+    photos = [
+        block
+        for layout in (*library.variants, *library.companions)
+        for block in layout.recipe.get("blocks", [])
+        if block["type"] == "photo"
+    ]
+    assert len(photos) >= 9 and all(block["focus"] == [0.5, 0.2] for block in photos)
+
+
+def test_only_v3_changes_how_a_title_and_a_price_are_drawn() -> None:
+    new = {"title_lines", "min_title_px", "clean_title_shadow"}
+    assert load_library(3).legibility.model_dump(include=new) == {
+        "title_lines": 4,
+        "min_title_px": 44,
+        "clean_title_shadow": True,
+    }
+    for version in (1, 2):
+        library = load_library(version)
+        assert not new & (library.legibility or Legibility()).model_fields_set
+        drawn = json.dumps([v.recipe for v in library.variants])
+        assert "grow_to" not in drawn and "alone_box" not in drawn
+
+
 def test_a_companion_takes_the_longest_price_since_there_is_no_other_layout_to_go_to() -> None:
     for layout in load_library(3).companions:
         items = [i for b in layout.recipe["blocks"] for i in b.get("items") or []]
@@ -741,6 +815,7 @@ def test_nothing_drawn_is_not_a_pass() -> None:
             "the stamp covers 12.0% of the product",
         ),
         (_layout(smallest_text_px=22.0), "a text of 22 px < 30"),
+        (_layout({"px": 41.6}), "a title of 41.6 px < 44"),
         (_layout(logo=(850, 200, 150, 150)), "the logo leaves the safe zone of a story"),
         (
             _layout({"box": (75, 1400, 700, 200)}),

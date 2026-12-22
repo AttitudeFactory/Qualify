@@ -226,6 +226,13 @@ class StackItem(_Strict):
     max_ref_chars: int | None = Field(
         default=None, ge=1, description="price: the same for the second price."
     )
+    grow_to: int | None = Field(
+        default=None,
+        ge=1,
+        le=220,
+        description="price: drawn up to this size while its amount and the texts of its stack "
+        "leave room; `size` is the one it always has.",
+    )
     space_before: int = Field(default=-1, ge=-1, le=200, description="px above; -1 = default gap.")
     shape: FlagShape | None = Field(default=None, description="flag/price: outline of the banner.")
     line_height: float | None = Field(
@@ -273,6 +280,17 @@ class Block(_Strict):
     )
     tall_logo_box: tuple[float, float, float, float] | None = Field(
         default=None, description="The same when the logo is much taller than wide."
+    )
+    alone_box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="The box when the piece says only its title: no price nor description to draw.",
+    )
+    no_price_box: tuple[float, float, float, float] | None = Field(
+        default=None, description="The box when there is a description and no price."
+    )
+    no_text_box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="The box with a price and no description; two long prices keep theirs.",
     )
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["top", "center", "bottom"] = "top"
@@ -367,6 +385,24 @@ class Legibility(_Strict):
         description="headline: a title that would shrink below 60 % of its size to keep its split, "
         "or would leave one line under 40 % of the other, breaks where its two lines come out most "
         "even. body/note: lines of even length.",
+    )
+    title_lines: int = Field(
+        default=2,
+        ge=2,
+        le=4,
+        description="headline: a title that two lines would draw small takes up to these before "
+        "it shrinks.",
+    )
+    min_title_px: int = Field(
+        default=0,
+        ge=0,
+        le=120,
+        description="headline: no title is drawn smaller, at 1080 px wide. 0 = off.",
+    )
+    clean_title_shadow: bool = Field(
+        default=False,
+        description="headline: a small title casts a small shadow, and letters as dark as their "
+        "shadow cast none.",
     )
     flat_dark_text: bool = Field(
         default=False, description="body/note: no shadow under text darker than the background."

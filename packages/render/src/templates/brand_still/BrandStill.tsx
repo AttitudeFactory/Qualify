@@ -71,6 +71,8 @@ const minText = (ctx: Ctx): number => ctx.sys.legibility?.min_text_px ?? 0;
 const MIN_STACK_SCALE = 0.85;
 /** The least size inside a stack, which may still shrink as a whole. */
 const stackText = (ctx: Ctx): number => Math.ceil(minText(ctx) / MIN_STACK_SCALE);
+/** The least size of a title inside its stack. */
+const leastTitle = (ctx: Ctx): number => Math.ceil((ctx.sys.legibility?.min_title_px ?? 0) / MIN_STACK_SCALE);
 /** The em of a small part of a line drawn at `s` px, never under that size. */
 const partEm = (ctx: Ctx, em: number, s: number): number => Math.max(em, stackText(ctx) / s);
 
@@ -371,8 +373,22 @@ const evenLines = (f: LoadedFace, text: string, weight?: number): string[] => {
   return breaks.reduce((best, pair) => (longest(pair) < longest(best) ? pair : best));
 };
 
+/** A text in `n` lines whose longest is as short as it can be. */
+const inLines = (f: LoadedFace, words: string[], n: number): string[] => {
+  if (n === 1) return [words.join(' ')];
+  const longest = (lines: string[]) => Math.max(...lines.map((l) => measure(f, l, 100)));
+  const ways = words.slice(0, words.length - n + 1).map((_, i) => [words.slice(0, i + 1).join(' '), ...inLines(f, words.slice(i + 1), n - 1)]);
+  return ways.reduce((best, way) => (longest(way) < longest(best) ? way : best));
+};
+
 /** A line this much shorter than the other leaves a word alone. */
 const ORPHAN_SHARE = 0.4;
+/** A title that keeps this share of its size in few lines does not take one more. */
+const FEW_LINES = 0.92;
+/** From this size on a title casts the whole shadow (`legibility.clean_title_shadow`). */
+const WHOLE_SHADOW = 120;
+/** Under this contrast with its shadow a letter and its shadow read as one stain. */
+const SHADOW_APART = 1.6;
 
 /** `scale` = how much its stack shrank: what the outline rule reads is the size really drawn. */
 const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; scale: number}> = ({ctx, text, size, maxW, scale}) => {
@@ -387,20 +403,34 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
     if (orphan || widths.some((w) => w > maxW)) lines = evenLines(f, text);
   }
   // the widest faces need less than that share for a line of 16 letters, still well read
-  const titleLeast = minText(ctx) ? Math.min(size, stackText(ctx)) : size * 0.4;
+  const titleLeast = leastTitle(ctx) || (minText(ctx) ? Math.min(size, stackText(ctx)) : size * 0.4);
+  const most = ctx.sys.legibility?.title_lines ?? 2;
+  if (most > 2) {
+    // a long title takes one more line before it shrinks; its stack lowers `size` until it fits
+    const across = (way: string[]) => Math.min(size, ...way.map((l) => (size * maxW) / measure(f, l, size)));
+    const words = text.replace('|', ' ').trim().split(/\s+/);
+    for (let n = 3; n <= Math.min(most, words.length) && across(lines) < Math.max(titleLeast, size * FEW_LINES); n++) {
+      const way = inLines(f, words, n);
+      if (across(way) > across(lines)) lines = way;
+    }
+  }
+  const last = lines.length - 1;
   const sizes = lines.map((l) => {
     const fitted = fitDownTo(ctx, f, l, maxW, size, titleLeast);
-    if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(maxW, measure(f, l, size))});
+    // a title already at its least size has nothing left to give: the piece must not pass
+    if (fitted === null) ctx.emit({kind: 'scale', value: (leastTitle(ctx) ? MIN_STACK_SCALE : 1) * neededScale(maxW, measure(f, l, size))});
     return fitted ?? titleLeast;
   });
   const s = Math.min(...sizes);
   const first = color(ctx, h.first_color, 'ink');
   const second = color(ctx, h.second_color, 'accent');
-  const shadow = h.shadow === false || (ctx.sys.shapes?.shadow ?? 'hard') === 'none' ? 'none' : `0 7px 0 ${ctx.sys.colors.shadow}, 0 14px 30px ${alpha(deep(ctx), 0.5)}`;
+  const clean = ctx.sys.legibility?.clean_title_shadow === true;
+  const cast = clean ? Math.min(1, (s / WHOLE_SHADOW) ** 1.5) : 1;
+  const shadow = h.shadow === false || (ctx.sys.shapes?.shadow ?? 'hard') === 'none' ? 'none' : `0 ${7 * cast}px 0 ${ctx.sys.colors.shadow}, 0 ${14 * cast}px ${30 * cast}px ${alpha(deep(ctx), 0.5)}`;
   // an outline is only read when large, in full contrast and in a face with no seams inside its
   // letters; otherwise its colour fills them
   const rules = ctx.sys.legibility;
-  const outlined = (!minText(ctx) || !seamsIn(f, lines[1] ?? '')) && s * scale >= (rules?.outline_min_px ?? 0) && (!rules?.outline_min_contrast || leastContrast(parseHex(second), ctx.tones) >= rules.outline_min_contrast);
+  const outlined = (!minText(ctx) || !seamsIn(f, lines[last || 1] ?? '')) && s * scale >= (rules?.outline_min_px ?? 0) && (!rules?.outline_min_contrast || leastContrast(parseHex(second), ctx.tones) >= rules.outline_min_contrast);
   const variant = h.variant === 'outline_second' && !outlined ? 'two_tone_stacked' : (h.variant ?? 'two_tone_stacked');
   const lineHeight = f.line_height ?? 0.98;
   /** The band holds its own letters whole, accents and tails; the stack leaves it room (LINE_AIR). */
@@ -411,13 +441,14 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
     const [top, bottom] = [own.up - baseline, own.down + baseline - lineHeight * s].map((over) => Math.ceil(Math.max(0, over + s * 0.06)));
     return `${top}px .12em ${bottom}px`;
   };
+  const plain = (ink: string): React.CSSProperties => ({color: ink, ...(clean && leastContrast(parseHex(ink), [parseHex(ctx.sys.colors.shadow)]) < SHADOW_APART ? {textShadow: 'none'} : {})});
   const lineStyle = (i: number): React.CSSProperties => {
-    if (i === 0) return {color: first};
-    if (variant === 'single_color') return {color: first};
+    if (i === 0 || i < last) return plain(first);
+    if (variant === 'single_color') return plain(first);
     if (variant === 'outline_second') return {color: 'transparent', WebkitTextStroke: `${Math.max(2, s * 0.035)}px ${second}`, textShadow: 'none'};
     if (variant === 'highlight_second')
       return {padding: bandPadding(i),color: color(ctx, ctx.comp.tag?.ink, 'on_accent'), background: second, display: 'inline-block', textShadow: 'none', transform: `rotate(${tiltOf(ctx, measure(f, lines[i] ?? '', s), s * 0.1, 0.5)}deg)`};
-    return {color: second};
+    return plain(second);
   };
   return (
     <div style={{...fontOf(f, s), lineHeight, textShadow: shadow, whiteSpace: 'nowrap'}}>
@@ -553,7 +584,7 @@ const PLAIN_BELOW = 0.6;
 /** What a banner in a narrow column keeps of its side padding. */
 const SLIM = 0.6;
 
-const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; shape?: FlagShape | null; align: string; refBelow?: boolean}> = ({ctx, price, size, maxW, shape, align, refBelow: below}) => {
+const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; shape?: FlagShape | null; align: string; refBelow?: boolean; base?: number}> = ({ctx, price, size, maxW, shape, align, refBelow: below, base = size}) => {
   if (!price.amount) return null; // no catalog price in the data: nothing to draw, nothing lost
   const p = ctx.comp.price ?? {};
   let variant = p.variant ?? 'flag';
@@ -569,7 +600,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   const besideW = price.secondary && !below ? measure(refFace, price.secondary, refSize) + 1.2 * refSize + 30 + 8 : 0;
   const least = minText(ctx) > 0;
   // a second price that leaves the first one no room goes under it
-  const refBelow = below || (least && besideW > 0 && largest(size, size * CODE_BELOW, maxW, (s) => bannerWidth(ctx, 'rect', amountOnly, s, 0.45) + besideW) === null);
+  const refBelow = below || (least && besideW > 0 && largest(size, base * CODE_BELOW, maxW, (s) => bannerWidth(ctx, 'rect', amountOnly, s, 0.45) + besideW) === null);
   const refW = refBelow ? 0 : besideW;
   const symbolEm = (a: number) => partEm(ctx, 0.45, a);
   const room = maxW - (refW ? refW + 30 : 0);
@@ -580,7 +611,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     return largest(size, stackText(ctx), across * 0.9, (a) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0));
   };
   // an amount the circle would draw small takes the plain banner, which has the whole width
-  if (least && variant === 'circle' && (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < size * CIRCLE_SHARE) variant = 'badge';
+  if (least && variant === 'circle' && (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < base * CIRCLE_SHARE) variant = 'badge';
   const sh: FlagShape = shape ?? (variant === 'flag' ? 'pennant' : 'rect');
   /** A plain price has no banner around it: all the width is for its characters. */
   const plainWidth = (s: number): number => {
@@ -595,12 +626,12 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   let slim = false;
   if (least) {
     s = largest(size, stackText(ctx), maxW, at) ?? 0;
-    if (s < size * CODE_BELOW && price.code && p.show_code !== false && variant !== 'circle') {
+    if (s < base * CODE_BELOW && price.code && p.show_code !== false && variant !== 'circle') {
       footer = price.code;
       pieces = amountOnly;
       s = largest(size, stackText(ctx), maxW, at) ?? 0;
     }
-    if (variant === 'plain' && s < size * PLAIN_BELOW) variant = 'badge';
+    if (variant === 'plain' && s < base * PLAIN_BELOW) variant = 'badge';
     if (footer && sh === 'rect' && variant !== 'plain') {
       slim = true;
       s = largest(size, stackText(ctx), maxW, at) ?? 0;
@@ -637,7 +668,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     // the second price sits beside the circle, so the circle gets what it leaves
     let d = Math.min(room, s * (least ? 2.4 : 3.2));
     // a wide face needs a bigger circle before its amount is big enough
-    while (least && d < Math.min(room, s * WIDEST_CIRCLE) && (amountIn(d) ?? 0) < size * CIRCLE_SHARE) d = Math.min(room, s * WIDEST_CIRCLE, d + 6);
+    while (least && d < Math.min(room, s * WIDEST_CIRCLE) && (amountIn(d) ?? 0) < base * CIRCLE_SHARE) d = Math.min(room, s * WIDEST_CIRCLE, d + 6);
     const amountSize = amountIn(d);
     if (amountSize === null) {
       ctx.emit({kind: 'price', drawn: false, amount: price.amount, width: Math.round(d * 0.78)});
@@ -707,6 +738,12 @@ const TIGHT_NOTE = 0.02;
 const TITLE_FIRST = 0.95;
 const TITLE_STEP = 0.92;
 const LEAST_TITLE = 0.6;
+/** How much of its extra size a price gives back at a time (`grow_to`). */
+const GROW_STEP = 0.1;
+/** The share of its box a stack with a grown price fills: the rest is its air. */
+const GROWN_FILL = 0.92;
+/** Air a grown price adds above itself, in shares of what it grew. */
+const GROWN_GAP = 0.25;
 /** Least air between the ink of two texts, px: a hard shadow under the first still clears it. */
 const LINE_AIR = 12;
 /**
@@ -736,15 +773,22 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
   const ref = useRef<HTMLDivElement>(null);
   const unspace = useRef<(() => void) | null>(null);
   const [titleShare, setTitleShare] = useState(1);
+  const [grown, setGrown] = useState(block.items?.some((it) => it.grow_to) ? 1 : 0);
   const [scale, setScale] = useState(1);
   const [handle] = useState(() => delayRender('brand_still text stack fit'));
   const align = block.align ?? 'left';
+  const titleSize = (block.items ?? []).find((it) => it.type === 'headline')?.size || DEFAULT_SIZE.headline;
+  const leastShare = leastTitle(ctx) ? leastTitle(ctx) / titleSize : LEAST_TITLE;
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && scale === 1 && minText(ctx)) {
       unspace.current?.();
       unspace.current = spaceLines(el);
-      if (el.scrollHeight * TITLE_FIRST > boxPx.h && titleShare > LEAST_TITLE && el.querySelector('[data-line]')) {
+      if (grown > 0 && el.scrollHeight > boxPx.h * GROWN_FILL) {
+        setGrown(Math.max(0, grown - GROW_STEP));
+        return;
+      }
+      if (el.scrollHeight * TITLE_FIRST > boxPx.h && titleShare > leastShare && el.querySelector('[data-line]')) {
         setTitleShare(titleShare * TITLE_STEP);
         return;
       }
@@ -755,15 +799,17 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       return;
     }
     continueRender(handle);
-  }, [scale, titleShare, boxPx.h, handle, ctx.emit]);
+  }, [scale, titleShare, grown, boxPx.h, handle, ctx.emit]);
   const maxW = boxPx.w;
   const nodes = (block.items ?? []).map((it, i) => {
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
     if (raw === undefined || raw === null || raw === '') return null;
     const other = it.size_with ? get(ctx.content, it.size_with.slot) : undefined;
     const asked = it.size_with && other ? it.size_with.size : it.size && it.size > 0 ? it.size : DEFAULT_SIZE[it.type];
-    const size = it.type === 'headline' || it.type === 'flag' ? asked * titleShare : asked;
-    const gap = i === 0 ? 0 : it.space_before !== undefined && it.space_before >= 0 ? it.space_before : DEFAULT_GAP[it.type];
+    const extra = it.grow_to ? Math.max(0, it.grow_to - asked) * grown : 0;
+    const size = it.type === 'headline' ? Math.max(asked * titleShare, leastTitle(ctx)) : it.type === 'flag' ? asked * (leastTitle(ctx) ? Math.max(titleShare, LEAST_TITLE) : titleShare) : asked + extra;
+    const own = it.space_before !== undefined && it.space_before >= 0 ? it.space_before : DEFAULT_GAP[it.type];
+    const gap = i === 0 ? 0 : own + extra * GROWN_GAP;
     let node: React.ReactNode = null;
     if (it.type === 'tag') node = <Tag ctx={ctx} text={str(raw)} size={size} maxW={maxW} />;
     else if (it.type === 'headline') node = <Headline ctx={ctx} text={str(raw)} size={size} maxW={maxW} scale={scale} />;
@@ -799,7 +845,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const refPath = it.slot && /(^|\.)price$/.test(it.slot) ? it.slot.replace(/price$/, 'price_ref') : null;
       const second = refPath ? get(ctx.content, refPath) : undefined;
       if (typeof second === 'string' && second.trim() !== '') pr.secondary = second.trim();
-      node = <PriceItem ctx={ctx} price={pr} size={size} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} />;
+      node = <PriceItem ctx={ctx} price={pr} size={size} base={asked} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} />;
     } else if (it.type === 'flag') {
       const pieces = piecesOf(str(raw));
       const sh = it.shape ?? 'double';
@@ -1393,6 +1439,25 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
 /** Blocks that draw media, and the slot they read when the recipe names none. */
 const MEDIA_SLOT: Record<string, string> = {photo: 'photo', logo: 'brand.logo', product: 'product', info_list: 'payments'};
 
+/** Letters of a price and its second one that share a line in every typeface. */
+const ONE_LINE_PRICES = 22;
+
+/** The recipe with the room of a price or a description that the piece does not have given to the rest. */
+const placed = (blocks: Block[], content: Content): Block[] => {
+  const items = blocks.flatMap((b) => b.items ?? []);
+  const says = (type: string) => items.some((it) => {
+    const said = it.type === type && get(content, it.slot);
+    return Boolean(said && typeof said === 'object' ? (said as Price).amount : said);
+  });
+  const [price, text] = [says('price'), says('body')];
+  const amounts = (it: StackItem) => [(get(content, it.slot) as Price | undefined)?.amount, get(content, `${it.slot}_ref`)].map((v) => String(v ?? '').trim());
+  // two long prices take two lines: they keep the room of the description
+  const long = items.some((it) => it.type === 'price' && amounts(it)[1] !== '' && amounts(it).join('').length > ONE_LINE_PRICES);
+  if (price && (text || long)) return blocks;
+  const key = price ? 'no_text_box' : text ? 'no_price_box' : 'alone_box';
+  return blocks.map((b) => (b[key] ? {...b, box: b[key]} : b));
+};
+
 const roleHex = (system: BrandVisualSystem, ref: ColorRef): string => (ref.startsWith('#') ? ref : ((system.colors as Record<string, string | null | undefined>)[ref] ?? '#000000')).slice(0, 7);
 
 /** The colour behind each payment logo, from the style's own palette before plain white or black. */
@@ -1511,14 +1576,15 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     return () => clearTimeout(timer);
   }, [faces, imagesReady, handle, imagesHandle, system, recipe]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
-  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, silhouettes, blocks: rec.blocks};
+  const blocks = placed(rec.blocks, content);
+  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, silhouettes, blocks};
   const logo = str(get(content, 'brand.logo'));
   if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(aspects[asset(logo)]);
   const bg = rec.background ?? system.background;
   return (
     <AbsoluteFill ref={stage} style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>
       <BackgroundLayers ctx={ctx} bg={bg} />
-      {rec.blocks.map((b, i) => (
+      {blocks.map((b, i) => (
         <BlockView key={i} ctx={ctx} block={b} index={i + 1} />
       ))}
     </AbsoluteFill>
