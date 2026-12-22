@@ -765,10 +765,13 @@ class ContentRepository(Protocol):
         self, *, tenant_id: UUID, draft_id: UUID, pipeline_version: str | None = None
     ) -> int: ...
 
-    def restore_shown_brief(self, *, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
-        """m-25388633: after `revision` kept the previous version, give the draft back the
-        brief of the version it shows. False (nothing written) when the draft moved past
-        `revision` or that revision did come out. Optional: read through `getattr`."""
+    def restore_brief(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID
+    ) -> bool:
+        """m-25388633: after `revision` kept the previous version, give the draft back
+        `brief_id`, the brief it had just before. False (nothing written) when the draft
+        moved past `revision`, that revision did come out or the brief is not this
+        business's. Optional: read through `getattr`."""
         ...
 
     def update_post(
@@ -1551,6 +1554,8 @@ class PostgresContentRepository:
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part carries a copy of its parent's text — not another one
                     orm_top_level_piece(orm.ContentDraft),
+                    # m-25388633: a text copied from another variant is not another one
+                    orm.CopyVariant.fidelity["inherited_from"].astext.is_(None),
                 )
                 .order_by(orm.CopyVariant.created_at.desc())
                 .limit(limit)
@@ -1871,7 +1876,9 @@ class PostgresContentRepository:
                 draft.pipeline_version = pipeline_version
             return draft.revision
 
-    def restore_shown_brief(self, *, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+    def restore_brief(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID
+    ) -> bool:
         with tenant_session(tenant_id) as session:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
             if (
@@ -1882,9 +1889,12 @@ class PostgresContentRepository:
             ):
                 return False
             shown = session.get(orm.PieceVersion, draft.active_version_id)
-            if shown is None or shown.revision == revision or shown.brief_id is None:
+            if shown is None or shown.revision == revision:
                 return False
-            draft.brief_id = shown.brief_id
+            previous = session.get(orm.ContentBrief, brief_id)  # RLS: this business's
+            if previous is None or previous.brand_id != draft.brand_id:
+                return False
+            draft.brief_id = brief_id
             return True
 
     def update_post(
@@ -5082,10 +5092,7 @@ class ContentService:
         note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
         # m-25388633: a trim, rearrangement or placed block that did not come out is undone
         # in the same transaction, so asking it again builds it again
-        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
-        mark = None if brief is None else brief.media.owner_rebuild
-        if mark is not None and not (mark.restore_on_failure and mark.revision == draft.revision):
-            mark = None
+        mark = self._rebuild_to_undo(tenant_id, draft)
         unit: Any = nullcontext()
         if mark is not None and isinstance(self._repo, PostgresContentRepository):
             unit = tenant_unit_of_work(tenant_id)
@@ -5107,11 +5114,36 @@ class ContentService:
                 self._undo_owner_rebuild(tenant_id, draft, mark)
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
 
+    def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
+        """The owner's change to undo when this revision of a made Clip did not come out.
+        Read before the closing transaction: a brief that cannot be read is logged and
+        the failure closes without undoing anything, never leaving the Clip `drafting`."""
+        if draft.parent_draft_id is not None or draft.try_key is not None:
+            return None
+        try:
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        except Exception:
+            logger.exception("draft %s: brief unreadable, nothing is undone", draft.id)
+            return None
+        if brief is None or brief.kind is not ContentKind.CLIP:
+            return None
+        mark = brief.media.owner_rebuild
+        if mark is None or not mark.restore_on_failure or mark.revision != draft.revision:
+            return None
+        return mark
+
     def _undo_owner_rebuild(self, tenant_id: UUID, draft: DraftRecord, mark: OwnerRebuild) -> None:
-        """The brief and the parts' kept intervals back to those of the version shown."""
-        restore = getattr(self._repo, "restore_shown_brief", None)
-        if restore is None or not restore(
-            tenant_id=tenant_id, draft_id=draft.id, revision=draft.revision
+        """The brief and the parts' kept intervals back to those just before the change."""
+        restore = getattr(self._repo, "restore_brief", None)
+        if (
+            restore is None
+            or mark.previous_brief_id is None
+            or not restore(
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                revision=draft.revision,
+                brief_id=mark.previous_brief_id,
+            )
         ):
             return
         if not mark.trims:

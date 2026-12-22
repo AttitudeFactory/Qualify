@@ -232,7 +232,10 @@ TRIM_UNKNOWN_LENGTH_TEXT = (
     "No pudimos saber cuánto dura esta parte, así que no se puede recortar. "
     "Si la rehaces con «Rehacer esta parte» (usa 1 vista previa), luego podrás recortarla."
 )
-TRIM_REPEATED_TEXT = "Una parte venía repetida en el recorte. Vuelve a intentarlo."
+TRIM_REPEATED_TEXT = (
+    "No pudimos guardar el recorte porque una parte aparece dos veces. "
+    "Actualiza la página y vuelve a intentarlo."
+)
 TRIM_SPLIT_TEXT = (
     "Esta parte está repartida en varios tramos de tu video, así que no se puede recortar. "
     "Quita los tramos que sobran y vuelve a intentarlo."

@@ -2848,7 +2848,7 @@ class ClipAvatarService:
         thread of the screen's process.
 
         m-25388633: the new version keeps the text shown, and one that does not come out
-        gives back the brief and the parts' intervals (`trims`) of the version shown."""
+        gives back the brief and the parts' intervals (`trims`) there were just before."""
         _refuse_without_queue()
         from qualify_api.creative.fsm import (  # noqa: PLC0415
             GENERATED,
@@ -2863,7 +2863,13 @@ class ClipAvatarService:
         )
 
         content, repo = self._content, self._content.repository
-        brief = with_owner_rebuild(brief, clip.revision + 1, restore_on_failure=True, trims=trims)
+        brief = with_owner_rebuild(
+            brief,
+            clip.revision + 1,
+            restore_on_failure=True,
+            previous_brief_id=clip.brief_id,
+            trims=trims,
+        )
         status = clip.status
         if status == GENERATED:
             status = apply_transition(status, DraftTrigger.REJECT)
@@ -2948,11 +2954,17 @@ def with_owner_rebuild(
     revision: int,
     *,
     restore_on_failure: bool = False,
+    previous_brief_id: UUID | None = None,
     trims: tuple[TrimBefore, ...] = (),
 ) -> ContentBrief:
     """m-25388633: `brief` marked so that `revision` of its made Clip keeps the text of
     the version shown (`OwnerRebuild`). Pure."""
-    mark = OwnerRebuild(revision=revision, restore_on_failure=restore_on_failure, trims=trims)
+    mark = OwnerRebuild(
+        revision=revision,
+        restore_on_failure=restore_on_failure,
+        previous_brief_id=previous_brief_id,
+        trims=trims,
+    )
     return brief.model_copy(
         update={"media": brief.media.model_copy(update={"owner_rebuild": mark})}
     )

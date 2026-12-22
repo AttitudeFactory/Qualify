@@ -20,7 +20,13 @@ from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.media import MediaOutcome, MediaWrite
 from qualify_api.creative.service import FailureReason
 
-from .test_clip_ai_part_actions import _actions, _made_again, _Snapshot
+from .test_clip_ai_part_actions import (
+    _actions,
+    _edit_analysis,
+    _edit_clip,
+    _made_again,
+    _Snapshot,
+)
 from .test_clip_ai_part_add import _add
 from .test_clip_ai_parts import (
     World,
@@ -78,27 +84,27 @@ class _Producer:
 
 
 def _keep_shown_briefs(world: World) -> None:
-    """The memory repository has no versions: the brief of the version shown is the one of
-    the last run that came out, and `restore_shown_brief` gives it back."""
+    """The memory repository has no versions: `restore_brief` as Postgres checks it, the
+    version shown being the last run that came out."""
     repo = world.repo
-    shown: dict[UUID, tuple[int, UUID]] = {}
+    shown: dict[UUID, int] = {}
     real = repo.finish_generation
 
     def finish(**kwargs: Any) -> None:
         real(**kwargs)
         draft = repo.drafts[kwargs["draft_id"]]
         if kwargs.get("variants") and kwargs["new_status"] == GENERATED:
-            shown[draft.id] = (draft.revision, draft.brief_id)
+            shown[draft.id] = draft.revision
 
-    def restore(*, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+    def restore(*, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID) -> bool:
         draft = repo.drafts[draft_id]
-        if draft.revision != revision or draft_id not in shown or shown[draft_id][0] == revision:
+        if draft.revision != revision or shown.get(draft_id, revision) == revision:
             return False
-        repo.drafts[draft_id] = replace(draft, brief_id=shown[draft_id][1])
+        repo.drafts[draft_id] = replace(draft, brief_id=brief_id)
         return True
 
     repo.finish_generation = finish  # type: ignore[method-assign]
-    repo.restore_shown_brief = restore  # type: ignore[attr-defined]
+    repo.restore_brief = restore  # type: ignore[attr-defined]
 
 
 def _restore_part_trim(world: World) -> None:
@@ -311,7 +317,7 @@ def test_a_version_that_does_not_come_out_can_be_asked_again(change: Any) -> Non
     change(world, made)
     _run(world, made.clip_id)
     assert world.repo.drafts[made.clip_id].status == GENERATED
-    # the brief of the version shown (the owner's text edit did not change it)
+    # the brief there was just before the change
     assert world.repo.drafts[made.clip_id].brief_id == brief_id
     assert _brief_of(world, made.clip_id) == shown
     assert world.store.videos == videos
@@ -328,9 +334,12 @@ def test_a_placed_block_is_marked_to_keep_the_text_and_to_be_undone(queue_on: No
     service, _, repo, store, _, clip_id = _wired(env=PRESENTER_ON)
     block, _ = _made_block(service, repo, store, clip_id)
     revision = repo.drafts[clip_id].revision
+    brief_id = repo.drafts[clip_id].brief_id
     service.place_block(tenant_id=TENANT_ID, user_id=USER_ID, clip_id=clip_id, block_id=block, at=0)
     mark = repo.briefs[repo.drafts[clip_id].brief_id].media.owner_rebuild
-    assert mark == OwnerRebuild(revision=revision + 1, restore_on_failure=True)
+    assert mark == OwnerRebuild(
+        revision=revision + 1, restore_on_failure=True, previous_brief_id=brief_id
+    )
 
 
 def test_without_a_text_to_keep_one_is_written() -> None:
@@ -354,3 +363,130 @@ def test_a_brief_without_the_mark_dumps_as_before() -> None:
     assert "owner_rebuild" not in MediaInputs().model_dump()
     stored = ca.with_owner_rebuild(_clip(), 3).media.model_dump(mode="json")
     assert MediaInputs.model_validate(stored).owner_rebuild == OwnerRebuild(revision=3)
+
+
+def _fail_assembly(world: World, producer: _Producer, clip_id: UUID) -> None:
+    producer.fails = True
+    _run(world, clip_id)
+    producer.fails = False
+    assert world.repo.drafts[clip_id].status == GENERATED
+
+
+@pytest.mark.parametrize(
+    "second",
+    [lambda world, made: _trim(world, made, (0, 0.0, 2.0)), _rearrange],
+    ids=["trim", "rearrange"],
+)
+def test_a_paid_part_stays_after_a_later_change_that_does_not_come_out(second: Any) -> None:
+    world, producer, made = _made_edited()
+    _add_one(world, made)
+    _fail_assembly(world, producer, made.clip_id)
+    after_add = _brief_of(world, made.clip_id)
+    assert len(after_add.media.segments) == 5
+    second(world, made)
+    _fail_assembly(world, producer, made.clip_id)
+    assert _brief_of(world, made.clip_id) == after_add
+
+
+def test_a_trim_after_a_redo_that_did_not_come_out_can_be_asked_again() -> None:
+    world, producer, made = _made_edited()
+    _redo(world, made)
+    _fail_assembly(world, producer, made.clip_id)
+    before = _brief_of(world, made.clip_id)
+    _trim(world, made, (0, 0.0, 2.0))
+    _fail_assembly(world, producer, made.clip_id)
+    assert _brief_of(world, made.clip_id) == before
+    revision = world.repo.drafts[made.clip_id].revision
+    _trim(world, made, (0, 0.0, 2.0))  # not `part_not_in_video`, nor «no change»
+    assert world.repo.drafts[made.clip_id].revision == revision + 1
+    _assert_text_kept(world, made.clip_id, _calls(world))
+
+
+def test_another_mode_keeps_the_text_and_its_part_never_undoes_the_clips_trim() -> None:
+    world = _world()
+    world.content._media = _Producer()  # noqa: SLF001
+    _keep_shown_briefs(world)
+    _restore_part_trim(world)
+    made = _create(world, _edit_clip(_edit_analysis()))
+    for part_id in made.part_ids:
+        _made(world, part_id, 4.0, made_seconds=4.0)
+    _run(world, made.clip_id)
+    (variant,) = world.repo.variants_for(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    world.repo.set_edited_copy(
+        tenant_id=TENANT_ID,
+        variant_id=variant.id,
+        edited_copy={**variant.copy, "caption": EDITED},
+    )
+    _trim(world, made, (1, 0.0, 2.0))
+    _run(world, made.clip_id)
+    trimmed = dict(world.store.videos[made.part_ids[1]].params["part"])
+    calls = _calls(world)
+    other = made.part_ids[0]
+    _actions(world).change_part_mode(
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        clip_id=made.clip_id,
+        part_id=other,
+        mode="reference",
+    )
+    assert _brief_of(world, other).media.owner_rebuild is None
+    # even a part whose brief carried a mark would undo nothing
+    child = world.repo.drafts[other]
+    stored = world.repo.briefs[child.brief_id]
+    world.repo.briefs[child.brief_id] = ca.with_owner_rebuild(
+        stored, child.revision, restore_on_failure=True, previous_brief_id=child.brief_id
+    )
+    assert world.content._rebuild_to_undo(TENANT_ID, child) is None  # noqa: SLF001
+    world.repo.briefs[child.brief_id] = stored
+    assert world.store.videos[made.part_ids[1]].params["part"] == trimmed
+    _made_again(world, other, 4.0)
+    _assert_text_kept(world, made.clip_id, calls)
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["comes-out", "fails"])
+def test_a_placed_block_keeps_the_text_or_is_taken_back(fails: bool) -> None:
+    world, producer, made = _made_edited()
+    service = ca.ClipAvatarService(
+        world.content,
+        store=world.service.avatar_store,  # type: ignore[attr-defined]
+        env=PRESENTER_ON,
+        brand_avatar_key=lambda tenant, brand: f"t/{tenant}/brand/{brand}/avatar/a.jpg",
+    )
+    block, key = _made_block(
+        service,
+        world.repo,
+        world.service.avatar_store,  # type: ignore[attr-defined]
+        made.clip_id,
+    )
+    before = _brief_of(world, made.clip_id)
+    calls = _calls(world)
+
+    def place() -> None:
+        service.place_block(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=made.clip_id, block_id=block, at=0
+        )
+
+    place()
+    if fails:
+        _fail_assembly(world, producer, made.clip_id)
+        assert _brief_of(world, made.clip_id) == before
+        place()  # not `already_placed`
+    _assert_text_kept(world, made.clip_id, calls)
+    assert _brief_of(world, made.clip_id).media.segments[0].key == key
+
+
+def test_an_unreadable_brief_still_closes_the_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, _, made = _made_edited()
+    _trim(world, made, (0, 0.0, 2.0))
+
+    def unreadable(**_: Any) -> None:
+        raise ValueError("unreadable")
+
+    monkeypatch.setattr(world.repo, "get_brief", unreadable)
+    world.content._keep_previous_version(  # noqa: SLF001
+        tenant_id=TENANT_ID,
+        draft=world.repo.drafts[made.clip_id],
+        usage=[],
+        spent=Decimal(0),
+    )
+    assert world.repo.drafts[made.clip_id].status == GENERATED

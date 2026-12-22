@@ -1967,8 +1967,10 @@ class OwnerRebuild(BaseModel):
 
     revision: int = Field(ge=1)
     #: A trim, a rearrangement or a placed block: if the new version does not come out, the
-    #: brief (and `trims`) go back to those of the version shown.
+    #: brief and the intervals go back to what there was just before the change
+    #: (`previous_brief_id`, `trims`).
     restore_on_failure: bool = False
+    previous_brief_id: UUID | None = None
     trims: tuple[TrimBefore, ...] = ()
 
 
