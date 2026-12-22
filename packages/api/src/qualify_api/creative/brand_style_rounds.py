@@ -18,7 +18,9 @@ stored as `ai_proposal` versions; none is ever activated here: the owner chooses
   so it never blocks the brand.
 - **What counts** (F6): the rounds that showed something. `FREE_ROUNDS` in all, and no round
   takes a creation: the fourth is refused. `MAX_PAID_ROUNDS` stops a brand whose rounds are paid
-  and give nothing.
+  and give nothing. **It is also the money cap of every brand**, with or without a row in
+  `creative_engine_config`: five paid rounds of US$0.50 at most, US$2.50 in its whole life. The
+  brand's monthly cap, where there is one, is asked too before paying.
 
 Another round never touches the versions already stored nor the owner's favourites.
 """
@@ -332,12 +334,12 @@ def has_active_style(tenant_id: UUID, brand_id: UUID) -> bool:
     return active_style(tenant_id=tenant_id, brand_id=brand_id) is not None
 
 
-def _book_lost(one: StyleRound) -> None:
-    from qualify_api.creative.brand_style_round_ai import PostgresRoundLedger  # noqa: PLC0415
-
-    PostgresRoundLedger().record(
-        one, cost_usd=one.quoted_usd, occurred_at=datetime.now(UTC), answer=None
+def _book_dead(one: StyleRound) -> None:
+    from qualify_api.creative.brand_style_round_ai import (  # noqa: PLC0415
+        production_round_executor,
     )
+
+    production_round_executor().charge_if_paid(one)
 
 
 class BrandStyleRounds:
@@ -348,7 +350,7 @@ class BrandStyleRounds:
         read_material: samples.MaterialReader = samples.read_material,
         enabled: Callable[[UUID], bool] = brand_style_enabled,
         has_style: Callable[[UUID, UUID], bool] = has_active_style,
-        book_lost: Callable[[StyleRound], None] = _book_lost,
+        book_dead: Callable[[StyleRound], None] = _book_dead,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], UUID] = uuid4,
     ) -> None:
@@ -356,7 +358,7 @@ class BrandStyleRounds:
         self._read = read_material
         self._enabled = enabled
         self._has_style = has_style
-        self._book_lost = book_lost
+        self._book_dead = book_dead
         self._clock = clock
         self._new_id = id_factory
 
@@ -446,17 +448,19 @@ class BrandStyleRounds:
 
     def _release_dead(self, tenant_id: UUID, brand_id: UUID) -> None:
         """Closes the open rounds nobody will work on any more: with what they have, or as
-        failed. One that was paid and has no cost yet is booked with its quote. Every step may
-        be repeated."""
+        failed. One that was paid and nobody booked is booked first, from its stored answer if
+        there is one. An error here never reaches the screen: that round stays open, and the next
+        reading or request tries again. Every step may be repeated."""
         for one in self._repo.dead(tenant_id, brand_id):
-            if one.paid and not one.cost_usd:
-                self._book_lost(one)
-                self._repo.note_paid(
-                    tenant_id, one.id, cost_usd=one.quoted_usd, raw_response_key=None
-                )
-            reason = None if one.accepted else UNCERTAIN if one.paid else NOT_STARTED
-            status = READY if one.accepted else FAILED
-            self._repo.settle(tenant_id, one.id, status=status, reason=reason, at=self._clock())
+            try:
+                if one.paid and not one.cost_usd:
+                    self._book_dead(one)
+                reason = None if one.accepted else UNCERTAIN if one.paid else NOT_STARTED
+                status = READY if one.accepted else FAILED
+                self._repo.settle(tenant_id, one.id, status=status, reason=reason, at=self._clock())
+            except Exception:  # noqa: BLE001 — R2, the database: tried again (docstring)
+                logger.exception("brand_style_rounds.not_released round=%s", one.id)
+                continue
             logger.warning("brand_style_rounds.released round=%s status=%s", one.id, status)
 
     def _open(

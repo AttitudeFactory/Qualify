@@ -471,20 +471,28 @@ producción.
 - **Antes de pagar** se abren el logo, las fotos y los recortes que se van a dibujar. Si falta uno, la
   ronda termina ahí, sin costo.
 - **Un trabajo cancelado o muerto** no deja la marca bloqueada: la siguiente lectura o petición cierra
-  su ronda, con lo que ya tenga guardado.
+  su ronda, con lo que ya tenga guardado. Si la respuesta de Claude quedó en R2, se conserva y se anota
+  lo que costó de verdad; si no, la cotización. Un error al anotar no rompe la pantalla: la ronda sigue
+  abierta y se intenta en la lectura siguiente.
 - **Cola.** Las rondas automáticas van en el carril más bajo (`nightly`): lo que pide un dueño se toma
-  antes. Las que ya empezaron ocupan sus cupos hasta terminar (hasta 7 de 10 si nadie esperaba).
+  antes. Corre **una a la vez por cuenta**, sumando todas sus marcas, y **dos en toda la cola**. No
+  gastan los dos cupos de la cuenta ni los siete comunes: lo que pide un dueño no espera por ellas.
+- **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
+  **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
+  hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
 - **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
   está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
   haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
-  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión con Haiku
-  de m-25042550 (`style_check`), una llamada por candidata. Solo prueba una afirmación lo que el dueño
-  guardó, nunca un texto de Claude. Si encuentra algo que el dueño no dijo, o no contesta, la candidata
-  no se muestra; tampoco si nuestras reglas ven una afirmación y la revisión no la menciona. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de
-  los US$0,50 y se anota antes de pedirla, así que nunca se pide dos veces.
+  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
+  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo marca qué afirma cada
+  texto y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
+  tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
+  afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
+  las ofertas. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
+  antes de pedirla, así que nunca se pide dos veces.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.

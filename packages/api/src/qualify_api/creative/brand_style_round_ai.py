@@ -91,7 +91,6 @@ from qualify_api.claude_tools import (
     ledger_sink,
     messages_create,
     request_bytes,
-    tool_uses,
     worst_turn_usd,
 )
 from qualify_api.creative import brand_style
@@ -118,8 +117,9 @@ from qualify_api.creative.brand_style_texts import claims_something, name_proble
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    CHECK_TOOL,
-    unsupported,
+    TextVerdict,
+    check_texts,
+    seen_by_rules,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
 from qualify_api.creative.logo_palette import extract_palette
@@ -399,30 +399,6 @@ def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version
 NAME_SLOT: Final = "nombre"
 
 
-class _Heard:
-    """A client that remembers the last answer: `unsupported` does not say whether a text it
-    accepts had its claims proven or had none listed."""
-
-    def __init__(self, client: Any) -> None:
-        self._client = client
-        self._answer: Any = None
-
-    @property
-    def messages(self) -> _Heard:
-        return self
-
-    def create(self, **kwargs: Any) -> Any:
-        self._answer = self._client.messages.create(**kwargs)
-        return self._answer
-
-    def claims(self, slot: str) -> bool:
-        """Whether the check listed any claim of this text."""
-        for use in tool_uses(self._answer):
-            if use.name == CHECK_TOOL and isinstance(use.input, Mapping):
-                return bool(use.input.get(slot))
-        return False
-
-
 def candidate_words(raw: Mapping[str, Any]) -> dict[str, str]:
     """What the owner or a customer reads of a candidate that the model wrote."""
     tone = raw["tone"]
@@ -444,6 +420,22 @@ def known_facts(inputs: StyleInputs) -> dict[str, Any]:
     }
 
 
+def _unproven(slot: str, text: str, verdict: TextVerdict, names: list[str]) -> list[str]:
+    """Why a text is not shown; empty: everything it states is in the owner's data.
+
+    `product_claims` sees facts the rules of the check do not («recién hecho»): a reading that
+    listed nothing there verifies nothing. Of a style's name, which no piece draws, our own rules
+    only count for offers: «Domingo azul» is not a promise."""
+    if slot == NAME_SLOT and not claims_something(text, name=True):
+        ours = seen_by_rules(text, names)
+        unproven = [c.text for c in verdict.claims if c.datum is None and c.text not in ours]
+        return [f"«{claim}» is not in the data" for claim in unproven]
+    why = list(verdict.why)
+    if not verdict.claims and claims_something(text, name=slot == NAME_SLOT):
+        why.append(f"«{text}» was not verified")
+    return why
+
+
 def check_words(
     raw: Mapping[str, Any],
     one: StyleRound,
@@ -452,50 +444,38 @@ def check_words(
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
     """The verdict on a candidate's words, as it is stored: `claims` by text, or None with the
-    `error` when there was no complete answer. Never raises.
-
-    A text where our own rules see a claim needs the check to have seen one too: an empty list
-    for it verifies nothing, so it counts as unproven."""
-    words = candidate_words(raw)
-    seen = [slot for slot, text in words.items() if claims_something(text, name=slot == NAME_SLOT)]
+    `error` when there was no complete answer. Never raises."""
+    words, facts = candidate_words(raw), known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     for wait in (*CHECK_WAITS, None):
-        heard = _Heard(client)
-        meter, spending = Meter(CHECK_MODEL), DollarMeter(CHECK_CAP_USD)
-        claims: dict[str, list[str]] | None = None
-        error, free = None, False
-        try:
-            claims = unsupported(
-                words,
-                known_facts(one.inputs),
-                client=heard,
-                attribution=attribution,
-                budget=spending,
-                meter=meter,
-            )
-            for slot in seen:
-                if not heard.claims(slot):
-                    claims.setdefault(slot, []).append(f"«{words[slot]}» was not verified")
-        except Exception as exc:  # noqa: BLE001 — whatever it was, the words were not checked
-            claims = None
-            error, free = (
-                f"{type(exc).__name__} {_status_of(exc) or ''}".strip(),
-                _nothing_created(exc),
-            )
-            if wait is not None and _is_busy(exc):
-                sleep(wait)
-                continue
-        return {
-            "claims": claims,
-            "error": error,
-            "answered": meter.turns > 0,
-            "cost_usd": str(Decimal(0) if free else spending.spent_usd),
-            "input_tokens": meter.input_tokens,
-            "output_tokens": meter.output_tokens,
-            "model": meter.revision or CHECK_MODEL.model_id,
-            "prompt_version": CHECK_PROMPT_VERSION,
-        }
-    raise AssertionError("unreachable")
+        meter = Meter(CHECK_MODEL)
+        result = check_texts(
+            words,
+            facts,
+            client=client,
+            attribution=attribution,
+            budget=DollarMeter(CHECK_CAP_USD),
+            meter=meter,
+        )
+        if wait is None or result.error is None or not _is_busy(result.error):
+            break
+        sleep(wait)
+    error, claims = result.error, None
+    if error is None:
+        names = [facts["negocio"], *facts["productos"]]
+        found = {slot: _unproven(slot, words[slot], v, names) for slot, v in result.texts.items()}
+        claims = {slot: why for slot, why in found.items() if why}
+    free = error is not None and _nothing_created(error)
+    return {
+        "claims": claims,
+        "error": f"{type(error).__name__} {_status_of(error) or ''}".strip() if error else None,
+        "answered": meter.turns > 0,
+        "cost_usd": str(Decimal(0) if free else result.cost_usd),
+        "input_tokens": meter.input_tokens,
+        "output_tokens": meter.output_tokens,
+        "model": meter.revision or CHECK_MODEL.model_id,
+        "prompt_version": CHECK_PROMPT_VERSION,
+    }
 
 
 #: The verdict of a check that was started and left nothing behind.
@@ -663,10 +643,12 @@ class BrandStyleRoundExecutor:
             self._fail(one, rounds.RENDER_DOWN)
             raise ValueError(rounds.RENDER_DOWN)
         client = self._claude_client(self._claude_key())
+        started = self._clock()
         if not self._repo.start_request(
-            one.tenant_id, one.id, at=self._clock(), quoted_usd=call.quote_usd
+            one.tenant_id, one.id, at=started, quoted_usd=call.quote_usd
         ):
             return self._resume(self._repo.get(one.tenant_id, one.id) or one)
+        one = replace(one, vendor_request_started_at=started, quoted_usd=call.quote_usd)
         try:
             response = messages_create(
                 client,
@@ -679,14 +661,14 @@ class BrandStyleRoundExecutor:
                 messages=call.messages,
             )
         except Exception as exc:
-            self._call_failed(one, call.quote_usd, exc)
+            self._call_failed(one, exc)
             raise
         answer = {**kept_answer(response), "library_version": library}
         self._keep(one, answer)
         self._charge_or_retry(one, answer)
         return self._task_id(one)
 
-    def _call_failed(self, one: StyleRound, quoted: Decimal, exc: Exception) -> None:
+    def _call_failed(self, one: StyleRound, exc: Exception) -> None:
         created_nothing = _nothing_created(exc)
         logger.warning(
             "brand_style_round_ai.call_failed round=%s error=%s status=%s billed=%s",
@@ -696,7 +678,7 @@ class BrandStyleRoundExecutor:
             not created_nothing,
         )
         if not created_nothing:
-            self._lost(replace(one, quoted_usd=quoted))
+            self._lost(one)
             return
         self._repo.clear_request(one.tenant_id, one.id)
         if _is_busy(exc) and self._may_wait(one):
@@ -873,7 +855,7 @@ class BrandStyleRoundExecutor:
         if one is None:
             return  # settled meanwhile: nothing to do
         if status != SUCCEEDED or vendor_task_id is None:
-            self._charge_if_paid(one)
+            self.charge_if_paid(one)
             self._fail(one, rounds.UNCERTAIN if one.paid else rounds.NOT_STARTED)
             return
         self._settle(one)
@@ -882,11 +864,13 @@ class BrandStyleRoundExecutor:
         """The runner ran out of finish attempts: the round never stays open."""
         one = self._open_round(job)
         if one is not None:
-            self._charge_if_paid(one)
+            self.charge_if_paid(one)
             self._settle(one)
 
-    def _charge_if_paid(self, one: StyleRound) -> None:
-        """A round never ends with a call that nobody booked."""
+    def charge_if_paid(self, one: StyleRound) -> None:
+        """A round never ends with a call that nobody booked: its real cost if the answer was
+        stored, its quote if not. Raises when the answer cannot be looked for or the cost cannot be
+        written, and the round stays open."""
         if one.paid and not one.cost_usd:
             answer = self._answer(one)
             self._charge(one, answer, kept=answer is not None)
@@ -1078,6 +1062,7 @@ class PostgresRoundLedger:
                 cost_usd=cost_usd,
                 prompt_version=one.prompt_version,
                 key=f"brand-style-round:{one.id}",
+                since=one.vendor_request_started_at,
             )
         elif answer.get("id"):
             usage = answer["usage"]
@@ -1113,12 +1098,13 @@ class PostgresRoundLedger:
 
         from qualify_api.creative import models as orm  # noqa: PLC0415
 
-        cost = Decimal(check["cost_usd"]).quantize(Decimal("0.000001"))
+        cost, held_at = Decimal(check["cost_usd"]).quantize(Decimal("0.000001")), None
         with tenant_session(one.tenant_id) as session:
             event = session.get(
                 orm.CreativeUsageEvent, check_event_id(one.id, n), with_for_update=True
             )
             if event is not None:
+                held_at = event.occurred_at
                 self._spend(session, one, cost - Decimal(event.cost_usd))
                 event.cost_usd = cost
                 event.input_tokens = check.get("input_tokens", 0)
@@ -1131,6 +1117,7 @@ class PostgresRoundLedger:
                 cost_usd=cost,
                 prompt_version=CHECK_PROMPT_VERSION,
                 key=f"brand-style-check:{one.id}:{n}",
+                since=held_at,
             )
 
     @staticmethod
@@ -1142,9 +1129,28 @@ class PostgresRoundLedger:
         cost_usd: Decimal,
         prompt_version: str,
         key: str,
+        since: datetime | None,
     ) -> None:
-        from qualify_api.consumption import record_now  # noqa: PLC0415
+        """The quote of a call whose answer was lost, unless the interceptor booked the answer
+        before the worker died. The brand has one round open and its calls go one by one, so an
+        answered call of this feature `since` this one started is this one."""
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import select  # noqa: PLC0415
 
+        from qualify_api.consumption import record_now  # noqa: PLC0415
+        from qualify_api.consumption.models import ConsumptionLedger  # noqa: PLC0415
+
+        if since is not None:
+            answered = (
+                select(ConsumptionLedger.id)
+                .where(ConsumptionLedger.brand_id == one.brand_id)
+                .where(ConsumptionLedger.operation == feature)
+                .where(ConsumptionLedger.created_at >= since)
+                .where(ConsumptionLedger.idempotency_key.startswith(f"{ANTHROPIC}:"))
+            )
+            with tenant_session(one.tenant_id) as session:
+                if session.scalar(answered.limit(1)) is not None:
+                    return
         record_now(
             tenant_id=one.tenant_id,
             brand_id=one.brand_id,

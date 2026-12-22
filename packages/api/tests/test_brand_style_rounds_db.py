@@ -6,6 +6,7 @@ stubs of the offline tests."""
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -14,12 +15,14 @@ from uuid import UUID, uuid4
 import pytest
 from packages.api.tests import test_brand_style_db as styles
 from packages.api.tests import test_brand_style_rounds as offline
+from packages.api.tests import test_creative_worker_db as queue
 from packages.api.tests.test_piece_media_refs_db import _as_owner
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from qualify_api import claude_tools
 from qualify_api.catalog.models import BrandProduct, ProductMedia
 from qualify_api.creative import brand_style, job_queue
 from qualify_api.creative import brand_style_round_ai as ai
@@ -133,8 +136,9 @@ def brand() -> UUID:
     return made
 
 
-def _service(on: bool = True) -> br.BrandStyleRounds:
-    return br.BrandStyleRounds(enabled=lambda _t: on)
+def _service(stand: Stand | None = None) -> br.BrandStyleRounds:
+    executor = (stand or Stand()).executor
+    return br.BrandStyleRounds(enabled=lambda _t: True, book_dead=executor.charge_if_paid)
 
 
 def _ask(brand: UUID, key: str | None = None) -> br.StyleRound:
@@ -305,19 +309,7 @@ def test_a_style_of_an_earlier_round_is_not_new(brand: UUID) -> None:
 def test_a_crash_keeps_what_was_settled(brand: UUID) -> None:
     stand, asked = Stand(), _ask(brand)
     stand.load(asked)
-    job = offline.JobContext(
-        job_id=uuid4(),
-        tenant_id=TENANT,
-        draft_id=None,
-        kind=job_queue.KIND_BRAND_STYLE_ROUND,
-        revision=1,
-        position=0,
-        vendor_model=job_queue.SEEDREAM_PRO_POOL,
-        lane="immediate",
-        vendor_priority=0,
-        deadline=None,
-        brand_style_round_id=asked.id,
-    )
+    job = _job(asked)
     task = stand.executor.submit(job)
     stand.executor.poll(job, task)  # its words
     stand.executor.poll(job, task)
@@ -410,20 +402,204 @@ def test_a_dead_job_of_a_paid_round_books_its_quote_once(brand: UUID) -> None:
     assert failed.cost_usd == Decimal("0.44") == _spent(brand)
 
 
-def test_what_an_owner_asked_for_goes_before_an_automatic_round(brand: UUID) -> None:
+def _job(one: br.StyleRound) -> offline.JobContext:
+    return offline.JobContext(
+        job_id=uuid4(),
+        tenant_id=TENANT,
+        draft_id=None,
+        kind=job_queue.KIND_BRAND_STYLE_ROUND,
+        revision=1,
+        position=0,
+        vendor_model=job_queue.SEEDREAM_PRO_POOL,
+        lane="immediate",
+        vendor_priority=0,
+        deadline=None,
+        brand_style_round_id=one.id,
+    )
+
+
+def test_a_job_cancelled_after_its_answer_was_stored_books_what_it_cost(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _config(brand)
+    stand, asked = Stand(), _ask(brand)
+    with monkeypatch.context() as broken:
+        broken.setattr(ai.PostgresRoundLedger, "record", lambda *_a, **_k: 1 / 0)
+        stand.work(asked)  # the answer is stored, the money is not
+        with tenant_session(TENANT) as session:
+            session.execute(
+                text("UPDATE creative_jobs SET status = 'cancelled' WHERE brand_style_round_id=:r"),
+                {"r": asked.id},
+            )
+        options = _service(stand).options(TENANT, brand)  # still booking nothing, and no error
+        assert options.preparing is not None and _spent(brand) == 0
+    for _ in range(2):
+        failed = _service(stand).options(TENANT, brand).failed
+    assert failed is not None and failed.cost_usd == offline.CALL_USD
+    assert failed.raw_response_key in stand.objects.files and _spent(brand) == CENTS
+
+
+class Dies(BaseException):
+    """The worker's process ends."""
+
+
+@pytest.fixture
+def real_ledger() -> Iterator[None]:
+    before = claude_tools._consumption_sink
+    claude_tools.configure_consumption_sink(None)
+    yield
+    claude_tools.configure_consumption_sink(before)
+
+
+def _new_ids(client: Any) -> None:
+    """Answers with an id of their own: the ledger keeps one row for each."""
+    create = client.create
+
+    def answer(**kwargs: Any) -> Any:
+        made = create(**kwargs)
+        made.id = f"msg_{uuid4().hex}"
+        return made
+
+    client.create = answer
+
+
+def _booked(brand: UUID, operation: str) -> list[Decimal]:
+    with tenant_session(TENANT) as session:
+        rows = session.scalars(
+            text(
+                "SELECT cost_usd FROM consumption_ledger WHERE brand_id = :b AND operation = :o "
+                "ORDER BY created_at"
+            ),
+            {"b": brand, "o": operation},
+        )
+        return list(rows)
+
+
+def _dies_storing(stand: Stand, broken: pytest.MonkeyPatch, name: str) -> None:
+    put = stand.objects.put_media
+
+    def dies(tenant_id: UUID, key: str, *more: Any) -> None:
+        if key.endswith(name):
+            raise Dies
+        put(tenant_id, key, *more)
+
+    broken.setattr(stand.objects, "put_media", dies)
+
+
+def test_a_crash_before_storing_the_answer_is_one_row_of_the_ledger(
+    brand: UUID, real_ledger: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _config(brand)
+    stand, asked = Stand(), _ask(brand)
+    _new_ids(stand.claude)
+    stand.load(asked)
+    with monkeypatch.context() as broken:
+        _dies_storing(stand, broken, "answer.json")
+        with pytest.raises(Dies):
+            stand.executor.submit(_job(asked))
+    assert _booked(brand, ai.FEATURE) == [offline.CALL_USD]
+    stand.executor._clock = lambda: datetime.now(UTC) + ai.CALL_WINDOW
+    with pytest.raises(offline.SubmissionAborted):
+        stand.executor.submit(_job(asked))
+    lost = REPO.get(TENANT, asked.id)
+    assert lost is not None and lost.fail_reason == br.UNCERTAIN
+    assert _booked(brand, ai.FEATURE) == [offline.CALL_USD]  # not its quote on top
+    assert _spent(brand) == round(lost.quoted_usd, 2)  # the budget keeps the worst case
+
+    # an earlier round's answer says nothing about the next one
+    stand, again = Stand(), _ask(brand)
+    stand.load(again)
+    stand.claude.answer = offline.ApiError(None)
+    with pytest.raises(offline.ApiError):
+        stand.executor.submit(_job(again))
+    after = REPO.get(TENANT, again.id)
+    assert after is not None
+    assert _booked(brand, ai.FEATURE) == [offline.CALL_USD, after.quoted_usd]
+
+
+def test_a_crash_before_storing_a_check_is_one_row_of_the_ledger(
+    brand: UUID, real_ledger: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand, asked = Stand(), _ask(brand)
+    _new_ids(stand.claude)
+    _new_ids(stand.checker)
+    stand.load(asked)
+    task = stand.executor.submit(_job(asked))
+    with monkeypatch.context() as broken:
+        _dies_storing(stand, broken, "1-check.json")
+        with pytest.raises(Dies):
+            stand.executor.poll(_job(asked), task)
+    stand.executor.poll(_job(asked), task)  # lost: held at its cap in the budget
+    assert _booked(brand, ai.CHECK_FEATURE) == [offline.CHECK_USD]
+    stand.checker.errors = [offline.ApiError(500)]
+    stand.executor.poll(_job(asked), task)
+    stand.executor.poll(_job(asked), task)  # this one has no answer: its row is ours
+    assert len(_booked(brand, ai.CHECK_FEATURE)) == 2
+
+
+def _round_job(brand: UUID, *, automatic: bool) -> UUID:
+    """A round of `brand` in the queue; which job, by its id."""
     photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
-    automatic = _service().request_automatic(TENANT, brand, reviewed_photos=photos)
-    other = _brand()
-    _product(other, "Galletas", 0)
+    if automatic:
+        one = _service().request_automatic(TENANT, brand, reviewed_photos=photos)
+    else:
+        one = _ask(brand)
+    with tenant_session(TENANT) as session:
+        found = "SELECT id FROM creative_jobs WHERE brand_style_round_id = :r"
+        return session.execute(text(found), {"r": one.id}).scalar_one()
+
+
+def _claims() -> list[UUID]:
+    """Every job of the business that may start now."""
+    found, store = [], PostgresQueueStore()
+    while claim := store.claim_fair(
+        vendor_model=job_queue.SEEDREAM_PRO_POOL,
+        size=10,
+        worker_id="w",
+        lease=timedelta(minutes=5),
+        now=datetime.now(UTC),
+        tenant_ids=(TENANT,),
+    ):
+        found.append(claim.job_id)
+    return found
+
+
+def test_two_businesses_of_one_account_run_one_automatic_round_at_a_time(brand: UUID) -> None:
+    brands = [brand, *(_with_a_product() for _ in range(3))]
+    rounds = {_round_job(b, automatic=True) for b in brands[:2]}
+    first = _claims()
+    assert len(first) == 1 and first[0] in rounds
+    asked = {_round_job(b, automatic=False) for b in brands[2:]}
+    assert set(_claims()) == asked  # both of the owner's, with the round still running
+
+
+def test_the_rounds_that_wait_hide_no_other_job_of_their_lane(brand: UUID) -> None:
+    for each in (brand, *(_with_a_product() for _ in range(3))):
+        _round_job(each, automatic=True)
+    assert len(_claims()) == 1  # three more wait
+    pool = job_queue.SEEDREAM_PRO_POOL
+    other = queue._enqueue(TENANT, pool, lane=job_queue.LANE_NIGHTLY)
+    assert _claims() == [other]
+
+
+def _with_a_product() -> UUID:
+    made = _brand()
+    _product(made, "Galletas", 0)
     with tenant_session(TENANT) as session:
         session.execute(
             text(
                 "INSERT INTO brand_kits (tenant_id, brand_id, tone_axes, logo_asset_key) "
                 "VALUES (:t, :b, '{}'::jsonb, 'k')"
             ),
-            {"t": TENANT, "b": other},
+            {"t": TENANT, "b": made},
         )
-    asked = _ask(other)
+    return made
+
+
+def test_what_an_owner_asked_for_goes_before_an_automatic_round(brand: UUID) -> None:
+    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
+    automatic = _service().request_automatic(TENANT, brand, reviewed_photos=photos)
+    asked = _ask(_with_a_product())
     store, pool = PostgresQueueStore(), job_queue.SEEDREAM_PRO_POOL
     first = store.claim_fair(
         vendor_model=pool,

@@ -30,6 +30,7 @@ from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_samples import Material, PhotoCut, SamplePhoto
+from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.product_sticker_ai import Budget, PriceGuardRefused, SubmissionAborted
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater
@@ -151,12 +152,12 @@ class Claude:
 
 
 class Checker:
-    """The Haiku check: finds nothing, except the claims of `finds` (text -> the owner's datum)."""
+    """The Haiku reading: a text states nothing, except the ones in `finds`."""
 
     def __init__(self) -> None:
-        self.finds: dict[str, str] = {}
+        self.finds: set[str] = set()
         self.calls: list[dict[str, str]] = []
-        self.facts: dict[str, Any] = {}
+        self.requests: list[str] = []
         #: raised by the next calls, one each
         self.errors: list[BaseException] = []
         self.stop_reason = "tool_use"
@@ -166,19 +167,14 @@ class Checker:
         return self
 
     def create(self, **kwargs: Any) -> Any:
-        facts, texts = (
-            json.loads(part.split("\n</")[0])
-            for part in kwargs["messages"][0]["content"].split("os>\n")[1::2]
-        )
+        content = kwargs["messages"][0]["content"]
+        texts = json.loads(content.split("<textos>\n")[1].split("\n</textos>")[0])
         self.calls.append(texts)
-        self.facts = facts
+        self.requests.append(content)
         if self.errors:
             raise self.errors.pop(0)
-        claims = {
-            slot: [{"frase": text, "dato": self.finds[text]}] if text in self.finds else []
-            for slot, text in texts.items()
-        }
-        tool = SimpleNamespace(type="tool_use", name="revisar_textos", input=claims, id="t")
+        claims = {slot: [text] if text in self.finds else [] for slot, text in texts.items()}
+        tool = SimpleNamespace(type="tool_use", name=CHECK_TOOL, input=claims, id="t")
         return SimpleNamespace(
             id=f"chk-{len(self.calls)}",
             model="claude-haiku-5-5",
@@ -311,7 +307,7 @@ class World:
             read_material=lambda _t, _b: self.material,
             enabled=lambda _t: self.on,
             has_style=lambda _t, _b: self.styled,
-            book_lost=lambda one: self.ledger.record(one, cost_usd=one.quoted_usd, answer=None),
+            book_dead=lambda one: self.executor.charge_if_paid(one),
             clock=lambda: self.now,
         )
         self.claude, self.objects, self.checker = Claude(), Objects(), Checker()
@@ -635,6 +631,41 @@ def test_a_brand_whose_rounds_are_paid_for_nothing_stops(world: World) -> None:
     assert (options.rounds_left, options.paused) == (0, True)
 
 
+def test_a_brand_without_a_monthly_cap_has_one_for_life(world: World) -> None:
+    """Every kind of paid round there is, each one lost at its quote."""
+    assert world.budget is None  # no row in `creative_engine_config`
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    world.claude.answer = ApiError(None)
+    for n in range(20):
+        try:
+            world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+            if not world.repo.jobs:
+                world.ask(f"tap-{n}")
+        except br.RoundsPaused:
+            break
+        with pytest.raises(ApiError):
+            world.work()
+    assert len(world.claude.calls) == br.MAX_PAID_ROUNDS == 5
+    spent = sum(cost for cost, _ in world.ledger.booked.values())
+    assert spent <= 5 * br.round_cap_usd() == Decimal("2.50")
+
+
+def test_the_budget_must_hold_the_checks_too(world: World) -> None:
+    world.ask("a")
+    world.work()
+    call = next(iter(world.repo.rounds.values())).quoted_usd
+    worst = call + 4 * ai.CHECK_CAP_USD
+    world.budget = Budget(remaining_usd=worst - Decimal("0.000001"))
+    short = world.ask("b")
+    with pytest.raises(PriceGuardRefused):
+        world.work()
+    assert world.repo.rounds[short.id].fail_reason == br.BUDGET_CAP and len(world.claude.calls) == 1
+    world.budget = Budget(remaining_usd=worst)
+    world.claude.answer = [proposal(n) for n in range(5, 9)]
+    world.ask("c")
+    assert world.work().status == "ready"
+
+
 # --- the call -----------------------------------------------------------------------------
 
 
@@ -854,6 +885,55 @@ def test_an_answer_that_cannot_be_read_is_booked_at_its_quote(world: World) -> N
     assert world.ledger.booked == {one.id: (after.quoted_usd, False)}
 
 
+def test_a_job_cancelled_after_its_answer_was_stored_keeps_it_and_books_its_cost(
+    world: World,
+) -> None:
+    one = world.ask()
+    world.ledger.down = 1
+    with pytest.raises(RetryLater):  # back in the queue, with the answer stored
+        world.executor.submit(world.job(one.id))
+    world.repo.over.add(one.id)
+    failed = world.service.options(TENANT, BRAND).failed
+    assert failed is not None and (failed.fail_reason, failed.cost_usd) == (br.UNCERTAIN, CALL_USD)
+    assert failed.raw_response_key in world.objects.files
+    assert world.ledger.booked == {one.id: (CALL_USD, True)}
+
+
+def test_a_dead_round_is_booked_by_the_production_executor(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ai, "production_round_executor", lambda: world.executor)
+    service = br.BrandStyleRounds(world.repo, enabled=lambda _t: True, clock=lambda: world.now)
+    one = world.ask()
+    world.repo.start_request(TENANT, one.id, at=world.now, quoted_usd=Decimal("0.44"))
+    world.repo.over.add(one.id)
+    assert service.options(TENANT, BRAND).failed is not None
+    assert world.ledger.booked == {one.id: (Decimal("0.44"), False)}
+
+
+@pytest.mark.parametrize("where", ["ledger", "answer", "round"])
+def test_an_error_while_booking_never_breaks_the_screen(
+    world: World, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    one = world.ask()
+    world.repo.start_request(TENANT, one.id, at=world.now, quoted_usd=Decimal("0.44"))
+    world.repo.over.add(one.id)
+    with monkeypatch.context() as broken:
+        if where == "ledger":
+            world.ledger.down = 1
+        elif where == "answer":
+            broken.setattr(world.objects, "open_object", lambda *_a: 1 / 0)
+        else:
+            broken.setattr(world.repo, "settle", lambda *_a, **_k: 1 / 0)
+        options = world.service.options(TENANT, BRAND)
+        assert options.preparing is not None and options.failed is None
+    assert world.ledger.booked == ({one.id: (Decimal("0.44"), False)} if where == "round" else {})
+    after = world.service.options(TENANT, BRAND)  # the next reading closes it, booked once
+    assert after.preparing is None and after.failed is not None
+    assert after.failed.cost_usd == Decimal("0.44")
+    assert world.ledger.booked == {one.id: (Decimal("0.44"), False)}
+
+
 @pytest.mark.parametrize("paid", [False, True])
 def test_a_job_that_is_over_releases_its_round(world: World, paid: bool) -> None:
     one = world.ask()
@@ -948,7 +1028,9 @@ def test_a_claim_the_owner_did_not_make_drops_the_candidate(
     world: World, changes: dict[str, Any], words: str, slot: str
 ) -> None:
     world.claude.answer = [proposal(1), proposal(2, **changes), proposal(3), proposal(4)]
-    world.checker.finds = {words: "", "Estilo 3": "Pan suave relleno de queso"}  # 3 is proven
+    proven = "Relleno de queso costeño"  # the owner wrote it
+    world.claude.answer[2]["tone"]["ticker"] = [proven]
+    world.checker.finds = {words, proven}
     world.ask()
     done = world.work()
     assert [a.n for a in done.accepted] == [1, 3, 4]
@@ -967,7 +1049,7 @@ def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: W
 
 
 def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
-    said = "Hecho a mano cada mañana."
+    said = "Pan hecho a mano cada mañana."
     world.material = replace(world.material, owner_words=[said])
     claim = {"tone__ticker": ["Hecho a mano"]}  # the owner did say it
     world.claude.answer = [proposal(1, **claim), proposal(2)]
@@ -975,7 +1057,7 @@ def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World
     done = world.work()
     assert [a.n for a in done.accepted] == [2]
     assert done.discarded[0].reasons == ("claims: cinta_1: «Hecho a mano» was not verified",)
-    world.checker.finds = {"Hecho a mano": "Hecho a mano"}  # now the check quotes it
+    world.checker.finds = {"Hecho a mano"}  # now the check saw it, and the owner's words prove it
     world.claude.answer = [proposal(3, **claim)]
     world.ask("b")
     assert [a.n for a in world.work().accepted] == [1]
@@ -983,20 +1065,20 @@ def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World
 
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     world.material = replace(world.material, seen=[{"nombre": "Todo es fruta"}])
-    world.ask()
-    world.work()
-    text = json.dumps(world.checker.facts, ensure_ascii=False)
-    assert set(world.checker.facts) == {
-        "negocio",
-        "a_que_se_dedica",
-        "lugar",
-        "productos",
-        "lo_que_escribio_el_dueno",
+    world.claude.answer = [proposal(1, tone__ticker=["Todo es fruta"])]
+    world.checker.finds = {"Todo es fruta"}  # as in a style the business was shown
+    facts = ai.known_facts(world.ask().inputs)
+    assert world.work().status == "failed"
+    assert facts == {
+        "negocio": "Panadería El Trigal",
+        "a_que_se_dedica": "panadería",
+        "lugar": ["Pereira", "Colombia"],
+        "productos": ["Pan de queso", "Torta de zanahoria"],
+        "lo_que_escribio_el_dueno": world.material.owner_words,
     }
-    assert not any(words in text for words in ("fruta", "Estilo 1", "Pide el tuyo", "Cercano"))
 
 
-def test_the_check_reads_every_text_beside_what_the_owner_said(world: World) -> None:
+def test_the_check_reads_every_text_and_none_of_the_data(world: World) -> None:
     world.ask()
     world.work()
     assert world.checker.calls[0] == {
@@ -1005,8 +1087,17 @@ def test_the_check_reads_every_text_beside_what_the_owner_said(world: World) -> 
         "etiqueta_story": "Ven a probar",
         "cinta_1": "Pide el tuyo",
     }
-    assert world.checker.facts["lo_que_escribio_el_dueno"] == world.material.owner_words
-    assert world.checker.facts["productos"] == ["Pan de queso", "Torta de zanahoria"]
+    assert not any(words in world.checker.requests[0] for words in ("costeño", "Trigal"))
+
+
+def test_of_a_name_only_an_offer_or_what_the_check_saw_counts(world: World) -> None:
+    names = {1: "Domingo azul", 2: "Domingo de feria"}
+    world.claude.answer = [proposal(n, name=name) for n, name in names.items()]
+    world.checker.finds = {names[2]}
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [1]
+    assert done.discarded[0].reasons == ("claims: nombre: «Domingo de feria» is not in the data",)
 
 
 @pytest.mark.parametrize(
