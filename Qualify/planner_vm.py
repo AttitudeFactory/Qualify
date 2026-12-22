@@ -239,7 +239,7 @@ CANCELLED_LABEL = ("Cancelada", "neutral")
 #: m-25384385: «Aprobar» refused and the panel read again has no «Aprobar», for that reason
 DATE_CANCELLED_BY_TEXT_EDIT = (
     "Cambiaste los textos y esta fecha se canceló. "
-    "Abre la publicación para aprobarla y elegir otra fecha."
+    "Abre la publicación para aprobarla y revisar su fecha."
 )
 _STATUS_LABEL: dict[str, tuple[str, str]] = {
     "scheduled": ("Programado", "info"),
