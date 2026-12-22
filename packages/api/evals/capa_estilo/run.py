@@ -12,7 +12,7 @@ passed. The ledger also keeps the verdicts, and the code enforces README.md with
 only after dev passed with this same code, and a test text is seen ONCE, whatever changes after.
 
     just eval-capa-estilo                                   # quote, free
-    just eval-capa-estilo --images <dir>                    # and check the 30 photos
+    just eval-capa-estilo --images <dir>                    # and check the photos
     just eval-capa-estilo --create-ledger                   # once per machine, free
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
@@ -63,6 +63,7 @@ from qualify_api.claude_tools import (
 from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import style_check, style_layer, style_text_rules
 from qualify_api.creative.image_pipeline.layer import (
+    FREE_IDEA,
     LAYER_BUDGET_USD,
     LAYER_PROMPT_VERSION,
     MAX_IMAGE_BYTES,
@@ -171,6 +172,12 @@ def owner_typed(case: dict[str, Any]) -> bool:
     return case["piece_type"] != PRODUCT_PROMOTION
 
 
+def has_photo(case: dict[str, Any]) -> bool:
+    """Whether the style's recipes get a photo that is not of a product. The stories always do; an
+    idea in another format only with `con_foto`, which is how it always is in production."""
+    return not case.get("product") and (case["format"] == "9:16" or bool(case.get("con_foto")))
+
+
 def style_request(
     case: dict[str, Any], styles: dict[str, ActiveStyle], photo: bytes | None
 ) -> StyleLayerRequest:
@@ -200,7 +207,7 @@ def style_request(
         owner_words=(case["topic"],) if typed else (),
         currency_code=product.get("currency", ""),
         product=media if product else None,
-        photo="asset://foto" if case["format"] == "9:16" and not product else None,
+        photo="asset://foto" if has_photo(case) else None,
         logo="asset://logo",
         extra={"combo.side": {"photo": "asset://segundo"}} if case.get("second_product") else {},
     )
@@ -262,6 +269,12 @@ def options(request: StyleLayerRequest) -> set[str]:
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offered = {o.recipe for o in offers(request, system)[0]}
     return offered if request.base.piece_type == PRODUCT_PROMOTION else {*offered, NO_RECIPE}
+
+
+def decides(case: dict[str, Any], request: StyleLayerRequest) -> bool:
+    """Whether some answer on offer is wrong. `no_decide` takes out a case whose right answer
+    changed with the library before any run (README.md)."""
+    return not case.get("no_decide") and bool(options(request) - set(case["expected"]))
 
 
 # -- one piece, one layer -----------------------------------------------------------------
@@ -380,6 +393,10 @@ def _run_piece(
     call: dict[str, Any] = {"api_key": api_key, "client_factory": lambda _key: kept}
     started = time.monotonic()
     if layer == "estilo":
+        if request.base.piece_type == FREE_IDEA and not request.photo:
+            # it draws none, so it is not shown one: the texts would speak of it
+            slides = (replace(request.base.slides[0], photo=None),)
+            request = replace(request, base=replace(request.base, slides=slides))
         result = write_style_texts(request, budget=meter, **call)
         reason, unread = result.fallback_reason or "", result.check_failed or ""
         chosen = result.recipe or (NO_RECIPE if "this topic" in reason else None)
@@ -521,10 +538,10 @@ def run(
         path = photo_of(images, case) if images else None
         photo = path.read_bytes() if path and path.is_file() else None
         request = style_request(case, styles, photo)
-        pieces.append((case, request, bool(options(request) - set(case["expected"]))))
+        pieces.append((case, request, decides(case, request)))
     rows: list[dict[str, Any]] = []
     booked = {split: _booking(PIECES, split) for split in ("dev", "test")}
-    for case, request, decides in pieces:
+    for case, request, choice in pieces:
         for layer in _shuffled(seed, case["id"], layers):
             if (case["id"], layer) in done:
                 continue
@@ -552,7 +569,7 @@ def run(
             if cut and left < LAYER_BUDGET_USD:
                 row["error"] = CUT
             row = {"id": case["id"], "layer": layer, **row, "expected": case["expected"]}
-            row |= {"decides": decides, **judge(case, layer, row)}
+            row |= {"decides": choice, **judge(case, layer, row)}
             # only what the code refused by itself, for free: anything else is a failure
             unpaid = not (row["cost_usd"] or row["error"] or row["chosen"])
             row["long_name"] = layer == "estilo" and unpaid and name_fits_nowhere(request)

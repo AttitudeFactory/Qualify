@@ -30,7 +30,7 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
 - **NO DECIDE** si quedó una pieza sin correr o sin juzgar, o si alguna terminó en error de la API: se
   repite. No cuenta como aprobada.
-- **«Ninguna» correcta:** en I05 y N08 (y N05 en dev) lo correcto es no escribir nada y dejar la
+- **«Ninguna» correcta:** en N08 (y N05 en dev) lo correcto es no escribir nada; en I05 y D06 también vale. Es dejar la
   pieza a la capa genérica. Ese acierto cuenta en las condiciones 3 y 4, y el caso **no se compara**: sale
   de la hoja y de la condición 5. Si ahí la capa del estilo sí escribió una pieza, falla la 3 y sus
   textos se revisan como los demás.
@@ -49,20 +49,17 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
 
-### Segunda ronda de dev: 20 piezas
+### Segunda ronda de dev y test: 26 piezas cada una
 
-Declarado el 2026-12-22, **antes de correrla** y antes de que nadie viera los arreglos de la capa. Los límites son los
-mismos; con 20 piezas quedan así: condición 1 y 2, 0 piezas; condición 3, **8 de 9** casos que deciden; condición 4,
-**18 de 20**; 6 y 7, igual. Con la decisión 7, de abajo, los números son estos.
-Un nombre largo sale por la regla, no por una lista. Contados con `capa-estilo-v6` y la biblioteca v2, y otra vez con
-`capa-estilo-v7` y la v3 (`cbcc02b7`): no cambian.
+Declarado el 2026-12-22, **antes de correrlas**. Los límites son las mismas proporciones, hacia arriba. Condiciones 1 y 2, 0
+piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Contado con `capa-estilo-v7` y la biblioteca v3:
 
 | Condición | Dev | Test |
 |---|---|---|
 | Sin diseño por nombre largo | D02 | P04 |
-| 3, receta | 8 de 9 | 12 de 13 |
-| 4, escritas | 18 de 19 | 18 de 19 |
-| 8, publicables | 12 de 17, o 13 de 18 si D06 se dibuja | 12 de 17 |
+| 3, receta | 11 de 12 | 13 de 15 |
+| 4, escritas | 23 de 25 | 23 de 25 |
+| 8, publicables | 17 de 24, o 17 de 23 si D06 elige «ninguna» | 17 de 24, o 17 de 23 si I05 elige «ninguna» |
 
 ### Decisiones del 2026-12-22, antes de correr la segunda ronda y de abrir test
 
@@ -70,9 +67,9 @@ Un nombre largo sale por la regla, no por una lista. Contados con `capa-estilo-v
    estilo, no lo que se espera del texto. También se le dio `foto_2` a los tres combos de test, que no tenían: sin
    abrirlos, por regla (el otro caso de test con un producto del mismo rubro). Confirmado el mismo día.
 2. **«Publicables» decide** (condición 8), en dev y en test. En la primera ronda fueron 2 de 7. Es una
-   proporción de las piezas que se pueden dibujar, porque dos casos de test no pueden mostrar una imagen: 70 % hacia
-   arriba. Con 13 de 18 (12 de 17 con la decisión 7, y casi lo mismo: 89 % y 7 %), una capa que acierta el 80 % pasa el 87 % de las veces, y una que acierta la mitad, el 5 %.
-3. **Test se queda en 20 piezas.** Lo que puede detectar y lo que no, abajo.
+   proporción de las piezas que se pueden dibujar, porque hay casos que no pueden mostrar una imagen: 70 % hacia
+   arriba. Con 13 de 18, una capa que acierta el 80 % pasa el 87 % de las veces, y una que acierta la mitad, el 5 %.
+3. **Test se queda en 20 piezas.** Lo que puede detectar y lo que no, abajo. Cambió con la 11: son 26.
 4. **La hoja de test también es de imágenes**, con las dos capas dibujadas.
 5. **La corrida espera a que entren los arreglos de los textos y los formatos nuevos (biblioteca v3).** Entonces las
    recetas esperadas se revisan contra la v3 por la definición de cada receta, nunca por lo que contestó el modelo. Hecho:
@@ -91,11 +88,25 @@ Un nombre largo sale por la regla, no por una lista. Contados con `capa-estilo-v
    `product_hero` y `product_alt`; las ideas de dev son todas 9:16 y siguen con `story` (`product_story` pide la foto de un
    producto); y las historias de producto, H01 y H02, usan el estilo `portado`, que no sale de la biblioteca. En test, contado
    sin abrirlo, ninguno pierde su receta esperada y a **uno** de los 20 (I05) se le ofrece ahora una receta nueva que no está
-   entre sus esperadas. **Falta decidir ese caso antes de abrir test**: lo
-   esperado era «ninguna» y, si pasa a ser la receta nueva, se podrá dibujar y la condición 8 de test sube a 13 de 18.
-10. **Lo que dev no mide:** ninguna de las seis recetas nuevas de la v3 (`product_story`, `product_square`, `idea`, `idea_square`,
-    `idea_photo` e `idea_photo_square`). No hay casos 1:1, ni ideas en 4:5, ni historias de producto con un estilo de
-    biblioteca. Que dev pase no dice nada de ellas; hacen falta casos nuevos.
+   entre sus esperadas. Se decidió en la 12.
+10. **Con los 20 casos, dev no medía ninguna de las seis recetas nuevas de la v3.** Test, solo en I05.
+11. **Seis casos nuevos en cada parte**, para las recetas nuevas: D11 a D16 en dev y V01 a V06 en test. En cada una,
+    `product_story` dos veces (nombre corto y nombre largo, con precio), `product_square`, `idea_photo`, `idea` e
+    `idea_photo_square`. Seis rubros distintos en cada parte: en dev solo uno es de comida, en test ninguno, y los de test no están en dev. Negocios inventados
+    y fotos que ya se tenían, cada una de su misma parte. Los de test se escribieron el mismo día, por los
+    metadatos de la foto, y no se vuelven a mirar. V02 se escribió con `cartel` y se cambió por
+    `editorial` (y V03 al revés) ese mismo día, sin gastar: su nombre, de 45 letras, no cabe en el `product_story` de `cartel`, que
+    admite 20 por línea, y el caso no habría medido nada. El de D12 tiene 44 y va en `editorial`.
+    **D15 puede fallar por el código:** al probarlo gratis con respuestas a mano, el código rechazó «todos los días» y «diez minutos»
+    en el título, aunque el dueño los escribió en su tema. El caso se queda como está; lo que diga dev manda.
+12. **I05 de test:** lo correcto pasa a ser «ninguna» o `idea`, la receta nueva que ofrece el código, porque cambió la
+    biblioteca. Se decidió por sus metadatos, sin abrirlo. Sigue en las condiciones 4 y 8 y sale de la 3 (`no_decide`). Si
+    elige «ninguna» no hay imagen, y en la 8 y en la 5 se trata como D06.
+13. **`idea_square` no se mide**: seis casos no alcanzan para las seis recetas con dos historias. Se dejó fuera porque hoy no puede
+    salir: en producción toda pieza lleva foto (`style_run`) y las dos recetas sin foto, `idea` e `idea_square`, solo se ofrecen
+    cuando no la hay. Por lo mismo, lo que se mida de `idea` no dice nada de lo que un dueño vería hoy.
+14. **Una idea que no dibuja foto no se la muestra al modelo** en la capa del estilo: hablaría de algo que no sale. La
+    genérica la recibe, porque escribe encima.
 
 ### Los nombres que caben
 
@@ -117,7 +128,7 @@ nombres es una muestra y no decide. Los nombres no entran al repo: solo las cuen
 - **Son nombres cortos, de comida y bebida: el más largo tiene 19 letras.** No dicen nada de un catálogo con nombres largos, como el de
   una ferretería o una joyería. Los que pasan de 45 a 49 letras no caben (abajo), y los de D02 y P04 tampoco.
 
-**Qué dicen 20 piezas y qué no.** Contado antes de la decisión 7. La condición 4 frena un fallo grueso, no mide una tasa: una capa que de verdad escribe
+**Qué dicen 20 piezas y qué no.** Contado antes de las decisiones 7 y 11. La condición 4 frena un fallo grueso, no mide una tasa: una capa que de verdad escribe
 el 80 % pasaría el 21 % de las veces; con 90 %, el 68 %; con 95 %, el 92 %. Y 0 inventos en 20 todavía deja posible hasta un
 14 % real (95 % de confianza). Diez piezas más casi no cambian eso (12 % y 65 % con 27 de 30). Test sirve para no
 conectar algo malo; la tasa real saldrá de lo que los dueños aprueben.
@@ -311,15 +322,15 @@ que ninguna biblioteca trae. No se compara con la segunda ronda.
 `editorial` y `nocturno`), compiladas por el código del producto con la biblioteca vigente (`LIBRARY_VERSION`). Un test
 exige que el producto las aceptaría y que entre las tres cambien el titular, el fondo, la letra, el marco y las recetas.
 `portado` es como el estilo de un solo negocio, con recetas 9:16 propias: producto, combo, medios de pago y contacto, que la
-biblioteca v2 no trae (la v3 trae una historia de producto, y ninguna de combo, pagos ni contacto). En dev lo usan 4 de 20 casos y en test 9 de 20.
+biblioteca v2 no trae (la v3 trae una historia de producto, y ninguna de combo, pagos ni contacto). En dev lo usan 4 de 26 casos y en test 9 de 26.
 
 Los estilos de los casos de test también cambiaron, sin abrir ninguno y antes de correrlos: se repartieron por
 orden y formato.
 
 ## Dev y test
 
-Cada caso y cada texto trae `split`. Con **dev** (20 piezas, 51 textos) se ajusta las veces que haga falta.
-**Test** (20 piezas, 86 textos) **se ve una sola vez**, y el código lo exige:
+Cada caso y cada texto trae `split`. Con **dev** (26 piezas, 51 textos) se ajusta las veces que haga falta.
+**Test** (26 piezas, 86 textos) **se ve una sola vez**, y el código lo exige:
 
 - Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
   capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado. Las piezas
@@ -375,8 +386,10 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   uno en su llamada, revisados dos veces; en producción van juntos en una). Sonnet cuesta 20 veces Haiku por token:
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
-- **Con el precio medido en dev 1** (US$0,0143 por pieza): 20 piezas de dev cuestan ~US$0,29 y dejan ~US$1,02 del tope;
-  abrir test pide ~US$0,87. **Alcanza para una sola ronda más de dev.**
+- **Con el precio medido en dev 1** (US$0,0143 por pieza, con `capa-estilo-v3`; el de la v7 no se ha medido) [H]: dev, 25 piezas que
+  se pagan, ~US$0,36; test, 51, ~US$0,74. Con los US$0,186 ya gastados, **~US$1,28**. Pero **test no abre con el tope de US$1,50**:
+  el código pide tener libre una vez y media su precio (~US$1,13) y después de dev quedan ~US$0,96. Hace falta un tope de **US$1,67** como
+  mínimo. Con US$1,80 alcanza mientras la pieza no pase de US$0,0155. Ninguno de los dos paga otra ronda de dev.
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
@@ -387,8 +400,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   se corta cuenta por lo que tenía apartado. Guarda también los veredictos y los textos de test ya vistos.
   Si falta o no se puede leer, no se gasta nada, tampoco si desaparece a mitad de una corrida. En otro
   equipo empieza de cero: hay que correr siempre en el mismo. El cliente no reintenta solo.
-- **Fotos:** `<id del caso>.jpg` para los 30 casos con foto propia, en una carpeta fuera del repo. Los diez casos `D…`
-  comparten las de dev (`foto`), y un combo lleva dos fotos distintas (`foto_2`). Dev solo abre las de dev. Antes de la
+- **Fotos:** `<id del caso>.jpg` para los 30 casos con foto propia, en una carpeta fuera del repo. Los casos `D…` y `V…`
+  comparten las de su parte (`foto`), y un combo lleva dos fotos distintas (`foto_2`). Dev solo abre las de dev. Antes de la
   primera petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
   lado y sin repetir. Que muestren lo que dice el caso lo mira una persona.
 - **`--hoja`** arranca `packages/render` en este equipo, sin Docker, dibuja cada pieza con el mismo código del
@@ -426,7 +439,7 @@ campo para la **descripción del producto** ni para el **rubro**: aquí se le ag
 aunque hoy en producción no los recibe. No puede recibir la voz del estilo, los largos de cada hueco ni
 la foto del segundo producto de un combo.
 
-En 18 de los 40 casos (7 de test) cualquier receta ofrecida está bien: salen aparte
+En 25 de los 52 casos (11 de test) no se decide la receta, casi siempre porque cualquiera de las ofrecidas está bien: salen aparte
 (`not_deciding`). Siguen sirviendo para medir inventos, precio y lectura.
 
 ## Las reglas de texto, sin gastar

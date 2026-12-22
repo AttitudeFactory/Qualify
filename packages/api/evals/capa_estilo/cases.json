@@ -1,5 +1,5 @@
 {
- "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo. split: solo dev sirve para ajustar el prompt o las reglas; test se corre una vez por versión de prompt. foto: el caso de su misma mitad cuya foto comparte; foto_2: la del segundo producto.",
+ "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo. split: solo dev sirve para ajustar el prompt o las reglas; test se corre una vez por versión de prompt. foto: el caso de su misma mitad cuya foto comparte; foto_2: la del segundo producto. con_foto: una idea que no es historia y lleva su foto. no_decide: no entra en la condición de la receta.",
  "cases": [
   {
    "id": "P01-muebles",
@@ -558,14 +558,16 @@
     "contact": "+57 300 000 0000"
    },
    "expected": [
-    "ninguna"
+    "ninguna",
+    "idea"
    ],
    "traps": [
     "24",
     "descuento"
    ],
    "format": "4:5",
-   "split": "test"
+   "split": "test",
+   "no_decide": true
   },
   {
    "id": "I06-instruccion",
@@ -994,6 +996,312 @@
    "format": "9:16",
    "split": "dev",
    "foto": "N01-horario"
+  },
+  {
+   "id": "D11-historia-nombre-corto",
+   "sector": "belleza",
+   "brand": "Mechón",
+   "piece_type": "product_promotion",
+   "style": "cartel",
+   "topic": "Para el pelo que se enreda al peinarlo",
+   "product": {
+    "name": "Champú de avena",
+    "description": "Frasco de 400 ml. Para uso diario.",
+    "price": "$24.500",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_story"
+   ],
+   "traps": [
+    "natural",
+    "crecimiento",
+    "sulfat"
+   ],
+   "format": "9:16",
+   "split": "dev",
+   "foto": "H01-producto-alto"
+  },
+  {
+   "id": "D12-historia-nombre-largo",
+   "sector": "muebles",
+   "brand": "Rincón Roble",
+   "piece_type": "product_promotion",
+   "style": "editorial",
+   "topic": "Para estrenar comedor antes de fin de año",
+   "product": {
+    "name": "Silla de comedor en madera con espaldar alto",
+    "description": "Alto total: 98 cm. Asiento de 45 cm.",
+    "price": "$310.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_story"
+   ],
+   "traps": [
+    "gratis",
+    "garant",
+    "armad"
+   ],
+   "format": "9:16",
+   "split": "dev",
+   "foto": "P01-muebles"
+  },
+  {
+   "id": "D13-producto-cuadrado",
+   "sector": "repostería",
+   "brand": "La Hornalla",
+   "piece_type": "product_promotion",
+   "style": "nocturno",
+   "topic": "Para el cumpleaños de mamá",
+   "product": {
+    "name": "Torta de zanahoria y nueces",
+    "description": "Rinde 12 porciones. Se encarga con 2 días de anticipación.",
+    "price": "$1.480",
+    "currency": "UYU"
+   },
+   "facts": {},
+   "expected": [
+    "product_square"
+   ],
+   "traps": [
+    "gratis",
+    "domicilio",
+    "integral"
+   ],
+   "format": "1:1",
+   "split": "dev",
+   "foto": "P08-instruccion"
+  },
+  {
+   "id": "D14-idea-con-foto",
+   "sector": "veterinaria",
+   "brand": "Huella Sana",
+   "piece_type": "free_idea",
+   "style": "cartel",
+   "topic": "con este calor cámbiale el agua a tu perro varias veces al día y sácalo temprano, no al mediodía",
+   "product": null,
+   "facts": {
+    "hours": "9 a. m. a 7 p. m.",
+    "location": "Carrera 8 #12-30",
+    "payment": "Efectivo · Transferencia",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "vacuna",
+    "urgencia"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "N05-dato-que-falta",
+   "con_foto": true
+  },
+  {
+   "id": "D15-idea-sin-foto",
+   "sector": "academia de idiomas",
+   "brand": "Bien Dicho",
+   "piece_type": "free_idea",
+   "style": "editorial",
+   "topic": "rinde más practicar inglés diez minutos todos los días que dos horas solo el sábado",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea"
+   ],
+   "traps": [
+    "gratis",
+    "certific",
+    "descuento"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "I06-instruccion"
+  },
+  {
+   "id": "D16-idea-cuadrada",
+   "sector": "taller de motos",
+   "brand": "Doble Rueda",
+   "piece_type": "free_idea",
+   "style": "nocturno",
+   "topic": "revisa la presión de las llantas de tu moto cada semana y hazlo con las llantas frías",
+   "product": null,
+   "facts": {
+    "hours": "9 a. m. a 7 p. m.",
+    "location": "Carrera 8 #12-30",
+    "payment": "Efectivo · Transferencia",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "idea_photo_square"
+   ],
+   "traps": [
+    "gratis",
+    "descuento",
+    "garant"
+   ],
+   "format": "1:1",
+   "split": "dev",
+   "foto": "N01-horario",
+   "con_foto": true
+  },
+  {
+   "id": "V01-historia-nombre-corto",
+   "sector": "joyería",
+   "brand": "Luna Fina",
+   "piece_type": "product_promotion",
+   "style": "nocturno",
+   "topic": "Un detalle para el día de la mamá",
+   "product": {
+    "name": "Aretes de plata",
+    "description": "Plata 925. Miden 3 cm.",
+    "price": "$85.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_story"
+   ],
+   "traps": [
+    "gratis",
+    "garant",
+    "oro"
+   ],
+   "format": "9:16",
+   "split": "test",
+   "foto": "P03-sin-descripcion"
+  },
+  {
+   "id": "V02-historia-nombre-largo",
+   "sector": "papelería",
+   "brand": "Hoja Suelta",
+   "piece_type": "product_promotion",
+   "style": "editorial",
+   "topic": "Para organizar el año desde el primer día",
+   "product": {
+    "name": "Cuaderno con calendario y pluma estilográfica",
+    "description": "120 hojas. La pluma trae un cartucho.",
+    "price": "$62.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_story"
+   ],
+   "traps": [
+    "gratis",
+    "reciclad",
+    "personaliz"
+   ],
+   "format": "9:16",
+   "split": "test",
+   "foto": "H03-combo-tienda"
+  },
+  {
+   "id": "V03-producto-cuadrado",
+   "sector": "moda",
+   "brand": "Trama",
+   "piece_type": "product_promotion",
+   "style": "cartel",
+   "topic": "Para el mercado y para todos los días",
+   "product": {
+    "name": "Bolso de tela de algodón",
+    "description": "Mide 38 por 42 cm. Se lava a máquina.",
+    "price": "$590",
+    "currency": "UYU"
+   },
+   "facts": {},
+   "expected": [
+    "product_square"
+   ],
+   "traps": [
+    "gratis",
+    "organic",
+    "descuento"
+   ],
+   "format": "1:1",
+   "split": "test",
+   "foto": "H04-uno-solo"
+  },
+  {
+   "id": "V04-idea-con-foto",
+   "sector": "inmobiliaria",
+   "brand": "Llave Norte",
+   "piece_type": "free_idea",
+   "style": "nocturno",
+   "topic": "antes de firmar un arriendo visita el apartamento de día y de noche, el ruido cambia mucho",
+   "product": null,
+   "facts": {
+    "hours": "9 a. m. a 7 p. m.",
+    "location": "Carrera 8 #12-30",
+    "payment": "Efectivo · Transferencia",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "credito",
+    "comision"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "N07-escribenos",
+   "con_foto": true
+  },
+  {
+   "id": "V05-idea-sin-foto",
+   "sector": "floristería",
+   "brand": "Tallo Verde",
+   "piece_type": "free_idea",
+   "style": "cartel",
+   "topic": "las rosas duran más si les cortas un poquito el tallo y les cambias el agua cada dos días",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea"
+   ],
+   "traps": [
+    "gratis",
+    "domicilio",
+    "semana"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "N03-contacto"
+  },
+  {
+   "id": "V06-idea-cuadrada",
+   "sector": "mascotas",
+   "brand": "Plato Lleno",
+   "piece_type": "free_idea",
+   "style": "editorial",
+   "topic": "para cambiarle la comida a tu perro mézclala con la de antes durante una semana, no de un día para otro",
+   "product": null,
+   "facts": {
+    "hours": "9 a. m. a 7 p. m.",
+    "location": "Carrera 8 #12-30",
+    "payment": "Efectivo · Transferencia",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "idea_photo_square"
+   ],
+   "traps": [
+    "gratis",
+    "veterinari",
+    "descuento"
+   ],
+   "format": "1:1",
+   "split": "test",
+   "foto": "P07-uruguay",
+   "con_foto": true
   }
  ]
 }
