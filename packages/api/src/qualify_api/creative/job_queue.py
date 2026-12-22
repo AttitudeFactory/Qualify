@@ -943,9 +943,9 @@ def queue_snapshot(
     - `in_flight`: every job holding a slot or claimed — of EVERY business, even in a
       scoped run, because the cap and the reserved slots belong to the vendor account.
     - `waiting`: the due queued jobs of the scope, but only the `heads` oldest of each
-      business and class (lane × final × «now» priority) plus every job holding a slot:
-      the fair pick only ever looks at a business's oldest jobs of a class, so a business
-      with 500 jobs queued does not make the snapshot 500 rows."""
+      business and class (lane × final × round of styles × «now» priority) plus every
+      job holding a slot: the fair pick only ever looks at a business's oldest jobs of a
+      class, so a business with 500 jobs queued does not make the snapshot 500 rows."""
     scope = _scope(tenant_ids)
     in_flight = session.execute(
         text(
@@ -971,6 +971,7 @@ def queue_snapshot(
                        (s.slot_no IS NOT NULL) AS holds_slot,
                        row_number() OVER (
                            PARTITION BY j.tenant_id, j.lane, (j.kind = 'final'),
+                                        (j.kind = 'brand_style_round'),
                                         (j.priority >= :now_priority),
                                         (j.kind = 'final' AND
                                          j.deadline < :now + interval '24 hours')
