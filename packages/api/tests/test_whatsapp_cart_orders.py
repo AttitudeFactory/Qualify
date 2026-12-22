@@ -147,6 +147,7 @@ def test_meta_doc_cart_without_galeria_products_records_raw_ids() -> None:
         "engine_version": CART_ENGINE_VERSION,
         "source": SOURCE_CART,
         "catalog_id": "194836987003835",
+        "confirmable": False,
         "note": "Love these!",
         "total": "85.00",
         "currency": "USD",
@@ -287,6 +288,7 @@ def test_read_order_round_trips_a_cart() -> None:
         source=SOURCE_CART,
         catalog_id="194836987003835",
         note="sin cebolla",
+        confirmable=True,
     )
     assert order.is_cart and not order.mixed_currency and order.item_count == 3
 
@@ -612,3 +614,17 @@ def test_cart_needs_repair_only_for_a_new_readable_cart() -> None:
     assert not cart_needs_repair(current, **{**kw, "message_at": AT - timedelta(hours=1)})
     unknown = {CTX_ORDER_RECORD: {**current[CTX_ORDER_RECORD], "confirmed_at": "junk"}}
     assert not cart_needs_repair(unknown, **kw)
+
+
+def test_only_a_linked_cart_recorded_by_this_version_awaits_the_owner() -> None:
+    context: dict[str, Any] = {}
+    _cart(context, "w.new")
+    order = read_order(context)
+    assert order is not None and order.confirmable and order.awaits_owner
+    # The same cart as it was stored before m-25379654: no mark, never confirmed.
+    del context[CTX_ORDER_RECORD]["confirmable"]
+    old = read_order(context)
+    assert old is not None and old.lines[0].linked and not old.confirmable
+    unlinked: dict[str, Any] = {}
+    _cart(unlinked, "w.code", products={})
+    assert not read_order(unlinked).confirmable  # type: ignore[union-attr]
