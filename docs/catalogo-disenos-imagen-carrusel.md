@@ -185,13 +185,18 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
 - **Ninguna promesa sin respaldo** (`layer_spec/text_rules.py`, m-25017292 y m-25017300): un día,
   un horario, un descuento, un domicilio y similares solo pasan si el encargo o los datos guardados
   los dicen.
-  - **Horas** (`hours_claims.py`): una hora, un rango, «24 horas», «todo el día», «toda la noche» o
-    «hasta la madrugada» se comparan con el horario guardado o con lo que escribió el dueño; si la
-    frase nombra un día, vale ese día, y si no, todos los días abiertos. «Hasta tarde» exige cerrar
-    a las 10 p. m. o después. Una duración («listo en 30 minutos») no es un horario.
+  - Ante la duda no se rechaza: rechazar un buen texto cuesta más que dejar pasar una promesa.
+  - **Horas** (`hours_claims.py`): solo cuando el texto habla de estar abierto o no dice nada más
+    que la hora. Una hora, un rango, «24 horas», «todo el día», «toda la noche» o «hasta la
+    madrugada» se comparan con el horario guardado o con lo que escribió el dueño; si la frase
+    nombra un día, vale ese día, y si no, todos los días abiertos («hoy» o «mañana»: basta que sea
+    cierto algún día). «Hasta tarde» exige cerrar a las 10 p. m. o después. Una duración («listo en
+    30 minutos») no es un horario.
   - **Direcciones** (`address_claims.py`): una palabra de vía o de lugar con su número, o «#» junto
-    a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. Una vía
-    sin número («avenida Libertador») no se detecta.
+    a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. No se
+    detectan una vía sin número («avenida Libertador»), un piso suelto («apartamento en el piso
+    14») ni un número seguido de lo que cuenta («apartamento 3 alcobas»).
+
 - Un bloque de datos solo se ofrece si su valor cabe en el diseño más estrecho permitido (44
   caracteres en 1:1, 60 en los demás); el valor completo sigue sirviendo para comprobar el texto.
 - `call_phrase` es una invitación en forma de frase, no la etiqueta de un botón: «Pídelo por

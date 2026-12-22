@@ -82,3 +82,92 @@ def test_one_address_however_it_is_written(text: str) -> None:
 )
 def test_no_address_in_a_hashtag_a_rank_or_a_price(text: str) -> None:
     assert claims_in(text).addresses == ()
+
+
+SAVED = "Cl. 10 No. 5 - 20, Loc. 12, Centro Comercial La Ceiba, 2do piso"
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Calle 10 # 5-20", True),
+        ("Calle 10 # 5-99", False),  # the later numbers count
+        ("Calle 10 # 6-20", False),
+        ("Calle 1", False),  # no partial numbers
+        ("Local 12", True),
+        ("Local 1", False),
+        ("CC La Ceiba, local 12, piso 2", True),
+        ("Calle 10, piso 3", False),
+        ("Calle 10 con 5", True),
+    ],
+)
+def test_the_whole_fragment_must_be_saved(text: str, ok: bool) -> None:
+    assert (_false(text, SAVED) == []) == ok
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Apartamento 3 alcobas",
+        "Local 2 plantas",
+        "Torta de manzana 8 tajadas",
+        "apto 3 alcobas",
+        "Silla de oficina 1 año",
+        "Smart TV 55 pulgadas",
+        "Moto 150 cc 2026",
+        "Camino de mesa 150 cm",
+        "Camiseta de local 10",
+        "Carro 2015, km 80000",
+        "Combo 2 #1 en ventas",
+        "Sabor de calle 24/7",
+        "Apartamento en el piso 14",
+    ],
+)
+def test_a_count_or_a_thing_is_no_address(text: str) -> None:
+    assert claims_in(text).addresses == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Almuerzos desde las 12",
+        "Masa con 18 horas de fermentación",
+        "Pide tu torta 24 horas antes",
+        "La parrilla prende desde las 10",
+        "El antojo de las 3 de la tarde",
+    ],
+)
+def test_a_text_that_does_not_speak_of_being_open_states_no_time(text: str) -> None:
+    assert claims_in(text).times == ()
+
+
+@pytest.mark.parametrize("written", ["hasta las 21 hs", "hasta las 21hs", "de 9 a 21 hs"])
+def test_hs_is_an_hour(written: str) -> None:
+    assert _false(f"Abrimos {written}", hours="Lun a dom 9 a 21 hs") == []
+    assert "times" in _false(f"Abrimos {written}", hours="Lun a dom 8 a 20 hs")
+    assert "times" in _false("Abrimos 24hs", hours="Lun a dom 9 a 21 hs")
+
+
+def test_today_needs_only_one_open_day() -> None:
+    assert _false("Hoy abrimos hasta mediodía") == []
+    assert "times" in _false("Abrimos hasta mediodía")
+    assert "times" in _false("Hoy abrimos hasta las 11 p. m.")
+
+
+@pytest.mark.parametrize(
+    ("hours", "text", "ok"),
+    [
+        ("Vie 6 p. m. a 2 a. m.", "Abierto a la 1 a. m.", True),  # past midnight
+        ("Vie 6 p. m. a 2 a. m.", "Abierto a las 3 a. m.", False),
+        ("Lun a dom 12 p. m. a 10 p. m.", "Desde las 12 m.", True),
+        ("Lun a dom 12 p. m. a 10 p. m.", "Abrimos de 12 del mediodía a 10", True),
+    ],
+)
+def test_times_across_midnight_and_noon(hours: str, text: str, ok: bool) -> None:
+    assert (_false(text, hours=hours) == []) == ok
+
+
+def test_a_brief_with_days_supports_only_those_days() -> None:
+    brief = "Los viernes abrimos hasta las 11 pm"
+    assert _false("Viernes hasta las 11 p. m.", brief, hours=None) == []
+    assert "times" in _false("Sábado hasta las 11 p. m.", brief, "sábado", hours=None)

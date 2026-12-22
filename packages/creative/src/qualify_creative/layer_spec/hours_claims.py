@@ -4,16 +4,18 @@
 range, or a vague promise («24 horas», «toda la noche», «hasta tarde»). Each is a `TimeFact`
 with the days named next to it, checked against the saved opening hours or the owner's brief.
 
-A duration («listo en 30 minutos», «24 horas de fermentación») is no time. What cannot be
-proved is not supported. «Hasta tarde» is proved by hours that close at `LATE_CLOSING` or
-later.
+Refusing a good text costs more than missing a claim: a text is read as stating opening
+hours only when it speaks of being open (`_OPENING`) or says nothing but the time
+(`_is_bare`). «Almuerzos desde las 12» or «24 horas de fermentación» state none. A source
+(saved hours, brief) is read in full. What a claim cannot prove is not supported. «Hasta
+tarde» is proved by hours that close at `LATE_CLOSING` or later.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 DayReader = Callable[[Sequence[str]], Sequence[tuple[int, list[str], str]]]
 
@@ -23,8 +25,8 @@ LATE_CLOSING = 22 * 60
 _TOKEN = re.compile(r"\d{1,2}:[0-5]\d|\d+(?:[.,]\d+)*|[a-z]+|[^\sa-z\d]")
 _MERIDIEM = re.compile(r"(?<=\d)\s*\b([ap])\s?\.?\s?m\b\.?|(?<=\d)\s*([ap])\.?m\b\.?")
 _GLUED_MINUTES = re.compile(r"(?<=\d)\s?h\s?(?=[0-5]\d\b)")
-_DOTTED_TIME = re.compile(r"\b([01]?\d|2[0-3])\.([0-5]\d)(?= ?(?:[ap] ?\.? ?m\b|h\b|hrs\b))")
-_DAY_DOT = re.compile(r"\b(lun|mar|mie|mier|jue|vie|sab|dom|hrs|hr)\.")
+_DOTTED_TIME = re.compile(r"\b([01]?\d|2[0-3])\.([0-5]\d)(?= ?(?:[ap] ?\.? ?m\b|h\b|hrs\b|hs\b))")
+_DAY_DOT = re.compile(r"\b(lun|mar|mie|mier|jue|vie|sab|dom|hrs|hr|hs)\.")
 _SEGMENT = re.compile(r"[;!?¡¿|•]|\.(?=\s|$)")
 
 _WRITTEN_HOURS = {
@@ -53,7 +55,15 @@ _NUMBERING = frozenset(
 _OPENING = frozenset(
     "abierto abierta abiertos abiertas abrimos abre abren cerramos cierra cierran cerrado "
     "atendemos atiende atienden atencion servicio horario horarios esperamos estamos visitanos "
-    "pedidos pide pidenos domicilios".split()
+    "pedidos domicilios".split()
+)
+#: the words that may surround a time in a text that says nothing else
+_FILLER = frozenset(
+    "desde hasta las la los el de del a al y e en entre solo ya hoy manana ahora esta este "
+    "todos todas todo toda dia dias fin finde semana festivo festivos feriado feriados ven pasa "
+    "antes despues punto am pm h hr hrs hs horas hora mediodia medianoche medio media cuarto "
+    "noche tarde madrugada santo santa muy altas cualquier amanecer amanezca que entrada entera "
+    "lun mar mie mier jue vie sab dom".split()
 )
 _OPENS = frozenset({"abrimos", "abre", "abren"})
 _CLOSES = frozenset({"cerramos", "cierra", "cierran"})
@@ -64,6 +74,7 @@ _VAGUE: dict[str, tuple[str, ...]] = {
         "24 horas",
         "24 h",
         "24 hrs",
+        "24 hs",
         "24 / 7",
         "24 / 24",
         "todo el dia",
@@ -98,6 +109,8 @@ class TimeFact:
     first: frozenset[int] = frozenset()
     last: frozenset[int] = frozenset()
     days: frozenset[str] = frozenset()
+    #: said of one day without naming it («hoy», «mañana», «esta noche»)
+    some_day: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,15 +161,19 @@ def _atom(toks: Sequence[str], i: int) -> _Atom | None:
     if at(end) == "y" and at(end + 1) in ("media", "cuarto"):
         minute = 30 if at(end + 1) == "media" else 15
         end += 2
-    if at(end) in ("am", "pm"):
+    if hour == 12 and at(end) == "m" and at(i - 1) in ("las", "a"):
+        period, strong, end = "day", True, end + 1  # «12 m.»: noon
+    elif at(end) == "del" and at(end + 1) == "mediodia":
+        period, strong, end = "day", True, end + 2
+    elif at(end) in ("am", "pm"):
         period, strong, end = at(end), True, end + 1
-    elif at(end) in ("h", "hr", "hrs", "horas"):
-        if hour >= 13 or ":" in tok:
-            strong, end = True, end + 1
-        elif at(end) == "horas":
-            return None  # «2 horas»: a duration
-        else:
-            end += 1
+    elif at(end) == "horas":
+        # «18 horas de humo» is a duration; «a las 17 horas», «17:00 horas» are not
+        if ":" not in tok and at(i - 1) not in ("las", "la"):
+            return None
+        strong, end = True, end + 1
+    elif at(end) in ("h", "hr", "hrs", "hs"):
+        strong, end = hour >= 13 or ":" in tok, end + 1
     elif at(end) == "de" and at(end + 1) == "la":
         named = {"manana": "am", "tarde": "pm", "noche": "night", "madrugada": "am"}
         if at(end + 2) in named:
@@ -217,7 +234,7 @@ def _clock_facts(
         if (
             toks[i] == "24"
             and i + 1 < len(toks)
-            and toks[i + 1] in ("h", "hr", "hrs", "horas", "/")
+            and toks[i + 1] in ("h", "hr", "hrs", "hs", "horas", "/")
         ):
             i += 3 if toks[i + 1] == "/" else 2
             continue
@@ -276,14 +293,18 @@ def _is_duration(toks: Sequence[str], start: int, end: int) -> bool:
     j = start - 1
     while j >= 0 and toks[j] in ("las", "unas"):
         j -= 1
-    if j >= 0 and toks[j] in ("en", "por", "durante", "dentro", "antes", "despues", "cada"):
+    if j >= 0 and toks[j] in ("en", "por", "con", "durante", "dentro", "antes", "despues", "cada"):
+        return True
+    if j > 0 and toks[j] == "de" and toks[j - 1] in ("menos", "mas", "antes", "despues"):
         return True
     after = toks[end] if end < len(toks) else ""
     following = toks[end + 1] if end + 1 < len(toks) else ""
+    if after in ("antes", "despues"):
+        return True
     return after == "de" and following not in ("lunes", "martes", "atencion", "servicio", "domingo")
 
 
-def _vague_facts(toks: Sequence[str], *, opening: bool) -> list[tuple[int, TimeFact]]:
+def _vague_facts(toks: Sequence[str]) -> list[tuple[int, TimeFact]]:
     found: list[tuple[int, TimeFact]] = []
     for kind, phrases in _VAGUE.items():
         for phrase in phrases:
@@ -292,20 +313,29 @@ def _vague_facts(toks: Sequence[str], *, opening: bool) -> list[tuple[int, TimeF
             for i in range(len(toks) - n + 1):
                 if list(toks[i : i + n]) != target:
                     continue
-                if phrase.startswith("24 h"):
-                    if _is_duration(toks, i, i + n):
-                        continue
-                    # without words about being open, only on its own («Las 24 horas»)
-                    if not opening and any(
-                        t not in ("las", ",", ":") for t in (*toks[:i], *toks[i + n :])
-                    ):
-                        continue
-                if phrase.startswith("todo el") and not opening:
-                    continue
-                if phrase in ("a toda hora", "a cualquier hora", "sin cerrar") and not opening:
+                if phrase.startswith("24 h") and _is_duration(toks, i, i + n):
                     continue
                 found.append((i, TimeFact(kind, phrase)))
     return found
+
+
+def _is_bare(toks: Sequence[str], day_at: frozenset[int]) -> bool:
+    """A segment that says nothing but a time and its days («Sábados hasta las 6 p. m.»)."""
+    return all(
+        not t.isalpha() or t in _FILLER or t in _WRITTEN_HOURS or i in day_at or t == "al"
+        for i, t in enumerate(toks)
+    )
+
+
+def _of_some_day(toks: Sequence[str]) -> bool:
+    for i, t in enumerate(toks):
+        if t in ("hoy", "ahora"):
+            return True
+        if t == "manana" and (i == 0 or toks[i - 1] not in ("la", "las")):
+            return True
+        if t in ("esta", "este") and i + 1 < len(toks):
+            return True
+    return False
 
 
 def time_facts(
@@ -327,9 +357,11 @@ def time_facts(
         opening = saved or bool(_OPENING & set(toks))
         mentions = days_of(toks)
         day_at = frozenset(i for i, _, _ in mentions)
-        facts = _clock_facts(toks, opening=opening, day_at=day_at) + _vague_facts(
-            toks, opening=opening
-        )
+        # a claim (not a source) must be about being open
+        if not saved and negated is None and not opening and not _is_bare(toks, day_at):
+            continue
+        facts = _clock_facts(toks, opening=opening, day_at=day_at) + _vague_facts(toks)
+        some_day = _of_some_day(toks)
         items: list[tuple[int, list[str] | TimeFact]] = [(i, d) for i, d, _ in mentions]
         items += facts
         items.sort(key=lambda item: item[0])
@@ -349,7 +381,7 @@ def time_facts(
             if negated and negated(toks, position):
                 continue
             days = runs[max(run, 0)] if runs else set()
-            out.append(TimeFact(fact.kind, fact.words, fact.first, fact.last, frozenset(days)))
+            out.append(replace(fact, days=frozenset(days), some_day=some_day and not days))
     return tuple(out)
 
 
@@ -398,7 +430,7 @@ def supported(fact: TimeFact, saved: Sequence[TimeFact], brief: Sequence[TimeFac
     if saved:
         everyday = frozenset().union(*(e.days for e in saved))
         targets = fact.days or everyday
-        if not targets:
+        if fact.some_day or not targets:
             if any(_proves(e, fact) for e in saved):
                 return True
         elif all(

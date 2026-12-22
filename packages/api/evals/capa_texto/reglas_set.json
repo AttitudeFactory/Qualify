@@ -6699,9 +6699,7 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Piso 5"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
@@ -7061,15 +7059,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Calle 10 # 4-25, local 3"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7083,15 +7079,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Carrera 7 con 45"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7105,15 +7099,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Local 12 del centro comercial"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7127,15 +7119,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Avenida 5 de Julio"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7149,15 +7139,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Km 3 vía al mar"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7171,15 +7159,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Sector 4, manzana 2"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7193,15 +7179,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Edificio Torre 2, piso 9"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7695,9 +7679,7 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Piso 12"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
@@ -13327,15 +13309,13 @@
     "scene": "Empanadas recién horneadas en la panadería",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Calle 72 # 10-34"
-    },
+    "facts": {},
     "products": [
      "Empanada de carne"
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "fresh",
    "note": "",
    "split": "fresh",
@@ -14002,9 +13982,7 @@
     "scene": "Apartamento en venta en Cúcuta, 3 habitaciones y 2 baños",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Piso 14"
-    },
+    "facts": {},
     "products": []
    },
    "price": false,
@@ -14098,13 +14076,11 @@
     "scene": "Plan a Cartagena, 4 días y 3 noches con hotel",
     "hook": "",
     "cta": "",
-    "facts": {
-     "location": "Ruta 9, kilómetro 40"
-    },
+    "facts": {},
     "products": []
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "heldout",
    "note": "",
    "split": "heldout",
