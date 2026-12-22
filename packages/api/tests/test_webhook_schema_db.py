@@ -294,6 +294,9 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
         for c in ("spec", "spec_hash", "spec_version", "replaced_at", "phone_number_row_id")
     } | {
+        # 0211 (m-25379653): a live form is preferred to the fixed one.
+        ("qualify_webhook_worker", "whatsapp_flows", "endpoint_mode", "SELECT"),
+    } | {
         # 0210 (m-25379649): the owner's form test, spent by the message with its code.
         ("qualify_webhook_worker", "whatsapp_flow_tests", c, "SELECT")
         for c in (

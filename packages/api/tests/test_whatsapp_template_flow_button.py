@@ -68,6 +68,7 @@ class _Flow:
     meta_flow_id: str
     status: str
     replaced_at: datetime | None = None
+    endpoint_mode: str = "none"
 
 
 class FakeFlows:
@@ -416,6 +417,22 @@ def test_chat_list_hides_empty_chats_but_the_thread_lookup_still_finds_them() ->
     assert listed() == [talked]
     assert listed(before=NOW + timedelta(minutes=1)) == [talked]
     assert listed(thread_id=empty) == [empty]
+
+
+async def test_create_refuses_a_live_form() -> None:
+    """The button opens with `navigate`: a live form would have no products."""
+    live = _Flow(uuid4(), META_FLOW, "PUBLISHED", endpoint_mode="live")
+    service, client = _template_service(FakeFlows(live))
+    with pytest.raises(FlowButtonNotPublished):
+        await service.create(
+            tenant_id=TENANT,
+            connection_id=CONNECTION,
+            name="pedido_flow",
+            language="es",
+            category="MARKETING",
+            components=_components(),
+        )
+    assert client.created == []
 
 
 async def test_create_refuses_a_replaced_flow_before_calling_meta() -> None:

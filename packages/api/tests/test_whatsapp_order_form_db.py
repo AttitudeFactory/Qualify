@@ -72,7 +72,9 @@ class Meta:
     async def list_flows(self, waba_id: str) -> list[FlowInfo]:
         return list(self.flows)
 
-    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
+    async def create_flow(
+        self, waba_id: str, name: str, category: str, *, endpoint_uri: str | None = None
+    ) -> FlowCreateResult:
         if self.fail:
             raise self.fail
         self.calls.append("create")
