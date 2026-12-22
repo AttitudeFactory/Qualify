@@ -749,7 +749,7 @@ def _round(row: Any) -> StyleRound:
 
 class PostgresRoundRepository:
     """One `tenant_session` (`qualify_app`, RLS) per call or per transaction. Rows without
-    `inputs` (written by hand before 0208) are not rounds of this service."""
+    `inputs` (written by hand before 0209) are not rounds of this service."""
 
     @contextmanager
     def on_brand(self, tenant_id: UUID, brand_id: UUID) -> Iterator[RoundTx]:

@@ -62,7 +62,7 @@ from qualify_api.creative.draft_mode import (
     draft_summary,
 )
 from qualify_api.creative.final_video import PreviewUse
-from qualify_api.creative.image_pipeline.compose_run import COMPOSE_PIPELINE
+from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
 from qualify_api.creative.image_pipeline.text_edit import images_seen
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
 from qualify_api.creative.part_extend import extend_available
@@ -1652,7 +1652,7 @@ _PRICE_NOTES = {
 def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM, ...]:
     """The images whose words can be changed (m-25017288). The service is asked only for a
     piece the compositor drew; a failed read offers nothing, never breaks the screen."""
-    if not any((item.params or {}).get("composer") == COMPOSE_PIPELINE for item in detail.media):
+    if not any((item.params or {}).get("composer") in COMPOSERS for item in detail.media):
         return ()
     try:
         slides = production_content_service().image_text_slides(

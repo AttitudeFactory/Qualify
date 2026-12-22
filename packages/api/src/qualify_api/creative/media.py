@@ -363,6 +363,22 @@ class LayerWrite:
     layout_version: int
     model_id: str
     prompt_version: str
+    #: What a slide drawn with the brand's style pins (0208, ADR 52 §2.7): the style version,
+    #: the recipe and its library (None for a hand-ported style), the approved cutout (None =
+    #: the whole photo). All None for `layer_still`.
+    style_version_id: UUID | None = None
+    recipe_variant_id: str | None = None
+    recipe_library_version: int | None = None
+    cutout_id: UUID | None = None
+
+    def _pins(self) -> dict[str, Any]:
+        pins = {
+            "style_version_id": self.style_version_id and str(self.style_version_id),
+            "recipe_variant_id": self.recipe_variant_id,
+            "recipe_library_version": self.recipe_library_version,
+            "cutout_id": self.cutout_id and str(self.cutout_id),
+        }
+        return {name: value for name, value in pins.items() if value is not None}
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -372,10 +388,12 @@ class LayerWrite:
             "layout_version": self.layout_version,
             "model_id": self.model_id,
             "prompt_version": self.prompt_version,
+            **self._pins(),
         }
 
     @classmethod
     def from_json(cls, row: Mapping[str, Any]) -> LayerWrite:
+        style, cutout = row.get("style_version_id"), row.get("cutout_id")
         return cls(
             spec=dict(row["spec"]),
             spec_sha256=str(row["spec_sha256"]),
@@ -383,6 +401,10 @@ class LayerWrite:
             layout_version=int(row["layout_version"]),
             model_id=str(row["model_id"]),
             prompt_version=str(row["prompt_version"]),
+            style_version_id=UUID(style) if style else None,
+            recipe_variant_id=row.get("recipe_variant_id"),
+            recipe_library_version=row.get("recipe_library_version"),
+            cutout_id=UUID(cutout) if cutout else None,
         )
 
 

@@ -98,6 +98,10 @@ OUTAGE_BACKOFF = timedelta(seconds=45)
 FIRST_FAILURE_STEP = -200
 #: The composer's provenance tag in `image_assets.params`.
 COMPOSE_PIPELINE = "layer_still"
+#: The tag of a still drawn with the brand's style (ADR 52, m-25192166).
+STYLE_COMPOSE_PIPELINE = "brand_still"
+#: Every composer whose stills the owner approves as seen and whose words can change.
+COMPOSERS = frozenset({COMPOSE_PIPELINE, STYLE_COMPOSE_PIPELINE})
 #: A waiting piece logs at most once a minute.
 _WAIT_LOG_EVERY = timedelta(minutes=1)
 #: pieces waiting now → when they last logged; bounded (a finished piece is dropped, and
