@@ -8790,54 +8790,15 @@ class CreativeState(rx.State):
         if trim is None:
             return {}
         start, end, made = trim
-        length = end - start
-        step = ai_block_vm.TRIM_STEP
-        room = self._clip_ai_trim_room(length)
-        edit = ai_block_vm
-        start_less = (
-            edit.TRIM_START_OFF
-            if start <= 0
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
+        return ai_block_vm.trim_panel(
+            start,
+            end,
+            made,
+            room=self._clip_ai_trim_room(end - start),
+            cap=local_daily_cap(),
+            spent=self._clip_ai_trim_spent,
+            says=self.clip_ai_trim_says.get(block, ""),
         )
-        end_more = (
-            edit.TRIM_END_OFF
-            if end >= made
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
-        )
-        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
-        offs = {
-            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
-            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
-            "start_less_off": start_less,
-            "start_more_off": shorter_off,
-            "end_less_off": shorter_off,
-            "end_more_off": end_more,
-        }
-        if self._clip_ai_trim_spent:
-            # the server already said today's changes are spent: every button says so
-            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
-        return {
-            "label": edit.TRIM_LABEL,
-            "use": edit.trim_use(length, made),
-            "hatch": edit.TRIM_HATCH,
-            "left": f"{start / made * 100:.2f}%",
-            "width": f"{length / made * 100:.2f}%",
-            "from": timeline_vm.clock_exact(start),
-            "to": timeline_vm.clock_exact(end),
-            # the value beside each pair of buttons (ED-10 note: see what each tap did)
-            "slide_value": edit.TRIM_SPAN.format(
-                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
-            ),
-            "start_value": timeline_vm.clock_exact(start),
-            "end_value": timeline_vm.clock_exact(end),
-            **offs,
-            "free": edit.trim_free(local_daily_cap()),
-            "says": self.clip_ai_trim_says.get(block, ""),
-        }
 
     # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
 
