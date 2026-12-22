@@ -334,9 +334,20 @@ def test_no_tool_call_is_asked_once_more() -> None:
     assert requests[1]["messages"][-1]["content"] == f"Entrega la respuesta con {PROPOSE_TOOL}."
 
 
-def test_a_refusal_is_unavailable() -> None:
-    with pytest.raises(PartsProposalUnavailable):
-        _propose(_response([], stop="refusal"))
+@pytest.mark.parametrize(
+    ("stop", "retryable"),
+    [("schema_enforcement_failed", True), ("refusal", False), ("max_tokens", False)],
+)
+def test_only_a_schema_failure_stop_reason_is_retryable(stop: str, retryable: bool) -> None:
+    client, requests = _client(_response([], stop=stop))
+    with pytest.raises(PartsProposalUnavailable) as raised:
+        propose_parts(
+            BRIEF, api_key="k", client_factory=lambda _key: client, attribution=TEST_ATTRIBUTION
+        )
+    assert raised.value.retryable is retryable
+    assert len(requests) == 1  # nothing is sent again by itself
+    expected = parts_ai.PROPOSE_RETRY_TEXT if retryable else parts_ai.PROPOSE_UNAVAILABLE_TEXT
+    assert parts_ai.unavailable_text(raised.value) == expected
 
 
 def test_anthropic_busy_is_retryable() -> None:

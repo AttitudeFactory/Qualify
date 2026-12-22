@@ -64,6 +64,7 @@ from ..claude_tools import (
     DollarMeter,
     Meter,
     ModelConfig,
+    SchemaNotMatched,
     api_key_from_env,
     create_turn,
     default_client,
@@ -739,7 +740,10 @@ def propose_parts(
         except BudgetExhausted as exc:
             raise PartsProposalUnavailable(str(exc), stats=exc.stats) from exc
         except ClaudeToolError as exc:
-            raise PartsProposalUnavailable(str(exc), stats=exc.stats) from exc
+            # only a schema failure is worth the owner's resend; nothing resends by itself
+            raise PartsProposalUnavailable(
+                str(exc), retryable=isinstance(exc, SchemaNotMatched), stats=exc.stats
+            ) from exc
         except Exception as exc:
             typed = _provider_error(exc)
             if typed is None:

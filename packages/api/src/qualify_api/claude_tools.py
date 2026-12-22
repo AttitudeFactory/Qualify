@@ -117,6 +117,11 @@ class MissingAPIKey(ClaudeToolError):
     """`QUALIFY_ANTHROPIC_API_KEY` is not set — callers fall back to their rule path."""
 
 
+class SchemaNotMatched(ClaudeToolError):
+    """The answer never matched its schema (`SCHEMA_FAILED_STOP_REASON`): a fault of that
+    one generation, so the same request may work if it is sent again."""
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     model_id: str
@@ -893,7 +898,7 @@ def create_turn(
     if response.stop_reason == "max_tokens":
         raise ClaudeToolError(f"{config.model_id} hit max_tokens={max_tokens}", stats=meter.stats())
     if response.stop_reason == SCHEMA_FAILED_STOP_REASON:
-        raise ClaudeToolError(
+        raise SchemaNotMatched(
             f"{config.model_id} answer did not match the schema ({SCHEMA_FAILED_STOP_REASON})",
             stats=meter.stats(),
         )
