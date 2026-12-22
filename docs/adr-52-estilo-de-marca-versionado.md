@@ -205,6 +205,35 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    achicada a 0,82). Solo las que pasan se insertan como versiones. Costo [V+H]: US$0 de proveedor
    (Remotion propio); 4 propuestas × 3 muestras ≈ 12 imágenes × 0,8–2,1 s ≈ 10–25 s en el render de
    concurrencia 1.
+   Desde la **biblioteca v2** (m-25382003) el control también mira la pieza **ya dibujada**, no las
+   cajas declaradas: descarta un título o una etiqueta sobre el logo o el producto, un texto de
+   menos de 30 px, una historia fuera de la zona segura (270–1536) y, donde el texto va sobre la foto
+   a propósito, un contraste insuficiente o una foto tapada por el velo. Los topes viven en la
+   biblioteca (`layout`) y las reglas de dibujo en el documento (`legibility`); **un estilo portado
+   no lleva ninguna** y se dibuja igual que antes. Las propuestas nuevas usan `LIBRARY_VERSION`; la
+   v1 sigue cargando para las versiones guardadas con ella.
+   El **contorno** de un título (`outline_second`) solo se dibuja desde 120 px de letra ya achicada y
+   con contraste 7:1 contra el peor tono del fondo; por debajo, la segunda línea se rellena con
+   `second_color`. Es un solo umbral para el dibujo y para el control, fijado dibujando títulos de 70
+   a 150 px con contrastes de 3 a 11 y mirándolos en ancho de teléfono. El validador pide 4,5 a ese
+   color. También se rellena, con cualquier tamaño, la letra hecha de piezas encimadas (las variables,
+   como Unbounded o Fredoka): su contorno deja rayas dentro.
+   **Ningún texto toca a otro:** el dibujo separa etiqueta, líneas del título, franja, precio y nota
+   por su tinta real, con tildes, eñes y rabos («Ñoquis» no puede leerse «Noquis»), y el control mide
+   cada texto contra todos los demás y rechaza cualquier cruce. Un destello que toque un texto o el
+   logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
+   rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
+   **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
+   **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
+   más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
+   precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
+   nota y el usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
+   cuántos caracteres caben. **No mide** la descripción (la escribe el modelo) ni la dirección: esas
+   solo las juzga el control sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier llamada pagada:
+   m-25042550, m-25042555 y m-25192166**; hoy ninguna lo llama todavía.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 

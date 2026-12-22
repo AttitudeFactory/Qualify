@@ -10,11 +10,13 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/render/**'
+      - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
   push:
     branches: ["main"]
     paths:
       - 'packages/render/**'
+      - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
   workflow_dispatch:
 
@@ -68,6 +70,8 @@ jobs:
         run: |
           docker run -d --name render --memory 1536m -p 127.0.0.1:3200:3200 -e RENDER_CONCURRENCY=1 qualify-render:ci
           node packages/render/scripts/brand-still-regression.mjs || { docker logs --tail 50 render; exit 1; }
+      - name: brand_still keeps texts off the logo and the product
+        run: node packages/render/scripts/brand-still-layout.mjs || { docker logs --tail 50 render; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

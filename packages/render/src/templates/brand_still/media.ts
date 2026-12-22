@@ -37,15 +37,16 @@ export const missingGlyph = (char: string, family: string): string =>
   `character '${char}' (${[...char].map((c) => `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`).join(' ')}) is not in ${family}: drawn with a font of the render image`;
 
 /** Every text on the page with the font and the case it is drawn in. */
-export const drawnText = (root: Element): Array<{text: string; family: string; weight: string}> => {
-  const out: Array<{text: string; family: string; weight: string}> = [];
+type DrawnText = {text: string; family: string; weight: string; node: Node; parent: Element};
+export const drawnText = (root: Element): DrawnText[] => {
+  const out: DrawnText[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     const text = node.textContent ?? '';
     if (!parent || text.trim() === '') continue;
     const css = getComputedStyle(parent);
-    out.push({text: css.textTransform === 'uppercase' ? text.toLocaleUpperCase('es') : text, family: css.fontFamily, weight: css.fontWeight});
+    out.push({text: css.textTransform === 'uppercase' ? text.toLocaleUpperCase('es') : text, family: css.fontFamily, weight: css.fontWeight, node, parent});
   }
   return out;
 };

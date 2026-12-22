@@ -198,7 +198,17 @@ def piece_report(report: Mapping[str, Any]) -> PieceReport:
         piece=str(report["piece"]),
         price_drawn=bool(report["price_drawn"]),
         smallest_text_scale=float(report["smallest_text_scale"]),
+        format=report.get("format"),
+        layout=report.get("layout"),
     )
+
+
+def owner_notes(report: Mapping[str, Any]) -> list[str]:
+    """What the owner can fix in their own words, for the screen that shows the piece."""
+    return [
+        f'Tu letra no tiene el signo "{char}". Cámbialo o quítalo.'
+        for char in report.get("missing_characters") or []
+    ]
 
 
 def upload_assets(
