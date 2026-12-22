@@ -564,7 +564,7 @@ class WhatsAppFlow(Base):
 
 
 class WhatsAppFlowDraft(Base):
-    """The order form the owner is editing, one per number (0205, m-25379649). Never sent to
+    """The order form the owner is editing, one per number (0210, m-25379649). Never sent to
     Meta from here; `revision` goes up by one per save."""
 
     __tablename__ = "whatsapp_flow_drafts"
@@ -597,7 +597,7 @@ class WhatsAppFlowDraft(Base):
 
 
 class WhatsAppFlowTest(Base):
-    """A number's current «Probar en mi teléfono» (0205, m-25379649): the single-use `code`
+    """A number's current «Probar en mi teléfono» (0210, m-25379649): the single-use `code`
     the owner's message carries and, once the webhook spent it, the chat that sent it."""
 
     __tablename__ = "whatsapp_flow_tests"
