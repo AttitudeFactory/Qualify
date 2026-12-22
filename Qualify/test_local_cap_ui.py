@@ -11,6 +11,7 @@ from qualify_api.creative.local_cap import LocalDailyCapReached
 
 from . import creative_state as module
 from .creative_state import _BRIEF_INVALID, CreativeState
+from .test_action_error_visible import _scripts
 from .test_create_busy_button import _last_step, _press_crear, _session
 from .test_generator_campaign import _Proxy
 
@@ -46,5 +47,6 @@ async def test_another_version_at_the_cap_says_the_cap(monkeypatch: pytest.Monke
     monkeypatch.setattr(module, "reject_draft", refuse)
     state = CreativeState()
     events = [e async for e in CreativeState.reject_current.fn(_Proxy(state), True)]
-    assert events == []  # nothing refreshed: the piece stays as it was
+    # nothing refreshed: the piece stays as it was, only the reason is brought into sight
+    assert _scripts(events) == _scripts(module._show_action_error())
     assert state.action_error == _cap().text
