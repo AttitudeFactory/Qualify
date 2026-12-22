@@ -25,17 +25,19 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
+from qualify_api.whatsapp.client import FlowInfo
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
     FlowBusy,
     FlowRecord,
     FlowService,
     PostgresFlowRepository,
+    RecentSend,
     has_order_flow,
     list_order_flows,
     load_order_flow_for_phone,
 )
-from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+from qualify_api.whatsapp.models import WhatsAppOutboxItem, WhatsAppPhoneNumber
 from qualify_api.whatsapp.templates import WabaRef
 
 pytestmark = pytest.mark.db
@@ -660,6 +662,9 @@ def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None
     called: list[str] = []
 
     class Meta:
+        async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+            return [FlowInfo(new.meta_flow_id, "n", "PUBLISHED")]
+
         async def deprecate_flow(self, flow_id: str) -> None:
             called.append(flow_id)
 
@@ -695,3 +700,43 @@ def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None
     assert run(TENANT) == ["deprecated"] and called == [old.meta_flow_id]
     assert repo.get(tenant_id=TENANT, flow_id=old.id).status == "DEPRECATED"
     assert run(TENANT) == [] and len(called) == 1
+
+
+def test_recent_sends_reads_every_kind_of_send_of_the_tenant_only(seeded) -> None:
+    now = datetime.now(UTC)
+    with tenant_session(TENANT) as session:
+        connection_id = session.get(WhatsAppPhoneNumber, seeded["phone_a"]).connection_id
+        interactive = {"action": {"parameters": {"flow_id": "111"}}}
+        rows = [
+            ("automation", {"interactive": interactive}, None, "sent", now),
+            (
+                "campaign_send",
+                {"template": {"name": "promo", "language": {"code": "es"}}},
+                {"kind": "flow_token", "flow_id": "ours"},
+                "pending",
+                None,
+            ),
+            ("reply", {"interactive": interactive}, None, "sent", now - timedelta(days=8)),
+        ]
+        for kind, payload, attachment, status, sent_at in rows:
+            session.add(
+                WhatsAppOutboxItem(
+                    tenant_id=TENANT,
+                    connection_id=connection_id,
+                    kind=kind,
+                    payload=payload,
+                    attachment=attachment,
+                    status=status,
+                    sent_at=sent_at,
+                )
+            )
+    since = now - timedelta(days=7)
+    found = repo.recent_sends(tenant_id=TENANT, since=since)
+    assert sorted(found, key=str) == sorted(
+        [
+            RecentSend(meta_flow_id="111"),
+            RecentSend(flow_id="ours", template_name="promo", template_language="es"),
+        ],
+        key=str,
+    )
+    assert repo.recent_sends(tenant_id=OTHER_TENANT, since=since) == []

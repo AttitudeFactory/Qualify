@@ -793,6 +793,7 @@ def preview_buttons(form: TemplateForm) -> list[str]:
 DEFAULT_FLOW_BUTTON_TEXT = "Hacer pedido"
 FLOW_TEXT_TOO_LONG = f"Usa un texto más corto: hasta {MAX_BUTTON_CHARS} letras y espacios"
 FLOW_BUTTON_NOT_PUBLISHED = "Ese formulario todavía no está listo. Escríbenos y lo revisamos."
+FLOW_BUTTON_REPLACED = "Ese formulario ya fue reemplazado. Elige el nuevo y vuelve a enviar."
 FLOW_BUTTON_NEEDS_FORM = (
     "Sin formulario no puedes usar este botón. Elige otro tipo de botón o escríbenos."
 )

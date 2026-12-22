@@ -32,7 +32,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import Select, and_, select, text, update
+from sqlalchemy import Select, and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -51,7 +51,12 @@ from qualify_api.whatsapp.flow_builder import (
     spec_hash,
 )
 from qualify_api.whatsapp.flow_token import sign_flow_token
-from qualify_api.whatsapp.models import FLOW_STATUSES, WhatsAppFlow, WhatsAppPhoneNumber
+from qualify_api.whatsapp.models import (
+    FLOW_STATUSES,
+    WhatsAppFlow,
+    WhatsAppOutboxItem,
+    WhatsAppPhoneNumber,
+)
 from qualify_api.whatsapp.templates import (
     ClientFactory,
     NoWhatsAppNumber,
@@ -67,8 +72,8 @@ SENDABLE_FLOW_STATUSES: Final = ("PUBLISHED", "THROTTLED")
 ORDER_FLOW_CATEGORY: Final = "OTHER"
 #: A replaced form keeps opening this long for who has it in their chat (design §1 step 7).
 DEPRECATE_AFTER: Final = timedelta(days=7)
-#: Campaigns that can still send their template (`paused` is meant to resume).
-OPEN_CAMPAIGN_STATUSES: Final = ("scheduled", "running", "paused")
+#: Campaigns that can still send their template (a draft launches, `paused` resumes).
+OPEN_CAMPAIGN_STATUSES: Final = ("draft", "scheduled", "running", "paused")
 #: Every other template status may still be sent or approved, so it holds its Flow.
 DEAD_TEMPLATE_STATUSES: Final = ("REJECTED", "DELETED")
 
@@ -204,6 +209,30 @@ class PostgresFlowRepository:
                 raise FlowBusy(str(phone_number_row_id))
             yield
 
+    def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]:
+        """The distinct things the outbox sent after `since` or still has to send.
+        `whatsapp_outbox` is never purged, so it holds every menu, chat, template and
+        campaign send made through Qualify."""
+        item = WhatsAppOutboxItem
+        query = (
+            select(
+                item.payload[("interactive", "action", "parameters", "flow_id")].astext,
+                item.attachment["flow_id"].astext,
+                item.template_id,
+                item.payload[("template", "name")].astext,
+                item.payload[("template", "language", "code")].astext,
+            )
+            .where(
+                or_(
+                    item.status.in_(("pending", "sending")),
+                    func.coalesce(item.sent_at, item.created_at) > since,
+                )
+            )
+            .distinct()
+        )
+        with tenant_session(tenant_id) as session:
+            return [RecentSend(*row) for row in session.execute(query)]
+
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
         """`flow_id` is now the number's order form: mark the other published ones replaced
         by it. Their `updated_at` stays, and the first `replaced_at` is kept (F-4 counts
@@ -277,6 +306,18 @@ class TemplateListing(Protocol):
     def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[TemplateRecord]: ...
 
 
+@dataclass(frozen=True)
+class RecentSend:
+    """What an outbox row says it sends: a Flow (Meta's id in an interactive body, ours in
+    a `flow_token` attachment) or a template (its id, else its name and language)."""
+
+    meta_flow_id: str | None = None
+    flow_id: str | None = None
+    template_id: UUID | None = None
+    template_name: str | None = None
+    template_language: str | None = None
+
+
 class CampaignListing(Protocol):
     """`campaigns.PostgresCampaignRepository` (read side)."""
 
@@ -294,7 +335,7 @@ class Deprecation:
     """What `deprecate_replaced` did with one replaced Flow. `outcome` is `deprecated`,
     `already_deprecated`, `would_deprecate`, or why it stays: `too_recent`,
     `replacement_unusable`, `not_published`, `template_in_use`, `campaign_in_use`,
-    `failed`. `detail` names what holds it."""
+    `recent_send`, `failed`. `detail` names what holds it."""
 
     flow: FlowRecord
     outcome: str
@@ -315,6 +356,8 @@ class FlowRepository(Protocol):
     ) -> AbstractContextManager[None]: ...
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None: ...
+
+    def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]: ...
 
 
 class WabaLookup(Protocol):
@@ -464,9 +507,10 @@ class FlowService:
         dry_run: bool = False,
     ) -> list[Deprecation]:
         """Deprecate at Meta the number's forms replaced `DEPRECATE_AFTER` ago or more that
-        nothing can still send (design §1 step 7). Safe to re-run: a DEPRECATED row is no
-        longer looked at. The templates are synced from Meta first (`TemplatesNotSynced`
-        if that fails). `dry_run` reads the database only, so it may see stale ones."""
+        nothing can still send and nobody received in that same time (design §1 step 7).
+        Safe to re-run: a DEPRECATED row is no longer looked at. The templates are synced
+        from Meta first (`TemplatesNotSynced` if that fails). `dry_run` reads the database
+        only, so it may see stale rows."""
         require_acting_member(tenant_id)
         ref = self._waba(tenant_id, connection_id)
         phone = ref.phone_number_row_id
@@ -490,15 +534,47 @@ class FlowService:
                     )
                 except Exception as exc:
                     raise TemplatesNotSynced(str(exc)) from exc
-            mirrored = templates.list(tenant_id=tenant_id, waba_id=ref.waba_id)
-            by_id = {t.id: t for t in mirrored}
-            open_campaigns = [
-                (c.name, template_flow_ids(by_id[c.template_id].components))
-                for c in campaigns.list_campaigns(tenant_id=tenant_id)
-                if c.status in OPEN_CAMPAIGN_STATUSES and c.template_id in by_id
-            ]
 
-            def kept(flow: FlowRecord) -> Deprecation | None:
+            def held(flow: FlowRecord) -> Deprecation | None:
+                """What can still send or open this Flow, read now."""
+                since = now - DEPRECATE_AFTER
+                mirrored = templates.list(tenant_id=tenant_id)
+                opens = {t.id: template_flow_ids(t.components) for t in mirrored}
+                using = [
+                    f"{t.name} ({t.language})"
+                    for t in mirrored
+                    if t.status not in DEAD_TEMPLATE_STATUSES and flow.meta_flow_id in opens[t.id]
+                ]
+                if using:
+                    return Deprecation(flow, "template_in_use", using)
+                names = [
+                    c.name
+                    for c in campaigns.list_campaigns(tenant_id=tenant_id)
+                    if c.status in OPEN_CAMPAIGN_STATUSES
+                    and flow.meta_flow_id in opens.get(c.template_id, set())
+                ]
+                if names:
+                    return Deprecation(flow, "campaign_in_use", names)
+                for sent in self._repo.recent_sends(tenant_id=tenant_id, since=since):
+                    if sent.meta_flow_id == flow.meta_flow_id or sent.flow_id == str(flow.id):
+                        return Deprecation(flow, "recent_send")
+                    if not (sent.template_id or sent.template_name):
+                        continue
+                    sent_as = [
+                        t
+                        for t in mirrored
+                        if t.id == sent.template_id
+                        or (t.name, t.language) == (sent.template_name, sent.template_language)
+                    ]
+                    if not sent_as and not sent.flow_id:
+                        # What it opened cannot be known: keep the Flow.
+                        unknown = f"unknown template {sent.template_name}"
+                        return Deprecation(flow, "recent_send", [unknown])
+                    if any(flow.meta_flow_id in opens[t.id] for t in sent_as):
+                        return Deprecation(flow, "recent_send")
+                return None
+
+            async def decide(flow: FlowRecord) -> Deprecation:
                 if now - flow.replaced_at < DEPRECATE_AFTER:
                     return Deprecation(flow, "too_recent")
                 # The form in use at the end of the replacement chain. While it can be sent,
@@ -511,27 +587,31 @@ class FlowService:
                     return Deprecation(flow, "replacement_unusable")
                 if flow.status != "PUBLISHED":
                     return Deprecation(flow, "not_published", [flow.status])
-                using = [
-                    f"{t.name} ({t.language})"
-                    for t in mirrored
-                    if t.status not in DEAD_TEMPLATE_STATUSES
-                    and flow.meta_flow_id in template_flow_ids(t.components)
-                ]
-                if using:
-                    return Deprecation(flow, "template_in_use", using)
-                names = [name for name, ids in open_campaigns if flow.meta_flow_id in ids]
-                if names:
-                    return Deprecation(flow, "campaign_in_use", names)
-                return None
+                if not dry_run:
+                    # Our row may lag: ask Meta before destroying the fallback.
+                    client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+                    at_meta = {f.id: f.status for f in await client.list_flows(flow.waba_id)}
+                    status = at_meta.get(end.meta_flow_id, "missing")
+                    if status not in SENDABLE_FLOW_STATUSES:
+                        return Deprecation(flow, "replacement_unusable", [f"{status} at Meta"])
+                if result := held(flow):
+                    return result
+                if dry_run:
+                    return Deprecation(flow, "would_deprecate")
+                return await self._deprecate_old(tenant_id, connection_id, flow)
 
             results: list[Deprecation] = []
             for flow in candidates:
-                result = kept(flow)
-                if result is None and dry_run:
-                    result = Deprecation(flow, "would_deprecate")
-                elif result is None:
-                    result = await self._deprecate_old(tenant_id, connection_id, flow)
-                results.append(result)
+                try:
+                    results.append(await decide(flow))
+                except Exception as exc:  # one Flow must not hide what was already done
+                    logger.exception(
+                        "whatsapp.flows.deprecate_failed tenant_id=%s flow_id=%s",
+                        tenant_id,
+                        flow.id,
+                    )
+                    detail = getattr(exc, "error_data_details", None) or ""
+                    results.append(Deprecation(flow, "failed", [f"{exc} {detail}".strip()]))
             return results
 
     async def _deprecate_old(
@@ -541,14 +621,12 @@ class FlowService:
             record = await self.deprecate(
                 tenant_id=tenant_id, connection_id=connection_id, flow_id=flow.id
             )
-        except WhatsAppApiError as exc:
+        except WhatsAppApiError:
             # An earlier run whose answer or save was lost: Meta is ahead of the row.
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
             at_meta = await client.list_flows(flow.waba_id)
             if not any(f.id == flow.meta_flow_id and f.status == "DEPRECATED" for f in at_meta):
-                return Deprecation(
-                    flow, "failed", [f"{exc} {exc.error_data_details or ''}".strip()]
-                )
+                raise
             self._repo.set_status(tenant_id=tenant_id, flow_id=flow.id, status="DEPRECATED")
             return Deprecation(self._fresh(tenant_id, flow.id), "already_deprecated")
         return Deprecation(record, "deprecated")

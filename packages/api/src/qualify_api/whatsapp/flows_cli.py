@@ -5,8 +5,8 @@
 
 Calls Meta for real; a published Flow can be neither edited nor deleted, and a deprecated one
 cannot come back. `--deprecate-replaced` (m-25379647) deprecates the forms replaced 7 or more
-days ago that no live template or open campaign uses. Exit 0 done, 1 Meta or the Flow
-refused, 4 usage / no WhatsApp number.
+days ago that no live template or open campaign uses and nobody received in 7 days.
+Exit 0 done, 1 Meta or the Flow refused, 4 usage / no WhatsApp number.
 """
 
 from __future__ import annotations
@@ -120,14 +120,15 @@ _OUTCOMES = {
     "not_published": "kept: only a PUBLISHED Flow can be deprecated, this one is",
     "template_in_use": "kept: used by template(s)",
     "campaign_in_use": "kept: used by scheduled or running campaign(s)",
-    "failed": "Meta refused",
+    "recent_send": "kept: sent to someone in the last 7 days",
+    "failed": "failed",
 }
 
 
 def _report_deprecations(results: list[Deprecation], *, dry_run: bool) -> int:
     if dry_run:
         print("dry run: nothing sent to Meta, nothing written")
-        print("warning: templates not synced from Meta; the real run syncs them first")
+        print("warning: not checked at Meta; the real run syncs templates and reads statuses")
     if not results:
         print("no replaced forms to deprecate")
     for r in results:

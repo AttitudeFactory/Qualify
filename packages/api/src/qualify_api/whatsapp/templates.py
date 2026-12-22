@@ -179,6 +179,10 @@ class FlowButtonNotPublished(TemplateError):
     tenant on the number's WABA. Carries the Meta flow id."""
 
 
+class FlowButtonReplaced(FlowButtonNotPublished):
+    """m-25379647: the Flow was replaced by a newer form and is going to be deprecated."""
+
+
 #: Flow statuses a template button may point at and a send may sign a token for
 #: (THROTTLED still delivers, like `FlowService.send`).
 SENDABLE_FLOW_STATUSES: Final = frozenset({"PUBLISHED", "THROTTLED"})
@@ -711,6 +715,8 @@ class TemplateService:
             for _, meta_flow_id in flow_buttons:
                 if meta_flow_id not in published:
                     raise FlowButtonNotPublished(meta_flow_id)
+                if published[meta_flow_id].replaced_at:
+                    raise FlowButtonReplaced(meta_flow_id)
         if self._repo.find(tenant_id=tenant_id, waba_id=ref.waba_id, name=name, language=language):
             raise TemplateAlreadyExists(name)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
@@ -876,6 +882,7 @@ __all__ = [
     "TEMPLATE_STATUS_HANDLER_KEY",
     "ClientFactory",
     "FlowButtonNotPublished",
+    "FlowButtonReplaced",
     "FlowListing",
     "MemoryTemplateRepository",
     "NoWhatsAppNumber",

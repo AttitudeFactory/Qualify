@@ -33,6 +33,7 @@ from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.templates import (
     FlowButtonNotPublished,
+    FlowButtonReplaced,
     NoWhatsAppNumber,
     TemplateAlreadyExists,
     TemplateNotFound,
@@ -58,6 +59,7 @@ from .whatsapp_templates_vm import (
     DEFAULT_FLOW_BUTTON_TEXT,
     DEFAULT_LANGUAGE,
     FLOW_BUTTON_NOT_PUBLISHED,
+    FLOW_BUTTON_REPLACED,
     GUIDED_CATEGORIES,
     GUIDED_CATEGORY_KEYS,
     LANGUAGE_KEYS,
@@ -123,6 +125,8 @@ def _failure_notice(exc: Exception, *, loading: bool = False) -> tuple[str, str]
         return _ALREADY_EXISTS, "warn"
     if isinstance(exc, TemplateNotFound):
         return _GONE, "warn"
+    if isinstance(exc, FlowButtonReplaced):
+        return FLOW_BUTTON_REPLACED, "warn"
     if isinstance(exc, FlowButtonNotPublished):
         return FLOW_BUTTON_NOT_PUBLISHED, "warn"
     return (_LOAD_FAILED if loading else _ACTION_FAILED), "error"
