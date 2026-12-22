@@ -39,7 +39,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | corrigiendo la segunda revisión; medición pagada (≤ US$1) solo después de revisar |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
-| 3 | m-25042555 generador de propuestas | creative-engineer (opus) | construido `09f05374` (0206; ~US$0,24 por ronda estimado; B1–B4 hechos); revisión de Opus en curso. Orden de fusión: 25042551 → 25042550 → 25382003 → este. Medición ~US$1,44 (tope US$2) solo después de revisar |
+| 3 | m-25042555 generador de propuestas | creative-engineer (opus) | revisado (opus): sin doble pago; 6 defectos antes de encender y 3 menores (`eval-out/specs/m-25042555-revision.md`), en corrección; luego segunda revisión y medición (~US$1,44, tope US$2). Orden de fusión: 25042551 → 25042550 → 25382003 → este |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | parte 1a construida `5a5af21a` (tablas y servicio, 0207 provisional, sin conectar); UX lista (`eval-out/specs/m-25017300-a-ux.md`: «medianoche» y «mediodía», se aplica junto con la revisión de código); revisión de código (opus) en curso. Después: generador (tras m-25042550, mismos archivos), pantalla, WhatsApp |
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042551 (b), m-25042550. Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25382506 (formatos que faltan)
+En curso: m-25042551 (b), m-25042550, m-25042555. Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
@@ -67,6 +67,7 @@ En curso: m-25042551 (b), m-25042550. Siguen: 1. m-25382003, al llegar su revisi
 - m-25042557 (por defecto se construye lo recomendado): (a) ¿encender con tres rondas y conectar después el cobro de la cuarta (F6)? Recomendado sí. (b) Sin rondas y sin favorita, ¿puede volver a ver las que no marcó? Recomendado sí; mientras tanto no se muestran (F5). (c) ¿Avisar también por correo? Recomendado no al inicio. (d) ¿Encender sin fotos de redes? Recomendado sí: catálogo o pedirla.
 - m-25195547: ¿los carruseles se bloquean desde el primer día? F4 los nombra, pero todavía no usan el estilo. Recomendado: esperar a que lo usen. Mientras tanto: bloqueados, como se firmó.
 - m-25195547: «Publicación del mes» se crea sin el dueño presente; ¿espera a que elija? Recomendado sí (riesgo: perder la de ese mes). Mientras tanto: espera, sin cobrar.
+- m-25382874 (P1, ideal antes de encender): dar ~150 s al `creative-worker` para terminar una llamada pagada antes de cada despliegue (hoy 10 s; la llamada tarda ~100 s). Cambia cómo se detiene un servicio en producción, así que no se construye ni se fusiona sin tu sí. Recomendado sí; `reels-worker` y `media-worker` ya tienen 2 y 4 min.
 - m-25192166: (a) ¿encender solo con producto 4:5 e historia sin precio? Recomendado: agregar antes cuadrada, idea sin producto e historia con precio (ticket nuevo, P1); se construye así. (b) Con recorte aprobado, ¿seguimos pagando y cobrando la escena? Recomendado: dejar de generarla y no cobrarla, en ticket aparte; mientras tanto, igual que hoy. (c) Al apagar, «Pedir otra versión» pasa al diseño general con aviso: así se construye. (d) ¿Avisar a Bianki antes de encender? Recomendado sí: sus imágenes nuevas cambian desde el primer minuto.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
 - **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
