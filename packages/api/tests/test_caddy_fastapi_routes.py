@@ -102,3 +102,8 @@ def test_every_fastapi_route_is_proxied_by_caddy(served_paths: set[str]) -> None
 def test_the_matcher_parser_ignores_a_trailing_comment() -> None:
     caddyfile = ":80 {\n\t@fastapi path /api/* /public/media/*  # FastAPI prefixes\n}\n"
     assert _fastapi_matcher(caddyfile) == ["/api/*", "/public/media/*"]
+
+
+def test_the_bodies_sent_to_fastapi_are_capped() -> None:
+    block = re.search(r"handle @fastapi \{(.*?)reverse_proxy api:8000", CADDYFILE.read_text(), re.S)
+    assert block and re.search(r"request_body \{\s*max_size 2MB\s*\}", block[1])

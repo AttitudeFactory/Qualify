@@ -34,7 +34,7 @@ Un solo servidor con **dos composes independientes**: el de Qualify y el **proxy
 
 | Ruta | Destino | Qué es |
 |---|---|---|
-| `/api/*` | `api:8000` | FastAPI. Incluye el callback OAuth de Meta `/api/connections/callback` |
+| `/api/*` | `api:8000` | FastAPI. Incluye el callback OAuth de Meta `/api/connections/callback`. Caddy corta en 2 MB el cuerpo de las peticiones a `api:8000` (413; m-25379656): FastAPI lo lee entero antes de autenticar. Las subidas de la app van por `/_upload`, con su propio tope de 520 MB |
 | `/public/media/*` | `api:8000` | Ruta sin autenticación desde la que **Meta descarga** las imágenes que se publican (QUA-68) |
 | `/public/catalog-media/*` | `api:8000` | Ruta sin autenticación, firmada y estable, desde la que **Meta descarga** la foto principal de cada producto del catálogo de WhatsApp (ADR 48 §8, m-25021431). Todo prefijo que FastAPI monte fuera de `/api` va en el matcher `@fastapi` de `deploy/Caddyfile`; lo exige `packages/api/tests/test_caddy_fastapi_routes.py` |
 | `/_event` | `reflex:8000` | WebSocket de Reflex (sincronización de estado) |
