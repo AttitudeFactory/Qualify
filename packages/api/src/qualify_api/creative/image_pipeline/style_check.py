@@ -173,8 +173,8 @@ _LIMITS_BEFORE = re.compile(
 _PARTS = frozenset(", y e o u : ( ) - – — / +".split())
 #: Of a datum and missing in the text, these do not make the promise bigger.
 _NO_LIMIT = frozenset(
-    "va van todo toda todos todas cada siempre solo solamente unicamente valido valida validos validas "
-    "aplica aplican tenemos hacemos ofrecemos damos contamos hay servicio incluye incluido "
+    "va van todo toda todos todas cada siempre solo solamente unicamente valido valida validos "
+    "validas aplica aplican tenemos hacemos ofrecemos damos contamos hay servicio incluye incluido "
     "incluida incluidos incluidas envio envios domicilio domicilios entrega entregas gratis".split()
 )
 #: Of a text and missing in the datum, these promise nothing.

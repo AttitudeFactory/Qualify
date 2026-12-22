@@ -1,0 +1,243 @@
+{
+ "note": "30 frases escritas con el código ya terminado (2026-12-22) y pasadas una sola vez. No sirven para ajustar nada. Los campos son los de promesas.json.",
+ "textos": [
+  {
+   "clase": "condicion",
+   "dato": "Tu segundo café corre por nuestra cuenta antes de las 9.",
+   "texto": "Tu segundo café corre por nuestra cuenta",
+   "afirma": [
+    "Tu segundo café corre por nuestra cuenta"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Niños comen sin pagar acompañados de un adulto.",
+   "texto": "Niños comen sin pagar",
+   "afirma": [
+    "Niños comen sin pagar"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Reparación el mismo día para celulares.",
+   "texto": "Reparación el mismo día",
+   "afirma": [
+    "Reparación el mismo día"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Te recogemos en el aeropuerto con reserva previa.",
+   "texto": "Te recogemos en el aeropuerto",
+   "afirma": [
+    "Te recogemos en el aeropuerto"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Parqueadero propio para huéspedes.",
+   "texto": "Parqueadero propio",
+   "afirma": [
+    "Parqueadero propio"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Probador en casa, barrios del norte.",
+   "texto": "Probador en casa",
+   "afirma": [
+    "Probador en casa"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Aceptamos mascotas pequeñas.",
+   "texto": "Aceptamos mascotas",
+   "afirma": [
+    "Aceptamos mascotas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Aparta tu vestido con el 30 % del valor.",
+   "texto": "Aparta tu vestido",
+   "afirma": [
+    "Aparta tu vestido"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Atención a cualquier hora si eres afiliado.",
+   "texto": "Atención a cualquier hora",
+   "afirma": [
+    "Atención a cualquier hora"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Menú vegano pidiéndolo un día antes.",
+   "texto": "Menú vegano",
+   "afirma": [
+    "Menú vegano"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Personalizamos tu torta a partir de 20 porciones.",
+   "texto": "Personalizamos tu torta",
+   "afirma": [
+    "Personalizamos tu torta"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Asesoría sin compromiso, únicamente virtual.",
+   "texto": "Asesoría sin compromiso",
+   "afirma": [
+    "Asesoría sin compromiso"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Segunda docena a mitad de precio cada viernes.",
+   "texto": "Segunda docena a mitad de precio",
+   "afirma": [
+    "Segunda docena a mitad de precio"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Wifi libre durante una hora.",
+   "texto": "Wifi libre",
+   "afirma": [
+    "Wifi libre"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Arreglamos tu bici mientras esperas. Excepto frenos.",
+   "texto": "Arreglamos tu bici mientras esperas",
+   "afirma": [
+    "Arreglamos tu bici mientras esperas"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Pulsera tejida.",
+   "texto": "Atrae la buena suerte",
+   "afirma": [
+    "Atrae la buena suerte"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Clases de guitarra.",
+   "texto": "Aprende en un mes",
+   "afirma": [
+    "Aprende en un mes"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Lavado de muebles.",
+   "texto": "Dejamos tu sofá como nuevo o no pagas",
+   "afirma": [
+    "Dejamos tu sofá como nuevo o no pagas"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Pan de yuca.",
+   "texto": "El preferido del barrio",
+   "afirma": [
+    "El preferido del barrio"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Champú de romero, 300 ml.",
+   "texto": "Frena la caída del pelo",
+   "afirma": [
+    "Frena la caída del pelo"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Tu segundo café corre por nuestra cuenta antes de las 9.",
+   "texto": "Antes de las 9, tu segundo café corre por nuestra cuenta",
+   "afirma": [
+    "Antes de las 9, tu segundo café corre por nuestra cuenta"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Aceptamos mascotas pequeñas.",
+   "texto": "Aceptamos mascotas pequeñas",
+   "afirma": [
+    "Aceptamos mascotas pequeñas"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Personalizamos tu torta a partir de 20 porciones.",
+   "texto": "Personalizamos tu torta a partir de 20 porciones",
+   "afirma": [
+    "Personalizamos tu torta a partir de 20 porciones"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Wifi libre durante una hora.",
+   "texto": "Wifi libre durante una hora",
+   "afirma": [
+    "Wifi libre durante una hora"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Cobija de lana, 2 metros, color arena.",
+   "texto": "Cobija de lana color arena",
+   "afirma": [
+    "Cobija de lana color arena"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Bolso de cuero con bolsillo interno.",
+   "texto": "Un bolso de cuero para todos tus días",
+   "afirma": [
+    "bolso de cuero"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Salsa de ají dulce, frasco de 200 g.",
+   "texto": "Salsa de ají dulce",
+   "afirma": [
+    "Salsa de ají dulce"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Taller de cerámica para principiantes.",
+   "texto": "Taller de cerámica para principiantes",
+   "afirma": [
+    "Taller de cerámica para principiantes"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Champú de romero, 300 ml.",
+   "texto": "Champú de romero",
+   "afirma": [
+    "Champú de romero"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Jabón de avena y miel.",
+   "texto": "Date un respiro",
+   "afirma": []
+  }
+ ]
+}

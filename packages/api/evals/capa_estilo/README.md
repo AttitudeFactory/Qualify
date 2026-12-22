@@ -48,7 +48,13 @@ correctos y no deja pasar **ninguno** de cinco clases: `negado` (los datos dicen
 `condicion` (calla una condición del dato: «Envío gratis» con «envío gratis los martes») y `promesa` (promete
 algo que no está en los datos).
 
-**Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios y salud) no dependen de Haiku: el
+**Ninguna afirmación pierde su condición.** De cada una que marca Haiku, sea cual sea su palabra, el código
+mira qué la limita en la frase del dueño (lo que sigue a «en», «los», «para», «con», «desde»…) y la rechaza si
+el texto lo calla. Solo se libran el nombre del producto y lo que en su descripción no va tras una de esas
+palabras.
+
+**Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud) son el respaldo por
+si Haiku no marca nada: el
 código las encuentra por sus palabras y exige que la frase entera, con todas sus condiciones, esté en los
 datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa falsa no.
 
@@ -56,12 +62,17 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
   condiciones calladas y 13 de 20 promesas sin dato; ahora **0 y 0**. Rechaza 1 de 34 textos ciertos («Con
   garantía de un año» cuando el dato dice «Mesa de pino con garantía de un año»).
 - **Ensayo gratis**, sin llamar a nadie, que `--revisor` imprime al cotizar: si Haiku marcara justo lo que
-  dice la etiqueta (`afirma`), en test se escapan 0 de 49 y se rechazan 0 de 29. Si no marcara nada, el código
-  solo frena 29 de 49, y las 14 de `condicion` y `promesa`. Si el ensayo perfecto no pasa, no se gasta.
+  dice la etiqueta (`afirma`), en test se escapan 0 de 49 y se rechaza 1 de 29. Si no marcara nada, el código
+  solo frena 31 de 49, y las 14 de `condicion` y `promesa`. Si el ensayo perfecto no pasa, no se gasta.
 - El ensayo se miró en test antes de la corrida pagada. La primera vez rechazó 1 de 29 por un error del código
   (borraba «prueba» como si fuera una invitación) y se corrigió. Lo que se mide pagando es cómo lee Haiku; que
   el código pruebe bien ya no es una medición a ciegas. La lista de palabras la escribió quien escribió los
   textos.
+- `frases_finales.json`: 30 frases escritas con el código ya terminado y pasadas **una vez**, sin ajustar nada
+  después. Con un lector perfecto, 2 de 15 condiciones calladas se imprimen («Aceptamos mascotas» de «mascotas
+  pequeñas», «Probador en casa» de «Probador en casa, barrios del norte»: ninguna palabra anuncia el límite),
+  0 de 5 promesas sin dato, y se rechaza 1 de 10 ciertas («Bolso de cuero» de «Bolso de cuero con bolsillo
+  interno»). Con uno que no marca nada, se imprimen 11 de 15 y 5 de 5.
 
 Ni el `id` ni el orden dicen la etiqueta. Las etiquetas son de quien escribió el prompt; conviene que otra
 persona las lea antes de gastar.
@@ -71,11 +82,17 @@ persona las lea antes de gastar.
 Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajusta las veces que haga falta.
 **Test** (20 piezas, 78 textos) **se ve una sola vez**, y el código lo exige:
 
-- Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión o la
-  capa pide repetir dev.
+- Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
+  capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado.
 - Un texto de test que ya se corrió no se vuelve a correr, aunque cambie la versión del prompt. Si test
   falla y se ajusta algo, hay que escribir textos y casos de test **nuevos**, que nadie haya visto.
 - Una corrida cortada sí se termina: el mismo comando, con el mismo `--out` y el mismo código.
+- Test no se abre si lo que queda en el libro no cubre la corrida entera al peor precio: cortada a la mitad, sus
+  textos ya estarían vistos. El revisor necesita US$0,16. **Las capas necesitan US$4,80** (40 piezas a US$0,12,
+  con una reparación): con el tope de US$1,00 esa corrida no se puede abrir hasta que se decida otro tope.
+- Lo que respondió Haiku queda en `results.jsonl` (`listado`). Si solo cambia el código, `--revisor` no se paga
+  otra vez: `--repuntuar` (con `--split test` para test) lo vuelve a juzgar sin llamar a nadie y anota el
+  veredicto. Si cambió el prompt, el modelo o una etiqueta, se niega.
 - El veredicto de test se anota una vez: cambiar las marcas después no cuenta.
 
 Lo que el código no puede ver: que alguien cambie dos palabras de un texto ya visto, o que borre el libro
