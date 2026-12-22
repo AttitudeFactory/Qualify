@@ -481,7 +481,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v2`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v3`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.

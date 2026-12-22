@@ -100,10 +100,10 @@ _PROBLEMS: Final = {
     OVER_ROUND_CAP: PROBLEM_CAP,
 }
 
-_TRY_AGAIN = "No pudimos preparar las propuestas. Intenta de nuevo en unos minutos."
+_TRY_AGAIN = "No pudimos preparar las opciones. Intenta de nuevo en unos minutos."
 _WRITE_TO_US = "No pudimos preparar más opciones por ahora. Escríbenos y lo revisamos contigo."
 _MESSAGES: Final = {
-    UNCERTAIN: "La preparación de tus propuestas se interrumpió. Pídelas otra vez: esta no cuenta.",
+    UNCERTAIN: "La preparación de tus opciones se interrumpió. Pídelas otra vez: esta no cuenta.",
     BUDGET_CAP: _WRITE_TO_US,
     OVER_ROUND_CAP: _WRITE_TO_US,
     LOGO_UNREADABLE: "No pudimos abrir tu logo. Súbelo de nuevo en PNG o JPG.",
@@ -128,7 +128,7 @@ class StyleRoundError(Exception):
 
 
 class StylesOff(StyleRoundError):
-    message = "Las propuestas de estilo todavía no están disponibles para tu negocio."
+    message = "Las opciones de estilo todavía no están disponibles para tu negocio."
 
 
 class AlreadyStyled(StyleRoundError):
@@ -168,7 +168,7 @@ class PhotoRefused(StyleRoundError):
 
 
 class NoRoundsLeft(StyleRoundError):
-    message = "Ya viste todas las propuestas disponibles. Elige la que más te guste."
+    message = "Ya viste todas las opciones disponibles. Elige la que más te guste."
 
 
 class RoundsPaused(StyleRoundError):
