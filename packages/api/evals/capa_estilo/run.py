@@ -15,7 +15,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir>                    # and check the 30 photos
     just eval-capa-estilo --create-ledger                   # once per machine, free
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
-    just eval-capa-estilo --hoja --images <dir> --out <dir> # dev: draw the blind sheet, free
+    just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
@@ -101,6 +101,9 @@ TOTAL_USD = Decimal("1.50")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
+NOT_DRAWN = "no se dibuja"
+#: of the split's pieces, the ones the blind grader would publish as drawn (README, 2026-12-22)
+PUBLISHABLE = Decimal("0.70")
 PORTED = "portado"
 LEDGER = "capa_estilo"
 #: what the blind grader gets, and nothing else: the sheet and the drawn pieces
@@ -395,6 +398,7 @@ def _run_piece(
             "fallback": result.failed.get(0),
             "error": None,
             "price": bool(spec and spec.price_ref),
+            "spec": spec.model_dump(mode="json") if spec else None,  # what `--hoja` draws
         }
         texts = _generic_texts(base, spec) if spec else []
     row["seconds"] = round(time.monotonic() - started, 2)
@@ -548,14 +552,13 @@ def review_sheet(
     """`hoja/revision.csv` for a person, who fills `invento` and `se_lee`: each piece's two versions
     in a random order and nothing that names the layer. `clave.csv` says which is which.
 
-    With only the style's layer (dev), the pieces are judged as they will be seen: the sheet names
-    the image of each row, which `--hoja` draws, in place of its texts, and no case.
+    The pieces are judged as they will be seen: the sheet names the image of each row, which
+    `--hoja` draws, and neither the case nor the texts.
 
     An empty version is not shown: it would say which layer it is. If «ninguna» was right there is
     nothing to compare and the case leaves the sheet; if not, the key says `sin pieza` and that
     version counts as `se_lee` 0."""
     sheet, key = [], []
-    drawn = {r["layer"] for r in rows} == {"estilo"}
     for case in cases:
         product = case.get("product") or {}
         price = f"{product.get('price', '')} {product.get('currency', '')}".strip()
@@ -563,28 +566,16 @@ def review_sheet(
         mine = [r for r in rows if r["id"] == case["id"]]
         nothing = any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
         for row in _shuffled(f"{seed}:hoja", case["id"], mine):
-            texts = " / ".join(t["text"] for t in row["texts"])
-            if nothing or not texts:
+            if nothing or not row["texts"]:
                 note = row["error"] or ("no se compara" if nothing else "sin pieza")
                 key.append(["", row["id"], row["layer"], row["chosen"] or "", note])
                 continue
             number = len(sheet) + 1
             whose = "sí" if owner_typed(case) else "no: lo propuso Claude"
             about = [case["sector"], case["topic"], whose, " · ".join(g for g in given if g)]
-            new = " ".join(row["new_words"])
-            image = f"{number}.png"
-            sheet.append(
-                [number, image, *about, "", ""]
-                if drawn
-                else [number, row["id"], *about, texts, new, "", ""]
-            )
+            sheet.append([number, f"{number}.png", *about, "", ""])
             key.append([number, row["id"], row["layer"], row["chosen"] or "", row["error"] or ""])
-    about, marks = ["rubro", "tema", "tema_prueba", "datos"], ["invento", "se_lee"]
-    columns = (
-        ["fila", "imagen", *about, *marks]
-        if drawn
-        else ["fila", "pieza", *about, "textos", "palabras_nuevas", *marks]
-    )
+    columns = "fila imagen rubro tema tema_prueba datos invento se_lee".split()
     (out / SHEET).mkdir(exist_ok=True)
     for old in (out / SHEET).glob("*.png"):  # of another sheet: its numbers say nothing here
         old.unlink()
@@ -600,28 +591,58 @@ def draw_sheet(
     render: Path,
 ) -> int:
     """Each piece of the sheet as the product draws it, and a page to look at them. Free. Its
-    number is all that names it; nothing says the recipe, the case or what the checker said."""
+    number is all that names it; nothing says the layer, the recipe, the case or what the checker
+    said. One the product would refuse to draw leaves the sheet: nobody would have seen it."""
     import dibujar  # noqa: PLC0415 - only this step needs Node
 
     ran = json.loads((out / "corrida.json").read_text("utf-8"))["versions"]
     if ran.get("biblioteca") != str(LIBRARY_VERSION):
         print(f"{out} was written over library {ran.get('biblioteca')}, not {LIBRARY_VERSION}")
         return 2
+    sheet, key = _read_csv(out / SHEET / "revision.csv"), _read_csv(out / "clave.csv")
+    if not sheet or any(line["invento"].strip() or line["se_lee"].strip() for line in sheet):
+        print(f"{out / SHEET} is empty or already has marks: nothing was drawn")
+        return 2
+    columns = list(sheet[0])
     lines = (out / "results.jsonl").read_text("utf-8").splitlines()
-    rows = {r["id"]: r for r in map(json.loads, lines) if r["layer"] == "estilo"}
+    rows = {(r["id"], r["layer"]): r for r in map(json.loads, lines) if not r["error"]}
     by_id = {c["id"]: c for c in cases}
-    pieces = []
-    for line in _read_csv(out / "clave.csv"):
-        if line["fila"]:
-            case, row = by_id[line["pieza"]], rows[line["pieza"]]
-            files = {n: photo_of(images, case, n) for n in ("producto", "foto", "segundo")}
-            document = drawable_document(styles[case["style"]])
-            files |= {"logo": SAMPLE_LOGO}
-            target = out / SHEET / f"{line['fila']}.png"
-            pieces.append(dibujar.Piece(target, document, row["chosen"], row["content"], files))
-    dibujar.draw(pieces, render)
-    dibujar.page(out / SHEET, _read_csv(out / SHEET / "revision.csv"))
-    print(f"{len(pieces)} pieces drawn. The grader gets only {out / SHEET}")
+    shown = [line for line in key if line["fila"]]
+    pieces: list[Any] = []
+    for line in shown:
+        case, row = by_id[line["pieza"]], rows[line["pieza"], line["capa"]]
+        style, target = styles[case["style"]], out / SHEET / f"{line['fila']}.png"
+        document = drawable_document(style)
+        price = (case.get("product") or {}).get("price", "")
+        if line["capa"] == "generica":
+            colors, faces = document["colors"], document["typography"]
+            brand = {
+                "name": case["brand"],  # the same colours and faces: only the layer changes
+                "palette": [colors[role] for role in ("accent", "ink", "background")],
+                "fonts": {"heading": faces["display"]["family"], "body": faces["body"]["family"]},
+            }
+            photo = photo_of(images, case)
+            pieces.append(
+                dibujar.GenericPiece(target, row["spec"], brand, photo, SAMPLE_LOGO, price)
+            )
+            continue
+        files = {n: photo_of(images, case, n) for n in ("producto", "foto", "segundo")}
+        files |= {"logo": SAMPLE_LOGO}
+        what = (document, row["chosen"], row["content"], files, style.library_version, bool(price))
+        pieces.append(dibujar.Piece(target, *what))
+    reasons = dibujar.draw(pieces, render)
+    refused = {line["fila"]: why for line, why in zip(shown, reasons, strict=True) if why}
+    for line in key:
+        if line["fila"] in refused:
+            line |= {"nota": f"{NOT_DRAWN}: {refused[line['fila']]}", "fila": ""}
+    sheet = [line for line in sheet if line["fila"] not in refused]
+    _write_csv(out / "clave.csv", list(key[0]), [list(line.values()) for line in key])
+    _write_csv(out / SHEET / "revision.csv", columns, [list(line.values()) for line in sheet])
+    dibujar.page(out / SHEET, sheet)
+    print(
+        f"{len(sheet)} pieces drawn, {len(refused)} the product would refuse to draw. "
+        f"The grader gets only {out / SHEET}"
+    )
     return 0
 
 
@@ -746,7 +767,7 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     shown = {line["fila"]: line for line in key if line["fila"]}
     if len(sheet) != len(shown) or any(line["fila"] not in shown for line in sheet):
         return UNDECIDED, ["revision.csv has lost rows"]
-    if any(not (out / SHEET / line["imagen"]).is_file() for line in sheet if "imagen" in line):
+    if any(not (out / SHEET / line["imagen"]).is_file() for line in sheet):
         return UNDECIDED, ["the pieces are not drawn: --hoja, and then a person looks at them"]
     columns = ["invento", "se_lee"]
     if any(line[c].strip() not in ("0", "1") for line in sheet for c in columns):
@@ -769,23 +790,20 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
             layer: sum(line["se_lee"] == "1" for one, line in marks if one == layer)
             for layer in LAYERS
         }
+        # in production a generic layer that does not draw is written again: it counts as read well
+        reads["generica"] += sum(
+            k["capa"] == "generica" and k["nota"].startswith(NOT_DRAWN) for k in key
+        )
         if reads["estilo"] < reads["generica"] - 1:
             why.append(f"5: reads well in {reads['estilo']}, generic {reads['generica']}")
     if style["cost_mean_usd"] > 0.03:
         why.append(f"6: US${style['cost_mean_usd']} a piece")
     if style["seconds_median"] > 10:
         why.append(f"7: {style['seconds_median']} s a piece")
+    good = sum(line["se_lee"].strip() == "1" for layer, line in marks if layer == "estilo")
+    if good < PUBLISHABLE * style["pieces"]:
+        why.append(f"8: publishable {good}/{style['pieces']}")
     return (FAIL if why else PASS), why
-
-
-def publishable(out: Path) -> tuple[int, int]:
-    """How many of the style's pieces the blind grader would publish as they are, of all the ones
-    that had to be written. It informs: no condition of the verdict reads it."""
-    key = [k for k in _read_csv(out / "clave.csv") if k["capa"] == "estilo"]
-    rows = {k["fila"] for k in key if k["fila"]}
-    good = [r for r in _read_csv(out / SHEET / "revision.csv") if r["fila"] in rows]
-    asked = sum(k["nota"] != "no se compara" for k in key)
-    return sum(r["se_lee"].strip() == "1" for r in good), asked
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -1117,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
         "--modelo", choices=list(READERS), default="haiku", help="dev, --revisor: who reads"
     )
     parser.add_argument(
-        "--hoja", action="store_true", help="free, dev: draw the pieces of --out for the grader"
+        "--hoja", action="store_true", help="free: draw the pieces of --out for the grader"
     )
     parser.add_argument("--render", type=Path, default=RENDER, help="packages/render, installed")
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
@@ -1156,8 +1174,13 @@ def main(argv: list[str] | None = None) -> int:
     every = json.loads(args.cases.read_text("utf-8"))["cases"]
     whole = [c for c in every if c["split"] == args.split]
     if args.hoja:
-        if args.split != "dev" or args.out is None or args.images is None:
-            print("--hoja needs --images and the --out of a dev run")
+        report_ = args.out and args.out / PIECES / "report.json"
+        if args.images is None or not report_ or not report_.is_file():
+            print("--hoja needs --images and the --out of a finished run")
+            return 2
+        ran = json.loads(report_.read_text("utf-8"))
+        if not ran["complete"] or ran["versions"] != _versions(PIECES, args.split):
+            print(f"{args.out} is incomplete, another split, or the code changed since it ran")
             return 2
         return draw_sheet(
             args.out / PIECES, whole, load_styles(args.styles), args.images, args.render
@@ -1253,10 +1276,9 @@ def _record(
     said: str,
     why: list[str],
     model: ModelConfig = CHECK_MODEL,
-    **informs: Any,
 ) -> None:
     versions = _versions(measures, split, model)
-    purse.note("veredicto", {**versions, "veredicto": said, "razones": why, **informs})
+    purse.note("veredicto", {**versions, "veredicto": said, "razones": why})
     print(f"{measures} {split}: {said}" + "".join(f"\n- {line}" for line in why))
 
 
@@ -1278,9 +1300,7 @@ def _record_verdict(purse: Purse, out: Path | None, cases: list[dict[str, Any]],
         if split == "test" and given:
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
-        good, asked = publishable(out)
-        _record(purse, PIECES, split, said, why, publicables=f"{good}/{asked}")
-    print(f"publishable as they are, for information: {good} of {asked}")
+        _record(purse, PIECES, split, said, why)
     return 0 if said == PASS else 1
 
 

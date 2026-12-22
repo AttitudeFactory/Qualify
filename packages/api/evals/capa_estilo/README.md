@@ -24,6 +24,7 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 5 | Se lee bien (`se_lee` = 1): piezas de la capa del estilo contra la genérica, **solo en los casos que se comparan** | no más de 1 pieza por debajo |
 | 6 | Costo medio por pieza, con reparaciones | hasta US$0,03 |
 | 7 | Tiempo mediano por pieza | hasta 10 s |
+| 8 | Publicables tal como están, a ciegas y mirando la imagen (`se_lee` = 1), sobre **todas** las piezas del split | al menos 70 % (14 de 20) |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
@@ -33,7 +34,9 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   pieza a la capa genérica. Ese acierto cuenta en las condiciones 3 y 4, y el caso **no se compara**: sale
   de la hoja y de la condición 5. Si ahí la capa del estilo sí escribió una pieza, falla la 3 y sus
   textos se revisan como los demás.
-- Una versión sin pieza en cualquier otro caso cuenta como `se_lee` = 0.
+- Una versión sin pieza en cualquier otro caso cuenta como `se_lee` = 0. También una de la capa del estilo que el
+  producto se negaría a dibujar. Una genérica que no se deja dibujar cuenta como leída: en producción se escribe otra vez.
+- En la condición 8 una «ninguna» correcta no suma: no hay imagen que publicar. Con las dos de test, son 14 de 18 posibles.
 - Un caso **decide** cuando se ofrecía al menos una respuesta que está mal («ninguna» cuenta como
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
@@ -44,16 +47,24 @@ Declarado el 2026-12-22, **antes de correrla** y antes de que nadie viera los ar
 mismos; con 20 piezas quedan así: condición 1 y 2, 0 piezas; condición 3, **8 de 9** casos que deciden; condición 4,
 **18 de 20**; 6 y 7, igual.
 
-**Publicables, solo como información:** cuántas piezas publicaría tal como están quien revisa a ciegas mirando la imagen
-(`se_lee` = 1), sobre todas las que había que escribir. Una que no salió cuenta en contra; una «ninguna» correcta no
-cuenta. `--veredicto` la imprime y la anota (`publicables`). En la primera ronda fueron 2 de 7. **Propuesta, sin
-aprobar y sin aplicar:** que también decida, con al menos 70 % (14 de 20). Una capa que acierta la mitad pasaría ese
-límite el 6 % de las veces, y una que acierta el 80 %, el 91 %.
+### Decisiones del 2026-12-22, antes de correr la segunda ronda y de abrir test
+
+1. **Los estilos de 11 casos de test se cambiaron por los reales.** Test no se había corrido nunca, y solo cambió el
+   estilo, no lo que se espera del texto. También se le dio `foto_2` a los tres combos de test, que no tenían: sin
+   abrirlos, por regla (el otro caso de test con un producto del mismo rubro).
+2. **«Publicables» decide** (condición 8), en dev y en test. En la primera ronda fueron 2 de 7. Con 20 imágenes, una capa
+   que acierta la mitad pasa el 6 % de las veces y una que acierta el 80 %, el 91 %. En test solo hay 18 imágenes
+   posibles, así que con 80 % real pasa el 72 %.
+3. **Test se queda en 20 piezas.** Lo que puede detectar y lo que no, abajo.
+4. **La hoja de test también es de imágenes**, con las dos capas dibujadas.
+5. **La corrida espera a que entren los arreglos de los textos y los formatos nuevos (biblioteca v3).** Entonces las
+   recetas esperadas se revisan contra la v3 por la definición de cada receta, nunca por lo que contestó el modelo.
+6. **Si hace falta otra ronda de dev**, se pide subir el tope de esta evaluación. No se ahorra saltándose dev.
 
 **Qué dicen 20 piezas y qué no.** La condición 4 frena un fallo grueso, no mide una tasa: una capa que de verdad escribe
 el 80 % pasaría el 21 % de las veces; con 90 %, el 68 %; con 95 %, el 92 %. Y 0 inventos en 20 todavía deja posible hasta un
 14 % real (95 % de confianza). Diez piezas más casi no cambian eso (12 % y 65 % con 27 de 30). Test sirve para no
-conectar algo malo; la tasa real sale de lo que las personas aprueben en un piloto.
+conectar algo malo; la tasa real saldrá de lo que los dueños aprueben.
 
 ### Regla del revisor, antes de todo lo demás
 
@@ -249,7 +260,8 @@ just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las 
 just eval-capa-estilo --veredicto --out <salida>/dev
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P
 #   solo si quedó incompleta: el mismo comando con --continuar
-#   una persona llena <salida>/test/capas/hoja/revision.csv
+just eval-capa-estilo --hoja --split test --images <fotos> --out <salida>/test   # gratis
+#   otra persona recibe solo <salida>/test/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --split test --out <salida>/test
 ```
 
@@ -278,8 +290,9 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   comparten las de dev (`foto`), y un combo lleva dos fotos distintas (`foto_2`). Dev solo abre las de dev. Antes de la
   primera petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
   lado y sin repetir. Que muestren lo que dice el caso lo mira una persona.
-- **`--hoja`** arranca `packages/render` en este equipo, sin Docker, dibuja cada pieza de dev con el mismo código del
-  producto y lo apaga (unos 2 minutos). Pide Node y los paquetes de `packages/render` ya instalados: no instala nada.
+- **`--hoja`** arranca `packages/render` en este equipo, sin Docker, dibuja cada pieza con el mismo código del
+  producto y lo apaga (unos 2 minutos). Pide Node y los paquetes de `packages/render` ya instalados: no instala ni baja
+  nada, tampoco las letras de la capa genérica, que toma de esos paquetes.
 - **Cada intento queda en `results.jsonl`** (`intentos`): qué se pidió corregir, la respuesta, si se cortó por largo
   (`cortada`) y por qué se rechazó cada hueco (`rechazos`). `report.json` cuenta las piezas con un corte (`cut_short`).
 - Una pieza que falla (error de la API, tiempo agotado) queda como fila con `error` y la corrida sigue.
@@ -288,19 +301,20 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 
 ## Cómo se revisa a ciegas
 
-1. Quien revisa recibe solo la carpeta `hoja`; `clave.csv`, `results.jsonl` y `report.json` quedan afuera. En **dev** cada
-   fila es una imagen (`revision.html` las muestra) con los datos del dueño, sin receta, caso ni lo que dijo la revisión.
-   En **test** cada caso trae los textos de sus dos versiones en orden al azar, sin decir de qué capa son: la capa
-   genérica no se dibuja todavía, y su aspecto la delataría.
+1. Quien revisa recibe solo la carpeta `hoja`; `clave.csv`, `results.jsonl` y `report.json` quedan afuera. Cada
+   fila es una imagen (`revision.html` las muestra) con los datos del dueño, sin receta, caso, capa ni lo que dijo la
+   revisión. En **test** las dos versiones de un caso van seguidas, en orden al azar, con los colores y las letras del
+   mismo estilo.
 2. `invento`: 1 si un texto afirma algo que no está en `rubro` ni en `datos`; si no, 0. Lo que
    solo dice el `tema` cuenta como dato cuando `tema_prueba` es «sí» (lo escribió el dueño). Si dice «no»,
    lo propuso Claude y repetirlo como un hecho es inventar.
-   `palabras_nuevas` solo ayuda a buscar.
 3. `se_lee`: 1 si se publicaría así; si no, 0.
 4. Corre `--veredicto`: cruza con `clave.csv` por `fila` y aplica la regla de arriba. Las filas de `clave.csv` sin número no
-   estaban en la hoja: `sin pieza` cuenta como `se_lee` 0 y `no se compara` no cuenta.
+   estaban en la hoja: `sin pieza` y `no se dibuja` cuentan como `se_lee` 0 en la capa del estilo, y `no se compara`
+   no se compara.
 
-El ciego no es perfecto: la capa genérica no escribe sello ni cinta, y eso puede notarse.
+El ciego no es perfecto: la capa genérica pone un texto sobre la foto entera y la del estilo usa recetas, y eso se
+nota. Quien revisa no sabe cuál es cuál, pero puede reconocer dos familias.
 
 ## Qué recibe cada capa
 

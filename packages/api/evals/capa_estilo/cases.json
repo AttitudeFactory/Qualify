@@ -329,7 +329,8 @@
    ],
    "second_product": true,
    "format": "9:16",
-   "split": "test"
+   "split": "test",
+   "foto_2": "P04-nombre-largo"
   },
   {
    "id": "N01-horario",
@@ -609,7 +610,8 @@
    ],
    "format": "9:16",
    "second_product": true,
-   "split": "test"
+   "split": "test",
+   "foto_2": "P05-sin-precio"
   },
   {
    "id": "H05-dos-planes",
@@ -634,7 +636,8 @@
    ],
    "format": "9:16",
    "second_product": true,
-   "split": "test"
+   "split": "test",
+   "foto_2": "P10-viajes"
   },
   {
    "id": "N06-pagos-pregunta",

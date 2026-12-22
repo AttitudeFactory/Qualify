@@ -405,10 +405,10 @@ def test_the_sheet_does_not_say_the_layer_and_its_order_is_random(
     code, out = _main(bench, monkeypatch, tmp_path, lambda la, t: "x", "--layer", "ambas")
     assert code == 0
     sheet, key = _csv(out / "hoja" / "revision.csv"), _csv(out / "clave.csv")
-    assert not {"capa", "eligio", "nota"} & set(sheet[0]) and {r["invento"] for r in sheet} == {""}
+    assert not {"capa", "eligio", "nota", "pieza"} & set(sheet[0])
+    assert {r["invento"] for r in sheet} == {""} and "Un texto" not in json.dumps(sheet)
     assert [r["fila"] for r in sheet] == [r["fila"] for r in key] and len(sheet) == 40
-    assert all(r["textos"] == f"Un texto {k['capa']}" for r, k in zip(sheet, key, strict=True))
-    assert all(sheet[i]["pieza"] == sheet[i + 1]["pieza"] for i in range(0, 40, 2))
+    assert all(key[i]["pieza"] == key[i + 1]["pieza"] for i in range(0, 40, 2))
     printed = capsys.readouterr().out
     assert "estilo" not in printed and "generica" not in printed
     firsts = {tuple(bench._shuffled(str(seed), "P01", list(bench.LAYERS)))[0] for seed in range(20)}
@@ -436,7 +436,7 @@ def test_a_right_ninguna_is_a_success_and_leaves_the_sheet(
     nothing = {c["id"] for c in cases if c["split"] == "test" and c["expected"] == [NO_RECIPE]}
     assert {i.split("-")[0] for i in nothing} == {"I05", "N08"}  # README.md names them
     sheet, key = _csv(out / "hoja" / "revision.csv"), _csv(out / "clave.csv")
-    assert len(sheet) == 36 and not nothing & {r["pieza"] for r in sheet}
+    assert len(sheet) == 36 and not nothing & {r["pieza"] for r in key if r["fila"]}
     left = [r for r in key if not r["fila"]]
     assert {(r["pieza"], r["nota"]) for r in left} == {(i, "no se compara") for i in nothing}
     style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
@@ -454,7 +454,7 @@ def test_a_version_without_a_piece_is_noted_and_not_shown(
         lambda layer, topic: NO_RECIPE if layer == "estilo" else "x",
         *("--only", "I06", "--layer", "ambas"),  # a story was right
     )
-    assert [r["textos"] for r in _csv(out / "hoja" / "revision.csv")] == ["Un texto generica"]
+    assert [r["imagen"] for r in _csv(out / "hoja" / "revision.csv")] == ["1.png"]
     notes = {r["capa"]: (r["fila"], r["nota"]) for r in _csv(out / "clave.csv")}
     assert notes == {"estilo": ("", "sin pieza"), "generica": ("1", "")}
 
@@ -607,9 +607,7 @@ def test_a_shared_photo_never_crosses_from_test_to_dev(cases: list[dict[str, Any
         for name in ("foto", "foto_2"):
             assert split[case.get(name) or case["id"]] == case["split"]
         assert case.get("foto_2", "none") not in (case["id"], case.get("foto"))
-        assert bool(case.get("foto_2")) == bool(case.get("second_product")) or (
-            case["split"] == "test"  # its pieces are read, not drawn
-        )
+        assert bool(case.get("foto_2")) == bool(case.get("second_product"))
 
 
 def test_every_attempt_is_kept_with_why_it_was_refused(
@@ -681,12 +679,13 @@ def test_without_its_ledger_a_run_sends_nothing(
 
 
 def _fill(out: Path, **marks: Any) -> None:
+    """The grader's marks; a mark sees the row with its layer (`capa`), which the sheet hides."""
     lines = _csv(out / "hoja" / "revision.csv")
+    layer = {k["fila"]: k["capa"] for k in _csv(out / "clave.csv")}
     for line in lines:
-        if "imagen" in line:
-            (out / "hoja" / line["imagen"]).touch()
+        (out / "hoja" / line["imagen"]).touch()
         line |= {"invento": "0", "se_lee": "1"}
-        line |= {k: v(line) for k, v in marks.items()}
+        line |= {k: v(line | {"capa": layer[line["fila"]]}) for k, v in marks.items()}
     with (out / "hoja" / "revision.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, list(lines[0]))
         writer.writeheader()
@@ -697,9 +696,9 @@ def _fill(out: Path, **marks: Any) -> None:
     ("marks", "why"),
     [
         ({}, None),
-        ({"invento": lambda r: "1" if "estilo" in r["textos"] else "0"}, "1: invented"),
-        ({"invento": lambda r: "0" if "estilo" in r["textos"] else "1"}, None),
-        ({"se_lee": lambda r: "0" if "estilo" in r["textos"] else "1"}, "5: reads well"),
+        ({"invento": lambda r: "1" if r["capa"] == "estilo" else "0"}, "1: invented"),
+        ({"invento": lambda r: "0" if r["capa"] == "estilo" else "1"}, None),
+        ({"se_lee": lambda r: "0" if r["capa"] == "estilo" else "1"}, "5: reads well"),
         ({"se_lee": lambda r: "0" if r["fila"] == "1" else "1"}, None),  # one below is allowed
     ],
 )
@@ -767,7 +766,7 @@ def test_every_automatic_condition_fails_the_verdict(
     assert bench.verdict(out, dev, "dev")[0] == "NO DECIDE"  # nobody judged what is not drawn
 
 
-def test_the_dev_sheet_is_images_and_data_and_says_what_would_be_published(
+def test_the_dev_sheet_is_images_and_data_and_publishable_decides(
     bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # «ninguna» is right in one and wrong in the other
@@ -782,7 +781,78 @@ def test_the_dev_sheet_is_images_and_data_and_says_what_would_be_published(
     assert not [c["id"] for c in cases if c["id"] in said] and "Un texto" not in said
     assert "$4.900 UYU" in said  # the price is one of the owner's data
     _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 12 else "0")
-    assert bench.publishable(out) == (12, 19)  # the missing one counts, the right «ninguna» no
+    dev = [c for c in cases if c["split"] == "dev"]
+    assert "8: publishable 12/20" in bench.verdict(out, dev, "dev")[1]
+    _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 14 else "0")
+    assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 14 of 20
+
+
+def _dibujar(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The module `run.py` finds beside it when it is run."""
+    monkeypatch.syspath_prepend(str(EVAL))
+    return importlib.import_module("dibujar")
+
+
+def test_the_sheet_draws_both_layers_and_leaves_out_what_the_product_refuses(
+    bench: ModuleType,
+    cases: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    dibujar = _dibujar(monkeypatch)
+
+    drawn: list[Any] = []
+
+    def draw(pieces: list[Any], render: Path) -> list[str | None]:
+        drawn.extend(pieces)
+        for piece in pieces[1:]:
+            piece.target.write_bytes(b"png")
+        return ["too long", *[None] * (len(pieces) - 1)]
+
+    monkeypatch.setattr(dibujar, "draw", draw)
+    _, out = _main(bench, monkeypatch, tmp_path, lambda la, t: "x", "--layer", "ambas")
+    results = out / "results.jsonl"
+    rows = [json.loads(line) | {"content": {}, "spec": {}} for line in _lines(results)]
+    results.write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+    dev = [c for c in cases if c["split"] == "dev"]
+    styles, key = bench.load_styles(bench.HERE / "styles.json"), _csv(out / "clave.csv")
+    assert bench.draw_sheet(out, dev, styles, tmp_path, tmp_path) == 0
+    kinds = [type(p).__name__ for p in drawn]
+    assert kinds == [{"estilo": "Piece", "generica": "GenericPiece"}[k["capa"]] for k in key]
+    left = [k for k in _csv(out / "clave.csv") if not k["fila"]]
+    assert [k["nota"] for k in left] == [f"{bench.NOT_DRAWN}: too long"]
+    assert len(_csv(out / "hoja" / "revision.csv")) == 39
+    page = (out / "hoja" / "revision.html").read_text("utf-8")
+    assert not any(word in page for word in ("generica", "too long", "Un texto"))
+    _fill(out)
+    assert bench.draw_sheet(out, dev, styles, tmp_path, tmp_path) == 2  # it has marks
+
+
+def _lines(path: Path) -> list[str]:
+    return path.read_text("utf-8").splitlines()
+
+
+def test_the_generic_piece_takes_its_faces_from_this_computer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dibujar = _dibujar(monkeypatch)
+
+    files = tmp_path / "node_modules" / "@fontsource" / "baloo-2" / "files"
+    files.mkdir(parents=True)
+    (files / "baloo-2-latin-700-normal.woff2").write_bytes(b"face")
+    google = "https://fonts.gstatic.com/s/"
+    script = (
+        f"'700': {{'latin-ext': '{google}baloo2/v2/a.woff2', latin: '{google}baloo2/v2/b.woff2'}},"
+        f"'400': {{latin: '{google}baloo2/v2/c.woff2'}}, "
+        f"'700': {{latin: '{google}anton/v1/d.woff2'}}"
+    )
+    changed = dibujar.local_faces(script, ["Baloo 2"], tmp_path)
+    assert "latin: 'data:font/woff2;base64,ZmFjZQ=='" in changed and "b.woff2" not in changed
+    # a face this computer lacks, and another family, stay as they were
+    assert all(name in changed for name in ("a.woff2", "c.woff2", "d.woff2"))
+    (tmp_path / "bundle").mkdir()
+    with pytest.raises(SystemExit, match="no local face"):
+        dibujar._use_local_faces(tmp_path / "bundle", ["Anton"], tmp_path)
 
 
 # ------------------------------------------------------------------ the photos
