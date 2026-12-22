@@ -30,6 +30,7 @@ from qualify_api.whatsapp import flow_endpoint
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
 from qualify_api.whatsapp.flow_endpoint import (
     LOAD_FAILED,
+    NOT_SENT,
     RELOAD_ID,
     FlowTokenRejected,
     Offer,
@@ -298,7 +299,7 @@ def test_the_quantity_stops_at_the_stock(endpoint: Endpoint, token: str) -> None
     assert endpoint.ask(_choose(token, "p-arepa")) == {
         "screen": "CANTIDAD",
         "data": {
-            "resumen": "Arepa — $ 6.000",
+            "resumen": "Arepa — $ 6.000 COP",
             "precio": "6000.00",
             "moneda": "COP",
             "cantidades": [{"id": str(n), "title": str(n)} for n in (1, 2, 3)],
@@ -306,6 +307,17 @@ def test_the_quantity_stops_at_the_stock(endpoint: Endpoint, token: str) -> None
     }
     free = endpoint.ask(_choose(token, "p-jugo"))["data"]
     assert (free["resumen"], free["precio"], len(free["cantidades"])) == ("Jugo", "", 200)
+
+
+@pytest.mark.parametrize(
+    ("currency", "summary"),
+    [("ARS", "Arepa — 6000 ARS"), ("", "Arepa — 6000"), ("USD", "Arepa — $ 6000 USD")],
+)
+def test_the_summary_names_the_currency_once(
+    endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch, currency: str, summary: str
+) -> None:
+    _sell(monkeypatch, OfferedProduct("p-arepa", "Arepa", Decimal("6000"), currency, None))
+    assert endpoint.ask(_choose(token, "p-arepa"))["data"]["resumen"] == summary
 
 
 def test_a_product_gone_since_the_list_was_shown_brings_the_new_list(
@@ -354,8 +366,8 @@ def test_the_order_carries_the_price_the_customer_saw(endpoint: Endpoint, token:
 @pytest.mark.parametrize(
     ("stock", "data", "message"),
     [
-        (2, {"cantidad": "3"}, "Solo quedan 2 de Arepa. Vuelve atrás y cambia la cantidad."),
-        (1, {"cantidad": "3"}, "Solo queda 1 de Arepa. Vuelve atrás y cambia la cantidad."),
+        (2, {"cantidad": "3"}, "De «Arepa» solo quedan 2. Vuelve atrás y cambia la cantidad."),
+        (1, {"cantidad": "3"}, "De «Arepa» solo queda 1. Vuelve atrás y cambia la cantidad."),
         (None, {"cantidad": "201"}, "Vuelve atrás y elige la cantidad."),
         (None, {"cantidad": "0"}, "Vuelve atrás y elige la cantidad."),
         (None, {"cantidad": "-1"}, "Vuelve atrás y elige la cantidad."),
@@ -394,7 +406,7 @@ def test_more_products_than_a_dropdown_holds(
     assert len(data["productos"][0]["title"]) == 30
     assert data["productos"][0]["description"] == name
     quantity = endpoint.ask(_choose(token, "p0"))["data"]
-    assert quantity["resumen"] == f"{name} — $ 1.234.567,50"
+    assert quantity["resumen"] == f"{name} — $ 1.234.567,50 COP"
 
 
 def test_an_unknown_long_currency_never_breaks_the_title_limit(
@@ -440,7 +452,7 @@ def test_a_database_failure_is_a_message_not_a_500(
         assert [p["id"] for p in failed["data"]["productos"]] == [RELOAD_ID]
     assert endpoint.ask(_send(token)) == {
         "screen": "PASO_A",
-        "data": {"error_message": LOAD_FAILED},
+        "data": {"error_message": NOT_SENT},
     }
 
 

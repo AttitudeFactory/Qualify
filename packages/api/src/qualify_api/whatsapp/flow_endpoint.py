@@ -15,7 +15,7 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
    - footer: `data_exchange` with `{"producto": "${form.producto}"}`.
 2. `CANTIDAD`, `refresh_on_back: true`: the ONLY screen that sets it, so `BACK` always means
    «show `PRODUCTO` again».
-   - data: `resumen` («Arepa — $ 6.000», the whole name), `precio` and `moneda` (what is
+   - data: `resumen` («Arepa — $ 6.000 COP», the whole name), `precio` and `moneda` (what is
      shown, `"6000.00"` and `"COP"`; `precio` is `""` for a product without a price) and
      `cantidades`, 1 to 200 items `{"id": "1", "title": "1"}` for a required Dropdown named
      `cantidad`.
@@ -23,7 +23,8 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
 3. The spec's own screens without the product and quantity fields (one left empty is
    dropped), joined by `navigate`. **There is always at least one after `CANTIDAD`** (a
    confirmation when the form has nothing else) and **none declares `data`**: they use global
-   references. The last one is terminal and its footer is a `data_exchange` with
+   references. The last one is terminal and its footer, **labelled «Enviar pedido»** (the
+   error message names that button), is a `data_exchange` with
    `{"producto": "${screen.PRODUCTO.form.producto}", "cantidad":
    "${screen.CANTIDAD.form.cantidad}", "precio": "${screen.CANTIDAD.data.precio}",
    "moneda": "${screen.CANTIDAD.data.moneda}", "<key>": <every other field of the spec>}`.
@@ -93,6 +94,9 @@ _MIN_NAME_CHARS: Final = 8
 _STATEMENT_TIMEOUT_MS: Final = "1500"
 
 LOAD_FAILED: Final = "No pudimos cargar los productos, intenta de nuevo en un momento"
+NOT_SENT: Final = (
+    "Tu pedido todavía no se envió. Espera un momento y toca «Enviar pedido» otra vez."
+)
 FORM_CLOSED: Final = "Este formulario ya no está disponible. Escríbenos por el chat."
 _CHOOSE: Final = "Elige tu producto."
 _NO_PRODUCTS: Final = "Por ahora no hay productos disponibles. Escríbenos por el chat."
@@ -293,10 +297,13 @@ def _reload_screen(message: str, error: str | None) -> dict[str, Any]:
 
 
 def _quantity_screen(product: OfferedProduct) -> dict[str, Any]:
+    price = _price_suffix(product)
+    if price and not price.endswith(product.currency):
+        price += f" {product.currency}"
     return _screen(
         SCREEN_QUANTITY,
         {
-            "resumen": product.name + _price_suffix(product),
+            "resumen": product.name + price,
             "precio": "" if product.price is None else str(product.price),
             "moneda": product.currency,
             "cantidades": [
@@ -329,7 +336,7 @@ def static_answer(payload: Mapping[str, Any]) -> dict[str, Any] | None:
 def failure_answer(payload: Mapping[str, Any]) -> dict[str, Any]:
     """The products could not be read: the customer stays where they are and may retry."""
     if _is_last(payload):
-        return _screen(payload["screen"], {}, LOAD_FAILED)
+        return _screen(payload["screen"], {}, NOT_SENT)
     return _reload_screen("Elige «Volver a cargar» y continúa.", LOAD_FAILED)
 
 
@@ -367,8 +374,10 @@ def answer(payload: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
     if quantity > product.max_quantity:
         if product.stock is None or product.stock > product.max_quantity:
             return _screen(screen, {}, _BAD_QUANTITY)
-        left = "Solo queda 1" if product.stock == 1 else f"Solo quedan {product.stock}"
-        return _screen(screen, {}, f"{left} de {product.name}. Vuelve atrás y cambia la cantidad.")
+        left = "solo queda 1" if product.stock == 1 else f"solo quedan {product.stock}"
+        return _screen(
+            screen, {}, f"De «{product.name}» {left}. Vuelve atrás y cambia la cantidad."
+        )
     params = {k: v for k, v in data.items() if k in offer.keys} | {
         "flow_token": payload["flow_token"],
         "producto": product.name[:MAX_PRODUCT_CHARS],

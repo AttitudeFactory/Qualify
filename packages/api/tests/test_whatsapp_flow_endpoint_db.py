@@ -247,7 +247,7 @@ def test_a_choice_is_checked_against_the_database_of_that_moment(phone: Phone, s
 
     stock(2)
     refused = phone.ask("data_exchange", screen="PASO_A", data=data)
-    assert refused["data"]["error_message"].startswith("Solo quedan 2 de Arepa.")
+    assert refused["data"]["error_message"].startswith("De «Arepa» solo quedan 2.")
     stock(4)
     sent = phone.ask("data_exchange", screen="PASO_A", data=data)
     params = sent["data"]["extension_message_response"]["params"]
