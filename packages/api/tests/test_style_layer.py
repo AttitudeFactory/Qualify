@@ -1344,7 +1344,11 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
             module = getattr(node, "module", "") or ""
             if "style_layer" in module or any("style_layer" in n for n in names):
                 users.append(path.name)
-    assert set(users) == {"style_run.py"}  # m-25192166: the one fork, behind its switch
+    # m-25192166: the one fork, behind its switch; and the owner's own words on an image already
+    # made with a style, held to the same rules but never written by Claude
+    assert set(users) == {"style_run.py", "style_text_edit.py"}
+    [edit] = SRC.rglob("style_text_edit.py")
+    assert style_layer.write_style_texts.__name__ not in edit.read_text("utf-8")
 
 
 #: `write_layers`' first request for `_base()` as origin/main sends it (`capa-v5`). It changes only
