@@ -504,13 +504,13 @@ def test_a_publish_with_a_lost_answer_is_finished_by_publishing_again(world: Wor
     assert world.publish(form.revision).status == "pending"
     world.meta.publish_fail = None
     new = world.meta.flows[1].id
-    move = PostgresFlowStatusRepository().transition
+    statuses = PostgresFlowStatusRepository()
     with tenant_session(world.tenant) as session:
         waba = session.get(WhatsAppPhoneNumber, world.phone).waba_id
 
     def webhook(flow_id: str, status: str) -> None:
         args = {"tenant_id": world.tenant, "waba_id": waba, "meta_flow_id": flow_id}
-        assert move(**args, new_status=status)
+        assert statuses.transition(**args, new_status=status, seen=statuses.last_change(**args))
 
     webhook(new, "PUBLISHED")
     assert load_order_flow_for_phone(world.phone).meta_flow_id == new

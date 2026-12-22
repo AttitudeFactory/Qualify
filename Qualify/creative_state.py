@@ -68,6 +68,7 @@ from qualify_api.creative.plan_blocks import ClipBlocks
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ApprovalBlocked,
     BrandNotReady,
     DraftEditConflict,
@@ -8697,10 +8698,16 @@ class CreativeState(rx.State):
         if trim is None:
             return False
         part = self.clip_ai_parts[self._clip_ai_index(block_id)]
-        served = (
-            ai_block_vm.half(part.get("served_start", trim[0])),
-            ai_block_vm.half(part.get("served_end", trim[1])),
+        # read the server's stretch as the screen's is read: a part of 3.8 s left alone
+        # shows 3.5 and is not a change
+        served = ai_block_vm.trim_data(
+            {
+                "made_s": part.get("made_s"),
+                "trim_start": part.get("served_start", trim[0]),
+                "trim_end": part.get("served_end", trim[1]),
+            }
         )
+        assert served is not None  # `made_s` is the one `trim` was read with
         return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
 
     def _clip_ai_trim_room(self, length: float) -> float:
@@ -8802,23 +8809,18 @@ class CreativeState(rx.State):
         trim = self._clip_ai_trim(block)
         if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
             return
-        start, end, _made = trim
-        step = ai_block_vm.TRIM_STEP
+        start, end, made = trim
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
         self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         self._clip_ai_trim_before.pop(block, None)
-        if action == "slide_back":
-            self._clip_ai_slide(block, start - step)
-        elif action == "slide_forward":
-            self._clip_ai_slide(block, start + step)
-        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
-            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
-        elif action == "start_more":
-            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
-        elif action == "end_less":
-            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
-        elif action == "end_more":
-            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+        new_start, new_end = ai_block_vm.trim_nudge(
+            start, end, made, self._clip_ai_trim_room(end - start), action
+        )
+        if action in ai_block_vm.TRIM_NUDGE_ENDS:
+            edge = ai_block_vm.TRIM_NUDGE_ENDS[action][0]
+            self._clip_ai_set_trim(block, edge, new_end - new_start, side=edge)
+        else:
+            self._clip_ai_slide(block, new_start)
 
     def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
         """The chosen created part's trim panel in strings ({} = none): «Qué parte del video
@@ -8829,54 +8831,15 @@ class CreativeState(rx.State):
         if trim is None:
             return {}
         start, end, made = trim
-        length = end - start
-        step = ai_block_vm.TRIM_STEP
-        room = self._clip_ai_trim_room(length)
-        edit = ai_block_vm
-        start_less = (
-            edit.TRIM_START_OFF
-            if start <= 0
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
+        return ai_block_vm.trim_panel(
+            start,
+            end,
+            made,
+            room=self._clip_ai_trim_room(end - start),
+            cap=local_daily_cap(),
+            spent=self._clip_ai_trim_spent,
+            says=self.clip_ai_trim_says.get(block, ""),
         )
-        end_more = (
-            edit.TRIM_END_OFF
-            if end >= made
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
-        )
-        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
-        offs = {
-            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
-            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
-            "start_less_off": start_less,
-            "start_more_off": shorter_off,
-            "end_less_off": shorter_off,
-            "end_more_off": end_more,
-        }
-        if self._clip_ai_trim_spent:
-            # the server already said today's changes are spent: every button says so
-            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
-        return {
-            "label": edit.TRIM_LABEL,
-            "use": edit.trim_use(length, made),
-            "hatch": edit.TRIM_HATCH,
-            "left": f"{start / made * 100:.2f}%",
-            "width": f"{length / made * 100:.2f}%",
-            "from": timeline_vm.clock_exact(start),
-            "to": timeline_vm.clock_exact(end),
-            # the value beside each pair of buttons (ED-10 note: see what each tap did)
-            "slide_value": edit.TRIM_SPAN.format(
-                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
-            ),
-            "start_value": timeline_vm.clock_exact(start),
-            "end_value": timeline_vm.clock_exact(end),
-            **offs,
-            "free": edit.trim_free(local_daily_cap()),
-            "says": self.clip_ai_trim_says.get(block, ""),
-        }
 
     # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
 
@@ -20642,17 +20605,29 @@ class CreativeState(rx.State):
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
                     on_screen = self._poll_on_screen(polling_id)
+                    current = on_screen and not (self.draft and self.draft.viewing_previous_version)
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
-                        if on_screen and not (self.draft and self.draft.viewing_previous_version):
+                        if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            outcome = "failed" if vm.is_failed else "ready"
+                            # a new version that did not come out leaves the previous one
+                            # `generated`, told only by its note
+                            kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+                            outcome = "failed" if vm.is_failed or kept else "ready"
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
-                    if on_screen and vm is not None and vm.can_finish_gallery:
+                    if current and vm is not None:
+                        # read while `drafting`: what approving and another version use
+                        # are only true now (m-25367033)
+                        await self._load_regen_creations(tenant_id, ids[1], draft_id)
+                        await self._load_approval_videos(tenant_id, draft_id)
+                        await self._load_recreate_note(
+                            tenant_id, ids[1], draft_id, vm.video_draft.expired
+                        )
+                    elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     for event in _generation_done_events(outcome, source="draft"):
                         yield event

@@ -405,6 +405,7 @@ def _checkpointed(
         return None
     if row["result"] is not None:
         return dict(row["result"])
+    pipeline.refuse_if_stopping(run)
     store.intent(run, step)
     identity = {**run.params(), "s": step}
     try:

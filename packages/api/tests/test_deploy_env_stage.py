@@ -38,7 +38,9 @@ def stage(tmp_path):
         "import json,os,sys\n"
         "with open(os.environ['FAKE_SSH_CALLS'],'a') as out:\n"
         " out.write(json.dumps(sys.argv[1:])+'\\n')\n"
-        "assert sys.argv[1:4]==['-o','BatchMode=yes','synthetic-target']\n"
+        "assert sys.argv[1:3]==['-o','BatchMode=yes']\n"
+        "assert sys.argv[-2]=='synthetic-target'\n"
+        "assert 'ServerAliveInterval=15' in sys.argv, 'a silent wait must not cut ssh'\n"
         "assert 'docker compose' not in sys.argv[-1], 'stage must never restart'\n"
         "os.execv('/bin/bash',['bash','-c',sys.argv[-1]])\n"
     )

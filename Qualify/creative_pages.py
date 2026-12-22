@@ -1925,6 +1925,8 @@ def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
     brand rules). Same size, same shape, every button with its glyph."""
+    from .clip_made_edit_view import editing_open, saving_here  # noqa: PLC0415
+
     draft = CreativeState.draft
     return rx.cond(
         CreativeState.edit_mode,
@@ -2010,6 +2012,9 @@ def _edit_actions() -> rx.Component:
                         "Editar texto",
                         variant="soft",
                         on_click=CreativeState.start_edit,
+                        # m-25367033: saving a trim reads the piece again and would lose
+                        # what he typed
+                        disabled=editing_open() | saving_here(),
                         size="2",
                     ),
                     align="center",
@@ -3823,12 +3828,15 @@ def draft_detail_index() -> rx.Component:
     """«Revisar publicación» (`/drafts/<id>`): a single piece's review, or — for a video
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
     creating it."""
+    from .clip_made_edit_state import DETAIL_TITLE_ID  # noqa: PLC0415
+
     return app_shell(
         page_header(
             "Revisar publicación",
             "Tú decides qué sale con el nombre de tu marca.",
             rx.cond(_assist_shown(), assistant_toggle(count="1")),
             kicker=ficha_back_link(),
+            title_id=DETAIL_TITLE_ID,
         ),
         _padded(
             rx.hstack(
@@ -3891,6 +3899,7 @@ def draft_detail_index() -> rx.Component:
 
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
+    from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3943,7 +3952,10 @@ def _single_piece_detail() -> rx.Component:
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before «Aprobar»; informative, never blocking
                     _contact_sheet(),
-                    _decision_bar(),
+                    # m-25367033: «Recortar partes» of a made Clip; while it is open the
+                    # decision waits (approving would lose what he chose)
+                    made_trim_section(),
+                    rx.cond(editing_open(), rx.fragment(), _decision_bar()),
                     # m-24945889: the business's offer for its
                     # WhatsApp chats («Tu oferta»)
                     offer_mark_control(
