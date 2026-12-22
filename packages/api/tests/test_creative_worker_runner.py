@@ -720,6 +720,7 @@ def test_an_idle_worker_exits_at_once_on_sigterm() -> None:
 def test_a_preparation_pass_starts_no_further_run_after_the_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from qualify_api.creative.pipeline import current_preparation
     from qualify_api.creative.worker import pipeline as worker_pipeline
 
     drafts = [uuid4(), uuid4()]
@@ -736,6 +737,7 @@ def test_a_preparation_pass_starts_no_further_run_after_the_stop(
     released: list[bool] = []
 
     def run_generation(*, tenant_id: UUID, draft_id: UUID) -> None:
+        assert current_preparation().stop is stop  # what the paid steps consult
         stop.set()  # SIGTERM while this one is being paid
         made.append(draft_id)
 
@@ -774,6 +776,31 @@ def test_the_cli_runs_one_round_with_a_scope(monkeypatch: pytest.MonkeyPatch) ->
     )
     assert code == 0 and passes == [1]
     assert [job.status for job in store.jobs.values()] == [q.SUCCEEDED]
+
+
+def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM."""
+    from qualify_api.creative import composition
+    from qualify_api.creative.worker import __main__ as cli
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    given: dict[str, Any] = {}
+    monkeypatch.delenv(q.POOLS_ENV, raising=False)
+    monkeypatch.setattr(cli, "production_executors", dict)
+    monkeypatch.setattr(composition, "production_content_service", object)
+    monkeypatch.setattr(
+        worker_pipeline,
+        "PipelinePreparation",
+        lambda *_a, **kwargs: given.update(preparation=kwargs["stop"]),
+    )
+    monkeypatch.setattr(cli, "run_loop", lambda worker, **_k: given.update(worker=worker.stop) or 0)
+    cli.main(
+        ["--tenant", str(A)],
+        store=MemoryStore(),
+        recovery=lambda: None,
+        install_signals=False,
+    )
+    assert given["preparation"] is given["worker"]
 
 
 def test_the_cli_requires_a_scope() -> None:

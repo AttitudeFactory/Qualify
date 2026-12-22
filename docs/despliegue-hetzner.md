@@ -610,7 +610,7 @@ Todas estas piezas llevan la versión de pipeline `publish-backfill-v1`.
 
 ### 7.4 `creative-worker`: qué pasa en un deploy (m-25382874)
 
-Un deploy le da **150 s** (`stop_grace_period`). Al recibir SIGTERM no toma ni envía nada nuevo, espera las llamadas pagadas que ya salieron (hasta ~106 s) y guarda su respuesta. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
+Un deploy le da **150 s** (`stop_grace_period`). Al recibir SIGTERM no toma trabajos nuevos ni empieza otra llamada pagada, espera las que ya salieron (hasta ~106 s) y guarda su respuesta. Una pieza a medias (por ejemplo, un carrusel con varias imágenes) vuelve a la cola, y el worker nuevo usa lo ya guardado sin pagarlo otra vez ni cobrar otra creación. La única excepción es un trabajo de la cola que en ese instante ya estaba a punto de enviarse: sale y se espera igual. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
 
 Si a los 150 s una llamada sigue en curso, el proceso muere y **no se vuelve a pagar sola**:
 
@@ -635,6 +635,7 @@ Ese minuto son unos 15 s de contenedores detenidos y unos 45 s de arranque de `r
 Mientras dura la espera:
 
 - La app **anterior** trabaja con el esquema ya migrado: segundos casi siempre, hasta ~5 min en el peor caso. Es la regla de siempre (expandir → contraer, §7).
+- Si el deploy **cambia una contraseña de base de datos**, `migrate` la aplica primero: la app anterior falla en cada conexión nueva durante ese mismo rato (hasta ~5 min; antes eran segundos). Conviene rotarla cuando los workers lentos estén sin trabajo.
 - Lo que un cliente pida para generar queda en la cola y sale cuando arranca el worker nuevo.
 - Los workers de plazo corto (`whatsapp-worker`, `webhook-worker`, `conversations-worker`, `calendar-worker`) sí se detienen al principio y vuelven al final, con todos. Nada se pierde (los eventos y envíos esperan en Postgres), pero las respuestas automáticas se atrasan ese rato.
 - Nunca corren a la vez la copia vieja y la nueva de un servicio: no hace falta más memoria.
