@@ -31,7 +31,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | en producción (#1000), ticket en Done |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | PR #1010 abierto (`80af0bb6`), código y UX aprobados; espera CI. No encender antes de m-25192166 |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | fusionado (#1010, `9d52da62`), despliegue en curso. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | tercera pasada aprobada en `e01cbc42`; falta una línea (`product_cutout_ai.py:478`, cobro dudoso = `UNCERTAIN`), en curso; texto del PR listo |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | corrigiendo las 7 de la revisión (`eval-out/specs/m-25042551-b-revision.md`) sobre `e01cbc42`; después navegador, segunda revisión y UX |
@@ -44,7 +44,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | PR #1011 abierto (`e65edc83`), código y UX aprobados; espera CI |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | PR #1011 (`e65edc83`) pasa la compuerta; se fusiona cuando termine el despliegue de #1010 |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
