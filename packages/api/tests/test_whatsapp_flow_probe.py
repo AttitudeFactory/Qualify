@@ -163,8 +163,6 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
             200,
             json={
                 "business_public_key_signature_status": "VALID",
-                "display_phone_number": "+1 555 000",
-                "verified_name": "Prueba",
                 "success": True,
             },
         )
@@ -192,12 +190,11 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
     assert flow_probe.main([*argv, str(public_key)]) == 0
     assert [(path.split("?")[0], data is None) for path, data in calls] == [
         (f"{flow_probe.TEST_WABA_ID}/phone_numbers", True),
-        (test_id, True),
         (f"{test_id}/whatsapp_business_encryption", False),
     ]
     printed = capsys.readouterr()
     assert "signature_status=VALID" in printed.out
-    assert "number: +1 555 000 verified_name='Prueba'" in printed.out
+    assert "uploaded: success=True" in printed.out
     assert "tok-123" not in printed.out + printed.err
 
 

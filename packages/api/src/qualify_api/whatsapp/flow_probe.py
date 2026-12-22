@@ -295,7 +295,7 @@ def _meta_command(args: argparse.Namespace) -> int:
         return 2
     if args.phone_number_id not in (TEST_PHONE_NUMBER_ID, args.second_test_phone_number_id):
         print(
-            f"{args.phone_number_id} is not the test number: refused. A second TEST number needs "
+            "not the test number: refused. A second TEST number needs "
             "--second-test-phone-number-id with the same id",
             file=sys.stderr,
         )
@@ -311,22 +311,10 @@ def _meta_command(args: argparse.Namespace) -> int:
             print(f"{args.public_key} is not a PEM public key", file=sys.stderr)
             return 2
     if not _in_test_waba(args.phone_number_id, token):
-        print(
-            f"{args.phone_number_id} is not listed in the test WABA {TEST_WABA_ID}: refused",
-            file=sys.stderr,
-        )
+        print(f"number not listed in the test WABA {TEST_WABA_ID}: refused", file=sys.stderr)
         return 2
     path = f"{args.phone_number_id}/whatsapp_business_encryption"
     if public_key is not None:
-        number = _meta_request(
-            f"{args.phone_number_id}?fields=display_phone_number,verified_name", token
-        )
-        if number is None:
-            return 1
-        print(
-            f"number: {number.get('display_phone_number')} "
-            f"verified_name={number.get('verified_name')!r}"
-        )
         body = _meta_request(path, token, {"business_public_key": public_key})
         if body is None:
             return 1
@@ -380,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         return _meta_command(args)
     app_secret = os.environ.get(_SECRET_ENV)
     if not app_secret:
-        print(f"set {_SECRET_ENV} (the test app's) in the environment", file=sys.stderr)
+        print("set QUALIFY_META_APP_SECRET in the environment (see the guide)", file=sys.stderr)
         return 2
     paths = args.key or [DEFAULT_DIR / "key/private.pem"]
     server = ProbeServer(

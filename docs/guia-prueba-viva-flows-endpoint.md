@@ -81,7 +81,7 @@ uv run python -m qualify_api.whatsapp.flow_probe upload-key --phone-number-id $P
 uv run python -m qualify_api.whatsapp.flow_probe key-status --phone-number-id $PHONE_ID --confirm
 ```
 
-Debes ver `number: ...` (**comprueba que es el número de prueba**), `uploaded: success=True` y
+Debes ver `uploaded: success=True` y
 `business_public_key_signature_status=VALID`. Guarda esa última línea: es un criterio de la
 historia. Antes de tocar un número, el comando pregunta a Meta los de la WABA de prueba: si no está
 ahí, o la consulta falla, lo rechaza.
