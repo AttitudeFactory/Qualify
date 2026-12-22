@@ -169,7 +169,7 @@ def test_every_wrapper_delegates_with_typed_ids(service: FakeService) -> None:
     outcome = provider.generate_variation_pieces(TENANT, set_id, USER, [str(angle_id)])
     provider.retry_variation_angle(TENANT, str(angle_id), USER)
     new_draft = provider.regenerate_variation_angle(TENANT, str(angle_id), USER)
-    provider.approve_variation_angle(TENANT, str(angle_id), USER)
+    provider.approve_variation_angle(TENANT, str(angle_id), USER, "on-screen")
     names = [name for name, _ in service.calls]
     assert names == [
         "create_set",
@@ -181,6 +181,7 @@ def test_every_wrapper_delegates_with_typed_ids(service: FakeService) -> None:
         "regenerate_angle",
         "approve_angle",
     ]
+    assert service.calls[-1][1]["seen"] == "on-screen"
     create = service.calls[0][1]
     assert create["product_id"] == product_id and create["preset_key"] == "escena_producto"
     assert service.calls[1][1]["user_id"] == USER
@@ -303,11 +304,11 @@ def test_approving_says_whether_a_1080p_final_is_being_made(
 
     rendering = {"draft": {"status": "rendering", "rendering_at": time.time()}}
     monkeypatch.setattr(service, "approve_angle", approved(rendering), raising=False)
-    assert provider.approve_variation_angle(TENANT, str(uuid4()), USER).rendering
+    assert provider.approve_variation_angle(TENANT, str(uuid4()), USER, "").rendering
     failed = {"draft": {"status": "failed", "error": "No se llegó a pedir."}}
     monkeypatch.setattr(service, "approve_angle", approved(failed), raising=False)
-    video = provider.approve_variation_angle(TENANT, str(uuid4()), USER)
+    video = provider.approve_variation_angle(TENANT, str(uuid4()), USER, "")
     assert video.can_retry and not video.rendering
     monkeypatch.setattr(service, "approve_angle", approved({}), raising=False)
-    video = provider.approve_variation_angle(TENANT, str(uuid4()), USER)
+    video = provider.approve_variation_angle(TENANT, str(uuid4()), USER, "")
     assert video.state == "" and not video.can_retry

@@ -408,27 +408,46 @@ def test_a_screen_going_back_with_the_sheet_open_skips_our_entry() -> None:
     assert _history("window.history.back();")["at"] == 0
 
 
-def test_a_tap_on_the_edit_buttons_moves_the_focus_only_from_a_field() -> None:
+def test_a_press_on_the_edit_buttons_does_not_move_them() -> None:
     from Qualify.test_route_history import _node
     from Qualify.ui.layout import _KEEP_BAR_STILL
 
-    def prevented(tag: str, coarse: bool = True, inside: bool = True) -> object:
+    def run(tag: str, button: str, coarse: bool = True) -> dict:
+        """What a press and its click do with the focus in `tag`, on a button of `button`."""
         return _node(
-            "let on; const window = {matchMedia: () => ({matches: "
+            "const on = {}; const window = {matchMedia: () => ({matches: "
             + str(coarse).lower()
-            + "})}; const document = {activeElement: {tagName: '"
+            + "})}; let hit = false, blurred = false; const document = {activeElement: "
+            + "{tagName: '"
             + tag
-            + "'}, addEventListener: (t, f) => { on = f; }};"
+            + "', blur() { blurred = true; }}, addEventListener: (t, f) => { on[t] = f; }};"
             + _KEEP_BAR_STILL
-            + "let hit = false; on({target: {closest: () => "
-            + str(inside).lower()
-            + "}, preventDefault() { hit = true; }}); console.log(JSON.stringify(hit));"
+            + "const e = {target: {closest: (s) => s === '"
+            + button
+            + " button'}, preventDefault() { hit = true; }}; on.mousedown(e); "
+            + "const early = blurred; on.click(e); "
+            + "console.log(JSON.stringify({hit, early, blurred}));"
         )
 
-    assert prevented("BODY") is True
-    assert prevented("TEXTAREA") is False  # its last letters go out on blur
-    assert prevented("BODY", coarse=False) is False
-    assert prevented("BODY", inside=False) is False
+    # review's edit bar, mouse or finger: the focus stays through the press, and a field
+    # is blurred on the click, so its last letters go out before the button's own event
+    for coarse in (True, False):
+        assert run("TEXTAREA", ".q-rv-editbar", coarse) == {
+            "hit": True,
+            "early": False,
+            "blurred": True,
+        }
+        assert run("BODY", ".q-rv-editbar", coarse) == {
+            "hit": True,
+            "early": False,
+            "blurred": False,
+        }
+    # Tu marca: only a finger, and only with no field focused
+    kit = ".q-kit-section--open"
+    assert run("BODY", kit)["hit"] is True
+    assert run("TEXTAREA", kit) == {"hit": False, "early": False, "blurred": False}
+    assert run("BODY", kit, coarse=False)["hit"] is False
+    assert run("BODY", ".q-elsewhere") == {"hit": False, "early": False, "blurred": False}
 
 
 def test_the_hook_is_inline_in_the_head_before_any_other_script() -> None:
