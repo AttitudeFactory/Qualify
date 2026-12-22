@@ -36,6 +36,9 @@ never carries a token, a response body or a user's text.
   Flow needs no method: `build_flow_body` builds the `interactive` body and the outbox
   posts it through `send_payload`. `create_flow` shares the `waba_id` guard of the
   templates.
+- `set_business_public_key`, `get_business_public_key` →
+  `POST/GET /{PHONE_NUMBER_ID}/whatsapp_business_encryption` (m-25379652, Flows with an
+  endpoint)
 
 ## Evidence status
 
@@ -404,6 +407,15 @@ class FlowInfo:
 
 
 @dataclass(frozen=True)
+class BusinessPublicKey:
+    """The key that encrypts a number's Flow data, as Meta holds it (m-25379652).
+    `signature_status` is Meta's string verbatim (`VALID`, `MISMATCH`)."""
+
+    public_key_pem: str | None
+    signature_status: str | None
+
+
+@dataclass(frozen=True)
 class TemplateInfo:
     """One template as `GET /{WABA_ID}/message_templates` lists it. `category` is
     lowercased; `quality` is the score string (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`) or
@@ -609,6 +621,12 @@ class WhatsAppClient(Protocol):
     async def deprecate_flow(self, flow_id: str) -> None:
         """PUBLISHED → DEPRECATED (Meta refuses another status with code 139003)."""
         ...
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """Upload the number's RSA-2048 public key; Meta signs it. Replaces the previous."""
+        ...
+
+    async def get_business_public_key(self) -> BusinessPublicKey: ...
 
     # -- WABA analytics (WA-21) --
 
@@ -1950,6 +1968,25 @@ class HttpWhatsAppClient:
         )
         _parse_success(payload, "deprecate_flow")
 
+    def _encryption_url(self) -> str:
+        return self._url(f"{self._phone_number_id}/whatsapp_business_encryption")
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """[DOC] guides/whatsapp-business-encryption: form-encoded, not JSON."""
+        what = "set_business_public_key"
+        try:
+            response = await self._graph.post(
+                self._encryption_url(), data={"business_public_key": public_key_pem}
+            )
+        except httpx.TransportError as exc:
+            raise WhatsAppApiError(f"transport failure during {what}", is_transport=True) from exc
+        _raise_for_status(response, what)
+        _parse_success(_json_object(response, what), what)
+
+    async def get_business_public_key(self) -> BusinessPublicKey:
+        payload = await self._get_json(self._encryption_url(), "get_business_public_key")
+        return _parse_business_public_key(payload)
+
     # -- WABA analytics (WA-21) ----------------------------------------------------------
 
     async def get_waba_analytics(
@@ -2214,6 +2251,20 @@ def _parse_flow_create(payload: dict[str, Any]) -> FlowCreateResult:
     if not flow_id:
         raise WhatsAppApiError("create_flow response carried no id")
     return FlowCreateResult(id=flow_id, validation_errors=_parse_validation_errors(payload))
+
+
+def _parse_business_public_key(payload: dict[str, Any]) -> BusinessPublicKey:
+    """[DOC] guides/whatsapp-business-encryption: `{business_public_key,
+    business_public_key_signature_status}`. Also read inside `data[0]`, the envelope the
+    sibling `whatsapp_business_profile` edge uses: the page's sample is not valid JSON, so
+    the exact shape waits for the live proof (m-25379650)."""
+    data = payload.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        payload = data[0]
+    return BusinessPublicKey(
+        public_key_pem=_opt_str(payload.get("business_public_key")),
+        signature_status=_opt_str(payload.get("business_public_key_signature_status")),
+    )
 
 
 def _json_object(response: httpx.Response, what: str) -> dict[str, Any]:
