@@ -26,7 +26,7 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | construido (`feat/m-25042546-cargar-estilo`); en revisión (opus) |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; corrigiendo que muestre a qué base y almacenamiento escribe |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); espera cupo de constructor y el interruptor de m-25042551 |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
@@ -36,7 +36,7 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | en curso; después, medición |
 | 3 | m-25195545 medición SISVIS-003 (tope US$1,50) | data-scientist-fde (opus) | en curso |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
-| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | en diseño |
+| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
 | 6 | Encender | hilo principal | pendiente |
@@ -47,3 +47,5 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25042551: ¿recortar las fotos que ya están en Galería al encender? Se construye que no, solo a pedido. UX recomienda sí, solo las principales (~US$0,90 por 20 fotos, hasta US$1,80 con segundo intento).
 - m-25042551: inmobiliarias y viajes no se recortan solos (una casa o una playa no es un producto). Se construye así.
 - m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
+- m-25017300: ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
+- m-25017300: una sola dirección por negocio, por ahora.
