@@ -711,6 +711,63 @@ async def test_only_what_the_gallery_showed_is_read(world: _Photos, gallery: _Ga
     assert world.state.gallery_error == vm.GALLERY_PHOTO_GONE and world.step != vm.STEP_PICKED
 
 
+async def test_a_tap_on_a_panel_of_a_step_already_left_reads_nothing(
+    world: _Photos, gallery: _Gallery
+) -> None:
+    await world.run("load")
+    await world.run("open_gallery")
+    world.state.photo, world.state.asking = _PHOTO, False  # the catalogue got one meanwhile
+    assert world.step == vm.STEP_CHECK
+    reads = len(world.asked_about)
+    for token in (gallery.own.token, gallery.product.token):
+        assert await world.run("pick_from_gallery", token) == []
+    assert world.step == vm.STEP_CHECK and world.state.draft == ""
+    assert len(world.asked_about) == reads and list(world.folder.iterdir()) == []
+
+
+async def test_a_photo_read_for_another_business_is_thrown_away(
+    world: _Photos, gallery: _Gallery, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.run("load")
+    await world.run("open_gallery")
+
+    def read(tenant_id: UUID, media_id: str) -> bytes:
+        world.do("leave")
+        world.state._tenant = str(uuid4())  # the owner changed business during the reading
+        return gallery.file
+
+    monkeypatch.setattr(provider, "gallery_photo", read)
+    assert await world.run("pick_from_gallery", gallery.own.token) == []
+    assert world.state.draft == "" and list(world.folder.iterdir()) == []
+
+
+async def test_the_panel_never_opens_on_its_own(world: _Photos, gallery: _Gallery) -> None:
+    world.needs = vm.Needs(photo=_PHOTO, gallery=True)
+    await world.run("load")
+
+    async def opened() -> None:
+        world.do("other_photo")
+        world.do("step_addressed", "this load")
+        await world.run("open_gallery")
+        assert world.state.gallery_open and world.state.gallery_business
+
+    def closed() -> bool:
+        state = world.state
+        return not state.gallery_open and not state.gallery_business and not state.gallery_busy
+
+    await opened()
+    world.do("follow_history", _VISIT)  # «atrás»
+    assert world.step == vm.STEP_CHECK and closed()
+    await opened()
+    world.do("leave")
+    assert closed()
+    await world.run("load")
+    assert closed()
+    await opened()
+    await world.run("load")  # the tab was closed or loaded again: nobody said goodbye
+    assert closed()
+
+
 def test_the_steps_are_wired_and_say_what_the_owner_reads() -> None:
     component = style_choice_index()
     assert {
