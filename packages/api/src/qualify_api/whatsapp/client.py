@@ -591,6 +591,10 @@ class WhatsAppClient(Protocol):
         """Every Flow of the WABA."""
         ...
 
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """The Flow's status; None only when Meta says it no longer exists."""
+        ...
+
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
     ) -> list[dict[str, Any]]:
@@ -1882,18 +1886,34 @@ class HttpWhatsAppClient:
             for item in data:
                 row = item if isinstance(item, dict) else {}
                 flow_id, name, status = (_opt_str(row.get(k)) for k in ("id", "name", "status"))
-                if flow_id and name and status:
-                    flows.append(FlowInfo(flow_id, name, status))
+                if not (flow_id and name and status):
+                    raise WhatsAppApiError("list_flows response carried a malformed item")
+                flows.append(FlowInfo(flow_id, name, status))
             paging = payload.get("paging")
-            after = None
-            if isinstance(paging, dict) and paging.get("next"):
-                cursors = paging.get("cursors")
-                after = _opt_str(cursors.get("after")) if isinstance(cursors, dict) else None
-            if after is None:
+            if not (isinstance(paging, dict) and paging.get("next")):
                 return flows
+            cursors = paging.get("cursors")
+            after = _opt_str(cursors.get("after")) if isinstance(cursors, dict) else None
+            if after is None:
+                raise WhatsAppApiError("list_flows response had a next page but no cursor")
             params = {"after": after}
         # A partial list could hide the Flow a retry must adopt: fail instead.
         raise WhatsAppApiError(f"list_flows did not finish within {MAX_FLOW_LIST_PAGES} pages")
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """[DOC] `GET /{FLOW_ID}`. Graph's "object does not exist" is code 100 / subcode 33;
+        any other failure raises."""
+        url = self._url(_flow_path_id(flow_id))
+        try:
+            payload = await self._get_json(url, "get_flow", params={"fields": "id,status"})
+        except WhatsAppApiError as exc:
+            if (exc.code, exc.subcode) == (100, 33):
+                return None
+            raise
+        status = _opt_str(payload.get("status"))
+        if not status:
+            raise WhatsAppApiError("get_flow response carried no status")
+        return status
 
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
