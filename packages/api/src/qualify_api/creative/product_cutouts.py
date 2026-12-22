@@ -125,7 +125,7 @@ class ProductCutoutError(ValueError):
 
 class CutoutsOff(ProductCutoutError):
     message = (
-        "El recorte de productos todavía no está disponible para tu negocio. "
+        "Quitar el fondo todavía no está disponible para tu negocio. "
         "Seguimos usando tu foto completa."
     )
 
@@ -135,19 +135,19 @@ class PhotoGone(ProductCutoutError):
 
 
 class CutoutNotFound(ProductCutoutError):
-    message = "No encontramos ese recorte. Actualiza la página."
+    message = "No encontramos esa foto sin fondo. Actualiza la página."
 
 
 class CutoutChanged(ProductCutoutError):
     """The row is not in a status the action accepts (another tap, the worker)."""
 
-    message = "Este recorte cambió mientras tanto. Actualiza la página."
+    message = "Esta foto sin fondo cambió mientras tanto. Actualiza la página."
 
 
 class DailyCapReached(ProductCutoutError):
     message = (
-        f"Por hoy ya recortamos {DAILY_PHOTO_CAP} fotos de tu negocio. "
-        "Mañana puedes recortar más. Mientras tanto usamos tu foto completa."
+        f"Por hoy ya quitamos el fondo de {DAILY_PHOTO_CAP} fotos de tu negocio. "
+        "Mañana puedes seguir. Mientras tanto usamos tu foto completa."
     )
 
 
