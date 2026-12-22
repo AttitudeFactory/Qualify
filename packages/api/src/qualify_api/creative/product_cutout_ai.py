@@ -214,7 +214,14 @@ class ProductCutoutExecutor:
 
     def _isolate(self, cutout: Cutout, photo: Any) -> str:
         key = cutout.key_color or pc.choose_key(photo)
-        if key is None:  # it has the tone of both keys: the photo stays whole, nothing is paid
+        # The owner's other way comes with its key: never magenta over purple (the automatic
+        # retry was already judged so); back to green is always tried.
+        eats_it = (
+            cutout.trigger == cutouts.TRIGGER_SECOND_WAY
+            and key == pc.KEY_MAGENTA
+            and not pc.key_allowed(photo, key)
+        )
+        if key is None or eats_it:  # no key to pay for: nothing is sent
             self._fail(cutout, pc.NO_KEY)
             raise ValueError("no key colour for this product")
         api_key = self._seedream_key(cutout.tenant_id, cutout.brand_id)

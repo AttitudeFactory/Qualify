@@ -405,9 +405,9 @@ quedó retirado el 2026-12-22 (m-25388106, ADR 52 §2.8):
   dominante; nunca azul. Corrección de borde según la clave y recorte de sombras pintadas en un tono
   de la clave.
 - **Rechazo automático con un reintento:** con `halo` sobre el umbral se repite una vez con la otra
-  clave; si vuelve a fallar, respaldo.
-- **Respaldo:** contorno de Claude (Sonnet 5.5, esfuerzo bajo; `product.outline`) cuando el dueño
-  rechaza el recorte o la foto es una escena; si también lo rechaza, **la foto va dentro del disco**.
+  clave; si vuelve a fallar, el dueño ve el mejor recorte que haya o se usa la foto completa.
+- **Si el dueño rechaza el recorte:** se ofrece la otra clave si no se probó; si no, **la foto va
+  dentro del disco**.
 - **Procedencia:** modelo, prompt `recorte-foto-v2`, versión del recorte, clave, intento y foto de
   origen; la original nunca se toca. `product_media_cutouts` con RLS, un aprobado por foto, trabajo
   `product_cutout` idempotente. Costo `per_product_cutout` US$0,045, registrado como costo nuestro: **no consume creaciones** (F8).

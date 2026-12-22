@@ -406,6 +406,75 @@ def test_a_refused_second_key_the_owner_asked_for_is_shown_when_usable(
     assert not view.can_try_other_way and not w.repo.jobs and len(w.rows()) == 2
 
 
+def _purple(w: World) -> UUID:
+    """A purple product: green cuts it, magenta would eat it."""
+    media = w.photo()
+    w.objects.files[w.repo.photos[media].object_key] = _png(
+        _image((240, 240, 240), (120, 50, 200))
+    )
+    return media
+
+
+def test_the_other_way_never_pays_magenta_over_a_purple_product(w: World) -> None:
+    media = _purple(w)
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    first = w.state(media)
+    assert first.cutout is not None and first.can_try_other_way
+    w.service.reject(TENANT, BRAND, first.cutout.id, USER, try_other_way=True)
+    w.run()
+    view = w.state(media)
+    assert w.seedream.keys == ["green"] and w.ledger.total == Decimal("0.045")
+    second = w.rows()[-1]
+    assert (second.fail_reason, second.cost_usd) == (pc.NO_KEY, Decimal(0))
+    assert second.vendor_request_started_at is None
+    # the earlier cut comes back, and the same tap is not offered again
+    assert view.state == cutouts.STATE_REJECTED and view.cutout is not None
+    assert view.cutout.id == first.cutout.id and not view.can_try_other_way
+
+
+def test_back_to_green_is_always_tried(w: World) -> None:
+    green = _image((240, 240, 240), (10, 140, 50))
+    media = w.photo()
+    w.objects.files[w.repo.photos[media].object_key] = _png(green)
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    first = w.state(media).cutout
+    assert first is not None
+    w.service.reject(TENANT, BRAND, first.id, USER, try_other_way=True)
+    w.run()
+    assert w.seedream.keys == ["magenta", "green"]
+
+
+def test_a_refused_cut_on_screen_offers_no_other_key(w: World) -> None:
+    media = _purple(w)  # the rule already said magenta is not worth it
+    w.seedream.answers = [_dirty("green", 20)]
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    shown = w.state(media)
+    assert shown.state == cutouts.STATE_READY and shown.cutout is not None
+    assert len(w.rows()) == 1 and not shown.can_try_other_way
+    w.service.reject(TENANT, BRAND, shown.cutout.id, USER, try_other_way=True)
+    assert not w.repo.jobs
+
+
+def test_the_other_way_is_refused_with_the_switch_off(w: World) -> None:
+    media, first = _ready(w)
+    w.on = False
+    with pytest.raises(cutouts.CutoutsOff):
+        w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    assert not w.repo.jobs and w.state(media).state == cutouts.STATE_READY
+
+
+def test_a_cut_in_use_is_not_joined_by_a_refused_one(w: World) -> None:
+    media, first = _ready(w)
+    w.seedream.answers = [_dirty("magenta")]
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.service.approve(TENANT, BRAND, first, USER)  # changed their mind while it runs
+    w.run()
+    assert [r.status for r in w.rows()] == [cutouts.APPROVED, cutouts.FAILED]
+
+
 # --- rows and jobs of the retired outline way (m-25388106) ---
 
 OUTLINE_SHAPE: pc.Outline = (((0.25, 0.25), (0.75, 0.25), (0.75, 0.75)),)
