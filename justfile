@@ -962,6 +962,13 @@ e2e *ARGS:
 e2e-galeria *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e/test_galeria_to_por_aprobar.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
+# m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
+# Dry run unless --apply (which writes to the DB and, when the style has images, the bucket).
+#   just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source "…" --loaded-by "…"
+[positional-arguments]
+brand-style-load *args:
+    uv run --no-sync python -m qualify_api.creative.brand_style_load "$@"
+
 # m-24852167: team-only, read-only queue/slots/waits report; no generation or messages.
 creative-queue *args:
     uv run --no-sync python -m qualify_api.creative.worker.queue_cli {{args}}

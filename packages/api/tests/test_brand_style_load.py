@@ -1,0 +1,192 @@
+"""Offline tests of the hand-loaded style command (m-25042546, ADR 52 §2.9): the folder, the
+dry run, the render control against a fake service, and the contrast exemption keyed on the
+origin the server sets. Invented data only."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from PIL import Image
+from qualify_creative.brand_system.render_gate import PieceReport
+from qualify_creative.brand_system.validator import BrandContext
+from qualify_creative.render.client import JobStatus, RenderServiceError
+
+from qualify_api.creative import brand_style, brand_style_load
+
+_SAMPLE = Path(__file__).parents[2] / "creative/tests/fixtures/brand_style_compiled.library_v1.json"
+CONTEXT = BrandContext(
+    business_name="Panadería Inventada",
+    product_names=[],
+    places=[],
+    has_second_price=False,
+)
+
+
+class FakeRender:
+    """What `compose_brand_still` asks of the render client."""
+
+    def __init__(self, *, fail_on: str | None = None) -> None:
+        self.jobs: list[dict] = []
+        self.uploads: list[bytes] = []
+        self.fail_on = fail_on
+
+    def upload_asset(self, data: bytes, *, filename: str, content_type: str) -> SimpleNamespace:
+        self.uploads.append(data)
+        return SimpleNamespace(ref=f"asset://render-{len(self.uploads)}")
+
+    def render(self, *, job_id: str, props: dict, outputs: list[str], **_: object):
+        recipe = props["recipe"]
+        if recipe == self.fail_on:
+            raise RenderServiceError("render_error", 500, "boom")
+        self.jobs.append(props)
+        report = {"piece": recipe, "price_drawn": True, "smallest_text_scale": 1.0}
+        state = SimpleNamespace(status=JobStatus.COMPLETED, report=report, width=1, height=1)
+        return SimpleNamespace(status=JobStatus.COMPLETED, outputs={outputs[0]: state}, warnings=[])
+
+    def download(self, job_id: str, port: str) -> tuple[bytes, str]:
+        return b"png", "image/png"
+
+
+def png(color: tuple = (200, 30, 30)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGBA" if len(color) == 4 else "RGB", (40, 40), color).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def sample_doc(*, low_contrast: bool = True, image: str | None = None) -> dict:
+    doc = json.loads(_SAMPLE.read_text("utf-8"))["document"]
+    doc["name"] = f"Estilo {uuid4().hex[:8]}"
+    if low_contrast:
+        doc["colors"]["ink"] = doc["colors"]["background"]
+    if image:
+        doc["background"]["layers"] = [{"kind": "pattern_image", "image": f"asset://{image}"}]
+    return doc
+
+
+def make_folder(path: Path, doc: dict, *, images: dict[str, bytes] | None = None) -> Path:
+    content = {
+        recipe: {
+            "brand": {"logo": "asset://logo"},
+            "product": {
+                "title": "Pan|integral",
+                "price": {"amount": "12.000", "code": "COP"},
+                "price_ref": "REF 3",
+            },
+        }
+        for recipe in doc["recipes"]
+        if recipe != "hours"
+    }
+    (path / "assets").mkdir(parents=True, exist_ok=True)
+    (path / "style.json").write_text(json.dumps(doc), "utf-8")
+    (path / "content.json").write_text(json.dumps(content), "utf-8")
+    for name, data in {"logo": png((0, 0, 0, 0)), **(images or {})}.items():
+        (path / "assets" / f"{name}.png").write_bytes(data)
+    return path
+
+
+def _no_media_service() -> None:
+    raise AssertionError("a dry run must not build the media service")
+
+
+def _dry_run(folder: Path, render: FakeRender) -> brand_style_load.LoadResult:
+    return brand_style_load.load_style(
+        tenant_id=uuid4(),
+        brand_id=uuid4(),
+        folder=folder,
+        source="carpeta de prueba",
+        loaded_by="pruebas",
+        apply=False,
+        render_client=render,
+        media_service=_no_media_service,
+    )
+
+
+@pytest.fixture
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_: object, **__: object) -> None:
+        raise AssertionError("a dry run writes nothing")
+
+    monkeypatch.setattr(brand_style_load, "_brand_facts", lambda *_: CONTEXT)
+    monkeypatch.setattr(brand_style, "save_version", forbidden)
+    monkeypatch.setattr(brand_style, "activate", forbidden)
+
+
+def test_a_dry_run_draws_each_recipe_and_writes_nothing(tmp_path: Path, offline: None) -> None:
+    render = FakeRender()
+    doc = sample_doc()
+    result = _dry_run(make_folder(tmp_path, doc), render)
+    assert result.version_id is None
+    assert set(result.drawn) == set(doc["recipes"]) - {"hours"}
+    assert any(w.startswith("contrast:") for w in result.warnings)
+    # the second currency stays in the folder and never reaches the render
+    assert render.jobs and all("price_ref" not in j["content"]["product"] for j in render.jobs)
+
+
+def test_an_image_with_transparency_is_not_saved_as_media(tmp_path: Path, offline: None) -> None:
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png((0, 0, 0, 10))})
+    with pytest.raises(brand_style_load.LoadRefused, match="transparency"):
+        _dry_run(folder, FakeRender())
+
+
+@pytest.mark.parametrize(
+    ("break_it", "message"),
+    [
+        (lambda f: (f / "assets" / "logo.png").unlink(), "missing in assets"),
+        (lambda f: (f / "style.json").write_text("{", "utf-8"), "cannot read"),
+        (lambda f: (f / "content.json").write_text("{}", "utf-8"), "no data for the recipe"),
+    ],
+)
+def test_a_broken_folder_is_refused(
+    tmp_path: Path, offline: None, break_it: object, message: str
+) -> None:
+    folder = make_folder(tmp_path, sample_doc())
+    break_it(folder)  # type: ignore[operator]
+    with pytest.raises(brand_style_load.LoadRefused, match=message):
+        _dry_run(folder, FakeRender())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d["typography"]["body"].update(family="Comic Sans"),
+        lambda d: d["typography"]["body"].update(src="asset://logo"),
+    ],
+)
+def test_a_font_outside_the_closed_list_is_refused(
+    tmp_path: Path, offline: None, change: object
+) -> None:
+    doc = sample_doc()
+    change(doc)  # type: ignore[operator]
+    with pytest.raises(brand_style.StyleRefused, match="font:"):
+        _dry_run(make_folder(tmp_path, doc), FakeRender())
+
+
+def test_only_a_ported_origin_is_exempt_from_contrast() -> None:
+    doc = sample_doc()
+    # what a document says about itself changes nothing
+    doc["provenance"]["source"] = "transcribed"
+    pieces = list(doc["recipes"])
+    version = brand_style.NewStyleVersion(
+        origin="ported",
+        schema_version="ported_v0",
+        doc=doc,
+        brand=CONTEXT,
+        render=brand_style.RenderGate(
+            doc_sha256=brand_style.doc_sha256(doc),
+            library_version=None,
+            reports=[PieceReport(piece=p, price_drawn=True, smallest_text_scale=1) for p in pieces],
+            priced=dict.fromkeys(pieces, True),
+        ),
+        pipeline_version="test",
+    )
+    assert brand_style.check_version(version)
+    for origin in ("ai_proposal", "adjustment"):
+        with pytest.raises(brand_style.StyleRefused, match="contrast:"):
+            brand_style.check_version(
+                brand_style.NewStyleVersion(**{**version.__dict__, "origin": origin})
+            )

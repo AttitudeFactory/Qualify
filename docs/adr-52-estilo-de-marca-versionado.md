@@ -169,7 +169,7 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
 1. **Validador en Python** (`validator_version` en cada fila): esquema pydantic, rangos, listas
    cerradas, receta existente en la biblioteca y del formato correcto, **contraste en cada par
    texto/fondo que la receta realmente usa** (≥ 4,5:1 en texto pequeño, ≥ 3:1 en títulos, la vara
-   de m-25042547), **cobertura de glifos** (cada familia elegida cubre ñ, ¿, ¡, á, é, í, ó, ú, ü
+   de m-25042547; en un estilo portado a mano es un aviso, §2.9), **cobertura de glifos** (cada familia elegida cubre ñ, ¿, ¡, á, é, í, ó, ú, ü
    según `fonts.vN.json`) y solo referencias `asset://<id>` a assets de esa marca.
 2. **Validación otra vez en el render.** `brand_still` valida sus props contra el esquema exportado
    y responde **422** con el motivo si algo no cuadra; un servicio de render nunca dibuja un estilo
@@ -305,6 +305,16 @@ activación `kind = admin_load`, todo con `tenant_session` del negocio indicado.
 migración de datos:** una migración correría en cada entorno y metería datos de un cliente en la
 historia de Alembic. El mismo comando sirve para el camino de «estilos cargados a mano por el
 equipo» si la Fase 3 se aparca.
+
+*(Cómo se corre, m-25042546)* `just brand-style-load --tenant <uuid> --brand <uuid> --folder
+<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply]`. En vez de
+`--file` recibe una carpeta que nunca entra al repositorio: `style.json` (las imágenes como
+`asset://<nombre>`), `content.json` (`{receta: datos}` con los que se hace el control de render) y
+`assets/<nombre>.png|jpg|webp`. Sin `--apply` es un ensayo: valida, dibuja cada receta en el
+servicio de render y no escribe nada. Las imágenes del estilo se guardan como fotos de la Galería
+de la marca (una con transparencia se rechaza, porque ahí quedaría en JPEG); las fuentes son solo
+las de la lista cerrada. El contraste que no llega queda como aviso, solo para `origin = ported`
+(decisión del fundador, 2026-12-21).
 
 ### 2.10 El modelo de las propuestas, la guardia de precio y la tabla de precios
 
