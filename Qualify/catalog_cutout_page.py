@@ -10,6 +10,7 @@ import reflex as rx
 from . import catalog_cutout_vm as vm
 from .catalog_cutout_state import CatalogCutoutState as S
 from .catalog_state import CatalogState
+from .r2_media import BACKEND_BASE
 from .ui import callout, drawer, media_thumb, skeleton_rows, suggestion_card, tone_badge
 from .ui import tokens as T
 
@@ -63,7 +64,7 @@ def _pair() -> rx.Component:
                 vm.CLOSER_CUTOUT,
                 vm.CUTOUT_LABEL,
                 media_thumb(
-                    S.shown.cutout_src,
+                    BACKEND_BASE + S.shown.cutout_src,
                     has=S.shown.cutout_src != "",
                     alt=S.cutout_alt,
                     on_load=S.cutout_loaded(S.shot),
@@ -143,7 +144,7 @@ def _close_view() -> rx.Component:
             S.zoom_original,
         ),
         _zoom_box(
-            S.shown.cutout_src,
+            BACKEND_BASE + S.shown.cutout_src,
             S.cutout_alt,
             vm.TAB_CUTOUT,
             S.zoom_cutout,

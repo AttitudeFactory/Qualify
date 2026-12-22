@@ -677,6 +677,8 @@ def test_the_drawer_is_wired_to_its_handlers() -> None:
         ("onClick", "move_on"),
     ):
         assert re.search(rf'{trigger}:[^;]*?catalog_cutout_state\.{handler}"', page), handler
+    # the cutout is served by the backend: a bare path 404s on the frontend's origin
+    assert len(re.findall(r"getBackendURL[^;]*?cutout_src", page)) >= 2
     assert page.count("disabled:") == 2 and page.count("images_loaded") >= 2
 
 
