@@ -9,6 +9,7 @@
   activation and moves nothing. Going back is `kind="rollback"` to an older version.
 - `set_favorite` — the owner's mark, independent of rounds.
 - `active_style` / `style_history` — which style the brand uses, and since when.
+- `style_version` — any version of the brand, in use or not: the one a piece pinned.
 
 Activating or marking a version takes its media references again and is refused
 (`StyleAssetGone`) when one of them was removed. Only images are locked: a font the brand
@@ -115,13 +116,19 @@ class NewStyleVersion:
 
 
 @dataclass(frozen=True)
-class ActiveStyle:
+class StyleVersion:
+    """One version of the brand's style, as it was stored."""
+
     version_id: UUID
     name: str
     style_family: str
     schema_version: str
     library_version: int | None
     doc: dict
+
+
+@dataclass(frozen=True)
+class ActiveStyle(StyleVersion):
     since: datetime
 
 
@@ -370,15 +377,14 @@ def active_style(*, tenant_id: UUID, brand_id: UUID) -> ActiveStyle | None:
         if row is None:
             return None
         version, since = row
-        return ActiveStyle(
-            version_id=version.id,
-            name=version.name,
-            style_family=version.style_family,
-            schema_version=version.schema_version,
-            library_version=version.library_version,
-            doc=version.doc,
-            since=since,
-        )
+        return ActiveStyle(**_fields(version), since=since)
+
+
+def style_version(*, tenant_id: UUID, brand_id: UUID, version_id: UUID) -> StyleVersion:
+    """The version whether the brand uses it now or not: what a piece pinned (ADR 52 §2.7).
+    `StyleVersionNotFound` when it is not this brand's, never another style instead."""
+    with tenant_session(tenant_id) as session:
+        return StyleVersion(**_fields(_version(session, brand_id=brand_id, version_id=version_id)))
 
 
 def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, ...]:
@@ -397,6 +403,17 @@ def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, 
             StyleActivation(log.id, log.version_id, name, log.kind, log.created_at, colors)
             for log, name, colors in rows
         )
+
+
+def _fields(version: BrandStyleVersion) -> dict:
+    return {
+        "version_id": version.id,
+        "name": version.name,
+        "style_family": version.style_family,
+        "schema_version": version.schema_version,
+        "library_version": version.library_version,
+        "doc": version.doc,
+    }
 
 
 def _version(session: Session, *, brand_id: UUID, version_id: UUID) -> BrandStyleVersion:

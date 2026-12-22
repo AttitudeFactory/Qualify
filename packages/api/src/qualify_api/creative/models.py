@@ -808,6 +808,12 @@ class PieceLayer(Base):
         ),
         Index("ix_piece_layers_draft", "tenant_id", "draft_id"),
         Index("ix_piece_layers_version", "version_id", "tenant_id"),
+        Index(
+            "ix_piece_layers_style_version",
+            "tenant_id",
+            "style_version_id",
+            postgresql_where=text("style_version_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -830,8 +836,16 @@ class PieceLayer(Base):
     base_media_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
     #: The approved cutout the slide was drawn with (0205, ADR 52 §2.7); None = the whole
-    #: photo. The database refuses one that was never approved.
+    #: photo. The database refuses one that was never approved, or one without a style.
     cutout_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    #: The brand style version the slide was drawn with (0208, ADR 52 §2.7); None =
+    #: `layer_still`. An edit draws with this one, never with the brand's active style.
+    style_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    #: The library's variant (`product_hero.side`), or the recipe's name in a hand-ported
+    #: style; `layout_id` is always the recipe's name. Set if and only if there is a style.
+    recipe_variant_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: None also for a hand-ported style: it has no library.
+    recipe_library_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     parent_layer_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     model_id: Mapped[str | None] = mapped_column(Text, nullable=True)

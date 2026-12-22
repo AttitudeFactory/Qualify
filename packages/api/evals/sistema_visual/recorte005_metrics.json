@@ -1,0 +1,1251 @@
+{
+ "prueba": "RECORTE-005",
+ "fecha": "2026-12-22",
+ "usd": "0.794384",
+ "tope_usd": "1.20",
+ "confirmada": false,
+ "paso_1": {
+  "resumen": {
+   "pares": 55,
+   "etiqueta_de_entonces": {
+    "malo_avisa": 6,
+    "malo_calla": 17,
+    "bueno_avisa": 1,
+    "bueno_calla": 31
+   },
+   "recorte_nuevo_todos": {
+    "malo_avisa": 6,
+    "malo_calla": 13,
+    "bueno_avisa": 1,
+    "bueno_calla": 35
+   },
+   "recorte_nuevo_clave_de_la_regla": {
+    "malo_avisa": 2,
+    "malo_calla": 3,
+    "bueno_avisa": 0,
+    "bueno_calla": 31
+   }
+  },
+  "pares": {
+   "002.F1": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0016,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F2": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0012,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F3": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "002.F4": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0002,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F5": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0003,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F6": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0001,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F7": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F8": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "002.F9": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P05": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0001,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P06": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0002,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P07": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P14": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P15": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "003.P17": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0049,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P18": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0024,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "003.P19": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P20": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0001,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P21": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P22": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P23": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P24": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0002,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "003.P25": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0013,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P26": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "cambiado"
+   },
+   "003.P27": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": "key_left",
+    "segundo_intento": "green",
+    "key_left": 0.0749,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "003.P28": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003.P30": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P01": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0003,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P04": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0001,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "003v.P11": {
+    "clave": "green",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0012,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "003v.P12": {
+    "clave": "green",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0007,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "003v.P13": {
+    "clave": "green",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0004,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "003v.P14": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P15": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P16": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P24": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0027,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "003v.P27": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": "key_left",
+    "segundo_intento": "magenta",
+    "key_left": 0.0436,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N01.control": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": "key_left",
+    "segundo_intento": "green",
+    "key_left": 0.0148,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "004.N01.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N02.control": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0047,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "comido"
+   },
+   "004.N02.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N03.control": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0002,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N03.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N04.control": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0005,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N04.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N05.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.001,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N05.segundo": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": "background_not_key",
+    "segundo_intento": "green",
+    "key_left": null,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "sin recorte"
+   },
+   "004.N06.control": {
+    "clave": "green",
+    "clave_de_la_regla": "magenta",
+    "aviso": "key_left",
+    "segundo_intento": "magenta",
+    "key_left": 0.0382,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N06.primero": {
+    "clave": "magenta",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0071,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N07.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": "key_left",
+    "segundo_intento": null,
+    "key_left": 0.4895,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N07.segundo": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": "key_left",
+    "segundo_intento": null,
+    "key_left": 0.4484,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N08.control": {
+    "clave": "magenta",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N08.primero": {
+    "clave": "green",
+    "clave_de_la_regla": "green",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0034,
+    "malo_etiqueta_de_entonces": true,
+    "falla_con_el_recorte_nuevo": "fondo"
+   },
+   "004.N09.primero": {
+    "clave": "magenta",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   },
+   "004.N10.primero": {
+    "clave": "magenta",
+    "clave_de_la_regla": "magenta",
+    "aviso": null,
+    "segundo_intento": null,
+    "key_left": 0.0,
+    "malo_etiqueta_de_entonces": false,
+    "falla_con_el_recorte_nuevo": null
+   }
+  }
+ },
+ "producto": {
+  "R01": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "verde de la clave por dentro del borde de los dos vasos"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0001,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 35.6,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R02": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "franja verde por dentro del vaso rojo"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0005,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 41.9,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R03": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": false,
+    "cambiado": false,
+    "comido": false,
+    "nota": "limpio; interior del borde gris verdoso muy leve"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 39.6,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R04": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "verde de la clave por dentro del borde del vaso"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 28.1,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R05": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "muesca minima en el borde derecho, solo completa"
+   },
+   "mostrado": 1,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": "key_left",
+     "estado": "failed",
+     "key_left": 0.0277,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 33.0,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    },
+    {
+     "metodo": "seedream_key",
+     "intento": 2,
+     "clave": "magenta",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0058,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 35.0,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R06": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mordida pequena en el borde azucarado verde, a la izquierda"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0084,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 45.7,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R07": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": false,
+    "cambiado": false,
+    "comido": false,
+    "nota": "limpio; el blanco queda apenas mas verdoso"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 31.5,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R08": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "mancha verde pequena entre la cabeza y la mano de una figura (caso limite)"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0001,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 36.6,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R09": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "punto verde junto a la manija, solo completa; quito el subtitulo y completo la cesta"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 46.7,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R10": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": false,
+    "cambiado": false,
+    "comido": false,
+    "nota": "limpio"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 30.5,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R11": {
+   "etiqueta": {
+    "fondo_borde_telefono": false,
+    "fondo_borde_completo": false,
+    "cambiado": false,
+    "comido": false,
+    "nota": "limpio; el papel queda apenas mas rosado"
+   },
+   "mostrado": 1,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": "key_left",
+     "estado": "failed",
+     "key_left": 0.0143,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 34.1,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    },
+    {
+     "metodo": "seedream_key",
+     "intento": 2,
+     "clave": "magenta",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 28.7,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  },
+  "R12": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "borde serruchado con orla morada y restos magenta debajo"
+   },
+   "mostrado": 1,
+   "intentos": [
+    {
+     "metodo": "seedream_key",
+     "intento": 1,
+     "clave": "green",
+     "motivo_del_aviso": "key_left",
+     "estado": "failed",
+     "key_left": 0.0698,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 30.9,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    },
+    {
+     "metodo": "seedream_key",
+     "intento": 2,
+     "clave": "magenta",
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": 0.0001,
+     "puntos": null,
+     "poligonos": null,
+     "usd": "0.045",
+     "segundos": 28.4,
+     "modelo": "dola-seedream-5-0-pro-260628",
+     "prompt": "recorte-foto-v2",
+     "regla": "recorte-key-3",
+     "precios": "v11"
+    }
+   ]
+  }
+ },
+ "contorno": {
+  "R01": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mesa pegada; pitillo y vaso cortados"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 53,
+     "poligonos": 2,
+     "usd": "0.014799",
+     "segundos": 14.3,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R02": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mesa y mano pegadas; pitillo cortado"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 45,
+     "poligonos": 2,
+     "usd": "0.011963",
+     "segundos": 7.7,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R03": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mesa pegada; el pitillo muestra el fondo"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 33,
+     "poligonos": 1,
+     "usd": "0.009943",
+     "segundos": 6.7,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R04": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mesa y utensilio pegados; limon mordido"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 30,
+     "poligonos": 1,
+     "usd": "0.009523",
+     "segundos": 5.9,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R05": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "fondo pegado; limon cortado"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 34,
+     "poligonos": 1,
+     "usd": "0.010811",
+     "segundos": 8.2,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R06": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "cielo y dedos pegados; pitillo cortado"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 28,
+     "poligonos": 1,
+     "usd": "0.005975",
+     "segundos": 4.9,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R07": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "fondo negro y sombra pegados; lomo cortado"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 39,
+     "poligonos": 1,
+     "usd": "0.010833",
+     "segundos": 6.3,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R08": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "fondo pegado; figuras cortadas"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 71,
+     "poligonos": 7,
+     "usd": "0.013405",
+     "segundos": 9.4,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R09": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "botellas en pedazos"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 50,
+     "poligonos": 6,
+     "usd": "0.010343",
+     "segundos": 6.7,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R10": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": false,
+    "nota": "gente y local pegados a la derecha"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 21,
+     "poligonos": 1,
+     "usd": "0.006329",
+     "segundos": 6.1,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R11": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "franja de tabla abajo; puntas de lechuga recortadas"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 29,
+     "poligonos": 1,
+     "usd": "0.008095",
+     "segundos": 6.5,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  },
+  "R12": {
+   "etiqueta": {
+    "fondo_borde_telefono": true,
+    "fondo_borde_completo": true,
+    "cambiado": false,
+    "comido": true,
+    "nota": "mantel pegado a la derecha; tazon y lechuga cortados a la izquierda"
+   },
+   "mostrado": 0,
+   "intentos": [
+    {
+     "metodo": "claude_outline",
+     "intento": 1,
+     "clave": null,
+     "motivo_del_aviso": null,
+     "estado": "ready",
+     "key_left": null,
+     "puntos": 24,
+     "poligonos": 1,
+     "usd": "0.007365",
+     "segundos": 4.8,
+     "modelo": "claude-sonnet-5-5",
+     "prompt": "recorte-contorno-v2",
+     "regla": "recorte-outline-1",
+     "precios": "v7"
+    }
+   ]
+  }
+ }
+}

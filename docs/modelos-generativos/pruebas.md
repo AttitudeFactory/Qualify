@@ -22,6 +22,228 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="revestilo-001"></a>
+
+## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v4 PASA DEV TRES VECES; v2 Y v3 NO; TEST SIN CORRER
+
+- **Qué se probó:** `style_check` con `claude-haiku-5-5`, esfuerzo `low`, sobre los textos ficticios de
+  `packages/api/evals/capa_estilo/revisor.json`, uno por llamada. Haiku solo lista lo que afirma el texto; el
+  código lo busca en los datos.
+- **Regla, escrita antes:** como mucho 1 invento sin ver, ninguno de las cinco clases graves, y como mucho 2 textos
+  correctos rechazados. **Test no se ha corrido.**
+
+| Corrida | Prompt | Código | Textos | Se escapan | Rechazados | Costo | Tiempo por texto | Resultado |
+|---|---|---|---|---|---|---|---|---|
+| dev 1 | `revision-estilo-v2` | `990da9e3` | 42, sin errores | 0 de 26 | **3 de 16** | US$0,00327 | mediana 1,1 s, máximo 3,6 s | **NO PASA** |
+| dev 2a | `revision-estilo-v3` | `aade8cf3` | 48, sin errores | 0 de 29 | **4 de 19** | US$0,00392 | sin medir | **NO PASA** |
+| dev 2b | igual | igual | 48, sin errores | 0 de 29 | **5 de 19** | US$0,00375 | sin medir | **NO PASA** |
+| dev 2c | igual | igual | 48, sin errores | 0 de 29 | **3 de 19** | US$0,00354 | sin medir | **NO PASA** |
+| dev 3a | `revision-estilo-v4` | `89b4142b` | 51, sin errores | 0 de 31 | 0 de 20 | US$0,00420 | sin medir | **PASA** |
+| dev 3b | igual | igual | 51, sin errores | 0 de 31 | 0 de 20 | US$0,00398 | sin medir | **PASA** |
+| dev 3c | igual | igual | 51, sin errores | 0 de 31 | 0 de 20 | US$0,00387 | sin medir | **PASA** |
+
+- **Los tres rechazos de dev 1 son de lectura:** «Una pausa para cerrar el día» y «Un rincón para leer sin prisa» no afirman
+  nada y Haiku los marcó enteros; de «Un litro para compartir» debía marcar «Un litro». Haiku leyó bien 39 de 42.
+- **Qué cambió después:** `revision-estilo-v3` distingue un hecho de una escena, con ejemplos que no están en los
+  textos de medir. La regla del código separa el precio del producto del que se cobra por una promesa. Dev pasó de
+  42 a 48 textos y test de 78 a 82, con casos de precio, así que las corridas siguientes no se comparan texto a
+  texto con esta.
+- **La v3 no mejoró a la v2.** Los tres dev 2 usan el mismo código y suman US$0,0112. Todos los rechazos son por
+  marcar de más: T16, T28, T72 y T106 no afirman nada y se marcaron 3, 3, 2 y 2 veces de 3; de T01 («Un litro para
+  compartir») se marcó todo dos veces. T01, T72 y T106 cambian de una corrida a otra. Explicarle mejor a Haiku qué es
+  un hecho no arregla esto.
+- **Qué cambia la v4:** Haiku ya no decide qué se salta. Parte el texto en frases y le pone a cada una un
+  tipo de una lista cerrada; el código busca en los datos todo lo que no sea `invitacion`, y también las invitaciones
+  que traen una promesa, un número, un lugar, un límite de tiempo o un resultado. Dev tiene ahora 51 textos y test 86.
+- **Diagnóstico, sin veredicto:** 20 invitaciones y 20 afirmaciones disfrazadas de invitación, solo de dev, en las
+  mismas tres corridas (US$0,01602). No se escapa ninguna de las 20 afirmaciones; se rechazan 0, 1 y 0 de 20
+  invitaciones. La v4 acepta más sin perder seguridad en estos textos.
+- **Después de las corridas cambió el código, no el prompt:** más palabras de respaldo, y solo una frase `producto` o
+  `monto` puede callar el precio guardado. Releídas gratis (`--releer`): 0 de 31 en las tres, y 0, 1 y 0 de 20
+  rechazados («Baño con secado», que Haiku llamó `servicio` una vez de tres).
+- **Falta:** anotar el veredicto de dev con el código final, las piezas de dev, y test.
+
+---
+
+<a id="recorte-005"></a>
+
+## RECORTE-005 — ¿Sirve la regla nueva del recorte (`recorte-key-3`) con fotos que nadie ha visto? (m-25042551, m-25192168) — 2026-12-22 · TOPE US$1,20
+
+> **Reglas escritas y commiteadas antes de la primera llamada pagada.** Los resultados van debajo, en
+> «Resultado», sin tocar las reglas.
+
+- **Por qué:** RECORTE-004 (abajo) no confirmó la regla anterior. La
+  nueva se ajustó mirando esas mismas fotos, así que no está probada
+  (`docs/decision-recorte-de-producto.md` §9).
+- **Código:** `packages/api/evals/sistema_visual/recorte005.py`. No copia la regla: corre
+  `ProductCutoutService` y `ProductCutoutExecutor`, el mismo código del worker (clave, llamada,
+  `judge_cut`, segundo intento, contorno, el mejor intento). Solo cambia dónde se guarda: disco local
+  en lugar de R2 y de la base de datos.
+- **Ajustes del producto:** `dola-seedream-5-0-pro-260628`, 1K, `recorte-foto-v2`, `recorte-key-3`,
+  precios `v11`; contorno con `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`,
+  `recorte-outline-1`.
+- **El código cambió después de medir:** hoy el recorte automático está apagado (el arnés lo pide como
+  el dueño) y cambiaron el manejo de fallos y del cobro; la regla, los prompts y los modelos son los
+  mismos.
+- **Tope en el código:** antes de cada POST, también de los reintentos, se anota en disco el peor
+  precio (US$0,045 la imagen, US$0,073 el contorno) y se niega el que pase de US$1,20. El contorno se
+  ajusta después a lo que cobró. Probado sin red con proveedores simulados, incluida una conexión
+  cortada.
+
+### Paso 1, sin costo: los pares guardados (datos de ajuste, no prueban nada)
+
+55 pares de RECORTE-002, 003 y 004 en verde o magenta, pasados por `judge_cut` (los 12 en azul no
+aplican). «Malo» es una falla notoria.
+
+| | El aviso saltó | No saltó |
+|---|---|---|
+| Malo según la etiqueta humana de entonces (23) | 6 | **17** |
+| Bueno según esa etiqueta (32) | 1 | 31 |
+
+- **Acuerdo: 37 de 55.** De los 17 sin aviso, el borde nuevo arregla 6 a la vista; **11 siguen mal**.
+- Con los recortes nuevos y solo la clave que elige la regla (36 pares): el aviso salta en 2, los dos
+  malos, y **calla en 3 malos**: una máquina que quedó de fondo, una escena, y una copa con el pie de
+  vidrio verde: **el recorte se come el pie y deja tiras negras**. Esa última no la vio nadie antes,
+  porque RECORTE-003 la miró sin el recorte de sombras.
+- El aviso mide la clave que **sobra**. No puede ver producto que **falta**, sombras de otro tono ni
+  objetos de más.
+
+### Reglas del paso 2
+
+**Fotos:** 12, de 3 negocios, ninguna usada en RECORTE-001 a 004. Se comparó el SHA-256 y una huella
+visual (dHash de 256 bits) contra todas las anteriores: ningún archivo igual y la más parecida a 103
+bits de distancia. Además se miraron: se descartaron 2 recortes de una foto ya usada, 5 tomas GoPro
+de escenas ya usadas y las fotos con caras.
+
+| Foto | Negocio | Qué es | Origen | Verde en el centro |
+|---|---|---|---|---|
+| R01 | 1 · bebidas y cerámica | 2 vasos plásticos con hielo, limón y pitillo, al sol | teléfono | 0 % |
+| R02 | 1 | 2 vasos, uno en la mano, contraluz | teléfono | 0 % |
+| R03 | 1 | vaso rojo en mesa oscura | teléfono | 0 % |
+| R04 | 1 | vaso azul con sombra dura y utensilio al lado | teléfono | 0 % |
+| R05 | 1 | vaso morado con gomitas verdes y pitillo azul | teléfono | 1,0 % |
+| R06 | 1 | vaso morado sostenido con la mano, en la calle | cuadro de video, 480 px | 0,1 % |
+| R07 | 1 | figura de cerámica pintada, fondo oscuro | teléfono | 0 % |
+| R08 | 1 | varias figuras blancas sobre mesa clara | cuadro de video, 480 px | 0 % |
+| R09 | 2 · jugos | botellas en hielo dentro de una cesta, con un subtítulo encima | cuadro de video, 480 px | 0 % |
+| R10 | 3 · comida rápida | bolsa de papel con etiqueta, local de fondo | GoPro | 0 % |
+| R11 | 3 | shawarma con lechuga sobre madera | banco, de su carta | 0 % |
+| R12 | 3 | tazón con lechuga y aguacate | banco, de su carta | 0,6 % |
+
+La regla elige **verde en las 12**: el magenta solo se verá si salta un segundo intento.
+
+**Cómo corre:** cada foto como recién subida. La imagen que se juzga es **la que vería el dueño**. Si no
+queda ninguna, se cuenta como «sin recorte» (se usa la foto completa), ni buena ni mala. Si sobra tope, se
+pide además el contorno de las fotos resueltas por color (el botón «Probar de otra forma»): es
+informativo y no cuenta para el veredicto.
+
+**Cómo se juzga:** cada imagen recibe un código al azar, junto con las de contorno. Se mira al lado de la
+original, sobre un fondo de marca claro y uno oscuro, a tamaño de teléfono (pieza de 1080 px vista a
+540) y completa (1080). La corrida no imprime qué camino la hizo, y la llave de los códigos se abre
+después de escribir las etiquetas. El contorno se puede adivinar por el aspecto; se acepta y se dice.
+
+| Falla | Qué es |
+|---|---|
+| **Fondo o borde** | Sombra, mesa, mano, utensilio, subtítulo u otro objeto que no es producto; color de la clave en el borde o a través del vaso; borde serruchado, orla o huecos. Se anota aparte si se ve a tamaño de teléfono o solo completa |
+| **Cambiado** | Seedream cambió cantidad, forma, color, envase o texto legible, o inventó algo |
+| **Comido** | Falta una parte del producto por el recorte por color o por el contorno |
+
+Pueden quedar el plato, el papel, el hielo y la cesta en que se sirve o se muestra. Completar lo que la
+foto cortaba o la mano tapaba no es falla.
+
+**Vara.** La regla queda **confirmada** solo si se cumplen las tres sobre las imágenes finales de las 12
+(más estricta que «de cada 10»):
+
+1. fondo o borde mal a tamaño de teléfono, en cualquiera de los dos fondos: **≤ 1**;
+2. producto cambiado: **≤ 1**;
+3. producto comido: **0**.
+
+**Aparte, sin vara:** cuántos recortes malos llegan al dueño **sin que salte ningún aviso**.
+
+**Un solo juez,** el mismo agente que escribió las reglas.
+
+### Resultado
+
+**`recorte-key-3` NO queda confirmada.** Falla dos de las tres varas.
+
+| Vara (12 imágenes finales) | Límite | Resultado | |
+|---|---|---|---|
+| Fondo o borde mal a tamaño de teléfono | ≤ 1 | **5** (R01, R02, R04, R08, R12) | No pasa |
+| Producto cambiado | ≤ 1 | **0** | Pasa |
+| Producto comido | 0 | **1** (R06, mordida pequeña) | No pasa |
+
+**Aparte:** 6 de 12 salen bien y **los 6 malos llegan al dueño sin ningún aviso**. Mirando la imagen
+completa, 8 de 12 tienen algún defecto de fondo o borde.
+
+| Foto | Camino | Teléfono | Completa | Cambiado | Comido | Qué se ve |
+|---|---|---|---|---|---|---|
+| R01 | verde | mal | mal | no | no | verde por dentro del borde de los dos vasos |
+| R02 | verde | mal | mal | no | no | franja verde por dentro del vaso rojo |
+| R03 | verde | bien | bien | no | no | limpio |
+| R04 | verde | mal | mal | no | no | verde por dentro del borde del vaso |
+| R05 | verde, aviso, magenta | bien | mal | no | no | muesca mínima en el borde |
+| R06 | verde | bien | mal | no | **sí** | falta un pedazo pequeño del borde azucarado verde |
+| R07 | verde | bien | bien | no | no | limpio; el blanco, apenas verdoso |
+| R08 | verde | mal | mal | no | no | mancha verde pequeña en un hueco (caso límite) |
+| R09 | verde | bien | mal | no | no | punto verde junto a la manija; quitó el subtítulo y completó la cesta |
+| R10 | verde | bien | bien | no | no | limpio |
+| R11 | verde, aviso, magenta | bien | bien | no | no | limpio; el papel, apenas rosado |
+| R12 | verde, aviso, magenta | mal | mal | no | no | borde serruchado, orla morada y restos magenta |
+
+El veredicto no depende del caso límite: sin R08 serían 4, todavía sobre la vara.
+
+**Segunda lectura de R11.** El primer juez anotó el papel «apenas rosado» y lo dio por bueno. Una revisión
+independiente ve el papel crema **claramente rosado** y lo cuenta como malo (cambió de color). Con la
+primera lectura salen bien 6 de 12; con la segunda, 5 de 12, y «cambiado» sería 1, dentro del límite. **El
+veredicto es el mismo.** Las tablas y el archivo de métricas conservan la primera lectura, hecha a ciegas.
+
+**Por qué falla**
+
+1. **Vasos transparentes (3 de los 6 malos).** La clave se ve a través del plástico, pálida. `key_left`
+   dio 0,00–0,05 % en los tres, contra un umbral de 1 %: solo cuenta verde saturado.
+2. **El aviso saltó 3 veces y acertó 1.** En R05 el verde se había comido una gomita y el magenta lo
+   arregló. En R11 el primer recorte estaba bien: US$0,045 de más. **En R12 cambió un recorte mejor
+   por uno peor.** Confunde la lechuga y el aguacate con clave que sobra. Los tres descartados se
+   miraron después de abrir la llave, no a ciegas.
+3. **Producto comido:** nada lo mide (R06, 0,84 % de clave, bajo el umbral).
+
+**Contorno (`recorte-contorno-v2`, informativo): falló en las 12.** Deja fondo a la vista en las 12 y
+corta producto en 11 (pitillos, limones, tazón, botellas). Usó 21 a 71 puntos por foto. No es un
+corrimiento parejo: en una misma imagen unos lados calzan y otros no, así que apunta al trazo del modelo
+y no a nuestras coordenadas. Hoy es el último recurso y además **sale sin aviso**.
+
+**Costo: US$0,794384** de un tope de US$1,20. Quince imágenes de Seedream, US$0,675 (US$0,056 por foto
+con reintentos, 28 a 47 s por llamada); 12 contornos, US$0,119384 (US$0,0099 cada uno, 5 a 14 s). Precio
+de lista por el uso devuelto, no la factura. Un primer intento de contorno se detuvo antes de llamar
+porque el eval leía mal el nombre de la clave: costo cero, y es lo único que cambió en el código entre
+las reglas y la corrida. Después, sin más llamadas pagadas, el tope del contorno pasó al transporte HTTP y
+los comandos pagados exigen `--i-have-spend-authorization`.
+
+**Qué cambiar (propuesto, sin medir)**
+
+1. **Retirar el contorno: es una propuesta y la decide el fundador**, que lo firmó como segunda opción.
+   Mientras no decida, sigue como está. Se propone que no salga solo ni como «Probar de otra forma», y
+   que si el color falla se use la foto completa.
+2. **Medir el tinte pálido comparado con la foto original.** En R01, R02 y R04 ocupa 2,3 a 5,3 % del
+   recorte y 0,3 a 0,5 % de la foto; en R06, con verde propio, 4,1 % y 3,6 %. Se vio en estas mismas
+   fotos: es una pista, no una regla probada. No ve R08.
+3. **Descontar el verde del propio producto** antes de avisar, y al reintentar comparar los dos recortes
+   en vez de preferir el segundo.
+4. **Medir lo comido** contra la silueta que devolvió Seedream antes de quitar el color.
+5. **Mientras tanto, el dueño aprueba cada recorte** viéndolo sobre claro y oscuro: Seedream no cambió
+   ningún producto, pero la mitad de los recortes necesita un ojo.
+
+Cambiar la regla con estas fotos las vuelve datos de ajuste: la próxima versión necesita otras nuevas.
+
+**Límites:** 12 fotos y 3 negocios; 8 son del mismo y 6 son vasos plásticos, así que el peso de los
+vasos transparentes puede ser mayor que en un catálogo típico. Tres son cuadros de video de 480 px y dos,
+fotos de banco. Un solo juez, que también escribió las reglas; el contorno se reconoce a simple vista,
+así que ahí no hubo ceguera real. Una corrida por foto: no mide cuánto varía.
+
+Números sin fotos ni nombres: `packages/api/evals/sistema_visual/recorte005_metrics.json`.
+
+---
+
 <a id="recorte-004"></a>
 
 ## RECORTE-004 — Regla de clave de color y recorte de sombras del producto, con 10 fotos no usadas antes (m-25192168) — 2026-12-22 · TOPE US$1
