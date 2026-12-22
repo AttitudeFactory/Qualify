@@ -1176,19 +1176,20 @@ def build_order_card(
             )
         )
     pickup = PICKUP_LABEL if order.collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP else ""
-    fields = [
-        OrderFieldVM(label=collected_label(str(k)), value=str(v))
-        for k, v in order.collected.items()
-        if v not in (None, "")
-        and not str(k).startswith("_")
-        and not (pickup and k == DELIVERY_FIELD)  # said once, at the top
-    ]
+    fields: list[tuple[str, OrderFieldVM]] = []  # (the key's label, to sort; the row)
+    for k, v in order.collected.items():
+        rank = label = collected_label(str(k))
+        if isinstance(v, Mapping):  # a Flow field: the owner's own label (m-25379646)
+            label, v = str(v.get("label") or label), v.get("value")
+        if v in (None, "") or str(k).startswith("_") or (pickup and k == DELIVERY_FIELD):
+            continue  # the pickup is said once, at the top
+        fields.append((rank, OrderFieldVM(label=label, value=str(v))))
     # jsonb does not keep insertion order: the address (what the courier needs) first,
     # then the known fields in `_FIELD_ORDER`, then anything else as it came.
-    collected = sorted(
-        fields,
-        key=lambda f: _FIELD_ORDER.index(f.label) if f.label in _FIELD_ORDER else len(_FIELD_ORDER),
+    fields.sort(
+        key=lambda f: _FIELD_ORDER.index(f[0]) if f[0] in _FIELD_ORDER else len(_FIELD_ORDER)
     )
+    collected = [row for _, row in fields]
     # The customer's own words, as text (the page never interprets them).
     # m-25192038: a menu order carries the customer's note too («Sin cebolla»).
     note = (order.note or "").strip()

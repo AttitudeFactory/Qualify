@@ -69,7 +69,10 @@ def _secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, specs: dict[UUID, Any] | None = None) -> None:
+        #: flow_id → stored (spec, spec_hash) of TENANT; a missing one reads as NULL.
+        self.specs = specs or {}
+        self.spec_reads: list[tuple[UUID, UUID]] = []
         self.repo = MemoryWhatsAppInboxRepository()
         self.menu_calls = 0
 
@@ -77,10 +80,15 @@ class World:
             self.menu_calls += 1
             return PublishedMenu(BIANKI_DEMO_MENU, version_id=None)
 
+        def spec_loader(tenant_id: UUID, flow_id: UUID) -> Any:
+            self.spec_reads.append((tenant_id, flow_id))
+            return self.specs.get(flow_id) if tenant_id == TENANT else None
+
         self.handle = whatsapp_messages_handler(
             resolve=lambda pn: RESOLVED,
             repo=self.repo,
             menu_loader=menu_loader,
+            flow_spec_loader=spec_loader,
             clock=lambda: NOW,
         )
 
@@ -128,10 +136,12 @@ def _value(*, response: dict[str, Any] | str | None = None, token: str | None = 
     return value
 
 
-async def _world_with_thread() -> tuple[World, UUID]:
+async def _world_with_thread(
+    specs: dict[UUID, Any] | None = None,
+) -> tuple[World, UUID]:
     """A world where the customer already has a thread (a plain text first), so a token
     for it can be signed before the Flow reply arrives."""
-    world = World()
+    world = World(specs)
     value = _value()
     value["messages"][0] = {
         "from": WA_ID,
@@ -145,8 +155,8 @@ async def _world_with_thread() -> tuple[World, UUID]:
     return world, world.thread_id()
 
 
-def _token(thread_id: UUID, *, tenant_id: UUID = TENANT) -> str:
-    return sign_flow_token(tenant_id=tenant_id, flow_id=FLOW, thread_id=thread_id)
+def _token(thread_id: UUID, *, tenant_id: UUID = TENANT, flow_id: UUID = FLOW) -> str:
+    return sign_flow_token(tenant_id=tenant_id, flow_id=flow_id, thread_id=thread_id)
 
 
 async def test_the_doc_example_becomes_the_order_and_goes_to_a_person() -> None:
@@ -282,7 +292,13 @@ async def test_a_form_without_a_product_or_quantity_makes_no_order(bad: dict) ->
     await world.deliver(_value(token=_token(thread_id), response=bad))
 
     assert world.order_record() is None
-    assert world.repo.messages[(CONN, WAMID)]["text"] is None
+    text = world.repo.messages[(CONN, WAMID)]["text"]
+    assert text.startswith("Respuesta del formulario: ") and "flow_token" not in text
+    state = world.state()
+    assert state.paused_at is not None
+    assert state.context[CTX_HANDOFF]["reason"] == FLOW_HANDOFF_REASON
+    assert state.context[CTX_HANDOFF]["summary"]["order_recorded"] is False
+    assert world.repo.outbox == []
 
 
 async def test_a_second_flow_order_archives_the_first() -> None:
@@ -315,3 +331,126 @@ def test_order_ready_text_has_no_total_for_an_unpriced_flow_order() -> None:
     assert order_ready_text(priced) == (
         "¡Tu pedido está listo!\n\n2 x Arepa — USD 10\n\nTotal: USD 10\nGracias por tu pedido."
     )
+
+
+# --- the spec of the answered Flow (m-25379646) ----------------------------------------
+
+
+def _spec(*extra: dict[str, Any]) -> dict[str, Any]:
+    fields = [
+        {"key": "producto", "kind": "product", "label": "Producto", "required": True},
+        {"key": "cantidad", "kind": "quantity", "label": "Cantidad", "required": True},
+        *extra,
+    ]
+    return {
+        "spec_version": 1,
+        "screens": [{"id": "PASO_A", "title": "Hacer pedido", "fields": fields}],
+    }
+
+
+SALSA = {
+    "key": "extra_1",
+    "kind": "choice",
+    "label": "Sabor de la salsa",
+    "required": True,
+    "options": ["Ajo", "Picante"],
+}
+ALL_KINDS = _spec(
+    {"key": "direccion", "kind": "address", "label": "¿Dónde?", "required": True},
+    {"key": "fecha", "kind": "datetime", "label": "Para cuándo", "required": True},
+    {"key": "nombre", "kind": "name", "label": "A nombre de", "required": True},
+    {"key": "telefono", "kind": "phone", "label": "Celular", "required": False},
+    {"key": "extra_2", "kind": "checkbox", "label": "Con cubiertos", "required": False},
+)
+
+
+async def test_an_owner_field_reaches_the_order_with_its_label_and_provenance() -> None:
+    world, thread_id = await _world_with_thread({FLOW: (_spec(SALSA), "h" * 64)})
+    value = _value(token=_token(thread_id), response={"extra_1": "Ajo", "sobra": "x"})
+
+    await world.deliver(value)
+
+    assert world.repo.messages[(CONN, WAMID)]["text"] == (
+        "Pedido: 6 × Arepa · Sabor de la salsa: Ajo"
+    )
+    record = world.order_record()
+    assert record["collected"] == {
+        "extra_1": {"key": "extra_1", "label": "Sabor de la salsa", "value": "Ajo"}
+    }
+    assert (record["spec_version"], record["spec_hash"]) == (1, "h" * 64)
+    assert world.spec_reads == [(TENANT, FLOW)]
+
+
+async def test_an_old_flow_is_read_with_its_own_spec() -> None:
+    newer = uuid4()
+    color = {**SALSA, "label": "Color", "options": ["Rojo"]}
+    specs = {FLOW: (_spec(SALSA), "old"), newer: (_spec(color), "new")}
+    world, thread_id = await _world_with_thread(specs)
+
+    await world.deliver(_value(token=_token(thread_id), response={"extra_1": "Picante"}))
+
+    assert world.order_record()["spec_hash"] == "old"
+    assert world.order_record()["collected"]["extra_1"]["label"] == "Sabor de la salsa"
+
+
+async def test_the_new_kinds_are_readable() -> None:
+    world, thread_id = await _world_with_thread({FLOW: (ALL_KINDS, None)})
+    response = {
+        "direccion": "Calle 5",
+        "fecha": "2026-12-24",
+        "nombre": "Ana",
+        "telefono": "3001234567",
+        "extra_2": True,
+    }
+
+    await world.deliver(_value(token=_token(thread_id), response=response))
+
+    assert world.repo.messages[(CONN, WAMID)]["text"] == (
+        "Pedido: 6 × Arepa · ¿Dónde?: Calle 5 · Para cuándo: 24/12/2026 · A nombre de: Ana"
+        " · Celular: 3001234567 · Con cubiertos: Sí"
+    )
+    assert len(world.order_record()["spec_hash"]) == 64  # computed when none is stored
+
+
+@pytest.mark.parametrize(
+    "spec, response",
+    [
+        (_spec(SALSA), {}),  # a required field is missing
+        (_spec(SALSA), {"extra_1": "Mostaza"}),  # not one of the options
+        (_spec(SALSA), {"extra_1": ["Ajo"]}),  # wrong type
+        (ALL_KINDS, {"direccion": "x", "fecha": "mañana", "nombre": "Ana"}),
+        ({"spec_version": 99}, {}),  # a stored spec nobody can read
+    ],
+)
+async def test_a_response_that_breaks_its_spec_goes_to_a_person(
+    spec: dict[str, Any], response: dict[str, Any]
+) -> None:
+    world, thread_id = await _world_with_thread({FLOW: (spec, "h")})
+
+    assert await world.deliver(_value(token=_token(thread_id), response=response)) == "processed"
+
+    assert "Arepa" in world.repo.messages[(CONN, WAMID)]["text"]
+    assert world.order_record() is None
+    assert world.state().paused_at is not None
+
+
+async def test_a_foreign_token_never_reads_a_spec() -> None:
+    world, thread_id = await _world_with_thread({FLOW: (_spec(SALSA), "h")})
+
+    await world.deliver(_value(token=_token(thread_id, tenant_id=OTHER_TENANT)))
+
+    assert world.spec_reads == []
+    assert world.order_record() is None
+
+
+async def test_hostile_text_is_cleaned_and_bounded() -> None:
+    world, thread_id = await _world_with_thread()
+    value = _value(
+        token=_token(thread_id),
+        response={"producto": "a\x00\ud800" + "b" * 500, "cantidad": "1"},
+    )
+
+    await world.deliver(value)
+
+    name = world.order_record()["items"][0]["name"]
+    assert name == "a" + "b" * 199
