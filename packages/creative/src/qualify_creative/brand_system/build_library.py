@@ -371,6 +371,15 @@ _V1: list[dict] = [
 ]
 
 
+#: When a contour alone is still a title: calibrated by drawing one at 90-150 px with contrasts
+#: 3-12 and looking at it 375 and 165 px wide (m-25382003). The one threshold of the template and
+#: of the render gate; anything below it is drawn filled.
+OUTLINE_MIN_PX = 120
+OUTLINE_MIN_CONTRAST = 7.0
+
+#: The longest price of the catalog (``numeric(12, 2)``): «9.999.999.999,99».
+_WHOLE_PRICE = 16
+
 #: 9:16 safe zone in px, the same as ``layer_still``'s; the boxes below keep inside it.
 _SAFE_Y = (270, 1536)
 
@@ -384,7 +393,7 @@ _V2: list[dict] = [
             _b("logo", (0.81, 0.035, 0.13, 0.104), 6, slot="brand.logo"),
             _b(
                 "text_stack",
-                (0.07, 0.05, 0.72, 0.26),
+                (0.06, 0.05, 0.73, 0.26),
                 6,
                 align="left",
                 valign="top",
@@ -393,10 +402,17 @@ _V2: list[dict] = [
                     _i("headline", slot="product.title", size=128, space_before=14),
                 ],
             ),
-            _b("stamp", (0.79, 0.27, 0.19, 0.152), 7, slot="product.stamp", rotate_deg=10),
+            _b(
+                "stamp",
+                (0.79, 0.27, 0.19, 0.152),
+                7,
+                slot="product.stamp",
+                rotate_deg=10,
+                max_chars=[6, 10],
+            ),
             _b(
                 "text_stack",
-                (0.07, 0.45, 0.36, 0.43),
+                (0.06, 0.35, 0.38, 0.53),
                 6,
                 align="left",
                 valign="top",
@@ -408,10 +424,12 @@ _V2: list[dict] = [
                         size=92,
                         space_before=30,
                         ref_below=True,
+                        max_chars=9,
+                        max_ref_chars=10,
                     ),
                 ],
             ),
-            _b("sparkle", (0.33, 0.37, 0.05, 0.04), 5),
+            _b("sparkle", (0.33, 0.7, 0.05, 0.04), 5),
             _b("sparkle", (0.37, 0.84, 0.06, 0.048), 5),
             _b("ticker", (0, 0.905, 1, 0.062), 8, slot="ticker"),
         ],
@@ -422,17 +440,31 @@ _V2: list[dict] = [
         [
             _b("logo", (0.43, 0.03, 0.14, 0.112), 5, slot="brand.logo"),
             _b("product", (0.21, 0.17, 0.58, 0.43), 2, slot="product"),
-            _b("stamp", (0.7, 0.45, 0.19, 0.152), 4, slot="product.stamp", rotate_deg=-8),
+            _b(
+                "stamp",
+                (0.7, 0.45, 0.19, 0.152),
+                4,
+                slot="product.stamp",
+                rotate_deg=-8,
+                max_chars=[6, 10],
+            ),
             _b(
                 "text_stack",
-                (0.1, 0.64, 0.8, 0.335),
+                (0.1, 0.632, 0.8, 0.353),
                 5,
                 align="center",
                 valign="top",
                 items=[
                     _i("headline", slot="product.title", size=96),
                     _i("body", slot="product.description", size=38, space_before=18),
-                    _i("price", slot="product.price", size=72, space_before=22),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=72,
+                        space_before=22,
+                        max_chars=_WHOLE_PRICE,
+                        max_ref_chars=14,
+                    ),
                 ],
             ),
         ],
@@ -454,7 +486,14 @@ _V2: list[dict] = [
                 ],
             ),
             _b("product", (0.23, 0.31, 0.54, 0.365), 2, slot="product"),
-            _b("stamp", (0.71, 0.53, 0.19, 0.152), 5, slot="product.stamp", rotate_deg=12),
+            _b(
+                "stamp",
+                (0.71, 0.53, 0.19, 0.152),
+                5,
+                slot="product.stamp",
+                rotate_deg=12,
+                max_chars=[6, 10],
+            ),
             _b("sparkle", (0.1, 0.42, 0.06, 0.048), 4),
             _b("sparkle", (0.84, 0.4, 0.07, 0.056), 4),
             _b(
@@ -465,7 +504,14 @@ _V2: list[dict] = [
                 valign="top",
                 items=[
                     _i("body", slot="product.description", size=36),
-                    _i("price", slot="product.price", size=72, space_before=16),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=72,
+                        space_before=16,
+                        max_chars=_WHOLE_PRICE,
+                        max_ref_chars=14,
+                    ),
                 ],
             ),
             _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
@@ -669,7 +715,7 @@ _V2: list[dict] = [
             ),
             _b(
                 "text_stack",
-                (0.08, 0.232, 0.84, 0.05),
+                (0.08, 0.226, 0.84, 0.062),
                 5,
                 align="left",
                 valign="center",
@@ -680,12 +726,17 @@ _V2: list[dict] = [
             _b("sparkle", (0.07, 0.54, 0.06, 0.034), 4),
             _b(
                 "text_stack",
-                (0.08, 0.61, 0.84, 0.188),
+                (0.08, 0.6, 0.84, 0.198),
                 6,
                 align="center",
                 valign="center",
                 items=[
-                    _i("headline", slot="story.title", size=98),
+                    _i(
+                        "headline",
+                        slot="story.title",
+                        size=116,
+                        size_with={"slot": "story.hours", "size": 98},
+                    ),
                     _i(
                         "flag",
                         slot="story.hours",
@@ -694,7 +745,7 @@ _V2: list[dict] = [
                         space_before=18,
                         small_em=0.55,
                     ),
-                    _i("note", slot="story.place", size=38, space_before=12),
+                    _i("note", slot="story.place", size=38, space_before=28),
                 ],
             ),
         ],
@@ -711,7 +762,11 @@ _LIBRARIES: dict[int, dict] = {
             "min_text_px": 30,
             "logo_backing": True,
             "contain_cutout": True,
+            "contain_logo": True,
             "balance_title": True,
+            "flat_dark_text": True,
+            "outline_min_px": OUTLINE_MIN_PX,
+            "outline_min_contrast": OUTLINE_MIN_CONTRAST,
         },
         "layout": {
             "text_on_logo": 0.005,

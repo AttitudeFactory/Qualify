@@ -36,6 +36,13 @@ class _Report(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class OutlineLayout(_Report):
+    """A line drawn only with its contour."""
+
+    px: float = Field(gt=0)
+    contrast: float = Field(description="Of the contour, with the worst tone behind it.")
+
+
 class TextLayout(_Report):
     """One text item as drawn. Shares are 0-1 of what each description names."""
 
@@ -48,6 +55,7 @@ class TextLayout(_Report):
     contrast: float | None = Field(
         default=None, description="Over a text_over photo: the least it can be."
     )
+    outline: OutlineLayout | None = None
 
 
 class PhotoLayout(_Report):
@@ -101,6 +109,15 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
         needed = limits.title_contrast if text.item in _LARGE else limits.text_contrast
         if text.contrast is not None and text.contrast < needed:
             yield f"the {text.item} has contrast {text.contrast:.2f} < {needed} over the photo"
+        rules = library.legibility
+        if text.outline and rules:
+            if text.outline.px < rules.outline_min_px:
+                yield f"an outline of {text.outline.px:g} px < {rules.outline_min_px}"
+            if text.outline.contrast < rules.outline_min_contrast:
+                yield (
+                    f"an outline has contrast {text.outline.contrast:.2f} "
+                    f"< {rules.outline_min_contrast:g}"
+                )
         if story and not _inside(text.box, top, bottom):
             yield f"the {text.item} leaves the safe zone of a story"
     if layout.photo is not None and layout.photo.clear < limits.clear_photo:

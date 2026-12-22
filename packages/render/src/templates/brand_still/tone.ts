@@ -27,13 +27,12 @@ export const veilAt = (rows: VeilRow[], y: number): {rgb: Rgb; alpha: number} =>
   return {rgb: [mix(0), mix(1), mix(2)], alpha};
 };
 
+/** What `veil` leaves of a black and of a white photo: the two extremes a text can have behind. */
+export const overWhiteAndBlack = (veil: {rgb: Rgb; alpha: number}): Rgb[] =>
+  [0, 255].map((photo) => veil.rgb.map((v) => v * veil.alpha + photo * (1 - veil.alpha)) as Rgb);
+
 /** Least contrast of `ink` over a photo under `veil`, for a white and for a black photo there. */
-export const worstContrast = (ink: Rgb, veil: {rgb: Rgb; alpha: number}): number => {
-  const text = luminance(ink);
-  return Math.min(
-    ...[0, 255].map((photo) => contrastOf(text, luminance(veil.rgb.map((v) => v * veil.alpha + photo * (1 - veil.alpha)) as Rgb))),
-  );
-};
+export const worstContrast = (ink: Rgb, veil: {rgb: Rgb; alpha: number}): number => leastContrast(ink, overWhiteAndBlack(veil));
 
 /**
  * The first of `candidates` (hex) that a transparent logo can be read on: at least 85 % of its
@@ -50,6 +49,13 @@ export const backingFor = (pixels: Rgb[], candidates: string[]): string => {
   }
   return best.hex;
 };
+
+/** Every tone a text on the canvas can have behind: the base tones, alone and under the pattern. */
+export const canvasTones = (bases: Rgb[], layers: Array<{rgb: Rgb; alpha: number}>): Rgb[] =>
+  layers.reduce((tones, layer) => [...tones, ...tones.map((t) => t.map((v, i) => layer.rgb[i as 0 | 1 | 2] * layer.alpha + v * (1 - layer.alpha)) as Rgb)], bases);
+
+/** Least contrast of `ink` with any of `grounds`. */
+export const leastContrast = (ink: Rgb, grounds: Rgb[]): number => Math.min(...grounds.map((g) => contrastOf(luminance(ink), luminance(g))));
 
 export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
   let inside = false;

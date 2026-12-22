@@ -254,18 +254,38 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
     white, then near black) that keeps contrast 2 with 85 % of its pixels; a logo with no
     transparent corner brings its own ground.
   - `contain_cutout`: a tall cut-out fits its box instead of growing over the texts.
-  - `balance_title`: a title that would shrink below 60 % breaks into its two most even lines.
+    With it, also: a tag too long for its line takes two; a wide element tilts less, so its ends
+    do not cover its neighbours; a price too wide puts the currency code (then the symbol too) on a
+    row of its own, its second price below, and a circle too small for its amount becomes a plain
+    banner; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
+  - `contain_logo`: the logo fits whole inside its box, whatever its proportions. Without it the
+    box gives only the width.
+  - `balance_title`: a title that would shrink below 60 %, or leave one line under 40 % of the
+    other, breaks into its two most even lines; `body` and `note` are balanced (`text-wrap`).
+  - `flat_dark_text`: no shadow under `body` and `note` when the ink is darker than the background.
+  - `outline_min_px`, `outline_min_contrast` (library v2: 120 px and 7:1): the second line of an
+    `outline_second` title is an outline only from that size (the one drawn, after every shrink)
+    and with that contrast against EVERY tone it can have behind (background tones, with and
+    without the pattern; any photo under the veil); otherwise `second_color` fills the letters.
+    One threshold for the template and for the gate, set by drawing 70-150 px titles at 3:1, 4.5:1,
+    7:1 and 11:1 in a narrow, a round and a wide face and reading them 375 and 165 px wide.
 - **`layout`** (only with `legibility`; null when it could not be measured) is read from the page
   once every image is there and every stack settled (`src/templates/brand_still/layout.ts`), not
   from the declared boxes: `logo` and `product` boxes (a photo without `text_over` counts as the
   product), `smallest_text_px`, and per text `{item, box, px, on_logo, on_product, crossed,
-  contrast}` = share of the logo and of the product it covers, share of the text that lies on the
+  contrast, outline}` = share of the logo and of the product it covers, share of the text that lies on the
   product, and its least contrast over a `text_over` photo for ANY photo (white or black behind
-  the veil). `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
+  the veil); `outline` = `{px, contrast}` of a line drawn only with its contour, against the worst
+  tone behind it, or null. `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
   come from the browser's hit test on a 6 px grid (disc, arch, blob, tilt, clipped banner) and a
   cut-out counts only where it is opaque. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
-  built image (CI) and asserts them, then breaks three on purpose.
+  built image (CI) and asserts them, with logos of 2:3, 1:2 and 8:1 and the longest price and
+  stamp in the widest faces, then breaks some on purpose.
+- **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
+  stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
+  `qualify_creative.brand_system.content_fit.content_problems` reads them, and a caller asks it
+  BEFORE paying for anything.
 - **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style

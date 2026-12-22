@@ -41,6 +41,8 @@ const upload = async (svg) => {
   return `asset://${(await res.json()).assetId}`;
 };
 const [logo, plant, place] = await Promise.all(['logo', 'planta', 'invernadero'].map((n) => upload(fs.readFileSync(path.join(pictures, `${n}.svg`), 'utf8'))));
+const shape = (w, h) => upload(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#e5484d"/></svg>`);
+const logos = {'2:3': await shape(400, 600), '1:2': await shape(300, 600), '8:1': await shape(1200, 150)};
 const lightLogo = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><circle cx="50" cy="50" r="40" fill="#fff"/><rect x="100" y="20" width="90" height="60" fill="#fff"/></svg>');
 
 const draw = async (system, recipe, content) => {
@@ -88,6 +90,8 @@ const expect = (ok, what, got) => {
   if (!ok) failures.push(`${what}: ${JSON.stringify(got)}`);
 };
 
+const recipeOf = (id) => library.variants.find((v) => v.id === id).recipe;
+
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
 const limits = library.layout;
 const [top, bottom] = limits.story_safe_y;
@@ -113,14 +117,65 @@ for (const variant of library.variants) {
     }
     if (variant.recipe.blocks.some((b) => b.text_over)) {
       expect(layout.photo?.clear >= limits.clear_photo, `${name}: the photo is in sight`, layout.photo);
-      const low = layout.texts.filter((t) => t.contrast !== null && t.contrast < limits.title_contrast);
+      const large = ['headline', 'price', 'flag'];
+      const low = layout.texts.filter((t) => t.contrast !== null && t.contrast < (large.includes(t.item) ? limits.title_contrast : limits.text_contrast));
       expect(low.length === 0, `${name}: texts readable over any photo`, low);
     }
   }
 }
 
+// a logo of any shape stays in its box, plain and on its badge
+const inside = ([x, y, w, h], [bx, by, bw, bh], H) => x >= bx * 1080 - 1 && y >= by * H - 1 && x + w <= (bx + bw) * 1080 + 1 && y + h <= (by + bh) * H + 1;
+for (const variant of library.variants) {
+  const box = variant.recipe.blocks.find((b) => b.type === 'logo');
+  for (const [name, image] of Object.entries(logos))
+    for (const badge of variant.format === '4:5' && name === '1:2' ? ['plain', 'on_badge'] : ['plain']) {
+      const system = withRecipe(variant.piece, variant.recipe, (s, blocks) => {
+        s.components.logo.variant = badge;
+        blocks.find((b) => b.type === 'logo').rotate_deg = 0; // the box of a turned logo is wider than the logo
+      });
+      const {layout} = (await draw(system, variant.piece, {...content, brand: {logo: image}})).report;
+      const covered = layout.texts.filter((t) => t.on_logo > limits.text_on_logo);
+      expect(inside(layout.logo, box.box, variant.format === '9:16' ? 1920 : 1350) && !covered.length, `${variant.id}: a ${name} logo (${badge}) stays in its box`, {logo: layout.logo, box: box.box, covered});
+    }
+}
+
+// the longest values the library says a recipe takes, in its widest faces
+for (const variant of library.variants.filter((v) => v.piece === 'product_hero')) {
+  const price = variant.recipe.blocks.flatMap((b) => b.items ?? []).find((i) => i.type === 'price');
+  for (const [family, weight] of [['Syne', 800], ['Unbounded', 900]])
+    for (const style of ['flag', 'badge', 'circle', 'ticket', 'plain']) {
+      const system = withRecipe('product_hero', variant.recipe, (s) => {
+        for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+        s.components.price.variant = style;
+        s.components.product_frame.variant = 'disc';
+      });
+      const amount = price.max_chars === 16 ? '9.999.999.999,99' : '9.999.999';
+      const second = price.max_ref_chars === 14 ? 'US$ 999.999,99' : 'US$ 999,99';
+      const stamp = {big: '300 ml', small: 'mermeladas'};
+      const {report} = await draw(system, 'product_hero', {...content, product: {...content.product, price: {amount, symbol: 'Bs.', code: 'VES'}, price_ref: second, stamp}});
+      const crossing = report.layout.texts.filter((t) => (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
+      const whole = amount.length === price.max_chars && second.length === price.max_ref_chars;
+      expect(whole && report.price_drawn && report.smallest_text_scale >= library.min_text_scale && report.layout.smallest_text_px >= library.legibility.min_text_px && !crossing.length, `${variant.id}: the longest price and stamp fit in ${family} (${style})`, {scale: report.smallest_text_scale, price: report.price_drawn, warnings: report.warnings, crossing});
+    }
+}
+
+// an outlined line is drawn only when it can be read, and measured as what it is
+const outlined = async (piece, id, title, second) =>
+  (await draw(withRecipe(piece, recipeOf(id), (s) => {
+    s.components.headline.variant = 'outline_second';
+    s.components.headline.second_color = 'accent';
+    s.colors.accent = second;
+  }), piece, {...content, hours: {...content.hours, title}, story: {...content.story, title}})).report.layout.texts.find((t) => t.item === 'headline');
+const {outline_min_px: minPx, outline_min_contrast: minContrast} = library.legibility;
+const strong = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#ffffff');
+expect(strong.outline?.px >= minPx && strong.outline.contrast >= minContrast, 'a large outline in full contrast stays an outline', strong);
+const small = await outlined('hours', 'hours.icon_corner', 'Horario|especial de temporada', '#ffffff');
+expect(small.outline === null, `an outline under ${minPx} px is drawn filled`, small);
+const faint = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#4f7fc4');
+expect(faint.outline === null, `an outline under ${minContrast}:1 is drawn filled`, faint);
+
 // the same layouts broken on purpose: the measure has to notice
-const recipeOf = (id) => library.variants.find((v) => v.id === id).recipe;
 const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
 const onLogo = await draw(withRecipe('product_hero', recipeOf('product_hero.title_top'), (_, blocks) => (blocks.find((b) => b.type === 'logo').box = [0.25, 0.1, 0.14, 0.112])), 'product_hero', content);
 expect(headline(onLogo.report.layout).on_logo > 0.05, 'a title over the logo is measured', onLogo.report.layout);
@@ -129,6 +184,36 @@ const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.s
   blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
 }), 'product_hero', content);
 expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
+const texts = (drawn, item) => drawn.report.layout.texts.find((t) => t.item === item);
+// what counts of a price or a tag is its whole banner, not only its letters
+const bannerRecipe = (item, box) => (s, blocks) => {
+  s.components.product_frame.variant = 'rounded';
+  s.shapes.tilt_deg = 0;
+  s.components.price.variant = 'badge';
+  s.components.tag.variant = 'pill';
+  blocks.find((b) => b.type === 'product').box = [0.5, 0.4, 0.4, 0.3];
+  blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type === 'product' || b.type === 'logo'), {type: 'text_stack', box, z: 9, items: [item]});
+};
+for (const [name, item] of [['price', {type: 'price', slot: 'product.price', size: 90}], ['tag', {type: 'tag', text: 'Recién regados', size: 60}]]) {
+  const at = async (x) => texts(await draw(withRecipe('product_hero', recipeOf('product_hero.center'), bannerRecipe(item, [x, 0.5, 0.5, 0.2])), 'product_hero', {...content, product: {...content.product, price_ref: null}}), name);
+  const away = await at(0.02);
+  const width = away.box[2] / 1080;
+  const edge = await at(0.5 - width + 0.015); // only the padding of the banner is over the photo
+  expect(away.crossed === 0 && edge.crossed > 0.01 && edge.crossed < 0.1, `the padding of a ${name} over the product is measured`, {away, edge});
+}
+// the size of a text is the one it is drawn at, with the shrink of its stack
+const tight = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (_, blocks) => (blocks.find((b) => b.type === 'text_stack').box[3] = 0.15)), 'product_hero', content);
+const body = texts(tight, 'body');
+expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 38 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
+// a cut-out counts only where it is opaque: this one is empty in its left half
+const halfPlant = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><rect x="300" width="300" height="600" fill="#2f9e6e"/></svg>');
+const overHalf = async (x) => texts(await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
+  bannerRecipe({type: 'body', slot: 'product.description', size: 40}, [x, 0.45, 0.18, 0.2])(s, blocks);
+  s.components.product_frame.variant = 'cutout_glow';
+  blocks.find((b) => b.type === 'product').box = [0.1, 0.3, 0.8, 0.5];
+}), 'product_hero', {...content, product: {...content.product, photo: halfPlant, cutout: true}}), 'body');
+const [empty, solid] = [await overHalf(0.2), await overHalf(0.6)];
+expect(empty.crossed === 0 && solid.crossed > 0.9, 'a cut-out counts only where it has something', {empty, solid});
 const hidden = await draw(withRecipe('story', recipeOf('story.full_photo'), (_, blocks) => (blocks.find((b) => b.type === 'photo').veil = [{color: 'background', alpha: 0.6, at: 0}])), 'story', content);
 expect(hidden.report.layout.photo.clear === 0 && headline(hidden.report.layout).contrast < 4.5, 'a photo behind a flat veil: hidden, and its texts not safe', hidden.report.layout);
 

@@ -204,11 +204,27 @@ StackItemType = Literal["tag", "headline", "body", "price", "flag", "note", "chi
 FlagShape = Literal["pennant", "double", "arrow", "rect"]
 
 
+class SizeWith(_Strict):
+    """A smaller size for a stack that carries one more item."""
+
+    slot: str = Field(description="When this slot has data, ``size`` replaces the item's own.")
+    size: int = Field(ge=1, le=220)
+
+
 class StackItem(_Strict):
     type: StackItemType
     slot: str | None = Field(default=None, description="Dotted path into the slot data.")
     text: str | None = Field(default=None, max_length=60, description="Literal short text (a tag).")
     size: int = Field(default=0, ge=0, le=220, description="Max font size at 1080 px; 0 = default.")
+    size_with: SizeWith | None = None
+    max_chars: int | None = Field(
+        default=None,
+        ge=1,
+        description="price: the longest amount drawn whole with any font of the closed list.",
+    )
+    max_ref_chars: int | None = Field(
+        default=None, ge=1, description="price: the same for the second price."
+    )
     space_before: int = Field(default=-1, ge=-1, le=200, description="px above; -1 = default gap.")
     shape: FlagShape | None = Field(default=None, description="flag/price: outline of the banner.")
     line_height: float | None = Field(
@@ -274,6 +290,11 @@ class Block(_Strict):
         description="photo: texts sit on it on purpose. The render measures their contrast and how "
         "much of the photo stays clear, instead of refusing the crossing.",
     )
+    max_chars: tuple[int, int] | None = Field(
+        default=None,
+        description="stamp: the longest big and small lines drawn whole with any font of the "
+        "closed list.",
+    )
     colors: list[ColorRef] = Field(
         default_factory=list, max_length=3, description="glow/sun/sparkle: colour overrides."
     )
@@ -309,10 +330,30 @@ class Legibility(_Strict):
     contain_cutout: bool = Field(
         default=False, description="product: a cut-out never grows out of its box."
     )
+    contain_logo: bool = Field(
+        default=False, description="logo: whole inside its box, whatever its proportions."
+    )
     balance_title: bool = Field(
         default=False,
-        description="headline: a title that would shrink below 60 % of its size to keep its split "
-        "breaks where its two lines come out most even.",
+        description="headline: a title that would shrink below 60 % of its size to keep its split, "
+        "or would leave one line under 40 % of the other, breaks where its two lines come out most "
+        "even. body/note: lines of even length.",
+    )
+    flat_dark_text: bool = Field(
+        default=False, description="body/note: no shadow under text darker than the background."
+    )
+    outline_min_px: int = Field(
+        default=0,
+        ge=0,
+        le=220,
+        description="headline outline_second: below this drawn size the second line is filled with "
+        "second_color instead. 0 = off.",
+    )
+    outline_min_contrast: float = Field(
+        default=0,
+        ge=0,
+        le=21,
+        description="The same below this contrast with any tone of the background. 0 = off.",
     )
 
 

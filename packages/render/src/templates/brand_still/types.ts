@@ -46,6 +46,8 @@ export type StackItem = {
   slot?: string | null;
   text?: string | null;
   size?: number;
+  size_with?: {slot: string; size: number} | null;
+  max_chars?: number | null;
   space_before?: number;
   shape?: FlagShape | null;
   small_em?: number;
@@ -129,7 +131,16 @@ export type BrandVisualSystem = {
   components?: Components;
   tone: {voice: string; exclamations?: boolean};
   /** Drawing rules the style opted into; absent (every ported style) = none. */
-  legibility?: {min_text_px?: number; logo_backing?: boolean; contain_cutout?: boolean; balance_title?: boolean} | null;
+  legibility?: {
+    min_text_px?: number;
+    logo_backing?: boolean;
+    contain_cutout?: boolean;
+    contain_logo?: boolean;
+    balance_title?: boolean;
+    flat_dark_text?: boolean;
+    outline_min_px?: number;
+    outline_min_contrast?: number;
+  } | null;
   recipes: Record<string, Recipe>;
 };
 

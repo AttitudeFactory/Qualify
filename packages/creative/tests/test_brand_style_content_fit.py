@@ -1,0 +1,84 @@
+"""What does not fit in a recipe is known before anything is paid (m-25382003)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qualify_creative.brand_system.content_fit import content_problems
+from qualify_creative.brand_system.library import load_library
+
+FIXTURE = Path(__file__).parent / "fixtures" / "brand_style_compiled.library_v2.json"
+PRODUCT = [v for v in load_library(2).variants if v.piece == "product_hero"]
+#: The longest amount of the catalog: numeric(12, 2).
+LONGEST = "9.999.999.999,99"
+
+
+def _document(variant_id: str, stamp: str = "circle_ring") -> dict[str, Any]:
+    document = json.loads(FIXTURE.read_text(encoding="utf-8"))["document"]
+    recipe = next(v.recipe for v in PRODUCT if v.id == variant_id)
+    document["recipes"] = {"product_hero": recipe}
+    document["components"]["stamp"]["variant"] = stamp
+    return document
+
+
+def _content(amount: str, ref: str | None = None, **stamp: str) -> dict[str, Any]:
+    price = {"amount": amount, "symbol": "$", "code": "COP"}
+    return {"product": {"price": price, "price_ref": ref, "stamp": stamp or None}}
+
+
+@pytest.mark.parametrize("variant", PRODUCT, ids=lambda v: v.id)
+def test_every_product_recipe_says_how_long_its_price_and_stamp_may_be(variant) -> None:
+    items = [i for b in variant.recipe["blocks"] for i in b.get("items") or []]
+    (price,) = [i for i in items if i["type"] == "price"]
+    (stamp,) = [b for b in variant.recipe["blocks"] if b["type"] == "stamp"]
+    assert price["max_chars"] >= len("1.250.000") and price["max_ref_chars"] >= len("US$ 312,50")
+    assert stamp["max_chars"][1] >= len("artesanal")
+
+
+@pytest.mark.parametrize("variant_id", [v.id for v in PRODUCT])
+def test_the_everyday_price_and_stamp_fit_everywhere(variant_id: str) -> None:
+    content = _content("1.250.000", "US$ 312,50", big="300 ml", small="artesanal")
+    assert content_problems(_document(variant_id), "product_hero", content) == []
+
+
+def test_the_longest_catalog_price_is_refused_only_where_it_does_not_fit() -> None:
+    refused = {
+        v.id
+        for v in PRODUCT
+        if content_problems(_document(v.id), "product_hero", _content(LONGEST))
+    }
+    assert refused == {"product_hero.side"}
+    assert content_problems(_document("product_hero.side"), "product_hero", _content(LONGEST)) == [
+        "product_hero: product.price has 16 characters > 9"
+    ]
+
+
+def test_the_second_price_and_both_lines_of_the_stamp_count() -> None:
+    content = _content("48.000", "US$ 1.312,50", big="1.000 ml", small="edición limitada")
+    problems = content_problems(_document("product_hero.side"), "product_hero", content)
+    assert problems == [
+        "product_hero: product.stamp.big has 8 characters > 6",
+        "product_hero: product.stamp.small has 16 characters > 10",
+        "product_hero: product.price_ref has 12 characters > 10",
+    ]
+    no_stamp = _document("product_hero.side", stamp="none")
+    assert len(content_problems(no_stamp, "product_hero", content)) == 1
+
+
+def test_what_is_not_drawn_has_no_length() -> None:
+    document = _document("product_hero.side")
+    assert content_problems(document, "product_hero", {}) == []
+    alone = {"product": {"price": None, "price_ref": "US$ 1.312.000,50"}}
+    assert content_problems(document, "product_hero", alone) == []
+
+
+def test_a_style_without_limits_says_nothing() -> None:
+    recipe = next(v.recipe for v in load_library(1).variants if v.id == "product_hero.side")
+    document = _document("product_hero.side")
+    document["recipes"] = {"product_hero": recipe}
+    content = _content(LONGEST, big="demasiado largo", small="demasiado largo")
+    assert content_problems(document, "product_hero", content) == []

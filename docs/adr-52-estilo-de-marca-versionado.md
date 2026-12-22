@@ -212,6 +212,16 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    biblioteca (`layout`) y las reglas de dibujo en el documento (`legibility`); **un estilo portado
    no lleva ninguna** y se dibuja igual que antes. Las propuestas nuevas usan `LIBRARY_VERSION`; la
    v1 sigue cargando para las versiones guardadas con ella.
+   El **contorno** de un título (`outline_second`) solo se dibuja desde 120 px de letra ya achicada y
+   con contraste 7:1 contra el peor tono del fondo; por debajo, la segunda línea se rellena con
+   `second_color`. Es un solo umbral para el dibujo y para el control, fijado dibujando títulos de 70
+   a 150 px con contrastes de 3 a 11 y mirándolos en ancho de teléfono. El validador pide 4,5 a ese
+   color.
+   **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
+   más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
+   precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. `content_fit.content_problems` lo responde
+   sin dibujar: quien ofrece una receta lo consulta antes de cualquier llamada pagada.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 
