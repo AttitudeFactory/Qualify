@@ -163,7 +163,7 @@ def test_the_handles_set_1_to_30_s_and_the_text_must_fit() -> None:
     block = _add_avatar(state)
     _write(state, block, "x" * 160)  # a new block takes its text's estimate: 11 s
     assert _row(state, block)["secs"] == "11 s" and not _row(state, block)["warn"]
-    assert state.clip_avatar_chosen["fit"] == "Caben unos 165 caracteres en 11 s"
+    assert state.clip_avatar_chosen["fit"] == "Tu texto dura unos 11 s. El tiempo se ajusta solo."
     assert state._clip_edit_problem()[0] == ""
     # the end bar to 5 s: the text no longer fits — a warning, and «Crear» waits
     CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
@@ -321,6 +321,212 @@ def test_the_preview_marks_the_avatar_until_it_is_made() -> None:
     block = next(b for b in sequence.blocks if b.kind == "ai")
     assert block.label == vm.name_of(1) == "Avatar 1"
     assert block.mark == "Avatar 1 · se crea al tocar «Crear»" and block.url == ""
+
+
+# -- the time follows the text until the owner sizes the block by hand -------------------------
+
+
+def _script(state: CreativeState, block: str, words: str) -> None:
+    CreativeState.set_clip_avatar_script.fn(state, block, words)
+
+
+def _seconds(state: CreativeState) -> str:
+    return str(vm.seconds_of(state.clip_avatars[0]))
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_time_keeps_growing_with_the_text_typed_after_a_pause() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "Hola")  # the field sends what is written after a short pause
+    assert _seconds(state) == "1"
+    _script(state, block, "x" * 60)
+    assert _seconds(state) == "4"
+    assert not state.clip_avatar_chosen["long"] and not _row(state, block)["warn"]
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_time_goes_down_with_the_text_and_back_to_5_s_without_one() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "x" * 150)
+    assert _seconds(state) == "10"
+    _script(state, block, "x" * 30)
+    assert _seconds(state) == "2"
+    _script(state, block, "   ")
+    assert _seconds(state) == "5"
+    _script(state, block, "x" * 120)
+    assert _seconds(state) == "8"
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_time_set_with_the_buttons_is_no_longer_moved_by_the_text() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "x" * 60)  # 4 s
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)  # 5 s, the default on purpose
+    assert _seconds(state) == "5"
+    _script(state, block, "x" * 160)
+    assert _seconds(state) == "5" and state.clip_avatar_chosen["long"]
+    _script(state, block, "")
+    _script(state, block, "Hola")
+    assert _seconds(state) == "5"
+
+
+@pytest.mark.usefixtures("avatars_on")
+@pytest.mark.parametrize("what", ["start", "end"])
+def test_a_time_set_by_dragging_a_bar_is_no_longer_moved_by_the_text(what: str) -> None:
+    state = _state()
+    block = _add_avatar(state)
+    CreativeState.drop_clip_block.fn(state, block, what, 9.0)
+    CreativeState.drop_clip_block.fn(state, block, what, 5.0)
+    _script(state, block, "x" * 160)
+    assert _seconds(state) == "5"
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_drag_or_keys_that_end_where_they_began_do_not_count() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    CreativeState.drop_clip_block.fn(state, block, "end", 5.0)  # dropped where it started
+    # the keys, then Escape
+    CreativeState.drop_clip_block.fn(state, block, "step", 6.0)
+    CreativeState.drop_clip_block.fn(state, block, "step", 7.0)
+    CreativeState.drop_clip_block.fn(state, block, "undo", 0.0)
+    # the keys up and down again, then the focus leaves
+    CreativeState.drop_clip_block.fn(state, block, "step", 6.0)
+    CreativeState.drop_clip_block.fn(state, block, "step", 5.0)
+    CreativeState.drop_clip_block.fn(state, block, "settle-end", 0.0)
+    _script(state, block, "x" * 160)
+    assert _seconds(state) == "11"
+    # keys that do move the bar count
+    CreativeState.drop_clip_block.fn(state, block, "step", 12.0)
+    CreativeState.drop_clip_block.fn(state, block, "settle-end", 0.0)
+    _script(state, block, "Hola")
+    assert _seconds(state) == "12"
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_darle_makes_the_block_follow_its_text_again() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "x" * 160)  # 11 s
+    CreativeState.drop_clip_block.fn(state, block, "end", 5.0)
+    CreativeState.give_clip_avatar_seconds.fn(state)
+    assert _seconds(state) == "11"
+    _script(state, block, "x" * 240)
+    assert _seconds(state) == "16"
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_following_block_is_not_cut_by_the_videos_room_and_is_free_when_it_opens() -> None:
+    state = _state()
+    first = _add_avatar(state)
+    _write(state, first, "x" * 450)  # 30 s
+    second = _add_avatar(state)  # 4 s of photos and 30 s of the first: 26 s are left
+    _write(state, second, "x" * 450)
+    assert state.clip_avatar_chosen["seconds"] == "30" and not state.clip_avatar_chosen["long"]
+    state._clip_remove_avatar(first)  # room opens after the text was written
+    assert state._clip_edit_problem()[0] == "" and not _row(state, second)["warn"]
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_following_block_without_text_has_5_s_however_full_the_video_was() -> None:
+    state = _state()
+    first = _add_avatar(state)
+    _write(state, first, "x" * 450)
+    second = _add_avatar(state)
+    _write(state, second, "x" * 450)  # 64 s of video
+    _script(state, second, "")
+    assert vm.seconds_of(state._clip_avatar_entry(second)) == 5
+    state._clip_remove_avatar(first)
+    assert vm.seconds_of(state._clip_avatar_entry(second)) == 5
+
+
+def _panel(state: CreativeState) -> tuple[str, str, str, str]:
+    row = state.clip_avatar_chosen
+    return row["fit"], row["used"], row["help"], row["long"]
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_panel_says_the_time_follows_the_text_without_and_with_one() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    help_line = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
+    assert _panel(state) == ("El tiempo se ajusta solo a lo que escribas.", "", help_line, "")
+    _script(state, block, "x" * 60)
+    assert _panel(state) == (
+        "Tu texto dura unos 4 s. El tiempo se ajusta solo.",
+        "",
+        help_line,
+        "",
+    )
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_one_second_of_text_is_said_without_unos_and_two_keep_it() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "Hola")
+    assert state.clip_avatar_chosen["fit"] == "Tu texto dura 1 s. El tiempo se ajusta solo."
+    _script(state, block, "x" * 30)
+    assert state.clip_avatar_chosen["fit"] == "Tu texto dura unos 2 s. El tiempo se ajusta solo."
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)  # by hand: 3 s
+    assert state.clip_avatar_chosen["used"] == "Llevas unos 2 s de 3 s."
+    _script(state, block, "Hola")
+    assert state.clip_avatar_chosen["used"] == "Llevas 1 s de 3 s."
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_panel_says_the_owner_chose_the_time() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "x" * 60)
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    assert _panel(state) == (
+        "Caben unos 75 caracteres en 5 s",
+        "Llevas unos 4 s de 5 s.",
+        "Tú elegiste este tiempo: ya no cambia con el texto.",
+        "",
+    )
+
+
+@pytest.mark.usefixtures("avatars_on")
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_text_past_the_ceiling_says_there_is_no_more_time(by_hand: bool) -> None:
+    state = _state()
+    block = _add_avatar(state)
+    if by_hand:
+        CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    _write(state, block, "x" * 600)  # 40 s: more than the 30 s a block can give
+    fit, used, help_line, long = _panel(state)
+    assert (fit, used) == ("", "")
+    assert long == "Tu texto dura unos 40 s y no cabe más tiempo. Acórtalo."
+    assert state.clip_avatar_chosen["give"] == ""
+    assert help_line == (vm.BY_HAND_HELP if by_hand else vm.SECONDS_HELP)
+    assert state._clip_edit_problem() == (
+        "El texto del avatar 1 dura unos 40 s y no cabe más tiempo. Acórtalo.",
+        "warn",
+    )
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_an_entry_saved_before_the_mark_keeps_its_time_only_if_it_has_a_text() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    old = {k: v for k, v in state.clip_avatars[0].items() if k != vm.BY_HAND}
+    state.clip_avatars = [{**old, "script": "Hola", "seconds": "7"}]
+    _script(state, block, "x" * 160)
+    assert _seconds(state) == "7"
+    state.clip_avatars = [{**old, "script": "", "seconds": "7"}]
+    _script(state, block, "Hola")
+    _script(state, block, "x" * 160)
+    assert _seconds(state) == "11"
+
+
+def test_the_mark_never_travels_to_the_server() -> None:
+    entry = {**vm.new_entry([], "presenter"), vm.BY_HAND: "1"}
+    assert vm.BY_HAND not in vm.request_fields(entry)
 
 
 # -- the block fits its text; the joins; the queue --------------------------------------------
