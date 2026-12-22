@@ -398,21 +398,21 @@ class FlowCreateResult:
 
 
 @dataclass(frozen=True)
-class BusinessPublicKey:
-    """The key that encrypts a number's Flow data, as Meta holds it (m-25379652).
-    `signature_status` is Meta's string verbatim (`VALID`, `MISMATCH`)."""
-
-    public_key_pem: str | None
-    signature_status: str | None
-
-
-@dataclass(frozen=True)
 class FlowInfo:
     """One Flow as `GET /{WABA_ID}/flows` lists it; `status` is verbatim."""
 
     id: str
     name: str
     status: str
+
+
+@dataclass(frozen=True)
+class BusinessPublicKey:
+    """The key that encrypts a number's Flow data, as Meta holds it (m-25379652).
+    `signature_status` is Meta's string verbatim (`VALID`, `MISMATCH`)."""
+
+    public_key_pem: str | None
+    signature_status: str | None
 
 
 @dataclass(frozen=True)

@@ -53,6 +53,7 @@ from .whatsapp_templates_vm import (
     FLOW_BUTTON_NOT_PUBLISHED,
     FLOW_BUTTON_UNSUPPORTED,
     FLOW_TEXT_TOO_LONG,
+    NEWEST_FORM_BLOCKED,
     OrderFormVM,
     TemplateForm,
     build_components,
@@ -454,7 +455,7 @@ def test_the_owner_never_reads_the_technical_name_nor_picks_a_replaced_form(
     monkeypatch.setattr(provider, "list_order_flows", lambda *_: rows)
     forms = provider.list_order_forms(TENANT, uuid4())
     assert [f.name for f in pickable_forms(forms)] == ["Formulario de pedido"]
-    assert all("1a2b3c4d" not in f.notice and "Formulario de pedido" in f.notice for f in forms)
+    assert all("1a2b3c4d" not in f.notice and "tu formulario de pedido:" in f.notice for f in forms)
 
     monkeypatch.setattr(provider, "tenant_zone", lambda _: UTC)
     rows[1] = row("old", None, 1)
@@ -462,3 +463,10 @@ def test_the_owner_never_reads_the_technical_name_nor_picks_a_replaced_form(
         "Formulario de pedido (21/12)",
         "Formulario de pedido (01/12)",
     ]
+
+
+def test_a_blocked_new_form_says_the_previous_one_is_being_sent() -> None:
+    blocked = _vm("new", "BLOCKED", notice="bloqueado")
+    old = dataclasses.replace(_vm("old", "PUBLISHED"), replaced=True)
+    assert order_form_notice([blocked, old]) == NEWEST_FORM_BLOCKED
+    assert order_form_notice([_vm("new", "PUBLISHED"), old]) == ""
