@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from qualify_api.whatsapp import flow_builder
-from qualify_api.whatsapp.flow_builder import FlowSpecError, load_default_spec
+from qualify_api.whatsapp.flow_builder import FlowSpecError, build_spec, load_default_spec
 from qualify_api.whatsapp.flow_errors import (
     UNKNOWN_MESSAGE,
     FlowProblem,
@@ -18,6 +18,26 @@ from qualify_api.whatsapp.flow_errors import (
 )
 
 SPEC = load_default_spec()
+#: The default form plus, as field 3 of step 1, a list the owner wrote.
+CHOICE_SPEC = build_spec(
+    {
+        "screens": [
+            {
+                "title": "Pedido",
+                "fields": [
+                    {"kind": "product", "label": "Producto", "required": True},
+                    {"kind": "quantity", "label": "Cantidad", "required": True},
+                    {
+                        "kind": "choice",
+                        "label": "Salsa",
+                        "required": True,
+                        "options": ["Ajo", "Picante"],
+                    },
+                ],
+            }
+        ]
+    }
+)
 #: No Meta code, id, English or internal name in anything the owner reads.
 FORBIDDEN = re.compile(
     r"_|[0-9]{3}|\b(flow|error|property|value|invalid|json|screen|label|title|the|is)\b",
@@ -36,8 +56,13 @@ def _spec_codes() -> set[str]:
     return codes | {f"{kind}_missing" for kind in flow_builder._REQUIRED_KINDS}
 
 
-#: Codes only a malformed spec raises: the owner cannot act on them.
+#: Codes the owner cannot cause or act on in the editor.
 INTERNAL = {
+    "must_be_required",
+    "no_fields",
+    "no_screens",
+    "product_missing",
+    "quantity_missing",
     "not_an_object",
     "unknown_attribute",
     "unsupported_spec_version",
@@ -61,10 +86,11 @@ def test_title_too_long_is_the_exact_sentence() -> None:
 @pytest.mark.parametrize("code", sorted(_spec_codes() | {"never_heard_of_it"}))
 def test_every_spec_code(code: str) -> None:
     problem = from_spec_error(FlowSpecError(code, 1, 2))
-    assert (problem.screen, problem.field) == (1, 2)
     assert problem.needs_help == (code in INTERNAL | {"never_heard_of_it"})
     if problem.needs_help:
-        assert problem.message == UNKNOWN_MESSAGE
+        assert problem == FlowProblem(UNKNOWN_MESSAGE, needs_help=True)
+    else:
+        assert (problem.screen, problem.field) == (1, 2)
     assert not FORBIDDEN.search(problem.message)
 
 
@@ -86,13 +112,13 @@ LONG = "Property 'x' should have at most 20 characters."
         ),
         (
             _meta("X", "screens [0]. layout.children [1].label", LONG),
-            "el texto del campo 2 del paso 1 es muy largo",
+            "el nombre del dato 2 del paso 1 es muy largo",
             0,
             1,
         ),
         (
             _meta("X", "screens[0].layout.children[2].data-source[1].title", LONG),
-            "una opción del campo 3 del paso 1 es muy larga",
+            "una opción del dato 3 del paso 1 es muy larga",
             0,
             2,
         ),
@@ -102,13 +128,13 @@ LONG = "Property 'x' should have at most 20 characters."
             0,
             2,
         ),
-        (_meta("MAX_SCREENS_NUMBER", "screens"), "demasiados pasos", None, None),
+        (_meta("MAX_SCREENS_NUMBER", "screens[0].title"), "demasiados pasos", None, None),
     ],
 )
 def test_known_meta_errors(
     item: dict[str, Any], sentence: str, screen: int | None, field: int | None
 ) -> None:
-    (problem,) = from_meta_errors([item], SPEC)
+    (problem,) = from_meta_errors([item], CHOICE_SPEC)
     assert sentence in problem.message and not problem.needs_help
     assert (problem.screen, problem.field) == (screen, field)
 
@@ -132,10 +158,18 @@ def test_known_meta_errors(
 )
 def test_unknown_or_hostile_meta_errors_ask_for_help(item: Any) -> None:
     (problem,) = from_meta_errors([item], SPEC)
-    assert problem.message == UNKNOWN_MESSAGE and problem.needs_help
-    assert problem.field in (None, 0)
+    assert problem == FlowProblem(UNKNOWN_MESSAGE, needs_help=True)
 
 
-def test_repeated_problems_are_shown_once_and_no_errors_is_empty() -> None:
+@pytest.mark.parametrize("error", ["X", "MIN_ITEMS_REQUIRED"])
+@pytest.mark.parametrize("path", ["data-source[0].title", "data-source"])
+def test_options_we_wrote_are_not_the_owners_to_fix(error: str, path: str) -> None:
+    # Field 3 of the default form is `delivery`.
+    item = _meta(error, f"screens[0].layout.children[2].{path}", LONG)
+    assert from_meta_errors([item], SPEC) == [FlowProblem(UNKNOWN_MESSAGE, needs_help=True)]
+
+
+def test_unknown_errors_collapse_into_one_and_no_errors_is_empty() -> None:
     assert from_meta_errors([], SPEC) == []
-    assert len(from_meta_errors(["a", "b"], SPEC)) == 1
+    items = ["a", _meta("X", "screens[0].title"), _meta("Y", "screens[0].layout.children[1]")]
+    assert from_meta_errors(items, SPEC) == [FlowProblem(UNKNOWN_MESSAGE, needs_help=True)]

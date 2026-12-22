@@ -28,29 +28,29 @@ UNKNOWN_MESSAGE: Final = "Algo no cuadró al preparar tu formulario. Escríbenos
 _PREFIX: Final = "No pudimos preparar tu formulario: "
 
 # `{s}` is the step and `{f}` the field, both 1-based. A `FlowSpecError` code absent here is
-# one the owner cannot fix from the editor (a malformed spec), so it asks for help.
+# one the owner cannot cause or fix in the editor, so it asks for help.
 _TEMPLATES: Final = {
-    "no_screens": "tu formulario no tiene ningún paso",
-    "no_fields": "el paso {s} no tiene campos",
-    "too_many_screens": "tu formulario tiene demasiados pasos",
-    "too_many_fields": "el paso {s} tiene demasiados campos",
-    "too_many_checkboxes": f"el paso {{s}} tiene más de {MAX_OPTINS_PER_SCREEN} casillas",
+    "too_many_screens": "tu formulario tiene demasiados pasos. Une dos pasos",
+    "too_many_fields": "el paso {s} tiene demasiados datos. Empieza un paso nuevo o quita uno",
+    "too_many_checkboxes": (
+        f"el paso {{s}} tiene más de {MAX_OPTINS_PER_SCREEN} casillas. "
+        "Quita una o pásala a otro paso"
+    ),
     "title_missing": "falta el título del paso {s}",
     "title_too_long": "el título del paso {s} es muy largo",
     "title_reserved_chars": "quita «${{» y «`» del título del paso {s}",
-    "label_missing": "falta el texto del campo {f} del paso {s}",
-    "label_too_long": "el texto del campo {f} del paso {s} es muy largo",
-    "label_reserved_chars": "quita «${{» y «`» del texto del campo {f} del paso {s}",
-    "option_missing": "hay una opción vacía en el campo {f} del paso {s}",
-    "option_too_long": "una opción del campo {f} del paso {s} es muy larga",
-    "option_reserved_chars": "quita «${{» y «`» de las opciones del campo {f} del paso {s}",
-    "options_missing": "el campo {f} del paso {s} no tiene opciones",
-    "too_many_options": f"el campo {{f}} del paso {{s}} tiene más de {MAX_OPTIONS} opciones",
-    "duplicate_option": "el campo {f} del paso {s} tiene dos opciones iguales",
-    "must_be_required": "el campo {f} del paso {s} tiene que ser obligatorio",
-    "duplicate_kind": "el campo {f} del paso {s} está repetido. Deja solo uno",
-    "product_missing": "falta el campo de producto",
-    "quantity_missing": "falta el campo de cantidad",
+    "label_missing": "falta el nombre del dato {f} del paso {s}",
+    "label_too_long": "el nombre del dato {f} del paso {s} es muy largo",
+    "label_reserved_chars": "quita «${{» y «`» del nombre del dato {f} del paso {s}",
+    "option_missing": "hay una opción vacía en el dato {f} del paso {s}",
+    "option_too_long": "una opción del dato {f} del paso {s} es muy larga",
+    "option_reserved_chars": "quita «${{» y «`» de las opciones del dato {f} del paso {s}",
+    "options_missing": "el dato {f} del paso {s} no tiene opciones. Escribe al menos una",
+    "too_many_options": (
+        f"el dato {{f}} del paso {{s}} tiene más de {MAX_OPTIONS} opciones. Quita algunas"
+    ),
+    "duplicate_option": "el dato {f} del paso {s} tiene dos opciones iguales. Deja una",
+    "duplicate_kind": "el dato {f} del paso {s} está repetido. Deja solo uno",
 }
 
 _PATH: Final = re.compile(r"screens\[([0-9]{1,4})\](?:\.layout\.children\[([0-9]{1,4})\])?(.*)")
@@ -79,7 +79,8 @@ def _problem(code: str | None, screen: int | None, field: int | None) -> FlowPro
         or ("{s}" in template and screen is None)
         or ("{f}" in template and field is None)
     ):
-        return FlowProblem(UNKNOWN_MESSAGE, screen, field, needs_help=True)
+        # No position: we do not know what is wrong there, and repeats collapse into one.
+        return FlowProblem(UNKNOWN_MESSAGE, needs_help=True)
     text = template.format(
         s=None if screen is None else screen + 1, f=None if field is None else field + 1
     )
@@ -112,23 +113,26 @@ def _locate(item: dict[str, Any], spec: FormSpec) -> tuple[int | None, int | Non
     return None, None, ""
 
 
-def _code(error: str, message: str, field: int | None, rest: str) -> str | None:
+def _code(error: str, message: str, kind: str | None, rest: str) -> str | None:
     """The `_TEMPLATES` key for one of Meta's errors, `None` if it is not one we know."""
     if error == "MAX_SCREENS_NUMBER":
         return "too_many_screens"
     if error == "MAX_OPT_IN_PER_SCREEN":
         return "too_many_checkboxes"
-    if field is None:
+    if kind is None:  # not a field
         what = "title" if rest == ".title" else None
     elif rest in (".label", ".title"):
         what = "label" if rest == ".label" else None
+    # Only a `choice` has options the owner wrote; the others are our constants.
+    elif kind != "choice":
+        return None
     else:
         what = "option" if re.fullmatch(r"\.data-source\[[0-9]+\]\.title", rest) else None
     if what and _TOO_LONG.search(message):
         return f"{what}_too_long"
     if what and error == "MIN_CHARS_REQUIRED":
         return f"{what}_missing"
-    if error == "MIN_ITEMS_REQUIRED" and rest == ".data-source":
+    if error == "MIN_ITEMS_REQUIRED" and kind == "choice" and rest == ".data-source":
         return "options_missing"
     return None
 
@@ -141,11 +145,14 @@ def from_meta_errors(errors: Sequence[Any], spec: FormSpec) -> list[FlowProblem]
         item = item if isinstance(item, dict) else {}
         screen, field, rest = _locate(item, spec)
         error, message = item.get("error"), item.get("message")
+        kind = None if field is None else spec.screens[screen].fields[field].kind
         code = _code(
             error if isinstance(error, str) else "",
             message if isinstance(message, str) else "",
-            field,
+            kind,
             rest,
         )
+        if code == "too_many_screens":  # about the whole form
+            screen = field = None
         problems.append(_problem(code, screen, field))
     return list(dict.fromkeys(problems))
