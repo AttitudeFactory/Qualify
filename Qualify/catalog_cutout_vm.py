@@ -37,6 +37,10 @@ COMPARE: Final = (
     "Quitamos el fondo para mostrar solo tu producto. Compara las dos: si cambió o quedó "
     "algo del fondo, no uses la foto sin fondo; seguiremos con tu foto completa."
 )
+OTHER_WAY_FAILED: Final = (
+    "No pudimos hacer otra versión sin fondo. Esta es la de antes: puedes usarla o seguir "
+    "con tu foto completa."
+)
 SECOND_READY: Final = (
     "Esta vez le quitamos el fondo a tu foto tal como es. El borde puede quedar menos fino."
 )
@@ -132,6 +136,7 @@ class CutoutVM:
     cutout_id: str = ""
     cutout_src: str = ""  # a view path, only for the photo on screen
     can_try_other_way: bool = False
+    other_way_failed: bool = False  # the earlier cut is back: the other way gave nothing
     can_request: bool = False
     slow: bool = False  # working for over two minutes
 
@@ -149,6 +154,7 @@ def build_cutout_vm(view: Any, *, now: datetime, cutout_src: str = "") -> Cutout
         cutout_id=str(view.cutout.id) if view.cutout is not None else "",
         cutout_src=cutout_src,
         can_try_other_way=view.can_try_other_way,
+        other_way_failed=view.other_way_failed,
         can_request=view.can_request,
         slow=since is not None and (now - since).total_seconds() > SLOW_AFTER_S,
     )
@@ -197,6 +203,8 @@ def body_text(photo: CutoutVM, *, ended: str, several: bool) -> str:
         return KEPT_PIECES
     if photo.state == pc.STATE_NOTHING_WORKED:
         return NOTHING_WORKED
+    if photo.other_way_failed and photo.state == pc.STATE_READY:
+        return OTHER_WAY_FAILED
     return COMPARE if photo.state in DECIDE_STATES else ""
 
 

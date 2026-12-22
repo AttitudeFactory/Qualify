@@ -225,6 +225,38 @@ async def test_the_other_way_on_one_photo_waits_on_it(world: World) -> None:
     assert state.kind == "working" and state.body == vm.WORKING_ONE
 
 
+async def test_a_failed_other_way_stays_on_screen_and_says_so(world: World) -> None:
+    media = world.ready()
+    state = await _opened(media)
+    assert state.body == vm.COMPARE
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    world.service.mark_failed(TENANT, world.pending(media), "no_key")
+    state = await _opened(media)
+    assert state.body == vm.OTHER_WAY_FAILED and state.soft_label == vm.USE_WHOLE
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    assert state.ended == vm.END_WHOLE and state.body != vm.OTHER_WAY_FAILED
+    assert world.view(media).state == pc.STATE_REJECTED
+
+
+async def test_a_failed_other_way_returns_to_the_queue_before_it_closes(world: World) -> None:
+    first, second = world.ready("Uno"), world.ready("Dos")
+    state = CatalogCutoutState()
+    await _run(CatalogCutoutState.open_queue, state)
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)  # «Probar de otra forma»
+    world.service.mark_failed(TENANT, world.pending(first), "no_key")
+    assert state.shown.media_id == second
+    _load(state)
+    await _decide(CatalogCutoutState.solid_action, state)
+    assert state.shown.media_id == first and not state.ended
+    assert state.body == vm.OTHER_WAY_FAILED
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    assert state.ended == vm.END_QUEUE_DONE
+
+
 async def test_dejar_de_usarlo_and_changing_their_mind(world: World) -> None:
     media = world.ready()
     cutout = world.view(media).cutout.id

@@ -406,7 +406,8 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
 - **El contorno queda retirado** *(decisión del fundador, 2026-12-22, m-25388106)*: falló en las 12
   fotos de RECORTE-005. No se abre ni se paga ninguno; «Probar de otra forma» es la otra clave, solo
   si no se ha probado y la regla aceptó el primer recorte. Si esa otra clave es magenta sobre un
-  producto morado, termina sin pagar y vuelve el primer recorte. Las filas `claude_outline` ya guardadas
+  producto morado, termina sin pagar. Si la otra forma no da nada, el primer recorte vuelve a
+  `ready` (`rejected → ready`) para que el dueño decida. Las filas `claude_outline` ya guardadas
   siguen sirviendo (se usan, se aprueban, se rechazan).
 - **`QUALIFY_BRAND_STYLE`:** `on`, o una lista de UUID de **negocios** (`tenant_id`). Cualquier otro
   valor, o una lista con una entrada que no sea UUID, es apagado. Se lee solo en `brand_style_enabled`.

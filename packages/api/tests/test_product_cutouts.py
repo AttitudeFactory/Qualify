@@ -401,8 +401,9 @@ def test_a_refused_second_key_the_owner_asked_for_is_shown_when_usable(
     w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
     w.run()
     view = w.state(media)
-    assert view.state == (cutouts.STATE_READY if shown else cutouts.STATE_REJECTED)
+    assert view.state == cutouts.STATE_READY
     assert view.cutout is not None and (view.cutout.id != first) is shown
+    assert view.other_way_failed is not shown
     assert not view.can_try_other_way and not w.repo.jobs and len(w.rows()) == 2
 
 
@@ -426,9 +427,10 @@ def test_the_other_way_never_pays_magenta_over_a_purple_product(w: World) -> Non
     second = w.rows()[-1]
     assert (second.fail_reason, second.cost_usd) == (pc.NO_KEY, Decimal(0))
     assert second.vendor_request_started_at is None
-    # the earlier cut comes back, and the same tap is not offered again
-    assert view.state == cutouts.STATE_REJECTED and view.cutout is not None
+    # the earlier cut waits for the owner again, and the same tap is not offered twice
+    assert view.state == cutouts.STATE_READY and view.cutout is not None
     assert view.cutout.id == first.cutout.id and not view.can_try_other_way
+    assert view.other_way_failed
 
 
 def test_back_to_green_is_always_tried(w: World) -> None:
@@ -471,6 +473,27 @@ def test_a_cut_in_use_is_not_joined_by_a_refused_one(w: World) -> None:
     w.service.approve(TENANT, BRAND, first, USER)  # changed their mind while it runs
     w.run()
     assert [r.status for r in w.rows()] == [cutouts.APPROVED, cutouts.FAILED]
+
+
+@pytest.mark.parametrize("answer", [SeedreamDisconnected("dropped"), ArkAPIError(400, "x", "y")])
+@pytest.mark.parametrize("choice", ["approve", "reject"])
+def test_a_failed_other_way_brings_the_earlier_cut_back_until_they_choose(
+    w: World, answer: Exception, choice: str
+) -> None:
+    media, first = _ready(w)
+    assert not w.state(media).other_way_failed
+    w.seedream.answers = [answer]
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.run()
+    view = w.state(media)
+    assert view.to_review and view.other_way_failed and not view.can_try_other_way
+    assert view.cutout is not None and view.cutout.id == first
+    decided = getattr(w.service, choice)(TENANT, BRAND, first, USER)
+    assert not decided.to_review and not decided.other_way_failed
+    assert decided.state == (
+        cutouts.STATE_APPROVED if choice == "approve" else cutouts.STATE_REJECTED
+    )
+    assert not w.repo.jobs
 
 
 # --- rows and jobs of the retired outline way (m-25388106) ---

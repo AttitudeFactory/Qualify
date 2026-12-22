@@ -244,6 +244,8 @@ class PhotoCutout:
     cutout: Cutout | None = None
     #: «Probar de otra forma» would open the other key.
     can_try_other_way: bool = False
+    #: The other way the owner asked for gave nothing: `cutout` is the earlier one, again.
+    other_way_failed: bool = False
     #: «Recortar esta foto» would open the first attempt.
     can_request: bool = False
     #: Since when it is working («Está tardando más de lo normal» over 2 minutes).
@@ -264,11 +266,20 @@ def _can_request(rows: Sequence[Cutout]) -> bool:
     return all(r.status == FAILED for r in rows) and not _step_spent(rows, 1)
 
 
+def _other_way_failed(shown: Cutout, rows: Sequence[Cutout]) -> bool:
+    return any(
+        r.status == FAILED and r.trigger == TRIGGER_SECOND_WAY and r.version > shown.version
+        for r in rows
+    )
+
+
 def _can_try_other_key(shown: Cutout, rows: Sequence[Cutout]) -> bool:
     """Whether «Probar de otra forma» would open the second key: the rule accepted the cut on
     screen (on a refused one it already decided about the other key) and it was not tried."""
     first = shown.method == METHOD_KEY and shown.attempt == 1
-    return first and shown.fail_reason is None and not _step_spent(rows, 2)
+    if not first or shown.fail_reason is not None or _other_way_failed(shown, rows):
+        return False
+    return not _step_spent(rows, 2)
 
 
 def view_of(photo: CutoutPhoto, rows: Sequence[Cutout]) -> PhotoCutout:
@@ -284,7 +295,13 @@ def view_of(photo: CutoutPhoto, rows: Sequence[Cutout]) -> PhotoCutout:
     if (row := last(READY)) is not None:
         state = STATE_SECOND_READY if row.is_outline else STATE_READY
         other_way = _can_try_other_key(row, newest)
-        return PhotoCutout(photo, state, row, can_try_other_way=other_way)
+        return PhotoCutout(
+            photo,
+            state,
+            row,
+            can_try_other_way=other_way,
+            other_way_failed=_other_way_failed(row, newest),
+        )
     if (row := last(APPROVED)) is not None:
         return PhotoCutout(photo, STATE_APPROVED, row)
     shown = next((r for r in newest if r.status in (REJECTED, RETIRED)), None)
@@ -672,7 +689,9 @@ class ProductCutoutService:
     def _show_best(tx: CutoutTx) -> None:
         """Nothing else to try and nothing waits for the owner nor is in use: the better refused
         key cut goes to the owner, who has the last word (its `fail_reason` stays, as the reason
-        it waited). Also the second key the owner asked for after rejecting the first."""
+        it waited). Also the second key the owner asked for after rejecting the first. When the
+        other way the owner asked for gave nothing to show, the earlier cut waits again: they
+        asked for another version, they did not choose the whole photo."""
         if any(r.status in (PENDING, READY, APPROVED) for r in tx.rows):
             return
         kept = [r for r in tx.rows if r.status == FAILED and r.object_key and not r.is_outline]
@@ -681,6 +700,13 @@ class ProductCutoutService:
         )
         if best is not None:
             tx.save(replace(kept[best], status=READY))
+            return
+        asked = max(tx.rows, key=lambda r: r.version)
+        if asked.status != FAILED or asked.trigger != TRIGGER_SECOND_WAY:
+            return
+        earlier = [r for r in tx.rows if r.status == REJECTED and r.version < asked.version]
+        if earlier:
+            tx.save(replace(max(earlier, key=lambda r: r.version), status=READY))
 
 
 def _pending(tx: CutoutTx, cutout_id: UUID) -> Cutout | None:

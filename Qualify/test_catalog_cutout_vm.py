@@ -82,6 +82,7 @@ def test_slow_is_over_two_minutes() -> None:
                 state=pc.STATE_WORKING,
                 cutout=None,
                 can_try_other_way=False,
+                other_way_failed=False,
                 can_request=False,
                 working_since=NOW - timedelta(seconds=seconds),
             ),
