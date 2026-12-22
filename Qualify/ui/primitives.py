@@ -1322,7 +1322,8 @@ def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold"
             header=title,
             content=content,
             value=value,
-            style={"& button": {"min_height": T.TAP, "width": "100%"}},
+            # the header only: `& button` would also stretch every button in the content
+            style={"& .AccordionTrigger": {"min_height": T.TAP, "width": "100%"}},
         ),
         collapsible=True,
         variant="ghost",
