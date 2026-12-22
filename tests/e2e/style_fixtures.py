@@ -75,6 +75,47 @@ def give_material(tenant: UUID, *, product: bool = True, reviewed: bool = False)
             rounds_db._cutout(brand, photo, "approved")
 
 
+def show_photos(tenant: UUID, objects_dir: Path, *, cut: bool = False) -> None:
+    """The files of the catalogue's photos, for the pages that show them; `cut`: with an approved
+    cutout from now on."""
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    if cut:
+        with tenant_session(tenant) as session:
+            media = session.execute(text("SELECT id FROM product_media LIMIT 1")).scalar_one()
+        _doors(tenant)._cutout(brand_of(tenant), media, "approved")
+    with tenant_session(tenant) as session:
+        keys = session.scalars(
+            text(
+                "SELECT object_key FROM product_media "
+                "UNION SELECT object_key FROM product_media_cutouts"
+            )
+        ).all()
+    for key in keys:
+        path = objects_dir / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_card((196, 120, 60), (1080, 1080)))
+
+
+def saved(tenant: UUID, table: str) -> int:
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    assert table in {"brand_products", "product_media", "product_media_cutouts"}
+    with tenant_session(tenant) as session:
+        return session.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()  # noqa: S608
+
+
+def picture_file(size: tuple[int, int], name: str = "foto.jpg") -> dict[str, Any]:
+    """What a page's file input takes."""
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.open(io.BytesIO(_card((196, 120, 60), size))).convert("RGB").save(buffer, format="JPEG")
+    return {"name": name, "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
+
+
 def ask_round(tenant: UUID) -> Any:
     """A round asked for and waiting for its worker."""
     return _doors(tenant)._ask(brand_of(tenant))

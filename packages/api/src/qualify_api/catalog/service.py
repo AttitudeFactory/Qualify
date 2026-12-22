@@ -392,7 +392,9 @@ class CatalogService:
         description: str = "",
         category: str = "",
         tags: tuple[str, ...] = (),
+        is_active: bool = True,
     ) -> UUID:
+        """`is_active=False`: nobody sees it until `update_product(is_active=True)`."""
         clean = name.strip()
         if not clean:
             raise CatalogError(NAME_REQUIRED_TEXT)
@@ -426,6 +428,7 @@ class CatalogService:
                 category=category.strip(),
                 tags=[t.strip() for t in tags if t.strip()],
                 position=int(position or -1) + 1,
+                is_active=is_active,
                 created_by=user_id,
             )
             session.add(row)

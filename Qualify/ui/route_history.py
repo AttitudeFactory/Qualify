@@ -13,6 +13,7 @@ from typing import Any
 import reflex as rx
 
 from .flow_history import _FLOW_INSTALL_SCRIPT
+from .steps_vm import DOCUMENT_JS
 
 _POP_SCRIPT = (
     "if (!window.__qRoutePop) { window.__qRoutePop = true;"
@@ -25,17 +26,22 @@ _POP_SCRIPT = (
 _LEASE_SCRIPT = """(() => {
  const node = document.querySelector('main.q-panel .q-route-pop');
  if (!node) return {};
- window.__qRouteDocument ||= window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+ DOCUMENT;
  window.__qRouteSequence = (window.__qRouteSequence || 0) + 1;
  node.dataset.historyLease = window.__qRouteDocument + ':' + window.__qRouteSequence;
  window.__qFlowRouteNode = null;
  return {visit: node.dataset.historyLease, href: window.location.href};
-})()"""
+})()""".replace("DOCUMENT", DOCUMENT_JS)
 
 
 def history_ack_value(lease: dict) -> str:
     value = lease.get("visit", "") if isinstance(lease, dict) else ""
     return value if isinstance(value, str) else ""
+
+
+def visit_document(lease: dict | None) -> str:
+    """The page load a visit belongs to (`DOCUMENT_JS`), "" when it does not say."""
+    return history_ack_value(lease or {}).rpartition(":")[0]
 
 
 def route_history_ready(path: str, lease: dict) -> rx.event.EventSpec:

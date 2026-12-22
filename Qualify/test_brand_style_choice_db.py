@@ -5,15 +5,25 @@ the stubs of `packages/api/tests/test_brand_style_rounds_db.py`."""
 
 from __future__ import annotations
 
+import io
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
+from qualify_api.catalog.service import CatalogService, UnknownProduct
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative import brand_style_samples as samples
+from qualify_api.creative.product_cutouts import ProductCutoutService
+from qualify_api.creative.worker.store import PostgresQueueStore
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -22,7 +32,7 @@ from packages.api.tests import test_brand_style_rounds_db as rounds_db
 
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
-from . import brand_style_provider
+from . import brand_style_provider, catalog_provider
 
 pytestmark = pytest.mark.db
 
@@ -32,11 +42,16 @@ _no_jobs_left = rounds_db._no_jobs_left
 
 
 @pytest.fixture(autouse=True)
-def _this_brand(monkeypatch: pytest.MonkeyPatch, brand: UUID) -> None:
-    """The tests' business has one brand per test: the page would open the eldest."""
+def _this_brand(monkeypatch: pytest.MonkeyPatch, brand: UUID) -> Iterator[None]:
+    """The tests' business has one brand per test: the page would open the eldest. Its rounds
+    leave the queue afterwards: the queue's own tests count what the business has waiting."""
     monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
     monkeypatch.setattr(provider, "default_brand_id", lambda tenant: brand)
     monkeypatch.setattr(brand_style_provider, "default_brand_id", lambda tenant: brand)
+    yield
+    with tenant_session(TENANT) as session:
+        session.execute(text("UPDATE creative_jobs SET status = 'cancelled'"))
+    PostgresQueueStore().recover(now=datetime.now(UTC) + timedelta(hours=1), tenant_ids=(TENANT,))
 
 
 def _round(brand: UUID) -> rounds.StyleRound:
@@ -207,6 +222,155 @@ def test_a_catalogue_photo_without_a_cutout_waits_for_the_owner_and_goes_whole(
     more = rounds_db.REPO.get(TENANT, UUID(provider.load_screen(TENANT).seen))
     assert more is not None and more.id != done.id
     assert {p.media_id for p in more.inputs.photos.values()} == {yes.media_id}
+
+
+def _jpeg(size: tuple[int, int] = (900, 1200)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, (200, 80, 40)).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def test_the_photo_of_the_page_is_the_one_the_round_draws(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With its approved cutout, when it has one: another one since the page was read is
+    refused, and nothing is opened."""
+    before = provider.load_screen(TENANT)
+    assert before.needs is not None and before.needs.currency
+    photo = before.needs.photo
+    assert photo.url and photo.cut_id == photo.cut_url == ""
+    assert provider.load_screen(TENANT, card=True).needs is None
+    rounds_db._cutout(brand, UUID(photo.media_id), "approved")
+    with pytest.raises(rounds.PhotoChanged):
+        provider.ask_round(
+            TENANT, seen=before.seen, auth_user_id="", photo=(photo.media_id, photo.cut_id)
+        )
+    assert _count("brand_style_rounds", brand) == 0
+    # a cutout that cannot be shown is not one to say yes to: the other photo is asked about
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "")
+    assert provider.read_needs(TENANT).photo.media_id not in ("", photo.media_id)
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    after = provider.load_screen(TENANT)
+    assert after.kind == vm.START and after.needs is not None
+    now = after.needs.photo
+    assert now.media_id == photo.media_id and now.cut_id and now.cut_url and now.url
+    provider.ask_round(TENANT, seen="", auth_user_id="", photo=(now.media_id, now.cut_id))
+    asked = rounds_db.REPO.get(TENANT, UUID(provider.load_screen(TENANT).seen))
+    assert asked is not None and asked.inputs.confirmed == [now.media_id]
+    assert asked.inputs.hero.cut is not None and asked.inputs.hero.cut.cutout_id == now.cut_id
+
+
+def test_a_retry_never_draws_what_the_owner_has_not_seen(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The confirmed photo of a failed round, with a cutout approved since, and then out of the
+    catalogue: nothing is opened, and the page asks about the one there is."""
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    photo, other = samples.read_material(TENANT, brand).photos[:2]
+    provider.ask_round(TENANT, seen="", auth_user_id="", photo=(photo.media_id, ""))
+    failed = provider.load_screen(TENANT).seen
+    rounds_db.REPO.settle(
+        TENANT, UUID(failed), status="failed", reason=rounds.NOT_STARTED, at=datetime.now(UTC)
+    )
+    jobs = _jobs()
+    rounds_db._cutout(brand, UUID(photo.media_id), "approved")
+    rounds_db._cutout(brand, UUID(other.media_id), "approved")
+    with pytest.raises(rounds.PhotoChanged) as changed:
+        provider.ask_round(TENANT, seen=failed, auth_user_id="")
+    assert changed.value.photo_id == photo.media_id
+    assert provider.read_needs(TENANT, first=photo.media_id).photo.media_id == photo.media_id
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE id = :p"),
+            {"p": photo.product_id},
+        )
+    with pytest.raises(rounds.PhotoRefused) as gone:
+        provider.ask_round(TENANT, seen=failed, auth_user_id="")
+    assert gone.value.gone and _count("brand_style_rounds", brand) == 1 and _jobs() == jobs
+    now = provider.read_needs(TENANT, first=photo.media_id).photo
+    assert now.media_id == other.media_id and now.cut_id
+
+
+def test_a_photo_a_round_failed_for_is_never_proposed_again(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not even when the photo chosen instead leaves the catalogue before the next try."""
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    bad, other = samples.read_material(TENANT, brand).photos[:2]
+    assert provider.read_needs(TENANT).photo.media_id == bad.media_id
+    seen = ""
+    for photo, reason in ((bad, rounds.PHOTO_TOO_SMALL), (other, rounds.NOT_STARTED)):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="", photo=(photo.media_id, ""))
+        seen = provider.load_screen(TENANT).seen
+        rounds_db.REPO.settle(
+            TENANT, UUID(seen), status="failed", reason=reason, at=datetime.now(UTC)
+        )
+        # the newest round failed for something else: the other photo is still a good one
+        assert provider.read_needs(TENANT, first=bad.media_id).photo.media_id == other.media_id
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE id = :p"),
+            {"p": other.product_id},
+        )
+    with pytest.raises(rounds.PhotoRefused):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="", photo=(other.media_id, ""))
+    needs = provider.read_needs(TENANT)
+    assert needs.photo.media_id == "" and len(needs.products) == 1
+
+
+def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(provider.rx, "get_upload_dir", lambda: tmp_path)
+    kept: dict[str, bytes] = {}
+    store = SimpleNamespace(write=kept.__setitem__)
+    service = CatalogService(store=store, on_new_photo=ProductCutoutService().cut_new_photo)
+    monkeypatch.setattr(catalog_provider, "_service", lambda: service)
+    jobs = _jobs()
+    draft = provider.keep_draft(TENANT, _jpeg())
+    assert str(TENANT) in draft and provider.draft_path(draft).is_file()
+    assert len(provider.read_needs(TENANT).products) == 2  # nothing in the catalogue yet
+    product = provider.create_product(
+        TENANT, name="Shawarma", price=None, currency="COP", auth_user_id=""
+    )
+    # out of the catalogue until it has its photo, and with what was written last
+    assert product not in {p.id for p in provider.read_needs(TENANT).products}
+    media = provider.add_photo(TENANT, product, draft)
+    assert product not in {p.id for p in provider.read_needs(TENANT).products}
+    provider.show_product(
+        TENANT, product, name="Shawarma mixto", price=Decimal(18000), currency="COP"
+    )
+    assert _count("product_media_cutouts", brand) == 0 and _jobs() == jobs  # no cutout by itself
+    assert len(kept) == 1
+    provider.ask_round(TENANT, seen="", auth_user_id="", photo=(media, ""))
+    asked = rounds_db.REPO.get(TENANT, UUID(provider.load_screen(TENANT).seen))
+    assert asked is not None and asked.inputs.confirmed == [media]
+    assert {p.media_id for p in asked.inputs.photos.values()} == {media}
+    assert asked.inputs.hero.name == "Shawarma mixto" and "18" in asked.inputs.hero.price
+    needs = provider.read_needs(TENANT)
+    assert product in {p.id for p in needs.products} and not needs.whatsapp
+
+
+def test_another_business_never_uses_a_photo_or_a_product_of_this_one(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(provider.rx, "get_upload_dir", lambda: tmp_path)
+    mine = provider.read_needs(TENANT)
+    other = rounds_db._brand(rounds_db.OTHER)
+    with tenant_session(rounds_db.OTHER) as session:
+        session.execute(
+            text("UPDATE brand_kits SET logo_asset_key = 'x' WHERE brand_id = :b"), {"b": other}
+        )
+    monkeypatch.setattr(provider, "default_brand_id", lambda tenant: other)
+    theirs = provider.read_needs(rounds_db.OTHER)
+    assert mine.products and not {p.id for p in mine.products} & {p.id for p in theirs.products}
+    with pytest.raises(rounds.PhotoRefused):
+        provider.ask_round(
+            rounds_db.OTHER, seen="", auth_user_id="", photo=(mine.photo.media_id, "")
+        )
+    draft = provider.keep_draft(rounds_db.OTHER, _jpeg())
+    with pytest.raises(UnknownProduct):
+        provider.add_photo(rounds_db.OTHER, mine.products[0].id, draft)
 
 
 def test_without_any_photo_one_is_asked_for_and_nothing_is_spent(brand: UUID) -> None:

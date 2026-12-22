@@ -225,6 +225,7 @@ def step_foot(
     primary_busy: rx.Var[bool] | None = None,
     reason: str | rx.Var | None = None,
     in_drawer: bool = False,
+    class_name: str = "",
 ) -> rx.Component:
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
@@ -244,7 +245,10 @@ def step_foot(
     happening («Creando tu publicación…») — shows the kit's ring
     (`loading_spinner("sm")`) before it and cannot be pressed again; «Atrás» hides
     meanwhile, and the button keeps its accent (it is working, not invalid). Radix's own
-    ``loading`` (``primary_loading``) hides the text, so it is for short waits only."""
+    ``loading`` (``primary_loading``) hides the text, so it is for short waits only.
+
+    ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
+    margin on both sides of the main button."""
     back_button = rx.button(
         BACK_LABEL,
         variant="soft",
@@ -312,7 +316,9 @@ def step_foot(
         cells.append(primary)
     island = rx.box(
         *cells,
-        class_name="q-step-foot q-step-foot--drawer" if in_drawer else "q-step-foot",
+        class_name=" ".join(
+            ["q-step-foot", *(["q-step-foot--drawer"] if in_drawer else []), *class_name.split()]
+        ),
         width="100%",
     )
     if in_drawer:
