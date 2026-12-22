@@ -1,4 +1,5 @@
-"""The card «¿Cómo se vería tu marca?» of Tu marca (m-25042557), while the brand has no style."""
+"""The ways in to «¿Cómo se vería tu marca?» (m-25042557) while the brand has no style: the card
+of Tu marca and the notice in «Crear»."""
 
 from __future__ import annotations
 
@@ -6,10 +7,11 @@ import reflex as rx
 
 from . import brand_style_choice_vm as vm
 from .brand_style_choice_state import StyleChoiceState as S
-from .ui import button_link, card
+from .ui import button_link, callout, card
 from .ui import tokens as T
 
 CARD_ID = "opciones-estilo"
+NOTICE_ID = "aviso-estilo"
 #: Reached by scrolling, its title stays clear of the pinned header, on a phone too.
 _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
@@ -55,6 +57,40 @@ def style_choice_card(icon: rx.Component, *, logo_known: rx.Var[bool]) -> rx.Com
                 ),
                 id=CARD_ID,
                 scroll_margin_top=_UNDER_HEADER,
+            ),
+        ),
+    )
+
+
+def style_choice_notice(*, shown: rx.Var[bool], asks_logo: rx.Var[bool]) -> rx.Component:
+    """The notice in «Crear»: never in the way, and nothing with the switch off or once the brand
+    has a style. `shown`: whether what is being created takes the brand's style, which is also
+    when it is read. `asks_logo`: another notice of the page already asks for the logo."""
+    return rx.cond(
+        shown,
+        rx.fragment(
+            rx.box(display="none", on_mount=S.load_card),
+            rx.cond(
+                (S.create_text != "") & ~((S.kind == vm.NO_LOGO) & asks_logo),
+                rx.flex(
+                    callout(S.create_text, "info", icon="palette"),
+                    rx.cond(
+                        S.create_button != "",
+                        button_link(
+                            S.create_button,
+                            href=S.create_href,
+                            variant="soft",
+                            size="3",
+                            min_height=T.TAP,
+                            flex_shrink="0",
+                        ),
+                    ),
+                    id=NOTICE_ID,
+                    direction={"initial": "column", "sm": "row"},
+                    align=rx.breakpoints(initial="stretch", sm="center"),
+                    gap="0.75rem",
+                    width="100%",
+                ),
             ),
         ),
     )

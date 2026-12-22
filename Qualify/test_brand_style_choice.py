@@ -210,6 +210,7 @@ class _World:
         self.query: dict[str, str] = {}
         self.needs = vm.Needs()
         self.asked_about: list[str] = []
+        self.kept_photo = ""
         self.auth = AuthState()
         self.auth.session_tenant_id = str(_TENANT)
         self.auth._auth_user_id = _LOGIN
@@ -240,8 +241,9 @@ class _World:
         self.asked_about.append(first)
         return self.needs
 
-    def load_screen(self, tenant_id: UUID, *, card: bool = False) -> vm.Screen:
+    def load_screen(self, tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
         assert tenant_id == _TENANT
+        self.kept_photo = first
         self.reads += 1
         if self.unreadable:
             raise RuntimeError("database")
@@ -893,6 +895,105 @@ async def test_an_extra_round_that_fails_does_not_announce_options(world: _World
     world.options = _options((*_proposals(3), *earlier))
     await world.run("tick")
     assert world.state.announced == vm.READY_ANNOUNCED
+
+
+# --- the ways in, from Crear and from any other page -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("options", "missing", "text", "button"),
+    [
+        (_options(), ("logo", "photo"), vm.LOGO_TEXT, "Subir logo"),
+        (_options(), ("photo",), vm.CARDS[vm.NO_PHOTO][0], "Elegir foto"),
+        (_options(), (), vm.CARDS[vm.START][0], "Ver"),
+        (
+            _options(preparing=_round("running")),
+            (),
+            "Estamos preparando opciones para tu marca. Puedes seguir creando.",
+            "",
+        ),
+        (
+            _options(_proposals(), preparing=_round("running")),
+            (),
+            "Elige cómo se verá tu marca antes de crear.",
+            "Elegir mi estilo",
+        ),
+        (_options(failed=_round("failed", reason=rounds.PROBLEM_OTHER)), (), "", ""),
+        (_options(failed=_round("failed", reason=rounds.PROBLEM_PHOTO)), (), "", ""),
+        (_options(failed=_round("failed", reason=rounds.PROBLEM_CAP)), (), "", ""),
+    ],
+)
+async def test_the_notice_of_crear(
+    monkeypatch: pytest.MonkeyPatch,
+    options: rounds.StyleOptions,
+    missing: tuple[str, ...],
+    text: str,
+    button: str,
+) -> None:
+    world = _World(monkeypatch, options)
+    world.missing = missing
+    await world.run("load_card")
+    state = world.state
+    assert (state.create_text, state.create_button) == (text, button)
+    assert "create" in state.create_href and ("seccion" in state.create_href) == ("logo" in missing)
+    for own in (False, True):  # one of the options, and the brand's own (Bianki's)
+        world.active, world.own = str(uuid4()), own
+        await world.run("load_card")
+        assert state.create_text == "" and state.card_text == ""
+
+
+async def test_the_notice_of_crear_is_nothing_with_the_switch_off(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    await world.run("load_card")
+    await world.run("watch_round")
+    assert world.reads == 0 and world.state.create_text == ""
+
+
+async def test_away_from_the_page_the_owner_is_told_when_they_are_ready(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0)
+    world.options = _options(preparing=_round("running"))
+    started = await world.run("load_card")
+    assert "watch_round" in str(started) and world.state.create_button == ""
+    reads = world.reads
+
+    def finish() -> None:
+        if world.reads == reads + 3:
+            world.options = _options(_proposals())
+
+    world.on_read = finish
+    said = await world.run("watch_round")
+    assert vm.READY_ANNOUNCED in str(said) and world.state.announced == ""
+    assert world.state.create_text == vm.CREATE_NOTICES[vm.OPTIONS][0]
+    assert await world.run("watch_round") == []  # once
+
+
+async def test_on_its_own_page_there_is_no_second_reading_nor_a_toast(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0.01)
+    monkeypatch.setattr(StyleChoiceState, "_on_page", lambda _self: True)
+    world.options = _options(preparing=_round("running"))
+    await world.run("load")
+    watching = asyncio.create_task(world.run("watch_round"))
+    await asyncio.sleep(0.05)
+    assert world.reads == 1
+    world.options = _options(_proposals())
+    await world.run("tick")
+    assert await watching == [] and world.state.announced == vm.READY_ANNOUNCED
+
+
+async def test_a_round_that_fails_away_from_the_page_says_nothing(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0)
+    world.options = _options(preparing=_round("running"))
+    await world.run("load_card")
+    world.options = _options(failed=_round("failed", reason=rounds.PROBLEM_OTHER))
+    assert await world.run("watch_round") == []
 
 
 # --- how it is drawn -------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import io
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -18,10 +19,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
+from qualify_api.catalog.business_media import BusinessMediaService
+from qualify_api.catalog.business_media_models import BusinessMedia
 from qualify_api.catalog.service import CatalogService, UnknownProduct
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative import brand_style_samples as samples
+from qualify_api.creative.brand_style_load import MEDIA_TITLE
 from qualify_api.creative.product_cutouts import ProductCutoutService
 from qualify_api.creative.worker.store import PostgresQueueStore
 from qualify_shared.db.session import tenant_session
@@ -32,7 +36,7 @@ from packages.api.tests import test_brand_style_rounds_db as rounds_db
 
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
-from . import brand_style_provider, catalog_provider
+from . import brand_style_provider, catalog_gallery_provider, catalog_provider
 
 pytestmark = pytest.mark.db
 
@@ -351,6 +355,84 @@ def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
     assert product in {p.id for p in needs.products} and not needs.whatsapp
 
 
+def _business_photo(tenant: UUID, brand: UUID, **row: Any) -> str:
+    media_id = uuid4()
+    base = {
+        "media_type": "image",
+        "object_key": f"gallery/{tenant}/{media_id}/photo.jpg",
+        "content_type": "image/jpeg",
+        "width": 1080,
+        "height": 1350,
+        "bytes": 1000,
+        "position": 0,
+        "pipeline_version": "test",
+    }
+    with tenant_session(tenant) as session:
+        session.add(BusinessMedia(id=media_id, tenant_id=tenant, brand_id=brand, **{**base, **row}))
+    return str(media_id)
+
+
+def test_the_gallery_offers_only_this_business_s_own_photos_a_round_can_use(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    media = BusinessMediaService(gate=SimpleNamespace(), staging_root=Path("/nowhere"))
+    monkeypatch.setattr(catalog_gallery_provider, "_service", lambda: media)
+    files = SimpleNamespace(write=None, delete=None)
+    monkeypatch.setattr(catalog_provider, "_service", lambda: CatalogService(store=files))
+    bad, good = samples.read_material(TENANT, brand).photos[:2]
+    own = _business_photo(TENANT, brand)
+    unmeasured = _business_photo(TENANT, brand, width=None, height=None)
+    refused = [
+        _business_photo(TENANT, brand, height=400),
+        _business_photo(TENANT, brand, title=MEDIA_TITLE),  # of a style, not of the shop
+        _business_photo(TENANT, brand, deleted_at=datetime.now(UTC)),
+        _business_photo(rounds_db.OTHER, rounds_db._brand(rounds_db.OTHER)),
+    ]
+    provider.ask_round(TENANT, seen="", auth_user_id="", photo=(bad.media_id, ""))
+    seen = provider.load_screen(TENANT).seen
+    rounds_db.REPO.settle(
+        TENANT, UUID(seen), status="failed", reason=rounds.PHOTO_TOO_SMALL, at=datetime.now(UTC)
+    )
+    found = provider.gallery(TENANT)
+    assert found.tokens == {f"p:{good.media_id}", f"n:{own}", f"n:{unmeasured}"}
+    assert all(one.spoken for one in (*found.business, *found.products[0].choices))
+    assert provider.read_needs(TENANT).gallery
+    monkeypatch.setattr(provider, "upload_path", _file_of())
+    assert own in provider.gallery_photo(TENANT, own).decode()
+    for one in refused:
+        with pytest.raises(LookupError):
+            provider.gallery_photo(TENANT, one)
+    # and more options never start again with the photo that failed
+    with pytest.raises(rounds.MissingMinimum):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="")
+    assert _count("brand_style_rounds", brand) == 1
+
+
+def _file_of() -> Any:
+    @contextmanager
+    def opened(tenant_id: UUID, key: str) -> Iterator[Any]:
+        assert tenant_id == TENANT
+        yield SimpleNamespace(read_bytes=key.encode)
+
+    return opened
+
+
+def test_inicio_counts_the_options_until_one_is_chosen(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert provider.options_ready(TENANT) == 0
+    first = _round(brand)
+    assert provider.options_ready(TENANT) == len(first.accepted) == 4
+    provider.set_favorite(TENANT, first.accepted[1].version_id, favorite=True, auth_user_id="")
+    _round(brand)
+    assert provider.options_ready(TENANT) == 5  # what the page shows
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    assert provider.options_ready(TENANT) == 0
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    _choose(str(first.accepted[1].version_id))
+    assert provider.options_ready(TENANT) == 0
+
+
 def test_another_business_never_uses_a_photo_or_a_product_of_this_one(
     brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -409,6 +491,7 @@ def test_a_brand_with_its_own_style_never_gets_a_round(
 
     monkeypatch.setattr(rounds.BrandStyleRounds, "options", never)
     assert provider.load_screen(TENANT).kind == vm.OWN
+    assert provider.options_ready(TENANT) == 0
     with pytest.raises(provider.StyleChanged):
         provider.ask_round(TENANT, seen="", auth_user_id="")
     assert _count("brand_style_rounds", brand) == 0

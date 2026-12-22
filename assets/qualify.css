@@ -1015,6 +1015,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 .q-step-later { grid-area: later; }
+/* What a step leaves for the end on a very low phone (360 × 640), where the rest would not
+   fit above the foot. */
+@media (max-width: 640px) and (max-height: 660px) {
+  .q-low-screen-last { order: 1; }
+}
 /* `step_foot(phone_later=…)`: one action of the step, in the body on a desktop and in the
    place of «Seguir después» on a phone (m-25042557). */
 .rt-Button.q-step-phone { display: none; }

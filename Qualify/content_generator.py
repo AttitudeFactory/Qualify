@@ -35,6 +35,7 @@ from . import (
 )
 from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
+from .brand_style_choice_ui import style_choice_notice
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
@@ -67,6 +68,7 @@ from .creative_vm import (
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
+    STYLED_CATEGORIES,
     VIDEO_TYPE_OPTIONS,
     WAITING_VENDOR_TEXT,
 )
@@ -7651,6 +7653,19 @@ def _parts_hold() -> rx.Var:
     )
 
 
+def _takes_brand_style() -> rx.Var[bool]:
+    """The first screen of an image (one, a carousel, a template or variations): where the brand's
+    style may still be chosen (m-25042557). Never over a script, a video, the ideas or a result."""
+    first = (
+        CreativeState.create_uses_step_frame
+        & rx.Var.create(list(STYLED_CATEGORIES)).contains(CreativeState.gen_category)
+        & (CreativeState.generator_view != "result")
+        & CreativeState.gen_is_first_view
+    )
+    variations = (CreativeState.gen_mode == "variations") & ~VariationsState.has_set
+    return (first | variations) & ~CreativeState.gen_generating
+
+
 def _workspace(readiness: rx.Var) -> rx.Component:
     """The centre of /create: what was chosen, the brand's warnings, and then the
     discovery, the piece once generated, or the chosen option's views."""
@@ -7675,6 +7690,10 @@ def _workspace(readiness: rx.Var) -> rx.Component:
     return rx.vstack(
         rx.cond(~CreativeState.create_uses_step_frame, _kind_header()),
         _create_error(),
+        style_choice_notice(
+            shown=_takes_brand_style(),
+            asks_logo=rx.cond(readiness, ~readiness.can_generate, False),
+        ),
         # The BrandReadiness gate is lifted for now (§ request 2026-09-30):
         # the warning stays, but it never blocks Generar. Both notices are about creating
         # a piece: the reels ideas (R7, UX review 6) do not show them — on a phone they

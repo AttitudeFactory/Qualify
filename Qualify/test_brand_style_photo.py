@@ -23,6 +23,7 @@ from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
 from . import brand_style_photo_state as photo_module
 from .brand_style_choice_page import style_choice_index
+from .catalog_choose_vm import ChoiceVM, ProductChoicesVM
 from .test_brand_style_choice import _TENANT, _options, _proposals, _round, _wired, _World
 
 _PHOTO = vm.CatalogPhoto(str(uuid4()), "Shawarma mixto", url="/v/photo")
@@ -493,14 +494,27 @@ async def test_after_a_round_failed_for_its_photo_another_is_asked_for(world: _P
     assert world.step == vm.STEP_PICK and world.state.photo_note
 
 
-async def test_a_failed_photo_that_changed_is_not_the_one_shown(world: _Photos) -> None:
+async def test_more_options_after_a_photo_failed_ask_for_another_photo(world: _Photos) -> None:
+    """Without the question about the rounds, and never a round with the photo that failed."""
     world.options = _options(_proposals(), failed=_round("failed", reason=rounds.PROBLEM_PHOTO))
     await world.run("load")
+    assert str(world.do("open_ask")) == str(photo_module._page_state().ask_photo)
+    assert not world.state.ask_open and world.asked == []
+
+
+async def test_a_refusal_for_a_photo_that_failed_goes_to_the_photo_step(world: _Photos) -> None:
+    """The last round failed for something else, but the only photos there are failed before."""
+    world.options = _options(_proposals(), failed=_round("failed", reason=rounds.PROBLEM_OTHER))
+    await world.run("load")
     world.do("open_ask")
-    world.failure = rounds.PhotoChanged(_PHOTO.media_id)
-    await world.ask()
-    assert world.step == vm.STEP_PICK
-    assert world.state.photo_error == "" and world.state.photo_note  # what was wrong with it
+    world.failure = rounds.MissingMinimum(("photo",), choose_photo=True)
+    world.needs = vm.Needs(photo=_PHOTO)
+    events = await world.ask()
+    assert world.step == vm.STEP_PICK and not world.state.preparing
+    assert world.state.photo_note == vm.PHOTO_MISSING and "'paso', '1'" in str(events)
+    world.do("step_addressed", "this load")
+    world.do("follow_history", _VISIT)  # «atrás»: the options
+    assert world.step == "" and world.state.kind == vm.OPTIONS
 
 
 async def test_with_options_the_photo_is_asked_for_over_them(world: _Photos) -> None:
@@ -594,6 +608,109 @@ async def test_a_photo_that_changed_once_saved_never_makes_the_product_twice(
 # --- the page --------------------------------------------------------------------------------
 
 
+# --- a photo of the Galería --------------------------------------------------------------------
+
+
+def _choice(origin: str) -> ChoiceVM:
+    return ChoiceVM(f"{origin}:{uuid4()}", "image", "k.jpg", "", "", "Foto", spoken="Foto")
+
+
+class _Gallery:
+    """The Galería of the business: one photo of a product and one of the business."""
+
+    def __init__(self, world: _Photos, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.product, self.own = _choice("p"), _choice("n")
+        self.file: Any = _file().file.getvalue()
+        world.needs = vm.Needs(gallery=True)
+        found = vm.GalleryPhotos([ProductChoicesVM(_PRODUCT.name, (self.product,))], [self.own])
+        monkeypatch.setattr(provider, "gallery", lambda tenant: found, raising=True)
+        monkeypatch.setattr(provider, "gallery_photo", self.read)
+
+    def read(self, tenant_id: UUID, media_id: str) -> bytes:
+        assert tenant_id == _TENANT and media_id == self.own.token[2:]
+        if isinstance(self.file, Exception):
+            raise self.file
+        return self.file
+
+
+@pytest.fixture
+def gallery(world: _Photos, monkeypatch: pytest.MonkeyPatch) -> _Gallery:
+    return _Gallery(world, monkeypatch)
+
+
+async def test_a_photo_of_the_business_is_looked_at_and_then_gets_its_product(
+    world: _Photos, gallery: _Gallery
+) -> None:
+    await world.run("load")
+    assert world.step == vm.STEP_PICK and world.state.has_gallery
+    await world.run("open_gallery")
+    assert world.state.gallery_open and world.state.gallery_business == [gallery.own]
+    await world.run("pick_from_gallery", gallery.own.token)
+    assert world.step == vm.STEP_PICKED and not world.state.gallery_open
+    assert world.asked == [] and world.saved == []  # nothing is confirmed by choosing it
+    world.do("use_photo")
+    assert world.step == vm.STEP_PICKED  # not before it was seen
+    world.do("photo_loaded", world.state.draft)
+    world.do("use_photo")
+    world.do("set_new_name", "Shawarma")
+    await world.prepare()
+    assert [one[0] for one in world.saved] == ["product", "photo", "shown"] and world.asked
+
+
+async def test_a_photo_of_a_product_is_confirmed_as_a_round_would_use_it(
+    world: _Photos, gallery: _Gallery
+) -> None:
+    await world.run("load")
+    await world.run("open_gallery")
+    chosen = replace(_CUT, media_id=gallery.product.token[2:])
+    world.needs = vm.Needs(photo=chosen, gallery=True)
+    await world.run("pick_from_gallery", gallery.product.token)
+    assert world.asked_about[-1] == chosen.media_id
+    assert world.step == vm.STEP_CHECK and world.state.photo == chosen
+    await world.confirm()
+    assert world.asked == []  # its two images were not seen yet
+    world.do("leave")
+    await world.run("load")  # coming back: the same photo
+    assert world.kept_photo == chosen.media_id and world.step == vm.STEP_CHECK
+    for address in (chosen.url, chosen.cut_url):
+        world.do("photo_loaded", address)
+    await world.confirm()
+    assert world.asked[-1][3] == (chosen.media_id, chosen.cut_id) and world.saved == []
+
+
+@pytest.mark.parametrize(
+    ("file", "said"),
+    [
+        (_file((500, 900)).file.getvalue(), vm.PHOTO_SMALL),
+        (b"not an image", vm.PHOTO_UNREADABLE),
+        (LookupError(), vm.GALLERY_PHOTO_GONE),
+        (OSError(), vm.GALLERY_PHOTO_FAILED),
+    ],
+)
+async def test_a_photo_of_the_gallery_passes_the_checks_of_an_uploaded_one(
+    world: _Photos, gallery: _Gallery, file: Any, said: str
+) -> None:
+    await world.run("load")
+    await world.run("open_gallery")
+    gallery.file = file
+    await world.run("pick_from_gallery", gallery.own.token)
+    assert world.state.gallery_open and world.state.gallery_error == said
+    assert world.step == vm.STEP_PICK and list(world.folder.iterdir()) == []
+    assert not world.state.busy and not world.state.gallery_busy
+
+
+async def test_only_what_the_gallery_showed_is_read(world: _Photos, gallery: _Gallery) -> None:
+    await world.run("load")
+    await world.run("pick_from_gallery", gallery.own.token)  # it was never opened
+    await world.run("open_gallery")
+    await world.run("pick_from_gallery", f"n:{uuid4()}")
+    assert world.step == vm.STEP_PICK and world.state.gallery_open
+    await world.run("open_gallery")
+    world.needs = vm.Needs(photo=_PHOTO, gallery=True)  # it left the catalogue meanwhile
+    await world.run("pick_from_gallery", gallery.product.token)
+    assert world.state.gallery_error == vm.GALLERY_PHOTO_GONE and world.step != vm.STEP_PICKED
+
+
 def test_the_steps_are_wired_and_say_what_the_owner_reads() -> None:
     component = style_choice_index()
     assert {
@@ -603,6 +720,8 @@ def test_the_steps_are_wired_and_say_what_the_owner_reads() -> None:
         ("on_click", "back_to_photo"),
         ("on_click", "prepare_with_product"),
         ("on_click", "ask_photo"),
+        ("on_click", "open_gallery"),
+        ("on_click", "pick_from_gallery"),
         ("on_load", "photo_loaded"),
         ("on_error", "photo_failed"),
         ("on_change", "set_product_choice"),

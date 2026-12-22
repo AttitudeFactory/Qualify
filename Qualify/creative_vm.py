@@ -1129,6 +1129,8 @@ CATEGORY_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # «Ad» (the template's video) left the panel on 2026-10-14
 )
+#: The categories that make an image, which is what the brand's style draws (m-25042557).
+STYLED_CATEGORIES: tuple[str, ...] = ("image", "carousel", "template")
 #: Within Avatar, its types — (key, title, blurb, icon): the two avatar kinds.
 VIDEO_TYPE_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     (
