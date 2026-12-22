@@ -469,6 +469,20 @@ def test_the_panel_says_the_time_follows_the_text_without_and_with_one() -> None
 
 
 @pytest.mark.usefixtures("avatars_on")
+def test_one_second_of_text_is_said_without_unos_and_two_keep_it() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _script(state, block, "Hola")
+    assert state.clip_avatar_chosen["fit"] == "Tu texto dura 1 s. El tiempo se ajusta solo."
+    _script(state, block, "x" * 30)
+    assert state.clip_avatar_chosen["fit"] == "Tu texto dura unos 2 s. El tiempo se ajusta solo."
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)  # by hand: 3 s
+    assert state.clip_avatar_chosen["used"] == "Llevas unos 2 s de 3 s."
+    _script(state, block, "Hola")
+    assert state.clip_avatar_chosen["used"] == "Llevas 1 s de 3 s."
+
+
+@pytest.mark.usefixtures("avatars_on")
 def test_the_panel_says_the_owner_chose_the_time() -> None:
     state = _state()
     block = _add_avatar(state)
