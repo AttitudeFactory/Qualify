@@ -76,6 +76,16 @@ def _sampled(data: bytes, size: int, mode: str) -> Image.Image | None:
         return None
 
 
+def shortest_side(data: bytes) -> int:
+    """The shorter side in pixels, read from the header alone; 0 when `data` is not an
+    image Pillow can read."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            return min(image.size)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return 0
+
+
 def _pixels(rgba: Image.Image) -> zip:
     """RGBA tuples straight from the raw bytes — `Image.getdata` is deprecated in
     Pillow 12 and gone in 14, and this works on every version."""

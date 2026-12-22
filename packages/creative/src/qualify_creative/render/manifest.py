@@ -26,6 +26,12 @@ class PortType(StrEnum):
     #: `layer_still` (m-25017285): the LayerSpec of ADR 49, checked by the service against
     #: the manifest's `layer_catalog` for the format of each requested port.
     LAYER_SPEC = "layer_spec"
+    #: `brand_still` (m-25042547, ADR 52): the brand style (schema ``ported_v0``), the id of one
+    #: of its recipes and the owner's slot data; the service validates the style against the
+    #: exported JSON schema (``qualify_creative.brand_system.schema``).
+    BRAND_VISUAL_SYSTEM = "brand_visual_system"
+    RECIPE_ID = "recipe_id"
+    SLOT_DATA = "slot_data"
 
 
 class OutputKind(StrEnum):
@@ -164,6 +170,10 @@ class TemplateManifest(BaseModel):
     #: `layer_still`'s catalog — its own `overlay_revision`, the title lines and scrim heights
     #: a video text may take, the centre of «middle». See `qualify_creative.render.video_text`.
     video_text: dict[str, Any] | None = None
+    #: `brand_still` (m-25042547): its ``engine_revision`` (part of the compose job id), the
+    #: schema / font list / font bundle files it validates and draws with, and the render gate's
+    #: ``min_text_scale``. See `qualify_creative.render.brand_still`.
+    brand_still: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> TemplateManifest:

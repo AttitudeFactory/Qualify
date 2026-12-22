@@ -174,6 +174,7 @@ def test_only_the_brand_kit_reads_the_draft_tenant() -> None:
         "auth_pages.py",
         "brand_documents.py",
         "brand_finish.py",
+        "brand_logo_card.py",  # m-25195038: «Tu logo» on «Tu marca»
         "brand_minimal.py",  # m-24848529: «Tu marca» in five steps
         "creative_state.py",
         "creative_wizard_pages.py",

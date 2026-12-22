@@ -1,0 +1,852 @@
+{
+  "$defs": {
+    "BackgroundChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "enum": [
+            "solid",
+            "gradient",
+            "rays",
+            "rays_rings",
+            "rings",
+            "dots",
+            "stripes",
+            "grid",
+            "waves",
+            "blobs",
+            "confetti",
+            "pattern"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "color": {
+          "default": "pop",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 0.25,
+          "maximum": 0.6,
+          "minimum": 0.05,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "scale": {
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5,
+          "title": "Scale",
+          "type": "number"
+        },
+        "angle_deg": {
+          "default": 0.0,
+          "maximum": 45,
+          "minimum": -45,
+          "title": "Angle Deg",
+          "type": "number"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "pattern": "^asset://[A-Za-z0-9][A-Za-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "pattern only: the brand's pattern; without it, dots.",
+          "title": "Image"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "BackgroundChoice",
+      "type": "object"
+    },
+    "Card": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "default": "chip",
+          "enum": [
+            "card",
+            "chip",
+            "outline",
+            "plain"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "fill": {
+          "default": "surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Fill",
+          "type": "string"
+        },
+        "ink": {
+          "default": "on_surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ink",
+          "type": "string"
+        }
+      },
+      "title": "Card",
+      "type": "object"
+    },
+    "Colors": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Background",
+          "type": "string"
+        },
+        "background_alt": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Background Alt",
+          "type": "string"
+        },
+        "surface": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Surface",
+          "type": "string"
+        },
+        "on_surface": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "On Surface",
+          "type": "string"
+        },
+        "ink": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Ink",
+          "type": "string"
+        },
+        "accent": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Accent",
+          "type": "string"
+        },
+        "on_accent": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "On Accent",
+          "type": "string"
+        },
+        "shadow": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Shadow",
+          "type": "string"
+        },
+        "pop": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Pop",
+          "type": "string"
+        }
+      },
+      "required": [
+        "background",
+        "background_alt",
+        "surface",
+        "on_surface",
+        "ink",
+        "accent",
+        "on_accent",
+        "shadow",
+        "pop"
+      ],
+      "title": "Colors",
+      "type": "object"
+    },
+    "Components": {
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "$ref": "#/$defs/Tag"
+        },
+        "headline": {
+          "$ref": "#/$defs/Headline"
+        },
+        "price": {
+          "$ref": "#/$defs/Price"
+        },
+        "stamp": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "ticker": {
+          "$ref": "#/$defs/Ticker"
+        },
+        "product_frame": {
+          "$ref": "#/$defs/ProductFrame"
+        },
+        "info_card": {
+          "$ref": "#/$defs/Card"
+        },
+        "logo": {
+          "$ref": "#/$defs/Logo"
+        },
+        "sparkle": {
+          "$ref": "#/$defs/Sparkle"
+        }
+      },
+      "required": [
+        "tag",
+        "headline",
+        "price",
+        "stamp",
+        "ticker",
+        "product_frame"
+      ],
+      "title": "Components",
+      "type": "object"
+    },
+    "Face": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "weight": {
+          "maximum": 900,
+          "minimum": 100,
+          "title": "Weight",
+          "type": "integer"
+        },
+        "letter_spacing_em": {
+          "default": 0.0,
+          "maximum": 0.2,
+          "minimum": -0.08,
+          "title": "Letter Spacing Em",
+          "type": "number"
+        },
+        "uppercase": {
+          "default": false,
+          "title": "Uppercase",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "family",
+        "weight"
+      ],
+      "title": "Face",
+      "type": "object"
+    },
+    "Headline": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "enum": [
+            "two_tone_stacked",
+            "single_color",
+            "outline_second",
+            "highlight_second"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "split": {
+          "default": "first_word",
+          "enum": [
+            "first_word",
+            "last_word",
+            "none"
+          ],
+          "title": "Split",
+          "type": "string"
+        },
+        "first_color": {
+          "default": "ink",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "First Color",
+          "type": "string"
+        },
+        "second_color": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Second Color",
+          "type": "string"
+        },
+        "shadow": {
+          "default": true,
+          "title": "Shadow",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "Headline",
+      "type": "object"
+    },
+    "Logo": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "default": "plain",
+          "enum": [
+            "plain",
+            "on_badge"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "badge": {
+          "default": "surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Badge",
+          "type": "string"
+        }
+      },
+      "title": "Logo",
+      "type": "object"
+    },
+    "Price": {
+      "additionalProperties": false,
+      "description": "How the catalog's price looks: the style's own component, or ``plain`` (a text line).\n\nThere is no field for the value: it only ever arrives through the recipe's price slot.",
+      "properties": {
+        "variant": {
+          "enum": [
+            "flag",
+            "badge",
+            "circle",
+            "ticket",
+            "plain"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "fill": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Fill",
+          "type": "string"
+        },
+        "ink": {
+          "default": "on_accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ink",
+          "type": "string"
+        },
+        "show_code": {
+          "default": true,
+          "title": "Show Code",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "Price",
+      "type": "object"
+    },
+    "ProductFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "enum": [
+            "cutout_glow",
+            "cutout_sun",
+            "disc",
+            "arch",
+            "rounded",
+            "blob"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "ring": {
+          "default": "surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ring",
+          "type": "string"
+        },
+        "glow": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Glow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "ProductFrame",
+      "type": "object"
+    },
+    "Shapes": {
+      "additionalProperties": false,
+      "properties": {
+        "radius_px": {
+          "default": 24,
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Radius Px",
+          "type": "integer"
+        },
+        "tilt_deg": {
+          "default": -2.0,
+          "maximum": 6,
+          "minimum": -6,
+          "title": "Tilt Deg",
+          "type": "number"
+        },
+        "shadow": {
+          "default": "hard",
+          "enum": [
+            "hard",
+            "soft",
+            "none"
+          ],
+          "title": "Shadow",
+          "type": "string"
+        },
+        "shadow_offset_px": {
+          "default": 8,
+          "maximum": 16,
+          "minimum": 0,
+          "title": "Shadow Offset Px",
+          "type": "integer"
+        }
+      },
+      "title": "Shapes",
+      "type": "object"
+    },
+    "Sparkle": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Color",
+          "type": "string"
+        }
+      },
+      "title": "Sparkle",
+      "type": "object"
+    },
+    "Stamp": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "enum": [
+            "circle_ring",
+            "starburst",
+            "scallop",
+            "none"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "fill": {
+          "default": "surface",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Fill",
+          "type": "string"
+        },
+        "ink": {
+          "default": "background",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ink",
+          "type": "string"
+        },
+        "ring": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ring",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "Stamp",
+      "type": "object"
+    },
+    "Tag": {
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "enum": [
+            "tilted_block",
+            "pill",
+            "outline",
+            "underline",
+            "plain"
+          ],
+          "title": "Variant",
+          "type": "string"
+        },
+        "fill": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Fill",
+          "type": "string"
+        },
+        "ink": {
+          "default": "on_accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ink",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "Tag",
+      "type": "object"
+    },
+    "Ticker": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "fill": {
+          "default": "accent",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Fill",
+          "type": "string"
+        },
+        "ink": {
+          "default": "background",
+          "enum": [
+            "background",
+            "background_alt",
+            "surface",
+            "on_surface",
+            "ink",
+            "accent",
+            "on_accent",
+            "shadow",
+            "pop"
+          ],
+          "title": "Ink",
+          "type": "string"
+        }
+      },
+      "title": "Ticker",
+      "type": "object"
+    },
+    "Tone": {
+      "additionalProperties": false,
+      "properties": {
+        "voice": {
+          "maxLength": 160,
+          "minLength": 10,
+          "title": "Voice",
+          "type": "string"
+        },
+        "tags": {
+          "additionalProperties": {
+            "maxLength": 26,
+            "minLength": 2,
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "product_hero",
+              "product_alt",
+              "hours",
+              "story"
+            ]
+          },
+          "title": "Tags",
+          "type": "object"
+        },
+        "ticker": {
+          "items": {
+            "maxLength": 28,
+            "minLength": 2,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Ticker",
+          "type": "array"
+        }
+      },
+      "required": [
+        "voice",
+        "tags"
+      ],
+      "title": "Tone",
+      "type": "object"
+    },
+    "Typography": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "$ref": "#/$defs/Face"
+        },
+        "body": {
+          "$ref": "#/$defs/Face"
+        },
+        "label": {
+          "$ref": "#/$defs/Face"
+        }
+      },
+      "required": [
+        "display",
+        "body",
+        "label"
+      ],
+      "title": "Typography",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9-]{2,50}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 32,
+      "minLength": 3,
+      "title": "Name",
+      "type": "string"
+    },
+    "style_family": {
+      "maxLength": 60,
+      "minLength": 3,
+      "title": "Style Family",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 400,
+      "minLength": 20,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "colors": {
+      "$ref": "#/$defs/Colors"
+    },
+    "typography": {
+      "$ref": "#/$defs/Typography"
+    },
+    "background": {
+      "$ref": "#/$defs/BackgroundChoice"
+    },
+    "shapes": {
+      "$ref": "#/$defs/Shapes"
+    },
+    "components": {
+      "$ref": "#/$defs/Components"
+    },
+    "tone": {
+      "$ref": "#/$defs/Tone"
+    },
+    "recipes": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "product_hero",
+          "product_alt",
+          "hours",
+          "story"
+        ]
+      },
+      "title": "Recipes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "style_family",
+    "rationale",
+    "colors",
+    "typography",
+    "background",
+    "components",
+    "tone",
+    "recipes"
+  ],
+  "title": "ProposalV1",
+  "type": "object"
+}

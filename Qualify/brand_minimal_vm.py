@@ -40,7 +40,7 @@ STEPS: tuple[tuple[str, str, str], ...] = (
     (
         STEP_SOCIALS,
         "Tus redes",
-        "Escribe tu usuario de Instagram o TikTok y tomamos de ahí tu logo, tus colores "
+        "Escribe tu usuario de Instagram o TikTok y te proponemos tu logo, tus colores "
         "y a qué te dedicas.",
     ),
     (
@@ -157,6 +157,7 @@ class KitFacts:
     positioning: str = ""
     audience: str = ""
     has_logo_answer: bool = False  # files, a brief, or the profile picture as logo
+    logo_confirmed: bool = False  # a logo file, or the picture the owner said is theirs
     palette: str = ""
     example: str = ""
 
@@ -297,11 +298,10 @@ def brand_left_label(missing: list[str]) -> str:
 
 
 def logo_answered(has_logo: str, *, has_files: bool, brief: str, from_profile: str) -> bool:
-    """Tu logo is answered: the profile picture as logo, an upload on «Sí», or the first
-    brief question on «Todavía no» — the page's own gate (`_can_continue`), in Python."""
-    if has_logo == from_profile:
-        return True
-    if has_logo == "si":
+    """Tu logo is answered: an upload on «Sí» or the profile picture confirmed as logo
+    (both a file), or the first brief question on «Todavía no» — the page's own gate
+    (`_can_continue`), in Python. The profile card alone answers nothing (m-25195038)."""
+    if has_logo in (from_profile, "si"):
         return has_files
     if has_logo == "no":
         return bool(brief.strip())
@@ -408,6 +408,8 @@ def facts_from_saved(
         positioning=positioning,
         audience=audience,
         has_logo_answer=has_logo_answer,
+        logo_confirmed=any(kind in ("logo", "logo_version") for kind in file_kinds)
+        or bool(progress.get("logo_from_profile")),
         palette=palette,
         example=first_example(do_examples),
     )
@@ -430,13 +432,13 @@ PREPARING_SKIP = "Empezar sin esperar"
 SLOW_HINT = "Esto está tardando más de lo normal."
 SLOW_RELOAD = "Volver a cargar"
 
-_NETWORK_LABELS = {"instagram": "Instagram", "tiktok": "TikTok"}
+NETWORK_LABELS = {"instagram": "Instagram", "tiktok": "TikTok"}
 
 
 def preparing_text(network: str) -> str:
     """What is happening, in the owner's words: the account is being read to propose
     the rubro, the colours and the logo — and that a slow answer is retried alone."""
-    label = _NETWORK_LABELS.get(network.strip().lower(), "")
+    label = NETWORK_LABELS.get(network.strip().lower(), "")
     account = f"tu cuenta de {label}" if label else "tu cuenta"
     return (
         f"Estamos leyendo {account} para proponerte tu rubro, tus colores y tu logo. "
