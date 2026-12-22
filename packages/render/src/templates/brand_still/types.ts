@@ -137,6 +137,7 @@ export type BrandVisualSystem = {
     min_text_px?: number;
     logo_backing?: boolean;
     contain_cutout?: boolean;
+    whole_photo?: boolean;
     contain_logo?: boolean;
     balance_title?: boolean;
     flat_dark_text?: boolean;

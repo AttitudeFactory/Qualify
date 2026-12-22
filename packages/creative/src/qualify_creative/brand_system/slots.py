@@ -143,6 +143,35 @@ RIBBON_PHRASE_MAX = 28
 MAX_LIST_ITEMS = 12
 
 
+#: What each text is for, in the words the writer reads. In an idea there is no product, price nor
+#: other datum to lean on, so every slot asks for something the others do not say: the same fact
+#: told three times, and a title that promises what is not there, were both refused in the first
+#: paid round (m-25382506).
+SLOT_ABOUT = {
+    "idea.kicker": "de qué trata, en una a tres palabras («Consejo», «En tu casa»); ni el título "
+    "ni una parte de él",
+    "idea.title": "la idea completa en una frase. No anuncies una lista, una cantidad, un secreto "
+    "ni una respuesta que el texto no da: titula con el asunto",
+    "idea.text": "lo que el título no dice: la razón, el cómo o un ejemplo. Nunca el título con "
+    "otras palabras",
+    "idea.note": "lo que la persona puede hacer ahora, como contarte algo o guardar la "
+    "publicación; no repite el título, el texto ni la cinta",
+    "product.kicker": "algo cierto solo de este producto, como su uso o su momento. Nada que "
+    "sirva para cualquiera, como «Para ti»: si no hay, vacía",
+}
+#: What a recipe of ``Library.companions`` is for, in the same words.
+RECIPE_ABOUT = {
+    "product_square": "un producto solo, en una imagen cuadrada",
+    "product_story": "historia vertical de un producto",
+    **dict.fromkeys(("idea", "idea_square"), "una idea o un consejo sin producto ni foto"),
+    **dict.fromkeys(
+        ("idea_photo", "idea_photo_square"), "una idea o un consejo sin producto, con su foto"
+    ),
+}
+#: The recipes that tell an idea: no product nor price is drawn on them.
+IDEA_RECIPES = frozenset(name for name in RECIPE_ABOUT if name.startswith("idea"))
+
+
 @dataclass(frozen=True)
 class Slot:
     path: str
@@ -152,6 +181,11 @@ class Slot:
     #: characters it should have, and at most (a headline: per line; a ribbon: per phrase)
     ideal: int = 0
     maximum: int = 0
+
+    @property
+    def about(self) -> str:
+        """What to write in it; empty when its kind says it all."""
+        return SLOT_ABOUT.get(self.path, "")
 
 
 @dataclass(frozen=True)
@@ -163,6 +197,11 @@ class RecipeSlots:
     unknown: tuple[str, ...]
     #: words the style draws by itself on this recipe
     fixed_texts: tuple[str, ...]
+
+    @property
+    def about(self) -> str:
+        """What the recipe is for; empty for the ones that are not in ``RECIPE_ABOUT``."""
+        return RECIPE_ABOUT.get(self.recipe, "")
 
     def of(self, *kinds: SlotKind) -> tuple[Slot, ...]:
         return tuple(s for s in self.slots if s.kind in kinds)
@@ -227,7 +266,7 @@ def _limits(system: BrandVisualSystem, item: StackItem, block: Block, fmt: str) 
     height = block.box[3] * CANVAS_HEIGHT[fmt]
     size, faces = _size(item), system.typography
     if item.type in ("body", "note"):
-        most = _paragraph(system, item, block, width, height)
+        most = min(_paragraph(system, item, block, width, height), item.max_chars or _MAX_BODY)
         return most * 2 // 3, most
     face = faces.label if item.type == "tag" else faces.display
     if item.type == "tag":

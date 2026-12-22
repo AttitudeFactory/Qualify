@@ -9,6 +9,12 @@ came out wrong when real proposals were drawn: no title or label on the logo or 
 photo of ``story.full_photo`` in sight, stories inside the safe zone, no text under 30 px. It also
 carries the drawing rules (``legibility``) and the limits of the render gate (``layout``).
 
+v3 (m-25382506) keeps the nine ids too. A photo that is not a cut-out is drawn whole
+(``whole_photo``), the label of a product is written for it instead of being the same on every
+piece, and the layouts bring ``companions``: the formats and topics v2 did not draw (a product in
+1:1 and in a story with its price, an idea with no product in 4:5 and 1:1). Nobody chooses those:
+they follow the layouts a proposal already chose.
+
 A published file is never rewritten: a change is a new version.
 
     PYTHONPATH=packages/creative/src python -m qualify_creative.brand_system.build_library
@@ -36,9 +42,12 @@ def _veil(*stops: tuple[str, float, int]) -> list[dict]:
     return [{"color": color, "alpha": alpha, "at": at} for color, alpha, at in stops]
 
 
+_PHOTOS = ("product", "story.photo", "idea.photo")
+
+
 def _requires(blocks: list[dict]) -> list[str]:
     """Hard requirements only (a photo must exist); missing text is just skipped."""
-    return sorted({b["slot"] for b in blocks if b.get("slot") in ("product", "story.photo")})
+    return sorted({b["slot"] for b in blocks if b.get("slot") in _PHOTOS})
 
 
 def _variant(variant_id: str, fmt: str, blocks: list[dict]) -> dict:
@@ -50,6 +59,12 @@ def _variant(variant_id: str, fmt: str, blocks: list[dict]) -> dict:
         "requires": _requires(blocks),
         "recipe": {"format": fmt, "background": None, "blocks": blocks},
     }
+
+
+def _companion(companion_id: str, fmt: str, blocks: list[dict]) -> dict:
+    made = _variant(companion_id, fmt, blocks)
+    follows = "story" if companion_id.startswith("idea_photo") else "product_hero"
+    return {"id": made.pop("id"), "piece": made.pop("piece"), "follows": follows, **made}
 
 
 _V1: list[dict] = [
@@ -819,34 +834,636 @@ _V2: list[dict] = [
     ),
 ]
 
+
+def _logo(box: tuple, wide: list, tall: list, *, turn: int = 0) -> dict:
+    turned = {"rotate_deg": turn} if turn else {}
+    rooms = {"wide_logo_box": wide, "tall_logo_box": tall}
+    return _b("logo", box, 6, slot="brand.logo", **turned, **rooms)
+
+
+def _titled(box: tuple, wide: list, size: int) -> dict:
+    """A product's title under a label that says something of THAT product, or is not there: v2
+    drew the proposal's one tag on every product piece."""
+    items = [
+        _i("tag", slot="product.kicker", size=36),
+        _i("headline", slot="product.title", size=size, space_before=14),
+    ]
+    return _b("text_stack", box, 6, align="left", valign="top", items=items, wide_logo_box=wide)
+
+
+def _price(size: int, gap: int, *, with_ref: int = 0) -> dict:
+    """A price with room for the catalog's longest one: a companion is the only layout of its
+    format, so there is no other to go to. ``with_ref``: its size over a second price."""
+    room: dict = {"max_chars": _WHOLE_PRICE, "max_ref_chars": 14}
+    if with_ref:
+        room["size_with"] = {"slot": "product.price_ref", "size": with_ref}
+    return _i("price", slot="product.price", size=size, space_before=gap, **room)
+
+
+def _seal(box: tuple, turn: int) -> dict:
+    return _b("stamp", box, 7, slot="product.stamp", rotate_deg=turn, max_chars=[6, 10])
+
+
+def _idea(title: int, text: int, gap: int) -> list[dict]:
+    return [
+        _i("tag", slot="idea.kicker", size=36),
+        _i("headline", slot="idea.title", size=title, space_before=16),
+        _i("body", slot="idea.text", size=text, space_before=gap),
+    ]
+
+
+_NOTE = _i("note", slot="idea.note", size=34, max_chars=36)
+
+_V3_PRODUCT: list[dict] = [
+    _variant(
+        "product_hero.side",
+        "4:5",
+        [
+            _b("glow", (0.38, 0.27, 0.76, 0.6), 1, colors=["accent"]),
+            _b("product", (0.47, 0.335, 0.6, 0.48), 3, slot="product"),
+            _logo((0.81, 0.035, 0.13, 0.104), [0.06, 0.022, 0.5, 0.045], [0.81, 0.035, 0.13, 0.2]),
+            _titled((0.06, 0.05, 0.73, 0.26), [0.06, 0.09, 0.73, 0.235], 128),
+            _seal((0.79, 0.742, 0.19, 0.152), 10),
+            _b(
+                "text_stack",
+                (0.06, 0.335, 0.38, 0.48),
+                6,
+                align="left",
+                valign="center",
+                items=[
+                    _i("body", slot="product.description", size=40),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=92,
+                        space_before=30,
+                        ref_below=True,
+                        max_chars=9,
+                        max_ref_chars=10,
+                    ),
+                ],
+            ),
+            _b("sparkle", (0.33, 0.835, 0.05, 0.04), 4),
+            _b("ticker", (0, 0.905, 1, 0.062), 8, slot="ticker"),
+        ],
+    ),
+    _variant(
+        "product_hero.title_top",
+        "4:5",
+        [
+            _logo(
+                (0.055, 0.045, 0.13, 0.104),
+                [0.06, 0.02, 0.5, 0.045],
+                [0.06, 0.045, 0.12, 0.2],
+                turn=-6,
+            ),
+            _titled((0.225, 0.04, 0.73, 0.245), [0.06, 0.085, 0.88, 0.2], 112),
+            _b("product", (0.2, 0.295, 0.6, 0.37), 2, slot="product"),
+            _seal((0.71, 0.53, 0.19, 0.152), 12),
+            _b("sparkle", (0.08, 0.4, 0.06, 0.048), 4),
+            _b("sparkle", (0.86, 0.38, 0.07, 0.056), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.685, 0.84, 0.232),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("body", slot="product.description", size=36, max_chars=80),
+                    _price(72, 16),
+                ],
+            ),
+            _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
+        ],
+    ),
+]
+_V3: list[dict] = [{v["id"]: v for v in _V3_PRODUCT}.get(v["id"], v) for v in _V2]
+
+#: What comes with each choice (m-25382506): the formats and topics no proposal names.
+_V3_COMPANIONS: list[dict] = [
+    _companion(
+        "product_square.side",
+        "1:1",
+        [
+            _b("glow", (0.4, 0.26, 0.76, 0.6), 1, colors=["accent"]),
+            _b("product", (0.46, 0.34, 0.56, 0.395), 3, slot="product"),
+            _logo((0.81, 0.04, 0.13, 0.13), [0.06, 0.028, 0.5, 0.056], [0.81, 0.04, 0.13, 0.25]),
+            _titled((0.06, 0.045, 0.73, 0.29), [0.06, 0.098, 0.73, 0.237], 94),
+            _b(
+                "text_stack",
+                (0.06, 0.35, 0.38, 0.37),
+                6,
+                align="left",
+                valign="center",
+                items=[_i("body", slot="product.description", size=38)],
+            ),
+            _seal((0.8, 0.725, 0.17, 0.17), 10),
+            _b(
+                "text_stack",
+                (0.06, 0.745, 0.61, 0.16),
+                6,
+                align="left",
+                valign="center",
+                items=[_price(74, 0, with_ref=54)],
+            ),
+            _b("ticker", (0, 0.915, 1, 0.065), 8, slot="ticker"),
+        ],
+    ),
+    _companion(
+        "product_square.center",
+        "1:1",
+        [
+            _logo((0.43, 0.025, 0.14, 0.14), [0.25, 0.05, 0.5, 0.062], [0.43, 0.012, 0.14, 0.16]),
+            _b("product", (0.2, 0.18, 0.6, 0.395), 2, slot="product"),
+            _seal((0.72, 0.4, 0.17, 0.17), -8),
+            _b("sparkle", (0.1, 0.26, 0.07, 0.07), 4),
+            _b("sparkle", (0.86, 0.2, 0.06, 0.06), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.59, 0.84, 0.39),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("headline", slot="product.title", size=80),
+                    _i("body", slot="product.description", size=36, max_chars=80, space_before=20),
+                    _price(68, 16),
+                ],
+            ),
+        ],
+    ),
+    _companion(
+        "product_square.title_top",
+        "1:1",
+        [
+            _logo(
+                (0.055, 0.05, 0.13, 0.13),
+                [0.06, 0.024, 0.5, 0.054],
+                [0.06, 0.05, 0.12, 0.24],
+                turn=-6,
+            ),
+            _titled((0.225, 0.045, 0.73, 0.265), [0.06, 0.095, 0.88, 0.225], 96),
+            _b("product", (0.2, 0.325, 0.6, 0.385), 2, slot="product"),
+            _seal((0.72, 0.54, 0.17, 0.17), 12),
+            _b("sparkle", (0.09, 0.42, 0.07, 0.07), 4),
+            _b("sparkle", (0.85, 0.38, 0.07, 0.07), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.725, 0.84, 0.25),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("body", slot="product.description", size=36, max_chars=80),
+                    _price(68, 14),
+                ],
+            ),
+        ],
+    ),
+    _companion(
+        "product_story.side",
+        "9:16",
+        [
+            _b("glow", (0.3, 0.3, 1.0, 0.45), 1, colors=["accent"]),
+            _b("sun", (0.55, 0.85, 0.7, 0.394), 0, colors=["pop", "pop"]),
+            _b("product", (0.42, 0.315, 0.6, 0.365), 3, slot="product"),
+            _logo((0.78, 0.15, 0.15, 0.084), [0.07, 0.15, 0.5, 0.045], [0.79, 0.15, 0.14, 0.14]),
+            _titled((0.07, 0.156, 0.69, 0.159), [0.07, 0.2, 0.86, 0.117], 108),
+            _b(
+                "text_stack",
+                (0.07, 0.33, 0.34, 0.3),
+                6,
+                align="left",
+                valign="center",
+                items=[_i("body", slot="product.description", size=40)],
+            ),
+            _seal((0.76, 0.635, 0.19, 0.107), 10),
+            _b("sparkle", (0.12, 0.64, 0.07, 0.04), 4),
+            _b(
+                "text_stack",
+                (0.07, 0.692, 0.6, 0.101),
+                6,
+                align="left",
+                valign="center",
+                items=[_price(82, 0, with_ref=60)],
+            ),
+        ],
+    ),
+    _companion(
+        "product_story.center",
+        "9:16",
+        [
+            _b("sun", (0.25, 0.875, 0.5, 0.28), 0, colors=["pop", "pop"]),
+            _logo((0.43, 0.146, 0.14, 0.079), [0.25, 0.16, 0.5, 0.05], [0.44, 0.143, 0.12, 0.088]),
+            _b("product", (0.12, 0.235, 0.76, 0.335), 2, slot="product"),
+            _seal((0.76, 0.45, 0.19, 0.107), -8),
+            _b("sparkle", (0.07, 0.25, 0.07, 0.04), 4),
+            _b("sparkle", (0.87, 0.24, 0.06, 0.034), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.58, 0.84, 0.213),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("headline", slot="product.title", size=92),
+                    _i("body", slot="product.description", size=38, max_chars=80, space_before=22),
+                    _price(76, 20),
+                ],
+            ),
+        ],
+    ),
+    _companion(
+        "product_story.title_top",
+        "9:16",
+        [
+            _b("sun", (-0.2, 0.86, 0.6, 0.3375), 0, colors=["pop", "pop"]),
+            _logo(
+                (0.07, 0.152, 0.15, 0.084),
+                [0.07, 0.15, 0.5, 0.045],
+                [0.07, 0.15, 0.14, 0.14],
+                turn=-6,
+            ),
+            _titled((0.25, 0.156, 0.68, 0.154), [0.07, 0.2, 0.86, 0.112], 108),
+            _b("product", (0.14, 0.315, 0.72, 0.31), 2, slot="product"),
+            _seal((0.76, 0.53, 0.19, 0.107), 12),
+            _b("sparkle", (0.05, 0.42, 0.07, 0.04), 4),
+            _b("sparkle", (0.88, 0.36, 0.07, 0.04), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.636, 0.84, 0.157),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("body", slot="product.description", size=38, max_chars=80),
+                    _price(80, 18, with_ref=64),
+                ],
+            ),
+        ],
+    ),
+    _companion(
+        "idea.side",
+        "4:5",
+        [
+            _b("sun", (0.64, 0.775, 0.62, 0.496), 0, colors=["pop", "pop"]),
+            _logo((0.08, 0.05, 0.17, 0.136), [0.08, 0.07, 0.5, 0.075], [0.08, 0.025, 0.16, 0.175]),
+            _b("sparkle", (0.83, 0.07, 0.09, 0.072), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.225, 0.84, 0.53),
+                6,
+                align="left",
+                valign="center",
+                items=_idea(160, 46, 34),
+            ),
+            _b(
+                "text_stack",
+                (0.08, 0.78, 0.53, 0.12),
+                6,
+                align="left",
+                valign="center",
+                items=[_NOTE],
+            ),
+            _b("ticker", (0, 0.913, 1, 0.06), 8, slot="ticker"),
+        ],
+    ),
+    _companion(
+        "idea.center",
+        "4:5",
+        [
+            _b("sun", (0.74, -0.13, 0.44, 0.352), 0, colors=["pop", "pop"]),
+            _b("sun", (-0.18, 0.79, 0.44, 0.352), 0, colors=["pop", "pop"]),
+            _logo((0.41, 0.045, 0.18, 0.144), [0.23, 0.08, 0.48, 0.07], [0.42, 0.02, 0.16, 0.18]),
+            _b("sparkle", (0.1, 0.12, 0.08, 0.064), 4),
+            _b("sparkle", (0.82, 0.84, 0.08, 0.064), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.225, 0.84, 0.55),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(150, 46, 34),
+            ),
+            _b(
+                "text_stack",
+                (0.27, 0.81, 0.52, 0.14),
+                6,
+                align="center",
+                valign="center",
+                items=[_NOTE],
+            ),
+        ],
+    ),
+    _companion(
+        "idea.title_top",
+        "4:5",
+        [
+            _logo(
+                (0.07, 0.045, 0.15, 0.12),
+                [0.07, 0.06, 0.5, 0.07],
+                [0.07, 0.025, 0.15, 0.165],
+                turn=-6,
+            ),
+            _b("sparkle", (0.84, 0.06, 0.09, 0.072), 4),
+            _b(
+                "text_stack",
+                (0.07, 0.205, 0.86, 0.59),
+                6,
+                align="left",
+                valign="center",
+                items=[*_idea(164, 46, 30), {**_NOTE, "space_before": 30}],
+            ),
+            _b("ticker", (-0.05, 0.865, 1.1, 0.064), 8, slot="ticker", rotate_deg=-3),
+        ],
+    ),
+    _companion(
+        "idea_square.side",
+        "1:1",
+        [
+            _b("sun", (0.66, 0.775, 0.56, 0.56), 0, colors=["pop", "pop"]),
+            _logo((0.07, 0.045, 0.14, 0.14), [0.07, 0.07, 0.5, 0.08], [0.07, 0.025, 0.13, 0.18]),
+            _b("sparkle", (0.85, 0.06, 0.08, 0.08), 4),
+            _b(
+                "text_stack",
+                (0.07, 0.215, 0.86, 0.54),
+                6,
+                align="left",
+                valign="center",
+                items=_idea(132, 42, 26),
+            ),
+            _b(
+                "text_stack",
+                (0.07, 0.78, 0.56, 0.115),
+                6,
+                align="left",
+                valign="center",
+                items=[_NOTE],
+            ),
+            _b("ticker", (0, 0.915, 1, 0.065), 8, slot="ticker"),
+        ],
+    ),
+    _companion(
+        "idea_square.center",
+        "1:1",
+        [
+            _b("sun", (0.78, -0.16, 0.4, 0.4), 0, colors=["pop", "pop"]),
+            _b("sun", (-0.18, 0.79, 0.4, 0.4), 0, colors=["pop", "pop"]),
+            _logo((0.425, 0.04, 0.15, 0.15), [0.25, 0.08, 0.5, 0.08], [0.43, 0.02, 0.14, 0.18]),
+            _b("sparkle", (0.1, 0.1, 0.08, 0.08), 4),
+            _b("sparkle", (0.84, 0.84, 0.07, 0.07), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.215, 0.84, 0.56),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(126, 42, 28),
+            ),
+            _b(
+                "text_stack",
+                (0.25, 0.815, 0.54, 0.14),
+                6,
+                align="center",
+                valign="center",
+                items=[_NOTE],
+            ),
+        ],
+    ),
+    _companion(
+        "idea_square.title_top",
+        "1:1",
+        [
+            _logo(
+                (0.07, 0.045, 0.13, 0.13),
+                [0.07, 0.06, 0.5, 0.08],
+                [0.07, 0.025, 0.13, 0.165],
+                turn=-6,
+            ),
+            _b("sparkle", (0.85, 0.06, 0.08, 0.08), 4),
+            _b(
+                "text_stack",
+                (0.07, 0.2, 0.86, 0.6),
+                6,
+                align="left",
+                valign="center",
+                items=[*_idea(124, 40, 22), {**_NOTE, "space_before": 22}],
+            ),
+            _b("ticker", (-0.05, 0.865, 1.1, 0.068), 8, slot="ticker", rotate_deg=-3),
+        ],
+    ),
+    _companion(
+        "idea_photo.full_photo",
+        "4:5",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.72),
+                1,
+                slot="idea.photo",
+                focus=[0.5, 0.42],
+                text_over=True,
+                veil=_veil(
+                    ("shadow", 0.45, 0),
+                    ("shadow", 0, 14),
+                    ("background", 0, 38),
+                    ("background", 0.92, 54),
+                    ("background", 1, 64),
+                    ("background", 1, 100),
+                ),
+            ),
+            _logo((0.06, 0.045, 0.16, 0.128), [0.06, 0.05, 0.5, 0.065], [0.06, 0.04, 0.14, 0.19]),
+            _b(
+                "text_stack",
+                (0.06, 0.555, 0.88, 0.395),
+                6,
+                align="left",
+                valign="center",
+                items=_idea(108, 42, 24),
+            ),
+        ],
+    ),
+    _companion(
+        "idea_photo.half_photo",
+        "4:5",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.58),
+                1,
+                slot="idea.photo",
+                focus=[0.5, 0.4],
+                text_over=True,
+                veil=_veil(
+                    ("background", 0, 0),
+                    ("background", 0, 40),
+                    ("background", 0.92, 54),
+                    ("background", 1, 58),
+                    ("background", 1, 100),
+                ),
+            ),
+            _logo((0.06, 0.045, 0.16, 0.128), [0.06, 0.05, 0.5, 0.065], [0.06, 0.04, 0.14, 0.19]),
+            _b(
+                "text_stack",
+                (0.08, 0.55, 0.84, 0.405),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(110, 42, 26),
+            ),
+        ],
+    ),
+    _companion(
+        "idea_photo.framed_photo",
+        "4:5",
+        [
+            _logo((0.43, 0.025, 0.14, 0.112), [0.25, 0.045, 0.5, 0.065], [0.44, 0.015, 0.12, 0.13]),
+            _b(
+                "photo",
+                (0.13, 0.18, 0.74, 0.34),
+                2,
+                slot="idea.photo",
+                focus=[0.5, 0.4],
+                framed=True,
+                rotate_deg=-3,
+            ),
+            _b("sparkle", (0.88, 0.13, 0.07, 0.056), 4),
+            _b("sparkle", (0.05, 0.52, 0.07, 0.056), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.57, 0.84, 0.39),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(108, 42, 24),
+            ),
+        ],
+    ),
+    _companion(
+        "idea_photo_square.full_photo",
+        "1:1",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.72),
+                1,
+                slot="idea.photo",
+                focus=[0.5, 0.42],
+                text_over=True,
+                veil=_veil(
+                    ("shadow", 0.45, 0),
+                    ("shadow", 0, 14),
+                    ("background", 0, 32),
+                    ("background", 0.92, 50),
+                    ("background", 1, 62),
+                    ("background", 1, 100),
+                ),
+            ),
+            _logo((0.055, 0.05, 0.14, 0.14), [0.055, 0.05, 0.48, 0.075], [0.055, 0.045, 0.12, 0.2]),
+            _b(
+                "text_stack",
+                (0.055, 0.515, 0.89, 0.445),
+                6,
+                align="left",
+                valign="center",
+                items=_idea(94, 38, 20),
+            ),
+        ],
+    ),
+    _companion(
+        "idea_photo_square.half_photo",
+        "1:1",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.54),
+                1,
+                slot="idea.photo",
+                focus=[0.5, 0.4],
+                text_over=True,
+                veil=_veil(
+                    ("background", 0, 0),
+                    ("background", 0, 34),
+                    ("background", 0.92, 50),
+                    ("background", 1, 54),
+                    ("background", 1, 100),
+                ),
+            ),
+            _logo((0.055, 0.05, 0.14, 0.14), [0.055, 0.05, 0.48, 0.075], [0.055, 0.045, 0.12, 0.2]),
+            _b(
+                "text_stack",
+                (0.07, 0.51, 0.86, 0.45),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(94, 38, 20),
+            ),
+        ],
+    ),
+    _companion(
+        "idea_photo_square.framed_photo",
+        "1:1",
+        [
+            _logo((0.44, 0.02, 0.12, 0.12), [0.25, 0.045, 0.5, 0.075], [0.445, 0.012, 0.11, 0.135]),
+            _b(
+                "photo",
+                (0.18, 0.175, 0.64, 0.315),
+                2,
+                slot="idea.photo",
+                focus=[0.5, 0.4],
+                framed=True,
+                rotate_deg=-3,
+            ),
+            _b("sparkle", (0.87, 0.17, 0.07, 0.07), 4),
+            _b("sparkle", (0.06, 0.44, 0.07, 0.07), 4),
+            _b(
+                "text_stack",
+                (0.07, 0.53, 0.86, 0.435),
+                6,
+                align="center",
+                valign="center",
+                items=_idea(90, 38, 20),
+            ),
+        ],
+    ),
+]
+
+_V2_LIBRARY: dict = {
+    "fonts_version": 1,
+    "min_text_scale": 0.85,
+    "legibility": {
+        "min_text_px": 30,
+        "logo_backing": True,
+        "contain_cutout": True,
+        "contain_logo": True,
+        "balance_title": True,
+        "flat_dark_text": True,
+        "outline_min_px": OUTLINE_MIN_PX,
+        "outline_min_contrast": OUTLINE_MIN_CONTRAST,
+    },
+    "layout": {
+        "text_on_logo": 0.005,
+        "text_on_product": 0.003,
+        "crossed_text": 0.005,
+        "stamp_on_product": 0.08,
+        "hidden_cutout": 0.01,
+        "clear_photo": 0.45,
+        "title_contrast": 3.0,
+        "text_contrast": 4.5,
+        "story_safe_y": list(_SAFE_Y),
+    },
+    "variants": _V2,
+}
+
 #: Everything of a version but its number and its geometry.
 _LIBRARIES: dict[int, dict] = {
     1: {"fonts_version": 1, "min_text_scale": 0.85, "variants": _V1},
-    2: {
-        "fonts_version": 1,
-        "min_text_scale": 0.85,
-        "legibility": {
-            "min_text_px": 30,
-            "logo_backing": True,
-            "contain_cutout": True,
-            "contain_logo": True,
-            "balance_title": True,
-            "flat_dark_text": True,
-            "outline_min_px": OUTLINE_MIN_PX,
-            "outline_min_contrast": OUTLINE_MIN_CONTRAST,
-        },
-        "layout": {
-            "text_on_logo": 0.005,
-            "text_on_product": 0.003,
-            "crossed_text": 0.005,
-            "stamp_on_product": 0.08,
-            "hidden_cutout": 0.01,
-            "clear_photo": 0.45,
-            "title_contrast": 3.0,
-            "text_contrast": 4.5,
-            "story_safe_y": list(_SAFE_Y),
-        },
-        "variants": _V2,
+    2: _V2_LIBRARY,
+    3: {
+        **_V2_LIBRARY,
+        "legibility": {**_V2_LIBRARY["legibility"], "whole_photo": True},
+        "variants": _V3,
+        "companions": _V3_COMPANIONS,
     },
 }
 
