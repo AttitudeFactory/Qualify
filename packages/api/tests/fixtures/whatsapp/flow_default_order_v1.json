@@ -1,0 +1,65 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "PASO_A",
+      "title": "Hacer pedido",
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextInput",
+            "name": "producto",
+            "label": "Producto",
+            "required": true,
+            "input-type": "text",
+            "max-chars": 200
+          },
+          {
+            "type": "TextInput",
+            "name": "cantidad",
+            "label": "Cantidad",
+            "required": true,
+            "input-type": "number"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "entrega",
+            "label": "¿Cómo lo recibes?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "retiro",
+                "title": "Paso a recogerlo"
+              },
+              {
+                "id": "envio",
+                "title": "Envío a domicilio"
+              }
+            ]
+          },
+          {
+            "type": "TextArea",
+            "name": "notas",
+            "label": "Notas",
+            "required": false
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "producto": "${form.producto}",
+                "cantidad": "${form.cantidad}",
+                "entrega": "${form.entrega}",
+                "notas": "${form.notas}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
