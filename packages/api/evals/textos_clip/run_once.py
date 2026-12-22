@@ -35,6 +35,9 @@ over a figure the brand itself states); «7 of 10 usable» is the owner's blind 
 not scored here. `--tag v2` adds `-v2` to the output files; `--live-all` refuses to start when
 one of them already exists. The record of this run goes to `docs/modelos-generativos/` as
 `TEXTOS-CLIP-002`.
+
+`--rescore <file> [<file>]` judges the answers kept in results files again, offline: discards,
+thresholds and the blind table, under a new `--tag`.
 """
 
 from __future__ import annotations
@@ -104,8 +107,6 @@ FIXED_RESULTS_NAME = "results_fixed.json"
 REAL_RESULTS_NAME = "results_real.json"
 BLIND_KEY_NAME = "blind_key.json"
 BLIND_TABLE_NAME = "blind_table.md"
-#: The made-up results when the leak check refuses them: kept, but only under `private/`.
-REJECTED_NAME = "results_fixed_rejected.json"
 #: A real input text shorter than this is a leak only as a whole value: as a substring it
 #: would match ordinary words.
 SHORT_INPUT = 16
@@ -279,7 +280,10 @@ def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -
                     else None
                 ),
                 "invented_figure": ct.invented_figure(
-                    text, material, brand_texts=brand_texts_of(case, brand)
+                    text,
+                    material,
+                    brand_texts=brand_texts_of(case, brand),
+                    names=(brand["name"], product.category if product else ""),
                 )
                 or None,
                 "banned_word": [
@@ -582,11 +586,14 @@ def parse_problems(problems: str | None, target: ct.ClipTextTarget) -> list[dict
     return out
 
 
+#: The verifier's reason when a figure the brand states is used another way.
+OTHER_USE = " used unlike the brand"
+
+
 def cites_brand(fact: str, texts: tuple[str, ...]) -> bool:
     """Whether a fact the model listed as added is something the brand states: one of its
-    figures, or nothing but words of its texts."""
-    figures = ct._known_figures(fact) - {1}  # «un», «una»
-    if figures & set().union(*(ct._brand_figures(text) for text in texts)):
+    numbers, or nothing but words of its texts."""
+    if (ct.brand_numbers((fact,)) - {1}) & ct.brand_numbers(texts):  # 1: «un», «una»
         return True
     stated = set(re.findall(r"\w{4,}", ct._plain(" ".join(texts))))
     words = set(re.findall(r"\w{4,}", ct._plain(fact)))
@@ -596,28 +603,28 @@ def cites_brand(fact: str, texts: tuple[str, ...]) -> bool:
 def failed_over_brand_figure(
     discarded: list[dict[str, Any]], texts: tuple[str, ...], facts: list[str]
 ) -> bool:
-    """Whether a discard names a figure the brand states, or the model listed as added a
-    fact of the brand."""
+    """Whether a discard names any number written in the brand's texts, however it was
+    used, or the model listed as added a fact of the brand."""
+    stated = ct.brand_numbers(texts)
     prefix = "invented figure "
     for reason in (d["reason"] for d in discarded):
-        figure = reason.removeprefix(prefix)
-        if reason.startswith(prefix) and figure.isdigit():
-            if not ct.invented_figure(figure, "", brand_texts=texts):
-                return True
+        figure = reason.removeprefix(prefix).split(" ")[0]
+        if reason.startswith(prefix) and figure.isdigit() and int(figure) in stated:
+            return True
         if reason == "added facts" and any(cites_brand(fact, texts) for fact in facts):
             return True
     return False
 
 
-def _keeping_facts(read: Callable[[Any], list[Any]], facts: list[str]) -> Callable[[Any], Any]:
-    """The service's own reading of an answer, also keeping its `added_facts`: the service
-    never logs them."""
+def _keeping_answer(
+    read: Callable[[Any], list[Any]], answers: list[dict[str, Any]]
+) -> Callable[[Any], list[Any]]:
+    """The service's own reading of an answer, also keeping the whole tool call: the service
+    never logs what the model wrote."""
 
     def reading(response: Any) -> list[Any]:
         uses = read(response)
-        for use in uses:
-            listed = (use.input or {}).get("added_facts") or ()
-            facts.extend(str(fact).strip() for fact in listed if str(fact).strip())
+        answers.extend(dict(use.input or {}) for use in uses)
         return uses
 
     return reading
@@ -678,9 +685,9 @@ def haiku_case(
     )
     texts: tuple[str, ...] = ()
     outcome = "ok"
-    facts: list[str] = []
+    answers: list[dict[str, Any]] = []
     read = ct.tool_uses
-    ct.tool_uses = _keeping_facts(read, facts)
+    ct.tool_uses = _keeping_answer(read, answers)
     try:
         texts = service.suggest(
             tenant_id=TENANT,
@@ -709,6 +716,8 @@ def haiku_case(
             cache_read_tokens=row.cache_read_tokens,
             cache_creation_tokens=row.cache_creation_tokens,
         )
+    answer = answers[0] if answers else None
+    facts = [str(f).strip() for f in (answer or {}).get("added_facts") or () if str(f).strip()]
     discarded = parse_problems(
         next((str(line[10]) for line in handler.lines if line[10]), None), target
     )
@@ -729,6 +738,7 @@ def haiku_case(
         "failed_by_brand_figure": outcome == ct.TEXT_SUGGESTION_FAILED
         and failed_over_brand_figure(discarded, brand_texts_of(case, brand), facts),
         "added_facts": facts,
+        "answer": answer,
         "approaches_generated": len(names) if answered else 0,
         "approaches_kept": kept[: len(texts)] if texts else [],
         "texts": list(texts),
@@ -955,6 +965,10 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
         "cases": len(rows),
         "failed": sum(1 for r in rows if r["text_suggestion_failed"]),
         "failed_by_brand_figure": sum(1 for r in rows if r.get("failed_by_brand_figure")),
+        # to read by hand: a figure of the brand used another way
+        "discarded_brand_figure_other_use": sum(
+            d["approaches"] for r in rows for d in r["discarded"] if d["reason"].endswith(OTHER_USE)
+        ),
         "on_screen_within_60_pct": _short_pct(screen_texts),
         # only where the hard limit leaves room for more than 60
         "on_screen_within_60_pct_limit_over_60": _short_pct(roomy),
@@ -1134,7 +1148,7 @@ def output_paths(out_dir: Path, tag: str) -> dict[str, Path]:
         "real": private / tagged(REAL_RESULTS_NAME, tag),
         "blind_key": private / tagged(BLIND_KEY_NAME, tag),
         "blind_table": private / tagged(BLIND_TABLE_NAME, tag),
-        "rejected": private / tagged(REJECTED_NAME, tag),
+        "fixed_private": private / tagged(FIXED_RESULTS_NAME, tag),
     }
 
 
@@ -1151,18 +1165,20 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(item)
 
 
+def _written(row: dict[str, Any]) -> Iterator[str]:
+    """Everything the model wrote in a row."""
+    yield from row["texts"]
+    yield from row.get("added_facts", ())
+    yield from _strings(list((row.get("answer") or {}).values()))
+
+
 def leaks_real(fixed_doc: dict[str, Any], real: list[dict[str, Any]], data: dict[str, Any]) -> bool:
     """Whether something real is in the made-up results. What the model wrote for a real case
     is compared whole; ids, brand names and the owner's input texts are searched inside every
     value, except inputs shorter than `SHORT_INPUT`, compared whole."""
     values = set(_strings(fixed_doc))
-    fixed_texts = {text for row in fixed_doc["results"] for text in row["texts"]}
-    whole = {
-        text
-        for row in real
-        for text in (*row["texts"], *row.get("added_facts", ()))
-        if text not in fixed_texts
-    }
+    fixed_texts = {text for row in fixed_doc["results"] for text in _written(row)}
+    whole = {text for row in real for text in _written(row) if text not in fixed_texts}
     inside: set[str] = set()
     for case in data["cases"]:
         if origin_of(case) != "real":
@@ -1186,8 +1202,9 @@ def write_outputs(
 ) -> dict[str, str]:
     """Writes the results. The made-up cases' go to `results_fixed.json` beside the script;
     the real cases' (texts, brands, ids), the blind key and the blind table go ONLY to
-    `out_dir/private/`, and are written first: what was paid for is on disk before the leak
-    check, which refuses only the made-up file (kept under `private/`)."""
+    `out_dir/private/`, and are written first, with a copy of the made-up ones: what was paid
+    for is on disk before the blind table and the leak check, which refuses only the made-up
+    file beside the script."""
     rows = result["rows"]
     fixed = [r for r in rows if r["origin"] == "fixed"]
     real = [r for r in rows if r["origin"] == "real"]
@@ -1217,17 +1234,17 @@ def write_outputs(
         "results": real,
     }
     save("real", real_doc)
+    save("fixed_private", fixed_doc)
     key, table = blind_sheet(rows, data)
     save("blind_key", key)
     paths["blind_table"].write_text(table, encoding="utf-8")
     if leaks_real(fixed_doc, real, data):
-        save("rejected", fixed_doc)
         raise RuntimeError(
             "something real reached the made-up results: they were NOT written beside the "
             f"script; everything is under {PRIVATE_NAME}/"
         )
     save("fixed", fixed_doc)
-    return {name: str(path) for name, path in paths.items() if name != "rejected"}
+    return {name: str(path) for name, path in paths.items() if name != "fixed_private"}
 
 
 def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
@@ -1238,6 +1255,75 @@ def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         "stopped": public_stop(result["stopped"], data),
         "baseline_cases": len(result["baseline_cases"]),
     }
+
+
+def _replay(answer: dict[str, Any], target: ct.ClipTextTarget) -> Callable[[str], Any]:
+    """A client that answers with what the model already wrote: no network."""
+    block = SimpleNamespace(type="tool_use", id="replay", name=ct.TOOL_NAMES[target], input=answer)
+    response = SimpleNamespace(
+        id="replay",
+        model=ct.TEXT_MODEL.model_id,
+        stop_reason="tool_use",
+        usage=SimpleNamespace(
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=0,
+        ),
+        content=[block],
+    )
+    return lambda key: SimpleNamespace(messages=SimpleNamespace(create=lambda **_kw: response))
+
+
+def rescore_row(row: dict[str, Any], case: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    """`row` judged again by the current checks. Tokens and cost stay as paid; a row without
+    an answer (a call that failed) stays as it was."""
+    brand = data["brands"][case["brand"]]
+    if row["kind"] == "baseline":
+        if not row["texts"]:
+            return row
+        product = product_of(case)
+        why = ct.check_text(
+            row["texts"][0],
+            ask_of(case),
+            kit=kit_of(brand),
+            owner_material=_material(case),
+            brand_name=brand["name"],
+            category=product.category if product else "",
+        )
+        return {**row, "unfiltered_failure": why, "score": score(case, brand, tuple(row["texts"]))}
+    if not row.get("answer"):
+        return row
+    replay = _replay(row["answer"], ct.ClipTextTarget(case["target"]))
+    had_key = claude_tools.API_KEY_ENV in os.environ
+    if not had_key:  # the service asks for one before building its client, the replay here
+        os.environ[claude_tools.API_KEY_ENV] = "rescore-offline"
+    try:
+        again = haiku_case(case, data, Spend(Decimal(1)), client_factory=replay)
+    finally:
+        if not had_key:
+            del os.environ[claude_tools.API_KEY_ENV]
+    paid = ("input_tokens", "output_tokens", "cost_usd", "prompt_version", "model")
+    return {**again, **{name: row[name] for name in paid}}
+
+
+def rescore(paths: list[Path], data: dict[str, Any]) -> dict[str, Any]:
+    """The run of one or two results files (made-up, real), judged again."""
+    cases = {case["id"]: case for case in data["cases"]}
+    rows: list[dict[str, Any]] = []
+    stopped: dict[str, Any] | None = None
+    spend: dict[str, Any] = {}
+    for path in paths:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        spend = spend or doc["spend"]
+        if doc["stopped"] and (stopped is None or "before_case" in doc["stopped"]):
+            stopped = doc["stopped"]
+        for row in doc["results"]:
+            if row["case"] not in cases:
+                raise ValueError("a row's case is unknown: pass --private-cases")
+            rows.append(rescore_row(row, cases[row["case"]], data))
+    chosen = [row["case"] for row in rows if row["kind"] == "baseline"]
+    return {"rows": rows, "stopped": stopped, "baseline_cases": chosen, "spend": spend}
 
 
 def _load_key(env_file: str | None) -> None:
@@ -1260,6 +1346,9 @@ def main() -> None:
     mode.add_argument("--count-tokens", action="store_true")
     mode.add_argument("--live-once", action="store_true")
     mode.add_argument("--live-all", action="store_true", help="PAYS: every case, under --max-usd")
+    mode.add_argument(
+        "--rescore", type=Path, nargs="+", metavar="FILE", help="judge kept answers again, offline"
+    )
     parser.add_argument("--max-usd", type=Decimal, help="the ceiling of --live-all (required)")
     parser.add_argument("--baseline-captions", type=int, default=0, metavar="N")
     parser.add_argument("--tag", default="", help="suffix of the --live-all output files")
@@ -1269,11 +1358,11 @@ def main() -> None:
         parser.error("--live-all needs --max-usd (a positive ceiling in US dollars)")
     if (args.max_usd is not None or args.baseline_captions) and not args.live_all:
         parser.error("--max-usd and --baseline-captions go with --live-all")
-    if args.tag and not args.live_all:
-        parser.error("--tag goes with --live-all")
+    if args.tag and not (args.live_all or args.rescore):
+        parser.error("--tag goes with --live-all or --rescore")
     if args.tag and not TAG_PATTERN.fullmatch(args.tag):
         parser.error("--tag takes only letters, digits, «.», «_» and «-»")
-    if args.live_all:  # before anything is paid: an earlier run is never overwritten
+    if args.live_all or args.rescore:  # first of all: an earlier run is never overwritten
         existing = [p.name for p in output_paths(args.out_dir, args.tag).values() if p.exists()]
         if existing:
             parser.error(f"output files already exist ({', '.join(existing)}): use another --tag")
@@ -1298,6 +1387,13 @@ def main() -> None:
             # a crash or Ctrl+C still leaves what was measured (and paid for) on disk
             result["spend"] = spend.report()
             write_outputs(result, data, args.out_dir, args.tag)
+        out = summary_of(result, data)
+    elif args.rescore:
+        try:
+            result = rescore(args.rescore, data)
+        except ValueError as exc:
+            parser.error(str(exc))
+        write_outputs(result, data, args.out_dir, args.tag)
         out = summary_of(result, data)
     elif args.check_cases:
         out = {"cases": len(data["cases"]), "version": data["version"]}

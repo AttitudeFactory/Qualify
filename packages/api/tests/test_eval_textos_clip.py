@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -567,6 +568,7 @@ def test_what_is_real_never_leaves_private(runner: Any, tmp_path: Path) -> None:
     assert files == [
         "private/blind_key.json",
         "private/blind_table.md",
+        "private/results_fixed.json",
         "private/results_real.json",
         "results_fixed.json",
     ]
@@ -590,7 +592,7 @@ def test_a_real_case_in_the_made_up_results_refuses_to_write(runner: Any, tmp_pa
         runner.write_outputs(result, data, out)
     assert not (out / "results_fixed.json").exists()
     assert (out / "private" / "results_real.json").exists()
-    assert (out / "private" / "results_fixed_rejected.json").exists()
+    assert (out / "private" / "results_fixed.json").exists()
 
 
 def test_the_blind_table_has_ten_mixed_rows_and_no_trace_of_the_model(
@@ -663,9 +665,9 @@ def test_a_case_left_empty_over_a_figure_of_the_brand_is_counted(runner: Any) ->
         return runner.failed_over_brand_figure(dropped, texts, [])
 
     assert counted("invented figure 6") is True
+    assert counted("invented figure 6 used unlike the brand") is True  # read by hand
     assert counted("invented figure 7") is False
     assert counted("invented figure currency") is False
-    assert counted("invented figure 6 as a price or promotion") is False  # a right discard
     assert counted("added facts") is False
     th = runner.load_cases()["thresholds"]
     rows = [_row("fixed", "on_screen", failed_by_brand_figure=True, score=None, texts=[])]
@@ -699,6 +701,8 @@ def test_a_tag_keeps_the_earlier_files_and_the_leak_check(runner: Any, tmp_path:
         "private/blind_key.json",
         "private/blind_table-v2.md",
         "private/blind_table.md",
+        "private/results_fixed-v2.json",
+        "private/results_fixed.json",
         "private/results_real-v2.json",
         "private/results_real.json",
         "results_fixed-v2.json",
@@ -847,6 +851,66 @@ def test_names_are_not_english_and_roomy_screen_texts_are_measured_apart(runner:
     got = out["haiku"]["fixed"]["all"]
     assert got["on_screen_within_60_pct"] == 50.0
     assert got["on_screen_within_60_pct_limit_over_60"] == 0.0
+
+
+def test_the_whole_answer_is_kept_and_judged_again_offline(
+    runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
+    first = result["rows"][0]
+    assert set(first["answer"]) == {"corto", "llamado", "curioso", "added_facts"}
+    out = tmp_path / "out"
+    runner.write_outputs(result, data, out, "v2")
+    assert SECRET not in (out / "results_fixed-v2.json").read_text(encoding="utf-8")
+    # a stricter check: the kept answers are judged by the current one
+    monkeypatch.setattr(ct, "invented_figure", lambda *a, **k: "7")
+    monkeypatch.delenv(claude_tools.API_KEY_ENV)
+    files = [out / "results_fixed-v2.json", out / "private" / "results_real-v2.json"]
+    argv = [
+        "x",
+        "--rescore",
+        *map(str, files),
+        "--private-cases",
+        str(tmp_path / "real_cases.json"),
+    ]
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "v2b", "--out-dir", str(out)])
+    runner.main()
+    again = json.loads((out / "results_fixed-v2b.json").read_text(encoding="utf-8"))
+    row = next(r for r in again["results"] if r["case"] == first["case"])
+    assert row["texts"] == [] and row["answer"] == first["answer"]
+    assert row["cost_usd"] == first["cost_usd"] and row["input_tokens"] == first["input_tokens"]
+    assert again["spend"] == result["spend"]
+    assert (out / "private" / "blind_table-v2b.md").exists()
+    assert claude_tools.API_KEY_ENV not in os.environ
+    assert SECRET not in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "v2b", "--out-dir", str(out)])
+    with pytest.raises(SystemExit):
+        runner.main()
+
+
+def test_the_made_up_results_are_kept_before_the_blind_table(
+    runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_a: Any, **_kw: Any) -> None:
+        raise RuntimeError("table")
+
+    monkeypatch.setattr(runner, "blind_sheet", boom)
+    result = {"rows": [_row("fixed", "caption")], "stopped": None, "spend": {}}
+    with pytest.raises(RuntimeError, match="table"):
+        runner.write_outputs(result, runner.load_cases(), tmp_path)
+    assert (tmp_path / "private" / "results_fixed.json").exists()
+
+
+def test_a_discard_for_using_a_brand_figure_otherwise_is_counted_apart(runner: Any) -> None:
+    th = runner.load_cases()["thresholds"]
+    drop = {"approach": "*", "kind": "invented_figure", "approaches": 3}
+    rows = [
+        _row("fixed", "caption", discarded=[{**drop, "reason": reason}])
+        for reason in ("invented figure 6 used unlike the brand", "invented figure 7")
+    ]
+    out = runner.aggregate(rows, th)["haiku"]["fixed"]["all"]
+    assert out["discarded_brand_figure_other_use"] == 3
 
 
 def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:

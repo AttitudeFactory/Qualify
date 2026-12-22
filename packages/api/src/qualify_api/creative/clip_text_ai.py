@@ -18,13 +18,14 @@ audience, the four tone axes, banned words and claims, and for the caption its l
 emoji policy. One strict tool per target with one property per approach plus `added_facts`;
 a refusal or a listed fact is a failed suggestion. They speak to one person, invent no
 smells, scenes or first-person tastes and turn the owner's English words into Spanish. A
-figure in an answer that is neither in the owner's material nor stated by the brand (name,
-positioning, audience and product category: digits, or words next to a sign of a quantity)
-drops that approach (the amounts check of `context_ai`); a figure only the brand states is
-also refused as a price or a promotion, an amount of money of the brand does not count, and
-a currency symbol is only accepted when the owner wrote one. The caption goes through the
-brand's `check_hard_rules` (banned words and claims, length, emojis). The Brand Kit's
-palette and typefaces and `voice_analysis` are left out on purpose.
+figure in an answer that is neither in the owner's material nor in the brand's texts (name,
+positioning, audience and product category) drops that approach (the amounts check of
+`context_ai`). A figure only the brand states is accepted only when it is used as the brand
+uses it: counting the same thing, as an hour in both, or inside the name of the business or
+the category; never next to a currency or a percent, nor as «NxM». A currency symbol is only
+accepted when the owner wrote one. The caption goes through the brand's `check_hard_rules`
+(banned words and claims, length, emojis). The Brand Kit's palette and typefaces and
+`voice_analysis` are left out on purpose.
 
 **Length.** The avatar's script must fit the seconds the block lasts:
 `script_seconds = ceil(chars / 15)`, at most 30 s (the prompt aims 10 % below and says it in
@@ -58,7 +59,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from uuid import UUID, uuid5
 
 from pydantic import ValidationError
@@ -638,7 +639,7 @@ _UNITS: Final[Mapping[str, int]] = {
     "doscientos": 200, "trescientos": 300, "cuatrocientos": 400, "quinientos": 500,
     "seiscientos": 600, "setecientos": 700, "ochocientos": 800, "novecientos": 900,
 }  # fmt: skip
-_PERCENT = re.compile(r"\bpor\s+cien(?:to)?\b|%")
+_PERCENT = re.compile(r"\bpor\s*cien(?:to)?\b|%")
 _TOKENS = re.compile(r"[a-z]+|\d+|[%$]")
 _SIGN_AFTER: Final = frozenset(
     {"%", "pesos", "peso", "dolares", "dolar", "usd", "cop", "uyu", "ves", "bolivares",
@@ -734,70 +735,169 @@ def _known_figures(material: str) -> set[int]:
     return _amounts(plain) | {value for value, _ in _word_figures(plain)}
 
 
-_WORD = "(?:" + "|".join(sorted([*_UNITS, "mil"], key=len, reverse=True)) + r")\b"
-#: One number as written: «15.000», «15 mil», «quince mil».
-_WRITTEN = rf"(?:\d+(?:[ .,\u00a0]\d+)*(?:\s+mil\b)?|{_WORD}(?:\s+(?:y\s+)?{_WORD})*)"
-_CURRENCY_WORDS: Final = "pesos?|dolar(?:es)?|bolivar(?:es)?|euros?|lucas?|bs|usd|cop|uyu|ves"
-#: An amount of money: a number with a currency before or after it.
-_MONEY = re.compile(
-    rf"(?:[$€]|\b(?:bs|usd|cop|uyu)\b\.?)\s*{_WRITTEN}"
-    rf"|\b{_WRITTEN}\s*(?:[$€]|(?:{_CURRENCY_WORDS})\b)"
+#: A number (grouped or plain, its decimals apart), a word or a sign.
+_USE_TOKENS = re.compile(
+    r"(?P<number>\d{1,3}(?:[ .,\u00a0]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?|[a-z]+|[%$€×]"
 )
-_CURRENCY_TOKEN = re.compile(rf"[$€]|{_CURRENCY_WORDS}")
-_PRICE_TOKENS = re.compile(r"\d{1,3}(?:[ .,\u00a0]\d{3})+(?!\d)|\d+|[a-z]+|[%$€]")
-#: A word this close to a number makes it a promotion.
-_PROMO_WORD = re.compile(r"(?:promo|descuento|oferta|rebaja|gratis|regal|llevate)")
-#: Before a «… mil», these make it a price: «a 15 mil», «solo 15 mil».
-_PRICE_LEADS: Final = frozenset(
-    {"a", "por", "solo", "desde", "cada", "cuesta", "vale", "precio", "valor"}
-)
+_AMPM = re.compile(r"\b([ap])\.\s?m\b\.?")
+#: The bolivar's code, written in capitals («ves» is also «you see»).
+_VES = re.compile(r"\bVES\b")
+_CURRENCIES: Final = frozenset(
+    {"$", "€", "peso", "pesos", "dolar", "dolares", "sol", "soles", "bolivar", "bolivares",
+     "euro", "euros", "luca", "lucas", "bs", "usd", "cop", "uyu"}
+)  # fmt: skip
+#: Words after a number that do not say what it counts.
+_NOT_COUNTED: Final = frozenset(
+    {"al", "como", "con", "de", "del", "desde", "el", "en", "es", "hasta", "la", "las", "le",
+     "lo", "los", "mas", "menos", "mil", "no", "off", "para", "pero", "por", "que", "se", "si",
+     "son", "su", "tu", "un", "una", "ya"}
+)  # fmt: skip
+_HOUR_LEADS: Final = tuple([lead, art] for lead in ("a", "desde", "hasta") for art in ("la", "las"))
+_HOUR_MARKS: Final = frozenset({"am", "pm", "hs"})
 
 
-def _brand_figures(material: str) -> set[int]:
-    """The figures a text of the brand states: digits, and words next to a sign of a
-    quantity. An amount of money is not one."""
-    plain = _MONEY.sub(" . ", _plain(material))
-    return _amounts(plain) | {value for value, counts in _word_figures(plain) if counts}
+class _Number(NamedTuple):
+    """A number of a text: its value and the tokens `start` to `end` that write it."""
+
+    value: int
+    start: int
+    end: int
+    in_digits: bool
 
 
-def _priced_figures(plain_text: str) -> set[int]:
-    """The numbers `plain_text` writes as a price or a promotion: next to a currency or a
-    percent, «2x1» or «dos por uno», a promotion word, or «a … mil»."""
-    tokens = _PRICE_TOKENS.findall(_PERCENT.sub(" % ", plain_text))
-
-    def number(at: int) -> bool:
-        return 0 <= at < len(tokens) and (tokens[at][0].isdigit() or _is_number(tokens[at]))
-
-    found: set[int] = set()
+def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
+    """The tokens of a text and its numbers, in digits or words («15 mil» is 15000)."""
+    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", plain_text))
+    tokens = [
+        re.sub(r"\D", "", m["number"]) if m["number"] else m[0]
+        for m in _USE_TOKENS.finditer(spelled)
+    ]
+    numbers: list[_Number] = []
     i = 0
     while i < len(tokens):
-        if not number(i):
+        if tokens[i].isdigit():
+            end, value = i + 1, int(tokens[i])
+            if tokens[end : end + 1] == ["mil"]:
+                end, value = end + 1, value * 1000
+        elif tokens[i] in _UNITS or tokens[i] == "mil":
+            end, value, _ = _read_words(tokens, i)
+        else:
             i += 1
             continue
-        if tokens[i][0].isdigit():
-            j, value = i + 1, int(re.sub(r"\D", "", tokens[i]))
-            thousands = tokens[j : j + 1] == ["mil"]
-            if thousands:
-                j, value = j + 1, value * 1000
-        else:
-            j, value, _ = _read_words(tokens, i)
-            thousands = "mil" in tokens[i:j]
-        before, after = tokens[max(0, i - 2) : i], tokens[j : j + 2]
-        money = any(_CURRENCY_TOKEN.fullmatch(t) for t in before[-1:] + after[:1])
-        article = tokens[i] in ("un", "una") and j == i + 1 and not money
-        deal = (after[:1] in (["x"], ["por"]) and number(j + 1)) or (
-            before[-1:] in (["x"], ["por"]) and number(i - 2)
+        numbers.append(_Number(value, i, end, tokens[i].isdigit()))
+        i = end
+    return tokens, numbers
+
+
+def _at(tokens: list[str], index: int) -> str:
+    return tokens[index] if 0 <= index < len(tokens) else ""
+
+
+def _is_price_or_deal(tokens: list[str], number: _Number) -> bool:
+    """Next to a currency or a percent, or part of «NxM» or «N por uno»."""
+    before = _at(tokens, number.start - 1)
+    after = _at(tokens, number.end)
+    if after == "de":
+        after = _at(tokens, number.end + 1)
+    if before in _CURRENCIES or after in _CURRENCIES or after == "%":
+        return True
+    joins = ("x", "×", "por")
+    return (after in joins and _is_number(_at(tokens, number.end + 1))) or (
+        before in joins and _is_number(_at(tokens, number.start - 2))
+    )
+
+
+def _is_hour(tokens: list[str], number: _Number) -> bool:
+    """«a/desde/hasta las N», «N a M», «N am», «N de la mañana»."""
+    if not 1 <= number.value <= 24:
+        return False
+    after = tokens[number.end : number.end + 3]
+    if tokens[max(0, number.start - 2) : number.start] in _HOUR_LEADS:
+        return True
+    if after[:1] and after[0] in _HOUR_MARKS:
+        return True
+    if after in _DAYPART_PHRASES:
+        return True
+
+    def hour(index: int) -> bool:
+        token = _at(tokens, index)
+        value = int(token) if token.isdigit() else _UNITS.get(token, 0)
+        return 1 <= value <= 24
+
+    end = number.end + 1
+    if _at(tokens, number.end) in ("a", "hasta"):
+        if _at(tokens, end) in ("la", "las"):
+            end += 1
+        if hour(end):
+            return True
+    start = number.start - 1
+    if _at(tokens, start) in ("la", "las"):
+        start -= 1
+    return _at(tokens, start) in ("a", "hasta") and hour(start - 1)
+
+
+def _counted(tokens: list[str], number: _Number) -> str:
+    """What the number counts: the word after it («de» aside), or ""."""
+    index = number.end + (_at(tokens, number.end) == "de")
+    word = _at(tokens, index)
+    if len(word) < 2 or not word.isalpha() or word in _NOT_COUNTED or word in _CURRENCIES:
+        return ""
+    return "" if _is_number(word) else word
+
+
+def _same_word(one: str, other: str) -> bool:
+    """The same word, singular or plural."""
+
+    def forms(word: str) -> set[str]:
+        plural = {word + "s", word + "es"}
+        if word.endswith("z"):
+            plural.add(word[:-1] + "ces")
+        return {word, *plural}
+
+    return one in forms(other) or other in forms(one)
+
+
+def _without_names(plain_text: str, names: Sequence[str]) -> str:
+    """`plain_text` without the business's and the category's names, written the same: the
+    figure inside one is part of the name. A one-word name is left in."""
+    for name in names:
+        words = _plain(name).split()
+        if len(words) > 1:
+            pattern = r"(?<![a-z0-9])" + r"\s+".join(map(re.escape, words))
+            plain_text = re.sub(pattern + r"(?![a-z0-9]|[.,]\d|\s*mil\b)", " n ", plain_text)
+    return plain_text
+
+
+def _used_like_brand(value: int, plain_text: str, brand_texts: Sequence[str]) -> bool:
+    """Whether every time `plain_text` writes `value` as a figure it uses it as a text of the
+    brand does: counting the same thing, or both as an hour. Never next to a currency or a
+    percent, nor as «NxM»."""
+    tokens, numbers = _scan(plain_text)
+    words = [number for number in numbers if not number.in_digits]
+    counts = [counted for _, counted in _word_figures(plain_text)]
+    if len(counts) != len(words):  # the two readings disagree: judge every word
+        counts = [True] * len(words)
+    flagged = {number for number, counted in zip(words, counts, strict=True) if counted}
+    mine = [n for n in numbers if n.value == value and (n.in_digits or n in flagged)]
+    theirs: list[tuple[list[str], _Number]] = []
+    for source in brand_texts:
+        source_tokens, source_numbers = _scan(_plain(_VES.sub(" bolivares ", source)))
+        theirs += [
+            (source_tokens, n)
+            for n in source_numbers
+            if n.value == value and not _is_price_or_deal(source_tokens, n)
+        ]
+
+    def like(number: _Number) -> bool:
+        if _is_price_or_deal(tokens, number):
+            return False
+        word, hour = _counted(tokens, number), _is_hour(tokens, number)
+        return any(
+            (hour and _is_hour(source, n)) or bool(word and _same_word(word, _counted(source, n)))
+            for source, n in theirs
         )
-        if not article and (
-            money
-            or after[:1] == ["%"]
-            or deal
-            or any(_PROMO_WORD.match(t) for t in before + after)
-            or (thousands and _PRICE_LEADS.intersection(before))
-        ):
-            found.add(value)
-        i = j
-    return found
+
+    return bool(mine) and all(like(number) for number in mine)
 
 
 def brand_texts(kit: BrandKit | None, brand_name: str, category: str = "") -> tuple[str, ...]:
@@ -807,27 +907,39 @@ def brand_texts(kit: BrandKit | None, brand_name: str, category: str = "") -> tu
     return tuple(text for text in (brand_name, *stated, category) if text.strip())
 
 
-def invented_figure(text: str, owner_material: str, *, brand_texts: Sequence[str] = ()) -> str:
+def brand_numbers(texts: Sequence[str]) -> set[int]:
+    """Every number written in `texts`, whatever it is used for."""
+    return {number.value for text in texts for number in _scan(_plain(text))[1]}
+
+
+def invented_figure(
+    text: str,
+    owner_material: str,
+    *,
+    brand_texts: Sequence[str] = (),
+    names: Sequence[str] = (),
+) -> str:
     """A figure (in digits or in words) or a currency of `text` that is not known, or "".
-    A figure is known when it is in what the owner gave or in `brand_texts`; a currency
-    symbol only when the owner gave one. A figure only the brand states is refused when
-    `text` writes it as a price or a promotion. Values are compared, not spellings: «2x1»
+    A figure the owner gave is known, and a currency symbol only when the owner gave one.
+    One that only `brand_texts` state is accepted only when `text` uses it as they do (see
+    `_used_like_brand`) or inside one of `names`. Values are compared, not spellings: «2x1»
     and «dos por uno», «20%» and «veinte por ciento» are the same figures."""
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
-    owner = _known_figures(owner_material)
-    # each source apart: words of two of them must not add up to one figure
-    brand_only = set().union(*(_brand_figures(source) for source in brand_texts)) - owner
-    known = owner | brand_only
-    plain_text = _plain(text)
-    for amount in sorted(_amounts(plain_text)):
-        if amount not in known:
-            return str(amount)
-    for value, counts in _word_figures(plain_text):
-        if counts and value not in known:
+    known = _known_figures(owner_material)
+    plain_text = _without_names(_plain(_VES.sub(" bolivares ", text)), names)
+    figures = [
+        *sorted(_amounts(plain_text)),
+        *(value for value, counts in _word_figures(plain_text) if counts),
+    ]
+    stated = brand_numbers(brand_texts)
+    for value in figures:
+        if value in known:
+            continue
+        if value not in stated:
             return str(value)
-    for value in sorted(_priced_figures(plain_text) & brand_only):
-        return f"{value} as a price or promotion"
+        if not _used_like_brand(value, plain_text, brand_texts):
+            return f"{value} used unlike the brand"
     return ""
 
 
@@ -844,7 +956,8 @@ def check_text(
     if not text:
         return "empty"
     stated = brand_texts(kit, brand_name, category)
-    if why := invented_figure(text, owner_material, brand_texts=stated):
+    names = (brand_name, category)
+    if why := invented_figure(text, owner_material, brand_texts=stated, names=names):
         return f"invented figure {why}"
     if ask.target is ClipTextTarget.AVATAR_SCRIPT:
         if _SPOKEN_FORBIDDEN.intersection(text) or _has_emoji(text):

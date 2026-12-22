@@ -45,11 +45,11 @@ ciegas. Salidas: `results_fixed.json` (solo inventados, en esta carpeta) y, solo
 (ignorada por git), `results_real.json`, `blind_key.json` (la clave de la tabla) y
 `blind_table.md` (10 filas mezcladas, sin modelo ni origen, para la lectura del dueño: al menos 5
 textos en pantalla cuando hay suficientes, y el resto guiones y captions). Primero se escribe lo de `private/`; si algo real
-llegara al archivo de inventados, solo ese se niega (queda en `private/results_fixed_rejected.json`).
+llegara al archivo de inventados, solo ese se niega (queda en `private/results_fixed-<tag>.json`, la copia que siempre se guarda).
 
 Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna
 cifra inventada (las que la marca dice en su nombre, posicionamiento, audiencia o categoría no
-lo son, salvo como precio o promoción); ninguna palabra
+lo son cuando se usan como la marca las usa: ver abajo); ninguna palabra
 prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos;
 ningún caso sin sugerencia por una cifra que sí está en la marca (se leen sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
@@ -58,9 +58,23 @@ hecho con Opus. El resultado de la corrida en vivo se documenta como `TEXTOS-CLI
 
 Además: el porcentaje de textos de 60 o menos se informa aparte para los casos cuyo límite duro
 pasa de 60; la heurística de inglés no cuenta las palabras del nombre del negocio ni del producto;
-cada fila guarda los `added_facts` del modelo (los reales, solo en `private/`); y en la tabla a
+cada fila guarda la respuesta completa del modelo (los tres textos y los `added_facts`; lo real,
+solo en `private/`); y en la tabla a
 ciegas el enfoque de cada fila se sortea con la semilla y queda en la clave. El archivo de casos
 privados se valida al cargarlo (`split`, ids únicos, claves de marca propias).
 
 Textos reales anonimizados: van en un archivo local con el mismo formato bajo `private/`
 (ignorado por git) y se pasan con `--private-cases`; nunca se suben al repositorio.
+
+**Cifras que solo están en la marca.** Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
+sabores»), cuando en las dos son una hora («de seis a ocho» y «de 6 a 8») o cuando son parte del
+nombre del negocio o de la categoría. Nunca junto a moneda o `%`, ni como «2x1» o «dos por uno».
+`failed_by_brand_figure` cuenta contra todos los números escritos en la marca, y
+`discarded_brand_figure_other_use` cuántos descartes fueron por usar una de otra forma, para
+leerlos a mano.
+
+```bash
+just eval-textos-clip --rescore packages/api/evals/textos_clip/results_fixed-v2.json \
+  packages/api/evals/textos_clip/private/results_real-v2.json \
+  --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json --tag v2b   # sin red
+```
