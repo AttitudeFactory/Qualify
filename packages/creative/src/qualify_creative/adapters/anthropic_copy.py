@@ -1,16 +1,19 @@
 """Anthropic copy adapter — the text half of the ``GenerationProvider`` seam.
 
-API facts pinned from the ``claude-api`` skill (2026-10-06), not from memory:
+API facts pinned from the ``claude-api`` skill (2026-10-06) and Anthropic's Opus 5.6
+migration guide (read 2026-12-21), not from memory:
 
-- Default model ``claude-opus-5-5`` ($4.00 / $20.00 per MTok in/out), migrated from
-  ``claude-opus-5`` on 2026-10-13. Same tokenizer and context; 20 % cheaper.
+- Default model ``claude-opus-5-6`` ($4.00 / $20.00 per MTok in/out), migrated from
+  ``claude-opus-5-5`` on 2026-12-21 at the same list price; not yet measured in Qualify.
+  It needs 30-day data retention (or an eligible zero-retention arrangement): without it
+  the API answers HTTP 400.
 - ``temperature`` / ``top_p`` / ``top_k`` return a 400 on this model — style variation is
   asked for in the prompt, never via sampling parameters.
-- Thinking is always on (``{"type": "disabled"}`` is a 400 on Opus 5.5); ``max_tokens``
+- Thinking is always on (``{"type": "disabled"}`` is a 400 on Opus 5.6); ``max_tokens``
   caps thinking plus response text together, so it is set generously.
-- ``effort`` is set EXPLICITLY: Opus 5.5 defaults to ``medium`` where Opus 5 defaulted to
-  ``high``, and its ``medium`` already beats Opus 5's ``high`` in Anthropic's testing.
-- Forced ``tool_choice`` (``any``/``tool``) is a 400 on Opus 5.5 — this adapter uses
+- ``effort`` is set EXPLICITLY: Opus 5.6 defaults to ``medium``, and a level does not mean
+  the same amount of thinking on every model.
+- Forced ``tool_choice`` (``any``/``tool``) is a 400 on Opus 5.6 — this adapter uses
   structured outputs instead, never forced tool use.
 - Character limits are HELD, not only asked for (2026-10-13). Structured outputs cannot
   carry ``maxLength`` (``strict_schema`` moves it into the description), so a model may
@@ -22,12 +25,15 @@ API facts pinned from the ``claude-api`` skill (2026-10-06), not from memory:
   one character.
 - Server-side fallbacks (``fallbacks: "default"``, beta ``server-side-fallback-2026-07-01``):
   a safety-classifier decline is re-run on Anthropic's recommended model for that
-  category (Opus 5 / Opus 4.8) inside the same call, so a false positive is not an
-  outage. The model that SERVED the copy is reported and priced, not the one asked.
+  category (Opus 5.5 / Opus 5 / Opus 4.8) inside the same call, so a false positive is
+  not an outage. The model that SERVED the copy is reported and priced, not the one asked.
 - Structured output goes through ``output_config.format`` with a JSON Schema — the
   assistant-turn prefill trick 400s on this model family.
 - A safety refusal is an HTTP 200 with ``stop_reason == "refusal"`` and an empty
   ``content`` array, so ``stop_reason`` is checked BEFORE ``content`` is read.
+- ``stop_reason == "schema_enforcement_failed"`` (also an HTTP 200) means the output never
+  matched the schema: it is raised as a ``ValueError``, like any unusable payload, before
+  ``content`` is read; in the length repair the first draft is then cut.
 - Prompt caching: the stable prefix (brand kit + voice profile) takes the
   ``cache_control`` breakpoint on the system block; the volatile brief rides the user
   message so the cache actually hits.
@@ -51,8 +57,8 @@ from qualify_creative.providers import (
     Usage,
 )
 
-DEFAULT_MODEL_ID = "claude-opus-5-5"
-#: Opus 5.5's own default is `medium`; it is set here so a model swap never changes how
+DEFAULT_MODEL_ID = "claude-opus-5-6"
+#: Opus 5.6's own default is `medium`; it is set here so a model swap never changes how
 #: much the copy model thinks by accident. The level to compare against is measured in
 #: the Langfuse experiments (docs/plan-observabilidad-langfuse.md §6).
 DEFAULT_EFFORT = "medium"
@@ -189,9 +195,10 @@ class AnthropicCopyAdapter:
         )
 
     def _create(self, client: Any, kwargs: dict[str, Any]) -> Any:
-        """One Messages call. NEVER pass temperature/top_p/top_k: Opus 5.5 rejects them.
+        """One Messages call. NEVER pass temperature/top_p/top_k: Opus 5.6 rejects them.
         The stop reason is checked BEFORE content is read: a refusal is an HTTP 200 with
-        an empty content array (with fallbacks on, the whole chain declined)."""
+        an empty content array (with fallbacks on, the whole chain declined), and a schema
+        failure is an HTTP 200 whose content may be cut or absent."""
         if self._fallbacks:
             response = client.beta.messages.create(
                 **kwargs, betas=[FALLBACK_BETA], fallbacks="default"
@@ -200,6 +207,11 @@ class AnthropicCopyAdapter:
             response = client.messages.create(**kwargs)
         if response.stop_reason == "refusal":
             raise CopyRefused(self._model_id)
+        if response.stop_reason == "schema_enforcement_failed":
+            raise ValueError(
+                f"copy answer from {self._model_id} did not match its schema "
+                "(stop_reason='schema_enforcement_failed')"
+            )
         return response
 
     def _served_model(self, response: Any) -> str:

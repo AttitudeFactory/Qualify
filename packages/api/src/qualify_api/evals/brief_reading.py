@@ -47,7 +47,7 @@ TEXT_FIELDS = tuple(name for name, _label, kind in FIELDS if kind == "text")
 
 #: The production default first.
 CONFIGS: Mapping[str, ModelConfig] = {
-    "sonnet-5@medium": ModelConfig(BRIEF_MODEL, BRIEF_EFFORT),
+    "sonnet-5.6@medium": ModelConfig(BRIEF_MODEL, BRIEF_EFFORT),
     "sonnet-5.5@medium": ModelConfig("claude-sonnet-5-5", "medium"),
 }
 
