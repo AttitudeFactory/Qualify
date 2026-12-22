@@ -49,7 +49,7 @@ def _spec_codes() -> set[str]:
     """Every code `flow_builder` can raise, read from its source so a new one shows up here."""
     source = inspect.getsource(flow_builder)
     codes = set(re.findall(r'FlowSpecError\(\s*"(\w+)"', source))
-    codes |= set(re.findall(r'_list\([^\n]*"(\w+)"', source))
+    codes |= set(re.findall(r'(?<!_screen)_list\([^\n]*"(\w+)"', source))
     codes |= set(re.findall(r'"(duplicate_\w+)"', source))
     for suffix in re.findall(r'FlowSpecError\(f"\{what\}(\w+)"', source):
         codes |= {what + suffix for what in ("title", "label", "option")}
