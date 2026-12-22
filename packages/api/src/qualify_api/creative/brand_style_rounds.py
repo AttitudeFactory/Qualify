@@ -171,6 +171,12 @@ class NoRoundsLeft(StyleRoundError):
     message = "Ya viste todas las opciones disponibles. Elige la que más te guste."
 
 
+class RoundsMoved(StyleRoundError):
+    """There is a round the owner's screen did not know when it was tapped; nothing was opened."""
+
+    message = "Ya hay propuestas más nuevas. Míralas antes de pedir otras."
+
+
 class RoundsPaused(StyleRoundError):
     """`MAX_PAID_ROUNDS`: something is wrong with this brand's rounds, somebody has to look."""
 
@@ -280,6 +286,8 @@ class StyleOptions:
     rounds_left: int
     #: rounds are left but the brand is stopped (`RoundsPaused`): somebody has to look at it
     paused: bool
+    #: the brand's newest round, whatever came of it: what `request_more(seen=…)` compares
+    newest: UUID | None = None
 
 
 # --- storage ------------------------------------------------------------------------------
@@ -396,6 +404,7 @@ class BrandStyleRounds:
         request_key: str,
         user_id: UUID | None,
         photo_ids: Sequence[UUID] = (),
+        seen: str | None = None,
     ) -> StyleRound:
         """A round the owner asked for. `photo_ids`: the photos the owner confirmed, the main
         one first; no other photo is used. Without them, the ones looked at for an earlier round
@@ -403,12 +412,16 @@ class BrandStyleRounds:
         owner has to choose (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
         a round is being prepared, returns the round there is, with the photos it was asked with;
         if that one is automatic and still queued, it stops waiting behind the other automatic ones.
-        Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `NoRoundsLeft`, `RoundsPaused`."""
+        `seen`: the `StyleOptions.newest` of the screen that was tapped ("" when it had none); with
+        a newer one finished since, `RoundsMoved`, decided under the same lock that opens the round.
+        None: not compared. Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `NoRoundsLeft`,
+        `RoundsPaused`, `RoundsMoved`."""
         self._require_on(tenant_id)
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _already_for_owner(tx, request_key)
             if current is None:
+                _require_seen(tx.rounds, seen)
                 _require_rounds_left(tx.rounds)
             earlier = _confirmed_before(tx.rounds)
         if current is not None:
@@ -420,6 +433,7 @@ class BrandStyleRounds:
             current = _already_for_owner(tx, request_key)
             if current is not None:
                 return current
+            _require_seen(tx.rounds, seen)
             _require_rounds_left(tx.rounds)
             return self._open(tx, tenant_id, brand_id, inputs, TRIGGER_OWNER, request_key, user_id)
 
@@ -444,6 +458,7 @@ class BrandStyleRounds:
             failed=last if last is not None and last.problem else None,
             rounds_left=rounds_left(rounds),
             paused=preparing is None and is_paused(rounds),
+            newest=last.id if last is not None else None,
         )
 
     def _require_on(self, tenant_id: UUID) -> None:
@@ -573,6 +588,11 @@ def is_paused(rounds: Sequence[StyleRound]) -> bool:
 def rounds_left(rounds: Sequence[StyleRound]) -> int:
     """How many the owner may ask for now: none while the brand is paused."""
     return 0 if is_paused(rounds) else _not_used(rounds)
+
+
+def _require_seen(rounds: Sequence[StyleRound], seen: str | None) -> None:
+    if seen is not None and seen != (str(rounds[-1].id) if rounds else ""):
+        raise RoundsMoved()
 
 
 def _require_rounds_left(rounds: Sequence[StyleRound]) -> None:

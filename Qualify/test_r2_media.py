@@ -357,6 +357,12 @@ def test_the_same_video_gets_the_same_url_so_cards_and_dialog_share_the_cache(ba
     assert r2_media.issue_view_path(TENANT_B, KEY_A, "video") == ""
 
 
+def test_a_picture_that_did_not_load_gets_a_new_path_and_the_others_share_it(backend) -> None:
+    first = r2_media.issue_view_path(TENANT_A, KEY_A, "image")
+    new = r2_media.issue_view_path(TENANT_A, KEY_A, "image", renew=True)
+    assert new != first and r2_media.issue_view_path(TENANT_A, KEY_A, "image") == new
+
+
 def test_a_path_close_to_expiry_is_not_reused(backend, monkeypatch) -> None:
     first = r2_media.issue_view_path(TENANT_A, KEY_A, "video")
     real = r2_media.time.monotonic
