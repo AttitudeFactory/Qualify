@@ -64,8 +64,9 @@ ADD_LABEL_SOON = f"Avatar · {SOON}"
 
 #: The ticket's exact words (m-25112921, acceptance criteria).
 SCRIPT_LABEL = "Escribe lo que dirá tu avatar"
-#: What step 2 says of a text past 30 s, instead of the server's `TOO_LONG_TEXT`. «Crear»'s
-#: own reason for it is `long_line_of`.
+#: What `step_problem` says of a text past 30 s, instead of the server's `TOO_LONG_TEXT`. No
+#: screen calls it today (only a test does): the panel and «Crear» say `long_line` and
+#: `long_line_of`.
 TOO_LONG_LINE = (
     "El guion es muy largo: tu avatar puede hablar hasta "
     f"{server.AVATAR_BLOCK_MAX_SECONDS} segundos."
@@ -732,9 +733,11 @@ SECONDS_LABEL = "Tiempo para que hable"
 SECONDS_HELP = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
 #: Beside the fit line: how much of that time the text takes (its estimate).
 USED_LINE = "Llevas unos {e} s de {s} s."
+USED_LINE_ONE = "Llevas {e} s de {s} s."  # one second is not «unos»
 #: Under the text while the time follows it, without and with a text.
 FOLLOWS_EMPTY_LINE = "El tiempo se ajusta solo a lo que escribas."
 FOLLOWS_LINE = "Tu texto dura unos {e} s. El tiempo se ajusta solo."
+FOLLOWS_LINE_ONE = "Tu texto dura {e} s. El tiempo se ajusta solo."
 #: In place of `SECONDS_HELP` once the owner sized the block.
 BY_HAND_HELP = "Tú elegiste este tiempo: ya no cambia con el texto."
 #: The button of the long-text warning: the time becomes what the text lasts.
@@ -862,9 +865,10 @@ def panel_lines(entry: Mapping[str, Any]) -> dict[str, str]:
         pass
     elif not follows:
         fit = fit_line(seconds)
-        used = USED_LINE.format(e=need, s=seconds) if script.strip() else ""
+        line = USED_LINE_ONE if need == 1 else USED_LINE
+        used = line.format(e=need, s=seconds) if script.strip() else ""
     elif script.strip():
-        fit = FOLLOWS_LINE.format(e=need)
+        fit = (FOLLOWS_LINE_ONE if need == 1 else FOLLOWS_LINE).format(e=need)
     else:
         fit = FOLLOWS_EMPTY_LINE
     return {"fit": fit, "used": used, "help": SECONDS_HELP if follows else BY_HAND_HELP}
