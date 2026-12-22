@@ -28,7 +28,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; CI en rojo por un import de almacenamiento fuera del módulo permitido, corrección pendiente |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
 | 2 | Cargar Bianki | hilo principal | espera la respuesta del fundador sobre el texto más delgado, y #1000 y m-25042547 en producción |
@@ -42,7 +42,9 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
-| 6 | Encender | hilo principal | pendiente |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | espera cupo |
+| 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | espera cupo |
+| 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
