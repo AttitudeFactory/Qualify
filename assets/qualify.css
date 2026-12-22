@@ -3244,9 +3244,9 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
   .q-ground:has(.q-work) { height: 100dvh !important; }
   .q-work { height: calc(100dvh - 2 * var(--q-gap)) !important; }
   /* With the phone's keyboard up, the sheet folds back to its strip. */
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist { height: auto; }
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist-body,
-  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within, .q-rv-editbar) .q-assist-grab { display: none; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist { height: auto; }
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist-body,
+  .q-work:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus, .q-kit-section--open:focus-within) .q-assist-grab { display: none; }
 }
 
 /* The column (≥ 900 px with a pointer that hovers; ≥ 1280 px on any device). A touch

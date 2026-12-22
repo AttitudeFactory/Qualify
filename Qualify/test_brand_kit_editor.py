@@ -810,5 +810,20 @@ def test_the_review_edit_bar_keeps_the_phone_bar_away_by_being_there() -> None:
     rules = " ".join(re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL).split())
     assert ".q-rv-editbar:focus" not in rules
     assert ".q-rv-editbar):focus" not in rules
-    # the bar and the step's foot, its reserve in the work, and the three sheet rules
-    assert rules.count(".q-rv-editbar") == 5
+    # the bar and the step's foot, and its reserve in the work
+    assert rules.count(".q-rv-editbar") == 2
+
+
+def test_the_sheet_stays_usable_while_the_review_is_edited() -> None:
+    """m-25383981: the sheet only exists while editing, so the edit bar must not fold it:
+    «Sugerir etiquetas» would be unreachable, and folding it on a press moves the buttons.
+    Only a text field (the phone's keyboard) or Tu marca's open section folds it."""
+    css = (Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8")
+    sheet = [
+        line
+        for line in css.splitlines()
+        if ".q-work:has(" in line and re.search(r"\.q-assist(-body|-grab)?\b", line)
+    ]
+    assert len(sheet) == 3
+    assert all("q-rv-editbar" not in line for line in sheet)
+    assert all(".q-panel :is(input, textarea" in line for line in sheet)
