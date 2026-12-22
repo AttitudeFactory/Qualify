@@ -748,6 +748,20 @@ def test_recent_sends_reads_every_kind_of_send_of_the_tenant_only(seeded) -> Non
             ),
             ("reply", {"interactive": interactive}, None, "sent", now - timedelta(days=8)),
         ]
+        old = now - timedelta(days=9)
+        # Unsent rows count from the last time they were due, not only from creation.
+        for flow_id, due in (("timed-out", now), ("long-dead", old)):
+            session.add(
+                WhatsAppOutboxItem(
+                    tenant_id=TENANT,
+                    connection_id=connection_id,
+                    kind="automation",
+                    payload={"interactive": {"action": {"parameters": {"flow_id": flow_id}}}},
+                    status="dead",
+                    created_at=old,
+                    next_attempt_at=due,
+                )
+            )
         for kind, payload, attachment, status, sent_at in rows:
             session.add(
                 WhatsAppOutboxItem(
@@ -765,6 +779,7 @@ def test_recent_sends_reads_every_kind_of_send_of_the_tenant_only(seeded) -> Non
     assert sorted(found, key=str) == sorted(
         [
             RecentSend(meta_flow_id="111"),
+            RecentSend(meta_flow_id="timed-out"),
             RecentSend(flow_id="ours", template_name="promo", template_language="es"),
         ],
         key=str,

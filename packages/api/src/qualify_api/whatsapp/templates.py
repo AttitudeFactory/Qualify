@@ -82,6 +82,7 @@ from qualify_api.webhooks.repository import (
 )
 from qualify_api.whatsapp.client import (
     TemplateInfo,
+    WhatsAppApiError,
     WhatsAppClient,
     build_template_create_body,
     template_flow_buttons,
@@ -748,13 +749,19 @@ class TemplateService:
         )
         return record
 
-    async def sync_from_meta(self, *, tenant_id: UUID, connection_id: UUID) -> SyncReport:
+    async def sync_from_meta(
+        self, *, tenant_id: UUID, connection_id: UUID, strict: bool = False
+    ) -> SyncReport:
+        """Mirror the WABA's templates. `strict` raises `WhatsAppApiError` instead of
+        leaving out what it cannot read (m-25379647: deprecating a Flow needs them all)."""
         ref = self._waba(tenant_id, connection_id)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
-        listed = await client.list_templates(ref.waba_id)
+        listed = await client.list_templates(ref.waba_id, strict=strict)
         created = 0
         for info in listed:
             if info.category not in TEMPLATE_CATEGORIES:
+                if strict:
+                    raise WhatsAppApiError(f"unknown template category {info.category!r}")
                 logger.warning(
                     "whatsapp.templates.sync_skipped tenant_id=%s template_id=%s category=%s",
                     tenant_id,

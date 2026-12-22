@@ -483,7 +483,7 @@ class FakeClient:
         self.created.append((waba_id, name, language, category, components))
         return TemplateCreateResult(id="meta-1", status="PENDING", category="marketing")
 
-    async def list_templates(self, waba_id: str) -> list[TemplateInfo]:
+    async def list_templates(self, waba_id: str, strict: bool = False) -> list[TemplateInfo]:
         if self.fail:
             raise self.fail
         return self.listed

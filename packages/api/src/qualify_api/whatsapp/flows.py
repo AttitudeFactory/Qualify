@@ -225,7 +225,12 @@ class PostgresFlowRepository:
             .where(
                 or_(
                     item.status.in_(("pending", "sending")),
-                    func.coalesce(item.sent_at, item.created_at) > since,
+                    # Unsent: a timed-out attempt may still have arrived, so count from the
+                    # last time it was due.
+                    func.coalesce(
+                        item.sent_at, func.greatest(item.created_at, item.next_attempt_at)
+                    )
+                    > since,
                 )
             )
             .distinct()
@@ -331,7 +336,9 @@ class CampaignListing(Protocol):
 class TemplateSync(Protocol):
     """`templates.TemplateService`."""
 
-    async def sync_from_meta(self, *, tenant_id: UUID, connection_id: UUID) -> object: ...
+    async def sync_from_meta(
+        self, *, tenant_id: UUID, connection_id: UUID, strict: bool = False
+    ) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -534,7 +541,7 @@ class FlowService:
             if not dry_run and any(now - f.replaced_at >= DEPRECATE_AFTER for f in candidates):
                 try:
                     await template_sync.sync_from_meta(
-                        tenant_id=tenant_id, connection_id=connection_id
+                        tenant_id=tenant_id, connection_id=connection_id, strict=True
                     )
                 except Exception as exc:
                     raise TemplatesNotSynced(str(exc)) from exc
