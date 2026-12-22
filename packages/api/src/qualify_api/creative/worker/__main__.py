@@ -96,6 +96,7 @@ def production_executors() -> dict[str, JobExecutor]:
         production_content_service,
     )
     from qualify_api.creative.pipeline import PipelineStore
+    from qualify_api.creative.product_cutout_ai import production_cutout_executor
     from qualify_api.creative.product_sticker_ai import (
         KIND_STICKER_CHARACTER,
         UnknownKindExecutor,
@@ -127,6 +128,8 @@ def production_executors() -> dict[str, JobExecutor]:
                 KIND_STICKER_CHARACTER: production_character_executor,
                 # m-25129385: the business characters' options ride the same pool
                 q.KIND_BUSINESS_CHARACTER: production_business_character_executor,
+                # m-25042551: the cutouts of the product photos, and their outlines
+                q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
             },
         ),
         q.OMNIHUMAN_POOL: PipelineExecutor(

@@ -16,11 +16,14 @@ piece. The original photo is never touched.
   call and a published piece may still pin it, so it outlives the photo; what protects the
   photo while a piece needs it is the lock below, with the 30-day rule of 0200. A row without
   its photo is never listed, never approved again and never cut;
-- how: `method` (`seedream_key` with its `key_color`; `claude_outline` with its `outline`
-  polygons), `attempt` (1, or 2 = the other key after the automatic refusal), `trigger` (who
-  opened it: `upload` · `owner` count against the business's daily cap; `retry` ·
-  `second_way` are the same photo going on);
-- its life: `pending` → `ready` · `failed`; `ready` → `approved` · `rejected`; `approved` →
+- how: `method` (`seedream_key` with its `key_color`, which the worker chooses from the
+  photo when it starts the call; `claude_outline` with its `outline` polygons), `attempt` (1,
+  or 2 = the other key after the automatic refusal), `key_left` (the share of the product
+  that still had the key's tone: what the refusal reads) and `trigger` (who opened it:
+  `upload` · `owner` count against the business's daily cap; `retry` · `second_way` are the
+  same photo going on);
+- its life: `pending` → `ready` · `failed`; `failed` → `ready` (the better refused cut, when
+  the outline gave nothing either); `ready` → `approved` · `rejected`; `approved` →
   `retired` (another version of the photo was approved, or the owner stopped using it);
   `rejected` · `retired` → `approved` (the owner changed their mind: no new paid call).
   `vendor_request_started_at` is stamped BEFORE the paid call (ADR 41: never paid twice);
@@ -155,7 +158,7 @@ def upgrade() -> None:
         photo_width integer,
         photo_height integer,
         bbox jsonb,
-        halo_metric numeric(6, 4),
+        key_left numeric(6, 4),
         model_id text NOT NULL,
         prompt_version text NOT NULL,
         pipeline_version text NOT NULL,
@@ -183,9 +186,11 @@ def upgrade() -> None:
         CONSTRAINT uq_product_media_cutouts_request UNIQUE (tenant_id, request_key),
         CONSTRAINT ck_product_media_cutouts_version CHECK (version >= 1),
         CONSTRAINT ck_product_media_cutouts_method CHECK (
-            (method = 'seedream_key' AND key_color IN ('green', 'magenta') AND outline IS NULL)
-            IS TRUE OR (method = 'claude_outline' AND key_color IS NULL AND attempt = 1)
+            (method = 'seedream_key' AND outline IS NULL
+                AND (key_color IS NOT NULL OR status IN ('pending', 'failed')))
+            OR (method = 'claude_outline' AND key_color IS NULL AND attempt = 1)
         ),
+        CONSTRAINT ck_product_media_cutouts_key_color CHECK (key_color IN ('green', 'magenta')),
         CONSTRAINT ck_product_media_cutouts_attempt CHECK (attempt IN (1, 2)),
         CONSTRAINT ck_product_media_cutouts_trigger
             CHECK (trigger IN ('upload', 'owner', 'retry', 'second_way')),

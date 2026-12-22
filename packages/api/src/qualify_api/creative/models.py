@@ -829,6 +829,9 @@ class PieceLayer(Base):
     base_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     base_media_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The approved cutout the slide was drawn with (0202, ADR 52 §2.7); None = the whole
+    #: photo. The database refuses one that was never approved.
+    cutout_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     parent_layer_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     model_id: Mapped[str | None] = mapped_column(Text, nullable=True)

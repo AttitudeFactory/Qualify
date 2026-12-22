@@ -67,6 +67,11 @@ KIND_STICKER_CHARACTER = "sticker_character"
 #: call whose subject is `business_character_id`. Enqueued only by
 #: `enqueue_business_character_job`, on the same Seedream pool as the sticker characters.
 KIND_BUSINESS_CHARACTER = "business_character"
+#: m-25042551 (0202): one paid attempt at cutting out a product photo — ONE synchronous
+#: call (Seedream 5.0 pro, or Claude for the outline) whose subject is `product_cutout_id`.
+#: Enqueued only by `enqueue_product_cutout_job`, on the same Seedream pool: an outline takes
+#: a slot for ~10 s instead of a pool of its own.
+KIND_PRODUCT_CUTOUT = "product_cutout"
 
 LANE_IMMEDIATE = "immediate"
 LANE_NIGHTLY = "nightly"
@@ -403,6 +408,58 @@ def enqueue_business_character_job(
         text(
             "SELECT id FROM creative_jobs WHERE tenant_id = :tenant_id"
             " AND business_character_id = :character"
+        ),
+        params,
+    ).scalar_one()
+    return Enqueued(job_id=existing, created=False)
+
+
+def enqueue_product_cutout_job(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    cutout_id: UUID,
+    pricing_version: str,
+    pipeline_version: str,
+    lane: str = LANE_IMMEDIATE,
+) -> Enqueued:
+    """Queue the ONE paid call of a product cutout attempt (m-25042551), inside the
+    transaction that inserts the attempt — once: `uq_creative_jobs_product_cutout` makes a
+    second call return the existing job."""
+    if lane not in LANES:
+        raise ValueError(f"unknown lane {lane!r}")
+    params = {"tenant_id": tenant_id, "cutout": cutout_id}
+    created = session.execute(
+        text(
+            """
+            INSERT INTO creative_jobs (
+                tenant_id, draft_id, product_cutout_id, kind, revision, position,
+                vendor_model, lane, priority, not_before, pricing_version, pipeline_version
+            ) VALUES (
+                :tenant_id, NULL, :cutout, :kind, :revision, 0, :vendor_model, :lane, 0,
+                now(), :pricing_version, :pipeline_version
+            )
+            ON CONFLICT (tenant_id, product_cutout_id)
+                WHERE product_cutout_id IS NOT NULL DO NOTHING
+            RETURNING id
+            """
+        ),
+        {
+            **params,
+            "kind": KIND_PRODUCT_CUTOUT,
+            "revision": SEASONAL_JOB_REVISION,
+            "vendor_model": SEEDREAM_PRO_POOL,
+            "lane": lane,
+            "pricing_version": pricing_version,
+            "pipeline_version": pipeline_version,
+        },
+    ).scalar_one_or_none()
+    if created is not None:
+        return Enqueued(job_id=created, created=True)
+    existing = session.execute(
+        text(
+            "SELECT id FROM creative_jobs WHERE tenant_id = :tenant_id"
+            " AND product_cutout_id = :cutout"
         ),
         params,
     ).scalar_one()
@@ -946,6 +1003,8 @@ class JobRow:
     sticker_character_id: UUID | None = None
     #: m-25129385 (0188): a `business_character` job's subject.
     business_character_id: UUID | None = None
+    #: m-25042551 (0202): a `product_cutout` job's subject.
+    product_cutout_id: UUID | None = None
 
 
 def load_job(session: Session, job_id: UUID) -> JobRow | None:
@@ -956,7 +1015,7 @@ def load_job(session: Session, job_id: UUID) -> JobRow | None:
             SELECT id, tenant_id, draft_id, kind, revision, position, vendor_model, lane,
                    priority, status, claim_token, vendor_task_id, queued_at, deadline,
                    attempts, seasonal_media_id, attempt, pricing_version, submitted_at,
-                   sticker_character_id, business_character_id
+                   sticker_character_id, business_character_id, product_cutout_id
             FROM creative_jobs WHERE id = :id
             """
         ),
@@ -986,6 +1045,7 @@ def load_job(session: Session, job_id: UUID) -> JobRow | None:
         submitted_at=row.submitted_at,
         sticker_character_id=row.sticker_character_id,
         business_character_id=row.business_character_id,
+        product_cutout_id=row.product_cutout_id,
     )
 
 
