@@ -598,6 +598,43 @@ def test_approving_a_clip_with_ai_parts_charges_each_part_and_orders_its_final()
     assert len(dispatcher.finals) == len(made.part_ids)
 
 
+def test_a_parts_text_length_ends_its_cut_where_the_1080p_ends() -> None:
+    """Seedance answers the 1080p's length as text («4»): the Clip's final reads it."""
+    world = ai._world()
+    made = ai._create(world)
+    keys = {part_id: ai._made(world, part_id) for part_id in made.part_ids}
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    _wire_children(world.repo)
+    world.content.dispatcher = FinalsDispatcher()
+    world.content._clip_final_store = MemoryClipFinal(world.repo)  # noqa: SLF001
+    assembler = Assembler()
+    world.content._media = assembler  # noqa: SLF001
+    for part_id, key in keys.items():
+        _variant(world.repo, part_id)
+        world.repo.media[part_id] = [_video(key, {"draft": _draft(finish="clip")})]
+    world.repo.media[made.clip_id] = [_video(f"t/{TENANT_ID}/generated/c/r1/local.mp4", {})]
+    (variant,) = world.repo.variants_for(tenant_id=TENANT_ID, draft_id=made.clip_id)[:1]
+    world.content.approve(
+        tenant_id=TENANT_ID, draft_id=made.clip_id, variant_id=variant.id, user_id=USER_ID
+    )
+    finals = set()
+    for part_id, key in keys.items():
+        final_key = key.replace("video.mp4", "raw-1080.mp4")
+        finals.add(final_key)
+        block = _draft(
+            finish="clip",
+            status="part_final",
+            part_final_key=final_key,
+            raw_final={"key": final_key, "duration_seconds": "4"},
+        )
+        world.repo.media[part_id] = [_video(key, {"draft": block})]
+
+    assert world.content.run_clip_final(tenant_id=TENANT_ID, clip_id=made.clip_id) is True
+    (call,) = assembler.calls
+    parts = [s for s in call["brief"].media.segments if s.key in finals]
+    assert [s.end_s for s in parts] == [4.0] * len(keys)
+
+
 def test_the_final_brief_plays_each_parts_1080p_with_the_same_cut() -> None:
     preview = f"t/{TENANT_ID}/generated/p/r1/video.mp4"
     final = f"t/{TENANT_ID}/generated/p/r1/raw-1080.mp4"
