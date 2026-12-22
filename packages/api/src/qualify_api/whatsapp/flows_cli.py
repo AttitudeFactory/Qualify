@@ -38,16 +38,17 @@ EXIT_USAGE = 4
 
 
 def numbers_of(tenant_id: UUID) -> list[tuple[UUID, UUID, str]]:
-    """`(row id, connection id, display number)` of the tenant's WhatsApp numbers."""
+    """`(row id, connection id, WhatsApp name)` of the tenant's numbers. Never the phone number:
+    it is printed."""
     with tenant_session(tenant_id) as session:
         rows = session.execute(
             select(
                 WhatsAppPhoneNumber.id,
                 WhatsAppPhoneNumber.connection_id,
-                WhatsAppPhoneNumber.display_phone_number,
+                WhatsAppPhoneNumber.verified_name,
             ).order_by(WhatsAppPhoneNumber.created_at, WhatsAppPhoneNumber.id)
         ).all()
-    return [(row.id, row.connection_id, row.display_phone_number or "?") for row in rows]
+    return [(row.id, row.connection_id, row.verified_name or "(no name)") for row in rows]
 
 
 def business_name(tenant_id: UUID) -> str:
@@ -129,12 +130,15 @@ def main(
         else:
             why = "several numbers: pass --phone" if args.phone is None else "no such --phone"
             print(f"{why}; nothing created", file=sys.stderr)
-            for row_id, _, display in numbers:
-                print(f"  {row_id}  {display}", file=sys.stderr)
+            for row_id, _, name in numbers:
+                print(f"  {row_id}  {name}", file=sys.stderr)
         return EXIT_USAGE
 
     # A published Flow cannot be undone: say whose it is before anything else.
-    print(f"business: {business_name(args.tenant)} | number: {chosen[0][2]}", flush=True)
+    print(
+        f"business: {business_name(args.tenant)} | number: {chosen[0][2]} {chosen[0][0]}",
+        flush=True,
+    )
     try:
         result = asyncio.run(
             (service or production_service()).ensure_order_flow(

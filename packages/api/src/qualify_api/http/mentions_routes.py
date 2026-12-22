@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from qualify_api.http.body import read_body
 from qualify_api.http.deps import Principal, current_principal
 from qualify_api.mentions.config import MentionsWebhookSettings
 from qualify_api.mentions.repository import MentionRecord
@@ -121,9 +122,7 @@ async def receive_webhook(
     No tenant resolution, no Graph call, no mention persistence here: those run in
     `qualify_api.webhooks.processor`.
     """
-    body = await request.body()
-    if len(body) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = await read_body(request, MAX_BODY_BYTES)
     signature_header = request.headers.get("x-hub-signature-256")
     if not verify_signature(
         body=body,

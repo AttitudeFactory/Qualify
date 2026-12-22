@@ -326,7 +326,7 @@ def test_cli_names_the_business_and_number(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
 ) -> None:
     _cli(World(), monkeypatch, 1, *args)
-    assert capsys.readouterr().out.startswith("business: Bianki | number: +57 1")
+    assert capsys.readouterr().out.startswith("business: Bianki | number: +57 1 ")
 
 
 def test_metas_message_is_kept_apart_and_without_tokens() -> None:
