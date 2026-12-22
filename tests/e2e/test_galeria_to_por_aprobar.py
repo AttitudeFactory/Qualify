@@ -142,8 +142,8 @@ def _sign_up(app_server: str, context, name: str) -> tuple[object, uuid.UUID, uu
     page = context.new_page()
     page.set_default_timeout(60_000)
     page.goto(f"{app_server}/login")
-    page.get_by_placeholder("Correo", exact=True).fill(email)
-    page.get_by_placeholder("Contraseña", exact=True).fill(_PASSWORD)
+    page.locator("#login-email").fill(email)
+    page.locator("#login-password").fill(_PASSWORD)
     page.get_by_role("button", name="Entrar", exact=True).click()
     expect(page).not_to_have_url(re.compile(r"/login"), timeout=90_000)
     return page, tenant_id, brand_id

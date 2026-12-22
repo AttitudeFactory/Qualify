@@ -39,8 +39,8 @@ def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[s
 
 def login(page: Any, base: str, email: str) -> None:
     page.goto(f"{base}/login")
-    page.get_by_placeholder("Correo", exact=True).fill(email)
-    page.get_by_placeholder("Contraseña", exact=True).fill(_PASSWORD)
+    page.locator("#login-email").fill(email)
+    page.locator("#login-password").fill(_PASSWORD)
     page.get_by_role("button", name="Entrar", exact=True).click()
     expect(page).not_to_have_url(re.compile(r"/login"), timeout=90_000)
 
@@ -92,7 +92,7 @@ def _seed_piece(tenant_id: UUID, user_id: UUID) -> tuple[UUID, UUID]:
                 objective="consideration",
                 topic="Café de prueba",
                 platform="instagram",
-                format="post",
+                format="feed_4_5",
                 intent="ads",
                 content_type="hours_location",
                 image_route="template_only",
