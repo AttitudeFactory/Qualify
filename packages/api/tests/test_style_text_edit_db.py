@@ -261,6 +261,20 @@ def test_a_refusal_names_the_text_and_why(piece: Piece, texts: dict[str, str], s
         assert refused.startswith("Texto: «Envío gratis")
 
 
+def test_a_text_with_no_room_in_the_design_is_refused_before_the_check(
+    piece: Piece, monkeypatch
+) -> None:
+    """`content_problems` measures it; only the text it is about is named."""
+    monkeypatch.setattr(
+        style_text_edit,
+        "content_problems",
+        lambda _document, _recipe, content: ["too wide"] if "ancha" in str(content) else [],
+    )
+    refused = piece.refused({BODY: "Una silla ancha.", LINE_2: "para ti"})
+    assert refused == "Texto: no cabe en la imagen. Escríbelo más corto."
+    assert piece.haiku.checks == [] and piece.still.requests == []
+
+
 def test_only_the_texts_that_changed_are_read(piece: Piece) -> None:
     """What the piece already says is not judged again: the owner did not write it now."""
     with tenant_session(piece.w.tenant) as session:
