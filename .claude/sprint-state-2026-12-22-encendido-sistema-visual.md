@@ -103,7 +103,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 
 **20:08 · UX de m-25195547: con cambios** (`…/m-25195547-ux-revision.md`), 10 cambios enviados a `a5a0d99862384c2d7`, antes de seguir con m-25042560. Al final del archivo, specs de m-25389264 y m-25389267. Ampliación avisada al fundador: «Ver las anteriores» se muestra también si ya marcó favoritas.
 
-**20:06 · m-25017300 parte 3, pantalla «Datos de tu negocio» construida** (`9575c2e0`, `eval-out/specs/m-25017300-pantalla-informe.md`), en revisión de código (`a860d0b687e8cc001`) y UX (`a4d5c2063adf8dc24`). **m-25384399:** corrigiendo los dos defectos (`a0b869449bc019808`). Constructores: 3 de 3 (a3bed, a5a0, a0b86). **Cola:** m-25389264 + m-25389267, m-25389269, m-25042561, m-25017300 (c), m-25389266.
+**20:06 · m-25017300 parte 3, pantalla «Datos de tu negocio» construida** (`9575c2e0`, `eval-out/specs/m-25017300-pantalla-informe.md`), revisión de código: **PR sí** (`…/m-25017300-pantalla-revision.md`), sin defectos que frenen; **antes del PR, reforzar pruebas** (7 de 8 mutaciones sobreviven) y tres detalles menores. UX en curso (`a4d5c2063adf8dc24`); se envía todo junto a `aba8520b1047a3624` cuando haya cupo. **m-25384399:** corrigiendo los dos defectos (`a0b869449bc019808`). Constructores: 3 de 3 (a3bed, a5a0, a0b86). **Cola:** m-25389264 + m-25389267, m-25389269, m-25042561, m-25017300 (c), m-25389266.
 
 **20:04 · m-25195547 construida** (`ccf758ba`, `…/m-25195547-informe.md`, capturas en `eval-out/m-25195547/`), en revisión de código (opus) y UX; por corregir: botón cortado a 375 px. **m-25042560 en construcción** (`feat/m-25042560-negocios-actuales`, mismo constructor `a5a0d99862384c2d7`).
 
