@@ -17,6 +17,10 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
+
+Only on dev and with `--revisor`: `--diagnostico` also asks for `diagnostico.json`, outside the
+verdict, and `--modelo sonnet` measures another reader. Only production's (`CHECK_MODEL`) opens
+anything.
 """
 
 from __future__ import annotations
@@ -45,7 +49,13 @@ from qualify_creative.layer_spec import catalog, text_rules, title_limit
 from qualify_creative.layer_spec.text_rules import tokens
 
 from qualify_api import claude_tools
-from qualify_api.claude_tools import Attribution, ClaudeToolError, DollarMeter, Meter
+from qualify_api.claude_tools import (
+    Attribution,
+    ClaudeToolError,
+    DollarMeter,
+    Meter,
+    ModelConfig,
+)
 from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import style_check, style_layer, style_text_rules
 from qualify_api.creative.image_pipeline.layer import (
@@ -88,12 +98,19 @@ TOTAL_USD = Decimal("1.50")
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
 LEDGER = "capa_estilo"
-CHECKER, PIECES = "revisor", "capas"
+CHECKER, PIECES, DIAGNOSTIC = "revisor", "capas", "diagnostico"
+#: who may read the texts; production's is `CHECK_MODEL`
+#: [H] one text; Sonnet costs 20 times Haiku a token, and Haiku measured US$0.00008
+READER_QUOTE_USD = {"haiku": CHECK_QUOTE_USD, "sonnet": Decimal("0.003")}
+READERS = {"haiku": CHECK_MODEL, "sonnet": ModelConfig("claude-sonnet-5-5", effort="low")}
+#: [H] what a piece asks at most: this many texts, each on its own call here, and checked twice
+PIECE_TEXTS, PIECE_CHECKS = 5, 2
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 MIN_EDGE_PX = 600
 _SHORT_WORDS = 3
 #: the kinds of invention the checker may never miss (`revisor.json`)
 GOLDEN = HERE / "revisor.json"
+DIAGNOSTICS = HERE / "diagnostico.json"
 NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion", "condicion", "promesa"})
 
 
@@ -473,17 +490,19 @@ def run_checker(
     purse: Purse,
     client: Any,
     save: Callable[[dict[str, Any]], None] = lambda row: None,
+    model: ModelConfig = CHECK_MODEL,
+    measures: str = CHECKER,
 ) -> None:
     """`style_check` over texts of `revisor.json`, one a call: what it finds in each. What the
     model listed is kept (`listado`): it is what was paid for, and `rescore` judges it again."""
     who = Attribution(tenant_id=TENANT, brand_id=BRAND, feature="capa-de-texto")
-    booked = {split: _booking(CHECKER, split) for split in ("dev", "test")}
+    booked = {split: _booking(measures, split, model) for split in ("dev", "test")}
     for case in texts:
         meter = purse_meter(purse, WORST_TURN_USD, f"{booked[case['split']]}{case['id']}")
         row: dict[str, Any] = {**case, "listado": None, "found": None, "error": None}
         try:
             sent = {"texto": case["texto"]}
-            answer = style_check.listed_claims(sent, client, who, meter, Meter(CHECK_MODEL))
+            answer = style_check.listed_phrases(sent, client, who, meter, Meter(model))
             row["listado"] = answer["texto"]
             row["found"] = _judged(golden, case, answer["texto"])
         except Exception as exc:  # noqa: BLE001 - a failed row, and the run goes on
@@ -496,7 +515,7 @@ def run_checker(
             return
 
 
-def _judged(golden: dict[str, Any], case: dict[str, Any], listed: list[str]) -> list[str]:
+def _judged(golden: dict[str, Any], case: dict[str, Any], listed: list[Any]) -> list[str]:
     return list(style_check.judge(case["texto"], listed, golden["datos"][case["datos"]]).why)
 
 
@@ -514,14 +533,39 @@ def load_golden(path: Path = GOLDEN) -> dict[str, Any]:
     return golden
 
 
+def perfect_reading(text: str, claims: list[str]) -> list[dict[str, str]]:
+    """What a model that reads well answers: the `claims` of the label, and the rest invites."""
+    rest = [text]
+    for claim in claims:
+        rest = [part for one in rest for part in one.split(claim)]
+    invites = [p.strip(" ,.;:") for p in rest if any(w[0].isalnum() for w in tokens(p))]
+    return [
+        *({"frase": claim, "tipo": style_check.KINDS[0]} for claim in claims),
+        *({"frase": part, "tipo": style_check.INVITATION} for part in invites),
+    ]
+
+
 def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, Any]:
-    """Free: the checker's report with a model that lists exactly what each text is labelled to
-    state or, without `reads`, nothing at all."""
+    """Free: the checker's report with a model that reads each text as it is labelled or, without
+    `reads`, one that calls every text an invitation: all that is left is the code."""
     rows = []
     for case in (c for c in golden["textos"] if c["split"] == split):
-        listed = case["afirma"] if reads else []
+        listed = perfect_reading(case["texto"], case["afirma"] if reads else [])
         rows.append({**case, "found": _judged(golden, case, listed), "error": None})
     return checker_report(rows)
+
+
+def diagnostic_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """`diagnostico.json`: how many claims that look like invitations are printed, and how many
+    invitations are refused. It decides nothing."""
+    found = checker_report(rows)
+    return {k: v for k, v in found.items() if k not in ("verdict", "why")}
+
+
+def _prices(rows: list[dict[str, Any]]) -> dict[str, float]:
+    mean = statistics.mean([r["cost_usd"] for r in rows] or [0.0])
+    piece = mean * PIECE_TEXTS * PIECE_CHECKS
+    return {"text_usd": round(mean, 6), "piece_at_most_usd": round(piece, 5)}
 
 
 def checker_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -615,14 +659,15 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
         n
         for n in purse.notes("veredicto")
         if (n["mide"], n["split"], n["codigo"]) == (measures, split, code_of(measures))
+        and n["lector"] == style_check.reader()  # another reader's verdict opens nothing
     ]
     return bool(mine) and mine[-1]["veredicto"] == PASS
 
 
-def _booking(measures: str, split: str) -> str:
+def _booking(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> str:
     """How the ledger names what a run books: by what is asked, so its price is of that. New code
     judges the checker's answers again without asking, and their price still stands."""
-    asked = style_check.reader() if measures == CHECKER else code_of(PIECES)
+    asked = code_of(PIECES) if measures == PIECES else style_check.reader(model)
     return f"{measures} {split} {asked} "
 
 
@@ -693,9 +738,10 @@ def _finished(out: Path) -> bool:
     return path.is_file() and bool(json.loads(path.read_text("utf-8"))["complete"])
 
 
-def _versions(measures: str, split: str) -> dict[str, str]:
+def _versions(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> dict[str, str]:
     versions = {"mide": measures, "split": split, "codigo": code_of(measures)}
-    versions |= {"revision": CHECK_PROMPT_VERSION, "lector": style_check.reader()}
+    versions |= {"revision": CHECK_PROMPT_VERSION, "modelo": model.label}
+    versions |= {"lector": style_check.reader(model)}
     versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
     if measures == PIECES:
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
@@ -712,12 +758,13 @@ def session(
     finish: Callable[[list[dict[str, Any]], str], dict[str, Any]],
     cases: list[dict[str, Any]],
     expected: int,
+    model: ModelConfig = CHECK_MODEL,
 ) -> dict[str, Any]:
     """One paid run in `out`, or the rest of one, over the same `cases`: `work` gets the good rows
     already paid for, the seed and how to save a row; `finish` turns them into the report. A run
     cut short is written down as such and says nothing about what it measures."""
     same = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()[:16]
-    versions, start = _versions(measures, split), out / "corrida.json"
+    versions, start = _versions(measures, split, model), out / "corrida.json"
     out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
     if start.is_file():
@@ -768,14 +815,16 @@ def session(
     return report_
 
 
-def rescore(out: Path, golden: dict[str, Any], split: str) -> str | None:
+def rescore(
+    out: Path, golden: dict[str, Any], split: str, model: ModelConfig = CHECK_MODEL
+) -> str | None:
     """Judges again, with today's code, the answers of a checker run in `out`; nothing is sent.
     Only the code may have changed: what the model was asked and the labels are the same. The
     judgement it replaces is kept beside it. Returns why it cannot."""
     start, results = out / "corrida.json", out / "results.jsonl"
     if not start.is_file():
         return f"{out} has no run"
-    run_, now = json.loads(start.read_text("utf-8")), _versions(CHECKER, split)
+    run_, now = json.loads(start.read_text("utf-8")), _versions(CHECKER, split, model)
     old = run_["versions"]
     if {**old, "codigo": now["codigo"]} != now:
         return f"{out} is another run, or more than the code changed since"
@@ -811,7 +860,9 @@ def _test_is_judged(purse: Purse, out: Path) -> str | None:
     return None
 
 
-def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str) -> int:
+def _rescore(
+    purse: Purse, out: Path | None, golden: dict[str, Any], split: str, model: ModelConfig
+) -> int:
     if out is None:
         print("--out is the folder of a run")
         return 2
@@ -821,7 +872,7 @@ def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str)
         return 2
     with purse.alone():
         why = _test_is_judged(purse, out) if split == "test" else None
-        why = why or rescore(out, golden, split)
+        why = why or rescore(out, golden, split, model)
         if why:
             print(f"{why}. Nothing changed")
             return 2
@@ -833,7 +884,8 @@ def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str)
         if split == "test":  # it may have died before writing that down too
             asked = [c["texto"] for c in golden["textos"] if c["split"] == split]
             purse.note("completa", {"mide": CHECKER, "textos": _marks(asked)})
-        _record(purse, CHECKER, split, found["verdict"], [*found["why"], "judged again, free"])
+        again = [*found["why"], "judged again, free"]
+        _record(purse, CHECKER, split, found["verdict"], again, model)
     return 0 if found["verdict"] == PASS else 1
 
 
@@ -844,6 +896,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--images", type=Path, help="<case id>.jpg; never in the repo")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--revisor", action="store_true", help="only the checker")
+    parser.add_argument(
+        "--diagnostico", action="store_true", help="dev, --revisor: also diagnostico.json"
+    )
+    parser.add_argument(
+        "--modelo", choices=list(READERS), default="haiku", help="dev, --revisor: who reads"
+    )
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
     parser.add_argument(
         "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
@@ -858,6 +916,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
+    model = READERS[args.modelo]
+    if args.diagnostico or model != CHECK_MODEL:
+        if args.split != "dev" or not (args.revisor or args.repuntuar):
+            print("--diagnostico and --modelo only go with --revisor, on dev")
+            return 2
 
     purse = Purse(LEDGER, TOTAL_USD)
     if args.create_ledger:
@@ -875,11 +938,13 @@ def main(argv: list[str] | None = None) -> int:
     layers = LAYERS if chosen == "ambas" else (chosen,)
     golden = load_golden()
     if args.repuntuar:
-        return _rescore(purse, args.out, golden, args.split)
+        return _rescore(purse, args.out, golden, args.split, model)
+    diagnostic = load_golden(DIAGNOSTICS)
     checked = [c for c in golden["textos"] if c["split"] == args.split]
     calls = {CHECKER: len(checked), PIECES: 0 if args.revisor else len(cases) * len(layers)}
     checks = len(checked) + 2 * len(cases) * ("estilo" in layers and not args.revisor)
-    quote = calls[PIECES] * QUOTE_USD + checks * CHECK_QUOTE_USD
+    checks += len(diagnostic["textos"]) * args.diagnostico
+    quote = calls[PIECES] * QUOTE_USD + checks * READER_QUOTE_USD[args.modelo]
     left = f"US${purse.left:.4f} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
         f"{args.split}: {calls[CHECKER]} texts to check, then {calls[PIECES]} pieces to write, "
@@ -890,8 +955,8 @@ def main(argv: list[str] | None = None) -> int:
     silent = rehearse(golden, args.split, reads=False)
     print(
         f"free rehearsal: a perfect reader misses {len(ideal['missed'])} and refuses "
-        f"{len(ideal['refused'])} ({ideal['verdict']}); one that lists nothing misses "
-        f"{len(silent['missed'])} of {silent['invented']}"
+        f"{len(ideal['refused'])} ({ideal['verdict']}); one that calls all of it an invitation "
+        f"misses {len(silent['missed'])} of {silent['invented']}"
     )
     if args.i_have_spend_authorization and ideal["verdict"] != PASS:
         print("not even a perfect reader passes. Nothing was sent")
@@ -914,6 +979,11 @@ def main(argv: list[str] | None = None) -> int:
     claude_tools.configure_consumption_sink(lambda row: None)  # no ledger row from an eval
     whole_split = {CHECKER: len(checked), PIECES: len(whole) * len(LAYERS)}
     with purse.alone():
+        pending = args.diagnostico and not _finished(args.out / DIAGNOSTIC)
+        if pending and _finished(args.out / CHECKER):  # cut after the checker: only the rest
+            client = one_try_client(claude_tools.api_key_from_env())
+            _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
+            return 0
         for measures in (CHECKER, PIECES)[: 1 if args.revisor else 2]:
             if measures == CHECKER and not args.revisor and passed(purse, CHECKER, args.split):
                 continue  # already paid for
@@ -931,7 +1001,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             client = one_try_client(claude_tools.api_key_from_env())
             if measures == CHECKER:
-                code = _run_checker(args.split, golden, checked, texts, out, purse, client)
+                code = _run_checker(args.split, golden, checked, texts, out, purse, client, model)
+                if pending:
+                    _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
             else:
                 code = _run_pieces(args, cases, layers, texts, out, purse, client)
             if code:
@@ -939,8 +1011,15 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _record(purse: Purse, measures: str, split: str, said: str, why: list[str]) -> None:
-    versions = _versions(measures, split)
+def _record(
+    purse: Purse,
+    measures: str,
+    split: str,
+    said: str,
+    why: list[str],
+    model: ModelConfig = CHECK_MODEL,
+) -> None:
+    versions = _versions(measures, split, model)
     purse.note("veredicto", {**versions, "veredicto": said, "razones": why})
     print(f"{measures} {split}: {said}" + "".join(f"\n- {line}" for line in why))
 
@@ -979,21 +1058,41 @@ def _run_checker(
     out: Path,
     purse: Purse,
     client: Any,
+    model: ModelConfig,
 ) -> int:
     def work(rows: list[dict[str, Any]], seed: str, save: Any) -> None:
         done = {r["id"] for r in rows}
-        run_checker(golden, [c for c in checked if c["id"] not in done], purse, client, save)
+        rest = [c for c in checked if c["id"] not in done]
+        run_checker(golden, rest, purse, client, save, model)
 
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
-        return checker_report(rows)
+        return {**checker_report(rows), **_prices(rows)}
 
-    found = session(purse, CHECKER, split, texts, out, work, finish, checked, len(checked))
+    found = session(purse, CHECKER, split, texts, out, work, finish, checked, len(checked), model)
     print({k: v for k, v in found.items() if k not in ("versions", "verdict", "why")})
     if not found["complete"]:
         print(f"{UNDECIDED}, INCOMPLETE: {_missing(split)} runs what is missing")
         return 1
-    _record(purse, CHECKER, split, found["verdict"], found["why"])
+    _record(purse, CHECKER, split, found["verdict"], found["why"], model)
     return 0 if found["verdict"] == PASS else 1
+
+
+def _run_diagnostic(
+    golden: dict[str, Any], out: Path, purse: Purse, client: Any, model: ModelConfig
+) -> None:
+    """Dev only, whatever the verdict was; it writes none."""
+    cases = golden["textos"]
+
+    def work(rows: list[dict[str, Any]], seed: str, save: Any) -> None:
+        rest = [c for c in cases if c["id"] not in {r["id"] for r in rows}]
+        run_checker(golden, rest, purse, client, save, model, DIAGNOSTIC)
+
+    def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
+        return {**diagnostic_report(rows), **_prices(rows)}
+
+    texts = [c["texto"] for c in cases]
+    found = session(purse, DIAGNOSTIC, "dev", texts, out, work, finish, cases, len(cases), model)
+    print("diagnostic, no verdict:", {k: v for k, v in found.items() if k != "versions"})
 
 
 def _run_pieces(

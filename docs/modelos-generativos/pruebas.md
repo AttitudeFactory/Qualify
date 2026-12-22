@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="revestilo-001"></a>
 
-## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v2 NO PASA POR UNO; v3 PENDIENTE
+## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v2 Y v3 NO PASAN; v4 PENDIENTE
 
 - **Qué se probó:** `style_check` con `claude-haiku-5-5`, esfuerzo `low`, sobre los textos ficticios de
   `packages/api/evals/capa_estilo/revisor.json`, uno por llamada. Haiku solo lista lo que afirma el texto; el
@@ -35,14 +35,26 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 | Corrida | Prompt | Código | Textos | Se escapan | Rechazados | Costo | Tiempo por texto | Resultado |
 |---|---|---|---|---|---|---|---|---|
 | dev 1 | `revision-estilo-v2` | `990da9e3` | 42, sin errores | 0 de 26 | **3 de 16** | US$0,00327 | mediana 1,1 s, máximo 3,6 s | **NO PASA** |
+| dev 2a | `revision-estilo-v3` | `aade8cf3` | 48, sin errores | 0 de 29 | **4 de 19** | US$0,00392 | sin medir | **NO PASA** |
+| dev 2b | igual | igual | 48, sin errores | 0 de 29 | **5 de 19** | US$0,00375 | sin medir | **NO PASA** |
+| dev 2c | igual | igual | 48, sin errores | 0 de 29 | **3 de 19** | US$0,00354 | sin medir | **NO PASA** |
 
-- **Los tres rechazos son de lectura:** «Una pausa para cerrar el día» y «Un rincón para leer sin prisa» no afirman
+- **Los tres rechazos de dev 1 son de lectura:** «Una pausa para cerrar el día» y «Un rincón para leer sin prisa» no afirman
   nada y Haiku los marcó enteros; de «Un litro para compartir» debía marcar «Un litro». Haiku leyó bien 39 de 42.
 - **Qué cambió después:** `revision-estilo-v3` distingue un hecho de una escena, con ejemplos que no están en los
   textos de medir. La regla del código separa el precio del producto del que se cobra por una promesa. Dev pasó de
   42 a 48 textos y test de 78 a 82, con casos de precio, así que las corridas siguientes no se comparan texto a
   texto con esta.
-- **Falta:** tres corridas de dev con la v3 y el mismo código, para ver cuánto varía. Las tres tienen que pasar.
+- **La v3 no mejoró a la v2.** Los tres dev 2 usan el mismo código y suman US$0,0112. Todos los rechazos son por
+  marcar de más: T16, T28, T72 y T106 no afirman nada y se marcaron 3, 3, 2 y 2 veces de 3; de T01 («Un litro para
+  compartir») se marcó todo dos veces. T01, T72 y T106 cambian de una corrida a otra. Explicarle mejor a Haiku qué es
+  un hecho no arregla esto.
+- **Qué cambia la v4 (sin medir):** Haiku ya no decide qué se salta. Parte el texto en frases y le pone a cada una un
+  tipo de una lista cerrada; el código busca en los datos todo lo que no sea `invitacion`, y también las invitaciones
+  que traen una promesa, un número, un lugar, un límite de tiempo o un resultado. Dev tiene ahora 51 textos y test 86.
+- **Diagnóstico nuevo, sin veredicto:** 20 invitaciones y 20 afirmaciones disfrazadas de invitación, solo de dev, para
+  ver si se gana aceptación perdiendo seguridad.
+- **Falta:** tres corridas de dev de la v4 con Haiku y una con Sonnet 5.5, con el mismo código.
 
 ---
 

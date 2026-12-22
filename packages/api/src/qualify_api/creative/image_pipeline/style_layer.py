@@ -112,7 +112,7 @@ from qualify_api.creative.image_pipeline.layer import (
     image_tokens,
     unsupported_claims,
 )
-from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, check_texts
+from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, PRICE, check_texts
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -649,6 +649,8 @@ class _Rules:
             "direccion": facts.location,
             "formas_de_pago": facts.payment,
             "lo_que_vende": facts.products,
+            #: proves nothing: it says which amount of the description is the product's own
+            PRICE: request.base.price_line.strip(),
             "se_puede_escribir_al_negocio": "escríbenos por WhatsApp" if facts.contact else "",
         }
         self.evidence = {k: v for k, v in evidence.items() if v}
