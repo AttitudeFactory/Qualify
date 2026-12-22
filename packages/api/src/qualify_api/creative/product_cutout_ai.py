@@ -6,6 +6,8 @@
   BEFORE the call. A later claim that finds it uses the stored result if there is one
   (Seedream's image in R2, the outline on the row); otherwise it books the quote as our cost
   and fails the attempt. Only an answer that says nothing was created clears the stamp;
+- **a paid call always reaches the ledger**: if anything of ours fails after it (the booking
+  itself included), `finish` books it and opens no other paid way by itself;
 - **price guard**: the quote against the brand's monthly dollar budget, before anything;
 - **the switch again**: with `QUALIFY_BRAND_STYLE` off a queued job ends without paying;
 - **every dollar booked** in `creative_usage_events`, `paid_by=platform`, and in the brand's
@@ -66,7 +68,7 @@ from qualify_api.creative.product_sticker_ai import (
     _is_busy,
     _request,
 )
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, TaskPoll
+from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater, TaskPoll
 
 logger = logging.getLogger("qualify_api.creative.product_cutout_ai")
 
@@ -271,8 +273,13 @@ class ProductCutoutExecutor:
         if cutout is None:
             return  # settled meanwhile: nothing to do
         if status != SUCCEEDED or vendor_task_id is None:
-            started = cutout.vendor_request_started_at is not None
-            self._fail(cutout, cutouts.VENDOR_FAILED if started else cutouts.NOT_STARTED)
+            if cutout.vendor_request_started_at is None:
+                self._fail(cutout, cutouts.NOT_STARTED)
+                return
+            # A vendor error settles its own row: a stamped row still pending means that
+            # something of ours failed after the call.
+            self._book_stamped(cutout)
+            self._fail(cutout, cutouts.NOT_RECORDED)
             return
         photo = self._photo(cutout)
         if photo is None:
@@ -285,8 +292,21 @@ class ProductCutoutExecutor:
     def give_up(self, job: JobContext) -> None:
         """The runner ran out of finish attempts: the attempt never stays `pending`."""
         cutout = self._runnable(job)
-        if cutout is not None:
-            self._fail(cutout, cutouts.LOST_RESULT)
+        if cutout is None:
+            return
+        reason = cutouts.LOST_RESULT
+        if cutout.vendor_request_started_at is not None:
+            try:
+                self._book_stamped(cutout)
+            except Exception:  # noqa: BLE001 — logged with what to book by hand
+                logger.exception(
+                    "product_cutout_ai.unbooked tenant=%s cutout=%s quote=%s",
+                    cutout.tenant_id,
+                    cutout.id,
+                    cutout.quoted_usd,
+                )
+                reason = cutouts.NOT_RECORDED
+        self._fail(cutout, reason)
 
     # -- by key colour -------------------------------------------------------------------
 
@@ -430,6 +450,14 @@ class ProductCutoutExecutor:
             cutout.tenant_id, cutout.id, at=self._clock(), key_color=key_color
         )
 
+    def _book_stamped(self, cutout: Cutout) -> None:
+        """Book a call whose stamp is set, at what the row says it cost, else at its quote.
+        A no-op when the attempt is already booked."""
+        cost = cutout.cost_usd or cutout.quoted_usd
+        self._book(cutout, cost)
+        if not cutout.cost_usd:  # the row never heard of the call
+            self._paid(cutout, cost)
+
     def _resume(self, cutout: Cutout) -> str:
         """An earlier claim started the paid call and died. Its result is used if it was
         kept; otherwise it may have been billed. Either way it is booked, and never repeats."""
@@ -457,8 +485,11 @@ class ProductCutoutExecutor:
         )
 
     def _photo(self, cutout: Cutout) -> Any | None:
-        """The owner's photo, upright; None when it was removed or cannot be read."""
-        if cutout.source_media_id is None:
+        """The owner's photo, upright; None when it or its product was removed, or it cannot
+        be read."""
+        if cutout.source_media_id is None or not self._repo.list_brand(
+            cutout.tenant_id, cutout.brand_id, media_id=cutout.source_media_id
+        ):
             return None
         data = self._read(cutout.tenant_id, cutout.source_object_key, MAX_PHOTO_BYTES)
         if data is None:
@@ -470,15 +501,19 @@ class ProductCutoutExecutor:
 
     def _read(self, tenant_id: UUID, object_key: str, limit: int) -> bytes | None:
         """The object; None when it is not there or is over the limit. Any other error is an
-        R2 hiccup and is raised (the runner tries again)."""
+        R2 hiccup: `RetryLater`, and the runner tries again."""
         from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
 
         try:
             stream = self._objects.open_object(tenant_id, object_key)
         except (ObjectNotFound, KeyError, FileNotFoundError):
             return None
+        except Exception as exc:
+            raise RetryLater(type(exc).__name__) from exc
         try:
             data = stream.read(limit + 1)
+        except Exception as exc:
+            raise RetryLater(type(exc).__name__) from exc
         finally:
             getattr(stream, "close", lambda: None)()
         return data if len(data) <= limit else None

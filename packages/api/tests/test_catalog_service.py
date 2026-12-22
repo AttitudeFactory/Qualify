@@ -136,7 +136,8 @@ def test_add_media_normalizes_the_photo_before_storing(monkeypatch: pytest.Monke
     product = Product(uuid4(), uuid4())
     monkeypatch.setattr(mod, "tenant_session", lambda tenant_id: Session(product))
     store = Store()
-    service = mod.CatalogService(store=store)
+    told: list[tuple[object, ...]] = []
+    service = mod.CatalogService(store=store, on_new_photo=lambda *ids: told.append(ids))
     tenant_id = uuid4()
 
     record = service.add_media(
@@ -151,6 +152,7 @@ def test_add_media_normalizes_the_photo_before_storing(monkeypatch: pytest.Monke
     assert (record.width, record.height) == (1080, 1440)
     assert record.is_primary and record.media_type == "image" and record.position == 0
     assert added[0].normalized is True and added[0].bytes == len(data)
+    assert told == [(tenant_id, product.brand_id, record.id)]  # its cutout (m-25042551)
 
 
 def test_add_media_refuses_an_unreadable_file_and_a_video_without_ffmpeg(

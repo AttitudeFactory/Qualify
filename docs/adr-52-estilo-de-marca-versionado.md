@@ -321,7 +321,12 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
   apartado, que además depende del bloqueo de 90 días del bucket.
 - **El candado de aprobación está en la base:** un disparador de `piece_layers` rechaza un `cutout_id`
   que no esté aprobado, salvo que la misma pieza ya lo tuviera fijado.
-- **Qué lo dispara:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
+- **El recorte automático está apagado** *(nuestro, pendiente del fundador)*: RECORTE-005 no confirmó
+  la regla. Hoy un recorte solo empieza cuando el dueño lo pide (`request_cutout`). La constante
+  `CUT_NEW_PHOTOS_AUTOMATICALLY` (`creative/product_cutouts.py`) lo vuelve a encender.
+- **Producto eliminado** (`is_active = false`): no se lista, no se pone en cola, no se recorta ni se
+  paga, tampoco con un trabajo ya en cola.
+- **Qué lo dispara con el automático encendido:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
   `QUALIFY_BRAND_STYLE` encendido para el negocio. No se recortan solas las de negocios cuyo rubro
   guardado es inmobiliaria o viajes. **Las fotos que ya estaban no se recortan al encender:** el dueño
   lo pide foto por foto y, mientras tanto, se usa su foto completa como hoy.
