@@ -100,6 +100,10 @@ def visible_version(model: type[Any]) -> ColumnElement[bool]:
     return (model.version_id == selected) | model.version_id.is_(None)
 
 
+class VersionRefused(ValueError):
+    """A saved version cannot be read or used; the message is written for the owner."""
+
+
 def version_row(session: Session, draft_id: UUID, version_id: UUID) -> orm.PieceVersion:
     row = session.scalar(
         select(orm.PieceVersion).where(
@@ -107,7 +111,7 @@ def version_row(session: Session, draft_id: UUID, version_id: UUID) -> orm.Piece
         )
     )
     if row is None or row.status != "active":
-        raise ValueError("Esta versi\u00f3n no est\u00e1 disponible.")
+        raise VersionRefused("Esta versi\u00f3n no est\u00e1 disponible.")
     return row
 
 
@@ -123,13 +127,15 @@ def restore(session: Session, draft_id: UUID, version_id: UUID) -> None:
     ).all()
     draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
     if draft is None:
-        raise ValueError("La publicaci\u00f3n ya no est\u00e1 disponible.")
+        raise VersionRefused("La publicaci\u00f3n ya no est\u00e1 disponible.")
     if draft.media_purged_at is not None:
-        raise ValueError(PURGED_FILES_TEXT)
+        raise VersionRefused(PURGED_FILES_TEXT)
     if any(event.status in {"scheduled", "publishing"} for event in events):
-        raise ValueError("Cancela la programaci\u00f3n antes de cambiar la versi\u00f3n.")
+        raise VersionRefused("Cancela la programaci\u00f3n antes de cambiar la versi\u00f3n.")
     if draft.status not in {"generated", "rejected", "failed", "approved"}:
-        raise ValueError("Espera a que termine la generaci\u00f3n antes de usar otra versi\u00f3n.")
+        raise VersionRefused(
+            "Espera a que termine la generaci\u00f3n antes de usar otra versi\u00f3n."
+        )
     version = version_row(session, draft_id, version_id)
     if draft.active_version_id == version.id and draft.status == "generated":
         return
