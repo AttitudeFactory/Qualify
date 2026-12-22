@@ -8,8 +8,13 @@ from typing import Any
 
 import pytest
 
-from qualify_creative.brand_system.content_fit import content_problems
-from qualify_creative.brand_system.library import load_library
+from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
+from qualify_creative.brand_system.library import (
+    HERE,
+    REQUIRED_GLYPHS,
+    load_fonts,
+    load_library,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "brand_style_compiled.library_v2.json"
 PRODUCT = [v for v in load_library(2).variants if v.piece == "product_hero"]
@@ -82,3 +87,66 @@ def test_a_style_without_limits_says_nothing() -> None:
     document["recipes"] = {"product_hero": recipe}
     content = _content(LONGEST, big="demasiado largo", small="demasiado largo")
     assert content_problems(document, "product_hero", content) == []
+
+
+#: Invented, as long as real product names get.
+LONG = "Combo familiar de arepas rellenas para seis personas"
+LONGER = "Torta de chocolate con arequipe, fresas y crema batida para veinte"
+
+
+def _in(family: str, weight: int, piece: str = "product_hero") -> dict[str, Any]:
+    document = json.loads(FIXTURE.read_text(encoding="utf-8"))["document"]
+    for face in document["typography"].values():
+        face.update(family=family, weight=weight)
+    return {**document, "recipes": {k: v for k, v in document["recipes"].items() if k == piece}}
+
+
+def _names(title: str) -> dict[str, Any]:
+    return {"product": {"title": title}}
+
+
+def test_a_long_name_is_refused_only_in_the_faces_too_wide_for_it() -> None:
+    assert len(LONGER) == 66
+    fits = fitting_recipes(_in("Oswald", 700), "product_hero", _names(LONGER))
+    assert fits == {v.id: [] for v in PRODUCT}
+    wide = fitting_recipes(_in("Syne", 800), "product_hero", _names(LONGER))
+    assert all(wide.values())
+
+
+def test_the_recipe_that_does_fit_is_named() -> None:
+    name = "Combo familiar de arepas rellenas para siete personas"
+    fits = fitting_recipes(_in("Syne", 800), "product_hero", _names(name))
+    assert [k for k, problems in fits.items() if not problems] == ["product_hero.center"]
+
+
+def test_when_none_fits_each_reason_says_how_many_characters_do() -> None:
+    document = _in("Syne", 800)
+    for recipe, problems in fitting_recipes(document, "product_hero", _names(LONGER)).items():
+        most = int(problems[0].rsplit(" ", 1)[1])
+        assert problems == [f"product_hero: product.title has 66 characters > {most}"]
+        assert 40 <= most < 66
+        assert fitting_recipes(document, "product_hero", _names(LONGER[:most]))[recipe] == []
+
+
+def test_a_tag_and_a_handle_are_measured_too() -> None:
+    document = _in("Syne", 800, "story")
+    story = {"kicker": "Superextraordinariamente recién horneado", "place": "@" + "m" * 30}
+    fits = fitting_recipes(document, "story", {"story": story})
+    assert all("story.kicker" in "".join(problems) for problems in fits.values()), fits
+    assert all("story.place" in "".join(problems) for problems in fits.values()), fits
+    usual = {"title": LONG, "kicker": "Recién hechas", "place": "@panaderia.inventada"}
+    assert not any(fitting_recipes(document, "story", {"story": usual}).values())
+
+
+def test_a_font_of_the_business_is_not_guessed() -> None:
+    document = _in("Letra propia", 400)
+    for face in document["typography"].values():
+        face["src"] = "asset://letra.woff2"
+    assert not any(fitting_recipes(document, "product_hero", _names(LONGER)).values())
+
+
+def test_the_letters_of_every_family_and_weight_are_measured() -> None:
+    data = json.loads((HERE / "font_widths.v1.json").read_text(encoding="utf-8"))
+    families = load_fonts().families
+    assert set(data["faces"]) == {f"{n} {w}" for n, f in families.items() for w in f.weights}
+    assert set(REQUIRED_GLYPHS) <= set(data["letters"])

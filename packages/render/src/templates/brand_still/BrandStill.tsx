@@ -382,7 +382,7 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
     if (orphan || widths.some((w) => w > maxW)) lines = evenLines(f, text);
   }
   // the widest faces need less than that share for a line of 16 letters, still well read
-  const titleLeast = minText(ctx) ? Math.min(size * 0.4, stackText(ctx)) : size * 0.4;
+  const titleLeast = minText(ctx) ? Math.min(size, stackText(ctx)) : size * 0.4;
   const sizes = lines.map((l) => {
     const fitted = fitSize(f, l, maxW, size, titleLeast);
     if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(maxW, measure(f, l, size))});
@@ -674,37 +674,54 @@ const Chips: React.FC<{ctx: Ctx; items: string[]; size: number}> = ({ctx, items,
 const DEFAULT_SIZE: Record<StackItem['type'], number> = {tag: 30, headline: 112, body: 38, price: 96, flag: 84, note: 30, chips: 46};
 const DEFAULT_GAP: Record<StackItem['type'], number> = {tag: 0, headline: 24, body: 20, price: 40, flag: 40, note: 30, chips: 30};
 
+/** Letter spacing of a note, em, and of one whose longest word would not fit with it. */
+const NOTE_SPACING = 0.16;
+const TIGHT_NOTE = 0.02;
+/** A stack over its box by more than this gives up title before its small texts shrink with it. */
+const TITLE_FIRST = 0.95;
+const TITLE_STEP = 0.92;
+const LEAST_TITLE = 0.6;
 /** Least air between the ink of two texts, px: a hard shadow under the first still clears it. */
 const LINE_AIR = 12;
 /**
  * One spacing rule for every line of a stack: an accent, a tilde or a tail never meets the text
  * above or below, whatever the font. Only what would meet is moved down, by what it needs.
  */
-const spaceLines = (stack: HTMLElement): void => {
+const spaceLines = (stack: HTMLElement): (() => void) => {
   const texts = inkedTexts(stack);
+  const before = new Map<HTMLElement, string>();
   let moved = 0;
   texts.forEach((text, i) => {
     const here = text.shapes.map((p): Polygon => p.map(([x, y]) => [x, y + moved]));
     // the first line of a title moves with its item: two margins would not add up
     const mover = i > 0 && text.el.dataset.line === '0' ? text.el.closest<HTMLElement>('[data-part="text"]')! : text.el;
     const needed = i === 0 ? 0 : Math.ceil(dropNeeded(texts.slice(0, i).flatMap((t) => t.shapes), here, LINE_AIR));
-    if (needed > 0) mover.style.marginTop = `${(parseFloat(mover.style.marginTop) || 0) + needed}px`;
+    if (needed > 0) {
+      if (!before.has(mover)) before.set(mover, mover.style.marginTop);
+      mover.style.marginTop = `${(parseFloat(mover.style.marginTop) || 0) + needed}px`;
+    }
     moved += needed;
     text.shapes = needed ? here.map((p) => p.map(([x, y]) => [x, y + needed])) : here;
   });
+  return () => before.forEach((margin, el) => (el.style.marginTop = margin));
 };
 
 const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const ref = useRef<HTMLDivElement>(null);
-  const spaced = useRef(false);
+  const unspace = useRef<(() => void) | null>(null);
+  const [titleShare, setTitleShare] = useState(1);
   const [scale, setScale] = useState(1);
   const [handle] = useState(() => delayRender('brand_still text stack fit'));
   const align = block.align ?? 'left';
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && scale === 1 && !spaced.current && minText(ctx)) {
-      spaced.current = true;
-      spaceLines(el);
+    if (el && scale === 1 && minText(ctx)) {
+      unspace.current?.();
+      unspace.current = spaceLines(el);
+      if (el.scrollHeight * TITLE_FIRST > boxPx.h && titleShare > LEAST_TITLE && el.querySelector('[data-line]')) {
+        setTitleShare(titleShare * TITLE_STEP);
+        return;
+      }
     }
     if (el && scale === 1 && el.scrollHeight > boxPx.h + 1) {
       ctx.emit({kind: 'scale', value: boxPx.h / el.scrollHeight});
@@ -712,7 +729,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       return;
     }
     continueRender(handle);
-  }, [scale, boxPx.h, handle, ctx.emit]);
+  }, [scale, titleShare, boxPx.h, handle, ctx.emit]);
   const maxW = boxPx.w;
   const nodes = (block.items ?? []).map((it, i) => {
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
@@ -722,20 +739,22 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
     const gap = i === 0 ? 0 : it.space_before !== undefined && it.space_before >= 0 ? it.space_before : DEFAULT_GAP[it.type];
     let node: React.ReactNode = null;
     if (it.type === 'tag') node = <Tag ctx={ctx} text={str(raw)} size={size} maxW={maxW} />;
-    else if (it.type === 'headline') node = <Headline ctx={ctx} text={str(raw)} size={size} maxW={maxW} scale={scale} />;
+    else if (it.type === 'headline') node = <Headline ctx={ctx} text={str(raw)} size={size * titleShare} maxW={maxW} scale={scale} />;
     else if (it.type === 'body' || it.type === 'note') {
       const f = it.type === 'note' ? ctx.faces.label : ctx.faces.body;
       const ink = parseHex(color(ctx, 'ink'));
       // a word wider than the column would run over what is beside it
       const weight = it.type === 'note' ? 900 : undefined;
-      const face = it.type === 'note' ? {...f, letter_spacing_em: 0.16} : f;
-      const widest = (at: number) => widestWord(ctx, face, str(raw), at, weight, it.type === 'note' && f.uppercase === true);
+      const widestAt = (at: number, em: number) => widestWord(ctx, it.type === 'note' ? {...f, letter_spacing_em: em} : f, str(raw), at, weight, it.type === 'note' && f.uppercase === true);
+      // a long handle does not break: it gives up its open spacing before anything else
+      const spacing = minText(ctx) && widestAt(stackText(ctx), NOTE_SPACING) > maxW ? TIGHT_NOTE : NOTE_SPACING;
+      const widest = (at: number) => widestAt(at, spacing);
       const written = minText(ctx) ? (largest(size, stackText(ctx), maxW, widest) ?? stackText(ctx)) : size;
       if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: neededScale(maxW, widest(size))});
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
-        <p style={{...fontOf(f, written, it.type === 'note' ? 900 : undefined), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: '.16em'} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
+        <p style={{...fontOf(f, written, it.type === 'note' ? 900 : undefined), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
           <Rich ctx={ctx} text={str(raw)} />
         </p>
       );

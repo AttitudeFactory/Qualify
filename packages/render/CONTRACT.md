@@ -256,10 +256,18 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   - `contain_cutout`: a tall cut-out fits its box instead of growing over the texts.
     With it, also: a tag too long for its line takes two; a wide element tilts less, so its ends
     do not cover its neighbours; a price too wide puts the currency code (then the symbol too) on a
-    row of its own, its second price below, and a circle too small for its amount becomes a plain
-    banner; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
+    row of its own, its second price below, and a circle that would draw its amount under 75 % of its size becomes
+    a plain banner; a plain price uses the whole width; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
   - `contain_logo`: the logo fits whole inside its box, whatever its proportions. Without it the
-    box gives only the width.
+    box gives only the width. A logo 2.5 times wider than tall, or the reverse of 1:2.2, takes the
+    box its recipe keeps for that shape (`wide_logo_box`, `tall_logo_box`, also on the texts that
+    make room for it), and its badge is a plate instead of a circle.
+  - **Spacing (with `min_text_px`).** One rule for every line of a stack, tag, title lines, price
+    and note alike: the ink of two texts, accents, tildes, tails and the shape behind them
+    included, keeps 12 px of air (`BrandStill.tsx` `spaceLines`, `ink.ts`), so «Ñ» or «Á» never
+    loses its sign under a tag and the band of `highlight_second` never cuts a «g». Only what
+    would meet moves. A stack that then passes its box gives up title size before its small texts.
+  - **Ornaments (`sparkle`)**: one whose box, with its halo, touches a text or the logo is not drawn.
   - `balance_title`: a title that would shrink below 60 %, or leave one line under 40 % of the
     other, breaks into its two most even lines; `body` and `note` are balanced (`text-wrap`).
   - `flat_dark_text`: no shadow under `body` and `note` when the ink is darker than the background.
@@ -267,6 +275,9 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
     `outline_second` title is an outline only from that size (the one drawn, after every shrink)
     and with that contrast against EVERY tone it can have behind (background tones, with and
     without the pattern; any photo under the veil); otherwise `second_color` fills the letters.
+    So it does in a face whose letters are built with overlapping pieces, as variable fonts are:
+    their seams would show as lines inside. The template asks the drawn pixels (`fit.ts`
+    `piecedLetters`), so it also answers for a brand's own file.
     One threshold for the template and for the gate, set by drawing 70-150 px titles at 3:1, 4.5:1,
     7:1 and 11:1 in a narrow, a round and a wide face and reading them 375 and 165 px wide.
 - **`layout`** (only with `legibility`; null when it could not be measured) is read from the page
@@ -278,14 +289,22 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   the veil); `outline` = `{px, contrast}` of a line drawn only with its contour, against the worst
   tone behind it, or null. `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
   come from the browser's hit test on a 6 px grid (disc, arch, blob, tilt, clipped banner) and a
-  cut-out counts only where it is opaque. The limits live in `recipe_library.vN.json` (`layout`)
+  cut-out counts only where it is opaque. `overlaps` = every pair of texts whose ink meets
+  (`{text, over, px}`; each title line, the seal and the ticker count on their own; a band behind
+  its own letters does not) and `ornaments` = the ones drawn, with what they touch: the gate
+  refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
-  built image (CI) and asserts them, with logos of 2:3, 1:2 and 8:1 and the longest price and
-  stamp in the widest faces, then breaks some on purpose.
+  built image (CI) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
+  stamp in the widest faces, and accents, tails and an outline in every face, then breaks some on purpose.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
-  `qualify_creative.brand_system.content_fit.content_problems` reads them, and a caller asks it
-  BEFORE paying for anything.
+  `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
+  tag, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
+  the bundled files by `packages/creative/scripts/build_font_widths.py`; a brand's own font is not
+  measured). `fitting_recipes` says which recipes of the library take the content and, for the
+  others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
+  m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
+  its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.
 - **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style

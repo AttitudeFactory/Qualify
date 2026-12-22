@@ -43,6 +43,7 @@ const upload = async (svg) => {
 const [logo, plant, place] = await Promise.all(['logo', 'planta', 'invernadero'].map((n) => upload(fs.readFileSync(path.join(pictures, `${n}.svg`), 'utf8'))));
 const shape = (w, h) => upload(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#e5484d"/></svg>`);
 const logos = {'2:3': await shape(400, 600), '1:2': await shape(300, 600), '8:1': await shape(1200, 150)};
+const long = {wide: logos['8:1'], tall: (logos['1:3'] = await shape(200, 600))};
 const lightLogo = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><circle cx="50" cy="50" r="40" fill="#fff"/><rect x="100" y="20" width="90" height="60" fill="#fff"/></svg>');
 
 const draw = async (system, recipe, content) => {
@@ -90,6 +91,9 @@ const expect = (ok, what, got) => {
   if (!ok) failures.push(`${what}: ${JSON.stringify(got)}`);
 };
 
+/** No ink of a text on another, and no ornament drawn against a text or the logo. */
+const apart = (layout) => layout.overlaps?.length === 0 && layout.ornaments?.every((o) => o.touches.length === 0) === true;
+
 const recipeOf = (id) => library.variants.find((v) => v.id === id).recipe;
 
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
@@ -106,6 +110,7 @@ for (const variant of library.variants) {
     const name = `${variant.id}${cutout ? ' (cut-out)' : ''}`;
     expect(layout && layout.logo && layout.texts.length > 1, `${name}: measured`, report);
     if (!layout) continue;
+    expect(apart(layout), `${name}: no text on another and no ornament on a text`, {overlaps: layout.overlaps, ornaments: layout.ornaments});
     const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
     expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
@@ -127,16 +132,18 @@ for (const variant of library.variants) {
 // a logo of any shape stays in its box, plain and on its badge
 const inside = ([x, y, w, h], [bx, by, bw, bh], H) => x >= bx * 1080 - 1 && y >= by * H - 1 && x + w <= (bx + bw) * 1080 + 1 && y + h <= (by + bh) * H + 1;
 for (const variant of library.variants) {
-  const box = variant.recipe.blocks.find((b) => b.type === 'logo');
+  const block = variant.recipe.blocks.find((b) => b.type === 'logo');
   for (const [name, image] of Object.entries(logos))
-    for (const badge of variant.format === '4:5' && name === '1:2' ? ['plain', 'on_badge'] : ['plain']) {
+    for (const badge of variant.format === '4:5' && ['1:2', '8:1'].includes(name) ? ['plain', 'on_badge'] : ['plain']) {
       const system = withRecipe(variant.piece, variant.recipe, (s, blocks) => {
         s.components.logo.variant = badge;
         blocks.find((b) => b.type === 'logo').rotate_deg = 0; // the box of a turned logo is wider than the logo
       });
       const {layout} = (await draw(system, variant.piece, {...content, brand: {logo: image}})).report;
+      const box = {box: (image === long.wide && block.wide_logo_box) || (image === long.tall && block.tall_logo_box) || block.box};
       const covered = layout.texts.filter((t) => t.on_logo > limits.text_on_logo);
       expect(inside(layout.logo, box.box, variant.format === '9:16' ? 1920 : 1350) && !covered.length, `${variant.id}: a ${name} logo (${badge}) stays in its box`, {logo: layout.logo, box: box.box, covered});
+      if (Object.values(long).includes(image)) expect(Math.min(layout.logo[2], layout.logo[3]) >= 58 && apart(layout), `${variant.id}: a ${name} logo (${badge}) is big enough to read`, layout);
     }
 }
 
@@ -156,7 +163,7 @@ for (const variant of library.variants.filter((v) => v.piece === 'product_hero')
       const {report} = await draw(system, 'product_hero', {...content, product: {...content.product, price: {amount, symbol: 'Bs.', code: 'VES'}, price_ref: second, stamp}});
       const crossing = report.layout.texts.filter((t) => (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
       const whole = amount.length === price.max_chars && second.length === price.max_ref_chars;
-      expect(whole && report.price_drawn && report.smallest_text_scale >= library.min_text_scale && report.layout.smallest_text_px >= library.legibility.min_text_px && !crossing.length, `${variant.id}: the longest price and stamp fit in ${family} (${style})`, {scale: report.smallest_text_scale, price: report.price_drawn, warnings: report.warnings, crossing});
+      expect(whole && report.price_drawn && report.smallest_text_scale >= library.min_text_scale && report.layout.smallest_text_px >= library.legibility.min_text_px && !crossing.length && apart(report.layout), `${variant.id}: the longest price and stamp fit in ${family} (${style})`, {scale: report.smallest_text_scale, price: report.price_drawn, warnings: report.warnings, crossing, overlaps: report.layout.overlaps, ornaments: report.layout.ornaments});
     }
 }
 
@@ -175,6 +182,44 @@ expect(small.outline === null, `an outline under ${minPx} px is drawn filled`, s
 const faint = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#4f7fc4');
 expect(faint.outline === null, `an outline under ${minContrast}:1 is drawn filled`, faint);
 
+// every face of the list: accents, tildes and tails of a title clear the tag, the band and each
+// other, and an outlined title has no lines inside its letters
+const faces = Object.entries(readJson(python, 'src', 'qualify_creative', 'brand_system', 'fonts.v1.json').families);
+/** Px of the contour that lie deep inside the filled letters of the same title. */
+const seams = (outline, filled) => {
+  const [a, b] = [decodePng(outline), decodePng(filled)];
+  const white = (png, x, y) => png.pixels[(y * png.width + x) * png.bpp] > 200;
+  let inside = 0;
+  for (let y = 300; y < 900; y++)
+    for (let x = 60; x < 1020; x++) {
+      if (!white(a, x, y)) continue;
+      let deep = true;
+      for (let dy = -9; deep && dy <= 9; dy += 3) for (let dx = -9; deep && dx <= 9; dx += 3) deep = white(b, x + dx, y + dy);
+      if (deep) inside++;
+    }
+  return inside;
+};
+for (const [family, {weights}] of faces) {
+  const style = (change) => (s) => {
+    for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight: Math.max(...weights)});
+    s.components.headline.second_color = 'accent';
+    change(s);
+  };
+  const title = 'Ñoquis y ají|¡Ágil Ídolo gypqj!';
+  const band = withRecipe('hours', recipeOf('hours.icon_corner'), style((s) => (s.components.headline.variant = 'highlight_second')));
+  const {report} = await draw(band, 'hours', {...content, hours: {...content.hours, title}});
+  expect(apart(report.layout) && report.smallest_text_scale >= library.min_text_scale, `${family}: accents and tails clear of the tag and the band`, report.layout.overlaps);
+  const plainTitle = (variant) => draw(withRecipe('hours', recipeOf('hours.icon_corner'), style((s) => {
+    s.components.headline.variant = variant;
+    Object.assign(s.colors, {accent: '#ffffff', background: '#101010', background_alt: '#101010', background_edge: '#101010', shadow: '#101010'});
+    Object.assign(s.background, {base: 'solid', layers: []});
+    s.shapes.shadow = 'none';
+  })), 'hours', {...content, hours: {...content.hours, title: 'Hoy|Tabaké'}});
+  const drawn = await plainTitle('outline_second');
+  const lines = drawn.report.layout.texts.find((t) => t.item === 'headline').outline ? seams(await drawn.png(), await (await plainTitle('two_tone_stacked')).png()) : 0;
+  expect(lines < 24, `${family}: no lines inside an outlined title`, lines);
+}
+
 // the same layouts broken on purpose: the measure has to notice
 const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
 const onLogo = await draw(withRecipe('product_hero', recipeOf('product_hero.title_top'), (_, blocks) => (blocks.find((b) => b.type === 'logo').box = [0.25, 0.1, 0.14, 0.112])), 'product_hero', content);
@@ -184,6 +229,16 @@ const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.s
   blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
 }), 'product_hero', content);
 expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
+// a tag, a seal and a sparkle put on a text on purpose
+const nearTag = await draw(withRecipe('hours', recipeOf('hours.icon_corner'), (_, blocks) => blocks.push({type: 'text_stack', box: [0.07, 0.3, 0.5, 0.1], z: 9, items: [{type: 'tag', text: 'Encima', size: 36}]})), 'hours', content);
+expect(nearTag.report.layout.overlaps?.some((o) => o.text === 'headline line 1' && o.over === 'tag'), 'a tag over the first line of a title is measured', nearTag.report.layout.overlaps);
+const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => (blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152])), 'product_hero', content);
+expect(onTitle.report.layout.overlaps?.some((o) => o.text.startsWith('headline') && o.over === 'stamp'), 'a seal over a title is measured', onTitle.report.layout.overlaps);
+const sparkles = async (box) => (await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
+  blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type !== 'sparkle'), {type: 'sparkle', box, z: 5});
+}), 'product_hero', content)).report.layout;
+const [free, crowded] = [await sparkles([0.02, 0.86, 0.04, 0.03]), await sparkles([0.1, 0.62, 0.06, 0.048])];
+expect(free.ornaments?.length === 1 && crowded.ornaments?.length === 0, 'an ornament against a price is not drawn', {free: free.ornaments, crowded: crowded.ornaments});
 const texts = (drawn, item) => drawn.report.layout.texts.find((t) => t.item === item);
 // what counts of a price or a tag is its whole banner, not only its letters
 const bannerRecipe = (item, box) => (s, blocks) => {
