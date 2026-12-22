@@ -6,6 +6,7 @@ import path from 'node:path';
 import {makeCancelSignal, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {log} from './config.mjs';
 import {HttpError} from './http.mjs';
+import {fontPlan, fontSourceOf, parseEvent, reportFromEvents} from './brand-still.mjs';
 
 const OUTPUT_EXT = {video: '.mp4', still: '.png'};
 const OUTPUT_MIME = {video: 'video/mp4', still: 'image/png'};
@@ -204,7 +205,18 @@ export class JobManager {
     }
     const resolved = resolveAssetRefs(job.props, (id) => this.assetUrl(id));
     const meta = {...(resolved.meta ?? {}), templateId: job.templateId, version: job.version, port};
-    return {...resolved, meta};
+    if (!job.manifest.brand_still) return {...resolved, meta};
+    // brand_still: which bundled file draws each face, decided here so a missing font fails
+    // before Chromium opens, and never falls back to another face under the same key
+    const fontSource = fontSourceOf();
+    const plan = fontPlan(job.manifest, job.props.system);
+    if (fontSource === 'bundled' && plan.missing.length > 0) {
+      throw Object.assign(new Error(`font not bundled in the render image: ${plan.missing.join(', ')}`), {
+        failureReason: 'dependency_failed',
+      });
+    }
+    const faces = resolveAssetRefs(plan.faces, (id) => this.assetUrl(id));
+    return {...resolved, meta: {...meta, fontSource, fonts: faces, engineRevision: job.manifest.brand_still.engine_revision}};
   }
 
   async runOutput(job, port) {
@@ -257,6 +269,10 @@ export class JobManager {
           },
         });
       } else {
+        // brand_still: the composition reports through the console (a dropped price, a shrunk
+        // text block); only that template listens, every other still renders as before
+        const events = [];
+        const brandStill = job.manifest.brand_still;
         await renderStill({
           composition,
           serveUrl,
@@ -268,7 +284,23 @@ export class JobManager {
           timeoutInMilliseconds: this.config.delayRenderTimeoutMs,
           cancelSignal: out.cancel.cancelSignal,
           logLevel: 'error',
+          ...(brandStill
+            ? {
+                onBrowserLog: ({text}) => {
+                  const ev = parseEvent(text);
+                  if (ev) events.push(ev);
+                },
+              }
+            : {}),
         });
+        if (brandStill) {
+          out.report = reportFromEvents(events, {
+            piece: job.props.recipe,
+            format: job.manifest.outputs[port].format,
+            engineRevision: brandStill.engine_revision,
+            fontSource: inputProps.meta.fontSource,
+          });
+        }
       }
       const st = await fs.stat(out.file);
       out.bytes = st.size;

@@ -100,6 +100,7 @@ from .catalog_whatsapp_page import (
     problems_filter,
 )
 from .catalog_whatsapp_state import CatalogWhatsAppState
+from .media_in_use import discard_dialog, in_use_panel
 from .pinterest_ui import pinterest_section
 from .ui import (
     DragCard,
@@ -206,6 +207,9 @@ def _product_fields(
     on_price: object,
     currency: rx.Var[str],
     on_currency: object,
+    stock: rx.Var[str],
+    on_stock: object,
+    stock_error: rx.Var[str],
     name_autofocus: bool = False,
 ) -> rx.Component:
     """The same fields for creating and for editing a product."""
@@ -250,6 +254,23 @@ def _product_fields(
             "Nos ayuda a escribir el texto de la publicación. No se copia tal cual.",
         ),
         _price_field(price, on_price, currency, on_currency),
+        form_field(
+            "Disponibles",
+            rx.input(
+                id="edit-stock",
+                value=stock,
+                on_change=on_stock,
+                placeholder="Ej.: 12",
+                input_mode="numeric",
+                size="3",
+                min_height=T.TAP,
+                width="100%",
+                max_width="12rem",
+            ),
+            "Opcional. Anota cuántas unidades te quedan. Si no llevas la cuenta, déjalo vacío.",
+            html_for="edit-stock",
+            error=stock_error,
+        ),
         spacing="3",
         width="100%",
         align_items="start",
@@ -820,9 +841,21 @@ def _media_block() -> rx.Component:
             CatalogState.upload_error != "",
             rx.vstack(
                 rx.text(CatalogState.upload_error, size="1", color=T.tone_color("error", 11)),
+                in_use_panel(
+                    CatalogState.in_use_shown,
+                    CatalogState.ask_discard_holder,
+                    label=CatalogState.discard_label_text,
+                ),
                 rx.button("Cerrar aviso", on_click=CatalogState.dismiss_upload_error, size="1"),
                 align="start",
             ),
+        ),
+        discard_dialog(
+            CatalogState.discard_open,
+            CatalogState.discard_text,
+            CatalogState.set_discard_open,
+            CatalogState.confirm_discard_holder,
+            label=CatalogState.discard_label_text,
         ),
         rx.cond(
             product.media.length() > 0,
@@ -957,6 +990,9 @@ def _editor_body() -> rx.Component:
                 on_price=CatalogState.set_edit_price,
                 currency=CatalogState.edit_currency,
                 on_currency=CatalogState.set_edit_currency,
+                stock=CatalogState.edit_stock,
+                on_stock=CatalogState.set_edit_stock,
+                stock_error=CatalogState.edit_stock_error,
             ),
             rx.cond(
                 CatalogState.edit_error != "",

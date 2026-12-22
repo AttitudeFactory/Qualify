@@ -282,6 +282,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .brand_avatar_panel import BrandAvatarState
     from .brand_documents import BrandDocumentState
     from .brand_kit_editor import BrandEditState
+    from .brand_logo_card import LogoCardState
     from .brand_minimal import BrandMinimalState
     from .brand_proposal import BrandProposalState
     from .campaign_state import CampaignState
@@ -414,6 +415,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         BrandConnectState,
         # m-24848529: the five steps' cursor and example phrase
         BrandMinimalState,
+        LogoCardState,
         # m-24852199: the Alta's proposed Brand Kit under review (tenant data)
         BrandProposalState,
         # The wizard's staged brief / brandboard and their pending proposals (request

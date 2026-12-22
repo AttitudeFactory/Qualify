@@ -1,7 +1,7 @@
 """whatsapp_flows: the order form's spec, replacement and endpoint mode (m-25379645)
 
 Revision ID: 0203
-Revises: 0199
+Revises: 0202
 Create Date: 2026-12-21
 
 WA-22b F-2, `docs/diseno-whatsapp-flows-produccion.md` §1.
@@ -11,14 +11,17 @@ WA-22b F-2, `docs/diseno-whatsapp-flows-produccion.md` §1.
 - `replaced_by_flow_id` + `replaced_at`: the newer Flow of the same tenant (composite FK) and
   when it took over (F-4 deprecates 7 days later; `updated_at` moves on status webhooks).
 - `endpoint_mode`: `none` (static form) or `live` (data_exchange, E-4).
-- Unique `(phone_number_row_id, spec_hash) WHERE status <> 'DEPRECATED'`: the database, not
-  the command, guarantees one live Flow per number and form.
+- Unique `(phone_number_row_id, waba_id, spec_hash) WHERE status <> 'DEPRECATED'`: the
+  database, not the command, guarantees one live Flow per number, WABA and form (a number
+  reconnected to another WABA needs its Flow there).
 
 The webhook worker reads the answered Flow's `spec`, `spec_hash` and `spec_version` (F-3) and
-orders the order-form lookup by `replaced_at`: column SELECT on those four, nothing else.
+matches the order-form lookup by `phone_number_row_id` and orders it by `replaced_at`: column
+SELECT on those five, nothing else.
 RLS (0196) is untouched.
 
-Downgrade drops the columns, which drops their grants, checks and indexes.
+Downgrade drops the columns, which drops their grants, checks and indexes, and revokes the
+grant on `phone_number_row_id` (a 0196 column).
 """
 
 from __future__ import annotations
@@ -29,11 +32,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 revision = "0203"
-down_revision = "0199"
+down_revision = "0202"
 branch_labels = None
 depends_on = None
 
-_WORKER_COLUMNS = "spec, spec_hash, spec_version, replaced_at"
+_WORKER_COLUMNS = "spec, spec_hash, spec_version, replaced_at, phone_number_row_id"
 
 
 def upgrade() -> None:
@@ -79,7 +82,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_wa_flow_phone_spec",
         "whatsapp_flows",
-        ["phone_number_row_id", "spec_hash"],
+        ["phone_number_row_id", "waba_id", "spec_hash"],
         unique=True,
         postgresql_where=sa.text("status <> 'DEPRECATED'"),
     )
@@ -87,6 +90,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("REVOKE SELECT (phone_number_row_id) ON whatsapp_flows FROM qualify_webhook_worker;")
     op.drop_index("uq_wa_flow_phone_spec", table_name="whatsapp_flows")
     op.drop_constraint("fk_wa_flow_replaced_by_tenant", "whatsapp_flows", type_="foreignkey")
     op.drop_constraint("uq_wa_flow_id_tenant", "whatsapp_flows", type_="unique")

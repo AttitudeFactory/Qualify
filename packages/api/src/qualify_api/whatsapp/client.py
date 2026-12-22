@@ -36,6 +36,9 @@ never carries a token, a response body or a user's text.
   Flow needs no method: `build_flow_body` builds the `interactive` body and the outbox
   posts it through `send_payload`. `create_flow` shares the `waba_id` guard of the
   templates.
+- `set_business_public_key`, `get_business_public_key` →
+  `POST/GET /{PHONE_NUMBER_ID}/whatsapp_business_encryption` (m-25379652, Flows with an
+  endpoint)
 
 ## Evidence status
 
@@ -74,6 +77,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -171,6 +175,7 @@ FLOW_CATEGORIES: Final = (
     "OTHER",
 )
 FLOW_MESSAGE_VERSION: Final = "3"
+MAX_FLOW_LIST_PAGES: Final = 50
 # Meta advises at most 30 characters and no emoji for the button; we enforce both.
 MAX_FLOW_CTA_CHARS: Final = 30
 # `POST /{FLOW_ID}/assets`: the JSON file is application/json, 10 MB at most.
@@ -248,6 +253,9 @@ class WhatsAppApiError(Exception):
         self.subcode = subcode
         self.error_data_details = error_data_details
         self.is_transport = is_transport
+        #: Meta's own `message` / `error_user_msg`, for the operator's CLI only: never part
+        #: of `str(exc)`, so it reaches no log or screen on its own.
+        self.meta_text: str | None = None
 
     @property
     def is_auth_error(self) -> bool:
@@ -387,6 +395,24 @@ class FlowCreateResult:
 
     id: str
     validation_errors: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class FlowInfo:
+    """One Flow as `GET /{WABA_ID}/flows` lists it; `status` is verbatim."""
+
+    id: str
+    name: str
+    status: str
+
+
+@dataclass(frozen=True)
+class BusinessPublicKey:
+    """The key that encrypts a number's Flow data, as Meta holds it (m-25379652).
+    `signature_status` is Meta's string verbatim (`VALID`, `MISMATCH`)."""
+
+    public_key_pem: str | None
+    signature_status: str | None
 
 
 @dataclass(frozen=True)
@@ -573,6 +599,14 @@ class WhatsAppClient(Protocol):
         """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`."""
         ...
 
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """Every Flow of the WABA."""
+        ...
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """The Flow's status; None only when Meta says it no longer exists."""
+        ...
+
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
     ) -> list[dict[str, Any]]:
@@ -587,6 +621,12 @@ class WhatsAppClient(Protocol):
     async def deprecate_flow(self, flow_id: str) -> None:
         """PUBLISHED → DEPRECATED (Meta refuses another status with code 139003)."""
         ...
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """Upload the number's RSA-2048 public key; Meta signs it. Replaces the previous."""
+        ...
+
+    async def get_business_public_key(self) -> BusinessPublicKey: ...
 
     # -- WABA analytics (WA-21) --
 
@@ -1094,13 +1134,30 @@ def _raise_for_status(response: httpx.Response, what: str) -> None:
     if response.status_code == 200:
         return
     code, subcode, details = _error_fields(response)
-    raise WhatsAppApiError(
+    error = WhatsAppApiError(
         f"{what} failed with HTTP {response.status_code} (code={code}, subcode={subcode})",
         status=response.status_code,
         code=code,
         subcode=subcode,
         error_data_details=details,
     )
+    error.meta_text = _meta_text(response)
+    raise error
+
+
+_TOKEN_LIKE: Final = re.compile(r"EAA[0-9A-Za-z_-]{8,}|(?<=access_token=)[^&\s\"']+")
+
+
+def _meta_text(response: httpx.Response) -> str | None:
+    try:
+        error = dict(response.json()).get("error")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(error, dict):
+        return None
+    keys = ("message", "error_user_title", "error_user_msg")
+    parts = [error[k] for k in keys if isinstance(error.get(k), str) and error[k]]
+    return _TOKEN_LIKE.sub("[redacted]", " | ".join(parts))[:600] or None
 
 
 def _parse_send_response(payload: dict[str, Any]) -> str:
@@ -1834,6 +1891,48 @@ class HttpWhatsAppClient:
         )
         return _parse_flow_create(payload)
 
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """[DOC] guides/flowsapi: `{data: [{id, name, status, …}], paging}`."""
+        url = self._url(f"{self._check_waba(waba_id)}/flows")
+        params: dict[str, str] = {}
+        flows: list[FlowInfo] = []
+        for _ in range(MAX_FLOW_LIST_PAGES):
+            payload = await self._get_json(url, "list_flows", params=params)
+            data = payload.get("data")
+            if not isinstance(data, list):
+                raise WhatsAppApiError("list_flows response carried no data[]")
+            for item in data:
+                row = item if isinstance(item, dict) else {}
+                flow_id, name, status = (_opt_str(row.get(k)) for k in ("id", "name", "status"))
+                if not (flow_id and name and status):
+                    raise WhatsAppApiError("list_flows response carried a malformed item")
+                flows.append(FlowInfo(flow_id, name, status))
+            paging = payload.get("paging")
+            if not (isinstance(paging, dict) and paging.get("next")):
+                return flows
+            cursors = paging.get("cursors")
+            after = _opt_str(cursors.get("after")) if isinstance(cursors, dict) else None
+            if after is None:
+                raise WhatsAppApiError("list_flows response had a next page but no cursor")
+            params = {"after": after}
+        # A partial list could hide the Flow a retry must adopt: fail instead.
+        raise WhatsAppApiError(f"list_flows did not finish within {MAX_FLOW_LIST_PAGES} pages")
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """[DOC] `GET /{FLOW_ID}`. Graph's "object does not exist" is code 100 / subcode 33;
+        any other failure raises."""
+        url = self._url(_flow_path_id(flow_id))
+        try:
+            payload = await self._get_json(url, "get_flow", params={"fields": "id,status"})
+        except WhatsAppApiError as exc:
+            if (exc.code, exc.subcode) == (100, 33):
+                return None
+            raise
+        status = _opt_str(payload.get("status"))
+        if not status:
+            raise WhatsAppApiError("get_flow response carried no status")
+        return status
+
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
     ) -> list[dict[str, Any]]:
@@ -1868,6 +1967,25 @@ class HttpWhatsAppClient:
             self._url(f"{_flow_path_id(flow_id)}/deprecate"), {}, "deprecate_flow"
         )
         _parse_success(payload, "deprecate_flow")
+
+    def _encryption_url(self) -> str:
+        return self._url(f"{self._phone_number_id}/whatsapp_business_encryption")
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """[DOC] guides/whatsapp-business-encryption: form-encoded, not JSON."""
+        what = "set_business_public_key"
+        try:
+            response = await self._graph.post(
+                self._encryption_url(), data={"business_public_key": public_key_pem}
+            )
+        except httpx.TransportError as exc:
+            raise WhatsAppApiError(f"transport failure during {what}", is_transport=True) from exc
+        _raise_for_status(response, what)
+        _parse_success(_json_object(response, what), what)
+
+    async def get_business_public_key(self) -> BusinessPublicKey:
+        payload = await self._get_json(self._encryption_url(), "get_business_public_key")
+        return _parse_business_public_key(payload)
 
     # -- WABA analytics (WA-21) ----------------------------------------------------------
 
@@ -2088,6 +2206,18 @@ def build_flow_create_body(name: str, category: str) -> dict[str, Any]:
     return {"name": name, "categories": [category]}
 
 
+def template_flow_ids(components: list[Any]) -> set[str]:
+    """The Meta Flow ids a mirrored template's buttons open. Unlike `template_flow_buttons`
+    it never raises: a synced template may carry a FLOW button we would not build."""
+    return {
+        str(button["flow_id"])
+        for component in components
+        if isinstance(component, dict)
+        for button in component.get("buttons") or []
+        if isinstance(button, dict) and button.get("flow_id")
+    }
+
+
 def _flow_path_id(flow_id: str) -> str:
     """A Flow id goes into a URL path: digits only (`isascii` because `isdigit` admits
     other scripts' digits)."""
@@ -2121,6 +2251,20 @@ def _parse_flow_create(payload: dict[str, Any]) -> FlowCreateResult:
     if not flow_id:
         raise WhatsAppApiError("create_flow response carried no id")
     return FlowCreateResult(id=flow_id, validation_errors=_parse_validation_errors(payload))
+
+
+def _parse_business_public_key(payload: dict[str, Any]) -> BusinessPublicKey:
+    """[DOC] guides/whatsapp-business-encryption: `{business_public_key,
+    business_public_key_signature_status}`. Also read inside `data[0]`, the envelope the
+    sibling `whatsapp_business_profile` edge uses: the page's sample is not valid JSON, so
+    the exact shape waits for the live proof (m-25379650)."""
+    data = payload.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        payload = data[0]
+    return BusinessPublicKey(
+        public_key_pem=_opt_str(payload.get("business_public_key")),
+        signature_status=_opt_str(payload.get("business_public_key_signature_status")),
+    )
 
 
 def _json_object(response: httpx.Response, what: str) -> dict[str, Any]:

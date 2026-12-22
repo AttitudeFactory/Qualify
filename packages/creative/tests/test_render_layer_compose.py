@@ -275,6 +275,44 @@ def test_a_job_that_failed_is_worth_a_new_attempt() -> None:
     assert len(ids) == 3
 
 
+@pytest.mark.parametrize("left", ["failed", "cancelled"])
+def test_a_job_that_had_failed_is_submitted_again_when_asked(left: str) -> None:
+    service = FakeRenderService(rendered="plate")
+    request = _request()
+    service.jobs[request.job_id()] = {
+        "jobId": request.job_id(),
+        "templateId": "layer_still",
+        "version": 1,
+        "status": left,
+        "outputs": {"feed": {"kind": "still", "status": left, "progress": 0}},
+        "warnings": [],
+    }
+    out = compose_layer(_client(service), request, read_media=MEDIA.__getitem__, renew_failed=True)
+    second = _request(attempt=1)
+    assert [post["jobId"] for post in service.posts] == [request.job_id(), second.job_id()]
+    assert out.job_id == second.job_id() and out.object_key == second.object_key()
+    assert out.provenance["attempt"] == 1
+
+    again = compose_layer(
+        _client(service), request, read_media=MEDIA.__getitem__, renew_failed=True
+    )
+    assert again.job_id == second.job_id()  # the completed one is taken, nothing new
+    assert [post["jobId"] for post in service.posts[2:]] == [request.job_id(), second.job_id()]
+    assert len(service.jobs) == 2
+
+
+def test_a_refusal_on_record_is_not_submitted_again() -> None:
+    service = FakeRenderService(
+        fail="invalid_parameters", refusal={"slot": "title", "reason": "word_too_wide"}
+    )
+    for _ in range(2):
+        with pytest.raises(LayerRefused):
+            compose_layer(
+                _client(service), _request(), read_media=MEDIA.__getitem__, renew_failed=True
+            )
+    assert len(service.jobs) == 1
+
+
 def test_an_unrenderable_layer_surfaces_the_slot_to_rewrite() -> None:
     refusal = {
         "code": "layer_unrenderable",

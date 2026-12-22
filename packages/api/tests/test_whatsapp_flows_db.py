@@ -25,6 +25,7 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
+    FlowBusy,
     FlowRecord,
     PostgresFlowRepository,
     has_order_flow,
@@ -174,6 +175,7 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "spec_hash",
                 "spec_version",
                 "replaced_at",
+                "phone_number_row_id",
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),
@@ -623,3 +625,61 @@ def test_the_spec_of_a_flow_is_read_only_as_its_tenant(seeded) -> None:
 
     assert load_flow_spec(TENANT, record.id) == (spec, "h" * 64)
     assert load_flow_spec(OTHER_TENANT, record.id) is None
+
+
+def test_take_over_marks_the_previous_form_and_lookup_prefers_the_new_one(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    old = repo.save(
+        _with_form(TENANT, waba, phone, "old", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    new = repo.save(
+        _with_form(TENANT, waba, phone, "new", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    for flow in (old, new):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    before = repo.get(tenant_id=TENANT, flow_id=old.id).updated_at
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    marked = repo.get(tenant_id=TENANT, flow_id=old.id)
+    assert (marked.replaced_by_flow_id, marked.updated_at) == (new.id, before)
+    assert marked.replaced_at is not None
+    repo.set_status(tenant_id=TENANT, flow_id=old.id, status="THROTTLED")  # newest updated_at
+    assert load_order_flow_for_phone(phone).id == new.id
+
+
+def test_order_flow_lock_refuses_a_second_holder(seeded) -> None:
+    kwargs = {"tenant_id": TENANT, "phone_number_row_id": seeded["phone_a"]}
+    with repo.order_flow_lock(**kwargs):
+        with pytest.raises(FlowBusy):
+            with repo.order_flow_lock(**kwargs):
+                pass
+    with repo.order_flow_lock(**kwargs):
+        pass
+
+
+def test_two_numbers_on_one_waba_keep_their_own_form(seeded) -> None:
+    waba, phone_a = seeded["waba_a"], seeded["phone_a"]
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    phone_b = _seed_number(TENANT, app_id, seeded["user_a"], waba)
+    unnumbered = _published(TENANT, waba, "PUBLISHED")
+    assert load_order_flow_for_phone(phone_b).id == unnumbered.id  # the fallback
+    mine = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_a)
+    theirs = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_b)
+    assert load_order_flow_for_phone(phone_a).id == mine.id
+    assert load_order_flow_for_phone(phone_b).id == theirs.id
+    assert [f.id for f in list_order_flows(TENANT, phone_a)] == [mine.id, unnumbered.id]
+
+
+def test_take_over_includes_a_flow_without_spec_and_skips_another_waba(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    legacy = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone)
+    elsewhere = _published(TENANT, f"waba-{uuid4()}", "PUBLISHED", phone_number_row_id=phone)
+    form = {"flow_json": _FLOW_JSON, "json_version": "7.3"}
+    new = repo.save(_with_form(TENANT, waba, phone, "h1", **form))
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    assert repo.get(tenant_id=TENANT, flow_id=legacy.id).replaced_by_flow_id == new.id
+    assert repo.get(tenant_id=TENANT, flow_id=elsewhere.id).replaced_at is None
+    repo.save(_with_form(TENANT, f"waba-{uuid4()}", phone, "h1"))  # same form, another WABA

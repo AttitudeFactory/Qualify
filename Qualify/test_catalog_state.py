@@ -32,6 +32,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import pytest
 from qualify_api.catalog.service import CatalogError
 
 from . import catalog_state as catalog_state_module
@@ -1276,3 +1277,170 @@ def test_the_panel_is_wired_and_the_work_no_longer_draws_the_notice() -> None:
     assert "CatalogState.missing_filter_on," in work  # only the way back stays in the work
     for words in ("Fotos que faltan", "Tu galería está al día"):
         assert words in panel
+
+
+@pytest.mark.parametrize(("typed", "saved"), [("7", 7), ("0", 0), ("", None)])
+async def test_saving_sends_the_stock_only_when_the_owner_changed_it(
+    monkeypatch, typed: str, saved: int | None
+) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product(stock_qty="3"))
+    assert state.edit_stock == "3"
+    state.set_edit_stock(typed)
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated[0]["stock_qty"] == saved
+
+
+async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product())
+    state.set_edit_stock("-2")
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated == [] and state.selected_id == str(_PRODUCT_ID)
+    assert state.edit_stock_error == "Escribe un número igual o mayor que cero."
+    assert state.edit_error == ""
+
+
+# ---------------------------------------------------------------------------
+# m-25017286: «Quitar» refused because a publication uses the photo
+
+
+def _holder(title: str, status: str = "generated") -> Any:
+    from uuid import uuid4
+
+    return SimpleNamespace(draft_id=uuid4(), title=title, status=status)
+
+
+async def test_a_photo_in_use_says_so_links_its_publications_and_frees_the_screen(
+    monkeypatch,
+) -> None:
+    from qualify_api.catalog.service import MediaInUse
+
+    draft, published = _holder("Copa de fresa"), _holder("", status="published")
+
+    def refuse(*_a: Any) -> None:
+        raise MediaInUse("No puedes quitar esta foto todavía: …", (draft, published))
+
+    monkeypatch.setattr(catalog_state_module, "remove_media", refuse)
+    monkeypatch.setattr(catalog_state_module, "list_products", lambda *_: (_product(),))
+    state = _state(monkeypatch)
+    state.selected_id = str(_PRODUCT_ID)
+    media = "e0000000-0000-4000-8000-000000000001"
+    await CatalogState.delete_media.fn(state, media)
+    assert state.media_busy is False  # never stuck
+    assert state.upload_error.startswith("No puedes quitar esta foto todavía")
+    assert [(r["link"], r["href"], r["discard"]) for r in state.in_use_pieces] == [
+        ("Ver «Copa de fresa»", f"/drafts/{draft.draft_id}", "1"),
+        ("Ver una publicación sin título", f"/drafts/{published.draft_id}", ""),
+    ]
+    assert state.discard_label_text == "Descartar borrador y quitar la foto"
+
+    state.ask_discard_holder(str(draft.draft_id), "Copa de fresa")
+    assert state.discard_open
+    assert state.discard_text == (
+        "Se borra el borrador «Copa de fresa» y la foto. No se puede deshacer."
+    )
+    discarded: list[Any] = []
+    removed: list[Any] = []
+    monkeypatch.setattr(
+        catalog_state_module, "discard_draft", lambda *a, **kw: discarded.append((*a, kw))
+    )
+    monkeypatch.setattr(catalog_state_module, "remove_media", lambda *a: removed.append(a))
+    await CatalogState.confirm_discard_holder.fn(state)
+    assert discarded == [(_TENANT_ID, draft.draft_id, {"kind": "product", "media_id": UUID(media)})]
+    assert removed == [(_TENANT_ID, _PRODUCT_ID, UUID(media))]
+    assert state.in_use_pieces == [] and not state.discard_open and state.media_busy is False
+
+
+async def test_any_catalog_refusal_shows_its_sentence_and_frees_the_screen(monkeypatch) -> None:
+    def refuse(*_a: Any) -> None:
+        raise CatalogError("Ese video se está cortando. Espera a que termine.")
+
+    monkeypatch.setattr(catalog_state_module, "remove_media", refuse)
+    monkeypatch.setattr(catalog_state_module, "list_products", lambda *_: (_product(),))
+    state = _state(monkeypatch)
+    state.selected_id = str(_PRODUCT_ID)
+    await CatalogState.delete_media.fn(state, "e0000000-0000-4000-8000-000000000002")
+    assert state.media_busy is False
+    assert state.upload_error == "Ese video se está cortando. Espera a que termine."
+
+
+async def _refused(monkeypatch, *holders: Any) -> CatalogState:
+    from qualify_api.catalog.service import MediaInUse
+
+    def refuse(*_a: Any) -> None:
+        raise MediaInUse("No puedes quitar esta foto todavía: …", holders)
+
+    both = (_product(), _product("p2", name="Helado"))
+    monkeypatch.setattr(catalog_state_module, "remove_media", refuse)
+    monkeypatch.setattr(catalog_state_module, "list_products", lambda *_: both)
+    state = _state(monkeypatch)
+    state.products = list(both)
+    state.selected_id = str(_PRODUCT_ID)
+    await CatalogState.delete_media.fn(state, "e0000000-0000-4000-8000-000000000003")
+    return state
+
+
+async def test_the_links_go_when_the_screen_moves_on(monkeypatch) -> None:
+    draft = _holder("Copa de fresa")
+    state = await _refused(monkeypatch, draft)
+    assert len(state.in_use_shown) == 1
+    state.upload_error = "Otra cosa falló."  # another notice: the links never come back
+    assert state.in_use_shown == []
+    state.ask_discard_holder(str(draft.draft_id), "Copa de fresa")
+    assert not state.discard_open  # nothing to confirm from a stale row
+    state = await _refused(monkeypatch, draft)
+    state._go_to(state._find("p2"))  # another product (what «Editar» opens)
+    assert state.in_use_pieces == [] and state.in_use_shown == []
+
+
+async def test_a_draft_approved_meanwhile_is_never_discarded(monkeypatch) -> None:
+    from .media_in_use import NOT_DISCARDABLE_TEXT, NotDiscardable
+
+    draft = _holder("Copa de fresa")
+    state = await _refused(monkeypatch, draft)
+    state.ask_discard_holder(str(draft.draft_id), "Copa de fresa")
+    removed: list[Any] = []
+
+    def approved(*_a: Any, **_kw: Any) -> None:
+        raise NotDiscardable("approved")
+
+    monkeypatch.setattr(catalog_state_module, "discard_draft", approved)
+    monkeypatch.setattr(catalog_state_module, "remove_media", lambda *a: removed.append(a))
+    await CatalogState.confirm_discard_holder.fn(state)
+    assert removed == [] and state.upload_error == NOT_DISCARDABLE_TEXT
+    assert state.in_use_shown == []
+
+
+def test_the_server_discards_only_a_draft_that_still_holds_the_photo(monkeypatch) -> None:
+    from contextlib import nullcontext
+    from uuid import uuid4
+
+    from qualify_api.creative import media_refs
+    from qualify_shared.db import session as db_session
+
+    from . import creative_provider
+    from .media_in_use import NotDiscardable, discard_draft
+
+    draft, media = uuid4(), uuid4()
+    held: list[Any] = []
+    rejected: list[Any] = []
+    monkeypatch.setattr(db_session, "tenant_session", lambda _t: nullcontext(None))
+    monkeypatch.setattr(media_refs, "holders", lambda *_a, **_kw: tuple(held))
+    monkeypatch.setattr(creative_provider, "acting_user_id", lambda _t: _USER_ID)
+    monkeypatch.setattr(creative_provider, "reject_draft", lambda *a, **kw: rejected.append(a))
+    for holders in ((), (SimpleNamespace(draft_id=draft, title="", status="approved"),)):
+        held[:] = holders
+        try:
+            discard_draft(_TENANT_ID, draft, kind="product", media_id=media)
+        except NotDiscardable:
+            pass
+        else:
+            raise AssertionError("discarded a piece that no longer qualifies")
+    held[:] = [SimpleNamespace(draft_id=draft, title="", status="generated")]
+    discard_draft(_TENANT_ID, draft, kind="product", media_id=media)
+    assert rejected == [(_TENANT_ID, draft, _USER_ID)]
