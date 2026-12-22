@@ -477,6 +477,10 @@ producción.
 - **Cola.** Las rondas automáticas van en el carril más bajo (`nightly`): lo que pide un dueño se toma
   antes. Corre **una a la vez por cuenta**, sumando todas sus marcas, y **dos en toda la cola**. No
   gastan los dos cupos de la cuenta ni los siete comunes: lo que pide un dueño no espera por ellas.
+  Si el dueño pide opciones mientras la suya espera, **esa misma ronda** pasa al carril de lo que piden
+  los dueños: no hay otra ronda ni otro cobro, y le quedan sus dos rondas extra. Si ya empezó, sigue
+  igual. Supone los 10 cupos de Seedream (`QUALIFY_VENDOR_POOLS` sin cambiar). Con uno o dos cupos
+  corre una automática a la vez y un dueño puede esperar a que termine; nada queda bloqueado.
 - **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.

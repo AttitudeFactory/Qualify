@@ -535,6 +535,20 @@ def test_an_approved_cutout_counts_as_looked_at(world: World) -> None:
     assert world.service.request_automatic(TENANT, BRAND).inputs.hero.cut == cut
 
 
+def test_a_tap_on_a_queued_automatic_round_is_that_round_and_costs_nothing_more(
+    world: World,
+) -> None:
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    assert world.repo.nightly == {first.id}
+    assert world.ask("tap-1").id == first.id == world.more("tap-2").id
+    assert not world.repo.nightly and world.repo.jobs == [first.id]
+    assert world.work().status == br.READY
+    assert len(world.claude.calls) == 1 == len(world.ledger.booked)
+    # the owner still has the two rounds that follow the automatic one
+    assert world.service.options(TENANT, BRAND).rounds_left == br.FREE_ROUNDS - 1 == 2
+
+
 def test_an_automatic_round_that_was_answered_is_never_repeated(world: World) -> None:
     seen = [UUID(p.media_id) for p in world.material.photos]
     first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)

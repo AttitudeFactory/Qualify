@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -18,6 +19,7 @@ from packages.api.tests import test_brand_style_rounds as offline
 from packages.api.tests import test_creative_worker_db as queue
 from packages.api.tests.test_piece_media_refs_db import _as_owner
 from qualify_shared.db.admin import admin_session
+from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -549,8 +551,8 @@ def _round_job(brand: UUID, *, automatic: bool) -> UUID:
         return session.execute(text(found), {"r": one.id}).scalar_one()
 
 
-def _claims() -> list[UUID]:
-    """Every job of the business that may start now."""
+def _claims(tenants: tuple[UUID, ...] = (TENANT,)) -> list[UUID]:
+    """Every job of these businesses that may start now."""
     found, store = [], PostgresQueueStore()
     while claim := store.claim_fair(
         vendor_model=job_queue.SEEDREAM_PRO_POOL,
@@ -558,7 +560,7 @@ def _claims() -> list[UUID]:
         worker_id="w",
         lease=timedelta(minutes=5),
         now=datetime.now(UTC),
-        tenant_ids=(TENANT,),
+        tenant_ids=tenants,
     ):
         found.append(claim.job_id)
     return found
@@ -571,6 +573,106 @@ def test_two_businesses_of_one_account_run_one_automatic_round_at_a_time(brand: 
     assert len(first) == 1 and first[0] in rounds
     asked = {_round_job(b, automatic=False) for b in brands[2:]}
     assert set(_claims()) == asked  # both of the owner's, with the round still running
+
+
+@pytest.fixture
+def twenty_ahead(brand: UUID) -> Iterator[tuple[UUID, ...]]:
+    """Twenty other businesses, each with its automatic round already in the queue."""
+    _round_job(brand, automatic=True)
+    model = REPO.get(TENANT, _open_round(brand))
+    assert model is not None
+    tenants = tuple(UUID(f"c0000000-0000-4000-8000-0250425550{i:02d}") for i in range(20))
+    for tenant in tenants:
+        theirs = _brand(tenant)
+        with REPO.on_brand(tenant, theirs) as tx:
+            tx.insert_with_job(
+                replace(
+                    model, id=uuid4(), tenant_id=tenant, brand_id=theirs, request_key=str(uuid4())
+                )
+            )
+        _as_owner(tenant, "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes'")
+    yield tenants
+    for tenant in tenants:
+        with tenant_session(tenant) as session:
+            session.execute(text("UPDATE creative_jobs SET status = 'cancelled'"))
+    later = datetime.now(UTC) + timedelta(hours=1)
+    PostgresQueueStore().recover(now=later, tenant_ids=tenants)
+
+
+def _open_round(brand: UUID) -> UUID:
+    with REPO.on_brand(TENANT, brand) as tx:
+        (one,) = [r for r in tx.rounds if r.is_open]
+    return one.id
+
+
+def _lane(round_id: UUID) -> tuple[str, str]:
+    with tenant_session(TENANT) as session:
+        found = "SELECT lane, status FROM creative_jobs WHERE brand_style_round_id = :r"
+        lane, status = session.execute(text(found), {"r": round_id}).one()
+    return lane, status
+
+
+def test_the_owners_tap_takes_a_queued_automatic_round_past_twenty_businesses(
+    brand: UUID, twenty_ahead: tuple[UUID, ...]
+) -> None:
+    _config(brand)
+    mine, everyone = _open_round(brand), (TENANT, *twenty_ahead)
+    assert len(_claims(everyone)) == 2 and _lane(mine) == ("nightly", "queued")
+
+    assert _ask(brand).id == mine == _ask(brand).id  # two taps, the round there was
+    assert _lane(mine) == ("immediate", "queued")
+    assert len(_claims(everyone)) == 1 and _lane(mine) == ("immediate", "claimed")
+    PostgresQueueStore().recover(now=datetime.now(UTC) + timedelta(minutes=6), tenant_ids=(TENANT,))
+
+    stand, kept = Stand(), REPO.get(TENANT, mine)
+    assert kept is not None and stand.work(kept).status == br.READY
+    assert len(stand.claude.calls) == 1 and _spent(brand) == CENTS
+    assert _count("SELECT count(*) FROM brand_style_rounds WHERE brand_id = :b", b=brand) == 1
+    assert _service().options(TENANT, brand).rounds_left == 2  # the owner's two, untouched
+
+
+def test_the_owners_tap_leaves_a_running_automatic_round_as_it_is(
+    brand: UUID, twenty_ahead: tuple[UUID, ...]
+) -> None:
+    mine = _open_round(brand)
+    assert len(_claims()) == 1  # its turn came
+    assert _ask(brand).id == mine and _lane(mine) == ("nightly", "claimed")
+    assert _count("SELECT count(*) FROM brand_style_rounds WHERE brand_id = :b", b=brand) == 1
+
+
+@pytest.mark.parametrize("claimed", [True, False])
+def test_a_tap_while_a_worker_claims_the_round(brand: UUID, claimed: bool) -> None:
+    """The claim's transaction is still open when the owner taps: the tap waits for it, and
+    moves the round only if the claim did not happen."""
+    job_id, mine, asked = _round_job(brand, automatic=True), _open_round(brand), []
+    tap = threading.Thread(target=lambda: asked.append(_ask(brand)))
+    with creative_worker_session() as session:
+        claim = job_queue.claim_job(
+            session,
+            job_id=job_id,
+            vendor_model=job_queue.SEEDREAM_PRO_POOL,
+            size=10,
+            worker_id="w",
+            lease=timedelta(minutes=5),
+            now=datetime.now(UTC),
+        )
+        assert claim is not None
+        tap.start()
+        tap.join(timeout=1)
+        assert tap.is_alive()
+        if not claimed:
+            session.rollback()
+    tap.join(timeout=20)
+    assert [one.id for one in asked] == [mine]
+    assert _lane(mine) == (("nightly", "claimed") if claimed else ("immediate", "queued"))
+
+
+def test_a_worker_never_waits_for_a_tap_and_takes_the_round_moved(brand: UUID) -> None:
+    job_id = _round_job(brand, automatic=True)
+    with REPO.on_brand(TENANT, brand) as tx:
+        assert tx.expedite(tx.rounds[0].id) and not tx.expedite(tx.rounds[0].id)
+        assert _claims() == []  # locked by the tap: the next pass takes it
+    assert _claims() == [job_id]
 
 
 def test_the_rounds_that_wait_hide_no_other_job_of_their_lane(brand: UUID) -> None:

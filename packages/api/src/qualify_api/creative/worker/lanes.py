@@ -34,7 +34,11 @@ The enqueuer (m-24852166) sets `lane` and `priority`; this module only reads the
    one at a time per business account, whatever its brands, and `AUTOMATIC_ROUNDS` in the whole
    pool. They take none of the slots of rules 3 and 4 from anyone else: in a pool of three slots
    or more they run in room that `standard` may not use. The pool they ride (Seedream) has no
-   `now` nor `final` jobs, so there an owner's own request never waits for one.
+   `now` nor `final` jobs, so there an owner's own request never waits for one. An automatic
+   round its owner asks for while it is queued stops being one (`expedite_brand_style_round_job`).
+   This assumes the default Seedream pool of 10. A pool of one or two slots reserves none: one
+   automatic round at a time shares them, after the owners' requests (until it ages, rule 6),
+   and an owner may wait for that one to end; nothing blocks for good. Size 0 pauses the pool.
 5. **Turns between businesses:** inside a lane, the business with the fewest jobs in
    flight goes first, then the job that has waited longest.
 6. **Aging:** a job waiting `AGING_AFTER` (15 min) or more climbs ONE lane

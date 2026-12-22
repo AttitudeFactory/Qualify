@@ -292,6 +292,9 @@ class RoundTx(Protocol):
 
     def insert_with_job(self, new: StyleRound) -> None: ...
 
+    def expedite(self, round_id: UUID) -> bool:
+        """An automatic round still queued goes with what owners ask for; True if it moved."""
+
 
 class RoundRepository(Protocol):
     def on_brand(self, tenant_id: UUID, brand_id: UUID) -> Any: ...
@@ -398,12 +401,13 @@ class BrandStyleRounds:
         one first; no other photo is used. Without them, the ones looked at for an earlier round
         are used while they last, then the ones with an approved cutout; with none left the
         owner has to choose (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
-        a round is being prepared, returns the round there is, with the photos it was asked with.
+        a round is being prepared, returns the round there is, with the photos it was asked with;
+        if that one is automatic and still queued, it stops waiting behind the other automatic ones.
         Raises `StylesOff`, `MissingMinimum`, `PhotoRefused`, `NoRoundsLeft`, `RoundsPaused`."""
         self._require_on(tenant_id)
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
-            current = _already(tx.rounds, request_key)
+            current = _already_for_owner(tx, request_key)
             if current is None:
                 _require_rounds_left(tx.rounds)
             earlier = _confirmed_before(tx.rounds)
@@ -413,7 +417,7 @@ class BrandStyleRounds:
         confirmed = tuple(photo_ids) or tuple(samples.still_usable(material, earlier))
         inputs = _inputs(material, automatic=False, confirmed=confirmed)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
-            current = _already(tx.rounds, request_key)
+            current = _already_for_owner(tx, request_key)
             if current is not None:
                 return current
             _require_rounds_left(tx.rounds)
@@ -548,9 +552,14 @@ def _automatic_done(rounds: Sequence[StyleRound]) -> StyleRound | None:
     return None
 
 
-def _already(rounds: Sequence[StyleRound], request_key: str) -> StyleRound | None:
-    same = next((r for r in rounds if r.request_key == request_key), None)
-    return same or next((r for r in rounds if r.is_open), None)
+def _already_for_owner(tx: RoundTx, request_key: str) -> StyleRound | None:
+    """The round that answers this tap: the one it asked for before, or the open one, which the
+    owner now waits for."""
+    same = next((r for r in tx.rounds if r.request_key == request_key), None)
+    found = same or next((r for r in tx.rounds if r.is_open), None)
+    if found is not None and found.is_open and tx.expedite(found.id):
+        logger.info("brand_style_rounds.expedited round=%s", found.id)
+    return found
 
 
 def _not_used(rounds: Sequence[StyleRound]) -> int:
@@ -581,6 +590,8 @@ class MemoryRoundRepository:
         self.rounds: dict[UUID, StyleRound] = {}
         #: the rounds queued, in order
         self.jobs: list[UUID] = []
+        #: the ones waiting behind everything an owner asks for
+        self.nightly: set[UUID] = set()
         #: version -> (its round, name, family)
         self.versions: dict[UUID, tuple[UUID, str, str]] = {}
         self.favorites: set[UUID] = set()
@@ -602,6 +613,14 @@ class MemoryRoundRepository:
                 assert not any(r.is_open or r.request_key == new.request_key for r in self.rounds)
                 repo.rounds[new.id] = new
                 repo.jobs.append(new.id)
+                if new.trigger == TRIGGER_AUTOMATIC:
+                    repo.nightly.add(new.id)
+
+            def expedite(self, round_id: UUID) -> bool:
+                if round_id not in repo.nightly or repo.rounds[round_id].status != PENDING:
+                    return False
+                repo.nightly.remove(round_id)
+                return True
 
         yield Tx()
 
@@ -937,3 +956,8 @@ class _PostgresTx:
             automatic=new.trigger == TRIGGER_AUTOMATIC,
         )
         self.rounds.append(new)
+
+    def expedite(self, round_id: UUID) -> bool:
+        from qualify_api.creative import job_queue as q  # noqa: PLC0415
+
+        return q.expedite_brand_style_round_job(self._session, round_id)

@@ -522,6 +522,27 @@ def enqueue_brand_style_round_job(
     return Enqueued(job_id=existing, created=False)
 
 
+def expedite_brand_style_round_job(session: Session, round_id: UUID) -> bool:
+    """The owner now waits for an automatic round (m-25042555): its job, if nobody started it,
+    moves to the lane of what owners ask for and keeps its place in time. One UPDATE of the row
+    a claim locks, so a worker taking it at this moment either wins (nothing changes) or takes
+    it already moved."""
+    return (
+        session.execute(
+            text(
+                """
+                UPDATE creative_jobs SET lane = :immediate
+                WHERE brand_style_round_id = :round AND lane = :nightly
+                  AND status = 'queued' AND vendor_task_id IS NULL
+                RETURNING id
+                """
+            ),
+            {"round": round_id, "immediate": LANE_IMMEDIATE, "nightly": LANE_NIGHTLY},
+        ).scalar_one_or_none()
+        is not None
+    )
+
+
 def cancel_job(session: Session, job_id: UUID) -> bool:
     """Cancel a job still waiting. A job already sent to BytePlus (it has a vendor task id)
     or claimed is not cancellable: the task is paid and its result is still collected."""
