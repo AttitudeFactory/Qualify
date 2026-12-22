@@ -27,7 +27,7 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 ## Historias
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
-| 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
+| 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; CI en rojo por un import de almacenamiento fuera del módulo permitido, corrección pendiente |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
