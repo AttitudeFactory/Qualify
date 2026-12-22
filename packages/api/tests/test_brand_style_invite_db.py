@@ -42,8 +42,21 @@ def _business(tenant: UUID = TENANT_C) -> tuple[UUID, UUID, UUID]:
 
 
 def _material(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
-    monkeypatch.setattr(brand_style_samples, "read_material", lambda *_a: None)
-    monkeypatch.setattr(brand_style_samples, "missing_in", lambda *_a, **_kw: missing)
+    """The business's material, lacking what is named."""
+    photo = brand_style_samples.SamplePhoto(
+        product_id=str(uuid4()),
+        media_id=str(uuid4()),
+        object_key="t/x/uploads/pan.jpg",
+        name="Pan",
+        width=1200,
+        height=1200,
+    )
+    material = brand_style_samples.Material(
+        business_name="Panadería",
+        logo_key="" if "logo" in missing else "t/x/uploads/logo.png",
+        photos=() if "photo" in missing else (photo,),
+    )
+    monkeypatch.setattr(brand_style_samples, "read_material", lambda *_a: material)
 
 
 @pytest.mark.parametrize("missing", [(), ("photo",), ("logo",), ("logo", "photo")])
@@ -149,3 +162,14 @@ def test_with_the_switch_off_there_is_no_query(monkeypatch: pytest.MonkeyPatch) 
     finally:
         event.remove(Engine, "before_cursor_execute", note)
     assert seen == []
+
+
+def test_a_catalogue_photo_counts_without_a_cutout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from packages.api.tests import test_brand_style_rounds_db as rounds_db
+
+    brand = rounds_db.brand.__wrapped__()  # logo and products, nothing asked for
+    material = brand_style_samples.read_material(rounds_db.TENANT, brand)
+    assert material.photos and not any(photo.cut for photo in material.photos)
+    _, _, conn = _business(rounds_db.TENANT)
+    _approved_post(rounds_db.TENANT, brand, conn)
+    assert invite.invite_missing(rounds_db.TENANT, brand) == ()

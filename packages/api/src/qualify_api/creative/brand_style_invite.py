@@ -41,6 +41,16 @@ def _asked_or_new(tenant_id: UUID, brand_id: UUID) -> bool:
     return closed or asked or not created
 
 
+def _missing(material: brand_style_samples.Material) -> tuple[str, ...]:
+    """A photo counts as soon as it is in the catalogue and large enough: the owner confirms
+    it on «¿Cómo se vería tu marca?», so it needs no cutout yet."""
+    missing = [] if material.logo_key else [brand_style_samples.MISSING_LOGO]
+    ids = [photo.media_id for photo in material.photos]
+    if not brand_style_samples.still_usable(material, ids):
+        missing.append(brand_style_samples.MISSING_PHOTO)
+    return tuple(missing)
+
+
 def invite_missing(tenant_id: UUID, brand_id: UUID) -> tuple[str, ...] | None:
     """What the brand still lacks for its options (`MISSING_LOGO`, `MISSING_PHOTO`; empty:
     nothing) when the message is due, else None. No query with the switch off; a state that
@@ -52,8 +62,7 @@ def invite_missing(tenant_id: UUID, brand_id: UUID) -> tuple[str, ...] | None:
             return None
         if brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id) is not None:
             return None
-        material = brand_style_samples.read_material(tenant_id, brand_id)
-        return brand_style_samples.missing_in(material, automatic=False)
+        return _missing(brand_style_samples.read_material(tenant_id, brand_id))
     except Exception as exc:  # noqa: BLE001 — Inicio loads without the message
         logger.warning("brand_style_invite.not_read %s", type(exc).__name__)
         return None
