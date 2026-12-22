@@ -21,7 +21,9 @@ import argparse
 import csv
 import io
 import json
+import random
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import combinations
@@ -114,8 +116,10 @@ class PurseRounds(br.MemoryRoundRepository):
         super().clear_request(tenant_id, round_id)
 
 
-def load_cases(split: str, only: list[str] | None = None) -> list[dict[str, Any]]:
-    cases = json.loads((HERE / "cases.json").read_text("utf-8"))
+def load_cases(
+    split: str, only: list[str] | None = None, path: Path = HERE / "cases.json"
+) -> list[dict[str, Any]]:
+    cases = json.loads(path.read_text("utf-8"))
     return [
         c
         for c in cases
@@ -311,12 +315,46 @@ def write_review(rows: list[dict[str, Any]], path: Path) -> None:
                 writer.writerow([*line, "", "", "", ""])
 
 
+def write_words(rows: list[dict[str, Any]], out: Path, split: str) -> None:
+    """Every tag and every name on its own, in a random order and without its business, for a
+    person who marks `sirve_a_cualquiera` (a tag) or `termino_de_diseno` (a name) in `marca`.
+    `clave-textos` says whose each one is."""
+    words = [
+        (kind, text, f"{row['case']}/{style['n']}")
+        for row in rows
+        for style in row["accepted"]
+        for kind, text in [
+            ("nombre", style["doc"]["name"]),
+            *(("etiqueta", t) for t in (style["doc"]["tone"].get("tags") or {}).values()),
+        ]
+    ]
+    random.Random("|".join(r["round"] for r in rows)).shuffle(words)
+    for name, header, lines in (
+        ("textos", "fila,tipo,texto,marca", [(n, k, t, "") for n, (k, t, _) in _count(words)]),
+        ("clave-textos", "fila,propuesta", [(n, whose) for n, (_, _, whose) in _count(words)]),
+    ):
+        with (out / f"{name}-{split}.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header.split(","))
+            writer.writerows(lines)
+
+
+def _count(words: list[tuple[str, str, str]]) -> list[tuple[int, tuple[str, str, str]]]:
+    return list(enumerate(words, 1))
+
+
 def main(
-    argv: list[str] | None = None, *, draw: Any = None, client: Any = None, checker: Any = None
+    argv: list[str] | None = None,
+    *,
+    draw: Any = None,
+    client: Any = None,
+    checker: Any = None,
+    ready: Callable[[], bool] | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--only", nargs="*", help="beginnings of case ids")
+    parser.add_argument("--cases", type=Path, help="dev only: real businesses, outside the repo")
     parser.add_argument("--images", type=Path, help="<case>/logo.png and <case>/<n>.jpg")
     parser.add_argument("--out", type=Path, help="outside the repo")
     parser.add_argument("--max-usd", type=Decimal, default=TOTAL_CAP_USD)
@@ -331,7 +369,10 @@ def main(
         purse.create()
         print(f"{purse.path}: US${purse.spent} spent so far")
         return 0
-    cases, cap = load_cases(args.split, args.only), br.round_cap_usd()
+    if args.cases and (args.split != "dev" or args.cases.resolve().is_relative_to(HERE.parents[3])):
+        parser.error("--cases is only for dev, and its file stays outside the repo")
+    cases = load_cases(args.split, args.only, args.cases or HERE / "cases.json")
+    cap = br.round_cap_usd()
     left = f"US${purse.left} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
         f"{len(cases)} rounds ({args.split}), {PROPOSALS_PROMPT_VERSION}: "
@@ -347,13 +388,13 @@ def main(
     gone = [str(p) for c in cases for p in case_images(args.images, c) if not p.exists()]
     if gone:
         parser.error(f"missing images: {', '.join(gone)}")
-    if draw is None:
-        if not ai._render_ready(args.render_url)():  # before paying
-            parser.error(f"the render service at {args.render_url} cannot draw yet")
-        draw = ai.render_drawer(args.render_url)
+    ready = ready or (ai._render_ready(args.render_url) if draw is None else lambda: True)
+    if not ready():  # before paying
+        parser.error(f"the render service at {args.render_url} cannot draw yet")
+    draw = draw or ai.render_drawer(args.render_url)
     args.out.mkdir(parents=True, exist_ok=True)
     with purse.alone():  # stops here without a ledger that can be read
-        _run(args, cases, cap, purse, draw=draw, client=client, checker=checker)
+        _run(args, cases, cap, purse, draw=draw, client=client, checker=checker, ready=ready)
     return 0
 
 
@@ -366,6 +407,7 @@ def _run(
     draw: Any,
     client: Any,
     checker: Any,
+    ready: Callable[[], bool],
 ) -> None:
     results = args.out / f"results-{args.split}.jsonl"
     rows = (
@@ -381,6 +423,9 @@ def _run(
                 continue  # a round is asked for once per prompt version
             if cap > purse.left:
                 print(f"stopped: US${purse.spent} spent, a round may cost US${cap}")
+                break
+            if not ready():  # it died since the last round: nothing paid from here on is drawn
+                print(f"stopped before {case['id']}: the render service cannot draw")
                 break
             row = run_case(
                 case,
@@ -399,6 +444,7 @@ def _run(
         claude_tools.configure_consumption_sink(None)
         rows = [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
         write_review(rows, args.out / f"revision-{args.split}.csv")
+        write_words(rows, args.out, args.split)
         summary = report(rows, len(cases), purse)
         (args.out / f"report-{args.split}.json").write_text(json.dumps(summary, indent=1), "utf-8")
         print(json.dumps(summary, indent=1))

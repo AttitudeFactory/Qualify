@@ -14,6 +14,8 @@
 la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
 sirvió en estas 12 fotos como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
 
+**Retirado el 2026-12-22** por decisión del fundador (m-25388106): el producto ya no pide contornos.
+
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 
 **Costos medidos solo offline** (el uso real del 2026-11-05 está al final de esta sección, sin

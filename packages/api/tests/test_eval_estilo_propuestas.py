@@ -106,6 +106,34 @@ def test_it_pays_nothing_while_the_render_cannot_draw(
     assert ai._render_ready("http://render")()
 
 
+def test_a_render_that_dies_stops_the_run_before_the_next_round_is_paid(
+    run: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude, answers = offline.Claude(), iter([True, True, False])  # at the start, 1st, 2nd round
+    images, out = _images(run, tmp_path / "images"), tmp_path / "out"
+    args = ["--images", str(images), "--out", str(out), "--i-have-spend-authorization"]
+    clients = {"client": lambda _key: claude, "checker": lambda _key: offline.Checker()}
+    run.main(args, draw=offline.Render(), ready=lambda: next(answers), **clients)
+    summary = json.loads((out / "report-dev.json").read_text("utf-8"))
+    assert len(claude.calls) == 1 == summary["rounds"] and not summary["complete"]
+    assert "stopped before" in capsys.readouterr().out
+    assert _purse(run).spent == offline.CALL_USD + 4 * offline.CHECK_USD
+    run.main(args, draw=offline.Render(), **clients)  # back: only what was missing is paid
+    assert len(claude.calls) == 2
+
+
+def test_real_businesses_come_from_a_file_outside_the_repo_and_only_on_dev(
+    run: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    outside = tmp_path / "casos.json"
+    outside.write_text(json.dumps(run.load_cases("dev")[:1]), "utf-8")
+    assert run.main(["--cases", str(outside)]) == 0
+    assert "1 rounds (dev)" in capsys.readouterr().out
+    for args in (["--cases", str(outside), "--split", "test"], ["--cases", str(RUN)]):
+        with pytest.raises(SystemExit):
+            run.main(args)
+
+
 def test_it_never_writes_inside_the_repo_nor_pays_without_the_images(
     run: ModuleType, tmp_path: Path
 ) -> None:
@@ -128,6 +156,13 @@ def test_a_run_goes_through_production_and_leaves_what_a_person_reviews(
     assert lines[0]["nombre"] == "Estilo 1"
     for image in lines[0]["imagenes"].split():
         assert (tmp_path / "out" / image).exists()
+    words = list(csv.DictReader((tmp_path / "out/textos-dev.csv").open(encoding="utf-8")))
+    assert {w["tipo"] for w in words} == {"nombre", "etiqueta"} and {w["marca"] for w in words} == {
+        ""
+    }
+    assert not {c["id"] for c in run.load_cases("dev")} & {v for w in words for v in w.values()}
+    whose = list(csv.DictReader((tmp_path / "out/clave-textos-dev.csv").open(encoding="utf-8")))
+    assert [w["fila"] for w in whose] == [w["fila"] for w in words]
     _paid(run, tmp_path, claude)
     assert len(claude.calls) == 2  # already paid with this prompt version
 
@@ -195,7 +230,7 @@ def test_a_reused_folder_never_answers_for_another_round(
 
     monkeypatch.setattr(offline.Checker, "create", counted)
     assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8" and len(checks) == 8
-    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v3")
+    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v4")
     monkeypatch.setattr(offline.Checker, "create", lambda *_a, **_k: 1 / 0)
     claude = offline.Claude()
     assert _paid(run, tmp_path, claude)["valid"] == "0/8" and len(claude.calls) == 2

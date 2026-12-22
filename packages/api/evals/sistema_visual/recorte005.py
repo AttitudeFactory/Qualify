@@ -1,14 +1,16 @@
 """RECORTE-005 (m-25042551): does the cutout rule `recorte-key-3` hold on photos nobody has seen?
 
 It drives PRODUCT code and nothing else: `ProductCutoutService` + `ProductCutoutExecutor` (key
-choice, Seedream, `judge_cut`, the second key, the outline, the best attempt) over the in-memory
+choice, Seedream, `judge_cut`, the second key, the best attempt) over the in-memory
 repository, with R2, the database and the usage ledgers replaced by the local disk. The rules and
 the bars were committed before the first paid call: ``docs/modelos-generativos/pruebas.md``
 § RECORTE-005.
 
 Money: every POST (the adapter's own retries included) is booked in ``spend.json`` at its worst
-price BEFORE it is sent and refused past ``CAP_USD``. A Seedream attempt is never refunded; an
-outline is settled to what its usage billed.
+price BEFORE it is sent and refused past ``CAP_USD``. An attempt is never refunded.
+
+The outline way was retired from the product (m-25388106), so the ``outline`` command of that run
+is gone; ``blind`` and ``report`` still read the ``outline.json`` an earlier run left.
 
     PYTHONPATH=packages/api/src:packages/shared/src:packages/creative/src \
       <venv>/bin/python packages/api/evals/sistema_visual/recorte005.py <command> ...
@@ -16,12 +18,11 @@ outline is settled to what its usage billed.
     replay  --stored <dir 002> <dir 003> <dir 004> --out <dir>   # free: stored pairs, dev data
     keys    --out <dir>                                          # free: photos/*.jpg
     run     --out <dir> --env <.env> --i-have-spend-authorization   # paid: the product path
-    outline --out <dir> --env <.env> --i-have-spend-authorization   # paid: «otra forma»
     blind   --out <dir>                                          # free: anonymous sheets to judge
     report  --out <dir>                                          # free: joins labels.json
 
-``run`` and ``outline`` print only ids and money: the path that made each image stays unread until
-the labels are written.
+``run`` prints only ids and money: the path that made each image stays unread until the labels
+are written.
 """
 
 from __future__ import annotations
@@ -39,7 +40,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
-import httpx2
 from PIL import Image, ImageDraw
 from qualify_creative import product_cutout as pc
 
@@ -54,7 +54,7 @@ LIGHT, DARK = (255, 243, 220), (42, 14, 63)
 #: The cutout on a 1080 px piece, and that piece as a phone shows it.
 PIECE, PRODUCT_SIDE, PHONE = 1080, 860, 540
 BLIND_SEED = 25042551
-PAID = ("run", "outline")
+PAID = ("run",)
 
 
 # --- money ------------------------------------------------------------------------------
@@ -87,13 +87,6 @@ class Spend:
         self.rows.append(row)
         self.save()
         return row
-
-    def settle(self, label: str, real: Decimal) -> None:
-        """An answered outline costs what its usage says, never more than what was booked."""
-        row = next(r for r in reversed(self.rows) if r["label"] == label)
-        if row["status"] == "200" and real <= Decimal(row["usd"]):
-            row["usd"] = str(real)
-            self.save()
 
 
 class _Capped:
@@ -130,13 +123,6 @@ class CappedTransport(_Capped, httpx.BaseTransport):
         super().__init__(spend, label, worst, inner or httpx.HTTPTransport())
 
 
-class CappedClaudeTransport(_Capped, httpx2.BaseTransport):
-    """For the Anthropic SDK, which speaks `httpx2`."""
-
-    def __init__(self, spend: Spend, label: str, worst: Decimal, inner: Any = None) -> None:
-        super().__init__(spend, label, worst, inner or httpx2.HTTPTransport())
-
-
 # --- the product, over the local disk ---------------------------------------------------
 
 
@@ -161,14 +147,9 @@ class Disk:
 
 
 class Booked:
-    """The product's usage ledger, kept in memory and used to settle the outline."""
+    """The product's usage ledger: `spend.json` already holds the money."""
 
-    def __init__(self, spend: Spend, label: str) -> None:
-        self.spend, self.label = spend, label
-
-    def record(self, cutout: cutouts.Cutout, *, cost_usd: Decimal, **_: Any) -> bool:
-        if cutout.is_outline:
-            self.spend.settle(f"{self.label}.contorno", cost_usd)
+    def record(self, cutout: cutouts.Cutout, **_: Any) -> bool:
         return True
 
 
@@ -183,7 +164,6 @@ class Product:
         env: dict[str, str],
         *,
         seedream: httpx.BaseTransport | None = None,
-        claude: httpx2.BaseTransport | None = None,
     ) -> None:
         from qualify_creative.adapters.byteplus_ark import BASE_URL, SeedreamImageAdapter
 
@@ -212,18 +192,9 @@ class Product:
                 ),
             ),
             objects=self.disk,
-            ledger=Booked(spend, self.label),
+            ledger=Booked(),
             budget=lambda _t, _b: None,
             seedream_key=lambda _t, _b: resolve_eval_key(env).value,
-            # The product's own client (no SDK retries, its timeout) over the capped transport.
-            claude_client=lambda api_key: ai._claude(api_key).with_options(
-                http_client=httpx2.Client(
-                    transport=CappedClaudeTransport(
-                        spend, f"{self.label}.contorno", ai.outline_quote_usd(), claude
-                    )
-                )
-            ),
-            claude_key=lambda: env[claude_tools.API_KEY_ENV],
             enabled=lambda _t: True,
         )
 
@@ -258,16 +229,6 @@ class Product:
     def upload(self) -> dict[str, Any]:
         # The owner asks: the product cuts nothing by itself (CUT_NEW_PHOTOS_AUTOMATICALLY).
         self.service.request_cutout(self.tenant, self.brand, self.media, None)
-        self.drain()
-        return self.record()
-
-    def other_way(self) -> dict[str, Any]:
-        """«Probar de otra forma» on what was shown: the outline, once."""
-        shown = self.service.photo(self.tenant, self.brand, self.media).cutout
-        assert shown is not None
-        self.service.reject(
-            self.tenant, self.brand, shown.id, None, try_other_way=not shown.is_outline
-        )
         self.drain()
         return self.record()
 
@@ -321,27 +282,17 @@ def _update(path: Path, key: str, row: dict[str, Any]) -> None:
     path.write_text(json.dumps(rows, indent=1, ensure_ascii=False))
 
 
-def run(out: Path, env: dict[str, str], *, outline: bool) -> None:
-    """`run`: every photo as if its owner had just asked for the cutout. `outline`: afterwards,
-    with what is left of the cap, the outline of the photos the key solved (informative)."""
+def run(out: Path, env: dict[str, str]) -> None:
+    """`run`: every photo as if its owner had just asked for the cutout."""
     spend = Spend(out / "spend.json")
-    target = out / ("outline.json" if outline else "results.json")
+    target = out / "results.json"
     done = json.loads(target.read_text()) if target.exists() else {}
-    first = json.loads((out / "results.json").read_text()) if outline else {}
     for photo in photos_of(out):
         if photo.stem in done:
             continue
-        if outline and any(a["metodo"] == "claude_outline" for a in first[photo.stem]["intentos"]):
-            continue
-        product = Product(photo, out / ("outline" if outline else "run"), spend, env)
+        product = Product(photo, out / "run", spend, env)
         try:
-            if outline:
-                with product.repo.on_photo(product.tenant, product.brand, product.media) as tx:
-                    product.service._open(tx, tx.photo, cutouts.METHOD_OUTLINE, "second_way")
-                product.drain()
-                row = product.record()
-            else:
-                row = product.upload()
+            row = product.upload()
         except CapExceeded:
             print(f"STOP at {photo.stem}: US${spend.total} of {spend.cap}")
             return
@@ -413,7 +364,11 @@ def blind(out: Path) -> None:
 def report(out: Path) -> None:
     codes = json.loads((out / "blind-key.json").read_text())
     labels = json.loads((out / "labels.json").read_text())
-    rows = {n: json.loads((out / f"{n}.json").read_text()) for n in ("results", "outline")}
+    rows = {
+        n: json.loads(path.read_text())
+        for n in ("results", "outline")
+        if (path := out / f"{n}.json").exists()
+    }
     count: Counter[str] = Counter()
     for code, where in sorted(codes.items(), key=lambda kv: (kv[1]["origen"], kv[1]["foto"])):
         row, label = rows[where["origen"]][where["foto"]], labels[code]
@@ -475,7 +430,7 @@ def replay(dirs: list[Path], out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["replay", "keys", "run", "outline", "blind", "report"])
+    ap.add_argument("cmd", choices=["replay", "keys", "run", "blind", "report"])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--env", type=Path)
     ap.add_argument("--stored", nargs=3, type=Path)
@@ -483,7 +438,7 @@ def main(argv: list[str] | None = None) -> None:
         "--i-have-spend-authorization",
         dest="authorized",
         action="store_true",
-        help="run and outline pay vendors: the founder authorized this spend",
+        help="run pays the vendor: the founder authorized this spend",
     )
     a = ap.parse_args(argv)
     if a.cmd in PAID and not a.authorized:
@@ -494,7 +449,7 @@ def main(argv: list[str] | None = None) -> None:
         for photo in photos_of(a.out):
             print(photo.stem, pc.choose_key(pc.decode_photo(photo.read_bytes())))
     elif a.cmd in PAID:
-        run(a.out, load_env(a.env), outline=a.cmd == "outline")
+        run(a.out, load_env(a.env))
     elif a.cmd == "blind":
         blind(a.out)
     else:

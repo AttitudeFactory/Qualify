@@ -13,18 +13,21 @@ switch is turned on, are NOT cut by themselves — the owner asks for one with
 **The attempts of one photo**, each a row with its own quote, its own job and its own cost:
 
 1. key colour (green, or magenta for a saturated green product);
-2. the other key, once, only when the rule refused the first cut and says the other key is
-   worth it (`qualify_creative.product_cutout.judge_cut`);
-3. the outline (Claude), when the key ways gave nothing, or when the owner rejects the
-   first cutout and asks for the other way.
+2. the other key, once: by itself when the rule refused the first cut and says the other key is
+   worth it (`qualify_creative.product_cutout.judge_cut`), or when the owner rejects a first
+   cutout the rule accepted and asks for the other way.
+
+The outline traced by Claude (`claude_outline`) was the third way until m-25388106: it is no
+longer opened. Its rows stay: they are listed, and can be approved, rejected and used.
 
 A removed product (`is_active` false) is ignored: nothing of it is listed, queued, cut or
 paid, also for a job queued before the removal.
 
 No step is opened twice by itself. A step whose paid call was started is taken, unless its
 result was lost (a dead worker, a failure of ours): then nothing else paid opens by itself, and
-the owner may ask again. If the outline fails too, the better of the refused key cuts is shown,
-when there is a usable one; if the owner rejects what there is, the whole photo stays, as today.
+the owner may ask again. When the keys give nothing, the better of the refused key cuts is
+shown, when there is a usable one; else, or when the owner rejects what there is, the whole
+photo stays.
 
 **The owner decides** (`approve`, `reject`, `stop_using`): `ready` → `approved` ·
 `rejected`; `approved` → `retired`; `rejected` · `retired` → `approved` without a new paid
@@ -71,8 +74,8 @@ TRIGGER_SECOND_WAY: Final = "second_way"
 #: confirm the rule, ADR 52 §2.8); set to True to turn it on. `request_cutout` is not affected.
 CUT_NEW_PHOTOS_AUTOMATICALLY: Final[bool] = False
 #: Photos a business can have cut in one of its days, uploaded or asked for. A photo costs
-#: US$0.045; with the second key and the outline ~US$0.11, and never over US$0.17 (their
-#: quotes). A bulk import cannot pass ~US$4 a day per business.
+#: US$0.045; with the second key US$0.09. A bulk import cannot pass ~US$2.25 a day per
+#: business.
 DAILY_PHOTO_CAP: Final = 25
 #: Saved sectors whose photos are not cut by themselves (`brand_kit_details.connect.sector`,
 #: the niches of `referentes.discovery_seed`).
@@ -83,6 +86,8 @@ CUTOUT_FOLDER: Final = "recortes"
 VIEW_FILE: Final = 1
 RAW_FILE: Final = 2
 
+#: A job of the outline queued before it was retired (m-25388106): nothing is paid.
+WAY_RETIRED: Final = "way_retired"
 #: Failures that did not reach the vendor, or that no other way would solve.
 NO_SOURCE: Final = "no_source"
 SWITCHED_OFF: Final = "switched_off"
@@ -101,7 +106,6 @@ _NO_OTHER_WAY: Final = _RESULT_GONE | {NO_SOURCE, SWITCHED_OFF, BUDGET_CAP, NOT_
 STATE_NONE: Final = "none"
 STATE_WORKING: Final = "working"
 STATE_READY: Final = "ready"
-STATE_SECOND_WORKING: Final = "second_working"
 STATE_SECOND_READY: Final = "second_ready"
 STATE_APPROVED: Final = "approved"
 STATE_REJECTED: Final = "rejected"
@@ -238,8 +242,10 @@ class PhotoCutout:
     state: str = STATE_NONE
     #: The one to compare or show again; None while working and when there is no image.
     cutout: Cutout | None = None
-    #: «Probar de otra forma» would open the outline.
+    #: «Probar de otra forma» would open the other key.
     can_try_other_way: bool = False
+    #: The other way the owner asked for gave nothing: `cutout` is the earlier one, again.
+    other_way_failed: bool = False
     #: «Recortar esta foto» would open the first attempt.
     can_request: bool = False
     #: Since when it is working («Está tardando más de lo normal» over 2 minutes).
@@ -250,16 +256,31 @@ class PhotoCutout:
         return self.state in STATES_TO_REVIEW
 
 
-def _step_spent(rows: Sequence[Cutout], method: str, attempt: int = 1) -> bool:
-    return any(r.method == method and r.attempt == attempt and r.spent for r in rows)
+def _step_spent(rows: Sequence[Cutout], attempt: int) -> bool:
+    return any(r.method == METHOD_KEY and r.attempt == attempt and r.spent for r in rows)
 
 
-def _next_free_step(rows: Sequence[Cutout]) -> str | None:
-    """What «Recortar esta foto» would open: only when nothing waits for the owner and
-    nothing was ever shown, the first way that was not paid yet."""
-    if any(r.status != FAILED for r in rows):
-        return None
-    return next((m for m in (METHOD_KEY, METHOD_OUTLINE) if not _step_spent(rows, m)), None)
+def _can_request(rows: Sequence[Cutout]) -> bool:
+    """Whether «Recortar esta foto» would open the first attempt: only when nothing waits for
+    the owner, nothing was ever shown and it was not paid yet."""
+    return all(r.status == FAILED for r in rows) and not _step_spent(rows, 1)
+
+
+def _other_way_failed(shown: Cutout, rows: Sequence[Cutout]) -> bool:
+    # Only a cut the rule accepted can be followed by a way the owner asked for. A refused one
+    # on screen comes from the automatic attempts (old outlines included): nothing to explain.
+    return shown.fail_reason is None and any(
+        r.status == FAILED and r.version > shown.version for r in rows
+    )
+
+
+def _can_try_other_key(shown: Cutout, rows: Sequence[Cutout]) -> bool:
+    """Whether «Probar de otra forma» would open the second key: the rule accepted the cut on
+    screen (on a refused one it already decided about the other key) and it was not tried."""
+    first = shown.method == METHOD_KEY and shown.attempt == 1
+    if not first or shown.fail_reason is not None or _other_way_failed(shown, rows):
+        return False
+    return not _step_spent(rows, 2)
 
 
 def view_of(photo: CutoutPhoto, rows: Sequence[Cutout]) -> PhotoCutout:
@@ -270,20 +291,26 @@ def view_of(photo: CutoutPhoto, rows: Sequence[Cutout]) -> PhotoCutout:
     def last(status: str) -> Cutout | None:
         return next((r for r in newest if r.status == status), None)
 
-    other_way = not _step_spent(newest, METHOD_OUTLINE)
     if (row := last(PENDING)) is not None:
-        state = STATE_SECOND_WORKING if row.is_outline else STATE_WORKING
-        return PhotoCutout(photo, state, working_since=row.created_at)
+        return PhotoCutout(photo, STATE_WORKING, working_since=row.created_at)
     if (row := last(READY)) is not None:
         state = STATE_SECOND_READY if row.is_outline else STATE_READY
-        return PhotoCutout(photo, state, row, can_try_other_way=other_way)
+        other_way = _can_try_other_key(row, newest)
+        return PhotoCutout(
+            photo,
+            state,
+            row,
+            can_try_other_way=other_way,
+            other_way_failed=_other_way_failed(row, newest),
+        )
     if (row := last(APPROVED)) is not None:
         return PhotoCutout(photo, STATE_APPROVED, row)
     shown = next((r for r in newest if r.status in (REJECTED, RETIRED)), None)
     if shown is not None:
+        other_way = _can_try_other_key(shown, newest)
         return PhotoCutout(photo, STATE_REJECTED, shown, can_try_other_way=other_way)
     state = STATE_NOTHING_WORKED if newest else STATE_NONE
-    return PhotoCutout(photo, state, can_request=_next_free_step(newest) is not None)
+    return PhotoCutout(photo, state, can_request=_can_request(newest))
 
 
 # --- seams --------------------------------------------------------------------------------
@@ -337,18 +364,6 @@ class CutoutRepository(Protocol):
 
 
 # --- the service --------------------------------------------------------------------------
-
-
-def _outline_facts() -> tuple[str, str, str, str, Decimal]:
-    from qualify_api.creative import product_cutout_ai as ai  # noqa: PLC0415 — it imports us
-
-    return (
-        ai.OUTLINE_MODEL.model_id,
-        ai.OUTLINE_PROMPT_VERSION,
-        ai.OUTLINE_PIPELINE_VERSION,
-        ai.OUTLINE_PRICING_VERSION,
-        ai.outline_quote_usd(),
-    )
 
 
 class ProductCutoutService:
@@ -414,35 +429,23 @@ class ProductCutoutService:
         with self._repo.on_photo(tenant_id, brand_id, media_id) as tx:
             if tx.photo is None:
                 raise PhotoGone()
-            method = _next_free_step(tx.rows)
-            if method is None:
+            if not _can_request(tx.rows):
                 return list(tx.rows)
             if tx.photos_opened_today() >= self._daily_cap:
                 raise DailyCapReached()
-            self._open(tx, tx.photo, method, trigger, user_id=user_id)
+            self._open(tx, tx.photo, trigger, user_id=user_id)
             return list(tx.rows)
 
     def _open(
         self,
         tx: CutoutTx,
         photo: CutoutPhoto,
-        method: str,
         trigger: str,
         *,
         attempt: int = 1,
         key_color: str | None = None,
         user_id: UUID | None = None,
     ) -> Cutout:
-        if method == METHOD_OUTLINE:
-            model, prompt, pipeline, pricing, quote = _outline_facts()
-        else:
-            model, prompt, pipeline, pricing, quote = (
-                pc.CUTOUT_MODEL,
-                pc.CUTOUT_PROMPT_VERSION,
-                pc.CUTOUT_PIPELINE_VERSION,
-                pc.CUTOUT_PRICING_VERSION,
-                pc.cutout_quote_usd(),
-            )
         version = max((r.version for r in tx.rows), default=0) + 1
         cutout = Cutout(
             id=self._new_id(),
@@ -452,15 +455,15 @@ class ProductCutoutService:
             source_media_id=photo.media_id,
             source_object_key=photo.object_key,
             version=version,
-            method=method,
+            method=METHOD_KEY,
             attempt=attempt,
             key_color=key_color,
             trigger=trigger,
-            model_id=model,
-            prompt_version=prompt,
-            pipeline_version=pipeline,
-            pricing_table_version=pricing,
-            quoted_usd=quote,
+            model_id=pc.CUTOUT_MODEL,
+            prompt_version=pc.CUTOUT_PROMPT_VERSION,
+            pipeline_version=pc.CUTOUT_PIPELINE_VERSION,
+            pricing_table_version=pc.CUTOUT_PRICING_VERSION,
+            quoted_usd=pc.cutout_quote_usd(),
             request_key=f"{photo.media_id}:{version}",
             created_by=user_id,
             created_at=self._clock(),
@@ -470,10 +473,10 @@ class ProductCutoutService:
             "product_cutouts.opened tenant=%s cutout=%s method=%s attempt=%d trigger=%s quote=%s",
             photo.tenant_id,
             cutout.id,
-            method,
+            cutout.method,
             attempt,
             trigger,
-            quote,
+            cutout.quoted_usd,
         )
         return cutout
 
@@ -539,19 +542,27 @@ class ProductCutoutService:
         try_other_way: bool = False,
     ) -> PhotoCutout:
         """«Usar mi foto completa», or «Probar de otra forma» (`try_other_way`): the first
-        one and, in the same transaction, the outline — once per photo."""
+        one and, in the same transaction, the other key — once per photo."""
         with self._deciding(tenant_id, brand_id, cutout_id) as (tx, photo, row):
             if row.status not in (READY, REJECTED):
                 raise CutoutChanged()
-            opens = (
-                try_other_way and not row.is_outline and not _step_spent(tx.rows, METHOD_OUTLINE)
-            )
+            opens = try_other_way and _can_try_other_key(row, tx.rows)
             if opens and not self._enabled(tenant_id):
                 raise CutoutsOff()
             if row.status == READY:
                 tx.save(replace(row, status=REJECTED))
+            elif not try_other_way and any(r.status == PENDING for r in tx.rows):
+                # «Usar mi foto completa» while the other way runs: retired, never brought back
+                tx.save(replace(row, status=RETIRED))
             if opens:
-                self._open(tx, photo, METHOD_OUTLINE, TRIGGER_SECOND_WAY, user_id=user_id)
+                self._open(
+                    tx,
+                    photo,
+                    TRIGGER_SECOND_WAY,
+                    attempt=2,
+                    key_color=pc.other_key(str(row.key_color)),
+                    user_id=user_id,
+                )
             return view_of(photo, tx.rows)
 
     def stop_using(
@@ -604,26 +615,13 @@ class ProductCutoutService:
         *,
         cost_usd: Decimal,
         vendor_request_id: str,
-        outline: pc.Outline | None = None,
-        photo_size: tuple[int, int] | None = None,
     ) -> None:
-        """Right after the paid call: its real cost and, for the outline, the answer itself
-        (a worker that dies before the preview never asks for it again)."""
+        """Right after the paid call: its real cost."""
         with self._repo.on_cutout(tenant_id, cutout_id) as tx:
             row = _pending(tx, cutout_id)
             if row is None:
                 return
-            width, height = photo_size or (None, None)
-            tx.save(
-                replace(
-                    row,
-                    cost_usd=cost_usd,
-                    vendor_request_id=vendor_request_id,
-                    outline=outline,
-                    photo_width=width,
-                    photo_height=height,
-                )
-            )
+            tx.save(replace(row, cost_usd=cost_usd, vendor_request_id=vendor_request_id))
 
     def mark_failed(
         self,
@@ -636,9 +634,9 @@ class ProductCutoutService:
         object_key: str | None = None,
         raw_object_key: str | None = None,
     ) -> Cutout | None:
-        """A `pending` attempt gave nothing to show. In the same transaction opens the next
-        step, if there is one: the other key (`retry_key`, once), else the outline. With
-        none left, the better refused key cut waits for the owner."""
+        """A `pending` attempt gave nothing to show. In the same transaction opens the other
+        key (`retry_key`, once); without it, the better refused key cut waits for the
+        owner."""
         with self._repo.on_cutout(tenant_id, cutout_id) as tx:
             row = _pending(tx, cutout_id)
             if row is None:
@@ -674,36 +672,45 @@ class ProductCutoutService:
             photo = tx.photo
             if photo is None:
                 return None
-            if not row.is_outline and reason not in _NO_OTHER_WAY and self._enabled(tenant_id):
-                if retry_key is not None and not _step_spent(tx.rows, METHOD_KEY, 2):
-                    return self._open(
-                        tx,
-                        photo,
-                        METHOD_KEY,
-                        TRIGGER_RETRY,
-                        attempt=2,
-                        key_color=retry_key,
-                        user_id=row.created_by,
-                    )
-                if not _step_spent(tx.rows, METHOD_OUTLINE):
-                    return self._open(
-                        tx, photo, METHOD_OUTLINE, TRIGGER_SECOND_WAY, user_id=row.created_by
-                    )
+            if (
+                retry_key is not None
+                and reason not in _NO_OTHER_WAY
+                and self._enabled(tenant_id)
+                and not _step_spent(tx.rows, 2)
+            ):
+                return self._open(
+                    tx,
+                    photo,
+                    TRIGGER_RETRY,
+                    attempt=2,
+                    key_color=retry_key,
+                    user_id=row.created_by,
+                )
             self._show_best(tx)
             return None
 
     @staticmethod
     def _show_best(tx: CutoutTx) -> None:
-        """Nothing else to try and nothing was shown yet: the better refused key cut goes to
-        the owner, who has the last word (its `fail_reason` stays, as the reason it waited)."""
-        if any(r.status != FAILED for r in tx.rows):
+        """Nothing else to try and nothing waits for the owner nor is in use: the better refused
+        key cut goes to the owner, who has the last word (its `fail_reason` stays, as the reason
+        it waited). Also the second key the owner asked for after rejecting the first. When the
+        other way the owner asked for gave nothing to show, the earlier cut waits again: they
+        asked for another version, they did not choose the whole photo."""
+        if any(r.status in (PENDING, READY, APPROVED) for r in tx.rows):
             return
-        kept = [r for r in tx.rows if r.object_key and not r.is_outline]
+        kept = [r for r in tx.rows if r.status == FAILED and r.object_key and not r.is_outline]
         best = pc.best_attempt(
             [float(r.key_left) if r.key_left is not None else None for r in kept]
         )
         if best is not None:
             tx.save(replace(kept[best], status=READY))
+            return
+        asked = max(tx.rows, key=lambda r: r.version)
+        if asked.status != FAILED or asked.trigger != TRIGGER_SECOND_WAY:
+            return
+        earlier = [r for r in tx.rows if r.status == REJECTED and r.version < asked.version]
+        if earlier:
+            tx.save(replace(max(earlier, key=lambda r: r.version), status=READY))
 
 
 def _pending(tx: CutoutTx, cutout_id: UUID) -> Cutout | None:
