@@ -46,9 +46,12 @@ export type StackItem = {
   slot?: string | null;
   text?: string | null;
   size?: number;
+  size_with?: {slot: string; size: number} | null;
+  max_chars?: number | null;
   space_before?: number;
   shape?: FlagShape | null;
   small_em?: number;
+  ref_below?: boolean;
   line_height?: number | null;
 };
 
@@ -68,6 +71,8 @@ export type Block = {
     | 'glow'
     | 'sun';
   box: [number, number, number, number];
+  wide_logo_box?: [number, number, number, number] | null;
+  tall_logo_box?: [number, number, number, number] | null;
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'center' | 'bottom';
   rotate_deg?: number;
@@ -84,6 +89,7 @@ export type Block = {
   saturate?: number;
   contrast?: number;
   framed?: boolean;
+  text_over?: boolean;
   colors?: ColorRef[];
 };
 
@@ -126,6 +132,17 @@ export type BrandVisualSystem = {
   shapes?: {radius_px?: number; tilt_deg?: number; shadow?: 'hard' | 'soft' | 'none'; shadow_offset_px?: number; stroke_px?: number};
   components?: Components;
   tone: {voice: string; exclamations?: boolean};
+  /** Drawing rules the style opted into; absent (every ported style) = none. */
+  legibility?: {
+    min_text_px?: number;
+    logo_backing?: boolean;
+    contain_cutout?: boolean;
+    contain_logo?: boolean;
+    balance_title?: boolean;
+    flat_dark_text?: boolean;
+    outline_min_px?: number;
+    outline_min_contrast?: number;
+  } | null;
   recipes: Record<string, Recipe>;
 };
 

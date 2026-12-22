@@ -234,7 +234,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
   instead — local authoring only, never in production (network and not deterministic).
 - **Report** (`outputs.<port>.report`): `{piece, format, price_drawn, smallest_text_scale,
-  engine_revision, font_source, fonts, warnings[]}`. The composition prints `BRANDSTILL_EVENT
+  engine_revision, font_source, fonts, layout, missing_characters[], warnings[]}`. The composition prints `BRANDSTILL_EVENT
   {json}` console lines (a price drawn or dropped, a text block shrunk to fit its box, the faces
   drawn) and the job folds them (`server/brand-still.mjs`). `price_drawn` is true when at least
   one price item drew and none was dropped; a price that does not fit its box is dropped WHOLE,
@@ -243,7 +243,70 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   (`qualify_creative.brand_system.render_gate`) discards a piece whose data had a price and
   `price_drawn` is false, or whose scale is below `brand_still.min_text_scale` (0.85, the
   library's). A completed output without a report is an `internal_error` for Python.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 2) is bumped with ANY change
+  `missing_characters` are the ones a face lacks, for the note the owner reads (`owner_notes`).
+- **Drawing rules (`system.legibility`, optional): the line between a library style and a ported
+  one.** `compile_to_v0` writes them from the recipe library (v2 on); a ported style leaves the
+  field out and is drawn exactly as before, never measured, never judged by the limits below. The
+  template looks at this field only, never at a name or at `provenance`.
+  - `min_text_px`: no text smaller than this at 1080 px wide. A part of a stack (the currency
+    code, the second price, the stamp's small line) keeps room for the stack's own shrink.
+  - `logo_backing`: each logo of an `info_list` sits on the first colour of the palette (then
+    white, then near black) that keeps contrast 2 with 85 % of its pixels; a logo with no
+    transparent corner brings its own ground.
+  - `contain_cutout`: a tall cut-out fits its box instead of growing over the texts.
+    With it, also: a tag too long for its line takes two; a wide element tilts less, so its ends
+    do not cover its neighbours; a price too wide puts the currency code (then the symbol too) on a
+    row of its own, its second price below, and a circle that would draw its amount under 75 % of its size becomes
+    a plain banner; a plain price uses the whole width and, under 60 %, takes the banner too; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
+  - `contain_logo`: the logo fits whole inside its box, whatever its proportions. Without it the
+    box gives only the width. A logo 2.5 times wider than tall, or the reverse of 1:2.2, takes the
+    box its recipe keeps for that shape (`wide_logo_box`, `tall_logo_box`, also on the texts that
+    make room for it), and its badge is a plate instead of a circle.
+  - **Spacing (with `min_text_px`).** One rule for every line of a stack, tag, title lines, price
+    and note alike: the ink of two texts, accents, tildes, tails and the shape behind them
+    included, keeps 12 px of air (`BrandStill.tsx` `spaceLines`, `ink.ts`), so «Ñ» or «Á» never
+    loses its sign under a tag and the band of `highlight_second` never cuts a «g». Only what
+    would meet moves. A stack that then passes its box gives up title size before its small texts.
+  - **Ornaments (`sparkle`)**: one whose box, with its halo, touches a text or the logo is not drawn.
+  - `balance_title`: a title that would shrink below 60 %, or leave one line under 40 % of the
+    other, breaks into its two most even lines; `body` and `note` are balanced (`text-wrap`).
+  - `flat_dark_text`: no shadow under `body` and `note` when the ink is darker than the background.
+  - `outline_min_px`, `outline_min_contrast` (library v2: 120 px and 7:1): the second line of an
+    `outline_second` title is an outline only from that size (the one drawn, after every shrink)
+    and with that contrast against EVERY tone it can have behind (background tones, with and
+    without the pattern; any photo under the veil); otherwise `second_color` fills the letters.
+    So it does in a face whose letters are built with overlapping pieces, as variable fonts are,
+    or run into each other, as handwritten ones do: the seams would show as lines inside. The
+    template asks the drawn pixels (`fit.ts` `showsSeams`), so it also answers for a brand's own
+    file.
+    One threshold for the template and for the gate, set by drawing 70-150 px titles at 3:1, 4.5:1,
+    7:1 and 11:1 in a narrow, a round and a wide face and reading them 375 and 165 px wide.
+- **`layout`** (only with `legibility`; null when it could not be measured) is read from the page
+  once every image is there and every stack settled (`src/templates/brand_still/layout.ts`), not
+  from the declared boxes: `logo` and `product` boxes (a photo without `text_over` counts as the
+  product), `smallest_text_px`, and per text `{item, box, px, on_logo, on_product, crossed,
+  contrast, outline}` = share of the logo and of the product it covers, share of the text that lies on the
+  product, and its least contrast over a `text_over` photo for ANY photo (white or black behind
+  the veil); `outline` = `{px, contrast}` of a line drawn only with its contour, against the worst
+  tone behind it, or null. `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
+  come from the browser's hit test on a 6 px grid (disc, arch, blob, tilt, clipped banner) and a
+  cut-out counts only where it is opaque. `overlaps` = every pair of texts whose ink meets
+  (`{text, over, px}`; each title line, the seal and the ticker count on their own; a band behind
+  its own letters does not) and `ornaments` = the ones drawn, with what they touch: the gate
+  refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
+  and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
+  built image (CI) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
+  stamp in the widest faces, and accents, tails and an outline in every face, then breaks some on purpose.
+- **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
+  stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
+  `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
+  tag, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
+  the bundled files by `packages/creative/scripts/build_font_widths.py`; a brand's own font is not
+  measured). `fitting_recipes` says which recipes of the library take the content and, for the
+  others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
+  m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
+  its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.

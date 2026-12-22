@@ -4,6 +4,11 @@ The nine v1 layouts come from the AI proposals drawn in spike m-25042530 (SISVIS
 normalized: colours are roles, tag text is ``{{tag}}`` (filled from the proposal's tone), prices
 and every other fact are slots. No business data lives here.
 
+v2 (m-25382003) keeps the nine ids, so a proposal written for v1 is valid for v2, and moves what
+came out wrong when real proposals were drawn: no title or label on the logo or the product, the
+photo of ``story.full_photo`` in sight, stories inside the safe zone, no text under 30 px. It also
+carries the drawing rules (``legibility``) and the limits of the render gate (``layout``).
+
 A published file is never rewritten: a change is a new version.
 
     PYTHONPATH=packages/creative/src python -m qualify_creative.brand_system.build_library
@@ -13,6 +18,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from qualify_creative.brand_system.library import LIBRARY_VERSION
 
 HERE = Path(__file__).parent
 
@@ -364,20 +371,494 @@ _V1: list[dict] = [
 ]
 
 
-def build(version: int = 1) -> str:
-    """The exact text of the library file for ``version``."""
-    if version != 1:
-        raise ValueError(f"unknown library version {version}")
-    library = {
-        "library_version": 1,
+#: When a contour alone is still a title: calibrated by drawing one at 90-150 px with contrasts
+#: 3-12 and looking at it 375 and 165 px wide (m-25382003). The one threshold of the template and
+#: of the render gate; anything below it is drawn filled.
+OUTLINE_MIN_PX = 120
+OUTLINE_MIN_CONTRAST = 7.0
+
+#: The longest price of the catalog (``numeric(12, 2)``): «9.999.999.999,99».
+_WHOLE_PRICE = 16
+
+#: 9:16 safe zone in px, the same as ``layer_still``'s; the boxes below keep inside it.
+_SAFE_Y = (270, 1536)
+
+_V2: list[dict] = [
+    _variant(
+        "product_hero.side",
+        "4:5",
+        [
+            _b("glow", (0.38, 0.27, 0.76, 0.6), 1, colors=["accent"]),
+            _b("product", (0.47, 0.335, 0.6, 0.48), 3, slot="product"),
+            _b(
+                "logo",
+                (0.81, 0.035, 0.13, 0.104),
+                6,
+                slot="brand.logo",
+                wide_logo_box=[0.06, 0.022, 0.5, 0.045],
+                tall_logo_box=[0.81, 0.035, 0.13, 0.2],
+            ),
+            _b(
+                "text_stack",
+                (0.06, 0.05, 0.73, 0.26),
+                6,
+                wide_logo_box=[0.06, 0.09, 0.73, 0.235],
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", text="{{tag}}", size=36),
+                    _i("headline", slot="product.title", size=128, space_before=14),
+                ],
+            ),
+            _b(
+                "stamp",
+                (0.79, 0.742, 0.19, 0.152),
+                7,
+                slot="product.stamp",
+                rotate_deg=10,
+                max_chars=[6, 10],
+            ),
+            _b(
+                "text_stack",
+                (0.06, 0.35, 0.38, 0.53),
+                6,
+                align="left",
+                valign="top",
+                items=[
+                    _i("body", slot="product.description", size=40),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=92,
+                        space_before=30,
+                        ref_below=True,
+                        max_chars=9,
+                        max_ref_chars=10,
+                    ),
+                ],
+            ),
+            _b("sparkle", (0.33, 0.7, 0.05, 0.04), 5),
+            _b("sparkle", (0.37, 0.84, 0.06, 0.048), 5),
+            _b("ticker", (0, 0.905, 1, 0.062), 8, slot="ticker"),
+        ],
+    ),
+    _variant(
+        "product_hero.center",
+        "4:5",
+        [
+            _b(
+                "logo",
+                (0.43, 0.03, 0.14, 0.112),
+                5,
+                slot="brand.logo",
+                wide_logo_box=[0.25, 0.04, 0.5, 0.055],
+                tall_logo_box=[0.43, 0.018, 0.14, 0.142],
+            ),
+            _b("product", (0.21, 0.17, 0.58, 0.43), 2, slot="product"),
+            _b(
+                "stamp",
+                (0.7, 0.45, 0.19, 0.152),
+                4,
+                slot="product.stamp",
+                rotate_deg=-8,
+                max_chars=[6, 10],
+            ),
+            _b(
+                "text_stack",
+                (0.1, 0.632, 0.8, 0.353),
+                5,
+                align="center",
+                valign="top",
+                items=[
+                    _i("headline", slot="product.title", size=96),
+                    _i("body", slot="product.description", size=38, space_before=18),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=72,
+                        space_before=22,
+                        max_chars=_WHOLE_PRICE,
+                        max_ref_chars=14,
+                    ),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "product_hero.title_top",
+        "4:5",
+        [
+            _b(
+                "logo",
+                (0.055, 0.045, 0.13, 0.104),
+                6,
+                slot="brand.logo",
+                rotate_deg=-6,
+                wide_logo_box=[0.06, 0.02, 0.5, 0.045],
+                tall_logo_box=[0.06, 0.045, 0.12, 0.2],
+            ),
+            _b(
+                "text_stack",
+                (0.225, 0.04, 0.73, 0.255),
+                6,
+                wide_logo_box=[0.06, 0.085, 0.88, 0.215],
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", text="{{tag}}", size=36),
+                    _i("headline", slot="product.title", size=116, space_before=14),
+                ],
+            ),
+            _b("product", (0.23, 0.31, 0.54, 0.345), 2, slot="product"),
+            _b(
+                "stamp",
+                (0.71, 0.51, 0.19, 0.152),
+                5,
+                slot="product.stamp",
+                rotate_deg=12,
+                max_chars=[6, 10],
+            ),
+            _b("sparkle", (0.1, 0.42, 0.06, 0.048), 4),
+            _b("sparkle", (0.84, 0.4, 0.07, 0.056), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.68, 0.84, 0.242),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("body", slot="product.description", size=36),
+                    _i(
+                        "price",
+                        slot="product.price",
+                        size=72,
+                        space_before=16,
+                        max_chars=_WHOLE_PRICE,
+                        max_ref_chars=14,
+                    ),
+                ],
+            ),
+            _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
+        ],
+    ),
+    _variant(
+        "hours.icon_corner",
+        "4:5",
+        [
+            _b(
+                "logo",
+                (0.07, 0.04, 0.17, 0.136),
+                6,
+                slot="brand.logo",
+                wide_logo_box=[0.07, 0.07, 0.5, 0.075],
+                tall_logo_box=[0.07, 0.025, 0.17, 0.185],
+            ),
+            _b("icon_feature", (0.7, 0.07, 0.22, 0.176), 4, icon="clock", rotate_deg=8),
+            _b(
+                "text_stack",
+                (0.07, 0.23, 0.86, 0.62),
+                6,
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days", size=36),
+                    _i("headline", slot="hours.title", size=170, space_before=16),
+                    _i(
+                        "flag",
+                        slot="hours.range",
+                        size=96,
+                        shape="double",
+                        space_before=40,
+                        small_em=0.5,
+                    ),
+                    _i("body", slot="hours.address", size=42, space_before=44, line_height=1.3),
+                ],
+            ),
+            _b("sparkle", (0.82, 0.74, 0.08, 0.064), 5),
+            _b("ticker", (0, 0.905, 1, 0.062), 8, slot="hours.ticker"),
+        ],
+    ),
+    _variant(
+        "hours.sun_corner",
+        "4:5",
+        [
+            _b("sun", (0.66, 0.66, 0.46, 0.368), 0, colors=["pop", "pop"]),
+            _b(
+                "logo",
+                (0.08, 0.05, 0.16, 0.128),
+                5,
+                slot="brand.logo",
+                wide_logo_box=[0.08, 0.07, 0.5, 0.075],
+                tall_logo_box=[0.08, 0.025, 0.16, 0.175],
+            ),
+            _b("icon_feature", (0.72, 0.06, 0.2, 0.16), 4, icon="pin"),
+            _b(
+                "text_stack",
+                (0.08, 0.22, 0.84, 0.62),
+                5,
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days", size=36),
+                    _i("headline", slot="hours.title", size=150, space_before=18),
+                    _i(
+                        "flag",
+                        slot="hours.range",
+                        size=84,
+                        shape="rect",
+                        space_before=36,
+                        small_em=0.5,
+                    ),
+                    _i("body", slot="hours.address", size=42, space_before=40, line_height=1.35),
+                ],
+            ),
+            _b("ticker", (0, 0.91, 1, 0.06), 8, slot="hours.ticker"),
+        ],
+    ),
+    _variant(
+        "hours.twin_icons",
+        "4:5",
+        [
+            _b(
+                "logo",
+                (0.41, 0.035, 0.18, 0.144),
+                5,
+                slot="brand.logo",
+                wide_logo_box=[0.285, 0.075, 0.43, 0.07],
+                tall_logo_box=[0.41, 0.02, 0.18, 0.185],
+            ),
+            _b("icon_feature", (0.07, 0.08, 0.17, 0.136), 4, icon="clock", rotate_deg=-10),
+            _b("icon_feature", (0.76, 0.08, 0.17, 0.136), 4, icon="pin", rotate_deg=10),
+            _b(
+                "text_stack",
+                (0.08, 0.225, 0.84, 0.275),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days", size=36),
+                    _i("headline", slot="hours.title", size=136, space_before=14),
+                ],
+            ),
+            _b(
+                "text_stack",
+                (0.08, 0.52, 0.84, 0.33),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("flag", slot="hours.range", size=90, shape="pennant", small_em=0.5),
+                    _i("body", slot="hours.address", size=42, space_before=40, line_height=1.35),
+                ],
+            ),
+            _b("sparkle", (0.1, 0.56, 0.06, 0.048), 4),
+            _b("ticker", (-0.05, 0.885, 1.1, 0.062), 8, slot="hours.ticker", rotate_deg=-3),
+        ],
+    ),
+    _variant(
+        "story.full_photo",
+        "9:16",
+        [
+            # the photo ends at 72 %, so its subject (the middle) falls above the texts
+            _b(
+                "photo",
+                (0, 0, 1, 0.72),
+                1,
+                slot="story.photo",
+                focus=[0.5, 0.42],
+                saturate=1.1,
+                text_over=True,
+                veil=_veil(
+                    ("shadow", 0.45, 0),
+                    ("shadow", 0, 12),
+                    ("background", 0, 40),
+                    ("background", 0.92, 55),
+                    ("background", 1, 64),
+                    ("background", 1, 100),
+                ),
+            ),
+            _b("ticker", (0, 0.146, 1, 0.036), 6, slot="story.ticker"),
+            _b(
+                "logo",
+                (0.07, 0.197, 0.17, 0.096),
+                6,
+                slot="brand.logo",
+                wide_logo_box=[0.07, 0.2, 0.5, 0.055],
+                tall_logo_box=[0.07, 0.197, 0.17, 0.14],
+            ),
+            _b(
+                "text_stack",
+                (0.07, 0.55, 0.86, 0.243),
+                5,
+                align="left",
+                valign="bottom",
+                items=[
+                    _i("tag", slot="story.kicker", size=36),
+                    _i("headline", slot="story.title", size=108, space_before=12),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=64,
+                        shape="double",
+                        space_before=22,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=16),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "story.half_photo",
+        "9:16",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.6),
+                1,
+                slot="story.photo",
+                focus=[0.5, 0.35],
+                text_over=True,
+                veil=_veil(
+                    ("background", 0, 0),
+                    ("background", 0, 36),
+                    ("background", 0.92, 54),
+                    ("background", 1, 60),
+                    ("background", 1, 100),
+                ),
+            ),
+            _b("sun", (0.25, 0.875, 0.5, 0.28), 2, colors=["pop", "pop"]),
+            _b(
+                "logo",
+                (0.07, 0.146, 0.17, 0.096),
+                5,
+                slot="brand.logo",
+                wide_logo_box=[0.07, 0.15, 0.5, 0.055],
+                tall_logo_box=[0.07, 0.146, 0.17, 0.14],
+            ),
+            _b(
+                "text_stack",
+                (0.1, 0.547, 0.8, 0.246),
+                4,
+                align="center",
+                valign="center",
+                items=[
+                    _i("tag", slot="story.kicker", size=36),
+                    _i("headline", slot="story.title", size=116, space_before=12),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=70,
+                        shape="rect",
+                        space_before=22,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=16),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "story.framed_photo",
+        "9:16",
+        [
+            _b(
+                "logo",
+                (0.435, 0.146, 0.13, 0.073),
+                6,
+                slot="brand.logo",
+                wide_logo_box=[0.25, 0.148, 0.5, 0.05],
+                tall_logo_box=[0.8, 0.146, 0.13, 0.12],
+            ),
+            _b(
+                "photo",
+                (0.15, 0.292, 0.7, 0.262),
+                2,
+                slot="story.photo",
+                focus=[0.5, 0.38],
+                framed=True,
+                rotate_deg=-4,
+            ),
+            _b(
+                "text_stack",
+                (0.08, 0.226, 0.84, 0.062),
+                5,
+                tall_logo_box=[0.08, 0.2, 0.68, 0.075],
+                align="left",
+                valign="center",
+                rotate_deg=-3,
+                items=[_i("tag", slot="story.kicker", size=36)],
+            ),
+            _b("sparkle", (0.87, 0.27, 0.07, 0.04), 4),
+            _b("sparkle", (0.07, 0.54, 0.06, 0.034), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.577, 0.84, 0.216),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i(
+                        "headline",
+                        slot="story.title",
+                        size=116,
+                        size_with={"slot": "story.hours", "size": 96},
+                    ),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=62,
+                        shape="pennant",
+                        space_before=30,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=32),
+                ],
+            ),
+        ],
+    ),
+]
+
+#: Everything of a version but its number and its geometry.
+_LIBRARIES: dict[int, dict] = {
+    1: {"fonts_version": 1, "min_text_scale": 0.85, "variants": _V1},
+    2: {
         "fonts_version": 1,
         "min_text_scale": 0.85,
-        "variants": _V1,
-    }
+        "legibility": {
+            "min_text_px": 30,
+            "logo_backing": True,
+            "contain_cutout": True,
+            "contain_logo": True,
+            "balance_title": True,
+            "flat_dark_text": True,
+            "outline_min_px": OUTLINE_MIN_PX,
+            "outline_min_contrast": OUTLINE_MIN_CONTRAST,
+        },
+        "layout": {
+            "text_on_logo": 0.005,
+            "text_on_product": 0.003,
+            "crossed_text": 0.005,
+            "stamp_on_product": 0.08,
+            "clear_photo": 0.45,
+            "title_contrast": 3.0,
+            "text_contrast": 4.5,
+            "story_safe_y": list(_SAFE_Y),
+        },
+        "variants": _V2,
+    },
+}
+
+
+def build(version: int = LIBRARY_VERSION) -> str:
+    """The exact text of the library file for ``version``."""
+    if version not in _LIBRARIES:
+        raise ValueError(f"unknown library version {version}")
+    library = {"library_version": version, **_LIBRARIES[version]}
     return json.dumps(library, ensure_ascii=False, indent=1) + "\n"
 
 
-def write(version: int = 1, folder: Path = HERE) -> Path:
+def write(version: int = LIBRARY_VERSION, folder: Path = HERE) -> Path:
     path = folder / f"recipe_library.v{version}.json"
     text = build(version)
     if path.exists() and path.read_text(encoding="utf-8") != text:
