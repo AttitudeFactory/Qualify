@@ -167,6 +167,8 @@ def test_a_queue_repeat_with_a_paid_step_is_not_blocked(
 
     monkeypatch.setattr(PipelineStore, "load_step", lambda self, run, step: rows.get(step))
     monkeypatch.setattr(PipelineStore, "save_step", save)
+    # the selector's look-up of an older request: every read of the store is in memory
+    monkeypatch.setattr(PipelineStore, "load_resource_selection_request", lambda self, run: None)
     run = Run("seedream")
     preparation = Preparation(service_fakes.TENANT_ID, run.draft_id, 1, "generation", uuid4(), 1)
     with preparing(preparation):
