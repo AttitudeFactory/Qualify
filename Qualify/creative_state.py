@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
+import inspect
 import json
 import logging
 import math
@@ -469,6 +471,52 @@ def _with_scroll(events: _Events) -> _Events:
     if isinstance(events, list):
         return [*events, _scroll_to_view()]
     return [events, _scroll_to_view()]
+
+
+#: «Revisar publicación»'s failure callout (m-25381945).
+ACTION_ERROR_ID = "q-action-error"
+
+
+def _show_action_error() -> list[rx.event.EventSpec]:
+    """Keyboard on the failure callout, and the callout in sight: on a phone it sits far
+    above the button that failed. A no-op on a screen without it."""
+    return [
+        rx.call_script(
+            "setTimeout(() =>"
+            f" document.getElementById('{ACTION_ERROR_ID}')?.focus({{preventScroll: true}}), 60)"
+        ),
+        _scroll_field_into_view(ACTION_ERROR_ID),
+    ]
+
+
+def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """For every handler that writes `action_error`: when it did (the same text again
+    counts), end with `_show_action_error`. Success adds nothing."""
+
+    async def failures(state: Any) -> int:
+        async with state:
+            return getattr(state, "_action_failures", 0)
+
+    if inspect.isasyncgenfunction(handler):
+
+        @functools.wraps(handler)
+        async def stream(self: Any, *args: Any) -> AsyncIterator[Any]:
+            before = await failures(self)
+            async for event in handler(self, *args):
+                yield event
+            if await failures(self) != before:
+                for event in _show_action_error():
+                    yield event
+
+        return stream
+
+    @functools.wraps(handler)
+    async def single(self: Any, *args: Any) -> Any:
+        before = await failures(self)
+        result = await handler(self, *args)
+        return _show_action_error() if await failures(self) != before else result
+
+    return single
 
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
@@ -1484,6 +1532,11 @@ async def _mint_sound_srcs(
 class CreativeState(rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        if name == "action_error" and value:
+            self._action_failures += 1
+
     # -- shared -------------------------------------------------------------
     readiness: ReadinessVM | None = None
     _brand_id: str = ""
@@ -2456,6 +2509,8 @@ class CreativeState(rx.State):
     approved_ready: bool = True
     approved_note: str = ""
     action_error: str = ""
+    #: m-25381945: how many failures were written, so a repeated text still counts
+    _action_failures: int = 0
     poll_timed_out: bool = False
     poll_elapsed_label: str = ""
     _polling_draft_id: str = ""
@@ -20288,6 +20343,7 @@ class CreativeState(rx.State):
             yield PendingState.refresh_now  # the piece may be back in «Por aprobar»
 
     @rx.event(background=True)
+    @_shows_action_error
     async def view_version(self, requested_version_id: str) -> None:
         async with self:
             if self.version_loading or self.edit_saving or self.edit_mode:
@@ -20336,6 +20392,7 @@ class CreativeState(rx.State):
     queue_cancelling: bool = False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def cancel_queue(self, requested_draft_id: str) -> None:
         ids = await self._session_ids()
         async with self:
@@ -20605,6 +20662,7 @@ class CreativeState(rx.State):
             return False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def save_edit(self) -> None:
         """Re-run layer 1 over the edit IN THE ACT (§6.5): blocking failures render and
         keep the approve button disabled with the reason."""
@@ -20728,6 +20786,7 @@ class CreativeState(rx.State):
                 self._apply_detail(vm)
 
     @rx.event(background=True)
+    @_shows_action_error
     async def approve_selected(self) -> AsyncIterator[rx.event.EventSpec]:
         """Approve the selected variant (the FSM guard requires one). Approving no
         longer downloads anything (founder, 2026-10-06): the media has its own download
@@ -20875,6 +20934,7 @@ class CreativeState(rx.State):
             self.recreate_note = note
 
     @rx.event(background=True)
+    @_shows_action_error
     async def recreate_expired(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crearla otra vez» (founder, 2026-10-24): the vista previa expired, so a new
         piece is made from the same request (one vista previa per video) and opened."""
@@ -21100,6 +21160,7 @@ class CreativeState(rx.State):
                 self.finishing_gallery = False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def finish_gallery_generated(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crear las que faltan» on «Crear pieza»'s result: the same piece goes back to
         waiting, and the screen watches it as after «Crear»."""
@@ -21119,6 +21180,7 @@ class CreativeState(rx.State):
         yield CreativeState.poll_generator
 
     @rx.event(background=True)
+    @_shows_action_error
     async def finish_gallery_current(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crear las que faltan» on the piece's own page."""
         async with self:
@@ -21139,6 +21201,7 @@ class CreativeState(rx.State):
             yield CreativeState.poll_draft
 
     @rx.event(background=True)
+    @_shows_action_error
     async def retry_final_render(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Reintentar video final» (m-24820142): order again a final that failed."""
         async with self:
@@ -21293,6 +21356,7 @@ class CreativeState(rx.State):
         return CreativeState.reject_current(regenerate)
 
     @rx.event(background=True)
+    @_shows_action_error
     async def reject_current(self, regenerate: bool) -> AsyncIterator[None]:
         async with self:
             self.action_error = ""

@@ -46,5 +46,6 @@ async def test_another_version_at_the_cap_says_the_cap(monkeypatch: pytest.Monke
     monkeypatch.setattr(module, "reject_draft", refuse)
     state = CreativeState()
     events = [e async for e in CreativeState.reject_current.fn(_Proxy(state), True)]
-    assert events == []  # nothing refreshed: the piece stays as it was
+    # nothing refreshed: the piece stays as it was, only the reason is brought into sight
+    assert len(events) == len(module._show_action_error())
     assert state.action_error == _cap().text

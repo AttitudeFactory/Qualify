@@ -116,7 +116,9 @@ async def test_approving_sends_what_is_on_screen_and_a_mismatch_reloads(monkeypa
 
     monkeypatch.setattr(creative_state_module, "approve_draft", approve)
     monkeypatch.setattr(CreativeState, "_reload_detail", reload)
-    assert [event async for event in CreativeState.approve_selected.fn(state)] == []
+    events = [event async for event in CreativeState.approve_selected.fn(state)]
+    # m-25381945: the refusal is brought into sight
+    assert len(events) == len(creative_state_module._show_action_error())
     assert sent == ["what-this-tab-shows"] and reloads == [True]
     assert state.action_error == SEEN_CHANGED_TEXT and not state.just_approved
 
