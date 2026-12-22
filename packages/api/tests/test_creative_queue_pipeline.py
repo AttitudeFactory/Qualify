@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
@@ -11,7 +12,11 @@ from qualify_creative.enums import ContentKind, SlideSource
 from qualify_creative.schemas import CarouselSlide
 
 from qualify_api.creative.pipeline import CheckpointRouter, Preparation, encode_result, preparing
-from qualify_api.creative.queue_dispatch import generation_jobs, queue_enabled
+from qualify_api.creative.queue_dispatch import (
+    WorkerStopping,
+    generation_jobs,
+    queue_enabled,
+)
 
 from . import test_creative_media_byteplus as media
 
@@ -59,13 +64,19 @@ def _carousel() -> Any:
     )
 
 
-def _round(producer: Any, checkpoints: Checkpoints, draft_id: Any) -> Any:
+def _round(
+    producer: Any,
+    checkpoints: Checkpoints,
+    draft_id: Any,
+    stop: threading.Event | None = None,
+) -> Any:
     # A fresh router/context models another process after a deployment.
     router = producer._router
     if isinstance(router, CheckpointRouter):
         router = router.router
     producer._router = CheckpointRouter(router, checkpoints, producer._store)
     run = Preparation(media.TENANT_ID, draft_id, 1, "generation", uuid4(), 1)
+    run.stop = stop
     with patch("qualify_api.creative.pipeline.PipelineStore", return_value=checkpoints):
         with preparing(run):
             return media._produce(producer, _carousel(), draft_id)
@@ -103,6 +114,31 @@ def test_four_scenes_are_independent_and_ready_only_after_all_four_results() -> 
     assert finished.failure is None and not finished.pending
     assert [asset.position for asset in finished.media] == [0, 1, 2, 3]
     assert len(frames.requests) == 4
+
+
+def test_a_stop_mid_piece_starts_no_further_paid_call_and_replays_the_saved_ones() -> None:
+    """m-25382874: SIGTERM during the first of four paid images."""
+    checkpoints, stop = Checkpoints(), threading.Event()
+    frames, videos, files = media.FakeSeedream(), media.FakeSeedance(), media._store()
+    producer = media._carousel_producer(files, frames, videos, media.FakeFitter())
+    draft = uuid4()
+    generate = frames.generate
+
+    def generate_then_sigterm(*args: Any, **kwargs: Any) -> Any:
+        result = generate(*args, **kwargs)
+        stop.set()
+        return result
+
+    frames.generate = generate_then_sigterm
+    with pytest.raises(WorkerStopping):
+        _round(producer, checkpoints, draft, stop)
+    assert len(frames.requests) == 1
+    assert checkpoints.rows[0]["result"] is not None  # the call in flight was saved
+    assert all(row["error"] is None for row in checkpoints.rows.values())  # none in doubt
+
+    frames.generate = generate  # the worker of the new release
+    assert _round(producer, checkpoints, draft).pending
+    assert len(frames.requests) == 4  # the three missing ones; the first is not repeated
 
 
 def test_a_scene_failure_is_reported_with_its_number_after_other_scenes_finish() -> None:

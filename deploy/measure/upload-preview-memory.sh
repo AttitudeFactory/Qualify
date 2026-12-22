@@ -28,7 +28,7 @@ shift || true
 IMAGE="${IMAGE:-qualify-memtest:ffmpeg}"
 VOL="${NORM_VOLUME:-norm-clips}"
 read_media_worker() {
-  awk -v key="$1" '/^  media-worker:/{f=1} f&&$1==key":"{print $2; exit}' \
+  awk -v key="$1" '/^services:/{s=1} s&&/^  media-worker:/{f=1} f&&$1==key":"{print $2; exit}' \
     "$ROOT/deploy/docker-compose.prod.yml"
 }
 LIMIT="${MEM_LIMIT:-$(read_media_worker mem_limit)}"

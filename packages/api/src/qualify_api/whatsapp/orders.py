@@ -100,6 +100,19 @@ other field lands in `collected[key]` as `{"key", "label", "value"}`, and the re
 one (only product and quantity can fail it); with a stored spec, a missing required field or
 a value of the wrong type makes the response unreadable.
 
+**A live Flow order is linked (m-25379654).** The live form also answers `product_id`,
+`unit_price` and `currency`, all untrusted: the handler looks the id up among the products of
+the receiving number's brand, as for a cart. A found product gives the line its Galería name
+and `linked`; the price stays the one the customer saw and `price_mismatch` says it is not
+Galería's now (here a price missing on one side IS a difference: the form only ever shows
+Galería's). An id that is not found leaves the unlinked, unpriced line of a fixed form.
+
+**The owner's confirmation.** `owner_confirmed` (`{at, by, stock}`) is written on the current
+record by `order_confirm.confirm_order`, for a `confirmable` order only: a cart or a Flow
+order with a linked line, marked `"confirmable": true` when it is recorded. A cart stored
+before that mark existed is never confirmable (its goods may have left weeks ago), and a menu
+order is not confirmed by the owner.
+
 Pure: no I/O, no clock (the caller passes every instant).
 """
 
@@ -148,12 +161,13 @@ _CENT: Final = Decimal("0.01")
 
 #: m-25362555: provenance of an order a customer placed through a WhatsApp Flow.
 SOURCE_FLOW: Final = "flow"
-FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.1.0"
+FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.2.0"
 #: The Flow's `entrega` ids → what the thread reads, and → the `collected["entrega"]` value
 #: the menu engine uses (`menus.engine.DELIVERY_PICKUP` / `DELIVERY_HOME`).
 FLOW_DELIVERY_LABELS: Final = {"retiro": "Paso a recogerlo", "envio": "Envío a domicilio"}
 _FLOW_DELIVERY_COLLECTED: Final = {"retiro": "Pasa a buscarlo", "envio": "A domicilio"}
 MAX_FLOW_PRODUCT_CHARS: Final = 200
+MAX_FLOW_CURRENCY_CHARS: Final = 10
 #: `response_json` comes from outside: anything longer is not parsed at all.
 MAX_FLOW_RESPONSE_CHARS: Final = 50_000
 #: The chat text of an unreadable response: WhatsApp's own text body limit.
@@ -185,9 +199,9 @@ class OrderLine:
     retailer_id: str | None = None
     #: A Galería product (always for a menu line; a cart line whose id was found).
     linked: bool = True
-    #: Cart only: the cart's price/currency differed from Galería's when recorded.
+    #: Cart or live Flow: the price the customer saw was not Galería's when recorded.
     price_mismatch: bool = False
-    #: Cart only, set only with `price_mismatch`: the Galería price it was compared to.
+    #: Set only with `price_mismatch`: the Galería price it was compared to.
     gallery_unit_price: Decimal | None = None
     gallery_currency: str | None = None
 
@@ -205,7 +219,7 @@ class OrderSummary:
     confirmed_at: datetime | None = None
     collected: dict[str, Any] = field(default_factory=dict)
     source_message_id: str | None = None
-    #: `SOURCE_MENU` (a record without `source`) or `SOURCE_CART`.
+    #: `SOURCE_MENU` (a record without `source`), `SOURCE_CART` or `SOURCE_FLOW`.
     source: str = SOURCE_MENU
     #: Cart only: the WhatsApp catalog id and the customer's note.
     catalog_id: str | None = None
@@ -215,6 +229,15 @@ class OrderSummary:
     #: Cart only: more than `MAX_CART_LINES` lines / a note over `MAX_NOTE_CHARS` were cut.
     lines_truncated: bool = False
     note_truncated: bool = False
+    #: The owner confirms it: marked when recorded (a cart or a Flow order with a Galería
+    #: product), so an older record never is.
+    confirmable: bool = False
+    #: When a person of the business confirmed it (`order_confirm`), `None` = not yet.
+    owner_confirmed_at: datetime | None = None
+
+    @property
+    def awaits_owner(self) -> bool:
+        return self.confirmable and self.owner_confirmed_at is None
 
     @property
     def item_count(self) -> int:
@@ -223,6 +246,10 @@ class OrderSummary:
     @property
     def is_cart(self) -> bool:
         return self.source == SOURCE_CART
+
+    @property
+    def is_flow(self) -> bool:
+        return self.source == SOURCE_FLOW
 
     @property
     def has_prices(self) -> bool:
@@ -533,6 +560,7 @@ def cart_record(
         "engine_version": CART_ENGINE_VERSION,
         "source": SOURCE_CART,
         "catalog_id": catalog_id or None,
+        "confirmable": any(line["linked"] for line in lines),
         "note": note_text[:MAX_NOTE_CHARS] or None,
     }
     if lines_truncated:
@@ -579,6 +607,10 @@ class FlowOrder:
     #: Provenance: the spec it was read with.
     spec_version: int | None = None
     spec_hash: str | None = None
+    #: Live form only, as the phone sent them (untrusted): the product and what it cost.
+    product_id: UUID | None = None
+    unit_price: Decimal | None = None
+    currency: str | None = None
 
 
 def parse_flow_response(raw: Any) -> dict[str, Any] | None:
@@ -683,6 +715,8 @@ def flow_order_from_response(
             notes_label = item.label
         elif item.kind not in ("product", "quantity", "delivery"):
             fields.append(FlowField(item.key, item.label, value))
+    product_id, currency = data.get("product_id"), data.get("currency")
+    product_key = _uuid_text(product_id) if isinstance(product_id, str) else None
     return FlowOrder(
         product=values["product"],
         qty=int(values["quantity"]),
@@ -693,6 +727,13 @@ def flow_order_from_response(
         fields=tuple(fields),
         spec_version=spec.spec_version,
         spec_hash=spec_hash(spec),
+        product_id=UUID(product_key) if product_key else None,
+        unit_price=_cart_price(data.get("unit_price")) or None,  # 0 after rounding: none
+        currency=(
+            _currency(_clean(currency)[:MAX_FLOW_CURRENCY_CHARS])
+            if isinstance(currency, str)
+            else None
+        ),
     )
 
 
@@ -743,22 +784,50 @@ def _collected_delivery(order: FlowOrder) -> dict[str, Any]:
     return {"entrega": value}
 
 
+def _flow_line(order: FlowOrder, product: CartProduct | None) -> dict[str, Any]:
+    if product is None:
+        return {
+            "product_id": order.product,
+            "name": order.product,
+            "qty": order.qty,
+            "unit_price": None,
+            "currency": None,
+            "linked": False,
+        }
+    price = order.unit_price
+    now = _amount(product.price_amount) or None
+    now_currency = _currency(product.price_currency)
+    mismatch = price != now or (price is not None and order.currency != now_currency)
+    line = {
+        "product_id": product.product_id,
+        "name": product.name,
+        "qty": order.qty,
+        "unit_price": None if price is None else str(price),
+        "currency": None if price is None else order.currency,
+        "linked": True,
+        "price_mismatch": mismatch,
+    }
+    if mismatch:
+        line |= {
+            "gallery_unit_price": None if now is None else str(now),
+            "gallery_currency": now_currency,
+        }
+    return line
+
+
 def flow_order_record(
-    order: FlowOrder, *, confirmed_at: datetime, source_message_id: str, flow_id: UUID
+    order: FlowOrder,
+    *,
+    confirmed_at: datetime,
+    source_message_id: str,
+    flow_id: UUID,
+    product: CartProduct | None = None,
 ) -> dict[str, Any]:
+    """`product` is `order.product_id` as found among the receiving brand's products."""
+    line = _flow_line(order, product)
     return {
-        "items": [
-            {
-                "product_id": order.product,
-                "name": order.product,
-                "qty": order.qty,
-                "unit_price": None,
-                "currency": None,
-                "linked": False,
-            }
-        ],
-        "total": "0",
-        "currency": None,
+        "items": [line],
+        **_totals_fields(_line_totals([line])),
         "confirmed_at": confirmed_at.isoformat(),
         "collected": {
             **_collected_delivery(order),
@@ -768,6 +837,7 @@ def flow_order_record(
         "engine_version": FLOW_ENGINE_VERSION,
         "source": SOURCE_FLOW,
         "flow_id": str(flow_id),
+        "confirmable": line["linked"],
         "spec_version": order.spec_version,
         "spec_hash": order.spec_hash,
         **({"note": order.notes} if order.notes else {}),
@@ -782,6 +852,7 @@ def record_flow_order(
     source_message_id: str,
     archived_at: datetime,
     flow_id: UUID,
+    product: CartProduct | None = None,
     payment: Any = None,
 ) -> bool:
     """Store a Flow response as the thread's current order (`context` mutated). `False`
@@ -790,7 +861,11 @@ def record_flow_order(
     if source_message_id in recorded_order_message_ids(context):
         return False
     record = flow_order_record(
-        order, confirmed_at=confirmed_at, source_message_id=source_message_id, flow_id=flow_id
+        order,
+        confirmed_at=confirmed_at,
+        source_message_id=source_message_id,
+        flow_id=flow_id,
+        product=product,
     )
     return _store(context, record, archived_at=archived_at, payment=payment)
 
@@ -1026,6 +1101,7 @@ def _summary_from_record(record: Any) -> OrderSummary | None:
             totals, total, currency = by_line, Decimal("0"), None
     catalog_id = record.get("catalog_id")
     note = record.get("note")
+    owner = record.get("owner_confirmed")
     return OrderSummary(
         lines=tuple(lines),
         total=total,
@@ -1033,12 +1109,14 @@ def _summary_from_record(record: Any) -> OrderSummary | None:
         confirmed_at=_when(record.get("confirmed_at")),
         collected=dict(collected) if isinstance(collected, Mapping) else {},
         source_message_id=source_id if isinstance(source_id, str) else None,
-        source=source if source == SOURCE_CART else SOURCE_MENU,
+        source=source if source in (SOURCE_CART, SOURCE_FLOW) else SOURCE_MENU,
         catalog_id=catalog_id if isinstance(catalog_id, str) and catalog_id else None,
         note=note if isinstance(note, str) and note else None,
         totals_by_currency=totals if len(totals) > 1 else {},
         lines_truncated=record.get("lines_truncated") is True,
         note_truncated=record.get("note_truncated") is True,
+        confirmable=record.get("confirmable") is True,
+        owner_confirmed_at=_when(owner.get("at")) if isinstance(owner, Mapping) else None,
     )
 
 

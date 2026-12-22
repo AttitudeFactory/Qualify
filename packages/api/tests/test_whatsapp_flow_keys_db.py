@@ -27,6 +27,7 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.webhooks.repository import STATUS_PROCESSED, ClaimedEvent
 from qualify_api.whatsapp.client import BusinessPublicKey, WhatsAppApiError
+from qualify_api.whatsapp.flow_alerts import FlowAlerts
 from qualify_api.whatsapp.flow_keys import (
     FlowKeyBusy,
     FlowKeyNotFound,
@@ -36,7 +37,7 @@ from qualify_api.whatsapp.flow_keys import (
 )
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository, flow_status_handler
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
-from qualify_api.whatsapp.resolve import resolve_waba, tenants_of_waba
+from qualify_api.whatsapp.resolve import connections_of_waba, resolve_waba, tenants_of_waba
 
 pytestmark = pytest.mark.db
 
@@ -414,7 +415,7 @@ async def test_an_alert_uploads_the_same_key_again_once_per_event(
     key = await service.ensure_key(**_ids(number))
     alert = {"tenant_id": number.tenant, "waba_id": number.waba, "event_id": uuid4()}
     assert await service.reupload_for_alert(**alert) == 1
-    assert await service.reupload_for_alert(**alert) == 0  # the queue retried it
+    assert await service.reupload_for_alert(**alert) == 1  # retried: nothing new goes up
     assert meta.uploads == [(number.connection, key.public_key_pem)] * 2
     assert len(_rows(engines, number)) == 1
     assert await service.reupload_for_alert(**{**alert, "event_id": uuid4()}) == 1
@@ -436,7 +437,7 @@ async def test_an_alert_covers_the_wabas_keyed_numbers_and_a_retry_only_the_miss
 
     meta.fail_before.clear()
     meta.uploads.clear()
-    assert await service.reupload_for_alert(**alert) == 1
+    assert await service.reupload_for_alert(**alert) == 2  # one now, one in the first try
     assert [connection for connection, _ in meta.uploads] == [number.connection]
 
 
@@ -454,7 +455,10 @@ async def test_an_alert_on_a_shared_waba_covers_each_tenant_and_a_retry_only_the
         repo=PostgresFlowStatusRepository(),
         waba_tenants=tenants_of_waba,
         reupload_keys=service.reupload_for_alert,
+        alerts=FlowAlerts(channel=lambda: None),
+        read_status=None,  # type: ignore[arg-type]
     )
+    assert connections_of_waba(number.tenant, number.waba) == [number.connection]
     event = ClaimedEvent(
         id=uuid4(),
         delivery_id=uuid4(),

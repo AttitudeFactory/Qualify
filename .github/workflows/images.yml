@@ -19,6 +19,7 @@ on:
       - '.github/workflows/images.yml'
       - '.github/scripts/check-release-layers.sh'
       - 'deploy/**'
+      - '.github/scripts/deploy_stop_order.py'
       - '.dockerignore'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -96,6 +97,10 @@ jobs:
             && ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=d=0.1 -f lavfi -i sine=d=0.1 \
                -c:v libx264 -c:a aac -f null -'
           echo "app image: ffmpeg (libx264 + aac) and ffprobe ok"
+      - name: A deploy stops the slow workers before the web app (m-25382874)
+        # ~20 s: a stand-in of the prod stack (same depends_on and grace periods) deployed
+        # twice with the runner's Compose; the image already built is only its shell.
+        run: python3 .github/scripts/deploy_stop_order.py --image qualify-web:ci
       - name: Validate both Caddyfiles (Qualify's internal router + the VPS edge proxy)
         run: |
           docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" qualify-web:ci \

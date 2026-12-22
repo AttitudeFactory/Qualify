@@ -119,6 +119,20 @@ def tenants_of_waba(waba_id: str) -> list[UUID]:
         )
 
 
+def connections_of_waba(tenant_id: UUID, waba_id: str) -> list[UUID]:
+    """READ-ONLY: the tenant's connections with a number on `waba_id`, in the order
+    `resolve_waba` picks from."""
+    with webhook_worker_session() as session:
+        rows = session.scalars(
+            select(WhatsAppPhoneNumber.connection_id)
+            .where(
+                WhatsAppPhoneNumber.tenant_id == tenant_id, WhatsAppPhoneNumber.waba_id == waba_id
+            )
+            .order_by(WhatsAppPhoneNumber.id)
+        )
+        return list(dict.fromkeys(rows))
+
+
 def resolve_waba(waba_id: str) -> PhoneResolution:
     """READ-ONLY cross-tenant lookup of who owns `waba_id` (WA-18): the template webhooks
     (`message_template_status_update`, `…_quality_update`) carry the WABA id as

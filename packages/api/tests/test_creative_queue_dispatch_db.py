@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -14,10 +15,12 @@ from sqlalchemy import create_engine, text
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.composition import DbBrandKitReader, DbVoiceProfileReader
+from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.dispatch import reap_stale_drafts
-from qualify_api.creative.pipeline import PipelineStore
+from qualify_api.creative.pipeline import CheckpointRouter, PipelineStore
 from qualify_api.creative.queue_dispatch import CheckpointError, QueueDispatcher
 from qualify_api.creative.service import ContentService
+from qualify_api.creative.worker.pipeline import PipelinePreparation
 
 from . import test_content_service as base
 
@@ -819,3 +822,53 @@ def test_nightly_preparation_keeps_schedule_and_submit_uses_current_attempt(
         assert params["draft"]["final_vendor_error_code"] == "ServerOverloaded"
         assert q.load_job(session, job).vendor_task_id == "synthetic-final"
     assert adapter.calls == 1
+
+
+def test_a_stop_mid_piece_resumes_without_paying_or_charging_twice(setup_queue):
+    """m-25382874: SIGTERM after the first of two paid copy calls, on the real store."""
+    service, tenant, _, _, copy = setup_queue
+    service._creations = PostgresCreationsLedger()
+    service._router = CheckpointRouter(service._router, PipelineStore(), None)
+    draft = _request(setup_queue)
+    stop = threading.Event()
+    generate = copy.generate
+
+    def generate_then_sigterm(request, *, api_key):
+        result = generate(request, api_key=api_key)
+        stop.set()
+        return result
+
+    def state():
+        with tenant_session(tenant) as session:
+            run = session.execute(
+                text(
+                    "SELECT dirty_version > prepared_version AS due, lease_token "
+                    "FROM creative_pipeline_runs WHERE draft_id=:d"
+                ),
+                {"d": draft},
+            ).one()
+            charges = session.scalars(
+                text("SELECT status FROM creation_charges WHERE draft_id=:d"), {"d": draft}
+            ).all()
+            errors = session.scalars(
+                text("SELECT error FROM creative_pipeline_steps WHERE draft_id=:d"), {"d": draft}
+            ).all()
+            status = session.scalar(
+                text("SELECT status FROM content_drafts WHERE id=:d"), {"d": draft}
+            )
+        return run, charges, errors, status
+
+    copy.generate = generate_then_sigterm
+    PipelinePreparation(service, PipelineStore(), [tenant], stop=stop)()
+    run, charges, errors, status = state()
+    assert copy.calls == 1
+    assert run.due and run.lease_token is None  # released, not done: back in the queue
+    assert (charges, status) == (["charged"], "drafting")
+    assert not any(errors)
+
+    copy.generate = generate  # the worker of the new release
+    PipelinePreparation(service, PipelineStore(), [tenant])()
+    _, charges, errors, status = state()
+    assert copy.calls == 2
+    assert (charges, status) == (["charged"], "generated")
+    assert not any(errors)

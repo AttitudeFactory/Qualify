@@ -1024,8 +1024,12 @@ def page_header(
     kicker: rx.Component | None = None,
     title_size: str = "6",
     show_session: bool = False,
+    title_id: str = "",
 ) -> rx.Component:
     """Title row of a business page.
+
+    ``title_id``: an id for the ``h1``, which can then take the focus (a page whose body is
+    read again keeps its title on screen).
 
     ``actions`` render right-aligned, in the order given, before the colour-mode toggle.
     On a phone (≤ 640 px) only the line with the title, the badge, the actions and the
@@ -1058,8 +1062,9 @@ def page_header(
     #   the other width, so a page reads and tabs through one of them only.
     # Layout lives in the stylesheet, not in props: a prop would outrank the media query.
     described = {"aria-describedby": SUBTITLE_ID} if subtitle is not None else {}
+    focusable = {"id": title_id, "tab_index": -1} if title_id else {}
     title_row = rx.hstack(
-        rx.heading(title, size=title_size, as_="h1", custom_attrs=described),
+        rx.heading(title, size=title_size, as_="h1", custom_attrs=described, **focusable),
         *([badge] if badge is not None else []),
         align="center",
         spacing="2",
