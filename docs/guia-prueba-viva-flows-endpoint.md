@@ -81,9 +81,10 @@ uv run python -m qualify_api.whatsapp.flow_probe upload-key --phone-number-id $P
 uv run python -m qualify_api.whatsapp.flow_probe key-status --phone-number-id $PHONE_ID --confirm
 ```
 
-Debes ver `number: ...` (**comprueba que es el número de prueba**), `uploaded: success=True` y
+Debes ver `uploaded: success=True` y
 `business_public_key_signature_status=VALID`. Guarda esa última línea: es un criterio de la
-historia. El comando rechaza cualquier número que no sea el de prueba.
+historia. Antes de tocar un número, el comando pregunta a Meta los de la WABA de prueba: si no está
+ahí, o la consulta falla, lo rechaza.
 
 ### 2. Comprobar que la WABA avisa a la app
 
@@ -172,7 +173,8 @@ uv run python -m qualify_api.whatsapp.flow_probe key-status --phone-number-id $P
 ```
 
 Repite el paso 3 con `name = "qualify_prueba_endpoint_2"` y `endpoint_uri = "$URL/n2"`, guardando
-el id en `$FLOW2`, y luego `Enviar $PHONE2 $FLOW2`. Sirve si ambos dicen `VALID` y las líneas de
+el id en `$FLOW2`. **Solo si `upload-key` y `key-status` aceptaron `$PHONE2`** (así queda
+comprobado que es de la WABA de prueba), ejecuta `Enviar $PHONE2 $FLOW2`. Sirve si ambos dicen `VALID` y las líneas de
 `/n2` dan `status=200`.
 
 **2. ¿Cómo se ve un `timeout_error` en el teléfono?** En la ventana 2, `Ctrl+C` y
