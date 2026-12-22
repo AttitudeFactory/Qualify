@@ -1106,6 +1106,13 @@ def choice_card_number(label: rx.Var | str) -> rx.Component:
     return rx.box(label, class_name="q-choice-card-number q-nums", aria_hidden="true")
 
 
+class LoadingImg(rx.el.Img):
+    """An ``<img>`` that says when it has loaded (Reflex's own declares no ``on_load``):
+    `media_thumb` draws it when a screen passes one."""
+
+    on_load: rx.EventHandler[rx.event.no_args_event_spec]
+
+
 def media_thumb(
     src: rx.Var[str] | str,
     *,
@@ -1134,7 +1141,7 @@ def media_thumb(
     present = has if has is not None else (src != "" if isinstance(src, rx.Var) else bool(src))
     classes = "q-thumb q-thumb--round" if round else "q-thumb"
     frame = {"width": box_w, "height": box_h, "min_width": box_w}
-    picture = rx.image(
+    picture = (LoadingImg.create if "on_load" in img_props else rx.image)(
         src=src,
         alt=alt,
         object_fit=fit,

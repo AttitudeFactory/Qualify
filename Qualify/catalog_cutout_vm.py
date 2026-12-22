@@ -1,0 +1,253 @@
+"""The cutout approval drawer (m-25042551 (b)): its view models and words — pure, no
+Reflex, no DB. The states come from `qualify_api.creative.product_cutouts`; everything the
+drawer, the tiles, the «Listo» step and the Galería cards say is decided here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+from urllib.parse import urlencode
+
+from qualify_api.creative import product_cutouts as pc
+
+#: `/catalog?recorte=<media_id>` opens one photo; `/catalog?recortes=1` the queue.
+ONE_PARAM: Final = "recorte"
+QUEUE_PARAM: Final = "recortes"
+_CATALOG_PATH: Final = "/catalog"
+#: What the cutout's address drops: the other drawers', which are never nested with it.
+_NOT_KEPT: Final = (ONE_PARAM, QUEUE_PARAM, "producto", "flujo", "paso")
+SLOW_AFTER_S: Final = 120
+
+WORKING_STATES: Final = frozenset({pc.STATE_WORKING, pc.STATE_SECOND_WORKING})
+DECIDE_STATES: Final = frozenset(
+    {pc.STATE_READY, pc.STATE_SECOND_READY, pc.STATE_APPROVED, pc.STATE_REJECTED}
+)
+
+#: `ended`: the drawer's closing screen.
+END_APPROVED: Final = "approved"
+END_WHOLE: Final = "whole"
+END_QUEUE_DONE: Final = "queue_done"
+END_QUEUE_WAITING: Final = "queue_waiting"
+
+TITLE: Final = "Revisa tu producto recortado"
+COMPARE: Final = (
+    "Compara las dos. Si tu producto cambió o quedó algo del fondo, no uses el recorte."
+)
+SECOND_READY: Final = "Esta vez recortamos tu foto tal como es. El borde puede quedar menos fino."
+KEPT_PIECES: Final = "Las publicaciones que ya creaste no cambian."
+WORKING_ONE: Final = (
+    "Estamos recortando tu producto. Tarda menos de un minuto y no usa tus creaciones."
+)
+WORKING_SEVERAL: Final = "Estamos recortando tus fotos. Puedes salir y volver después."
+WORKING_SLOW: Final = "Está tardando más de lo normal. Puedes salir y volver después."
+WORKING_SECOND: Final = "Estamos recortando tu foto tal como es. Tarda unos segundos."
+NOTHING_WORKED: Final = (
+    "No pudimos recortar esta foto. Usaremos tu foto completa, con el marco de tu marca."
+)
+GONE: Final = "Ya quitaste esta foto. No hay nada que revisar."
+SAVE_FAILED: Final = "No pudimos guardar tu respuesta. Tócalo de nuevo."
+_END_TEXT: Final = {
+    END_APPROVED: "Listo. Tus próximas publicaciones con este producto pueden usar el recorte.",
+    END_WHOLE: "Listo. Usaremos tu foto completa, con el marco de tu marca.",
+    END_QUEUE_DONE: "Listo. Revisaste todos tus recortes.",
+    END_QUEUE_WAITING: "Por ahora no hay más. Seguimos recortando tus otras fotos.",
+}
+
+USE: Final = "Usar este recorte"
+USE_WHOLE: Final = "Usar mi foto completa"
+TRY_OTHER: Final = "Probar de otra forma"
+STOP_USING: Final = "Dejar de usarlo"
+KEEP_USING: Final = "Seguir usándolo"
+UNDERSTOOD: Final = "Entendido"
+NEXT: Final = "Seguir"
+CREATE: Final = "Crear publicación"
+BACK_TO_PRODUCT: Final = "Volver al producto"
+BACK_TO_GALLERY: Final = "Volver a Galería"
+
+REVIEW_ONE: Final = "Revisar recorte"
+REQUEST: Final = "Recortar esta foto"
+SEE: Final = "Ver recorte"
+SEE_AGAIN: Final = "Ver recorte otra vez"
+BADGE_WORKING: Final = "Recortando…"
+BADGE_REVIEW: Final = "Recorte por revisar"
+BADGE_APPROVED: Final = "Recorte aprobado"
+BADGE_WHOLE: Final = "Con tu foto completa"
+
+CARD_LABEL: Final = "Recortes por revisar"
+CARD_BUTTON: Final = "Revisar recortes"
+CREATE_WARNING: Final = (
+    "El recorte de este producto está por revisar. Si creas ahora, saldrá tu foto completa."
+)
+
+CLOSER: Final = "Ver de cerca"
+PAIR: Final = "Ver las dos"
+ZOOM_IN: Final = "Acercar"
+ZOOM_OUT: Final = "Alejar"
+ORIGINAL_LABEL: Final = "Tu foto"
+CUTOUT_LABEL: Final = "Recortado"
+TAB_ORIGINAL: Final = "original"
+TAB_CUTOUT: Final = "cutout"
+TAB_NAME: Final = "Qué imagen ver"
+ZOOM_REGION: Final = "Imagen ampliada, desliza para moverla"
+CLOSER_ORIGINAL: Final = "Ver de cerca tu foto"
+CLOSER_CUTOUT: Final = "Ver de cerca el recorte"
+
+#: What a photo's tile shows; a photo with no attempt has none and reads as `TILE_REQUEST`.
+TILE_WORKING: Final = "working"
+TILE_REVIEW: Final = "review"
+TILE_APPROVED: Final = "approved"
+TILE_REJECTED: Final = "rejected"
+TILE_NOTHING: Final = "nothing"
+TILE_RETRY: Final = "retry"
+TILE_REQUEST: Final = "request"
+
+
+@dataclass(frozen=True)
+class CutoutVM:
+    """One photo beside its cutout, as plain strings the state can carry."""
+
+    media_id: str = ""
+    product_id: str = ""
+    product_name: str = ""
+    original_key: str = ""  # upload-store key of the photo, never touched
+    is_primary: bool = False
+    state: str = pc.STATE_NONE
+    cutout_id: str = ""
+    cutout_src: str = ""  # a view path, only for the photo on screen
+    can_try_other_way: bool = False
+    can_request: bool = False
+    slow: bool = False  # working for over two minutes
+
+
+def build_cutout_vm(view: Any, *, now: datetime, cutout_src: str = "") -> CutoutVM:
+    """A `PhotoCutout` as the screen's row."""
+    since = view.working_since
+    return CutoutVM(
+        media_id=str(view.photo.media_id),
+        product_id=str(view.photo.product_id),
+        product_name=view.photo.product_name,
+        original_key=view.photo.object_key,
+        is_primary=view.photo.is_primary,
+        state=view.state,
+        cutout_id=str(view.cutout.id) if view.cutout is not None else "",
+        cutout_src=cutout_src,
+        can_try_other_way=view.can_try_other_way,
+        can_request=view.can_request,
+        slow=since is not None and (now - since).total_seconds() > SLOW_AFTER_S,
+    )
+
+
+def to_review(photos: Sequence[CutoutVM], deferred: Sequence[str] = ()) -> list[CutoutVM]:
+    """The queue: the photos waiting for the owner, in the service's order (main photos
+    first), the ones sent to the other way last."""
+    waiting = [p for p in photos if p.state in pc.STATES_TO_REVIEW]
+    return sorted(waiting, key=lambda p: p.media_id in deferred)
+
+
+def working_count(photos: Sequence[CutoutVM]) -> int:
+    return sum(1 for p in photos if p.state in WORKING_STATES)
+
+
+def tile_kind(photo: CutoutVM) -> str:
+    if photo.state in WORKING_STATES:
+        return TILE_WORKING
+    if photo.state in pc.STATES_TO_REVIEW:
+        return TILE_REVIEW
+    if photo.state == pc.STATE_APPROVED:
+        return TILE_APPROVED
+    if photo.state == pc.STATE_REJECTED:
+        return TILE_REJECTED
+    if photo.state == pc.STATE_NOTHING_WORKED:
+        return TILE_RETRY if photo.can_request else TILE_NOTHING
+    return TILE_REQUEST
+
+
+def working_text(photo_state: str, *, several: bool, slow: bool) -> str:
+    if slow:
+        return WORKING_SLOW
+    if photo_state == pc.STATE_SECOND_WORKING:
+        return WORKING_SECOND
+    return WORKING_SEVERAL if several else WORKING_ONE
+
+
+def body_text(photo: CutoutVM, *, ended: str, several: bool) -> str:
+    """The drawer's one sentence for what is on screen."""
+    if ended:
+        return _END_TEXT.get(ended, "")
+    if photo.state in WORKING_STATES:
+        return working_text(photo.state, several=several, slow=photo.slow)
+    if photo.state == pc.STATE_SECOND_READY:
+        return SECOND_READY
+    if photo.state == pc.STATE_APPROVED:
+        return KEPT_PIECES
+    if photo.state == pc.STATE_NOTHING_WORKED:
+        return NOTHING_WORKED
+    return COMPARE if photo.state in DECIDE_STATES else ""
+
+
+def badge_of(photo: CutoutVM, *, ended: str) -> tuple[str, str]:
+    """(label, tone) of the drawer's badge; ("", "neutral") for none."""
+    if ended == END_APPROVED or (not ended and photo.state == pc.STATE_APPROVED):
+        return BADGE_APPROVED, "ok"
+    if ended == END_WHOLE:
+        return BADGE_WHOLE, "neutral"
+    if ended:
+        return "", "neutral"
+    if photo.state in WORKING_STATES:
+        return BADGE_WORKING, "neutral"
+    if photo.state in pc.STATES_TO_REVIEW:
+        return BADGE_REVIEW, "warn"
+    if photo.state in (pc.STATE_REJECTED, pc.STATE_NOTHING_WORKED):
+        return BADGE_WHOLE, "neutral"
+    return "", "neutral"
+
+
+def button_labels(photo: CutoutVM) -> tuple[str, str]:
+    """(soft, solid) of the decision footer; "" draws no button."""
+    if photo.state == pc.STATE_READY:
+        return (TRY_OTHER if photo.can_try_other_way else USE_WHOLE), USE
+    if photo.state in (pc.STATE_SECOND_READY, pc.STATE_REJECTED):
+        return USE_WHOLE, USE
+    if photo.state == pc.STATE_APPROVED:
+        return STOP_USING, KEEP_USING
+    if photo.state == pc.STATE_NOTHING_WORKED:
+        return "", UNDERSTOOD
+    return "", ""
+
+
+def subtitle(product_name: str, *, queue_total: int, remaining: int) -> str:
+    """«Shawarma mixto · Quedan 3», «… · Es el último», or only the name for one photo."""
+    if queue_total <= 1:
+        return product_name
+    counter = f"Quedan {remaining}" if remaining > 1 else "Es el último"
+    return f"{product_name} · {counter}"
+
+
+def card_text(count: int) -> str:
+    """The «Recortes por revisar» card of «Qualify te sugiere»."""
+    if count == 1:
+        return "Tienes 1 foto recortada. Revísala antes de usarla."
+    return f"Tienes {count} fotos recortadas. Revísalas una por una; puedes parar cuando quieras."
+
+
+def original_alt(product_name: str) -> str:
+    return f"Tu foto de {product_name}"
+
+
+def cutout_alt(product_name: str, photo_state: str) -> str:
+    suffix = ", por revisar" if photo_state in pc.STATES_TO_REVIEW else ""
+    return f"{product_name} recortado{suffix}"
+
+
+def cutout_href(query: dict[str, Any], *, media_id: str = "", queue: bool = False) -> str:
+    """`/catalog` naming the photo or the queue, keeping the other parameters (`volver`);
+    with neither, the plain list."""
+    params = {k: str(v) for k, v in query.items() if k not in _NOT_KEPT}
+    if queue:
+        params[QUEUE_PARAM] = "1"
+    elif media_id:
+        params[ONE_PARAM] = media_id
+    return f"{_CATALOG_PATH}?{urlencode(params)}" if params else _CATALOG_PATH
