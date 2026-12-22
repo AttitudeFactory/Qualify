@@ -81,6 +81,8 @@ _NOTICES: Final = {
 def flow_status_notice(status: str, name: str) -> str | None:
     """The owner-facing line for a Flow Meta slowed down or blocked; None when all is well."""
     template = _NOTICES.get(status)
+    if template and name.startswith("Formulario de pedido"):  # don't say it twice
+        template = template.replace("tu formulario «{name}»", "tu formulario de pedido")
     return template.format(name=name) if template else None
 
 
