@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25382003 (3 defectos de dibujo), pruebas de navegador (m-25383983, programador sonnet; rama `test/m-25042540-e2e-login` `56f7495e`): los 5 fallos de teléfono eran pruebas viejas, ninguno afecta al dedo en Chromium; faltan Galería y saber por qué una vez terminó en `/login`. Siguen: 0. m-25383981 (clic de mouse perdido en ventana angosta, P2) · 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
+En curso: m-25192166 parte 1, guardar y aprobar (creative-engineer, opus; rama `feat/m-25192166-guardar-estilo`; migración 0208, la misma que el generador: quien entre segundo renumera), m-25382003 (3 defectos de dibujo), pruebas de navegador (m-25383983, programador sonnet; rama `test/m-25042540-e2e-login` `56f7495e`): los 5 fallos de teléfono eran pruebas viejas, ninguno afecta al dedo en Chromium; faltan Galería y saber por qué una vez terminó en `/login`. Siguen: 0. m-25383981 (clic de mouse perdido en ventana angosta, P2) · 1. m-25192166 parte 2 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
