@@ -5,10 +5,15 @@ ADR 52 §2.9). The team runs it for ONE brand, from a local folder that never en
     content.json  {recipe id: slot data} for the render control; images as `asset://<name>`
     assets/       <name>.png|.jpg|.jpeg|.webp
 
-A dry run unless `--apply`: it runs the validator and draws every recipe on the render service
-(`hours` only when it has data), and writes nothing to the database or the bucket. Applying
-saves the images the style names as the brand's Galería media, stores the version and activates
-it (`admin_load`). The same folder again finds the same media and version and moves nothing.
+Both modes first print the target (database, bucket, environment, business, brand, the
+document's hash). A dry run unless `--apply`: it runs the validator, checks the storage settings
+and the room in the Galería, draws every recipe on the render service (`hours` only when it has
+data) with the style's images as the Galería would store them, and writes nothing.
+
+Applying needs `--confirm-target <db-host>/<db-name>/<bucket>` as printed and is refused for a
+local database on the production bucket (nothing there can be deleted for 90 days). It saves the
+images the style names as the brand's Galería media, stores the version and activates it
+(`admin_load`). The same folder again finds the same media and version and moves nothing.
 
 A recipe whose data carries a price it does not draw is refused: give each recipe only the data it
 uses. Contrast is a warning for this style only (the owner's design as it is). A `price_ref` in
@@ -31,13 +36,13 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.validator import (
     BrandContext,
     contrast_warnings,
     validate_ported_v0,
 )
-from qualify_creative.photo.normalize import load_normalized
 from qualify_creative.render.brand_still import (
     BrandStillRequest,
     asset_ids,
@@ -45,17 +50,30 @@ from qualify_creative.render.brand_still import (
     rewrite_assets,
 )
 from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
+from qualify_shared.db.config import app_dsn
 from qualify_shared.db.session import tenant_session
+from qualify_shared.objects.config import R2ConfigurationError, R2Settings
+from qualify_shared.objects.gate import describe_failure
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 
-from qualify_api.catalog.business_media import MAX_PHOTO_BYTES, BusinessMediaService
+from qualify_api.catalog.business_media import (
+    MAX_BUSINESS_MEDIA,
+    MAX_PHOTO_BYTES,
+    BusinessMediaService,
+    normalize_gallery_photo,
+)
+from qualify_api.catalog.business_media_models import BusinessMedia
 from qualify_api.catalog.models import BrandProduct
-from qualify_api.catalog.service import MAX_JPEG_PIXELS, MAX_OTHER_PHOTO_PIXELS, CatalogError
+from qualify_api.catalog.service import CatalogError
 from qualify_api.creative import brand_style
 from qualify_api.creative.brand_kit_store import BrandKitStore
-from qualify_api.tenancy.models import Brand
+from qualify_api.tenancy.models import Brand, Tenant
 
 PIPELINE_VERSION = "brand-style-load-1"
+#: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
+PRODUCTION_BUCKET = "qualify-artifacts"
+_LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
 _CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -68,6 +86,44 @@ _OPTIONAL_PIECE = "hours"
 
 class LoadRefused(ValueError):
     """Nothing was activated."""
+
+
+@dataclass(frozen=True)
+class Target:
+    """Where a load would write. Never holds a user, a password or a key."""
+
+    db_host: str
+    db_port: int | None
+    db_name: str
+    bucket: str
+    deploy_env: str
+
+    @property
+    def confirmation(self) -> str:
+        return f"{self.db_host}/{self.db_name}/{self.bucket}"
+
+    @property
+    def local_database(self) -> bool:
+        # `postgres` is the compose service name, both here and on the server
+        return self.db_host in _LOCAL_HOSTS or (
+            self.db_host == "postgres" and self.deploy_env != "production"
+        )
+
+
+def read_target() -> Target:
+    """From the environment; `bucket` is empty when the storage settings are incomplete."""
+    url = make_url(app_dsn())
+    try:
+        bucket = R2Settings.from_env().bucket
+    except R2ConfigurationError:
+        bucket = ""
+    return Target(
+        db_host=url.host or "",
+        db_port=url.port,
+        db_name=url.database or "",
+        bucket=bucket,
+        deploy_env=os.environ.get("QUALIFY_DEPLOY_ENV", ""),
+    )
 
 
 @dataclass(frozen=True)
@@ -124,44 +180,66 @@ def read_folder(folder: Path) -> StyleFolder:
     return StyleFolder(doc, hashlib.sha256(source).hexdigest(), content, assets)
 
 
-def _check_stored_image(asset: Asset) -> None:
-    """The Galería keeps a JPEG: a file it cannot read, or whose transparency it would lose,
-    is refused before anything is written."""
+def _as_stored(asset: Asset) -> Asset:
+    """The image as the Galería will keep it (a JPEG): a file it cannot read, or whose
+    transparency would be lost, is refused before anything is written."""
     if len(asset.data) > MAX_PHOTO_BYTES:
         raise LoadRefused(f"{asset.filename}: too large")
+    try:
+        data = normalize_gallery_photo(asset.data)
+    except CatalogError as exc:
+        raise LoadRefused(f"{asset.filename}: {exc.args[0]}") from exc
     from PIL import Image  # noqa: PLC0415
 
-    try:
-        with Image.open(io.BytesIO(asset.data)) as image:
-            transparent = image.has_transparency_data and (
-                image.convert("RGBA").getchannel("A").getextrema()[0] < 255
-            )
-        load_normalized(
-            asset.data,
-            max_pixels=MAX_JPEG_PIXELS,
-            max_non_jpeg_pixels=MAX_OTHER_PHOTO_PIXELS,
-            max_aspect_ratio=8,
-        ).close()
-    except Exception as exc:
-        raise LoadRefused(f"{asset.filename}: unreadable image ({type(exc).__name__})") from exc
+    with Image.open(io.BytesIO(asset.data)) as image:
+        transparent = image.has_transparency_data and (
+            image.convert("RGBA").getchannel("A").getextrema()[0] < 255
+        )
     if transparent:
         raise LoadRefused(
             f"{asset.filename}: has transparency, which the brand's media cannot keep"
         )
+    return Asset(asset.filename, data, "image/jpeg")
 
 
-def _brand_facts(tenant_id: UUID, brand_id: UUID) -> BrandContext:
-    """What the style's own words may not say. Refuses a brand that is not this business's."""
+def _check_gallery_room(
+    service: BusinessMediaService, tenant_id: UUID, brand_id: UUID, images: list[Asset]
+) -> None:
+    """Before writing: every image the Galería does not hold yet must fit."""
+    digests = {hashlib.sha256(a.data).hexdigest() for a in images}
+    with tenant_session(tenant_id) as session:
+        held = set(
+            session.scalars(
+                select(BusinessMedia.upload_sha256).where(
+                    BusinessMedia.brand_id == brand_id,
+                    BusinessMedia.deleted_at.is_(None),
+                    BusinessMedia.upload_sha256.in_(digests),
+                )
+            )
+        )
+    new = len(digests - held)
+    _, places = service.free_places(tenant_id=tenant_id, brand_id=brand_id)
+    if new > places:
+        raise LoadRefused(
+            f"the Galería has room for {places} of the {new} new images "
+            f"(limit {MAX_BUSINESS_MEDIA}): remove some first"
+        )
+
+
+def _brand_facts(tenant_id: UUID, brand_id: UUID) -> tuple[str, BrandContext]:
+    """(business name, what the style's own words may not say). Refuses a brand that is not
+    this business's."""
     with tenant_session(tenant_id) as session:
         brand = session.get(Brand, brand_id)
         if brand is None or brand.tenant_id != tenant_id:
             raise LoadRefused("that brand is not of that business")
         name = brand.name
+        business = session.get(Tenant, tenant_id).name
         products = list(
             session.scalars(select(BrandProduct.name).where(BrandProduct.brand_id == brand_id))
         )
     details = BrandKitStore().load_details(tenant_id=tenant_id, brand_id=brand_id)
-    return BrandContext(
+    return business, BrandContext(
         business_name=name,
         product_names=products,
         places=[str(details.connect.get("city", ""))],
@@ -239,13 +317,32 @@ def load_style(
     render_client: RemotionRenderClient,
     media_service: Callable[[], BusinessMediaService],
     out: Path | None = None,
+    confirm_target: str | None = None,
+    announce: Callable[[str], None] = print,
 ) -> LoadResult:
     """Raises `LoadRefused` or `brand_style.StyleRefused`; the pointer only moves once
     everything passed and the version is stored."""
     if not source.strip() or not loaded_by.strip():
         raise LoadRefused("the source label and who loads it are required")
-    brand = _brand_facts(tenant_id, brand_id)
+    target = read_target()
+    announce(f"database: {target.db_host}:{target.db_port or ''}/{target.db_name}")
+    announce(f"bucket: {target.bucket or '(storage settings missing)'}")
+    announce(f"environment: {target.deploy_env or '(not set)'}")
+    business, brand = _brand_facts(tenant_id, brand_id)
+    announce(f"business: {business} ({tenant_id})")
+    announce(f"brand: {brand.business_name} ({brand_id})")
     style = read_folder(folder)
+    announce(f"style.json sha256: {style.source_sha256}")
+    if not target.bucket:
+        raise LoadRefused("storage: the QUALIFY_R2_* settings are missing or incomplete")
+    if apply:
+        if confirm_target != target.confirmation:
+            raise LoadRefused(f"--apply needs --confirm-target {target.confirmation}")
+        if target.local_database and target.bucket == PRODUCTION_BUCKET:
+            raise LoadRefused(
+                "a local database with the production bucket: files there cannot be deleted "
+                "for 90 days"
+            )
     # before drawing anything: the validator refuses a font file, a URL or a missing image
     _, problems = validate_ported_v0(
         style.doc, replace(brand, image_ids=set(style.assets)), hand_ported=True
@@ -253,14 +350,22 @@ def load_style(
     if problems:
         raise brand_style.StyleRefused(problems)
     images = tuple(sorted(asset_ids(style.doc)))
-    for name in images:
-        _check_stored_image(style.assets[name])
+    stored = {name: _as_stored(style.assets[name]) for name in images}
+    service = None
+    if images:
+        try:
+            service = media_service()
+        except (R2ConfigurationError, BotoCoreError, ValueError) as exc:
+            raise LoadRefused(f"storage: cannot be set up ({type(exc).__name__})") from exc
+        _check_gallery_room(service, tenant_id, brand_id, [style.assets[name] for name in images])
+    # the render control sees the style's images as production will draw them
+    drawn_folder = replace(style, assets={**style.assets, **stored})
     version = brand_style.NewStyleVersion(
         origin="ported",
         schema_version="ported_v0",
         doc=style.doc,
         brand=replace(brand, image_ids=set(images)),
-        render=_draw(style, tenant_id=tenant_id, client=render_client, out=out),
+        render=_draw(drawn_folder, tenant_id=tenant_id, client=render_client, out=out),
         pipeline_version=PIPELINE_VERSION,
         load={"source": source, "loaded_by": loaded_by, "source_sha256": style.source_sha256},
     )
@@ -272,8 +377,7 @@ def load_style(
         return LoadResult(sha, images, drawn, warnings)
 
     ids: dict[str, str] = {}
-    if images:
-        service = media_service()
+    if service is not None:
         for name in images:
             asset = style.assets[name]
             try:
@@ -285,6 +389,10 @@ def load_style(
                 )
             except CatalogError as exc:
                 raise LoadRefused(f"{asset.filename}: {exc.args[0]}") from exc
+            except (BotoCoreError, ClientError, OSError) as exc:
+                raise LoadRefused(
+                    f"storage: could not save {asset.filename} ({describe_failure(exc)})"
+                ) from exc
             ids[name] = str(media.id)
     # the render drew this document; only the names of its images change
     doc = rewrite_assets(style.doc, {n: f"asset://{i}" for n, i in ids.items()})
@@ -342,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loaded-by", required=True, help="who is loading it")
     parser.add_argument("--out", type=Path, help="also write the drawn stills here")
     parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
+    parser.add_argument(
+        "--confirm-target", help="with --apply: <db-host>/<db-name>/<bucket>, as printed"
+    )
     args = parser.parse_args(argv)
 
     from qualify_api.catalog.business_media import production_business_media_service  # noqa: PLC0415
@@ -363,6 +474,8 @@ def main(argv: list[str] | None = None) -> int:
             ),
             media_service=production_business_media_service,
             out=args.out,
+            confirm_target=args.confirm_target,
+            announce=lambda line: print(line, flush=True),
         )
     except (LoadRefused, brand_style.StyleRefused, brand_style.StyleAssetGone) as exc:
         print(f"refused: {exc}", file=sys.stderr)

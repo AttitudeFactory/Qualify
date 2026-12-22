@@ -38,11 +38,13 @@ just whatsapp-worker --tenant <uuid>   # WA-08: a pass every 5 s until Ctrl+C (l
 just conversations-tick --tenant <uuid> [--sync]    # QUA-226: one pass of the DM outbox sender (+ Instagram poll) — SENDS FOR REAL unless QUALIFY_CONVERSATIONS_DM_CHANNEL=memory
 just conversations-worker --tenant <uuid> [--sync]  # QUA-226: a pass every 5 s until Ctrl+C
 just conversations-seed --tenant <uuid>             # QUA-226: sample DMs through the in-memory channel (needs QUALIFY_CONVERSATIONS_DM_CHANNEL=memory)
-just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source <label> --loaded-by <name> [--out <dir>] [--apply]  # m-25042546: a brand's existing style; dry run unless --apply; needs the render service (QUALIFY_RENDER_URL)
+just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source <label> --loaded-by <name> [--out <dir>] [--apply --confirm-target <db-host>/<db>/<bucket>]  # m-25042546: dry run unless --apply; needs the render service. --apply is refused for a local DB on the production bucket. Production (one-off container, never `exec` in reflex): ADR 52 §2.9
 QUALIFY_META_READS=fixture <run the app>            # m-24852203: Interacciones' Meta READS (media list, media, comments) from dev/meta-fixtures/inbox.json, no token; refused where QUALIFY_DEPLOY_ENV=production; replies stay real
 just inbox-fixture-export --tenant <uuid> --connection <uuid> --out <path>  # m-24852203: LOCAL fixture from a connection's own rows (real data, never commit) for QUALIFY_META_READS_FIXTURE=<path>
 just inbox-thumbs-backfill --tenant <uuid> --connection <uuid>  # m-24852202: optional; keeps in R2 the pictures of publications monitored before 0089 (real Meta reads)
 ```
+
+`brand-style-load` in production (there is no `just` in the image): from `/opt/qualify/current`, `docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml run --rm --no-deps -T -v <folder>:/load:ro api python -m qualify_api.creative.brand_style_load --tenant <uuid> --brand <uuid> --folder /load --source "<label>" --loaded-by "<name>"` (dry run; add `--apply --confirm-target postgres/qualify/<bucket>` to write).
 
 The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`) publishes due, approved `calendar_events` through `PublishService`. **Locally always pass `--tenant`:** `--all-tenants` is the production discovery, and this dev database holds dozens of test tenants it would act on. Decision, guarantees and UML: `docs/automatizacion-calendario-qua111.md`.
 

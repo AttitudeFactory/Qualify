@@ -307,7 +307,7 @@ historia de Alembic. El mismo comando sirve para el camino de «estilos cargados
 equipo» si la Fase 3 se aparca.
 
 *(Cómo se corre, m-25042546)* `just brand-style-load --tenant <uuid> --brand <uuid> --folder
-<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply]`. En vez de
+<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply --confirm-target <host-bd>/<bd>/<bucket>]`. En vez de
 `--file` recibe una carpeta que nunca entra al repositorio: `style.json` (las imágenes como
 `asset://<nombre>`), `content.json` (`{receta: datos}` con los que se hace el control de render) y
 `assets/<nombre>.png|jpg|webp`. Sin `--apply` es un ensayo: valida, dibuja cada receta en el
@@ -315,6 +315,26 @@ servicio de render y no escribe nada. Las imágenes del estilo se guardan como f
 de la marca (una con transparencia se rechaza, porque ahí quedaría en JPEG); las fuentes son solo
 las de la lista cerrada. El contraste que no llega queda como aviso, solo para `origin = ported`
 (decisión del fundador, 2026-12-21).
+
+**En producción.** No hay `just` en la imagen y no se usa `exec` en `reflex` (tope de 768 MB): es un
+contenedor de un solo uso de la imagen de la app (servicio `api`, con la red y las variables del
+compose), con la carpeta montada en solo lectura. El servicio `render` debe estar arriba.
+
+```bash
+cd /opt/qualify/current
+docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env \
+  -f deploy/docker-compose.prod.yml run --rm --no-deps -T \
+  -v <carpeta-en-el-servidor>:/load:ro api \
+  python -m qualify_api.creative.brand_style_load --tenant <uuid> --brand <uuid> \
+  --folder /load --source "<de dónde viene>" --loaded-by "<quién>"
+```
+
+Eso es el ensayo. Muestra la base de datos, el bucket, el entorno, el negocio, la marca y el hash
+del documento. Para escribir se agrega `--apply --confirm-target postgres/qualify/<bucket>`, con el
+mismo valor que mostró el ensayo. La carpeta debe poder leerla el usuario del contenedor (uid
+10001); para `--out` hace falta otro montaje en el que ese usuario pueda escribir
+(`-v <salida>:/out`, `--out /out`). `--apply` se rechaza con una base de datos local y el bucket de
+producción.
 
 ### 2.10 El modelo de las propuestas, la guardia de precio y la tabla de precios
 

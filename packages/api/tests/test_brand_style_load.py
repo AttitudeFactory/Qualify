@@ -93,6 +93,14 @@ def _no_media_service() -> None:
     raise AssertionError("a dry run must not build the media service")
 
 
+@pytest.fixture(autouse=True)
+def storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Invented storage settings: the loader reads them, the bucket itself is always a fake."""
+    monkeypatch.delenv("QUALIFY_OBJECT_STORE_DIR", raising=False)
+    for name in ("ENDPOINT_URL", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "BUCKET"):
+        monkeypatch.setenv(f"QUALIFY_R2_{name}", "invented")
+
+
 def _dry_run(folder: Path, render: FakeRender) -> brand_style_load.LoadResult:
     return brand_style_load.load_style(
         tenant_id=uuid4(),
@@ -103,6 +111,7 @@ def _dry_run(folder: Path, render: FakeRender) -> brand_style_load.LoadResult:
         apply=False,
         render_client=render,
         media_service=_no_media_service,
+        announce=lambda _: None,
     )
 
 
@@ -111,7 +120,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     def forbidden(*_: object, **__: object) -> None:
         raise AssertionError("a dry run writes nothing")
 
-    monkeypatch.setattr(brand_style_load, "_brand_facts", lambda *_: CONTEXT)
+    monkeypatch.setattr(brand_style_load, "_brand_facts", lambda *_: ("Negocio", CONTEXT))
     monkeypatch.setattr(brand_style, "save_version", forbidden)
     monkeypatch.setattr(brand_style, "activate", forbidden)
 
@@ -190,3 +199,86 @@ def test_only_a_ported_origin_is_exempt_from_contrast() -> None:
             brand_style.check_version(
                 brand_style.NewStyleVersion(**{**version.__dict__, "origin": origin})
             )
+
+
+def test_the_render_draws_the_image_the_gallery_would_store(
+    tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(brand_style_load, "_check_gallery_room", lambda *_: None)
+    render = FakeRender()
+    original = png()
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": original})
+    brand_style_load.load_style(
+        tenant_id=uuid4(),
+        brand_id=uuid4(),
+        folder=folder,
+        source="s",
+        loaded_by="p",
+        apply=False,
+        render_client=render,
+        media_service=object,
+        announce=lambda _: None,
+    )
+    drawn = [Image.open(io.BytesIO(data)) for data in render.uploads]
+    assert any(i.format == "JPEG" and i.width == 1080 for i in drawn)
+    assert original not in render.uploads
+
+
+@pytest.mark.parametrize(
+    ("apply", "confirm", "message"),
+    [
+        (True, None, "needs --confirm-target"),
+        (True, "other/db/bucket", "needs --confirm-target"),
+        (True, "localhost/db_test/qualify-artifacts", "production bucket"),
+    ],
+)
+def test_apply_needs_the_right_target(
+    tmp_path: Path,
+    offline: None,
+    monkeypatch: pytest.MonkeyPatch,
+    apply: bool,
+    confirm: str | None,
+    message: str,
+) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", "postgresql+psycopg://u:secreto@localhost:5432/db_test")
+    monkeypatch.setenv("QUALIFY_R2_BUCKET", "qualify-artifacts")
+    render, lines = FakeRender(), []
+    with pytest.raises(brand_style_load.LoadRefused, match=message):
+        brand_style_load.load_style(
+            tenant_id=uuid4(),
+            brand_id=uuid4(),
+            folder=make_folder(tmp_path, sample_doc()),
+            source="s",
+            loaded_by="p",
+            apply=apply,
+            confirm_target=confirm,
+            render_client=render,
+            media_service=_no_media_service,
+            announce=lines.append,
+        )
+    shown = "\n".join(lines)
+    assert "localhost:5432/db_test" in shown and "qualify-artifacts" in shown
+    assert "style.json sha256: " in shown and "secreto" not in shown
+    assert render.jobs == []
+
+
+@pytest.mark.parametrize(
+    ("host", "env", "local"),
+    [
+        ("localhost", "production", True),
+        ("127.0.0.1", "", True),
+        ("postgres", "", True),
+        ("postgres", "production", False),
+    ],
+)
+def test_what_counts_as_a_local_database(host: str, env: str, local: bool) -> None:
+    target = brand_style_load.Target(host, 5432, "qualify", "b", env)
+    assert target.local_database is local
+
+
+def test_missing_storage_settings_fail_the_dry_run_in_one_sentence(
+    tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("QUALIFY_R2_BUCKET")
+    with pytest.raises(brand_style_load.LoadRefused, match="QUALIFY_R2_"):
+        _dry_run(make_folder(tmp_path, sample_doc()), FakeRender())

@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
@@ -16,7 +17,7 @@ from qualify_api.catalog.business_media import BusinessMediaService
 from qualify_api.creative import brand_style, brand_style_load
 from qualify_api.tenancy.models import Brand, Tenant
 
-from .test_brand_style_load import FakeRender, make_folder, png, sample_doc
+from .test_brand_style_load import FakeRender, make_folder, png, sample_doc, storage  # noqa: F401
 
 pytestmark = pytest.mark.db
 
@@ -71,6 +72,8 @@ def _load(
         source="carpeta de prueba",
         loaded_by="pruebas",
         apply=apply,
+        confirm_target=brand_style_load.read_target().confirmation,
+        announce=lambda _: None,
         render_client=render or FakeRender(),
         media_service=lambda: BusinessMediaService(gate=gate, staging_root=Path("/unused")),
     )
@@ -145,3 +148,28 @@ def test_a_render_failure_half_way_writes_nothing(tmp_path: Path) -> None:
     with pytest.raises(brand_style_load.LoadRefused, match="render"):
         _load(brand, folder, gate, render=FakeRender(fail_on=last))
     assert set(_counts(brand).values()) == {0} and gate.keys == []
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_a_full_gallery_is_refused_before_anything_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, apply: bool
+) -> None:
+    brand = _brand(TENANT_A)
+    monkeypatch.setattr(BusinessMediaService, "free_places", lambda self, **_: (3, 0))
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
+    gate = FakeGate()
+    with pytest.raises(brand_style_load.LoadRefused, match="room for 0"):
+        _load(brand, folder, gate, apply=apply)
+    assert set(_counts(brand).values()) == {0} and gate.keys == []
+
+
+def test_a_bucket_failure_is_one_sentence_and_leaves_no_style(tmp_path: Path) -> None:
+    class Unreachable(FakeGate):
+        def put_gallery_media(self, *_: object) -> str:
+            raise EndpointConnectionError(endpoint_url="https://invented.example")
+
+    brand = _brand(TENANT_A)
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
+    with pytest.raises(brand_style_load.LoadRefused, match="^storage: could not save"):
+        _load(brand, folder, Unreachable())
+    assert set(_counts(brand).values()) == {0}

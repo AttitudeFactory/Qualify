@@ -510,28 +510,11 @@ class BusinessMediaService:
             live, waiting = _counts(session, brand_id)
             if live + waiting >= MAX_BUSINESS_MEDIA:
                 raise CatalogError(GALLERY_FULL_TEXT)
-        try:
-            with PHOTO_PROCESSING_LOCK:
-                image = load_normalized(
-                    data,
-                    max_pixels=MAX_JPEG_PIXELS,
-                    max_non_jpeg_pixels=MAX_OTHER_PHOTO_PIXELS,
-                    max_aspect_ratio=8,
-                    decode_width=1080,
-                )
-                try:
-                    payload = export_for_instagram(image)
-                finally:
-                    image.close()
-            from PIL import Image  # noqa: PLC0415
+        payload = normalize_gallery_photo(data)
+        from PIL import Image  # noqa: PLC0415
 
-            with Image.open(io.BytesIO(payload)) as exported:
-                width, height = exported.size
-        except PhotoDimensionsExceeded as exc:
-            raise CatalogError(PHOTO_DIMENSIONS_TEXT) from exc
-        except Exception as exc:
-            logger.warning("gallery photo normalize failed: %s", type(exc).__name__)
-            raise CatalogError(PHOTO_UNREADABLE_TEXT) from exc
+        with Image.open(io.BytesIO(payload)) as exported:
+            width, height = exported.size
 
         media_id = uuid4()
         key = self._gate.put_gallery_media(
@@ -801,6 +784,29 @@ def production_business_media_service() -> BusinessMediaService:
     return BusinessMediaService(
         gate=ObjectGate(R2ObjectStore(R2Settings.from_env())), staging_root=media_root()
     )
+
+
+def normalize_gallery_photo(data: bytes) -> bytes:
+    """The JPEG the Galería stores for a photo (upright, sRGB, 1080 px wide). `CatalogError`
+    for one it cannot read or that is too big."""
+    try:
+        with PHOTO_PROCESSING_LOCK:
+            image = load_normalized(
+                data,
+                max_pixels=MAX_JPEG_PIXELS,
+                max_non_jpeg_pixels=MAX_OTHER_PHOTO_PIXELS,
+                max_aspect_ratio=8,
+                decode_width=1080,
+            )
+            try:
+                return export_for_instagram(image)
+            finally:
+                image.close()
+    except PhotoDimensionsExceeded as exc:
+        raise CatalogError(PHOTO_DIMENSIONS_TEXT) from exc
+    except Exception as exc:
+        logger.warning("gallery photo normalize failed: %s", type(exc).__name__)
+        raise CatalogError(PHOTO_UNREADABLE_TEXT) from exc
 
 
 # -- helpers shared with media_worker ------------------------------------------------------
