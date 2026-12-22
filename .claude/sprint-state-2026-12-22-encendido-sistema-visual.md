@@ -68,6 +68,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 
 ## Preguntas para el fundador
 
+- **m-25389191 (P1, el proxy de entrada registra el código de sesión de cada pestaña):** leído en `deploy/edge/Caddyfile`, no comprobado en el servidor. El cambio se puede preparar en un PR; aplicarlo (`just edge-install`) necesita su sí porque toca el servidor y también atiende a Pedidos.
 - ~~m-25384399, sesión perdida~~ **Respondida el 2026-12-22 a las 17:20: «El completo»** (opción B). Diseño en `eval-out/specs/m-25384399-diseno.md`, prototipo en `spike/m-25384399-atras`. En cola: primero las correcciones de la parte 3 del selector, después esta; revisión de seguridad aparte antes del PR.
 - **Historias de Bianki:** su estilo actual pone texto por debajo de 1536 px, donde Instagram suele tapar con sus botones (visto por UX en el código, no en un teléfono). Es como publica hoy, por eso se cargó igual. ¿Se deja así o se ajusta en una versión nueva? Recomendado: mirarlo en un teléfono durante la prueba final y decidir ahí; no frena el encendido.
 - **Avisar a Bianki antes de encender: respondida el 2026-12-22, «No hace falta».** No se prepara mensaje ni se espera su respuesta para encender.
