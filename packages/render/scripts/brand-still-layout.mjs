@@ -146,6 +146,51 @@ for (const variant of layouts) {
   }
 }
 
+// every set of slots a real piece may lack: the title, the product, the photo and the range of the
+// hours are always there; the business may have no price, seal datum or logo, and a text that broke
+// a rule is left out. The price is a circle, the tallest one, and the name has thirty characters
+const ALWAYS = ['product', 'product.title', 'idea.title', 'idea.photo', 'story.title', 'story.photo', 'hours.title', 'hours.range'];
+const subsets = (list) => list.reduce((all, x) => [...all, ...all.map((s) => [...s, x])], [[]]);
+const without = (paths) => {
+  const data = clone({...content, product: {...content.product, title: 'Helecho de Boston en su maceta'}});
+  for (const dotted of paths) {
+    const keys = dotted.split('.');
+    delete keys.slice(0, -1).reduce((node, key) => node?.[key] ?? {}, data)[keys.at(-1)];
+  }
+  return data;
+};
+/** What the render gate of a proposal (`render_gate.py`) would refuse in a drawn piece. */
+const refused = ({layout, ...report}, variant, priced) => [
+  priced && !report.price_drawn && 'no price',
+  report.smallest_text_scale < library.min_text_scale && `shrank to ${report.smallest_text_scale}`,
+  layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
+  !titled(layout) && 'a small title',
+  !apart(layout) && [layout.overlaps, layout.ornaments],
+  ...layout.texts.map((t) => [
+    t.on_logo > limits.text_on_logo && 'on the logo',
+    t.on_product > (t.item === 'stamp' ? limits.stamp_on_product : limits.text_on_product) && 'on the product',
+    t.item !== 'stamp' && t.crossed > limits.crossed_text && 'crossed',
+    t.cut > 0 && 'cut',
+    variant.format === '9:16' && (t.box[1] < top || t.box[1] + t.box[3] > bottom) && 'out of the safe zone',
+  ].filter(Boolean).map((why) => `${t.item}: ${why} ${t.box}`)).flat(),
+].filter(Boolean);
+for (const variant of layouts) {
+  const slots = [...new Set([...JSON.stringify(variant.recipe).matchAll(/"slot":"([^"]+)"/g)].map((m) => m[1]))];
+  const said = slots.filter((s) => !ALWAYS.includes(s) && s !== 'product.price_ref' && !/^brand\.|ticker$/.test(s));
+  const around = slots.filter((s) => /^brand\.|ticker$/.test(s));
+  // the logo and the ribbon change nothing else: without them, only the fullest and the barest piece
+  const cases = [...subsets(said), ...around.flatMap((s) => [[s], [...said, s]])];
+  // a second price is only drawn next to the first one
+  if (isProduct(variant)) cases.push(...cases.filter((c) => !c.includes('product.price')).map((c) => [...c, 'product.price_ref']));
+  for (const missing of cases) {
+    if (!mine()) continue;
+    const system = withRecipe(variant.piece, variant.recipe, (s) => (s.components.price.variant = 'circle'));
+    const {report} = await draw(system, variant.piece, without(missing));
+    const why = refused(report, variant, isProduct(variant) && !missing.includes('product.price'));
+    expect(why.length === 0, `${variant.id}: ${missing.length ? `without ${missing.join(', ')}` : 'with a round price'}`, why);
+  }
+}
+
 // a photo takes the room of a missing price or text, a short price stands out over a long
 // one, and a long name takes more lines before it shrinks
 const areaOf = ([, , w, h]) => w * h;

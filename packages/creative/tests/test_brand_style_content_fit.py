@@ -237,3 +237,40 @@ def test_the_title_and_what_is_under_it_are_measured_together() -> None:
 def test_a_word_wider_than_its_box_is_refused_whatever_the_lines() -> None:
     problems = content_problems(_v3("Unbounded", 900), "product_hero", _names("A" * 40))
     assert problems and "product.title has 40 characters" in problems[0]
+
+
+def _sets(items: list[str]) -> list[set[str]]:
+    return [{x for i, x in enumerate(items) if n >> i & 1} for n in range(2 ** len(items))]
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [v for v in (*load_library(3).variants, *load_library(3).companions) if "product" in v.piece],
+    ids=lambda v: v.id,
+)
+def test_an_everyday_product_fits_whatever_it_lacks(layout) -> None:
+    """Every set of slots a real piece may lack, each with the boxes it moves (m-25382506)."""
+    document = _v3("Poppins", 800) | {"recipes": {layout.piece: layout.recipe}}
+    full = _content("45.000", "US$ 11,50", big="300", small="ml")["product"]
+    full |= {"title": NAMES[0], "kicker": "Bien fría", "description": "Con crema de la casa"}
+    for lacks in _sets(["kicker", "description", "price", "price_ref", "stamp"]):
+        product = {k: v for k, v in full.items() if k not in lacks}
+        assert content_problems(document, layout.piece, {"product": product}) == [], lacks
+
+
+def test_a_seal_out_of_the_safe_zone_of_a_story_is_known_before_drawing() -> None:
+    """With only a title and a seal, both stories drew it under the reply bar of Instagram."""
+    content = {"product": {"title": NAMES[0], "stamp": {"big": "300", "small": "ml"}}}
+    for layout in load_library(3).companions:
+        if layout.piece != "product_story":
+            continue
+        recipe = json.loads(json.dumps(layout.recipe))
+        document = _v3("Poppins", 800) | {"recipes": {"product_story": recipe}}
+        assert content_problems(document, "product_story", content) == []
+        (seal,) = (b for b in recipe["blocks"] if b["type"] == "stamp")
+        seal["alone_box"] = [0.05, 0.79, 0.19, 0.107]
+        assert content_problems(document, "product_story", content) == [
+            "product_story: product.stamp leaves the safe zone of a story"
+        ]
+        priced = {"product": content["product"] | {"price": {"amount": "45.000"}}}
+        assert content_problems(document, "product_story", priced) == []

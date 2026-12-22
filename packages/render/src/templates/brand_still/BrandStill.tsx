@@ -676,7 +676,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     }
     ctx.emit({kind: 'price', drawn: true, amount: price.amount});
     return (
-      <div style={row}>
+      <div data-circle="" style={row}>
         <div style={{flex: 'none', width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
           <span style={{fontSize: amountSize, letterSpacing: least ? '-.04em' : undefined}}>
             {price.symbol ? <small style={{fontSize: `${symbolEm(amountSize)}em`}}>{price.symbol}</small> : null}
@@ -774,6 +774,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
   const unspace = useRef<(() => void) | null>(null);
   const [titleShare, setTitleShare] = useState(1);
   const [grown, setGrown] = useState(block.items?.some((it) => it.grow_to) ? 1 : 0);
+  const [round, setRound] = useState(true);
   const [scale, setScale] = useState(1);
   const [handle] = useState(() => delayRender('brand_still text stack fit'));
   const align = block.align ?? 'left';
@@ -788,6 +789,12 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
         setGrown(Math.max(0, grown - GROW_STEP));
         return;
       }
+      if (round && leastTitle(ctx) && el.scrollHeight > boxPx.h && el.querySelector('[data-circle]')) {
+        // a circle is twice as tall as a banner: it gives way before a name shrinks
+        setRound(false);
+        setGrown(block.items?.some((it) => it.grow_to) ? 1 : 0);
+        return;
+      }
       if (el.scrollHeight * TITLE_FIRST > boxPx.h && titleShare > leastShare && el.querySelector('[data-line]')) {
         setTitleShare(titleShare * TITLE_STEP);
         return;
@@ -799,7 +806,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       return;
     }
     continueRender(handle);
-  }, [scale, titleShare, grown, boxPx.h, handle, ctx.emit]);
+  }, [scale, titleShare, grown, round, boxPx.h, handle, ctx.emit]);
   const maxW = boxPx.w;
   const nodes = (block.items ?? []).map((it, i) => {
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
@@ -845,7 +852,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const refPath = it.slot && /(^|\.)price$/.test(it.slot) ? it.slot.replace(/price$/, 'price_ref') : null;
       const second = refPath ? get(ctx.content, refPath) : undefined;
       if (typeof second === 'string' && second.trim() !== '') pr.secondary = second.trim();
-      node = <PriceItem ctx={ctx} price={pr} size={size} base={asked} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} round={!it.grow_to || boxPx.h >= CIRCLE_ROOM} />;
+      node = <PriceItem ctx={ctx} price={pr} size={size} base={asked} maxW={maxW} shape={it.shape} align={align} refBelow={it.ref_below} round={round} />;
     } else if (it.type === 'flag') {
       const pieces = piecesOf(str(raw));
       const sh = it.shape ?? 'double';
@@ -1438,9 +1445,6 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
 // ------------------------------------------------------------------ the still
 /** Blocks that draw media, and the slot they read when the recipe names none. */
 const MEDIA_SLOT: Record<string, string> = {photo: 'photo', logo: 'brand.logo', product: 'product', info_list: 'payments'};
-
-/** The least height, px, of a box with only a price that leaves a circle room for a readable amount. */
-const CIRCLE_ROOM = 170;
 
 /** Letters of a price and its second one that share a line in every typeface. */
 const ONE_LINE_PRICES = 22;

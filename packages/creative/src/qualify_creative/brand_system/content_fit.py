@@ -356,6 +356,18 @@ def _placed(
     return [{**b, "box": b[key]} if b.get(key) else b for b in blocks]
 
 
+def _in_safe_zone(block: Mapping[str, Any]) -> bool:
+    """Whether Instagram leaves this block of a story in sight, its turn included."""
+    layout = load_library(LIBRARY_VERSION).layout
+    top, bottom = layout.story_safe_y if layout else (0, _HEIGHT["9:16"])
+    turn = math.radians(abs(block.get("rotate_deg") or 0))
+    _, y, w, h = block["box"]
+    tall = h * _HEIGHT["9:16"]
+    turned = tall * math.cos(turn) + w * _CANVAS * math.sin(turn)
+    middle = y * _HEIGHT["9:16"] + tall / 2
+    return top <= middle - turned / 2 and middle + turned / 2 <= bottom
+
+
 def content_problems(
     document: Mapping[str, Any], recipe: str, content: Mapping[str, Any]
 ) -> list[str]:
@@ -379,6 +391,8 @@ def content_problems(
             if document["components"]["stamp"]["variant"] == "none":
                 continue
             slot = block.get("slot") or _STAMP_SLOT
+            if fmt == "9:16" and _at(content, slot) and not _in_safe_zone(block):
+                problems.append(f"{recipe}: {slot} leaves the safe zone of a story")
             for part, most in zip(("big", "small"), block["max_chars"], strict=True):
                 check(f"{slot}.{part}", _at(content, f"{slot}.{part}"), most)
         for item in block.get("items") or []:
