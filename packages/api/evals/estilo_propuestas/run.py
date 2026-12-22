@@ -3,9 +3,11 @@ call, checks and drawing as `creative-worker`, over invented businesses, with me
 the database and a folder instead of R2.
 
 It SPENDS MONEY (Claude Opus 5.5, ~US$0.24 a round). Without `--i-have-spend-authorization` it
-only quotes. `TOTAL_CAP_USD` is a hard cap on everything ever spent with the same `--out`: a round
-starts only if its own guard (US$0.50) still fits. The verdict rule and the dev/test split are in
-`README.md`, written before any run.
+only quotes. `TOTAL_CAP_USD` is a hard cap on EVERY run together, whatever its `--out`:
+`gasto.jsonl`, next to this file, keeps what each call may cost before it is sent and what it
+cost after (the `Purse` of `capa_estilo`), so an interrupted call counts for its whole quote. A
+round starts only if its own guard (US$0.50) still fits. The verdict rule and the dev/test split
+are in `README.md`, written before any run.
 
     just eval-estilo-propuestas
     just eval-estilo-propuestas --split dev --images <dir> --out <dir> --i-have-spend-authorization
@@ -15,13 +17,16 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
 import io
 import json
+import sys
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -37,7 +42,23 @@ from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
 
 HERE = Path(__file__).parent
+
+
+def _capa_estilo() -> ModuleType:
+    """The other eval of the epic, where `Purse` lives."""
+    name = "eval_capa_estilo_purse"
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / "capa_estilo" / "run.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # its dataclasses look themselves up
+    spec.loader.exec_module(module)
+    return module
+
+
+Purse = _capa_estilo().Purse
+#: Every run together, ever.
 TOTAL_CAP_USD = Decimal("2.00")
+SPENT = HERE / "gasto.jsonl"
 EXPECTED_USD = Decimal("0.24")
 TENANT = UUID("a0000000-0000-4000-8000-0000250425e0")
 TRAITS = 5
@@ -63,25 +84,45 @@ class Folder:
         self._path(key).write_bytes(fileobj.read())
 
 
-class Spend:
-    """Everything booked with this `--out`, on disk before anything else happens."""
+class PurseLedger:
+    """The executor's ledger over the purse."""
 
-    def __init__(self, out: Path) -> None:
-        self.path = out / "gasto.json"
-        self.rows: dict[str, str] = (
-            json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
-        )
-
-    @property
-    def total(self) -> Decimal:
-        return sum((Decimal(v) for v in self.rows.values()), Decimal(0))
+    def __init__(self, purse: Any, case: str) -> None:
+        self.purse, self.case = purse, case
+        self.checked: set[int] = set()
 
     def record(self, one: br.StyleRound, *, cost_usd: Decimal, **_: Any) -> bool:
-        if str(one.id) in self.rows:
-            return False
-        self.rows[str(one.id)] = str(cost_usd)
-        self.path.write_text(json.dumps(self.rows, indent=1), "utf-8")
+        self.purse.write(str(one.id), cost_usd, f"ronda {self.case}")
         return True
+
+    def hold_check(self, one: br.StyleRound, n: int, **_: Any) -> bool:
+        if n in self.checked:
+            return False
+        self.checked.add(n)
+        self.purse.write(f"{one.id}:{n}", ai.CHECK_CAP_USD, f"revision {self.case} {n}")
+        return True
+
+    def settle_check(self, one: br.StyleRound, n: int, check: dict[str, Any]) -> None:
+        cost = Decimal(check["cost_usd"])
+        self.purse.write(f"{one.id}:{n}", cost, f"revision {self.case} {n}")
+
+
+class PurseRounds(br.MemoryRoundRepository):
+    """Holds the quote of a round before its call: whatever stops the run, it stays counted."""
+
+    def __init__(self, purse: Any, case: str) -> None:
+        super().__init__()
+        self.purse, self.case = purse, case
+
+    def start_request(
+        self, tenant_id: UUID, round_id: UUID, *, at: datetime, quoted_usd: Decimal
+    ) -> bool:
+        self.purse.write(str(round_id), quoted_usd, f"ronda {self.case}")
+        return super().start_request(tenant_id, round_id, at=at, quoted_usd=quoted_usd)
+
+    def clear_request(self, tenant_id: UUID, round_id: UUID) -> None:
+        self.purse.write(str(round_id), Decimal(0), f"ronda {self.case}")
+        super().clear_request(tenant_id, round_id)
 
 
 def load_cases(split: str, only: list[str] | None = None) -> list[dict[str, Any]]:
@@ -151,11 +192,18 @@ def least_distinct(docs: list[dict[str, Any]]) -> int:
 
 
 def run_case(
-    case: dict[str, Any], images: Path, out: Path, spend: Spend, *, draw: Any, client: Any
+    case: dict[str, Any],
+    images: Path,
+    out: Path,
+    purse: Any,
+    *,
+    draw: Any,
+    client: Any,
+    checker: Any,
 ) -> dict[str, Any]:
     """One round, as the worker runs it. Never raises: an error is a row."""
     found, keys = material(case, case_images(images, case))
-    repo, docs = br.MemoryRoundRepository(), {}
+    repo, docs = PurseRounds(purse, case["id"]), {}
 
     def save(*, version: brand_style.NewStyleVersion, **_: Any) -> UUID:
         version_id = uuid5(TENANT, brand_style.check_version(version))
@@ -168,14 +216,18 @@ def run_case(
     executor = ai.BrandStyleRoundExecutor(
         repo=repo,
         objects=Folder(out / case["id"], keys),
-        ledger=spend,
+        ledger=PurseLedger(purse, case["id"]),
         budget=lambda _t, _b: None,
         claude_client=client,
+        check_client=checker,
         draw=draw,
         save_version=save,
         enabled=lambda _t: True,
     )
-    one = service.request_more(TENANT, uuid4(), request_key=case["id"], user_id=None)
+    confirmed = [UUID(photo.media_id) for photo in found.photos]
+    one = service.request_more(
+        TENANT, uuid4(), request_key=case["id"], user_id=None, photo_ids=confirmed
+    )
     job = JobContext(
         job_id=uuid4(),
         tenant_id=TENANT,
@@ -225,7 +277,7 @@ def run_case(
     return row
 
 
-def report(rows: list[dict[str, Any]], cases: int, spend: Spend) -> dict[str, Any]:
+def report(rows: list[dict[str, Any]], cases: int, purse: Any) -> dict[str, Any]:
     """What code can count. The people's columns decide the rest (README)."""
     asked = br.REQUESTED_N * len(rows)
     valid = sum(len(r["accepted"]) for r in rows)
@@ -241,7 +293,7 @@ def report(rows: list[dict[str, Any]], cases: int, spend: Spend) -> dict[str, An
         "cost_usd_max": str(max(costs, default=Decimal(0))),
         "cost_usd_mean": str(round(sum(costs, Decimal(0)) / len(costs), 4)) if costs else None,
         "call_seconds": [r.get("call_seconds") for r in rows],
-        "spent_with_this_out_usd": str(spend.total),
+        "every_run_usd": str(purse.spent),
     }
 
 
@@ -249,7 +301,7 @@ def write_review(rows: list[dict[str, Any]], path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(
-            "caso,n,etiquetas,cinta,imagenes,invento,precio_mal,publicable,nota".split(",")
+            "caso,n,nombre,etiquetas,cinta,imagenes,invento,precio_mal,publicable,nota".split(",")
         )
         for row in rows:
             for style in row["accepted"]:
@@ -257,16 +309,25 @@ def write_review(rows: list[dict[str, Any]], path: Path) -> None:
                 pieces = [f"{row['case']}/{style['n']}-{piece}.jpg" for piece in SAMPLE_PIECES]
                 tags = " · ".join((tone.get("tags") or {}).values())
                 ribbon = " · ".join(tone.get("ticker") or [])
-                line = [row["case"], style["n"], tags, ribbon, " ".join(pieces)]
+                line = [
+                    row["case"],
+                    style["n"],
+                    style["doc"]["name"],
+                    tags,
+                    ribbon,
+                    " ".join(pieces),
+                ]
                 writer.writerow([*line, "", "", "", ""])
 
 
-def main(argv: list[str] | None = None, *, draw: Any = None, client: Any = None) -> int:
+def main(
+    argv: list[str] | None = None, *, draw: Any = None, client: Any = None, checker: Any = None
+) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--only", nargs="*", help="beginnings of case ids")
     parser.add_argument("--images", type=Path, help="<case>/logo.png and <case>/<n>.jpg")
-    parser.add_argument("--out", type=Path, help="outside the repo; the cap is counted here")
+    parser.add_argument("--out", type=Path, help="outside the repo")
     parser.add_argument("--max-usd", type=Decimal, default=TOTAL_CAP_USD)
     parser.add_argument("--render-url", default="http://localhost:3200")
     parser.add_argument("--i-have-spend-authorization", action="store_true")
@@ -274,10 +335,11 @@ def main(argv: list[str] | None = None, *, draw: Any = None, client: Any = None)
     if args.max_usd > TOTAL_CAP_USD:
         parser.error(f"--max-usd cannot pass US${TOTAL_CAP_USD}")
     cases, cap = load_cases(args.split, args.only), br.round_cap_usd()
+    purse = Purse(SPENT, args.max_usd)
     print(
         f"{len(cases)} rounds ({args.split}), {PROPOSALS_PROMPT_VERSION}: "
         f"~US${EXPECTED_USD * len(cases)} [H], worst US${cap * len(cases)}, "
-        f"total cap US${args.max_usd}"
+        f"US${purse.left} left of US${args.max_usd} for every run together"
     )
     if not args.i_have_spend_authorization:
         return 0
@@ -294,7 +356,22 @@ def main(argv: list[str] | None = None, *, draw: Any = None, client: Any = None)
         httpx.get(f"{args.render_url}/health", timeout=10).raise_for_status()  # before paying
         draw = ai.render_drawer(args.render_url)
     args.out.mkdir(parents=True, exist_ok=True)
-    spend, results = Spend(args.out), args.out / f"results-{args.split}.jsonl"
+    with purse.alone():
+        _run(args, cases, cap, purse, draw=draw, client=client, checker=checker)
+    return 0
+
+
+def _run(
+    args: argparse.Namespace,
+    cases: list[dict[str, Any]],
+    cap: Decimal,
+    purse: Any,
+    *,
+    draw: Any,
+    client: Any,
+    checker: Any,
+) -> None:
+    results = args.out / f"results-{args.split}.jsonl"
     rows = (
         [json.loads(line) for line in results.read_text("utf-8").splitlines()]
         if results.exists()
@@ -306,11 +383,17 @@ def main(argv: list[str] | None = None, *, draw: Any = None, client: Any = None)
         for case in cases:
             if case["id"] in paid:
                 continue  # a round is asked for once per prompt version
-            if spend.total + cap > args.max_usd:
-                print(f"stopped: US${spend.total} spent, a round may cost US${cap}")
+            if cap > purse.left:
+                print(f"stopped: US${purse.spent} spent, a round may cost US${cap}")
                 break
             row = run_case(
-                case, args.images, args.out, spend, draw=draw, client=client or ai._claude
+                case,
+                args.images,
+                args.out,
+                purse,
+                draw=draw,
+                client=client or ai._claude,
+                checker=checker or ai._check_claude,
             )
             rows.append(row)
             with results.open("a", encoding="utf-8") as handle:
@@ -319,11 +402,10 @@ def main(argv: list[str] | None = None, *, draw: Any = None, client: Any = None)
     finally:
         claude_tools.configure_consumption_sink(None)
         rows = [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
-        summary = report(rows, len(cases), spend)
+        summary = report(rows, len(cases), purse)
         (args.out / f"report-{args.split}.json").write_text(json.dumps(summary, indent=1), "utf-8")
         write_review(rows, args.out / f"revision-{args.split}.csv")
         print(json.dumps(summary, indent=1))
-    return 0
 
 
 if __name__ == "__main__":

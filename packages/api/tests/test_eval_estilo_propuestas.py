@@ -1,5 +1,6 @@
 """The eval of the brand style rounds without spending (m-25042555): it only quotes unless told,
-its cap is hard and counted across runs, a round is paid once, and its cases are usable."""
+its cap is hard and counted across every run, whatever its folder, a round is paid once, and its
+cases are usable."""
 
 from __future__ import annotations
 
@@ -37,17 +38,21 @@ def _images(run: ModuleType, root: Path) -> Path:
     return root
 
 
-def _paid(run: ModuleType, tmp_path: Path, claude: Any, *more: str) -> dict[str, Any]:
-    images, out = _images(run, tmp_path / "images"), tmp_path / "out"
+def _paid(
+    run: ModuleType, tmp_path: Path, claude: Any, *more: str, folder: str = "out"
+) -> dict[str, Any]:
+    images, out = _images(run, tmp_path / "images"), tmp_path / folder
     args = ["--images", str(images), "--out", str(out), "--i-have-spend-authorization", *more]
-    assert run.main(args, draw=offline.Render(), client=lambda _key: claude) == 0
+    clients = {"client": lambda _key: claude, "checker": lambda _key: offline.Checker()}
+    assert run.main(args, draw=offline.Render(), **clients) == 0
     split = "test" if "test" in more else "dev"
     return json.loads((out / f"report-{split}.json").read_text("utf-8"))
 
 
 @pytest.fixture(autouse=True)
-def _key(monkeypatch: pytest.MonkeyPatch) -> None:
+def _key(monkeypatch: pytest.MonkeyPatch, run: ModuleType, tmp_path: Path) -> None:
     monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run, "SPENT", tmp_path / "gasto.jsonl")
 
 
 def test_without_authorization_it_only_quotes(
@@ -89,21 +94,57 @@ def test_a_run_goes_through_production_and_leaves_what_a_person_reviews(
     summary = _paid(run, tmp_path, claude)
     assert summary["complete"] and summary["valid"] == "8/8" and summary["rounds"] == 2
     assert summary["least_distinct"] == 0  # the stub proposes the same style four times
-    assert Decimal(summary["spent_with_this_out_usd"]) == Decimal("0.456")
+    assert Decimal(summary["every_run_usd"]) == 2 * offline.CALL_USD + 8 * offline.CHECK_USD
     lines = list(csv.DictReader((tmp_path / "out/revision-dev.csv").open(encoding="utf-8")))
     assert len(lines) == 8 and lines[0]["invento"] == ""
+    assert lines[0]["nombre"] == "Estilo 1"
     for image in lines[0]["imagenes"].split():
         assert (tmp_path / "out" / image).exists()
     _paid(run, tmp_path, claude)
     assert len(claude.calls) == 2  # already paid with this prompt version
 
 
-def test_the_cap_counts_every_run_with_the_same_folder(run: ModuleType, tmp_path: Path) -> None:
+def test_the_cap_counts_every_run_whatever_its_folder(run: ModuleType, tmp_path: Path) -> None:
+    claude = offline.Claude()
+    for n in range(8):
+        summary = _paid(run, tmp_path, claude, folder=f"out-{n}")
+    # a round starts only with US$0.50 left: after the seventh there is less
+    assert len(claude.calls) == 7 and summary["rounds"] == 0 and not summary["complete"]
+    assert Decimal("1.50") < Decimal(summary["every_run_usd"]) <= run.TOTAL_CAP_USD
+
+
+def test_a_lower_cap_also_counts_what_other_runs_spent(run: ModuleType, tmp_path: Path) -> None:
     claude = offline.Claude()
     _paid(run, tmp_path, claude, "--max-usd", "1.10")
-    summary = _paid(run, tmp_path, claude, "--split", "test", "--max-usd", "1.10")
+    summary = _paid(run, tmp_path, claude, "--split", "test", "--max-usd", "1.10", folder="b")
     assert len(claude.calls) == 3 and not summary["complete"]
-    assert Decimal(summary["spent_with_this_out_usd"]) <= Decimal("1.10")
+
+
+def test_a_run_stopped_in_the_middle_of_a_call_counts_its_quote(
+    run: ModuleType, tmp_path: Path
+) -> None:
+    claude = offline.Claude()
+    claude.create = lambda **_k: (_ for _ in ()).throw(KeyboardInterrupt())  # type: ignore
+    with pytest.raises(KeyboardInterrupt):
+        _paid(run, tmp_path, claude)
+    spent = run.Purse(run.SPENT, run.TOTAL_CAP_USD).spent
+    assert Decimal("0.28") < spent <= Decimal("0.50")
+    assert (tmp_path / "out/report-dev.json").exists()
+
+
+def test_a_refused_call_gives_its_quote_back(run: ModuleType, tmp_path: Path) -> None:
+    claude = offline.Claude()
+    claude.answer = offline.ApiError(400)
+    assert Decimal(_paid(run, tmp_path, claude)["every_run_usd"]) == 0
+
+
+def test_two_runs_at_once_are_refused(run: ModuleType, tmp_path: Path) -> None:
+    with run.Purse(run.SPENT, run.TOTAL_CAP_USD).alone(), pytest.raises(SystemExit):
+        _paid(run, tmp_path, offline.Claude())
+
+
+def test_the_real_purse_is_one_file_of_the_repo() -> None:
+    assert (RUN.parent / "gasto.jsonl").exists()
 
 
 def test_an_error_is_a_row_and_the_run_goes_on(run: ModuleType, tmp_path: Path) -> None:
@@ -111,7 +152,7 @@ def test_an_error_is_a_row_and_the_run_goes_on(run: ModuleType, tmp_path: Path) 
     claude.answer = offline.ApiError(None)
     summary = _paid(run, tmp_path, claude)
     assert not summary["complete"] and summary["rounds"] == 2 and len(claude.calls) == 2
-    assert Decimal(summary["spent_with_this_out_usd"]) > Decimal("0.4")  # counted as billed
+    assert Decimal(summary["every_run_usd"]) > Decimal("0.4")  # counted as billed
 
 
 def test_the_sink_of_the_ledger_is_put_back(run: ModuleType, tmp_path: Path) -> None:
