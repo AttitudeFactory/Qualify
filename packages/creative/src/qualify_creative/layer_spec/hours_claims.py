@@ -5,8 +5,9 @@ range, or a vague promise («24 horas», «toda la noche», «hasta tarde»). Ea
 with the days named next to it, checked against the saved opening hours or the owner's brief.
 
 Refusing a good text costs more than missing a claim: a text is read as stating opening
-hours only when it speaks of being open (`_OPENING`) or says nothing but the time
-(`_is_bare`). «Almuerzos desde las 12» or «24 horas de fermentación» state none. A source
+hours only when it speaks of being open (`_OPENING`), says nothing but the time
+(`_is_bare`) or puts a range next to a day. «Almuerzos desde las 12», «24 horas de
+fermentación» or a class's timetable (`_ACTIVITIES`) state none. A source
 (saved hours, brief) is read in full. What a claim cannot prove is not supported. «Hasta
 tarde» is proved by hours that close at `LATE_CLOSING` or later.
 """
@@ -57,6 +58,18 @@ _OPENING = frozenset(
     "atendemos atiende atienden atencion servicio horario horarios esperamos estamos visitanos "
     "pedidos domicilios".split()
 )
+#: a text that names one of these gives its times, not the business's
+_ACTIVITIES = frozenset(
+    "clase clases taller talleres curso cursos show shows entrega entregas evento eventos "
+    "concierto conciertos".split()
+)
+#: opening words that are about being open wherever they stand; the others of `_OPENING`
+#: («estamos», «pedidos») only make a vague promise when they stand next to it
+_OPEN_PLAINLY = frozenset(
+    "abierto abierta abiertos abiertas abrimos abre abren cerramos cierra cierran cerrado "
+    "atendemos atiende atienden atencion horario horarios".split()
+)
+_WEEKDAYS = ["lunes", "martes", "miercoles", "jueves", "viernes"]
 #: the words that may surround a time in a text that says nothing else
 _FILLER = frozenset(
     "desde hasta las la los el de del a al y e en entre solo ya hoy manana ahora esta este "
@@ -304,7 +317,18 @@ def _is_duration(toks: Sequence[str], start: int, end: int) -> bool:
     return after == "de" and following not in ("lunes", "martes", "atencion", "servicio", "domingo")
 
 
-def _vague_facts(toks: Sequence[str]) -> list[tuple[int, TimeFact]]:
+def _about_opening(toks: Sequence[str], phrase: str, start: int, end: int) -> bool:
+    """«Estamos hasta tarde» is about being open; «pedidos que alegran la noche entera» not.
+    «Todo el día» also talks of a product, so it needs a word that only means open."""
+    if _OPEN_PLAINLY & set(toks):
+        return True
+    if phrase.startswith("todo el"):
+        return False
+    return bool(_OPENING & {*toks[max(0, start - 2) : start], *toks[end : end + 2]})
+
+
+def _vague_facts(toks: Sequence[str], *, claim: bool) -> list[tuple[int, TimeFact]]:
+    """`claim`: not a source, so a promise must be about being open."""
     found: list[tuple[int, TimeFact]] = []
     for kind, phrases in _VAGUE.items():
         for phrase in phrases:
@@ -316,6 +340,10 @@ def _vague_facts(toks: Sequence[str]) -> list[tuple[int, TimeFact]]:
                 if phrase.startswith("24 h") and _is_duration(toks, i, i + n):
                     continue
                 found.append((i, TimeFact(kind, phrase)))
+    if claim and found and not _is_bare(toks, frozenset()):
+        found = [
+            (i, f) for i, f in found if _about_opening(toks, f.words, i, i + len(f.words.split()))
+        ]
     return found
 
 
@@ -350,29 +378,51 @@ def time_facts(
     text = _MERIDIEM.sub(lambda m: f" {m[1] or m[2]}m ", _DOTTED_TIME.sub(r"\1:\2", normalised))
     text = _GLUED_MINUTES.sub(":", _DAY_DOT.sub(r"\1 ", text.replace("–", "-").replace("—", "-")))
     out: list[TimeFact] = []
+    activity = bool(_ACTIVITIES & set(_TOKEN.findall(text)))
     for segment in _SEGMENT.split(text):
         toks = _TOKEN.findall(segment)
         if not toks:
             continue
         opening = saved or bool(_OPENING & set(toks))
-        mentions = days_of(toks)
-        day_at = frozenset(i for i, _, _ in mentions)
-        # a claim (not a source) must be about being open
-        if not saved and negated is None and not opening and not _is_bare(toks, day_at):
+        claim = not saved and negated is None
+        if claim and activity:
             continue
-        facts = _clock_facts(toks, opening=opening, day_at=day_at) + _vague_facts(toks)
+        mentions = list(days_of(toks))
+        mentions += [
+            (i, _WEEKDAYS, "entre semana")
+            for i in range(len(toks) - 1)
+            if toks[i] == "entre" and toks[i + 1] == "semana"
+        ]
+        #: every position a day mention covers («lunes a viernes»: three)
+        day_at = frozenset(i + k for i, _, said in mentions for k in range(len(said.split())))
+        # a claim must be about being open; days alone allow only a range
+        only_ranges = claim and not opening and not _is_bare(toks, day_at)
+        if only_ranges and not mentions:
+            continue
+        facts = _clock_facts(toks, opening=opening, day_at=day_at)
+        if only_ranges:
+            facts = [(i, f) for i, f in facts if f.kind == "range"]
+        else:
+            facts += _vague_facts(toks, claim=claim)
         some_day = _of_some_day(toks)
         items: list[tuple[int, list[str] | TimeFact]] = [(i, d) for i, d, _ in mentions]
         items += facts
         items.sort(key=lambda item: item[0])
+        # «9 a 6 de lunes a viernes, sábados 9 a 12»: with the times first, a comma after the
+        # days starts the next group
+        trailing = bool(facts) and all(min(i for i, _ in facts) < i for i, _, _ in mentions)
+        commas = [i for i, t in enumerate(toks) if t == ","] if trailing else []
         runs: list[set[str]] = []
         placed: list[tuple[int, TimeFact, int]] = []
-        previous_was_day = False
+        previous_was_day, last = False, 0
         for position, item in items:
             if isinstance(item, TimeFact):
                 placed.append((position, item, len(runs) - 1))
                 previous_was_day = False
                 continue
+            if previous_was_day and any(last < c < position for c in commas):
+                previous_was_day = False
+            last = position
             if not previous_was_day:
                 runs.append(set())
             runs[-1].update(item)

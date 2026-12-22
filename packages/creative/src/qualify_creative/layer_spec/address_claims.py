@@ -65,6 +65,10 @@ _CROSSING = frozenset("calle carrera avenida diagonal transversal".split())
 _FLOOR_WORDS = {"primer": "1", "segundo": "2", "tercer": "3", "cuarto": "4"}
 _ORDINAL_FLOOR = re.compile(r"\b(\d)(?:ro|do|to|er) piso\b")
 _WORD_FLOOR = re.compile(r"\b(primer|segundo|tercer|cuarto) piso\b")
+#: «5ta avenida» is «avenida 5», unless a number follows («7ma avenida 12»)
+_ORDINAL_STREET = re.compile(
+    r"\b(\d+)(?:ra|da|ta|ma|va|na|er) (avenida|avda|av|calle|carrera)\b(?![ .#]*(?:no |n )?\d)"
+)
 _LETTERED = re.compile(r"(\d)\s?-\s?([a-z])\b")
 #: how many marks may sit between a street and its number («# No.»)
 _MAX_MARKS = 3
@@ -82,6 +86,7 @@ def _tokens(normalised: str) -> list[str]:
     text = normalised.replace("centro comercial", "cc").replace("c.c.", "cc ")
     text = _ORDINAL_FLOOR.sub(r"piso \1", text)
     text = _WORD_FLOOR.sub(lambda m: f"piso {_FLOOR_WORDS[m[1]]}", text)
+    text = _ORDINAL_STREET.sub(r"\2 \1", text)
     text = _LETTERED.sub(r"\1\2", text)
     return [_STREETS.get(t, t) for t in _TOKEN.findall(text)]
 
@@ -98,8 +103,9 @@ def _number(token: str) -> str | None:
 
 
 def canonical(normalised: str) -> str:
-    """A source's text as fragments are compared: no punctuation, no number marks, no «con»,
-    and each crossing also without its second street word."""
+    """A source's text as fragments are compared: no punctuation, no number marks, no «con»;
+    a crossing («calle 45 con carrera 7») also without its second street word, either way
+    round."""
     out = [
         _number(t) or t
         for t in _tokens(normalised)
@@ -108,7 +114,15 @@ def canonical(normalised: str) -> str:
     crossed = [
         t for i, t in enumerate(out) if not (t in _CROSSING and 0 < i and out[i - 1][0].isdigit())
     ]
-    return f" {' '.join(out)} | {' '.join(crossed)} "
+    corners = [
+        f"{out[i]} {out[i + 1]} {out[i - 1]}"
+        for i in range(2, len(out) - 1)
+        if out[i] in _CROSSING
+        and out[i - 2] in _CROSSING
+        and out[i - 1][0].isdigit()
+        and out[i + 1][0].isdigit()
+    ]
+    return " | ".join(f" {part} " for part in (" ".join(out), " ".join(crossed), *corners))
 
 
 def _counts(toks: Sequence[str], i: int) -> bool:
@@ -117,6 +131,8 @@ def _counts(toks: Sequence[str], i: int) -> bool:
     following = toks[i + 1] if i + 1 < len(toks) else ""
     if after in ("/", ":", "+") or after in _COUNTED:
         return True
+    if after == "en" and following[:1].isdigit():
+        return True  # «2 en 1»
     if after == "a" and (following == "." or following[:1].isdigit()):
         return True  # «9 a. m.», «9 a 5»
     return after.isalpha() and after.endswith("s") and after not in _NOT_PLURAL
@@ -171,13 +187,15 @@ def _street_at(toks: Sequence[str], i: int) -> tuple[list[str], int]:
     after = toks[end] if end < len(toks) else ""
     if name and after.isalpha() and after not in _AFTER_NAME:
         number = None
+    if name and number and re.fullmatch(r"(19|20)\d\d", number):
+        number = None  # «carrera solidaria 2026»
     if number is not None and street == "km" and not 0 < int(re.sub(r"\D", "", number)) < 1000:
         number = None  # «km 0», a used car's mileage
     ordinal = _number(before) if re.fullmatch(r"\d+(ra|da|ta|ma|va|na|er)", before) else None
     if number is not None:
         # «7ma avenida 12»: the ordinal before the street is part of it
         return [*([ordinal] if ordinal else []), street, *name, number], end
-    return ([ordinal, street] if ordinal else []), i + 1
+    return [], i + 1
 
 
 def _marked_at(toks: Sequence[str], i: int) -> tuple[list[str], int]:

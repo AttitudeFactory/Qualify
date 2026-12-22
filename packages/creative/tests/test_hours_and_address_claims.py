@@ -171,3 +171,72 @@ def test_a_brief_with_days_supports_only_those_days() -> None:
     brief = "Los viernes abrimos hasta las 11 pm"
     assert _false("Viernes hasta las 11 p. m.", brief, hours=None) == []
     assert "times" in _false("Sábado hasta las 11 p. m.", brief, "sábado", hours=None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Lunes a viernes de 7 a 8",
+        "Sábados de 7 a 8",
+        "Entre semana de 7 a 8",
+        "Lunes a viernes almuerzos de 7 a 8",
+        "7 a 8 de lunes a viernes",
+    ],
+)
+def test_a_range_next_to_days_states_opening_hours(text: str) -> None:
+    assert "times" in _false(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Entre semana hasta las 5",
+        "Lunes a viernes de 9 a 5",
+        "9 a 5 de lunes a viernes, sábado 9 a 12",
+        "Clases los lunes de 7 a 8",
+        "Taller el sábado de 2 a 4",
+        "Show el viernes a las 9 p. m.",
+        "Lunes a viernes almuerzos desde las 12",
+    ],
+)
+def test_true_days_activities_and_a_lone_time_are_left_alone(text: str) -> None:
+    assert "times" not in _false(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pedidos que alegran la noche entera",
+        "Te esperamos, que la fruta rinde todo el día",
+        "Un servicio que te acompaña la noche entera",
+    ],
+)
+def test_a_vague_promise_far_from_an_opening_word_is_no_time(text: str) -> None:
+    assert claims_in(text).times == ()
+
+
+@pytest.mark.parametrize(
+    ("saved", "text", "ok"),
+    [
+        ("Calle 45 con Carrera 7", "Carrera 7 con 45", True),
+        ("Calle 45 con Carrera 7", "Calle 45 con 7", True),
+        ("Calle 45 con Carrera 7", "Carrera 7 con 46", False),
+        ("5ta Avenida", "Avenida 5ta", True),
+        ("Avenida 5", "5ta Avenida", True),
+        ("Calle 10 # 5-20", "Calle 10 # 5-2", False),  # the last number, whole
+        ("Calle 10 # 5-20", "Calle 10 # 5-20-7", False),  # one number too many
+        ("Calle 100", "Calle 10", False),
+        ("Local 3, calle 8 con 12", "Calle 8 con 13", False),
+    ],
+)
+def test_crossings_and_partial_or_later_numbers(saved: str, text: str, ok: bool) -> None:
+    assert (_false(text, saved) == []) == ok
+
+
+def test_every_day_of_a_range_counts_as_saying_only_the_time() -> None:
+    assert "times" in _false("Lunes a viernes hasta las 8")
+
+
+def test_a_fragment_that_starts_with_a_number_is_not_the_end_of_a_longer_one() -> None:
+    assert _false("Estamos en la 5 #23", "Estamos en la 15 #23") == ["address"]
+    assert _false("Estamos en la 5 #23", "Estamos en la 5 #23") == []
