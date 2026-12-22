@@ -16,12 +16,14 @@ from qualify_creative.brand_system import build_library
 from qualify_creative.brand_system.compile import compile_to_v0
 from qualify_creative.brand_system.library import (
     HERE,
+    LIBRARY_VERSION,
     REQUIRED_GLYPHS,
+    Variant,
     load_fonts,
     load_library,
 )
 from qualify_creative.brand_system.model_v1 import BackgroundVariant, ProposalV1
-from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem, Legibility
 from qualify_creative.brand_system.render_gate import PieceReport, check_render
 from qualify_creative.brand_system.schema import SCHEMAS, render_schema
 from qualify_creative.brand_system.validator import (
@@ -33,6 +35,7 @@ from qualify_creative.brand_system.validator import (
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
+    "recipe_library.v2.json": "8da7be26bfd40a14d650379b27cf70227801cc6fba508e5af735528ebf96168b",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -129,13 +132,14 @@ def test_a_published_version_is_never_edited_in_place() -> None:
     assert {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in files} == PUBLISHED
 
 
-def test_the_library_is_what_the_builder_writes(tmp_path: Path) -> None:
-    committed = (HERE / "recipe_library.v1.json").read_text("utf-8")
-    assert build_library.build(1) == committed
-    assert build_library.write(1, tmp_path).read_text("utf-8") == committed
-    (tmp_path / "recipe_library.v1.json").write_text("{}", "utf-8")
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_library_is_what_the_builder_writes(version: int, tmp_path: Path) -> None:
+    committed = (HERE / f"recipe_library.v{version}.json").read_text("utf-8")
+    assert build_library.build(version) == committed
+    assert build_library.write(version, tmp_path).read_text("utf-8") == committed
+    (tmp_path / f"recipe_library.v{version}.json").write_text("{}", "utf-8")
     with pytest.raises(FileExistsError):
-        build_library.write(1, tmp_path)
+        build_library.write(version, tmp_path)
 
 
 @pytest.mark.parametrize("name", list(SCHEMAS))
@@ -483,7 +487,7 @@ def _golden(library_version: int) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("library_version", [1])
+@pytest.mark.parametrize("library_version", [1, 2])
 def test_a_compiled_sample_never_changes_for_a_library_version(library_version: int) -> None:
     """Hard-coded values of ``compile_to_v0`` are part of what a stored version looks like:
     a change needs a new library version and a new snapshot, never an edit of this one."""
@@ -497,12 +501,81 @@ def test_compiling_does_not_touch_the_library() -> None:
     assert load_library().model_dump_json() == before
 
 
+# ------------------------------------------------------------------ library v2 (m-25382003)
+def test_v2_keeps_every_id_of_v1_so_a_written_proposal_stays_valid() -> None:
+    v1, v2 = load_library(1), load_library(2)
+    assert LIBRARY_VERSION == 2
+    assert [(v.id, v.piece, v.format, v.requires) for v in v1.variants] == [
+        (v.id, v.piece, v.format, v.requires) for v in v2.variants
+    ]
+
+
+def test_only_a_library_with_rules_writes_them_and_a_ported_style_has_none() -> None:
+    proposal = ProposalV1.model_validate(_proposal())
+    meta = {"brand": "B", "model": "m", "prompt_version": "p", "created_at": "x"}
+    assert "legibility" not in compile_to_v0(proposal, library_version=1, **meta)
+    new = BrandVisualSystem.model_validate(compile_to_v0(proposal, library_version=2, **meta))
+    assert new.legibility == Legibility(
+        min_text_px=30, logo_backing=True, contain_cutout=True, balance_title=True
+    )
+    assert BrandVisualSystem.model_validate(_ported()).legibility is None
+
+
+def _apart(a: list[float], b: list[float]) -> bool:
+    return a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+
+
+@pytest.mark.parametrize("variant", load_library(2).variants, ids=lambda v: v.id)
+def test_v2_declares_no_text_on_the_logo_nor_on_the_product(variant: Variant) -> None:
+    blocks = variant.recipe["blocks"]
+    texts = [b["box"] for b in blocks if b["type"] in ("text_stack", "ticker")]
+    keep = [b["box"] for b in blocks if b["type"] in ("logo", "product")]
+    keep += [b["box"] for b in blocks if b["type"] == "photo" and not b.get("text_over")]
+    for text in texts:
+        for box in keep:
+            assert _apart(text, box), (variant.id, text, box)
+
+
+def test_v2_stories_declare_logo_and_texts_inside_the_safe_zone() -> None:
+    library = load_library(2)
+    assert library.layout is not None
+    top, bottom = (y / 1920 for y in library.layout.story_safe_y)
+    for variant in library.variants:
+        if variant.format == "9:16":
+            for block in variant.recipe["blocks"]:
+                if block["type"] in ("logo", "text_stack", "ticker"):
+                    _, y, w, h = block["box"]
+                    h = w * 1080 / 1920 if block["type"] == "logo" else h
+                    assert y >= top and y + h <= bottom, (variant.id, block["type"])
+
+
 # ------------------------------------------------------------------ render gate
 SENT = {"product_hero": True, "story": False}
 
 
-def _report(piece: str, price: bool = False, scale: float = 1.0) -> PieceReport:
-    return PieceReport(piece=piece, price_drawn=price, smallest_text_scale=scale)
+def _layout(*texts: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    clean = {"item": "headline", "box": (75, 300, 700, 200), "px": 90.0}
+    zero = {"on_logo": 0.0, "on_product": 0.0, "crossed": 0.0}
+    return {
+        "logo": (850, 280, 150, 150),
+        "product": (500, 600, 500, 500),
+        "photo": None,
+        "smallest_text_px": 36.0,
+        "texts": [{**zero, **clean, **t} for t in (texts or ({},))],
+        **changes,
+    }
+
+
+def _report(
+    piece: str, price: bool = False, scale: float = 1.0, layout: dict | None = None
+) -> PieceReport:
+    return PieceReport(
+        piece=piece,
+        price_drawn=price,
+        smallest_text_scale=scale,
+        format="9:16" if piece == "story" else "4:5",
+        layout=layout or _layout(),
+    )
 
 
 def test_a_clean_render_passes() -> None:
@@ -529,3 +602,81 @@ def test_a_broken_render_is_discarded_with_the_reason(
 
 def test_nothing_drawn_is_not_a_pass() -> None:
     assert check_render([], {})
+
+
+@pytest.mark.parametrize(
+    ("layout", "reason"),
+    [
+        (_layout({"on_logo": 0.02}), "the headline covers 2.0% of the logo"),
+        (_layout({"item": "ticker", "on_logo": 0.02}), "the ticker covers 2.0% of the logo"),
+        (
+            _layout({"on_product": 0.05, "crossed": 0.14}),
+            "the headline crosses the product (5.0% of it, 14.0% of the text)",
+        ),
+        # a little label can sit whole on the product and cover almost none of it
+        (
+            _layout({"item": "tag", "on_product": 0.002, "crossed": 1.0}),
+            "the tag crosses the product (0.2% of it, 100.0% of the text)",
+        ),
+        (
+            _layout({"item": "stamp", "on_product": 0.12, "crossed": 0.8}),
+            "the stamp covers 12.0% of the product",
+        ),
+        (_layout(smallest_text_px=22.0), "a text of 22 px < 30"),
+        (_layout(logo=(850, 200, 150, 150)), "the logo leaves the safe zone of a story"),
+        (
+            _layout({"box": (75, 1400, 700, 200)}),
+            "the headline leaves the safe zone of a story",
+        ),
+        (
+            _layout(photo={"box": (0, 0, 1080, 1920), "clear": 0.26}),
+            "only 26% of the photo is in sight < 45%",
+        ),
+        (
+            _layout({"contrast": 2.4}),
+            "the headline has contrast 2.40 < 3.0 over the photo",
+        ),
+        (
+            _layout({"item": "note", "contrast": 3.4}),
+            "the note has contrast 3.40 < 4.5 over the photo",
+        ),
+    ],
+)
+def test_a_text_drawn_where_it_must_not_be_is_discarded(layout: dict, reason: str) -> None:
+    assert check_render([_report("story", layout=layout)], {"story": False}) == [
+        f"render: story: {reason}"
+    ]
+
+
+def test_the_gate_accepts_a_touch_a_stamp_on_the_rim_and_a_legible_photo() -> None:
+    fine = _layout(
+        {"on_logo": 0.005, "on_product": 0.003, "crossed": 0.005},
+        {"item": "stamp", "on_product": 0.08, "crossed": 0.9},
+        {"contrast": 3.0},
+        {"item": "note", "contrast": 4.5},
+        photo={"box": (0, 0, 1080, 1382), "clear": 0.45},
+    )
+    assert check_render([_report("story", layout=fine)], {"story": False}) == []
+
+
+def test_the_safe_zone_is_only_for_stories() -> None:
+    high = _layout({"box": (75, 60, 700, 200)}, logo=(850, 40, 150, 150))
+    report = _report("product_hero", price=True, layout=high)
+    assert check_render([report], {"product_hero": True}) == []
+
+
+def test_a_layout_nobody_measured_is_not_a_pass() -> None:
+    bare = PieceReport(piece="story", price_drawn=False, smallest_text_scale=1)
+    assert check_render([bare], {"story": False}) == [
+        "render: story: the drawn layout was not measured"
+    ]
+
+
+def test_a_ported_style_and_library_v1_are_not_judged_by_the_new_limits() -> None:
+    crossed = _report("story", layout=_layout({"on_logo": 0.3}, smallest_text_px=22.0))
+    bare = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.85)
+    for version in (None, 1):
+        assert check_render([crossed], {"story": False}, library_version=version) == []
+        assert check_render([bare], {"story": False}, library_version=version) == []
+    shrunk = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.8)
+    assert check_render([shrunk], {"story": False}, library_version=None)

@@ -181,14 +181,18 @@ export const parseEvent = (text) => {
 /**
  * The per-piece report (what `qualify_creative.brand_system.render_gate.PieceReport` reads, plus
  * detail). `price_drawn`: at least one price item drew and none was dropped. `smallest_text_scale`:
- * the smallest factor a text block was shrunk by to fit its box (1 = none).
+ * the smallest factor a text block was shrunk by to fit its box (1 = none). `layout`: what was
+ * measured on the drawn page (src/templates/brand_still/layout.ts), null when the style has no
+ * `legibility` rules or the measurement failed.
  */
 export const reportFromEvents = (events, {piece, engineRevision, fontSource, format}) => {
   let drawn = 0;
   let dropped = 0;
   let smallest = 1;
   const warnings = new Set();
+  const missing = new Set();
   let fonts = null;
+  let layout = null;
   for (const ev of events) {
     if (ev.kind === 'price') {
       if (ev.drawn) drawn += 1;
@@ -200,8 +204,11 @@ export const reportFromEvents = (events, {piece, engineRevision, fontSource, for
       smallest = Math.min(smallest, ev.value);
     } else if (ev.kind === 'fonts' && isObj(ev.faces)) {
       fonts = ev.faces;
+    } else if (ev.kind === 'layout' && isObj(ev.layout)) {
+      layout = ev.layout;
     } else if (ev.kind === 'warn' && typeof ev.message === 'string') {
       warnings.add(ev.message);
+      if (typeof ev.char === 'string') missing.add(ev.char);
     }
   }
   return {
@@ -212,6 +219,8 @@ export const reportFromEvents = (events, {piece, engineRevision, fontSource, for
     engine_revision: engineRevision,
     font_source: fontSource,
     fonts,
+    layout,
+    missing_characters: [...missing].sort(),
     warnings: [...warnings].sort(),
   };
 };

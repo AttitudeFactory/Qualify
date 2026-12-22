@@ -214,6 +214,9 @@ class StackItem(_Strict):
     line_height: float | None = Field(
         default=None, ge=0.8, le=1.8, description="body/note override."
     )
+    ref_below: bool = Field(
+        default=False, description="price: the second price goes under the first, not beside it."
+    )
     small_em: float = Field(
         default=0.45, ge=0.2, le=1.0, description="flag: size of <<small>> parts."
     )
@@ -266,6 +269,11 @@ class Block(_Strict):
     saturate: float = Field(default=1.0, ge=0.5, le=1.6)
     contrast: float = Field(default=1.0, ge=0.5, le=1.6)
     framed: bool = Field(default=False, description="photo: card with border, radius and tilt.")
+    text_over: bool = Field(
+        default=False,
+        description="photo: texts sit on it on purpose. The render measures their contrast and how "
+        "much of the photo stays clear, instead of refusing the crossing.",
+    )
     colors: list[ColorRef] = Field(
         default_factory=list, max_length=3, description="glow/sun/sparkle: colour overrides."
     )
@@ -288,6 +296,26 @@ class Provenance(_Strict):
     notes: str | None = None
 
 
+class Legibility(_Strict):
+    """Drawing rules a style opts into. ``compile_to_v0`` writes them from the library version; a
+    ported style leaves them out and keeps every pixel of what the business already publishes."""
+
+    min_text_px: int = Field(
+        default=0, ge=0, le=60, description="No text is drawn smaller, at 1080 px wide. 0 = off."
+    )
+    logo_backing: bool = Field(
+        default=False, description="info_list: each logo sits on a colour it contrasts with."
+    )
+    contain_cutout: bool = Field(
+        default=False, description="product: a cut-out never grows out of its box."
+    )
+    balance_title: bool = Field(
+        default=False,
+        description="headline: a title that would shrink below 60 % of its size to keep its split "
+        "breaks where its two lines come out most even.",
+    )
+
+
 class BrandVisualSystem(_Strict):
     schema_version: Literal[0] = 0
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{2,60}$", description="Stable across versions.")
@@ -304,4 +332,7 @@ class BrandVisualSystem(_Strict):
     shapes: Shapes = Field(default_factory=Shapes)
     components: Components = Field(default_factory=Components)
     tone: Tone
+    legibility: Legibility | None = Field(
+        default=None, description="Absent = drawn exactly as before these rules existed."
+    )
     recipes: dict[RecipeId, Recipe]

@@ -338,6 +338,12 @@
           "title": "Framed",
           "type": "boolean"
         },
+        "text_over": {
+          "default": false,
+          "description": "photo: texts sit on it on purpose. The render measures their contrast and how much of the photo stays clear, instead of refusing the crossing.",
+          "title": "Text Over",
+          "type": "boolean"
+        },
         "colors": {
           "description": "glow/sun/sparkle: colour overrides.",
           "items": {
@@ -742,6 +748,40 @@
         }
       },
       "title": "HeadlineSpec",
+      "type": "object"
+    },
+    "Legibility": {
+      "additionalProperties": false,
+      "description": "Drawing rules a style opts into. ``compile_to_v0`` writes them from the library version; a\nported style leaves them out and keeps every pixel of what the business already publishes.",
+      "properties": {
+        "min_text_px": {
+          "default": 0,
+          "description": "No text is drawn smaller, at 1080 px wide. 0 = off.",
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Min Text Px",
+          "type": "integer"
+        },
+        "logo_backing": {
+          "default": false,
+          "description": "info_list: each logo sits on a colour it contrasts with.",
+          "title": "Logo Backing",
+          "type": "boolean"
+        },
+        "contain_cutout": {
+          "default": false,
+          "description": "product: a cut-out never grows out of its box.",
+          "title": "Contain Cutout",
+          "type": "boolean"
+        },
+        "balance_title": {
+          "default": false,
+          "description": "headline: a title that would shrink below 60 % of its size to keep its split breaks where its two lines come out most even.",
+          "title": "Balance Title",
+          "type": "boolean"
+        }
+      },
+      "title": "Legibility",
       "type": "object"
     },
     "LogoSpec": {
@@ -1210,6 +1250,12 @@
           "description": "body/note override.",
           "title": "Line Height"
         },
+        "ref_below": {
+          "default": false,
+          "description": "price: the second price goes under the first, not beside it.",
+          "title": "Ref Below",
+          "type": "boolean"
+        },
         "small_em": {
           "default": 0.45,
           "description": "flag: size of <<small>> parts.",
@@ -1669,6 +1715,18 @@
     },
     "tone": {
       "$ref": "#/$defs/Tone"
+    },
+    "legibility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Legibility"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Absent = drawn exactly as before these rules existed."
     },
     "recipes": {
       "additionalProperties": {

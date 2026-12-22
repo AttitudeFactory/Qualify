@@ -1,0 +1,62 @@
+// Colour arithmetic of the measured layout (layout.ts), with no import at all, so `node --test`
+// can load it (server/brand-still.test.mjs).
+
+export type VeilRow = {at: number; rgb: Rgb; alpha: number};
+export type Rgb = [number, number, number];
+export const parseHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+export const luminance = (rgb: Rgb): number => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const contrastOf = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** The veil at `y` (0-1 of the canvas), interpolated premultiplied as a CSS gradient is. */
+export const veilAt = (rows: VeilRow[], y: number): {rgb: Rgb; alpha: number} => {
+  if (!rows.length) return {rgb: [0, 0, 0], alpha: 0};
+  const sorted = [...rows].sort((a, b) => a.at - b.at);
+  const after = sorted.findIndex((r) => r.at >= y);
+  if (after === 0) return {rgb: sorted[0]!.rgb, alpha: sorted[0]!.alpha};
+  if (after < 0) return {rgb: sorted.at(-1)!.rgb, alpha: sorted.at(-1)!.alpha};
+  const [a, b] = [sorted[after - 1]!, sorted[after]!];
+  const t = b.at === a.at ? 1 : (y - a.at) / (b.at - a.at);
+  const alpha = a.alpha + (b.alpha - a.alpha) * t;
+  const mix = (i: 0 | 1 | 2) => (alpha === 0 ? 0 : (a.rgb[i] * a.alpha * (1 - t) + b.rgb[i] * b.alpha * t) / alpha);
+  return {rgb: [mix(0), mix(1), mix(2)], alpha};
+};
+
+/** Least contrast of `ink` over a photo under `veil`, for a white and for a black photo there. */
+export const worstContrast = (ink: Rgb, veil: {rgb: Rgb; alpha: number}): number => {
+  const text = luminance(ink);
+  return Math.min(
+    ...[0, 255].map((photo) => contrastOf(text, luminance(veil.rgb.map((v) => v * veil.alpha + photo * (1 - veil.alpha)) as Rgb))),
+  );
+};
+
+/**
+ * The first of `candidates` (hex) that a transparent logo can be read on: at least 85 % of its
+ * pixels keep contrast 2 with it; when none does, the one that keeps the most.
+ */
+export const backingFor = (pixels: Rgb[], candidates: string[]): string => {
+  const lums = pixels.map(luminance);
+  let best = {share: -1, hex: candidates[0]!};
+  for (const hex of candidates) {
+    const ground = luminance(parseHex(hex));
+    const share = lums.length ? lums.filter((l) => contrastOf(l, ground) >= 2).length / lums.length : 1;
+    if (share >= 0.85) return hex;
+    if (share > best.share) best = {share, hex};
+  }
+  return best.hex;
+};
+
+export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};

@@ -85,6 +85,8 @@ def compile_to_v0(
     }
     chosen = ", ".join(f"{p}={v}" for p, v in sorted(proposal.recipes.items()))
     typography = proposal.typography
+    # Absent for a version without the rules: its compiled documents never change.
+    rules = {"legibility": library.legibility.model_dump()} if library.legibility else {}
     return {
         "schema_version": 0,
         "id": proposal.id,
@@ -111,5 +113,6 @@ def compile_to_v0(
         "shapes": {**proposal.shapes.model_dump(), "stroke_px": 0},
         "components": components,
         "tone": {"voice": proposal.tone.voice, "exclamations": True},
+        **rules,
         "recipes": recipes,
     }

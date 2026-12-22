@@ -234,7 +234,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   `BRAND_STILL_FONT_SOURCE=google` loads `@remotion/google-fonts`
   instead — local authoring only, never in production (network and not deterministic).
 - **Report** (`outputs.<port>.report`): `{piece, format, price_drawn, smallest_text_scale,
-  engine_revision, font_source, fonts, warnings[]}`. The composition prints `BRANDSTILL_EVENT
+  engine_revision, font_source, fonts, layout, missing_characters[], warnings[]}`. The composition prints `BRANDSTILL_EVENT
   {json}` console lines (a price drawn or dropped, a text block shrunk to fit its box, the faces
   drawn) and the job folds them (`server/brand-still.mjs`). `price_drawn` is true when at least
   one price item drew and none was dropped; a price that does not fit its box is dropped WHOLE,
@@ -243,7 +243,30 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   (`qualify_creative.brand_system.render_gate`) discards a piece whose data had a price and
   `price_drawn` is false, or whose scale is below `brand_still.min_text_scale` (0.85, the
   library's). A completed output without a report is an `internal_error` for Python.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 2) is bumped with ANY change
+  `missing_characters` are the ones a face lacks, for the note the owner reads (`owner_notes`).
+- **Drawing rules (`system.legibility`, optional): the line between a library style and a ported
+  one.** `compile_to_v0` writes them from the recipe library (v2 on); a ported style leaves the
+  field out and is drawn exactly as before, never measured, never judged by the limits below. The
+  template looks at this field only, never at a name or at `provenance`.
+  - `min_text_px`: no text smaller than this at 1080 px wide. A part of a stack (the currency
+    code, the second price, the stamp's small line) keeps room for the stack's own shrink.
+  - `logo_backing`: each logo of an `info_list` sits on the first colour of the palette (then
+    white, then near black) that keeps contrast 2 with 85 % of its pixels; a logo with no
+    transparent corner brings its own ground.
+  - `contain_cutout`: a tall cut-out fits its box instead of growing over the texts.
+  - `balance_title`: a title that would shrink below 60 % breaks into its two most even lines.
+- **`layout`** (only with `legibility`; null when it could not be measured) is read from the page
+  once every image is there and every stack settled (`src/templates/brand_still/layout.ts`), not
+  from the declared boxes: `logo` and `product` boxes (a photo without `text_over` counts as the
+  product), `smallest_text_px`, and per text `{item, box, px, on_logo, on_product, crossed,
+  contrast}` = share of the logo and of the product it covers, share of the text that lies on the
+  product, and its least contrast over a `text_over` photo for ANY photo (white or black behind
+  the veil). `photo.clear` = share of that photo with no text and a veil of 35 % or less. Shapes
+  come from the browser's hit test on a 6 px grid (disc, arch, blob, tilt, clipped banner) and a
+  cut-out counts only where it is opaque. The limits live in `recipe_library.vN.json` (`layout`)
+  and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
+  built image (CI) and asserts them, then breaks three on purpose.
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.
