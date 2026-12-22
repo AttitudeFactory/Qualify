@@ -132,6 +132,7 @@ def test_a_new_avatar_is_a_block_of_5_s_with_two_handles() -> None:
 @pytest.mark.usefixtures("avatars_on")
 def test_the_quota_line_follows_the_words_and_never_the_bars() -> None:
     state = _state()
+    state.videos_quota = 40
     block = _add_avatar(state)
     assert state.clip_avatar_chosen["quota"] == ""
     CreativeState.set_clip_avatar_script.fn(state, block, "   ")
@@ -145,6 +146,15 @@ def test_the_quota_line_follows_the_words_and_never_the_bars() -> None:
     CreativeState.step_clip_avatar_seconds.fn(state, 1)
     assert int(state.clip_avatar_chosen["seconds"]) == before + 2
     assert state.clip_avatar_chosen["quota"] == vm.block_use_line(6)
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_with_no_video_quota_there_is_no_quota_line() -> None:
+    state = _state()
+    state.videos_quota = 0  # unlimited plan, or the quota not read
+    block = _add_avatar(state)
+    CreativeState.set_clip_avatar_script.fn(state, block, "Hola")
+    assert state.clip_avatar_chosen["quota"] == ""
 
 
 @pytest.mark.usefixtures("avatars_on")

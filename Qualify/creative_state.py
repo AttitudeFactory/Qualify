@@ -8350,7 +8350,8 @@ class CreativeState(rx.State):
             # an estimate: the same count the server checks the quota with at «Crear»
             "quota": (
                 clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))
-                if script.strip()
+                # no video quota (unlimited, or unread): nothing is used up
+                if script.strip() and self.videos_quota > 0
                 else ""
             ),
             "long": clip_avatar_vm.long_line(need) if long_text else "",
@@ -8372,7 +8373,7 @@ class CreativeState(rx.State):
 
     @rx.var
     def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
-        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        """Both kinds; a switched-off one is marked off, the chosen one marked."""
         entry = self._clip_avatar_entry(self.clip_edit_block)
         if not entry:
             return []

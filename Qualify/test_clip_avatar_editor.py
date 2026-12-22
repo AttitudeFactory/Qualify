@@ -8,6 +8,7 @@ Offline and free: `ClipAvatarService` is always a double; no vendor, worker or d
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -83,13 +84,31 @@ def test_the_button_of_a_switched_off_kind_is_disabled_and_sends_no_event() -> N
     choice = button.render()["children"][0]
     assert '["off"]' in choice["cond_state"]
     off, on = str(choice["true_value"]), str(choice["false_value"])
-    assert "disabled:true" in off and '"aria-disabled":"true"' in off
+    assert '"aria-disabled":"true"' in off and "q-button-off" in off
+    assert "disabled:true" not in off  # never the native one: a screen reader reaches it
     assert "onClick" not in off
     assert "set_clip_avatar_field" in on and "disabled" not in on
 
 
+def _conds(node: object) -> Iterator[dict]:
+    """Every `rx.cond` of a rendered tree."""
+    if isinstance(node, dict):
+        if "cond_state" in node:
+            yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from _conds(child)
+
+
 def test_the_panel_renders_the_quota_line() -> None:
-    assert '["quota"]' in str(view._avatar_panel().render())
+    (cond,) = [
+        c for c in _conds(view._avatar_panel().render()) if '["quota"]' in str(c["cond_state"])
+    ]
+    # `!= ""` compiles to `!(… === "")`: the line is in the branch of a non-empty value
+    assert cond["cond_state"].startswith("!(") and '=== ""' in cond["cond_state"]
+    assert '["quota"]' in str(cond["true_value"])
+    assert '["quota"]' not in str(cond["false_value"])
 
 
 # -- the words ----------------------------------------------------------------------------
