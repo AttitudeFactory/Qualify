@@ -30,6 +30,7 @@ outside this package.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -393,10 +394,15 @@ class ObjectGate:
         store (the bytes and their content type are not re-uploaded). The source passes the
         read check, the destination the write check, both before the store is touched.
 
-        Repeatable: a destination that already holds the same bytes (same size, then same
-        SHA-256) is success and nothing is written; a different object there raises
-        `DestinationConflict`. A missing source raises `ObjectNotFound`. No size check:
-        nothing over `MAX_MEDIA_BYTES` can have entered the bucket through this gate.
+        Repeatable: a destination that already holds an object of the source's SIZE is
+        taken as this copy landed earlier and nothing is written; one of another size raises
+        `DestinationConflict`. Only the size is compared, as `put_once` does, and nothing is
+        downloaded: the caller derives destinations from its attempt and never rewrites a
+        source, so this does not prove the bytes are equal. A copy that fails (another one
+        landed first and the lock refused this one, or the answer was lost) is success when
+        the destination now has that size; otherwise the store's own error goes up. A
+        missing source raises `ObjectNotFound`. No size ceiling is checked: nothing over
+        `MAX_MEDIA_BYTES` can have entered the bucket through this gate.
         """
         source = require_tenant_object(tenant_id, source_key)
         destination = require_tenant_prefix(tenant_id, destination_key)
@@ -404,9 +410,15 @@ class ObjectGate:
         try:
             held = self._store.size(destination)  # type: ignore[attr-defined]
         except ObjectNotFound:
-            self._store.copy(source, destination)  # type: ignore[attr-defined]
+            try:
+                self._store.copy(source, destination)  # type: ignore[attr-defined]
+            except Exception:
+                with contextlib.suppress(Exception):
+                    if self._store.size(destination) == size:  # type: ignore[attr-defined]
+                        return
+                raise
             return
-        if held != size or self._store.sha256(source) != self._store.sha256(destination):  # type: ignore[attr-defined]
+        if held != size:
             raise DestinationConflict("the destination already holds a different object")
 
     def open_object(self, tenant_id: UUID, object_key: str) -> IO[bytes]:

@@ -11,20 +11,26 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.schemas import (
+    ContentBrief,
     ContentFormat,
     ContentKind,
     MediaInputs,
     PartRef,
+    SourceSegment,
 )
+from qualify_creative.video import prepare
 
 from qualify_api.creative import clip_copy as cc
+from qualify_api.creative.clip_avatar import GeneratedSource, with_owner_rebuild
 from qualify_api.creative.clip_final import ChildFinal, final_write
-from qualify_api.creative.media import MediaWrite
+from qualify_api.creative.media import MediaOutcome, MediaWrite
 from qualify_api.creative.part_final import part_final_media
 from qualify_api.creative.piece_sound_keys import piece_sound_key, piece_sound_seconds
+from qualify_api.creative.video_pipeline import local, local_sources
 
 from .test_clip_ai_parts import _clip, _own
 from .test_content_service import TENANT_ID, make_brief
+from .test_video_pipeline_local import SIZE, ReadingStore, _local_clip, _stamped, _video_bytes
 
 ATTEMPT = UUID("aaaaaaaa-0000-4000-8000-000000000001")
 CLIP = UUID("c1111111-0000-4000-8000-000000000001")
@@ -301,3 +307,139 @@ def test_only_a_local_clip_is_copied() -> None:
     clip = _clip_piece(final=False)
     brief = clip.brief.model_copy(update={"kind": ContentKind.STATIC_FLYER})
     assert _refused(_family(clip=replace(clip, brief=brief))) is cc.CopyRefusal.NOT_LOCAL_CLIP
+
+
+def _built(store: Any, brief: ContentBrief, piece: UUID, revision: int) -> MediaOutcome:
+    """What the worker's local build writes, with the real `produce_local`."""
+
+    def save(name: str, data: bytes, content_type: str) -> str:
+        key = _key(piece, f"r{revision}/{name}")
+        store.write(key, data)
+        return key
+
+    save.optional = save  # type: ignore[attr-defined]
+    outcome = local.produce_local(
+        tenant_id=TENANT_ID,
+        draft_id=piece,
+        brief=_stamped(brief),
+        store=store,
+        save=save,
+        generated_sources={
+            s.key: GeneratedSource(
+                object_key=s.key,
+                block_id=FIRST,
+                clip_id=None,
+                kind="ai_part",
+                revision=1,
+                asset_id=uuid4(),
+                provider="seedance",
+                model_id="m",
+                model_revision=None,
+                seconds=s.end_s,
+                pipeline_version="v",
+                block=False,
+                ai_part={"mode": "reference", "seconds": 4},
+            )
+            for s in brief.media.segments
+        },
+    )
+    assert outcome.failure is None, outcome.detail
+    return outcome
+
+
+def test_the_params_a_real_local_build_writes_can_be_copied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The speed step records each stretch as `segments[N]:{key}`, in the preview and in
+    the final: every Clip with an AI part has it."""
+    jobs = local_sources.InMemoryLocalSourceJobs()
+    monkeypatch.setattr(local_sources, "default_jobs", lambda: jobs)
+    monkeypatch.setattr(prepare, "TARGET_SIZE", SIZE)
+    store = ReadingStore({FIRST_PREVIEW: _video_bytes(4.0), FIRST_1080: _video_bytes(4.0)})
+
+    def brief(key: str) -> ContentBrief:
+        return _local_clip(SourceSegment(key=key, start_s=0, end_s=4.0))
+
+    preview = _built(store, brief(FIRST_PREVIEW), CLIP, 1).media[0]
+    assert preview.params["local"]["speed"]["segments"][0]["source"] == (
+        f"segments[0]:{FIRST_PREVIEW}"
+    )
+    final = _built(store, brief(FIRST_1080), CLIP, 2).media[0]
+    written = final_write(final, block={}, preview=preview, revision=1, digest="f" * 64, finals=[])
+
+    for params, object_key in (
+        (preview.params, preview.object_key),
+        (written.params, written.object_key),
+    ):
+        clip = cc.PieceSource(CLIP, brief(FIRST_PREVIEW), params, object_key)
+        copy = _plan(cc.ClipFamily(clip, (_first_part(),)))
+        stretch = copy.clip.params["local"]["speed"]["segments"][0]
+        assert stretch["source"] == f"segments[0]:{_new(FIRST, 'copied-r1/video.mp4')}"
+        assert copy.clip.object_key == _new(CLIP, "copied-r1/local.mp4")
+
+
+def _copy_of(copy: cc.ClipCopy) -> cc.ClipFamily:
+    pieces = [
+        cc.PieceSource(p.draft_id, p.brief, p.params, p.object_key)
+        for p in (copy.clip, *copy.parts)
+    ]
+    return cc.ClipFamily(pieces[0], tuple(pieces[1:]))
+
+
+def test_copying_a_copy_never_puts_two_files_on_one_key() -> None:
+    first = _plan()
+    family = _copy_of(first)
+    # the copy was built again: its own `r1/`, beside the `copied-r1/` it came with
+    again = _key(family.clip.draft_id, "r1/local.mp4")
+    clip = replace(family.clip, params={**family.clip.params, "new_key": again})
+    second = cc.plan_clip_copy(TENANT_ID, uuid4(), replace(family, clip=clip))
+    new = f"t/{TENANT_ID}/generated/{second.clip.draft_id}/"
+    assert second.clip.object_key == f"{new}copied-copied-r1/local.mp4"
+    assert second.clip.params["new_key"] == f"{new}copied-r1/local.mp4"
+    destinations = [file.destination for file in second.files]
+    assert len(set(destinations)) == len(destinations)
+
+
+def test_two_files_that_would_share_a_destination_are_refused() -> None:
+    clip = _clip_piece(
+        final=False,
+        a_key=_key(CLIP, "join-abc.mp4"),
+        b_key=_key(REMOVED, "join-abc.mp4"),
+    )
+    family = _family(clip=clip, retired_part_ids=(REMOVED,))
+    assert _refused(family) is cc.CopyRefusal.DESTINATION_CLASH
+
+
+def test_the_owners_rebuild_mark_is_not_inherited() -> None:
+    def marked(piece: cc.PieceSource) -> cc.PieceSource:
+        return replace(piece, brief=with_owner_rebuild(piece.brief, 2, restore_on_failure=True))
+
+    family = _family(
+        clip=marked(_clip_piece()), parts=(marked(_first_part()), marked(_second_part()))
+    )
+    copy = _plan(family)
+    assert [p.brief.media.owner_rebuild for p in (copy.clip, *copy.parts)] == [None] * 3
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"status": "ready"},
+        {"status": "failed"},
+        {"status": "final_pending"},
+        {"status": "part_final"},  # no file recorded
+    ],
+)
+def test_a_part_without_its_final_kept_is_refused(block: dict[str, Any]) -> None:
+    part = _first_part()
+    part = replace(part, params={**part.params, "draft": block})
+    family = _family(parts=(part, _second_part()))
+    assert _refused(family) is cc.CopyRefusal.PART_FINAL_NOT_READY
+
+
+def test_the_finals_measured_sound_is_left_behind() -> None:
+    sound = {"files": [{"key": _key(CLIP, "sound-x.mp3"), "source_key": CLIP_FINAL}]}
+    clip = _clip_piece()
+    copy = _plan(_family(clip=replace(clip, params={**clip.params, "sound": sound})))
+    assert "sound" not in copy.clip.params
+    assert CLIP_FINAL not in {file.source for file in copy.files}
