@@ -15,12 +15,15 @@ WABA's `flows` field; the same field carries health alerts (`CLIENT_ERROR_RATE`,
   never rolls a Flow back), never out of `DEPRECATED` (Meta's terminal state), never a
   DRAFT without uploaded JSON (the 0196 CHECK), and only when the status differs — so the
   same event twice transitions once.
-- **The event is a signal; what is stored is the status Meta reports now** (m-25379655). Meta
-  redelivers for up to 36 h and dates a notification by when it was sent, so an old BLOCKED can
-  arrive last and look newest. The read happens outside any transaction, and it is stored only if
-  the row has not changed since before it (`updated_at`), so Qualify's own publish or deprecate
-  wins. If Meta cannot be read the queue retries; on the last attempt, or without a usable
-  credential, the event's own status is stored, so a real block is never lost.
+- **Stored at once, then checked against Meta** (m-25379655). Meta redelivers for up to 36 h and
+  dates a notification by when it was sent, so an old BLOCKED can arrive last and look newest.
+  Attempt 1 stores the event's status and reads the Flow; if Meta reports another one or cannot
+  be read, the queue retries (about 1 min later) and every later attempt stores only what Meta
+  reports then. So a real block shows at once, and an old one redelivered shows until that retry.
+  While Meta stays unreadable nothing else is written, and the last attempt settles as is;
+  without a usable credential attempt 1's status stays.
+- A status is stored only if the row has not changed since before the read (`updated_at`), so
+  Qualify's own publish or deprecate wins. Meta is read outside any transaction.
 - **The owner's notice is the stored status.** No notice table exists in the app; like a
   template's `rejected_reason` or a promotion's issue, the owner sees what the mirror holds:
   `flow_status_notice(status, name)` is the Spanish line a screen shows while the Flow is
@@ -70,6 +73,7 @@ from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
 if TYPE_CHECKING:
     from qualify_api.whatsapp.flow_alerts import FlowAlerts
+    from qualify_api.whatsapp.outbox import ClientFactory
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +83,8 @@ EVENT_STATUS_CHANGE: Final = "FLOW_STATUS_CHANGE"
 #: In total: httpx limits each phase of the request, not their sum, and other customers' messages
 #: wait for this worker.
 TELL_TEAM_SECONDS: Final = 10.0
-READ_STATUS_SECONDS: Final = 10.0
+#: Per connection of the WABA.
+READ_STATUS_SECONDS: Final = 5.0
 #: What happened with the alert's own business's public key.
 KeyResult = Literal["uploaded", "failed", "missing"]
 
@@ -182,11 +187,35 @@ WabaResolver = Callable[[str], PhoneResolution]
 
 
 class StatusReader(Protocol):
-    """The Flow's status at Meta now; None when Meta says it cannot be seen."""
+    """The Flow's status at Meta now; None when no connection of the WABA may see it. Raises
+    when it could not be read this time."""
 
     def __call__(
-        self, *, tenant_id: UUID, connection_id: UUID, meta_flow_id: str
+        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str
     ) -> Awaitable[str | None]: ...
+
+
+async def read_flow_status(
+    clients: ClientFactory, *, tenant_id: UUID, connection_ids: list[UUID], meta_flow_id: str
+) -> str | None:
+    """`StatusReader` over the WABA's connections: the first one that can see the Flow."""
+    failure: Exception | None = None
+    for connection_id in connection_ids:
+        try:
+            async with asyncio.timeout(READ_STATUS_SECONDS):
+                client = await clients(tenant_id=tenant_id, connection_id=connection_id)
+                status = await client.get_flow_status(meta_flow_id)
+        except CredentialNotFound:
+            continue
+        except Exception as exc:  # noqa: BLE001 - raised below if no other connection can read
+            if not (isinstance(exc, WhatsAppApiError) and exc.is_auth_error):
+                failure = failure or exc
+            continue
+        if status is not None:
+            return status
+    if failure is not None:
+        raise failure
+    return None
 
 
 class KeyReuploader(Protocol):
@@ -261,8 +290,7 @@ def flow_status_handler(
     async def _handle_status(
         event: ClaimedEvent, update: WAFlowEvent, resolution: PhoneResolution
     ) -> Outcome:
-        assert resolution.tenant_id and resolution.connection_id
-        assert update.flow_id and update.new_status
+        assert resolution.tenant_id and update.flow_id and update.new_status
         flow = {
             "tenant_id": resolution.tenant_id,
             "waba_id": event.entry_id,
@@ -271,45 +299,55 @@ def flow_status_handler(
         seen = await asyncio.to_thread(repo.last_change, **flow)
         if seen is None:
             return Outcome(STATUS_PROCESSED)
-        unreadable = "not visible"
+
+        async def store(status: str) -> None:
+            changed = await asyncio.to_thread(repo.transition, **flow, new_status=status, seen=seen)
+            if not changed and await asyncio.to_thread(repo.last_change, **flow) not in (
+                seen,
+                None,
+            ):
+                raise RuntimeError("the Flow changed meanwhile")  # the retry reads Meta
+            logger.info(
+                "whatsapp flows webhook: event=%s attempt=%d tenant=%s flow_id=%s stored=%s "
+                "changed=%s",
+                event.id,
+                event.attempts,
+                resolution.tenant_id,
+                update.flow_id,
+                status,
+                changed,
+            )
+
+        first = event.attempts <= 1
+        if first:
+            await store(update.new_status)
         try:
-            status = await asyncio.wait_for(
-                read_status(
-                    tenant_id=resolution.tenant_id,
-                    connection_id=resolution.connection_id,
-                    meta_flow_id=update.flow_id,
-                ),
-                READ_STATUS_SECONDS,
-            )
+            at_meta = await read_status(**flow)
         except Exception as exc:
-            no_credential = isinstance(exc, CredentialNotFound) or (
-                isinstance(exc, WhatsAppApiError) and exc.is_auth_error
-            )
-            if not no_credential and event.attempts < MAX_ATTEMPTS:
+            if event.attempts < MAX_ATTEMPTS:
                 raise
-            status, unreadable = None, type(exc).__name__
-        if status is None:
-            status = update.new_status
-            logger.warning(
-                "whatsapp flows webhook: event=%s tenant=%s flow_id=%s status not read from Meta "
-                "(%s): using the event's",
+            logger.error(
+                "whatsapp flows webhook: event=%s tenant=%s flow_id=%s Meta never readable (%s): "
+                "status left as stored",
                 event.id,
                 resolution.tenant_id,
                 update.flow_id,
-                unreadable,
+                type(exc).__name__,
             )
-        changed = await asyncio.to_thread(repo.transition, **flow, new_status=status, seen=seen)
-        if not changed and await asyncio.to_thread(repo.last_change, **flow) not in (seen, None):
-            raise RuntimeError("the Flow changed while Meta was read")  # the retry reads it again
-        logger.info(
-            "whatsapp flows webhook: tenant=%s flow_id=%s event=%s->%s stored=%s changed=%s",
-            resolution.tenant_id,
-            update.flow_id,
-            update.old_status,
-            update.new_status,
-            status,
-            changed,
-        )
+            return Outcome(STATUS_PROCESSED, "flow_status_unreadable")
+        if at_meta is None:
+            logger.warning(
+                "whatsapp flows webhook: event=%s tenant=%s flow_id=%s no connection can read "
+                "the status: left as stored",
+                event.id,
+                resolution.tenant_id,
+                update.flow_id,
+            )
+        elif not first:
+            await store(at_meta)
+        elif at_meta != update.new_status:
+            # Either the event is old or Meta's read lags: the retry settles it.
+            raise RuntimeError("Meta reports another status")
         return Outcome(STATUS_PROCESSED)
 
     async def _handle_alert(event: ClaimedEvent, update: WAFlowEvent) -> Outcome:
@@ -356,7 +394,11 @@ def flow_status_handler(
 def production_flow_status_handler() -> Handler:
     from qualify_api.whatsapp.flow_alerts import FlowAlerts  # noqa: PLC0415
     from qualify_api.whatsapp.flow_keys import production_flow_key_service  # noqa: PLC0415
-    from qualify_api.whatsapp.resolve import resolve_waba, tenants_of_waba  # noqa: PLC0415
+    from qualify_api.whatsapp.resolve import (  # noqa: PLC0415
+        connections_of_waba,
+        resolve_waba,
+        tenants_of_waba,
+    )
 
     async def reupload_keys(*, tenant_id: UUID, waba_id: str, event_id: UUID) -> int:
         # Built per alert, so the intake worker starts without Meta settings.
@@ -364,14 +406,17 @@ def production_flow_status_handler() -> Handler:
             tenant_id=tenant_id, waba_id=waba_id, event_id=event_id
         )
 
-    async def read_status(*, tenant_id: UUID, connection_id: UUID, meta_flow_id: str) -> str | None:
+    async def read_status(*, tenant_id: UUID, waba_id: str, meta_flow_id: str) -> str | None:
         from qualify_api.config import MetaOAuthSettings  # noqa: PLC0415
         from qualify_api.connections.crypto import DevEncryptor  # noqa: PLC0415
         from qualify_api.whatsapp.outbox import ResolverClientFactory  # noqa: PLC0415
 
-        clients = ResolverClientFactory(MetaOAuthSettings.from_env(), DevEncryptor())
-        client = await clients(tenant_id=tenant_id, connection_id=connection_id)
-        return await client.get_flow_status(meta_flow_id)
+        return await read_flow_status(
+            ResolverClientFactory(MetaOAuthSettings.from_env(), DevEncryptor()),
+            tenant_id=tenant_id,
+            connection_ids=await asyncio.to_thread(connections_of_waba, tenant_id, waba_id),
+            meta_flow_id=meta_flow_id,
+        )
 
     return flow_status_handler(
         resolve=resolve_waba,
@@ -390,5 +435,6 @@ __all__ = [
     "PostgresFlowStatusRepository",
     "flow_status_handler",
     "flow_status_notice",
+    "read_flow_status",
     "production_flow_status_handler",
 ]

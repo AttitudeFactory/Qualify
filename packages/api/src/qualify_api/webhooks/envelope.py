@@ -16,8 +16,8 @@ Two fingerprints, two dedup levels (migration 0050):
   do not change it; any difference inside `value` does. Exception: WhatsApp `flows` changes
   carry no timestamp, so a second outage looks exactly like the first one for as long as
   events are kept; their key includes the time (m-25379655). It is when Meta SENT it, so a
-  redelivery with another time is then a new event: `flow_status` stores the status Meta reports
-  now, not the event's, and `flow_alerts` does not repeat an incident within its quiet hours.
+  redelivery with another time is then a new event: `flow_status` checks the status against
+  what Meta reports now, and `flow_alerts` does not repeat an incident within its quiet hours.
 
 **Messaging items (QUA-226).** The Instagram Messaging webhooks deliver a different
 entry shape: `{"id", "time", "messaging": [{sender, recipient, timestamp, message}, ...]}`

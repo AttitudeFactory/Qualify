@@ -37,7 +37,7 @@ from qualify_api.whatsapp.flow_keys import (
 )
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository, flow_status_handler
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
-from qualify_api.whatsapp.resolve import resolve_waba, tenants_of_waba
+from qualify_api.whatsapp.resolve import connections_of_waba, resolve_waba, tenants_of_waba
 
 pytestmark = pytest.mark.db
 
@@ -458,6 +458,7 @@ async def test_an_alert_on_a_shared_waba_covers_each_tenant_and_a_retry_only_the
         alerts=FlowAlerts(channel=lambda: None),
         read_status=None,  # type: ignore[arg-type]
     )
+    assert connections_of_waba(number.tenant, number.waba) == [number.connection]
     event = ClaimedEvent(
         id=uuid4(),
         delivery_id=uuid4(),

@@ -370,9 +370,12 @@ health check de Meta.
   - **La cola descartaba el segundo incidente:** un evento `flows` no trae fecha y se comparaba solo por
     su contenido, así que otra caída (o bloqueo) con los mismos números en 29 días se ignoraba. Ahora
     su huella incluye `entry[].time`. Esa fecha es la del envío, y Meta reintenta hasta 36 h: un
-    bloqueo viejo puede llegar al final con la fecha más nueva. Por eso un cambio de estado es solo
-    una señal y se guarda el estado que Meta informa en ese momento (`GET /{FLOW_ID}`). Si no se
-    puede leer, la cola reintenta; en el último intento, o sin credencial, se usa el del evento.
+    bloqueo viejo puede llegar al final con la fecha más nueva. Por eso el estado del
+    evento se guarda enseguida y se compara con el que Meta informa (`GET /{FLOW_ID}`): si no coincide
+    o no se puede leer, la cola reintenta en cerca de 1 min y desde ahí solo se guarda lo que Meta
+    informe. Un bloqueo real se ve al instante; uno viejo reenviado puede verse cerca de un minuto
+    (más, si Meta no se puede leer). Si nunca se pudo leer, o ninguna conexión de la WABA tiene
+    credencial, el estado queda como estaba guardado.
   - **Límite aceptado:** para las alertas no hay un estado que leer, así que una alerta que Meta
     reenvía después de la recuperación parece un incidente nuevo: un mensaje de más, y el aviso al
     dueño hasta 24 h.

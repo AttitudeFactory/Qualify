@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from qualify_api.connections.credential_reader import CredentialNotFound
+from qualify_api.webhooks.processor import Outcome
 from qualify_api.webhooks.repository import (
     MAX_ATTEMPTS,
     STATUS_AMBIGUOUS,
@@ -29,6 +30,7 @@ from qualify_api.whatsapp.flow_status import (
     WEBHOOK_TARGET_STATUSES,
     flow_status_handler,
     flow_status_notice,
+    read_flow_status,
 )
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
@@ -142,11 +144,15 @@ ROW = (TENANT, WABA, FLOW_ID)
 BLOCKED = "whatsapp_flows_status_blocked_doc.json"
 
 
+def _retry(event: ClaimedEvent, attempts: int = 2) -> ClaimedEvent:
+    return replace(event, attempts=attempts)
+
+
 async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
     repo, meta = _Repo({ROW: "PUBLISHED"}), _Meta("THROTTLED")
     handler = _status_handler(repo, meta)
     throttled = _event("whatsapp_flows_status_throttled_doc.json")
-    assert (await handler(throttled)).status == STATUS_PROCESSED
+    assert (await handler(throttled)).status == STATUS_PROCESSED  # Meta agrees
     assert repo.rows[ROW] == "THROTTLED"
     assert (await handler(throttled)).status == STATUS_PROCESSED  # same event again
     assert repo.rows[ROW] == "THROTTLED"
@@ -156,34 +162,71 @@ async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
     assert repo.rows[ROW] == "BLOCKED"
 
 
-async def test_an_old_block_sent_again_later_does_not_move_the_flow_back() -> None:
+@pytest.mark.parametrize("second_read", ["BLOCKED", "PUBLISHED"])
+async def test_a_block_shows_at_once_and_the_retry_settles_a_disagreement(second_read: str) -> None:
+    """BLOCKED: the first read lagged. PUBLISHED: the event was an old one sent again."""
+    repo, meta = _Repo({ROW: "PUBLISHED"}), _Meta("PUBLISHED")
+    handler, event = _status_handler(repo, meta), _event(BLOCKED)
+    with pytest.raises(RuntimeError, match="another status"):
+        await handler(event)
+    assert repo.rows[ROW] == "BLOCKED"
+    meta.answer = second_read
+    assert (await handler(_retry(event))).status == STATUS_PROCESSED
+    assert repo.rows[ROW] == second_read
+
+
+async def test_while_meta_is_unreadable_only_the_first_attempt_writes() -> None:
     repo = _Repo({ROW: "PUBLISHED"})
-    late = replace(_event(BLOCKED), entry_time=4_000_000_000)
-    assert (await _status_handler(repo, _Meta("PUBLISHED"))(late)).status == STATUS_PROCESSED
+    handler = _status_handler(repo, _Meta(WhatsAppApiError("down", status=500)))
+    event = _event(BLOCKED)
+    for attempt in range(1, MAX_ATTEMPTS):
+        with pytest.raises(WhatsAppApiError):
+            await handler(_retry(event, attempt))
+        assert repo.rows[ROW] == "BLOCKED"
+    last = _retry(event, MAX_ATTEMPTS)
+    assert await handler(last) == Outcome(STATUS_PROCESSED, "flow_status_unreadable")
+    assert repo.rows[ROW] == "BLOCKED"
+    repo.rows[ROW] = "PUBLISHED"  # a newer event arrived in between
+    await handler(last)
     assert repo.rows[ROW] == "PUBLISHED"
 
 
-@pytest.mark.parametrize("error", [WhatsAppApiError("down", status=500), TimeoutError()])
-async def test_meta_unreadable_is_retried_and_the_last_attempt_trusts_the_event(
-    error: Exception,
-) -> None:
+async def test_without_a_connection_that_can_read_the_first_status_stays() -> None:
     repo = _Repo({ROW: "PUBLISHED"})
-    handler = _status_handler(repo, _Meta(error))
-    with pytest.raises(type(error)):
-        await handler(replace(_event(BLOCKED), attempts=MAX_ATTEMPTS - 1))
+    handler = _status_handler(repo, _Meta(None))
+    assert (await handler(_event(BLOCKED))).status == STATUS_PROCESSED
+    assert repo.rows[ROW] == "BLOCKED"
+    repo.rows[ROW] = "PUBLISHED"
+    assert (await handler(_retry(_event(BLOCKED)))).status == STATUS_PROCESSED
     assert repo.rows[ROW] == "PUBLISHED"
-    last = await handler(replace(_event(BLOCKED), attempts=MAX_ATTEMPTS))
-    assert (last.status, repo.rows[ROW]) == (STATUS_PROCESSED, "BLOCKED")
 
 
 @pytest.mark.parametrize(
-    "answer",
-    [CredentialNotFound("disconnected"), WhatsAppApiError("expired", code=190), None],
+    ("answers", "expected"),
+    [
+        ([CredentialNotFound("disconnected"), "BLOCKED"], "BLOCKED"),
+        ([WhatsAppApiError("down", status=500), "BLOCKED"], "BLOCKED"),
+        ([None, "BLOCKED"], "BLOCKED"),  # Graph 100/33: this token cannot see it
+        ([CredentialNotFound("x"), WhatsAppApiError("expired", code=190), None], None),
+        ([], None),
+        ([WhatsAppApiError("down", status=500), None], WhatsAppApiError),
+    ],
 )
-async def test_a_disconnected_number_trusts_the_event_at_once(answer: Any) -> None:
-    repo = _Repo({ROW: "PUBLISHED"})
-    assert (await _status_handler(repo, _Meta(answer))(_event(BLOCKED))).status == STATUS_PROCESSED
-    assert repo.rows[ROW] == "BLOCKED"
+async def test_the_wabas_other_connections_are_tried(answers: list[Any], expected: Any) -> None:
+    by_connection = {uuid4(): answer for answer in answers}
+
+    async def clients(*, tenant_id: UUID, connection_id: UUID) -> Any:
+        assert tenant_id == TENANT
+        answer = by_connection[connection_id]
+        if isinstance(answer, CredentialNotFound):
+            raise answer
+        return SimpleNamespace(get_flow_status=lambda _: _Meta(answer)())
+
+    read = read_flow_status(
+        clients, tenant_id=TENANT, connection_ids=list(by_connection), meta_flow_id=FLOW_ID
+    )
+    with pytest.raises(expected) if isinstance(expected, type) else nullcontext():
+        assert await read == expected
 
 
 async def test_our_own_write_during_the_read_wins_and_the_event_is_retried() -> None:
@@ -193,16 +236,16 @@ async def test_our_own_write_during_the_read_wins_and_the_event_is_retried() -> 
         repo.changes += 1  # Qualify publishes or saves
         return "BLOCKED"
 
-    with pytest.raises(RuntimeError, match="changed while"):
-        await _status_handler(repo, meanwhile)(_event(BLOCKED))
+    with pytest.raises(RuntimeError, match="changed meanwhile"):
+        await _status_handler(repo, meanwhile)(_retry(_event(BLOCKED)))
     assert repo.rows[ROW] == "PUBLISHED"
 
     async def deprecated(**_: Any) -> str:
         repo.rows[ROW] = "DEPRECATED"
         return "PUBLISHED"
 
-    assert (await _status_handler(repo, deprecated)(_event(BLOCKED))).status == STATUS_PROCESSED
-    assert repo.rows[ROW] == "DEPRECATED"
+    outcome = await _status_handler(repo, deprecated)(_retry(_event(BLOCKED)))
+    assert (outcome.status, repo.rows[ROW]) == (STATUS_PROCESSED, "DEPRECATED")
 
 
 async def test_a_late_creation_event_never_rolls_back_to_draft() -> None:
