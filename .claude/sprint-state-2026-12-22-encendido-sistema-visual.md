@@ -31,7 +31,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | en producción (#1000), ticket en Done |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | corregido `80af0bb6` y probado a 375, 768 y 1280 px; revisión final de código y UX en curso. No encender antes de m-25192166 |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | PR #1010 abierto (`80af0bb6`), código y UX aprobados; espera CI. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | aprobado en la segunda revisión (`2c481c36`) con ediciones cortas (`eval-out/specs/m-25042551-a-revision-2.md`); luego PR. Es la próxima migración: 0205 sobre 0203 |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | revisada (opus): 7 correcciones antes de encender (aviso «aprobado» en otra foto, sesión cerrada a media carga, botones trabados, imagen que no carga); van después de las de (a), en cola. Detalle en `eval-out/specs/m-25042551-b-revision.md` |
