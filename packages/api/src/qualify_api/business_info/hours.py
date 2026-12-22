@@ -132,6 +132,8 @@ def _days_text(days: Sequence[int], names: Sequence[str]) -> str:
 
 
 def _twelve_hour(value: time) -> str:
+    if not value.minute and value.hour % 12 == 0:
+        return "mediodía" if value.hour else "medianoche"
     hour = value.hour % 12 or 12
     minutes = f":{value.minute:02d}" if value.minute else ""
     return f"{hour}{minutes} {'a. m.' if value.hour < 12 else 'p. m.'}"

@@ -1,7 +1,7 @@
 """brand business info: one place per brand for the address and the opening hours
 
 Revision ID: 0207
-Revises: 0203
+Revises: 0205
 Create Date: 2026-12-22
 
 Ticket m-25017300. Until now the address lived only on a WhatsApp number (0140) and the
@@ -31,7 +31,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 revision = "0207"
-down_revision = "0203"
+down_revision = "0205"
 branch_labels = None
 depends_on = None
 

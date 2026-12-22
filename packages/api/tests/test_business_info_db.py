@@ -19,6 +19,7 @@ from alembic.operations import Operations
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 
 from qualify_api.business_info import (
@@ -121,13 +122,13 @@ def test_brands_and_tenants_are_isolated(
 
 
 def test_without_a_tenant_nothing_is_visible(
-    seeded_ab: tuple[UUID, UUID], service: BusinessInfoService, app_engine: object
+    seeded_ab: tuple[UUID, UUID], service: BusinessInfoService, app_engine: Engine
 ) -> None:
     tenant, _ = seeded_ab
     brand = _brand(tenant)
     service.save_address(tenant_id=tenant, brand_id=brand, user_id=None, address="Uno")
     service.save_hours(tenant_id=tenant, brand_id=brand, user_id=None, shifts=_week(9, 17))
-    with app_engine.connect() as conn:  # type: ignore[attr-defined]
+    with app_engine.connect() as conn:
         for table in _TABLES:
             assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0
 
@@ -160,6 +161,65 @@ def test_constraints(seeded_ab: tuple[UUID, UUID], sql: str, values: dict[str, o
     with pytest.raises(DBAPIError, match="check constraint"):
         with tenant_session(tenant) as session:
             session.execute(text(sql), {"tenant": tenant, "brand": brand, **values})
+
+
+@pytest.mark.parametrize(
+    ("sql", "values"),
+    [
+        (_INFO_SQL, {"address": "Uno", "reference": None}),
+        (_HOURS_SQL, {"weekday": 1, "opens": "09:00", "closes": "10:00"}),
+    ],
+)
+def test_a_tenant_cannot_insert_a_row_of_another(
+    seeded_ab: tuple[UUID, UUID], sql: str, values: dict[str, object]
+) -> None:
+    """The row is valid for B (its brand, its FK): only the policy's write check stops A."""
+    tenant_a, tenant_b = seeded_ab
+    brand = _brand(tenant_b)
+    with pytest.raises(DBAPIError, match="row-level security"):
+        with tenant_session(tenant_a) as session:
+            session.execute(text(sql), {"tenant": tenant_b, "brand": brand, **values})
+
+
+def test_a_reused_connection_with_an_empty_setting_sees_and_writes_nothing(
+    seeded_ab: tuple[UUID, UUID], service: BusinessInfoService, app_engine: Engine
+) -> None:
+    """After a tenant's transaction the pooled connection keeps the setting as '', which a
+    policy without NULLIF casts to uuid and fails on."""
+    tenant, _ = seeded_ab
+    brand = _brand(tenant)
+    service.save_address(tenant_id=tenant, brand_id=brand, user_id=None, address="Uno")
+    service.save_hours(tenant_id=tenant, brand_id=brand, user_id=None, shifts=_week(9, 17))
+    with app_engine.connect() as conn:
+        with conn.begin():
+            conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant)})
+        with conn.begin():
+            assert conn.scalar(text("SELECT current_setting('app.tenant_id', true)")) == ""
+            for table in _TABLES:
+                assert conn.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+        values = {"tenant": tenant, "brand": _brand(tenant)}
+        for sql, extra in (
+            (_INFO_SQL, {"address": "Dos", "reference": None}),
+            (_HOURS_SQL, {"weekday": 1, "opens": "09:00", "closes": "10:00"}),
+        ):
+            with pytest.raises(DBAPIError, match="row-level security"):
+                with conn.begin():
+                    conn.execute(text(sql), {**values, **extra})
+
+
+def test_a_week_that_fails_halfway_leaves_the_old_one(
+    seeded_ab: tuple[UUID, UUID], service: BusinessInfoService
+) -> None:
+    tenant, _ = seeded_ab
+    brand = _brand(tenant)
+    old = service.save_hours(tenant_id=tenant, brand_id=brand, user_id=None, shifts=_week(9, 17))
+    repeated = Shift(1, time(8), time(9))
+    # Straight to the repository: the service would refuse the overlap before any write.
+    with pytest.raises(DBAPIError, match="uq_brand_opening_hours_shift"):
+        PostgresBusinessInfoRepository().replace_hours(
+            tenant_id=tenant, brand_id=brand, user_id=None, shifts=[repeated, repeated]
+        )
+    assert service.get(tenant_id=tenant, brand_id=brand) == old
 
 
 def test_the_database_refuses_a_repeated_shift_and_a_foreign_brand(
