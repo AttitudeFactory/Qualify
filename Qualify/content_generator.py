@@ -119,6 +119,7 @@ from .ui import (
     page_header,
     progress_panel,
     removable_pill,
+    button_link,
     skeleton_card,
     suggestion_card,
     tag,
@@ -7444,36 +7445,47 @@ def _result_view() -> rx.Component:
     )
 
 
-def _voice_flag() -> rx.Component:
-    """The Brand Kit's Tu voz y tono is still to configure (§ request 2026-10-06): a small
-    warning above the step, with the one button that goes to configure it. It never
-    blocks Generar — the piece just comes out with the default tone."""
-    return rx.hstack(
-        rx.icon("mic-off", size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
-        rx.text(
-            "Tu marca todavía no tiene su voz: lo que crees sonará genérico.",
-            size="2",
-            color=T.tone_color("warn", 11),
+def _flag(icon: str, text: str, button: rx.Component) -> rx.Component:
+    """A small warning with its one button: beside the text, below it on a phone."""
+    return rx.flex(
+        rx.hstack(
+            rx.icon(icon, size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
+            rx.text(text, size="2", color=T.tone_color("warn", 11), flex="1"),
+            spacing="3",
+            align="center",
             flex="1",
+            min_width="0",
         ),
-        rx.button(
-            "Preparar mi voz",
-            rx.icon("arrow-right", size=14),
-            size="1",
-            variant="soft",
-            **T.tone_scheme("warn"),
-            on_click=CreativeState.configure_voice,
-            flex_shrink="0",
-        ),
-        spacing="3",
-        align="center",
+        button,
+        direction={"initial": "column", "sm": "row"},
+        align=rx.breakpoints(initial="start", sm="center"),
+        gap="0.75rem",
         width="100%",
         padding="0.6rem 0.85rem",
         background=T.tone_color("warn", 2),
         border=f"1px solid {T.tone_color('warn', 6)}",
         border_radius=T.RADIUS_CONTROL,
         role="status",
-        flex_wrap="wrap",
+    )
+
+
+def _voice_flag() -> rx.Component:
+    """The Brand Kit's Tu voz y tono is still to configure (§ request 2026-10-06): a small
+    warning above the step, with the one button that goes to configure it. It never
+    blocks Generar — the piece just comes out with the default tone."""
+    return _flag(
+        "mic-off",
+        "Tu marca todavía no tiene su voz: lo que crees sonará genérico.",
+        rx.button(
+            "Preparar mi voz",
+            rx.icon("arrow-right", size=14),
+            size="2",
+            min_height=T.TAP,
+            variant="soft",
+            **T.tone_scheme("warn"),
+            on_click=CreativeState.configure_voice,
+            flex_shrink="0",
+        ),
     )
 
 
@@ -7481,35 +7493,19 @@ def _brand_flag() -> rx.Component:
     """The brand is not ready to create from (m-24842979): say it in the owner's words,
     with the one button that goes to complete it — the kit inside the session. It never
     blocks Generar (the readiness gate is lifted, § request 2026-09-30)."""
-    return rx.hstack(
-        rx.icon("palette", size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
-        rx.text(
-            "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu "
-            "estilo.",
-            size="2",
-            color=T.tone_color("warn", 11),
-            flex="1",
-        ),
-        rx.link(
-            rx.button(
-                "Completar mi marca",
-                rx.icon("arrow-right", size=14),
-                size="1",
-                variant="soft",
-                **T.tone_scheme("warn"),
-            ),
+    return _flag(
+        "palette",
+        "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu estilo.",
+        button_link(
+            "Completar mi marca",
+            rx.icon("arrow-right", size=14),
             href=BRAND_KIT_ROUTE,
+            size="2",
+            min_height=T.TAP,
+            variant="soft",
+            **T.tone_scheme("warn"),
             flex_shrink="0",
         ),
-        spacing="3",
-        align="center",
-        width="100%",
-        padding="0.6rem 0.85rem",
-        background=T.tone_color("warn", 2),
-        border=f"1px solid {T.tone_color('warn', 6)}",
-        border_radius=T.RADIUS_CONTROL,
-        role="status",
-        flex_wrap="wrap",
     )
 
 

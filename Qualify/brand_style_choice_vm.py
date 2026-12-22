@@ -270,7 +270,7 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
 CREATE_NOTICES: Final[Mapping[str, tuple[str, str]]] = {
     NO_LOGO: (LOGO_TEXT, UPLOAD_LOGO),
     NO_PHOTO: CARDS[NO_PHOTO][:2],
-    START: CARDS[START][:2],
+    START: (CARDS[START][0], "Ver cómo se vería"),
     PREPARING: ("Estamos preparando opciones para tu marca. Puedes seguir creando.", ""),
     OPTIONS: ("Elige cómo se verá tu marca antes de crear.", "Elegir mi estilo"),
 }
