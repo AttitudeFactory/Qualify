@@ -383,30 +383,33 @@ class WhatsAppFormState(rx.State):
         self._clear()
         return WhatsAppFormState.open_editor
 
-    def _close(self) -> rx.event.EventSpec:
+    async def _close(self) -> rx.event.EventSpec:
         self.is_open = self.leaving = False
+        # The menu's own address marker waits for the «atrás» below to land (`restore_flow`
+        # turns it on again): written before, it would leave the form's address behind.
+        (await self.get_state(WhatsAppMenuState)).flow_ready = False
         return rx.call_script(close_flow_script(vm.FLOW_NAME))
 
     @rx.event
-    def set_open(self, value: bool) -> rx.event.EventSpec | None:
+    async def set_open(self, value: bool) -> rx.event.EventSpec | None:
         """The drawer's own ✕, Esc and backdrop."""
         if value or not self.is_open:
             return None
         if self.dirty:
             self.leaving = True
             return None
-        return self._close()
+        return await self._close()
 
     @rx.event
     def set_leaving(self, value: bool) -> None:
         self.leaving = bool(value) and self.dirty
 
     @rx.event
-    def leave_without_saving(self) -> rx.event.EventSpec | None:
+    async def leave_without_saving(self) -> rx.event.EventSpec | None:
         if self.busy:  # the save under way would store them anyway
             return None
         self._clear()
-        return self._close()
+        return await self._close()
 
     @rx.event(background=True)
     async def leave_saving(self) -> AsyncIterator[Any]:
@@ -420,7 +423,7 @@ class WhatsAppFormState(rx.State):
             if not self._current(context):
                 return
             self._end()
-            event = self._close()
+            event = await self._close()
         yield event
 
     def follow_address(self, params: Mapping[str, object]) -> None:

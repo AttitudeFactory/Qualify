@@ -257,7 +257,7 @@ class Editor:
         )
         self.shell = SimpleNamespace(selected_connection_id=str(CONNECTION))
         self.menu = SimpleNamespace(
-            _form_from={}, _flow_params=lambda: {"flujo": "menu", "paso": "4"}
+            flow_ready=True, _form_from={}, _flow_params=lambda: {"flujo": "menu", "paso": "4"}
         )
         found = {"AuthState": self.auth, "WhatsAppState": self.shell}
 
@@ -425,12 +425,13 @@ async def test_two_tabs_use_theirs_and_nothing_moves_until_the_owner_chooses(
 async def test_leaving_with_changes_asks_first(editor: Editor) -> None:
     await editor.run(WhatsAppFormState.open_editor)
     editor.type_title("Uno")
-    assert editor.state.set_open(False) is None
+    assert await editor.state.set_open(False) is None
     assert editor.state.is_open and editor.state.leaving
     await editor.run(WhatsAppFormState.leave_saving)
     assert editor.backend.stored["screens"][0]["title"] == "Uno"
     assert not editor.state.is_open
     assert editor.menu._form_from == {"flujo": "menu", "paso": "4"}
+    assert not editor.menu.flow_ready  # its marker waits for the «atrás» of the close
 
 
 async def test_leaving_without_saving_drops_them_only_when_asked(editor: Editor) -> None:
@@ -439,7 +440,7 @@ async def test_leaving_without_saving_drops_them_only_when_asked(editor: Editor)
     editor.state.is_open = False  # the page went away: the edits wait
     await editor.run(WhatsAppFormState.open_editor)
     assert editor.state.steps[0].title == "Uno" and editor.backend.calls == ["load"]
-    editor.state.leave_without_saving()
+    await editor.state.leave_without_saving()
     assert not editor.state.is_open and not editor.state.dirty
     assert editor.backend.calls == ["load"]
 
@@ -799,7 +800,7 @@ async def test_opening_again_does_not_interrupt_what_runs(editor: Editor) -> Non
     state = editor.state
     editor.type_title("Uno")
     state.busy = "save"
-    assert state.leave_without_saving() is None and state.dirty  # it would be stored anyway
+    assert await state.leave_without_saving() is None and state.dirty  # it would be stored anyway
     state.is_open = False
     await editor.run(WhatsAppFormState.open_editor)
     assert state.is_open and state.busy == "save"
@@ -810,8 +811,7 @@ async def test_a_publish_ends_with_the_editor_closed(editor: Editor, reopened: b
     await editor.to_publish()
     state = editor.state
 
-    def leave() -> None:
-        state.set_open(False)
+    def leave() -> None:  # nothing unsaved: ✕ just closes
         state.is_open = reopened
 
     editor.backend.during = leave
@@ -820,7 +820,7 @@ async def test_a_publish_ends_with_the_editor_closed(editor: Editor, reopened: b
     if not reopened:
         await editor.run(WhatsAppFormState.open_editor)
     assert state.is_open and state.published == vm.PUBLISHED_LIVE
-    state.set_open(False)
+    await state.set_open(False)
     await editor.run(WhatsAppFormState.open_editor)
     assert not state.published and state.view == vm.VIEW_STEPS  # seen: a fresh start
 
