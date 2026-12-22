@@ -17,6 +17,7 @@ completo probado en local a ancho de teléfono.
 ## Gasto en modelos (tope US$15 en total, con la primera ronda del encendido)
 | Fecha | Qué | US$ | Acumulado |
 |---|---|---|---|
+| 2026-12-22 | RECORTE-004: 18 llamadas a Seedream 5.0 pro (m-25192168) | 0,81 | 0,81 |
 
 Presupuesto previsto: RECORTE-004 US$1 · SISVIS-003 US$1,50 · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
@@ -32,7 +33,7 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
-| 3 | m-25192168 medición RECORTE-004 (tope US$1) | data-scientist-fde (opus) | en curso |
+| 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | en curso; después, medición |
 | 3 | m-25195545 medición SISVIS-003 (tope US$1,50) | data-scientist-fde (opus) | en curso |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
