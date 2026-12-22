@@ -15,6 +15,7 @@ import pytest
 from .conftest import OBJECTS_DIR, expect
 from .style_fixtures import (
     ask_round,
+    complete_brand,
     finish_round,
     give_material,
     visit,
@@ -27,9 +28,15 @@ with_style = pytest.mark.skipif(not _ON, reason="the app given has no QUALIFY_BR
 _WIDTHS = pytest.mark.parametrize("width", [375, 1280])
 
 READY = "Elige cómo se verá tu marca antes de crear."
+NO_PHOTO = "Solo falta una foto de un producto para mostrarte cómo se vería tu marca."
+NO_BRAND = "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu estilo."
+NO_VOICE = "Tu marca todavía no tiene su voz: lo que crees sonará genérico."
 PREPARING = "Estamos preparando opciones para tu marca. Puedes seguir creando."
 TOAST = "Tus opciones de estilo están listas."
 NOTICE = "#aviso-estilo"
+
+_HIDDEN = """() => [...document.querySelector('#q-cr-view').children]
+    .filter((e) => getComputedStyle(e).display === 'none').length"""
 
 
 def _create(app_server: str, page, kind: str = "Imagen") -> None:  # noqa: ANN001
@@ -48,6 +55,43 @@ def _kind(page, kind: str) -> None:  # noqa: ANN001
     page.locator("main.q-panel").get_by_text(kind, exact=True).locator("visible=true").last.click()
 
 
+def _only(page, text: str) -> None:  # noqa: ANN001
+    """Of every notice Crear may show, just this one."""
+    expect(page.get_by_text(text, exact=True)).to_be_visible(timeout=15_000)
+    for other in {READY, NO_BRAND, NO_PHOTO, NO_VOICE, PREPARING} - {text}:
+        expect(page.get_by_text(other, exact=True)).to_have_count(0)
+    assert page.evaluate(_SIDEWAYS) <= 0
+
+
+@with_style
+@_WIDTHS
+def test_crear_shows_one_notice_at_a_time(app_server: str, signed_up_page, width: int) -> None:  # noqa: ANN001
+    page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
+    user = signed_up_page._qualify_e2e_user_id
+    page.set_viewport_size({"width": width, "height": 812})
+    _create(app_server, page)
+    _only(page, NO_BRAND)  # the logo is missing too: it says so already
+    _kind(page, "Guion para grabar")
+    _only(page, NO_BRAND)
+    give_material(tenant, product=False)
+    complete_brand(tenant, user, spoken=False)
+    _create(app_server, page)
+    _only(page, NO_PHOTO)
+    _kind(page, "Guion para grabar")
+    _only(page, NO_VOICE)
+    give_material(tenant)
+    asked = ask_round(tenant)
+    _create(app_server, page)
+    _only(page, NO_VOICE)
+    complete_brand(tenant, user, spoken=True)
+    _create(app_server, page, "")
+    _only(page, PREPARING)
+    finish_round(tenant, asked, OBJECTS_DIR, count=4)
+    complete_brand(tenant, user, complete=False, spoken=False)  # and still, choosing is first
+    _create(app_server, page, "")
+    _only(page, READY)
+
+
 @with_style
 @_WIDTHS
 def test_the_notice_of_crear_never_stops_creating(
@@ -56,6 +100,7 @@ def test_the_notice_of_crear_never_stops_creating(
     page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
     page.set_viewport_size({"width": width, "height": 812})
     give_material(tenant, product=False)
+    complete_brand(tenant, page._qualify_e2e_user_id, spoken=True)
     _create(app_server, page)
     expect(page.get_by_text("Solo falta una foto de un producto")).to_be_visible()
     assert page.evaluate(_SIDEWAYS) <= 0
@@ -81,6 +126,7 @@ def test_the_options_are_announced_where_the_owner_is(
     page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
     page.set_viewport_size({"width": width, "height": 812})
     give_material(tenant)
+    complete_brand(tenant, page._qualify_e2e_user_id, spoken=True)
     asked = ask_round(tenant)
     _create(app_server, page)
     expect(page.get_by_text(PREPARING)).to_be_visible()
@@ -116,8 +162,8 @@ def test_the_options_are_announced_where_the_owner_is(
 def test_with_the_switch_off_crear_and_inicio_are_as_before(
     app_server: str, signed_up_page, width: int
 ) -> None:  # noqa: ANN001
-    """With everything there: a logo, a product and four options. What is added to Crear for the
-    notice takes no pixel: without it the page is drawn the same."""
+    """With everything there: a logo, a product and four options. The two notices Crear had are
+    both there, one below the other, and nothing at all is added to the page."""
     page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
     page.set_viewport_size({"width": width, "height": 812})
     give_material(tenant)
@@ -128,18 +174,14 @@ def test_with_the_switch_off_crear_and_inicio_are_as_before(
     _create(app_server, page)
     page.wait_for_timeout(2_500)
     expect(page.locator(NOTICE)).to_have_count(0)
-    boxes = """() => [...document.querySelectorAll('#q-cr-view *')]
-        .filter((e) => e.getClientRects().length)
-        .map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })
-        .join()"""
-    before = page.evaluate(boxes)
-    added = page.evaluate("""() => {
-        const own = [...document.querySelector('#q-cr-view').children];
-        const hidden = own.filter((e) => getComputedStyle(e).display === 'none');
-        hidden.forEach((e) => { e.remove(); });
-        return hidden.map((e) => e.childElementCount);
-    }""")
-    assert added == [0] and page.evaluate(boxes) == before
+    brand, voice = (page.get_by_text(text, exact=True) for text in (NO_BRAND, NO_VOICE))
+    expect(brand).to_be_visible()
+    expect(voice).to_be_visible()
+    assert brand.bounding_box()["y"] < voice.bounding_box()["y"]
+    # the notices and the form, and no hidden box among them
+    blocks = "() => [...document.querySelector('#q-cr-view').children].map((e) => e.role ?? '')"
+    assert page.evaluate(blocks)[:2] == ["status", "status"]
+    assert page.evaluate(_HIDDEN) == 0
     visit(page, app_server + "/brand/kit/estilo")
     expect(page).to_have_url(re.compile(r"/brand/kit$"))
     expect(page.locator("#opciones-estilo")).to_have_count(0)

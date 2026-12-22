@@ -202,6 +202,15 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         return "" if self.active_id else vm.CREATE_NOTICES.get(self.kind, ("", ""))[0]
 
     @rx.var
+    def create_place(self) -> int:
+        return vm.create_place(self.kind) if self.create_text else 0
+
+    @rx.var
+    def create_read(self) -> bool:
+        """Whether it is known if there is a notice; a failed reading leaves none."""
+        return self.kind != "" or self.load_error != ""
+
+    @rx.var
     def create_button(self) -> str:
         return vm.CREATE_NOTICES.get(self.kind, ("", ""))[1]
 
@@ -325,6 +334,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         async with self:
             signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
             self.return_to = vm.return_path(self._query())
+            self._close_gallery()  # left open by a page that was closed
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return
@@ -486,6 +496,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self._visit += 1
         self.done, self.chosen, self.notice, self.announced = False, OptionRow(), "", ""
         self.loaded, self._step_in = [], ""
+        self._close_gallery()
         self._close_all()
 
     # --- one option, up close ---------------------------------------------------------------

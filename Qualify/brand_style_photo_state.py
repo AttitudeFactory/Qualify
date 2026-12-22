@@ -257,6 +257,8 @@ class StylePhotoSteps(rx.State, mixin=True):
         self.asking = at >= self._photo_no()
         self.naming = at > self._photo_no()
         self._step_in = document if at > 0 else ""
+        if self.photo_step != before:
+            self._close_gallery()  # «atrás» with the panel open leaves both
         events = [settle_step()] if self.photo_step not in ("", before) else []
         if at > self._address_no():  # «adelante» to the product of a photo nobody said yes to
             events.append(self._to_address(vm.step_set_script(self._address_no())))

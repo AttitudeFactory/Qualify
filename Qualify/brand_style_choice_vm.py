@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Final
+from typing import Any, Final, NamedTuple
 from uuid import UUID
 
 from qualify_api.creative.brand_style_rounds import (
@@ -158,7 +158,7 @@ PICK_ZONE: Final = "Toca para tomar una foto o elegirla de tu galería"
 #: not «tu galería», which in the zone above is the phone's
 PICK_KEPT: Final = "Elegir una que ya subiste"
 GALLERY_TITLE: Final = "Tu Galería"
-GALLERY_HELP: Final = "Toca la foto que quieres usar."
+GALLERY_HELP: Final = "Toca la foto que quieres usar. Las muy pequeñas no aparecen."
 GALLERY_FAILED: Final = "No pudimos abrir tu Galería. Inténtalo de nuevo."
 GALLERY_EMPTY: Final = "Todavía no hay fotos para elegir. Sube una nueva."
 GALLERY_PHOTO_GONE: Final = "Esa foto ya no está en tu Galería. Elige otra."
@@ -263,6 +263,42 @@ CREATE_NOTICES: Final[Mapping[str, tuple[str, str]]] = {
     PREPARING: ("Estamos preparando opciones para tu marca. Puedes seguir creando.", ""),
     OPTIONS: ("Elige cómo se verá tu marca antes de crear.", "Elegir mi estilo"),
 }
+#: Where each of them goes among the notices of «Crear» (`one_notice`): choosing comes before
+#: everything, what is missing after the brand itself, and what needs nothing from the owner last.
+PLACE_READY, PLACE_ASKS, PLACE_WAITS = 1, 3, 5
+
+
+def create_place(kind: str) -> int:
+    """0 for a kind without a notice."""
+    if kind not in CREATE_NOTICES:
+        return 0
+    return {OPTIONS: PLACE_READY, PREPARING: PLACE_WAITS}.get(kind, PLACE_ASKS)
+
+
+class CreateNotices(NamedTuple):
+    style: Any
+    brand: Any
+    voice: Any
+
+
+def one_notice(
+    *, only_one: Any, style: Any, read: Any, place: Any, brand: Any, voice: Any
+) -> CreateNotices:
+    """Which notice «Crear» shows, the first that applies (UX review, m-25042557): options ready,
+    «Completa tu marca», what is missing for the options, «Tu marca todavía no tiene su voz»,
+    options on their way. Without `only_one` (the switch off) the brand's and the voice's come up
+    as before, together. `style`: what is being created takes the brand's style; until that is
+    `read` none is shown, so that one never gives way to another under the owner's thumb. It works
+    on Vars, hence `&`, `|` and `~` only."""
+    reading = style & ~read
+    ready = style & (place == PLACE_READY)
+    asks = style & (place == PLACE_ASKS)
+    waits = style & (place == PLACE_WAITS)
+    return CreateNotices(
+        style=only_one & read & (ready | (~brand & (asks | (~voice & waits)))),
+        brand=brand & ~(only_one & (reading | ready)),
+        voice=voice & ~(only_one & (reading | ready | brand | asks)),
+    )
 
 
 #: The drawings of an option: its field here -> the piece of the round's samples.

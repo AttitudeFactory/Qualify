@@ -5,6 +5,7 @@ it; an app given by `QUALIFY_E2E_BASE_URL` needs it, or the tests skip)."""
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 
@@ -58,7 +59,8 @@ def test_the_owner_waits_compares_and_chooses(app_server: str, signed_up_page, w
 
     _options(page).nth(1).click()
     expect(page.get_by_text("Opción 2 de 4")).to_be_visible()
-    assert "estilo=" in page.url and page.evaluate(_SIDEWAYS) <= 0
+    expect(page).to_have_url(re.compile("estilo="))  # added right after it is drawn
+    assert page.evaluate(_SIDEWAYS) <= 0
     page.get_by_role("button", name="Siguiente").click()
     expect(page.get_by_role("heading", name="Crema suave")).to_be_focused()
     page.go_back()

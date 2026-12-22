@@ -387,6 +387,7 @@ def test_the_gallery_offers_only_this_business_s_own_photos_a_round_can_use(
         _business_photo(TENANT, brand, title=MEDIA_TITLE),  # of a style, not of the shop
         _business_photo(TENANT, brand, deleted_at=datetime.now(UTC)),
         _business_photo(rounds_db.OTHER, rounds_db._brand(rounds_db.OTHER)),
+        _business_photo(TENANT, rounds_db._brand(TENANT)),  # another brand of the same business
     ]
     provider.ask_round(TENANT, seen="", auth_user_id="", photo=(bad.media_id, ""))
     seen = provider.load_screen(TENANT).seen

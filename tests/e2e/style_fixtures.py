@@ -75,6 +75,26 @@ def give_material(tenant: UUID, *, product: bool = True, reviewed: bool = False)
             rounds_db._cutout(brand, photo, "approved")
 
 
+def complete_brand(tenant: UUID, user: UUID, *, complete: bool = True, spoken: bool) -> None:
+    """The brand itself: without `complete` Crear says «Completa tu marca», and without
+    `spoken` (its «Tu voz y tono» was never saved), «Tu marca todavía no tiene su voz»."""
+    from qualify_api.creative.brand_kit_store import BrandKitStore
+    from qualify_api.creative.brand_service import BrandKitService
+    from qualify_api.creative.voice_service import VoiceProfileService
+
+    ids = {"tenant_id": tenant, "brand_id": brand_of(tenant)}
+    kits, voices = BrandKitService(), VoiceProfileService()
+    kit = kits.get_kit(**ids)
+    assert kit is not None
+    examples = type(kit.do_examples)(["Arepas calientes, como en casa."] if complete else [])
+    kits.upsert_kit(**ids, kit=kit.model_copy(update={"do_examples": examples}), user_id=user)
+    if complete and voices.active_profile(**ids) is None:
+        voices.adopt_from_kit(**ids, user_id=user)
+    BrandKitStore().set_document_key(
+        **ids, document="connect", key="voice_configured", value=spoken
+    )
+
+
 def show_photos(tenant: UUID, objects_dir: Path, *, cut: bool = False) -> None:
     """The files of the catalogue's photos, for the pages that show them; `cut`: with an approved
     cutout from now on."""
