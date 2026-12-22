@@ -145,7 +145,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v3"
+STYLE_PROMPT_VERSION = "capa-estilo-v4"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -502,18 +502,26 @@ Los huecos:
 - título: dos líneas cortas que se leen seguidas. linea_1 abre y linea_2 remata; linea_2 puede ir \
 vacía. No partas una palabra ni termines linea_1 en «de», «y», «con» o un artículo. Si la pieza es \
 de un producto, el título lo nombra.
-- etiqueta: de una a cuatro palabras que acompañan al título, sin repetirlo.
-- texto: una frase que agrega algo que el título no dice, sacada de los datos.
-- sello: un dato corto del producto que ya está en los datos, como su tamaño o su cantidad: \
-grande lleva el número o la palabra y chico la unidad. Si no hay un dato así, los dos vacíos.
-- cinta: de una a tres frases muy cortas. No repite el título.
-- Menos el título, todo hueco puede quedar vacío, y vacío es mejor que relleno.
+- etiqueta: de una a cuatro palabras que dicen algo útil que no está en el título. Si solo adorna, \
+vacía.
+- texto: una frase que agrega algo que el título no dice, sacada de los datos. En un combo, dice \
+qué trae.
+- sello: un número de los datos con su unidad, como el tamaño o la cantidad, y nada más: grande \
+lleva solo el número y chico solo la unidad. Si no hay un dato así, los dos vacíos.
+- cinta: de una a tres frases muy cortas, que invitan.
+- Cada dato va una sola vez en la pieza: lo que ya dice el título o el texto no se repite en el \
+sello, la etiqueta ni la cinta.
+- Menos el título, todo hueco puede quedar vacío, y vacío es mejor que relleno. Un hueco que no \
+cumple se borra: no hay otra vuelta para arreglarlo.
 
 Reglas:
 - Solo puedes afirmar lo que está en <datos>. Si no está, no existe: ni ingredientes, ni origen, \
 ni premios, ni certificados, ni garantías, ni años, ni cantidades, ni lugares.
 - «tema», «escena_de_la_foto», «gancho_del_texto» e «invitacion_del_texto» dicen de qué va la \
 pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
+- Si el tema promete varias cosas («Cinco errores al sembrar», «Lo que hay que saber del abono») y \
+esas cosas no están en los datos, no las prometas ni las inventes: titula con el asunto («Siembra \
+en casa»). Si los datos sí las traen, conserva el título y nómbralas en el texto.
 - No escribas precios, monedas, teléfonos, horas, días, direcciones, formas de pago ni cuentas: \
 si la receta los muestra, los pone el programa.
 - No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \

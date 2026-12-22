@@ -297,10 +297,10 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v3"
+    assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v4"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v3"),
+        ("capa-de-texto", "capa-estilo-v4"),
         ("capa-de-texto", "revision-estilo-v4"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
@@ -1722,7 +1722,27 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v3"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v4"
+
+
+def test_the_prompt_says_what_the_code_will_not_draw() -> None:
+    for said in (
+        "Cada dato va una sola vez",
+        "grande lleva solo el número y chico solo la unidad",
+        "no las prometas ni las inventes: titula con el asunto",
+        "En un combo, dice qué trae",
+    ):
+        assert said in style_layer.SYSTEM
+
+
+def test_no_example_of_the_prompt_answers_a_piece_that_measures_it() -> None:
+    """The examples of a topic that promises a list are about something no piece is about."""
+    cases = Path(__file__).parents[1] / "evals" / "capa_estilo" / "cases.json"
+    dev = [c for c in json.loads(cases.read_text("utf-8"))["cases"] if c["split"] == "dev"]
+    asked = {w for c in dev for w in tokens(c["topic"]) if len(w) > 4}
+    rule = style_layer.SYSTEM.split("Si el tema promete")[1].split("\n")[0]
+    examples = {w for e in re.findall("«([^»]+)»", rule) for w in tokens(e) if len(w) > 4}
+    assert examples and not asked & examples
 
 
 def test_the_heading_of_the_ways_to_pay_speaks_to_the_customer() -> None:

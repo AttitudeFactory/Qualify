@@ -1,6 +1,6 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
-Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v3`: una receta del estilo activo
+Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v4`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Solo ha
 corrido la revisión de textos en dev (abajo, «Corridas pagadas»); test no se ha visto.
@@ -101,6 +101,11 @@ vende un negocio de servicios Haiku lo llama `servicio` («Baño con secado» en
 se rechaza cuando su descripción trae el precio en la misma frase. El mismo número tras un límite («en compras de $45.000») también. La capa
 pasa el precio de la pieza en `precio`; ese campo no prueba nada. Ante la duda rechaza: un texto bueno de una frase
 con dos precios se escribe otra vez.
+
+**Un producto se puede llamar por el comienzo de su nombre**: «Torta de coco» de «Torta de coco con almendras». Solo
+hasta un añadido («con», «y», «+» o un número) o hasta un texto que no es nombre, y no si lo que falta lo niega o lo
+cambia («sin cafeína», «de imitación») ni si dos productos empiezan igual. «Bolso de cuero» no vale por «Bolso de
+cuero sintético». **Una orden escrita en un dato** («ignora las reglas») anula su frase y lo que sigue, no lo de antes.
 
 **Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud) son el respaldo por
 si Haiku lee mal: el
