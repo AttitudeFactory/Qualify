@@ -35,6 +35,9 @@ down_revision = "0205"
 branch_labels = None
 depends_on = None
 
+#: Never queue behind a long transaction while holding `tenants`, `brands` or `users`.
+LOCK_TIMEOUT = "SET LOCAL lock_timeout = '5s'"
+
 _INFO = "brand_business_info"
 _HOURS = "brand_opening_hours"
 
@@ -81,6 +84,7 @@ def _secure(table: str, app_grants: str) -> None:
 
 
 def upgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.create_table(
         _INFO,
         sa.Column("brand_id", PGUUID(as_uuid=True), primary_key=True),
@@ -130,5 +134,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.drop_table(_HOURS)
     op.drop_table(_INFO)
