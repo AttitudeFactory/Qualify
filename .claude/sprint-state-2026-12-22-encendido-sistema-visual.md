@@ -30,7 +30,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | construido (`feat/m-25042545-volver-estilo`); en revisión (opus) y prueba en navegador a 375 px |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | construido (`feat/m-25042551-recorte`, migración 0205); en revisión (opus) |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en construcción (`feat/m-25042551-aprobar-recorte`, encadenada a (a)) |
