@@ -743,11 +743,11 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   // what a line can take inside the circle at the height of the two lines
   const room = d * 0.86;
   const bigFace = {...f, letter_spacing_em: -0.06};
-  const bigFit = fitSize(bigFace, str(big), room, Math.round(d * 0.31), 10);
+  const bigFit = fitSize(bigFace, str(big), room, Math.round(d * 0.31), 10, 900);
   // the small line is drawn as written and without the display spacing: measure it the same way
   const smallFace = {...f, uppercase: false, letter_spacing_em: 0};
   const smallFit = fitSize(smallFace, str(small), room, Math.round(d * 0.16), 8);
-  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(bigFace, str(big), Math.round(d * 0.31)))});
+  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(bigFace, str(big), Math.round(d * 0.31), 900))});
   if (smallFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(smallFace, str(small), Math.round(d * 0.16)))});
   const bigSize = bigFit ?? d * 0.2;
   const smallSize = smallFit ?? d * 0.1;
@@ -767,7 +767,7 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
         : undefined;
   const inner = (
     <div style={{width: d, aspectRatio: '1', display: 'grid', placeContent: 'center', textAlign: 'center', borderRadius: '50%', background: fill, color: ink, fontFamily: f.css, fontWeight: f.weight, lineHeight: 0.9, clipPath: clip, boxShadow: clip ? undefined : `0 0 0 ${d * 0.052}px ${ring}, ${d * 0.043}px ${d * 0.061}px 0 ${d * 0.052}px ${ctx.sys.colors.shadow}`}}>
-      <b style={{display: 'block', letterSpacing: '-.06em', fontSize: bigSize, textTransform: f.uppercase ? 'uppercase' : 'none'}}>{big}</b>
+      <b style={{display: 'block', fontWeight: 900, letterSpacing: '-.06em', fontSize: bigSize, textTransform: f.uppercase ? 'uppercase' : 'none'}}>{big}</b>
       <span style={{fontSize: smallSize}}>{small}</span>
     </div>
   );
@@ -998,7 +998,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   useLayoutEffect(() => {
     const t = system.typography;
     Promise.all([
-      loadFace(t.display, [], source, plans?.display),
+      loadFace(t.display, [900], source, plans?.display),
       loadFace(t.body, [700, 800, 900], source, plans?.body),
       loadFace(t.label, [900], source, plans?.label),
     ])

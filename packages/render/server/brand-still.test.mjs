@@ -130,6 +130,7 @@ test('font plan: a bundled weight is used as is, extras take the nearest bundled
     {file: 'fonts/brand_still/archivo-ext-600.woff2', unicodeRange: 'U+0100-02BA'},
   ]);
   assert.equal(plan.faces.body.weights['900'].weight, 800);
+  assert.equal(plan.faces.display.weights['900'].weight, 800);
   assert.equal(plan.faces.label.weights['900'].weight, 800);
   const own = clone(sample);
   own.typography.display.src = ASSET;

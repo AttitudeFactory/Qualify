@@ -224,7 +224,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   come from the pinned `@fontsource/*` packages: `npm ci` copies the listed ones, and only those,
   with each family's licence (`scripts/brand-still-fonts.mjs`; `--index` rewrites the bundle
   after a change to the list or a package version). A face's own weight must be bundled; the extra
-  weights it is drawn with (body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
+  weights it is drawn with (display 900 for the stamp's figure, body 700/800/900, label 900) take the nearest bundled one. A face that is not bundled
   fails the output with `dependency_failed` («font not bundled in the render image: Family 800»)
   before Chromium opens — never another face under the same job id. A brand's own file
   (`typography.<role>.src`, an `asset://`) is loaded strictly. The ornaments `✦ ✳ ★` of the ticker
@@ -247,6 +247,10 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.
+  `docker-render` (CI) draws an invented business in the built image and compares it with
+  `regression/brand_still/*.png` (`scripts/brand-still-regression.mjs`); after a change that is
+  meant, run it with `--update` against the image (never a Mac: its text edges differ) and commit the images with the bump. The comparison with a real
+  brand's published pieces is local only (`packages/creative/scripts/brand_still_compare.py`).
 
 Exporting `Scrim`, `TextBlocks` and `canvasMeasurer` from `LayerStill.tsx` moved no pixel
 (layer_still story renders hash-identical before and after), so layer_still's
