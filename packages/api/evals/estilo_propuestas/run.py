@@ -158,7 +158,7 @@ def run_case(
     repo, docs = br.MemoryRoundRepository(), {}
 
     def save(*, version: brand_style.NewStyleVersion, **_: Any) -> UUID:
-        version_id = uuid5(TENANT, brand_style._checked(version))
+        version_id = uuid5(TENANT, brand_style.check_version(version))
         docs[version_id] = version.doc
         names = (version.doc["name"], version.doc["style_family"])
         repo.versions.setdefault(version_id, (version.round_id or uuid4(), *names))

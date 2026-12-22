@@ -34,7 +34,7 @@ from qualify_creative.brand_system.slots import read_recipe
 from qualify_creative.brand_system.validator import BrandContext
 from qualify_creative.layer_spec.text_rules import ContextSupport
 
-from qualify_api.creative.image_pipeline.style_layer import price_value
+from qualify_api.creative.image_pipeline.price_parts import price_value
 from qualify_api.creative.image_pipeline.style_text_rules import OwnerData
 
 MISSING_LOGO: Final = "logo"

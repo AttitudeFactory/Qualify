@@ -94,6 +94,7 @@ from qualify_api.creative.image_pipeline.layer import (
     image_tokens,
     unsupported_claims,
 )
+from qualify_api.creative.image_pipeline.price_parts import price_value
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -218,19 +219,6 @@ def _variant_id(style: ActiveStyle, recipe: str) -> str:
 
 
 # -- which recipes this piece can take ------------------------------------------------------
-
-_PRICE = re.compile(r"^\s*(?P<symbol>\D*?)\s*(?P<amount>\d[\d.,]*)\s*(?P<code>[A-Za-z]*)\s*$")
-
-
-def price_value(label: str, currency_code: str) -> dict[str, str]:
-    """The catalog's label in the parts the template draws; whole when it does not split."""
-    match = _PRICE.match(label)
-    if match is None:
-        return {"amount": label.strip()}
-    out = {"amount": match["amount"], "symbol": match["symbol"]}
-    code = match["code"] or currency_code
-    out["code"] = "" if code.lower() == match["symbol"].strip(". ").lower() else code
-    return {k: v for k, v in out.items() if v}
 
 
 def _plain(text: str) -> str:

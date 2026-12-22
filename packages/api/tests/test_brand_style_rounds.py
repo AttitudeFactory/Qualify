@@ -256,7 +256,7 @@ class World:
     def save(self, *, tenant_id: UUID, brand_id: UUID, version: Any) -> UUID:
         """`brand_style.save_version` with its real checks and an in-memory table."""
         assert (tenant_id, brand_id, version.origin) == (TENANT, BRAND, "ai_proposal")
-        sha = brand_style._checked(version)
+        sha = brand_style.check_version(version)
         if sha not in self.docs:
             self.docs[sha] = uuid4()
             names = (version.doc["name"], version.doc["style_family"])

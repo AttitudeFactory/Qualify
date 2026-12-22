@@ -382,8 +382,12 @@ def test_the_downgrade_refuses_while_characters_exist_then_runs_clean_without_th
                         migration.downgrade()
                     savepoint.rollback()
                     conn.execute(text("SET LOCAL row_security = off"))
+                    # and the kinds of later revisions, which 0188's own check does not know
                     conn.execute(
-                        text("DELETE FROM creative_jobs WHERE kind = 'business_character'")
+                        text(
+                            "DELETE FROM creative_jobs WHERE kind IN "
+                            "('business_character', 'product_cutout', 'brand_style_round')"
+                        )
                     )
                     conn.execute(text("DELETE FROM business_characters"))
                     conn.execute(text("SET LOCAL row_security = on"))
