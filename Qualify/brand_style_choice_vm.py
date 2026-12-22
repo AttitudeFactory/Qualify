@@ -30,7 +30,7 @@ from .catalog_vm import (
 )
 from .nav_url import with_query
 from .photo_upload_vm import TOO_MANY_TEXT
-from .ui.steps_vm import STEP_PARAM, step_position, visible_steps
+from .ui.steps_vm import DOCUMENT_JS, STEP_PARAM, step_position, visible_steps
 
 ROUTE: Final = BRAND_STYLE_PATH
 BRAND_ROUTE: Final = BRAND_KIT_PATH
@@ -548,11 +548,12 @@ def _step_url(number: int) -> str:
 
 
 def step_push_script(number: int) -> str:
-    """One step further: a history entry of its own, that knows how many are below it."""
+    """One step further: a history entry of its own, that knows how many are below it. Like the
+    two below, it gives the page load back (`StylePhotoSteps.step_addressed`)."""
     return (
         f"(() => {{ {_step_url(number)} const s = window.history.state || {{}};"
         " window.history.pushState({...s, qStyleStep: (s.qStyleStep || 0) + 1}, '',"
-        " u.pathname + u.search); return 'ok'; })()"
+        f" u.pathname + u.search); return {DOCUMENT_JS}; }})()"
     )
 
 
@@ -561,14 +562,15 @@ def step_set_script(number: int) -> str:
     return (
         f"(() => {{ {_step_url(number)}"
         " window.history.replaceState(window.history.state, '', u.pathname + u.search);"
-        " return 'ok'; })()"
+        f" return {DOCUMENT_JS}; }})()"
     )
 
 
 def step_back_script(number: int) -> str:
     """«Atrás»: through the entry of that step when it is ours; `number` otherwise."""
     return (
-        "(() => { if (window.history.state?.qStyleStep) { window.history.back(); return 'ok'; }"
+        "(() => { if (window.history.state?.qStyleStep) { window.history.back();"
+        f" return {DOCUMENT_JS}; }}"
         f" return {step_set_script(number)}; }})()"
     )
 

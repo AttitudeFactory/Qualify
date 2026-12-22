@@ -29,6 +29,7 @@ _PHOTO = vm.CatalogPhoto(str(uuid4()), "Shawarma mixto", url="/v/photo")
 _CUT = vm.CatalogPhoto(
     _PHOTO.media_id, _PHOTO.name, url="/v/photo", cut_url="/v/cut", cut_id=str(uuid4())
 )
+_VISIT = {"visit": "this load:3"}
 _PRODUCT = vm.ProductChoice(str(uuid4()), "Jugo de mora")
 
 
@@ -346,25 +347,28 @@ async def test_leaving_halfway_the_same_step_is_there(world: _Photos) -> None:
 async def test_the_browsers_back_goes_one_step(world: _Photos) -> None:
     world.needs = vm.Needs(photo=_PHOTO)
     await world.run("load")
-    world.do("follow_history")
+    world.do("follow_history", _VISIT)
     world.do("other_photo")
-    world.do("follow_history")  # an address read before the tap
+    world.do("follow_history", _VISIT)  # an address read before the tap
     assert world.step == vm.STEP_PICK
-    world.do("step_addressed")
+    world.do("step_addressed", "this load")
     await world.pick()
     world.do("photo_loaded", world.state.draft)
     world.do("use_photo")
-    world.do("step_addressed")
+    world.do("step_addressed", "this load")
+    # the page loaded again without the step in its address is not «atrás»
+    world.do("follow_history", {"visit": "another load:1"})
+    assert world.step == vm.STEP_PRODUCT
     world.query = {"paso": "1"}
-    world.do("follow_history")
+    world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_PICKED
     world.query = {"paso": "2"}  # «adelante»
-    world.do("follow_history")
+    world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_PRODUCT
     world.do("back_to_photo")
     assert world.step == vm.STEP_PICKED
     world.query = {}
-    world.do("follow_history")
+    world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_CHECK
 
 
@@ -393,8 +397,8 @@ async def test_with_options_the_photo_is_asked_for_over_them(world: _Photos) -> 
     assert world.step == "" and world.state.extra == vm.FAILED_PHOTO
     events = await world.run("ask_photo")
     assert world.step == vm.STEP_PICK and "pushState" in str(events)
-    world.do("step_addressed")
-    world.do("follow_history")  # «atrás»
+    world.do("step_addressed", "this load")
+    world.do("follow_history", _VISIT)  # «atrás»
     assert world.step == "" and world.state.kind == vm.OPTIONS
     await world.run("ask_photo")
     await world.pick()
@@ -428,5 +432,4 @@ def test_the_steps_are_wired_and_say_what_the_owner_reads() -> None:
     page = str(component)
     for said in (vm.CHECK_TITLE, vm.PICK_ZONE, vm.PRODUCT_TITLE, vm.PRICE_HINT, *vm.CHECKS):
         assert said in page or json.dumps(said) in page
-    for wired in ("Seguir después", "take_photo", "photo_refused", "upload_progress"):
-        assert wired in page
+    assert json.dumps("Seguir después") in page

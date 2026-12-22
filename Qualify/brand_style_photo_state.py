@@ -48,6 +48,13 @@ UPLOAD_CHECK_S = 4
 PHOTO_WAITS_S = (0, 2)
 
 
+def _page_state() -> Any:
+    """The state these steps are part of: its events are the ones the page can run."""
+    from .brand_style_choice_state import StyleChoiceState  # noqa: PLC0415 — cycle
+
+    return StyleChoiceState
+
+
 class StylePhotoSteps(rx.State, mixin=True):
     #: `needs` were read: before that no step is drawn
     needs_known: bool = False
@@ -83,8 +90,9 @@ class StylePhotoSteps(rx.State, mixin=True):
     #: one per upload: a late one never answers for another
     _upload: int = 0
     _photo_tries: int = 0
-    #: the browser confirmed the step's address: only then can one without it mean «atrás»
-    _step_in_address: bool = False
+    #: the page load whose address says the step, as the browser confirmed: only there can an
+    #: address without it mean «atrás» (a page that is closed does not always say so)
+    _step_in: str = ""
 
     # --- what the page reads ----------------------------------------------------------------
 
@@ -151,7 +159,8 @@ class StylePhotoSteps(rx.State, mixin=True):
         except OSError as exc:  # the catalogue's cleaning takes it later
             logger.warning("style photo not deleted: %s", type(exc).__name__)
             self.draft, self._draft_media = "", ""
-        self.asking = self.naming = self.uploading = self._step_in_address = False
+        self.asking = self.naming = self.uploading = False
+        self._step_in = ""
         self.product_choice = self.new_name = self.new_price = ""
         self._say_nothing()
 
@@ -193,25 +202,26 @@ class StylePhotoSteps(rx.State, mixin=True):
             return self._photo_no() + 1
         return self._photo_no() if self.asking and self.photo_step else 0
 
-    def _to_address(self, script: str) -> rx.event.EventSpec:
-        return rx.call_script(script, callback=type(self).step_addressed)
+    @staticmethod
+    def _to_address(script: str) -> rx.event.EventSpec:
+        return rx.call_script(script, callback=_page_state().step_addressed)
 
     @rx.event
-    def step_addressed(self, _result: str = "") -> None:
+    def step_addressed(self, document: str = "") -> None:
         """The browser wrote the address: from here on «atrás» goes back one step."""
-        self._step_in_address = self._address_no() > 0
+        self._step_in = str(document) if self._address_no() > 0 else ""
 
-    def _follow_steps(self) -> rx.event.EventSpec | None:
+    def _follow_steps(self, document: str) -> rx.event.EventSpec | None:
         """The browser's «atrás» and «adelante» among the steps."""
         if self.busy or self.uploading or not self.photo_step:
             return None
         before, at = self.photo_step, vm.step_param(self._query())
-        if at == 0 and not self._step_in_address:
+        if at == 0 and (not document or document != self._step_in):
             return None
         # with the options behind, the address is what asks for a photo; without them the page is
         self.asking = at >= self._photo_no()
         self.naming = at > self._photo_no() and self.draft != ""
-        self._step_in_address = at > 0
+        self._step_in = document if at > 0 else ""
         return settle_step() if self.photo_step not in ("", before) else None
 
     def _resume(self) -> rx.event.EventSpec | None:
@@ -222,8 +232,7 @@ class StylePhotoSteps(rx.State, mixin=True):
             self.draft = self._draft_media = ""
         self.naming = self.naming and self.draft != ""
         number = self._address_no()
-        if number == vm.step_param(self._query()):
-            self._step_in_address = number > 0
+        if number == vm.step_param(self._query()) == 0:
             return None
         return self._to_address(vm.step_set_script(number))
 
@@ -300,7 +309,7 @@ class StylePhotoSteps(rx.State, mixin=True):
         self.uploading, self.upload_percent = True, 0
         self._say_nothing()
         self._upload += 1
-        return type(self).watch_upload(self._upload)
+        return _page_state().watch_upload(self._upload)
 
     @rx.event
     def upload_progress(self, progress: dict[str, Any]) -> None:

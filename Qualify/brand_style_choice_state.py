@@ -25,6 +25,7 @@ from .brand_style_choice_vm import CatalogPhoto, OptionRow
 from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
+from .ui.route_history import visit_document
 
 logger = logging.getLogger(__name__)
 
@@ -384,11 +385,11 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self._in_address = True
 
     @rx.event
-    def follow_history(self, _visit: dict | None = None) -> rx.event.EventSpec | None:
+    def follow_history(self, visit: dict | None = None) -> rx.event.EventSpec | None:
         """The browser's «atrás» and «adelante»: the step or the option in the address, or
         none."""
         if self.photo_step:
-            return self._follow_steps()
+            return self._follow_steps(visit_document(visit))
         if self.kind != vm.OPTIONS:
             return None
         self._open_from_address()
@@ -407,7 +408,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         """The page is gone: the next visit starts on the options, not on «Listo»."""
         self._visit += 1
         self.done, self.chosen, self.notice, self.announced = False, OptionRow(), "", ""
-        self.loaded, self._step_in_address = [], False
+        self.loaded, self._step_in = [], ""
         self._close_all()
 
     # --- one option, up close ---------------------------------------------------------------

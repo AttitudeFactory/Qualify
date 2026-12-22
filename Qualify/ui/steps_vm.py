@@ -37,6 +37,12 @@ from collections.abc import Collection, Sequence
 
 from ..nav_url import with_query
 
+#: This page load: the same until the browser loads a page again.
+DOCUMENT_JS = (
+    "(window.__qRouteDocument ||="
+    " window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`)"
+)
+
 STEP_PARAM = "paso"
 """The query parameter that carries the step number (`?paso=2`)."""
 
