@@ -22,6 +22,215 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="recorte-004"></a>
+
+## RECORTE-004 — Regla de clave de color y recorte de sombras del producto, con 10 fotos no usadas antes (m-25192168) — 2026-12-22 · TOPE US$1
+
+> **Reglas escritas y commiteadas antes de generar.** Los resultados van debajo, en «Resultado», sin
+> tocar las reglas.
+
+- **Por qué:** `docs/decision-recorte-de-producto.md` pide confirmar con fotos nuevas la regla que
+  salió de RECORTE-003 antes de cerrar m-25042551. RECORTE-003 vive en la rama
+  `spike/m-25042530-sistema-visual-marca`.
+- **Código:** `packages/api/evals/sistema_visual/recorte004.py`. Usa `key_cut(shadow=True)` de
+  `recorte003.py` **sin cambios** (`recorte002.py` y `recorte003.py` se copian tal cual de la rama).
+  Después de medir se cerraron sus comandos pagados y se quitó su código, porque su medidor cuenta de
+  menos. El código que corrió está en el commit `1ac522e8`. El recorte no cambió.
+- **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia, prompt
+  `recorte-foto-v2`, recorte `recorte-key-1+sombra`, tabla de precios `v10` (US$0,045 por imagen).
+- **Tope en el código:** antes de cada POST, también de los reintentos internos del adaptador, se
+  anotan US$0,045 en disco. Un intento fallido no se devuelve. Se niega el POST que pase de US$1.
+  Probado sin red con cortes simulados: corta en 22 POST (US$0,99).
+
+### Reglas
+
+**Clave de color.**
+
+1. **Verde por defecto.**
+2. **Magenta** si más del **2 %** del centro de la foto (el 60 % central) es verde dominante. Un
+   píxel es verde dominante si su verde supera a rojo y azul por más de 25 y por más del 45 % de su
+   brillo. Es la misma prueba del recorte de sombras: los píxeles que una clave verde se podría comer.
+3. **Nunca azul.**
+
+**Recorte:** siempre con la corrección de borde que sigue a la clave y con el recorte de sombras del
+tono de la clave (`shadow=True`).
+
+**Segundo intento: uno solo, con la otra clave,** si se cumple cualquiera de estas dos:
+
+- **`halo` de la clave usada > 2 %.** Es lo que pide la decisión firmada. Aviso, visto **antes** de
+  generar al volver a medir las 40 imágenes de RECORTE-003: **da 0,0000 en las 40, también en las que
+  fallaron.** `key_cut` baja el canal de la clave en la misma franja que `halo` mide, así que no puede
+  saltar nunca. Se mide igual, para dejar constancia.
+- **`residuo` > 1 %** (medida nueva). Es la parte de los píxeles opacos de **todo** el recorte con el
+  tono de la clave (exceso mayor que 25 y mayor que el 20 % del brillo), menos la parte que ya tenía
+  el centro de la foto. En las imágenes viejas salta en 5 de 40. En las de comida o bebida, solo en
+  dos fotos que de verdad fallan (P15 y P27).
+
+Los umbrales salieron **solo** de las imágenes de RECORTE-003. Allí el verde dominante da 6,7 % en los
+combos con botella verde y 0,3 % o menos en el resto.
+
+**Vara por foto** (los criterios C1 a C9 de RECORTE-003; se mira el resultado al lado de la original,
+sobre un color claro y uno oscuro):
+
+| Falla | Qué es |
+|---|---|
+| **Cambiado** (C1–C7) | Cambian la cantidad, la forma, el color, el envase o el texto legible; aparece o falta algo del producto |
+| **Comido** | El recorte por color borra parte del producto (aparte de lo que hizo Seedream) |
+| **Fondo** (C8) | Queda sombra, mesa, mano o equipo. El plato, vaso o bandeja en que se sirve puede quedar |
+| **Borde** (C9) | Se ve orla de la clave, borde serruchado o huecos |
+
+Si el producto está cortado por el borde de la foto, puede seguir cortado o completarse con una forma
+creíble.
+
+**Vara del conjunto** (se juzga el resultado final, después del segundo intento si saltó). La regla
+queda **confirmada** solo si se cumplen las tres:
+
+1. fondo + borde: **≤ 1 de 10**;
+2. producto cambiado: **≤ 1 de 10**;
+3. producto comido por el recorte: **0**.
+
+El magenta se informa aparte, con su n. Si algo falla, se escribe qué cambiar en m-25042551.
+
+**Control informativo:** si sobra tope, una foto que falle a la vista sin que salte el segundo intento
+se repite una vez con la otra clave. No cuenta para el veredicto.
+
+**Un solo juez,** el mismo agente que escribió las reglas.
+
+### Fotos
+
+10 fotos de carta de 2 negocios, ninguna usada en RECORTE-002 ni 003. El catálogo de producción
+(`SELECT` de solo lectura) **no tiene fotos nuevas**: las 20 que hay ya se usaron, y el tercer negocio
+autorizado no tiene productos. Por eso salen de la carta publicada en la web de pedidos (disco local)
+y de la galería del negocio (`SELECT` + `GET`).
+
+| Foto | Negocio | Tipo | Origen | Verde dominante | Clave de la regla |
+|---|---|---|---|---|---|
+| N01 | 1 · jugos | 4 botellas en nevera | cliente, teléfono | 0 % | verde |
+| N02 | 1 · jugos | botella en primer plano, vecinas cortadas | cliente, teléfono | 0 % | verde |
+| N03 | 2 · comida rápida | 4 shawarmas en bandejas negras | cliente, GoPro | 0 % | verde |
+| N04 | 2 · comida rápida | 3 shawarmas en mesa de acero | cliente, GoPro | 0 % | verde |
+| N05 | 2 · comida rápida | ensalada con lechuga, plato claro cortado | banco | 0 % | verde |
+| N06 | 2 · comida rápida | ensalada con lechuga y aguacate, plato azul | banco | 5,5 % | magenta |
+| N07 | 2 · comida rápida | vaso de vidrio transparente con limón, fondo negro | banco | 0 % | verde |
+| N08 | 2 · comida rápida | vaso de jugo en una mesa con más objetos | banco | 0 % | verde |
+| N09 | 2 · comida rápida | botella verde, fondo blanco | marca del refresco | 12,1 % | magenta |
+| N10 | 2 · comida rápida | lata verde con sombra, fondo blanco | banco | 15,8 % | magenta |
+
+«Banco» son fotos reales de banco de imágenes que el negocio publica en su carta: comida y vidrio de
+verdad, pero no tomadas por el dueño.
+
+### Resultado (2026-12-22): la regla NO queda confirmada tal como está
+
+**No sirven tal cual el borde que deja `shadow=True`, el aviso de segundo intento ni el segundo
+intento con magenta.** Lo que se vio de lo demás, con pocas fotos:
+
+- **Verde por regla (7 fotos):** en el primer intento no se comió ningún producto. Falló el vaso de
+  vidrio (N07), y la escena (N08) conservó objetos de atrás.
+- **Magenta por regla (3 fotos):** pasaron los 2 envases verdes. En la ensalada (N06) el verde salió
+  **mejor** que el magenta. Son muy pocas para decir que la regla de magenta funciona.
+- **Quitar sombras:** quitó las 2 sombras pintadas que se vieron en los primeros intentos (N01 y N06;
+  en N06 dejó puntos oscuros). En el control con magenta de N04 quedó una sombra oscura.
+
+| Vara | Resultado | ¿Cumple? |
+|---|---|---|
+| Fondo + borde ≤ 1 de 10 | **8 de 10** (5 notorias, 3 leves) | **No**, ni contando solo las notorias |
+| Producto cambiado por Seedream ≤ 1 de 10 | **0 de 10** | Sí |
+| Producto comido por el recorte = 0 | **2 de 10** (N05 y N07, en el segundo intento) | **No** |
+
+| Foto | Clave | ¿Segundo intento? | `halo` | `residuo` | Sombra o clave que queda | ¿Producto cambiado? | Veredicto final |
+|---|---|---|---|---|---|---|---|
+| N01 | verde | no | 0 | 0,0 % | Sombra pintada: quitada. Borde algo serruchado | no | falla leve de borde |
+| N02 | verde | no | 0 | 0,1 % | Línea verde fina en el corte de la foto | no | falla leve de borde |
+| N03 | verde | no | 0 | 0,0 % | Bandejas negras serruchadas, con puntos sueltos | no | **falla de borde** |
+| N04 | verde | no | 0 | 0,0 % | Bandejas algo serruchadas | no | falla leve de borde |
+| N05 | verde → magenta | **sí** | 0 → 2,4 % | 3,6 % → 24 % | Verde: bien a la vista, borde algo serruchado. Magenta: Seedream no pintó el fondo completo y el recorte se comió el plato | no | **falla: el segundo intento dañó un recorte bueno** |
+| N06 | magenta | no | 0 | −1,7 % | Sombra grande: quitada. Borde serruchado y puntos oscuros abajo | no | **falla de borde** |
+| N07 | verde → magenta | **sí** | 0 → 0 | 53 % → 44 % | La clave se ve a través del vidrio con las dos | no | **falla: va al respaldo** |
+| N08 | verde | no | 0 | 0,7 % | Quedan el tazón y el mantel de atrás, y verde en la boca del vaso | no | **falla de fondo: es una escena** |
+| N09 | magenta | no | 0 | 0,0 % | nada | no | **pasa** |
+| N10 | magenta | no | 0 | 0,0 % | nada | no | **pasa** |
+
+**Magenta elegido por la regla:** pasan 2 de 3 (los dos envases verdes).
+
+**Por qué falla:**
+
+1. **El recorte de sombras serrucha el borde.** Sí quita las sombras: en los 10 primeros
+   intentos solo quedan puntos oscuros en N06, que sin él sale con una mancha grande. Pero pone la transparencia en 0 de
+   golpe. Se nota más en objetos oscuros. Con `shadow=False` el borde de esas mismas fotos es suave.
+2. **`halo` no detecta nada.** Da 0 en 17 de los 18 recortes nuevos y en los 40 de RECORTE-003. *Fe de
+   erratas de las reglas:* dije que no podía saltar nunca. Saltó en 1, el segundo intento de N05,
+   porque Seedream no pintó la clave. No vio el vidrio verde de N07.
+3. **`residuo` se equivocó en N05.** Confundió la lechuga con la clave y mandó a repetir un recorte
+   que estaba bien.
+4. **El segundo intento con magenta es peligroso.** No arregló ninguna de las 2 fotos en que saltó.
+
+**Control informativo** (6 llamadas con la otra clave; no cuenta para el veredicto):
+
+| Foto | Otra clave | Qué pasó |
+|---|---|---|
+| N01, N02 | magenta | **Se come la etiqueta morada** del envase |
+| N03 | magenta | Igual que en verde: borde serruchado |
+| N04 | magenta | Peor: deja una sombra magenta oscura |
+| N06 | verde | **Mejor que con magenta:** borde apenas serruchado, sin puntos, y la lechuga entera |
+| N08 | magenta | Peor: además conserva la tabla y el cuchillo |
+
+### Qué cambiar en m-25042551
+
+1. **Clave: no hay datos para cambiarla.** Sigue verde por defecto, magenta sobre 2 % y nunca azul,
+   con el magenta visto en solo 3 fotos. En la ensalada (N06) el 2 %
+   eligió magenta sin necesidad, pero su 5,5 % está muy cerca del 6,7 % de los combos en que el verde
+   sí se come la botella. Con estos datos no hay un corte mejor.
+2. **Borde:** después de `shadow=True`, suavizar 1 px hacia adentro, tomar el color del borde de los
+   píxeles sólidos vecinos y quitar los puntos sueltos. Hay una referencia en
+   `recorte004.soften_edge` (no quita los puntos sueltos).
+3. **Aviso:** quitar `halo`. Usar `recorte004.proposed_trigger`: más del 1 % de los píxeles opacos pasa
+   la prueba de la clave, **o** el fondo medido está a más de 120 de la clave.
+4. **Segundo intento:** no usar magenta si el centro de la foto tiene más de ~10 % de tono morado o
+   magenta (N01 13 %, N02 11 %); en ese caso, directo al respaldo. Y quedarse con el **mejor** de los
+   dos intentos, no con el último.
+5. **Vidrio transparente y escenas:** van al respaldo por precaución. Es lo visto en **1 foto de
+   vidrio** (N07) y **1 escena** (N08): ni verde ni magenta sirvieron, y no se probó otra clave. No
+   alcanza para decir que ninguna sirve con todo el vidrio. N08 no lo detecta ningún aviso: solo lo
+   frena la aprobación del dueño al lado de su foto, que ya está firmada.
+
+**Los puntos 2, 3 y 4 son *post hoc*:** salieron de mirar estas mismas fotos, sin llamadas nuevas.
+
+- El borde suavizado mejora a la vista N01, N03, N04 y N05. N03 queda algo ondulado y N06 conserva los
+  puntos de abajo.
+- El aviso propuesto, sobre las 58 imágenes de RECORTE-003 y 004, no salta en ningún recorte de comida
+  que estuviera bien con la clave de la regla. Con la clave cambiada tiene una falsa alarma: N06 en
+  verde, porque el producto es verde. Sí salta en N07, en el segundo intento de N05 y en la
+  escena de cocina P27.
+- Falta confirmarlos con fotos nuevas antes de darlos por medidos.
+
+### Gasto
+
+| Gasto | Llamadas | US$ |
+|---|---|---|
+| Primer intento | 10 | 0,45 |
+| Segundo intento | 2 | 0,09 |
+| Control informativo | 6 | 0,27 |
+| **Total** | **18** | **0,81 de 1,00** |
+
+18 respuestas correctas, ningún intento fallido, 20–33 s por llamada. No se usó el respaldo de Claude
+ni otro modelo. Llave de la app, porque no hay llave de evaluaciones en el `.env` local. Con 2 segundos
+intentos en 10 fotos, el costo es US$0,054 por foto: unos US$13,50 al mes con 250 recortes (volumen
+estimado en la decisión).
+
+### Límites
+
+- **10 fotos, 2 negocios, un solo juez.** Con tan pocas, 0 de 10 cambiadas no descarta una tasa real
+  de hasta ~26 % (95 %); junto con RECORTE-003 es 1 de 40.
+- **Solo 4 de las 10 son fotos tomadas por un cliente;** 5 son de banco y 1 del fabricante. N03 y N04 son
+  tomas nuevas de una sesión cuyas otras fotos ya se usaron.
+- **Magenta por regla: solo 3 fotos.** Vidrio transparente vacío: solo 1.
+- El borde se juzgó a 1080 px, sin pasar por la receta real de `brand_still`.
+
+Métricas por foto, sin datos del cliente: `packages/api/evals/sistema_visual/recorte004_metrics.json`.
+Las imágenes quedan solo en disco local.
+
+---
+
 <a id="sisvis-003"></a>
 
 ## SISVIS-003 — Propuestas de estilo con fotos de las redes, sin catálogo (ADR 52 F3, m-25195545) — 2026-12-22 · PASA 1 DE 3 NEGOCIOS: 2 de 12 propuestas publicables según un solo juez; fallan la foto, el logo sin recortar y algunas recetas; US$0,74

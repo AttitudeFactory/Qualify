@@ -24,14 +24,22 @@ is nowhere to write them.
 (`qualify_creative.brand_system.slots`); JSON Schema cannot enforce lengths, so they are checked
 here with the rules of `style_text_rules`. A broken answer gets ONE repair turn naming the
 problems. Still broken: optional slots (label, body, seal, ribbon) are left out, since the
-template draws nothing for an empty slot; a broken headline means the generic layer.
+template draws nothing for an empty slot, and a broken headline becomes a safe one: the product's
+own name, or the fixed title of an hours, payments or contact recipe. Without a safe one (a story,
+a name that does not fit) the generic layer writes the piece.
+
+**Two checks of what a text states.** The rules of `style_text_rules` are free and catch facts with
+a fixed shape. What passes them goes to `style_check` (Haiku 5.5), which must quote the owner's
+datum behind every claim. If that check cannot answer, nothing unchecked is drawn: the piece keeps
+its recipe, the server's data and the safe headline, and `check_failed` says why.
 
 **It does not raise.** A refusal, no answer, no budget, a topic no offered recipe tells
 («ninguna»), an API error or a timeout, a style document or library version that cannot be read:
 all end in `fallback_reason`. A failed repair keeps the first answer when its headline is good.
 Nothing here is repeated later: `layer_run` marks a layer step that raised as failed for good, so
 an exception would leave the piece without any layer. What was spent is always in the result:
-`stats` for the turns answered, `spent_usd` adding the reservation of a call that failed.
+`stats` and `check_stats` for the turns answered, `spent_usd` adding the reservation of a call that
+failed.
 
 **Data is never an instruction.** Everything the owner or the catalog wrote travels as JSON inside
 `<datos>`, with `<` escaped, and the system prompt says it is not to be obeyed.
@@ -95,6 +103,7 @@ from qualify_api.creative.image_pipeline.layer import (
     unsupported_claims,
 )
 from qualify_api.creative.image_pipeline.price_parts import price_value
+from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, unsupported
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -117,6 +126,12 @@ _ESSENTIAL = {
     "hours": SlotKind.HOURS,
     "payments": SlotKind.PAYMENT,
     "contact": SlotKind.CONTACT,
+}
+#: The headline drawn when the model's cannot be: it states nothing but what the recipe shows.
+_SAFE_TITLES = {
+    "hours": "Nuestro horario",
+    "payments": "Formas de pago",
+    "contact": "Escríbenos",
 }
 #: What each recipe is for, as the model reads it.
 _PURPOSE = {
@@ -179,12 +194,18 @@ class StyleLayerResult:
     texts: dict[str, Any] = field(default_factory=dict)
     #: slots left out because their text broke a rule
     dropped: tuple[str, ...] = ()
+    #: the headline is the server's safe one: the model's broke a rule or was not checked
+    safe_title: bool = False
+    #: why the texts could not be checked, so none of the model's is drawn (None: they were)
+    check_failed: str | None = None
     fallback_reason: str | None = None
     #: the generated photo shows invented letters or a logo (see `LayerResult.invented_text`)
     invented_text: bool = False
     offered: tuple[str, ...] = ()
     #: the turns answered; None: nothing was sent
     stats: CallStats | None = None
+    #: the same for the check of the texts (another model, another price)
+    check_stats: CallStats | None = None
     #: what this piece took from the meter: the turns answered plus the whole reservation of a
     #: call that failed, which may have been billed
     spent_usd: Decimal = Decimal(0)
@@ -584,6 +605,25 @@ class _Rules:
         # the description supports a claim («incluye envío») just like the topic does
         described = f"{base.scene}. {request.product_description}"
         self.claims = replace(base, scene=described)
+        #: what the second check may quote: the owner's own data, never the brand's voice
+        evidence = {
+            "negocio": base.brand_name,
+            "rubro": request.sector,
+            "tema": base.topic,
+            "escena_de_la_foto": base.scene,
+            "productos": names,
+            "descripcion_del_producto": request.product_description,
+            "texto_aprobado": [t for t in (base.hook, base.cta) if t],
+            "horario": facts.hours,
+            "direccion": facts.location,
+            "formas_de_pago": facts.payment,
+            "lo_que_vende": facts.products,
+            "se_puede_escribir_al_negocio": "escríbenos por WhatsApp" if facts.contact else "",
+        }
+        self.evidence = {k: v for k, v in evidence.items() if v}
+        tone = request.style.doc.get("tone") or {}
+        #: the style's own ribbon, drawn when the model leaves it empty
+        self.ticker = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
         self.exclamations = 1 if system.tone.exclamations else 0
 
     def slot(self, slot: Slot, value: Any) -> list[str]:
@@ -598,8 +638,10 @@ class _Rules:
                 out.append(f"«{text}» has {len(text)} characters, at most {limit}")
         whole = _joined(slot, value)
         if whole:
-            # «Combo 2 dólares» is that product's name, not a price
-            named = price_problem(" ".join(masked(whole, self.names))) is None
+            # «Combo 2 dólares» is that product's name and «6 cuotas» a count, not a price;
+            # `invented` still asks for that count in the owner's data
+            words = " ".join(masked(whole, self.names))
+            named = price_problem(re.sub(r"\b\d{1,2} cuotas?\b", ".", words)) is None
             out += [p for p in free_text_problems(whole) if not (named and p in _PRICES)]
             out += unsupported_claims(whole, self.claims)
             out += invented(whole, self.owner)
@@ -620,6 +662,8 @@ class _Answer:
     texts: dict[str, Any]
     #: slot path -> what is wrong with it
     problems: dict[str, list[str]]
+    #: the style's phrases for each ribbon the model left empty, if this business can say them
+    ribbons: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _chosen(piece: Any) -> str:
@@ -644,7 +688,24 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
         if used > left:
             problems.setdefault(slot.path, []).append("too many «¡…!» for one piece")
         left -= min(used, left)
-    return _Answer(offer, texts, problems)
+    empty = [s for s in slots if s.kind is SlotKind.RIBBON and not texts[s.path]]
+    ribbons = {
+        s.path: rules.ticker for s in empty if rules.ticker and not rules.slot(s, rules.ticker)
+    }
+    return _Answer(offer, texts, problems, ribbons)
+
+
+def _safe_title(offer: Offer, rules: _Rules) -> str | None:
+    """A headline with nothing to check, in the two lines of the slot; None when none fits."""
+    fixed = _SAFE_TITLES.get(offer.recipe)
+    text = fixed or next((_plain(name) for name in rules.names), "")
+    for slot in offer.slots.of(SlotKind.HEADLINE):
+        words = text.split()
+        for cut in range(len(words), 0, -1):
+            title = "|".join(t for t in (" ".join(words[:cut]), " ".join(words[cut:])) if t)
+            if not rules.slot(slot, title):
+                return title
+    return None
 
 
 def _put(content: dict[str, Any], path: str, value: Any) -> None:
@@ -655,26 +716,26 @@ def _put(content: dict[str, Any], path: str, value: Any) -> None:
 
 
 def _accept(
-    result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, rules: _Rules
+    result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, safe: str | None = None
 ) -> bool:
     """The piece without its broken optional slots; False when its headline is broken."""
     slots = answer.offer.slots
-    if any(s.path in answer.problems for s in slots.of(SlotKind.HEADLINE)):
+    headlines = [s.path for s in slots.of(SlotKind.HEADLINE)]
+    if not safe and any(path in answer.problems for path in headlines):
         return False
     texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
+    if safe:
+        texts = {p: t for p, t in texts.items() if p not in headlines}
     drawn: dict[str, Any] = {**copy.deepcopy(dict(answer.offer.server)), **texts}
-    for slot in slots.of(SlotKind.RIBBON):
-        if slot.path not in drawn:  # the style's own phrases, if this business can say them
-            tone = request.style.doc.get("tone") or {}
-            phrases = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
-            if phrases and not rules.slot(slot, phrases):
-                drawn[slot.path] = phrases
+    drawn |= {p: phrases for p, phrases in answer.ribbons.items() if p not in drawn}
+    drawn |= dict.fromkeys(headlines, safe) if safe else {}
     content: dict[str, Any] = {}
     for path, value in drawn.items():
         _put(content, path, value)
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.recipe, result.content, result.texts = answer.offer.recipe, content, texts
     result.dropped = tuple(answer.problems)
+    result.safe_title = bool(safe)
     return True
 
 
@@ -696,15 +757,16 @@ def write_style_texts(
         request.style.version_id, request.style.library_version, model_id=config.model_id
     )
     budget = budget if budget is not None else DollarMeter(LAYER_BUDGET_USD)
-    meter, before = Meter(config), budget.spent_usd
+    meter, checks, before = Meter(config), Meter(CHECK_MODEL), budget.spent_usd
     try:
-        reason = _write(request, result, api_key, config, client_factory, budget, meter)
+        reason = _write(request, result, api_key, client_factory, budget, meter, checks)
     except Exception as exc:  # a style that cannot be read, or a bug: today's layer still works
         logger.warning("style layer failed", exc_info=True)
         reason = _failure(exc)
     result.spent_usd = budget.spent_usd - before
     stats = meter.stats()
     result.stats = stats if stats.turns or result.spent_usd else None
+    result.check_stats = checks.stats() if checks.turns else None
     if reason:
         logger.info("style layer: generic layer instead (%s)", reason[:200])
         result.fallback_reason = reason[:500]
@@ -723,13 +785,13 @@ def _write(
     request: StyleLayerRequest,
     result: StyleLayerResult,
     api_key: str,
-    config: ModelConfig,
     client_factory: ClientFactory | None,
     budget: DollarMeter,
     meter: Meter,
+    checks: Meter,
 ) -> str | None:
     """Fills `result` with the piece, or returns why the generic layer must write it."""
-    base = request.base
+    base, config = request.base, meter.config
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offered, refused = offers(request, system)
     result.offered = tuple(o.recipe for o in offered)
@@ -785,7 +847,33 @@ def _write(
         messages.append({"role": "user", "content": answer})
 
     rules = _Rules(request, system)
-    answers: list[_Answer] = []  # the last one first
+    verdicts: dict[tuple[str, str], list[str]] = {}
+
+    def checked(answer: _Answer) -> _Answer:
+        """The answer with what `style_check` finds in the texts that passed the free rules.
+        A text is read once: a repair pays only for what it changed."""
+        slots = {_key(s): s for s in answer.offer.slots.written}
+        drawn = {**answer.texts, **answer.ribbons}
+        texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
+        texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
+        new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
+        found = unsupported(
+            new,
+            rules.evidence,
+            client=client,
+            attribution=attribution,
+            budget=budget,
+            meter=checks,
+        )
+        verdicts.update({(k, t): found.get(k, []) for k, t in new.items()})
+        for key, text in texts.items():
+            why, path = verdicts[key, text], slots[key].path
+            if why and answer.ribbons.pop(path, None) is None:
+                answer.problems[path] = why
+        return answer
+
+    answers: list[_Answer] = []  # the last one first; only texts already checked
+    unread: _Answer | None = None  # the last one that reached the check
     failed = ""
     try:
         response, use = turn()
@@ -802,7 +890,8 @@ def _write(
             return "no offered recipe tells this topic"
         judged = _judge(payload.get("pieza"), offered, rules)
         if isinstance(judged, _Answer):
-            answers.append(judged)
+            unread = judged
+            answers.append(checked(judged))
         if isinstance(judged, str) or judged.problems:
             result.repairs = 1
             found = (
@@ -829,18 +918,27 @@ def _write(
             fixed = use.input if use is not None and isinstance(use.input, Mapping) else {}
             judged = _judge(fixed.get("pieza"), offered, rules)
             if isinstance(judged, _Answer):
-                answers.insert(0, judged)
+                unread = judged
+                answers.insert(0, checked(judged))
     except Exception as exc:  # refused, cut, no budget, or the API failed (400, 429, 5xx, timeout)
         logger.warning("style layer: %s", _failure(exc))
         failed = _failure(exc)
-    if any(_accept(result, request, answer, rules) for answer in answers):
+    if any(_accept(result, request, answer) for answer in answers):
         return None
-    if failed:
-        return failed
-    if not answers:
-        return f"no valid recipe in the answer: {judged}"
-    broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in answers[0].problems.items())
-    return f"the title is not valid after one repair ({broken})"
+    if unread is None:
+        return failed or f"no valid recipe in the answer: {judged}"
+    # every headline was broken, or the check did not answer
+    if answers:
+        last = answers[0]
+    else:
+        result.check_failed = failed
+        everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
+        last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
+    title = _safe_title(last.offer, rules)
+    if title and _accept(result, request, last, title):
+        return None
+    broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
+    return failed or f"the title is not valid after one repair ({broken})"
 
 
 __all__ = [
