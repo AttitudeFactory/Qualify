@@ -1301,7 +1301,8 @@ async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> Non
     await _drain(CatalogState.save_product.fn(state))
 
     assert updated == [] and state.selected_id == str(_PRODUCT_ID)
-    assert state.edit_error == "Escribe un número igual o mayor que cero."
+    assert state.edit_stock_error == "Escribe un número igual o mayor que cero."
+    assert state.edit_error == ""
 
 
 # ---------------------------------------------------------------------------

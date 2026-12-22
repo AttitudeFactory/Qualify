@@ -188,6 +188,8 @@ class CatalogState(rx.State):
     edit_stock: str = ""
     #: What «Disponibles» showed when the editor was filled: untouched, it is not saved.
     _stock_shown: str = ""
+    #: Shown under «Disponibles» itself, not in the editor's general notice.
+    edit_stock_error: str = ""
     edit_error: str = ""
     edit_saving: bool = False
     #: «Eliminar producto» (request 2026-10-22): the dialog is open while this names it.
@@ -999,6 +1001,7 @@ class CatalogState(rx.State):
         self.edit_price = product.price_amount
         self.edit_currency = product.price_currency
         self.edit_stock = self._stock_shown = product.stock_qty
+        self.edit_stock_error = ""
 
     def _find(self, product_id: str) -> ProductVM | None:
         return next((p for p in self.products if p.product_id == product_id), None)
@@ -1231,7 +1234,7 @@ class CatalogState(rx.State):
     @rx.event
     def set_edit_stock(self, value: str) -> None:
         self.edit_stock = value
-        self.edit_error = ""
+        self.edit_stock_error = ""
 
     @rx.event(background=True)
     async def save_product(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -1240,16 +1243,22 @@ class CatalogState(rx.State):
             if self.edit_saving or not self.selected_id:
                 return
             price = None
+            self.edit_error = ""
             if not self.edit_name.strip():
                 self.edit_error = _NAME_REQUIRED
                 stay = self._stay_after_refusal()
             else:
                 try:
                     price = parse_price_input(self.edit_price)
-                    stock = parse_stock_input(self.edit_stock)
                 except ValueError as exc:
                     self.edit_error = str(exc)
                     stay = self._stay_after_refusal()
+                try:
+                    stock = parse_stock_input(self.edit_stock)
+                    self.edit_stock_error = ""
+                except ValueError as exc:
+                    self.edit_stock_error = str(exc)
+                    stay = stay if stay is not None else self._stay_after_refusal()
             if stay is None:
                 self.edit_saving = True
                 self.edit_error = ""
@@ -1334,7 +1343,8 @@ class CatalogState(rx.State):
         out of view, so it is said as a toast too."""
         self._leave_target = ""
         self._wa_after_save = ""
-        return [*self._restore_url(), rx.toast.error(self.edit_error, duration=_TOAST_MS)]
+        reason = self.edit_error or self.edit_stock_error
+        return [*self._restore_url(), rx.toast.error(reason, duration=_TOAST_MS)]
 
     # -- media --------------------------------------------------------------------------
 

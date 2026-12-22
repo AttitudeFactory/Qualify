@@ -148,7 +148,9 @@ def parse_price_input(text: str) -> Decimal | None:
 
 
 # -- the optional stock (m-25379651) ------------------------------------------------------
-STOCK_INVALID = "Escribe un número igual o mayor que cero."
+STOCK_NEGATIVE = "Escribe un número igual o mayor que cero."
+STOCK_NOT_WHOLE = "Escribe un número entero, sin decimales. Ej.: 12."
+STOCK_TOO_BIG = "Ese número es muy grande. Revísalo."
 _MAX_STOCK = 2_147_483_647  # what the `integer` column holds
 
 
@@ -158,8 +160,12 @@ def parse_stock_input(text: str) -> int | None:
     clean = (text or "").strip()
     if not clean:
         return None
-    if not _PLAIN.match(clean) or int(clean) > _MAX_STOCK:
-        raise ValueError(STOCK_INVALID)
+    if clean.startswith("-") and clean[1:].replace(",", "").replace(".", "").isdigit():
+        raise ValueError(STOCK_NEGATIVE)
+    if not _PLAIN.match(clean):
+        raise ValueError(STOCK_NOT_WHOLE)
+    if int(clean) > _MAX_STOCK:
+        raise ValueError(STOCK_TOO_BIG)
     return int(clean)
 
 
