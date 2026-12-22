@@ -27,7 +27,7 @@ from qualify_creative.adapters.byteplus_ark import VendorBusy
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.worker import lanes, runner
 from qualify_api.creative.worker.downloads import DownloadGate
-from qualify_api.creative.worker.executor import JobContext, TaskPoll
+from qualify_api.creative.worker.executor import JobContext, RetryLater, TaskPoll
 from qualify_api.creative.worker.runner import CreativeWorker, WorkerConfig, run_loop
 
 POOL = "byteplus:seedance-2-5"
@@ -68,6 +68,7 @@ class Job:
     queued_at: datetime = T0
     not_before: datetime = T0
     last_error: str | None = None
+    product_cutout_id: UUID | None = None
 
 
 @dataclass
@@ -196,6 +197,7 @@ class MemoryStore:
                 queued_at=job.queued_at,
                 deadline=None,
                 attempts=job.attempts,
+                product_cutout_id=job.product_cutout_id,
             )
 
     def _held(self, claim: q.ClaimedJob, statuses: frozenset[str]) -> Job | None:
@@ -274,6 +276,7 @@ class FakeBytePlus:
     final_status: str = "succeeded"
     busy: int = 0  # the first N submits answer 429
     fail_submit: bool = False
+    retry_later: int = 0  # the first N submits cannot read storage
     crash_on_poll: bool = False
     finish_sleep: float = 0.0
     finish_raises: bool = False
@@ -289,6 +292,9 @@ class FakeBytePlus:
             if self.busy:
                 self.busy -= 1
                 raise VendorBusy(429, "QuotaExceeded", "busy", retry_after_seconds=60.0)
+            if self.retry_later:
+                self.retry_later -= 1
+                raise RetryLater("OSError")
             if self.fail_submit:
                 raise RuntimeError("bad request")
             self.submits.append(job.job_id)
@@ -373,6 +379,45 @@ def test_a_rejected_submit_is_not_billed_and_fails_the_piece() -> None:
     assert vendor.submits == []
     assert vendor.finished == [(job_id, None, "failed")]
     assert store.jobs[job_id].last_error == "RuntimeError"
+
+
+def test_the_job_s_product_cutout_reaches_the_executor() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    cutout_id = uuid4()
+    store.add(A, product_cutout_id=cutout_id)
+    worker = make_worker(store, vendor, clock)
+    worker.process(one(worker))
+    assert vendor.contexts[0].product_cutout_id == cutout_id
+
+
+def _next_claim(worker: CreativeWorker, clock: Clock) -> q.ClaimedJob:
+    clock.advance(runner.LEASE + timedelta(seconds=1))
+    worker.recover()
+    return one(worker)
+
+
+def test_retry_later_submits_again_after_the_lease() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(retry_later=1), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    assert worker.process(one(worker)) == runner.DEFERRED
+    assert vendor.finished == [] and worker.claim_round(1) == []
+    assert worker.process(_next_claim(worker, clock)) == runner.SUCCEEDED_OUTCOME
+    assert vendor.submits == [job_id] and store.jobs[job_id].attempts == 2
+
+
+def test_retry_later_stops_at_the_attempt_limit() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(retry_later=99), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    claim = one(worker)
+    for _ in range(runner.MAX_FINISH_ATTEMPTS - 1):
+        assert worker.process(claim) == runner.DEFERRED
+        claim = _next_claim(worker, clock)
+    assert worker.process(claim) == runner.FAILED_OUTCOME
+    assert vendor.finished == [(job_id, None, "failed")]
+    assert store.jobs[job_id].last_error == "retries_exhausted"
+    assert store.slot_of(job_id) is None
 
 
 # -- acceptance criteria -----------------------------------------------------------------
@@ -632,3 +677,7 @@ def test_production_registers_real_executors_for_both_vendor_pools() -> None:
     seedream = executors[q.SEEDREAM_PRO_POOL]
     assert isinstance(seedream, KindRoutedExecutor)
     assert isinstance(seedream.default, UnknownKindExecutor)
+    # m-25042551: and the product cutouts
+    from qualify_api.creative.product_cutout_ai import production_cutout_executor
+
+    assert seedream._by_kind[q.KIND_PRODUCT_CUTOUT] is production_cutout_executor  # noqa: SLF001

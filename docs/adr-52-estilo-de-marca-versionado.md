@@ -169,7 +169,7 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
 1. **Validador en Python** (`validator_version` en cada fila): esquema pydantic, rangos, listas
    cerradas, receta existente en la biblioteca y del formato correcto, **contraste en cada par
    texto/fondo que la receta realmente usa** (≥ 4,5:1 en texto pequeño, ≥ 3:1 en títulos, la vara
-   de m-25042547), **cobertura de glifos** (cada familia elegida cubre ñ, ¿, ¡, á, é, í, ó, ú, ü
+   de m-25042547; en un estilo portado a mano es un aviso, §2.9), **cobertura de glifos** (cada familia elegida cubre ñ, ¿, ¡, á, é, í, ó, ú, ü
    según `fonts.vN.json`) y solo referencias `asset://<id>` a assets de esa marca.
 2. **Validación otra vez en el render.** `brand_still` valida sus props contra el esquema exportado
    y responde **422** con el motivo si algo no cuadra; un servicio de render nunca dibuja un estilo
@@ -328,7 +328,12 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
   apartado, que además depende del bloqueo de 90 días del bucket.
 - **El candado de aprobación está en la base:** un disparador de `piece_layers` rechaza un `cutout_id`
   que no esté aprobado, salvo que la misma pieza ya lo tuviera fijado.
-- **Qué lo dispara:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
+- **El recorte automático está apagado** *(nuestro, pendiente del fundador)*: RECORTE-005 no confirmó
+  la regla. Hoy un recorte solo empieza cuando el dueño lo pide (`request_cutout`). La constante
+  `CUT_NEW_PHOTOS_AUTOMATICALLY` (`creative/product_cutouts.py`) lo vuelve a encender.
+- **Producto eliminado** (`is_active = false`): no se lista, no se pone en cola, no se recorta ni se
+  paga, tampoco con un trabajo ya en cola.
+- **Qué lo dispara con el automático encendido:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
   `QUALIFY_BRAND_STYLE` encendido para el negocio. No se recortan solas las de negocios cuyo rubro
   guardado es inmobiliaria o viajes. **Las fotos que ya estaban no se recortan al encender:** el dueño
   lo pide foto por foto y, mientras tanto, se usa su foto completa como hoy.
@@ -351,6 +356,39 @@ activación `kind = admin_load`, todo con `tenant_session` del negocio indicado.
 migración de datos:** una migración correría en cada entorno y metería datos de un cliente en la
 historia de Alembic. El mismo comando sirve para el camino de «estilos cargados a mano por el
 equipo» si la Fase 3 se aparca.
+
+*(Cómo se corre, m-25042546)* `just brand-style-load --tenant <uuid> --brand <uuid> --folder
+<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply --confirm-target <host-bd>/<bd>/<bucket> --confirm-business "<negocio>/<marca>"]`. En vez de
+`--file` recibe una carpeta que nunca entra al repositorio: `style.json` (las imágenes como
+`asset://<nombre>`), `content.json` (`{receta: datos}` con los que se hace el control de render) y
+`assets/<nombre>.png|jpg|webp`. Sin `--apply` es un ensayo: valida, dibuja cada receta en el
+servicio de render y no escribe nada. Las imágenes del estilo se guardan como fotos de la Galería
+de la marca (una con transparencia se rechaza, porque ahí quedaría en JPEG); las fuentes son solo
+las de la lista cerrada. El contraste que no llega queda como aviso, solo para `origin = ported`
+(decisión del fundador, 2026-12-21).
+
+**En producción.** No hay `just` en la imagen y no se usa `exec` en `reflex` (tope de 768 MB): es un
+contenedor de un solo uso de la imagen de la app (servicio `api`, con la red y las variables del
+compose), con la carpeta montada en solo lectura. El servicio `render` debe estar arriba.
+
+```bash
+cd /opt/qualify/current
+docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env \
+  -f deploy/docker-compose.prod.yml run --rm --no-deps -T \
+  -v <carpeta-en-el-servidor>:/load:ro api \
+  python -m qualify_api.creative.brand_style_load --tenant <uuid> --brand <uuid> \
+  --folder /load --source "<de dónde viene>" --loaded-by "<quién>"
+```
+
+Eso es el ensayo. Muestra la base de datos, el bucket, el entorno, el negocio, la marca y el hash
+del documento. Para escribir se agrega `--apply --confirm-target postgres/qualify/<bucket> --confirm-business "<negocio>/<marca>"`, con los
+mismos valores que mostró el ensayo (los nombres deben coincidir exactamente con los de la base de
+datos). El ensayo dice cuántas imágenes se agregarían a la Galería del negocio; quedan con el título
+«Imagen del estilo de tu marca». Si falla a medias, dice cuáles quedaron guardadas; no se activa nada
+y repetirlo no las duplica. La carpeta debe poder leerla el usuario del contenedor (uid
+10001); para `--out` hace falta otro montaje en el que ese usuario pueda escribir
+(`-v <salida>:/out`, `--out /out`). `--apply` se rechaza con una base de datos local y el bucket de
+producción.
 
 ### 2.10 El modelo de las propuestas, la guardia de precio y la tabla de precios
 

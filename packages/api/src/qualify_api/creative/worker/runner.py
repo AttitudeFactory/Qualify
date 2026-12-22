@@ -56,7 +56,12 @@ from qualify_api.creative.queue_dispatch import SubmissionUncertain
 from qualify_api.creative.vendor_timings import utcnow
 from qualify_api.creative.worker import lanes
 from qualify_api.creative.worker.downloads import DownloadGate
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, JobExecutor
+from qualify_api.creative.worker.executor import (
+    SUCCEEDED,
+    JobContext,
+    JobExecutor,
+    RetryLater,
+)
 from qualify_api.creative.worker.store import QueueStore
 
 logger = logging.getLogger("qualify_api.creative.worker")
@@ -76,7 +81,7 @@ MAX_FINISH_ATTEMPTS = 6
 
 SUCCEEDED_OUTCOME = "succeeded"
 FAILED_OUTCOME = "failed"
-DEFERRED = "deferred"  # BytePlus busy: back in the queue for later, not a failure
+DEFERRED = "deferred"  # busy vendor or `RetryLater`: tried again later, not a failure
 LOST = "lost"  # another claim took over: nothing written
 INTERRUPTED = "interrupted"  # shutdown or repeated polling errors: handed back
 FINISH_ERROR = "finish_error"  # the result could not be stored yet: retried by recovery
@@ -221,6 +226,15 @@ class CreativeWorker:
                     busy.retry_after_seconds,
                 )
                 return DEFERRED
+            except RetryLater:
+                logger.warning(
+                    "creative.worker.submit_retry job_id=%s attempts=%s",
+                    claim.job_id,
+                    row.attempts,
+                )
+                if row.attempts < MAX_FINISH_ATTEMPTS:
+                    return DEFERRED  # left claimed: the lease runs out, recovery requeues it
+                return self._end(claim, executor, ctx, None, "failed", error="retries_exhausted")
             except SubmissionUncertain:
                 logger.error("creative.worker.submission_uncertain job_id=%s", claim.job_id)
                 # Durable pre-POST not_before retains the slot across expired leases.
