@@ -2298,7 +2298,8 @@ class ClipAiPartRead:
     """One AI part of a made Clip as the editor reads it: its id, place (`slot`), state
     (a `PartState` value: `creating`, `to_review`, `ready`, `failed`), the seconds the
     file really has (`made_s`, 0 = unknown or not trimmable now) and the stretch it plays
-    (`trim_start` / `trim_end`, seconds of its own file)."""
+    (`trim_start` / `trim_end`, seconds of its own file). `places`: the blocks of the video
+    that play it (indexes of the brief's segments; () = it is not in the video)."""
 
     part_id: str
     slot: int
@@ -2306,6 +2307,7 @@ class ClipAiPartRead:
     made_s: float = 0.0
     trim_start: float = 0.0
     trim_end: float = 0.0
+    places: tuple[int, ...] = ()
 
 
 def clip_ai_part_actions() -> Any:
@@ -2332,8 +2334,10 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         clip = session.get(orm.ContentDraft, clip_id)
         status = None if clip is None else clip.status
         child = clip is None or clip.parent_draft_id is not None
+        brief_id = None if clip is None else clip.brief_id
     if child:
         return ()
+    segments = _video_segments(tenant_id, brief_id)
     store = PostgresAiPartsStore()
     # the trim is only offered while the Clip waits for its owner's approval
     trimmable = status in (GENERATED, REJECTED)
@@ -2342,14 +2346,20 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         state = part_state(row)
         if state == "removed":
             continue
+        video = store.part_video(tenant_id=tenant_id, part_id=row.id)
+        # matched as `trim_parts` matches them
+        places = tuple(
+            at
+            for at, segment in enumerate(segments)
+            if video is not None and segment.kind == "video" and segment.key == video.object_key
+        )
         if state != "ready":
-            out.append(ClipAiPartRead(str(row.id), row.slot, state))
+            out.append(ClipAiPartRead(str(row.id), row.slot, state, places=places))
             continue
         shown = "to_review" if trimmable else "ready"
-        video = store.part_video(tenant_id=tenant_id, part_id=row.id)
         made = None if video is None else made_seconds(video.params)
         if video is None or made is None or not trimmable:
-            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown, places=places))
             continue
         part_meta = video.params.get("part")
         shift = extend_offset(part_meta if isinstance(part_meta, Mapping) else None)
@@ -2358,7 +2368,7 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
             made = None  # the file holds the previous part first: only a measure tells the rest
         usable = None if made is None else made - shift
         if usable is None or usable < 1.0:
-            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown, places=places))
             continue
         start, end = part_span(video.params)
         low = min(max(start - shift, 0.0), usable)
@@ -2366,10 +2376,32 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         # 6 decimals: the screen offers what is made rounded DOWN, so 3.9996 must stay short
         out.append(
             ClipAiPartRead(
-                str(row.id), row.slot, shown, round(usable, 6), round(low, 6), round(high, 6)
+                str(row.id),
+                row.slot,
+                shown,
+                round(usable, 6),
+                round(low, 6),
+                round(high, 6),
+                places,
             )
         )
     return tuple(out)
+
+
+def _video_segments(tenant_id: UUID, brief_id: UUID | None) -> Sequence[Any]:
+    """The blocks of a Clip's video, in order (() when its brief cannot be read: the editor
+    reads its parts all the same, the detail then offers none)."""
+    from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
+
+    if brief_id is None:
+        return ()
+    try:
+        # the repository's plain read, not the content service's
+        brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+    except Exception as exc:  # noqa: BLE001 — an extra of the read, never fatal
+        logger.warning("brief of a made clip not read (%s)", type(exc).__name__)
+        return ()
+    return () if brief is None else brief.media.segments
 
 
 def trim_clip_ai_part(

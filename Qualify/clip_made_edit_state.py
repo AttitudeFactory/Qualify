@@ -64,14 +64,18 @@ def _switches_on() -> bool:
 
 
 def _entries(reads: Sequence[Any]) -> list[dict[str, Any]]:
-    """The parts that can be trimmed, numbered by their place among all the Clip's parts."""
+    """The parts that can be trimmed, in the order they play and numbered as the editor
+    numbers its AI blocks (`ai_block_vm.ai_numbers`): every block counts, offered or not.
+    A part that is not in the video, or plays in several stretches, is not offered."""
+    track = sorted(place for read in reads for place in read.places)
     out: list[dict[str, Any]] = []
-    for n, read in enumerate(sorted(reads, key=lambda r: r.slot), start=1):
+    for read in sorted((r for r in reads if len(r.places) == 1), key=lambda r: r.places[0]):
         data = ai_block_vm.trim_data(
             {"made_s": read.made_s, "trim_start": read.trim_start, "trim_end": read.trim_end}
         )
         if read.state != "to_review" or data is None:
             continue
+        n = track.index(read.places[0]) + 1
         start, end, made = data
         out.append(
             {

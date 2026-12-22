@@ -28,7 +28,7 @@ _A, _B, _C = (str(UUID(int=n)) for n in (21, 22, 23))
 
 def _reads(*, made_s: float = 6.0) -> tuple[ClipAiPartRead, ...]:
     return tuple(
-        ClipAiPartRead(part, slot, "to_review", made_s, 0.0, 5.0)
+        ClipAiPartRead(part, slot, "to_review", made_s, 0.0, 5.0, (slot,))
         for slot, part in enumerate((_A, _B, _C))
     )
 
@@ -220,7 +220,7 @@ def test_without_changes_nothing_is_asked(world: _World) -> None:
 def test_a_part_of_3_8_s_is_no_change_until_touched_and_never_asks_for_4(
     world: _World,
 ) -> None:
-    world.reads = (ClipAiPartRead(_A, 0, "to_review", 3.8, 0.0, 3.8),)
+    world.reads = (ClipAiPartRead(_A, 0, "to_review", 3.8, 0.0, 3.8, (0,)),)
     state = _editing()
     assert not state.changed
     assert _save(state) == [] and world.trims == []
