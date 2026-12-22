@@ -12,21 +12,24 @@ words, the thing being improved. With the switch off (`QUALIFY_CLIP_TEXT_AI`) th
 refused with `switched_off` before anything is read.
 
 **The prompts** (`PROMPT_VERSIONS`): plain neutral Spanish, «tú», no English words, no
-price, promotion, date or figure that is not in what the owner gave (the catalog price is
-never sent), and the brand's voice — positioning, audience, the four tone axes, banned
-words and claims, and for the caption its length and emoji policy. One strict tool per
-target with one property per approach plus `added_facts`; a refusal or a listed fact is a
-failed suggestion. A figure in an answer that is not in the owner's material drops that
-approach (the amounts check of `context_ai`); the caption goes through the brand's
+price, promotion or date that is not in what the owner gave, no figure beyond the owner's
+and the brand's own (the catalog price is never sent), and the brand's voice — positioning,
+audience, the four tone axes, banned words and claims, and for the caption its length and
+emoji policy. One strict tool per target with one property per approach plus `added_facts`;
+a refusal or a listed fact is a failed suggestion. They speak to one person, invent no
+smells, scenes or first-person tastes and turn the owner's English words into Spanish. A
+figure in an answer that is neither in the owner's material nor in the brand's positioning
+or audience drops that approach (the amounts check of `context_ai`); a currency symbol is
+only accepted when the owner wrote one. The caption goes through the brand's
 `check_hard_rules` (banned words and claims, length, emojis). The Brand Kit's palette and
 typefaces and `voice_analysis` are left out on purpose.
 
 **Length.** The avatar's script must fit the seconds the block lasts:
 `script_seconds = ceil(chars / 15)`, at most 30 s (the prompt aims 10 % below and says it in
 characters AND words, with an example). The on-screen text takes about 12 characters per
-visible second, between 25 and 120. Only the approaches that fit are returned — never cut
-in silence — and when none does it is `text_suggestion_failed`, which COUNTS for the day
-(it was paid).
+visible second, between 25 and 120 (the prompt never asks for more than 60). Only the
+approaches that fit are returned — never cut in silence — and when none does it is
+`text_suggestion_failed`, which COUNTS for the day (it was paid).
 
 **Free for the owner, capped for us.** Each tap is ONE `creative_usage_events` row
 (`unit = 'clip_text_suggestion'`, `suggestion_ledger`), RESERVED at US$0.02 before the call
@@ -134,6 +137,8 @@ AVATAR_TARGET_RATIO: Final = 0.9
 ON_SCREEN_CHARS_PER_SECOND: Final = 12
 ON_SCREEN_MIN_CHARS: Final = 25
 ON_SCREEN_MAX_CHARS: Final = VIDEO_TEXT_MAX
+#: The most the prompt asks of an on-screen text, however long it stays visible.
+ON_SCREEN_AIM_CHARS: Final = 60
 #: What the owner's `about` and `text` may carry into the prompt (bounds the input).
 OWNER_TEXT_SENT_MAX: Final = 2000
 #: The caption aims at this share of the brand's maximum.
@@ -147,9 +152,9 @@ class ClipTextTarget(StrEnum):
 
 
 PROMPT_VERSIONS: Final[Mapping[ClipTextTarget, str]] = {
-    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v1",
-    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v1",
-    ClipTextTarget.CAPTION: "clip-caption-v1",
+    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v2",
+    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v2",
+    ClipTextTarget.CAPTION: "clip-caption-v2",
 }
 
 #: The three approaches of one tap per target: the tool's property names (in the order the
@@ -160,25 +165,29 @@ APPROACHES: Final[Mapping[ClipTextTarget, tuple[tuple[str, str], ...]]] = {
         ("cercano", "CERCANO: como le hablaría el dueño a un cliente de confianza; cálido."),
         (
             "con_gancho",
-            "CON GANCHO: abre con una pregunta o una idea que haga querer seguir viendo.",
+            "CON GANCHO: abre con una afirmación, una pregunta o un dato de los que se te dan "
+            "que haga querer seguir viendo; no empieces siempre con «¿Sabes…?».",
         ),
     ),
     ClipTextTarget.ON_SCREEN: (
         ("corto", "MÁS CORTO: pocas palabras, lo esencial."),
         ("llamado", "CON LLAMADO: termina invitando a hacer algo (pedir, visitar, escribir)."),
-        ("curioso", "CURIOSO: despierta curiosidad sin prometer nada que los datos no digan."),
+        (
+            "curioso",
+            "CURIOSO: despierta curiosidad sin prometer nada que los datos no digan y sin "
+            "dejar preguntas sin respuesta.",
+        ),
     ),
     ClipTextTarget.CAPTION: (
         ("directa", "MÁS DIRECTA: corta y al grano; lo esencial primero y la acción clara."),
         (
             "descriptiva",
-            "MÁS DESCRIPTIVA: lo que se ve, se huele y se saborea; detalles del producto o del "
-            "lugar (sin datos nuevos).",
+            "MÁS DESCRIPTIVA: más detalles del producto o del lugar, solo los que dan los datos.",
         ),
         (
             "cercana",
-            "MÁS CERCANA: como le hablaría el dueño a un cliente de confianza; cálida, con "
-            "emoción y un momento cotidiano.",
+            "MÁS CERCANA: como le hablaría el dueño a un cliente de confianza; cálida y con "
+            "emoción, sin escenas que no contó.",
         ),
     ),
 }
@@ -396,13 +405,13 @@ def aim_chars(max_chars: int, ratio: float = AVATAR_TARGET_RATIO) -> int:
 #: target is shown as the size to aim for.
 _LENGTH_EXAMPLES: Final = (
     "Pruébalo hoy y cuéntame qué tal.",
-    "Hoy lo preparamos fresquito y con mucho cariño, pasa y pruébalo.",
-    "Hoy te invitamos a probar lo que preparamos con mucho cariño en la mañana: pasa por el "
-    "local, siéntate sin afán y cuéntanos qué te pareció, que nos encanta escucharte.",
-    "Hola, gracias por acompañarnos. Hoy queremos contarte cómo preparamos cada día lo que "
-    "más te gusta, con ingredientes frescos y la misma receta de siempre. Pasa por el "
-    "local, pruébalo con calma y cuéntanos qué te pareció, que nos ayuda mucho a mejorar "
-    "para ti y para tu familia.",
+    "Si todavía no lo conoces, pasa a verlo y pregunta lo que quieras.",
+    "Si todavía no conoces lo que hacemos, esta es tu invitación: pasa a verlo, pregunta lo "
+    "que quieras y, cuando lo conozcas, cuéntanos qué te pareció, porque queremos saberlo.",
+    "Hola, gracias por estar aquí. Si todavía no conoces lo que hacemos, esta es tu "
+    "invitación: pasa a verlo con calma, pregunta todo lo que quieras saber y escoge lo que "
+    "mejor te sirva. Y si ya nos conoces, cuéntanos cómo te fue, porque lo que nos dices nos "
+    "ayuda a hacerlo mejor para ti.",
 )
 
 
@@ -415,13 +424,22 @@ def length_example(target_chars: int) -> str:
 # -- the prompts ------------------------------------------------------------------------------
 
 _COMMON_RULES: Final = (
-    "- Español claro y neutro, de tú, cálido y natural. Sin jerga ni palabras de una sola "
-    "región y sin palabras en inglés.\n"
+    "- Español claro y neutro, cálido y natural. Háblale a una sola persona, de tú, en todo "
+    "el texto, y concuerda género y número con lo que nombras. Si el dueño escribió «vengan» "
+    "o «ustedes», pásalo a tú.\n"
+    "- Sin jerga: evita palabras de un solo país (ponchar, parcero, chévere, chamo, bacán) y "
+    "saludos que supongan si quien mira es hombre o mujer.\n"
+    "- Escribe sin palabras en inglés. Si el dueño usó una palabra en inglés, cámbiala por su "
+    "equivalente en español («delivery» → «a domicilio»).\n"
     "- Propón TRES versiones distintas, una por enfoque, y respeta el largo máximo que se "
     "indica. Más corta está bien; más larga no sirve y se descarta.\n"
     "- Parte de lo que escribió el dueño y de los datos que se te dan. NO inventes hechos: "
     "ningún precio, promoción, descuento, fecha, horario, dirección, cifra, ingrediente, "
-    "premio ni afirmación que no esté en esos datos. Nunca digas un precio.\n"
+    "premio ni afirmación que no esté en esos datos. Las cifras que estén en los datos de la "
+    "marca sí se pueden usar, siempre con el mismo sentido. Nunca digas un precio.\n"
+    "- No describas olores, sonidos, sabores, escenas del video ni pasos de preparación que "
+    "el dueño no contó, y no pongas gustos ni opiniones en primera persona («mi favorita», "
+    "«me encanta»). Si hay pocos datos, escribe menos.\n"
     "- Respeta la voz de la marca y sus palabras y afirmaciones prohibidas.\n"
     "- Si no hay texto del dueño, escríbelo a partir de lo que cuenta de su video.\n"
 )
@@ -444,8 +462,10 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "un negocio pequeño. Te llega lo que el dueño quiere decir y la voz de la marca. "
         "Escribe el texto que se lee en pantalla.\n\n"
         "Reglas sin excepción:\n"
-        "- Es un texto para leer de un vistazo: una frase corta, sin emojis, sin hashtags y "
-        "sin comillas.\n"
+        "- Es un texto para leer de un vistazo: una sola frase, de 60 caracteres o menos "
+        "siempre que se pueda, que se entienda sin sonido y diga qué se ofrece o qué hacer; "
+        "no hagas una pregunta que quede sin respuesta. Sin emojis, sin hashtags y sin "
+        "comillas.\n"
         "- Respeta el largo máximo en caracteres (contando espacios y signos): el texto "
         "está pocos segundos en pantalla.\n" + _COMMON_RULES + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_screen_text."
@@ -458,7 +478,9 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "- Sin hashtags ni arrobas: el dueño los elige aparte. Sigue la política de emojis "
         "de la marca.\n"
         "- Respeta el rango de largo que se indica, en caracteres (contando espacios y "
-        "signos).\n" + _COMMON_RULES + "\n"
+        "signos). Con pocos datos, quédate cerca del mínimo, sin bajar de él.\n"
+        + _COMMON_RULES
+        + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_caption."
     ),
 }
@@ -536,7 +558,7 @@ def render_request(
         ]
     elif ask.target is ClipTextTarget.ON_SCREEN:
         limit = on_screen_max_chars(ask.seconds)
-        target = aim_chars(limit, 0.9)
+        target = min(ON_SCREEN_AIM_CHARS, aim_chars(limit, 0.9))
         lines.append(
             f"Largo máximo de cada versión: {target} caracteres y {max_words(target)} palabras."
         )
@@ -696,14 +718,23 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
     return found
 
 
-def invented_figure(text: str, owner_material: str) -> str:
-    """A figure (in digits or in words) or a currency of `text` that is not in what the
-    owner gave, or "". Values are compared, not spellings: «2x1» and «dos por uno», «20%»
-    and «veinte por ciento» are the same figures."""
+def _known_figures(material: str) -> set[int]:
+    plain = _plain(material)
+    return _amounts(plain) | {value for value, _ in _word_figures(plain)}
+
+
+def invented_figure(text: str, owner_material: str, *, kit: BrandKit | None = None) -> str:
+    """A figure (in digits or in words) or a currency of `text` that is not known, or "".
+    A figure is known when it is in what the owner gave or in the brand's positioning or
+    audience (`kit`); a currency symbol only when the owner gave one. Values are compared,
+    not spellings: «2x1» and «dos por uno», «20%» and «veinte por ciento» are the same
+    figures."""
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
-    plain_material = _plain(owner_material)
-    known = _amounts(plain_material) | {value for value, _ in _word_figures(plain_material)}
+    # each source apart: words of two of them must not add up to one figure
+    known = _known_figures(owner_material)
+    if kit is not None:
+        known |= _known_figures(kit.positioning) | _known_figures(kit.audience)
     plain_text = _plain(text)
     for amount in sorted(_amounts(plain_text)):
         if amount not in known:
@@ -720,7 +751,7 @@ def check_text(
     """Why `text` cannot be offered (an English reason, logged), or None."""
     if not text:
         return "empty"
-    if why := invented_figure(text, owner_material):
+    if why := invented_figure(text, owner_material, kit=kit):
         return f"invented figure {why}"
     if ask.target is ClipTextTarget.AVATAR_SCRIPT:
         if _SPOKEN_FORBIDDEN.intersection(text) or _has_emoji(text):

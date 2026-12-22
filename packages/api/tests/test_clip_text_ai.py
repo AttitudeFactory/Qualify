@@ -214,9 +214,9 @@ def test_the_model_is_haiku_5_5_and_the_reservation_covers_the_worst_turn() -> N
     assert PRICES["claude-haiku-5-5"] == (0.10, 0.50)
     assert ct.TEXT_MAX_USD == Decimal("0.02")
     assert ct.PROMPT_VERSIONS == {
-        ct.ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v1",
-        ct.ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v1",
-        ct.ClipTextTarget.CAPTION: "clip-caption-v1",
+        ct.ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v2",
+        ct.ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v2",
+        ct.ClipTextTarget.CAPTION: "clip-caption-v2",
     }
     price_in, price_out = PRICES[ct.TEXT_MODEL.model_id]
     worst = (20_000 * price_in + ct.MAX_TOKENS * price_out) / 1_000_000
@@ -244,7 +244,7 @@ def test_the_avatar_keeps_only_the_approaches_that_fit_its_seconds() -> None:
     got = _suggest(service)
     assert got.texts == (FITS, FITS_TOO)
     assert got.target is ct.ClipTextTarget.AVATAR_SCRIPT
-    assert got.prompt_version == "clip-guion-v1"
+    assert got.prompt_version == "clip-guion-v2"
     assert got.seconds_estimate == 3  # ceil(40 / 15)
     assert got.model_id.startswith("claude-haiku-5-5")
     assert len(factory.messages.calls) == 1  # asked once, never retried
@@ -309,7 +309,7 @@ def test_the_on_screen_text_drops_what_does_not_fit_its_seconds() -> None:
     ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="Copa de mango, hoy 2 por 1", seconds=3)
     got = _suggest(service, ask)
     assert got.texts == (fits,)
-    assert got.prompt_version == "clip-texto-pantalla-v1"
+    assert got.prompt_version == "clip-texto-pantalla-v2"
     assert got.seconds_estimate is None
 
 
@@ -333,7 +333,7 @@ def test_the_caption_goes_through_the_brands_hard_rules() -> None:
     ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
     got = _suggest(service, ask)
     assert got.texts == (CAPTION_OK,)  # the banned word and the too-short one are dropped
-    assert got.prompt_version == "clip-caption-v1"
+    assert got.prompt_version == "clip-caption-v2"
 
 
 def test_a_caption_without_a_brand_kit_still_keeps_the_default_length() -> None:
@@ -440,6 +440,66 @@ def test_every_system_prompt_forbids_english_invented_facts_and_names_its_tool(
     assert "sin palabras en inglés" in system
     assert "NO inventes hechos" in system
     assert ct.TOOL_NAMES[target] in system
+
+
+@pytest.mark.parametrize(("seconds", "aim"), [(2, 22), (4, 43), (9, 60), (None, 60)])
+def test_the_on_screen_prompt_never_asks_for_more_than_60_characters(
+    seconds: float | None, aim: int
+) -> None:
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="copa de mango", seconds=seconds)
+    prompt = ct.render_request(ask, kit=None, brand_name="", product=None, draft_title="")
+    assert f"Largo máximo de cada versión: {aim} caracteres" in prompt
+
+
+def test_the_length_examples_grow_and_the_longest_that_fits_is_shown() -> None:
+    sizes = [len(text) for text in ct._LENGTH_EXAMPLES]
+    assert sizes == sorted(sizes)
+    for size, text in zip(sizes, ct._LENGTH_EXAMPLES, strict=True):
+        assert ct.length_example(size) == text
+    assert ct.length_example(sizes[2] - 1) == ct._LENGTH_EXAMPLES[1]
+    assert ct.length_example(10) == ct._LENGTH_EXAMPLES[0]
+
+
+# -- the brand's own figures ----------------------------------------------------------------------
+
+
+def _kit(positioning: str, audience: str = "Vecinos.") -> BrandKit:
+    kit = FakeReads().kit(tenant_id=TENANT, brand_id=BRAND)
+    return kit.model_copy(update={"positioning": positioning, "audience": audience})
+
+
+@pytest.mark.parametrize("text", ["Pan fresco desde las seis.", "Pan fresco desde las 6."])
+def test_a_figure_of_the_brands_positioning_is_known(text: str) -> None:
+    kit = _kit("Pan fresco desde las seis de la mañana.")
+    assert ct.invented_figure(text, "pan de yuca", kit=kit) == ""
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="pan de yuca")
+    assert ct.check_text(text, ask, kit=kit, owner_material="pan de yuca") is None
+    # without a kit it is judged against the owner's material alone, as before
+    assert ct.invented_figure(text, "pan de yuca") == "6"
+    assert ct.check_text(text, ask, kit=None, owner_material="pan de yuca") == "invented figure 6"
+
+
+def test_a_figure_of_the_audience_is_known_and_one_from_nowhere_is_not() -> None:
+    kit = _kit("Pan de barrio.", "Familias con niños de 5 años.")
+    assert ct.invented_figure("Para peques de 5 años", "pan", kit=kit) == ""
+    assert ct.invented_figure("Abrimos a las 7", "pan", kit=kit) == "7"
+
+
+def test_a_currency_symbol_only_the_brand_has_is_still_invented() -> None:
+    kit = _kit("Todo el pan a $2.")
+    assert ct.invented_figure("Pan a $2", "pan de yuca", kit=kit) == "currency"
+    assert ct.invented_figure("Pan a $2", "vale $2", kit=kit) == ""
+
+
+def test_the_brands_figure_keeps_the_approach_through_the_service() -> None:
+    reads = FakeReads()
+    base = reads.kit
+    reads.kit = lambda **kw: base(**kw).model_copy(  # type: ignore[method-assign]
+        update={"positioning": "Helados desde las seis de la mañana."}
+    )
+    text = "Pasa desde las 6 por tu copa."
+    service, _, _ = _service(FakeFactory(_avatar_response(text, "", "")), reads=reads)
+    assert _suggest(service, _avatar(about="copa de mango")).texts == (text,)
 
 
 # -- invented figures and facts ------------------------------------------------------------------
@@ -764,9 +824,9 @@ def test_a_text_without_provenance_serializes_as_it_always_did() -> None:
 
 
 def test_a_suggested_text_keeps_its_light_provenance_mark() -> None:
-    layer = VideoTextLayer(text="Hola", suggested=True, prompt_version="clip-texto-pantalla-v1")
+    layer = VideoTextLayer(text="Hola", suggested=True, prompt_version="clip-texto-pantalla-v2")
     dumped = layer.model_dump()
-    assert dumped["suggested"] is True and dumped["prompt_version"] == "clip-texto-pantalla-v1"
+    assert dumped["suggested"] is True and dumped["prompt_version"] == "clip-texto-pantalla-v2"
     assert VideoTextLayer.model_validate(dumped) == layer
 
 
@@ -777,6 +837,6 @@ def test_an_avatar_request_reads_as_before_and_may_carry_the_mark() -> None:
         kind="animated",
         script="Hola, soy yo.",
         script_suggested=True,
-        script_prompt_version="clip-guion-v1",
+        script_prompt_version="clip-guion-v2",
     )
-    assert marked.script_prompt_version == "clip-guion-v1"
+    assert marked.script_prompt_version == "clip-guion-v2"

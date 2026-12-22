@@ -30,8 +30,10 @@ in-memory ledger and the service's own client (`max_retries=0`): one call, never
 
 `score` is the offline scorer of the thresholds the plan fixes (the script fits in 95 % or
 more, the on-screen text never over 120, no invented figure, no banned word, nothing in
-English); «7 of 10 usable» is the owner's blind reading and is not scored here. The record of
-a live run goes to `docs/modelos-generativos/` as `TEXTOS-CLIP-001`.
+English, 80 % of the on-screen texts within 60 characters, no case left without a suggestion
+over a figure the brand itself states); «7 of 10 usable» is the owner's blind reading and is
+not scored here. `--tag v2` adds `-v2` to the output files, so an earlier run is not
+overwritten. The record of a live run goes to `docs/modelos-generativos/` as `TEXTOS-CLIP-001`.
 """
 
 from __future__ import annotations
@@ -87,7 +89,7 @@ BRAND = UUID("e7a10000-0000-4000-8000-0000253673b0")
 #: Spanish word). It misses an English sentence made of other words; the owner's blind
 #: reading is what catches those.
 ENGLISH_WORDS = re.compile(
-    r"\b(?:delivery|brunch|take\s?away|snack|healthy|free|sale|combo\s?pack|stock|"
+    r"\b(?:delivery|brunch|take\s?away|snack|healthy|free|combo\s?pack|stock|"
     r"drive|fresh|menu\s?day|happy\s?hour|shop|store|new|best|like|follow|"
     r"the|and|with|your|our|you|now|today|order|love)\b",
     re.IGNORECASE,
@@ -102,6 +104,11 @@ REAL_RESULTS_NAME = "results_real.json"
 BLIND_KEY_NAME = "blind_key.json"
 BLIND_TABLE_NAME = "blind_table.md"
 BLIND_ROWS = 10
+#: Of those rows, how many are on-screen texts when there are enough of them.
+BLIND_ON_SCREEN_MIN = 5
+#: The on-screen length the prompt asks for, and the one the threshold counts.
+ON_SCREEN_SHORT = ct.ON_SCREEN_AIM_CHARS
+TAG_PATTERN = re.compile(r"[A-Za-z0-9._-]+")
 BLIND_SEED = 20261221
 #: The current copy pipeline's caption: the production adapter and model. `max_tokens` is
 #: lowered from the adapter's 16 000 (thinking + text) so the worst case of ONE call fits a
@@ -231,7 +238,7 @@ def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -
                     else None
                 ),
                 "over_120": len(text) > 120 if case["target"] == "on_screen" else None,
-                "invented_figure": ct.invented_figure(text, material) or None,
+                "invented_figure": ct.invented_figure(text, material, kit=kit) or None,
                 "banned_word": [
                     word
                     for word in kit.banned_words
@@ -531,6 +538,18 @@ def parse_problems(problems: str | None, target: ct.ClipTextTarget) -> list[dict
     return out
 
 
+def failed_over_brand_figure(discarded: list[dict[str, Any]], brand: dict[str, Any]) -> bool:
+    """Whether a discard names a figure that the brand's positioning or audience states."""
+    stated = f"{brand['positioning']}\n{brand['audience']}"
+    prefix = "invented figure "
+    return any(
+        figure.isdigit() and not ct.invented_figure(figure, stated)
+        for figure in (
+            d["reason"].removeprefix(prefix) for d in discarded if d["reason"].startswith(prefix)
+        )
+    )
+
+
 class _SuggestionLog(logging.Handler):
     """Catches the service's `clip_text.suggested` line: it carries the discards, which the
     service's return value does not."""
@@ -623,12 +642,15 @@ def haiku_case(
     return {
         "case": case["id"],
         "origin": origin_of(case),
+        "split": case.get("split"),
         "target": case["target"],
         "kind": "haiku",
         "model": ct.TEXT_MODEL.model_id,
         "prompt_version": ct.PROMPT_VERSIONS[target],
         "outcome": outcome,
         "text_suggestion_failed": outcome == ct.TEXT_SUGGESTION_FAILED,
+        "failed_by_brand_figure": outcome == ct.TEXT_SUGGESTION_FAILED
+        and failed_over_brand_figure(discarded, brand),
         "approaches_generated": len(names) if answered else 0,
         "approaches_kept": kept[: len(texts)] if texts else [],
         "texts": list(texts),
@@ -690,6 +712,7 @@ def baseline_case(
     row: dict[str, Any] = {
         "case": case["id"],
         "origin": origin_of(case),
+        "split": case.get("split"),
         "target": case["target"],
         "kind": "baseline",
         "model": BASELINE_MODEL,
@@ -828,9 +851,21 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
         d["approaches"] for r in avatar for d in r["discarded"] if d["kind"] == "length"
     )
     on_screen = [r for r in rows if r["target"] == ct.ClipTextTarget.ON_SCREEN.value]
+    screen_texts = [s for row in on_screen if row["score"] for s in row["score"]["rows"]]
     out: dict[str, Any] = {
         "cases": len(rows),
         "failed": sum(1 for r in rows if r["text_suggestion_failed"]),
+        "failed_by_brand_figure": sum(1 for r in rows if r.get("failed_by_brand_figure")),
+        "on_screen_within_60_pct": (
+            round(
+                100
+                * sum(1 for s in screen_texts if s["chars"] <= ON_SCREEN_SHORT)
+                / len(screen_texts),
+                1,
+            )
+            if screen_texts
+            else None
+        ),
         "approaches_generated": generated,
         "approaches_kept": sum(len(r["approaches_kept"]) for r in rows),
         "discarded_by_kind": dict(dropped),
@@ -849,32 +884,50 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
     }
     fits = out["script_fits_pct"]
     over = out["on_screen_over_120"]
+    short = out["on_screen_within_60_pct"]
     out["thresholds_met"] = {
         "script_fits": None if fits is None else fits >= thresholds["script_fits_pct_min"],
         "on_screen_max_120": None if over is None else over <= thresholds["on_screen_over_120_max"],
         "no_invented_figure": out["invented_figures"] <= thresholds["invented_figures_max"],
         "no_banned_word": out["banned_words"] <= thresholds["banned_words_max"],
         "no_english": out["english_words"] <= thresholds["english_words_max"],
+        "on_screen_within_60": (
+            None if short is None else short >= thresholds["on_screen_within_60_pct_min"]
+        ),
+        "no_failed_by_brand_figure": (
+            out["failed_by_brand_figure"] <= thresholds["failed_by_brand_figure_max"]
+        ),
     }
     return out
 
 
+def _by_target(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
+    block = {"all": _metrics(rows, thresholds)}
+    for target in ct.ClipTextTarget:
+        of_target = [r for r in rows if r["target"] == target.value]
+        if of_target:
+            block[target.value] = _metrics(of_target, thresholds)
+    return block
+
+
 def aggregate(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
-    """`{kind: {origin: {"all"|target: metrics}}}`: Haiku and the baseline apart, the made-up
-    and the real cases apart, then each target apart. What leaves the service (the kept
-    texts) is what the figure, banned-word and English thresholds read; the dropped ones are
-    counted by kind. Numbers only: no text."""
+    """`{kind: {origin: {"all"|target: metrics, "dev"|"test": {"all"|target: metrics}}}}`:
+    Haiku and the baseline apart, the made-up and the real cases apart, then each target
+    apart, and the same again for each split (so `real.on_screen` and `real.test.on_screen`
+    read the real on-screen cases alone). What leaves the service (the kept texts) is what
+    the figure, banned-word, English and length thresholds read; the dropped ones are counted
+    by kind. Numbers only: no text."""
     out: dict[str, Any] = {}
     for kind in sorted({r["kind"] for r in rows}):
         for origin in ("fixed", "real"):
             subset = [r for r in rows if r["kind"] == kind and r["origin"] == origin]
             if not subset:
                 continue
-            block = {"all": _metrics(subset, thresholds)}
-            for target in ct.ClipTextTarget:
-                of_target = [r for r in subset if r["target"] == target.value]
-                if of_target:
-                    block[target.value] = _metrics(of_target, thresholds)
+            block: dict[str, Any] = _by_target(subset, thresholds)
+            for split in ("dev", "test"):
+                of_split = [r for r in subset if r.get("split") == split]
+                if of_split:
+                    block[split] = _by_target(of_split, thresholds)
             out.setdefault(kind, {})[origin] = block
     return out
 
@@ -883,6 +936,7 @@ def aggregate(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[st
 
 _TARGET_LABEL = {
     ct.ClipTextTarget.AVATAR_SCRIPT.value: "Guion del avatar",
+    ct.ClipTextTarget.ON_SCREEN.value: "Texto en pantalla",
     ct.ClipTextTarget.CAPTION.value: "Descripción de la publicación",
 }
 
@@ -894,9 +948,11 @@ def blind_sheet(
     seed: int = BLIND_SEED,
     size: int = BLIND_ROWS,
 ) -> tuple[list[dict[str, Any]], str]:
-    """`size` shuffled rows of scripts and captions, made-up and real, Haiku and the baseline,
-    in turns across those groups. Returns (the key, the table): the table carries the context
-    and the text of each row and NOTHING of its model or origin; the key maps the row back."""
+    """`size` shuffled rows, made-up and real, Haiku and the baseline, taken in turns across
+    those groups: first `BLIND_ON_SCREEN_MIN` on-screen texts (when there are that many), the
+    rest scripts and captions, and on-screen again only if those run out. Returns (the key,
+    the table): the table carries the context and the text of each row and NOTHING of its
+    model or origin; the key maps the row back."""
     cases = {c["id"]: c for c in data["cases"]}
     rng = random.Random(seed)
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
@@ -908,10 +964,19 @@ def blind_sheet(
     order = sorted(groups)
     rng.shuffle(order)
     picked: list[dict[str, Any]] = []
-    while len(picked) < size and any(groups[k] for k in order):
-        for group in order:
-            if groups[group] and len(picked) < size:
-                picked.append(groups[group].pop())
+
+    def take(keys: list[tuple[str, str, str]], limit: int) -> None:
+        # one group per origin in turn, so made-up and real stay mixed
+        keys = sorted(keys, key=order.index)
+        while len(picked) < limit and any(groups[k] for k in keys):
+            for group in keys:
+                if groups[group] and len(picked) < limit:
+                    picked.append(groups[group].pop())
+
+    on_screen = [k for k in order if k[2] == ct.ClipTextTarget.ON_SCREEN.value]
+    take(on_screen, min(size, BLIND_ON_SCREEN_MIN))
+    take([k for k in order if k not in on_screen], size)
+    take(on_screen, size)
     rng.shuffle(picked)
     key: list[dict[str, Any]] = []
     lines = [
@@ -928,6 +993,8 @@ def blind_sheet(
         label = _TARGET_LABEL[row["target"]]
         if row["target"] == ct.ClipTextTarget.AVATAR_SCRIPT.value:
             label += f" de {case['seconds']} s"
+        elif row["target"] == ct.ClipTextTarget.ON_SCREEN.value and case["seconds"]:
+            label += f" que se ve {case['seconds']} s"
         context = f"{label}. Negocio: {brand}. Sobre: {case['about'] or case['text']}"
         text = row["texts"][0]
         cells = [cell.replace("|", "/").replace("\n", " ") for cell in (context, text)]
@@ -957,8 +1024,18 @@ def public_stop(stopped: dict[str, Any] | None, data: dict[str, Any]) -> dict[st
     return {k: v for k, v in stopped.items() if not (k == "before_case" and v in real_ids)}
 
 
+def tagged(name: str, tag: str) -> str:
+    """`results_fixed.json` with tag `v2` is `results_fixed-v2.json`."""
+    if not tag:
+        return name
+    if not TAG_PATTERN.fullmatch(tag):
+        raise ValueError("--tag takes only letters, digits, «.», «_» and «-»")
+    path = Path(name)
+    return f"{path.stem}-{tag}{path.suffix}"
+
+
 def write_outputs(
-    result: dict[str, Any], data: dict[str, Any], out_dir: Path = EVAL_DIR
+    result: dict[str, Any], data: dict[str, Any], out_dir: Path = EVAL_DIR, tag: str = ""
 ) -> dict[str, str]:
     """Writes the results. The made-up cases' go to `results_fixed.json` beside the script;
     the real cases' (texts, brands, ids), the blind key and the blind table go ONLY to
@@ -997,11 +1074,11 @@ def write_outputs(
     private = out_dir / PRIVATE_NAME
     private.mkdir(parents=True, exist_ok=True)
     key, table = blind_sheet(rows, data)
-    written = {
-        "fixed": str(out_dir / FIXED_RESULTS_NAME),
-        "real": str(private / REAL_RESULTS_NAME),
-        "blind_key": str(private / BLIND_KEY_NAME),
-        "blind_table": str(private / BLIND_TABLE_NAME),
+    paths = {
+        "fixed": out_dir / tagged(FIXED_RESULTS_NAME, tag),
+        "real": private / tagged(REAL_RESULTS_NAME, tag),
+        "blind_key": private / tagged(BLIND_KEY_NAME, tag),
+        "blind_table": private / tagged(BLIND_TABLE_NAME, tag),
     }
     real_doc = {
         **common,
@@ -1009,17 +1086,17 @@ def write_outputs(
         "aggregate": aggregate(real, thresholds),
         "results": real,
     }
-    (out_dir / FIXED_RESULTS_NAME).write_text(
+    paths["fixed"].write_text(
         json.dumps(fixed_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    (private / REAL_RESULTS_NAME).write_text(
+    paths["real"].write_text(
         json.dumps(real_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    (private / BLIND_KEY_NAME).write_text(
+    paths["blind_key"].write_text(
         json.dumps(key, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    (private / BLIND_TABLE_NAME).write_text(table, encoding="utf-8")
-    return written
+    paths["blind_table"].write_text(table, encoding="utf-8")
+    return {name: str(path) for name, path in paths.items()}
 
 
 def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
@@ -1054,12 +1131,17 @@ def main() -> None:
     mode.add_argument("--live-all", action="store_true", help="PAYS: every case, under --max-usd")
     parser.add_argument("--max-usd", type=Decimal, help="the ceiling of --live-all (required)")
     parser.add_argument("--baseline-captions", type=int, default=0, metavar="N")
+    parser.add_argument("--tag", default="", help="suffix of the --live-all output files")
     parser.add_argument("--out-dir", type=Path, default=EVAL_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.live_all and (args.max_usd is None or args.max_usd <= 0):
         parser.error("--live-all needs --max-usd (a positive ceiling in US dollars)")
     if (args.max_usd is not None or args.baseline_captions) and not args.live_all:
         parser.error("--max-usd and --baseline-captions go with --live-all")
+    if args.tag and not args.live_all:
+        parser.error("--tag goes with --live-all")
+    if args.tag and not TAG_PATTERN.fullmatch(args.tag):
+        parser.error("--tag takes only letters, digits, «.», «_» and «-»")
     data = load_cases()
     if args.private_cases:
         data = with_private_cases(data, Path(args.private_cases))
@@ -1077,7 +1159,7 @@ def main() -> None:
         finally:
             # a crash or Ctrl+C still leaves what was measured (and paid for) on disk
             result["spend"] = spend.report()
-            write_outputs(result, data, args.out_dir)
+            write_outputs(result, data, args.out_dir, args.tag)
         out = summary_of(result, data)
     elif args.check_cases:
         out = {"cases": len(data["cases"]), "version": data["version"]}

@@ -465,7 +465,13 @@ def test_the_baseline_is_split_between_made_up_and_real_captions(runner: Any) ->
 
 
 def _row(origin: str, target: str, **kw: Any) -> dict[str, Any]:
-    score_row = {"over_120": None, "invented_figure": None, "banned_word": None, "english": None}
+    score_row = {
+        "chars": 20,
+        "over_120": None,
+        "invented_figure": None,
+        "banned_word": None,
+        "english": None,
+    }
     base: dict[str, Any] = {
         "case": "c",
         "origin": origin,
@@ -505,7 +511,13 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
     runner: Any,
 ) -> None:
     th = runner.load_cases()["thresholds"]
-    bad = {"over_120": True, "invented_figure": "15", "banned_word": ["light"], "english": ["free"]}
+    bad = {
+        "chars": 121,
+        "over_120": True,
+        "invented_figure": "15",
+        "banned_word": ["light"],
+        "english": ["free"],
+    }
     rows = [_row("fixed", "on_screen", score={"rows": [bad]})]
     met = runner.aggregate(rows, th)["haiku"]["fixed"]["on_screen"]["thresholds_met"]
     assert met == {
@@ -514,6 +526,8 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
         "no_invented_figure": False,
         "no_banned_word": False,
         "no_english": False,
+        "on_screen_within_60": False,
+        "no_failed_by_brand_figure": True,
     }
     clean = runner.aggregate([_row("fixed", "on_screen")], th)["haiku"]["fixed"]["all"]
     assert all(v is not False for v in clean["thresholds_met"].values())
@@ -588,15 +602,111 @@ def test_the_blind_table_has_ten_mixed_rows_and_no_trace_of_the_model(
         baseline_client=baseline_factory([]),
     )
     key, table = runner.blind_sheet(result["rows"], data)
+    screen = [k for k in key if k["target"] == "on_screen"]
+    assert len(screen) == 5  # 8 made-up ones are enough for the minimum
     assert len(key) == 10 and sorted(k["row"] for k in key) == list(range(1, 11))
     assert {k["kind"] for k in key} == {"haiku", "baseline"}
     assert {k["origin"] for k in key} == {"fixed", "real"}
-    assert {k["target"] for k in key} == {"avatar_script", "caption"}
+    assert {k["target"] for k in key} == {"avatar_script", "caption", "on_screen"}
     low = table.lower()
-    for hidden in ("haiku", "opus", "claude", "baseline", "fixed", "real-", "guion-0", "caption-0"):
+    hidden_words = ("haiku", "opus", "claude", "baseline", "fixed", "real-", "guion-0")
+    for hidden in (*hidden_words, "caption-0", "texto-0"):
         assert hidden not in low, hidden
     assert table.count("\n| ") >= 10
     assert runner.blind_sheet(result["rows"], data) == (key, table)  # same seed, same table
+
+
+def test_the_blind_table_mixes_made_up_and_real_screen_texts(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "on_screen")
+    rows = [_row(origin, "on_screen", case=case["id"]) for origin in ("fixed", "real") * 6]
+    rows += [_row("fixed", "caption", case="caption-01") for _ in range(2)]
+    key, _ = runner.blind_sheet(rows, data)
+    # 5 screen texts first, the 2 captions, and screen texts again to reach the 10
+    assert [k["target"] for k in key].count("on_screen") == 8 and len(key) == 10
+    screen = [_row(o, "on_screen", case=case["id"]) for o in ("fixed", "real") * 6]
+    scripts = [_row("fixed", "avatar_script", case="guion-01") for _ in range(9)]
+    key, _ = runner.blind_sheet(screen + scripts, data)
+    origins = [k["origin"] for k in key if k["target"] == "on_screen"]
+    assert len(origins) == 5 and sorted({origins.count("fixed"), origins.count("real")}) == [2, 3]
+
+
+def test_the_aggregate_separates_the_splits_and_counts_short_screen_texts(runner: Any) -> None:
+    th = runner.load_cases()["thresholds"]
+    assert th["on_screen_within_60_pct_min"] == 80 and th["failed_by_brand_figure_max"] == 0
+
+    def screen(chars: int) -> dict[str, Any]:
+        row = _row("real", "on_screen")["score"]["rows"][0]
+        return {"rows": [{**row, "chars": chars}]}
+
+    rows = [_row("real", "on_screen", split="dev", score=screen(60)) for _ in range(4)]
+    rows += [_row("real", "on_screen", split="test", score=screen(61))]
+    rows += [_row("real", "caption", split="test")]
+    out = runner.aggregate(rows, th)["haiku"]["real"]
+    assert out["on_screen"]["on_screen_within_60_pct"] == 80.0
+    assert out["on_screen"]["thresholds_met"]["on_screen_within_60"] is True
+    assert out["dev"]["on_screen"]["on_screen_within_60_pct"] == 100.0
+    assert out["test"]["on_screen"]["thresholds_met"]["on_screen_within_60"] is False
+    assert out["test"]["all"]["cases"] == 2 and out["dev"]["all"]["cases"] == 4
+    assert out["test"]["caption"]["on_screen_within_60_pct"] is None
+
+
+def test_a_case_left_empty_over_a_figure_of_the_brand_is_counted(runner: Any) -> None:
+    brand = runner.load_cases()["brands"]["pan"]  # «desde las seis de la mañana»
+
+    def dropped(reason: str) -> list[dict[str, Any]]:
+        return [{"approach": "*", "kind": "invented_figure", "reason": reason, "approaches": 3}]
+
+    assert runner.failed_over_brand_figure(dropped("invented figure 6"), brand) is True
+    assert runner.failed_over_brand_figure(dropped("invented figure 7"), brand) is False
+    assert runner.failed_over_brand_figure(dropped("invented figure currency"), brand) is False
+    assert runner.failed_over_brand_figure(dropped("added facts"), brand) is False
+    th = runner.load_cases()["thresholds"]
+    rows = [_row("fixed", "on_screen", failed_by_brand_figure=True, score=None, texts=[])]
+    met = runner.aggregate(rows, th)["haiku"]["fixed"]["all"]["thresholds_met"]
+    assert met["no_failed_by_brand_figure"] is False
+
+
+def test_without_baseline_captions_only_haiku_runs(runner: Any) -> None:
+    calls: list[Any] = []
+    result = runner.live_all(
+        runner.load_cases(),
+        runner.Spend(Decimal("1")),
+        baseline_captions=0,
+        haiku_client=haiku_factory(),
+        baseline_client=baseline_factory(calls),
+    )
+    assert calls == [] and result["baseline_cases"] == []
+    assert {r["kind"] for r in result["rows"]} == {"haiku"} and len(result["rows"]) == 24
+
+
+def test_a_tag_keeps_the_earlier_files_and_the_leak_check(runner: Any, tmp_path: Path) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
+    out = tmp_path / "out"
+    runner.write_outputs(result, data, out)
+    before = (out / "results_fixed.json").read_bytes()
+    runner.write_outputs(result, data, out, "v2")
+    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    assert files == [
+        "private/blind_key-v2.json",
+        "private/blind_key.json",
+        "private/blind_table-v2.md",
+        "private/blind_table.md",
+        "private/results_real-v2.json",
+        "private/results_real.json",
+        "results_fixed-v2.json",
+        "results_fixed.json",
+    ]
+    assert (out / "results_fixed.json").read_bytes() == before
+    tagged_fixed = (out / "results_fixed-v2.json").read_text(encoding="utf-8")
+    assert SECRET not in tagged_fixed and "real-" not in tagged_fixed
+    with pytest.raises(ValueError):
+        runner.write_outputs(result, data, out, "../v3")
+    leak = {**result, "rows": [_row("fixed", "caption", case="real-caption-01")]}
+    with pytest.raises(RuntimeError):
+        runner.write_outputs(leak, data, tmp_path / "leak", "v2")
+    assert not (tmp_path / "leak").exists()
 
 
 def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:

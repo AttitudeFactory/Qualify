@@ -7,6 +7,8 @@
     "invented_figures_max": 0,
     "banned_words_max": 0,
     "english_words_max": 0,
+    "on_screen_within_60_pct_min": 80,
+    "failed_by_brand_figure_max": 0,
     "usable_by_owner_blind_min": "7 de 10"
   },
   "brands": {

@@ -3,14 +3,14 @@
 m-25367364. `run_once.py` mide UNA sugerencia (tres enfoques) del guion del avatar, del texto
 en pantalla o de la descripción de un Clip, sobre los 24 casos de `cases.json`: 8 por tipo,
 4 de desarrollo y 4 de prueba. Los negocios, productos y textos son INVENTADOS: aquí no hay
-datos de clientes. Prompts: `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`;
+datos de clientes. Prompts: `clip-guion-v2`, `clip-texto-pantalla-v2`, `clip-caption-v2`;
 modelo `claude-haiku-5-5` con esfuerzo bajo.
 
 ```bash
 just eval-textos-clip --check-cases                   # gratis, sin red: valida los casos
 just eval-textos-clip --count-tokens                  # gratis: contador de Anthropic
 just eval-textos-clip --live-once --case guion-01     # PAGA (<= US$0,02): solo con OK escrito
-just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10   # PAGA, con tope: ver abajo
+just eval-textos-clip-all --max-usd 0.30 --baseline-captions 0 --tag v2   # PAGA, con tope
 ```
 
 `--live-all` (`just eval-textos-clip-all`) corre todos los casos de `cases.json` más los de
@@ -25,20 +25,29 @@ caso contra el tope, anota el `usage` real de la respuesta y, si la llamada fall
 `--baseline-captions N`
 corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-5`, con las mismas
 funciones del repositorio; solo cambia `max_tokens` a 2 500) en N captions, la mitad reales y la
-otra mitad inventados, con el mismo medidor y el mismo tope.
+otra mitad inventados, con el mismo medidor y el mismo tope. Con `--baseline-captions 0` (o sin
+la opción) corre solo Haiku.
+
+`--tag <texto>` (letras, números, `.`, `_` y `-`) agrega un sufijo a los archivos de salida
+(`results_fixed-v2.json`, `private/results_real-v2.json`, `private/blind_table-v2.md`,
+`private/blind_key-v2.json`), para no pisar los de una corrida anterior. Los de la v1 no llevan
+sufijo.
 
 Por caso se guarda qué enfoques salieron, cuáles se descartaron y por qué (largo, cifra inventada,
 regla dura, datos añadidos), si hubo `text_suggestion_failed`, tokens y costo; al final se agrega
-por conjunto (inventados y reales por separado) y por tipo contra los umbrales. «Nada en inglés»
+por conjunto (inventados y reales por separado), por tipo y por partición (`dev` y `test`, así
+los textos en pantalla reales se leen aparte) contra los umbrales. «Nada en inglés»
 es una heurística simple: una lista corta de anglicismos y de palabras funcionales inglesas
 (`ENGLISH_WORDS`); no detecta una frase en inglés hecha de otras palabras, eso lo ve la lectura a
 ciegas. Salidas: `results_fixed.json` (solo inventados, en esta carpeta) y, solo en `private/`
 (ignorada por git), `results_real.json`, `blind_key.json` (la clave de la tabla) y
-`blind_table.md` (10 filas mezcladas de guiones y captions, sin modelo ni origen, para la lectura
-del dueño). Si algo real llegara al archivo de inventados, no se escribe nada.
+`blind_table.md` (10 filas mezcladas, sin modelo ni origen, para la lectura del dueño: al menos 5
+textos en pantalla cuando hay suficientes, y el resto guiones y captions). Si algo real llegara al archivo de inventados, no se escribe nada.
 
 Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna
-cifra inventada; ninguna palabra prohibida; nada en inglés (`score` los lee sin red); y que 7 de
+cifra inventada (las del posicionamiento y la audiencia de la marca no lo son); ninguna palabra
+prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos;
+ningún caso sin sugerencia por una cifra que sí está en la marca (se leen sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
 hecho con Opus. El resultado de la corrida en vivo se documenta como `TEXTOS-CLIP-001` en
 `docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición.
