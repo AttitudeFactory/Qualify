@@ -10,9 +10,10 @@ A dry run unless `--apply`: it runs the validator and draws every recipe on the 
 saves the images the style names as the brand's Galería media, stores the version and activates
 it (`admin_load`). The same folder again finds the same media and version and moves nothing.
 
-A recipe whose data carries a price it does not draw is refused: give each recipe only the
-data it uses. Contrast is a warning for this style only (the owner's design as it is). A `price_ref` in the
-data is not drawn: the catalog holds one price. Fonts come from the render service's closed list.
+A recipe whose data carries a price it does not draw is refused: give each recipe only the data it
+uses. Contrast is a warning for this style only (the owner's design as it is). A `price_ref` in
+the data is not drawn: the catalog holds one price. Fonts come from the render service's closed
+list.
 """
 
 from __future__ import annotations
