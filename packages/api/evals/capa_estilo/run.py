@@ -2,7 +2,7 @@
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
 It SPENDS MONEY (Claude Sonnet 5.5 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$1.50 is the cap of ALL the runs together, dev, test and
+lists the pieces and quotes them. US$1.75 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
 is missing (on test, with `--continuar`).
@@ -33,6 +33,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import secrets
 import statistics
 import time
@@ -98,7 +99,7 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("1.50")
+TOTAL_USD = Decimal("1.75")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
@@ -443,6 +444,21 @@ def wrote_nothing_as_expected(case: dict[str, Any], layer: str, row: dict[str, A
     return layer == "estilo" and row["chosen"] == NO_RECIPE and NO_RECIPE in case["expected"]
 
 
+def own_words_refused(given: list[str], row: dict[str, Any]) -> list[str]:
+    """What some attempt was refused as «not in the data» and the owner wrote word for word: a
+    defect of the rules, not of the model."""
+    owner = [f" {' '.join(tokens(text))} " for text in given]
+    whys = [
+        why
+        for turn in row.get("intentos", [])
+        for slot in turn.get("rechazos", {}).values()
+        for why in slot
+        if "in the data" in why
+    ]
+    said = [quoted for why in whys for quoted in re.findall("«(.+?)»", why)]
+    return [q for q in dict.fromkeys(said) if any(f" {' '.join(tokens(q))} " in t for t in owner)]
+
+
 def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, Any]:
     """The automatic marks. `new_words` is not a verdict: a person reads them (`invento`)."""
     texts = [Text(**t) for t in row["texts"]]
@@ -462,6 +478,7 @@ def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, An
         "over_ideal": sum(len(t.text) > t.ideal for t in texts),
         "over_maximum": sum(len(t.text) > t.maximum for t in texts),
         "price_missing": price and row["valid"] and not row["price"],
+        "own_words_refused": own_words_refused(given, row),
     }
 
 
@@ -490,6 +507,9 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "valid": len(valid),
             "written": len(written),
             "written_ids": written,
+            "own_words_refused": {
+                r["id"]: r["own_words_refused"] for r in mine if r.get("own_words_refused")
+            },
             "unchecked": sum(bool(r.get("check_failed")) for r in mine),
             "errors": sum(bool(r["error"]) for r in mine),
             "repaired": sum(bool(r["repairs"]) for r in mine),

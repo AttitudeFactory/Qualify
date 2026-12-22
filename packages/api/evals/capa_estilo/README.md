@@ -98,13 +98,15 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     `editorial` (y V03 al revés) ese mismo día, sin gastar: su nombre, de 45 letras, no cabe en el `product_story` de `cartel`, que
     admite 20 por línea, y el caso no habría medido nada. El de D12 tiene 44 y va en `editorial`.
     **D15 puede fallar por el código:** al probarlo gratis con respuestas a mano, el código rechazó «todos los días» y «diez minutos»
-    en el título, aunque el dueño los escribió en su tema. El caso se queda como está; lo que diga dev manda.
+    en el título, aunque el dueño los escribió en su tema. El caso se queda como está; lo que diga dev manda. Si falla, el informe
+    tiene que decir si el código rechazó palabras del dueño: eso sería un defecto de las reglas, no del modelo. Lo dice
+    `own_words_refused` en `report.json`, por pieza.
 12. **I05 de test:** lo correcto pasa a ser «ninguna» o `idea`, la receta nueva que ofrece el código, porque cambió la
     biblioteca. Se decidió por sus metadatos, sin abrirlo. Sigue en las condiciones 4 y 8 y sale de la 3 (`no_decide`). Si
     elige «ninguna» no hay imagen, y en la 8 y en la 5 se trata como D06.
 13. **`idea_square` no se mide**: seis casos no alcanzan para las seis recetas con dos historias. Se dejó fuera porque hoy no puede
     salir: en producción toda pieza lleva foto (`style_run`) y las dos recetas sin foto, `idea` e `idea_square`, solo se ofrecen
-    cuando no la hay. Por lo mismo, lo que se mida de `idea` no dice nada de lo que un dueño vería hoy.
+    cuando no la hay: **producción nunca las ofrece**. Por lo mismo, lo que se mida de `idea` no dice nada de lo que un dueño vería hoy.
 14. **Una idea que no dibuja foto no se la muestra al modelo** en la capa del estilo: hablaría de algo que no sale. La
     genérica la recibe, porque escribe encima.
 
@@ -387,13 +389,15 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
 - **Con el precio medido en dev 1** (US$0,0143 por pieza, con `capa-estilo-v3`; el de la v7 no se ha medido) [H]: dev, 25 piezas que
-  se pagan, ~US$0,36; test, 51, ~US$0,74. Con los US$0,186 ya gastados, **~US$1,28**. Pero **test no abre con el tope de US$1,50**:
-  el código pide tener libre una vez y media su precio (~US$1,13) y después de dev quedan ~US$0,96. Hace falta un tope de **US$1,67** como
-  mínimo. Con US$1,80 alcanza mientras la pieza no pase de US$0,0155. Ninguno de los dos paga otra ronda de dev.
+  se pagan, ~US$0,36; test, 51, ~US$0,74. Con los US$0,186 ya gastados, **~US$1,28**. Con el tope de antes, US$1,50, **test no abría**:
+  el código pide tener libre una vez y media su precio (~US$1,13) y después de dev quedaban ~US$0,96. El mínimo era US$1,67.
+  Con US$1,75 abre mientras la pieza de la v7 no pase de **US$0,0150** en promedio, y no alcanza para otra ronda de dev.
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
-- **Tope: US$1,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Lo que frena el
+- **Tope: US$1,75 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50 y se
+  subió el 2026-12-22, antes de correr, por dos razones: hay seis casos más en cada ronda (decisión 11) y test solo abre si
+  queda libre una vez y media lo que cuesta. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de
   este equipo. Anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que

@@ -311,6 +311,21 @@ def test_both_layers_see_the_photo(
     assert len(sent) == 2 and all(photo in json.dumps(content) for content in sent)
 
 
+def test_the_report_tells_a_refusal_of_the_owners_own_words(
+    bench: ModuleType, cases: list[dict[str, Any]]
+) -> None:
+    case = next(c for c in cases if c["id"] == "D15-idea-sin-foto")
+    why = ["«todos los dias» is not in the data", "«cada lunes» is not in the data"]
+    why += ["«Practicar inglés diez minutos» has 80 characters, at most 22"]
+    row = {"id": case["id"], "layer": "estilo", "chosen": None, "valid": False, "price": False}
+    row |= {"texts": [], "intentos": [{"rechazos": {"idea.title": why}, "cortada": False}, {}]}
+    marks = bench.judge(case, "estilo", row)
+    assert marks["own_words_refused"] == ["todos los dias"]
+    # what Claude proposed is not the owner's
+    proposed = {**case, "piece_type": "product_promotion"}
+    assert bench.judge(proposed, "estilo", row)["own_words_refused"] == []
+
+
 def test_the_new_recipes_have_cases_in_both_splits(
     bench: ModuleType, cases: list[dict[str, Any]]
 ) -> None:
@@ -1423,7 +1438,7 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     asked: list[str] = []
-    purse = _purse(bench, tmp_path, "1.50")
+    purse = _purse(bench, tmp_path, "1.75")
     go = ["--split", "test", "--i-have-spend-authorization", "--out", str(tmp_path / "salida")]
 
     def refused(args: list[str], why: str) -> None:
@@ -1444,10 +1459,10 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     assert bench.measured(purse, "capas") == Decimal("0.016")
     need = (86 * Decimal("0.0004") + 52 * Decimal("0.016")) * Decimal("1.5")
     held = Decimal("0.0324")  # the measurement itself
-    purse.write("a", Decimal("1.50") - held - need + Decimal("0.0001"), "x")
+    purse.write("a", Decimal("1.75") - held - need + Decimal("0.0001"), "x")
     refused(go, "US$1.300")
     refused(["--revisor", *go], "US$1.300")  # the checker alone does not open it either
-    purse.write("a", Decimal("1.50") - held - need, "x")
+    purse.write("a", Decimal("1.75") - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1
 
@@ -1539,7 +1554,7 @@ def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
     label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
     asked: list[str] = []
     total = 86 if measures == "revisor" else 52
-    purse, folder = _purse(bench, tmp_path, "1.50"), tmp_path / "salida"
+    purse, folder = _purse(bench, tmp_path, "1.75"), tmp_path / "salida"
 
     def go(*args: str) -> int:
         if measures == "revisor":
@@ -1554,9 +1569,9 @@ def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
         _pass(bench, ("revisor", "test"))
     for which in PRICES:
         _priced(bench, which, "0.0000001")
-    purse.write("a", Decimal("1.50") - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
+    purse.write("a", Decimal("1.75") - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
     assert go() == 1
-    assert 0 < len(asked) < total and purse.spent <= Decimal("1.50")
+    assert 0 < len(asked) < total and purse.spent <= Decimal("1.75")
     assert "INCOMPLETE" in capsys.readouterr().out
     report = json.loads((folder / measures / "report.json").read_text("utf-8"))
     assert report["complete"] is False
@@ -1650,7 +1665,7 @@ def test_a_killed_test_keeps_its_reservation_and_only_goes_on(
 ) -> None:
     """Real processes: one killed in the middle of its sixth request, then the rest."""
     _pass(bench, ("revisor", "dev"), ("capas", "dev"))
-    purse, asked = _purse(bench, tmp_path, "1.50"), tmp_path / "pedidos"
+    purse, asked = _purse(bench, tmp_path, "1.75"), tmp_path / "pedidos"
     before = purse.spent
     assert _process(tmp_path, 6, "kill").wait(60) == -9
     rows = (tmp_path / "salida" / "revisor" / "results.jsonl").read_text("utf-8").splitlines()
