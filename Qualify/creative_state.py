@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
 from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.context_ai import (
@@ -1635,6 +1636,9 @@ class CreativeState(rx.State):
     #: kit_voice_configured`): the generator flags it and sends there (§ request
     #: 2026-10-06). Read on load; a failed read never flags.
     kit_voice_missing: bool = False
+    #: One notice at a time above the form (`brand_style_choice_vm.one_notice`), for a business
+    #: with the brand's visual system on; the others keep theirs as they were (m-25042557).
+    one_notice: bool = False
     brief_objective: str = "consideration"
     #: m-25026509: «¿A quién le habla este video?» — an `AwarenessLevel` value, or ""
     #: for «Sin preferencia». Asked only for a clip (and its video by parts, whose card
@@ -4607,6 +4611,7 @@ class CreativeState(rx.State):
             text_look = None
         async with self:
             self.readiness = verdict
+            self.one_notice = brand_style_enabled(tenant_id)
             # N4 (m-24842973): back on /create (from «Agregar producto») the route the
             # owner had open stays open; only a first visit takes the type's default.
             returning = bool(self.route_options)

@@ -35,7 +35,9 @@ from . import (
 )
 from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
+from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_notice
+from .brand_style_choice_vm import one_notice
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
@@ -7669,6 +7671,14 @@ def _takes_brand_style() -> rx.Var[bool]:
 def _workspace(readiness: rx.Var) -> rx.Component:
     """The centre of /create: what was chosen, the brand's warnings, and then the
     discovery, the piece once generated, or the chosen option's views."""
+    notices = one_notice(
+        only_one=CreativeState.one_notice,
+        style=_takes_brand_style(),
+        read=StyleChoiceState.create_read,
+        place=StyleChoiceState.create_place,
+        brand=rx.cond(readiness, ~readiness.can_generate, False),
+        voice=CreativeState.kit_voice_missing,
+    )
     result = card(
         rx.vstack(
             # UI-7: a video by parts is not «Así quedó» while its parts are coming
@@ -7691,8 +7701,7 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         rx.cond(~CreativeState.create_uses_step_frame, _kind_header()),
         _create_error(),
         style_choice_notice(
-            shown=_takes_brand_style(),
-            asks_logo=rx.cond(readiness, ~readiness.can_generate, False),
+            reads=CreativeState.one_notice & _takes_brand_style(), shown=notices.style
         ),
         # The BrandReadiness gate is lifted for now (§ request 2026-09-30):
         # the warning stays, but it never blocks Generar. Both notices are about creating
@@ -7701,14 +7710,8 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         rx.cond(
             CreativeState.gen_mode != "discover",
             rx.fragment(
-                rx.cond(
-                    readiness,
-                    rx.cond(
-                        ~readiness.can_generate,
-                        _brand_flag(),
-                    ),
-                ),
-                rx.cond(CreativeState.kit_voice_missing, _voice_flag()),
+                rx.cond(notices.brand, _brand_flag()),
+                rx.cond(notices.voice, _voice_flag()),
             ),
         ),
         # § request 2026-10-09: while a piece generates the form is off — it

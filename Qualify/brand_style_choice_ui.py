@@ -62,16 +62,16 @@ def style_choice_card(icon: rx.Component, *, logo_known: rx.Var[bool]) -> rx.Com
     )
 
 
-def style_choice_notice(*, shown: rx.Var[bool], asks_logo: rx.Var[bool]) -> rx.Component:
+def style_choice_notice(*, reads: rx.Var[bool], shown: rx.Var[bool]) -> rx.Component:
     """The notice in «Crear»: never in the way, and nothing with the switch off or once the brand
-    has a style. `shown`: whether what is being created takes the brand's style, which is also
-    when it is read. `asks_logo`: another notice of the page already asks for the logo."""
+    has a style. `reads`: what is being created takes the brand's style, so the notice is read.
+    `shown`: it is its turn (`vm.one_notice`)."""
     return rx.cond(
-        shown,
+        reads,
         rx.fragment(
             rx.box(display="none", on_mount=S.load_card),
             rx.cond(
-                (S.create_text != "") & ~((S.kind == vm.NO_LOGO) & asks_logo),
+                shown,
                 rx.flex(
                     callout(S.create_text, "info", icon="palette"),
                     rx.cond(
