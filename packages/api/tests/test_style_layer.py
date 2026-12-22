@@ -969,7 +969,7 @@ def test_the_title_of_the_server_fits_in_the_letters_of_the_style(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The limit in characters is an estimate; `content_problems` measures the letters."""
-    product = CatalogProduct(PRODUCT.product_id, "Silla Nogal de lectura", has_price=True)
+    product = CatalogProduct(PRODUCT.product_id, "Silla de Nogal alta", has_price=True)
     request = _request({"products": (product,)})
     broken = _response(_hero(product__title={"linea_1": "Lo mejor", "linea_2": ""}))
 
@@ -980,9 +980,9 @@ def test_the_title_of_the_server_fits_in_the_letters_of_the_style(
 
         return problems
 
-    monkeypatch.setattr(style_layer, "content_problems", narrow(11))
+    monkeypatch.setattr(style_layer, "content_problems", narrow(13))
     result, _ = _run(request, broken, broken)
-    assert result.content["product"]["title"] == "Silla Nogal|de lectura"
+    assert result.content["product"]["title"] == "Silla|de Nogal alta"  # not «Silla de Nogal»
     monkeypatch.setattr(style_layer, "content_problems", narrow(9))
     result, client = _run(request)
     assert client.requests == [] and "too wide" in (result.fallback_reason or "")
