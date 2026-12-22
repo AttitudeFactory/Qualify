@@ -409,7 +409,7 @@ Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`):
 - **Un recorte sin aprobar nunca entra en una pieza.**
 - **Pantalla de aprobación — texto propuesto, pendiente de UX:** título **«Revisa tu producto
   recortado»**; imágenes con **«Tu foto»** y **«Recortado»**; texto **«Compara las dos. Si tu
-  producto cambió en algo, no uses el recorte.»**; botones **«Usar este recorte»** y **«Probar de
+  producto cambió o quedó algo del fondo, no uses el recorte.»**; botones **«Usar este recorte»** y **«Probar de
   otra forma»**. Respaldo: **«Probemos recortando tu foto tal como es. El borde puede quedar menos
   fino.»** con **«Usar este recorte»** y **«Usar mi foto completa»**. Mientras se hace: **«Estamos
   recortando tu producto. Tarda menos de un minuto.»** Si nada sirve: **«No pudimos recortar esta

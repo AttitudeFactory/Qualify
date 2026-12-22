@@ -19,9 +19,11 @@ Rules written first: ``docs/recorte-producto-medicion.md``. Three pieces, the fi
       /Users/herwin/dev/Qualify/.venv/bin/python packages/api/evals/sistema_visual/recorte003.py \
       rekey --out <dir> -- <raw.png>...          # free: old vs new edge on existing raws
     ... recorte003.py pick-key -- <photo>...       # free
-    ... recorte003.py run --env <.env> --out <dir> -- <photo>...   # paid, metered
-    ... recorte003.py run --force-key verde ...                  # rule check: one key for all
     ... recorte003.py rekey --shadow ...                          # free: also key painted shadows
+
+``run`` is HISTORY, CLOSED (m-25192168): its meter books US$0 on transport errors and timeouts, so
+the command line refuses it and its code was removed (it is in commit ``1ac522e8``). Pay through
+``recorte004``.
 
 Measured (RECORTE-003, docs/recorte-producto-medicion.md): green key 10/10, blue 6/12, magenta
 3/8; ``pick_key`` (farthest key) is NOT the rule to ship. Ship: green by default, magenta when the
@@ -34,8 +36,6 @@ import argparse
 import io
 import json
 import sys
-import time
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +43,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from recorte002 import PRICING_VERSION, CapExceeded, Meter, load_env  # noqa: E402
+from recorte002 import PAID_CLOSED  # noqa: E402
 
 KEYS: dict[str, tuple[int, int, int]] = {
     "verde": (0, 255, 0),
@@ -190,141 +190,21 @@ def cmd_pick(a: argparse.Namespace) -> None:
         print(json.dumps({"photo": Path(p).stem, "key": k, "p2_distance": s}))
 
 
-def cmd_run(a: argparse.Namespace) -> None:
-    from qualify_creative.adapters.byteplus_ark import BASE_URL, SeedreamImageAdapter
-    from qualify_creative.enums import GenerationTask
-    from qualify_creative.pricing import JsonPricingTable, seedream_image_cost
-    from qualify_creative.providers import GenerationRequest, RenderedPrompt
-    from qualify_creative.seasonal.ai import first_frame_data_url
-
-    from qualify_api.evals.byteplus_eval_guard import resolve_eval_key
-
-    env = load_env(a.env)
-    key = resolve_eval_key(env)
-    print(f"[seedream] {key.describe()}")
-    table = JsonPricingTable(PRICING_VERSION)
-    worst = seedream_image_cost(table, model_id=MODEL_ID, size=SIZE, references=1, pieces=1)
-    out = Path(a.out)
-    meter = Meter(out / "spend.json")
-    adapter = SeedreamImageAdapter(
-        model=MODEL_ID,
-        base_url=env.get("QUALIFY_BYTEPLUS_ARK_BASE_URL") or BASE_URL,
-        request_timeout_seconds=180,
-    )
-    for p in a.paths:
-        stem = Path(p).stem
-        odir = out / ("seedream" if not a.force_key else f"seedream-{a.force_key}")
-        odir.mkdir(parents=True, exist_ok=True)
-        if (odir / f"{stem}.raw.png").exists():
-            print(f"skip {stem}: already paid")
-            continue
-        key_name, scores = pick_key(Path(p))
-        if a.force_key:
-            key_name = a.force_key
-        text = prompt(key_name)
-        params = {
-            "prompt": text,
-            "model": MODEL_ID,
-            "size": SIZE,
-            "images": [first_frame_data_url(Image.open(p).convert("RGB"))],
-        }
-        req = GenerationRequest(
-            task=GenerationTask.PRODUCT_IMAGE,
-            rendered_prompt=RenderedPrompt(
-                stable_prefix="", volatile_suffix=text, prefix_fingerprint=""
-            ),
-            params=params,
-        )
-        transport_retries = 0
-        result = None
-        while result is None:
-            try:
-                meter.reserve(worst, f"{MODEL_ID} {stem}")
-            except CapExceeded as exc:
-                print(f"STOP: {exc}")
-                return
-            t0 = time.perf_counter()
-            try:
-                result = adapter.generate(req, api_key=key.value)
-            except Exception as exc:  # noqa: BLE001
-                name = type(exc).__name__
-                transport = any(
-                    s in name
-                    for s in ("Connect", "Timeout", "RemoteProtocol", "ReadError", "Network")
-                )
-                meter.book(
-                    Decimal(0) if transport else worst,
-                    {
-                        "photo": stem,
-                        "error": name,
-                        "transport": transport,
-                        "billed": "none (transport)" if transport else "unknown, worst booked",
-                    },
-                )
-                print(f"FAIL {stem}: {name}: {str(exc)[:200]}")
-                if transport and transport_retries < 2:
-                    transport_retries += 1
-                    time.sleep(5)
-                    continue
-                break
-        if result is None:
-            continue
-        secs = time.perf_counter() - t0
-        pieces = int(getattr(result.usage, "pieces", 0) or 0)
-        images = (result.payload or {}).get("images") or []
-        cost = seedream_image_cost(
-            table, model_id=MODEL_ID, size=SIZE, references=1, pieces=pieces or (1 if images else 0)
-        )
-        meter.book(
-            cost,
-            {
-                "photo": stem,
-                "model": MODEL_ID,
-                "size": SIZE,
-                "key": key_name,
-                "pieces": pieces,
-                "seconds": round(secs, 1),
-                "transport_retries": transport_retries,
-                "prompt_version": PROMPT_VERSION,
-            },
-        )
-        row: dict[str, Any] = {
-            "key": key_name,
-            "key_scores": scores,
-            "seconds": round(secs, 1),
-            "cost_usd": str(cost),
-            "transport_retries": transport_retries,
-            "model": MODEL_ID,
-            "prompt_version": PROMPT_VERSION,
-            "pipeline_version": PIPELINE_VERSION,
-        }
-        if images:
-            raw = images[0]
-            Image.open(io.BytesIO(raw)).convert("RGB").save(odir / f"{stem}.raw.png")
-            try:
-                img, st = key_cut(raw)
-                img.save(odir / f"{stem}.png")
-                row.update(st, halo=halo(img))
-            except Exception as exc:  # noqa: BLE001
-                row["cut_error"] = type(exc).__name__
-        else:
-            row["error"] = "no image"
-        (odir / f"{stem}.json").write_text(json.dumps(row, indent=1))
-        print(f"ok {stem}: {row.get('key')} {row.get('seconds')} s US${cost}")
-    print(f"spent so far: US${meter.spent()}")
-
-
-def main() -> None:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["rekey", "pick-key", "run"])
     ap.add_argument("--out", default=".")
-    ap.add_argument("--env")
     ap.add_argument("--shadow", action="store_true", help="rekey: also key shadows in the key hue")
-    ap.add_argument("--force-key", choices=list(KEYS), help="rule check: same key for every photo")
-    ap.add_argument("paths", nargs="+")
-    a = ap.parse_args()
-    {"rekey": cmd_rekey, "pick-key": cmd_pick, "run": cmd_run}[a.cmd](a)
+    ap.add_argument("paths", nargs="*")
+    a, extra = ap.parse_known_args(argv)
+    if a.cmd == "run":
+        print(PAID_CLOSED, file=sys.stderr)
+        return 2
+    if extra or not a.paths:
+        ap.error(f"unrecognized arguments: {extra}" if extra else "paths are required")
+    {"rekey": cmd_rekey, "pick-key": cmd_pick}[a.cmd](a)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

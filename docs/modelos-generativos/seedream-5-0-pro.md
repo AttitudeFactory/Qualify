@@ -14,14 +14,16 @@ recorte por color lo saca. 1K, una foto de referencia, prompt `recorte-foto-v2`,
 | Llamadas y gasto | 18 llamadas, **US$0,81** de un tope de US$1, ninguna fallida, 20–33 s |
 
 - **Veredicto:** la regla **no** queda confirmada tal como está. La clave (verde, magenta si el
-  producto es verde, nunca azul) se mantiene. Hay que cambiar el borde del recorte de sombras, el
+  producto es verde, nunca azul) sigue porque no hay datos para cambiarla: el magenta por regla se vio
+  en solo 3 fotos (pasaron 2) y en la tercera el verde salió mejor. Hay que cambiar el borde del recorte de sombras, el
   aviso y el segundo intento.
 - **Lo que aprendimos del modelo:**
   - Conserva bien envases, etiquetas y teléfonos impresos.
   - Aunque el prompt pide «sin sombra», a veces la pinta igual, en un tono de la clave.
-  - En vidrio transparente pinta la clave **a través** del vidrio: no hay color que sirva.
+  - En la única foto de vidrio transparente (n = 1) pintó la clave **a través** del vidrio, con verde
+    y con magenta. No se probó otro color ni otro vidrio.
   - No siempre pinta el fondo completo: en 1 de 18 dejó el producto pegado a los bordes de la foto.
-  - En una escena conserva los objetos de atrás.
+  - En la única escena (n = 1) conservó los objetos de atrás, con las dos claves.
 
 ## Prueba AVFOTO-001 — personaje desde la foto de una persona real — 2026-11-26 (m-25129385)
 

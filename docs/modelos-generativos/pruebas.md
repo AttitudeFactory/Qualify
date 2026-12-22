@@ -34,6 +34,8 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   `spike/m-25042530-sistema-visual-marca`.
 - **Código:** `packages/api/evals/sistema_visual/recorte004.py`. Usa `key_cut(shadow=True)` de
   `recorte003.py` **sin cambios** (`recorte002.py` y `recorte003.py` se copian tal cual de la rama).
+  Después de medir se cerraron sus comandos pagados, porque su medidor cuenta de menos; el recorte
+  no cambió.
 - **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia, prompt
   `recorte-foto-v2`, recorte `recorte-key-1+sombra`, tabla de precios `v10` (US$0,045 por imagen).
 - **Tope en el código:** antes de cada POST, también de los reintentos internos del adaptador, se
@@ -119,8 +121,15 @@ verdad, pero no tomadas por el dueño.
 
 ### Resultado (2026-12-22): la regla NO queda confirmada tal como está
 
-**La clave de color y el quitar sombras funcionan. Lo que no sirve tal cual es el borde que deja
-`shadow=True`, el aviso de segundo intento y el segundo intento con magenta.**
+**No sirven tal cual el borde que deja `shadow=True`, el aviso de segundo intento ni el segundo
+intento con magenta.** Lo que se vio de lo demás, con pocas fotos:
+
+- **Verde por regla (7 fotos):** en el primer intento no se comió ningún producto. Falló el vaso de
+  vidrio (N07), y la escena (N08) conservó objetos de atrás.
+- **Magenta por regla (3 fotos):** pasaron los 2 envases verdes. En la ensalada (N06) el verde salió
+  **mejor** que el magenta. Son muy pocas para decir que la regla de magenta funciona.
+- **Quitar sombras:** quitó las 2 sombras pintadas que se vieron en los primeros intentos (N01 y N06;
+  en N06 dejó puntos oscuros). En el control con magenta de N04 quedó una sombra oscura.
 
 | Vara | Resultado | ¿Cumple? |
 |---|---|---|
@@ -167,7 +176,8 @@ verdad, pero no tomadas por el dueño.
 
 ### Qué cambiar en m-25042551
 
-1. **Clave: se queda** verde por defecto, magenta sobre 2 % y nunca azul. En la ensalada (N06) el 2 %
+1. **Clave: no hay datos para cambiarla.** Sigue verde por defecto, magenta sobre 2 % y nunca azul,
+   con el magenta visto en solo 3 fotos. En la ensalada (N06) el 2 %
    eligió magenta sin necesidad, pero su 5,5 % está muy cerca del 6,7 % de los combos en que el verde
    sí se come la botella. Con estos datos no hay un corte mejor.
 2. **Borde:** después de `shadow=True`, suavizar 1 px hacia adentro, tomar el color del borde de los
@@ -178,8 +188,10 @@ verdad, pero no tomadas por el dueño.
 4. **Segundo intento:** no usar magenta si el centro de la foto tiene más de ~10 % de tono morado o
    magenta (N01 13 %, N02 11 %); en ese caso, directo al respaldo. Y quedarse con el **mejor** de los
    dos intentos, no con el último.
-5. **Vidrio transparente y escenas:** ninguna clave sirve. Van al respaldo. N08 no lo detecta ningún
-   aviso: solo lo frena la aprobación del dueño al lado de su foto, que ya está firmada.
+5. **Vidrio transparente y escenas:** van al respaldo por precaución. Es lo visto en **1 foto de
+   vidrio** (N07) y **1 escena** (N08): ni verde ni magenta sirvieron, y no se probó otra clave. No
+   alcanza para decir que ninguna sirve con todo el vidrio. N08 no lo detecta ningún aviso: solo lo
+   frena la aprobación del dueño al lado de su foto, que ya está firmada.
 
 **Los puntos 2, 3 y 4 son *post hoc*:** salieron de mirar estas mismas fotos, sin llamadas nuevas.
 

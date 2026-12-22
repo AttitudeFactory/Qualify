@@ -18,8 +18,12 @@ refused past US$1.00; failed attempts are never refunded.
     PYTHONPATH=packages/api/src:packages/shared/src:packages/creative/src \
       /Users/herwin/dev/Qualify/.venv/bin/python packages/api/evals/sistema_visual/recorte004.py \
       keys --out <dir>                                   # free
-    ... recorte004.py run --env <.env> --out <dir>       # paid: <dir>/photos/*.jpg
-    ... recorte004.py control --env <.env> --out <dir> --key magenta -- <id>...   # paid
+    ... recorte004.py run --i-have-spend-authorization --env <.env> --out <dir>
+    ... recorte004.py control --i-have-spend-authorization --env <.env> --out <dir> \
+          --key magenta -- <id>...
+
+``run`` and ``control`` are paid: without the flag they refuse before reading ``--env``.
+Photos are read from ``<dir>/photos/*.jpg``.
 """
 
 from __future__ import annotations
@@ -252,21 +256,29 @@ def generate(photo: Path, key: str, out: Path, tag: str, env: dict[str, str]) ->
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["keys", "run", "control"])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--env")
     ap.add_argument("--key", choices=list(OTHER_KEY))
+    ap.add_argument("--i-have-spend-authorization", action="store_true")
     ap.add_argument("ids", nargs="*")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.cmd != "keys" and not a.i_have_spend_authorization:
+        print(
+            "Una corrida pagada necesita --i-have-spend-authorization: el fundador autoriza "
+            "cada gasto.",
+            file=sys.stderr,
+        )
+        return 2
     photos = sorted((a.out / "photos").glob("*.jpg"))
     if a.ids:
         photos = [p for p in photos if p.stem in a.ids]
     if a.cmd == "keys":
         for p in photos:
             print(p.stem, *rule_key(Image.open(p)))
-        return
+        return 0
     env = load_env(a.env)
     results = a.out / "results.json"
     rows: dict[str, Any] = json.loads(results.read_text()) if results.exists() else {}
@@ -289,7 +301,8 @@ def main() -> None:
         finally:
             results.write_text(json.dumps(rows, indent=1, ensure_ascii=False))
         print(p.stem, json.dumps({k: v for k, v in row.items()}, ensure_ascii=False)[:900])
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
