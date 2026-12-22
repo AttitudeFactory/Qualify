@@ -332,6 +332,13 @@ def test_after_an_undone_trim_the_servers_notice_shows_and_the_action_is_back(
     assert state.has_parts and not state.editing
 
 
+def test_the_text_cannot_be_edited_while_the_trim_is_open() -> None:
+    from . import creative_pages
+
+    rendered = str(creative_pages._edit_actions().render())
+    assert f"disabled:{view.editing_open()!s}" in rendered
+
+
 def test_the_decision_bar_waits_while_the_trim_is_open() -> None:
     from . import creative_pages
 

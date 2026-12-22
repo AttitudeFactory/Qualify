@@ -1925,6 +1925,8 @@ def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
     brand rules). Same size, same shape, every button with its glyph."""
+    from .clip_made_edit_view import editing_open  # noqa: PLC0415
+
     draft = CreativeState.draft
     return rx.cond(
         CreativeState.edit_mode,
@@ -2010,6 +2012,9 @@ def _edit_actions() -> rx.Component:
                         "Editar texto",
                         variant="soft",
                         on_click=CreativeState.start_edit,
+                        # m-25367033: saving a trim reads the piece again and would lose
+                        # what he typed
+                        disabled=editing_open(),
                         size="2",
                     ),
                     align="center",
