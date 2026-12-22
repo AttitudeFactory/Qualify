@@ -72,7 +72,7 @@ class StyleChoiceState(rx.State):
     photo_note: str = ""
     footer: str = ""
     left_note: str = ""
-    #: the newest round this screen knows (`vm.newest_round`): asking for one carries it
+    #: the newest round this screen knows (`vm.Screen.seen`): asking for one carries it
     seen: str = ""
     preparing: bool = False
     #: `vm.waiting`
@@ -259,13 +259,15 @@ class StyleChoiceState(rx.State):
             if self._tenant != str(tenant_id) or not self.kind:
                 self._clear()
                 self._tenant, self.loading = str(tenant_id), True
+            unread = self.load_error != ""  # «Reintentar»: what is behind may be out of date
+            self.loading = self.loading or unread
             self.load_error = self.notice = ""
             self._links, self._failures = {}, {}
         read = await self._reload(tenant_id)
         async with self:
             if read is not None:
                 self.loading = False
-            if read is False and not self.kind:
+            if read is False and (unread or not self.kind):
                 self.load_error = vm.LOAD_FAILED
             elif read:
                 self._open_from_address()
@@ -523,12 +525,17 @@ class StyleChoiceState(rx.State):
             if saved and not read:
                 self.active_id = row.id
             in_use = self.active_id == row.id
-            done = in_use and visit == self._visit
+            here = visit == self._visit
+            done, unknown = in_use and here, not (in_use or read)
             if done:
                 self._close_all()
                 self.done, self.chosen, self.focus_id = True, row, PAGE_TITLE
             elif in_use:
                 pass  # the owner left while it was saved: the page they are on now says it
+            elif unknown:
+                # nobody knows whether it was saved: «Reintentar» reads it and shows it
+                self._close_all()
+                self.load_error, self.focus_id = vm.LOAD_FAILED, PAGE_TITLE
             elif (changed or saved) and self.opened.id:
                 # another tab chose meanwhile: the owner is asked, now knowing it
                 self.change_open = True
@@ -536,7 +543,7 @@ class StyleChoiceState(rx.State):
                 self.option_error = vm.CHOOSE_FAILED
             elif self.kind == vm.OPTIONS:
                 self.notice = vm.CHOOSE_FAILED
-        if done:
+        if done or (unknown and here):
             yield rx.call_script(vm.CLOSE_SCRIPT)
 
     @rx.event
@@ -587,8 +594,8 @@ class StyleChoiceState(rx.State):
         except (
             rounds.NoRoundsLeft,
             rounds.RoundsPaused,
+            rounds.RoundsMoved,
             provider.StyleChanged,
-            provider.RoundsMoved,
         ):
             refused = True  # the reload says why
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
@@ -610,6 +617,7 @@ class StyleChoiceState(rx.State):
             elif missing:
                 self.kind = missing
             else:
-                self.notice = problem
+                # with the page unread nobody knows whether it was asked for
+                self.notice = vm.LOAD_FAILED if read is False else problem
         if moved and first:  # no dialog closes to move the focus
             yield rx.call_script(FOCUS_SCRIPT)

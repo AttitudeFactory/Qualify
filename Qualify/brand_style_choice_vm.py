@@ -219,16 +219,8 @@ class Screen:
     photo_note: str = ""
     footer: str = ""
     left_note: str = ""
-    #: `newest_round` when this was read
+    #: the brand's newest round when this was read, or "" before the first
     seen: str = ""
-
-
-def newest_round(options: StyleOptions) -> str:
-    """The brand's newest round that says something to the owner, or "" before the first."""
-    for one in (options.preparing, options.failed):
-        if one is not None:
-            return str(one.id)
-    return str(options.proposals[0].round_id) if options.proposals else ""
 
 
 def count_note(shown: int) -> str:
@@ -287,7 +279,7 @@ def screen(
     """What the page shows of a brand without a style of its own. `missing` counts only while
     there is nothing else to show; `link` gives a drawing its address."""
     since = options.preparing.created_at.timestamp() if options.preparing else 0.0
-    seen = newest_round(options)
+    seen = str(options.newest or "")
     failure = _failure(options.failed.problem) if options.failed else ""
     stopped = options.paused or failure == PAUSED
     photo_note = (options.failed.problem_text or "") if failure == FAILED_PHOTO else ""

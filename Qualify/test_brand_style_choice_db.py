@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
+from qualify_api.creative import brand_style_samples as samples
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -98,15 +99,37 @@ def test_a_tab_left_open_never_opens_a_second_round(brand: UUID) -> None:
     before = provider.load_screen(TENANT)
     assert before.options == [] and before.seen == ""
     done = _round(brand)  # asked for in another tab, and finished
-    with pytest.raises(provider.RoundsMoved):
+    with pytest.raises(rounds.RoundsMoved):
         provider.ask_round(TENANT, seen=before.seen, auth_user_id="")
     assert _count("brand_style_rounds", brand) == 1
     after = provider.load_screen(TENANT)
     assert after.kind == vm.OPTIONS and after.seen == str(done.id)
     provider.ask_round(TENANT, seen=after.seen, auth_user_id="")  # now knowing it
-    with pytest.raises(provider.RoundsMoved):  # the same tap again
-        provider.ask_round(TENANT, seen=after.seen, auth_user_id="")
+    provider.ask_round(TENANT, seen=after.seen, auth_user_id="")  # joins the open one
     assert _count("brand_style_rounds", brand) == 2
+
+
+def test_a_round_that_opens_and_ends_during_the_tap_is_not_doubled(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worst case for two tabs: the other one's round starts and finishes after this tap
+    was first checked and before it opens its own."""
+    seen = str(_round(brand).id)
+    read, others = samples.read_material, []
+
+    def meanwhile(tenant: UUID, of_brand: UUID) -> samples.Material:
+        found = read(tenant, of_brand)
+        if not others:
+            others.append(1)
+            others.append(_round(brand))
+        return found
+
+    monkeypatch.setattr(
+        provider, "BrandStyleRounds", lambda: rounds.BrandStyleRounds(read_material=meanwhile)
+    )
+    with pytest.raises(rounds.RoundsMoved):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="")
+    assert len(others) == 2 and _count("brand_style_rounds", brand) == 2
 
 
 def test_two_tabs_that_ask_at_once_get_one_round(brand: UUID) -> None:
@@ -115,10 +138,7 @@ def test_two_tabs_that_ask_at_once_get_one_round(brand: UUID) -> None:
 
     def tap() -> None:
         ready.wait()
-        try:
-            provider.ask_round(TENANT, seen=seen, auth_user_id="")
-        except provider.RoundsMoved:
-            pass  # the other one was already there
+        provider.ask_round(TENANT, seen=seen, auth_user_id="")
 
     with ThreadPoolExecutor(2) as pool:
         for tapped in [pool.submit(tap) for _ in range(2)]:
@@ -142,6 +162,64 @@ def test_the_wait_is_shown_from_when_it_was_asked(brand: UUID) -> None:
     assert shown.seen == str(asked.id)
     assert shown.kind == vm.PREPARING
     assert shown.preparing_since == pytest.approx(asked.created_at.timestamp(), abs=5)
+
+
+def _jobs() -> int:
+    with tenant_session(TENANT) as session:
+        found = session.execute(text("SELECT count(*) FROM creative_jobs WHERE status = 'queued'"))
+        return found.scalar_one()
+
+
+def test_a_catalogue_photo_without_a_cutout_waits_for_the_owner_and_goes_whole(
+    brand: UUID,
+) -> None:
+    """The commonest business: its logo, photos in the catalogue, no approved cutout."""
+    photos = samples.read_material(TENANT, brand).photos
+    assert len(photos) == 2 and all(p.cut is None for p in photos)
+    shown, jobs = provider.load_screen(TENANT), _jobs()
+    assert shown.kind == vm.NO_PHOTO
+    with pytest.raises(rounds.MissingMinimum) as refused:
+        provider.ask_round(TENANT, seen=shown.seen, auth_user_id="")
+    assert refused.value.choose_photo and refused.value.missing == (samples.MISSING_PHOTO,)
+    assert _count("brand_style_rounds", brand) == 0 and _jobs() == jobs
+
+    yes = photos[1]  # not the one the round would have put first
+    asked = rounds.BrandStyleRounds().request_more(
+        TENANT,
+        brand,
+        request_key=uuid4().hex,
+        user_id=None,
+        photo_ids=[UUID(yes.media_id)],
+        seen=shown.seen,
+    )
+    assert {p.media_id for p in asked.inputs.photos.values()} == {yes.media_id}
+    assert asked.inputs.confirmed == [yes.media_id]
+    stand = rounds_db.Stand()
+    done = stand.work(asked)
+    assert len(done.accepted) == 4
+    drawn = [r.content for r in stand.render.requests]
+    slots = [c.get("product") or c["story"] for c in drawn]
+    assert len(slots) == 12 and {s["photo"] for s in slots} == {f"asset://{yes.media_id}"}
+    assert not any(s.get("cutout") for s in slots)
+
+    # «Preparar otras»: the same photo, without asking for it again
+    provider.ask_round(TENANT, seen=str(done.id), auth_user_id="")
+    more = rounds_db.REPO.get(TENANT, UUID(provider.load_screen(TENANT).seen))
+    assert more is not None and more.id != done.id
+    assert {p.media_id for p in more.inputs.photos.values()} == {yes.media_id}
+
+
+def test_without_any_photo_one_is_asked_for_and_nothing_is_spent(brand: UUID) -> None:
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE brand_id = :b"), {"b": brand}
+        )
+    shown, jobs = provider.load_screen(TENANT), _jobs()
+    assert shown.kind == vm.NO_PHOTO and shown.options == []
+    with pytest.raises(rounds.MissingMinimum) as refused:
+        provider.ask_round(TENANT, seen=shown.seen, auth_user_id="")
+    assert refused.value.missing == (samples.MISSING_PHOTO,) and not refused.value.choose_photo
+    assert _count("brand_style_rounds", brand) == 0 and _jobs() == jobs
 
 
 def test_what_is_missing_is_what_a_request_would_be_refused_for(brand: UUID) -> None:

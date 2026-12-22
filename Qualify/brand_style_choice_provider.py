@@ -60,24 +60,20 @@ def fresh_link(tenant_id: UUID, version_id: UUID, piece: str) -> str:
     return issue_view_path(tenant_id, key, "image", renew=True)
 
 
-class RoundsMoved(Exception):
-    """There is a round the screen did not know when it was tapped: nothing was asked for."""
-
-
 def ask_round(tenant_id: UUID, *, seen: str, auth_user_id: str) -> None:
     """«Preparar otras» and the first round: raises what `request_more` raises. A round is
-    paid, so `seen` is the newest one the owner's screen knew (`vm.newest_round`): with another
-    one since, `RoundsMoved`. One opened between this reading and the request is joined by
-    `request_more`, never doubled. Never for a brand with its own style."""
+    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). Never for a brand
+    with its own style."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     if active is not None and is_own_style(active):
         raise StyleChanged()
-    service = BrandStyleRounds()
-    if vm.newest_round(service.options(tenant_id, brand_id)) != seen:
-        raise RoundsMoved()
-    service.request_more(
-        tenant_id, brand_id, request_key=uuid4().hex, user_id=_user(tenant_id, auth_user_id)
+    BrandStyleRounds().request_more(
+        tenant_id,
+        brand_id,
+        request_key=uuid4().hex,
+        user_id=_user(tenant_id, auth_user_id),
+        seen=seen,
     )
 
 

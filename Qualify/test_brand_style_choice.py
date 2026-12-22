@@ -66,7 +66,9 @@ def _proposals(count: int = 4, *, favorite: tuple[int, ...] = ()) -> tuple[Any, 
 
 def _options(proposals: tuple[Any, ...] = (), **more: Any) -> rounds.StyleOptions:
     base = {"preparing": None, "failed": None, "rounds_left": 2, "paused": False}
-    return rounds.StyleOptions(proposals=proposals, **{**base, **more})
+    last = more.get("preparing") or more.get("failed")
+    newest = last.id if last else proposals[0].round_id if proposals else None
+    return rounds.StyleOptions(proposals=proposals, **{**base, "newest": newest, **more})
 
 
 def _screen(options: rounds.StyleOptions, **more: Any) -> vm.Screen:
@@ -263,10 +265,11 @@ class _World:
 
     def ask_round(self, tenant_id: UUID, *, seen: str, auth_user_id: str) -> None:
         self._called("ask", seen, auth_user_id)
-        if seen != vm.newest_round(self.options):
-            raise provider.RoundsMoved()
+        if seen != str(self.options.newest or ""):
+            raise rounds.RoundsMoved()
         if self.failure is None or self.commits_before_failing:
-            self.options = replace(self.options, preparing=_round("pending"), failed=None)
+            asked = _round("pending")
+            self.options = replace(self.options, preparing=asked, failed=None, newest=asked.id)
         if self.failure is not None:
             raise self.failure
 
@@ -431,6 +434,45 @@ async def test_a_saved_choice_is_never_called_unsaved(world: _World) -> None:
     await world.run("save_choice")
     assert world.state.done and world.state.chosen.id == world.ids[2] == world.state.active_id
     assert world.state.option_error == world.state.notice == ""
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["saved", "not saved"])
+async def test_a_choice_nobody_can_confirm_is_neither_saved_nor_failed(
+    world: _World, stored: bool
+) -> None:
+    """The answer was lost and the page cannot be read either: «Reintentar» tells."""
+    await world.run("load")
+    world.do("open_option", world.ids[2])
+    world.failure, world.commits_before_failing = RuntimeError("lost"), stored
+    world.on_call = lambda: setattr(world, "unreadable", True)
+    events = await world.run("save_choice")
+    state = world.state
+    assert (state.load_error, state.option_error, state.notice) == (vm.LOAD_FAILED, "", "")
+    assert not state.done and not state.busy and not state.option_open and not state.change_open
+    assert "history" in str(events) and state.focus_id == state_module.PAGE_TITLE
+    await world.run("load")  # «Reintentar», and it fails again
+    assert state.load_error == vm.LOAD_FAILED and not state.loading
+    world.unreadable = False
+    await world.run("load")
+    assert state.load_error == "" and [r.in_use for r in state.options] == [
+        False,
+        False,
+        stored,
+        False,
+    ]
+
+
+async def test_a_round_nobody_can_confirm_is_not_said_to_have_failed(world: _World) -> None:
+    await world.run("load")
+    world.do("open_ask")
+    world.failure, world.commits_before_failing = RuntimeError("lost"), True
+    world.on_call = lambda: setattr(world, "unreadable", True)
+    await world.ask()
+    assert world.state.notice == vm.LOAD_FAILED
+    world.failure, world.unreadable, world.on_call = None, False, None
+    world.do("open_ask")
+    await world.ask()  # refused: the one it asked for is there
+    assert world.state.preparing and world.state.notice == "" and len(world.calls) == 2
 
 
 async def test_a_choice_saved_while_another_reading_starts_is_done(world: _World) -> None:
