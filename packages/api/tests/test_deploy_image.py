@@ -52,7 +52,7 @@ def test_app_image_has_ffmpeg_for_clip_normalization() -> None:
 
 def _steps(dockerfile: str) -> list[str]:
     joined = re.sub(r"\\\n", " ", re.sub(r"^\s*#.*\n", "", dockerfile, flags=re.M))
-    return [line for line in joined.splitlines() if re.match(r"(COPY|RUN)\b", line)]
+    return [line for line in joined.splitlines() if re.match(r"(ADD|COPY|RUN)\b", line)]
 
 
 def test_app_image_ships_the_venv_and_weights_apart_from_our_code() -> None:
@@ -67,8 +67,14 @@ def test_app_image_ships_the_venv_and_weights_apart_from_our_code() -> None:
     ]
     code = [i for i, step in enumerate(steps) if step.startswith("COPY") and "--from" not in step]
     assert max(heavy) < min(code)
-    # The stage they come from must not see our sources, only the members' manifests.
-    assert not any(re.search(r"\s(packages|Qualify)\s", step) for step in _steps(_stage("venv")))
+    # The stage they come from must not see our sources, only the manifests. An allow-list:
+    # `COPY . .` or `COPY packages/ …` would slip past a list of forbidden names.
+    manifest = r"(pyproject\.toml|uv\.lock|packages/[\w-]+/(pyproject\.toml|README\.md))"
+    for step in _steps(_stage("venv")):
+        if step.startswith("RUN") or "--from=uv" in step.split():
+            continue
+        sources = step.split()[1:-1]
+        assert sources and all(re.fullmatch(manifest, source) for source in sources), step
 
 
 def test_render_image_does_not_store_its_files_twice() -> None:

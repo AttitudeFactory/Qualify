@@ -22,7 +22,7 @@
 # in CI) because the CRM imports its PURE `permission_capability` table at module load.
 # What IS installed from that world is the `sentiment` group — CPU-only torch +
 # transformers + huggingface_hub — because robertuito runs on this VPS (founder decision,
-# zero API cost), with its weights baked into the image at build time (see `deps`).
+# zero API cost), with its weights baked into the image at build time (see `venv`).
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.29
