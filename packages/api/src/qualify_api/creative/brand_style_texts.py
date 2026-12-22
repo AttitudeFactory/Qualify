@@ -9,8 +9,8 @@ the business never said. Here every phrase goes through:
   places, opening times, attributes, names the owner did not write;
 - the claims table of the image layer (`layer_spec.text_rules.claims_in`): days, discounts,
   delivery, novelties;
-- `composition_claims`, here: what it is made of, how it is made, what it does not have. It
-  passes only when the owner's own words say it.
+- `product_claims`, here: what it is made of, how and when it is made, what it does not have,
+  that it is new. It passes only when the owner's own words say it.
 
 Tables never cover every way to invent something: the measurement's human column is what counts.
 """
@@ -40,6 +40,10 @@ _QUALITIES = (
     "ecologic",
     "biodegradab",
 )
+#: «Recién hecho», «nuevo sabor», «receta de la abuela», «edición limitada».
+_NEWS = frozenset(
+    "recien nuevo nueva nuevos nuevas novedad novedades estreno receta recetas".split()
+)
 #: «Pura fruta», «puro cacao», «fruta real», «100 %».
 _PURE = frozenset({"puro", "pura", "puros", "puras", "real", "reales", "purisimo", "purisima"})
 #: «Solo fruta» says what it is made of; «solo para ti» and «solo lo bueno» do not.
@@ -61,7 +65,7 @@ _MADE = (
     "endulzad",
     "rellen",
 )
-_MADE_WITH = frozenset({"con", "de", "a", "sin", "en"})
+_MADE_WITH = frozenset({"con", "de", "a", "sin", "en", "hoy"})
 #: «Hecho con amor» is a way of speaking.
 _FEELINGS = frozenset("amor carino gusto ganas pasion corazon alegria todo mucho mimo".split())
 #: «Sin azúcar» is a fact; «sin prisa» is not.
@@ -86,9 +90,9 @@ _WITHOUT = (
 )
 
 
-def composition_claims(text: str, said: Iterable[str]) -> list[str]:
-    """What `text` says the product is made of, or lacks, that is not in the owner's words
-    (`said`, normalised tokens)."""
+def product_claims(text: str, said: Iterable[str]) -> list[str]:
+    """What `text` states about the product that is not in the owner's words (`said`,
+    normalised tokens)."""
     words = tokens(text)
     owner = frozenset(said)
     found: list[str] = []
@@ -102,8 +106,10 @@ def composition_claims(text: str, said: Iterable[str]) -> list[str]:
         needs: tuple[str, ...] = (word,)
         if word == "%" or (word == "por" and after in ("ciento", "cien")) or word == "porciento":
             claim, needs = "por ciento", ("ciento",)
-        elif word in _PURE or word.startswith(_QUALITIES):
+        elif word in _PURE | _NEWS or word.startswith(_QUALITIES):
             claim = word
+        elif word == "edicion" and after.startswith("limitad"):
+            claim, needs = "edicion limitada", (word, after)
         elif word in _ONLY and after.isalpha() and after not in _ONLY_OPENS:
             claim, needs = f"{word} {after}", (word, after)
         elif word.startswith(_MADE) and after in _MADE_WITH:
@@ -113,7 +119,7 @@ def composition_claims(text: str, said: Iterable[str]) -> list[str]:
         elif word == "sin" and (after == "sal" or after.startswith(_WITHOUT)):
             claim, needs = f"sin {after}", (word, after)
         if claim is not None and not states(*needs):
-            found.append(f"«{claim}» says what the product is made of; the owner did not")
+            found.append(f"«{claim}» says something about the product that the owner did not")
     return list(dict.fromkeys(found))
 
 
@@ -133,7 +139,7 @@ def phrase_problems(text: str, owner: OwnerData, support: ContextSupport) -> lis
         f"«{words}» ({kind}) is not in the owner's data"
         for kind, words in support.unsupported(claims_in(text, product_names=owner.names))
     ]
-    return problems + composition_claims(text, owner.brief)
+    return problems + product_claims(text, owner.brief)
 
 
 def tone_problems(

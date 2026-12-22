@@ -1,0 +1,746 @@
+"""The rounds of brand styles the AI proposes (ADR 52 §2.10, m-25042555): who may ask for one,
+when it is refused, and what the screen reads. The paid side is `brand_style_round_ai`.
+
+A round is one Claude call that proposes `REQUESTED_N` styles. The ones that pass the checks are
+stored as `ai_proposal` versions; none is ever activated here: the owner chooses.
+
+- `request_automatic` — the brand's first round, once in its life (m-25042552). Asking again
+  returns the round there is. One that failed before paying may be opened again, at most
+  `AUTOMATIC_TRIES` times; one that was paid never is.
+- `request_more` — «Ver otras opciones» (m-25042557), one `request_key` per tap.
+- Both refuse BEFORE spending when the switch is off, when the business has no logo or no photo
+  that counts (`MissingMinimum.missing` says which) and when there are no rounds left.
+- **One open round per brand**: two requests at once give the same round. The brand's lock
+  decides, and `uq_brand_style_rounds_open` is there if the lock is ever bypassed.
+- **What counts** (F6): the rounds that showed something. `FREE_ROUNDS` in all, and no round
+  takes a creation: the fourth is refused. `MAX_PAID_ROUNDS` stops a brand whose rounds are paid
+  and give nothing.
+
+Another round never touches the versions already stored nor the owner's favourites.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from collections.abc import Callable, Collection, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any, Final, Protocol
+from uuid import UUID, uuid4
+
+from qualify_creative.brand_system.proposals import PROPOSALS_PROMPT_VERSION
+from qualify_creative.pricing import JsonPricingTable
+
+from qualify_api.creative import brand_style_samples as samples
+from qualify_api.creative.brand_style_samples import Material, StyleInputs
+from qualify_api.creative.brand_style_switch import brand_style_enabled
+
+logger = logging.getLogger("qualify_api.creative.brand_style_rounds")
+
+REQUESTED_N: Final = 4
+FREE_ROUNDS: Final = 3
+MAX_PAID_ROUNDS: Final = 5
+AUTOMATIC_TRIES: Final = 3
+
+ROUND_MODEL_ID: Final = "claude-opus-5-5"
+ROUND_PRICING_VERSION: Final = "v12"
+#: Provenance of the checks and the drawing; the validator and the library have their own.
+ROUND_PIPELINE_VERSION: Final = "estilo-propuestas-1"
+
+TRIGGER_AUTOMATIC: Final = "auto_minimum_data"
+TRIGGER_OWNER: Final = "owner_more_options"
+
+PENDING: Final = "pending"
+RUNNING: Final = "running"
+READY: Final = "ready"
+FAILED: Final = "failed"
+OPEN: Final = (PENDING, RUNNING)
+
+# --- why a round failed (`brand_style_rounds.fail_reason`) ---------------------------------
+SWITCHED_OFF: Final = "switched_off"
+BUDGET_CAP: Final = "budget_cap"
+OVER_ROUND_CAP: Final = "over_round_cap"
+LOGO_UNREADABLE: Final = "logo_unreadable"
+PHOTO_UNREADABLE: Final = "photo_unreadable"
+PHOTO_TOO_SMALL: Final = "photo_too_small"
+NOT_STARTED: Final = "not_started"
+VENDOR_BUSY: Final = "vendor_busy"
+VENDOR_FAILED: Final = "vendor_failed"
+#: the call may have been billed and its answer was not kept: never asked for again
+UNCERTAIN: Final = "uncertain"
+#: paid and read, but no candidate passed the checks
+NONE_VALID: Final = "none_valid"
+
+_TRY_AGAIN = "No pudimos preparar las propuestas. Intenta de nuevo en unos minutos."
+_MESSAGES: Final = {
+    LOGO_UNREADABLE: "No pudimos abrir tu logo. Súbelo de nuevo en PNG o JPG.",
+    PHOTO_UNREADABLE: "No pudimos abrir una de las fotos de tus productos. Súbela de nuevo.",
+    PHOTO_TOO_SMALL: "La foto de tu producto es muy pequeña. Sube una más grande.",
+}
+
+
+def round_cap_usd() -> Decimal:
+    """The hard guard of one round (F7), from the price table."""
+    table = JsonPricingTable(ROUND_PRICING_VERSION)
+    return table.unit_price(model_id=ROUND_MODEL_ID, unit="per_brand_style_round_max")
+
+
+class StyleRoundError(Exception):
+    """A round that does not start. `message` is what the owner reads."""
+
+    message = _TRY_AGAIN
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
+
+
+class StylesOff(StyleRoundError):
+    message = "Las propuestas de estilo todavía no están disponibles para tu negocio."
+
+
+class MissingMinimum(StyleRoundError):
+    """Something the business has not loaded yet; nothing was spent."""
+
+    _NAMES = {samples.MISSING_LOGO: "tu logo", samples.MISSING_PHOTO: "una foto de un producto"}
+
+    def __init__(self, missing: Sequence[str]) -> None:
+        self.missing = tuple(missing)
+        what = " y ".join(self._NAMES[m] for m in self.missing)
+        self.message = f"Para mostrarte cómo se vería tu marca, falta: {what}."
+        super().__init__()
+
+
+class NoRoundsLeft(StyleRoundError):
+    message = "Ya viste todas las propuestas disponibles. Elige la que más te guste."
+
+
+class RoundsPaused(StyleRoundError):
+    """`MAX_PAID_ROUNDS`: something is wrong with this brand's rounds, somebody has to look."""
+
+    message = "No pudimos preparar más propuestas. Escríbenos y lo revisamos contigo."
+
+
+# --- the round ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AcceptedStyle:
+    """A candidate that passed: its number in the answer, its version and its drawings
+    (piece -> object key)."""
+
+    n: int
+    version_id: UUID
+    samples: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DiscardedStyle:
+    n: int
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StyleRound:
+    id: UUID
+    tenant_id: UUID
+    brand_id: UUID
+    request_key: str
+    trigger: str
+    requested_n: int
+    status: str
+    input_fingerprint: str
+    inputs: StyleInputs
+    model_id: str
+    prompt_version: str
+    pricing_table_version: str
+    #: the cap until the call is quoted, then the worst that call can bill
+    quoted_usd: Decimal
+    created_at: datetime
+    created_by: UUID | None = None
+    cost_usd: Decimal = Decimal(0)
+    vendor_request_started_at: datetime | None = None
+    raw_response_key: str | None = None
+    accepted: tuple[AcceptedStyle, ...] = ()
+    discarded: tuple[DiscardedStyle, ...] = ()
+    fail_reason: str | None = None
+    finished_at: datetime | None = None
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in OPEN
+
+    @property
+    def paid(self) -> bool:
+        return self.vendor_request_started_at is not None
+
+    @property
+    def done(self) -> frozenset[int]:
+        """The candidates already settled."""
+        return frozenset(c.n for c in (*self.accepted, *self.discarded))
+
+    @property
+    def problem_text(self) -> str:
+        """What the owner reads when the round failed; empty otherwise."""
+        return _MESSAGES.get(self.fail_reason or "", _TRY_AGAIN) if self.status == FAILED else ""
+
+
+@dataclass(frozen=True)
+class StyleProposal:
+    """A stored proposal as the screen shows it."""
+
+    version_id: UUID
+    round_id: UUID
+    n: int
+    name: str
+    style_family: str
+    favorite: bool
+    #: piece -> object key of its drawing (`ObjectGate.open_object`)
+    samples: dict[str, str]
+
+
+@dataclass(frozen=True)
+class StyleOptions:
+    """Everything «¿Cómo se vería tu marca?» needs."""
+
+    #: newest round first
+    proposals: tuple[StyleProposal, ...]
+    #: the round being prepared now
+    preparing: StyleRound | None
+    #: the newest round, when it failed
+    failed: StyleRound | None
+    rounds_left: int
+
+
+# --- storage ------------------------------------------------------------------------------
+
+
+class RoundTx(Protocol):
+    """The brand's rounds under its lock, oldest first."""
+
+    rounds: list[StyleRound]
+
+    def insert_with_job(self, new: StyleRound) -> None: ...
+
+
+class RoundRepository(Protocol):
+    def on_brand(self, tenant_id: UUID, brand_id: UUID) -> Any: ...
+
+    def get(self, tenant_id: UUID, round_id: UUID) -> StyleRound | None: ...
+
+    def start_request(
+        self, tenant_id: UUID, round_id: UUID, *, at: datetime, quoted_usd: Decimal
+    ) -> bool: ...
+
+    def clear_request(self, tenant_id: UUID, round_id: UUID) -> None: ...
+
+    def note_paid(
+        self, tenant_id: UUID, round_id: UUID, *, cost_usd: Decimal, raw_response_key: str | None
+    ) -> None: ...
+
+    def note_accepted(self, tenant_id: UUID, round_id: UUID, style: AcceptedStyle) -> None: ...
+
+    def note_discarded(self, tenant_id: UUID, round_id: UUID, style: DiscardedStyle) -> None: ...
+
+    def settle(
+        self, tenant_id: UUID, round_id: UUID, *, status: str, reason: str | None, at: datetime
+    ) -> bool: ...
+
+    def version_round(self, tenant_id: UUID, version_id: UUID) -> UUID | None: ...
+
+    def proposals(self, tenant_id: UUID, brand_id: UUID) -> list[StyleProposal]: ...
+
+
+# --- the service --------------------------------------------------------------------------
+
+
+class BrandStyleRounds:
+    def __init__(
+        self,
+        repo: RoundRepository | None = None,
+        *,
+        read_material: samples.MaterialReader = samples.read_material,
+        enabled: Callable[[UUID], bool] = brand_style_enabled,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        id_factory: Callable[[], UUID] = uuid4,
+    ) -> None:
+        self._repo: RoundRepository = repo or PostgresRoundRepository()
+        self._read = read_material
+        self._enabled = enabled
+        self._clock = clock
+        self._new_id = id_factory
+
+    def request_automatic(
+        self, tenant_id: UUID, brand_id: UUID, *, reviewed_photos: Collection[UUID] = ()
+    ) -> StyleRound:
+        """The brand's first round, or the round it already has. `reviewed_photos`: product
+        photos somebody looked at and found clean; a photo with an approved cutout already
+        counts. Raises `StylesOff`, `MissingMinimum`."""
+        self._require_on(tenant_id)
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            current = _automatic_done(tx.rounds)
+        if current is not None:
+            return current
+        inputs = _inputs(self._read(tenant_id, brand_id), automatic=True, reviewed=reviewed_photos)
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            current = _automatic_done(tx.rounds)
+            if current is not None:
+                return current
+            tries = sum(1 for r in tx.rounds if r.trigger == TRIGGER_AUTOMATIC)
+            key = automatic_request_key(brand_id, tries + 1)
+            return self._open(tx, tenant_id, brand_id, inputs, TRIGGER_AUTOMATIC, key, None)
+
+    def request_more(
+        self, tenant_id: UUID, brand_id: UUID, *, request_key: str, user_id: UUID | None
+    ) -> StyleRound:
+        """A round the owner asked for. The same `request_key`, or a tap while a round is being
+        prepared, returns the round there is. Raises `StylesOff`, `MissingMinimum`,
+        `NoRoundsLeft`, `RoundsPaused`."""
+        self._require_on(tenant_id)
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            current = _already(tx.rounds, request_key)
+            if current is None:
+                _require_rounds_left(tx.rounds)
+        if current is not None:
+            return current
+        inputs = _inputs(self._read(tenant_id, brand_id), automatic=False)
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            current = _already(tx.rounds, request_key)
+            if current is not None:
+                return current
+            _require_rounds_left(tx.rounds)
+            return self._open(tx, tenant_id, brand_id, inputs, TRIGGER_OWNER, request_key, user_id)
+
+    def missing(
+        self, tenant_id: UUID, brand_id: UUID, *, reviewed_photos: Collection[UUID] = ()
+    ) -> tuple[str, ...]:
+        """What the automatic round still needs (`MISSING_LOGO`, `MISSING_PHOTO`)."""
+        material = self._read(tenant_id, brand_id)
+        return samples.missing_in(material, automatic=True, reviewed=reviewed_photos)
+
+    def options(self, tenant_id: UUID, brand_id: UUID) -> StyleOptions:
+        """What the screen shows. Raises `StylesOff`."""
+        self._require_on(tenant_id)
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            rounds = list(tx.rounds)
+        last = rounds[-1] if rounds else None
+        return StyleOptions(
+            proposals=tuple(self._repo.proposals(tenant_id, brand_id)),
+            preparing=next((r for r in rounds if r.is_open), None),
+            failed=last if last is not None and last.status == FAILED else None,
+            rounds_left=rounds_left(rounds),
+        )
+
+    def _require_on(self, tenant_id: UUID) -> None:
+        if not self._enabled(tenant_id):
+            raise StylesOff()
+
+    def _open(
+        self,
+        tx: RoundTx,
+        tenant_id: UUID,
+        brand_id: UUID,
+        inputs: StyleInputs,
+        trigger: str,
+        request_key: str,
+        user_id: UUID | None,
+    ) -> StyleRound:
+        new = StyleRound(
+            id=self._new_id(),
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            request_key=request_key,
+            trigger=trigger,
+            requested_n=REQUESTED_N,
+            status=PENDING,
+            input_fingerprint=inputs.fingerprint(),
+            inputs=inputs,
+            model_id=ROUND_MODEL_ID,
+            prompt_version=PROPOSALS_PROMPT_VERSION,
+            pricing_table_version=ROUND_PRICING_VERSION,
+            quoted_usd=round_cap_usd(),
+            created_at=self._clock(),
+            created_by=user_id,
+        )
+        tx.insert_with_job(new)
+        logger.info(
+            "brand_style_rounds.opened tenant=%s brand=%s round=%s trigger=%s",
+            tenant_id,
+            brand_id,
+            new.id,
+            trigger,
+        )
+        return new
+
+
+def _inputs(material: Material, *, automatic: bool, reviewed: Collection[UUID] = ()) -> StyleInputs:
+    try:
+        return samples.choose_inputs(material, automatic=automatic, reviewed=reviewed)
+    except samples.MissingMaterial as exc:
+        raise MissingMinimum(exc.missing) from exc
+
+
+def automatic_request_key(brand_id: UUID, attempt: int = 1) -> str:
+    suffix = "" if attempt == 1 else f":{attempt}"
+    return hashlib.sha256(f"{brand_id}:auto_first{suffix}".encode()).hexdigest()
+
+
+def _automatic_done(rounds: Sequence[StyleRound]) -> StyleRound | None:
+    """The round that makes an automatic one unnecessary: one open or ready, one that was paid
+    and failed, or the last of `AUTOMATIC_TRIES` that never got to pay."""
+    if not rounds:
+        return None
+    for one in reversed(rounds):
+        if one.is_open or one.status == READY or one.paid:
+            return one
+    automatic = [r for r in rounds if r.trigger == TRIGGER_AUTOMATIC]
+    return automatic[-1] if len(automatic) >= AUTOMATIC_TRIES else None
+
+
+def _already(rounds: Sequence[StyleRound], request_key: str) -> StyleRound | None:
+    same = next((r for r in rounds if r.request_key == request_key), None)
+    return same or next((r for r in rounds if r.is_open), None)
+
+
+def rounds_left(rounds: Sequence[StyleRound]) -> int:
+    if sum(1 for r in rounds if r.paid) >= MAX_PAID_ROUNDS:
+        return 0
+    return max(0, FREE_ROUNDS - sum(1 for r in rounds if r.status == READY))
+
+
+def _require_rounds_left(rounds: Sequence[StyleRound]) -> None:
+    if sum(1 for r in rounds if r.status == READY) >= FREE_ROUNDS:
+        raise NoRoundsLeft()
+    if sum(1 for r in rounds if r.paid) >= MAX_PAID_ROUNDS:
+        raise RoundsPaused()
+
+
+# --- in memory (tests) --------------------------------------------------------------------
+
+
+class MemoryRoundRepository:
+    def __init__(self) -> None:
+        self.rounds: dict[UUID, StyleRound] = {}
+        #: the rounds queued, in order
+        self.jobs: list[UUID] = []
+        #: version -> (its round, name, family)
+        self.versions: dict[UUID, tuple[UUID, str, str]] = {}
+        self.favorites: set[UUID] = set()
+
+    @contextmanager
+    def on_brand(self, tenant_id: UUID, brand_id: UUID) -> Iterator[RoundTx]:
+        repo = self
+
+        class Tx:
+            rounds = [
+                r
+                for r in repo.rounds.values()
+                if r.tenant_id == tenant_id and r.brand_id == brand_id
+            ]
+
+            def insert_with_job(self, new: StyleRound) -> None:
+                assert not any(r.is_open or r.request_key == new.request_key for r in self.rounds)
+                repo.rounds[new.id] = new
+                repo.jobs.append(new.id)
+
+        yield Tx()
+
+    def get(self, tenant_id: UUID, round_id: UUID) -> StyleRound | None:
+        found = self.rounds.get(round_id)
+        return found if found is not None and found.tenant_id == tenant_id else None
+
+    def _change(self, tenant_id: UUID, round_id: UUID, **changes: Any) -> bool:
+        found = self.get(tenant_id, round_id)
+        if found is None or not found.is_open:
+            return False
+        self.rounds[round_id] = replace(found, **changes)
+        return True
+
+    def start_request(
+        self, tenant_id: UUID, round_id: UUID, *, at: datetime, quoted_usd: Decimal
+    ) -> bool:
+        found = self.get(tenant_id, round_id)
+        if found is None or found.paid:
+            return False
+        return self._change(
+            tenant_id,
+            round_id,
+            status=RUNNING,
+            vendor_request_started_at=at,
+            quoted_usd=quoted_usd,
+        )
+
+    def clear_request(self, tenant_id: UUID, round_id: UUID) -> None:
+        self._change(tenant_id, round_id, status=PENDING, vendor_request_started_at=None)
+
+    def note_paid(
+        self, tenant_id: UUID, round_id: UUID, *, cost_usd: Decimal, raw_response_key: str | None
+    ) -> None:
+        self._change(tenant_id, round_id, cost_usd=cost_usd, raw_response_key=raw_response_key)
+
+    def note_accepted(self, tenant_id: UUID, round_id: UUID, style: AcceptedStyle) -> None:
+        found = self.get(tenant_id, round_id)
+        if found is not None and style.n not in found.done:
+            self._change(tenant_id, round_id, accepted=(*found.accepted, style))
+
+    def note_discarded(self, tenant_id: UUID, round_id: UUID, style: DiscardedStyle) -> None:
+        found = self.get(tenant_id, round_id)
+        if found is not None and style.n not in found.done:
+            self._change(tenant_id, round_id, discarded=(*found.discarded, style))
+
+    def settle(
+        self, tenant_id: UUID, round_id: UUID, *, status: str, reason: str | None, at: datetime
+    ) -> bool:
+        return self._change(tenant_id, round_id, status=status, fail_reason=reason, finished_at=at)
+
+    def version_round(self, tenant_id: UUID, version_id: UUID) -> UUID | None:
+        found = self.versions.get(version_id)
+        return found[0] if found else None
+
+    def proposals(self, tenant_id: UUID, brand_id: UUID) -> list[StyleProposal]:
+        mine = [
+            r for r in self.rounds.values() if (r.tenant_id, r.brand_id) == (tenant_id, brand_id)
+        ]
+        return [
+            StyleProposal(
+                version_id=style.version_id,
+                round_id=one.id,
+                n=style.n,
+                name=self.versions[style.version_id][1],
+                style_family=self.versions[style.version_id][2],
+                favorite=style.version_id in self.favorites,
+                samples=style.samples,
+            )
+            for one in reversed(mine)
+            for style in sorted(one.accepted, key=lambda s: s.n)
+        ]
+
+
+# --- Postgres -----------------------------------------------------------------------------
+
+_TABLE = "brand_style_rounds"
+_OPEN_SQL = "status IN ('pending', 'running')"
+
+
+def _round(row: Any) -> StyleRound:
+    return StyleRound(
+        id=row.id,
+        tenant_id=row.tenant_id,
+        brand_id=row.brand_id,
+        request_key=row.request_key,
+        trigger=row.trigger,
+        requested_n=row.requested_n,
+        status=row.status,
+        input_fingerprint=row.input_fingerprint,
+        inputs=StyleInputs.model_validate(row.inputs),
+        model_id=row.model_id,
+        prompt_version=row.prompt_version,
+        pricing_table_version=row.pricing_table_version,
+        quoted_usd=row.quoted_usd,
+        created_at=row.created_at,
+        created_by=row.created_by,
+        cost_usd=row.cost_usd,
+        vendor_request_started_at=row.vendor_request_started_at,
+        raw_response_key=row.raw_response_key,
+        accepted=tuple(
+            AcceptedStyle(a["n"], UUID(a["version_id"]), dict(a.get("samples") or {}))
+            for a in row.accepted
+        ),
+        discarded=tuple(DiscardedStyle(d["n"], tuple(d["reasons"])) for d in row.discarded),
+        fail_reason=row.fail_reason,
+        finished_at=row.finished_at,
+    )
+
+
+class PostgresRoundRepository:
+    """One `tenant_session` (`qualify_app`, RLS) per call or per transaction. Rows without
+    `inputs` (written by hand before 0206) are not rounds of this service."""
+
+    @contextmanager
+    def on_brand(self, tenant_id: UUID, brand_id: UUID) -> Iterator[RoundTx]:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"brand-style-rounds:{brand_id}"},
+            )
+            rows = session.execute(
+                text(
+                    f"SELECT * FROM {_TABLE} WHERE brand_id = :brand AND inputs <> '{{}}'::jsonb "
+                    "ORDER BY created_at, id"
+                ),
+                {"brand": brand_id},
+            ).all()
+            yield _PostgresTx(session, [_round(r) for r in rows])
+
+    def get(self, tenant_id: UUID, round_id: UUID) -> StyleRound | None:
+        row = self._run(
+            tenant_id,
+            f"SELECT * FROM {_TABLE} WHERE id = :id AND inputs <> '{{}}'::jsonb",
+            id=round_id,
+        )
+        return _round(row) if row is not None else None
+
+    def start_request(
+        self, tenant_id: UUID, round_id: UUID, *, at: datetime, quoted_usd: Decimal
+    ) -> bool:
+        return self._change(
+            tenant_id,
+            round_id,
+            "status = 'running', vendor_request_started_at = :at, quoted_usd = :quoted",
+            "vendor_request_started_at IS NULL",
+            at=at,
+            quoted=quoted_usd,
+        )
+
+    def clear_request(self, tenant_id: UUID, round_id: UUID) -> None:
+        self._change(
+            tenant_id, round_id, "status = 'pending', vendor_request_started_at = NULL", "true"
+        )
+
+    def note_paid(
+        self, tenant_id: UUID, round_id: UUID, *, cost_usd: Decimal, raw_response_key: str | None
+    ) -> None:
+        self._change(
+            tenant_id,
+            round_id,
+            "cost_usd = :cost, raw_response_key = :raw",
+            "true",
+            cost=cost_usd,
+            raw=raw_response_key,
+        )
+
+    def note_accepted(self, tenant_id: UUID, round_id: UUID, style: AcceptedStyle) -> None:
+        item = {"n": style.n, "version_id": str(style.version_id), "samples": style.samples}
+        self._append(tenant_id, round_id, "accepted", item)
+
+    def note_discarded(self, tenant_id: UUID, round_id: UUID, style: DiscardedStyle) -> None:
+        item = {"n": style.n, "reasons": list(style.reasons)}
+        self._append(tenant_id, round_id, "discarded", item)
+
+    def _append(self, tenant_id: UUID, round_id: UUID, column: str, item: dict[str, Any]) -> None:
+        self._change(
+            tenant_id,
+            round_id,
+            f"{column} = {column} || CAST(:item AS jsonb)",
+            "NOT (accepted || discarded) @> CAST(:number AS jsonb)",
+            item=json.dumps([item], ensure_ascii=False),
+            number=json.dumps([{"n": item["n"]}]),
+        )
+
+    def settle(
+        self, tenant_id: UUID, round_id: UUID, *, status: str, reason: str | None, at: datetime
+    ) -> bool:
+        return self._change(
+            tenant_id,
+            round_id,
+            "status = :status, fail_reason = :reason, finished_at = :at, "
+            "valid_count = jsonb_array_length(accepted)",
+            "true",
+            status=status,
+            reason=reason,
+            at=at,
+        )
+
+    def version_round(self, tenant_id: UUID, version_id: UUID) -> UUID | None:
+        row = self._run(
+            tenant_id, "SELECT round_id FROM brand_style_versions WHERE id = :id", id=version_id
+        )
+        return row.round_id if row is not None else None
+
+    def proposals(self, tenant_id: UUID, brand_id: UUID) -> list[StyleProposal]:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                text(f"""
+                SELECT v.id, r.id AS round_id, (a.item ->> 'n')::int AS n, v.name, v.style_family,
+                       a.item -> 'samples' AS samples, f.version_id IS NOT NULL AS favorite
+                FROM {_TABLE} r
+                CROSS JOIN LATERAL jsonb_array_elements(r.accepted) AS a (item)
+                JOIN brand_style_versions v
+                  ON v.id = (a.item ->> 'version_id')::uuid AND v.brand_id = r.brand_id
+                LEFT JOIN brand_style_favorites f
+                  ON f.brand_id = r.brand_id AND f.version_id = v.id
+                WHERE r.brand_id = :brand AND r.status = 'ready'
+                ORDER BY r.created_at DESC, n
+                """),
+                {"brand": brand_id},
+            ).all()
+        return [
+            StyleProposal(
+                version_id=row.id,
+                round_id=row.round_id,
+                n=row.n,
+                name=row.name,
+                style_family=row.style_family,
+                favorite=row.favorite,
+                samples=dict(row.samples or {}),
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    def _run(tenant_id: UUID, sql: str, **params: Any) -> Any | None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            return session.execute(text(sql), params).one_or_none()
+
+    def _change(
+        self, tenant_id: UUID, round_id: UUID, sets: str, where: str, **params: Any
+    ) -> bool:
+        """Only an open round changes: a settled one is history."""
+        row = self._run(
+            tenant_id,
+            f"UPDATE {_TABLE} SET {sets} WHERE id = :id AND {_OPEN_SQL} AND {where} RETURNING id",
+            id=round_id,
+            **params,
+        )
+        return row is not None
+
+
+class _PostgresTx:
+    def __init__(self, session: Any, rounds: list[StyleRound]) -> None:
+        self._session = session
+        self.rounds = rounds
+
+    def insert_with_job(self, new: StyleRound) -> None:
+        from qualify_api.creative import job_queue as q  # noqa: PLC0415
+        from qualify_api.creative.brand_style_models import BrandStyleRound  # noqa: PLC0415
+
+        self._session.add(
+            BrandStyleRound(
+                id=new.id,
+                tenant_id=new.tenant_id,
+                brand_id=new.brand_id,
+                request_key=new.request_key,
+                trigger=new.trigger,
+                requested_n=new.requested_n,
+                status=new.status,
+                input_fingerprint=new.input_fingerprint,
+                inputs=new.inputs.model_dump(mode="json"),
+                model_id=new.model_id,
+                prompt_version=new.prompt_version,
+                pricing_table_version=new.pricing_table_version,
+                quoted_usd=new.quoted_usd,
+                created_by=new.created_by,
+                created_at=new.created_at,
+            )
+        )
+        self._session.flush()
+        q.enqueue_brand_style_round_job(
+            self._session,
+            tenant_id=new.tenant_id,
+            round_id=new.id,
+            pricing_version=new.pricing_table_version,
+            pipeline_version=ROUND_PIPELINE_VERSION,
+        )
+        self.rounds.append(new)

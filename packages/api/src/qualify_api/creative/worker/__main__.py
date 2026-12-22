@@ -83,6 +83,7 @@ def production_executors() -> dict[str, JobExecutor]:
     from qualify_creative.adapters.byteplus_ark import SeedanceVideoAdapter
     from qualify_creative.adapters.byteplus_omnihuman import OmniHumanVideoAdapter
 
+    from qualify_api.creative.brand_style_round_ai import production_round_executor
     from qualify_api.creative.business_character_ai import (
         production_business_character_executor,
     )
@@ -130,6 +131,8 @@ def production_executors() -> dict[str, JobExecutor]:
                 q.KIND_BUSINESS_CHARACTER: production_business_character_executor,
                 # m-25042551: the cutouts of the product photos, and their outlines
                 q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
+                # m-25042555: the rounds of brand style proposals (Claude, then the render)
+                q.KIND_BRAND_STYLE_ROUND: production_round_executor,
             },
         ),
         q.OMNIHUMAN_POOL: PipelineExecutor(

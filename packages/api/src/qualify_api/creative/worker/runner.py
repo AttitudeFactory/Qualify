@@ -199,6 +199,7 @@ class CreativeWorker:
             sticker_character_id=row.sticker_character_id,
             business_character_id=getattr(row, "business_character_id", None),
             product_cutout_id=getattr(row, "product_cutout_id", None),
+            brand_style_round_id=getattr(row, "brand_style_round_id", None),
         )
 
         task_id = row.vendor_task_id

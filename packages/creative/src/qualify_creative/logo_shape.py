@@ -22,7 +22,7 @@ from qualify_creative.brand_system.proposals import LOGO_CIRCLE, LOGO_OPAQUE, LO
 #: The logo is drawn at some 280 px: this keeps it sharp and small.
 LOGO_MAX_SIDE = 1024
 #: The largest bitmap decoded (as `logo_palette.MAX_DECODE_PIXELS`).
-MAX_LOGO_PIXELS = 36_000_000
+MAX_PIXELS = 36_000_000
 #: How far from square a picture may be and still be a profile picture.
 _SQUARE = 0.03
 #: How much a channel may move in a flat background (JPEG noise).
@@ -34,7 +34,7 @@ _LIGHT = 200
 _DARK = 48
 
 
-class LogoUnreadable(ValueError):
+class ImageUnreadable(ValueError):
     """Not an image Pillow can read, or too large."""
 
 
@@ -48,17 +48,19 @@ class PreparedLogo:
     shape: str
 
 
-def _decode(data: bytes) -> Image.Image:
+def _decode(data: bytes, side: int) -> Image.Image:
+    """The image upright, RGBA, at most `side` px a side."""
     try:
         with Image.open(io.BytesIO(data)) as image:
-            if image.width * image.height > MAX_LOGO_PIXELS:
-                raise LogoUnreadable(f"{image.width}x{image.height}")
+            image.draft("RGB", (side, side))  # a JPEG is read already reduced, never under `side`
+            if image.width * image.height > MAX_PIXELS:
+                raise ImageUnreadable(f"{image.width}x{image.height}")
             image = ImageOps.exif_transpose(image).convert("RGBA")
-    except LogoUnreadable:
+    except ImageUnreadable:
         raise
     except Exception as exc:  # noqa: BLE001 — anything Pillow cannot read (an SVG, a cut file)
-        raise LogoUnreadable(type(exc).__name__) from exc
-    image.thumbnail((LOGO_MAX_SIDE, LOGO_MAX_SIDE), Image.Resampling.LANCZOS)
+        raise ImageUnreadable(type(exc).__name__) from exc
+    image.thumbnail((side, side), Image.Resampling.LANCZOS)
     return image
 
 
@@ -82,8 +84,8 @@ def _nothing_outside(rgb: np.ndarray, inside: np.ndarray) -> bool:
 
 
 def prepare_logo(data: bytes, *, from_profile: bool) -> PreparedLogo:
-    """The logo ready for a piece. Raises `LogoUnreadable`."""
-    image = _decode(data)
+    """The logo ready for a piece. Raises `ImageUnreadable`."""
+    image = _decode(data, LOGO_MAX_SIDE)
     rgba = np.asarray(image, dtype=np.uint8)
     if float((rgba[..., 3] < 128).mean()) >= _SEE_THROUGH:
         return PreparedLogo(_png(rgba), "image/png", LOGO_TRANSPARENT)
@@ -99,11 +101,32 @@ def prepare_logo(data: bytes, *, from_profile: bool) -> PreparedLogo:
     return PreparedLogo(_png(rgba), "image/png", LOGO_OPAQUE)
 
 
-def model_jpeg(data: bytes, side: int) -> bytes:
-    """An image as the model sees it: upright, at most `side` px a side, over white — or over
-    dark grey when what is drawn is itself light (a white logo). Raises `LogoUnreadable`."""
-    image = _decode(data)
-    image.thumbnail((side, side), Image.Resampling.LANCZOS)
+def image_type(data: bytes) -> str | None:
+    """The content type of an image the render reads as it is; None for any other."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            return {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}.get(
+                image.format or ""
+            )
+    except Exception:  # noqa: BLE001 — anything Pillow cannot read
+        return None
+
+
+def image_size(data: bytes) -> tuple[int, int]:
+    """Width and height, upright. Raises `ImageUnreadable`."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            turned = image.getexif().get(0x0112, 1) in (5, 6, 7, 8)
+            return (image.height, image.width) if turned else image.size
+    except Exception as exc:  # noqa: BLE001 — anything Pillow cannot read
+        raise ImageUnreadable(type(exc).__name__) from exc
+
+
+def small_jpeg(data: bytes, side: int) -> bytes:
+    """An image to look at (the model, a preview): upright, at most `side` px a side,
+    over white — or over dark grey when what is drawn is itself light (a white logo). Raises
+    `ImageUnreadable`."""
+    image = _decode(data, side)
     rgba = np.asarray(image, dtype=np.float32)
     alpha = rgba[..., 3:] / 255
     drawn = rgba[..., :3][rgba[..., 3] >= 128]

@@ -65,6 +65,8 @@ class JobContext:
     business_character_id: UUID | None = None
     #: m-25042551: a `product_cutout` job's subject (read tenant-side with the job).
     product_cutout_id: UUID | None = None
+    #: m-25042555: a `brand_style_round` job's subject (read tenant-side with the job).
+    brand_style_round_id: UUID | None = None
 
 
 @dataclass(frozen=True)
