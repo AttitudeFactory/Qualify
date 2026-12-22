@@ -105,4 +105,4 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 
 **19:21 · m-25389259 en construcción** (`a0b15c0f9e633ebc1`, `fix/m-25389259-foto-buena`, encima de #1044): condición para encender.
 
-**19:35 · Siguiente constructor libre:** m-25017300 parte 3 (b), `/brand/negocio`: resumen, horario, dirección y pagos (`…/m-25017300-pantalla-ux.md`). El aviso en Crear y el de publicaciones viejas (c) van en un segundo PR. m-25389259 construido (`e06e70d9`), en revisión de código.
+**19:35 · Siguiente constructor libre:** m-25017300 parte 3 (b), `/brand/negocio`: resumen, horario, dirección y pagos (`…/m-25017300-pantalla-ux.md`). El aviso en Crear y el de publicaciones viejas (c) van en un segundo PR. **Decidido 19:36 («Sí, muéstrala»): se muestra a los clientes al estar lista, aunque solo las imágenes usen los datos.** m-25389259 construido (`e06e70d9`), en revisión de código.
