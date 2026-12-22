@@ -379,6 +379,9 @@ estilo por sorpresa.
   `cutout_id` (*(nuestro)* la columna llega con m-25042551); recomponer usa la versión y el recorte
   fijados, nunca los activos (test). Cola, reintento, costo y B5 iguales en los dos
   caminos. Nada se recompone en masa.
+- **Avance (2026-12-22), paso 1 de 3:** la pieza ya puede guardar su versión, su receta y su
+  biblioteca (migración 0208) y la aprobación reconoce `brand_still`; nada dibuja todavía con un
+  estilo (ADR 52 §2.7, adenda).
 
 **m-25042541 — Precio en la imagen.** Como dueño del local de comida, quiero que la imagen de mi
 producto muestre su precio, para que el cliente no tenga que preguntar. Con producto del catálogo

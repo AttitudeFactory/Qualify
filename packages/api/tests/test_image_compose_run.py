@@ -1124,3 +1124,25 @@ def test_pilot_another_business_is_untouched(monkeypatch: pytest.MonkeyPatch) ->
     assert writer.requests == [] and composer.requests == []
     assert not any(step < -99 for step in checkpoints.rows)  # no layer, compose or wait step
     assert all(w.layer is None and "composer" not in w.params for w in outcome.media)
+
+
+def test_a_stored_layer_only_names_a_style_when_it_has_one() -> None:
+    """What the queue keeps of a paid piece (m-25192166): today's layers, key for key."""
+    plain = _layer(0)
+    assert set(plain.as_json()) == {
+        "spec",
+        "spec_sha256",
+        "layout_id",
+        "layout_version",
+        "model_id",
+        "prompt_version",
+    }
+    assert LayerWrite.from_json(plain.as_json()) == plain
+    styled = replace(
+        plain,
+        style_version_id=uuid4(),
+        recipe_variant_id="product_hero.side",
+        recipe_library_version=1,
+        cutout_id=uuid4(),
+    )
+    assert LayerWrite.from_json(json.loads(json.dumps(styled.as_json()))) == styled

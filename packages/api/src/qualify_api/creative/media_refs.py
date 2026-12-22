@@ -191,7 +191,8 @@ def holders(
 
 
 def held_by_style(session: Session, *, tenant_id: UUID, kind: str, media_id: UUID) -> bool:
-    """Whether the brand's active or a favorite style draws the medium (ADR 52 §2.4)."""
+    """Whether a style that holds its media draws this one: the brand's active style, a
+    favorite, or one a publication was drawn with (ADR 52 §2.4, 0208)."""
     return bool(
         session.execute(
             text(
