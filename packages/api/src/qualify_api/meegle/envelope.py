@@ -87,7 +87,8 @@ def verify_event_signature(*, body: bytes, plugin_id: str, callback_token: str) 
     expected = event_signature(
         plugin_id=plugin_id, request_time=request_time, callback_token=callback_token
     )
-    return hmac.compare_digest(provided.lower(), expected)
+    # As bytes: `compare_digest` raises on a non-ASCII `str`; JSON can carry lone surrogates.
+    return hmac.compare_digest(provided.lower().encode(errors="replace"), expected.encode())
 
 
 def parse_meegle_delivery(body: bytes) -> ParsedDelivery:

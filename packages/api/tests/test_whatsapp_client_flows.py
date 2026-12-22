@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from qualify_api.whatsapp.client import (
     MAX_BUTTONS_BODY_CHARS,
     MAX_FLOW_CTA_CHARS,
     MAX_FLOW_JSON_BYTES,
+    BusinessPublicKey,
     FlowCreateResult,
     HttpWhatsAppClient,
     WhatsAppApiError,
@@ -231,6 +233,35 @@ async def test_transport_failure_is_marked_ambiguous() -> None:
     with pytest.raises(WhatsAppApiError) as raised:
         await client.upload_flow_json(FLOW_ID, FLOW_JSON)
     assert raised.value.is_transport
+
+
+# --- the business public key (m-25379652), [DOC] guides/whatsapp-business-encryption ----------
+
+PEM = "-----BEGIN PUBLIC KEY-----\nAAA+/=\n-----END PUBLIC KEY-----\n"
+
+
+async def test_set_business_public_key_is_form_encoded() -> None:
+    script = _Script((200, {"success": True}))
+    await _client(script).set_business_public_key(PEM)
+    (request,) = script.requests
+    assert request.method == "POST"
+    assert request.url.path == f"/v21.0/{PHONE_NUMBER_ID}/whatsapp_business_encryption"
+    assert request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    assert parse_qs(request.content.decode()) == {"business_public_key": [PEM]}
+
+
+async def test_set_business_public_key_refused_or_unconfirmed_raises() -> None:
+    for answer in ((400, {"error": {"code": 100}}), (200, {"success": False})):
+        with pytest.raises(WhatsAppApiError):
+            await _client(_Script(answer)).set_business_public_key(PEM)
+
+
+async def test_get_business_public_key_flat_or_in_data() -> None:
+    body = {"business_public_key": PEM, "business_public_key_signature_status": "VALID"}
+    client = _client(_Script((200, body), (200, {"data": [body]}), (200, {})))
+    assert await client.get_business_public_key() == BusinessPublicKey(PEM, "VALID")
+    assert await client.get_business_public_key() == BusinessPublicKey(PEM, "VALID")
+    assert await client.get_business_public_key() == BusinessPublicKey(None, None)
 
 
 # --- build_flow_body ------------------------------------------------------------------------

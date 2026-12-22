@@ -133,6 +133,25 @@ traduce a «No pudimos preparar tu formulario: el título del paso 2 es muy larg
 («Pedir ayuda 1:1») cuando no. **Los límites numéricos de componentes no están verificados en
 vivo**: se fijan en la historia F-7 (m-25379648) contra la WABA de prueba (ADR 25: Meta se verifica en vivo).
 
+Límites que aplica `flow_builder.py` (documentación leída el 2026-12-21; la medición en vivo
+sigue pendiente):
+
+| Límite | Valor | Fuente | Estado |
+|---|---|---|---|
+| Componentes por pantalla (incluye el botón) | 50 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `TextInput` / `TextArea` | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `RadioButtonsGroup` | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de una opción | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Opciones por lista | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `DatePicker` | 40 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Texto de `OptIn` | 120 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| `OptIn` por pantalla | 5 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de pantalla | 30 | Tope propio: la documentación no fija uno | sin verificar en vivo |
+
+La traducción vive en `whatsapp/flow_errors.py`. Meta no documenta un código `error` para un
+texto demasiado largo: se reconoce por el mensaje y la ruta (`pointers[].path`), supuesto que la
+prueba en vivo debe confirmar.
+
 ### 2.4 Versionado
 
 Guardar en Qualify = un borrador local (no toca Meta). «Publicar mi formulario» = compilar → crear
@@ -169,6 +188,9 @@ humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca au
 para varios números; cómo se ve en el teléfono un `timeout_error`; si el ping llega cifrado con la
 clave de cada número cuando varios Flows comparten URL; con qué frecuencia Meta hace el ping. La
 documentación es la base, la captura viva decide.
+
+Pasos para la prueba (las cuatro siguen pendientes):
+[`guia-prueba-viva-flows-endpoint.md`](guia-prueba-viva-flows-endpoint.md).
 
 ### 3.2 Dónde vive el endpoint
 
@@ -222,6 +244,18 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 - Rotación: generar par nuevo → subir → guardar; la vieja queda 24 h para peticiones en vuelo
   (Meta reintenta con la nueva tras un 421). Las alertas `public-key-*` del webhook `flows` hoy
   solo se loguean: pasan a disparar la re-subida automática (idempotente) y un aviso al operador.
+- **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0204. El orden real es
+  generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
+  clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
+  procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,
+  se re-sube la clave de todos los números de esa WABA que tengan una, negocio por negocio cuando
+  varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
+  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
+  **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
+  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador queda
+  para E-6. **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
+  y los nombres del error en el webhook, que la documentación escribe de tres maneras
+  (`PUBLIC_KEY_MISSING`, `public-key-missing`, `public-key-signiture-verification`); se aceptan todas.
 
 ### 3.5 Stock y precios
 
