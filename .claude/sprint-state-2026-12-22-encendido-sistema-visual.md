@@ -26,10 +26,17 @@ completo probado en local a ancho de teléfono.
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); espera cupo de constructor y el interruptor de m-25042551 |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
-| 3 | m-25042551, m-25192168, m-25042550, m-25042555, m-25195545 | ver plan | pendiente |
+| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
+| 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
+| 3 | m-25192168 medición RECORTE-004 (tope US$1) | data-scientist-fde (opus) | en curso |
+| 3 | m-25042550, m-25042555, m-25195545 | ver plan | pendiente |
 | 4 | m-25192166, m-25042552, m-25017300 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
 | 6 | Encender | hilo principal | pendiente |
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
+- m-25042551: ¿recortar todas las fotos nuevas de producto o solo la principal? Se construye con todas (ADR 52). UX recomienda solo la principal, con un botón para las demás.
+- m-25042551: ¿recortar las fotos que ya están en Galería al encender? Se construye que no, solo a pedido. UX recomienda sí, solo las principales (~US$0,90 por 20 fotos, hasta US$1,80 con segundo intento).
+- m-25042551: inmobiliarias y viajes no se recortan solos (una casa o una playa no es un producto). Se construye así.
+- m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
