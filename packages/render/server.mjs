@@ -197,6 +197,8 @@ server.listen(config.port, config.host, () => {
 
 // ---------------------------------------------------------------- bundle once
 
+// The image ships the bundle without webpack's cache (Dockerfile), so the fallback below is a
+// cold build: about a minute and a half.
 const buildBundle = async () => {
   const prebuilt = path.join(config.bundleDir, 'index.html');
   if (fs.existsSync(prebuilt)) {

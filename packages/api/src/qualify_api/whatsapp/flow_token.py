@@ -15,6 +15,10 @@ characters → `FlowTokenUnavailable` when signing, and `verify_flow_token` answ
 **Signed, not secret:** the customer's phone sees the ids inside the token. It proves
 Qualify issued it for that tenant/Flow/chat; it hides nothing.
 
+**A test token** (m-25379649) is the same with `TEST_DOMAIN` in the mac: `claims.test` is
+true, and its answer is never an order. It is how the form was SENT, so it still holds when
+the tested Flow is published afterwards.
+
 **No expiry, and the nonce is not stored:** the token is not single-use by itself.
 Idempotency of a response is by `wamid` in m-25362555, which must also compare the
 tenant and the thread of the claims with the ones resolved from the webhook.
@@ -31,6 +35,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 DOMAIN = b"qualify:wa-flow-token:v1\x00"
+TEST_DOMAIN = b"qualify:wa-flow-token-test:v1\x00"
 SECRET_ENV = "QUALIFY_OAUTH_STATE_SECRET"
 TOKEN_LENGTH = 128
 _MIN_SECRET = 32
@@ -48,6 +53,8 @@ class FlowTokenClaims:
     flow_id: UUID
     thread_id: UUID
     nonce: bytes
+    #: Sent by «Probar en mi teléfono»: the answer must not become an order.
+    test: bool = False
 
 
 def _secret() -> bytes:
@@ -59,13 +66,13 @@ def _secret() -> bytes:
     return secret.encode()
 
 
-def _mac(secret: bytes, body: bytes) -> bytes:
-    return hmac.new(secret, DOMAIN + body, hashlib.sha256).digest()
+def _mac(secret: bytes, body: bytes, *, test: bool = False) -> bytes:
+    return hmac.new(secret, (TEST_DOMAIN if test else DOMAIN) + body, hashlib.sha256).digest()
 
 
-def sign_flow_token(*, tenant_id: UUID, flow_id: UUID, thread_id: UUID) -> str:
+def sign_flow_token(*, tenant_id: UUID, flow_id: UUID, thread_id: UUID, test: bool = False) -> str:
     body = tenant_id.bytes + flow_id.bytes + thread_id.bytes + secrets.token_bytes(16)
-    raw = body + _mac(_secret(), body)
+    raw = body + _mac(_secret(), body, test=test)
     return base64.urlsafe_b64encode(raw).decode()
 
 
@@ -83,11 +90,13 @@ def verify_flow_token(token: object) -> FlowTokenClaims | None:
     if base64.urlsafe_b64encode(raw).decode() != token or len(raw) != _BODY_BYTES + _MAC_BYTES:
         return None
     body, mac = raw[:_BODY_BYTES], raw[_BODY_BYTES:]
-    if not hmac.compare_digest(_mac(secret, body), mac):
+    test = hmac.compare_digest(_mac(secret, body, test=True), mac)
+    if not test and not hmac.compare_digest(_mac(secret, body), mac):
         return None
     return FlowTokenClaims(
         tenant_id=UUID(bytes=body[:16]),
         flow_id=UUID(bytes=body[16:32]),
         thread_id=UUID(bytes=body[32:48]),
         nonce=body[48:],
+        test=test,
     )
