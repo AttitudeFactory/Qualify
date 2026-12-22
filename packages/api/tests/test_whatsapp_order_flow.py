@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,7 +23,15 @@ from qualify_api.whatsapp.client import (
     _raise_for_status,
 )
 from qualify_api.whatsapp.flow_builder import compile_spec, load_default_spec, spec_hash
-from qualify_api.whatsapp.flows import FlowBusy, FlowRecord, FlowService, OrderFlowResult
+from qualify_api.whatsapp.flows import (
+    FlowBusy,
+    FlowNotReady,
+    FlowRecord,
+    FlowService,
+    OrderFlowResult,
+    RecentSend,
+    TemplatesNotSynced,
+)
 from qualify_api.whatsapp.templates import WabaRef
 
 TENANT, CONNECTION, PHONE = uuid4(), uuid4(), uuid4()
@@ -35,6 +43,10 @@ class Repo:
         self.rows: dict[UUID, FlowRecord] = {}
         self.fail_saves = 0
         self.locked = False
+        self.sends: list[tuple[datetime, RecentSend]] = []
+
+    def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]:
+        return [send for at, send in self.sends if at > since]
 
     def get(self, *, tenant_id: UUID, flow_id: UUID) -> FlowRecord | None:
         return self.rows.get(flow_id)
@@ -113,9 +125,23 @@ class Meta:
         self._call("publish")
         self.flows = [replace(f, status="PUBLISHED") if f.id == flow_id else f for f in self.flows]
 
+    async def deprecate_flow(self, flow_id: str) -> None:
+        self._call("deprecate")
+        self.flows = [replace(f, status="DEPRECATED") if f.id == flow_id else f for f in self.flows]
+
 
 class Templates:
     rows: list[Any] = []
+    at_meta: list[Any] | None = None  # what a sync brings, when it differs from the mirror
+    sync_error: Exception | None = None
+    syncs = 0
+
+    async def sync_from_meta(self, **_: Any) -> None:
+        self.syncs += 1
+        if self.sync_error:
+            raise self.sync_error
+        if self.at_meta is not None:
+            self.rows = self.at_meta
 
     def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[Any]:
         return self.rows
@@ -326,7 +352,7 @@ def test_cli_names_the_business_and_number(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
 ) -> None:
     _cli(World(), monkeypatch, 1, *args)
-    assert capsys.readouterr().out.startswith("business: Bianki | number: +57 1")
+    assert capsys.readouterr().out.startswith("business: Bianki | number: +57 1 ")
 
 
 def test_metas_message_is_kept_apart_and_without_tokens() -> None:
@@ -383,3 +409,229 @@ def test_get_flow_status_is_none_only_when_meta_says_it_is_gone() -> None:
     for status, body in [(400, {"error": {"code": 100}}), (500, {}), (200, {})]:
         with pytest.raises(WhatsAppApiError):
             asyncio.run(_graph(status, body).get_flow_status("1"))
+
+
+# --- deprecating replaced forms (m-25379647) ------------------------------------------------
+
+NOW = datetime(2026, 12, 21, tzinfo=UTC)
+
+
+class Campaigns:
+    def __init__(self, *rows: Any) -> None:
+        self.rows = list(rows)
+
+    def list_campaigns(self, *, tenant_id: UUID) -> list[Any]:
+        return self.rows
+
+
+def _replaced_world(days: float = 7) -> tuple[World, FlowRecord, FlowRecord]:
+    """A published form replaced `days` before `NOW` by a second one."""
+    world = World()
+    world.templates.rows = []
+    old = world.run(publish=True).flow
+    new = world.run(_other_spec(), publish=True).flow
+    old = replace(world.repo.rows[old.id], replaced_at=NOW - timedelta(days=days))
+    world.repo.rows[old.id] = old
+    world.meta.calls.clear()
+    return world, old, new
+
+
+def _template(flow: FlowRecord, status: str) -> Any:
+    components = [{"type": "BUTTONS", "buttons": [{"flow_id": flow.meta_flow_id}]}]
+    return SimpleNamespace(
+        id=uuid4(), name="promo", language="es", status=status, components=components
+    )
+
+
+def _deprecate(world: World, *campaigns: Any, dry_run: bool = False) -> list[Any]:
+    return asyncio.run(
+        world.service.deprecate_replaced(
+            tenant_id=TENANT,
+            connection_id=CONNECTION,
+            templates=world.templates,
+            template_sync=world.templates,
+            campaigns=Campaigns(*campaigns),
+            now=NOW,
+            dry_run=dry_run,
+        )
+    )
+
+
+def test_six_days_is_too_recent_seven_is_deprecated_once() -> None:
+    world, old, new = _replaced_world(days=6)
+    assert [r.outcome for r in _deprecate(world)] == ["too_recent"]
+    assert world.meta.calls == []
+    world, old, new = _replaced_world(days=7)
+    assert [(r.flow.id, r.outcome) for r in _deprecate(world)] == [(old.id, "deprecated")]
+    assert world.repo.rows[new.id].status == "PUBLISHED"
+    assert _deprecate(world) == []
+    assert world.meta.calls == ["list", "deprecate"]
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        ("APPROVED", "template_in_use"),
+        ("PENDING", "template_in_use"),
+        ("PAUSED", "template_in_use"),
+        ("DISABLED", "template_in_use"),
+        ("REJECTED", "deprecated"),
+        ("DELETED", "deprecated"),
+    ],
+)
+def test_a_template_that_may_still_be_sent_holds_the_flow(status: str, outcome: str) -> None:
+    world, old, _ = _replaced_world()
+    world.templates.rows = [_template(old, status)]
+    [result] = _deprecate(world)
+    assert result.outcome == outcome
+    assert result.detail == (["promo (es)"] if outcome == "template_in_use" else [])
+
+
+def test_templates_are_synced_before_deciding() -> None:
+    world, old, _ = _replaced_world()
+    world.templates.at_meta = [_template(old, "PENDING")]  # not in the mirror yet
+    assert [r.outcome for r in _deprecate(world)] == ["template_in_use"]
+    assert world.templates.syncs == 1
+
+
+def test_a_failed_sync_deprecates_nothing() -> None:
+    world, old, _ = _replaced_world()
+    world.templates.sync_error = WhatsAppApiError("list_templates failed")
+    with pytest.raises(TemplatesNotSynced):
+        _deprecate(world)
+    assert world.meta.calls == [] and world.repo.rows[old.id].status == "PUBLISHED"
+
+
+def test_dry_run_does_not_sync() -> None:
+    world, _, _ = _replaced_world()
+    assert [r.outcome for r in _deprecate(world, dry_run=True)] == ["would_deprecate"]
+    assert world.templates.syncs == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        ("draft", "campaign_in_use"),
+        ("scheduled", "campaign_in_use"),
+        ("running", "campaign_in_use"),
+        ("done", "deprecated"),
+    ],
+)
+def test_an_open_campaign_holds_the_flow(status: str, outcome: str) -> None:
+    world, old, _ = _replaced_world()
+    template = _template(old, "REJECTED")
+    world.templates.rows = [template]
+    campaign = SimpleNamespace(name="Navidad", status=status, template_id=template.id)
+    assert [r.outcome for r in _deprecate(world, campaign)] == [outcome]
+
+
+def test_the_form_the_menu_falls_back_to_stays() -> None:
+    world, _, new = _replaced_world()
+    world.repo.set_status(tenant_id=TENANT, flow_id=new.id, status="BLOCKED")
+    assert [r.outcome for r in _deprecate(world)] == ["replacement_unusable"]
+    assert world.meta.calls == []
+
+
+def test_a_chain_of_replacements_is_followed_to_the_form_in_use() -> None:
+    world, old, middle = _replaced_world()
+    newest = replace(middle, id=uuid4(), meta_flow_id="3")
+    world.repo.rows[newest.id] = newest
+    world.meta.flows.append(FlowInfo("3", "newest", "PUBLISHED"))
+    world.repo.rows[middle.id] = replace(
+        middle, status="DEPRECATED", replaced_at=NOW, replaced_by_flow_id=newest.id
+    )
+    assert [(r.flow.id, r.outcome) for r in _deprecate(world)] == [(old.id, "deprecated")]
+
+
+def test_already_deprecated_at_meta_reconciles_the_row() -> None:
+    world, old, _ = _replaced_world()
+    world.meta.flows[0] = replace(world.meta.flows[0], status="DEPRECATED")
+    world.meta.fail = "deprecate"
+    assert [r.outcome for r in _deprecate(world)] == ["already_deprecated"]
+    assert world.repo.rows[old.id].status == "DEPRECATED"
+
+
+def test_a_refusal_from_meta_leaves_the_row_published() -> None:
+    world, old, _ = _replaced_world()
+    world.meta.fail = "deprecate"
+    [result] = _deprecate(world)
+    assert result.outcome == "failed" and "not verified" in result.detail[0]
+    assert world.repo.rows[old.id].status == "PUBLISHED"
+
+
+def test_cli_deprecate_dry_run_then_for_real(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world, old, _ = _replaced_world()
+    monkeypatch.setattr(flows_cli, "business_name", lambda _: "Bianki")
+    monkeypatch.setattr(flows_cli, "numbers_of", lambda _: [(PHONE, CONNECTION, "+57 1")])
+
+    def run(*args: str) -> int:
+        return flows_cli.main(
+            ["--tenant", str(TENANT), "--deprecate-replaced", *args],
+            service=world.service,
+            templates=world.templates,
+            template_sync=world.templates,
+            campaigns=Campaigns(),
+            now=NOW,
+        )
+
+    assert run("--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "would deprecate" in out and "not checked at Meta" in out
+    assert world.meta.calls == [] and world.repo.rows[old.id].status == "PUBLISHED"
+    assert run() == 0
+    assert world.repo.rows[old.id].status == "DEPRECATED"
+
+
+@pytest.mark.parametrize(("days", "outcome"), [(6, "recent_send"), (8, "deprecated")])
+@pytest.mark.parametrize("way", ["menu_or_chat", "campaign", "single_template"])
+def test_a_flow_sent_in_the_last_seven_days_is_kept(way: str, days: int, outcome: str) -> None:
+    world, old, _ = _replaced_world(days=30)
+    template = _template(old, "REJECTED")  # holds nothing by itself
+    world.templates.rows = [template]
+    send = {
+        "menu_or_chat": RecentSend(meta_flow_id=old.meta_flow_id),
+        "campaign": RecentSend(flow_id=str(old.id), template_name="promo", template_language="es"),
+        "single_template": RecentSend(template_id=template.id, template_name="promo"),
+    }[way]
+    world.repo.sends = [(NOW - timedelta(days=days), send)]
+    assert [r.outcome for r in _deprecate(world)] == [outcome]
+
+
+def test_a_send_of_an_unknown_template_keeps_the_flow() -> None:
+    world, _, _ = _replaced_world()
+    send = RecentSend(template_name="ghost", template_language="es")
+    world.repo.sends = [(NOW, send)]
+    assert [r.outcome for r in _deprecate(world)] == ["recent_send"]
+
+
+def test_the_replacement_is_confirmed_at_meta() -> None:
+    world, old, new = _replaced_world()
+    world.meta.flows = [
+        replace(f, status="BLOCKED") if f.id == new.meta_flow_id else f for f in world.meta.flows
+    ]
+    assert [r.outcome for r in _deprecate(world)] == ["replacement_unusable"]
+    assert world.meta.calls == ["list"]
+    assert world.repo.rows[old.id].status == "PUBLISHED"
+
+
+@pytest.mark.parametrize("failing", ["list", "not_ready"])
+def test_one_failure_does_not_hide_the_other_flows(
+    failing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, first, new = _replaced_world()
+    second = replace(first, id=uuid4(), meta_flow_id="9")
+    world.repo.rows[second.id] = second
+    if failing == "list":
+        world.meta.fail = "list"
+    else:
+        deprecate = world.service.deprecate
+
+        async def flaky(**kwargs: Any) -> Any:
+            if kwargs["flow_id"] == first.id:
+                raise FlowNotReady("not_published")
+            return await deprecate(**kwargs)
+
+        monkeypatch.setattr(world.service, "deprecate", flaky)
+    assert [r.outcome for r in _deprecate(world)] == ["failed", "deprecated"]
