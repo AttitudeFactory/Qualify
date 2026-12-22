@@ -20,7 +20,7 @@ fi
 IMAGE="${1:-qualify-memtest:deps}"
 P="qualify-connection-purge-memtest-$$"
 NET="$P-net"
-LIMIT="${MEM_LIMIT:-$(awk '/^  connection-purge-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
+LIMIT="${MEM_LIMIT:-$(awk '/^services:/{s=1} s&&/^  connection-purge-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
   "$ROOT/deploy/docker-compose.prod.yml")}"
 PW=measure-only-password-0000
 

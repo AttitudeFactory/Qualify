@@ -1878,15 +1878,24 @@ def seconds_word(seconds: float) -> str:
     return f"{half(seconds):g}".replace(".", ",")
 
 
-def half(value: object) -> float:
-    """`value` to the nearest half second (unreadable → 0.0)."""
+def _number(value: object) -> float:
+    """`value` as seconds, with a comma or a point (unreadable → 0.0)."""
     try:
         number = float(str(value).strip().replace(",", "."))
     except (TypeError, ValueError):
         return 0.0
-    if not math.isfinite(number):
-        return 0.0
-    return round(round(number / TRIM_STEP) * TRIM_STEP, 3)
+    return number if math.isfinite(number) else 0.0
+
+
+def half(value: object) -> float:
+    """`value` to the nearest half second (unreadable → 0.0)."""
+    return round(round(_number(value) / TRIM_STEP) * TRIM_STEP, 3)
+
+
+def half_below(value: object) -> float:
+    """`value` to the half second below: the most that may be played of what was made (the
+    server refuses anything past it). Float noise still counts: 3.9999999 is 4."""
+    return round(math.floor((_number(value) + 1e-6) / TRIM_STEP) * TRIM_STEP, 3)
 
 
 def trim_editable(state: PartState | str | None) -> bool:
@@ -1898,7 +1907,7 @@ def trim_data(part: Mapping[str, Any]) -> tuple[float, float, float] | None:
     """`(start, end, made)` of a created part's entry — the stretch it plays of what the
     server made, to the half second, inside `[0, made]` and at least 1 s — or None when its
     length is not known (`made_s` unset: not created, or the file was not measured)."""
-    made = half(part.get("made_s"))
+    made = half_below(part.get("made_s"))
     if made < TRIM_MIN:
         return None
     start = min(max(half(part.get("trim_start") or 0.0), 0.0), made - TRIM_MIN)
@@ -2035,6 +2044,85 @@ def trim_notice(n: int, length: float) -> str:
 def slide_notice(start: float, end: float) -> str:
     """The live line after the stretch was slid."""
     return SLIDE_LINE.format(desde=_clock(start), hasta=_clock(end))
+
+
+#: The panel's buttons that move one end: (edge, +1 plays more / -1 plays less).
+TRIM_NUDGE_ENDS: Final[Mapping[str, tuple[str, int]]] = {
+    "start_less": ("start", 1),  # «Empieza − ½ s»: it begins earlier, so it plays more
+    "start_more": ("start", -1),
+    "end_less": ("end", -1),
+    "end_more": ("end", 1),
+}
+
+
+def trim_nudge(
+    start: float, end: float, made: float, room: float, action: str
+) -> tuple[float, float]:
+    """The new `(start, end)` after one press of a panel button (`TRIM_BUTTON_NAMES`), with
+    `room` the most the part may play now. A button at its limit, or unknown, changes
+    nothing."""
+    if action == "slide_back":
+        return trim_slide(start, end, made, -TRIM_STEP)
+    if action == "slide_forward":
+        return trim_slide(start, end, made, TRIM_STEP)
+    if action not in TRIM_NUDGE_ENDS:
+        return start, end
+    edge, sign = TRIM_NUDGE_ENDS[action]
+    length = min(half(end - start + sign * TRIM_STEP), room)
+    return trim_with_length(start, end, made, edge, length)
+
+
+def trim_panel(
+    start: float,
+    end: float,
+    made: float,
+    *,
+    room: float,
+    cap: int,
+    spent: bool,
+    says: str,
+) -> dict[str, str]:
+    """A created part's trim panel in strings: «Qué parte del video usar» (where the stretch
+    sits inside what was made), what it plays, the buttons with the reason each one is off,
+    the free-of-charge notice (`cap`: the day's changes) and why the server did not keep an
+    earlier trim (`says`). `room`: the most the part may play; `spent`: no changes left."""
+    length = end - start
+    start_less = (
+        TRIM_START_OFF if start <= 0 else TRIM_ROOM_OFF if length + TRIM_STEP > room + 1e-6 else ""
+    )
+    end_more = (
+        TRIM_END_OFF if end >= made else TRIM_ROOM_OFF if length + TRIM_STEP > room + 1e-6 else ""
+    )
+    shorter_off = TRIM_MIN_OFF if length - TRIM_STEP < TRIM_MIN - 1e-6 else ""
+    offs = {
+        "slide_back_off": TRIM_START_OFF if start <= 0 else "",
+        "slide_forward_off": TRIM_END_OFF if end >= made else "",
+        "start_less_off": start_less,
+        "start_more_off": shorter_off,
+        "end_less_off": shorter_off,
+        "end_more_off": end_more,
+    }
+    if spent:
+        # the server already said today's changes are spent: every button says so
+        offs = {key: TRIM_SPENT_OFF for key in offs}
+    return {
+        "label": TRIM_LABEL,
+        "use": trim_use(length, made),
+        "hatch": TRIM_HATCH,
+        "left": f"{start / made * 100:.2f}%",
+        "width": f"{length / made * 100:.2f}%",
+        "from": timeline_vm.clock_exact(start),
+        "to": timeline_vm.clock_exact(end),
+        # the value beside each pair of buttons (ED-10 note: see what each tap did)
+        "slide_value": TRIM_SPAN.format(
+            desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
+        ),
+        "start_value": timeline_vm.clock_exact(start),
+        "end_value": timeline_vm.clock_exact(end),
+        **offs,
+        "free": trim_free(cap),
+        "says": says,
+    }
 
 
 def join_cut_line(other: str, seconds: float | str, kind: str) -> str:

@@ -326,6 +326,7 @@ def test_previous_orders_are_read_only() -> None:
         "origin_label",
         "items_line",
         "summary_label",
+        "confirm_line",
         "payment_label",
         "payment_tone",
     }
