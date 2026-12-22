@@ -23,6 +23,7 @@ from . import brand_style_choice_vm as vm
 from .auth_state import AuthState
 from .brand_style_choice_vm import OptionRow
 from .brand_style_state import _session
+from .brand_style_vm import UNCONFIRMED
 
 logger = logging.getLogger(__name__)
 
@@ -292,13 +293,16 @@ class StyleChoiceState(rx.State):
     @rx.event(background=True)
     async def tick(self, _date: str = "") -> None:
         """Every `vm.POLL_MS` while a round is being prepared. What the owner is looking at up
-        close, or saving, does not change under them: the next tick after that brings it."""
+        close, or saving, does not change under them: the next tick after that brings it. Nor
+        does it overtake the reading the page is waiting for, which alone ends `loading`."""
         async with self:
             tenant_id, _login = await _session(self)
             if tenant_id is None:
                 self._clear()
                 return
-            if not self.preparing or self.busy or self.open_id or self.ask_open:
+            if not self.preparing or self.loading:
+                return
+            if self.busy or self.open_id or self.ask_open:
                 return
             self.wait = vm.waiting(self._since, time.time())
         await self._reload(tenant_id)
@@ -535,7 +539,7 @@ class StyleChoiceState(rx.State):
             elif unknown:
                 # nobody knows whether it was saved: «Reintentar» reads it and shows it
                 self._close_all()
-                self.load_error, self.focus_id = vm.LOAD_FAILED, PAGE_TITLE
+                self.load_error, self.focus_id = UNCONFIRMED, PAGE_TITLE
             elif (changed or saved) and self.opened.id:
                 # another tab chose meanwhile: the owner is asked, now knowing it
                 self.change_open = True

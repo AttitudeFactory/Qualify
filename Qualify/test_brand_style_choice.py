@@ -24,6 +24,7 @@ from .auth_state import AuthState, business_state_classes
 from .brand_kit_editor import _section_icon, brand_edit_index
 from .brand_style_choice_page import style_choice_index
 from .brand_style_choice_state import StyleChoiceState
+from .brand_style_vm import UNCONFIRMED
 from .catalog_vm import STYLE_RETURN_LABEL, return_label_for
 from .connections_state import SUPPORT_SCREEN_BRAND_STYLE, ConnectionsState
 
@@ -447,7 +448,7 @@ async def test_a_choice_nobody_can_confirm_is_neither_saved_nor_failed(
     world.on_call = lambda: setattr(world, "unreadable", True)
     events = await world.run("save_choice")
     state = world.state
-    assert (state.load_error, state.option_error, state.notice) == (vm.LOAD_FAILED, "", "")
+    assert (state.load_error, state.option_error, state.notice) == (UNCONFIRMED, "", "")
     assert not state.done and not state.busy and not state.option_open and not state.change_open
     assert "history" in str(events) and state.focus_id == state_module.PAGE_TITLE
     await world.run("load")  # «Reintentar», and it fails again
@@ -800,6 +801,23 @@ async def test_waiting_never_reads_under_what_the_owner_is_doing(
     setattr(world.state, name, before)
     await world.run("tick")
     assert world.reads == reads + 1
+
+
+async def test_a_refresh_during_reintentar_never_leaves_the_page_loading(world: _World) -> None:
+    world.options = _options(_proposals(), preparing=_round("running"))
+    await world.run("load")
+    world.state.load_error = vm.LOAD_FAILED
+    loop, reads = asyncio.get_running_loop(), world.reads
+
+    def refresh() -> None:
+        assert world.state.loading
+        world.on_read = None
+        asyncio.run_coroutine_threadsafe(world.run("tick"), loop).result(5)
+
+    world.on_read = refresh
+    await world.run("load")  # «Reintentar»
+    assert not world.state.loading and world.state.load_error == ""
+    assert world.reads == reads + 1 and world.state.polling
 
 
 async def test_nothing_is_read_once_nothing_is_being_prepared(world: _World) -> None:
