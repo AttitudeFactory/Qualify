@@ -78,7 +78,7 @@ Qué hace, en orden:
 
 Columnas nuevas en `whatsapp_flows` (una migración): `spec` jsonb, `spec_hash` text,
 `spec_version` int, `replaced_by_flow_id` uuid (FK compuesta al mismo tenant), `endpoint_mode`
-(`none` | `live`). Índice único parcial `(phone_number_row_id, spec_hash) WHERE status <> 'DEPRECATED'`
+(`none` | `live`). Índice único parcial `(phone_number_row_id, waba_id, spec_hash) WHERE status <> 'DEPRECATED'`
 para que la idempotencia la garantice la base, no el código.
 
 **Qué ve el dueño:** nada técnico. En «Formulario de pedido» del menú aparece «Tu formulario está

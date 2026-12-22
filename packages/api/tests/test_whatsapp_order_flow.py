@@ -11,10 +11,16 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 
 from qualify_api.whatsapp import flows_cli
-from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiError
+from qualify_api.whatsapp.client import (
+    FlowCreateResult,
+    FlowInfo,
+    WhatsAppApiError,
+    _raise_for_status,
+)
 from qualify_api.whatsapp.flow_builder import compile_spec, load_default_spec, spec_hash
 from qualify_api.whatsapp.flows import (
     FlowBusy,
@@ -45,7 +51,7 @@ class Repo:
         return self.rows.get(flow_id)
 
     def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[FlowRecord]:
-        return list(self.rows.values())
+        return [r for r in self.rows.values() if waba_id in (None, r.waba_id)]
 
     def save(self, record: FlowRecord) -> FlowRecord:
         if self.fail_saves:
@@ -91,7 +97,9 @@ class Meta:
         self.calls.append(name)
         if self.fail == name:
             self.fail = None
-            raise WhatsAppApiError(f"{name} failed", error_data_details="not verified")
+            error = WhatsAppApiError(f"{name} failed", error_data_details="not verified")
+            error.meta_text = "Your business is not verified"
+            raise error
 
     async def list_flows(self, waba_id: str) -> list[FlowInfo]:
         self._call("list")
@@ -136,12 +144,13 @@ class Templates:
 class World:
     def __init__(self) -> None:
         self.repo, self.meta, self.templates = Repo(), Meta(), Templates()
+        self.waba = "waba"
 
         async def clients(**_: Any) -> Meta:
             return self.meta
 
         self.service = FlowService(
-            self.repo, clients, lambda **_: WabaRef("waba", PHONE), chats=None
+            self.repo, clients, lambda **_: WabaRef(self.waba, PHONE), chats=None
         )
 
     async def ensure(self, spec: Any = SPEC, **kwargs: Any) -> OrderFlowResult:
@@ -272,6 +281,7 @@ def test_dry_run_neither_calls_meta_nor_writes() -> None:
 
 def _cli(world: World, monkeypatch: pytest.MonkeyPatch, numbers: int, *args: str) -> int:
     rows = [(PHONE, CONNECTION, "+57 1"), (uuid4(), uuid4(), "+57 2")][:numbers]
+    monkeypatch.setattr(flows_cli, "business_name", lambda _: "Bianki")
     monkeypatch.setattr(flows_cli, "numbers_of", lambda _: rows)
     return flows_cli.main(
         ["--tenant", str(TENANT), *args], service=world.service, templates=world.templates
@@ -307,7 +317,44 @@ def test_cli_prints_metas_publish_error(
     world = World()
     world.meta.fail = "publish"
     assert _cli(world, monkeypatch, 1, "--publish") == flows_cli.EXIT_REFUSED
-    assert "not verified" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Your business is not verified" in err and "not verified" in err
+
+
+def test_a_draft_deleted_at_meta_is_made_again_once() -> None:
+    world = World()
+    old = world.run().flow
+    world.meta.flows = []
+    result = world.run(publish=True)
+    assert (result.action, result.flow.status) == ("created", "PUBLISHED")
+    assert world.repo.rows[old.id].status == "DEPRECATED"
+    assert world.run(publish=True).flow.id == result.flow.id
+    assert len(world.meta.flows) == 1
+
+
+def test_after_moving_to_another_waba_the_form_is_made_there() -> None:
+    world = World()
+    old = world.run(publish=True).flow
+    world.waba, world.meta.flows = "waba-2", []
+    result = world.run(publish=True)
+    assert result.flow.id != old.id and result.flow.waba_id == "waba-2"
+    assert result.replaced == []
+
+
+@pytest.mark.parametrize("args", [("--dry-run",), ("--publish",)])
+def test_cli_names_the_business_and_number(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    _cli(World(), monkeypatch, 1, *args)
+    assert capsys.readouterr().out.startswith("business: Bianki | number: +57 1")
+
+
+def test_metas_message_is_kept_apart_and_without_tokens() -> None:
+    body = {"error": {"message": "Bad EAAabcdefgh123456", "error_user_msg": "Verify it"}}
+    with pytest.raises(WhatsAppApiError) as caught:
+        _raise_for_status(httpx.Response(400, json=body), "publish_flow")
+    assert caught.value.meta_text == "Bad [redacted] | Verify it"
+    assert "Verify it" not in str(caught.value)
 
 
 # --- deprecating replaced forms (m-25379647) ------------------------------------------------
@@ -462,6 +509,7 @@ def test_cli_deprecate_dry_run_then_for_real(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world, old, _ = _replaced_world()
+    monkeypatch.setattr(flows_cli, "business_name", lambda _: "Bianki")
     monkeypatch.setattr(flows_cli, "numbers_of", lambda _: [(PHONE, CONNECTION, "+57 1")])
 
     def run(*args: str) -> int:

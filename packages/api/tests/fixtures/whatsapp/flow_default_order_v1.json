@@ -13,7 +13,8 @@
             "name": "producto",
             "label": "Producto",
             "required": true,
-            "input-type": "text"
+            "input-type": "text",
+            "max-chars": 200
           },
           {
             "type": "TextInput",

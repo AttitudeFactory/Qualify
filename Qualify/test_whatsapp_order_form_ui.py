@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -321,6 +322,9 @@ def test_the_order_forms_are_read_for_the_templates_own_number(
                 name="Pedidos",
                 status="THROTTLED",
                 flow_json={"screens": [{"id": "PEDIDO"}]},
+                spec_hash=None,
+                replaced_at=None,
+                created_at=None,
             )
         ]
 
@@ -428,3 +432,33 @@ async def test_an_unknown_screen_opens_the_default(monkeypatch: pytest.MonkeyPat
     state = _support_state(monkeypatch, [])
     await ConnectionsState.open_support_for.fn(state, "otra", "x")
     assert state.support_screen == "connections" and state.support_message == ""
+
+
+def test_the_owner_never_reads_the_technical_name_nor_picks_a_replaced_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from . import whatsapp_templates_provider as provider
+
+    def row(meta_id: str, replaced_at: datetime | None, day: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            meta_flow_id=meta_id,
+            name="Pedido 1a2b3c4d 9f8e7d6c",
+            status="THROTTLED",
+            flow_json={"screens": [{"id": "PEDIDO"}]},
+            spec_hash="h",
+            replaced_at=replaced_at,
+            created_at=datetime(2026, 12, day, 12, tzinfo=UTC),
+        )
+
+    rows = [row("new", None, 21), row("old", datetime(2026, 12, 21, tzinfo=UTC), 1)]
+    monkeypatch.setattr(provider, "list_order_flows", lambda *_: rows)
+    forms = provider.list_order_forms(TENANT, uuid4())
+    assert [f.name for f in pickable_forms(forms)] == ["Formulario de pedido"]
+    assert all("1a2b3c4d" not in f.notice and "Formulario de pedido" in f.notice for f in forms)
+
+    monkeypatch.setattr(provider, "tenant_zone", lambda _: UTC)
+    rows[1] = row("old", None, 1)
+    assert [f.name for f in provider.list_order_forms(TENANT, uuid4())] == [
+        "Formulario de pedido (21/12)",
+        "Formulario de pedido (01/12)",
+    ]

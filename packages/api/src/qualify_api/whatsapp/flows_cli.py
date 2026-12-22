@@ -21,6 +21,7 @@ from uuid import UUID
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 
+from qualify_api.tenancy.models import Tenant
 from qualify_api.whatsapp.campaigns import PostgresCampaignRepository
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
 from qualify_api.whatsapp.flow_builder import load_default_spec
@@ -55,6 +56,11 @@ def numbers_of(tenant_id: UUID) -> list[tuple[UUID, UUID, str]]:
             ).order_by(WhatsAppPhoneNumber.created_at, WhatsAppPhoneNumber.id)
         ).all()
     return [(row.id, row.connection_id, row.display_phone_number or "?") for row in rows]
+
+
+def business_name(tenant_id: UUID) -> str:
+    with tenant_session(tenant_id) as session:
+        return session.scalar(select(Tenant.name).where(Tenant.id == tenant_id)) or "?"
 
 
 async def _clients(*, tenant_id: UUID, connection_id: UUID) -> WhatsAppClient:
@@ -169,6 +175,8 @@ def main(
                 print(f"  {row_id}  {display}", file=sys.stderr)
         return EXIT_USAGE
 
+    # A published Flow cannot be undone: say whose it is before anything else.
+    print(f"business: {business_name(args.tenant)} | number: {chosen[0][2]}", flush=True)
     try:
         if args.deprecate_replaced:
             results = asyncio.run(
@@ -195,7 +203,10 @@ def main(
             )
         )
     except WhatsAppApiError as exc:
-        print(f"Meta refused: {exc} {exc.error_data_details or ''}".rstrip(), file=sys.stderr)
+        print(f"Meta refused: {exc}", file=sys.stderr)
+        for line in (exc.meta_text, exc.error_data_details):
+            if line:
+                print(f"  {line}", file=sys.stderr)
         return EXIT_REFUSED
     except TemplatesNotSynced as exc:
         print(f"templates not synced from Meta: {exc}; nothing deprecated", file=sys.stderr)

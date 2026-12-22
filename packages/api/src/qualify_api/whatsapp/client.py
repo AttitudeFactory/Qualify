@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -249,6 +250,9 @@ class WhatsAppApiError(Exception):
         self.subcode = subcode
         self.error_data_details = error_data_details
         self.is_transport = is_transport
+        #: Meta's own `message` / `error_user_msg`, for the operator's CLI only: never part
+        #: of `str(exc)`, so it reaches no log or screen on its own.
+        self.meta_text: str | None = None
 
     @property
     def is_auth_error(self) -> bool:
@@ -1108,13 +1112,30 @@ def _raise_for_status(response: httpx.Response, what: str) -> None:
     if response.status_code == 200:
         return
     code, subcode, details = _error_fields(response)
-    raise WhatsAppApiError(
+    error = WhatsAppApiError(
         f"{what} failed with HTTP {response.status_code} (code={code}, subcode={subcode})",
         status=response.status_code,
         code=code,
         subcode=subcode,
         error_data_details=details,
     )
+    error.meta_text = _meta_text(response)
+    raise error
+
+
+_TOKEN_LIKE: Final = re.compile(r"EAA[0-9A-Za-z_-]{8,}|(?<=access_token=)[^&\s\"']+")
+
+
+def _meta_text(response: httpx.Response) -> str | None:
+    try:
+        error = dict(response.json()).get("error")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(error, dict):
+        return None
+    keys = ("message", "error_user_title", "error_user_msg")
+    parts = [error[k] for k in keys if isinstance(error.get(k), str) and error[k]]
+    return _TOKEN_LIKE.sub("[redacted]", " | ".join(parts))[:600] or None
 
 
 def _parse_send_response(payload: dict[str, Any]) -> str:
