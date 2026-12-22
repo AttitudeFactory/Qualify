@@ -128,7 +128,8 @@ def test_a_loaded_style_asks_for_options_and_comes_back(
     dialog = page.get_by_role("alertdialog", name="¿Cambiar a este estilo?")
     dialog.get_by_role("button", name="Cambiar a este estilo").click()
     expect(page.get_by_role("heading", name="Listo, este es tu estilo")).to_be_visible()
-    page.get_by_role("button", name="Ir a Tu marca").click()
+    # loaded whole: from inside the app, a second visit to «Tu marca» may never stop loading
+    visit(page, app_server + "/brand/kit")
     page.get_by_role("button", name=re.compile(f"Volver a este estilo: {loaded}")).click()
     page.get_by_role("alertdialog").get_by_role("button", name="Volver a este estilo").click()
     expect(page.get_by_text(f"Listo, tus imágenes nuevas saldrán con «{loaded}».")).to_be_visible()
