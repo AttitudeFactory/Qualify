@@ -1275,3 +1275,21 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
 #: `write_layers`' first request for `_base()` as origin/main sends it (`capa-v5`). It changes only
 #: with a new `LAYER_PROMPT_VERSION`, never because of a brand's style.
 GENERIC_REQUEST = "e62f3d32da82d69101c5a27ba782cc38e9d64f625879c36b1dc0170fe5510562"
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Pan hecho a mano cada mañana.", "Hecho a mano", True),
+        ("Atendemos de 3 a 6.", "Atendemos de 3", False),
+        ("Atendemos a partir de las 5.", "Atendemos", False),
+        ("Servicio a domicilio solo en el centro.", "Servicio a domicilio", False),
+        ("Costuras a mano solo por encargo.", "Costuras a mano", False),
+        ("Clases a principiantes.", "Clases", False),
+        ("Sorpresa comprando dos tortas.", "Sorpresa", False),
+    ],
+)
+def test_an_a_limits_only_when_the_text_leaves_out_what_follows(
+    datum: str, text: str, good: bool
+) -> None:
+    assert style_check.judge(text, [text], _data(d=datum)).accepted is good

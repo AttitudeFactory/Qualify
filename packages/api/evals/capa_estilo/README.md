@@ -101,8 +101,9 @@ Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajust
   únicamente lo que falta. Si la cortó el tope, antes hay que decidir otro (`TOTAL_USD`): el libro también tiene
   que cubrir lo que falta. En dev basta repetir el comando.
 - Lo que respondió Haiku queda en `results.jsonl` (`listado`). Si solo cambia el código, el revisor no se paga
-  otra vez: `--repuntuar` (con `--split test` para test) lo vuelve a juzgar sin llamar a nadie y anota el
-  veredicto. Si cambió el prompt, el modelo o una etiqueta, se niega.
+  otra vez: en dev `--repuntuar` lo vuelve a juzgar sin llamar a nadie y anota el
+  veredicto. **Test no se vuelve a juzgar**: con un veredicto en el libro, o con otro código, se niega, aunque se
+  borre o se copie la carpeta de salida. Si cambió el prompt, el modelo o una etiqueta, se niega.
 - El veredicto de test se anota una vez: cambiar las marcas después no cuenta.
 
 Lo que el código no puede ver: que alguien cambie dos palabras de un texto ya visto, o que borre el libro

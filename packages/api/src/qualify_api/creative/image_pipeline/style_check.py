@@ -40,7 +40,7 @@ import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from itertools import dropwhile, takewhile
+from itertools import takewhile, zip_longest
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import claims_in, normalise, tokens
@@ -162,7 +162,7 @@ _LIMITS = frozenset(
     "no para pedido pedidos por previa previo salvo segun si sin solamente solo sujeto unicamente "
     "valida valido validos lunes martes miercoles jueves viernes sabado sabados domingo domingos "
     "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
-    "diciembre".split()
+    "diciembre comprando".split()
 )
 #: What begins a sentence that limits the one before it («Envío gratis. Solo en la ciudad.»).
 _LIMITS_BEFORE = re.compile(
@@ -379,12 +379,21 @@ def _dropped(said: _Said, claimed: Iterable[str]) -> set[str]:
     for i, part in enumerate(parts):
         if not claimed & {_stem(w) for w in part}:
             continue
-        # «mesa de pino» and «la bebida» limit nothing by themselves
-        near += dropwhile(lambda w: w in ("de", "el", "la") or w not in _LIMITS, part)
+        near += part[_limit_at(part, claimed) :]
         if i and parts[i - 1][0] in _LIMITS:
             near += parts[i - 1]
         near += [w for p in takewhile(lambda p: p[0] in _LIMITS, parts[i + 1 :]) for w in p]
     return {_stem(w) for w in _needed(near).values() if w not in _NO_LIMIT}
+
+
+def _limit_at(part: Sequence[str], claimed: set[str]) -> int:
+    """Where what limits a part begins. «Mesa de pino» and «la bebida» limit nothing by themselves,
+    nor does the «a» of what the text does say: «hecho a mano» of «hecho a mano cada mañana»."""
+    for at, (word, after) in enumerate(zip_longest(part, part[1:], fillvalue="")):
+        said = word in ("de", "el", "la") or (word == "a" and _stem(after) in claimed)
+        if word in _LIMITS and not said:
+            return at
+    return len(part)
 
 
 def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:

@@ -878,6 +878,55 @@ def test_a_code_fix_judges_the_paid_answers_again_for_free(
     assert bench.main(again) == 2 and "more than the code changed" in capsys.readouterr().out
 
 
+def test_a_failed_test_is_never_judged_again(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The answers of the model were right and the code let everything through; then it is fixed."""
+    label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
+    purse, out = _purse(bench, tmp_path), tmp_path / "t"
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    _checker(bench, monkeypatch, lambda text: label[text], [])
+    judge, rehearse, code = style_check.judge, bench.rehearse, bench.code_of
+    monkeypatch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
+    monkeypatch.setattr(bench, "rehearse", lambda *a, **k: rehearse(*a, **k) | {"verdict": "PASA"})
+    go = ["--revisor", "--split", "test", "--i-have-spend-authorization", "--out", str(out)]
+    assert bench.main(go) == 1  # NO PASA
+    shutil.copytree(out, tmp_path / "copia")
+
+    def again(folder: Path) -> None:
+        assert bench.main(["--repuntuar", "--split", "test", "--out", str(folder)]) == 2
+        assert not bench.passed(purse, "revisor", "test")
+
+    ledger_ = purse.path.read_text("utf-8")
+    again(out)  # not even with the same code
+    monkeypatch.setattr(style_check, "judge", judge)
+    monkeypatch.setattr(bench, "code_of", lambda measures: f"new-{measures}")
+    results = (out / "revisor" / "results.jsonl").read_text("utf-8")
+    again(out)
+    assert "already has its verdict" in capsys.readouterr().out
+    shutil.rmtree(out)
+    again(tmp_path / "copia")
+    shutil.copytree(tmp_path / "copia", out)
+    again(out)
+    assert purse.path.read_text("utf-8") == ledger_
+    assert (out / "revisor" / "results.jsonl").read_text("utf-8") == results
+
+    # it died before writing its verdict down: only the code that ran may do it
+    lines = ledger_.splitlines(keepends=True)
+    assert "NO PASA" in lines[-1]
+    purse.path.write_text("".join(lines[:-1]), "utf-8")
+    capsys.readouterr()
+    assert bench.main(["--repuntuar", "--split", "test", "--out", str(out)]) == 2
+    assert "the code changed" in capsys.readouterr().out
+    monkeypatch.setattr(bench, "code_of", code)
+    monkeypatch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
+    assert bench.main(["--repuntuar", "--split", "test", "--out", str(out)]) == 1
+    assert "NO PASA" in purse.path.read_text("utf-8").splitlines()[-1]
+
+
 def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     bench: ModuleType,
     monkeypatch: pytest.MonkeyPatch,

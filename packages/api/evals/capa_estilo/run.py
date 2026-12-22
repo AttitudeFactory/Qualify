@@ -791,6 +791,20 @@ def rescore(out: Path, golden: dict[str, Any], split: str) -> str | None:
     return None
 
 
+def _test_is_judged(purse: Purse, out: Path) -> str | None:
+    """Why a test's answers cannot be judged again: its texts are seen, and code changed after them
+    proves nothing. The verdict is in the ledger, so no folder brings a failed test back. All that
+    is left is writing down the verdict of a run that died before it did, with its own code."""
+    if any((n["mide"], n["split"]) == (CHECKER, "test") for n in purse.notes("veredicto")):
+        return "test already has its verdict: another one needs new texts (README.md)"
+    start = out / "corrida.json"
+    if start.is_file():
+        ran = json.loads(start.read_text("utf-8"))["versions"]
+        if ran["codigo"] != code_of(CHECKER):
+            return "the code changed since this test ran: it needs new texts (README.md)"
+    return None
+
+
 def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str) -> int:
     if out is None:
         print("--out is the folder of a run")
@@ -800,7 +814,8 @@ def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str)
         print(f"{UNDECIDED}: {out} is an incomplete test, finish it with --continuar")
         return 2
     with purse.alone():
-        why = rescore(out, golden, split)
+        why = _test_is_judged(purse, out) if split == "test" else None
+        why = why or rescore(out, golden, split)
         if why:
             print(f"{why}. Nothing changed")
             return 2
@@ -822,7 +837,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--revisor", action="store_true", help="only the checker")
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
     parser.add_argument(
-        "--repuntuar", action="store_true", help="free: judge again what the checker answered"
+        "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
     )
     parser.add_argument(
         "--continuar", action="store_true", help="only what is missing of a test cut short"
