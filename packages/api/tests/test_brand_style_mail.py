@@ -1,0 +1,162 @@
+"""m-25389269: the email of a round of brand styles that is ready. Offline: the real executor
+over the world of `test_brand_style_rounds`, with a fake sender."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from functools import partial
+from uuid import UUID, uuid4
+
+import pytest
+from packages.api.tests import test_brand_style_rounds as offline
+
+from qualify_api.creative import brand_style_mail as sender
+from qualify_api.creative import brand_style_rounds as br
+from qualify_api.mail import FakeMailer, MailError, OutgoingMail
+from qualify_api.mail.brand_style import options_ready_mail
+
+OWNER = (uuid4(), "duena@example.com")
+BASE = "https://app.example.com"
+
+
+class Reads:
+    def __init__(self) -> None:
+        self.picked = False
+        self.people = [OWNER]
+
+    def chosen(self, tenant_id: UUID, brand_id: UUID, version_ids: Sequence[UUID]) -> bool:
+        return self.picked
+
+    def business(self, tenant_id: UUID, brand_id: UUID) -> str:
+        return "Panadería El Trigal"
+
+    def owners(self, tenant_id: UUID) -> list[tuple[UUID, str]]:
+        return self.people
+
+
+class Mail:
+    """An executor that emails through fakes."""
+
+    def __init__(self, world: offline.World) -> None:
+        self.world, self.reads, self.mailer, self.on = world, Reads(), FakeMailer(), True
+        world.executor._notify = partial(
+            sender.send_ready_mail,
+            reads=self.reads,
+            mailer=lambda: self.mailer,
+            verify=lambda _user, email: email,
+            base_url=lambda: BASE,
+            enabled=lambda _t: self.on,
+        )
+
+    @property
+    def sent(self) -> list[OutgoingMail]:
+        return self.mailer.sent
+
+
+@pytest.fixture
+def world() -> offline.World:
+    return offline.World()
+
+
+@pytest.fixture
+def mail(world: offline.World) -> Mail:
+    return Mail(world)
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_a_ready_round_sends_one_email(world: offline.World, mail: Mail, automatic: bool) -> None:
+    if automatic:
+        world.service.request_automatic(
+            offline.TENANT,
+            offline.BRAND,
+            reviewed_photos=[UUID(p.media_id) for p in world.material.photos],
+        )
+    else:
+        world.ask()
+    done = world.work()
+    assert done.status == br.READY
+    (one,) = mail.sent
+    assert one.to == OWNER[1]
+    assert one.idempotency_key == f"brand-style-ready/{done.id}"
+    assert f'href="{BASE}/brand/kit/estilo"' in one.html
+
+
+def test_a_repeated_job_sends_nothing_more(world: offline.World, mail: Mail) -> None:
+    job = world.job(world.ask().id)
+    task = world.executor.submit(job)
+    world.draw(job, task)
+    world.executor.finish(job, task, "succeeded")
+    world.executor.give_up(job)
+    assert len(mail.sent) == 1
+
+
+def test_the_worker_that_loses_the_settle_sends_nothing(
+    world: offline.World, mail: Mail, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = world.repo.settle
+
+    def beaten(*args: object, **kwargs: object) -> bool:
+        real(*args, **kwargs)
+        return False  # the other worker's update is the one that changed the row
+
+    monkeypatch.setattr(world.repo, "settle", beaten)
+    world.ask()
+    assert world.work().status == br.READY
+    assert not mail.sent
+
+
+@pytest.mark.parametrize("why", ["chosen", "switched_off", "no_owner"])
+def test_no_email(world: offline.World, mail: Mail, why: str) -> None:
+    mail.reads.picked = why == "chosen"
+    mail.on = why != "switched_off"
+    if why == "no_owner":
+        mail.reads.people = []
+    world.ask()
+    assert world.work().status == br.READY
+    assert not mail.sent
+
+
+def test_a_failed_round_sends_nothing(world: offline.World, mail: Mail) -> None:
+    world.claude.answer = []
+    world.ask()
+    assert world.work().status == br.FAILED
+    assert not mail.sent
+
+
+def test_a_sender_that_fails_leaves_the_round_ready_and_logs_no_address(
+    world: offline.World,
+    mail: Mail,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def down(one: OutgoingMail) -> None:
+        raise MailError(f"refused {one.to}")
+
+    monkeypatch.setattr(mail.mailer, "send", down)
+    world.ask()
+    with caplog.at_level(logging.INFO):
+        assert world.work().status == br.READY
+    assert "brand_style_mail.not_sent" in caplog.text and "error_type=MailError" in caplog.text
+    assert OWNER[1] not in caplog.text and "El Trigal" not in caplog.text
+
+
+def test_the_texts_for_one_and_for_several() -> None:
+    def build(count: int) -> OutgoingMail:
+        return options_ready_mail(
+            to=OWNER[1], business="El Trigal", count=count, base_url=BASE, idempotency_key="k"
+        )
+
+    one, three = build(1), build(3)
+    assert one.subject == three.subject == "Tus opciones de estilo están listas"
+    assert (
+        "Preparamos una opción para mostrarte cómo se vería tu marca. Si te gusta, elígela: "
+        "tus imágenes nuevas saldrán con ese estilo. Puedes cambiarlo cuando quieras."
+    ) in one.text
+    assert (
+        "Preparamos 3 opciones para mostrarte cómo se vería tu marca. Elige la que más te "
+        "guste: tus imágenes nuevas saldrán con ese estilo. Puedes cambiarlo cuando quieras."
+    ) in three.text
+    for built in (one, three):
+        assert f"Ver mis opciones: {BASE}/brand/kit/estilo" in built.text
+        assert "Ver mis opciones</a>" in built.html and "El Trigal" in built.html

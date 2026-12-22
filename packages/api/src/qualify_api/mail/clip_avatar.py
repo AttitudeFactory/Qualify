@@ -256,9 +256,10 @@ def render_mail(
     url: str,
     base_url: str,
     idempotency_key: str,
+    button: str = BUTTON,
 ) -> OutgoingMail:
     """The layout every Clip failure email shares (m-25142979 reuses it for an AI part):
-    the logo, the heading, the paragraphs, «Revisar mi video» and the footer, HTML and
+    the logo, the heading, the paragraphs, the button and the footer, HTML and
     plain text. Pure."""
     href = escape(url, quote=True)
     logo = escape(base_url.rstrip("/") + "/qualify-icon-email.png", quote=True)
@@ -285,11 +286,11 @@ def render_mail(
         '<td align="center" style="background:#008573;border-radius:12px">'
         f'<a class="mail-cta" href="{href}" style="display:block;padding:14px;'
         "min-height:44px;box-sizing:border-box;color:#fff;text-decoration:none;"
-        f'font-weight:bold">{escape(BUTTON)}</a></td></tr></table>'
+        f'font-weight:bold">{escape(button)}</a></td></tr></table>'
         f'<p style="color:#60646c;font-size:13px">{escape(footer)}</p>'
         "</td></tr></table></td></tr></table></body></html>"
     )
-    text = "\n\n".join([heading, *paragraphs, f"{BUTTON}: {url}", footer])
+    text = "\n\n".join([heading, *paragraphs, f"{button}: {url}", footer])
     return OutgoingMail(
         to=to, subject=subject, html=html, text=text, idempotency_key=idempotency_key
     )
