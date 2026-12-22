@@ -31,7 +31,7 @@ decisión lleva solo lo que él dijo; *(parte de la opción que eligió)* es tex
 | F0 | Firma | **ADR 52 firmado**: la arquitectura de su §2. |
 | F1 | Componente de precio (preg. 8) | El estilo de una marca **puede traer su propio componente de precio** (banderín, etiqueta, sello), como el de Bianki. La regla del 2026-11-14 (línea de texto, nunca pastilla ni botón) **sigue para los 7 diseños genéricos de `layer_still`**. El precio siempre sale del catálogo, nunca lo escribe el modelo; una pieza con precio nunca sale sin él. |
 | F2 | Segunda moneda (preg. 8) | La imagen puede mostrar el precio en una segunda moneda (la «REF 6,50» de Bianki) **solo si el negocio la tiene cargada**, como el dueño la escribió; nunca convertida con una tasa ni escrita por el modelo. El catálogo guarda **un solo precio** por producto [V, 2026-12-01, `catalog/models.py`]: hasta que exista un segundo precio, los flyers de Bianki salen **sin la línea «REF»**. *(nuestro)* La historia m-25195544 y su forma de guardarlo son propuesta nuestra para cumplir F2. |
-| F3 | Datos mínimos (preg. 1) | **Enmendada el 2026-12-22:** el logo sigue siendo obligatorio; las fotos de las redes se usan solo si hay ahí una foto limpia y propia de un producto (*(nuestro)* 1000 px o más); si no, **se le pide una al dueño antes de generar propuestas** y ninguna ronda pagada corre sin ella («Sí, pedírsela»; detalle en ADR 52, «Enmienda a F3»). Texto del 2026-12-01, reemplazado en lo que la contradiga: «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Sin productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar** con fotos de las redes: medición **m-25195545** antes de construir esa parte. Ticket del mismo día **m-25195038** (logo desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se pide subirlo. *(nuestro)* Que corra también para negocios existentes es consecuencia nuestra de F9; Facebook fuera por ahora por nuestra lectura de «Instagram o TikTok». |
+| F3 | Datos mínimos (preg. 1) | **Enmendada el 2026-12-22.** El fundador respondió «Sí, pedírsela» a «Si no hay una foto limpia de un producto, ¿se la pedimos antes de proponer estilos?». *(nuestro)* Cómo lo aplicamos: las fotos de las redes se usan solo si hay ahí una limpia, propia y de 1000 px o más; una que suba el dueño solo tiene que mostrar el producto con claridad; las del catálogo pasan la misma revisión; ninguna ronda pagada corre sin una foto que la pase. Detalle en ADR 52, «Enmienda a F3». Texto del 2026-12-01, reemplazado en lo que la contradiga: «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Sin productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar** con fotos de las redes: medición **m-25195545** antes de construir esa parte. Ticket del mismo día **m-25195038** (logo desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se pide subirlo. *(nuestro)* Que corra también para negocios existentes es consecuencia nuestra de F9; Facebook fuera por ahora por nuestra lectura de «Instagram o TikTok». |
 | F4 | Bloquear o provisional (preg. 2) | **Crear queda bloqueado hasta que el dueño elige su estilo**: antes de su primera imagen, carrusel, historia o plantilla elige en «¿Cómo se vería tu marca?»; **sin estilo provisional**. *(Nuestro, no objetado:)* no aplica a guiones, videos ni a subir a la Galería; tampoco a un negocio sin propuestas todavía (por ejemplo, sin logo), que sigue con los 7 diseños y se le dice qué le falta. Historia nueva **m-25195547**. |
 | F5 | Cuántas y favoritas (preg. 3 y A) | **Cuatro** propuestas por ronda. Con «Ver otras opciones», las favoritas **se quedan a la vista** y llegan cuatro nuevas. *(parte de la opción que eligió)* Las no marcadas salen de la pantalla pero quedan guardadas. |
 | F6 | Rondas y tope (preg. 3 y 9) | Primera ronda **automática y gratis**; **dos rondas más a pedido sin costo** (hasta 12 propuestas, sin creaciones); **después, cada ronda extra consume una creación**. |
@@ -428,12 +428,13 @@ la marca tiene las dos cosas (logo subido o aceptado desde su red, m-25195038) s
 ronda automática y gratis (`request_key = hash(brand_id, 'auto_first')`). Sin logo, en «Tu marca»:
 **«Para mostrarte cómo se vería tu marca, falta: tu logo.»** con **«Subir logo»** (pendiente de UX); el negocio no queda
 bloqueado. Sin productos, las muestras usan la foto de Instagram o TikTok que cumpla F3; **si no hay ninguna, se
-le pide una al dueño y no se encola nada pagado** (texto pendiente de UX); tampoco queda bloqueado. Corre
+le pide una al dueño** y no se encola nada pagado *(nuestro)* (texto pendiente de UX); tampoco queda bloqueado. Corre
 también para negocios existentes *(nuestro, de F9)*. Nunca en el Alta. **Evidencia** `[V]` SISVIS-002: con solo el nombre no sale nada
 publicable; con logo + 1 producto con foto y precio, sí.
 
 **m-25042555 — Propuestas de la IA.** Claude Opus 5.5 (F7; *(nuestro)* esfuerzo `high`; esquema v1) propone N
-versiones `ai_proposal` a partir del logo, sus colores, el rubro y los productos; cada candidata
+versiones `ai_proposal` a partir del logo, sus colores, el rubro y los productos o, sin catálogo, las fotos de sus redes que
+cumplan la regla de F3 ([ADR 52, «Enmienda a F3»](adr-52-estilo-de-marca-versionado.md#enmienda-a-f3-2026-12-22)); cada candidata
 pasa el validador y el control de render antes de guardarse; ronda idempotente en `creative_jobs`
 con guardia dura de US$0,50 por ronda (F7); cuatro propuestas; primera ronda y dos más gratis, después 1 creación por ronda (F5, F6). **Las favoritas sobreviven a una tanda nueva:** pedir
 otra ronda nunca borra ni oculta una propuesta marcada (test). Costo y tiempo por ronda medidos y
@@ -452,11 +453,11 @@ cómo se ve mi marca antes de crear, para que todo salga de la misma familia des
 publicación. Con propuestas listas y sin estilo activo, «Imagen», «Carrusel», «Historia» o una
 plantilla llevan a «¿Cómo se vería tu marca?» con **«Antes de crear, elige cómo se verá tu marca.»**
 y **«Elegir mi estilo»** (pendiente de UX); al elegir vuelve a lo que iba a crear. Guiones, videos y
-subir a la Galería nunca se bloquean; sin propuestas (sin logo) crea con los 7 diseños y ve qué le
+subir a la Galería nunca se bloquean; sin propuestas (sin logo o sin una foto limpia) crea con los 7 diseños y ve qué le
 falta *(límites nuestros, no objetados)*. El bloqueo se aplica también en el servidor.
 
 **m-25042557 — «¿Cómo se vería tu marca?».** Pantalla con título **«¿Cómo se vería tu marca?»**,
-subtítulo **«Preparamos estas opciones con tu logo, tus colores y tus productos. Elige la que más
+subtítulo **«Preparamos estas opciones con tu logo, tus colores y tus fotos. Elige la que más
 se parezca a tu negocio.»** Cada propuesta se ve sobre el contenido real del dueño: su producto
 estrella con su precio, su horario y una historia (si falta un dato, se omite esa muestra, no se
 inventa). Botones **«Elegir esta»**, **«Me gusta esta»** (marca favorita) y **«Ver otras

@@ -99,7 +99,7 @@ Una ola empieza cuando sus dependencias están listas; no hace falta que la ante
 | Ticket | Qué | Agente | Diseño | Espera |
 |---|---|---|---|---|
 | m-25192166 | La capa usa `brand_still` | `creative-engineer` | abierto | m-25192165, m-25042547, m-25042550, m-25042551 (migración); al fusionarse queda apagado; **se enciende después de la ola 6**, con un sí |
-| m-25042552 | Con el logo **y una foto limpia de un producto** se disparan las propuestas; sin foto, se le pide al dueño y no corre ninguna ronda pagada (F3 enmendada el 2026-12-22) | `programador` | decidido; el texto que pide la foto, `ux-designer` | m-25192165, m-25042555, m-25195038 |
+| m-25042552 | Con el logo **y una foto limpia de un producto** se disparan las propuestas; sin foto, se le pide al dueño (F3 enmendada el 2026-12-22) y no corre ninguna ronda pagada *(nuestro)* | `programador` | decidido; el texto que pide la foto, `ux-designer` | m-25192165, m-25042555, m-25195038 |
 | m-25042566 | Ajustes de un toque | `ux-designer`, luego `programador` | abierto (qué cambia cada botón) | m-25042545, m-25042547 |
 | m-25017300 | Datos del negocio en un solo lugar (toca pagos y ubicación en uso) | `backend-engineer`, luego `programador` | abierto | — |
 
@@ -191,7 +191,7 @@ m-25042530 se cierra cuando lo útil esté copiado.
 |---|---|---|
 | Antes de fusionar m-25042551 | Interruptor para lo que el cliente ve o gasta | Sí, `QUALIFY_BRAND_STYLE` apagado |
 | Antes de m-25042547 (c) | Ver el Bianki portado lado a lado | Mirarlo antes de cargarlo |
-| Antes de cada medición | Topes y datos: m-25192168 (US$1), ~~m-25195545 (US$2)~~ (hecha), m-25042550, m-25042555, m-25017287 | Uno a uno |
+| Antes de cada medición | Topes y datos: m-25192168 (US$1), m-25195545 (hecha el 2026-12-22: US$1,50 autorizados, US$0,74 gastados), m-25042550, m-25042555, m-25017287 | Uno a uno |
 | Antes de m-25195544 | ¿Se guarda un segundo precio por producto, como lo escriba el dueño? | Sí, campo opcional, después |
 | Antes de las pantallas | Nombre para el cliente de «estilo» | Lo propone UX y se confirma al ver la pantalla |
 | Antes de m-25042566 | Qué cambian «Más color», «Otra letra» y «Otro fondo» | Decidirlo entonces |

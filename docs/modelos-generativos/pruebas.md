@@ -24,13 +24,14 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="sisvis-003"></a>
 
-## SISVIS-003 — Propuestas de estilo con fotos de las redes, sin catálogo (ADR 52 F3, m-25195545) — 2026-12-22 · PASA 1 DE 3 NEGOCIOS: el estilo sirve, la foto decide; US$0,74
+## SISVIS-003 — Propuestas de estilo con fotos de las redes, sin catálogo (ADR 52 F3, m-25195545) — 2026-12-22 · PASA 1 DE 3 NEGOCIOS: 2 de 12 propuestas publicables según un solo juez; fallan la foto, el logo sin recortar y algunas recetas; US$0,74
 
 - **Pregunta:** ¿un negocio con logo y fotos de sus redes, pero sin catálogo, recibe propuestas lo
   bastante buenas para publicar?
 - **Respuesta corta:** no como regla general. Las 12 propuestas pasaron el validador y el control de
   render, pero solo 2 de 12 se pueden publicar tal cual. Las dos son del único negocio con fotos de
-  producto propias, limpias y nítidas.
+  producto propias, limpias y nítidas. La foto pesa, pero no es lo único: también fallaron el logo
+  sin recortar y algunas recetas. Con tres negocios y un juez, es un indicio, no una regla probada.
 - **Reglas** (qué foto se elige, qué se descarta, qué es «publicable»):
   [`README.md`](../../packages/api/evals/estilo_fotos_redes/README.md), fijadas en un commit antes de
   la primera llamada pagada, pero después de haber mirado las fotos.
@@ -80,6 +81,9 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   dice «100% naturales», y sus videos nombran jugos con zanahoria y remolacha. El validador no lo
   detectó: busca cifras, y esto va en palabras.
 
+Las recetas que tapan el logo o el producto (los dos puntos de arriba sobre el titular y el velo) se
+corrigen en **m-25382003**.
+
 **Ni el validador ni el control de render ven estos defectos.** Los dos dieron 12 de 12.
 
 **Control gratis, hecho después de ver los resultados y contado aparte:** las mismas propuestas con la
@@ -115,7 +119,7 @@ que es un indicio, no una medida.
 6. En el prompt: prohibir que afirme de qué está hecho el producto y que copie texto que aparezca en
    las fotos.
 7. Fuera del prompt: corregir `title_top`, `side` con `rounded` y el velo de `full_photo` en la
-   biblioteca v2; que el render avise si un texto tapa el logo o la foto; que el validador rechace
+   biblioteca v2 (m-25382003); que el render avise si un texto tapa el logo o la foto; que el validador rechace
    «por ciento» y las afirmaciones de composición.
 
 - **Límites:** un solo juez, que además escribió las reglas y el prompt; una ronda por negocio; tres
@@ -127,7 +131,7 @@ que es un indicio, no una medida.
   del equipo.
 - **Qué cambia en el ADR 52:** se cumple en 2 de 3 negocios su condición para reabrirse («las
   propuestas con fotos de las redes no salen publicables»). F3 quedó enmendada el 2026-12-22 con la
-  condición del punto 1.
+  decisión del fundador; el detalle del punto 1 (foto propia, 1000 px) es nuestro.
 - **Métricas anónimas:** [`metrics.json`](../../packages/api/evals/estilo_fotos_redes/metrics.json).
   Las imágenes y las hojas de contacto están solo en disco local.
 
