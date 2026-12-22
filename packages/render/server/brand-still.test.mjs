@@ -229,7 +229,7 @@ const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, inPol
 
 test('report: the measured layout is handed over as is; a style without the rules has none', () => {
   const about = {piece: 'story', engineRevision: 3, fontSource: 'bundled', format: '9:16'};
-  const layout = {logo: [60, 280, 150, 150], product: null, photo: null, smallest_text_px: 36, texts: []};
+  const layout = {logo: [60, 280, 150, 150], product: null, photo: null, smallest_text_px: 36, texts: [], overlaps: [], ornaments: []};
   assert.deepEqual(reportFromEvents([{kind: 'layout', layout}], about).layout, layout);
   assert.equal(reportFromEvents([], about).layout, null);
 });

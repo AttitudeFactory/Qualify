@@ -71,6 +71,8 @@ export type Block = {
     | 'glow'
     | 'sun';
   box: [number, number, number, number];
+  wide_logo_box?: [number, number, number, number] | null;
+  tall_logo_box?: [number, number, number, number] | null;
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'center' | 'bottom';
   rotate_deg?: number;

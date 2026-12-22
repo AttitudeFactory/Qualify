@@ -58,6 +58,21 @@ class TextLayout(_Report):
     outline: OutlineLayout | None = None
 
 
+class OverlapLayout(_Report):
+    """Two texts whose ink meets: accents, tails and the shape behind each of them included."""
+
+    text: str
+    over: str
+    px: float = Field(gt=0, description="How deep.")
+
+
+class OrnamentLayout(_Report):
+    """An ornament still drawn: one that touches a text or the logo is left out."""
+
+    box: Box
+    touches: list[str]
+
+
 class PhotoLayout(_Report):
     box: Box
     clear: float = Field(ge=0, le=1, description="Of the photo, with no text and a thin veil.")
@@ -69,6 +84,8 @@ class PieceLayout(_Report):
     photo: PhotoLayout | None = Field(description="Only a photo that carries texts on purpose.")
     smallest_text_px: float | None
     texts: list[TextLayout]
+    overlaps: list[OverlapLayout]
+    ornaments: list[OrnamentLayout]
 
 
 class PieceReport(_Report):
@@ -120,6 +137,11 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
                 )
         if story and not _inside(text.box, top, bottom):
             yield f"the {text.item} leaves the safe zone of a story"
+    for pair in layout.overlaps:
+        yield f"the {pair.text} and the {pair.over} meet by {pair.px:g} px"
+    for ornament in layout.ornaments:
+        if ornament.touches:
+            yield f"an ornament touches the {', '.join(ornament.touches)}"
     if layout.photo is not None and layout.photo.clear < limits.clear_photo:
         yield f"only {layout.photo.clear:.0%} of the photo is in sight < {limits.clear_photo:.0%}"
 

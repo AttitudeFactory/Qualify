@@ -5,6 +5,7 @@
 //
 // Shapes are asked of the browser (`elementsFromPoint` on a grid), so a disc, an arch, a blob, a
 // tilted card or a clipped banner counts as drawn, not as its declared box.
+import {groundOf, inkedTexts, overlapOf, type Inked} from './ink';
 import {drawnText} from './media';
 import {backingFor, inPolygon, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
 
@@ -26,16 +27,24 @@ export type TextMeasure = {
    * the canvas and, over a `text_over` photo, with whatever it holds. Null when there is none. */
   outline: {px: number; contrast: number} | null;
 };
+/** An ornament still drawn, and what its box touches. */
+export type OrnamentMeasure = {box: Box; touches: string[]};
+/** Two texts whose ink meets, and how deep, px; a band behind its own letters is one text. */
+export type Overlap = {text: string; over: string; px: number};
 export type LayoutReport = {
   logo: Box | null;
   product: Box | null;
   photo: {box: Box; clear: number} | null;
   smallest_text_px: number | null;
   texts: TextMeasure[];
+  overlaps: Overlap[];
+  ornaments: OrnamentMeasure[];
 };
 
 /** Grid of the measurement, px. */
 const STEP = 6;
+/** What the halo of an ornament takes around it, px. */
+const HALO = 14;
 /** A veil this thin still lets the photo be seen. */
 export const CLEAR_VEIL = 0.35;
 
@@ -99,7 +108,6 @@ const rgbOf = (css: string): {rgb: Rgb; alpha: number} | null => {
   const m = css.match(/[\d.]+/g)?.map(Number);
   return m && m.length >= 3 ? {rgb: [m[0]!, m[1]!, m[2]!], alpha: m[3] ?? 1} : null;
 };
-const painted = (el: Element): boolean => (rgbOf(getComputedStyle(el).backgroundColor)?.alpha ?? 0) > 0.05;
 
 type Run = {area: Area; parent: Element; px: number; ink: Rgb; outlined: boolean};
 type Part = {item: string; grounds: Element[]; runs: Run[]; outlines: Run[]; px: number; area: Area};
@@ -115,8 +123,7 @@ const runsOf = (part: Element): Array<Run & {ground: Element | undefined}> => {
     const m = pen.measureText(text);
     const range = document.createRange();
     range.selectNodeContents(node);
-    let ground: Element | undefined;
-    for (let el: Element | null = parent; el && !ground; el = el === part ? null : el.parentElement) if (painted(el)) ground = el;
+    const ground: Element | undefined = groundOf(parent, part);
     const fill = rgbOf(css.color);
     const outlined = !fill || fill.alpha === 0;
     const ink = outlined ? (rgbOf(css.webkitTextStrokeColor)?.rgb ?? [0, 0, 0]) : fill.rgb;
@@ -156,10 +163,40 @@ const filled = async (el: HTMLElement): Promise<(x: number, y: number) => boolea
   };
 };
 
+/**
+ * An ornament that touches a text or the logo is not drawn: the texts settle at a different place
+ * with each content, so only the page knows. Its size and place are the recipe's.
+ */
+export const hideCrowdedOrnaments = (stage: HTMLElement): OrnamentMeasure[] => {
+  const taken = [...stage.querySelectorAll<HTMLElement>('[data-part="text"], [data-part="logo"]')].flatMap((el) => {
+    if (el.dataset.part === 'logo') return [{name: 'logo', area: el.getBoundingClientRect() as Area}];
+    return runsOf(el).flatMap((r) => [r.area, ...(r.ground ? [r.ground.getBoundingClientRect()] : [])]).map((area) => ({name: el.dataset.item ?? 'text', area}));
+  });
+  return [...stage.querySelectorAll<HTMLElement>('[data-part="ornament"]')].flatMap((el) => {
+    const r = el.getBoundingClientRect();
+    const halo = {left: r.left - HALO, top: r.top - HALO, right: r.right + HALO, bottom: r.bottom + HALO};
+    const touches = [...new Set(taken.filter((t) => touch(halo, t.area)).map((t) => t.name))];
+    if (touches.length) el.style.display = 'none';
+    return touches.length ? [] : [{box: boxOf(r), touches}];
+  });
+};
+
+/** Less than this is the edge of a letter, not a crossing, px. */
+const TOUCH = 1;
+/** Every pair of texts whose ink meets. */
+export const overlapsOf = (texts: Inked[]): Overlap[] =>
+  texts.flatMap((a, i) =>
+    texts.slice(i + 1).flatMap((b) => {
+      const px = Math.max(0, ...a.shapes.flatMap((p) => b.shapes.map((q) => overlapOf(p, q))));
+      return px > TOUCH ? [{text: a.name, over: b.name, px: round(px, 1)}] : [];
+    }),
+  );
+
 /** `veils[i]` = the veil of the recipe's block `i`, for the photos marked `data-over`;
  * `tones` = what the canvas can have behind a text. */
 export const measureLayout = async (stage: HTMLElement, veils: Record<string, VeilRow[]>, tones: Rgb[]): Promise<LayoutReport> => {
   await Promise.all([...stage.querySelectorAll('img')].map((img) => img.decode()));
+  const ornaments = hideCrowdedOrnaments(stage);
   const all = (part: string) => [...stage.querySelectorAll<HTMLElement>(`[data-part="${part}"]`)];
   const frame = stage.getBoundingClientRect();
   const parts: Part[] = all('text').flatMap((el) => {
@@ -246,5 +283,7 @@ export const measureLayout = async (stage: HTMLElement, veils: Record<string, Ve
     photo,
     smallest_text_px: texts.length ? Math.min(...texts.map((t) => t.px)) : null,
     texts,
+    overlaps: overlapsOf(inkedTexts(stage)),
+    ornaments,
   };
 };

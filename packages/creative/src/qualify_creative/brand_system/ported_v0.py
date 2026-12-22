@@ -265,6 +265,14 @@ class Block(_Strict):
     box: tuple[float, float, float, float] = Field(
         description="x, y, w, h in canvas fractions; may bleed outside [0,1]."
     )
+    wide_logo_box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="The box when the logo is much wider than tall: the logo's own, or that of a "
+        "block that makes room for it.",
+    )
+    tall_logo_box: tuple[float, float, float, float] | None = Field(
+        default=None, description="The same when the logo is much taller than wide."
+    )
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["top", "center", "bottom"] = "top"
     rotate_deg: float = Field(default=0.0, ge=-30, le=30)

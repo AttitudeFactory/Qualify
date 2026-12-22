@@ -276,6 +276,8 @@ def test_the_measured_layout_reaches_the_gate() -> None:
         "photo": None,
         "smallest_text_px": 36,
         "texts": [{**text, "on_logo": 0.26, "on_product": 0, "crossed": 0}],
+        "overlaps": [],
+        "ornaments": [],
     }
     service = FakeService(report={**REPORT, "layout": layout})
     still = compose_brand_still(_client(service), _request(), read_asset=_read)

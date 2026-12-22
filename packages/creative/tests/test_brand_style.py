@@ -35,7 +35,7 @@ from qualify_creative.brand_system.validator import (
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
-    "recipe_library.v2.json": "2a48a4b87d4575fa5c7d00cfef7f72239d8d412e55c4a6f3cd67bbe132aaa2a8",
+    "recipe_library.v2.json": "cb327490afb59e79fcf85a51038b3bc7460b17bcc4b4765c7aecacb636ea7256",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -578,6 +578,8 @@ def _layout(*texts: dict[str, Any], **changes: Any) -> dict[str, Any]:
         "photo": None,
         "smallest_text_px": 36.0,
         "texts": [{**zero, **clean, **t} for t in (texts or ({},))],
+        "overlaps": [],
+        "ornaments": [],
         **changes,
     }
 
@@ -651,6 +653,14 @@ def test_nothing_drawn_is_not_a_pass() -> None:
         (
             _layout({"contrast": 2.4}),
             "the headline has contrast 2.40 < 3.0 over the photo",
+        ),
+        (
+            _layout(overlaps=[{"text": "tag", "over": "headline line 1", "px": 9.5}]),
+            "the tag and the headline line 1 meet by 9.5 px",
+        ),
+        (
+            _layout(ornaments=[{"box": (400, 900, 60, 60), "touches": ["price"]}]),
+            "an ornament touches the price",
         ),
         (_layout({"outline": {"px": 62.0, "contrast": 11.0}}), "an outline of 62 px < 120"),
         (

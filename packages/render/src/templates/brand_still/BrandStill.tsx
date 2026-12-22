@@ -18,9 +18,10 @@
 // never cut; the render gate in Python discards such a piece.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
-import {caseOf, fitSize, loadFace, measure, outsideFace, type LoadedFace} from './fit';
+import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, seamsIn, type LoadedFace} from './fit';
 import {logoBacking, measureLayout, type LayoutReport} from './layout';
 import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
+import {dropNeeded, inkedTexts, type Polygon} from './ink';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
 import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, veilAt, type Rgb, type VeilRow} from './tone';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
@@ -39,7 +40,7 @@ export const FORMATS = {'4:5': {width: 1080, height: 1350}, '1:1': {width: 1080,
 
 // ------------------------------------------------------------------ helpers
 type Faces = {display: LoadedFace; body: LoadedFace; label: LoadedFace};
-type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]};
+type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null};
 
 /** Media is `asset://<id>`, which the server resolved to its own URL before Chromium opened. */
 export const asset = (src: string): string => {
@@ -391,22 +392,32 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   const first = color(ctx, h.first_color, 'ink');
   const second = color(ctx, h.second_color, 'accent');
   const shadow = h.shadow === false || (ctx.sys.shapes?.shadow ?? 'hard') === 'none' ? 'none' : `0 7px 0 ${ctx.sys.colors.shadow}, 0 14px 30px ${alpha(deep(ctx), 0.5)}`;
-  // an outline is only read when large and in full contrast; otherwise its colour fills the letters
+  // an outline is only read when large, in full contrast and in a face with no seams inside its
+  // letters; otherwise its colour fills them
   const rules = ctx.sys.legibility;
-  const outlined = s * scale >= (rules?.outline_min_px ?? 0) && (!rules?.outline_min_contrast || leastContrast(parseHex(second), ctx.tones) >= rules.outline_min_contrast);
+  const outlined = (!minText(ctx) || !seamsIn(f, lines[1] ?? '')) && s * scale >= (rules?.outline_min_px ?? 0) && (!rules?.outline_min_contrast || leastContrast(parseHex(second), ctx.tones) >= rules.outline_min_contrast);
   const variant = h.variant === 'outline_second' && !outlined ? 'two_tone_stacked' : (h.variant ?? 'two_tone_stacked');
+  const lineHeight = f.line_height ?? 0.98;
+  /** The band holds its own letters whole, accents and tails; the stack leaves it room (LINE_AIR). */
+  const bandPadding = (i: number): string => {
+    if (!minText(ctx)) return '0 .12em';
+    const own = inkOf(f, lines[i] ?? '', s);
+    const baseline = (lineHeight * s - own.ascent - own.descent) / 2 + own.ascent;
+    const [top, bottom] = [own.up - baseline, own.down + baseline - lineHeight * s].map((over) => Math.ceil(Math.max(0, over + s * 0.06)));
+    return `${top}px .12em ${bottom}px`;
+  };
   const lineStyle = (i: number): React.CSSProperties => {
     if (i === 0) return {color: first};
     if (variant === 'single_color') return {color: first};
     if (variant === 'outline_second') return {color: 'transparent', WebkitTextStroke: `${Math.max(2, s * 0.035)}px ${second}`, textShadow: 'none'};
     if (variant === 'highlight_second')
-      return {color: color(ctx, ctx.comp.tag?.ink, 'on_accent'), background: second, display: 'inline-block', padding: '0 .12em', textShadow: 'none', transform: `rotate(${tiltOf(ctx, measure(f, lines[i] ?? '', s), s * 0.1, 0.5)}deg)`};
+      return {padding: bandPadding(i),color: color(ctx, ctx.comp.tag?.ink, 'on_accent'), background: second, display: 'inline-block', textShadow: 'none', transform: `rotate(${tiltOf(ctx, measure(f, lines[i] ?? '', s), s * 0.1, 0.5)}deg)`};
     return {color: second};
   };
   return (
-    <div style={{...fontOf(f, s), lineHeight: f.line_height ?? 0.98, textShadow: shadow, whiteSpace: 'nowrap'}}>
+    <div style={{...fontOf(f, s), lineHeight, textShadow: shadow, whiteSpace: 'nowrap'}}>
       {lines.map((l, i) => (
-        <div key={i}>
+        <div key={i} data-line={i}>
           <span style={lineStyle(i)}>{caseOf(f, l)}</span>
         </div>
       ))}
@@ -518,6 +529,8 @@ const largest = (from: number, to: number, maxW: number, width: (s: number) => n
 
 /** A price circle's widest diameter, in sizes of its price. */
 const WIDEST_CIRCLE = 3.2;
+/** A circle keeps its price only while the amount has at least this share of its size. */
+const CIRCLE_SHARE = 0.75;
 /** Below this share of its size a price gives its code a line of its own. */
 const CODE_BELOW = 0.6;
 
@@ -547,10 +560,17 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     const face = {...ctx.faces.display, letter_spacing_em: -0.04};
     return largest(size, stackText(ctx), across * 0.9, (a) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0));
   };
-  // an amount too long for the circle takes the plain banner, never a smaller size
-  if (least && variant === 'circle' && amountIn(Math.min(room, size * WIDEST_CIRCLE)) === null) variant = 'badge';
+  // an amount the circle would draw small takes the plain banner, which has the whole width
+  if (least && variant === 'circle' && (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < size * CIRCLE_SHARE) variant = 'badge';
   const sh: FlagShape = shape ?? (variant === 'flag' ? 'pennant' : 'rect');
-  const at = (s: number) => bannerWidth(ctx, sh, pieces, s, 0.45) + refW;
+  /** A plain price has no banner around it: all the width is for its characters. */
+  const plainWidth = (s: number): number => {
+    const face = {...ctx.faces.display, letter_spacing_em: -0.03};
+    const code = {...ctx.faces.display, letter_spacing_em: 0.08};
+    const small = (t: string, em: number) => measure(face, t, s * partEm(ctx, em, s));
+    return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * partEm(ctx, 0.26, s)) + 0.3 * s * partEm(ctx, 0.26, s)), 4);
+  };
+  const at = (s: number) => (least && variant === 'plain' ? plainWidth(s) : bannerWidth(ctx, sh, pieces, s, 0.45)) + refW;
   let s = size;
   let footer: string | undefined;
   if (least) {
@@ -592,7 +612,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     // the second price sits beside the circle, so the circle gets what it leaves
     let d = Math.min(room, s * (least ? 2.4 : 3.2));
     // a wide face needs a bigger circle before its amount is big enough
-    while (least && d < Math.min(room, s * WIDEST_CIRCLE) && amountIn(d) === null) d = Math.min(room, s * WIDEST_CIRCLE, d + 6);
+    while (least && d < Math.min(room, s * WIDEST_CIRCLE) && (amountIn(d) ?? 0) < size * CIRCLE_SHARE) d = Math.min(room, s * WIDEST_CIRCLE, d + 6);
     const amountSize = amountIn(d);
     if (amountSize === null) {
       ctx.emit({kind: 'price', drawn: false, amount: price.amount, width: Math.round(d * 0.78)});
@@ -654,13 +674,38 @@ const Chips: React.FC<{ctx: Ctx; items: string[]; size: number}> = ({ctx, items,
 const DEFAULT_SIZE: Record<StackItem['type'], number> = {tag: 30, headline: 112, body: 38, price: 96, flag: 84, note: 30, chips: 46};
 const DEFAULT_GAP: Record<StackItem['type'], number> = {tag: 0, headline: 24, body: 20, price: 40, flag: 40, note: 30, chips: 30};
 
+/** Least air between the ink of two texts, px: a hard shadow under the first still clears it. */
+const LINE_AIR = 12;
+/**
+ * One spacing rule for every line of a stack: an accent, a tilde or a tail never meets the text
+ * above or below, whatever the font. Only what would meet is moved down, by what it needs.
+ */
+const spaceLines = (stack: HTMLElement): void => {
+  const texts = inkedTexts(stack);
+  let moved = 0;
+  texts.forEach((text, i) => {
+    const here = text.shapes.map((p): Polygon => p.map(([x, y]) => [x, y + moved]));
+    // the first line of a title moves with its item: two margins would not add up
+    const mover = i > 0 && text.el.dataset.line === '0' ? text.el.closest<HTMLElement>('[data-part="text"]')! : text.el;
+    const needed = i === 0 ? 0 : Math.ceil(dropNeeded(texts.slice(0, i).flatMap((t) => t.shapes), here, LINE_AIR));
+    if (needed > 0) mover.style.marginTop = `${(parseFloat(mover.style.marginTop) || 0) + needed}px`;
+    moved += needed;
+    text.shapes = needed ? here.map((p) => p.map(([x, y]) => [x, y + needed])) : here;
+  });
+};
+
 const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const ref = useRef<HTMLDivElement>(null);
+  const spaced = useRef(false);
   const [scale, setScale] = useState(1);
   const [handle] = useState(() => delayRender('brand_still text stack fit'));
   const align = block.align ?? 'left';
   useLayoutEffect(() => {
     const el = ref.current;
+    if (el && scale === 1 && !spaced.current && minText(ctx)) {
+      spaced.current = true;
+      spaceLines(el);
+    }
     if (el && scale === 1 && el.scrollHeight > boxPx.h + 1) {
       ctx.emit({kind: 'scale', value: boxPx.h / el.scrollHeight});
       setScale(boxPx.h / el.scrollHeight);
@@ -911,7 +956,7 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
           }).join(',')})`
         : undefined;
   const inner = (
-    <div style={{width: wide, ...(wide > d ? {height: d} : {aspectRatio: '1'}), display: 'grid', placeContent: 'center', textAlign: 'center', borderRadius: '50%', background: fill, color: ink, fontFamily: f.css, fontWeight: f.weight, lineHeight: 0.9, clipPath: clip, boxShadow: clip ? undefined : `0 0 0 ${d * 0.052}px ${ring}, ${d * 0.043}px ${d * 0.061}px 0 ${d * 0.052}px ${ctx.sys.colors.shadow}`}}>
+    <div data-ring={clip ? d * 0.045 : d * 0.052} style={{width: wide, ...(wide > d ? {height: d} : {aspectRatio: '1'}), display: 'grid', placeContent: 'center', textAlign: 'center', borderRadius: '50%', background: fill, color: ink, fontFamily: f.css, fontWeight: f.weight, lineHeight: 0.9, clipPath: clip, boxShadow: clip ? undefined : `0 0 0 ${d * 0.052}px ${ring}, ${d * 0.043}px ${d * 0.061}px 0 ${d * 0.052}px ${ctx.sys.colors.shadow}`}}>
       <b style={{display: 'block', fontWeight: 900, letterSpacing: '-.06em', fontSize: bigSize, textTransform: f.uppercase ? 'uppercase' : 'none'}}>{big}</b>
       <span style={{fontSize: smallSize}}>{small}</span>
     </div>
@@ -989,11 +1034,19 @@ const InfoList: React.FC<{ctx: Ctx; block: Block}> = ({ctx, block}) => {
   );
 };
 
+/** From these on a logo takes the box its recipe keeps for its shape. */
+const WIDE_LOGO = 2.5;
+const TALL_LOGO = 0.45;
+const logoShape = (aspect: number | undefined): Ctx['logoShape'] => (!aspect ? null : aspect >= WIDE_LOGO ? 'wide' : aspect <= TALL_LOGO ? 'tall' : null);
+const boxFor = (ctx: Ctx, block: Block): Block['box'] => (ctx.logoShape && block[`${ctx.logoShape}_logo_box`]) || block.box;
+
 const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, block, index}) => {
-  const [x, y, w, h] = block.box;
+  const [x, y, w, h] = boxFor(ctx, block);
   const boxPx = {w: w * W, h: h * ctx.H};
   const style: React.CSSProperties = {position: 'absolute', left: x * W, top: y * ctx.H, width: boxPx.w, height: boxPx.h, zIndex: block.z ?? index};
-  const rot = block.rotate_deg && block.type !== 'stamp' ? {transform: `rotate(${block.rotate_deg}deg)`} : {};
+  // a wide logo is a line of text: turned, it would need a much taller box
+  const straight = block.type === 'stamp' || (block.type === 'logo' && ctx.logoShape === 'wide');
+  const rot = block.rotate_deg && !straight ? {transform: `rotate(${block.rotate_deg}deg)`} : {};
   switch (block.type) {
     case 'photo': {
       const src = str(get(ctx.content, block.slot ?? 'photo'));
@@ -1033,13 +1086,17 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       const aspect = ctx.sys.legibility?.contain_logo ? ctx.aspects[asset(src)] : undefined;
       if (aspect) {
         // whole inside its box whatever its shape: a tall logo never grows over what is below
-        const room = badge ? {w: Math.min(boxPx.w, boxPx.h) * 0.72, h: Math.min(boxPx.w, boxPx.h) * 0.72} : boxPx;
+        // on its badge it leaves a margin: a circle, or a plate for a logo far from square
+        const plate = badge && ctx.logoShape !== null;
+        const short = Math.min(boxPx.w, boxPx.h);
+        const margin = plate ? short * 0.16 : 0;
+        const room = plate ? {w: boxPx.w - 2 * margin, h: boxPx.h - 2 * margin} : badge ? {w: short * 0.72, h: short * 0.72} : boxPx;
         const width = Math.min(room.w, room.h * aspect);
         const side = x + w / 2 < 0.4 ? 'start' : x + w / 2 > 0.6 ? 'end' : 'center';
         const contained = <Img data-part={badge ? undefined : 'logo'} src={asset(src)} style={{width, height: width / aspect, display: 'block', filter: badge ? undefined : `drop-shadow(0 6px 10px ${alpha(deep(ctx), 0.5)})`}} />;
         return (
           <div style={{...style, ...rot, display: 'grid', alignItems: 'center', justifyItems: side}}>
-            {badge ? <div data-part="logo" style={{background: color(ctx, lg.badge, 'surface'), borderRadius: '50%', width: Math.min(boxPx.w, boxPx.h), aspectRatio: '1', boxShadow: hardShadow(ctx, 0, 10), display: 'grid', placeItems: 'center'}}>{contained}</div> : contained}
+            {badge ? <div data-part="logo" style={{background: color(ctx, lg.badge, 'surface'), ...(plate ? {borderRadius: margin * 2, padding: margin} : {borderRadius: '50%', width: short, aspectRatio: '1'}), boxShadow: hardShadow(ctx, 0, 10), display: 'grid', placeItems: 'center'}}>{contained}</div> : contained}
           </div>
         );
       }
@@ -1078,10 +1135,10 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       const glow = block.colors?.[1] ? color(ctx, block.colors[1]) : alpha(color(ctx, 'accent'), 0.5);
       const place: React.CSSProperties = {position: 'absolute', left: x * W, top: y * ctx.H, zIndex: block.z ?? index, fontSize: h * ctx.H, lineHeight: 1, color: fill};
       const ornament = Object.hasOwn(ORNAMENTS, glyph) ? ORNAMENTS[glyph] : undefined;
-      if (!ornament) return <span style={{...place, textShadow: `0 0 14px #fff, 0 0 36px ${glow}`}}>{glyph}</span>;
+      if (!ornament) return <span data-part="ornament" style={{...place, textShadow: `0 0 14px #fff, 0 0 36px ${glow}`}}>{glyph}</span>;
       // one copy per halo, widest first: chained drop-shadows would blur each other
       return (
-        <div style={{...place, width: `${ornament.advance}em`, height: '1em'}}>
+        <div data-part="ornament" style={{...place, width: `${ornament.advance}em`, height: '1em'}}>
           {[`drop-shadow(0 0 36px ${glow})`, 'drop-shadow(0 0 14px #fff)'].map((halo) => (
             <svg key={halo} viewBox={`0 -0.833 ${ornament.advance} 1`} style={{position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', filter: halo}}>
               <path d={ornament.path} fill="currentColor" />
@@ -1239,7 +1296,9 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     return () => clearTimeout(timer);
   }, [faces, imagesReady, handle, imagesHandle, system, recipe]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
-  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe)};
+  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null};
+  const logo = str(get(content, 'brand.logo'));
+  if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(aspects[asset(logo)]);
   const bg = rec.background ?? system.background;
   return (
     <AbsoluteFill ref={stage} style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>

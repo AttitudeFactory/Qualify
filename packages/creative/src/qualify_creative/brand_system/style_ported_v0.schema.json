@@ -171,6 +171,64 @@
           "title": "Box",
           "type": "array"
         },
+        "wide_logo_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box when the logo is much wider than tall: the logo's own, or that of a block that makes room for it.",
+          "title": "Wide Logo Box"
+        },
+        "tall_logo_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The same when the logo is much taller than wide.",
+          "title": "Tall Logo Box"
+        },
         "align": {
           "default": "left",
           "enum": [
