@@ -3,7 +3,7 @@ text of the screen and its address. Pure: no database, no Reflex."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Final
 from uuid import UUID
@@ -92,6 +92,9 @@ HELP: Final = "Pedir ayuda"
 #: What the help drawer opens with, in the owner's words.
 HELP_NONE_LEFT: Final = "Ya vi todas las opciones de estilo para mi marca y ninguna me convence."
 HELP_PAUSED: Final = "No pude ver más opciones de estilo para mi marca."
+#: The same with no options at all: «más» would confuse.
+NONE_HELP_TEXT: Final = "Escríbenos y lo revisamos contigo."
+HELP_NONE_READY: Final = "No pude ver opciones de estilo para mi marca."
 
 FAILED_TITLE: Final = "No pudimos preparar tus opciones"
 FAILED_TEXT: Final = "No gastaste nada."
@@ -107,7 +110,7 @@ UPLOAD_LOGO: Final = "Subir logo"
 PHOTO_TITLE: Final = "Solo falta la foto de un producto"
 PHOTO_TEXT: Final = (
     "Sube a tu Galería la foto de un producto y revisa cómo queda sin fondo. "
-    "Después vuelve aquí para ver cómo se vería tu marca."
+    "Después vuelve a Tu marca para ver tus opciones."
 )
 GO_TO_GALLERY: Final = "Ir a Galería"
 START_TITLE: Final = "Ya tenemos lo que hace falta"
@@ -154,7 +157,7 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
     NO_LOGO: ("Para mostrarte cómo se vería tu marca, falta tu logo.", UPLOAD_LOGO, False),
     NO_PHOTO: (
         "Solo falta una foto de un producto para mostrarte cómo se vería tu marca.",
-        "Elegir foto",
+        "Ver qué falta",
         False,
     ),
     START: ("Mira cómo se vería tu marca antes de crear.", "Ver", True),
@@ -168,6 +171,14 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
         (FAILED, FAILED_LOGO, FAILED_PHOTO, PAUSED),
         (f"{FAILED_TITLE}.", "Ver qué pasó", False),
     ),
+}
+
+
+#: The drawings of an option: its field here -> the piece of the round's samples.
+SAMPLES: Final[Mapping[str, str]] = {
+    "hero": "product_hero",
+    "alt": "product_alt",
+    "story": "story",
 }
 
 
@@ -208,11 +219,23 @@ class Screen:
     photo_note: str = ""
     footer: str = ""
     left_note: str = ""
+    #: `newest_round` when this was read
+    seen: str = ""
+
+
+def newest_round(options: StyleOptions) -> str:
+    """The brand's newest round that says something to the owner, or "" before the first."""
+    for one in (options.preparing, options.failed):
+        if one is not None:
+            return str(one.id)
+    return str(options.proposals[0].round_id) if options.proposals else ""
 
 
 def count_note(shown: int) -> str:
     if not 0 < shown < REQUESTED_N:
         return ""
+    if REQUESTED_N - shown == 1:
+        return f"Esta vez te mostramos {shown}: la otra no quedó bien."
     many = "una" if shown == 1 else str(shown)
     return f"Esta vez te mostramos {many}: las demás no quedaron bien."
 
@@ -246,9 +269,7 @@ def _row(
         name=one.name,
         favorite=one.favorite,
         in_use=str(one.version_id) == active_id,
-        hero=drawn("product_hero"),
-        alt=drawn("product_alt"),
-        story=drawn("story"),
+        **{name: drawn(piece) for name, piece in SAMPLES.items()},
         open_label=f"Ver en grande: {one.name}, opción {number} de {total}",
         like_label=f"{LIKE}: {one.name}",
         picture_label=f"Ejemplo de publicación con el estilo {one.name}",
@@ -266,6 +287,7 @@ def screen(
     """What the page shows of a brand without a style of its own. `missing` counts only while
     there is nothing else to show; `link` gives a drawing its address."""
     since = options.preparing.created_at.timestamp() if options.preparing else 0.0
+    seen = newest_round(options)
     failure = _failure(options.failed.problem) if options.failed else ""
     stopped = options.paused or failure == PAUSED
     photo_note = (options.failed.problem_text or "") if failure == FAILED_PHOTO else ""
@@ -281,7 +303,9 @@ def screen(
             or (NO_LOGO if MISSING_LOGO in missing else "")
             or (NO_PHOTO if MISSING_PHOTO in missing else START)
         )
-        return Screen(kind, active_id=active_id, preparing_since=since, photo_note=photo_note)
+        return Screen(
+            kind, active_id=active_id, preparing_since=since, photo_note=photo_note, seen=seen
+        )
 
     newest = options.proposals[0].round_id
     last = [p for p in options.proposals if p.round_id == newest]
@@ -303,14 +327,26 @@ def screen(
         photo_note=photo_note,
         footer=footer,
         left_note=left_note(options.rounds_left) if footer == MORE else "",
+        seen=seen,
     )
 
 
-def without(row: OptionRow, broken: set[str]) -> OptionRow:
-    """`row` without the pictures that could not be loaded."""
-    return replace(
-        row, **{piece: "" for piece in ("hero", "alt", "story") if getattr(row, piece) in broken}
-    )
+def picture_at(rows: Iterable[OptionRow], address: str) -> tuple[str, str] | None:
+    """The option and the drawing (`SAMPLES`) shown at `address`."""
+    found = ((r.id, name) for r in rows for name in SAMPLES if getattr(r, name) == address)
+    return next(found, None) if address else None
+
+
+def relinked(row: OptionRow, links: Mapping[str, str]) -> OptionRow:
+    """`row` with the addresses that failed replaced by the ones asked for since; "" leaves
+    that picture out, and one that stands for itself is still being asked for."""
+
+    def newest(address: str) -> str:
+        while (after := links.get(address, address)) != address:
+            address = after
+        return address
+
+    return replace(row, **{name: newest(getattr(row, name)) for name in SAMPLES})
 
 
 # --- addresses -------------------------------------------------------------------------------

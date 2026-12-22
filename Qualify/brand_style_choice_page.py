@@ -207,7 +207,7 @@ def _footer() -> rx.Component:
             rx.vstack(
                 rx.heading(vm.MORE_TITLE, size="3", as_="h2"),
                 _button(vm.MORE_LABEL, S.open_ask, soft=True, id=MORE_ID),
-                rx.text(S.left_note, size="2", color=T.TEXT_MUTED),
+                rx.text(S.left_note, size="2", color=T.TEXT_STRONG),
                 spacing="2",
                 align_items="start",
             ),
@@ -236,7 +236,7 @@ def _footer() -> rx.Component:
 
 def _options() -> rx.Component:
     return rx.vstack(
-        rx.text(vm.SUBTITLE, size="2", color=T.TEXT_MUTED),
+        rx.text(vm.SUBTITLE, size="2", color=T.TEXT_STRONG),
         rx.cond(S.preparing, _wait_line()),
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
@@ -307,7 +307,7 @@ def _option_drawer() -> rx.Component:
             rx.cond(
                 S.opened.in_use,
                 tone_badge(vm.IN_USE, "ok", icon="check"),
-                rx.text(vm.CHOOSE_NOTE, size="2", color=T.TEXT_MUTED),
+                rx.text(vm.CHOOSE_NOTE, size="2", color=T.TEXT_STRONG),
             ),
             rx.flex(
                 rx.button(
@@ -389,7 +389,7 @@ def _ask_dialog() -> rx.Component:
         vm.ASK_TITLE,
         rx.cond(S.nothing_marked, f"{vm.ASK_NO_FAVORITE} {vm.ASK_BODY}", vm.ASK_BODY),
         vm.ASK,
-        S.ask_round,
+        S.ask_round(S.seen),
         open=S.ask_open,
         on_open_change=S.set_ask_open,
     )
@@ -461,7 +461,7 @@ def _done() -> rx.Component:
 
 
 def _ask_button(label: str, *, soft: bool = False) -> rx.Component:
-    return _button(label, S.ask_round, soft=soft, loading=S.busy)
+    return _button(label, S.ask_round(S.seen), soft=soft, loading=S.busy)
 
 
 def _content() -> rx.Component:
@@ -515,7 +515,7 @@ def _content() -> rx.Component:
         ),
         (
             vm.PAUSED,
-            empty_state("life-buoy", vm.FAILED_TITLE, vm.HELP_TEXT, _help(vm.HELP_PAUSED)),
+            empty_state("life-buoy", vm.FAILED_TITLE, vm.NONE_HELP_TEXT, _help(vm.HELP_NONE_READY)),
         ),
         rx.fragment(),
     )

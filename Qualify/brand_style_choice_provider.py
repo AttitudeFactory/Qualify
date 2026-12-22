@@ -4,7 +4,7 @@ them off-thread. The rounds, favourites and activations are the ones of
 
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from qualify_api.auth.business import open_business
 from qualify_api.creative import brand_style
@@ -53,15 +53,31 @@ def load_screen(tenant_id: UUID) -> vm.Screen:
     )
 
 
-def ask_round(tenant_id: UUID, *, request_key: str, auth_user_id: str) -> None:
-    """«Preparar otras» and the first round: raises what `request_more` raises. Never for a
-    brand with its own style."""
+def fresh_link(tenant_id: UUID, version_id: UUID, piece: str) -> str:
+    """A new address for a drawing the browser could not load; "" when it is not there."""
+    proposals = BrandStyleRounds().options(tenant_id, _brand(tenant_id)).proposals
+    key = next((p.samples.get(piece, "") for p in proposals if p.version_id == version_id), "")
+    return issue_view_path(tenant_id, key, "image", renew=True)
+
+
+class RoundsMoved(Exception):
+    """There is a round the screen did not know when it was tapped: nothing was asked for."""
+
+
+def ask_round(tenant_id: UUID, *, seen: str, auth_user_id: str) -> None:
+    """«Preparar otras» and the first round: raises what `request_more` raises. A round is
+    paid, so `seen` is the newest one the owner's screen knew (`vm.newest_round`): with another
+    one since, `RoundsMoved`. One opened between this reading and the request is joined by
+    `request_more`, never doubled. Never for a brand with its own style."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     if active is not None and is_own_style(active):
         raise StyleChanged()
-    BrandStyleRounds().request_more(
-        tenant_id, brand_id, request_key=request_key, user_id=_user(tenant_id, auth_user_id)
+    service = BrandStyleRounds()
+    if vm.newest_round(service.options(tenant_id, brand_id)) != seen:
+        raise RoundsMoved()
+    service.request_more(
+        tenant_id, brand_id, request_key=uuid4().hex, user_id=_user(tenant_id, auth_user_id)
     )
 
 
@@ -75,18 +91,10 @@ def set_favorite(tenant_id: UUID, version_id: UUID, *, favorite: bool, auth_user
     )
 
 
-def choose(
-    tenant_id: UUID,
-    version_id: UUID,
-    *,
-    known_active: str,
-    request_key: str,
-    auth_user_id: str,
-) -> None:
-    """Makes a proposal the brand's style. One already in use records nothing; `StyleChanged`
-    when the brand uses another one than `known_active`, the one the owner was told about.
-    Returning does not say the style is in use (a repeated `request_key` moves nothing): read
-    again."""
+def choose(tenant_id: UUID, version_id: UUID, *, known_active: str, auth_user_id: str) -> None:
+    """Makes a proposal the brand's style: returning says it is in use. One that already was
+    records nothing, so a retry is safe; `StyleChanged` when the brand uses another one than
+    `known_active`, the one the owner was told about."""
     brand_id = _brand(tenant_id)
     proposals = BrandStyleRounds().options(tenant_id, brand_id).proposals
     if version_id not in {p.version_id for p in proposals}:
@@ -100,7 +108,7 @@ def choose(
         brand_id=brand_id,
         version_id=version_id,
         kind="choose",
-        request_key=request_key,
+        request_key=uuid4().hex,
         actor_user_id=_user(tenant_id, auth_user_id),
         skip_if_active=True,
     )

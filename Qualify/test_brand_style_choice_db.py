@@ -13,7 +13,6 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
-from qualify_api.creative import brand_style_samples as samples
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -52,10 +51,8 @@ def _count(table: str, brand: UUID) -> int:
         return found.scalar_one()
 
 
-def _choose(version: str, *, known: str = "", key: str | None = None) -> None:
-    provider.choose(
-        TENANT, UUID(version), known_active=known, request_key=key or uuid4().hex, auth_user_id=""
-    )
+def _choose(version: str, *, known: str = "") -> None:
+    provider.choose(TENANT, UUID(version), known_active=known, auth_user_id="")
 
 
 def test_a_marked_one_and_the_new_round_are_shown_and_the_rest_is_kept(brand: UUID) -> None:
@@ -75,14 +72,14 @@ def test_a_marked_one_and_the_new_round_are_shown_and_the_rest_is_kept(brand: UU
 def test_choosing_is_one_activation_whatever_is_tapped(brand: UUID) -> None:
     _round(brand)
     chosen, other = (r.id for r in provider.load_screen(TENANT).options[:2])
-    key, ready = uuid4().hex, threading.Barrier(2)
+    ready = threading.Barrier(2)
 
-    def tap(request_key: str) -> None:
+    def tap() -> None:
         ready.wait()
-        _choose(chosen, key=request_key)
+        _choose(chosen)
 
     with ThreadPoolExecutor(2) as pool:
-        for tapped in [pool.submit(tap, k) for k in (key, key)]:
+        for tapped in [pool.submit(tap) for _ in range(2)]:
             tapped.result()
     _choose(chosen)  # another tab, the same style
     assert _count("brand_style_activations", brand) == 1
@@ -97,16 +94,52 @@ def test_choosing_is_one_activation_whatever_is_tapped(brand: UUID) -> None:
     assert current["proposed"] == "1" and [row["id"] for row in previous] == [chosen]
 
 
-def test_asking_for_others_twice_is_one_round(brand: UUID) -> None:
-    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
-    first = uuid4().hex
-    asked = rounds.BrandStyleRounds().request_more(
-        TENANT, brand, request_key=first, user_id=None, photo_ids=photos
-    )
-    for key in (first, uuid4().hex):
-        provider.ask_round(TENANT, request_key=key, auth_user_id="")
+def test_a_tab_left_open_never_opens_a_second_round(brand: UUID) -> None:
+    before = provider.load_screen(TENANT)
+    assert before.options == [] and before.seen == ""
+    done = _round(brand)  # asked for in another tab, and finished
+    with pytest.raises(provider.RoundsMoved):
+        provider.ask_round(TENANT, seen=before.seen, auth_user_id="")
     assert _count("brand_style_rounds", brand) == 1
+    after = provider.load_screen(TENANT)
+    assert after.kind == vm.OPTIONS and after.seen == str(done.id)
+    provider.ask_round(TENANT, seen=after.seen, auth_user_id="")  # now knowing it
+    with pytest.raises(provider.RoundsMoved):  # the same tap again
+        provider.ask_round(TENANT, seen=after.seen, auth_user_id="")
+    assert _count("brand_style_rounds", brand) == 2
+
+
+def test_two_tabs_that_ask_at_once_get_one_round(brand: UUID) -> None:
+    seen = str(_round(brand).id)
+    ready = threading.Barrier(2)
+
+    def tap() -> None:
+        ready.wait()
+        try:
+            provider.ask_round(TENANT, seen=seen, auth_user_id="")
+        except provider.RoundsMoved:
+            pass  # the other one was already there
+
+    with ThreadPoolExecutor(2) as pool:
+        for tapped in [pool.submit(tap) for _ in range(2)]:
+            tapped.result()
+    assert _count("brand_style_rounds", brand) == 2
+
+
+def test_a_picture_gets_a_new_address(brand: UUID) -> None:
+    _round(brand)
+    row = provider.load_screen(TENANT).options[0]
+    assert provider.load_screen(TENANT).options[0].hero == row.hero  # reused while it lives
+    new = provider.fresh_link(TENANT, UUID(row.id), "product_hero")
+    assert new and new != row.hero
+    assert provider.load_screen(TENANT).options[0].hero == new
+    assert provider.fresh_link(TENANT, uuid4(), "product_hero") == ""
+
+
+def test_the_wait_is_shown_from_when_it_was_asked(brand: UUID) -> None:
+    asked = rounds_db._ask(brand)
     shown = provider.load_screen(TENANT)
+    assert shown.seen == str(asked.id)
     assert shown.kind == vm.PREPARING
     assert shown.preparing_since == pytest.approx(asked.created_at.timestamp(), abs=5)
 
@@ -114,7 +147,7 @@ def test_asking_for_others_twice_is_one_round(brand: UUID) -> None:
 def test_what_is_missing_is_what_a_request_would_be_refused_for(brand: UUID) -> None:
     shown = provider.load_screen(TENANT)
     try:
-        provider.ask_round(TENANT, request_key=uuid4().hex, auth_user_id="")
+        provider.ask_round(TENANT, seen=shown.seen, auth_user_id="")
         refused = False
     except rounds.MissingMinimum:
         refused = True
@@ -135,7 +168,7 @@ def test_a_brand_with_its_own_style_never_gets_a_round(
     monkeypatch.setattr(rounds.BrandStyleRounds, "options", never)
     assert provider.load_screen(TENANT).kind == vm.OWN
     with pytest.raises(provider.StyleChanged):
-        provider.ask_round(TENANT, request_key=uuid4().hex, auth_user_id="")
+        provider.ask_round(TENANT, seen="", auth_user_id="")
     assert _count("brand_style_rounds", brand) == 0
     assert "proposed" not in brand_style_provider.load_styles(TENANT)[0]
 
@@ -151,9 +184,8 @@ def test_another_business_sees_and_chooses_nothing_of_this_one(
         shown = provider.load_screen(rounds_db.OTHER)
         assert shown.options == [] and shown.liked == []
         with pytest.raises(brand_style.StyleVersionNotFound):
-            provider.choose(
-                rounds_db.OTHER, theirs, known_active="", request_key="x", auth_user_id=""
-            )
+            provider.choose(rounds_db.OTHER, theirs, known_active="", auth_user_id="")
         with pytest.raises(brand_style.StyleVersionNotFound):
             provider.set_favorite(rounds_db.OTHER, theirs, favorite=True, auth_user_id="")
+        assert provider.fresh_link(rounds_db.OTHER, theirs, "product_hero") == ""
     assert _count("brand_style_activations", brand) == 0

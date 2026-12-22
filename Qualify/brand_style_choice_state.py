@@ -10,7 +10,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import reflex as rx
 from qualify_api.creative import brand_style_rounds as rounds
@@ -52,6 +52,13 @@ _FOCUS_OPTION = (
 )
 
 
+#: How long to wait before each new address asked for a picture that did not load; after the
+#: last one it is left out. Failures this far apart are not the same trouble (links last an
+#: hour): they start the count again.
+PICTURE_WAITS_S = (0, 2, 5)
+PICTURE_WINDOW_S = 10 * 60
+
+
 class StyleChoiceState(rx.State):
     #: `vm.Screen.kind`; "" before the first reading and with the switch off.
     kind: str = ""
@@ -65,6 +72,8 @@ class StyleChoiceState(rx.State):
     photo_note: str = ""
     footer: str = ""
     left_note: str = ""
+    #: the newest round this screen knows (`vm.newest_round`): asking for one carries it
+    seen: str = ""
     preparing: bool = False
     #: `vm.waiting`
     wait: str = ""
@@ -92,19 +101,17 @@ class StyleChoiceState(rx.State):
     #: one per reading: only the newest one is shown
     _reading: int = 0
     _since: float = 0.0
-    #: The activation's `request_key` and the option it was made for; the round's own. A retry
-    #: sends the same one, so nothing is recorded or asked for twice.
-    _choice_key: str = ""
-    _choice_for: str = ""
-    _round_key: str = ""
+    #: one per visit: what is saved after leaving does not change the next one
+    _visit: int = 0
     #: The open option has its own step in the browser's history. Until the browser says so, an
     #: address without it is only one read before the tap, never «atrás».
     _in_address: bool = False
     #: hearts being saved: version -> what the owner wants now
     _wanted: dict[str, bool] = {}
-    #: pictures that could not be loaded, and whether new addresses were asked for already
-    _broken: list[str] = []
-    _renewed: bool = False
+    #: addresses that failed -> the ones asked for since (`vm.relinked`)
+    _links: dict[str, str] = {}
+    #: when each picture failed of late
+    _failures: dict[str, list[float]] = {}
 
     # --- what the page reads ----------------------------------------------------------------
 
@@ -179,13 +186,11 @@ class StyleChoiceState(rx.State):
     def _clear(self) -> None:
         self._reading += 1
         self.kind = self.load_error = self.active_id = self.count_note = self.extra = ""
-        self.photo_note = self.footer = self.left_note = self.wait = self.announced = (
-            self.notice
-        ) = ""
+        self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
+        self.notice = self.seen = self._tenant = ""
         self.options, self.liked, self.chosen = [], [], OptionRow()
         self.loading = self.preparing = self.busy = self.done = False
-        self._tenant = self._choice_key = self._choice_for = self._round_key = ""
-        self._since, self._wanted, self._broken, self._renewed = 0.0, {}, [], False
+        self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
         self._close_all()
 
     def _close_all(self) -> None:
@@ -193,19 +198,22 @@ class StyleChoiceState(rx.State):
         self.change_open = self.ask_open = self._in_address = False
 
     def _show(self, screen: vm.Screen) -> None:
-        arrived = self.preparing and not screen.preparing_since and screen.kind == vm.OPTIONS
-        broken = set(self._broken)
+        # new ones, not the earlier ones left on view when the round failed
+        new = {r.id for r in screen.options} - {r.id for r in self.options}
+        arrived = self.preparing and not screen.preparing_since and bool(new)
+        if screen.seen != self.seen and not self.busy:
+            self.ask_open = False  # asked about a page that is no longer this one
 
         def drawn(rows: list[OptionRow]) -> list[OptionRow]:
             return [
-                replace(vm.without(r, broken), favorite=self._wanted.get(r.id, r.favorite))
+                replace(vm.relinked(r, self._links), favorite=self._wanted.get(r.id, r.favorite))
                 for r in rows
             ]
 
         self.kind, self.active_id = screen.kind, screen.active_id
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
         self.count_note, self.extra = screen.count_note, screen.extra
-        self.photo_note = screen.photo_note
+        self.photo_note, self.seen = screen.photo_note, screen.seen
         self.footer, self.left_note = screen.footer, screen.left_note
         self._since, self.preparing = screen.preparing_since, screen.preparing_since > 0
         self.wait = vm.waiting(self._since, time.time()) if self.preparing else ""
@@ -252,7 +260,7 @@ class StyleChoiceState(rx.State):
                 self._clear()
                 self._tenant, self.loading = str(tenant_id), True
             self.load_error = self.notice = ""
-            self._broken, self._renewed = [], False
+            self._links, self._failures = {}, {}
         read = await self._reload(tenant_id)
         async with self:
             if read is not None:
@@ -295,22 +303,41 @@ class StyleChoiceState(rx.State):
 
     @rx.event(background=True)
     async def image_failed(self, address: str) -> None:
-        """A picture did not load. Its link may be over (an hour): new ones are asked for once;
-        one that still fails is left out."""
+        """A picture did not load: its link was over, or the network failed. It gets a new
+        address, `PICTURE_WAITS_S` times, and then it is left out. The rest stays as it is."""
         async with self:
-            if not address or address in self._broken:
-                return
-            self._broken = [*self._broken, address]
             tenant_id, _login = await _session(self)
-            if tenant_id is None:
+            found = vm.picture_at([*self._rows(), self.chosen], address)
+            if tenant_id is None or found is None or address in self._links:
                 return
-            if self._renewed:
-                broken = set(self._broken)
-                self.options = [vm.without(r, broken) for r in self.options]
-                self.liked = [vm.without(r, broken) for r in self.liked]
+            self._links = {**self._links, address: address}
+        (version_id, name), after = found, None
+        picture = f"{version_id}:{name}"
+        while after is None:
+            async with self:
+                if self._tenant != str(tenant_id):
+                    return
+                now = time.time()
+                lately = self._failures.get(picture, [])
+                lately = [at for at in lately if now - at < PICTURE_WINDOW_S]
+                self._failures = {**self._failures, picture: [*lately, now]}
+            if len(lately) >= len(PICTURE_WAITS_S):
+                after = ""
+                break
+            await asyncio.sleep(PICTURE_WAITS_S[len(lately)])
+            try:
+                after = await asyncio.to_thread(
+                    provider.fresh_link, tenant_id, UUID(version_id), vm.SAMPLES[name]
+                )
+            except Exception as exc:  # noqa: BLE001 — one more failure of this picture
+                logger.warning("style picture not linked: %s", type(exc).__name__)
+        async with self:
+            if self._tenant != str(tenant_id):
                 return
-            self._renewed = True
-        await self._reload(tenant_id)
+            self._links = {**self._links, address: after}
+            self.options = [vm.relinked(r, self._links) for r in self.options]
+            self.liked = [vm.relinked(r, self._links) for r in self.liked]
+            self.chosen = vm.relinked(self.chosen, self._links)
 
     # --- the address ------------------------------------------------------------------------
 
@@ -346,6 +373,7 @@ class StyleChoiceState(rx.State):
     @rx.event
     def leave(self) -> None:
         """The page is gone: the next visit starts on the options, not on «Listo»."""
+        self._visit += 1
         self.done, self.chosen, self.notice, self.announced = False, OptionRow(), "", ""
         self._close_all()
 
@@ -354,8 +382,6 @@ class StyleChoiceState(rx.State):
     def _open(self, version_id: str) -> None:
         self.open_id, self.option_error = version_id, ""
         self.focus_id = OPTION_ID + version_id
-        if self._choice_for != version_id:
-            self._choice_key, self._choice_for = uuid4().hex, version_id
 
     @rx.event
     def open_option(self, version_id: str) -> rx.event.EventSpec | None:
@@ -467,50 +493,49 @@ class StyleChoiceState(rx.State):
                 self._clear()
                 return
             self.busy, self.option_error = True, ""
-            key, known = self._choice_key, self.active_id
-        returned = changed = False
+            visit, known = self._visit, self.active_id
+        saved = changed = False
         try:
             await asyncio.to_thread(
                 provider.choose,
                 tenant_id,
                 UUID(row.id),
                 known_active=known,
-                request_key=key,
                 auth_user_id=login,
             )
-            returned = True
+            saved = True
         except StyleAssetGone:
             async with self:
                 self.busy = self.change_open = False
                 self.option_error = vm.ASSET_GONE
-                self._choice_key = self._choice_for = ""
             return
         except provider.StyleChanged:
             changed = True
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
             logger.warning("style not chosen: %s", type(exc).__name__)
-        # whatever happened (a failure after the commit, another tab), the reload decides
+        # what is stored now decides (a failure after the commit, another tab); when it cannot
+        # be read, a choice that was saved is still saved
         read = await self._reload(tenant_id)
         async with self:
             if self._tenant != str(tenant_id):
                 return  # the session changed: everything was cleared
             self.busy = self.change_open = False
-            done = bool(read) and self.active_id == row.id
+            if saved and not read:
+                self.active_id = row.id
+            in_use = self.active_id == row.id
+            done = in_use and visit == self._visit
             if done:
                 self._close_all()
                 self.done, self.chosen, self.focus_id = True, row, PAGE_TITLE
-            elif changed and self.opened.id:
+            elif in_use:
+                pass  # the owner left while it was saved: the page they are on now says it
+            elif (changed or saved) and self.opened.id:
                 # another tab chose meanwhile: the owner is asked, now knowing it
                 self.change_open = True
             elif self.opened.id:
                 self.option_error = vm.CHOOSE_FAILED
             elif self.kind == vm.OPTIONS:
                 self.notice = vm.CHOOSE_FAILED
-            # a key that returned without making its style the one in use is spent
-            if done or (read and returned):
-                self._choice_key = self._choice_for = ""
-                if self.open_id:
-                    self._choice_key, self._choice_for = uuid4().hex, self.open_id
         if done:
             yield rx.call_script(vm.CLOSE_SCRIPT)
 
@@ -531,7 +556,6 @@ class StyleChoiceState(rx.State):
             return
         self.notice = ""
         self.focus_id = MORE_ID
-        self._round_key = self._round_key or uuid4().hex
         self.ask_open = True
 
     @rx.event
@@ -540,9 +564,10 @@ class StyleChoiceState(rx.State):
             self.ask_open = False
 
     @rx.event(background=True)
-    async def ask_round(self) -> AsyncIterator[rx.event.EventSpec | None]:
+    async def ask_round(self, seen: str) -> AsyncIterator[rx.event.EventSpec | None]:
         """«Preparar otras» in its dialog; «Preparar mis opciones» and «Intentar de nuevo» when
-        there are none yet."""
+        there are none yet. `seen`: the newest round of the page that was tapped. If there is
+        another one since (a tab left open), nothing is asked for and the page shows it."""
         async with self:
             first = self.kind in vm.CAN_ASK
             if self.busy or self.preparing or not (first or self.ask_open):
@@ -551,37 +576,40 @@ class StyleChoiceState(rx.State):
             if tenant_id is None:
                 self._clear()
                 return
-            self._round_key = self._round_key or uuid4().hex
-            self.busy, self.notice, key = True, "", self._round_key
+            self.busy, self.notice = True, ""
         problem = missing = ""
         returned = refused = False
         try:
-            await asyncio.to_thread(
-                provider.ask_round, tenant_id, request_key=key, auth_user_id=login
-            )
+            await asyncio.to_thread(provider.ask_round, tenant_id, seen=seen, auth_user_id=login)
             returned = True
         except rounds.MissingMinimum as exc:
             missing = vm.NO_LOGO if MISSING_LOGO in exc.missing else vm.NO_PHOTO
-        except (rounds.NoRoundsLeft, rounds.RoundsPaused, provider.StyleChanged):
+        except (
+            rounds.NoRoundsLeft,
+            rounds.RoundsPaused,
+            provider.StyleChanged,
+            provider.RoundsMoved,
+        ):
             refused = True  # the reload says why
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
             logger.warning("style round not asked for: %s", type(exc).__name__)
             problem = vm.FIRST_NOT_ASKED if first else vm.EXTRA_FAILED
-        await self._reload(tenant_id)
+        read = await self._reload(tenant_id)
         async with self:
             if self._tenant != str(tenant_id):
                 return
             self.busy = self.ask_open = False
-            asked = returned or self.preparing
-            if asked:
-                self._round_key = ""
+            moved = returned or refused or self.preparing
+            if moved:
                 self.focus_id = PAGE_TITLE  # the button that asked is gone
+                if read is False:
+                    self.notice = vm.LOAD_FAILED
             elif missing and self.kind == vm.OPTIONS:
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
                 self.photo_note = vm.PHOTO_TEXT if missing == vm.NO_PHOTO else ""
             elif missing:
                 self.kind = missing
-            elif not refused:
+            else:
                 self.notice = problem
-        if asked and first:  # no dialog closes to move the focus
+        if moved and first:  # no dialog closes to move the focus
             yield rx.call_script(FOCUS_SCRIPT)

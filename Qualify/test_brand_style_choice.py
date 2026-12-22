@@ -5,6 +5,7 @@ the real one."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -89,7 +90,8 @@ def test_the_newest_round_and_the_marked_ones_of_before() -> None:
 @pytest.mark.parametrize(
     ("count", "note"),
     [
-        (3, "Esta vez te mostramos 3: las demás no quedaron bien."),
+        (3, "Esta vez te mostramos 3: la otra no quedó bien."),
+        (2, "Esta vez te mostramos 2: las demás no quedaron bien."),
         (1, "Esta vez te mostramos una: las demás no quedaron bien."),
         (4, ""),
     ],
@@ -193,6 +195,8 @@ class _World:
         self.calls: list[tuple[Any, ...]] = []
         self.reads = 0
         self.links = 0
+        self.unlinked = False
+        self.on_read: Any = None
         self.failure: Exception | None = None
         self.commits_before_failing = False
         self.unreadable = False
@@ -208,7 +212,8 @@ class _World:
 
         monkeypatch.setattr(StyleChoiceState, "get_state", get_state)
         monkeypatch.setattr(StyleChoiceState, "_query", lambda _self: self.query)
-        for name in ("load_screen", "choose", "ask_round", "set_favorite"):
+        monkeypatch.setattr(state_module, "PICTURE_WAITS_S", (0, 0, 0))
+        for name in ("load_screen", "choose", "ask_round", "set_favorite", "fresh_link"):
             monkeypatch.setattr(provider, name, getattr(self, name))
 
     @property
@@ -222,13 +227,23 @@ class _World:
             raise RuntimeError("database")
         if self.own:
             return vm.Screen(vm.OWN, active_id=self.active)
-        self.links += 1
-        return vm.screen(
+        shown = vm.screen(
             self.options,
             active_id=self.active,
             missing=self.missing,
-            link=lambda key, turn=self.links: f"/v{turn}/{key}",
+            link=lambda key: f"/v0/{key}",  # the same one while it has life left
         )
+        if self.on_read is not None:
+            self.on_read()
+        return shown
+
+    def fresh_link(self, tenant_id: UUID, version_id: UUID, piece: str) -> str:
+        assert tenant_id == _TENANT
+        self.links += 1
+        if self.unlinked:
+            raise RuntimeError("redis")
+        one = next(p for p in self.options.proposals if p.version_id == version_id)
+        return f"/v{self.links}/{one.samples[piece]}"
 
     def _called(self, *call: Any) -> None:
         self.calls.append(call)
@@ -236,15 +251,9 @@ class _World:
             self.on_call()
 
     def choose(
-        self,
-        tenant_id: UUID,
-        version_id: UUID,
-        *,
-        known_active: str,
-        request_key: str,
-        auth_user_id: str,
+        self, tenant_id: UUID, version_id: UUID, *, known_active: str, auth_user_id: str
     ) -> None:
-        self._called("choose", str(version_id), request_key, auth_user_id)
+        self._called("choose", str(version_id), auth_user_id)
         if self.active and self.active not in (known_active, str(version_id)):
             raise provider.StyleChanged()
         if self.failure is None or self.commits_before_failing:
@@ -252,8 +261,10 @@ class _World:
         if self.failure is not None:
             raise self.failure
 
-    def ask_round(self, tenant_id: UUID, *, request_key: str, auth_user_id: str) -> None:
-        self._called("ask", request_key, auth_user_id)
+    def ask_round(self, tenant_id: UUID, *, seen: str, auth_user_id: str) -> None:
+        self._called("ask", seen, auth_user_id)
+        if seen != vm.newest_round(self.options):
+            raise provider.RoundsMoved()
         if self.failure is None or self.commits_before_failing:
             self.options = replace(self.options, preparing=_round("pending"), failed=None)
         if self.failure is not None:
@@ -265,6 +276,10 @@ class _World:
         self._called("like", str(version_id), favorite, auth_user_id)
         if self.failure is not None:
             raise self.failure
+
+    async def ask(self) -> list[Any]:
+        """A tap on a button that asks for a round: it sends what the page shows."""
+        return await self.run("ask_round", self.state.seen)
 
     async def run(self, name: str, *args: Any) -> list[Any]:
         """One background event of the page."""
@@ -292,7 +307,7 @@ async def test_switch_off_no_query_no_card_and_the_page_goes_back(
     events = await world.run("load")
     assert "/brand/kit" in str(events) and "estilo" not in str(events)
     await world.run("load_card")
-    await world.run("ask_round")
+    await world.ask()
     await world.run("save_choice")
     await world.run("toggle_favorite", world.ids[0])
     assert world.reads == reads and world.calls == []
@@ -303,7 +318,7 @@ async def test_a_brand_with_its_own_style_is_offered_nothing(world: _World) -> N
     world.own, world.active = True, str(uuid4())
     await world.run("load")
     assert world.state.kind == vm.OWN and world.state.card_text == ""
-    await world.run("ask_round")
+    await world.ask()
     world.do("open_ask")
     assert world.calls == [] and not world.state.ask_open
 
@@ -312,7 +327,7 @@ async def test_a_brand_with_its_own_style_is_offered_nothing(world: _World) -> N
     ("options", "missing", "text", "button", "soft"),
     [
         (_options(), ("logo", "photo"), "falta tu logo.", "Subir logo", False),
-        (_options(), ("photo",), "Solo falta una foto", "Elegir foto", False),
+        (_options(), ("photo",), "Solo falta una foto", "Ver qué falta", False),
         (_options(preparing=_round("running")), (), "Estamos preparando", "Ver", True),
         (_options(_proposals()), (), "Tus opciones están listas.", "Ver mis opciones", False),
         # ready ones win over another round being prepared
@@ -358,7 +373,7 @@ async def test_the_first_choice_has_no_dialog(world: _World) -> None:
     assert str(world.do("choose")) == str(StyleChoiceState.save_choice)
     assert not world.state.change_open
     events = await world.run("save_choice")
-    assert world.calls[0][:2] == ("choose", world.ids[1]) and world.calls[0][3] == _LOGIN
+    assert world.calls[0][:2] == ("choose", world.ids[1]) and world.calls[0][2] == _LOGIN
     assert world.state.done and world.state.chosen.name == "Ola clara"
     assert not world.state.option_open and world.state.focus_id == state_module.PAGE_TITLE
     assert "history" in str(events)
@@ -396,18 +411,47 @@ async def test_a_failure_after_saving_counts_as_done(world: _World) -> None:
     assert world.state.done and world.state.option_error == ""
 
 
-async def test_a_choice_that_is_not_saved_says_so_and_repeats_its_key(world: _World) -> None:
+async def test_a_choice_that_is_not_saved_says_so_and_can_be_repeated(world: _World) -> None:
     world.failure = RuntimeError("database")
     await world.run("load")
     world.do("open_option", world.ids[2])
     await world.run("save_choice")
     assert world.state.option_error == vm.CHOOSE_FAILED and world.state.option_open
+    assert not world.state.done and not world.state.busy
+    world.failure = None
     await world.run("save_choice")
-    world.do("set_option_open", False)
-    world.do("open_option", world.ids[1])
+    assert world.state.done and world.active == world.ids[2]
+
+
+async def test_a_saved_choice_is_never_called_unsaved(world: _World) -> None:
+    """Saved, and then the page cannot be read again."""
+    await world.run("load")
+    world.do("open_option", world.ids[2])
+    world.on_call = lambda: setattr(world, "unreadable", True)
     await world.run("save_choice")
-    keys = [call[2] for call in world.calls]
-    assert keys[0] == keys[1] != keys[2] and not world.state.done
+    assert world.state.done and world.state.chosen.id == world.ids[2] == world.state.active_id
+    assert world.state.option_error == world.state.notice == ""
+
+
+async def test_a_choice_saved_while_another_reading_starts_is_done(world: _World) -> None:
+    await world.run("load")
+    world.do("open_option", world.ids[2])
+    # as «Actualizar» would, between the reading after saving and its result
+    world.on_read = lambda: setattr(world.state, "_reading", world.state._reading + 1)
+    await world.run("save_choice")
+    assert world.state.done and world.state.option_error == world.state.notice == ""
+
+
+async def test_leaving_while_it_is_saved_the_next_visit_starts_on_the_options(
+    world: _World,
+) -> None:
+    await world.run("load")
+    world.do("open_option", world.ids[2])
+    world.on_call = lambda: world.do("leave")
+    assert await world.run("save_choice") == []  # nothing is done to the page they are on now
+    await world.run("load")
+    assert not world.state.done and world.state.kind == vm.OPTIONS and world.state.notice == ""
+    assert [r.in_use for r in world.state.options] == [False, False, True, False]
 
 
 async def test_a_style_whose_image_was_removed_says_so(world: _World) -> None:
@@ -489,21 +533,24 @@ async def test_asking_for_others_twice_is_one_round(world: _World) -> None:
     assert world.state.nothing_marked
     world.do("open_ask")
     assert world.state.ask_open
-    await asyncio.gather(world.run("ask_round"), world.run("ask_round"))
-    await world.run("ask_round")
+    await asyncio.gather(world.ask(), world.ask())
+    await world.ask()
     assert len(world.calls) == 1 and world.calls[0][2] == _LOGIN
     assert world.state.preparing and not world.state.ask_open and world.state.footer == ""
     assert len(world.state.options) == 4  # the earlier ones stay on view
 
 
-async def test_a_request_that_fails_repeats_its_key(world: _World) -> None:
+async def test_a_request_that_fails_can_be_repeated(world: _World) -> None:
     world.failure = RuntimeError("database")
     await world.run("load")
     for _ in range(2):
         world.do("open_ask")
-        await world.run("ask_round")
+        await world.ask()
         assert world.state.notice == vm.EXTRA_FAILED and not world.state.busy
-    assert world.calls[0] == world.calls[1]
+    world.failure = None
+    world.do("open_ask")
+    await world.ask()
+    assert world.state.preparing and world.state.notice == ""
 
 
 async def test_the_first_round_can_be_asked_for_here(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -511,11 +558,11 @@ async def test_the_first_round_can_be_asked_for_here(monkeypatch: pytest.MonkeyP
     await world.run("load")
     assert world.state.kind == vm.START
     world.failure = rounds.MissingMinimum(("photo",))
-    await world.run("ask_round")
+    await world.ask()
     assert world.state.kind == vm.NO_PHOTO
     world.failure = None
     await world.run("load")
-    events = await world.run("ask_round")
+    events = await world.ask()
     assert world.state.kind == vm.PREPARING and world.state.polling and events
 
 
@@ -584,17 +631,182 @@ async def test_a_failed_reading(world: _World) -> None:
     assert len(world.state.options) == 4 and world.state.load_error == ""
 
 
-async def test_a_picture_that_fails_gets_a_new_link_once(world: _World) -> None:
+async def test_a_picture_that_fails_gets_new_links_up_to_a_limit(world: _World) -> None:
     await world.run("load")
-    first = world.state.options[0].hero
-    await world.run("image_failed", first)
-    second = world.state.options[0].hero
-    assert second != first and second != ""
+    reads, seen = world.reads, [world.state.options[0].hero]
+    for _ in state_module.PICTURE_WAITS_S:
+        # the grid and the open option say it, both at once
+        await asyncio.gather(*(world.run("image_failed", seen[-1]) for _ in range(2)))
+        seen.append(world.state.options[0].hero)
+    assert "" not in seen and len(set(seen)) == len(seen) == world.links + 1
+    await world.run("image_failed", seen[-1])
+    assert world.state.options[0].hero == "" and world.state.options[1].hero != ""
+    assert world.reads == reads  # nothing else on the page moves
+    await world.run("load")  # the next visit tries again
+    assert world.state.options[0].hero != ""
+
+
+async def test_links_that_end_every_hour_never_leave_a_picture_out(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.run("load")
+    now = time.time()
+    for hour in range(6):
+        monkeypatch.setattr(state_module.time, "time", lambda at=now + hour * 3600: at)
+        before = world.state.options[0].hero
+        await world.run("image_failed", before)
+        assert world.state.options[0].hero not in ("", before)
+
+
+async def test_a_new_link_that_cannot_be_asked_for_counts_as_a_try(world: _World) -> None:
+    await world.run("load")
+    world.unlinked = True
+    await world.run("image_failed", world.state.options[0].hero)
+    assert world.links == len(state_module.PICTURE_WAITS_S)
+    assert world.state.options[0].hero == ""
+
+
+async def test_a_new_link_stays_when_the_page_is_read_again(world: _World) -> None:
+    world.options = _options(_proposals(), preparing=_round("running"))
+    await world.run("load")
+    old = world.state.options[0].hero
+    await world.run("image_failed", old)
+    new = world.state.options[0].hero
+    await world.run("tick")  # another worker still hands out the old one
+    assert world.state.options[0].hero == new != old
+
+
+async def test_the_picture_of_the_chosen_style_gets_a_new_link(world: _World) -> None:
+    await world.run("load")
+    world.do("open_option", world.ids[0])
+    await world.run("save_choice")
+    old = world.state.chosen.hero
+    await world.run("image_failed", old)
+    assert world.state.chosen.hero not in ("", old)
+
+
+# --- a page that is no longer up to date -----------------------------------------------------
+
+
+@pytest.mark.parametrize("proposals", [(), _proposals()], ids=["first", "others"])
+async def test_a_tab_left_open_asks_for_nothing_and_shows_what_there_is(
+    monkeypatch: pytest.MonkeyPatch, proposals: tuple[Any, ...]
+) -> None:
+    world = _World(monkeypatch, _options(proposals))
+    await world.run("load")
+    world.do("open_ask")
+    world.options = _options((*_proposals(), *proposals))  # another tab's round, finished
+    events = await world.ask()
+    assert not world.state.preparing and world.options.preparing is None
+    assert [r.id for r in world.state.options] == world.ids[:4]
+    assert not world.state.ask_open and not world.state.busy and world.state.notice == ""
+    assert world.state.focus_id == state_module.PAGE_TITLE and bool(events) == (not proposals)
+    world.do("open_ask")  # now knowing it
+    await world.ask()
+    assert world.state.preparing
+
+
+async def test_a_request_refused_on_a_page_that_cannot_be_read_says_so(world: _World) -> None:
+    await world.run("load")
+    world.do("open_ask")
+    world.options = _options(_proposals())
+    world.unreadable = True
+    await world.ask()
+    assert world.state.notice == vm.LOAD_FAILED and not world.state.ask_open
+
+
+async def test_the_question_closes_when_the_page_changes_behind_it(world: _World) -> None:
+    await world.run("load")
+    world.do("open_ask")
+    await world.run("load")
+    assert world.state.ask_open  # the same page
+    world.options = _options(_proposals())
+    await world.run("load")
+    assert not world.state.ask_open
+
+
+async def test_an_older_reading_never_replaces_a_newer_one(world: _World) -> None:
+    await world.run("load")
+    newer = _options(_proposals())
+    turn = {"n": 0}
+
+    def overtaken() -> None:
+        turn["n"] += 1
+        if turn["n"] == 1:  # the first reading has its answer; a second one starts and ends
+            world.options = newer
+            asyncio.run_coroutine_threadsafe(world.run("load"), loop).result(5)
+
+    loop = asyncio.get_running_loop()
+    world.on_read = overtaken
+    await world.run("load")
+    assert turn["n"] == 2
+    assert [r.id for r in world.state.options] == [str(p.version_id) for p in newer.proposals]
+
+
+@pytest.mark.parametrize("busy_with", ["option", "question", "saving"])
+async def test_waiting_never_reads_under_what_the_owner_is_doing(
+    world: _World, busy_with: str
+) -> None:
+    world.options = _options(_proposals(), preparing=_round("running"))
+    await world.run("load")
+    held = {"option": ("open_id", world.ids[0]), "question": ("ask_open", True)}
+    name, value = held.get(busy_with, ("busy", True))
+    before, reads = getattr(world.state, name), world.reads
+    setattr(world.state, name, value)
+    await world.run("tick")
+    assert world.reads == reads
+    setattr(world.state, name, before)
+    await world.run("tick")
+    assert world.reads == reads + 1
+
+
+async def test_nothing_is_read_once_nothing_is_being_prepared(world: _World) -> None:
+    await world.run("load")
     reads = world.reads
-    await world.run("image_failed", first)  # said twice: already known
-    await world.run("image_failed", second)
-    assert world.state.options[0].hero == "" and world.reads == reads
-    assert world.state.options[1].hero != ""
+    await world.run("tick")
+    assert world.reads == reads
+
+
+async def test_another_business_never_gets_what_was_being_read(world: _World) -> None:
+    await world.run("load")
+    world.on_read = lambda: setattr(world.auth, "session_tenant_id", str(uuid4()))
+    await world.run("load")
+    assert world.state.options == [] and world.state.kind == "" and world.state._tenant == ""
+
+
+async def test_another_business_never_gets_a_choice_or_a_link_of_the_first(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.run("load")
+    world.do("open_option", world.ids[1])
+    old = world.state.options[0].hero
+
+    def switched(*_args: Any, **_more: Any) -> str:
+        world.state._clear()
+        world.state._tenant = str(uuid4())
+        return "/theirs"
+
+    world.on_call = switched
+    assert await world.run("save_choice") == [] and not world.state.done
+    world.on_call = None
+    await world.run("load")
+    monkeypatch.setattr(provider, "fresh_link", switched)
+    await world.run("image_failed", old)
+    assert world.state.options == []
+
+
+async def test_an_extra_round_that_fails_does_not_announce_options(world: _World) -> None:
+    earlier = _proposals()
+    world.options = _options(earlier, preparing=_round("running"))
+    await world.run("load")
+    world.options = _options(earlier, failed=_round("failed", reason=rounds.PROBLEM_OTHER))
+    await world.run("tick")
+    assert world.state.extra == vm.FAILED and world.state.announced == ""
+    world.options = _options(earlier, preparing=_round("running"))
+    await world.run("load")
+    world.options = _options((*_proposals(3), *earlier))
+    await world.run("tick")
+    assert world.state.announced == vm.READY_ANNOUNCED
 
 
 # --- how it is drawn -------------------------------------------------------------------------
@@ -626,6 +838,19 @@ def test_the_page_is_wired_to_its_events() -> None:
         ("on_open_change", "set_option_open"),
         ("on_error", "image_failed"),
     } <= _wired(page)
+
+
+def test_asking_for_a_round_carries_what_the_page_shows() -> None:
+    page = str(style_choice_index())
+    asked = page.split("style_choice_state.ask_round")[1:]
+    assert len(asked) >= 5 and all("seen_rx_state_" in one[:200] for one in asked)
+
+
+def test_without_options_the_help_never_says_more() -> None:
+    page = str(style_choice_index())
+    for said in (vm.NONE_HELP_TEXT, vm.HELP_NONE_READY, vm.HELP_TEXT, vm.HELP_PAUSED):
+        assert json.dumps(said) in page
+    assert "más" not in vm.NONE_HELP_TEXT + vm.HELP_NONE_READY
 
 
 def test_the_pictures_come_from_the_backend() -> None:
