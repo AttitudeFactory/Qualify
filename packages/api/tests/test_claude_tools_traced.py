@@ -166,6 +166,32 @@ def test_a_refusal_is_marked_and_still_raised_by_the_turn(spans: Any) -> None:
     assert "refusal" in attrs["langfuse.observation.status_message"]
 
 
+@pytest.mark.parametrize("model", ["claude-sonnet-5-6", "claude-opus-5-6"])
+def test_a_schema_failure_raises_with_what_it_spent_and_is_marked(spans: Any, model: str) -> None:
+    """HTTP 200 with a tool call that does not match its schema: it must never run."""
+    config = ModelConfig(model, effort="low")
+    meter = Meter(config)
+    response = _response(stop_reason="schema_enforcement_failed", model=model)
+    with pytest.raises(ClaudeToolError, match="schema_enforcement_failed") as excinfo:
+        with observability.trace("revisar referentes"):
+            create_turn(
+                _client(response),
+                config,
+                meter,
+                system="s",
+                messages=[{"role": "user", "content": "x"}],
+                tools=[],
+                tool_choice={"type": "auto"},
+                max_tokens=2048,
+                attribution=TEST_ATTRIBUTION,
+            )
+    assert excinfo.value.stats is not None
+    assert (excinfo.value.stats.input_tokens, excinfo.value.stats.output_tokens) == (1000, 200)
+    attrs = _attrs(spans, "claude")
+    assert attrs["langfuse.observation.level"] == "ERROR"
+    assert "schema_enforcement_failed" in attrs["langfuse.observation.status_message"]
+
+
 def test_messages_create_without_tracing_is_a_plain_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
