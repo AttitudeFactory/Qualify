@@ -63,6 +63,13 @@ class FlowRecord:
     created_by_user_id: UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    #: 0203: the order form (`flow_builder.FormSpec.to_dict()`); NULL for other Flows.
+    spec: dict[str, Any] | None = None
+    spec_hash: str | None = None
+    spec_version: int | None = None
+    replaced_by_flow_id: UUID | None = None
+    replaced_at: datetime | None = None
+    endpoint_mode: str = "none"
 
 
 def _record(row: WhatsAppFlow) -> FlowRecord:
@@ -82,6 +89,12 @@ def _record(row: WhatsAppFlow) -> FlowRecord:
         created_by_user_id=row.created_by_user_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        spec=row.spec,
+        spec_hash=row.spec_hash,
+        spec_version=row.spec_version,
+        replaced_by_flow_id=row.replaced_by_flow_id,
+        replaced_at=row.replaced_at,
+        endpoint_mode=row.endpoint_mode,
     )
 
 
@@ -103,7 +116,8 @@ class PostgresFlowRepository:
     def save(self, record: FlowRecord) -> FlowRecord:
         """Insert, or update the Flow with the same `meta_flow_id` and return the stored row.
 
-        The first save keeps its id, waba, number, creator, `created_at` and status: only
+        The first save keeps its id, waba, number, creator, form spec, `endpoint_mode`,
+        `created_at` and status: only
         `set_status` changes the status of an existing row, so a stale copy cannot undo a
         status Meta already changed. A
         `meta_flow_id` owned by another tenant raises (RLS refuses the DO UPDATE) and
@@ -125,6 +139,10 @@ class PostgresFlowRepository:
             meta_flow_id=record.meta_flow_id,
             status=record.status,
             created_by_user_id=record.created_by_user_id,
+            spec=record.spec,
+            spec_hash=record.spec_hash,
+            spec_version=record.spec_version,
+            endpoint_mode=record.endpoint_mode,
             **values,
         )
         stmt = stmt.on_conflict_do_update(
