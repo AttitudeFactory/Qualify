@@ -271,6 +271,7 @@ def _options() -> rx.Component:
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
         _logo_changed(),
+        rx.cond(S.own, callout(vm.OWN_IN_USE, "info")),
         _grid(S.options, vm.TITLE),
         rx.cond(
             S.has_liked,
@@ -435,7 +436,11 @@ def _ask_dialog() -> rx.Component:
 
 def _waiting() -> rx.Component:
     return rx.vstack(
-        progress_panel(vm.WAIT_TITLE, vm.WAIT_DETAIL, creep_seconds=120),
+        rx.cond(
+            S.own,
+            progress_panel(vm.WAIT_TITLE, vm.OWN_WAIT_DETAIL, creep_seconds=120),
+            progress_panel(vm.WAIT_TITLE, vm.WAIT_DETAIL, creep_seconds=120),
+        ),
         rx.cond(S.wait != "", callout(vm.WAIT_SLOW_TEXT, "info", icon="clock")),
         _logo_changed(vm.LOGO_CHANGED_PREPARING),
         rx.flex(
@@ -452,9 +457,26 @@ def _waiting() -> rx.Component:
 
 
 def _own() -> rx.Component:
+    """A brand whose style was loaded: options are prepared only if its owner wants them."""
     return empty_state(
-        "circle-check", vm.OWN_TITLE, vm.OWN_TEXT, _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE)
+        "circle-check",
+        vm.OWN_TITLE,
+        vm.OWN_TEXT,
+        rx.vstack(
+            _actions(
+                _button(vm.MORE_LABEL, S.want_options),
+                _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE, soft=True),
+            ),
+            rx.text(vm.OWN_NOTE, size="2", color=T.TEXT_STRONG, text_align="center"),
+            spacing="3",
+            align="center",
+        ),
     )
+
+
+def _still(text: str) -> rx.Var[str]:
+    """What failed changed nothing: a brand with a loaded style goes on with it."""
+    return rx.cond(S.own, f"{text} {vm.OWN_KEPT}", text)
 
 
 def _done() -> rx.Component:
@@ -501,27 +523,40 @@ def _ask_button(label: str, *, soft: bool = False) -> rx.Component:
 
 
 def _content() -> rx.Component:
+    return rx.cond(S.inviting, _own(), _by_kind())
+
+
+def _by_kind() -> rx.Component:
     return rx.match(
         S.kind,
         (vm.OPTIONS, _options()),
         (vm.PREPARING, _waiting()),
-        (vm.OWN, _own()),
         (
             vm.FAILED,
-            empty_state("triangle-alert", vm.FAILED_TITLE, vm.FAILED_TEXT, _ask_button(vm.RETRY)),
+            empty_state(
+                "triangle-alert",
+                vm.FAILED_TITLE,
+                _still(vm.FAILED_TEXT),
+                _ask_button(vm.RETRY),
+            ),
         ),
         (
             vm.FAILED_LOGO,
             empty_state(
                 "triangle-alert",
                 vm.FAILED_TITLE,
-                vm.FAILED_LOGO_TEXT,
+                _still(vm.FAILED_LOGO_TEXT),
                 _actions(_link(vm.UPLOAD_LOGO, S.logo_href), _ask_button(vm.RETRY, soft=True)),
             ),
         ),
         (
             vm.PAUSED,
-            empty_state("life-buoy", vm.FAILED_TITLE, vm.NONE_HELP_TEXT, _help(vm.HELP_NONE_READY)),
+            empty_state(
+                "life-buoy",
+                vm.FAILED_TITLE,
+                _still(vm.NONE_HELP_TEXT),
+                _help(vm.HELP_NONE_READY),
+            ),
         ),
         rx.fragment(),
     )
@@ -723,6 +758,15 @@ def _check_body(
 
 def _pick_body() -> rx.Component:
     return rx.vstack(
+        rx.cond(
+            S.own,
+            rx.match(
+                S.kind,
+                (vm.NO_PHOTO, _line(vm.PHOTO_MISSING)),
+                (vm.FAILED_PHOTO, _line(vm.OWN_KEPT)),
+                rx.fragment(),
+            ),
+        ),
         _line(vm.PICK_TEXT),
         _step_note(rx.cond(S.photo_error != "", S.photo_error, S.photo_note)),
         dropzone(
@@ -874,7 +918,7 @@ def _steps() -> rx.Component:
         _step_note(S.notice, "error"),
         rx.match(
             S.photo_step,
-            (vm.STEP_LOGO, _line(vm.LOGO_TEXT)),
+            (vm.STEP_LOGO, _line(rx.cond(S.own, vm.OWN_LOGO_TEXT, vm.LOGO_TEXT))),
             (
                 vm.STEP_CHECK,
                 _check_body(

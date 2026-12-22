@@ -69,11 +69,10 @@ def load_screen(
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     active_id = str(active.version_id) if active is not None else ""
-    if active is not None and is_own_style(active):
-        return vm.Screen(vm.OWN, active_id=active_id)
     options = BrandStyleRounds().options(tenant_id, brand_id)
     missing: tuple[str, ...] = ()
-    if not (options.proposals or options.preparing or options.failed or options.paused):
+    asked = options.proposals or options.preparing or options.failed or options.paused
+    if not (asked or (card and active_id)):
         # what `request_more` would refuse for, not the automatic round's larger photo
         material = samples.read_material(tenant_id, brand_id)
         missing = samples.missing_in(material, automatic=False)
@@ -84,6 +83,7 @@ def load_screen(
         places=places,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
+    screen = replace(screen, own=active is not None and is_own_style(active))
     if not card and not active_id and options.logo_key:
         logo = samples.read_material(tenant_id, brand_id).logo_key
         screen = replace(screen, logo_changed=bool(logo) and logo != options.logo_key)
@@ -282,16 +282,12 @@ def ask_round(
     photo: tuple[str, str] | None = None,
 ) -> None:
     """«Preparar otras» and the first round: raises what `request_more` raises. A round is
-    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). Never for a brand
-    with its own style. `photo`: the one the owner just confirmed, and the id of the cutout it
-    was shown with ("": none)."""
-    brand_id = _brand(tenant_id)
-    active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
-    if active is not None and is_own_style(active):
-        raise StyleChanged()
+    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). The style in use
+    stays, loaded or chosen. `photo`: the one the owner just confirmed, and the id of the cutout
+    it was shown with ("": none)."""
     BrandStyleRounds().request_more(
         tenant_id,
-        brand_id,
+        _brand(tenant_id),
         request_key=uuid4().hex,
         user_id=_user(tenant_id, auth_user_id),
         photo_ids=(UUID(photo[0]),) if photo else (),

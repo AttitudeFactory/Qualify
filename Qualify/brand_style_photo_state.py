@@ -74,6 +74,8 @@ class StylePhotoSteps(rx.State, mixin=True):
     gallery_products: list[ProductChoicesVM] = []
     gallery_business: list[ChoiceVM] = []
 
+    #: a brand with a loaded style: its owner said yes to `vm.OWN_TEXT` (m-25389267)
+    wants: bool = False
     #: the owner wants another photo than the one of the catalogue, or than the round had
     asking: bool = False
     #: the picked photo, still without a product (a key of the upload folder)
@@ -118,6 +120,8 @@ class StylePhotoSteps(rx.State, mixin=True):
     def photo_step(self) -> str:
         """`vm.STEP_*`, or "" when nothing is being asked for."""
         if self.loading or self.load_error or self.done or not self.needs_known:
+            return ""
+        if self.inviting:
             return ""
         if self.kind == vm.NO_LOGO:
             return vm.STEP_LOGO
@@ -185,7 +189,7 @@ class StylePhotoSteps(rx.State, mixin=True):
         except OSError as exc:  # the catalogue's cleaning takes it later
             logger.warning("style photo not deleted: %s", type(exc).__name__)
             self._forget_draft()
-        self.asking = self.naming = self.checking = self.uploading = False
+        self.wants = self.asking = self.naming = self.checking = self.uploading = False
         self._step_in = ""
         self.product_choice = self.new_name = self.new_price = ""
         self._close_gallery()
@@ -235,7 +239,9 @@ class StylePhotoSteps(rx.State, mixin=True):
         """The step the address should say: 0 while it is the page's own."""
         if self.photo_step == vm.STEP_PRODUCT:
             return self._photo_no() + 1
-        return self._photo_no() if self.asking and self.photo_step else 0
+        if self.photo_step == vm.STEP_LOGO:
+            return int(self.wants)
+        return self._photo_no() if (self.asking or self.wants) and self.photo_step else 0
 
     @staticmethod
     def _to_address(script: str) -> rx.event.EventSpec:
@@ -248,13 +254,17 @@ class StylePhotoSteps(rx.State, mixin=True):
 
     def _follow_steps(self, document: str) -> list[rx.event.EventSpec] | None:
         """The browser's «atrás» and «adelante» among the steps."""
-        if self.busy or self.uploading or not self.photo_step:
+        if self.busy or self.uploading or not (self.photo_step or self.inviting):
             return None
         before, at = self.photo_step, vm.step_param(self._query())
         if at == 0 and (not document or document != self._step_in):
             return None
         # with the options behind, the address is what asks for a photo; without them the page is
-        self.asking = at >= self._photo_no()
+        if self.own and self.kind in vm.NOTHING_ASKED:
+            # with what is said to a brand with a loaded style behind, any step is in the address
+            self.wants, self.asking = at > 0, self.asking and at > 0
+        else:
+            self.asking = at >= self._photo_no()
         self.naming = at > self._photo_no()
         self._step_in = document if at > 0 else ""
         if self.photo_step != before:
@@ -311,6 +321,16 @@ class StylePhotoSteps(rx.State, mixin=True):
             if address in (self.photo.url, self.photo.cut_url):
                 self.photo_error = vm.PHOTO_UNREADABLE
 
+    @rx.event
+    def want_options(self) -> list[rx.event.EventSpec] | None:
+        """«Preparar otras opciones» of a brand with a loaded style: what is missing, and the
+        photo. No round is asked for here."""
+        if self.busy or self.loading or not (self.inviting and self.needs_known):
+            return None
+        self.wants, self.notice = True, ""
+        self._say_nothing()
+        return [self._to_address(vm.step_push_script(self._address_no())), settle_step()]
+
     @rx.event(background=True)
     async def ask_photo(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """«Elegir foto», with the options of before behind."""
@@ -343,7 +363,8 @@ class StylePhotoSteps(rx.State, mixin=True):
             self._discard_files()
             return [settle_step()]
         asked, self.asking, self.checking = self.asking, True, False
-        if asked:  # over the options, where the address already says this step
+        # over the options, or a brand's loaded style, the address already says this step
+        if asked or self.wants:
             return [settle_step()]
         return [self._to_address(vm.step_push_script(self._address_no())), settle_step()]
 

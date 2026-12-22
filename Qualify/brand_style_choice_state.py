@@ -64,6 +64,8 @@ PICTURE_WAITS_S = (0, 2, 5)
 #: how often a round is read again while the owner is on another page
 WATCH_EVERY_S = 10
 PICTURE_WINDOW_S = 10 * 60
+#: how long `watch_round` holds «Tus opciones están listas.» for an owner who stays in «Crear»
+HOLD_S = 60 * 60
 
 
 class StyleChoiceState(StylePhotoSteps, rx.State):
@@ -76,6 +78,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     #: the other earlier ones, in their own list (`vm.EARLIER_TITLE`)
     earlier: list[OptionRow] = []
     active_id: str = ""
+    #: the style in use is a loaded one (`vm.Screen.own`)
+    own: bool = False
     count_note: str = ""
     extra: str = ""
     photo_note: str = ""
@@ -159,6 +163,11 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     @rx.var
     def polling(self) -> bool:
         return self.preparing and self.wait != vm.WAIT_STOPPED
+
+    @rx.var
+    def inviting(self) -> bool:
+        """A brand with a loaded style that never asked for options: nothing is asked of it."""
+        return self.own and not self.wants and self.kind in vm.NOTHING_ASKED
 
     @rx.var
     def only_one(self) -> bool:
@@ -245,7 +254,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
         self.options, self.liked, self.earlier, self.chosen = [], [], [], OptionRow()
-        self.logo_changed = False
+        self.logo_changed = self.own = False
         self.loading = self.preparing = self.busy = self.done = False
         self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
         self._close_all()
@@ -271,7 +280,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 for r in rows
             ]
 
-        self.kind, self.active_id = screen.kind, screen.active_id
+        self.kind, self.active_id, self.own = screen.kind, screen.active_id, screen.own
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
         self.earlier = drawn(screen.earlier)
         self.count_note, self.extra = screen.count_note, screen.extra
@@ -288,6 +297,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self._had_no_logo = self._had_no_logo or screen.kind == vm.NO_LOGO
         if screen.kind not in (vm.OPTIONS, vm.NO_LOGO, *vm.ASKS_PHOTO):
             self.asking = self.naming = self.checking = False
+        if screen.kind not in vm.NOTHING_ASKED:
+            self.wants = False
         if screen.kind != vm.OPTIONS:
             self._show_needs(screen.needs)
         if self.open_id and not self.opened.id:
@@ -377,32 +388,42 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self.return_to = ""
         await self._load(card=True)
         async with self:
-            preparing = self.preparing
-        if preparing:
+            follow = self.preparing or self._held()
+        if follow:
             yield StyleChoiceState.watch_round
 
-    def _on_page(self) -> bool:
+    def _path(self) -> str:
         try:
-            return self.router.url.path.rstrip("/") == vm.ROUTE
+            return self.router.url.path.rstrip("/")
         except Exception:  # noqa: BLE001 — no router outside a page (tests)
-            return False
+            return ""
+
+    def _on_page(self) -> bool:
+        return self._path() == vm.ROUTE
+
+    def _held(self) -> bool:
+        """The options of a brand with a loaded style arrived and nobody told the owner yet."""
+        return self.own and self.announced == vm.READY_ANNOUNCED
 
     @rx.event(background=True)
     async def watch_round(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """While a round is being prepared and the owner is on another page: the notice there
-        follows it, and «Tus opciones de estilo están listas.» comes up wherever they are. On
-        its own page, `tick` reads it."""
+        follows it, and «Tus opciones de estilo están listas.» comes up wherever they are; to a
+        brand with a loaded style never in «Crear», but on the next page. On its own page, `tick`
+        reads it."""
         async with self:
             tenant_id, _login = await _session(self)
-            if tenant_id is None or not self.preparing:
+            if tenant_id is None or not (self.preparing or self._held()):
                 return
             self._watch += 1
-            mine = self._watch
+            mine, began = self._watch, time.time()
 
         def over() -> bool:
-            late = time.time() - self._since >= vm.STOP_AFTER_S
-            other = self._watch != mine or self._tenant != str(tenant_id)
-            return other or late or not self.preparing
+            if self._watch != mine or self._tenant != str(tenant_id):
+                return True
+            if self._held():
+                return self._on_page() or time.time() - began >= HOLD_S
+            return time.time() - self._since >= vm.STOP_AFTER_S or not self.preparing
 
         while True:
             await asyncio.sleep(WATCH_EVERY_S)
@@ -410,11 +431,13 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 if over():
                     return
                 wait = self._on_page() or self.loading or self.busy
+                arrived = self._held()
             if wait:
                 continue
-            await self._reload(tenant_id, card=True)
+            if not arrived:
+                await self._reload(tenant_id, card=True)
             async with self:
-                if self.preparing:
+                if self.preparing or (self._held() and self._path() == vm.CREATE_RETURN_PATH):
                     continue
                 ready = self.announced == vm.READY_ANNOUNCED and not self._on_page()
                 if ready:
@@ -499,7 +522,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     def follow_history(self, visit: dict | None = None) -> rx.event.EventSpec | None:
         """The browser's «atrás» and «adelante»: the step or the option in the address, or
         none."""
-        if self.photo_step:
+        if self.photo_step or self.inviting:
             return self._follow_steps(visit_document(visit))
         if self.kind != vm.OPTIONS:
             return None
@@ -756,12 +779,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             changed = getattr(exc, "photo_id", "")
         except rounds.MissingMinimum as exc:
             missing = vm.NO_LOGO if MISSING_LOGO in exc.missing else vm.NO_PHOTO
-        except (
-            rounds.NoRoundsLeft,
-            rounds.RoundsPaused,
-            rounds.RoundsMoved,
-            provider.StyleChanged,
-        ):
+        except (rounds.NoRoundsLeft, rounds.RoundsPaused, rounds.RoundsMoved):
             refused = True  # the reload says why
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
             logger.warning("style round not asked for: %s", type(exc).__name__)
@@ -790,7 +808,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 # back to «¿Se ve bien tu producto?», whatever was tapped. A picked photo is in
                 # the catalogue with its product by now: nothing of it is asked for, or saved, twice
                 self._clear_steps()
-                self.checking = True
+                self.checking, self.wants = True, self.own
                 # what is said of a photo that is not offered again is not said of another
                 same = changed in ("", self.photo.media_id)
                 self.photo_error = photo_problem if same else ""
@@ -805,7 +823,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
                 self.photo_note = vm.PHOTO_MISSING if missing == vm.NO_PHOTO else ""
             elif missing:
-                self.kind = missing
+                self.kind, self.wants = missing, self.own
                 if not known:
                     self.load_error = vm.LOAD_FAILED
                 self._had_no_logo = self._had_no_logo or missing == vm.NO_LOGO

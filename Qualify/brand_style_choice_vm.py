@@ -42,7 +42,6 @@ STYLE_PARAM: Final = "estilo"
 CATALOG_WIDTH: Final = 1080
 
 # --- what the page is showing (`Screen.kind`) ------------------------------------------------
-OWN: Final = "own"
 NO_LOGO: Final = "no_logo"
 NO_PHOTO: Final = "no_photo"
 #: nothing is missing and no round was ever asked for
@@ -54,6 +53,9 @@ FAILED_LOGO: Final = "failed_logo"
 FAILED_PHOTO: Final = "failed_photo"
 #: trying again does not help: somebody has to look
 PAUSED: Final = "paused"
+#: The states before anything was asked for: a brand whose style was loaded (`Screen.own`) is
+#: asked first whether it wants options at all (m-25389267).
+NOTHING_ASKED: Final = frozenset({NO_LOGO, NO_PHOTO, START})
 #: The states whose button asks for a round.
 CAN_ASK: Final = frozenset({FAILED, FAILED_LOGO})
 #: The states that ask for the photo of a product, step by step.
@@ -215,7 +217,18 @@ PHOTO_IS_VIDEO: Final = "Eso es un video. Elige una foto."
 PHOTO_NOT_SENT: Final = "No pudimos subir tu foto. Revisa tu conexión e inténtalo de nuevo."
 
 OWN_TITLE: Final = "Tu marca ya tiene su estilo"
-OWN_TEXT: Final = "Tus imágenes nuevas salen con él. No tienes que hacer nada."
+OWN_TEXT: Final = (
+    "Tus imágenes nuevas salen con él. Si quieres comparar, te preparamos cuatro opciones más. "
+    "El tuyo sigue en uso hasta que elijas otra."
+)
+OWN_NOTE: Final = "Tardan unos dos minutos y no usan tus creaciones."
+OWN_LOGO_TEXT: Final = "Sube tu logo y te preparamos otras opciones."
+#: While they are prepared, and when it failed.
+OWN_KEPT: Final = "Tu estilo de ahora sigue en uso."
+#: Above the options.
+OWN_IN_USE: Final = "Tu estilo de ahora sigue en uso hasta que elijas otra."
+#: Inicio says nothing of them to a brand that has a style.
+OWN_WAIT_DETAIL: Final = f"Tarda unos dos minutos. Puedes salir: las encuentras aquí. {OWN_KEPT}"
 GO_TO_BRAND: Final = "Ir a Tu marca"
 
 PREVIOUS: Final = "Anterior"
@@ -399,6 +412,8 @@ class Screen:
     #: the rest of the earlier rounds, once no more can be asked for (m-25389264)
     earlier: list[OptionRow] = field(default_factory=list)
     active_id: str = ""
+    #: the style in use is one that was loaded, not an option of any round
+    own: bool = False
     #: when the round being prepared was asked for (epoch seconds; 0: none)
     preparing_since: float = 0.0
     #: how many of the newest round are not there («Esta vez te mostramos 3…»)
@@ -471,7 +486,7 @@ def screen(
     places: Mapping[str, bool] | None = None,
     link: Callable[[str], str],
 ) -> Screen:
-    """What the page shows of a brand without a style of its own. `missing` counts only while
+    """What the page shows of a brand's rounds. `missing` counts only while
     there is nothing else to show; `link` gives a drawing its address.
     `places`: the options already on view -> whether they are among the marked ones; with the
     earlier ones on view too, each stays where the owner saw it."""
