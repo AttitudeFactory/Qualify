@@ -176,6 +176,6 @@ async def test_approve_sends_the_selected_variant_and_version_together(monkeypat
     state.select_variant(choices[1].variant_id)
     assert state.can_approve_now
     _ = [event async for event in CreativeState.approve_selected.fn(state)]
-    assert sent == [(tenant, draft, UUID(choices[1].variant_id), user, version)]
+    assert sent == [(tenant, draft, UUID(choices[1].variant_id), user, version, "")]
     assert state.draft.status == "approved"
     assert state.selected_variant_id == choices[1].variant_id
