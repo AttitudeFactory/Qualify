@@ -43,6 +43,7 @@ built by `content_generator` from its own helpers and handed in.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import reflex as rx
@@ -1934,7 +1935,13 @@ def _trim_why_id(action: str) -> str:
     return f"q-ai-trim-why-{action.replace('_', '-')}"
 
 
-def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> rx.Component:
+def _trim_button(
+    label: str,
+    action: str,
+    off: rx.Var,
+    why_id: rx.Var | str,
+    on_nudge: Callable[[str], Any],
+) -> rx.Component:
     """One of the created part's trim buttons: off with its reason (focusable,
     `aria-disabled`, the reason below it, linked with `aria-describedby`) — a press on it
     does nothing. Its name says which way it moves, for a screen reader."""
@@ -1944,7 +1951,7 @@ def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> 
         variant="soft",
         color_scheme="gray",
         class_name=rx.cond(off != "", "q-tl-actions__btn q-button-off", "q-tl-actions__btn"),
-        on_click=S.nudge_clip_ai_trim(action),
+        on_click=on_nudge(action),
         aria_label=ai_vm.TRIM_BUTTON_NAMES[action],
         aria_disabled=rx.cond(off != "", "true", "false"),
         aria_describedby=rx.cond(off != "", why_id, ""),
@@ -1972,6 +1979,7 @@ def _trim_row(
     value: rx.Var,
     left: tuple[str, str, rx.Var],
     right: tuple[str, str, rx.Var],
+    on_nudge: Callable[[str], Any],
 ) -> rx.Component:
     """«Correr  De 0:01 a 0:03  [← ½ s] [½ s →]» (the `_nudge_row` pattern of the timeline's
     panel): the value beside its two buttons, the group named for a screen reader, and under
@@ -1981,9 +1989,13 @@ def _trim_row(
         rx.el.div(
             rx.text(label, size="2", weight="bold"),
             rx.text(value, size="2", weight="medium", class_name="q-tl-panel__label q-nums"),
-            _trim_button(left[0], left[1], left[2], left_id),
+            _trim_button(left[0], left[1], left[2], left_id, on_nudge),
             _trim_button(
-                right[0], right[1], right[2], rx.cond(right[2] == left[2], left_id, right_id)
+                right[0],
+                right[1],
+                right[2],
+                rx.cond(right[2] == left[2], left_id, right_id),
+                on_nudge,
             ),
             class_name="q-tl-panel__row",
             role="group",
@@ -1997,12 +2009,18 @@ def _trim_row(
     )
 
 
-def _ai_trim() -> rx.Component:
+def _ai_trim(
+    trim: rx.Var | None = None, on_nudge: Callable[[str], Any] | None = None
+) -> rx.Component:
     """m-25205615 (D9, PR 2; T8, T10, T12): the panel of a part already created — «Qué parte
     del video usar» (where its stretch sits inside what was made; what is left out hatched),
     «Correr» (slide it, the only way on a phone), «Empieza» and «Termina» (½ s each) and that
-    trimming is free. The bars and the centre of the block do the same on the track."""
-    trim = S.clip_ai_trim_panel
+    trimming is free. The bars and the centre of the block do the same on the track.
+
+    `trim` / `on_nudge`: another screen's panel strings and button event (the detail of a
+    made Clip, m-25367033); by default the editor's own."""
+    trim = S.clip_ai_trim_panel if trim is None else trim
+    on_nudge = S.nudge_clip_ai_trim if on_nudge is None else on_nudge
     return rx.vstack(
         rx.text(trim["label"], size="2", weight="bold", as_="div"),
         rx.box(
@@ -2022,6 +2040,7 @@ def _ai_trim() -> rx.Component:
             trim["slide_value"],
             (ai_vm.SLIDE_BACK_LABEL, "slide_back", trim["slide_back_off"]),
             (ai_vm.SLIDE_FORWARD_LABEL, "slide_forward", trim["slide_forward_off"]),
+            on_nudge,
         ),
         _trim_row(
             "start",
@@ -2029,6 +2048,7 @@ def _ai_trim() -> rx.Component:
             trim["start_value"],
             (ai_vm.LESS_LABEL, "start_less", trim["start_less_off"]),
             (ai_vm.MORE_LABEL, "start_more", trim["start_more_off"]),
+            on_nudge,
         ),
         _trim_row(
             "end",
@@ -2036,6 +2056,7 @@ def _ai_trim() -> rx.Component:
             trim["end_value"],
             (ai_vm.LESS_LABEL, "end_less", trim["end_less_off"]),
             (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
+            on_nudge,
         ),
         rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
         rx.cond(trim["says"] != "", callout(trim["says"], "warn")),

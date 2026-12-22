@@ -2272,6 +2272,10 @@ TRIM_UNSAVED_TEXT = (
     "No pudimos guardar el recorte: la parte volvió a como estaba. "
     "Vuelve a intentarlo en un momento."
 )
+#: The same two for several parts saved at once (`trim_clip_ai_parts`): nothing went back on
+#: the screen, so they do not say it did.
+TRIMS_CAP_TEXT = "Ya usaste los {cap} cambios de hoy. Mañana podrás recortar de nuevo."
+TRIMS_UNSAVED_TEXT = "No pudimos guardar el recorte. Vuelve a intentarlo en un momento."
 #: Why a trim was not kept, for the screen to act on (`TrimOutcome.code`).
 TRIM_CAP = "cap"
 TRIM_MOVED = "clip_moved"
@@ -2374,27 +2378,54 @@ def trim_clip_ai_part(
     (or was already), else the owner's Spanish words for why not — the Clip is being made,
     the part is being made or failed, today's changes are spent, the Clip moved meanwhile,
     the rest in the server's own words. Nothing is written on a refusal."""
-    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
-    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
-    from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
-    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
-
-    try:
-        clip_ai_part_actions().trim_part(
+    return _trim_outcome(
+        lambda: clip_ai_part_actions().trim_part(
             tenant_id=tenant_id,
             user_id=user_id,
             clip_id=clip_id,
             part_id=part_id,
             start_s=start_s,
             end_s=end_s,
-        )
+        ),
+        cap_text=TRIM_CAP_TEXT,
+        unsaved_text=TRIM_UNSAVED_TEXT,
+    )
+
+
+def trim_clip_ai_parts(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    trims: Sequence[tuple[UUID, float, float]],
+) -> TrimOutcome:
+    """Save several parts' trims at once (`trim_parts`, m-25367033): all or nothing, ONE new
+    version of the video, the same refusals as `trim_clip_ai_part`. `trims`:
+    `(part_id, start_s, end_s)`, never empty."""
+    return _trim_outcome(
+        lambda: clip_ai_part_actions().trim_parts(
+            tenant_id=tenant_id, user_id=user_id, clip_id=clip_id, trims=trims
+        ),
+        cap_text=TRIMS_CAP_TEXT,
+        unsaved_text=TRIMS_UNSAVED_TEXT,
+    )
+
+
+def _trim_outcome(call: Callable[[], object], *, cap_text: str, unsaved_text: str) -> TrimOutcome:
+    """Run a trim of the server and put its refusals in the owner's words."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+
+    try:
+        call()
     except LocalDailyCapReached as exc:
-        return TrimOutcome(TRIM_CAP_TEXT.format(cap=exc.cap), TRIM_CAP)
+        return TrimOutcome(cap_text.format(cap=exc.cap), TRIM_CAP)
     except ClipAiPartsRefused as exc:
         code = TRIM_MOVED if exc.code == TRIM_MOVED else TRIM_OTHER
         return TrimOutcome(exc.owner_message, code)
     except PartChangeRefused as exc:
         return TrimOutcome(str(exc), TRIM_OTHER)
     except UnknownDraft:
-        return TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+        return TrimOutcome(unsaved_text, TRIM_OTHER)
     return TrimOutcome()
