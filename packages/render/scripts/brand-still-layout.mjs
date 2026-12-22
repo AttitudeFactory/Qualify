@@ -167,6 +167,86 @@ for (const variant of library.variants.filter((v) => v.piece === 'product_hero')
     }
 }
 
+// a pennant never cuts its text: prices of 6 to 16 characters and long hours in the widest faces
+const wideFaces = [['Syne', 800], ['Unbounded', 900], ['Dela Gothic One', 400]];
+const inFace = ([family, weight], uppercase, shape) => (s, blocks) => {
+  for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight, uppercase});
+  s.components.price.variant = 'flag';
+  for (const item of blocks.flatMap((b) => b.items ?? [])) if (['price', 'flag'].includes(item.type)) item.shape = shape;
+};
+const uncut = (report) => report.layout.texts.every((t) => t.cut === 0) && apart(report.layout) && report.smallest_text_scale >= library.min_text_scale && report.layout.smallest_text_px >= library.legibility.min_text_px;
+const seen = (report) => ({scale: report.smallest_text_scale, texts: report.layout.texts.map(({item, px, cut}) => ({item, px, cut})), overlaps: report.layout.overlaps});
+const amounts = ['48.000', '148.000', '1.148.000', '99.148.000', '999.148.000', '9.999.148.000', '9.999.999.999,99'];
+const week = ['24 horas', '9 AM <<a>> 12:30 PM', 'Lunes 7:30 AM <<a>> 6 PM', '10:30 AM <<a>> 11:30 PM', '11:30 AM <<a>> 10:30 PM', '6:00 AM <<a>> 12:00 PM', 'Cerrado los domingos'];
+for (const face of wideFaces)
+  for (const shape of ['pennant', 'double', 'arrow'])
+    for (const variant of library.variants) {
+      const system = withRecipe(variant.piece, variant.recipe, inFace(face, shape === 'double', shape));
+      const most = variant.recipe.blocks.flatMap((b) => b.items ?? []).find((i) => i.type === 'price')?.max_chars;
+      const all = variant.piece === 'product_hero' ? amounts.filter((a) => a.length <= most) : week;
+      const values = shape === 'pennant' ? all : all.slice(-2); // the notch is the deep one
+      const cuts = [];
+      for (const value of values) {
+        const {report} = await draw(system, variant.piece, {
+          ...content,
+          product: {...content.product, price: {amount: value, symbol: '$', code: 'COP'}},
+          hours: {...content.hours, range: value},
+          story: {...content.story, hours: value},
+        });
+        if (!uncut(report)) cuts.push({value, ...seen(report)});
+      }
+      expect(cuts.length === 0, `${variant.id}: ${values.length} texts whole in a ${shape} of ${face[0]}`, cuts);
+    }
+
+// a cut-out is seen whole in every recipe with a window, whatever its shape and that of its frame,
+// and a ribbon of one phrase goes from edge to edge
+const cutouts = {
+  tall: '<path d="M110 0H190V300H300V360H270V700H230V360H70V700H30V360H0V300H110Z" fill="#c96a3d"/>|300|700',
+  wide: '<path d="M0 100H60V0H640V100H700V260H0Z" fill="#c96a3d"/>|700|260',
+  square: '<path d="M0 0H400V400H0Z" fill="#c96a3d"/>|400|400',
+};
+const margin = 80; // empty border of the image: it is not the product
+for (const [name, drawing] of Object.entries(cutouts)) {
+  const [d, w, h] = drawing.split('|');
+  cutouts[name] = await upload(`<svg xmlns="http://www.w3.org/2000/svg" width="${+w + 2 * margin}" height="${+h + 2 * margin}" viewBox="${-margin} ${-margin} ${+w + 2 * margin} ${+h + 2 * margin}">${d}</svg>`);
+}
+const onePhrase = {ticker: ['Hecho a mano']};
+for (const variant of library.variants.filter((v) => v.recipe.blocks.some((b) => b.type === 'product')))
+  for (const frame of ['disc', 'arch', 'rounded', 'blob', 'cutout_glow', 'cutout_sun'])
+    for (const [name, photo] of Object.entries(cutouts)) {
+      const system = withRecipe(variant.piece, variant.recipe, (s) => {
+        s.components.product_frame.variant = frame;
+        s.components.stamp.variant = {tall: 'circle_ring', wide: 'starburst', square: 'scallop'}[name];
+      });
+      const {report} = await draw(system, variant.piece, {...content, ...onePhrase, product: {...content.product, photo, cutout: true, stamp: {big: '300 ml', small: 'artesanal'}}});
+      const {cutout, texts: drawn} = report.layout;
+      expect(cutout?.hidden === 0 && cutout.box[2] * cutout.box[3] > 60_000 && drawn.every((t) => t.cut === 0), `${variant.id}: a ${name} cut-out is whole in a ${frame}`, {cutout, ...seen(report)});
+    }
+// a script face goes past its own width: its last stroke stays inside the points of the seal
+for (const seal of ['starburst', 'scallop']) {
+  const system = withRecipe('product_hero', recipeOf('product_hero.center'), (s) => {
+    Object.assign(s.typography.display, {family: 'Lobster', weight: 400, uppercase: true});
+    s.components.stamp.variant = seal;
+  });
+  const {report} = await draw(system, 'product_hero', {...content, product: {...content.product, stamp: {big: '300 ml', small: 'mermeladas'}}});
+  expect(uncut(report), `the last stroke of a script face stays inside a ${seal}`, seen(report));
+}
+const ribbon = async (system, piece) => {
+  const {width, bpp: channels, pixels: data} = decodePng(await (await draw(system, piece, {...content, ...onePhrase, hours: {...content.hours, ...onePhrase}, story: {...content.story, ...onePhrase}})).png());
+  const [, y, , h] = system.recipes[piece].blocks.find((b) => b.type === 'ticker').box;
+  const H = {'4:5': 1350, '9:16': 1920}[system.recipes[piece].format];
+  const at = (x, row) => [0, 1, 2].map((c) => data[(row * width + x) * channels + c]);
+  // the last column with a letter on the band
+  let last = 0;
+  for (let row = Math.round((y + h * 0.3) * H); row < (y + h * 0.7) * H; row++)
+    for (let x = 0; x < width; x++) if (at(x, row).some((v, c) => Math.abs(v - at(0, Math.round((y + h * 0.08) * H))[c]) > 60)) last = Math.max(last, x);
+  return last;
+};
+for (const variant of library.variants.filter((v) => v.recipe.blocks.some((b) => b.type === 'ticker'))) {
+  const last = await ribbon(withRecipe(variant.piece, variant.recipe), variant.piece);
+  expect(last > 1080 - 60, `${variant.id}: a ribbon of one phrase reaches the edge`, last);
+}
+
 // an outlined line is drawn only when it can be read, and measured as what it is
 const outlined = async (piece, id, title, second, [family, weight] = ['Archivo Black', 400]) =>
   (await draw(withRecipe(piece, recipeOf(id), (s) => {
@@ -239,17 +319,28 @@ const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.s
   blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
 }), 'product_hero', content);
 expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
+const texts = (drawn, item) => drawn.report.layout.texts.find((t) => t.item === item);
 // a tag, a seal and a sparkle put on a text on purpose
 const nearTag = await draw(withRecipe('hours', recipeOf('hours.icon_corner'), (_, blocks) => blocks.push({type: 'text_stack', box: [0.07, 0.3, 0.5, 0.1], z: 9, items: [{type: 'tag', text: 'Encima', size: 36}]})), 'hours', content);
 expect(nearTag.report.layout.overlaps?.some((o) => o.text === 'headline line 1' && o.over === 'tag'), 'a tag over the first line of a title is measured', nearTag.report.layout.overlaps);
 const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => (blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152])), 'product_hero', content);
 expect(onTitle.report.layout.overlaps?.some((o) => o.text.startsWith('headline') && o.over === 'stamp'), 'a seal over a title is measured', onTitle.report.layout.overlaps);
+// a text over the notch, a star cut short, a product half out of the canvas or under the seal
+const overNotch = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
+  inFace(wideFaces[0], false, 'pennant')(s, blocks);
+  blocks.push({type: 'text_stack', box: [0.75, 0.05, 0.4, 0.06], z: 9, items: [{type: 'flag', slot: 'hours.range', size: 60}]});
+}), 'product_hero', content);
+expect(texts(overNotch, 'flag').cut > 0.05, 'a text off the canvas is measured as cut', texts(overNotch, 'flag'));
+const sealed = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
+  s.components.product_frame.variant = 'disc';
+  blocks.push({type: 'stamp', slot: 'late.stamp', box: [0.4, 0.3, 0.19, 0.152], z: 9});
+}), 'product_hero', {...content, product: {...content.product, photo: cutouts.square, cutout: true}, late: {stamp: {big: '40', small: 'cm'}}});
+expect(sealed.report.layout.cutout.hidden === 0, 'a seal in the middle of the window moves the product', sealed.report.layout.cutout);
 const sparkles = async (box) => (await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
   blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type !== 'sparkle'), {type: 'sparkle', box, z: 5});
 }), 'product_hero', content)).report.layout;
 const [free, crowded] = [await sparkles([0.02, 0.86, 0.04, 0.03]), await sparkles([0.1, 0.62, 0.06, 0.048])];
 expect(free.ornaments?.length === 1 && crowded.ornaments?.length === 0, 'an ornament against a price is not drawn', {free: free.ornaments, crowded: crowded.ornaments});
-const texts = (drawn, item) => drawn.report.layout.texts.find((t) => t.item === item);
 // what counts of a price or a tag is its whole banner, not only its letters
 const bannerRecipe = (item, box) => (s, blocks) => {
   s.components.product_frame.variant = 'rounded';
@@ -270,8 +361,8 @@ for (const [name, item] of [['price', {type: 'price', slot: 'product.price', siz
 const tight = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (_, blocks) => (blocks.find((b) => b.type === 'text_stack').box[3] = 0.15)), 'product_hero', content);
 const body = texts(tight, 'body');
 expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 38 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
-// a cut-out counts only where it is opaque: this one is empty in its left half
-const halfPlant = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><rect x="300" width="300" height="600" fill="#2f9e6e"/></svg>');
+// a cut-out counts only where it is opaque: this one is empty but for its right half and its foot
+const halfPlant = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><path d="M300 0H600V600H0V570H300Z" fill="#2f9e6e"/></svg>');
 const overHalf = async (x) => texts(await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
   bannerRecipe({type: 'body', slot: 'product.description', size: 40}, [x, 0.45, 0.18, 0.2])(s, blocks);
   s.components.product_frame.variant = 'cutout_glow';

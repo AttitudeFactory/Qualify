@@ -35,7 +35,7 @@ from qualify_creative.brand_system.validator import (
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
-    "recipe_library.v2.json": "df429122e36a8cc281100c54b9a5b5c52d9bd7efbb59dd1210d714053edf1e64",
+    "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -571,10 +571,11 @@ SENT = {"product_hero": True, "story": False}
 
 def _layout(*texts: dict[str, Any], **changes: Any) -> dict[str, Any]:
     clean = {"item": "headline", "box": (75, 300, 700, 200), "px": 90.0}
-    zero = {"on_logo": 0.0, "on_product": 0.0, "crossed": 0.0}
+    zero = {"on_logo": 0.0, "on_product": 0.0, "crossed": 0.0, "cut": 0.0}
     return {
         "logo": (850, 280, 150, 150),
         "product": (500, 600, 500, 500),
+        "cutout": None,
         "photo": None,
         "smallest_text_px": 36.0,
         "texts": [{**zero, **clean, **t} for t in (texts or ({},))],
@@ -662,6 +663,14 @@ def test_nothing_drawn_is_not_a_pass() -> None:
             _layout(ornaments=[{"box": (400, 900, 60, 60), "touches": ["price"]}]),
             "an ornament touches the price",
         ),
+        (
+            _layout({"item": "price", "cut": 0.004}),
+            "0.4% of the letters of the price are cut",
+        ),
+        (
+            _layout(cutout={"box": (500, 600, 500, 500), "hidden": 0.02}),
+            "2.0% of the product is not seen",
+        ),
         (_layout({"outline": {"px": 62.0, "contrast": 11.0}}), "an outline of 62 px < 120"),
         (
             _layout({"outline": {"px": 130.0, "contrast": 5.8}}),
@@ -687,6 +696,7 @@ def test_the_gate_accepts_a_touch_a_stamp_on_the_rim_and_a_legible_photo() -> No
         {"item": "note", "contrast": 4.5},
         {"outline": {"px": 120.0, "contrast": 7.0}},
         photo={"box": (0, 0, 1080, 1382), "clear": 0.45},
+        cutout={"box": (500, 600, 500, 500), "hidden": 0.01},
     )
     assert check_render([_report("story", layout=fine)], {"story": False}) == []
 

@@ -5,9 +5,10 @@
 //
 // Shapes are asked of the browser (`elementsFromPoint` on a grid), so a disc, an arch, a blob, a
 // tilted card or a clipped banner counts as drawn, not as its declared box.
-import {groundOf, inkedTexts, overlapOf, type Inked} from './ink';
+import {groundOf, inkedTexts, lettersOf, overlapOf, type Inked} from './ink';
 import {drawnText} from './media';
-import {backingFor, inPolygon, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
+import {SOLID_ALPHA, inPolygon, silhouetteOf, type Silhouette} from './window';
+import {backingFor, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
 
 export type Box = [x: number, y: number, w: number, h: number];
 export type TextMeasure = {
@@ -26,7 +27,13 @@ export type TextMeasure = {
   /** A line drawn only with its contour: its size, and the least contrast of that contour with
    * the canvas and, over a `text_over` photo, with whatever it holds. Null when there is none. */
   outline: {px: number; contrast: number} | null;
+  /** Share of its letters outside the shape they are drawn in (the notch of a pennant, the points
+   * of a star) or off the canvas. */
+  cut: number;
 };
+/** A cut-out product, and the share of it that is not seen: off the canvas, out of its window or
+ * under the seal. */
+export type CutoutMeasure = {box: Box; hidden: number};
 /** An ornament still drawn, and what its box touches. */
 export type OrnamentMeasure = {box: Box; touches: string[]};
 /** Two texts whose ink meets, and how deep, px; a band behind its own letters is one text. */
@@ -34,6 +41,7 @@ export type Overlap = {text: string; over: string; px: number};
 export type LayoutReport = {
   logo: Box | null;
   product: Box | null;
+  cutout: CutoutMeasure | null;
   photo: {box: Box; clear: number} | null;
   smallest_text_px: number | null;
   texts: TextMeasure[];
@@ -78,6 +86,9 @@ export const logoBacking = async (src: string, candidates: string[]): Promise<st
   return backingFor(pixels, candidates);
 };
 
+/** The outer edge of a cut-out; null when it has nothing opaque. */
+export const cutoutShape = async (src: string): Promise<Silhouette | null> => silhouetteOf(await pixelsOf(src, 160));
+
 // ------------------------------------------------------------------ the page
 const round = (n: number, digits = 4): number => Number(n.toFixed(digits));
 const boxOf = (r: {left: number; top: number; right: number; bottom: number}): Box => [Math.round(r.left), Math.round(r.top), Math.round(r.right - r.left), Math.round(r.bottom - r.top)];
@@ -110,7 +121,7 @@ const rgbOf = (css: string): {rgb: Rgb; alpha: number} | null => {
 };
 
 type Run = {area: Area; parent: Element; px: number; ink: Rgb; outlined: boolean};
-type Part = {item: string; grounds: Element[]; runs: Run[]; outlines: Run[]; px: number; area: Area};
+type Part = {el: HTMLElement; item: string; grounds: Element[]; runs: Run[]; outlines: Run[]; px: number; area: Area};
 
 /** Each line of a text as inked: the browser's line box cut to the glyphs' own height. */
 const runsOf = (part: Element): Array<Run & {ground: Element | undefined}> => {
@@ -159,7 +170,7 @@ const filled = async (el: HTMLElement): Promise<(x: number, y: number) => boolea
     const v = (y - top) / dh;
     if (el.dataset.cutout === 'mirror') u = 1 - u;
     if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
-    return data[(Math.floor(v * h) * w + Math.floor(u * w)) * 4 + 3]! > 64;
+    return data[(Math.floor(v * h) * w + Math.floor(u * w)) * 4 + 3]! > SOLID_ALPHA;
   };
 };
 
@@ -179,6 +190,32 @@ export const hideCrowdedOrnaments = (stage: HTMLElement): OrnamentMeasure[] => {
     if (touches.length) el.style.display = 'none';
     return touches.length ? [] : [{box: boxOf(r), touches}];
   });
+};
+
+/** Points looked at in the ink of a letter, by side, and how far inside its box they start, px. */
+const LOOKS = 6;
+const INSET = 1;
+/** Share of the letters of a text that its own shape, or the edge of the canvas, cuts. */
+const cutOf = (part: HTMLElement, frame: Area): number => {
+  if (part.dataset.item === 'ticker') return 0; // a ribbon runs off both edges on purpose
+  const clippedBy = (parent: Element): Element | null => {
+    for (let el: Element | null = parent; el && part.contains(el); el = el.parentElement) if (getComputedStyle(el).clipPath !== 'none') return el;
+    return null;
+  };
+  let [all, out] = [0, 0];
+  for (const {shape: [a, b, , d], parent} of lettersOf(part, () => true)) {
+    const clip = clippedBy(parent);
+    const [w, h] = [Math.hypot(b![0] - a![0], b![1] - a![1]), Math.hypot(d![0] - a![0], d![1] - a![1])];
+    if (w <= 2 * INSET || h <= 2 * INSET) continue;
+    for (let i = 0; i < LOOKS * LOOKS; i++) {
+      const u = (INSET + ((w - 2 * INSET) * (i % LOOKS)) / (LOOKS - 1)) / w;
+      const v = (INSET + ((h - 2 * INSET) * Math.floor(i / LOOKS)) / (LOOKS - 1)) / h;
+      const [x, y] = [0, 1].map((k) => a![k]! + u * (b![k]! - a![k]!) + v * (d![k]! - a![k]!)) as [number, number];
+      all++;
+      if (!within(frame, x, y) || (clip && !document.elementsFromPoint(x, y).includes(clip))) out++;
+    }
+  }
+  return round(out / Math.max(1, all));
 };
 
 /** Less than this is the edge of a letter, not a crossing, px. */
@@ -205,7 +242,7 @@ export const measureLayout = async (stage: HTMLElement, veils: Record<string, Ve
     const grounds = [...new Set(runs.flatMap((r) => (r.ground ? [r.ground] : [])))];
     const bare = runs.filter((r) => !r.ground);
     const area = union([...grounds.map((g) => g.getBoundingClientRect()), ...bare.map((r) => r.area)]);
-    return [{item: el.dataset.item ?? 'text', grounds, runs: bare, outlines: runs.filter((r) => r.outlined), px: Math.min(...runs.map((r) => r.px)), area}];
+    return [{el, item: el.dataset.item ?? 'text', grounds, runs: bare, outlines: runs.filter((r) => r.outlined), px: Math.min(...runs.map((r) => r.px)), area}];
   });
 
   /** Visits the grid points of `area` inside the canvas. */
@@ -263,8 +300,26 @@ export const measureLayout = async (stage: HTMLElement, veils: Record<string, Ve
       outline: p.outlines.length
         ? {px: round(Math.min(...p.outlines.map((r) => r.px)), 1), contrast: round(Math.min(overPhoto(p.outlines) ?? Infinity, ...p.outlines.map((r) => leastContrast(r.ink, tones))), 2)}
         : null,
+      cut: cutOf(p.el, frame),
     };
   });
+
+  const cutoutEl = all('cutout')[0] ?? all('product').find((el) => el.dataset.cutout !== undefined || el.dataset.outline !== undefined);
+  const cutoutOf = async (el: HTMLElement): Promise<CutoutMeasure> => {
+    const area = el.getBoundingClientRect();
+    const solid = await filled(el);
+    const window = el.dataset.part === 'cutout' ? all('product')[0] : undefined;
+    const seals = parts.filter((p) => p.item === 'stamp').flatMap((p) => p.grounds);
+    let [total, hidden] = [0, 0];
+    for (let y = area.top + STEP / 2; y < area.bottom; y += STEP)
+      for (let x = area.left + STEP / 2; x < area.right; x += STEP) {
+        if (!solid(x, y)) continue;
+        total++;
+        const under = document.elementsFromPoint(x, y);
+        if (!within(frame, x, y) || (window && !under.includes(window)) || seals.some((s) => under.includes(s))) hidden++;
+      }
+    return {box: boxOf(area), hidden: round(hidden / Math.max(1, total))};
+  };
 
   let photo: LayoutReport['photo'] = null;
   if (over && photoArea) {
@@ -280,6 +335,7 @@ export const measureLayout = async (stage: HTMLElement, veils: Record<string, Ve
   return {
     logo: logo ? boxOf(logo.area) : null,
     product: picture ? boxOf(picture.area) : null,
+    cutout: cutoutEl ? await cutoutOf(cutoutEl) : null,
     photo,
     smallest_text_px: texts.length ? Math.min(...texts.map((t) => t.px)) : null,
     texts,
